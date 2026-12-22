@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 // Agent 27 — full store settings form (replaces the minimal SettingsForm in
 // theme-editor.tsx for the settings page; that export stays for compatibility).
 import {useMemo,useState} from 'react';
@@ -74,8 +75,8 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
   {section('General','How your store appears and how customers reach you.',<>
    <div className="form-grid">
     <div><label>Store name</label><input className="input" required minLength={2} maxLength={80} value={storeName} onChange={e=>setStoreName(e.target.value)}/></div>
-    <div><label>Category</label><select className="input" value={cat} onChange={e=>setCat(e.target.value)}>
-     {STORE_CATEGORIES.map(c=><option key={c} value={c}>{c}</option>)}</select></div>
+    <div><label>Category</label><CustomSelect className="input" value={cat} onChange={e=>setCat(e.target.value)}>
+     {STORE_CATEGORIES.map(c=><option key={c} value={c}>{c}</option>)}</CustomSelect></div>
     <div><label>Store URL</label><input className="input" value={`/s/${slug}`} readOnly disabled/>
      <p className="muted" style={{fontSize:12,marginTop:4}}>Slug cannot change (existing links keep working). <Link href={`/s/${slug}`} target="_blank">Open storefront</Link></p></div>
     <div><label>Plan</label><input className="input" value={plan||'free'} readOnly disabled/>
@@ -87,10 +88,10 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
     {text('phone','Phone','0300 1234567')}
     {text('whatsapp','WhatsApp (with country code)','923001234567')}
     {text('address','Address')}{text('city','City')}{text('country','Country')}
-    <div><label>Currency</label><select className="input" value={s.currency||'Rs'} onChange={e=>set('currency',e.target.value)}>
-     {STORE_CURRENCIES.map(c=><option key={c} value={c}>{c}</option>)}</select></div>
-    <div><label>Timezone</label><select className="input" value={s.timezone||'Asia/Karachi'} onChange={e=>set('timezone',e.target.value)}>
-     {STORE_TIMEZONES.map(t=><option key={t} value={t}>{t}</option>)}</select></div>
+    <div><label>Currency</label><CustomSelect className="input" value={s.currency||'Rs'} onChange={e=>set('currency',e.target.value)}>
+     {STORE_CURRENCIES.map(c=><option key={c} value={c}>{c}</option>)}</CustomSelect></div>
+    <div><label>Timezone</label><CustomSelect className="input" value={s.timezone||'Asia/Karachi'} onChange={e=>set('timezone',e.target.value)}>
+     {STORE_TIMEZONES.map(t=><option key={t} value={t}>{t}</option>)}</CustomSelect></div>
    </div></>)}
 
   {section('Shipping, tax & orders','These values are used at checkout for every order.',<>

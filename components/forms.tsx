@@ -1,5 +1,5 @@
-
 'use client';
+import CustomSelect from './custom-select';
 import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
@@ -92,9 +92,9 @@ export function OnboardingForm(){
   <label htmlFor="store-name">Store name</label><input id="store-name" className="input" required autoComplete="organization" placeholder="MUZAMMIL Clothing" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/>
   <label htmlFor="store-slug">Store link (optional)</label><input id="store-slug" className="input" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="store-slug-hint" placeholder="muzammil-clothing" value={form.slug} onChange={e=>setForm({...form,slug:e.target.value})}/>
   <p className="field-hint" id="store-slug-hint">Leave empty to generate one from your store name.</p>
-  <label htmlFor="store-category">Category</label><select id="store-category" className="input" value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>
+  <label htmlFor="store-category">Category</label><CustomSelect id="store-category" className="input" value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>
    {['Clothing','Electronics','Beauty','Food','Home','Sports','General'].map(c=><option key={c}>{c}</option>)}
-  </select>
+  </CustomSelect>
   <button className="btn" style={{width:'100%',justifyContent:'center',marginTop:22}} disabled={busy}>{busy?'Creating store...':'Create store'}</button>
  </form>
 }

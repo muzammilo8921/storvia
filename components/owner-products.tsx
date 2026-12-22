@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {toast} from './toast';
@@ -54,10 +55,10 @@ export function OwnerProductStatus({id,status,title}:{id:string;status:string;ti
  return <span className="op-status" data-status={value}>
   <span className="op-status-row">
    <span className="op-dot" aria-hidden/>
-   <select className="input op-select" aria-label={title?`Status of ${title}`:'Product status'} value={value} disabled={busy}
+   <CustomSelect className="input op-select" aria-label={title?`Status of ${title}`:'Product status'} value={value} disabled={busy}
     aria-busy={busy} onChange={e=>change(e.target.value)}>
     {PRODUCT_STATUSES.map(s=><option key={s} value={s}>{s}</option>)}
-   </select>
+   </CustomSelect>
   </span>
   <span aria-live="polite">
    {busy?<span className="muted" style={{fontSize:12}}>Saving…</span>

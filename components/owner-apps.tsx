@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import {useState} from 'react';import {useRouter} from 'next/navigation';
 import {AppIcon} from './app-icon';
 import {useConfirm} from './modal-drawer';import {toast} from './toast';
@@ -29,9 +30,9 @@ export function OwnerAppsPanel({catalog,stores}:{catalog:App[];stores:Store[]}){
     {(['all','enabled','disabled','featured'] as const).map(f=><button key={f} type="button" aria-pressed={cf===f}
      className={`${styles.chip} ${cf===f?styles.chipOn:''}`} onClick={()=>setCf(f)}>{f[0].toUpperCase()+f.slice(1)}</button>)}
    </div>
-   <select className={styles.sort} aria-label="Sort apps" value={sort} onChange={e=>setSort(e.target.value as typeof sort)}>
+   <CustomSelect className={styles.sort} aria-label="Sort apps" value={sort} onChange={e=>setSort(e.target.value as typeof sort)}>
     <option value="installs">Most installs</option><option value="adoption">Highest adoption</option><option value="name">Name A–Z</option>
-   </select>
+   </CustomSelect>
    <span className={styles.count} aria-live="polite">{shownCatalog.length} of {catalog.length} apps</span>
   </div>
   {shownCatalog.length===0?<p className={styles.empty}>No apps match — clear the search or pick another filter.</p>:

@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import {useEffect,useRef,useState} from 'react';import {useRouter} from 'next/navigation';
 import {useConfirm} from './modal-drawer';import {toast} from './toast';
 
@@ -16,7 +17,7 @@ export function PlanAssignSelect({storeId,plan,plans,storeName}:{storeId:string;
  const[value,setValue]=useState(plan);useEffect(()=>{setValue(plan)},[plan]);
  const options=[...new Set(['free',...plans,plan])]; // keep current (maybe inactive) plan visible
  return <span className="row" style={{alignItems:'center',gap:6}}>
-  <select className="input" style={{width:140,padding:'7px 10px'}} value={value} disabled={busy||confirming}
+  <CustomSelect className="input" style={{width:140,padding:'7px 10px'}} value={value} disabled={busy||confirming}
    aria-label={`Plan for ${storeName||'store'}`}
    onChange={async e=>{
     const next=e.target.value;setValue(next);if(next===plan)return;
@@ -41,7 +42,7 @@ export function PlanAssignSelect({storeId,plan,plans,storeName}:{storeId:string;
     setBusy(false);router.refresh();
    }}>
    {options.map(p=><option key={p} value={p}>{p}{p===plan&&!plans.includes(p)&&p!=='free'?' (inactive)':''}</option>)}
-  </select>
+  </CustomSelect>
   <span className="muted" role="status" aria-live="polite">{busy?'saving…':done}</span>
  </span>;
 }
@@ -117,8 +118,8 @@ export function PlanAssignPanel(){
   <p className="muted">Pick a plan, tick the store(s), assign. Saved to the database immediately and emailed to the store owner.</p>
   {msg&&<div className="success" role="status" aria-live="polite">{msg}</div>}{err&&<div className="error" role="alert">{err}</div>}
   <div className="row" style={{gap:10,flexWrap:'wrap',alignItems:'end'}}>
-   <div><label htmlFor="plan-assign-plan">Plan</label><select id="plan-assign-plan" className="input" value={plan} onChange={e=>setPlan(e.target.value)}>
-    {plans.map(p=><option key={p.name} value={p.name}>{p.name} — Rs {p.price}/mo · {p.productLimit?p.productLimit+' products':'unlimited products'}</option>)}</select></div>
+   <div><label htmlFor="plan-assign-plan">Plan</label><CustomSelect id="plan-assign-plan" className="input" value={plan} onChange={e=>setPlan(e.target.value)}>
+    {plans.map(p=><option key={p.name} value={p.name}>{p.name} — Rs {p.price}/mo · {p.productLimit?p.productLimit+' products':'unlimited products'}</option>)}</CustomSelect></div>
    <div style={{flex:1,minWidth:200}}><label htmlFor="plan-assign-search">Search stores</label>
     <input id="plan-assign-search" className="input" type="search" placeholder="Store name, slug, owner email or current plan" value={q} onChange={e=>setQ(e.target.value)}/></div>
    <button className="btn" disabled={busy||confirming||!movers.length} onClick={assign}>

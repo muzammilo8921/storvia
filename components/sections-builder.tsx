@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import {useState} from 'react';
 import {FeaturedCollectionEditor} from '@/components/featured-collection-editor';
 import styles from './sections-builder.module.css';
@@ -113,8 +114,8 @@ export function SectionsBuilder({value,onChange,storeSlug}:{value:Section[];onCh
       {IMAGE_TYPES.includes(s.type)&&<>
        <div><label>Eyebrow badge (small line above title)</label>
         <input className="input" maxLength={60} value={st.eyebrow||''} onChange={e=>patchSetting(i,'eyebrow',e.target.value)}/></div>
-       <div><label>Height</label><select className="input" value={st.height||'medium'} onChange={e=>patchSetting(i,'height',e.target.value)}>
-        <option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="full">Full screen</option></select></div>
+       <div><label>Height</label><CustomSelect className="input" value={st.height||'medium'} onChange={e=>patchSetting(i,'height',e.target.value)}>
+        <option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="full">Full screen</option></CustomSelect></div>
        <div><label>Dark overlay % (0-90)</label>
         <input className="input" type="number" min={0} max={90} value={st.overlay||''} placeholder="0" onChange={e=>patchSetting(i,'overlay',e.target.value)}/></div>
        <div><label>Second button label (optional)</label>
@@ -138,16 +139,16 @@ export function SectionsBuilder({value,onChange,storeSlug}:{value:Section[];onCh
          placeholder="No spam — offers and new arrivals only."
          value={st.note||''} onChange={e=>patchSetting(i,'note',e.target.value)}/></div>
        <div><label htmlFor={`sb-${i}-nl-style`}>Newsletter style</label>
-        <select id={`sb-${i}-nl-style`} className="input" value={st.style||'card'}
+        <CustomSelect id={`sb-${i}-nl-style`} className="input" value={st.style||'card'}
          onChange={e=>patchSetting(i,'style',e.target.value)}>
          <option value="card">Card</option><option value="minimal">Minimal</option>
-         <option value="gradient">Gradient</option></select></div></>}
+         <option value="gradient">Gradient</option></CustomSelect></div></>}
       {s.type==='testimonials'&&<>
        <div><label htmlFor={`sb-${i}-tm-layout`}>Reviews layout</label>
-        <select id={`sb-${i}-tm-layout`} className="input" value={st.layout||'grid'}
+        <CustomSelect id={`sb-${i}-tm-layout`} className="input" value={st.layout||'grid'}
          onChange={e=>patchSetting(i,'layout',e.target.value)}>
          <option value="grid">Grid</option><option value="carousel">Carousel</option>
-         <option value="list">List</option></select></div>
+         <option value="list">List</option></CustomSelect></div>
        <div><label htmlFor={`sb-${i}-tm-limit`}>Reviews to show (1-24)</label>
         <input id={`sb-${i}-tm-limit`} className="input" type="number" min={1} max={24}
          value={st.limit||''} placeholder="12" onChange={e=>patchSetting(i,'limit',e.target.value)}/></div>
@@ -158,8 +159,8 @@ export function SectionsBuilder({value,onChange,storeSlug}:{value:Section[];onCh
        <input id={`sb-${i}-cd-expired`} className="input" maxLength={160} placeholder="Offer ended"
         value={st.expiredText||''} onChange={e=>patchSetting(i,'expiredText',e.target.value)}/></div>}
       <div><label>Text alignment</label>
-       <select className="input" value={st.align||'left'} onChange={e=>patchSetting(i,'align',e.target.value)}>
-        <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></div>
+       <CustomSelect className="input" value={st.align||'left'} onChange={e=>patchSetting(i,'align',e.target.value)}>
+        <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></CustomSelect></div>
       <div><label>Background color (blank = theme)</label>
        <div className="row"><input type="color" value={/^#[0-9a-fA-F]{6}$/.test(st.bg||'')?st.bg:'#ffffff'}
          onChange={e=>patchSetting(i,'bg',e.target.value)} style={{width:52,height:44,border:0,background:'none'}}/>

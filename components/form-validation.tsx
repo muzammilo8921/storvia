@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import {useCallback, useRef, useState} from 'react';
 import type {ZodTypeAny, z} from 'zod';
 import {validate, validateField, type FieldErrors} from '@/lib/validation';
@@ -177,7 +178,7 @@ export function useValidatedForm<T extends ZodTypeAny>(
         finally { submittingRef.current = false; setSubmitting(false); }
       }, [validateAll]);
 
-  /** Spread onto an <input>/<select>/<textarea>: value, handlers, ARIA. */
+  /** Spread onto an <input>/<CustomSelect>/<textarea>: value, handlers, ARIA. */
   const inputProps = useCallback((field: string,
       opts?: {describedBy?: string}) => {
     const describedBy = [opts?.describedBy,

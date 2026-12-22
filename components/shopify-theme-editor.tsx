@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 /**
  * Shopify-like theme editor (fullscreen takeover of the dashboard theme page).
  * Left rail: Header group, Template sections (drag / up-down / eye / duplicate /
@@ -737,29 +738,29 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     <F label="Collection" hint={collections.length
       ?'Products from this collection show in the section.'
       :'You have no collections yet — create one from the dashboard, then bind it here.'}>
-     <select className={styles.input} value={s.collectionSlug||''}
+     <CustomSelect className={styles.input} value={s.collectionSlug||''}
       onChange={e=>patchSection(s.id,{collectionSlug:e.target.value})}>
       <option value="">No collection (show featured / newest)</option>
       {collections.map(c=><option key={c.id} value={c.slug}>{c.title} ({c.count??0} products)</option>)}
-     </select></F>
+     </CustomSelect></F>
     <div className={styles.grid2}>
      <F label="Products to show"><input className={styles.input} type="number" min={2} max={24}
       value={st.productsToShow||st.limit||'8'}
       onChange={e=>patchSetting(s.id,'productsToShow',e.target.value)}/></F>
-     <F label="Columns"><select className={styles.input} value={st.columns||'4'}
+     <F label="Columns"><CustomSelect className={styles.input} value={st.columns||'4'}
       onChange={e=>patchSetting(s.id,'columns',e.target.value,false)}>
-      {[2,3,4,5].map(n=><option key={n} value={n}>{n}</option>)}</select></F>
+      {[2,3,4,5].map(n=><option key={n} value={n}>{n}</option>)}</CustomSelect></F>
     </div>
     <SegField label="Layout" value={st.layout||'grid'}
      options={[['grid','Grid'],['carousel','Carousel']]}
      onChange={v=>patchSetting(s.id,'layout',v,false)}/>
-    <F label="Sort by"><select className={styles.input} value={st.sort||'newest'}
+    <F label="Sort by"><CustomSelect className={styles.input} value={st.sort||'newest'}
      onChange={e=>patchSetting(s.id,'sort',e.target.value,false)}>
      <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
      <option value="price-asc">Price: low to high</option>
      <option value="price-desc">Price: high to low</option>
      <option value="title">Title A–Z</option><option value="featured-first">Featured first</option>
-    </select></F>
+    </CustomSelect></F>
     <CheckField label="Show “View all” button" checked={st.showViewAll!=='false'}
      onChange={v=>patchSetting(s.id,'showViewAll',String(v),false)}/>
     <CheckField label="Hide sold-out products" checked={st.hideSoldOut==='true'}
@@ -902,10 +903,10 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      {theme.published?'Published':'Not published yet'}</span>
    </div>
    <span className={styles.spacer}/>
-   <select className={styles.templateSelect} aria-label="Template" value="home"
+   <CustomSelect className={styles.templateSelect} aria-label="Template" value="home"
     onChange={()=>{}} title="Sections edit your store home page">
     <option value="home">Home page</option>
-   </select>
+   </CustomSelect>
    <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
     onClick={()=>{setImportErr('');setThemesOpen(true);}}
     title="Theme library: drafts, import, export, publish">

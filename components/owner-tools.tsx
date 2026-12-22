@@ -1,0 +1,110 @@
+'use client';
+import Link from 'next/link';
+import {useRouter} from 'next/navigation';
+import {useEffect,useRef,useState} from 'react';
+
+type Result={kind:string;label:string;sub:string;href:string};
+type Note={label:string;href:string;tone:string};
+const PAGES:Result[]=[
+ ['Overview','/owner'],['Analytics','/owner/analytics'],['Revenue','/owner/revenue'],
+ ['Users','/owner/users'],['Stores','/owner/stores'],['All orders','/owner/orders'],
+ ['All products','/owner/products'],['Plans','/owner/plans'],['Apps catalogue','/owner/apps'],
+ ['Themes catalogue','/owner/themes'],['Announcements','/owner/announcements'],
+ ['Blog','/owner/blog'],['Newsletter','/owner/subscribers'],['Campaigns','/owner/campaigns'],['Support','/owner/support'],
+ ['Activity','/owner/activity'],['Settings','/owner/settings'],
+].map(([label,href])=>({kind:'Page',label,sub:'Owner panel',href}));
+
+// Platform-owner topbar: Cmd-K search everywhere + notifications bell.
+export function OwnerTools(){
+ const router=useRouter();
+ const [open,setOpen]=useState(false);const [q,setQ]=useState('');
+ const [results,setResults]=useState<Result[]>(PAGES);const [hi,setHi]=useState(0);
+ const [notes,setNotes]=useState<Note[]>([]);const [notesOpen,setNotesOpen]=useState(false);
+ const inputRef=useRef<HTMLInputElement>(null);
+ useEffect(()=>{
+  const onKey=(e:KeyboardEvent)=>{
+   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setOpen(o=>!o);}
+   if(e.key==='Escape'){setOpen(false);setNotesOpen(false);}
+  };
+  window.addEventListener('keydown',onKey);return ()=>window.removeEventListener('keydown',onKey);
+ },[]);
+ useEffect(()=>{if(open)setTimeout(()=>inputRef.current?.focus(),30);},[open]);
+ useEffect(()=>{
+  fetch('/api/owner/notifications').then(r=>r.ok?r.json():null).then(d=>{if(d)setNotes(d.items||[])}).catch(()=>{});
+ },[]);
+ useEffect(()=>{
+  const query=q.trim();
+  if(query.length<2){setResults(PAGES.filter(p=>p.label.toLowerCase().includes(query.toLowerCase())));setHi(0);return;}
+  const t=setTimeout(()=>{
+   fetch(`/api/owner/search?q=${encodeURIComponent(query)}`).then(r=>r.ok?r.json():null)
+    .then(d=>{const pages=PAGES.filter(p=>p.label.toLowerCase().includes(query.toLowerCase()));
+     setResults([...pages,...(d?.results||[])]);setHi(0);}).catch(()=>{});
+  },220);
+  return ()=>clearTimeout(t);
+ },[q]);
+ const go=(r?:Result)=>{if(!r)return;setOpen(false);setQ('');router.push(r.href);};
+ return <div className="owner-tools">
+  <style>{`
+   .owner-tools{display:flex;justify-content:flex-end;gap:10px;margin-bottom:16px;position:relative;z-index:30}
+   .ot-btn{display:inline-flex;align-items:center;gap:9px;min-height:44px;padding:9px 16px;border-radius:999px;cursor:pointer;
+    font:inherit;font-size:14px;font-weight:600;color:#33431f;background:rgba(255,255,255,.85);
+    border:1px solid rgba(190,242,100,.95);box-shadow:inset 0 1px 0 #fff,0 8px 20px rgba(101,163,13,.10);transition:transform .16s,background .16s}
+   .ot-btn:hover{background:#fff;transform:translateY(-1px)}
+   .ot-btn kbd{font:inherit;font-size:11px;background:#f7fee7;border:1px solid rgba(190,242,100,.95);border-bottom-width:2px;border-radius:6px;padding:1px 6px;color:#3f6212}
+   .ot-bell{position:relative;padding:9px 13px}
+   .ot-count{position:absolute;top:-5px;right:-5px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;
+    background:#dc2626;color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;border:2px solid #fff}
+   .ot-panel{position:absolute;top:54px;right:0;width:min(360px,calc(100vw - 32px));padding:8px;border-radius:20px;
+    background:rgba(255,255,255,.97);backdrop-filter:blur(20px);border:1px solid rgba(190,242,100,.95);
+    box-shadow:0 28px 60px rgba(60,90,10,.24);animation:svMenuIn .18s cubic-bezier(.22,1,.36,1) both}
+   .ot-note{display:flex;align-items:center;gap:10px;padding:12px;border-radius:13px;font-size:14px;font-weight:600;color:#26351a}
+   .ot-note:hover{background:#f7fee7}
+   .ot-dot{width:9px;height:9px;border-radius:50%;flex:none}
+   .ot-empty{padding:16px;color:#7d8f66;font-size:14px;text-align:center}
+   .ot-overlay{position:fixed;inset:0;z-index:9998;background:rgba(28,42,18,.34);backdrop-filter:blur(6px);
+    display:grid;justify-items:center;align-items:start;padding:9vh 16px 16px}
+   .ot-cmd{width:min(620px,100%);border-radius:24px;overflow:hidden;background:rgba(255,255,255,.97);
+    border:1px solid rgba(190,242,100,.95);box-shadow:0 36px 90px rgba(40,60,5,.35);animation:svMenuIn .2s cubic-bezier(.22,1,.36,1) both}
+   .ot-cmd input{width:100%;border:0;outline:none;padding:19px 22px;font:inherit;font-size:17px;color:#1c2a12;background:transparent}
+   .ot-list{max-height:52vh;overflow-y:auto;padding:8px;border-top:1px solid rgba(190,242,100,.7)}
+   .ot-item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;background:transparent;cursor:pointer;
+    padding:11px 13px;border-radius:14px;font:inherit;color:#26351a}
+   .ot-item.hi{background:linear-gradient(90deg,#ecfccb,#f7fee7)}
+   .ot-kind{flex:none;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#3f6212;
+    background:#ecfccb;border:1px solid #bef264;border-radius:999px;padding:3px 9px}
+   .ot-item b{display:block;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+   .ot-item span.sub{display:block;font-size:12.5px;color:#7d8f66;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  `}</style>
+  <button type="button" className="ot-btn" onClick={()=>setOpen(true)} aria-label="Search everywhere">
+   Search <kbd>Ctrl K</kbd>
+  </button>
+  <button type="button" className="ot-btn ot-bell" onClick={()=>setNotesOpen(o=>!o)} aria-label={`Notifications${notes.length?`, ${notes.length}`:''}`} aria-expanded={notesOpen}>
+   <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"/><path d="M10 20a2.2 2.2 0 0 0 4 0" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
+   {notes.length>0&&<span className="ot-count">{notes.length}</span>}
+  </button>
+  {notesOpen&&<div className="ot-panel" role="menu">
+   {notes.length===0?<div className="ot-empty">All clear ✓</div>
+    :notes.map((n,i)=><Link key={i} href={n.href} className="ot-note" onClick={()=>setNotesOpen(false)}>
+      <span className="ot-dot" style={{background:n.tone==='alert'?'#dc2626':n.tone==='warn'?'#d97706':'#65a30d'}}/>{n.label}</Link>)}
+  </div>}
+  {open&&<div className="ot-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setOpen(false)}}>
+   <div className="ot-cmd" role="dialog" aria-label="Search everywhere">
+    <input ref={inputRef} value={q} onChange={e=>setQ(e.target.value)} placeholder="Search stores, users, orders, products…"
+     aria-label="Search everywhere"
+     onKeyDown={e=>{
+      if(e.key==='ArrowDown'){e.preventDefault();setHi(h=>Math.min(results.length-1,h+1));}
+      else if(e.key==='ArrowUp'){e.preventDefault();setHi(h=>Math.max(0,h-1));}
+      else if(e.key==='Enter'){e.preventDefault();go(results[hi]);}
+     }}/>
+    <div className="ot-list">
+     {results.length===0?<div className="ot-empty">No results</div>
+      :results.map((r,i)=><button type="button" key={`${r.href}-${r.label}-${i}`} className={`ot-item${i===hi?' hi':''}`}
+        onMouseEnter={()=>setHi(i)} onClick={()=>go(r)}>
+        <span className="ot-kind">{r.kind}</span>
+        <span style={{minWidth:0}}><b>{r.label}</b><span className="sub">{r.sub}</span></span>
+       </button>)}
+    </div>
+   </div>
+  </div>}
+ </div>;
+}

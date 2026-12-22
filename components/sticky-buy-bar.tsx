@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
@@ -102,12 +103,12 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
     </span>
     {msg&&<span role="status" style={{display:'block',fontSize:13}}>{msg} <Link href={`/s/${slug}/cart`} style={{fontWeight:700}}>View cart</Link></span>}
    </div>
-   {realVariants&&<select className="input" aria-label="Variant" value={variantId}
+   {realVariants&&<CustomSelect className="input" aria-label="Variant" value={variantId}
      style={{width:'auto',maxWidth:180}}
      onChange={e=>{setVariantId(e.target.value);setQty(1);setMsg('')}}>
     {variants.map((v:any)=><option key={v.id} value={v.id} disabled={v.stock<=0}>
      {v.title} — {fmt(v.price)}{v.stock<=0?' (Sold out)':''}</option>)}
-   </select>}
+   </CustomSelect>}
    <div className="row" style={{gap:6,alignItems:'center'}}>
     <button type="button" className="btn secondary small" aria-label="Decrease quantity"
      disabled={stock<=0||qty<=1} onClick={()=>setQty(Math.max(1,qty-1))}>−</button>

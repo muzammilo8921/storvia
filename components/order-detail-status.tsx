@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 // Order detail status (agent 35): timeline + guided status updates.
 // Replaces the silent-failure select on the order detail page: errors from
 // the PATCH endpoint are surfaced, buttons disable while saving, cancelling
@@ -96,10 +97,10 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
 
       <label style={{ fontSize: 13, fontWeight: 600 }}>Set status manually</label>
       <div className="row" style={{ marginTop: 6 }}>
-        <select className="input" style={{ width: 200 }} value={pick} disabled={busy}
+        <CustomSelect className="input" style={{ width: 200 }} value={pick} disabled={busy}
           onChange={(e) => setPick(e.target.value)} aria-label="Order status">
           {ORDER_STATUSES.map((s) => <option key={s} value={s}>{ORDER_STATUS_META[s].label}</option>)}
-        </select>
+        </CustomSelect>
         <button type="button" className="btn small secondary" disabled={busy || pick === current} onClick={() => update(pick)}>
           {busy ? 'Saving…' : 'Update'}
         </button>

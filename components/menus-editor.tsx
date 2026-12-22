@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import {useEffect,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
@@ -79,21 +80,21 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
   }catch{const m='Could not reach the server — your edits are still here, try saving again.';setErr(m);toast.error(m);}
   finally{setBusy(false);}}
  const targetPicker=(it:Item,on:(p:Partial<Item>)=>void)=>{
-  if(it.type==='collection')return <select className="input" style={{flex:2}} value={it.target} onChange={e=>on({target:e.target.value})}>
-   <option value="">Pick a collection…</option>{targets.collections.map(c=><option key={c.slug} value={c.slug}>{c.title}</option>)}</select>;
-  if(it.type==='product')return <select className="input" style={{flex:2}} value={it.target} onChange={e=>on({target:e.target.value})}>
-   <option value="">Pick a product…</option>{targets.products.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select>;
-  if(it.type==='page')return <select className="input" style={{flex:2}} value={it.target} onChange={e=>on({target:e.target.value})}>
-   <option value="">Pick a page…</option>{targets.pages.map(p=><option key={p.slug} value={p.slug}>{p.title}</option>)}</select>;
+  if(it.type==='collection')return <CustomSelect className="input" style={{flex:2}} value={it.target} onChange={e=>on({target:e.target.value})}>
+   <option value="">Pick a collection…</option>{targets.collections.map(c=><option key={c.slug} value={c.slug}>{c.title}</option>)}</CustomSelect>;
+  if(it.type==='product')return <CustomSelect className="input" style={{flex:2}} value={it.target} onChange={e=>on({target:e.target.value})}>
+   <option value="">Pick a product…</option>{targets.products.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</CustomSelect>;
+  if(it.type==='page')return <CustomSelect className="input" style={{flex:2}} value={it.target} onChange={e=>on({target:e.target.value})}>
+   <option value="">Pick a page…</option>{targets.pages.map(p=><option key={p.slug} value={p.slug}>{p.title}</option>)}</CustomSelect>;
   if(it.type==='custom')return <input className="input" style={{flex:2}} placeholder="/shop or https://…" value={it.href} onChange={e=>on({href:e.target.value})}/>;
   return <span className="muted" style={{flex:2,alignSelf:'center'}}>Links to {TYPES.find(t=>t[0]===it.type)?.[1]}</span>;};
  const itemRow=(it:Item,on:(p:Partial<Item>)=>void,ctl:React.ReactNode,child=false)=>
   <div key={it.id} style={{border:'1px solid #eceaf4',borderRadius:12,padding:10,marginBottom:8,marginLeft:child?28:0,opacity:it.visible?1:.55}}>
    <div className="row" style={{flexWrap:'wrap'}}>
     <input className="input" style={{flex:1,minWidth:130}} placeholder="Label" value={it.label} onChange={e=>on({label:e.target.value})}/>
-    <select className="input" style={{flex:1,minWidth:150}} value={it.type}
+    <CustomSelect className="input" style={{flex:1,minWidth:150}} value={it.type}
      onChange={e=>on({type:e.target.value,target:'',label:it.label==='New link'?(TYPES.find(t=>t[0]===e.target.value)?.[1].split(' (')[0]||it.label):it.label})}>
-     {TYPES.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>
+     {TYPES.map(([v,l])=><option key={v} value={v}>{l}</option>)}</CustomSelect>
     {targetPicker(it,on)}
    </div>
    <div className="row" style={{marginTop:8,flexWrap:'wrap'}}>
@@ -113,8 +114,8 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
   <div className="card">
    {msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}
    <label>Menu</label>
-   <div className="row"><select className="input" style={{flex:1}} value={menu.id} onChange={e=>setSel(e.target.value)}>
-    {menus.map(m=><option key={m.id} value={m.id}>{m.title} ({m.location})</option>)}</select>
+   <div className="row"><CustomSelect className="input" style={{flex:1}} value={menu.id} onChange={e=>setSel(e.target.value)}>
+    {menus.map(m=><option key={m.id} value={m.id}>{m.title} ({m.location})</option>)}</CustomSelect>
     <button type="button" className="btn secondary small" onClick={addMenu}>+ Menu</button>
     <button type="button" className="btn secondary small" onClick={duplicate}>Duplicate</button>
     {menus.length>1&&<button type="button" className="btn danger small" onClick={removeMenu}>Delete</button>}</div>
@@ -122,9 +123,9 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
     <div><label>Title</label><input className="input" value={menu.title}
      onChange={e=>upd({...menu,title:e.target.value,handle:menu.location==='custom'?slugify(e.target.value):menu.handle})}/></div>
     <div><label>Handle</label><input className="input" value={menu.handle} onChange={e=>upd({...menu,handle:slugify(e.target.value)})}/></div>
-    <div><label>Show in</label><select className="input" value={menu.location} onChange={e=>upd({...menu,location:e.target.value})}>
+    <div><label>Show in</label><CustomSelect className="input" value={menu.location} onChange={e=>upd({...menu,location:e.target.value})}>
      <option value="header">Header navigation</option><option value="footer">Footer</option>
-     <option value="mobile">Mobile menu</option><option value="custom">Not placed (custom)</option></select></div>
+     <option value="mobile">Mobile menu</option><option value="custom">Not placed (custom)</option></CustomSelect></div>
    </div>
    <p className="muted">One menu per location. Items with sub-items become a dropdown in the header and a column in the footer.</p>
    <h4>Items</h4>

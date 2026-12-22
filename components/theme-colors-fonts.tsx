@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 // Colors & fonts panel for the theme editor (agent 47): validated hex pickers,
 // one-click palettes, WCAG contrast warnings, body+heading fonts (Google Fonts
 // actually loaded), sizes and heading weight. Controlled: parent owns `theme`.
@@ -32,23 +33,23 @@ export function ThemeColorsFonts({theme,set}:{theme:any;set:(k:string,v:any)=>vo
   <h3 style={{marginBottom:4}}>Fonts</h3>
   <div className="form-grid">
    <div><label>Body font</label>
-    <select className="input" value={theme.font} onChange={e=>set('font',e.target.value)}>
+    <CustomSelect className="input" value={theme.font} onChange={e=>set('font',e.target.value)}>
      {!isKnownFont(theme.font)&&<option value={theme.font}>{theme.font} (custom)</option>}{FONT_OPTIONS.map(f=><option key={f.value} value={f.value}>{f.label} ({f.kind})</option>)}
-    </select>
+    </CustomSelect>
     <p style={{fontFamily:theme.font,margin:'8px 0 0'}}>The quick brown fox — Rs 1,299</p></div>
    <div><label>Heading font</label>
-    <select className="input" value={theme.headingFont||theme.font} onChange={e=>set('headingFont',e.target.value)}>
+    <CustomSelect className="input" value={theme.headingFont||theme.font} onChange={e=>set('headingFont',e.target.value)}>
      {!isKnownFont(theme.headingFont||theme.font)&&<option value={theme.headingFont||theme.font}>{theme.headingFont||theme.font} (custom)</option>}{FONT_OPTIONS.map(f=><option key={f.value} value={f.value}>{f.label} ({f.kind})</option>)}
-    </select>
+    </CustomSelect>
     <p style={{fontFamily:theme.headingFont||theme.font,fontWeight:theme.headingWeight||800,fontSize:22,margin:'8px 0 0'}}>New Collection</p></div>
    <div><label>Body text size: {theme.bodySize??16}px</label>
     <input type="range" min={12} max={20} value={theme.bodySize??16} onChange={e=>set('bodySize',Number(e.target.value))} style={{width:'100%'}}/></div>
    <div><label>Heading size: {theme.headingSize??34}px</label>
     <input type="range" min={20} max={64} value={theme.headingSize??34} onChange={e=>set('headingSize',Number(e.target.value))} style={{width:'100%'}}/></div>
    <div><label>Heading weight</label>
-    <select className="input" value={theme.headingWeight??800} onChange={e=>set('headingWeight',Number(e.target.value))}>
+    <CustomSelect className="input" value={theme.headingWeight??800} onChange={e=>set('headingWeight',Number(e.target.value))}>
      {[400,600,700,800,900].map(w=><option key={w} value={w}>{w}</option>)}
-    </select></div>
+    </CustomSelect></div>
   </div>
  </div>;
 }

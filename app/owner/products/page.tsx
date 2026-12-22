@@ -1,3 +1,4 @@
+import CustomSelect from '../../../components/custom-select';
 import Link from 'next/link';
 import {redirect} from 'next/navigation';
 import {prisma} from '@/lib/prisma';import {money} from '@/lib/utils';
@@ -36,7 +37,7 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
   if(status==='active'&&stock<=LOW_STOCK)return <span style={{color:'#d97706',fontWeight:700}}>{stock} · low</span>;
   return <span>{stock}</span>;};
  if(page>pages)redirect(`/owner/products${qs({page:String(pages)})}`);
- return <div><h1>Products overview</h1>
+ return <div><h1>All products</h1>
   <p className="muted">Every product listed on every Storvia store — moderate any listing from here. <a href={`/api/owner/products${qs({format:'csv'})}`} className="op-link" download>Export filtered CSV</a></p>
   <div className="kpis">
    <div className="card kpi"><span className="muted">Total products</span><b>{stats.total}</b><span className="muted">{stats.active} active · {stats.draft} draft{stats.archived?` · ${stats.archived} archived`:''}</span></div>
@@ -48,10 +49,10 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
   </div>
   <form method="get" className="card" style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'end',marginTop:18}}>
    <div style={{flex:'1 1 220px'}}><label htmlFor="op-q">Search</label><input id="op-q" className="input" name="q" defaultValue={f.q} placeholder="Title, SKU, store, owner email"/></div>
-   <div><label htmlFor="op-status">Status</label><select id="op-status" className="input" name="status" defaultValue={f.status}><option value="">All statuses</option><option value="active">active</option><option value="draft">draft</option><option value="archived">archived</option></select></div>
-   <div><label htmlFor="op-store">Store</label><select id="op-store" className="input" name="store" defaultValue={f.store}><option value="">All stores</option>{stores.map(s=><option key={s.slug} value={s.slug}>{s.name}</option>)}</select></div>
-   <div><label htmlFor="op-stock">Stock</label><select id="op-stock" className="input" name="stock" defaultValue={f.stock}><option value="">Any stock</option><option value="out">Out of stock</option><option value="low">Low (1–{LOW_STOCK})</option><option value="in">In stock</option><option value="featured">Featured</option></select></div>
-   <div><label htmlFor="op-sort">Sort</label><select id="op-sort" className="input" name="sort" defaultValue={f.sort}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="price-high">Price high → low</option><option value="price-low">Price low → high</option><option value="stock-low">Stock low → high</option><option value="title">Title A–Z</option></select></div>
+   <div><label htmlFor="op-status">Status</label><CustomSelect id="op-status" className="input" name="status" defaultValue={f.status}><option value="">All statuses</option><option value="active">active</option><option value="draft">draft</option><option value="archived">archived</option></CustomSelect></div>
+   <div><label htmlFor="op-store">Store</label><CustomSelect id="op-store" className="input" name="store" defaultValue={f.store}><option value="">All stores</option>{stores.map(s=><option key={s.slug} value={s.slug}>{s.name}</option>)}</CustomSelect></div>
+   <div><label htmlFor="op-stock">Stock</label><CustomSelect id="op-stock" className="input" name="stock" defaultValue={f.stock}><option value="">Any stock</option><option value="out">Out of stock</option><option value="low">Low (1–{LOW_STOCK})</option><option value="in">In stock</option><option value="featured">Featured</option></CustomSelect></div>
+   <div><label htmlFor="op-sort">Sort</label><CustomSelect id="op-sort" className="input" name="sort" defaultValue={f.sort}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="price-high">Price high → low</option><option value="price-low">Price low → high</option><option value="stock-low">Stock low → high</option><option value="title">Title A–Z</option></CustomSelect></div>
    <button className="btn" type="submit">Filter</button>
    {filtered?<Link href="/owner/products" className="btn secondary">Clear</Link>:null}
   </form>

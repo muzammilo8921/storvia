@@ -1,3 +1,4 @@
+import CustomSelect from '../../../components/custom-select';
 import Link from 'next/link';
 import {prisma} from '@/lib/prisma';import {money} from '@/lib/utils';
 import {OwnerOrderStatus,ORDER_STATUSES} from '@/components/owner-orders';
@@ -49,7 +50,7 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
   const base:Record<string,string>={status,store:storeSlug,q,days:days?String(days):'',...over};
   Object.entries(base).forEach(([k,v])=>{if(v)p.set(k,v)});const s=p.toString();return s?`?${s}`:''};
  const csv=`/api/owner/orders${qs({format:'csv'})}`;
- return <div><h1>Orders overview</h1>
+ return <div><h1>All orders</h1>
   <p className="muted">Every order placed on every Storvia store. <a href={csv} style={{color:'#6d28d9',fontWeight:700}}>Export filtered CSV</a></p>
   <div className="kpis">
    <div className="card kpi"><span className="muted">Platform GMV (excl. cancelled)</span><b>{money(gmv)}</b></div>
@@ -61,9 +62,9 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
   </div>
   <form method="get" className="card" style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'end',marginTop:18}}>
    <div style={{flex:'1 1 220px'}}><label>Search</label><input className="input" name="q" defaultValue={q} placeholder="Order no, customer, email, phone, city"/></div>
-   <div><label>Status</label><select className="input" name="status" defaultValue={status}><option value="">All statuses</option>{ORDER_STATUSES.map(s=><option key={s} value={s}>{s}</option>)}</select></div>
-   <div><label>Store</label><select className="input" name="store" defaultValue={storeSlug}><option value="">All stores</option>{stores.map(s=><option key={s.slug} value={s.slug}>{s.name}</option>)}</select></div>
-   <div><label>Range</label><select className="input" name="days" defaultValue={days?String(days):''}><option value="">All time</option><option value="1">Last 24h</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select></div>
+   <div><label>Status</label><CustomSelect className="input" name="status" defaultValue={status}><option value="">All statuses</option>{ORDER_STATUSES.map(s=><option key={s} value={s}>{s}</option>)}</CustomSelect></div>
+   <div><label>Store</label><CustomSelect className="input" name="store" defaultValue={storeSlug}><option value="">All stores</option>{stores.map(s=><option key={s.slug} value={s.slug}>{s.name}</option>)}</CustomSelect></div>
+   <div><label>Range</label><CustomSelect className="input" name="days" defaultValue={days?String(days):''}><option value="">All time</option><option value="1">Last 24h</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></CustomSelect></div>
    <button className="btn" type="submit">Filter</button>
    {(status||storeSlug||q||days)?<Link href="/owner/orders" className="btn secondary">Clear</Link>:null}
   </form>

@@ -1,3 +1,4 @@
+import CustomSelect from '../../../components/custom-select';
 import Link from 'next/link';
 import {prisma} from '@/lib/prisma';
 import {requireOwner} from '@/lib/auth';
@@ -46,9 +47,9 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   </div>
   <form method="get" className="card" style={{marginTop:18,display:'flex',gap:10,flexWrap:'wrap',alignItems:'end'}}>
    <div style={{flex:'1 1 220px'}}><label>Search name, email or store</label><input className="input" name="q" defaultValue={q} placeholder="e.g. ahmed@example.com"/></div>
-   <div><label>Role</label><select className="input" name="role" defaultValue={role}><option value="">All roles</option><option value="OWNER">Owner</option><option value="USER">User</option></select></div>
-   <div><label>Status</label><select className="input" name="status" defaultValue={status}><option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option></select></div>
-   <div><label>Email verified</label><select className="input" name="verified" defaultValue={verified}><option value="">All</option><option value="yes">Verified</option><option value="no">Unverified</option></select></div>
+   <div><label>Role</label><CustomSelect className="input" name="role" defaultValue={role}><option value="">All roles</option><option value="OWNER">Owner</option><option value="USER">User</option></CustomSelect></div>
+   <div><label>Status</label><CustomSelect className="input" name="status" defaultValue={status}><option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option></CustomSelect></div>
+   <div><label>Email verified</label><CustomSelect className="input" name="verified" defaultValue={verified}><option value="">All</option><option value="yes">Verified</option><option value="no">Unverified</option></CustomSelect></div>
    <button className="btn" type="submit">Filter</button>
    {(q||role||status||verified)&&<Link className="btn secondary" href="/owner/users">Clear</Link>}
    <a className="btn secondary" download aria-label="Export filtered users as CSV"

@@ -1,3 +1,4 @@
+import CustomSelect from '../../../../components/custom-select';
 import Link from 'next/link';import {notFound} from 'next/navigation';
 import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';
 import {ProductCard} from '@/components/product-card';
@@ -34,12 +35,12 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
  return <div><h1 style={{letterSpacing:-1}}>Search{q.trim()?<> for “{q.trim()}”</>:null}</h1>
   <form className="card" style={{marginBottom:24}} action={`/s/${storeSlug}/search`}><div className="row">
    <input className="input" type="search" name="q" placeholder="Search products, SKU, collections…" defaultValue={q} autoFocus maxLength={100} enterKeyHint="search" autoComplete="off" aria-label="Search this store" style={{flex:2,minWidth:200}}/>
-   <select className="input" name="collection" defaultValue={collection} aria-label="Filter by collection" style={{flex:1,minWidth:160}}>
-    <option value="">All collections</option>{collections.map(c=><option key={c.id} value={c.slug}>{c.title}</option>)}</select>
-   <select className="input" name="sort" defaultValue={sort} aria-label="Sort results" style={{flex:1,minWidth:160}}>
+   <CustomSelect className="input" name="collection" defaultValue={collection} aria-label="Filter by collection" style={{flex:1,minWidth:160}}>
+    <option value="">All collections</option>{collections.map(c=><option key={c.id} value={c.slug}>{c.title}</option>)}</CustomSelect>
+   <CustomSelect className="input" name="sort" defaultValue={sort} aria-label="Sort results" style={{flex:1,minWidth:160}}>
     <option value="relevance">Best match</option><option value="new">Newest</option>
     <option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option>
-    <option value="title">Title A-Z</option></select>
+    <option value="title">Title A-Z</option></CustomSelect>
    <button className="btn" style={{background:t.accent}}>Search</button>
   </div></form>
   {!q.trim()?<EmptyState kind="search" headingLevel={2} title="What are you looking for?"

@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import {useEffect,useState} from 'react';
 import {EmptyState} from './empty-state';
 import Link from 'next/link';
@@ -64,7 +65,7 @@ export function ReviewForm({slug,productId}:{slug:string;productId:string}){
   <div className="form-grid">
    <div><label>Name</label><input className="input" required value={form.authorName} onChange={e=>setForm({...form,authorName:e.target.value})}/></div>
    <div><label>Email</label><input className="input" type="email" value={form.authorEmail} onChange={e=>setForm({...form,authorEmail:e.target.value})}/></div>
-   <div><label>Rating</label><select className="input" value={form.rating} onChange={e=>setForm({...form,rating:Number(e.target.value)})}>{[5,4,3,2,1].map(n=><option key={n} value={n}>{n} stars</option>)}</select></div>
+   <div><label>Rating</label><CustomSelect className="input" value={form.rating} onChange={e=>setForm({...form,rating:Number(e.target.value)})}>{[5,4,3,2,1].map(n=><option key={n} value={n}>{n} stars</option>)}</CustomSelect></div>
    <div><label>Title</label><input className="input" value={form.title} onChange={e=>setForm({...form,title:e.target.value})}/></div>
   </div>
   <label>Review</label><textarea className="input" rows={4} required value={form.body} onChange={e=>setForm({...form,body:e.target.value})}/>

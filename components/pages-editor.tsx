@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import {useMemo,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {PAGE_BODY_MAX,PAGE_TEMPLATES,pageStats,renderPageBody,validatePage,type StorePage} from '@/lib/pages-editor';
@@ -133,10 +134,10 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    <span className="muted">{pages.length} page{pages.length===1?'':'s'} · {pages.filter(p=>p.published).length} live</span>
    <div className="row" style={{gap:8,flexWrap:'wrap'}}>
     <input className="input" style={{width:200}} placeholder="Search pages…" value={query} onChange={e=>setQuery(e.target.value)}/>
-    <select className="input" style={{width:190}} value="" onChange={e=>{if(e.target.value)start(undefined,e.target.value)}} aria-label="New page from template">
+    <CustomSelect className="input" style={{width:190}} value="" onChange={e=>{if(e.target.value)start(undefined,e.target.value)}} aria-label="New page from template">
      <option value="">+ New page from template…</option>
      {PAGE_TEMPLATES.map(t=><option key={t.key} value={t.key}>{t.label}</option>)}
-    </select>
+    </CustomSelect>
    </div>
   </div>
   {msg&&<div className="success">{msg}</div>}

@@ -1,3 +1,4 @@
+import CustomSelect from '../../../../components/custom-select';
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { requireStore } from '@/lib/auth';
@@ -86,12 +87,12 @@ export default async function Page({ params, searchParams }: {
       <form method="get" action={base} className={styles.toolbar}>
         {p.status && <input type="hidden" name="status" value={p.status} />}
         <input className={`input ${styles.search}`} type="search" name="q" defaultValue={p.q} aria-label="Search orders" autoComplete="off" placeholder="Search order no, customer, email, phone, city…" />
-        <select className={`input ${styles.sort}`} name="sort" defaultValue={p.sort} aria-label="Sort orders">
+        <CustomSelect className={`input ${styles.sort}`} name="sort" defaultValue={p.sort} aria-label="Sort orders">
           <option value="newest">Newest first</option>
           <option value="oldest">Oldest first</option>
           <option value="total-desc">Total: high to low</option>
           <option value="total-asc">Total: low to high</option>
-        </select>
+        </CustomSelect>
         <button className="btn" type="submit">Search</button>
         {filtered && <Link className="btn secondary" href={base}>Clear</Link>}
       </form>

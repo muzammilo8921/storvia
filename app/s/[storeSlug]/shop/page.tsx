@@ -1,3 +1,4 @@
+import CustomSelect from '../../../../components/custom-select';
 
 import Link from 'next/link';import {notFound} from 'next/navigation';
 import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';import {ProductCard} from '@/components/product-card';import {hasApp} from '@/lib/apps';import {RecentlyViewed} from '@/components/recently-viewed';import {searchProducts,suggestQuery} from '@/lib/search';
@@ -43,11 +44,11 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
   <p className={styles.count} aria-live="polite"><b>{products.length}</b> {products.length===1?'product':'products'}{activeCol?<> in <b>{activeCol.title}</b></>:null}{q?<> matching &ldquo;<b>{q}</b>&rdquo;</>:null}</p></div>
   <form className={styles.bar} role="search">{sale&&<input type="hidden" name="sale" value="1"/>}{stockOnly&&<input type="hidden" name="stock" value="1"/>}<div className="row">
    <input className="input" type="search" name="q" aria-label="Search products" placeholder="Search products..." defaultValue={q} maxLength={100} enterKeyHint="search" autoComplete="off" style={{flex:2,minWidth:200}}/>
-   <select className="input" name="collection" aria-label="Collection" defaultValue={collection} style={{flex:1,minWidth:160}}>
-    <option value="">All collections</option>{shownCollections.map(c=><option key={c.id} value={c.slug}>{c.title} ({c._count.products})</option>)}</select>
-   <select className="input" name="sort" aria-label="Sort products" defaultValue={sort} style={{flex:1,minWidth:160}}>
+   <CustomSelect className="input" name="collection" aria-label="Collection" defaultValue={collection} style={{flex:1,minWidth:160}}>
+    <option value="">All collections</option>{shownCollections.map(c=><option key={c.id} value={c.slug}>{c.title} ({c._count.products})</option>)}</CustomSelect>
+   <CustomSelect className="input" name="sort" aria-label="Sort products" defaultValue={sort} style={{flex:1,minWidth:160}}>
     <option value="new">{q?'Best match':'Newest'}</option><option value="price-low">Price: low to high</option>
-    <option value="price-high">Price: high to low</option><option value="title">Title A-Z</option></select>
+    <option value="price-high">Price: high to low</option><option value="title">Title A-Z</option></CustomSelect>
    <button className="btn" style={{background:t.accent}}>Search</button>
   </div></form>
   {shownCollections.length>0&&<nav className={styles.pills} aria-label="Collections">

@@ -53,7 +53,7 @@ export async function POST(req: Request) {
     case 'toggle': result = await toggleOwnerTheme(key, body?.enabled === true); break;
     case 'setDefault': result = await setDefaultTheme(key); break;
     case 'reset': result = await resetOwnerTheme(key); break;
-    case 'assign': result = await assignThemeToStore(String(body?.storeId || ''), key); break;
+    case 'assign': result = await assignThemeToStore(String(body?.storeId || ''), key); break; // always refused: defaults only
     default: return NextResponse.json({error: `Unknown action: ${action}`}, {status: 400});
   }
   if (!result.ok) return NextResponse.json({error: result.error || 'Failed.'}, {status: 400});

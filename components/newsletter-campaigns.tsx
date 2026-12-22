@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { EmptyState } from '@/components/empty-state';
@@ -86,9 +87,9 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
         <label style={{ display: 'block', marginTop: 14 }}>Preheader (inbox preview text)</label>
         <input className="input" value={form.preheader} onChange={set('preheader')} placeholder="A quick look at what changed" />
         <label style={{ display: 'block', marginTop: 14 }}>Audience</label>
-        <select className="input" value={form.audience} onChange={set('audience')}>
+        <CustomSelect className="input" value={form.audience} onChange={set('audience')}>
           {audiences.map(a => <option key={a.id} value={a.id}>{a.label} — {counts[a.id] ?? 0} people</option>)}
-        </select>
+        </CustomSelect>
         <p className="muted" style={{ fontSize: 13 }}>{audiences.find(a => a.id === form.audience)?.hint}. This campaign will go to <b>{counts[form.audience] ?? 0}</b> recipient(s).</p>
         <label style={{ display: 'block', marginTop: 8 }}>Message</label>
         <textarea className="input" rows={9} value={form.body} onChange={set('body')}

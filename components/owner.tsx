@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import {useState} from 'react';import {useRouter} from 'next/navigation';
 import {useConfirm} from './modal-drawer';import {toast} from './toast';
 export function OwnerAction({action,id,label,confirmText,danger,extra}:{action:string;id?:string;label:string;confirmText?:string;danger?:boolean;extra?:any}){
@@ -22,10 +23,10 @@ export function OwnerAction({action,id,label,confirmText,danger,extra}:{action:s
 }
 export function PlanSelect({storeId,plan,plans}:{storeId:string;plan:string;plans:string[]}){
  const router=useRouter();
- return <select className="input" style={{width:140,padding:'7px 10px'}} value={plan} onChange={async e=>{
+ return <CustomSelect className="input" style={{width:140,padding:'7px 10px'}} value={plan} onChange={async e=>{
   await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'store.plan',id:storeId,plan:e.target.value})});
   router.refresh();
- }}>{[...new Set(['free',...plans])].map(p=><option key={p} value={p}>{p}</option>)}</select>
+ }}>{[...new Set(['free',...plans])].map(p=><option key={p} value={p}>{p}</option>)}</CustomSelect>
 }
 export function OwnerForm({action,fields,button,initial,extra}:{action:string;fields:{name:string;label:string;type?:string;placeholder?:string}[];button:string;initial?:Record<string,any>;extra?:Record<string,any>}){
  const router=useRouter();const [v,setV]=useState<any>(initial||{});const [msg,setMsg]=useState('');const [err,setErr]=useState('');

@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ORDER_STATUSES } from '@/lib/orders-list';
@@ -60,11 +61,11 @@ export default function OrderStatusSelect({ slug, id, status, number }: { slug: 
 
   return (
     <span>
-      <select aria-label={`Status for order${number ? ` ${number}` : ''}`} className="input" style={{ width: 140, padding: '8px 10px', textTransform: 'capitalize' }}
+      <CustomSelect aria-label={`Status for order${number ? ` ${number}` : ''}`} className="input" style={{ width: 140, padding: '8px 10px', textTransform: 'capitalize' }}
         value={v} disabled={busy} onChange={(e) => { void apply(e.target.value); }}>
         {ORDER_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
         {!(ORDER_STATUSES as readonly string[]).includes(v) && <option value={v}>{v}</option>}
-      </select>
+      </CustomSelect>
       {err && <span className="error" role="alert" style={{ display: 'block', marginTop: 6, padding: '6px 10px' }}>{err}</span>}
     </span>
   );

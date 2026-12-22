@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 // Dedicated collections CRUD (complete100 #033). Replaces generic Crud on the
 // collections page, which showed no product count/description, had no search,
 // no storefront link and no way to assign products. All writes hit the real DB
@@ -140,15 +141,15 @@ export function CollectionsCrud({ slug, items, products }: {
         <div><label htmlFor="col-search">Search title / slug / description</label>
           <input id="col-search" className="input" type="search" placeholder="Search collections…" value={filter.q}
             onChange={(e) => setFilter({ ...filter, q: e.target.value })} /></div>
-        <div><label htmlFor="col-show">Show</label><select id="col-show" className="input" value={filter.only}
+        <div><label htmlFor="col-show">Show</label><CustomSelect id="col-show" className="input" value={filter.only}
           onChange={(e) => setFilter({ ...filter, only: e.target.value })}>
           <option value="all">All collections</option><option value="with">With products</option>
-          <option value="empty">Empty only</option></select></div>
-        <div><label htmlFor="col-sort">Sort</label><select id="col-sort" className="input" value={filter.sort}
+          <option value="empty">Empty only</option></CustomSelect></div>
+        <div><label htmlFor="col-sort">Sort</label><CustomSelect id="col-sort" className="input" value={filter.sort}
           onChange={(e) => setFilter({ ...filter, sort: e.target.value })}>
           <option value="newest">Newest first</option><option value="title">Title A–Z</option>
           <option value="products-desc">Most products</option><option value="products-asc">Fewest products</option>
-        </select></div>
+        </CustomSelect></div>
       </div>
     </div>
 

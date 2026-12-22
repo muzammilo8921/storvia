@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -175,12 +176,12 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
       <div className="form-grid">
         <div><label>Title * <span className="muted">({v.title.length}/120)</span></label><input id="ann-title" className="input" maxLength={120} placeholder="New: Apps marketplace is live"
           value={v.title} onChange={e => set('title', e.target.value)} /></div>
-        <div><label>Level</label><select className="input" value={v.level} onChange={e => set('level', e.target.value)}>
+        <div><label>Level</label><CustomSelect className="input" value={v.level} onChange={e => set('level', e.target.value)}>
           <option value="info">Info</option><option value="success">Success / new</option>
-          <option value="warning">Warning</option><option value="critical">Critical (cannot be dismissed)</option></select></div>
-        <div><label>Audience</label><select className="input" value={v.audience} onChange={e => set('audience', e.target.value)}>
+          <option value="warning">Warning</option><option value="critical">Critical (cannot be dismissed)</option></CustomSelect></div>
+        <div><label>Audience</label><CustomSelect className="input" value={v.audience} onChange={e => set('audience', e.target.value)}>
           <option value="all">All signed-in users</option><option value="sellers">Store owners / staff only</option>
-          <option value="owner">Owner only (preview)</option></select></div>
+          <option value="owner">Owner only (preview)</option></CustomSelect></div>
         <div><label>Button link (optional, /path or https://…)</label><input className="input" placeholder="/dashboard"
           value={v.linkUrl} onChange={e => set('linkUrl', e.target.value)} /></div>
         <div><label>Button label</label><input className="input" maxLength={60} placeholder="Open"

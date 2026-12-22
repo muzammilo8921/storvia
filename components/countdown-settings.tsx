@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 // Agent 60 — merchant settings for the Announcement Countdown app, shown on
 // the dashboard Apps page while the app is installed. Saves via
 // POST /api/dashboard/[slug]/countdown (merges into Store.settings).
@@ -40,9 +41,9 @@ export function CountdownSettings({slug,initial}:{slug:string;initial:CountdownC
     <input className="input" maxLength={500} value={link} onChange={e=>setLink(e.target.value)}
      placeholder={`/s/${slug}/shop`}/></div>
    <div><label>Restart daily at midnight</label>
-    <select className="input" value={evergreen?'yes':'no'} onChange={e=>setEvergreen(e.target.value==='yes')}>
+    <CustomSelect className="input" value={evergreen?'yes':'no'} onChange={e=>setEvergreen(e.target.value==='yes')}>
      <option value="yes">Yes — always ticking</option>
-     <option value="no">No — stop at the end date</option></select></div>
+     <option value="no">No — stop at the end date</option></CustomSelect></div>
   </div>
   <div className="row" style={{marginTop:16,gap:16,alignItems:'center',flexWrap:'wrap'}}>
    <button className="btn small" disabled={busy} onClick={save}>{busy?'Saving…':'Save countdown'}</button>

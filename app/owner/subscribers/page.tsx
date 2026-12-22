@@ -1,3 +1,4 @@
+import CustomSelect from '../../../components/custom-select';
 import Link from 'next/link';
 import {prisma} from '@/lib/prisma';
 import {OwnerAction,OwnerForm} from '@/components/owner';
@@ -57,9 +58,9 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
    <div style={{flex:'1 1 220px'}}><label htmlFor="os-q">Search email</label>
     <input className="input" id="os-q" name="q" type="search" defaultValue={q} placeholder="e.g. ahmed@example.com"/></div>
    <div><label htmlFor="os-status">Status</label>
-    <select className="input" id="os-status" name="status" defaultValue={status}>
+    <CustomSelect className="input" id="os-status" name="status" defaultValue={status}>
      <option value="">All statuses</option><option value="subscribed">Subscribed</option><option value="unsubscribed">Unsubscribed</option>
-    </select></div>
+    </CustomSelect></div>
    <button className="btn" type="submit">Filter</button>
    {(q||status)&&<Link className="btn secondary" href="/owner/subscribers">Clear</Link>}
   </form>

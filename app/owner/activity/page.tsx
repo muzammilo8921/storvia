@@ -1,3 +1,4 @@
+import CustomSelect from '../../../components/custom-select';
 import Link from 'next/link';
 import {ACTIVITY_CATEGORIES, actionLabel, activityStats, categoryOf, parseActivityFilter, queryActivity} from '@/lib/activity';
 
@@ -29,14 +30,14 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
 
     <form method="get" className="card" style={{marginTop: 18, display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 12, alignItems: 'end'}}>
       <label>Search<input className="input" name="q" defaultValue={filter.q || ''} placeholder="Actor, action or detail"/></label>
-      <label>Category<select className="input" name="category" defaultValue={filter.category || ''}>
+      <label>Category<CustomSelect className="input" name="category" defaultValue={filter.category || ''}>
         <option value="">All categories</option>
         {Object.keys(ACTIVITY_CATEGORIES).map(c => <option key={c} value={c}>{actionLabel(c)}</option>)}
-      </select></label>
-      <label>Action<select className="input" name="action" defaultValue={filter.action || ''}>
+      </CustomSelect></label>
+      <label>Action<CustomSelect className="input" name="action" defaultValue={filter.action || ''}>
         <option value="">All actions</option>
         {stats.actions.map(a => <option key={a.action} value={a.action}>{a.action} ({a.count})</option>)}
-      </select></label>
+      </CustomSelect></label>
       <label>Actor<input className="input" name="actor" defaultValue={filter.actor || ''} placeholder="email contains…"/></label>
       <label>From<input className="input" type="date" name="from" defaultValue={filter.from || ''}/></label>
       <label>To<input className="input" type="date" name="to" defaultValue={filter.to || ''}/></label>

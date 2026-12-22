@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 // Agent 64 — merchant settings for the WhatsApp Chat app, shown on the
 // dashboard Apps page while installed. Saves via
 // POST /api/dashboard/[slug]/whatsapp (merges into Store.settings).
@@ -46,17 +47,17 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
    <div><label>Agent / team name</label>
     <input className="input" maxLength={60} value={agentName} onChange={e=>setAgentName(e.target.value)} placeholder="Support"/></div>
    <div><label>Position</label>
-    <select className="input" value={position} onChange={e=>setPosition(e.target.value as 'right'|'left')}>
-     <option value="right">Bottom right</option><option value="left">Bottom left</option></select></div>
+    <CustomSelect className="input" value={position} onChange={e=>setPosition(e.target.value as 'right'|'left')}>
+     <option value="right">Bottom right</option><option value="left">Bottom left</option></CustomSelect></div>
    <div><label>Show label text</label>
-    <select className="input" value={showLabel?'yes':'no'} onChange={e=>setShowLabel(e.target.value==='yes')}>
-     <option value="yes">Yes — icon + text</option><option value="no">No — round icon only</option></select></div>
+    <CustomSelect className="input" value={showLabel?'yes':'no'} onChange={e=>setShowLabel(e.target.value==='yes')}>
+     <option value="yes">Yes — icon + text</option><option value="no">No — round icon only</option></CustomSelect></div>
    <div><label>Appear after (seconds, 0 = instantly)</label>
     <input className="input" type="number" min={0} max={30} value={delaySeconds}
      onChange={e=>setDelaySeconds(Math.min(30,Math.max(0,Number(e.target.value)||0)))}/></div>
    <div><label>Hide on cart &amp; checkout</label>
-    <select className="input" value={hideOnCheckout?'yes':'no'} onChange={e=>setHideOnCheckout(e.target.value==='yes')}>
-     <option value="yes">Yes — don&apos;t distract buyers</option><option value="no">No — show everywhere</option></select></div>
+    <CustomSelect className="input" value={hideOnCheckout?'yes':'no'} onChange={e=>setHideOnCheckout(e.target.value==='yes')}>
+     <option value="yes">Yes — don&apos;t distract buyers</option><option value="no">No — show everywhere</option></CustomSelect></div>
   </div>
   <label>Greeting shown in the chat card</label>
   <input className="input" maxLength={300} value={greeting} onChange={e=>setGreeting(e.target.value)}

@@ -2,6 +2,7 @@ import {redirect} from 'next/navigation';
 import {requireOwner} from '@/lib/auth';
 import {prisma} from '@/lib/prisma';
 import {OwnerSidebar} from '@/components/owner-sidebar';
+import {OwnerTools} from '@/components/owner-tools';
 import {privatePageMetadata} from '@/lib/seo';
 import type {Metadata} from 'next';
 export const dynamic='force-dynamic';
@@ -26,6 +27,6 @@ export default async function Layout({children}:{children:React.ReactNode}){
  }catch{/* badges are decorative; never block the owner portal on them */}
  return <div className="dash">
   <OwnerSidebar email={owner.email} counts={counts}/>
-  <main className="main">{children}</main>
+  <main className="main"><OwnerTools/>{children}</main>
  </div>
 }

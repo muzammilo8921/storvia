@@ -1,0 +1,82 @@
+/* UI fix round (22 Dec 2026, user screenshot owner/stores): custom dropdowns,
+   no wrapping pills/buttons, uncramped tables, consistent forms everywhere.
+   Imported last so it wins over earlier sheets. Light white glass + lime. */
+
+/* ---------- custom dropdown (components/custom-select.tsx) ---------- */
+.sv-select-wrap{position:relative;display:inline-block;max-width:100%;vertical-align:middle}
+.sv-select-wrap:has(>.input){display:block;width:100%}
+td .sv-select-wrap{width:auto}
+.sv-select-btn{display:flex!important;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;text-align:left;cursor:pointer;font-family:inherit;font-weight:600;color:#1c2a12;background:rgba(255,255,255,.92);border:1px solid rgba(190,242,100,.9);border-radius:14px;padding:10px 12px 10px 14px;box-shadow:inset 0 1px 0 rgba(255,255,255,.95);transition:border-color .18s,box-shadow .18s,background .18s}
+.sv-select-btn:hover:not(:disabled){border-color:#a3e635;background:#fff}
+.sv-select-btn:focus-visible,.sv-select-btn[aria-expanded="true"]{outline:2px solid rgba(132,204,22,.55);outline-offset:1px;border-color:#84cc16}
+.sv-select-btn:disabled{opacity:.55;cursor:not-allowed}
+.sv-select-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;text-transform:capitalize}
+.sv-select-chev{flex:none;color:#65a30d;transition:transform .22s cubic-bezier(.22,1,.36,1)}
+.sv-select-chev.open{transform:rotate(180deg)}
+.sv-select-menu{position:fixed;z-index:9999;overflow-y:auto;overscroll-behavior:contain;padding:6px;border-radius:16px;background:rgba(255,255,255,.96);backdrop-filter:blur(20px) saturate(1.3);-webkit-backdrop-filter:blur(20px) saturate(1.3);border:1px solid rgba(190,242,100,.95);box-shadow:0 24px 56px rgba(60,90,10,.22),inset 0 1px 0 #fff;animation:svMenuIn .18s cubic-bezier(.22,1,.36,1) both;scrollbar-width:thin;scrollbar-color:#bef264 transparent}
+@keyframes svMenuIn{from{opacity:0;transform:translateY(-5px) scale(.985)}to{opacity:1;transform:none}}
+.sv-select-opt{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:42px;padding:9px 12px;border:0;border-radius:11px;background:transparent;font-family:inherit;font-size:14px;font-weight:550;color:#26351a;text-align:left;cursor:pointer;text-transform:capitalize;transition:background .13s}
+.sv-select-opt span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sv-select-opt.hi{background:#f7fee7}
+.sv-select-opt.selected{background:linear-gradient(90deg,#ecfccb,#d9f99d);color:#365314;font-weight:750}
+.sv-select-opt:disabled{opacity:.45;cursor:not-allowed}
+.sv-select-empty{padding:12px;color:#7d8f66;font-size:14px;text-align:center}
+/* any native select left (custom-section HTML etc): no OS blue look */
+select{appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none'%3E%3Cpath d='m6 9 6 6 6-6' stroke='%2365a30d' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;padding-right:38px!important;cursor:pointer}
+select option{background:#fff;color:#1c2a12}
+
+/* ---------- pills / badges: never wrap, never become circles ---------- */
+.pill,.badge{display:inline-flex!important;align-items:center;gap:6px;width:max-content;max-width:100%;white-space:nowrap!important;word-break:normal!important;line-height:1.25;flex:none;vertical-align:middle}
+.pill{padding:5px 12px;min-height:26px}
+.badge{padding:7px 14px;min-height:30px}
+.pill .owner-store-dot,.pill>span[aria-hidden]{flex:none}
+
+/* ---------- buttons / chips / tabs ---------- */
+.btn{white-space:nowrap;flex:none;line-height:1.2;justify-content:center}
+.btn.small{min-height:38px;padding:8px 16px}
+button{font-family:inherit}
+.chip,.tab,[role="tab"]{white-space:nowrap;flex:none}
+.row>.btn,.row>button{flex:none}
+
+/* ---------- tables: roomy, aligned, scroll instead of cramp ---------- */
+th{white-space:nowrap;vertical-align:middle}
+td{vertical-align:middle;overflow-wrap:anywhere}
+td .muted{overflow-wrap:anywhere}
+tbody tr{transition:background .15s}
+.dash table{min-width:780px}
+.dash .card:has(table){overflow-x:auto;scrollbar-width:thin;scrollbar-color:#bef264 transparent}
+.dash td .row{flex-wrap:nowrap!important;gap:8px}
+.dash td .btn.small{min-height:38px}
+@media(max-width:1100px){.dash table{min-width:720px}}
+@media(max-width:640px){.dash table{min-width:680px}th,td{padding:10px 8px;font-size:13px}}
+
+/* ---------- forms / inputs ---------- */
+.input,textarea.input{min-height:44px;line-height:1.35}
+textarea.input{min-height:88px}
+input[type="checkbox"],input[type="radio"]{width:20px;height:20px;accent-color:#65a30d;flex:none;vertical-align:middle;cursor:pointer}
+label{line-height:1.3}
+:focus-visible{outline:2px solid rgba(132,204,22,.6);outline-offset:2px}
+
+/* ---------- sidebar / topbar / KPI ---------- */
+.sidebar{overflow-x:hidden}
+.sidebar a{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sidebar *{overflow-wrap:anywhere}
+.kpi b{white-space:nowrap}
+.card{min-width:0}
+h1,h2,h3{overflow-wrap:break-word}
+img,video,iframe{max-width:100%}
+pre{overflow-x:auto;max-width:100%}
+
+/* ---------- modals / toasts / drawers ---------- */
+[role="dialog"]{max-width:calc(100vw - 24px)}
+.toast,.sv-toast{max-width:calc(100vw - 32px);overflow-wrap:anywhere}
+
+/* ---------- mobile ---------- */
+@media(max-width:640px){
+ .input,textarea.input,.sv-select-btn{font-size:16px} /* no iOS zoom */
+ .btn{min-height:44px}.btn.small{min-height:40px;padding:8px 14px}
+ .sv-select-opt{min-height:46px;font-size:15px}
+ .main{padding:16px 14px}
+ .card{padding:18px}
+}
+@media(prefers-reduced-motion:reduce){.sv-select-menu{animation:none}.sv-select-chev{transition:none}}

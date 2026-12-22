@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
@@ -165,8 +166,8 @@ export function OnboardingWizard({existingStores=0}:{existingStores?:number}){
     <div><label htmlFor="ob-phone">Phone / WhatsApp</label>
      <input id="ob-phone" className="ob-input" maxLength={30} type="tel" inputMode="tel" autoComplete="tel" placeholder="03xx-xxxxxxx" value={form.phone} onChange={e=>set({phone:e.target.value})}/></div>
     <div><label htmlFor="ob-currency">Currency</label>
-     <select id="ob-currency" className="ob-input" value={form.currency} onChange={e=>set({currency:e.target.value})}>
-      {CURRENCIES.map(c=><option key={c}>{c}</option>)}</select></div>
+     <CustomSelect id="ob-currency" className="ob-input" value={form.currency} onChange={e=>set({currency:e.target.value})}>
+      {CURRENCIES.map(c=><option key={c}>{c}</option>)}</CustomSelect></div>
    </div>
    <label className="ob-check"><input type="checkbox" checked={form.seedProducts} onChange={e=>set({seedProducts:e.target.checked})}/>
     Add {themeName} demo products</label>

@@ -1,5 +1,5 @@
-
 'use client';
+import CustomSelect from './custom-select';
 import {useEffect,useState} from 'react';
 import {useConfirm} from '@/components/modal-drawer';
 import {toast} from '@/components/toast';
@@ -55,10 +55,10 @@ export function ThemeEditor({slug,initialTheme,initialSections,storeName}:{slug:
    <ShopifyImport slug={slug} onDone={()=>router.refresh()}/>
    <ThemeColorsFonts theme={theme} set={set}/>
    <div className="form-grid">
-    <div><label>Header style</label><select className="input" value={theme.headerStyle||'classic'} onChange={e=>set('headerStyle',e.target.value)}>
-     <option value="classic">Classic</option><option value="dark">Dark</option><option value="centered">Centered</option><option value="minimal">Minimal</option></select></div>
-    <div><label>Product card style</label><select className="input" value={theme.cardStyle||'soft'} onChange={e=>set('cardStyle',e.target.value)}>
-     <option value="soft">Soft</option><option value="sharp">Sharp</option><option value="round">Round</option><option value="flat">Flat (Minimal)</option></select></div>
+    <div><label>Header style</label><CustomSelect className="input" value={theme.headerStyle||'classic'} onChange={e=>set('headerStyle',e.target.value)}>
+     <option value="classic">Classic</option><option value="dark">Dark</option><option value="centered">Centered</option><option value="minimal">Minimal</option></CustomSelect></div>
+    <div><label>Product card style</label><CustomSelect className="input" value={theme.cardStyle||'soft'} onChange={e=>set('cardStyle',e.target.value)}>
+     <option value="soft">Soft</option><option value="sharp">Sharp</option><option value="round">Round</option><option value="flat">Flat (Minimal)</option></CustomSelect></div>
     <div><label>Corner radius</label><input className="input" type="number" min={0} max={40} value={theme.radius??18} onChange={e=>set('radius',e.target.value)}/></div>
    </div>
    <label>Announcement bar</label>

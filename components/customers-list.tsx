@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import { Fragment, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -124,9 +125,9 @@ export default function CustomersList({ slug, rows, currency }: { slug: string; 
             onClick={() => { setQ(''); setPage(1); }}>×</button>}
         </div>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-          <select className="input" aria-label="Sort customers" style={{ width: 180 }} value={sort} onChange={(e) => setSort(e.target.value as CustomerSort)}>
+          <CustomSelect className="input" aria-label="Sort customers" style={{ width: 180 }} value={sort} onChange={(e) => setSort(e.target.value as CustomerSort)}>
             {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-          </select>
+          </CustomSelect>
           <button className="btn secondary" onClick={exportCsv} disabled={!visible.length}>Export CSV</button>
           <button className="btn" onClick={() => openForm()}>Add customer</button>
         </div>

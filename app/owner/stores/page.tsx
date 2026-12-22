@@ -1,3 +1,4 @@
+import CustomSelect from '../../../components/custom-select';
 import Link from 'next/link';
 import {prisma} from '@/lib/prisma';import {OwnerStoreAction} from '@/components/owner-store-actions';import {PlanAssignSelect as PlanSelect} from '@/components/plan-assign';import {money} from '@/lib/utils';
 import {parseStoreFilters,storeWhere,revenueByStore,fmtDate,themeSummary,storeQueryString,STORE_PAGE_SIZE} from '@/lib/owner-stores';
@@ -35,18 +36,18 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
  </div>
  <form method="get" className="card" style={{marginTop:16,display:'flex',gap:10,flexWrap:'wrap',alignItems:'end',padding:16}}>
   <div style={{flex:'2 1 220px'}}><label>Search</label><input className="input" name="q" defaultValue={f.q} placeholder="Store, slug, category, owner name or email"/></div>
-  <div style={{flex:'1 1 130px'}}><label>Status</label><select className="input" name="status" defaultValue={f.status}><option value="">All</option><option value="active">Active</option><option value="suspended">Suspended</option></select></div>
-  <div style={{flex:'1 1 130px'}}><label>Plan</label><select className="input" name="plan" defaultValue={f.plan}><option value="">All plans</option>{[...new Set(['free',...plans.map(p=>p.name)])].map(p=><option key={p} value={p}>{p}</option>)}</select></div>
-  <div style={{flex:'1 1 140px'}}><label>Sort</label><select className="input" name="sort" defaultValue={f.sort}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="name">Name A–Z</option><option value="revenue">Revenue</option><option value="orders">Most orders</option></select></div>
+  <div style={{flex:'1 1 130px'}}><label>Status</label><CustomSelect className="input" name="status" defaultValue={f.status}><option value="">All</option><option value="active">Active</option><option value="suspended">Suspended</option></CustomSelect></div>
+  <div style={{flex:'1 1 130px'}}><label>Plan</label><CustomSelect className="input" name="plan" defaultValue={f.plan}><option value="">All plans</option>{[...new Set(['free',...plans.map(p=>p.name)])].map(p=><option key={p} value={p}>{p}</option>)}</CustomSelect></div>
+  <div style={{flex:'1 1 140px'}}><label>Sort</label><CustomSelect className="input" name="sort" defaultValue={f.sort}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="name">Name A–Z</option><option value="revenue">Revenue</option><option value="orders">Most orders</option></CustomSelect></div>
   <button className="btn" type="submit">Filter</button>
   {(f.q||f.status||f.plan)&&<Link className="btn secondary" href="/owner/stores">Clear</Link>}
  </form>
  <p className="muted" style={{marginTop:14}}>{total} store{total===1?'':'s'} match · page {page} of {pages}</p>
  <div className="card owner-store-table" style={{overflowX:'auto',marginTop:8,padding:8,animationDelay:'180ms'}}><table>
   <thead><tr><th>Store</th><th>Owner</th><th>Plan (assign)</th><th>Status</th><th>Products</th><th>Customers</th><th>Orders</th><th>Revenue / AOV</th><th>Created</th><th>Actions</th></tr></thead>
-  <tbody>{stores.map((s,i)=>{const r=rev.get(s.id)||{revenue:0,paidOrders:0};const t=themeSummary(s.theme);return <tr key={s.id} style={{animationDelay:`${Math.min(i,12)*45}ms`}}>
+  <tbody>{stores.map((s,i)=>{const r=rev.get(s.id)||{revenue:0,paidOrders:0};return <tr key={s.id} style={{animationDelay:`${Math.min(i,12)*45}ms`}}>
    <td><Link href={`/owner/stores/${s.id}`} style={{color:'#6d28d9',fontWeight:700}}>{s.name}</Link>
-    <div className="muted">/s/{s.slug} · {s.category} · theme: {t.preset}</div></td>
+    <div className="muted">/s/{s.slug} · {s.category}</div></td>
    <td>{s.owner.name}<div className="muted">{s.owner.email}{(s.owner as any).role==='OWNER'?' · OWNER':''}</div></td>
    <td><PlanSelect storeId={s.id} storeName={s.name} plan={(s as any).plan||'free'} plans={plans.map(p=>p.name)}/></td>
    <td><span className="pill" style={(s as any).status==='suspended'?{background:'#fee2e2',color:'#b91c1c'}:undefined}><span className="owner-store-dot" aria-hidden="true"/>{(s as any).status}</span></td>

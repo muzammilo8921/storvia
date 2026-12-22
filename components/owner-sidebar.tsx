@@ -46,23 +46,24 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
   {title:'Platform',items:[
    {href:'/owner',label:'Overview',icon:'layers',exact:true},
    {href:'/owner/analytics',label:'Analytics',icon:'chart'},
-   {href:'/owner/revenue',label:'Revenue reports',icon:'gift'},
+   {href:'/owner/revenue',label:'Revenue',icon:'gift'},
    {href:'/owner/users',label:'Users',icon:'users',badge:counts.users},
    {href:'/owner/stores',label:'Stores',icon:'box',badge:counts.stores},
-   {href:'/owner/orders',label:'Orders',icon:'cart',badge:counts.pendingOrders,alert:true,badgeLabel:'pending orders needing attention'},
-   {href:'/owner/products',label:'Products',icon:'box'},
+   {href:'/owner/orders',label:'All orders',icon:'cart',badge:counts.pendingOrders,alert:true,badgeLabel:'pending orders needing attention'},
+   {href:'/owner/products',label:'All products',icon:'box'},
   ]},
   {title:'Business',items:[
-   {href:'/owner/plans',label:'Plans & pricing',icon:'tag'},
-   {href:'/owner/apps',label:'Apps management',icon:'zap'},
-   {href:'/owner/themes',label:'Themes',icon:'palette'},
+   {href:'/owner/plans',label:'Plans',icon:'tag'},
+   {href:'/owner/apps',label:'Apps catalogue',icon:'zap'},
+   {href:'/owner/themes',label:'Themes catalogue',icon:'palette'},
    {href:'/owner/announcements',label:'Announcements',icon:'star'},
+   {href:'/owner/blog',label:'Blog',icon:'file'},
    {href:'/owner/subscribers',label:'Newsletter',icon:'mail',badge:counts.subscribers},
    {href:'/owner/campaigns',label:'Campaigns',icon:'zap'},
-   {href:'/owner/support',label:'Support tickets',icon:'shield',badge:counts.openTickets,alert:true,badgeLabel:'open support tickets'},
+   {href:'/owner/support',label:'Support',icon:'shield',badge:counts.openTickets,alert:true,badgeLabel:'open support tickets'},
   ]},
   {title:'System',items:[
-   {href:'/owner/activity',label:'Activity log',icon:'file'},
+   {href:'/owner/activity',label:'Activity',icon:'file'},
    {href:'/owner/settings',label:'Settings',icon:'gear'},
   ]},
  ];
@@ -179,7 +180,6 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
    </nav>
   </div>)}
   <div className="osb-foot">
-   <Link href="/dashboard" title={collapsed?'My stores':undefined}><Icon name="layers" size={18}/><span className="osb-label">My stores</span></Link>
    <Link href="/" title={collapsed?'View site':undefined}><Icon name="globe" size={18}/><span className="osb-label">View site</span></Link>
    <LogoutButton/>
    <button type="button" className="osb-toggle" onClick={toggle} aria-expanded={!collapsed}

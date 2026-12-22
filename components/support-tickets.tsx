@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import {useCallback, useEffect, useState} from 'react';
 import {EmptyState} from '@/components/empty-state';
 import {toast} from './toast';
@@ -127,13 +128,13 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
         <textarea className="input" aria-label="Describe the problem" rows={4} placeholder="Describe the problem…" value={form.body}
           onChange={e => setForm({...form, body: e.target.value})} maxLength={5000}/>
         <div style={{display: 'flex', gap: 10, flexWrap: 'wrap'}}>
-          <select className="input" aria-label="Ticket category" value={form.category} onChange={e => setForm({...form, category: e.target.value})}>
-            {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}</select>
-          <select className="input" aria-label="Ticket priority" value={form.priority} onChange={e => setForm({...form, priority: e.target.value})}>
-            {PRIORITIES.map(p => <option key={p} value={p}>{p} priority</option>)}</select>
-          {stores.length > 0 && <select className="input" aria-label="Related store" value={form.storeSlug} onChange={e => setForm({...form, storeSlug: e.target.value})}>
+          <CustomSelect className="input" aria-label="Ticket category" value={form.category} onChange={e => setForm({...form, category: e.target.value})}>
+            {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}</CustomSelect>
+          <CustomSelect className="input" aria-label="Ticket priority" value={form.priority} onChange={e => setForm({...form, priority: e.target.value})}>
+            {PRIORITIES.map(p => <option key={p} value={p}>{p} priority</option>)}</CustomSelect>
+          {stores.length > 0 && <CustomSelect className="input" aria-label="Related store" value={form.storeSlug} onChange={e => setForm({...form, storeSlug: e.target.value})}>
             <option value="">No store</option>
-            {stores.map(s => <option key={s.slug} value={s.slug}>{s.name} (/s/{s.slug})</option>)}</select>}
+            {stores.map(s => <option key={s.slug} value={s.slug}>{s.name} (/s/{s.slug})</option>)}</CustomSelect>}
           <button className="btn" disabled={busy || form.subject.trim().length < 3 || form.body.trim().length < 5} onClick={create}>Send to Storvia support</button>
         </div>
         {(form.subject || form.body) && (form.subject.trim().length < 3 || form.body.trim().length < 5) &&
@@ -144,9 +145,9 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
     {owner && <div className="card" style={{padding: 14, marginBottom: 16, display: 'flex', gap: 10, flexWrap: 'wrap'}}>
       <input className="input" placeholder="Search subject, email, store…" value={q} onChange={e => filter(setQ)(e.target.value)} style={{flex: '1 1 220px'}} aria-label="Search tickets"/>
       {[['Status', status, setStatus, STATUSES], ['Priority', priority, setPriority, PRIORITIES], ['Category', category, setCategory, CATEGORIES]]
-        .map(([label, v, set, opts]: any) => <select key={label} className="input" value={v} onChange={e => filter(set)(e.target.value)} aria-label={label}>
+        .map(([label, v, set, opts]: any) => <CustomSelect key={label} className="input" value={v} onChange={e => filter(set)(e.target.value)} aria-label={label}>
           <option value="">All {label.toLowerCase()}</option>
-          {opts.map((o: string) => <option key={o} value={o}>{o}</option>)}</select>)}
+          {opts.map((o: string) => <option key={o} value={o}>{o}</option>)}</CustomSelect>)}
     </div>}
 
     <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', gap: 16, alignItems: 'start'}}>
@@ -205,10 +206,10 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
           </div>
           {owner && <div style={{display: 'grid', gap: 10, marginTop: 18, borderTop: '1px solid #e2e8f0', paddingTop: 14}}>
             <div style={{display: 'flex', gap: 10, flexWrap: 'wrap'}}>
-              <label>Status <select className="input" value={sel.status} onChange={e => patch({status: e.target.value}, `Ticket marked ${e.target.value}.`)}>
-                {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</select></label>
-              <label>Priority <select className="input" value={sel.priority} onChange={e => patch({priority: e.target.value}, `Priority set to ${e.target.value}.`)}>
-                {PRIORITIES.map(p => <option key={p} value={p}>{p}</option>)}</select></label>
+              <label>Status <CustomSelect className="input" value={sel.status} onChange={e => patch({status: e.target.value}, `Ticket marked ${e.target.value}.`)}>
+                {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</CustomSelect></label>
+              <label>Priority <CustomSelect className="input" value={sel.priority} onChange={e => patch({priority: e.target.value}, `Priority set to ${e.target.value}.`)}>
+                {PRIORITIES.map(p => <option key={p} value={p}>{p}</option>)}</CustomSelect></label>
             </div>
             <input className="input" placeholder="Assigned to (name/email)" defaultValue={sel.assignedTo || ''} key={'a' + sel.id}
               onBlur={e => e.target.value !== (sel.assignedTo || '') && patch({assignedTo: e.target.value}, e.target.value ? `Assigned to ${e.target.value}.` : 'Assignment cleared.')}/>

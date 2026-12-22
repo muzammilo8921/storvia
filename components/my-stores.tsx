@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import Link from 'next/link';
 import {useMemo,useState} from 'react';
 import type {MyStore} from '@/lib/my-stores-shared';
@@ -34,16 +35,16 @@ export function MyStoresList({stores}:{stores:MyStore[]}){
 
   <div className="card" style={{...glass,padding:16,marginTop:20,display:'grid',gap:12,gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))'}}>
    <input className="input" aria-label="Search stores" placeholder="Search name, slug, category…" value={q} onChange={e=>setQ(e.target.value)}/>
-   <select className="input" aria-label="Role" value={role} onChange={e=>setRole(e.target.value)}>
-    <option value="all">All roles</option><option value="owner">Owned by me</option><option value="staff">Staff access</option></select>
-   <select className="input" aria-label="Status" value={status} onChange={e=>setStatus(e.target.value)}>
-    <option value="all">All statuses</option>{statuses.map(s=><option key={s} value={s}>{s}</option>)}</select>
-   <select className="input" aria-label="Plan" value={plan} onChange={e=>setPlan(e.target.value)}>
-    <option value="all">All plans</option>{plans.map(p=><option key={p} value={p}>{p}</option>)}</select>
-   <select className="input" aria-label="Sort" value={sort} onChange={e=>setSort(e.target.value)}>
+   <CustomSelect className="input" aria-label="Role" value={role} onChange={e=>setRole(e.target.value)}>
+    <option value="all">All roles</option><option value="owner">Owned by me</option><option value="staff">Staff access</option></CustomSelect>
+   <CustomSelect className="input" aria-label="Status" value={status} onChange={e=>setStatus(e.target.value)}>
+    <option value="all">All statuses</option>{statuses.map(s=><option key={s} value={s}>{s}</option>)}</CustomSelect>
+   <CustomSelect className="input" aria-label="Plan" value={plan} onChange={e=>setPlan(e.target.value)}>
+    <option value="all">All plans</option>{plans.map(p=><option key={p} value={p}>{p}</option>)}</CustomSelect>
+   <CustomSelect className="input" aria-label="Sort" value={sort} onChange={e=>setSort(e.target.value)}>
     <option value="recent">Recently updated</option><option value="name">Name A–Z</option>
     <option value="revenue">Revenue</option><option value="orders">Orders</option>
-    <option value="products">Products</option><option value="pending">Pending orders</option><option value="oldest">Oldest first</option></select>
+    <option value="products">Products</option><option value="pending">Pending orders</option><option value="oldest">Oldest first</option></CustomSelect>
   </div>
   <p className="muted" style={{margin:'14px 2px 0'}}>Showing {shown.length} of {stores.length} store{stores.length===1?'':'s'}</p>
 

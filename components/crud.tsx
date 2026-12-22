@@ -1,5 +1,5 @@
-
 'use client';
+import CustomSelect from './custom-select';
 import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {formatVariants} from '@/lib/variants';
@@ -59,7 +59,7 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
    <div className="form-grid">{fields.map(f=><div key={f.key} style={f.type==='textarea'?{gridColumn:'1/-1'}:{}}>
     <label>{f.label}</label>
     {f.type==='textarea'?<textarea className="input" rows={f.key==='variants'?4:6} placeholder={f.placeholder} value={form[f.key]||''} onChange={e=>setForm({...form,[f.key]:e.target.value})}/>
-    :f.type==='select'?<select className="input" value={form[f.key]||f.options?.[0]||''} onChange={e=>setForm({...form,[f.key]:e.target.value})}>{(f.options||[]).map(o=><option key={o} value={o}>{o}</option>)}</select>
+    :f.type==='select'?<CustomSelect className="input" value={form[f.key]||f.options?.[0]||''} onChange={e=>setForm({...form,[f.key]:e.target.value})}>{(f.options||[]).map(o=><option key={o} value={o}>{o}</option>)}</CustomSelect>
     :f.type==='checkbox'?<input type="checkbox" checked={!!form[f.key]} onChange={e=>setForm({...form,[f.key]:e.target.checked})} style={{width:20,height:20}}/>
     :<input className="input" type={f.type||'text'} placeholder={f.placeholder} value={form[f.key]??''} onChange={e=>setForm({...form,[f.key]:e.target.value})}/>}
    </div>)}</div>
@@ -75,8 +75,8 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
 }
 export function OrderStatus({slug,id,status}:{slug:string;id:string;status:string}){
  const router=useRouter();const [v,setV]=useState(status);const [msg,setMsg]=useState('');
- return <div className="row"><select className="input" style={{width:200}} value={v} onChange={e=>setV(e.target.value)}>
-  {['pending','confirmed','shipped','delivered','cancelled'].map(s=><option key={s}>{s}</option>)}</select>
+ return <div className="row"><CustomSelect className="input" style={{width:200}} value={v} onChange={e=>setV(e.target.value)}>
+  {['pending','confirmed','shipped','delivered','cancelled'].map(s=><option key={s}>{s}</option>)}</CustomSelect>
   <button className="btn" onClick={async()=>{const r=await fetch(`/api/dashboard/${slug}/orders/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:v})});if(r.ok){setMsg('Updated.');router.refresh()}}}>Update</button>
   {msg&&<span className="pill">{msg}</span>}</div>
 }

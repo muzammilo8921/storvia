@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import {useEffect,useRef,useState} from 'react';import {useRouter} from 'next/navigation';
 import styles from './owner-orders.module.css';
 import {useConfirm} from './modal-drawer';import {toast} from './toast';
@@ -23,7 +24,7 @@ export function OwnerOrderStatus({id,status,number}:{id:string;status:string;num
  return <span className={styles.wrap}>
   <span className={styles.pill}>
    <span className={styles.dot} style={{background:DOT[val]||'#9ca3af'}} aria-hidden="true"/>
-   <select className={styles.select} aria-label="Order status" disabled={busy} value={val}
+   <CustomSelect className={styles.select} aria-label="Order status" disabled={busy} value={val}
     onChange={async e=>{
      const next=e.target.value;
      if(busy||next===confirmed)return;
@@ -48,7 +49,7 @@ export function OwnerOrderStatus({id,status,number}:{id:string;status:string;num
       const msg=err instanceof Error?err.message:'Could not update order.';
       flash('err',msg);toast.error(msg);
      }finally{setBusy(false)}
-    }}>{ORDER_STATUSES.map(s=><option key={s} value={s}>{s}</option>)}</select>
+    }}>{ORDER_STATUSES.map(s=><option key={s} value={s}>{s}</option>)}</CustomSelect>
    {busy&&<span className={styles.spin} aria-hidden="true"/>}
   </span>
   <span aria-live="polite" className={`${styles.hint} ${busy||note?styles.show:''} ${note?styles[note.kind]:''}`}>

@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 // Merchant editor for a testimonials section (agent 056). Structured rows
 // (name/city/rating/review/verified) that serialize into the section's
 // existing `text` field — no schema or API change. Drop into theme-editor
@@ -22,11 +23,11 @@ export function TestimonialsEditor({value,onChange}:{value:string;onChange:(text
     <input className="input" style={{flex:'1 1 120px'}} placeholder="City"
      value={r.city} maxLength={60} onChange={e=>set(i,{city:e.target.value})}/>
     <label style={{display:'flex',alignItems:'center',gap:6,fontSize:13.5}}>Rating
-     <select className="input" style={{width:'auto'}} value={r.rating??''}
+     <CustomSelect className="input" style={{width:'auto'}} value={r.rating??''}
       onChange={e=>set(i,{rating:e.target.value===''?null:parseFloat(e.target.value)})}>
       <option value="">No rating</option>
       {[5,4.5,4,3.5,3,2.5,2,1.5,1].map(n=><option key={n} value={n}>{n} ★</option>)}
-     </select></label>
+     </CustomSelect></label>
     <label style={{display:'flex',alignItems:'center',gap:6,fontSize:13.5}}>
      <input type="checkbox" checked={r.verified}
       onChange={e=>set(i,{verified:e.target.checked})}/>Verified buyer</label>

@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import {useCallback,useEffect,useState} from 'react';
 import {useRouter} from 'next/navigation';
 type Rev={id:string;authorName:string;rating:number;title:string;body:string;createdAt:string;verified?:boolean};
@@ -59,9 +60,9 @@ export function ReviewsSection({slug,productId,initial,summary:initialSummary,ac
       </div></div></div>}
     <div className="row" style={{marginBottom:12}}>
      <label className="muted">Sort</label>
-     <select className="input" style={{width:'auto'}} value={sort} onChange={e=>setSort(e.target.value)}>
+     <CustomSelect className="input" style={{width:'auto'}} value={sort} onChange={e=>setSort(e.target.value)}>
       <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
-      <option value="highest">Highest rated</option><option value="lowest">Lowest rated</option></select>
+      <option value="highest">Highest rated</option><option value="lowest">Lowest rated</option></CustomSelect>
     </div>
     {reviews.length===0?<p className="muted">{filter?`No ${filter}-star reviews yet.`:'No reviews yet. Be the first.'}</p>:
      reviews.map(r=><div className="card" key={r.id} style={{marginBottom:14}}>

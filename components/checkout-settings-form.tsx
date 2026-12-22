@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 // Agent 82 — Checkout settings form (glass-card dashboard style via shared classes).
 import {useMemo,useState} from 'react';
 import {useRouter} from 'next/navigation';
@@ -38,9 +39,9 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
   {section('Customer information','What customers must fill in to place an order. Email is always required — orders and tracking are tied to it.',<>
    {toggle('requirePhone','Require phone number','Turn off to make phone optional (Cash on Delivery stores usually keep this on).')}
    <label>Company name field</label>
-   <select className="input" style={{maxWidth:320}} value={s.companyField} onChange={e=>set('companyField',e.target.value)}>
+   <CustomSelect className="input" style={{maxWidth:320}} value={s.companyField} onChange={e=>set('companyField',e.target.value)}>
     <option value="hidden">Hidden</option><option value="optional">Optional</option><option value="required">Required</option>
-   </select>
+   </CustomSelect>
    {toggle('showOrderNote','Show order note','Lets customers add delivery instructions or a message.')}
    {s.showOrderNote&&<>
     {toggle('orderNoteRequired','Order note is required','Customers cannot place an order without writing a note.')}

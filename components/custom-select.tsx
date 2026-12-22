@@ -1,0 +1,105 @@
+'use client';
+import React,{useEffect,useId,useMemo,useRef,useState} from 'react';
+
+type Opt={value:string;label:string;disabled?:boolean};
+type Props={
+ value?:string|number;defaultValue?:string|number;name?:string;id?:string;
+ className?:string;style?:React.CSSProperties;disabled?:boolean;required?:boolean;
+ 'aria-label'?:string;title?:string;children?:React.ReactNode;
+ onChange?:(e:any)=>void;onBlur?:(e:any)=>void;onFocus?:(e:any)=>void;
+};
+function textOf(node:React.ReactNode):string{
+ if(node==null||typeof node==='boolean')return '';
+ if(typeof node==='string'||typeof node==='number')return String(node);
+ if(Array.isArray(node))return node.map(textOf).join('');
+ if(React.isValidElement(node))return textOf((node.props as any).children);
+ return '';
+}
+function optionsOf(children:React.ReactNode):Opt[]{
+ const out:Opt[]=[];
+ React.Children.forEach(children,(child)=>{
+  if(!React.isValidElement(child))return;
+  const p:any=child.props;
+  if(child.type==='option'||p?.value!==undefined&&p?.children!==undefined&&child.type!=='optgroup'){
+   const label=textOf(p.children).trim();
+   out.push({value:String(p.value??label),label:label||String(p.value??''),disabled:!!p.disabled});
+  }else if(p?.children){out.push(...optionsOf(p.children));}
+ });
+ return out;
+}
+// Professional custom dropdown replacing every native <select> (no default
+// blue OS menu). Drop-in: same value/defaultValue/name/onChange(e.target.value)
+// contract, hidden input keeps GET/POST forms working, fixed-position menu so
+// it is never clipped by table/card overflow, full keyboard support.
+export default function CustomSelect(props:Props){
+ const options=useMemo(()=>optionsOf(props.children),[props.children]);
+ const controlled=props.value!==undefined;
+ const [inner,setInner]=useState<string>(String(props.defaultValue??options[0]?.value??''));
+ const value=controlled?String(props.value):inner;
+ useEffect(()=>{if(!controlled&&props.defaultValue!==undefined)setInner(String(props.defaultValue));},[props.defaultValue]); // eslint-disable-line
+ const [open,setOpen]=useState(false);
+ const [hi,setHi]=useState(0);
+ const [pos,setPos]=useState<{left:number;top?:number;bottom?:number;width:number;maxHeight:number}|null>(null);
+ const btnRef=useRef<HTMLButtonElement>(null);
+ const menuRef=useRef<HTMLDivElement>(null);
+ const uid=useId().replace(/[:]/g,'');
+ const selected=options.find(o=>o.value===value)||options[0];
+ const place=()=>{
+  const r=btnRef.current?.getBoundingClientRect();if(!r)return;
+  const width=Math.max(r.width,180);
+  const left=Math.max(8,Math.min(r.left,window.innerWidth-width-8));
+  const below=window.innerHeight-r.bottom-12,above=r.top-12;
+  if(below>=180||below>=above)setPos({left,top:r.bottom+6,width,maxHeight:Math.min(320,below)});
+  else setPos({left,bottom:window.innerHeight-r.top+6,width,maxHeight:Math.min(320,above)});
+ };
+ const openMenu=()=>{if(props.disabled)return;place();setHi(Math.max(0,options.findIndex(o=>o.value===value)));setOpen(true);};
+ const choose=(o:Opt)=>{
+  if(o.disabled)return;
+  if(!controlled)setInner(o.value);
+  setOpen(false);btnRef.current?.focus();
+  if(o.value!==value)props.onChange?.({target:{value:o.value,name:props.name},currentTarget:{value:o.value,name:props.name}});
+ };
+ useEffect(()=>{
+  if(!open)return;
+  const onDoc=(e:MouseEvent)=>{if(!btnRef.current?.contains(e.target as Node)&&!menuRef.current?.contains(e.target as Node))setOpen(false);};
+  const onScroll=(e:Event)=>{if(menuRef.current?.contains(e.target as Node))return;setOpen(false);};
+  document.addEventListener('mousedown',onDoc);
+  window.addEventListener('resize',onScroll);window.addEventListener('scroll',onScroll,true);
+  return ()=>{document.removeEventListener('mousedown',onDoc);window.removeEventListener('resize',onScroll);window.removeEventListener('scroll',onScroll,true);};
+ },[open]);
+ useEffect(()=>{if(open)menuRef.current?.querySelector(`[data-i="${hi}"]`)?.scrollIntoView({block:'nearest'});},[hi,open]);
+ const onKey=(e:React.KeyboardEvent)=>{
+  if(props.disabled)return;
+  if(!open&&(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Enter'||e.key===' ')){e.preventDefault();openMenu();return;}
+  if(!open)return;
+  if(e.key==='Escape'){e.preventDefault();setOpen(false);}
+  else if(e.key==='ArrowDown'){e.preventDefault();setHi(h=>{let n=h;do{n=Math.min(options.length-1,n+1)}while(options[n]?.disabled&&n<options.length-1);return n;});}
+  else if(e.key==='ArrowUp'){e.preventDefault();setHi(h=>{let n=h;do{n=Math.max(0,n-1)}while(options[n]?.disabled&&n>0);return n;});}
+  else if(e.key==='Home'){e.preventDefault();setHi(0);}
+  else if(e.key==='End'){e.preventDefault();setHi(options.length-1);}
+  else if(e.key==='Enter'||e.key===' '){e.preventDefault();if(options[hi])choose(options[hi]);}
+  else if(e.key==='Tab'){setOpen(false);}
+ };
+ return <span className="sv-select-wrap" style={props.style}>
+  {props.name&&<input type="hidden" name={props.name} value={value}/>}
+  <button type="button" ref={btnRef} id={props.id} title={props.title}
+   className={`sv-select-btn ${props.className||''}`} disabled={props.disabled}
+   aria-haspopup="listbox" aria-expanded={open} aria-controls={`sv-menu-${uid}`}
+   aria-label={props['aria-label']} aria-required={props.required||undefined}
+   onClick={()=>open?setOpen(false):openMenu()} onKeyDown={onKey}
+   onBlur={props.onBlur} onFocus={props.onFocus}>
+   <span className="sv-select-label">{selected?.label??''}</span>
+   <svg className={`sv-select-chev${open?' open':''}`} width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
+  </button>
+  {open&&pos&&<div ref={menuRef} id={`sv-menu-${uid}`} role="listbox" className="sv-select-menu"
+   style={{left:pos.left,top:pos.top,bottom:pos.bottom,width:pos.width,maxHeight:pos.maxHeight}}>
+   {options.map((o,i)=><button type="button" key={`${o.value}-${i}`} data-i={i} role="option"
+     aria-selected={o.value===value} disabled={o.disabled}
+     className={`sv-select-opt${o.value===value?' selected':''}${i===hi?' hi':''}`}
+     onMouseEnter={()=>setHi(i)} onClick={()=>choose(o)}>
+     <span>{o.label}</span>{o.value===value&&<svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 13 4 4L19 7" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"/></svg>}
+    </button>)}
+   {options.length===0&&<div className="sv-select-empty">No options</div>}
+  </div>}
+ </span>;
+}

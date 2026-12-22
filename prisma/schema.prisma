@@ -340,3 +340,16 @@ model StockAlert {
   @@index([storeId,status])
   @@index([productId,status])
 }
+
+model PlatformPost {
+  id String @id @default(cuid())
+  title String
+  slug String @unique
+  excerpt String @default("")
+  body String @default("")
+  image String @default("")
+  tags String @default("")
+  published Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 // Dedicated products CRUD (complete100 #029). Replaces the generic Crud on the
 // products page: the generic form could not assign a collection (no
 // value/label selects), had no search/filter/sort, no validation, no duplicate
@@ -134,17 +135,17 @@ export function ProductsCrud({ slug, items, collections }: { slug: string; items
       <div className="form-grid">
         <div><label>Search title / SKU / slug / collection</label>
           <input className="input" placeholder="Search products…" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} /></div>
-        <div><label>Status</label><select className="input" value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>
-          <option value="all">All statuses</option><option value="active">Active</option><option value="draft">Draft</option></select></div>
-        <div><label>Collection</label><select className="input" value={filter.collectionId} onChange={(e) => setFilter({ ...filter, collectionId: e.target.value })}>
+        <div><label>Status</label><CustomSelect className="input" value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>
+          <option value="all">All statuses</option><option value="active">Active</option><option value="draft">Draft</option></CustomSelect></div>
+        <div><label>Collection</label><CustomSelect className="input" value={filter.collectionId} onChange={(e) => setFilter({ ...filter, collectionId: e.target.value })}>
           <option value="all">All collections</option><option value="none">No collection</option>
-          {collections.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></div>
-        <div><label>Stock</label><select className="input" value={filter.stock} onChange={(e) => setFilter({ ...filter, stock: e.target.value })}>
-          <option value="all">Any stock</option><option value="in">In stock</option><option value="low">Low stock</option><option value="out">Out of stock</option></select></div>
-        <div><label>Sort</label><select className="input" value={filter.sort} onChange={(e) => setFilter({ ...filter, sort: e.target.value })}>
+          {collections.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</CustomSelect></div>
+        <div><label>Stock</label><CustomSelect className="input" value={filter.stock} onChange={(e) => setFilter({ ...filter, stock: e.target.value })}>
+          <option value="all">Any stock</option><option value="in">In stock</option><option value="low">Low stock</option><option value="out">Out of stock</option></CustomSelect></div>
+        <div><label>Sort</label><CustomSelect className="input" value={filter.sort} onChange={(e) => setFilter({ ...filter, sort: e.target.value })}>
           <option value="newest">Newest first</option><option value="title">Title A–Z</option>
           <option value="price-asc">Price low → high</option><option value="price-desc">Price high → low</option>
-          <option value="stock-asc">Stock low → high</option><option value="stock-desc">Stock high → low</option></select></div>
+          <option value="stock-asc">Stock low → high</option><option value="stock-desc">Stock high → low</option></CustomSelect></div>
       </div>
     </div>
 
@@ -159,15 +160,15 @@ export function ProductsCrud({ slug, items, collections }: { slug: string; items
       {err && <div className="error">{err}</div>}
       <div className="form-grid">
         <div><label>Title *</label><input ref={titleRef} className="input" required maxLength={200} value={form.title} onChange={(e) => set('title', e.target.value)} placeholder="e.g. Classic Cotton Hoodie" /></div>
-        <div><label>Collection</label><select className="input" value={form.collectionId} onChange={(e) => set('collectionId', e.target.value)}>
-          <option value="">No collection</option>{collections.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select>
+        <div><label>Collection</label><CustomSelect className="input" value={form.collectionId} onChange={(e) => set('collectionId', e.target.value)}>
+          <option value="">No collection</option>{collections.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</CustomSelect>
           {collections.length === 0 && <p className="muted" style={{ fontSize: 12 }}>No collections yet — create one under Collections first.</p>}</div>
         <div><label>Price (Rs) *</label><input className="input" type="number" min="0" step="0.01" required value={form.price} onChange={(e) => set('price', e.target.value)} /></div>
         <div><label>Compare-at price (Rs, optional)</label><input className="input" type="number" min="0" step="0.01" value={form.compareAt} onChange={(e) => set('compareAt', e.target.value)} placeholder="Higher original price" /></div>
         <div><label>Stock *</label><input className="input" type="number" min="0" step="1" required value={form.stock} onChange={(e) => set('stock', e.target.value)} /></div>
         <div><label>SKU</label><input className="input" value={form.sku} onChange={(e) => set('sku', e.target.value)} placeholder="e.g. HOODIE-BLK-M" /></div>
-        <div><label>Status</label><select className="input" value={form.status} onChange={(e) => set('status', e.target.value)}>
-          <option value="active">Active (visible in store)</option><option value="draft">Draft (hidden)</option></select></div>
+        <div><label>Status</label><CustomSelect className="input" value={form.status} onChange={(e) => set('status', e.target.value)}>
+          <option value="active">Active (visible in store)</option><option value="draft">Draft (hidden)</option></CustomSelect></div>
         <div><label>Featured</label><input type="checkbox" checked={form.featured} onChange={(e) => set('featured', e.target.checked)} style={{ width: 20, height: 20 }} /></div>
         <div style={{ gridColumn: '1/-1' }}><ProductImageField slug={slug} value={form.image} onChange={(v) => set('image', v)} /></div>
         <div style={{ gridColumn: '1/-1' }}><label>Description</label><textarea className="input" rows={4} value={form.description} onChange={(e) => set('description', e.target.value)} /></div>

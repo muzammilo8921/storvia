@@ -1,4 +1,5 @@
 'use client';
+import CustomSelect from './custom-select';
 import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import type {OwnerTheme} from '@/lib/owner-themes';
@@ -118,10 +119,10 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
           <div><label>Theme name</label><input ref={nameRef} className="input" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="e.g. Ocean Breeze"/></div>
           <div><label>Description</label><input className="input" value={form.desc} onChange={e=>setForm({...form,desc:e.target.value})} placeholder="Who is this theme for?"/></div>
           <div className="grid" style={{gridTemplateColumns:'1fr 1fr',gap:10}}>{color('primary','Primary')}{color('accent','Accent')}{color('background','Background')}{color('text','Text')}</div>
-          <div><label>Font</label><select className="input" value={form.theme.font} onChange={e=>setT('font',e.target.value)}>{[...new Set([form.theme.font,...FONTS])].map(f=><option key={f} value={f}>{f}</option>)}</select></div>
+          <div><label>Font</label><CustomSelect className="input" value={form.theme.font} onChange={e=>setT('font',e.target.value)}>{[...new Set([form.theme.font,...FONTS])].map(f=><option key={f} value={f}>{f}</option>)}</CustomSelect></div>
           <div className="grid" style={{gridTemplateColumns:'1fr 1fr 1fr',gap:10}}>
-            <div><label>Header</label><select className="input" value={form.theme.headerStyle} onChange={e=>setT('headerStyle',e.target.value)}><option value="classic">Classic</option><option value="dark">Dark</option><option value="centered">Centered</option><option value="minimal">Minimal</option></select></div>
-            <div><label>Cards</label><select className="input" value={form.theme.cardStyle} onChange={e=>setT('cardStyle',e.target.value)}><option value="soft">Soft</option><option value="sharp">Sharp</option><option value="round">Round</option><option value="flat">Flat (Minimal)</option></select></div>
+            <div><label>Header</label><CustomSelect className="input" value={form.theme.headerStyle} onChange={e=>setT('headerStyle',e.target.value)}><option value="classic">Classic</option><option value="dark">Dark</option><option value="centered">Centered</option><option value="minimal">Minimal</option></CustomSelect></div>
+            <div><label>Cards</label><CustomSelect className="input" value={form.theme.cardStyle} onChange={e=>setT('cardStyle',e.target.value)}><option value="soft">Soft</option><option value="sharp">Sharp</option><option value="round">Round</option><option value="flat">Flat (Minimal)</option></CustomSelect></div>
             <div><label>Radius</label><input className="input" type="number" min={0} max={40} value={form.theme.radius} onChange={e=>setT('radius',Number(e.target.value))}/></div>
           </div>
           <div className="row" style={{gap:8}}>
@@ -142,7 +143,7 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
           <span className="pill">{t.builtin?'built-in':'custom'}</span>
           <span className="pill">{t.enabled?'enabled':'disabled'}</span>
           {t.isDefault&&<span className="pill" style={{background:'#fef3c7',borderColor:'#f59e0b'}}>★ default</span>}
-          <span className="pill">{t.usage} store{t.usage===1?'':'s'}</span>
+          <span className="pill">{t.usage} store{t.usage===1?'':'s'}</span><span className="pill">default v{t.version||1}</span>
         </div>
         <h2 style={{margin:'10px 0 2px'}}>{t.name}</h2>
         <p className="muted" style={{minHeight:36}}>{t.desc||'No description.'} <code>({t.key})</code></p>
@@ -156,18 +157,7 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
           {t.builtin&&<button className="ot-btn" disabled={!!busy} onClick={async()=>{if(await confirm({title:`Reset “${t.name}” to its built-in defaults?`,description:'Any edits you made to this built-in theme will be discarded. Stores already using it keep their current look until the theme is applied again.',confirmLabel:'Reset theme',danger:true}))act('reset',{key:t.key},'res'+t.key)}}>Reset</button>}
           {!t.builtin&&<button className="ot-btn ot-danger" disabled={!!busy||t.isDefault||t.usage>0} title={t.isDefault?'Set another default before deleting this theme':t.usage>0?`${t.usage} store${t.usage===1?'':'s'} still use this theme — re-assign them first, or disable it`:undefined} onClick={async()=>{if(await confirm({title:`Delete custom theme “${t.name}”?`,description:'This theme disappears from the catalog and pickers. This cannot be undone.',confirmLabel:'Delete theme',danger:true}))act('delete',{key:t.key},'del'+t.key)}}>Delete</button>}
         </div>
-        {(t.isDefault||(!t.builtin&&t.usage>0))&&<p className="muted" style={{fontSize:12.5,marginTop:8}}>{t.isDefault?'★ Default theme — set another default before disabling'+(t.builtin?'.':' or deleting.') : `${t.usage} store${t.usage===1?'':'s'} still use this theme — re-assign them before deleting, or disable it instead.`}</p>}
-        <div className="row" style={{gap:6,marginTop:10}}>
-          <select className="input" style={{flex:1}} value={assignStore[t.key]||''} onChange={e=>setAssignStore({...assignStore,[t.key]:e.target.value})}>
-            <option value="">Apply to store…</option>
-            {stores.map(s=><option key={s.id} value={s.id}>{s.name} (/{s.slug} · {s.plan} · now: {s.preset})</option>)}
-          </select>
-          <button className="ot-btn ot-gold" disabled={!assignStore[t.key]||!!busy||!t.enabled}
-            onClick={async()=>{const s=stores.find(x=>x.id===assignStore[t.key]);
-              if(await confirm({title:`Apply “${t.name}” to ${s?s.name:'this store'}?`,description:'The store’s current theme colours and styles are replaced. Its own hero text and announcement are kept.',confirmLabel:'Apply theme'}))
-                act('assign',{key:t.key,storeId:assignStore[t.key]},'asg'+t.key)}}>Apply</button>
-        </div>
-        {stores.filter(s=>s.preset===t.key).length>0&&<p className="muted" style={{fontSize:12.5,marginTop:8}}>
+        {(t.isDefault||(!t.builtin&&t.usage>0))&&<p className="muted" style={{fontSize:12.5,marginTop:8}}>{t.isDefault?'★ Default theme — set another default before disabling'+(t.builtin?'.':' or deleting.') : `${t.usage} store${t.usage===1?'':'s'} still use this theme — re-assign them before deleting, or disable it instead.`}</p>}        {stores.filter(s=>s.preset===t.key).length>0&&<p className="muted" style={{fontSize:12.5,marginTop:8}}>
           Used by: {stores.filter(s=>s.preset===t.key).slice(0,6).map(s=>s.name).join(', ')}{stores.filter(s=>s.preset===t.key).length>6?'…':''}</p>}
       </div>)}
     </div>

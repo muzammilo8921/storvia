@@ -43,22 +43,22 @@ export default async function Page() {
   const up = k.revenueDeltaPct >= 0;
   const delta = `${up ? '▲' : '▼'} ${Math.abs(k.revenueDeltaPct)}% vs previous 30 days`;
   const cards: [string, string, string][] = [
-    ['Total revenue (all stores)', money(k.revenue), `Today: ${money(k.revenueToday)}`],
+    ['Revenue (all stores)', money(k.revenue), `Today: ${money(k.revenueToday)}`],
     ['Revenue — last 30 days', money(k.revenue30), delta],
-    ['Estimated MRR (plans)', money(k.mrr), `${k.paidStores} paid store${k.paidStores === 1 ? '' : 's'}`],
+    ['MRR (plans)', money(k.mrr), `${k.paidStores} paid store${k.paidStores === 1 ? '' : 's'}`],
     ['Average order value', money(k.aov), `${k.liveOrders} live orders`],
     ['Orders', String(k.ordersTotal), `${k.orders30} in 30 days · ${k.ordersPending} pending`],
     ['Users', String(k.users), `+${k.usersNew7} this week · ${k.usersSuspended} suspended`],
     ['Stores', String(k.stores), `${k.storesActive} active · ${k.storesSuspended} suspended · +${k.storesNew7} this week`],
     ['Products', String(k.products), 'Across all stores'],
-    ['Platform subscribers', String(k.subscribers), 'Newsletter list'],
+    ['Subscribers', String(k.subscribers), 'Newsletter list'],
   ];
   return <div className="ov"><style>{CSS}</style>
     <div className="ov-head ov-rise">
-      <div><h1>Owner overview</h1><p className="muted">Whole Storvia platform at a glance — live from the database.</p></div>
+      <div><h1>Platform overview</h1><p className="muted">Whole platform · live</p></div>
       <nav className="ov-quick" aria-label="Quick actions">
         <Link href="/owner/users">Users</Link><Link href="/owner/stores">Stores</Link>
-        <Link href="/owner/orders" aria-label={k.ordersPending > 0 ? `Orders, ${k.ordersPending} pending` : 'Orders'}>Orders{k.ordersPending > 0 && <span className="ov-badge" aria-hidden="true">{k.ordersPending}</span>}</Link>
+        <Link href="/owner/orders" aria-label={k.ordersPending > 0 ? `Orders, ${k.ordersPending} pending` : 'Orders'}>All orders{k.ordersPending > 0 && <span className="ov-badge" aria-hidden="true">{k.ordersPending}</span>}</Link>
         <Link href="/owner/plans">Plans &amp; pricing</Link><Link href="/owner/settings">Settings</Link>
       </nav>
     </div>

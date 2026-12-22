@@ -29,7 +29,7 @@ export type ThemeInput = z.infer<typeof themeInputSchema>;
 
 export interface OwnerTheme {
   key: string; name: string; desc: string; builtin: boolean;
-  enabled: boolean; isDefault: boolean; usage: number;
+  enabled: boolean; isDefault: boolean; usage: number; version: number;
   theme: ThemeTokens & {preset: string};
 }
 interface CatalogDoc {
@@ -37,8 +37,9 @@ interface CatalogDoc {
   overrides: Record<string, {name?: string; desc?: string; theme?: ThemeTokens}>;
   disabled: string[];
   defaultKey: string;
+  versions: Record<string, number>;
 }
-const emptyDoc = (): CatalogDoc => ({custom: [], overrides: {}, disabled: [], defaultKey: 'minimal'});
+const emptyDoc = (): CatalogDoc => ({custom: [], overrides: {}, disabled: [], defaultKey: 'minimal', versions: {}});
 
 async function readDoc(): Promise<CatalogDoc> {
   try {
@@ -49,6 +50,7 @@ async function readDoc(): Promise<CatalogDoc> {
       overrides: parsed.overrides && typeof parsed.overrides === 'object' ? parsed.overrides : {},
       disabled: Array.isArray(parsed.disabled) ? parsed.disabled.map(String) : [],
       defaultKey: typeof parsed.defaultKey === 'string' ? parsed.defaultKey : 'minimal',
+      versions: parsed.versions && typeof parsed.versions === 'object' ? parsed.versions : {},
     };
   } catch { return emptyDoc(); }
 }
@@ -83,7 +85,7 @@ export async function getOwnerThemes(): Promise<{themes: OwnerTheme[]; defaultKe
     themes.push({
       key: p.key, name: o.name || p.name, desc: o.desc ?? p.desc, builtin: true,
       enabled: !doc.disabled.includes(p.key), isDefault: doc.defaultKey === p.key,
-      usage: usage.byKey[p.key] || 0,
+      usage: usage.byKey[p.key] || 0, version: doc.versions[p.key] || 1,
       theme: {...(tokens.success ? tokens.data : (p.theme as ThemeTokens)), preset: p.key},
     });
   }
@@ -93,7 +95,7 @@ export async function getOwnerThemes(): Promise<{themes: OwnerTheme[]; defaultKe
     themes.push({
       key: c.key, name: c.name, desc: c.desc, builtin: false,
       enabled: !doc.disabled.includes(c.key), isDefault: doc.defaultKey === c.key,
-      usage: usage.byKey[c.key] || 0, theme: {...tokens.data, preset: c.key},
+      usage: usage.byKey[c.key] || 0, version: doc.versions[c.key] || 1, theme: {...tokens.data, preset: c.key},
     });
   }
   // Default must always resolve to an enabled theme.
@@ -121,6 +123,7 @@ export async function createOwnerTheme(input: unknown, duplicateOf?: string): Pr
   let key = slugify(parsed.data.name);
   if (themes.some(t => t.key === key)) key = `${key}-${Math.random().toString(36).slice(2, 6)}`;
   doc.custom.push({key, name: parsed.data.name, desc: parsed.data.desc, theme: parsed.data.theme});
+  doc.versions[key] = 1;
   await writeDoc(doc);
   return {ok: true, key, message: duplicateOf ? `Duplicated as “${parsed.data.name}”.` : `Theme “${parsed.data.name}” created.`};
 }
@@ -134,8 +137,9 @@ export async function updateOwnerTheme(key: string, input: unknown): Promise<Res
   else if (THEME_PRESETS.some(p => p.key === key))
     doc.overrides[key] = {name: parsed.data.name, desc: parsed.data.desc, theme: parsed.data.theme};
   else return fail('Theme not found.');
+  doc.versions[key] = (doc.versions[key] || 1) + 1;
   await writeDoc(doc);
-  return {ok: true, message: `Theme “${parsed.data.name}” saved. Stores already using it keep their saved colours until re-applied.`};
+  return {ok: true, message: `Default theme “${parsed.data.name}” saved as v${doc.versions[key]}. Active stores keep their snapshot; sellers see “Update available” and update themselves.`};
 }
 
 export async function deleteOwnerTheme(key: string): Promise<Result> {
@@ -177,21 +181,14 @@ export async function resetOwnerTheme(key: string): Promise<Result> {
   const doc = await readDoc();
   if (!THEME_PRESETS.some(p => p.key === key)) return fail('Only built-in themes can be reset.');
   delete doc.overrides[key];
+  doc.versions[key] = (doc.versions[key] || 1) + 1;
   doc.disabled = doc.disabled.filter(k => k !== key);
   await writeDoc(doc);
   return {ok: true, message: 'Built-in theme restored to its original design.'};
 }
 
-/** Apply a catalog theme to a store, preserving the store's own hero/announcement/currency text. */
-export async function assignThemeToStore(storeId: string, key: string): Promise<Result> {
-  const {themes} = await getOwnerThemes();
-  const t = themes.find(x => x.key === key);
-  if (!t) return fail('Theme not found.');
-  if (!t.enabled) return fail('That theme is disabled.');
-  const store = await prisma.store.findUnique({where: {id: storeId}, select: {id: true, name: true, theme: true}});
-  if (!store) return fail('Store not found.');
-  const current = parseJSON<any>(store.theme, {});
-  const merged = {...current, ...t.theme, preset: t.key};
-  await prisma.store.update({where: {id: store.id}, data: {theme: JSON.stringify(merged)}});
-  return {ok: true, message: `“${t.name}” applied to ${store.name}.`};
+/** Owner edits DEFAULTS only — never applies a theme to an active store.
+ * A store updates only when its own seller clicks Update (theme-update API). */
+export async function assignThemeToStore(_storeId: string, _key: string): Promise<Result> {
+  return fail('Owner edits default themes only. Stores update when their seller clicks Update.');
 }

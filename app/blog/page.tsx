@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import {DocsShell} from '@/components/docs';
 import {buildMetadata} from '@/lib/seo';
+import {prisma} from '@/lib/prisma';
+export const dynamic='force-dynamic';
 // Title omits "Storvia": the root layout template appends "· Storvia"
 // (previously rendered "...build a theme for Storvia · Storvia", and the
 // page had no description/canonical/OG at all).
@@ -10,8 +12,18 @@ export const metadata=buildMetadata({
  path:'/blog',
  keywords:['Storvia blog','build a theme','theme sections','Shopify theme import','developer guide'],
 });
-export default function Page(){
+export default async function Page(){
+ const posts=await (prisma as any).platformPost.findMany({where:{published:true},orderBy:{createdAt:'desc'},take:30}).catch(()=>[]);
  return <DocsShell>
+  {posts.length>0&&<><span className="badge">Blog</span><h1 style={{fontSize:'clamp(28px,7vw,40px)',letterSpacing:-1.2,margin:'14px 0 6px'}}>Latest posts</h1>
+  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fill,minmax(260px,1fr))',margin:'18px 0 36px'}}>
+   {posts.map((post:any)=><Link key={post.id} href={`/blog/${post.slug}`} className="card" style={{padding:0,overflow:'hidden',display:'block'}}>
+    {post.image&&<img src={post.image} alt="" loading="lazy" style={{width:'100%',height:150,objectFit:'cover',display:'block'}}/>}
+    <div style={{padding:18}}><b style={{fontSize:17,lineHeight:1.35}}>{post.title}</b>
+    {post.excerpt&&<p className="muted" style={{margin:'8px 0 0',lineHeight:1.6}}>{post.excerpt}</p>}
+    <p className="muted" style={{fontSize:13,marginTop:10}}>{post.createdAt.toLocaleDateString()}{post.tags?` · ${post.tags}`:''}</p></div>
+   </Link>)}
+  </div></>}
   <span className="badge">Blog · Developer guide</span>
   <h1 style={{fontSize:'clamp(28px,7.5vw,42px)',lineHeight:1.15,letterSpacing:-1.2}}>How to build a theme for Storvia (and how products sync into it)</h1>
   <p className="muted">For developers and store owners who want their own look — without touching server code.</p>

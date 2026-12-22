@@ -10,6 +10,7 @@ import './spacing.css';
 import './buttons-pill.css';
 import './hover-polish.css';
 import './optimize.css';
+import './ui-fix.css';
 import CursorGlow from '../components/cursor-glow';
 import {ModalProvider} from '../components/modal-drawer';
 import ToastProvider from '../components/toast';
