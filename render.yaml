@@ -1,0 +1,43 @@
+# Storvia — free deployment on Render (https://render.com)
+# Render dashboard: New > Blueprint > connect this GitHub repo > Apply.
+# Free plan notes: service sleeps after ~15 min idle (first visit then takes
+# ~30-60s to wake), 750 free hours/month, and the filesystem is EPHEMERAL:
+# the SQLite database is wiped on every redeploy/restart. Good for a live
+# demo / first users; move to Postgres (Neon free) before real orders matter.
+services:
+  - type: web
+    name: storvia
+    runtime: node
+    plan: free
+    region: singapore # closest free region to Pakistan; or frankfurt
+    buildCommand: npm install && npx prisma generate && npx prisma db push && npm run build
+    # db push again at start so tables exist after an ephemeral-disk restart
+    startCommand: npx prisma db push && npm run start -- -p $PORT
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: DATABASE_URL
+        value: file:./dev.db
+      - key: AUTH_SECRET
+        generateValue: true # Render generates a strong random secret
+      - key: CRON_SECRET
+        generateValue: true
+      - key: OWNER_EMAIL
+        value: muzammilhussain7143@gmail.com
+      # Fill these in the Render dashboard for real OTP/newsletter email.
+      # Without them the app runs, but OTP codes are only shown on screen
+      # in dev mode — real users cannot receive email.
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      # Set after first deploy to your live URL, e.g. https://storvia.onrender.com
+      - key: NEXT_PUBLIC_APP_URL
+        sync: false

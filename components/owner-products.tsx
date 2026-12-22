@@ -1,0 +1,68 @@
+'use client';
+import {useEffect,useRef,useState} from 'react';
+import {useRouter} from 'next/navigation';
+import {toast} from './toast';
+import {useConfirm} from './modal-drawer';
+import './owner-products.css';
+
+export const PRODUCT_STATUSES=['active','draft','archived'];
+
+/** Owner moderation: activate / draft / archive any store's product.
+ *  Hiding a live (active) listing asks first via the glass confirm modal;
+ *  every change toasts with an Undo, because under a status filter the row
+ *  vanishes on refresh and the inline "Saved ✓" would never be seen. */
+export function OwnerProductStatus({id,status,title}:{id:string;status:string;title?:string}){
+ const router=useRouter();
+ const confirm=useConfirm();
+ const [value,setValue]=useState(PRODUCT_STATUSES.includes(status)?status:'draft');
+ const [busy,setBusy]=useState(false);
+ const [saved,setSaved]=useState(false);
+ const [err,setErr]=useState('');
+ const timer=useRef<ReturnType<typeof setTimeout>|null>(null);
+ // Keep the pill in sync if the server value changes under us (router.refresh
+ // after another moderation, filter change) instead of showing a stale status.
+ useEffect(()=>{if(!busy&&PRODUCT_STATUSES.includes(status))setValue(status);},[status,busy]);
+ useEffect(()=>()=>{if(timer.current)clearTimeout(timer.current);},[]);
+ // `from`/`skipConfirm` exist for the toast Undo: its closure predates the
+ // optimistic setValue, so the render-time `value`/`busy` guards are stale.
+ async function change(next:string,opts?:{from?:string;skipConfirm?:boolean}){
+  const prev=opts?.from??value;
+  if(next===prev||(!opts&&busy))return;
+  if(!opts?.skipConfirm&&prev==='active'&&next!=='active'){
+   setBusy(true); // lock the select while the modal is up (no queued confirms)
+   const ok=await confirm({title:`Move “${title||'this product'}” to ${next}?`,
+    description:'It is live now — customers will no longer see it in the store.',
+    confirmLabel:next==='archived'?'Archive product':'Move to draft',danger:next==='archived'});
+   if(!ok){setBusy(false);return;}
+  }
+  setValue(next);setBusy(true);setErr('');setSaved(false);
+  try{
+   const r=await fetch('/api/owner/products',{method:'PATCH',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({id,status:next})});
+   const d=await r.json().catch(()=>({}));
+   if(!r.ok)throw new Error(d.error||'Could not update product.');
+   setSaved(true);
+   if(timer.current)clearTimeout(timer.current);
+   timer.current=setTimeout(()=>setSaved(false),2200);
+   toast.success(`${d.title||title||'Product'} is now ${next}.`,
+    {action:{label:'Undo',onClick:()=>{void change(prev,{from:next,skipConfirm:true});}}});
+   router.refresh();
+  }catch(e:any){const msg=e?.message||'Could not update product.';
+   setValue(prev);setErr(msg);toast.error(msg);}
+  finally{setBusy(false);}
+ }
+ return <span className="op-status" data-status={value}>
+  <span className="op-status-row">
+   <span className="op-dot" aria-hidden/>
+   <select className="input op-select" aria-label={title?`Status of ${title}`:'Product status'} value={value} disabled={busy}
+    aria-busy={busy} onChange={e=>change(e.target.value)}>
+    {PRODUCT_STATUSES.map(s=><option key={s} value={s}>{s}</option>)}
+   </select>
+  </span>
+  <span aria-live="polite">
+   {busy?<span className="muted" style={{fontSize:12}}>Saving…</span>
+    :saved?<span className="op-saved">Saved ✓</span>
+    :err?<span className="op-error">{err}</span>:null}
+  </span>
+ </span>;
+}

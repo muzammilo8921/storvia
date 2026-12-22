@@ -1,0 +1,63 @@
+/* Storvia back-to-top states (improve100 r2-105) — light white glass only.
+   Import AFTER ./home.css in app/page.tsx (and after ./home-mobile.css
+   if that import is present; specificity below beats .sv-top either way,
+   and no `display` is set here so the mobile landscape hide still wins).
+   Base position/glass come from .sv-top in home.css; this file only adds
+   the hidden/shown states and the scroll-progress ring. Reduced-motion
+   users already get transition:none from home.css. */
+
+/* Hidden until scrolled (component adds .show): faded, dropped, scaled,
+   unclickable, and visibility:hidden so it leaves the tab order and the
+   accessibility tree; visibility flips back instantly on show and is
+   delayed on hide so the fade-out can play. */
+.sv-home .sv-top.sv-backtop{
+ opacity:0;visibility:hidden;pointer-events:none;
+ transform:translateY(14px) scale(.92);
+ transition:opacity .35s ease,transform .35s cubic-bezier(.22,1,.36,1),
+  visibility 0s linear .35s}
+.sv-home .sv-top.sv-backtop.show{
+ opacity:1;visibility:visible;pointer-events:auto;transform:none;
+ transition:opacity .35s ease,transform .35s cubic-bezier(.22,1,.36,1),
+  visibility 0s}
+.sv-home .sv-top.sv-backtop.show:hover{transform:translateY(-4px)}
+.sv-home .sv-top.sv-backtop.show:active{transform:translateY(-1px) scale(.96)}
+
+/* Lime scroll-progress ring around the glass disc; --p (0..1) is set by
+   the component from the same fraction as the top progress bar. */
+.sv-home .sv-top.sv-backtop::before{
+ content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none;
+ background:conic-gradient(rgba(101,163,13,.9) calc(var(--p,0)*1turn),
+  rgba(101,163,13,.15) 0);
+ -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));
+ mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px))}
+.sv-home .sv-top.sv-backtop span{position:relative;line-height:1}
+
+/* Desktop hover/focus: the glass disc grows leftward into a pill and
+   reveals its "Top" label (the arrow alone relies on the title tooltip,
+   which touch/keyboard users never see). Desktop-only so the mobile
+   pill-nav/sticky-CTA/back-to-top stack keeps its exact footprint;
+   width animates, height/position never move. */
+.sv-home .sv-top.sv-backtop{display:flex;align-items:center;justify-content:center}
+.sv-home .sv-top.sv-backtop .sv-backtop-label{
+ max-width:0;opacity:0;overflow:hidden;white-space:nowrap;
+ font-size:13px;font-weight:700;letter-spacing:.02em;
+ transition:max-width .35s cubic-bezier(.22,1,.36,1),opacity .25s ease,margin .35s ease}
+@media(min-width:821px){
+ .sv-home .sv-top.sv-backtop{transition:opacity .35s ease,
+  transform .35s cubic-bezier(.22,1,.36,1),visibility 0s linear .35s,
+  width .35s cubic-bezier(.22,1,.36,1),border-radius .35s ease}
+ .sv-home .sv-top.sv-backtop.show{transition:opacity .35s ease,
+  transform .35s cubic-bezier(.22,1,.36,1),visibility 0s,
+  width .35s cubic-bezier(.22,1,.36,1),border-radius .35s ease}
+ .sv-home .sv-top.sv-backtop.show:hover,
+ .sv-home .sv-top.sv-backtop.show:focus-visible{width:86px;border-radius:999px}
+ .sv-home .sv-top.sv-backtop.show:hover .sv-backtop-label,
+ .sv-home .sv-top.sv-backtop.show:focus-visible .sv-backtop-label{
+  max-width:36px;opacity:1;margin-left:5px}
+ /* Ring follows the pill outline while expanded. */
+ .sv-home .sv-top.sv-backtop::before{border-radius:inherit}
+}
+
+/* Programmatic focus target for keyboard back-to-top (tabindex=-1, never
+   tabbable, so no focus ring should paint around the whole homepage). */
+.sv-home#top:focus{outline:none}

@@ -1,0 +1,342 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id String @id @default(cuid())
+  email String @unique
+  name String
+  passwordHash String
+  emailVerifiedAt DateTime?
+  role String @default("USER")
+  status String @default("active")
+  tokenVersion Int @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  stores Store[]
+  staff Staff[]
+}
+model OtpCode {
+  id String @id @default(cuid())
+  email String
+  codeHash String
+  purpose String
+  expiresAt DateTime
+  attempts Int @default(0)
+  usedAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([email, purpose, createdAt])
+}
+model Store {
+  id String @id @default(cuid())
+  ownerId String
+  owner User @relation(fields:[ownerId], references:[id], onDelete:Cascade)
+  name String
+  slug String @unique
+  category String @default("General")
+  description String @default("")
+  theme String @default("{}")
+  sections String @default("[]")
+  settings String @default("{}")
+  status String @default("active")
+  plan String @default("free")
+  apps String @default("[]")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  products Product[]
+  collections Collection[]
+  orders Order[]
+  customers Customer[]
+  discounts Discount[]
+  subscribers Subscriber[]
+  stockAlerts StockAlert[]
+  pages Page[]
+  posts BlogPost[]
+  reviews Review[]
+  giftCards GiftCard[]
+  staff Staff[]
+  @@index([ownerId])
+}
+model Staff {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  userId String?
+  user User? @relation(fields:[userId], references:[id], onDelete:SetNull)
+  email String
+  role String @default("staff")
+  status String @default("invited")
+  createdAt DateTime @default(now())
+  @@unique([storeId,email])
+}
+model Collection {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  title String
+  slug String
+  description String @default("")
+  image String @default("")
+  products Product[]
+  createdAt DateTime @default(now())
+  @@unique([storeId,slug])
+}
+model Product {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  collectionId String?
+  collection Collection? @relation(fields:[collectionId], references:[id], onDelete:SetNull)
+  title String
+  slug String
+  description String @default("")
+  price Float @default(0)
+  compareAt Float?
+  image String @default("")
+  stock Int @default(0)
+  sku String @default("")
+  status String @default("active")
+  featured Boolean @default(false)
+  variants Variant[]
+  reviews Review[]
+  orderItems OrderItem[]
+  stockAlerts StockAlert[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([storeId,slug])
+  @@index([storeId,status])
+}
+model Variant {
+  id String @id @default(cuid())
+  productId String
+  product Product @relation(fields:[productId], references:[id], onDelete:Cascade)
+  title String
+  price Float
+  stock Int @default(0)
+  sku String @default("")
+}
+model Customer {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  name String
+  email String
+  phone String @default("")
+  address String @default("")
+  city String @default("")
+  orders Order[]
+  points Int @default(0)
+  createdAt DateTime @default(now())
+  @@unique([storeId,email])
+}
+model Order {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  customerId String?
+  customer Customer? @relation(fields:[customerId], references:[id], onDelete:SetNull)
+  number String @unique
+  email String
+  name String
+  phone String @default("")
+  address String @default("")
+  city String @default("")
+  status String @default("pending")
+  paymentMethod String @default("cod")
+  subtotal Float @default(0)
+  discount Float @default(0)
+  shipping Float @default(0)
+  tax Float @default(0)
+  total Float @default(0)
+  discountCode String @default("")
+  giftCardCode String @default("")
+  note String @default("")
+  items OrderItem[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([storeId,status,createdAt])
+}
+model OrderItem {
+  id String @id @default(cuid())
+  orderId String
+  order Order @relation(fields:[orderId], references:[id], onDelete:Cascade)
+  productId String?
+  product Product? @relation(fields:[productId], references:[id], onDelete:SetNull)
+  title String
+  variant String @default("")
+  price Float
+  quantity Int
+}
+model Discount {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  code String
+  type String @default("percent")
+  value Float @default(10)
+  minOrder Float @default(0)
+  usageLimit Int?
+  usedCount Int @default(0)
+  active Boolean @default(true)
+  expiresAt DateTime?
+  createdAt DateTime @default(now())
+  @@unique([storeId,code])
+}
+model GiftCard {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  code String
+  balance Float
+  initial Float
+  active Boolean @default(true)
+  expiresAt DateTime?
+  createdAt DateTime @default(now())
+  @@unique([storeId,code])
+}
+model Subscriber {
+  id String @id @default(cuid())
+  storeId String?
+  store Store? @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  email String
+  status String @default("subscribed")
+  createdAt DateTime @default(now())
+  @@unique([storeId,email])
+  @@index([email])
+}
+model Page {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  title String
+  slug String
+  body String @default("")
+  published Boolean @default(true)
+  createdAt DateTime @default(now())
+  @@unique([storeId,slug])
+}
+model BlogPost {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  title String
+  slug String
+  excerpt String @default("")
+  body String @default("")
+  image String @default("")
+  published Boolean @default(true)
+  createdAt DateTime @default(now())
+  @@unique([storeId,slug])
+}
+model Review {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  productId String
+  product Product @relation(fields:[productId], references:[id], onDelete:Cascade)
+  authorName String
+  authorEmail String @default("")
+  rating Int @default(5)
+  title String @default("")
+  body String
+  status String @default("approved")
+  createdAt DateTime @default(now())
+  @@index([storeId,status])
+}
+
+model Plan {
+  id String @id @default(cuid())
+  name String @unique
+  price Float @default(0)
+  productLimit Int @default(50)
+  features String @default("")
+  active Boolean @default(true)
+  createdAt DateTime @default(now())
+}
+model Announcement {
+  id String @id @default(cuid())
+  title String
+  body String @default("")
+  active Boolean @default(true)
+  createdAt DateTime @default(now())
+}
+model ActivityLog {
+  id String @id @default(cuid())
+  actor String @default("")
+  action String
+  detail String @default("")
+  createdAt DateTime @default(now())
+  @@index([createdAt])
+}
+model PlatformSetting {
+  id String @id @default(cuid())
+  key String @unique
+  value String @default("")
+  updatedAt DateTime @updatedAt
+}
+model AbandonedCart {
+  id String @id @default(cuid())
+  storeId String
+  email String
+  cart String @default("[]")
+  total Float @default(0)
+  recovered Boolean @default(false)
+  emailedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([storeId,email])
+  @@index([storeId,recovered])
+}
+model SupportTicket {
+  id String @id @default(cuid())
+  userId String
+  userEmail String
+  userName String @default("")
+  storeId String?
+  storeSlug String @default("")
+  subject String
+  category String @default("other")
+  priority String @default("normal")
+  status String @default("open")
+  assignedTo String @default("")
+  internalNote String @default("")
+  lastReplyAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  messages SupportMessage[]
+  @@index([status,priority,lastReplyAt])
+  @@index([userId,createdAt])
+}
+model SupportMessage {
+  id String @id @default(cuid())
+  ticketId String
+  ticket SupportTicket @relation(fields:[ticketId], references:[id], onDelete:Cascade)
+  authorId String @default("")
+  authorEmail String @default("")
+  authorRole String @default("USER")
+  body String
+  internal Boolean @default(false)
+  createdAt DateTime @default(now())
+  @@index([ticketId,createdAt])
+}
+
+// Back in Stock app: per-product notify-me requests (agent 65).
+model StockAlert {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  productId String
+  product Product @relation(fields:[productId], references:[id], onDelete:Cascade)
+  email String
+  status String @default("pending") // pending | notified
+  createdAt DateTime @default(now())
+  notifiedAt DateTime?
+  @@unique([productId,email])
+  @@index([storeId,status])
+  @@index([productId,status])
+}

@@ -1,0 +1,194 @@
+/* ===== Storvia accessibility layer (Agent 108) =====
+   Imported LAST in app/layout.tsx so it wins over globals/animations/
+   responsive where they conflict. Targets WCAG 2.2 AA:
+   1.4.3 contrast, 1.4.11 non-text contrast, 2.1.1 keyboard,
+   2.4.1 bypass blocks (skip link), 2.4.7/2.4.11 focus visible/not
+   obscured, 2.5.8 target size, 3.3.1 error identification,
+   plus forced-colors (Windows High Contrast) support. */
+
+/* ---- Screen-reader-only text (also .visually-hidden alias) ---- */
+.sr-only,.visually-hidden{
+  position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;
+  overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);
+  white-space:nowrap;border:0;
+}
+/* Reveal on focus — for "skip"-style helpers that must become visible */
+.sr-only-focusable:focus,.sr-only-focusable:focus-visible{
+  position:static!important;width:auto;height:auto;margin:0;
+  overflow:visible;clip:auto;clip-path:none;white-space:normal;
+}
+
+/* ---- Skip link: first tab stop on every page (components/accessibility) ---- */
+.sv-skip-link{
+  position:fixed;top:-100px;left:16px;z-index:10000;
+  background:#111827;color:#fff;font-weight:700;font-size:15px;
+  padding:12px 20px;border-radius:0 0 14px 14px;
+  box-shadow:0 12px 32px rgba(2,6,20,.35);
+  transition:top .18s ease;
+}
+.sv-skip-link:focus,.sv-skip-link:focus-visible{top:0;outline:3px solid #d4af37;outline-offset:0}
+/* Skip target: programmatic focus only, no outline ring, not hidden
+   under the sticky header / pill nav when jumped to. */
+#main-content{scroll-margin-top:84px}
+#main-content:focus{outline:none}
+
+/* ---- Focus visible everywhere, incl. dark glass / theme surfaces ----
+   Two-tone ring (dark outline + light halo) stays visible on both
+   light pages and dark sidebars/heroes (1.4.11). */
+:focus-visible{
+  outline:3px solid #6d28d9;outline-offset:2px;
+  box-shadow:0 0 0 5px rgba(255,255,255,.85);
+}
+.sidebar :focus-visible,.footer :focus-visible,.store-hero :focus-visible,
+.auth-glass :focus-visible,[class*="theme-luxe"] :focus-visible{
+  outline-color:#f5c86b;box-shadow:0 0 0 5px rgba(17,24,39,.9);
+}
+/* Never remove the ring without a replacement (auth-glass sets outline:none) */
+.auth-glass .input:focus-visible{outline:3px solid var(--gold,#d4af37);outline-offset:2px}
+/* Anchored headings/sections clear the sticky header (2.4.11) */
+[id]{scroll-margin-top:84px}
+/* Keyboard focus must never be removed or washed out by page CSS.
+   Page/component stylesheets bundle AFTER this file, so equal-or-higher
+   specificity rules there win: checkout sets outline:none + a faint
+   rgba(132,204,22,.18) halo, auth-glass redefines the same selector
+   above with light lime, and the seller-sidebar search (inline <style>)
+   keeps only a .35-alpha halo — all <3:1 against white (1.4.11/2.4.7).
+   Scoped !important on :focus-visible only: mouse focus keeps each
+   page's own styling, keyboard focus always gets a dark-lime ring
+   (#65a30d ≈ 3.1:1 on white, matching the lime-glass direction). */
+.sv-checkout .input:focus-visible,
+.auth-glass .input:focus-visible,
+.ssb .ssb-search:focus-visible{
+  outline:3px solid #65a30d!important;outline-offset:2px;
+}
+/* Focus not obscured (2.4.11): when Tab scrolls an element into view,
+   keep it clear of the sticky header (top) and the fixed glowing
+   bottom pill nav (bottom, ~104px reserved in its component). */
+html{scroll-padding-top:88px;scroll-padding-bottom:112px}
+/* Toast dismiss is ~20px as shipped; meet 2.5.8 target size. */
+.sv-toast-enter button{min-width:36px;min-height:36px}
+
+/* ---- Target size (2.5.8 AA = 24px min; we aim ~40px) ---- */
+.btn{min-height:44px;justify-content:center}
+.btn.small{min-height:40px}
+.nav a,.sidebar a,.footer a{display:inline-flex;align-items:center;min-height:32px}
+input[type="checkbox"],input[type="radio"]{width:20px;height:20px;accent-color:#6d28d9;flex:none}
+select.input{min-height:44px}
+
+/* ---- Text contrast helpers ----
+   .muted #6b7280 on #f8f7fc ≈ 4.6:1 (AA for normal text). Placeholder
+   must not be the only label, but keep it readable too. */
+::placeholder{color:#6b7280;opacity:1}
+::selection{background:#ddd6fe;color:#111827}
+/* Links inside body copy must be identifiable without colour alone */
+p a:not(.btn),li a:not(.btn),td a:not(.btn){text-decoration:underline;text-underline-offset:2px}
+.nav a,.sidebar a,.footer a,.logo{text-decoration:none}
+
+/* ---- Errors / success: icon + text, never colour alone (1.4.1) ---- */
+.error::before{content:"⚠ ";font-weight:800}
+.success::before{content:"✓ ";font-weight:800}
+.input[aria-invalid="true"]{border-color:#dc2626;outline-color:#dc2626}
+.field-error{color:#b91c1c;font-size:13px;font-weight:600;margin-top:6px}
+.field-hint{color:#4b5563;font-size:13px;margin-top:6px}
+
+/* ---- Reduced motion is handled in animations.css; also stop the
+   smooth-scroll + skip-link slide for those users. ---- */
+@media(prefers-reduced-motion:reduce){
+  .sv-skip-link{transition:none}
+}
+
+/* ---- More contrast requested by the OS ---- */
+@media(prefers-contrast:more){
+  .muted,.sub,th,.bar-wrap{color:#374151}
+  .card,.product-card,.btn.secondary{border-color:#9ca3af}
+  :focus-visible{outline-width:4px}
+}
+
+/* ---- Forced colours (Windows High Contrast): let the OS palette win,
+   keep focus + borders explicit so glass/translucency can't hide UI. ---- */
+@media(forced-colors:active){
+  .btn,.input,.card,.product-card,.pill,.badge{border:1px solid ButtonText}
+  :focus-visible{outline:3px solid Highlight;box-shadow:none}
+  .sv-skip-link{border:2px solid Highlight}
+  .stars,.icon{forced-color-adjust:none}
+  img{forced-color-adjust:none}
+}
+
+/* ---- Print: don't trap content behind fixed chrome ---- */
+@media print{
+  .sv-skip-link{display:none}
+}
+
+/* ---- Round 3: keyboard focus on EVERY form control (2.4.7/1.4.11) ----
+   The scoped rule above covers checkout/auth/seller-search, but other
+   page/module stylesheets bundle after this file and remove or wash out
+   the ring on their own controls: owner-orders .select:focus and
+   discount-apply/store-search/products-page/theme-editor inputs set
+   outline:none with faint halos, apps-marketplace search and
+   owner-settings inputs set outline:none on the base rule. Their
+   .class:focus (0-2-0) beats the global :focus-visible (0-1-0), so a
+   generic element rule needs !important to guarantee the ring.
+   #4d7c0f (lime-700, matching the lime-glass direction) is 4.99:1 on
+   white, 4.68:1 on the #f8f7fc page tint and 3.55:1 on #111827, so it
+   clears 3:1 on light and dark surfaces alike; the white halo separates
+   it from dark-green surfaces. Mouse focus is untouched (:focus-visible
+   only), and the higher-specificity scoped rules above still win for
+   checkout/auth/seller-search. */
+input:focus-visible,select:focus-visible,textarea:focus-visible,
+[contenteditable="true"]:focus-visible{
+  outline:3px solid #4d7c0f!important;outline-offset:2px;
+  box-shadow:0 0 0 5px rgba(255,255,255,.85);
+}
+/* An invalid field keeps a red ring, not lime, so error state (1.4.1)
+   survives keyboard focus instead of being recoloured by the rule above. */
+input[aria-invalid="true"]:focus-visible,
+select[aria-invalid="true"]:focus-visible,
+textarea[aria-invalid="true"]:focus-visible{
+  outline-color:#b91c1c!important;
+}
+
+/* ---- Reduced transparency: glass is the house style, but users who ask
+   the OS for less transparency get solid, blur-free surfaces so text
+   never sits on a moving/blurred backdrop. ---- */
+@media(prefers-reduced-transparency:reduce){
+  *,*::before,*::after{
+    backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  }
+  .card,.product-card,.sidebar,.header,.footer,.auth-glass .card{
+    background-color:#fff;
+  }
+}
+
+/* ---- Forced colours, form controls: module inputs don't all carry the
+   global .input class, so give every control an OS-palette border and
+   keep links identifiable when glass/gradients are stripped. ---- */
+@media(forced-colors:active){
+  input,select,textarea{border:1px solid ButtonText}
+  a{text-decoration:underline}
+  input:focus-visible,select:focus-visible,textarea:focus-visible{
+    outline:3px solid Highlight!important;box-shadow:none;
+  }
+}
+
+/* ---- Round 4: target-size floor for bare controls (WCAG 2.5.8 AA) ----
+   .btn/nav/toast targets were covered above, but bare <button>s (qty
+   steppers, chip/tag remove ×, table icon actions, swatches) and
+   <summary> disclosures (storefront FAQ, store-chrome menus, owner
+   apps) ship as low as ~18-20px tall — under the 24x24 AA minimum.
+   r3-067 deferred a 40px blanket rule as layout-risky; this is only
+   the 24px floor, so controls already >=24px (the vast majority,
+   incl. pill nav and .btn) are untouched and dense rows grow by at
+   most a few px. min-* (not width/height) so explicit larger sizes
+   and flex sizing still win. Checkbox/radio inputs keep their
+   deliberate 20px + label spacing (2.5.8 spacing exception). */
+button,[role="tab"],[role="radio"],[role="option"]{
+  min-width:24px;min-height:24px;
+}
+summary{min-height:24px}
+/* In forced colours a bare button's glass/gradient fill is stripped,
+   leaving borderless text that no longer reads as a control; give
+   every button/summary the OS button border (extends the .btn rule
+   above to controls without the global class). */
+@media(forced-colors:active){
+  button,summary{border:1px solid ButtonText}
+}

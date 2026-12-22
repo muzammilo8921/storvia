@@ -1,0 +1,14 @@
+import {notFound} from 'next/navigation';
+import {getStore} from '@/lib/store';
+import {CustomerAccount} from '@/components/customer-account';
+export const dynamic='force-dynamic';
+export async function generateMetadata({params}:{params:Promise<{storeSlug:string}>}){
+ const {storeSlug}=await params;const store=await getStore(storeSlug);
+ return {title:`My account — ${store?.name||'Store'}`,robots:{index:false,follow:false}};
+}
+export default async function Page({params}:{params:Promise<{storeSlug:string}>}){
+ const {storeSlug}=await params;const store=await getStore(storeSlug);
+ if(!store)notFound();
+ return <CustomerAccount slug={storeSlug} storeName={store.name}
+  currency={(store.settingsObj as any).currency||store.themeObj.currency||'Rs'}/>;
+}

@@ -1,0 +1,39 @@
+// Agent 61 — Free Shipping Bar app: pure logic, shared by cart/checkout/dashboard.
+// Single source of truth for the goal is Store.settings.freeShippingOver
+// (0 = threshold OFF), exactly as checkout charges it: the goal is measured on
+// the DISCOUNTED subtotal (see app/api/s/[slug]/checkout + lib/store-settings
+// shippingFor), so the bar must never promise free shipping checkout won't give.
+export type FreeShippingState='disabled'|'empty'|'progress'|'almost'|'unlocked';
+export type FreeShippingProgress={
+ state:FreeShippingState;threshold:number;total:number;remaining:number;
+ percent:number;unlocked:boolean;
+};
+const finite=(v:unknown)=>{const n=Number(v);return Number.isFinite(n)?n:0};
+/** Progress toward the free-shipping goal for a (discounted) subtotal. */
+export function freeShippingProgress(total:unknown,threshold:unknown):FreeShippingProgress{
+ const over=Math.max(0,finite(threshold));
+ const t=Math.max(0,finite(total));
+ if(over<=0)return{state:'disabled',threshold:0,total:t,remaining:0,percent:0,unlocked:false};
+ const unlocked=t>=over;
+ // Round remaining UP to whole currency units: "add Rs 1 more" must be true,
+ // never "add Rs 0.4 more" / a rounded-down amount that still misses the goal.
+ const remaining=unlocked?0:Math.ceil(over-t);
+ const percent=unlocked?100:Math.min(99,Math.floor(t/over*100));
+ const state:FreeShippingState=unlocked?'unlocked':t<=0?'empty':percent>=80?'almost':'progress';
+ return{state,threshold:over,total:t,remaining,percent,unlocked};
+}
+export const money=(currency:string,n:number)=>`${currency} ${Math.round(n).toLocaleString()}`;
+/** Customer-facing copy for each state. Empty cart still advertises the goal. */
+export function freeShippingMessage(p:FreeShippingProgress,currency:string):string{
+ switch(p.state){
+  case 'disabled':return '';
+  case 'unlocked':return 'You unlocked FREE shipping!';
+  case 'empty':return `Free shipping on orders over ${money(currency,p.threshold)}`;
+  case 'almost':return `Almost there — add ${money(currency,p.remaining)} more for FREE shipping`;
+  default:return `Add ${money(currency,p.remaining)} more for free shipping`;
+ }
+}
+/** True when the app is installed but can never show (threshold off). */
+export function freeShippingMisconfigured(installed:boolean,threshold:unknown):boolean{
+ return installed&&Math.max(0,finite(threshold))<=0;
+}

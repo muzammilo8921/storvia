@@ -1,0 +1,173 @@
+/* Light glass cards (round 2, agent 63): polish for the frosted white
+   .dash .card used across owner + seller panels (base style in globals.css).
+   Scoped to .dash only — storefront themes and auth keep their own cards. */
+
+/* Smooth the hover/focus state instead of snapping shadow + border. */
+.dash .card{
+  transition:box-shadow .25s ease,border-color .25s ease,transform .25s ease;
+}
+
+/* Non-interactive cards: gentle deepening only, no movement, so tables
+   and forms inside never shift under the cursor. */
+@media(hover:hover) and (pointer:fine){
+  .dash .card:hover{
+    border-color:rgba(190,242,100,.95);
+    box-shadow:0 22px 52px rgba(101,163,13,.16),inset 0 1px 0 rgba(255,255,255,.95);
+  }
+  /* Interactive cards (links/buttons rendered as cards) lift slightly. */
+  .dash a.card:hover,.dash button.card:hover{
+    transform:translateY(-3px);
+  }
+}
+.dash a.card:active,.dash button.card:active{transform:translateY(-1px)}
+
+/* Keyboard users tabbing through a card see where they are. */
+.dash .card:focus-within{
+  border-color:#84cc16;
+  box-shadow:0 0 0 3px rgba(163,230,53,.35),0 18px 44px rgba(101,163,13,.12),inset 0 1px 0 rgba(255,255,255,.95);
+}
+
+/* Nested cards: a second backdrop blur over an already-frosted parent is
+   costly to repaint and looks muddy — flatten the inner one. */
+.dash .card .card{
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+  background:rgba(255,255,255,.55);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9);
+}
+
+/* Browsers without backdrop-filter: go near-opaque so dark text stays
+   readable over the panel's tinted background instead of washing out. */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .dash .card{background:rgba(255,255,255,.96)}
+  .dash .card .card{background:rgba(255,255,255,.85)}
+}
+
+@media(prefers-reduced-motion:reduce){
+  .dash .card{transition:none}
+  .dash a.card:hover,.dash button.card:hover,
+  .dash a.card:active,.dash button.card:active{transform:none}
+}
+
+@media(forced-colors:active){
+  .dash .card{border:1px solid CanvasText;box-shadow:none}
+  .dash .card:focus-within{outline:3px solid Highlight;outline-offset:2px}
+}
+
+@media print{
+  .dash .card{
+    background:#fff;
+    backdrop-filter:none;
+    -webkit-backdrop-filter:none;
+    box-shadow:none;
+    border:1px solid #d6e4c3;
+  }
+}
+
+/* --- Round 3 (agent 57): KPI stat cards + card content hygiene --- */
+
+/* KPI cards (36 uses across owner/seller) were plain glass like every other
+   card, so headline numbers had no visual hierarchy. Lime top edge painted
+   as a background layer (not box-shadow, which hover/focus above replace),
+   over the same frosted gradient as .dash .card in globals.css. */
+.dash .card.kpi{
+  background:
+    linear-gradient(90deg,#a3e635,#65a30d) top left/100% 3px no-repeat,
+    linear-gradient(165deg,rgba(255,255,255,.88),rgba(255,255,255,.64));
+}
+/* Label/value rhythm: small caps label, value clear of it. Colour untouched
+   (.muted keeps its own), so contrast is unchanged. */
+.dash .card.kpi>.muted{
+  display:block;font-size:12px;font-weight:700;
+  letter-spacing:.08em;text-transform:uppercase;
+}
+.dash .card.kpi>b{margin-top:6px}
+/* A KPI nested in another card stays flattened like other nested cards. */
+.dash .card .card.kpi{background:rgba(255,255,255,.55)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .dash .card.kpi{
+    background:
+      linear-gradient(90deg,#a3e635,#65a30d) top left/100% 3px no-repeat,
+      rgba(255,255,255,.96);
+  }
+  .dash .card .card.kpi{background:rgba(255,255,255,.85)}
+}
+
+/* Even card padding: first/last child margins (headings, paragraphs, lists)
+   no longer stack on top of the card's own padding. Inline styles still win. */
+.dash .card>:first-child{margin-top:0}
+.dash .card>:last-child{margin-bottom:0}
+
+/* Media never bursts the frosted card on narrow panels. */
+.dash .card img,.dash .card video{max-width:100%;height:auto}
+
+/* Deep-linked card (…#section-id): land clear of the sticky panel header
+   and show which card was targeted, in the same lime as focus-within. */
+.dash .card[id]{scroll-margin-top:96px}
+.dash .card:target{
+  border-color:#84cc16;
+  box-shadow:0 0 0 3px rgba(163,230,53,.35),0 18px 44px rgba(101,163,13,.12),inset 0 1px 0 rgba(255,255,255,.95);
+}
+
+/* Cards that scroll internally (long lists/tables) get a slim lime-tinted
+   scrollbar instead of the chunky OS default over white glass. */
+.dash .card{scrollbar-width:thin;scrollbar-color:rgba(101,163,13,.45) transparent}
+.dash .card::-webkit-scrollbar{width:8px;height:8px}
+.dash .card::-webkit-scrollbar-thumb{background:rgba(101,163,13,.35);border-radius:999px}
+.dash .card::-webkit-scrollbar-track{background:transparent}
+
+@media print{
+  .dash .card.kpi{background:#fff}
+}
+
+/* --- Round 4 (agent 57): unstyled content primitives inside glass cards ---
+   Inline <code> (store paths/slugs/keys in policies, owner themes, section
+   editors), <hr> dividers (email templates) and <details> disclosures
+   (owner apps) rendered with raw UA styling on the frosted white card:
+   bare monospace that could overflow on long slugs, a grey groove rule,
+   and no visible keyboard focus on the summary. Docs/.sv-prose already
+   chip their code and rules, so they are excluded here. */
+
+/* Lime-tinted code chip; anywhere-wrap so /s/<long-slug>/policies and
+   theme keys break inside the card instead of pushing it wider. */
+.dash .card :not(.sv-prose)>code{
+  background:rgba(236,252,203,.75);
+  border:1px solid rgba(163,230,53,.45);
+  border-radius:7px;padding:1px 6px;
+  font-size:.92em;color:#3f6212;
+  overflow-wrap:anywhere;
+}
+/* Code blocks (none in panels yet, developer snippets land here first):
+   scroll inside the card, never widen it. */
+.dash .card pre{
+  overflow:auto;max-width:100%;
+  background:rgba(255,255,255,.6);
+  border:1px solid rgba(163,230,53,.35);
+  border-radius:12px;padding:12px 14px;
+}
+.dash .card pre>code{background:none;border:0;padding:0;color:inherit}
+
+/* Divider: hairline in the card's lime family instead of the UA groove.
+   Inline width/opacity on existing <hr>s still win where set. */
+.dash .card hr{
+  border:0;border-top:1px solid rgba(163,230,53,.45);
+  margin:18px 0;
+}
+
+/* Disclosure: summary reads as a control, marker in lime, and keyboard
+   focus is visible (hover colour already handled in animations.css). */
+.dash .card details>summary{font-weight:600;border-radius:8px}
+.dash .card details>summary::marker{color:#65a30d}
+.dash .card details>summary:focus-visible{
+  outline:3px solid rgba(163,230,53,.55);outline-offset:2px;
+}
+
+@media(forced-colors:active){
+  .dash .card :not(.sv-prose)>code{border:1px solid CanvasText}
+  .dash .card hr{border-top:1px solid CanvasText}
+  .dash .card details>summary:focus-visible{outline:3px solid Highlight}
+}
+@media print{
+  .dash .card :not(.sv-prose)>code{background:#fff;border-color:#d6e4c3}
+  .dash .card pre{background:#fff}
+}

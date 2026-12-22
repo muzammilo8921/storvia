@@ -1,0 +1,89 @@
+/* r2-107 tilt cards — imported in app/page.tsx AFTER home.css/hero-polish.css.
+   Fixes: (1) home.css puts a .45s transition on transform, so while the
+   pointer moves the card rubber-bands behind it; track at .12s while
+   hovered, keep the slow .45s ease-back on leave (base rule).
+   (2) will-change:transform on every [data-tilt] (~30 homepage cards)
+   permanently held compositor layers; scope it to hover/focus.
+   (3) Keyboard parity: tabbing into a card gets the spotlight + lift
+   mouse users get. Inline tilt transform still wins when both apply.
+   (4) Touch: a tap emulates hover, leaving the spotlight (and, via the
+   JS patch in r2-107.md, the tilt) stuck until the next tap elsewhere. */
+.sv-home [data-tilt]{will-change:auto}
+.sv-home [data-tilt]:hover{will-change:transform;
+ transition:transform .12s ease-out,box-shadow .45s}
+/* Same, but preserve the reveal fade/blur+stagger (animations.css r2-053)
+   for cards carrying both attributes. */
+.sv-home [data-reveal][data-tilt]:hover{will-change:transform;
+ transition:opacity .9s cubic-bezier(.22,1,.36,1) var(--d,0ms),filter .9s var(--d,0ms),transform .12s ease-out,box-shadow .45s}
+.sv-home [data-tilt]:focus-within{will-change:transform}
+.sv-home [data-tilt]:focus-within::after{opacity:1}
+.sv-home [data-tilt]:not([data-reveal]):focus-within,
+.sv-home [data-reveal].in[data-tilt]:focus-within{transform:translateY(-4px)}
+@media(hover:none){
+ /* No !important on opacity: the #features "✓ Included" pill ::after
+    (home.css, ID specificity) must keep showing on touch. */
+ .sv-home [data-tilt]::after{opacity:0}
+ .sv-home [data-tilt]:hover{transform:none!important}
+}
+@media(prefers-reduced-motion:reduce){
+ .sv-home [data-tilt]:focus-within{transform:none!important}
+ .sv-home [data-tilt]::after{opacity:0}
+}
+
+/* r3-100: spotlight layering + pointer-tracked glass sheen.
+   (1) home.css's spotlight ::after has no z-index, so the lime wash
+   paints OVER card text, CTA buttons and the pricing "Most loved"
+   badge, dulling contrast exactly where the pointer is. Give every
+   tilt card its own stacking context and drop the spotlight to
+   z-index:-1: it still paints above the card's glass background
+   (negative-z children paint above the element's own background)
+   but below all content. Image-filled cards (gallery figure,
+   theme preview, #features big card) keep the wash over the image,
+   where it reads as light on glass; the #features "✓ Included"
+   pill keeps its ID-specificity z-index:2/background untouched.
+   (2) Add a diagonal sheen layer to the same ::after whose band
+   slides opposite the pointer (--mx already set by HomeFx), so the
+   light glass catches light as the card tilts. background-position
+   transitions briefly to smooth the rAF updates. Reduced-motion /
+   hover:none rules above already force this ::after to opacity:0.
+   (3) Print/forced-colors: never print a mid-hover inline tilt or
+   the decorative wash. */
+.sv-home [data-tilt]{isolation:isolate}
+.sv-home [data-tilt]::after{
+ background:radial-gradient(420px circle at var(--mx,50%) var(--my,50%),rgba(217,249,157,.4),transparent 65%),
+  linear-gradient(115deg,transparent 30%,rgba(255,255,255,.55) 48%,rgba(217,249,157,.28) 55%,transparent 70%);
+ background-size:auto,260% 100%;
+ background-position:0 0,calc(120% - var(--mx,50%)*1.4) 0;
+ transition:opacity .4s,background-position .18s ease-out}
+.sv-home [data-tilt]:not(figure):not(.sv-theme-preview)::after{z-index:-1}
+.sv-home #features [data-tilt]::after{z-index:auto}
+/* Image cards keep the wash over the image, but their captions/CTA
+   sit above it instead of under the lime layer. */
+.sv-home .sv-gallery figcaption{z-index:1}
+.sv-home .sv-theme-cap{position:relative;z-index:1}
+@media print{
+ .sv-home [data-tilt]{transform:none!important}
+ .sv-home [data-tilt]::after,.sv-home #features [data-tilt]::after{display:none}
+}
+@media(forced-colors:active){
+ .sv-home [data-tilt]::after{display:none}
+}
+
+/* r4-100: press feedback + crisper 3D rendering.
+   (1) Clicking/tapping a tilt card gave no tactile response: the inline
+   tilt transform wins over any :active transform, and the spotlight was
+   already at opacity:1 on hover. Brighten the existing spotlight/sheen
+   layer while pressed instead (works with the inline transform, and on
+   touch it flashes only while the finger is down — never stuck, unlike
+   the hover state r2-107 removed). The filter transition is declared on
+   the :active rule so press-in eases; release snaps back with the base
+   ::after transition, which reads as a physical release.
+   (2) backface-visibility:hidden stops text shimmer/flicker on the
+   far edge of large cards (hero dash, theme preview) at steep angles.
+   Reduced-motion keeps no wash at all, including while pressed. */
+.sv-home [data-tilt]{backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.sv-home [data-tilt]:active::after{opacity:1;filter:brightness(1.14) saturate(1.12);
+ transition:opacity .15s,background-position .18s ease-out,filter .15s ease-out}
+@media(prefers-reduced-motion:reduce){
+ .sv-home [data-tilt]:active::after{opacity:0;filter:none}
+}

@@ -1,0 +1,38 @@
+/* DiscountApply — light white glass coupon ticket (improve100 r1-026). */
+.wrap{margin:4px 0 2px}
+.row{display:flex;gap:8px;align-items:stretch}
+.input{flex:1 1 auto;min-width:0;text-transform:uppercase;letter-spacing:.06em;font-weight:600;
+  background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.68));
+  backdrop-filter:blur(14px) saturate(1.25);-webkit-backdrop-filter:blur(14px) saturate(1.25);
+  border:1px solid rgba(255,255,255,.95);border-radius:14px;padding:11px 14px;color:#1c2a12;
+  box-shadow:0 10px 28px rgba(101,163,13,.10),inset 0 1px 0 rgba(255,255,255,.95);
+  transition:border-color .25s ease,box-shadow .25s ease,transform .25s ease}
+.input::placeholder{letter-spacing:.04em;font-weight:400;color:#8a9580}
+.input:focus{outline:none;border-color:rgba(101,163,13,.55);transform:translateY(-1px);
+  box-shadow:0 14px 34px rgba(101,163,13,.16),0 0 0 4px rgba(163,230,53,.22),inset 0 1px 0 #fff}
+.input[aria-invalid="true"]{border-color:rgba(220,38,38,.55);box-shadow:0 10px 28px rgba(220,38,38,.10),0 0 0 4px rgba(248,113,113,.18)}
+.apply{flex:0 0 auto;border:1px solid rgba(255,255,255,.9);border-radius:14px;padding:0 18px;cursor:pointer;
+  font-weight:700;color:#365314;background:linear-gradient(165deg,rgba(236,252,203,.95),rgba(217,249,157,.75));
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  box-shadow:0 10px 28px rgba(101,163,13,.18),inset 0 1px 0 #fff;
+  transition:transform .2s ease,box-shadow .2s ease,opacity .2s ease}
+.apply:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 16px 36px rgba(101,163,13,.24),inset 0 1px 0 #fff}
+.apply:active:not(:disabled){transform:translateY(0) scale(.98)}
+.apply:focus-visible,.remove:focus-visible{outline:3px solid rgba(101,163,13,.45);outline-offset:2px}
+.apply:disabled{opacity:.5;cursor:not-allowed}
+.ticket{display:flex;align-items:center;gap:10px;margin-top:10px;padding:11px 14px;border-radius:14px;
+  background:linear-gradient(165deg,rgba(255,255,255,.94),rgba(247,254,231,.78));
+  backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3);
+  border:1.5px dashed rgba(101,163,13,.5);color:#365314;
+  box-shadow:0 14px 36px rgba(101,163,13,.14),inset 0 1px 0 #fff;animation:pop .45s cubic-bezier(.2,1.4,.4,1)}
+.ticket b{letter-spacing:.06em}
+.saving{margin-left:auto;font-weight:800;white-space:nowrap;animation:slide .45s ease}
+.remove{border:0;background:rgba(255,255,255,.8);border-radius:999px;width:26px;height:26px;cursor:pointer;
+  color:#65a30d;font-weight:800;line-height:1;transition:transform .2s ease,background .2s ease}
+.remove:hover{transform:rotate(90deg) scale(1.08);background:#fff}
+.msg{margin:8px 2px 0;font-size:.9em;animation:slide .3s ease}
+.err{color:#b91c1c}.hint{color:#6b7a5e}
+@keyframes pop{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes slide{from{opacity:0;transform:translateX(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.ticket,.saving,.msg{animation:none}
+  .input,.apply,.remove{transition:none}.apply:hover:not(:disabled),.remove:hover{transform:none}}

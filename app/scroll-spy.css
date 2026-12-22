@@ -1,0 +1,9 @@
+/* r3-048 scrollspy: active homepage nav link (components/scroll-spy.tsx).
+   Light white-glass + lime to match the pill nav; reuses home.css's ::after
+   underline, just holds it open for the section being read. */
+.sv-home .sv-links a.sv-spy-on{background:rgba(217,249,157,.8);color:#365314;
+ box-shadow:inset 0 1px 0 #fff,0 6px 18px rgba(101,163,13,.18)}
+.sv-home .sv-links a.sv-spy-on::after{transform:translateX(-50%) scaleX(1)}
+.sv-home .sv-mobile a.sv-spy-on{background:rgba(217,249,157,.8);color:#365314;font-weight:800}
+@media(prefers-reduced-motion:reduce){
+ .sv-home .sv-links a.sv-spy-on::after{transition:none}}

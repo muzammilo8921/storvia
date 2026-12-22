@@ -1,0 +1,68 @@
+// Agent 80 — Tax settings: full tax engine over the Store.settings JSON blob.
+// Backward compatible: legacy stores only have taxPercent (exclusive, added at
+// checkout) and keep behaving exactly as before. New fields: taxEnabled,
+// taxLabel (e.g. GST/VAT), taxInclusive (prices already include tax — amount is
+// extracted for reporting, not added), taxOnShipping, taxId (NTN/VAT no. shown
+// on invoices), taxRegionRates [{region,rate}] overriding the base rate when
+// the customer's city or country matches (case-insensitive).
+export type TaxRegionRate={region:string;rate:number};
+export type TaxSettings={
+ taxPercent:number;taxEnabled:boolean;taxLabel:string;taxInclusive:boolean;
+ taxOnShipping:boolean;taxId:string;taxRegionRates:TaxRegionRate[];
+};
+const clampRate=(v:any)=>{const n=Number(v);return Number.isFinite(n)?Math.min(100,Math.max(0,n)):0};
+export function normalizeTaxSettings(o:Record<string,any>):TaxSettings{
+ const rate=clampRate(o?.taxPercent);
+ const rates=Array.isArray(o?.taxRegionRates)?o.taxRegionRates:[];
+ return{
+  taxPercent:rate,
+  // Legacy blobs have no taxEnabled: a non-zero rate meant tax was on.
+  taxEnabled:typeof o?.taxEnabled==='boolean'?o.taxEnabled:rate>0,
+  taxLabel:(typeof o?.taxLabel==='string'&&o.taxLabel.trim()?o.taxLabel.trim():'Tax').slice(0,30),
+  taxInclusive:o?.taxInclusive===true,
+  taxOnShipping:o?.taxOnShipping===true,
+  taxId:typeof o?.taxId==='string'?o.taxId.slice(0,50).trim():'',
+  taxRegionRates:rates.slice(0,50).map((r:any)=>({
+   region:String(r?.region??'').slice(0,80).trim(),rate:clampRate(r?.rate),
+  })).filter(r=>r.region),
+ };
+}
+export function validateTaxSettings(t:TaxSettings):string|null{
+ if(t.taxEnabled&&t.taxPercent<=0&&!t.taxRegionRates.some(r=>r.rate>0))
+  return 'Tax is on but the rate is 0%. Set a tax rate or turn tax off.';
+ const seen=new Set<string>();
+ for(const r of t.taxRegionRates){const k=r.region.toLowerCase();
+  if(seen.has(k))return `Duplicate tax region "${r.region}".`;seen.add(k);}
+ return null;
+}
+/** Parse "Lahore: 5" / "Punjab = 16" lines from the settings textarea. */
+export function parseRegionRatesText(text:string):TaxRegionRate[]{
+ return String(text||'').split('\n').map(line=>{
+  const m=line.match(/^\s*(.+?)\s*[:=]\s*([\d.]+)\s*%?\s*$/);
+  return m?{region:m[1].slice(0,80),rate:clampRate(m[2])}:null;
+ }).filter(Boolean) as TaxRegionRate[];
+}
+export function regionRatesToText(rates:TaxRegionRate[]|undefined):string{
+ return (rates||[]).map(r=>`${r.region}: ${r.rate}`).join('\n');
+}
+export type TaxQuote={tax:number;rate:number;label:string;inclusive:boolean;
+ /** Amount to ADD to the order total (0 when prices already include tax). */
+ addedToTotal:number;region:string|null};
+/** Tax for a discounted subtotal. Region rate (city, then country) wins. */
+export function computeTax(raw:Record<string,any>,
+ opts:{taxable:number;shipping?:number;city?:string;country?:string}):TaxQuote{
+ const t=normalizeTaxSettings(raw||{});
+ const base=Math.max(0,Number(opts.taxable)||0)+(t.taxOnShipping?Math.max(0,Number(opts.shipping)||0):0);
+ let rate=t.taxPercent,region:string|null=null;
+ for(const place of[opts.city,opts.country]){
+  const hit=place&&t.taxRegionRates.find(r=>r.region.toLowerCase()===String(place).trim().toLowerCase());
+  if(hit){rate=hit.rate;region=hit.region;break;}
+ }
+ if(!t.taxEnabled||rate<=0||base<=0)
+  return{tax:0,rate:t.taxEnabled?rate:0,label:t.taxLabel,inclusive:t.taxInclusive,addedToTotal:0,region};
+ const round=(n:number)=>Math.round(n*100)/100;
+ // Inclusive: extract the tax already inside the price. Exclusive: add on top.
+ const tax=round(t.taxInclusive?base-base/(1+rate/100):base*rate/100);
+ return{tax,rate,label:t.taxLabel,inclusive:t.taxInclusive,
+  addedToTotal:t.taxInclusive?0:tax,region};
+}

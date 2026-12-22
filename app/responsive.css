@@ -1,0 +1,216 @@
+/* ===== Mobile responsive layer (complete100/094) =====
+   Imported after globals.css in app/layout.tsx, so these rules win at equal
+   specificity. Covers every surface: marketing/home, auth, seller dashboard,
+   owner portal, docs/blog/support, and all storefront themes (theme rules in
+   globals.css already shrink heroes at 640px; this layer fixes the shared
+   chrome they inherit). Inline-style grids/tables are handled with
+   [style*=...] selectors + !important, which beats non-important inline styles. */
+
+/* --- Always-on safety: nothing may force horizontal page scroll --- */
+html,body{overflow-x:clip;max-width:100%}
+img,video,iframe,svg,canvas{max-width:100%}
+video,iframe{height:auto}
+pre{overflow-x:auto;-webkit-overflow-scrolling:touch}
+h1,h2,h3,p,td,th,li,a,span{overflow-wrap:break-word}
+.card,.main,.container{min-width:0}
+
+/* --- Tablet & below --- */
+@media(max-width:1024px){
+ .container{padding:0 16px}
+ .section{padding:52px 0}
+ .hero{padding:56px 0 48px}
+ .main{padding:24px 20px}
+}
+
+/* --- Tablet band (641–1024px: iPad portrait/landscape, small laptops) ---
+   The phone rules below stop at 640px, but tablets still need two of them:
+   dashboard/owner content sits beside a 264px sidebar, leaving only
+   ~530–720px for tables (32 files render them), whose cells otherwise crush
+   and break mid-word; and iPad Safari focus-zooms inputs under 16px just
+   like iPhone. Storefront header navs (no wrap above 820px, wide theme
+   letter-spacing) also get room to fit on one row. */
+@media(min-width:641px) and (max-width:1024px){
+ table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+ th,td{white-space:nowrap}
+ td .btn,td button{white-space:nowrap}
+ .input,select.input,textarea.input,input,select,textarea{font-size:16px!important}
+ .header .nav{gap:16px}
+ .header-in{gap:12px}
+ .card{padding:20px}
+}
+
+/* --- Tablet panels (821–1024px): slim the expanded sidebar, unstack grids ---
+   Above 820px both panels keep the full 264px sidebar, so an iPad in
+   portrait (834px) leaves only ~530px of usable content and every inline
+   minmax(300/320/340px) two-column grid (dashboard overview, owner pages,
+   theme/menus/header-footer editors, product + checkout) collapses to one
+   long stacked column. Slimming the expanded sidebar to 228px (the 82px
+   collapsed rail is excluded and untouched) plus easing those inline grid
+   minimums to 250/260px lets them sit two-up again (~273px columns at
+   834px) while the longest nav labels ("Checkout settings", owner badge
+   counts) still fit on one line. Selectors carry an extra class so they
+   beat the sidebars' own <style> blocks, which render after this file. */
+@media(min-width:821px) and (max-width:1024px){
+ .dash:has(.ssb):not(:has(.ssb-collapsed)),
+ .dash:has(.osb):not(:has(.osb-collapsed)){grid-template-columns:228px 1fr}
+ .dash .ssb,.dash .osb{padding:18px 12px}
+ .dash .ssb nav a,.dash .ssb .ssb-foot a,
+ .dash .osb nav a,.dash .osb .osb-foot a{padding:10px;gap:8px;font-size:14px}
+ [style*="minmax(300px"]{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))!important}
+ [style*="minmax(320px"],[style*="minmax(330px"],[style*="minmax(340px"]{
+  grid-template-columns:repeat(auto-fit,minmax(260px,1fr))!important}
+}
+
+/* --- Phones / small tablets: header nav becomes a scrollable row ---
+   Previously globals.css hid .nav outright at <=820px, leaving home,
+   storefront, FAQ and docs with no navigation unless a mobile menu was
+   configured. Now the header wraps: logo + actions on row 1, nav links as a
+   swipeable pill row underneath (works for every theme's .nav styling). */
+@media(max-width:820px){
+ .header-in{flex-wrap:wrap;height:auto;min-height:60px;padding-top:10px;padding-bottom:10px;row-gap:8px}
+ .header .nav{display:flex;order:3;flex:1 1 100%;gap:6px;overflow-x:auto;padding:2px 0 4px;
+  scrollbar-width:none;-webkit-overflow-scrolling:touch;white-space:nowrap}
+ .header .nav::-webkit-scrollbar{display:none}
+ .header .nav a{flex:none;padding:8px 12px;border-radius:999px;background:rgba(127,127,127,.10)}
+ .header .logo{font-size:20px}
+ .header .btn{padding:10px 16px}
+ /* Dashboard / owner: sidebars already collapse to scroll rows in their
+    components; tighten the content column here. */
+ .main{padding:18px 14px 40px}
+ .main h1{font-size:25px}
+ .kpis{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
+ .kpi b{font-size:24px}
+ .card{padding:18px}
+ .bars{gap:5px;height:150px}
+ .footer{padding:40px 0 26px;margin-top:48px}
+ .docs pre{font-size:12px;padding:12px}
+}
+
+/* --- Phones --- */
+@media(max-width:640px){
+ .container{padding:0 14px}
+ .section{padding:40px 0}
+ .section h2{font-size:28px}
+ .hero{padding:42px 0 36px}
+ .hero h1{letter-spacing:-1px}
+ .hero p{font-size:16.5px}
+ .price{font-size:34px}
+ /* Grids: never wider than the screen, even minmax(320/340px) inline grids */
+ .grid3,.grid4,.form-grid{grid-template-columns:1fr}
+ [style*="grid-template-columns"]{grid-template-columns:1fr!important}
+ /* …but keep small KPI/stat tiles two-up when they were auto-fit small */
+ [style*="minmax(140px"],[style*="minmax(150px"],[style*="minmax(160px"],[style*="minmax(170px"]{
+  grid-template-columns:repeat(2,1fr)!important}
+ /* Tables (30 files render them): scroll inside their card, not the page */
+ table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+ th,td{white-space:nowrap;padding:10px 8px}
+ td .btn,td button{white-space:nowrap}
+ /* Forms: 16px stops iOS focus-zoom; full-width, 44px tap targets */
+ .input,select.input,textarea.input,input,select,textarea{font-size:16px!important}
+ .btn{min-height:44px;justify-content:center}
+ .btn.small{min-height:38px}
+ .row>.btn,.row>button{flex:1 1 auto}
+ .auth-wrap{padding:16px 12px;place-items:start center}
+ .auth-card{max-width:100%}
+ .auth-card h1{font-size:26px}
+ .otp-input{font-size:24px;letter-spacing:7px}
+ /* Storefront */
+ .store-hero{min-height:380px;border-radius:18px}
+ .store-hero .content{padding:26px 20px}
+ .product-card img{height:210px}
+ .sticky-buy{bottom:8px;padding:10px 12px}
+ .announce{font-size:12px;padding:8px 10px}
+ /* Dashboard bits */
+ .main h1{font-size:23px}
+ .kpis{grid-template-columns:repeat(2,1fr)}
+ .card{padding:16px;border-radius:14px}
+ .pill{white-space:nowrap}
+}
+
+/* --- Small phones (<=380px, e.g. 360x740) --- */
+@media(max-width:380px){
+ .container{padding:0 12px}
+ .hero h1{font-size:34px}
+ .section h2{font-size:25px}
+ .kpis{grid-template-columns:1fr 1fr;gap:10px}
+ .kpi b{font-size:21px}
+ .header .btn{padding:9px 12px;font-size:14px}
+ .store-hero h1{font-size:32px}
+ .otp-input{letter-spacing:5px}
+}
+
+/* Touch devices: no hover-lift jumpiness, comfortable targets */
+@media(hover:none){
+ .product-card:hover{transform:none}
+ .btn,.sidebar a,.osb nav a,.ssb nav a{min-height:44px}
+}
+
+/* --- r3-050: notch safe-areas + dynamic viewport height ---
+   layout.tsx sets viewportFit:'cover', so on notched phones the page paints
+   under the notch/home-indicator; only the homepage pill/modal/toast honoured
+   env(safe-area-inset-*) — dashboard, storefront and auth content could sit
+   under the notch in landscape. max() keeps the existing padding wherever
+   there is no inset, so non-notch devices are unchanged. */
+@media(max-width:1024px){
+ .container{padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px))}
+ .announce{padding-left:max(10px,env(safe-area-inset-left,0px));
+  padding-right:max(10px,env(safe-area-inset-right,0px))}
+}
+@media(max-width:820px){
+ /* .dash .main to match globals.css's <=820px padding:16px specificity */
+ .dash .main{padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
+}
+@media(max-width:640px){
+ .container{padding-left:max(14px,env(safe-area-inset-left,0px));
+  padding-right:max(14px,env(safe-area-inset-right,0px))}
+ .auth-wrap{padding-left:max(12px,env(safe-area-inset-left,0px));
+  padding-right:max(12px,env(safe-area-inset-right,0px));
+  padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+ .sticky-buy{bottom:calc(8px + env(safe-area-inset-bottom,0px))}
+ /* Date/time/file inputs have wide intrinsic minimums and overflowed cards
+    in form grids at 360px; let them shrink to the column instead. */
+ input,select,textarea{min-width:0;max-width:100%}
+ input[type="file"],input[type="date"],input[type="time"],
+ input[type="datetime-local"],input[type="month"],input[type="week"]{width:100%}
+}
+/* globals.css sizes .dash/.sidebar/.auth-wrap with 100vh, which on mobile
+   browsers is taller than the visible area (URL bar), clipping the sidebar
+   bottom and making the auth card jump as chrome shows/hides. dvh tracks
+   the visible viewport; auth-glass.css already did this for its own wrap.
+   Sidebar scoped >820px so the stacked mobile sidebar keeps height:auto. */
+.dash{min-height:100dvh}
+.auth-wrap{min-height:100dvh}
+@media(min-width:821px){.sidebar{height:100dvh}}
+/* Short landscape phones (~740x360): hero/section/auth vertical padding
+   alone exceeded the viewport, pushing CTAs below the fold. */
+@media(orientation:landscape) and (max-height:500px){
+ .hero{padding:30px 0 26px}
+ .section{padding:34px 0}
+ .auth-wrap{place-items:start center;padding-top:16px;
+  padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+}
+
+/* --- r4-051 tablet portrait homepage (641–820px: iPad mini / iPad portrait
+   at reduced width, small Android tablets) ---
+   home.css collapses every 3-column homepage grid to a single column at
+   <=820px, so a 768px tablet got a phone layout: full-width cards stacked
+   one by one and a very long page, even though two ~350px columns fit
+   comfortably. (The 4-col bento/apps grids already step down to 2/3 at
+   <=1080px; only the 3-col grids jumped straight 3 -> 1.) Restore two-up
+   in this band only; phones <=640px keep the single column. The .sv-home
+   prefix out-specifies home.css, which loads after this file via page.tsx.
+   The three-item grids' last card spans both columns so no half-empty row
+   is left; the theme grid (6 cards) fills evenly. */
+@media(min-width:641px) and (max-width:820px){
+ .sv-home .sv-g3,.sv-home .sv-gallery,.sv-home .sv-theme-grid{
+  grid-template-columns:repeat(2,1fr);gap:16px}
+ .sv-home .sv-g3>*:last-child:nth-child(odd),
+ .sv-home .sv-gallery>*:last-child:nth-child(odd){grid-column:span 2}
+ .sv-home .sv-gallery figure{height:260px}
+ /* Dashboard-mock KPI tiles also collapsed to 1fr at <=820px; the mock is
+    full-width here, so its three tiles fit side by side again. */
+ .sv-home .sv-kpis{grid-template-columns:repeat(3,1fr)}
+}

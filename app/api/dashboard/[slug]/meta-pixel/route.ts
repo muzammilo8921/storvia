@@ -1,0 +1,70 @@
+// Agent 67 — Meta Pixel connect API (owner/admin of the store only).
+// GET    -> connection status (token masked, never returned raw)
+// POST   -> {pixelId, capiToken?, testEventCode?} connect (verifies with Meta
+//           when a token is supplied); {action:'test'} sends a CAPI test event
+// DELETE -> disconnect (clears pixel id + token; storefront stops loading it)
+import {NextResponse} from 'next/server';
+import {prisma} from '@/lib/prisma';
+import {requireStore,logActivity} from '@/lib/auth';
+import {parseJSON} from '@/lib/utils';
+import {metaStatus,validMetaPixelId,validCapiToken,validTestEventCode,verifyMetaPixel,sendCapiEvent} from '@/lib/meta-pixel';
+export const dynamic='force-dynamic';
+
+async function ctx(slug:string){
+ const c=await requireStore(slug);
+ if(!c||!['owner','admin'].includes(c.role))
+  return{error:NextResponse.json({error:'Owner/admin only.'},{status:403})};
+ const settings=parseJSON<any>(c.store.settings,{});
+ return{c,settings:(settings&&typeof settings==='object'&&!Array.isArray(settings))?settings:{}};
+}
+async function save(storeId:string,settings:any){
+ await prisma.store.update({where:{id:storeId},data:{settings:JSON.stringify(settings)}});
+}
+export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+ const{slug}=await params;const{error,settings}=await ctx(slug);if(error)return error;
+ return NextResponse.json({ok:true,...metaStatus(settings)});
+}
+export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+ const{slug}=await params;const{error,c,settings}=await ctx(slug);if(error)return error;
+ const body=await req.json().catch(()=>({}));
+ if(body?.action==='test'){
+  const st=metaStatus(settings);
+  if(!st.connected)return NextResponse.json({error:'Connect a Meta Pixel first.'},{status:400});
+  if(!st.capiConfigured)return NextResponse.json({ok:true,browserOnly:true,
+   message:'Browser pixel is connected. Open your storefront, then check Meta Events Manager → Test Events. Add a Conversions API token to also test server events.'});
+  const r=await sendCapiEvent(settings,{eventName:'PageView',
+   eventSourceUrl:`https://storvia.example/s/${slug}`,testEventCode:body?.testEventCode});
+  if(!r.ok)return NextResponse.json({error:r.error||'Test event failed.'},{status:502});
+  await logActivity(c!.user.email,'store.meta_pixel.test',slug);
+  return NextResponse.json({ok:true,message:`Test event received by Meta (${r.eventsReceived??1}). Check Events Manager → Test Events${metaStatus(settings).testEventCode?' with your test code':''}.`});
+ }
+ const pixelId=String(body?.pixelId||'').trim();
+ const capiToken=String(body?.capiToken||'').trim();
+ const testEventCode=String(body?.testEventCode||'').trim().toUpperCase();
+ if(!validMetaPixelId(pixelId))
+  return NextResponse.json({error:'Enter a valid Meta Pixel ID — numbers only, from Events Manager → Data Sources (e.g. 123456789012345).'},{status:400});
+ if(capiToken&&!validCapiToken(capiToken))
+  return NextResponse.json({error:'That Conversions API token looks invalid. Generate one in Events Manager → Settings → Conversions API.'},{status:400});
+ if(testEventCode&&!validTestEventCode(testEventCode))
+  return NextResponse.json({error:'Test event code must look like TEST12345 (Events Manager → Test Events).'},{status:400});
+ let pixelName=String(settings.metaPixelName||'');
+ if(capiToken){ // verify the pair with Meta before saving anything
+  const v=await verifyMetaPixel(pixelId,capiToken);
+  if(!v.ok)return NextResponse.json({error:`Meta could not verify this pixel/token: ${v.error}`},{status:400});
+  pixelName=v.name||pixelName;
+ }
+ const next={...settings,metaPixelId:pixelId,metaPixelName:pixelName,
+  metaTestEventCode:testEventCode,metaConnectedAt:new Date().toISOString(),
+  ...(capiToken?{metaCapiToken:capiToken}:{})};
+ await save(c!.store.id,next);
+ await logActivity(c!.user.email,'store.meta_pixel.connect',`${slug} pixel=${pixelId} capi=${!!capiToken||!!settings.metaCapiToken}`);
+ return NextResponse.json({ok:true,...metaStatus(next),
+  message:capiToken?'Meta Pixel connected and verified with Meta.':'Meta Pixel connected. Events now fire on your storefront.'});
+}
+export async function DELETE(_req:Request,{params}:{params:Promise<{slug:string}>}){
+ const{slug}=await params;const{error,c,settings}=await ctx(slug);if(error)return error;
+ const next={...settings,metaPixelId:'',metaCapiToken:'',metaTestEventCode:'',metaPixelName:'',metaConnectedAt:''};
+ await save(c!.store.id,next);
+ await logActivity(c!.user.email,'store.meta_pixel.disconnect',slug);
+ return NextResponse.json({ok:true,...metaStatus(next),message:'Meta Pixel disconnected.'});
+}

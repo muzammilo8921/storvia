@@ -1,0 +1,102 @@
+'use client';
+import {useMemo,useState} from 'react';import {useRouter} from 'next/navigation';
+import {AppIcon} from './app-icon';
+import {toast} from './toast';
+import {useConfirm} from './modal-drawer';
+import styles from './apps-marketplace.module.css';
+export function AppsGrid({slug,catalog,installed}:{slug:string;catalog:any[];installed:string[]}){
+ const router=useRouter();const confirmDialog=useConfirm();const [apps,setApps]=useState<string[]>(installed);const [busy,setBusy]=useState('');
+ const [query,setQuery]=useState('');const [cat,setCat]=useState('All');const [err,setErr]=useState('');
+ const cats=useMemo(()=>['All','Installed',...Array.from(new Set(catalog.map(a=>a.category).filter(Boolean)))],[catalog]);
+ const shown=catalog.filter(a=>{
+  if(cat==='Installed'&&!apps.includes(a.key))return false;
+  if(cat!=='All'&&cat!=='Installed'&&a.category!==cat)return false;
+  const q=query.trim().toLowerCase();
+  return !q||`${a.name} ${a.desc} ${a.category}`.toLowerCase().includes(q);
+ });
+ async function toggle(a:any){
+  if(busy)return;
+  const install=!apps.includes(a.key);
+  if(!install&&!(await confirmDialog({title:`Uninstall ${a.name}?`,danger:true,
+   description:'Its storefront features switch off straight away. Your settings and data are kept, so reinstalling brings it back as it was.',
+   confirmLabel:'Uninstall',cancelLabel:'Keep it'})))return;
+  setBusy(a.key);setErr('');
+  try{
+   const r=await fetch(`/api/dashboard/${slug}/apps`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:a.key,install})});
+   const d=await r.json().catch(()=>({}));
+   if(r.ok){setApps(Array.isArray(d.apps)?d.apps:install?[...apps,a.key]:apps.filter(k=>k!==a.key));
+    toast.success(install?`${a.name} installed — it is live on your store.`:`${a.name} uninstalled.`);router.refresh()}
+   else{const m=d.error||'Could not update this app. Please try again.';setErr(m);toast.error(m)}
+  }catch{const m='Network error — this app was not changed. Check your connection and try again.';setErr(m);toast.error(m)}
+  finally{setBusy('')}
+ }
+ return <div>
+  <div className={styles.toolbar}>
+   <input className={styles.search} type="search" value={query} onChange={e=>setQuery(e.target.value)}
+    placeholder="Search apps…" aria-label="Search apps"/>
+   <div className={styles.chips} role="tablist" aria-label="Filter apps by category">
+    {cats.map(c=><button key={c} type="button" role="tab" aria-selected={cat===c}
+     className={`${styles.chip} ${cat===c?styles.chipOn:''}`} onClick={()=>setCat(c)}>{c}</button>)}
+   </div>
+   <span className={styles.count} aria-live="polite">{apps.length} installed · {shown.length} shown</span>
+  </div>
+  {err&&<div className="error" role="alert" style={{marginTop:14}}>{err}</div>}
+  {shown.length===0
+   ?<div className={styles.empty}>No apps match “{query}”{cat!=='All'?` in ${cat}`:''}. Try another search or category.</div>
+   :<div className={`grid grid3 ${styles.grid}`}>
+  {shown.map((a,i)=>{const on=apps.includes(a.key);return <div className={`card ${styles.card} ${on?styles.installed:''}`}
+   style={{animationDelay:`${Math.min(i,11)*55}ms`}} key={a.key}>
+   <div className="row between"><AppIcon appKey={a.key} name={a.name}/>
+   <span className={styles.badges}>{a.featured&&<span className={styles.featured}
+    title="Featured by Storvia — shown first in the marketplace">Featured</span>}
+   <span className="pill">{on?'Installed':a.category}</span></span></div>
+   <h3 style={{margin:'14px 0 6px'}}>{a.name}</h3><p className="muted" style={{minHeight:44}}>{a.desc}</p>
+   <button className={on?'btn danger small':'btn small'} disabled={!!busy} aria-busy={busy===a.key} onClick={()=>toggle(a)}>
+    {busy===a.key?(on?'Uninstalling…':'Installing…'):on?'Uninstall':'Install'}</button>
+  </div>})}
+ </div>}
+ </div>
+}
+export function AbandonedList({slug,carts,currency}:{slug:string;carts:any[];currency:string}){
+ const router=useRouter();const confirmDialog=useConfirm();const [msg,setMsg]=useState('');const [busy,setBusy]=useState('');
+ const itemsOf=(c:any)=>{try{const a=typeof c.cart==='string'?JSON.parse(c.cart):c.items;return Array.isArray(a)?a:[]}catch{return[]}};
+ const waiting=carts.filter(c=>!c.recovered&&!c.emailedAt);
+ const recoverable=carts.filter(c=>!c.recovered).reduce((a,c)=>a+(Number(c.total)||0),0);
+ const recovered=carts.filter(c=>c.recovered).length;
+ async function act(body:any,label:string){
+  if(busy)return;
+  if(body.action==='sendAll'&&!(await confirmDialog({title:`Email all ${waiting.length} waiting shoppers?`,
+   description:'Each one gets a recovery email with a link back to their cart. This cannot be unsent.',
+   confirmLabel:'Send to all',cancelLabel:'Not yet'})))return;
+  if(body.action==='dismiss'&&!(await confirmDialog({title:'Dismiss this cart?',danger:true,
+   description:'It leaves the waiting list and no recovery email will be sent for it.',
+   confirmLabel:'Dismiss',cancelLabel:'Keep it'})))return;
+  setBusy(label);setMsg('');
+  try{
+   const r=await fetch(`/api/dashboard/${slug}/abandoned-cart`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+   const d=await r.json().catch(()=>({}));
+   if(r.ok){const m=d.dev?'Email prepared, but SMTP is not configured yet — nothing was actually sent. Set SMTP in .env.local to send for real.'
+     :body.action==='sendAll'?`Recovery emails sent: ${d.sent}${d.failed?`, failed: ${d.failed}`:''}`
+     :body.action==='dismiss'?'Cart dismissed.':'Recovery email sent.';
+    setMsg(m);(d.dev?toast.warning:toast.success)(m);router.refresh()}
+   else toast.error(d.error||'That did not work. Please try again.');
+  }catch{toast.error('Network error — nothing was sent or changed. Check your connection and try again.')}
+  finally{setBusy('')}
+ }
+ if(carts.length===0)return <p className="muted">No abandoned carts captured yet. When a shopper enters their email at checkout but does not order, their cart appears here and you can email them a link back to it. Recovery emails also auto-send via the cron sweep once SMTP is configured.</p>;
+ return <div>{msg&&<div className="success">{msg}</div>}
+ <div className="row between" style={{flexWrap:'wrap',gap:10,marginBottom:12}}>
+  <span className="muted">{waiting.length} waiting · {recovered} recovered · {currency} {recoverable.toLocaleString()} recoverable</span>
+  {waiting.length>0&&<button className="btn small" disabled={!!busy} onClick={()=>act({action:'sendAll'},'all')}>
+   {busy==='all'?'Sending…':`Send recovery email to all ${waiting.length} waiting`}</button>}
+ </div>
+ <table><thead><tr><th>Email</th><th>Items</th><th>Total</th><th>Status</th><th>When</th><th></th></tr></thead>
+ <tbody>{carts.map(c=><tr key={c.id}><td>{c.email}</td>
+  <td className="muted">{itemsOf(c).map((i:any)=>`${i.title} ×${i.quantity}`).join(', ')||'—'}</td>
+  <td>{currency} {Number(c.total).toLocaleString()}</td>
+  <td><span className="pill">{c.recovered?'recovered':c.emailedAt?'emailed':'waiting'}</span></td>
+  <td>{new Date(c.createdAt).toLocaleString()}</td>
+  <td><div className="row" style={{gap:6}}>{!c.recovered&&<button className="btn secondary small" disabled={!!busy}
+    onClick={()=>act({action:'send',id:c.id,force:!!c.emailedAt},c.id)}>{busy===c.id?'…':c.emailedAt?'Resend':'Send recovery email'}</button>}
+   <button className="btn danger small" disabled={!!busy} onClick={()=>act({action:'dismiss',id:c.id},'d'+c.id)}>Dismiss</button></div></td></tr>)}</tbody></table></div>
+}

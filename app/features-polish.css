@@ -1,0 +1,50 @@
+/* r2-002 homepage features bento: fill the grid, no empty last row.
+   Before: big(2x2) + 7 singles + wide(2) = 13 cells in a 4-col grid,
+   leaving the last row 1 card + 3 empty columns (and a hole at <=1080px
+   where the wide card could not fit beside a single).
+   After: Products spans 2 and Secure spans 3 (both laid out horizontally,
+   icon left / text right) = 16 cells, a full 4x4 rectangle on desktop
+   and full rows in the 2-col tablet layout. Light glass unchanged. */
+
+/* horizontal layout for the two widened cards (Products, Secure) */
+.sv-home #features .sv-bento > .sv-card:nth-child(2),
+.sv-home #features .sv-bento > .sv-card:last-child{
+  display:grid;grid-template-columns:auto 1fr;column-gap:20px;align-content:center}
+.sv-home #features .sv-bento > .sv-card:nth-child(2) .sv-ico,
+.sv-home #features .sv-bento > .sv-card:last-child .sv-ico{
+  grid-row:span 2;margin-bottom:0;align-self:center}
+/* keep headings clear of the r1-002 "Included" pill (top-right) */
+.sv-home #features .sv-bento > .sv-card:nth-child(2) h3,
+.sv-home #features .sv-bento > .sv-card:last-child h3{padding-right:96px}
+
+@media(min-width:1081px){
+  .sv-home #features .sv-bento > .sv-card:nth-child(2){grid-column:span 2}
+  .sv-home #features .sv-bento > .sv-card:last-child{grid-column:span 3}
+}
+
+/* tablet 2-col: Products full row, Secure back to a single cell so
+   Customers + Secure share the last row; no implicit third column */
+@media(max-width:1080px) and (min-width:521px){
+  .sv-home #features .sv-bento > .sv-card:nth-child(2){grid-column:span 2}
+  .sv-home #features .sv-bento > .sv-card:last-child{
+    grid-column:span 1;display:block}
+  .sv-home #features .sv-bento > .sv-card:last-child .sv-ico{margin-bottom:18px}
+  .sv-home #features .sv-bento > .sv-card:last-child h3{padding-right:0}
+}
+
+/* phone 1-col: plain stacked cards again */
+@media(max-width:520px){
+  .sv-home #features .sv-bento > .sv-card:nth-child(2),
+  .sv-home #features .sv-bento > .sv-card:last-child{
+    grid-column:span 1;display:block}
+  .sv-home #features .sv-bento > .sv-card:nth-child(2) .sv-ico,
+  .sv-home #features .sv-bento > .sv-card:last-child .sv-ico{margin-bottom:18px}
+  .sv-home #features .sv-bento > .sv-card:nth-child(2) h3,
+  .sv-home #features .sv-bento > .sv-card:last-child h3{padding-right:0}
+}
+
+/* r1-002 shine sweep sits after home.css's reduced-motion block, so its
+   transform would jump instantly on hover; hide it instead */
+@media(prefers-reduced-motion:reduce){
+  .sv-home #features .sv-card::before{display:none}
+}

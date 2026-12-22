@@ -1,0 +1,44 @@
+/* Trust badges — light white frosted glass (improve100 r3-095).
+   Isolated CSS module: no globals, no dark styles. */
+.row{display:flex;flex-wrap:wrap;gap:10px;list-style:none;margin:14px 0 18px;padding:0}
+.badge{display:flex;align-items:center;gap:11px;flex:1 1 170px;min-width:0;
+ padding:12px 15px;border-radius:18px;color:#1f2430;
+ background:linear-gradient(155deg,rgba(255,255,255,.9),rgba(255,255,255,.55));
+ border:1px solid rgba(255,255,255,.95);
+ backdrop-filter:blur(18px) saturate(1.5);-webkit-backdrop-filter:blur(18px) saturate(1.5);
+ box-shadow:0 14px 34px rgba(90,80,140,.11),inset 0 1px 0 #fff;
+ animation:tbRise .65s cubic-bezier(.22,1,.36,1) backwards;
+ transition:transform .35s cubic-bezier(.22,1,.36,1),box-shadow .35s cubic-bezier(.22,1,.36,1),border-color .35s}
+.badge:hover{transform:translateY(-3px);border-color:rgba(163,230,53,.75);
+ box-shadow:0 22px 46px rgba(90,80,140,.16),0 10px 26px rgba(132,204,22,.16),inset 0 1px 0 #fff}
+@keyframes tbRise{from{opacity:0;transform:translateY(14px) scale(.98)}}
+
+.link{display:flex;align-items:center;gap:11px;color:inherit;text-decoration:none;min-width:0}
+.link:focus-visible{outline:2px solid #65a30d;outline-offset:3px;border-radius:12px}
+
+.icon{flex:none;width:40px;height:40px;display:grid;place-items:center;border-radius:13px;
+ color:#3f6212;background:linear-gradient(140deg,#ecfccb,#bef264 55%,#a3e635);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 8px 18px rgba(132,204,22,.28);
+ transition:transform .35s cubic-bezier(.22,1,.36,1)}
+.icon svg{width:21px;height:21px}
+.badge:hover .icon{transform:scale(1.08) rotate(-3deg)}
+
+.text{display:flex;flex-direction:column;gap:1px;min-width:0}
+.text b{font-size:14px;font-weight:750;line-height:1.25}
+.text small{font-size:12px;line-height:1.35;color:#5b6274}
+
+/* Compact = pill row for cart/product reuse */
+.row.compact{margin:0;justify-content:center}
+.compact .badge{flex:0 1 auto;padding:8px 13px 8px 9px;border-radius:999px}
+.compact .icon{width:28px;height:28px;border-radius:50%}
+.compact .icon svg{width:15px;height:15px}
+.compact .text b{font-size:13px;font-weight:650}
+
+@media (max-width:520px){
+ .badge{flex-basis:calc(50% - 5px);padding:11px 12px}
+ .text b{font-size:13px}.text small{font-size:11.5px}
+ .icon{width:34px;height:34px}}
+@media (prefers-reduced-motion:reduce){
+ .badge{animation:none;transition:none}
+ .badge:hover{transform:none}
+ .icon{transition:none}.badge:hover .icon{transform:none}}

@@ -1,0 +1,110 @@
+// Cohort retention heatmap (agent 72) — server component, no client JS.
+import Link from 'next/link';
+import {money} from '@/lib/utils';
+import type {CohortReport} from '@/lib/analytics-cohorts';
+
+// Lime scale to match the light white-glass + lime direction (was purple);
+// dark text throughout — white on lime fails contrast even at full strength.
+const heat=(v:number|null)=>v===null?{background:'transparent',color:'#9ca3af'}
+ :{background:`rgba(132,204,22,${Math.min(0.9,0.07+v/100*0.83)})`,
+   color:'#1a2e05'};
+// One decimal under 10% so real-but-small retention never reads as 0%.
+const cellPct=(v:number)=>v>0&&v<10?`${v.toFixed(1)}%`:`${v.toFixed(0)}%`;
+
+
+const cohortStyles=`
+.sv-cohort-kpi{animation:svCohortRise .55s cubic-bezier(.22,1,.36,1) both}
+.sv-cohort-cell{animation:svCohortCell .5s ease-out both;transition:box-shadow .18s ease,filter .18s ease}
+.sv-cohort-cell:hover{filter:brightness(1.06) saturate(1.15);box-shadow:inset 0 0 0 2px rgba(101,163,13,.65),0 4px 14px rgba(101,163,13,.22)}
+.sv-cohort-legend{background-size:200% 100%!important;animation:svCohortLegend 1.1s ease-out both}
+@keyframes svCohortRise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes svCohortCell{from{opacity:0;transform:scale(.86)}to{opacity:1;transform:scale(1)}}
+@keyframes svCohortLegend{from{background-position:100% 0;opacity:.35}to{background-position:0 0;opacity:1}}
+@media (prefers-reduced-motion:reduce){
+ .sv-cohort-kpi,.sv-cohort-cell,.sv-cohort-legend{animation:none!important;transition:none!important}
+}`;
+
+export function CohortHeatmap({report,actorLabel,currency='Rs',basePath,csvPath}:
+ {report:CohortReport;actorLabel:string;currency?:string;basePath:string;csvPath:string}){
+ const s=report.summary,m=(n:number)=>money(n,currency);
+ const pct=(v:number|null)=>v===null?'—':`${v.toFixed(1)}%`;
+ const kpis:[string,string][]=[
+  [`${actorLabel} in cohorts`,String(s.actors)],
+  ['Repeat rate',pct(s.repeatRate)],
+  ['Avg retention · month 1',pct(s.avgRetention.m1)],
+  ['Avg retention · month 3',pct(s.avgRetention.m3)],
+  ['Cohort revenue',m(s.totalRevenue)],
+  [`Avg LTV / ${actorLabel.replace(/s$/,'').toLowerCase()}`,m(s.avgLtv)],
+ ];
+ // Pooled benchmark row: per offset, total active / total size over only the
+ // cohorts old enough to observe it (same weighting as summary.avgRetention,
+ // extended to every offset) — so each cohort row can be read against the
+ // size-weighted average instead of eyeballing the whole heatmap.
+ const pooled=Array.from({length:report.months},(_,off)=>{
+  let active=0,base=0;
+  for(const r of report.rows){const c=r.cells[off];
+   if(!c||c.retention===null)continue;active+=c.active;base+=r.size;}
+  return base?{active,base,retention:active/base*100}:null;});
+ return <div>
+  <style>{cohortStyles}</style>
+  <div style={{display:'flex',gap:8,flexWrap:'wrap',margin:'12px 0'}}>
+   {[6,12,18,24].map(n=><Link key={n} href={`${basePath}?months=${n}`} className="btn small"
+     aria-current={report.months===n?'page':undefined}
+     style={report.months===n?{}:{background:'#fff',color:'#111827',border:'1px solid #e5e7eb'}}>
+     {n} months</Link>)}
+   <a className="btn small secondary" href={`${csvPath}?months=${report.months}&format=csv`}
+     aria-label={`Export ${report.months}-month cohort retention as CSV`}>Export CSV</a>
+  </div>
+  <div className="kpis">{kpis.map(([label,val],i)=>
+   <div className="card kpi sv-cohort-kpi" key={label} style={{animationDelay:`${i*70}ms`}}><span className="muted">{label}</span><b>{val}</b></div>)}</div>
+  <div className="card" style={{overflowX:'auto'}}>
+   <h3 style={{marginTop:0}}>Retention by cohort month</h3>
+   <p className="muted" style={{fontSize:13}}>Each row is a cohort; M0 is their first month.
+    A cell shows the % of the cohort active again that many months later (hover for counts &amp; revenue).
+    Blank cells have not happened yet. The bottom row is the size-weighted average across all
+    cohorts old enough to observe that month. Cancelled orders never count.</p>
+   <p aria-hidden="true" style={{display:'flex',alignItems:'center',gap:8,fontSize:12,margin:'0 0 10px'}}>
+    <span className="muted">Less retained</span>
+    <span className="sv-cohort-legend" style={{width:120,height:10,borderRadius:999,border:'1px solid rgba(132,204,22,.35)',
+     background:'linear-gradient(90deg,rgba(132,204,22,.07),rgba(132,204,22,.9),rgba(132,204,22,.07))'}}/>
+    <span className="muted">More retained</span></p>
+   {report.rows.length===0
+    ?<p className="muted">No cohort data yet — this fills in automatically as real orders arrive.</p>
+    :<table style={{borderCollapse:'separate',borderSpacing:3,fontSize:13,minWidth:640}}>
+      <caption className="sr-only">{actorLabel} retention by cohort month, M0 to M{report.months-1}</caption>
+      <thead><tr>
+       <th scope="col" style={{textAlign:'left',padding:'6px 8px'}}>Cohort</th>
+       <th scope="col" style={{textAlign:'right',padding:'6px 8px'}}>{actorLabel}</th>
+       <th scope="col" style={{textAlign:'right',padding:'6px 8px'}}>LTV</th>
+       {Array.from({length:report.months},(_,i)=>
+        <th scope="col" key={i} style={{padding:'6px 4px',minWidth:52}}>M{i}</th>)}
+      </tr></thead>
+      <tbody>{report.rows.map((r,ri)=><tr key={r.cohort}>
+       <th scope="row" style={{padding:'6px 8px',whiteSpace:'nowrap',fontWeight:700,textAlign:'left'}}>{r.label}</th>
+       <td style={{padding:'6px 8px',textAlign:'right'}}>{r.size}</td>
+       <td style={{padding:'6px 8px',textAlign:'right',whiteSpace:'nowrap'}}>{m(r.ltv)}</td>
+       {r.cells.map(c=>{const detail=c.retention===null
+          ?`${r.label} cohort, month ${c.offset}: not yet observable`
+          :`${r.label} cohort, month ${c.offset}: ${pct(c.retention)} retained, ${c.active} of ${r.size} active, ${c.orders} orders, ${m(c.revenue)} revenue, cumulative LTV ${m(c.cumulativeLtv)}`;
+         return <td key={c.offset} title={detail} aria-label={detail} className="sv-cohort-cell"
+         style={{...heat(c.retention),textAlign:'center',padding:'7px 4px',borderRadius:8,fontWeight:600,
+          animationDelay:`${Math.min(900,120+ri*70+c.offset*45)}ms`}}>
+         {c.retention===null?'·':cellPct(c.retention)}</td>;})}
+      </tr>)}</tbody>
+      <tfoot><tr>
+       <th scope="row" title="Size-weighted average across cohorts old enough to observe each month"
+        style={{padding:'6px 8px',whiteSpace:'nowrap',fontWeight:800,textAlign:'left'}}>All cohorts</th>
+       <td style={{padding:'6px 8px',textAlign:'right',fontWeight:800}}>{s.actors}</td>
+       <td style={{padding:'6px 8px',textAlign:'right',whiteSpace:'nowrap',fontWeight:800}}>{m(s.avgLtv)}</td>
+       {pooled.map((p,off)=>{const detail=p===null
+          ?`All cohorts, month ${off}: no cohort is old enough to observe this yet`
+          :`All cohorts, month ${off}: ${pct(p.retention)} retained on average, ${p.active} of ${p.base} active across cohorts old enough to observe it`;
+         return <td key={off} title={detail} aria-label={detail}
+          style={{...heat(p?.retention??null),textAlign:'center',padding:'7px 4px',borderRadius:8,
+           fontWeight:800,border:'1px solid rgba(101,163,13,.55)'}}>
+          {p===null?'·':cellPct(p.retention)}</td>;})}
+      </tr></tfoot>
+     </table>}
+  </div>
+ </div>;
+}

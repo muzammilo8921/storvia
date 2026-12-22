@@ -1,0 +1,228 @@
+'use client';
+// Order tracking (agent 88): glass card, status timeline, itemised totals.
+// Reuses the real /api/s/[slug]/track endpoint (order number + checkout email).
+import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import type { TrackedOrder } from '@/lib/order-tracking';
+
+const glass: React.CSSProperties = {
+  background: 'rgba(255,255,255,.72)', backdropFilter: 'blur(18px) saturate(1.4)',
+  WebkitBackdropFilter: 'blur(18px) saturate(1.4)', border: '1px solid rgba(255,255,255,.65)',
+  borderRadius: 24, boxShadow: '0 24px 60px rgba(30,27,75,.14)', padding: 28,
+};
+const fmt = (c: string, n: number) => `${c} ${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+const when = (iso: string) => { try { return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); } catch { return iso; } };
+
+export default function OrderTracking({ slug, storeName, initialNumber = '' }: { slug: string; storeName?: string; initialNumber?: string }) {
+  const [form, setForm] = useState({ number: initialNumber, email: '' });
+  const [order, setOrder] = useState<TrackedOrder | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [lastChecked, setLastChecked] = useState<Date | null>(null);
+  const [statusFlash, setStatusFlash] = useState('');
+  const [stale, setStale] = useState(false);
+  const [rateLimited, setRateLimited] = useState(false);
+  // After a 429 the 90s auto-refresh must back off, not keep hammering the
+  // 20-lookups/15-min limit (two open tabs alone can exhaust it).
+  const backoffUntil = useRef(0);
+  const [copied, setCopied] = useState(false);
+  const prevStatus = useRef('');
+  const lastFetch = useRef(0);
+  // Only the newest lookup may touch state: a slow auto-refresh started
+  // before a manual lookup must not overwrite the newer result (or clear
+  // its busy state), and a silent tick never supersedes a manual lookup.
+  const reqSeq = useRef(0);
+  const busyRef = useRef(false);
+  // Credentials that actually matched an order. Auto-refresh / Refresh must
+  // reuse these, not whatever the user has since typed into the form —
+  // otherwise editing a field silently swaps (or loses) the tracked order.
+  const creds = useRef<{ number: string; email: string } | null>(null);
+
+  async function lookup(e?: React.FormEvent, silent = false, useSaved = false) {
+    e?.preventDefault();
+    if (silent && busyRef.current) return; // manual lookup in flight wins
+    const seq = ++reqSeq.current;
+    // Refresh/auto-refresh failures keep the last known status on screen
+    // (flagged stale) instead of wiping the tracked order on a network
+    // blip or a 429; only a fresh form submit clears it.
+    const keepOnFail = silent || useSaved;
+    if (!silent) { busyRef.current = true; setBusy(true); setErr(''); if (!useSaved) setStatusFlash(''); }
+    lastFetch.current = Date.now();
+    try {
+      const r = await fetch(`/api/s/${slug}/track`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(useSaved || silent ? (creds.current ?? { number: form.number.trim(), email: form.email.trim() }) : { number: form.number.trim(), email: form.email.trim() }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (seq === reqSeq.current) { // a newer lookup supersedes this one
+        if (r.ok && d.order) {
+          if (prevStatus.current && prevStatus.current !== d.order.status)
+            setStatusFlash(`Good news — your order is now ${d.order.statusLabel}.`);
+          prevStatus.current = d.order.status;
+          if (!silent && !useSaved) creds.current = { number: form.number.trim(), email: form.email.trim() };
+          setOrder(d.order); setLastChecked(new Date()); setErr(''); setStale(false); setRateLimited(false); backoffUntil.current = 0;
+        } else if (keepOnFail) {
+          setStale(true);
+          if (r.status === 429) { setRateLimited(true); backoffUntil.current = Date.now() + 5 * 60_000; }
+        }
+        else { setOrder(null); prevStatus.current = ''; setStale(false); setErr(d.error || 'Order not found. Check the order number and the email you used at checkout.'); }
+      }
+    } catch {
+      if (seq === reqSeq.current) {
+        if (keepOnFail) setStale(true); else setErr('Network error — please try again.');
+      }
+    }
+    if (seq === reqSeq.current) { busyRef.current = false; setBusy(false); }
+  }
+
+  // Status-change banner is a moment, not a permanent fixture.
+  useEffect(() => {
+    if (!statusFlash) return;
+    const id = setTimeout(() => setStatusFlash(''), 9000);
+    return () => clearTimeout(id);
+  }, [statusFlash]);
+
+  // Live status: gentle auto-refresh while the order is still moving.
+  // 90s keeps us well under the API's 20-lookups/15-min rate limit, pauses
+  // in background tabs, and stops for good once delivered/cancelled.
+  const live = !!order && order.status !== 'delivered' && order.status !== 'cancelled';
+  useEffect(() => {
+    if (!live) return;
+    const tick = () => { if (document.visibilityState === 'visible' && Date.now() >= backoffUntil.current) lookup(undefined, true); };
+    const id = setInterval(tick, 90_000);
+    const onVis = () => { if (document.visibilityState === 'visible' && Date.now() - lastFetch.current > 45_000) tick(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVis); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live]);
+
+  // Start over cleanly: without this, checking a second order meant editing
+  // both fields over the first order's details (and its pinned credentials).
+  function trackAnother() {
+    reqSeq.current++; // any in-flight lookup must not resurrect the old order
+    creds.current = null; prevStatus.current = ''; backoffUntil.current = 0;
+    setOrder(null); setForm({ number: '', email: '' }); setErr('');
+    setStatusFlash(''); setStale(false); setRateLimited(false); setLastChecked(null);
+    document.getElementById('sv-track-number')?.focus();
+  }
+
+  async function copyNumber() {
+    if (!order) return;
+    try { await navigator.clipboard.writeText(order.number); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* clipboard unavailable */ }
+  }
+
+  const cancelled = order?.status === 'cancelled';
+  // Stages reached (done + current) of total: Placed 25% … Shipped 75%,
+  // Delivered 100% — counting only 'done' showed an empty bar once placed.
+  const progress = order ? Math.round((order.timeline.filter((s) => s.state === 'done' || s.state === 'current').length / Math.max(1, order.timeline.length)) * 100) : 0;
+  return (
+    <div style={{ maxWidth: 640, margin: '0 auto', padding: '8px 4px 40px' }}>
+      <style>{`
+        @keyframes svTrackIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+        @keyframes svTrackFill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+        @keyframes svTrackPulse{0%,100%{box-shadow:0 0 0 0 rgba(22,163,74,.45)}50%{box-shadow:0 0 0 6px rgba(22,163,74,0)}}
+        .sv-track-in{animation:svTrackIn .55s cubic-bezier(.22,1,.36,1) both}
+        .sv-track-fill{transform-origin:left;animation:svTrackFill .8s cubic-bezier(.22,1,.36,1) both}
+        .sv-track-dot{animation:svTrackPulse 2s ease-in-out infinite}
+        .sv-track-item{border-radius:12px;padding:6px 10px;margin:2px -10px!important;transition:background .25s ease,transform .25s ease}
+        .sv-track-item:hover{background:rgba(255,255,255,.75);transform:translateX(3px)}
+        @media (prefers-reduced-motion:reduce){.sv-track-in,.sv-track-fill,.sv-track-dot{animation:none}.sv-track-item{transition:none}}
+      `}</style>
+      <div style={glass}>
+        <h1 style={{ textAlign: 'center', margin: '4px 0 6px' }}>Track your order</h1>
+        <p className="muted" style={{ textAlign: 'center', marginTop: 0 }}>
+          {storeName ? `${storeName} · ` : ''}Enter your order number and the email you used at checkout.
+        </p>
+        <form onSubmit={lookup}>
+          {err && <div className="error" role="alert">{err}</div>}
+          <label htmlFor="sv-track-number">Order number</label>
+          <input id="sv-track-number" name="number" className="input" required placeholder="SV-…" autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus={!initialNumber} value={form.number}
+            onChange={(e) => setForm({ ...form, number: e.target.value })} />
+          <label htmlFor="sv-track-email">Email</label>
+          <input id="sv-track-email" name="email" className="input" type="email" required autoComplete="email" inputMode="email" spellCheck={false} autoFocus={!!initialNumber} placeholder="you@example.com" value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })} />
+          <button className="btn" disabled={busy} style={{ marginTop: 18, width: '100%', justifyContent: 'center' }}>
+            {busy ? 'Looking up…' : 'Track order'}
+          </button>
+        </form>
+
+        {order && (
+          <div className="sv-track-in" style={{ marginTop: 26 }} aria-live="polite">
+            {statusFlash && <div role="status" style={{ background: 'rgba(220,252,231,.85)', border: '1px solid rgba(22,163,74,.35)', color: '#166534', borderRadius: 14, padding: '10px 14px', marginBottom: 14, fontWeight: 600 }}>{statusFlash}</div>}
+            <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <span className="row" style={{ gap: 8, alignItems: 'center' }}>
+                <b>Order {order.number}</b>
+                <button type="button" onClick={copyNumber} aria-label="Copy order number"
+                  style={{ border: '1px solid rgba(100,116,139,.35)', background: 'rgba(255,255,255,.7)', borderRadius: 999, padding: '2px 10px', fontSize: 12, cursor: 'pointer', transition: 'all .2s ease' }}>
+                  {copied ? '✓ Copied' : 'Copy'}
+                </button>
+              </span>
+              <span className="pill" style={cancelled ? { background: '#fee2e2', color: '#991b1b' } : undefined}>{order.statusLabel}</span>
+            </div>
+            {live && !stale && (
+              <p className="muted" style={{ margin: '8px 0 0', fontSize: 13, display: 'flex', alignItems: 'center', gap: 7 }}>
+                <span className="sv-track-dot" aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: '#16a34a', display: 'inline-block' }} />
+                Live — this page refreshes itself{lastChecked ? ` · last checked ${lastChecked.toLocaleTimeString(undefined, { timeStyle: 'short' })}` : ''}
+              </p>
+            )}
+            {stale && (
+              <p role="status" style={{ margin: '8px 0 0', fontSize: 13, display: 'flex', alignItems: 'center', gap: 7, color: '#92400e' }}>
+                <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: '#d97706', display: 'inline-block', flex: '0 0 auto' }} />
+                {rateLimited ? 'Too many checks just now — ' : 'Couldn\u2019t refresh just now — '}showing the last known status{lastChecked ? ` from ${lastChecked.toLocaleTimeString(undefined, { timeStyle: 'short' })}` : ''}. {live ? 'We\u2019ll keep trying automatically.' : 'Tap Refresh status to try again in a few minutes.'}
+              </p>
+            )}
+            {order.statusHint && <p className="muted" style={{ margin: '6px 0 0' }}>{order.statusHint}</p>}
+            <p className="muted" style={{ margin: '4px 0 0' }}>
+              Placed {when(order.createdAt)}{order.updatedAt !== order.createdAt ? ` · Updated ${when(order.updatedAt)}` : ''}
+              {order.city ? ` · Delivering to ${order.city}` : ''}
+            </p>
+
+            {/* Status timeline: Placed → Confirmed → Shipped → Delivered (or Cancelled) */}
+            <ol style={{ display: 'flex', listStyle: 'none', padding: 0, margin: '26px 0 6px' }}>
+              {order.timeline.map((s, i) => {
+                const done = s.state === 'done', cur = s.state === 'current', bad = s.state === 'cancelled';
+                const color = bad ? '#dc2626' : done || cur ? '#16a34a' : '#cbd5e1';
+                return (
+                  <li key={s.status} aria-current={cur ? 'step' : undefined} style={{ flex: 1, textAlign: 'center', position: 'relative' }}>
+                    {i > 0 && <span aria-hidden className={done || cur || bad ? 'sv-track-fill' : undefined} style={{ position: 'absolute', top: 13, left: '-50%', width: '100%', height: 3, borderRadius: 3, background: done || cur || bad ? color : '#e2e8f0', animationDelay: `${i * 0.18}s` }} />}
+                    <span aria-hidden style={{ position: 'relative', display: 'inline-flex', width: 28, height: 28, borderRadius: '50%', alignItems: 'center', justifyContent: 'center', background: done || bad ? color : '#fff', border: `3px solid ${color}`, color: '#fff', fontSize: 14, fontWeight: 800, boxShadow: cur ? `0 0 0 5px ${color}33` : undefined }}>
+                      {done ? '✓' : bad ? '✕' : ''}
+                    </span>
+                    <div style={{ marginTop: 8, fontSize: 13, fontWeight: cur || done || bad ? 700 : 400, color: bad ? '#991b1b' : undefined }}>{s.label}</div>
+                  </li>
+                );
+              })}
+            </ol>
+            {!cancelled && (
+              <div aria-hidden style={{ height: 6, borderRadius: 6, background: 'rgba(226,232,240,.8)', overflow: 'hidden', margin: '10px 2px 2px' }}>
+                <div style={{ height: '100%', width: `${progress}%`, borderRadius: 6, background: 'linear-gradient(90deg,#4ade80,#16a34a)', transition: 'width .9s cubic-bezier(.22,1,.36,1)' }} />
+              </div>
+            )}
+
+            <h3 style={{ marginBottom: 4 }}>Items</h3>
+            {order.items.map((i, idx) => (
+              <p key={idx} className="row between sv-track-item sv-track-in" style={{ margin: '8px 0', animationDelay: `${0.15 + idx * 0.07}s` }}>
+                <span>{i.title}{i.variant ? ` (${i.variant})` : ''} × {i.quantity}</span>
+                <span>{fmt(order.currency, i.lineTotal)}</span>
+              </p>
+            ))}
+            <hr style={{ borderColor: 'rgba(100,116,139,.25)' }} />
+            {order.subtotal > 0 && <p className="row between" style={{ margin: '6px 0' }}><span>Subtotal</span><span>{fmt(order.currency, order.subtotal)}</span></p>}
+            {order.discount > 0 && <p className="row between" style={{ margin: '6px 0' }}><span>Discount</span><span>−{fmt(order.currency, order.discount)}</span></p>}
+            {order.shipping > 0 && <p className="row between" style={{ margin: '6px 0' }}><span>Shipping</span><span>{fmt(order.currency, order.shipping)}</span></p>}
+            {order.tax > 0 && <p className="row between" style={{ margin: '6px 0' }}><span>Tax</span><span>{fmt(order.currency, order.tax)}</span></p>}
+            <p className="row between" style={{ margin: '8px 0' }}><b>Total ({order.paymentLabel})</b><b>{fmt(order.currency, order.total)}</b></p>
+            {order.paymentMethod === 'cod' && !cancelled && order.status !== 'delivered' &&
+              <p className="muted">Please keep {fmt(order.currency, order.total)} ready — you pay in cash when your order arrives.</p>}
+
+            <div className="row" style={{ marginTop: 18, flexWrap: 'wrap' }}>
+              <button type="button" className="btn secondary small" disabled={busy} onClick={() => lookup(undefined, false, true)}>Refresh status</button>
+              <button type="button" className="btn secondary small" disabled={busy} onClick={trackAnother}>Track another order</button>
+              <Link className="btn secondary small" href={`/s/${slug}/shop`}>Continue shopping</Link>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

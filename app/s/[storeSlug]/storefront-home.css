@@ -1,0 +1,203 @@
+/* ===== Storefront home polish (improve100 r1-033) =====
+   Scope: only `.sv-store-home` (the store home page wrapper, /s/[storeSlug]).
+   Light white-glass sheen + scroll/hover motion layered OVER the merchant's
+   chosen theme — theme presets that forbid lift/zoom/clipping (minimal,
+   elegant, bold, luxe) keep their own look via the exclusions below.
+   No base opacity:0 anywhere: without scroll-timeline support, JS, or with
+   reduced motion, every section is simply visible. Compositor-only motion
+   (transform/opacity); hover effects gated to hover-capable pointers. */
+
+/* ---- Scroll reveal: sections rise in as they enter the viewport ---- */
+@keyframes sv-home-rise{from{opacity:.15;transform:translateY(26px)}to{opacity:1;transform:none}}
+@supports (animation-timeline:view()){
+  .sv-store-home>section:not(.store-hero){
+    animation:sv-home-rise linear both;
+    animation-timeline:view();
+    animation-range:entry 0% entry 55%;
+  }
+}
+
+/* ---- Headings / copy rhythm ---- */
+.sv-store-home>section>h2,.sv-store-home>section .row h2{text-wrap:balance;letter-spacing:-.02em}
+.sv-store-home>section>p.muted{text-wrap:pretty}
+
+/* ---- Product & collection cards: glass sheen sweep + keyboard parity ---- */
+.sv-store-home .product-card{position:relative}
+.sv-store-home .product-card::after{
+  content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.38) 50%,transparent 65%);
+  transform:translateX(-130%);transition:transform .7s var(--sv-ease,cubic-bezier(.22,1,.36,1));
+}
+@media(hover:hover) and (pointer:fine){
+  .sv-store-home .product-card:hover::after{transform:translateX(130%)}
+}
+.sv-store-home .product-card:focus-visible{
+  outline:2px solid var(--sv-accent,#6d28d9);outline-offset:3px;transform:translateY(-3px);
+}
+.sv-store-home .product-card:focus-visible::after{transform:translateX(130%)}
+.sv-store-home .product-card:active{transform:translateY(-1px) scale(.995)}
+/* Themes whose cards must not be clipped/sheened keep their exact look */
+.theme-minimal .sv-store-home .product-card::after,
+.theme-elegant .sv-store-home .product-card::after{display:none}
+.theme-minimal .sv-store-home .product-card:focus-visible,
+.theme-elegant .sv-store-home .product-card:focus-visible{transform:none}
+
+/* Long product/collection titles clamp to 2 lines so grid rows stay even */
+.sv-store-home .product-body>b{
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+.sv-store-home .product-body .row{font-variant-numeric:tabular-nums}
+
+/* ---- Empty sections say so instead of rendering a blank gap ----
+   (featured/products/collections grids with zero items; featured-collection
+   already hides itself in its component.) */
+.sv-store-home .grid:empty{display:block}
+.sv-store-home .grid:empty::after{
+  content:"Nothing here yet — new items are on the way.";
+  display:block;text-align:center;padding:34px 20px;
+  color:var(--sv-muted,#6b7280);font-size:15px;
+  background:rgba(255,255,255,.55);border:1px dashed rgba(17,24,39,.18);
+  border-radius:var(--sv-radius,18px);
+  backdrop-filter:blur(10px) saturate(1.15);-webkit-backdrop-filter:blur(10px) saturate(1.15);
+}
+
+/* ---- Testimonial / multicolumn cards lift (soft themes only) ---- */
+@media(hover:hover) and (pointer:fine){
+  .sv-storefront:not(.theme-bold):not(.theme-luxe):not(.theme-minimal):not(.theme-elegant)
+    .sv-store-home .grid3 .card:hover{
+    transform:translateY(-4px);box-shadow:0 20px 44px rgba(17,24,39,.12);
+  }
+}
+.sv-store-home .grid3 .card .stars{transition:transform var(--sv-dur,240ms) var(--sv-ease,ease)}
+@media(hover:hover) and (pointer:fine){
+  .sv-store-home .grid3 .card:hover .stars{transform:scale(1.08)}
+}
+
+/* ---- FAQ: glass hover, rotating + marker, answer fades in ---- */
+.sv-store-home details{border-radius:12px;margin-inline:-12px;padding-inline:12px!important;/* beats inline padding:14px 0 so hover bg has breathing room, text stays aligned */
+  transition:background-color var(--sv-dur,240ms) var(--sv-ease,ease)}
+@media(hover:hover) and (pointer:fine){
+  .sv-store-home details:hover{background:rgba(255,255,255,.6);
+    background:color-mix(in srgb,var(--sv-accent,#6d28d9) 6%,transparent)}
+}
+.sv-store-home details>summary{list-style:none;display:flex;align-items:center;
+  justify-content:space-between;gap:16px}
+.sv-store-home details>summary::-webkit-details-marker{display:none}
+.sv-store-home details>summary::after{content:"+";flex:none;font-size:20px;line-height:1;
+  font-weight:700;color:var(--sv-accent,#6d28d9);
+  transition:transform var(--sv-dur,240ms) var(--sv-ease,ease)}
+.sv-store-home details[open]>summary::after{transform:rotate(45deg)}
+.sv-store-home details>summary:focus-visible{outline:2px solid var(--sv-accent,#6d28d9);
+  outline-offset:3px;border-radius:8px}
+.sv-store-home details[open]>p{animation:sv-fade-up .35s var(--sv-ease,ease) both}
+
+/* ---- Home CTAs: same glass sheen, secondary becomes frosted white ----
+   (soft themes only for the frosted fill; sheen is harmless everywhere) */
+.sv-store-home .btn{position:relative;overflow:hidden}
+.sv-store-home .btn::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.35) 50%,transparent 65%);
+  transform:translateX(-130%);transition:transform .6s var(--sv-ease,ease)}
+@media(hover:hover) and (pointer:fine){
+  .sv-store-home .btn:hover::after{transform:translateX(130%)}
+}
+.sv-storefront:not(.theme-bold):not(.theme-luxe):not(.theme-minimal):not(.theme-elegant)
+  .sv-store-home .btn.secondary{
+  background:rgba(255,255,255,.65);border-color:rgba(255,255,255,.9);
+  box-shadow:0 8px 24px rgba(17,24,39,.08),inset 0 1px 0 rgba(255,255,255,.95);
+  backdrop-filter:blur(12px) saturate(1.2);-webkit-backdrop-filter:blur(12px) saturate(1.2);
+}
+
+/* ---- Phones: two-up product grids instead of one giant column ----
+   responsive.css collapses every .grid4 to 1fr at <=640px, so featured /
+   products / recently-viewed became a very long single column of full-width
+   cards. Home product grids go two-up (auto-fit: a lone product still spans
+   the full row; the 45% floor caps it at 2 columns up to 640px). Soft themes
+   get a shorter image so cards stay compact; bold/luxe/minimal/elegant keep
+   their own image heights. Section-header CTAs ("View all", "Clear history")
+   also stop stretching full-width under their heading (responsive.css gives
+   .row>.btn flex:1 on phones). */
+@media(max-width:640px){
+  .sv-store-home .grid4{
+    grid-template-columns:repeat(auto-fit,minmax(max(140px,45%),1fr));gap:12px;
+  }
+  .sv-storefront:not(.theme-bold):not(.theme-luxe):not(.theme-minimal):not(.theme-elegant)
+    .sv-store-home .grid4 .product-card img{height:150px}
+  .sv-store-home .grid4 .product-body{padding:12px}
+  .sv-store-home>section>.row.between>.btn{flex:none}
+}
+
+/* ---- Reduced motion: no scroll reveal, no sheen travel ---- */
+@media(prefers-reduced-motion:reduce){
+  .sv-store-home>section{animation:none!important}
+  .sv-store-home .product-card::after,.sv-store-home .btn::after{display:none}
+  .sv-store-home .product-card:focus-visible{transform:none}
+}
+
+/* ---- r3-033: cards stagger in per-column; blank copy leaves no gap ----
+   Section reveal (r1-033) moves a whole grid as one block. Product cards
+   now rise in a short left-to-right stagger as they enter, via the same
+   scroll-driven timeline. `backwards` fill is deliberate: it applies the
+   "from" state before entry but releases the card afterwards, so the
+   existing hover/focus lift (animations.css + above) is never overridden
+   by a forwards fill. No base opacity:0 — unsupported browsers, no-JS and
+   reduced-motion shoppers simply see every card. Minimal/elegant presets
+   (no-lift by design) are excluded, matching the sheen rules above. */
+@keyframes sv-home-card-in{from{opacity:.25;transform:translateY(18px)}to{opacity:1;transform:none}}
+@supports (animation-timeline:view()){
+  .sv-storefront:not(.theme-minimal):not(.theme-elegant)
+    .sv-store-home .grid4>.product-card{
+    animation:sv-home-card-in linear backwards;
+    animation-timeline:view();
+    animation-range:entry 0% entry 42%;
+  }
+  .sv-storefront:not(.theme-minimal):not(.theme-elegant)
+    .sv-store-home .grid4>.product-card:nth-child(4n+2){animation-range:entry 6% entry 48%}
+  .sv-storefront:not(.theme-minimal):not(.theme-elegant)
+    .sv-store-home .grid4>.product-card:nth-child(4n+3){animation-range:entry 12% entry 54%}
+  .sv-storefront:not(.theme-minimal):not(.theme-elegant)
+    .sv-store-home .grid4>.product-card:nth-child(4n){animation-range:entry 18% entry 60%}
+}
+/* Sections render <p class="muted">{s.text}</p> (and testimonial/FAQ rows
+   split on " — ") even when the seller left the copy blank, leaving a stray
+   empty line + margin under the heading. Collapse truly-empty copy; JSX
+   renders an empty string as no text node, so :empty matches exactly. */
+.sv-store-home>section>h2:empty,
+.sv-store-home>section>p.muted:empty,
+.sv-store-home .grid3 .card>h3:empty,
+.sv-store-home .grid3 .card>p.muted:empty,
+.sv-store-home details>p.muted:empty{display:none}
+/* Seller copy with long unbroken words/URLs must not push the home sideways
+   on phones (richtext, FAQ answers, testimonial and custom sections). */
+.sv-store-home>section{overflow-wrap:break-word}
+.sv-store-home .custom-section a{overflow-wrap:anywhere}
+@media(prefers-reduced-motion:reduce){
+  .sv-store-home .grid4>.product-card{animation:none!important}
+}
+
+/* ---- r4-033: empty home, custom-media containment, spacing/tap polish ----
+   A store whose sections are all disabled (and no RecentlyViewed) rendered a
+   truly empty .sv-store-home between header and footer — a blank page that
+   reads as broken. JSX false children leave no nodes, so :empty matches
+   exactly that case; show a frosted-glass "getting ready" placeholder. */
+.sv-store-home:empty::after{
+  content:"This store is getting ready — check back soon for new products.";
+  display:block;text-align:center;padding:56px 24px;margin-bottom:44px;
+  color:var(--sv-muted,#6b7280);font-size:16px;
+  background:rgba(255,255,255,.55);border:1px dashed rgba(17,24,39,.18);
+  border-radius:var(--sv-radius,18px);
+  backdrop-filter:blur(10px) saturate(1.15);-webkit-backdrop-filter:blur(10px) saturate(1.15);
+}
+/* Seller custom HTML: globals caps <img>, but embedded video/iframe/table
+   could still force sideways scroll on phones. Contain them (tables scroll
+   inside their own box instead of stretching the page). */
+.sv-store-home .custom-section video,
+.sv-store-home .custom-section iframe{max-width:100%;height:auto;aspect-ratio:16/9;border:0;border-radius:14px}
+.sv-store-home .custom-section table{display:block;max-width:100%;overflow-x:auto}
+/* Every section carries inline marginBottom:44, so the last one left a dead
+   44px gap above the footer. Trim only the final section. */
+.sv-store-home>section:last-child{margin-bottom:0!important}
+/* Comfortable tap targets on phones: FAQ questions and section CTAs. */
+@media(max-width:640px){
+  .sv-store-home details>summary{min-height:44px}
+  .sv-store-home>section .btn{min-height:44px}
+}

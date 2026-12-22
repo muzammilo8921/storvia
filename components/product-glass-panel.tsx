@@ -1,0 +1,39 @@
+import {money} from '@/lib/utils';
+import styles from './product-glass-panel.module.css';
+
+/**
+ * Product page glass panel (improve100 r1-035).
+ * Light white glass only. Server component, no client JS.
+ * Shows live stock state, real savings vs compare-at price, and
+ * checkout trust chips — none of which the product page surfaced before
+ * (stock was only implicit in the buy button, discount % was never shown).
+ * Honesty (r2-102): payment chips render ONLY for methods the store
+ * actually enabled (codEnabled / bankTransferEnabled from store settings);
+ * unknown = no claim. No "secure checkout"/support promises the platform
+ * cannot back — checkout takes no card details, and that is all we say.
+ */
+export function ProductGlassPanel({stock,price,compareAt,currency='Rs',codEnabled,bankTransferEnabled}:{
+  stock:number; price:number; compareAt?:number|null; currency?:string;
+  codEnabled?:boolean; bankTransferEnabled?:boolean;
+}){
+  const out=stock<=0;
+  const low=!out&&stock<=5;
+  const save=compareAt&&compareAt>price?compareAt-price:0;
+  const pct=save?Math.round((save/compareAt!)*100):0;
+  const state=out?'out':low?'low':'in';
+  const label=out?'Out of stock':low?`Only ${stock} left — order soon`:'In stock, ready to ship';
+  return (
+    <section className={styles.panel} aria-label="Availability and checkout information">
+      <div className={`${styles.stock} ${styles[state]}`} role="status">
+        <span className={styles.dot} aria-hidden="true"/>
+        <span>{label}</span>
+        {pct>0&&<span className={styles.save}>Save {pct}% · {money(save,currency)} off</span>}
+      </div>
+      <ul className={styles.chips}>
+        {codEnabled&&<li><span aria-hidden="true">💵</span> Cash on delivery — pay when it arrives</li>}
+        {bankTransferEnabled&&<li><span aria-hidden="true">🏦</span> Bank transfer accepted</li>}
+        <li><span aria-hidden="true">🔒</span> No card details needed at checkout</li>
+      </ul>
+    </section>
+  );
+}

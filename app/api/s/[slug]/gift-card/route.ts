@@ -1,0 +1,44 @@
+import { NextResponse } from 'next/server'; import { z } from 'zod';
+import { prisma } from '@/lib/prisma'; import { rateLimit } from '@/lib/auth';
+import { evaluateGiftCard, normalizeGiftCode } from '@/lib/gift-cards';
+import { parseJSON, defaultSettings } from '@/lib/utils';
+
+// Storefront gift-card balance check / checkout preview (agent 75).
+// Preview only — balance is spent in checkout's transaction, which
+// re-validates and conditionally decrements, so concurrent orders cannot
+// overdraw a card. The code itself is the bearer secret, so balance is only
+// revealed to whoever presents a valid code; guessing is rate-limited per
+// store + client IP, tighter than the discount preview.
+const S = z.object({
+  code: z.string().min(3).max(50),
+  // Optional amount due: response then shows what would be applied and the
+  // balance left after this order. Preview-only, never trusted at order time.
+  total: z.number().min(0).max(100_000_000).optional(),
+});
+export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const store = await prisma.store.findUnique({ where: { slug } });
+  if (!store) return NextResponse.json({ error: 'Store not found' }, { status: 404 });
+  if ((store as any).status === 'suspended')
+    return NextResponse.json({ error: 'This store is temporarily unavailable.' }, { status: 403 });
+  const p = S.safeParse(await req.json().catch(() => null));
+  if (!p.success) return NextResponse.json({ error: 'Enter a gift card code.' }, { status: 400 });
+  const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
+  if (!rateLimit('giftcard:' + slug + ':' + ip, 10, 3600_000))
+    return NextResponse.json({ error: 'Too many tries. Try later.' }, { status: 429 });
+
+  const code = normalizeGiftCode(p.data.code);
+  const card = await prisma.giftCard.findFirst({ where: { storeId: store.id, code } });
+  const ev = evaluateGiftCard(card, p.data.total);
+  const settings = { ...defaultSettings, ...parseJSON<any>(store.settings, {}) };
+  if (!ev.ok)
+    return NextResponse.json(
+      { ok: false, code, status: ev.status, balance: 0, applied: 0, currency: settings.currency, error: ev.message },
+      { status: 400 },
+    );
+  return NextResponse.json({
+    ok: true, code, status: ev.status, balance: ev.balance, applied: ev.applied,
+    remainingBalance: ev.remainingBalance, currency: settings.currency,
+    expiresAt: card!.expiresAt, message: ev.message,
+  });
+}

@@ -1,0 +1,66 @@
+'use client';
+import {useEffect,useRef,useState} from 'react';
+import {toast} from './toast';
+import styles from './product-share.module.css';
+
+/**
+ * Product-page sharing (light white frosted glass, lime accent).
+ * Share uses the native sheet where available and falls back to copying
+ * the product link (with a toast, so the shopper gets clear feedback);
+ * WhatsApp opens a pre-filled message — the main way COD shoppers in
+ * Pakistan forward a product to family before ordering.
+ * The URL is read from window at click time, so it is always the exact
+ * page the shopper is on (no origin needed during server rendering).
+ */
+export function ProductShare({title,storeName}:{title:string;storeName?:string}){
+ const [copied,setCopied]=useState(false);
+ const timer=useRef<ReturnType<typeof setTimeout>|null>(null);
+ useEffect(()=>()=>{if(timer.current)clearTimeout(timer.current);},[]);
+ const shareText=storeName?`${title} at ${storeName}`:title;
+
+ async function copyLink(url:string){
+  try{
+   if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(url);}
+   else{
+    const ta=document.createElement('textarea');
+    ta.value=url;ta.setAttribute('readonly','');ta.style.position='fixed';ta.style.opacity='0';
+    document.body.appendChild(ta);ta.select();
+    const ok=document.execCommand('copy');ta.remove();
+    if(!ok)throw new Error('copy failed');
+   }
+   setCopied(true);
+   if(timer.current)clearTimeout(timer.current);
+   timer.current=setTimeout(()=>setCopied(false),2200);
+   toast.success('Product link copied');
+  }catch{
+   toast.error('Could not copy the link — copy it from the address bar.');
+  }
+ }
+
+ async function onShare(){
+  const url=window.location.href;
+  if(typeof navigator.share==='function'){
+   try{await navigator.share({title:shareText,text:shareText,url});return;}
+   catch(e){if((e as Error)?.name==='AbortError')return;/* fall through to copy */}
+  }
+  await copyLink(url);
+ }
+
+ function onWhatsApp(){
+  const url=window.location.href;
+  window.open(`https://wa.me/?text=${encodeURIComponent(`${shareText}\n${url}`)}`,'_blank','noopener,noreferrer');
+ }
+
+ return <div className={styles.row} aria-label="Share this product">
+  <button type="button" className={styles.pill} onClick={onShare} aria-live="polite">
+   {copied
+    ?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
+    :<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.6" fill="none" stroke="currentColor" strokeWidth="2"/><circle cx="17.5" cy="5.5" r="2.6" fill="none" stroke="currentColor" strokeWidth="2"/><circle cx="17.5" cy="18.5" r="2.6" fill="none" stroke="currentColor" strokeWidth="2"/><path d="M8.3 10.8l6.9-4M8.3 13.2l6.9 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>}
+   {copied?'Link copied':'Share'}
+  </button>
+  <button type="button" className={styles.pill} onClick={onWhatsApp} aria-label={`Share ${title} on WhatsApp`}>
+   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.4 8.4 0 0 0-7.2 12.7L3.6 20.4l4.3-1.1A8.4 8.4 0 1 0 12 3.5Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"/><path d="M9 8.6c.2 3 3.4 6.2 6.4 6.4l.9-1.7-2.3-1-1 .8a6.6 6.6 0 0 1-2-2l.8-1-1-2.3L9 8.6Z" fill="currentColor"/></svg>
+   WhatsApp
+  </button>
+ </div>;
+}

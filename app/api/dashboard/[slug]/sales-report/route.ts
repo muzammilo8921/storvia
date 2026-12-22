@@ -1,0 +1,21 @@
+import {NextResponse} from 'next/server';
+import {requireStore} from '@/lib/auth';
+import {parseJSON,defaultSettings} from '@/lib/utils';
+import {parseReportType,parsePeriod,salesReportCsv} from '@/lib/sales-report';
+import {csvDownloadResponse} from '@/lib/csv-export';
+export const dynamic='force-dynamic';
+// GET /api/dashboard/:slug/sales-report?type=summary|daily|products|customers|orders
+//   &range=7|30|90|all   OR   &from=YYYY-MM-DD&to=YYYY-MM-DD
+// Downloads an aggregated sales-report CSV (revenue excludes cancelled orders).
+export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
+ const {slug}=await params;const ctx=await requireStore(slug);
+ if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
+ const sp=new URL(req.url).searchParams;
+ const type=parseReportType(sp.get('type'));
+ const period=parsePeriod(sp);
+ if(!period)return NextResponse.json({error:'Invalid date range: from must be before to.'},{status:400});
+ const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};
+ const csv=await salesReportCsv(ctx.store,type,period,settings.currency||'Rs');
+ const safeSlug=slug.replace(/[^a-z0-9-]/gi,'-');
+ return csvDownloadResponse(csv, `${safeSlug}-sales-${type}-${period.label}.csv`);
+}

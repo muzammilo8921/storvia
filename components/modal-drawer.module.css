@@ -1,0 +1,68 @@
+/* Modal + Drawer system (Agent 98) — light frosted-white glass, lime accent,
+   dark text, per LIGHT-BACKGROUND-INSTRUCTION.md. Theme-agnostic: every colour
+   reads a --sv-* var first so storefront themes can retint without forking. */
+.backdrop{position:fixed;inset:0;background:rgba(17,24,39,.42);backdrop-filter:blur(6px) saturate(1.2);-webkit-backdrop-filter:blur(6px) saturate(1.2);display:flex;animation:svFade .22s ease both;overscroll-behavior:contain}
+.backdrop[data-closing="true"]{animation:svFadeOut .18s ease both}
+.panel{background:var(--sv-panel,rgba(255,255,255,.88));backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);color:var(--sv-text,#111827);border:1px solid var(--sv-border,rgba(255,255,255,.65));box-shadow:0 24px 70px rgba(17,24,39,.28),inset 0 1px 0 rgba(255,255,255,.8);display:flex;flex-direction:column;max-height:calc(100dvh - 32px);outline:none}
+.modalWrap{align-items:center;justify-content:center;padding:16px}
+.modal{width:100%;border-radius:20px;animation:svPop .28s cubic-bezier(.22,1,.36,1) both}
+.modal[data-closing="true"]{animation:svPopOut .18s ease both}
+.sm{max-width:400px}.md{max-width:560px}.lg{max-width:760px}.xl{max-width:980px}
+.full{max-width:none;height:calc(100dvh - 32px)}
+.drawerWrap{padding:0}
+.drawer{height:100dvh;max-height:100dvh;width:min(420px,92vw)}
+.right{margin-left:auto;border-radius:20px 0 0 20px;animation:svSlideR .3s cubic-bezier(.22,1,.36,1) both}
+.left{margin-right:auto;border-radius:0 20px 20px 0;animation:svSlideL .3s cubic-bezier(.22,1,.36,1) both}
+.bottom{align-self:flex-end;width:100%;height:auto;max-height:88dvh;border-radius:20px 20px 0 0;animation:svSlideB .3s cubic-bezier(.22,1,.36,1) both}
+.drawer[data-closing="true"]{animation:svFadeOut .18s ease both}
+.right[data-closing="true"]{animation:svSlideROut .18s ease both}
+.left[data-closing="true"]{animation:svSlideLOut .18s ease both}
+.bottom[data-closing="true"]{animation:svSlideBOut .18s ease both}
+.head{display:flex;align-items:flex-start;gap:12px;padding:20px 22px 0}
+.title{margin:0;font-size:19px;font-weight:800;letter-spacing:-.4px;line-height:1.25;flex:1;min-width:0}
+.desc{margin:6px 0 0;color:var(--sv-muted,#6b7280);font-size:14px;line-height:1.55}
+.close{flex:none;width:34px;height:34px;border-radius:999px;border:1px solid rgba(17,24,39,.1);background:rgba(255,255,255,.7);color:#374151;font-size:17px;line-height:1;cursor:pointer;display:grid;place-items:center;transition:.15s}
+.close:hover{background:#111827;color:#fff;transform:rotate(90deg)}
+.close:focus-visible,.btn:focus-visible,.input:focus-visible{outline:2px solid var(--sv-accent,#84cc16);outline-offset:2px}
+.body{padding:16px 22px 22px;overflow-y:auto;-webkit-overflow-scrolling:touch;font-size:15px;line-height:1.6}
+.foot{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;padding:0 22px 20px}
+.btn{display:inline-flex;align-items:center;gap:8px;border:0;padding:11px 18px;border-radius:999px;font-weight:800;font-size:14px;cursor:pointer;font-family:inherit;transition:transform .18s cubic-bezier(.34,1.56,.64,1),box-shadow .18s,filter .15s;background:linear-gradient(135deg,#d8f79a 0%,#b8e62e 38%,#8fd10f 68%,#6db300 100%);color:#1a2e05;box-shadow:0 8px 20px rgba(101,163,13,.35),inset 0 1px 0 rgba(255,255,255,.65),inset 0 -3px 0 rgba(54,83,20,.3)}
+.btn:hover{filter:brightness(1.05);transform:translateY(-1px);box-shadow:0 12px 26px rgba(101,163,13,.42),inset 0 1px 0 rgba(255,255,255,.65),inset 0 -3px 0 rgba(54,83,20,.3)}
+.btn:active{transform:translateY(0) scale(.98)}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.ghost{background:rgba(255,255,255,.75);color:#111827;border:1px solid rgba(17,24,39,.14)}
+.ghost{box-shadow:none}.ghost:hover{background:#f3f4f6;color:#111827;box-shadow:none}
+.danger{background:linear-gradient(180deg,#ef4444,#dc2626);color:#fff;box-shadow:0 8px 20px rgba(220,38,38,.32),inset 0 -3px 0 rgba(127,29,29,.35)}.danger:hover{background:linear-gradient(180deg,#f87171,#b91c1c);filter:none}
+.input{width:100%;padding:12px 14px;border:1px solid #e5e7eb;border-radius:12px;font-size:15px;background:#fff;font-family:inherit;margin-top:12px}
+.grab{width:44px;height:5px;border-radius:999px;background:rgba(17,24,39,.18);margin:10px auto 0;flex:none}
+@keyframes svFade{from{opacity:0}to{opacity:1}}
+@keyframes svFadeOut{from{opacity:1}to{opacity:0}}
+@keyframes svPop{from{opacity:0;transform:translateY(16px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes svPopOut{from{opacity:1;transform:none}to{opacity:0;transform:translateY(10px) scale(.98)}}
+@keyframes svSlideR{from{transform:translateX(100%)}to{transform:none}}
+@keyframes svSlideL{from{transform:translateX(-100%)}to{transform:none}}
+@keyframes svSlideB{from{transform:translateY(100%)}to{transform:none}}
+@keyframes svSlideROut{from{transform:none}to{transform:translateX(100%)}}
+@keyframes svSlideLOut{from{transform:none}to{transform:translateX(-100%)}}
+@keyframes svSlideBOut{from{transform:none}to{transform:translateY(100%)}}
+@media(max-width:640px){
+  .modalWrap{align-items:flex-end;padding:0}
+  .modal{border-radius:20px 20px 0 0;max-height:92dvh;animation:svSlideB .3s cubic-bezier(.22,1,.36,1) both}
+  .full{height:100dvh;max-height:100dvh;border-radius:0}
+  .modal[data-closing="true"]{animation:svSlideBOut .18s ease both}
+  .foot{padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))}
+  .foot .btn{flex:1;justify-content:center;min-height:48px}
+  /* r4-050 mobile: 34px close + ~40px buttons were under the 44px tap
+     target every other surface uses; side/bottom drawers and the modal
+     sheet ignored notch/home-indicator insets (only .foot had one), so
+     titles sat under a landscape notch and footer-less bodies ended
+     under the home indicator. max()/calc() keep non-notch phones as-is. */
+  .close{width:44px;height:44px}
+  .head{padding:16px max(18px,env(safe-area-inset-right,0px)) 0 max(18px,env(safe-area-inset-left,0px))}
+  .drawer .head{padding-top:calc(16px + env(safe-area-inset-top,0px))}
+  .body{padding-left:max(18px,env(safe-area-inset-left,0px));padding-right:max(18px,env(safe-area-inset-right,0px))}
+  .panel:not(:has(.foot)) .body{padding-bottom:calc(22px + env(safe-area-inset-bottom,0px))}
+  .foot{padding-left:max(18px,env(safe-area-inset-left,0px));padding-right:max(18px,env(safe-area-inset-right,0px))}
+  .title{font-size:17px}
+}
+@media(prefers-reduced-motion:reduce){.backdrop,.panel,.close{animation:none!important;transition:none!important}}

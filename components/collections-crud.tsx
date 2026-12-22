@@ -1,0 +1,232 @@
+'use client';
+// Dedicated collections CRUD (complete100 #033). Replaces generic Crud on the
+// collections page, which showed no product count/description, had no search,
+// no storefront link and no way to assign products. All writes hit the real DB
+// via existing store-scoped routes: POST/PATCH/DELETE
+// /api/dashboard/[slug]/collections[/id]; assignment syncs through
+// PATCH /api/dashboard/[slug]/products/[id] {collectionId} (one collection per
+// product in the schema; deleting a collection SetNulls its products).
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { ProductImageField } from '@/components/product-image-field';
+import { EmptyState } from '@/components/empty-state';
+import { toast } from '@/components/toast';
+import { useConfirm } from '@/components/modal-drawer';
+import {
+  CollectionLike, AssignableProduct, CollectionForm, emptyCollectionForm, collectionToForm,
+  validateCollectionForm, collectionPayload, assignmentDiff, filterCollections,
+  collectionStats, productCountOf, previewSlug,
+} from '@/lib/collections';
+
+export function CollectionsCrud({ slug, items, products }: {
+  slug: string; items: CollectionLike[]; products: AssignableProduct[];
+}) {
+  const router = useRouter();
+  const confirm = useConfirm();
+  const [form, setForm] = useState<CollectionForm>(emptyCollectionForm());
+  const [editing, setEditing] = useState<CollectionLike | null>(null);
+  const [show, setShow] = useState(false);
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState('');
+  const [filter, setFilter] = useState({ q: '', sort: 'newest', only: 'all' });
+  const [pq, setPq] = useState('');
+  const stats = useMemo(() => collectionStats(items, products), [items, products]);
+  const visible = useMemo(() => filterCollections(items, filter.q, filter.sort, filter.only), [items, filter]);
+  const shownProducts = products.filter((p) => !pq.trim() || p.title.toLowerCase().includes(pq.trim().toLowerCase()));
+  // Snapshot of the form as opened, so Cancel / switching rows / leaving the
+  // page can warn instead of silently discarding edits (incl. bulk product
+  // assignment). productIds are sorted so unchecking + rechecking a product
+  // (which moves it to the end of the list) doesn't read as a change.
+  const serialize = (f: CollectionForm) => JSON.stringify({ ...f, productIds: [...f.productIds].sort() });
+  const snapshotRef = useRef('');
+  const dirty = show && serialize(form) !== snapshotRef.current;
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  async function discardOk() {
+    if (!dirty) return true;
+    return confirm({
+      title: 'Discard unsaved changes?',
+      description: editing
+        ? `Your edits to “${editing.title}” have not been saved yet.`
+        : 'This new collection has not been saved yet.',
+      confirmLabel: 'Discard changes', danger: true,
+    });
+  }
+  async function open(item?: CollectionLike) {
+    if (busy === 'save') return; // a save finishing would close the new form
+    if (!(await discardOk())) return;
+    const next = item ? collectionToForm(item, products) : emptyCollectionForm();
+    snapshotRef.current = serialize(next);
+    setForm(next);
+    setEditing(item || null); setShow(true); setErr(''); setPq('');
+  }
+  async function closeForm() {
+    if (busy === 'save') return;
+    if (await discardOk()) setShow(false);
+  }
+  async function call(url: string, method: string, body?: any) {
+    const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || `Request failed (${r.status})`);
+    return d;
+  }
+  async function save(e: any) {
+    e.preventDefault(); setErr('');
+    const problem = validateCollectionForm(form);
+    if (problem) { setErr(problem); return; }
+    setBusy('save');
+    try {
+      const payload = collectionPayload(form);
+      let id = editing?.id; let savedSlug = editing?.slug;
+      if (editing) { const d = await call(`/api/dashboard/${slug}/collections/${editing.id}`, 'PATCH', payload); savedSlug = d.data?.slug || savedSlug; }
+      else { const d = await call(`/api/dashboard/${slug}/collections`, 'POST', payload); id = d.data?.id; savedSlug = d.data?.slug; }
+      if (!id) throw new Error('Collection saved but no id returned; refresh to assign products.');
+      const { assign, unassign } = assignmentDiff(form.productIds, products, id);
+      for (const pid of assign) await call(`/api/dashboard/${slug}/products/${pid}`, 'PATCH', { collectionId: id });
+      for (const pid of unassign) await call(`/api/dashboard/${slug}/products/${pid}`, 'PATCH', { collectionId: null });
+      setShow(false);
+      toast.success(`“${payload.title}” ${editing ? 'updated' : 'created'} · ${form.productIds.length} product(s) assigned.`,
+        savedSlug ? { action: { label: 'View', href: `/s/${slug}/shop?collection=${savedSlug}` } } : undefined);
+      router.refresh();
+    } catch (ex: any) { setErr(ex.message); router.refresh(); } finally { setBusy(''); }
+  }
+  async function duplicate(c: CollectionLike) {
+    setBusy(`dup-${c.id}`); setErr('');
+    try {
+      await call(`/api/dashboard/${slug}/collections`, 'POST',
+        { title: `${c.title} copy`.slice(0, 120), description: c.description || '', image: c.image || '' });
+      toast.success(`“${c.title}” duplicated (products stay in the original — assign them by editing the copy).`);
+      router.refresh();
+    } catch (ex: any) { toast.error(ex.message); } finally { setBusy(''); }
+  }
+  async function del(c: CollectionLike) {
+    const n = productCountOf(c);
+    const ok = await confirm({ title: `Delete “${c.title}”?`, danger: true, confirmLabel: 'Delete',
+      description: n ? `Its ${n} product(s) are kept and become unassigned.` : 'This collection is empty.' });
+    if (!ok) return;
+    setBusy(`del-${c.id}`); setErr('');
+    try { await call(`/api/dashboard/${slug}/collections/${c.id}`, 'DELETE'); toast.success(`“${c.title}” deleted.`); router.refresh(); }
+    catch (ex: any) { toast.error(ex.message); } finally { setBusy(''); }
+  }
+  const toggleProduct = (id: string) => setForm((f) => ({
+    ...f, productIds: f.productIds.includes(id) ? f.productIds.filter((x) => x !== id) : [...f.productIds, id],
+  }));
+  // Bulk assignment for the filtered list only — selections hidden by the
+  // product filter are never touched, so filtering can't silently unassign.
+  const shownSelected = shownProducts.filter((p) => form.productIds.includes(p.id)).length;
+  const hiddenSelected = form.productIds.length - shownSelected;
+  const shownWillMove = shownProducts.filter((p) =>
+    !form.productIds.includes(p.id) && p.collectionId && p.collectionId !== editing?.id).length;
+  const selectShown = () => setForm((f) => ({
+    ...f, productIds: [...new Set([...f.productIds, ...shownProducts.map((p) => p.id)])],
+  }));
+  const unselectShown = () => setForm((f) => {
+    const shown = new Set(shownProducts.map((p) => p.id));
+    return { ...f, productIds: f.productIds.filter((id) => !shown.has(id)) };
+  });
+
+  return <div>
+    <div className="row" style={{ margin: '14px 0' }}>
+      {[`${stats.total} collections`, `${stats.empty} empty`, `${stats.assigned} products assigned`,
+        `${stats.unassigned} products unassigned`].map((s) => <span key={s} className="pill">{s}</span>)}
+    </div>
+
+    <div className="card" style={{ padding: 16, marginBottom: 16 }}>
+      <div className="form-grid">
+        <div><label htmlFor="col-search">Search title / slug / description</label>
+          <input id="col-search" className="input" type="search" placeholder="Search collections…" value={filter.q}
+            onChange={(e) => setFilter({ ...filter, q: e.target.value })} /></div>
+        <div><label htmlFor="col-show">Show</label><select id="col-show" className="input" value={filter.only}
+          onChange={(e) => setFilter({ ...filter, only: e.target.value })}>
+          <option value="all">All collections</option><option value="with">With products</option>
+          <option value="empty">Empty only</option></select></div>
+        <div><label htmlFor="col-sort">Sort</label><select id="col-sort" className="input" value={filter.sort}
+          onChange={(e) => setFilter({ ...filter, sort: e.target.value })}>
+          <option value="newest">Newest first</option><option value="title">Title A–Z</option>
+          <option value="products-desc">Most products</option><option value="products-asc">Fewest products</option>
+        </select></div>
+      </div>
+    </div>
+
+    <div className="row between" style={{ margin: '18px 0' }}>
+      <span className="muted" aria-live="polite">Showing {visible.length} of {items.length}</span>
+      <div className="row">
+        {(filter.q || filter.only !== 'all' || filter.sort !== 'newest') &&
+          <button type="button" className="btn secondary" onClick={() => setFilter({ q: '', sort: 'newest', only: 'all' })}>Clear filters</button>}
+        <button className="btn" disabled={!!busy} onClick={() => open()}>Add collection</button>
+      </div>
+    </div>
+
+    {show && <form className="card" onSubmit={save} style={{ marginBottom: 20 }}>
+      <h3 style={{ marginTop: 0 }}>{editing ? `Edit “${editing.title}”` : 'New collection'}
+        {dirty && <span className="pill" style={{ marginLeft: 10, background: '#fef3c7', color: '#92400e', verticalAlign: 'middle' }}>Unsaved changes</span>}</h3>
+      {err && <div className="error" role="alert">{err}</div>}
+      <div className="form-grid">
+        <div><label htmlFor="col-title">Title *</label>
+          <input id="col-title" className="input" required autoFocus maxLength={120} value={form.title} placeholder="e.g. New Arrivals"
+            onChange={(e) => setForm({ ...form, title: e.target.value })} />
+          <p className="muted" style={{ fontSize: 12, margin: '6px 0 0' }}>
+            Storefront link: /s/{slug}/shop?collection={editing && form.title.trim() === editing.title ? editing.slug : previewSlug(form.title)}
+            {' '}(slug auto-generated from title; a number is added if taken)</p></div>
+        <div style={{ gridColumn: '1/-1' }}><ProductImageField slug={slug} value={form.image}
+          onChange={(v) => setForm({ ...form, image: v })} /></div>
+        <div style={{ gridColumn: '1/-1' }}><label htmlFor="col-desc">Description</label>
+          <textarea id="col-desc" className="input" rows={3} maxLength={5000} value={form.description}
+            onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
+        <div style={{ gridColumn: '1/-1' }}>
+          <label htmlFor="col-product-filter">Products in this collection ({form.productIds.length} selected)</label>
+          <input id="col-product-filter" className="input" type="search" placeholder="Filter products…" value={pq} onChange={(e) => setPq(e.target.value)} />
+          {products.length > 0 && <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn secondary small" disabled={shownProducts.length === 0 || shownSelected === shownProducts.length}
+              onClick={selectShown}>Select shown ({shownProducts.length})</button>
+            <button type="button" className="btn secondary small" disabled={shownSelected === 0}
+              onClick={unselectShown}>Unselect shown</button>
+            <span className="muted" style={{ fontSize: 12 }} aria-live="polite">
+              {shownSelected} of {shownProducts.length} shown selected
+              {hiddenSelected > 0 ? ` · ${hiddenSelected} more selected outside this filter (kept)` : ''}
+              {shownWillMove > 0 ? ` · selecting shown moves ${shownWillMove} product(s) out of other collections` : ''}
+            </span>
+          </div>}
+          <div style={{ maxHeight: 240, overflowY: 'auto', marginTop: 8, display: 'grid', gap: 6 }}>
+            {products.length === 0 && <p className="muted" style={{ fontSize: 13 }}>No products yet — add products first, then assign them here.</p>}
+            {shownProducts.map((p) => {
+              const elsewhere = p.collectionId && p.collectionId !== editing?.id;
+              return <label key={p.id} className="row" style={{ gap: 10, fontWeight: 400 }}>
+                <input type="checkbox" style={{ width: 18, height: 18 }}
+                  checked={form.productIds.includes(p.id)} onChange={() => toggleProduct(p.id)} />
+                <span>{p.title}{p.status === 'draft' ? ' (draft)' : ''}
+                  {elsewhere && <span className="muted"> — currently in “{p.collection?.title || 'another collection'}”, selecting moves it here</span>}
+                </span></label>;
+            })}
+            {products.length > 0 && shownProducts.length === 0 && <p className="muted" style={{ fontSize: 13 }}>No products match that filter.</p>}
+          </div>
+        </div>
+      </div>
+      <div className="row" style={{ marginTop: 18 }}>
+        <button className="btn" disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : editing ? 'Save changes' : 'Add collection'}</button>
+        <button type="button" className="btn secondary" disabled={busy === 'save'} onClick={closeForm}>Cancel</button>
+      </div>
+    </form>}
+
+    <div className="card" style={{ padding: 8, overflowX: 'auto' }}>
+      {visible.length === 0
+        ? <EmptyState compact bare kind="collections" filtered={items.length > 0} action={items.length ? undefined : { label: 'Add collection', onClick: () => open() }} />
+        : <table><thead><tr><th>Image</th><th>Title</th><th>Products</th><th>Storefront</th><th>Actions</th></tr></thead>
+          <tbody>{visible.map((c) => <tr key={c.id}>
+            <td>{c.image ? <img src={c.image} alt={`${c.title} collection`} loading="lazy" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 10 }} /> : '—'}</td>
+            <td><b>{c.title}</b><br /><span className="muted" style={{ fontSize: 12 }}>{c.slug}</span>
+              {c.description ? <><br /><span className="muted" style={{ fontSize: 12 }}>{c.description.slice(0, 90)}{c.description.length > 90 ? '…' : ''}</span></> : null}</td>
+            <td>{productCountOf(c) === 0 ? <span className="pill">Empty</span> : productCountOf(c)}</td>
+            <td><a href={`/s/${slug}/shop?collection=${c.slug}`} target="_blank" rel="noreferrer" aria-label={`View ${c.title} on storefront (opens in new tab)`}>View</a></td>
+            <td><div className="row">
+              <button className="btn secondary small" disabled={!!busy} aria-label={`Edit ${c.title}`} onClick={() => open(c)}>Edit</button>
+              <button className="btn secondary small" disabled={!!busy} aria-label={`Duplicate ${c.title}`} onClick={() => duplicate(c)}>{busy === `dup-${c.id}` ? 'Duplicating…' : 'Duplicate'}</button>
+              <button className="btn danger small" disabled={!!busy} aria-label={`Delete ${c.title}`} onClick={() => del(c)}>{busy === `del-${c.id}` ? 'Deleting…' : 'Delete'}</button>
+            </div></td></tr>)}</tbody></table>}
+    </div>
+  </div>;
+}

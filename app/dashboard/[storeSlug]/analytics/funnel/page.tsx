@@ -1,0 +1,160 @@
+import Link from 'next/link';
+import { requireStore } from '@/lib/auth';
+import { getStoreFunnel, clampFunnelDays } from '@/lib/analytics-funnel';
+import { money, parseJSON, defaultSettings } from '@/lib/utils';
+
+export const dynamic = 'force-dynamic';
+
+/** Analytics funnel: real first-party events (visit → product → cart →
+ *  checkout → purchase) with session conversion and drop-off. */
+export default async function Page({
+  params, searchParams,
+}: {
+  params: Promise<{ storeSlug: string }>;
+  searchParams: Promise<{ days?: string }>;
+}) {
+  const { storeSlug } = await params;
+  const ctx = await requireStore(storeSlug);
+  if (!ctx) return null;
+  const days = clampFunnelDays((await searchParams).days ?? 30);
+  const f = await getStoreFunnel(ctx.store.id, days);
+  const settings = { ...defaultSettings, ...parseJSON<any>(ctx.store.settings, {}) };
+  const currency = (settings as any).currency || 'Rs';
+  const maxDaily = Math.max(1, ...f.daily.map((d) => d.visits));
+  // Revenue per visitor session: real order revenue ÷ real page-view sessions
+  // (both already loaded above). Null when there are no sessions to divide by,
+  // or when events were truncated — sessions would be under-counted and the
+  // figure overstated, so show "—" rather than a misleading number.
+  const visitorSessions = f.steps[0].sessions;
+  const revenuePerSession = visitorSessions > 0 && !f.truncated
+    ? f.revenue / visitorSessions : null;
+  // Biggest leak: the transition losing the most sessions in absolute terms
+  // (not just the lowest %, which misleads on tiny samples). Derived only
+  // from the real step data above — no extra query, no demo numbers.
+  const leak = f.steps.slice(1)
+    .map((s, i) => ({ step: s, from: f.steps[i] }))
+    .filter(({ step, from }) => step.dropOff > 0 && from.sessions > 0)
+    .sort((a, b) => b.step.dropOff - a.step.dropOff)[0] ?? null;
+  const leakTip: Record<string, string> = {
+    product_view: 'Most visitors leave before opening a product — check that your homepage leads with your best products, prices and clear photos.',
+    add_to_cart: 'Shoppers view products but rarely add to cart — check price, stock, delivery charges and that the add-to-cart button is easy to find.',
+    checkout_start: 'Carts are being abandoned before checkout — check delivery fees and whether cash on delivery is clearly offered.',
+    purchase: 'Checkout starts but orders are not finishing — check the checkout form length, payment options and delivery details.',
+  };
+
+  return (
+    <div>
+      <style>{`@keyframes svFunnelGrow{from{transform:scaleX(0)}to{transform:scaleX(1)}}.sv-funnel-fill{transform-origin:left;animation:svFunnelGrow .7s ease both}@media (prefers-reduced-motion:reduce){.sv-funnel-fill{animation:none}}`}</style>
+      <p className="muted"><Link href={`/dashboard/${storeSlug}/analytics`}>← Analytics</Link></p>
+      <h1>Analytics funnel</h1>
+      <p className="muted">
+        {ctx.store.name} · last {days} days · real visitor sessions, no demo data.
+      </p>
+      <div style={{ display: 'flex', gap: 8, margin: '14px 0 20px' }}>
+        {[7, 30, 90].map((d) => (
+          <Link key={d} href={`/dashboard/${storeSlug}/analytics/funnel?days=${d}`} className="pill"
+            aria-current={d === days ? 'page' : undefined}
+            style={d === days ? { background: 'linear-gradient(135deg,#a3e635,#65a30d)', color: '#1a2e05', fontWeight: 700, borderColor: 'transparent' } : undefined}>
+            {d} days
+          </Link>
+        ))}
+      </div>
+
+      <div className="kpis">
+        <div className="card kpi"><span className="muted">Visitor sessions</span><b>{f.steps[0].sessions.toLocaleString()}</b></div>
+        <div className="card kpi"><span className="muted">Overall conversion</span><b>{f.overallConversionPct === null ? '—' : `${f.overallConversionPct}%`}</b></div>
+        <div className="card kpi"><span className="muted">Orders (paid truth)</span><b>{f.orders.toLocaleString()}</b></div>
+        <div className="card kpi"><span className="muted">Revenue</span><b>{money(f.revenue, currency)}</b></div>
+        <div className="card kpi"><span className="muted">Average order</span><b>{money(f.aov, currency)}</b></div>
+        <div className="card kpi" title={f.truncated
+          ? 'Hidden while showing the most recent 20,000 events — visitor sessions are under-counted in this range.'
+          : 'Order revenue in this range divided by visitor sessions. Raising conversion or average order lifts it.'}>
+          <span className="muted">Revenue / visitor session</span>
+          <b>{revenuePerSession === null ? '—' : money(revenuePerSession, currency)}</b>
+        </div>
+      </div>
+
+      {!f.hasData ? (
+        <div className="card" style={{ marginTop: 20 }}>
+          <h3 style={{ marginTop: 0 }}>No visits tracked yet</h3>
+          <p className="muted">
+            Tracking is live on your storefront now. Share your store link and this funnel
+            fills in as real shoppers visit, view products, add to cart and check out.
+          </p>
+          <Link className="btn small" href={`/s/${storeSlug}`} target="_blank">Open my store</Link>
+        </div>
+      ) : (
+        <>
+          {leak && (
+            <div className="card" role="note" style={{ marginTop: 20, background: 'rgba(254,243,199,.55)', borderColor: 'rgba(217,119,6,.35)' }}>
+              <h3 style={{ marginTop: 0 }}>Biggest drop-off: {leak.from.label} → {leak.step.label}</h3>
+              <p className="muted" style={{ marginBottom: 0 }}>
+                {leak.step.dropOff.toLocaleString()} of {leak.from.sessions.toLocaleString()} sessions
+                {' '}({leak.step.pctOfPrev === null ? '—' : `${Math.max(0, Math.round((100 - leak.step.pctOfPrev) * 10) / 10)}%`}) did not
+                continue to “{leak.step.label}” in the last {days} days — the largest loss at any single step.
+                {' '}{leakTip[leak.step.key] ?? ''}
+              </p>
+            </div>
+          )}
+          <div className="card" style={{ marginTop: 20 }}>
+            <h3 style={{ marginTop: 0 }}>Conversion funnel (unique sessions)</h3>
+            <div style={{ display: 'grid', gap: 14 }}>
+              {f.steps.map((s) => (
+                <div key={s.key}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                    <b>{s.label}{leak && s.key === leak.step.key && (
+                      <span className="badge" style={{ marginLeft: 8, background: 'rgba(254,243,199,.9)', color: '#92400e', border: '1px solid rgba(217,119,6,.4)' }}>Biggest drop-off</span>
+                    )}</b>
+                    <span className="muted">
+                      {s.sessions.toLocaleString()} sessions · {s.events.toLocaleString()} events · {s.pctOfFirst}% of visits
+                      {s.pctOfPrev !== null && <> · {s.pctOfPrev}% from previous step</>}
+                      {s.dropOff > 0 && <> · {s.dropOff.toLocaleString()} dropped off</>}
+                    </span>
+                  </div>
+                  <div role="progressbar" aria-label={`${s.label}: ${s.pctOfFirst}% of visits`}
+                    aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, s.pctOfFirst)}
+                    style={{ height: 18, borderRadius: 999, background: 'rgba(101,163,13,.14)', overflow: 'hidden', marginTop: 6 }}>
+                    <div className="sv-funnel-fill" style={{
+                      height: '100%', borderRadius: 999,
+                      width: `${Math.max(s.sessions ? 2 : 0, Math.min(100, s.pctOfFirst))}%`,
+                      background: 'linear-gradient(90deg,#84cc16,#65a30d)',
+                    }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+            {f.truncated && <p className="muted">Showing the most recent 20,000 events in this range.</p>}
+          </div>
+
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', marginTop: 20 }}>
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Visits by day</h3>
+              <div style={{ overflowX: 'auto', paddingBottom: 4 }}>
+              <div className="bars" role="img"
+                aria-label={`Visits by day, last ${days} days. Peak ${Math.max(0, ...f.daily.map((d) => d.visits))} visits in a day.`}>
+                {f.daily.map((d) => (
+                  <div className="bar-wrap" key={d.date} style={{ minWidth: 36 }}>
+                    <div className="bar" style={{ height: `${Math.max(4, (d.visits / maxDaily) * 140)}px`, background: 'linear-gradient(#a3e635,#65a30d)' }}
+                      title={`${d.label}: ${d.visits} visits, ${d.purchases} purchases`} />
+                    {d.label}<br />{d.visits}
+                  </div>
+                ))}
+              </div>
+              </div>
+            </div>
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Most viewed products</h3>
+              {f.topViewed.length === 0 ? <p className="muted">No product views yet.</p> : (
+                <table><tbody>
+                  {f.topViewed.map((p) => (
+                    <tr key={p.productId}><td>{p.title}</td><td><b>{p.views} views</b></td></tr>
+                  ))}
+                </tbody></table>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

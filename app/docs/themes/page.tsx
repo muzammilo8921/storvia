@@ -1,0 +1,90 @@
+import {DocsShell} from '@/components/docs';
+import {buildMetadata} from '@/lib/seo';
+// Title omits "Storvia": root template appends "· Storvia" (was duplicated).
+export const metadata=buildMetadata({title:'Themes — Developer Docs',description:'Storvia theme structure and settings: colors, fonts, header style, product-card style, corner radius and the six built-in presets.',path:'/docs/themes'});
+export default function Page(){
+ return <DocsShell>
+  <span className="badge">Themes</span>
+  <h1 style={{fontSize:40,letterSpacing:-1}}>Theme structure &amp; settings</h1>
+  <p style={{lineHeight:1.7}}>Every store has one theme settings object. Six full presets ship with Storvia
+  (Minimal, Bold, Elegant, Fresh, Dark Luxe, Rose) — each sets colors, font, header style, product-card style and corner radius together.
+  Sellers then customize any value in <b>Dashboard → Theme</b> with a live preview.</p>
+
+  <h2>Theme settings schema</h2>
+  <pre>{`{
+  "preset": "minimal | bold | elegant | fresh | luxe | rose | custom",
+  "primary": "#111827",        // header/footer/announcement
+  "accent": "#6d28d9",         // buttons, prices, links
+  "background": "#ffffff",
+  "text": "#111827",
+  "font": "Inter, system-ui, sans-serif",
+  "headerStyle": "classic | dark | centered | minimal",
+  "cardStyle": "soft | sharp | round | flat",
+  "radius": 18,                // product-card corner radius (px)
+  "announcement": "Free delivery over Rs 5,000",
+  "heroTitle": "Welcome to our store",
+  "heroText": "Quality products, honest prices.",
+  "heroImage": "https://…",
+  "currency": "Rs"
+}`}</pre>
+  <p style={{lineHeight:1.7}}>Save a theme with <code>POST /api/dashboard/:slug/theme</code> (owner/admin session required),
+  body <code>{`{ theme, sections }`}</code>. The storefront applies it on the next page load — no build step.</p>
+
+
+  <h2>Theme library, drafts &amp; theme JSON</h2>
+  <p style={{lineHeight:1.7}}>In Dashboard → Theme → <b>Themes</b> a seller sees the current
+  (published) theme plus draft themes, and can Preview, Publish, Duplicate, Rename, Delete and
+  Export each one. Anyone can add a theme there: upload a <b>.zip</b>, upload/paste <b>theme JSON</b>,
+  create a blank theme, or copy the built-in <b>AI prompt</b> and let any AI (ChatGPT, Claude…)
+  generate the JSON. Imported JSON is validated, saved as a draft and loaded into the editor for
+  preview — nothing goes live until Publish. Drafts and the saved-custom-sections library are kept
+  in the seller&apos;s browser (localStorage, per store); the published theme lives in the store database.</p>
+  <p style={{lineHeight:1.7}}>A Storvia theme file is one JSON object — this is also the
+  <code> theme.json</code> expected inside a Storvia theme <b>.zip</b> (a Shopify theme zip is
+  converted instead, see below):</p>
+  <pre>{`{
+  "format": "storvia-theme", "version": 1,
+  "name": "My Theme",
+  "theme": { ...theme settings schema above... },
+  "sections": [
+    { "type": "hero", "title": "Welcome", "text": "…", "enabled": true,
+      "image": "", "settings": { "buttonText": "Shop now", "buttonLink": "/shop" } },
+    { "type": "custom", "title": "AI section", "enabled": true,
+      "html": "<div style=\"padding:40px\">Welcome to {{store.name}}</div>", "css": "" },
+    { "type": "newsletter", "title": "Newsletter", "text": "Get offers first", "enabled": true }
+  ],
+  "header": { },   // optional, from an exported theme
+  "footer": { }    // optional, from an exported theme
+}`}</pre>
+  <ul style={{lineHeight:2}}>
+   <li>Colors must be hex (<code>#65a30d</code>); <code>headerStyle</code> is classic|dark|centered|minimal,
+    <code> cardStyle</code> soft|sharp|round|flat, <code>radius</code> 0–40.</li>
+   <li>Section <code>type</code> must be a built-in type (see <a href="/docs/sections">Sections</a>); max 40 sections.
+    Unknown types or bad colors are rejected with a clear error — the draft is not created.</li>
+   <li>Export downloads exactly this format, so an exported theme can be re-imported into any store,
+    zipped as <code>theme.json</code>, or handed to an AI/developer to modify.</li>
+  </ul>
+
+  <h2>Importing a Shopify theme</h2>
+  <p style={{lineHeight:1.7}}>Sellers can upload a Shopify theme <b>.zip</b> in Dashboard → Theme → <b>Themes</b> → “Upload theme .zip” (or Theme settings → “Import a Shopify theme”). Unlike a Storvia theme.json zip, which becomes a draft, the Shopify converter replaces the live theme after asking.
+  Storvia is not Shopify and cannot execute Liquid, so the importer is a <b>converter</b>:</p>
+  <ol style={{lineHeight:2}}>
+   <li>Reads <code>config/settings_data.json</code>, <code>config/settings_schema.json</code> and <code>templates/index.json</code> from the zip.</li>
+   <li>Maps each home section to a Storvia section (table below), carrying over headings, text, images and collection bindings.</li>
+   <li>Applies theme colors/fonts found in the settings.</li>
+   <li>Reports exactly which sections were mapped and which could not be converted.</li>
+  </ol>
+  <table><thead><tr><th>Shopify section</th><th>Storvia section</th></tr></thead><tbody>
+   {[
+    ['image-banner / slideshow','hero'],['featured-collection','featured-collection (bound by collection slug)'],
+    ['collection-list','collections'],['rich-text / image-with-text','richtext'],
+    ['multicolumn / logo-list','multicolumn'],['newsletter','newsletter'],
+    ['collapsible-content','faq'],['testimonials','testimonials'],
+    ['custom-liquid / custom-html','custom (sanitized HTML)'],
+    ['header / footer / announcement-bar','store chrome (announcement + header/footer)'],
+   ].map(([a,b])=><tr key={a}><td><code>{a}</code></td><td>{b}</td></tr>)}
+  </tbody></table>
+  <p style={{lineHeight:1.7}}>Tip for theme authors: if you design a Shopify theme with these section types and keep headings/text in section
+  settings (not hard-coded in Liquid), it will convert cleanly to Storvia.</p>
+ </DocsShell>
+}

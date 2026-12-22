@@ -1,0 +1,55 @@
+import { NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { rateLimit } from '@/lib/auth';
+import { parseCartItems, verifyRecoveryToken } from '@/lib/abandoned-cart';
+
+export const dynamic = 'force-dynamic';
+
+/** Resolve a signed recovery-email link to live cart items.
+ *  Prices/stock are re-read from the database; deleted, inactive or
+ *  sold-out items are dropped and quantities clamped to stock. */
+export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const token = new URL(req.url).searchParams.get('t') || '';
+  if (!rateLimit('recover:' + slug + ':' + token.slice(0, 24), 30, 3600_000))
+    return NextResponse.json({ error: 'Too many attempts.' }, { status: 429 });
+  const v = verifyRecoveryToken(token);
+  if (!v) return NextResponse.json({ error: 'This recovery link is invalid or expired.' }, { status: 400 });
+  const store = await prisma.store.findUnique({ where: { slug } });
+  if (!store || store.id !== v.storeId)
+    return NextResponse.json({ error: 'This recovery link is invalid or expired.' }, { status: 400 });
+  const cart = await prisma.abandonedCart.findFirst({ where: { id: v.cartId, storeId: store.id } });
+  if (!cart) return NextResponse.json({ error: 'This cart is no longer available.' }, { status: 404 });
+  if (cart.recovered) return NextResponse.json({ error: 'This order was already placed. Thank you!' }, { status: 409 });
+
+  const stored = parseCartItems(cart.cart);
+  const ids = [...new Set(stored.map((i) => i.productId).filter(Boolean))] as string[];
+  const products = ids.length
+    ? await prisma.product.findMany({
+        where: { id: { in: ids }, storeId: store.id, status: 'active' },
+        include: { variants: true },
+      })
+    : [];
+  const byId = new Map(products.map((x) => [x.id, x]));
+  const items = stored.flatMap((i) => {
+    if (!i.productId) return []; // legacy capture without ids cannot be restored safely
+    const prod = byId.get(i.productId);
+    if (!prod) return [];
+    const variant = i.variantId ? prod.variants.find((x) => x.id === i.variantId) : undefined;
+    if (i.variantId && !variant) return [];
+    const stock = variant ? variant.stock : prod.stock;
+    if (stock <= 0) return [];
+    return [{
+      productId: prod.id,
+      ...(variant ? { variantId: variant.id } : {}),
+      title: prod.title,
+      variant: variant && prod.variants.length > 1 ? variant.title : '',
+      image: prod.image || '',
+      price: variant ? variant.price : prod.price,
+      quantity: Math.min(i.quantity, stock, 99),
+    }];
+  });
+  if (!items.length)
+    return NextResponse.json({ error: 'The items in this cart are no longer available.' }, { status: 410 });
+  return NextResponse.json({ ok: true, email: cart.email, items });
+}

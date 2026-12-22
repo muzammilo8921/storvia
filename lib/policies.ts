@@ -1,0 +1,54 @@
+// Store policies: the five standard policy pages every store needs
+// (Shopify-style). Policies live in the existing Page table so merchants edit
+// them with the normal Pages editor; this module owns the canonical keys,
+// slugs, aliases for pages seeded before policies existed, and the default
+// text shown until a merchant writes their own.
+import type {StorePage} from './pages-editor';
+
+export type PolicyKey='refund'|'privacy'|'terms'|'shipping'|'contact';
+export type PolicyDef={key:PolicyKey;title:string;slug:string;aliases:string[];blurb:string};
+
+export const POLICY_DEFS:PolicyDef[]=[
+ {key:'refund',title:'Refund policy',slug:'refund-policy',aliases:['returns','returns-refunds','refund','return-policy'],
+  blurb:'How returns, exchanges and refunds work.'},
+ {key:'privacy',title:'Privacy policy',slug:'privacy-policy',aliases:['privacy'],
+  blurb:'What customer data you collect and how you use it.'},
+ {key:'terms',title:'Terms of service',slug:'terms-of-service',aliases:['terms','terms-and-conditions'],
+  blurb:'The rules customers agree to when they order.'},
+ {key:'shipping',title:'Shipping policy',slug:'shipping-policy',aliases:['shipping','delivery','delivery-policy'],
+  blurb:'Delivery times, charges and cash on delivery.'},
+ {key:'contact',title:'Contact information',slug:'contact-information',aliases:['contact','contact-us'],
+  blurb:'How customers can reach your store.'},
+];
+
+export function policyByKey(key:string):PolicyDef|null{
+ return POLICY_DEFS.find(p=>p.key===key||p.slug===key||p.aliases.includes(key))||null;
+}
+
+/** The merchant's saved page for a policy (canonical slug wins over aliases). */
+export function findPolicyPage<T extends {slug:string}>(pages:T[],def:PolicyDef):T|null{
+ return pages.find(p=>p.slug===def.slug)||pages.find(p=>def.aliases.includes(p.slug))||null;
+}
+
+export function isPolicySlug(slug:string):boolean{return !!policyByKey(slug)}
+
+/** Default policy text, personalised with the store name. Markdown-lite,
+ *  rendered by renderPageBody exactly like merchant-written pages. */
+export function defaultPolicyBody(def:PolicyDef,storeName:string):string{
+ const name=storeName||'our store';
+ switch(def.key){
+  case 'refund':return `## Returns\n\nIf something you ordered from **${name}** is damaged, wrong, or not as described, contact us within **7 days** of delivery and we will make it right.\n\n1. Message us with your order number and a photo of the item\n2. We arrange a pickup or guide you on returning it\n3. Your refund or replacement is processed within 3–5 working days of us receiving the item\n\n## Conditions\n\n- Items must be unused and in their original packaging\n- Sale items can be exchanged but not refunded, unless damaged or wrong\n\n## Refunds\n\nApproved refunds are sent back the same way you paid. Cash-on-delivery orders are refunded by bank transfer or mobile wallet.`;
+  case 'privacy':return `## What we collect\n\nWhen you order from **${name}** we collect only what we need to fulfil your order: your name, phone number, delivery address and order details.\n\n## How we use it\n\n- To deliver your order and contact you about it\n- To send order updates and, only if you subscribe, our newsletter\n\n## What we never do\n\nWe never sell your personal information. We share delivery details only with the courier delivering your parcel.\n\n## Your rights\n\nContact us any time to see, correct, or delete the details we hold about you.`;
+  case 'terms':return `## Ordering\n\nBy placing an order with **${name}** you agree to provide correct contact and delivery details, and to accept delivery of the items you ordered.\n\n## Prices\n\nPrices are shown in our store currency and may change without notice. A confirmed order always keeps the price shown when it was placed.\n\n## Cash on delivery\n\nIf you choose cash on delivery, payment is due when your parcel arrives. Repeated refusal of confirmed parcels may lead us to stop offering cash on delivery to that address.\n\n## Liability\n\nWe are not responsible for delays caused by courier services or events outside our control, but we will always help you track your parcel.`;
+  case 'shipping':return `## Delivery times\n\n- **Same city:** 1–2 working days\n- **Nationwide:** 2–5 working days\n\n## Charges\n\nDelivery charges are calculated and shown at checkout before you confirm your order. Orders above the free-shipping limit shown at checkout ship free.\n\n## Cash on delivery\n\nPay when your parcel arrives. Please keep your phone reachable so the rider can find you.\n\n## Delays\n\nIf your parcel is late, contact us with your order number and we will chase the courier for you.`;
+  case 'contact':return `## Get in touch\n\nQuestions about an order or a product at **${name}**? We reply within one working day.\n\n- **Hours:** Monday to Saturday, 9am – 9pm\n\nUse the contact details shown in our store footer, or reply to your order confirmation message, and include your order number so we can help you faster.`;
+ }
+}
+
+export type PolicyStatus={def:PolicyDef;page:StorePage|null;live:boolean;url:string};
+export function policyStatuses(storeSlug:string,pages:StorePage[]):PolicyStatus[]{
+ return POLICY_DEFS.map(def=>{
+  const page=findPolicyPage(pages,def);
+  return {def,page,live:page?page.published:true,url:`/s/${storeSlug}/policies/${def.slug}`};
+ });
+}

@@ -1,0 +1,96 @@
+'use client';
+import {useState} from 'react';import {useRouter} from 'next/navigation';
+import {AppIcon} from './app-icon';
+import {useConfirm} from './modal-drawer';import {toast} from './toast';
+import styles from './owner-apps.module.css';
+type App={key:string;name:string;desc:string;icon:string;category:string;enabled:boolean;featured:boolean;installs:number;adoption:number};
+type Store={id:string;name:string;slug:string;plan:string;status:string;ownerEmail:string;apps:string[]};
+async function post(body:any){const r=await fetch('/api/owner/apps',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Failed');return d}
+export function OwnerAppsPanel({catalog,stores}:{catalog:App[];stores:Store[]}){
+ const router=useRouter();const confirmDialog=useConfirm();const [busy,setBusy]=useState('');const [msg,setMsg]=useState('');const [q,setQ]=useState('');
+ const [edit,setEdit]=useState<Record<string,{name:string;desc:string;category:string}>>({});
+ const [cq,setCq]=useState('');const [cf,setCf]=useState<'all'|'enabled'|'disabled'|'featured'>('all');const [sort,setSort]=useState<'installs'|'name'|'adoption'>('installs');
+ async function run(id:string,body:any,ok:string){setBusy(id);setMsg('');
+  try{const d=await post(body);const done=d.removedFrom?`${ok} Removed from ${d.removedFrom} store(s).`:d.changed!==undefined?`${ok} ${d.changed} store(s) changed.`:ok;
+   setMsg(done);toast.success(done);router.refresh()}
+  catch(e:any){toast.error(e?.message||'That did not work. Please try again.')}finally{setBusy('')}}
+ const shownCatalog=catalog.filter(a=>(cf==='all'||(cf==='featured'?a.featured:cf==='enabled'?a.enabled:!a.enabled))
+  &&(!cq||`${a.name} ${a.key} ${a.category} ${a.desc}`.toLowerCase().includes(cq.toLowerCase())))
+  .sort((x,y)=>sort==='name'?x.name.localeCompare(y.name):sort==='adoption'?y.adoption-x.adoption:y.installs-x.installs);
+ const shown=stores.filter(s=>!q||`${s.name} ${s.slug} ${s.ownerEmail}`.toLowerCase().includes(q.toLowerCase()));
+ return <div className={styles.panel} aria-busy={!!busy}>
+  {msg&&<div className="success" role="status" aria-live="polite" style={{marginTop:16}}>{msg}</div>}
+  <h2 style={{marginTop:28}}>App catalog</h2>
+  <p className="muted">Disabling an app uninstalls it from every store and blocks re-install until you enable it again. Renames show in store dashboards instantly, and featured apps appear first in every store's app list.</p>
+  <div className={styles.toolbar}>
+   <input className={`input ${styles.search}`} placeholder="Search apps, category…" aria-label="Search app catalog" value={cq} onChange={e=>setCq(e.target.value)}/>
+   <div className={styles.chips} role="group" aria-label="Filter apps">
+    {(['all','enabled','disabled','featured'] as const).map(f=><button key={f} type="button" aria-pressed={cf===f}
+     className={`${styles.chip} ${cf===f?styles.chipOn:''}`} onClick={()=>setCf(f)}>{f[0].toUpperCase()+f.slice(1)}</button>)}
+   </div>
+   <select className={styles.sort} aria-label="Sort apps" value={sort} onChange={e=>setSort(e.target.value as typeof sort)}>
+    <option value="installs">Most installs</option><option value="adoption">Highest adoption</option><option value="name">Name A–Z</option>
+   </select>
+   <span className={styles.count} aria-live="polite">{shownCatalog.length} of {catalog.length} apps</span>
+  </div>
+  {shownCatalog.length===0?<p className={styles.empty}>No apps match — clear the search or pick another filter.</p>:
+  <div className="grid grid3" style={{marginTop:16}}>
+   {shownCatalog.map((a,i)=>{const e=edit[a.key]||{name:a.name,desc:a.desc,category:a.category};return <div className={`card ${styles.card}`} key={a.key} style={{opacity:a.enabled?1:.65,['--i' as any]:Math.min(i,11)}}>
+    <div className="row between"><AppIcon appKey={a.key} name={a.name}/>
+     <span className="pill">{a.enabled?(a.featured?'★ featured':'enabled'):'disabled'}</span></div>
+    <h3 style={{margin:'12px 0 4px'}}>{a.name} <span className="muted" style={{fontSize:12}}>({a.key})</span></h3>
+    <p className="muted" style={{minHeight:40}}>{a.desc}</p>
+    <p><b>{a.installs}</b> installs · <b>{a.adoption}%</b> of stores · {a.category}</p>
+    <div className={styles.bar} role="progressbar" aria-valuenow={a.adoption} aria-valuemin={0} aria-valuemax={100} aria-label={`${a.name} adoption`}>
+     <div className={styles.barFill} style={{width:`${Math.min(100,Math.max(0,a.adoption))}%`}}/></div>
+    <div className="row" style={{marginTop:14,flexWrap:'wrap',gap:8}}>
+     <button className={a.enabled?'btn danger small':'btn small'} disabled={!!busy}
+      onClick={async()=>{if(busy)return;
+       if(a.enabled&&!await confirmDialog({title:`Disable ${a.name} everywhere?`,danger:true,confirmLabel:'Disable everywhere',cancelLabel:'Keep enabled',
+        description:`It will be uninstalled from ${a.installs} store(s) and blocked from re-install until you enable it again.`}))return;
+       run(a.key,{action:'toggle',key:a.key,enabled:!a.enabled},a.enabled?`${a.name} disabled.`:`${a.name} enabled.`)}}>
+      {busy===a.key?'...':a.enabled?'Disable everywhere':'Enable'}</button>
+     <button className="btn secondary small" disabled={!!busy}
+      onClick={()=>run(a.key+'f',{action:'meta',key:a.key,featured:!a.featured},a.featured?'Unfeatured.':'Featured.')}>
+      {a.featured?'Unfeature':'Feature'}</button>
+     <button className="btn secondary small" disabled={!!busy||!a.enabled}
+      onClick={async()=>{if(busy)return;
+       if(!await confirmDialog({title:`Install ${a.name} on all stores?`,confirmLabel:'Install on all',cancelLabel:'Cancel',
+        description:`${a.name} will be installed on all ${stores.length} store(s) right away. Stores that already have it are unchanged.`}))return;
+       run(a.key+'b',{action:'bulk',key:a.key,install:true},`${a.name} installed.`)}}>
+      Install on all</button>
+     <button className="btn secondary small" disabled={!!busy}
+      onClick={async()=>{if(busy)return;
+       if(!await confirmDialog({title:`Remove ${a.name} from all stores?`,danger:true,confirmLabel:'Remove from all',cancelLabel:'Keep installed',
+        description:`${a.name} will be uninstalled from the ${a.installs} store(s) that have it. The app stays enabled, so stores can install it again.`}))return;
+       run(a.key+'u',{action:'bulk',key:a.key,install:false},`${a.name} removed.`)}}>
+      Remove from all</button>
+    </div>
+    <details style={{marginTop:12}}><summary style={{cursor:'pointer'}}>Edit name / description</summary>
+     <div style={{display:'grid',gap:8,marginTop:10}}>
+      <input className="input" value={e.name} maxLength={60} aria-label="Name" onChange={ev=>setEdit({...edit,[a.key]:{...e,name:ev.target.value}})}/>
+      <input className="input" value={e.category} maxLength={40} aria-label="Category" onChange={ev=>setEdit({...edit,[a.key]:{...e,category:ev.target.value}})}/>
+      <textarea className="input" rows={2} value={e.desc} maxLength={240} aria-label="Description" onChange={ev=>setEdit({...edit,[a.key]:{...e,desc:ev.target.value}})}/>
+      <button className="btn small" disabled={!!busy}
+       onClick={()=>run(a.key+'m',{action:'meta',key:a.key,...e},`${a.key} updated.`)}>Save</button>
+     </div></details>
+   </div>})}
+  </div>}
+  <h2 style={{marginTop:32}}>Apps per store</h2>
+  <input className="input" placeholder="Search store, slug or owner email…" value={q} onChange={e=>setQ(e.target.value)} style={{maxWidth:420}}/>
+  <div className={`card ${styles.tableWrap}`} style={{marginTop:14}}>
+   {shown.length===0?<p className="muted">No stores match.</p>:
+   <table><thead><tr><th>Store</th><th>Owner</th><th>Plan</th>{catalog.map(a=><th key={a.key} title={a.name}>{a.name}</th>)}</tr></thead>
+   <tbody>{shown.map(s=><tr key={s.id}>
+    <td><b>{s.name}</b><br/><span className="muted">/s/{s.slug} · {s.status}</span></td>
+    <td>{s.ownerEmail}</td><td><span className="pill">{s.plan}</span></td>
+    {catalog.map(a=>{const on=s.apps.includes(a.key);const id=s.id+a.key;return <td key={a.key}>
+     <button className={on?'btn small':'btn secondary small'} disabled={!!busy||(!on&&!a.enabled)}
+      title={!a.enabled?'Disabled platform-wide':on?'Uninstall':'Install'}
+      onClick={()=>run(id,{action:'store',storeId:s.id,key:a.key,install:!on},`${a.name} ${on?'removed from':'installed on'} ${s.name}.`)}>
+      {busy===id?'...':on?'On':'Off'}</button></td>})}
+   </tr>)}</tbody></table>}
+  </div>
+ </div>
+}

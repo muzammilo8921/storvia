@@ -1,0 +1,34 @@
+{
+  "dependencies": {
+    "@prisma/client": "^6.0.0",
+    "adm-zip": "^0.6.1",
+    "bcryptjs": "^3.0.2",
+    "jose": "^6.0.0",
+    "next": "^15.1.0",
+    "nodemailer": "^6.9.16",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zod": "^3.24.1",
+    "prisma": "^6.0.0"
+  },
+  "devDependencies": {
+    "@types/adm-zip": "^0.5.8",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^22.10.0",
+    "@types/nodemailer": "^6.4.17",
+    "@types/react": "^19.0.0",
+    "typescript": "^5.7.0"
+  },
+  "name": "storvia",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/decode-assets.mjs && prisma generate && next build",
+    "db:push": "prisma db push",
+    "dev": "next dev",
+    "start": "next start"
+  },
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=18.18"
+  }
+}

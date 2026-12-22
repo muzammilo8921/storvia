@@ -1,0 +1,60 @@
+/* r1-023 — Products page light white-glass polish. Scoped to .sv-products
+   (dashboard products page only); panels/login untouched, no dark styles. */
+.sv-products .card{
+  background:linear-gradient(160deg,rgba(255,255,255,.88),rgba(255,255,255,.62));
+  -webkit-backdrop-filter:blur(16px) saturate(1.5);backdrop-filter:blur(16px) saturate(1.5);
+  border:1px solid rgba(255,255,255,.9);border-radius:20px;
+  box-shadow:0 12px 36px rgba(109,40,217,.08),inset 0 1px 0 rgba(255,255,255,.95);
+}
+@supports not (backdrop-filter:blur(1px)){.sv-products .card{background:#fff}}
+
+/* Stat pills: staggered entrance + hover lift */
+.sv-products .sv-stats .pill{
+  background:rgba(255,255,255,.72);border:1px solid rgba(221,214,254,.9);
+  box-shadow:0 4px 14px rgba(109,40,217,.07);padding:6px 13px;
+  animation:sv-prod-rise .55s cubic-bezier(.22,1,.36,1) backwards;
+  transition:transform .25s cubic-bezier(.22,1,.36,1),box-shadow .25s,border-color .25s;
+}
+.sv-products .sv-stats .pill:nth-child(2){animation-delay:.05s}
+.sv-products .sv-stats .pill:nth-child(3){animation-delay:.1s}
+.sv-products .sv-stats .pill:nth-child(4){animation-delay:.15s}
+.sv-products .sv-stats .pill:nth-child(5){animation-delay:.2s}
+.sv-products .sv-stats .pill:nth-child(6){animation-delay:.25s}
+.sv-products .sv-stats .pill:nth-child(7){animation-delay:.3s}
+.sv-products .sv-stats .pill:hover{transform:translateY(-2px);border-color:#c4b5fd;box-shadow:0 10px 22px rgba(109,40,217,.14)}
+
+/* Filter + form inputs: glass focus ring, gentle lift */
+.sv-products .input{transition:border-color .2s,box-shadow .25s,transform .2s}
+.sv-products .input:focus{outline:none;border-color:#a78bfa;box-shadow:0 0 0 4px rgba(167,139,250,.22),0 8px 20px rgba(109,40,217,.08);transform:translateY(-1px)}
+.sv-products form.card{animation:sv-prod-rise .5s cubic-bezier(.22,1,.36,1) backwards;scroll-margin-top:96px}
+.sv-products .success,.sv-products .error{animation:sv-prod-rise .45s cubic-bezier(.22,1,.36,1) backwards}
+
+/* Table: sticky glass header, staggered rows, hover wash + thumbnail zoom */
+.sv-products .sv-table-wrap{max-height:min(72vh,860px);overflow:auto;scroll-behavior:smooth}
+.sv-products thead th{
+  position:sticky;top:0;z-index:2;background:rgba(255,255,255,.86);
+  -webkit-backdrop-filter:blur(12px) saturate(1.4);backdrop-filter:blur(12px) saturate(1.4);
+  box-shadow:inset 0 -1px 0 #ede9fe;
+}
+.sv-products tbody tr{
+  animation:sv-prod-rise .5s cubic-bezier(.22,1,.36,1) backwards;
+  animation-delay:calc(min(var(--sv-i,0),14)*45ms);
+  transition:background .2s;
+}
+.sv-products tbody tr:hover{background:linear-gradient(90deg,rgba(237,233,254,.55),rgba(255,255,255,.25))}
+.sv-products tbody img{transition:transform .35s cubic-bezier(.22,1,.36,1),box-shadow .35s;box-shadow:0 4px 12px rgba(17,24,39,.1)}
+.sv-products tbody tr:hover img{transform:scale(1.12) rotate(-1.5deg);box-shadow:0 10px 24px rgba(109,40,217,.22)}
+.sv-products tbody .btn{transition:transform .2s cubic-bezier(.22,1,.36,1),box-shadow .2s,opacity .2s}
+.sv-products tbody .btn:hover:not(:disabled){transform:translateY(-1.5px);box-shadow:0 8px 18px rgba(109,40,217,.16)}
+.sv-products tbody .btn:active:not(:disabled){transform:scale(.96)}
+.sv-products tbody .btn:disabled{opacity:.55;cursor:wait}
+
+/* Status pill reads at a glance: green active, amber draft */
+.sv-products .pill[data-status="active"]{background:#dcfce7;color:#15803d}
+.sv-products .pill[data-status="draft"]{background:#fef3c7;color:#92400e}
+
+@keyframes sv-prod-rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  .sv-products *{animation:none!important;transition:none!important}
+  .sv-products .sv-table-wrap{scroll-behavior:auto}
+}

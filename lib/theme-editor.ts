@@ -1,0 +1,65 @@
+// Theme editor: colors & fonts (agent 47). Single source of truth used by the
+// dashboard editor, the theme API validation, and the storefront layout.
+export type FontOption={label:string;value:string;google?:string;kind:'sans'|'serif'|'display'|'mono'};
+export const FONT_OPTIONS:FontOption[]=[
+ {label:'Inter',value:'Inter, system-ui, sans-serif',google:'Inter:wght@400;600;800',kind:'sans'},
+ {label:'Poppins',value:"'Poppins', system-ui, sans-serif",google:'Poppins:wght@400;600;800',kind:'sans'},
+ {label:'Montserrat',value:"'Montserrat', system-ui, sans-serif",google:'Montserrat:wght@400;600;800',kind:'sans'},
+ {label:'Roboto',value:"'Roboto', system-ui, sans-serif",google:'Roboto:wght@400;500;700',kind:'sans'},
+ {label:'Open Sans',value:"'Open Sans', system-ui, sans-serif",google:'Open+Sans:wght@400;600;800',kind:'sans'},
+ {label:'Lato',value:"'Lato', system-ui, sans-serif",google:'Lato:wght@400;700;900',kind:'sans'},
+ {label:'Playfair Display',value:"'Playfair Display', Georgia, serif",google:'Playfair+Display:wght@400;600;800',kind:'serif'},
+ {label:'Merriweather',value:"'Merriweather', Georgia, serif",google:'Merriweather:wght@400;700;900',kind:'serif'},
+ {label:'Georgia',value:'Georgia, serif',kind:'serif'},
+ {label:'DM Serif Display',value:"'DM Serif Display', Georgia, serif",google:'DM+Serif+Display',kind:'display'},
+ {label:'Bebas Neue',value:"'Bebas Neue', Impact, sans-serif",google:'Bebas+Neue',kind:'display'},
+ {label:'Space Grotesk',value:"'Space Grotesk', system-ui, sans-serif",google:'Space+Grotesk:wght@400;500;700',kind:'display'},
+ {label:'JetBrains Mono',value:"'JetBrains Mono', ui-monospace, monospace",google:'JetBrains+Mono:wght@400;700',kind:'mono'},
+ {label:'Segoe UI',value:"'Segoe UI', sans-serif",kind:'sans'},
+ {label:'Verdana',value:'Verdana, sans-serif',kind:'sans'},
+ {label:'Trebuchet MS',value:"'Trebuchet MS', Verdana, system-ui, sans-serif",kind:'sans'},
+];
+export const COLOR_FIELDS=[
+ {key:'primary',label:'Primary (header / footer)',fallback:'#111827'},
+ {key:'accent',label:'Accent (buttons / prices)',fallback:'#6d28d9'},
+ {key:'buttonText',label:'Button text',fallback:'#ffffff'},
+ {key:'background',label:'Page background',fallback:'#ffffff'},
+ {key:'surface',label:'Card / surface',fallback:'#ffffff'},
+ {key:'text',label:'Body text',fallback:'#111827'},
+ {key:'muted',label:'Muted text',fallback:'#6b7280'},
+] as const;
+export const COLOR_PALETTES:{name:string;colors:Record<string,string>}[]=[
+ {name:'Violet Glass',colors:{primary:'#1e1b4b',accent:'#7c3aed',buttonText:'#ffffff',background:'#f5f3ff',surface:'#ffffff',text:'#1e1b4b',muted:'#6d6a8a'}},
+ {name:'Emerald Fresh',colors:{primary:'#064e3b',accent:'#059669',buttonText:'#ffffff',background:'#ecfdf5',surface:'#ffffff',text:'#022c22',muted:'#5f7a6e'}},
+ {name:'Sunset Bold',colors:{primary:'#7c2d12',accent:'#ea580c',buttonText:'#ffffff',background:'#fff7ed',surface:'#ffffff',text:'#431407',muted:'#8a6a5a'}},
+ {name:'Rose Beauty',colors:{primary:'#831843',accent:'#db2777',buttonText:'#ffffff',background:'#fdf2f8',surface:'#ffffff',text:'#500724',muted:'#9d6b84'}},
+ {name:'Ocean',colors:{primary:'#0c4a6e',accent:'#0284c7',buttonText:'#ffffff',background:'#f0f9ff',surface:'#ffffff',text:'#082f49',muted:'#5b7d94'}},
+ {name:'Dark Luxe',colors:{primary:'#0a0a0a',accent:'#d4af37',buttonText:'#111111',background:'#111111',surface:'#1c1c1c',text:'#f5f5f4',muted:'#a8a29e'}},
+ {name:'Mono Minimal',colors:{primary:'#0a0a0a',accent:'#0a0a0a',buttonText:'#ffffff',background:'#ffffff',surface:'#fafafa',text:'#111111',muted:'#737373'}},
+ {name:'Sand Atelier',colors:{primary:'#3e3428',accent:'#a67c2e',buttonText:'#ffffff',background:'#faf6ee',surface:'#fffdf7',text:'#2b2318',muted:'#8a7a63'}},
+];
+export const isHexColor=(v:any)=>typeof v==='string'&&/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v.trim());
+export function normalizeHex(v:any,fallback:string):string{
+ if(!isHexColor(v))return fallback;let h=String(v).trim().toLowerCase();
+ if(h.length===4)h='#'+h[1]+h[1]+h[2]+h[2]+h[3]+h[3];return h;
+}
+function luminance(hex:string){const h=normalizeHex(hex,'#000000');const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(x=>x<=0.03928?x/12.92:Math.pow((x+0.055)/1.055,2.4));return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2]}
+export function contrastRatio(a:string,b:string){const [l1,l2]=[luminance(a),luminance(b)].sort((x,y)=>y-x);return Math.round(((l1+0.05)/(l2+0.05))*100)/100}
+export const isKnownFont=(v:any)=>FONT_OPTIONS.some(f=>f.value===v);
+/** Owner custom themes may carry a free-text font stack; allow safe stacks, block CSS injection. */
+export const isSafeFont=(v:any)=>typeof v==='string'&&v.length<=120&&/^[A-Za-z0-9 ,\'"-]+$/.test(v);
+export function googleFontsHref(...fontValues:(string|undefined|null)[]):string|null{
+ const families=[...new Set(fontValues.map(v=>FONT_OPTIONS.find(f=>f.value===v)?.google).filter(Boolean))] as string[];
+ return families.length?`https://fonts.googleapis.com/css2?${families.map(f=>'family='+f).join('&')}&display=swap`:null;
+}
+const clamp=(v:any,min:number,max:number,fb:number)=>{const n=Number(v);return Number.isFinite(n)?Math.min(max,Math.max(min,Math.round(n))):fb};
+/** Return a copy of theme with colors/fonts validated & defaults filled. Safe to render. */
+export function sanitizeColorsFonts<T extends Record<string,any>>(theme:T):T{
+ const t:any={...theme};
+ for(const f of COLOR_FIELDS)t[f.key]=normalizeHex(t[f.key],f.fallback);
+ if(!isSafeFont(t.font))t.font=FONT_OPTIONS[0].value;
+ if(!isSafeFont(t.headingFont))t.headingFont=t.font;
+ t.bodySize=clamp(t.bodySize,12,20,16);t.headingSize=clamp(t.headingSize,20,64,34);
+ t.headingWeight=[400,600,700,800,900].includes(Number(t.headingWeight))?Number(t.headingWeight):800;
+ return t;
+}

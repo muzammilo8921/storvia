@@ -1,0 +1,285 @@
+'use client';
+import Link from 'next/link';
+import {usePathname,useRouter} from 'next/navigation';
+import {useEffect,useMemo,useRef,useState} from 'react';
+import {Icon} from '@/components/ui';
+import {LogoutButton} from '@/components/forms';
+
+/**
+ * Agent 89 — Glass sidebar (seller / store dashboard).
+ * Light-panel look per LIGHT-BACKGROUND-INSTRUCTION.md (22 Dec 2026):
+ * light warm blurred background, frosted WHITE glass sidebar, lime-green
+ * accent, dark text, pill items. Mirrors components/owner-sidebar.tsx
+ * (collapse persisted, mobile pill scroll) but for the seller dashboard,
+ * and covers every dashboard subpage (incl. inventory, analytics/funnel,
+ * analytics/cohorts, settings/checkout — previously missing from nav).
+ */
+type Item={path:string;label:string;icon:string};
+type Group={title:string;items:Item[]};
+
+const GROUPS:Group[]=[
+ {title:'Overview',items:[
+  {path:'',label:'Overview',icon:'chart'},
+  {path:'analytics',label:'Analytics',icon:'chart'},
+  {path:'analytics/funnel',label:'Funnel',icon:'chart'},
+  {path:'analytics/cohorts',label:'Cohorts',icon:'users'},
+ ]},
+ {title:'Sell',items:[
+  {path:'products',label:'Products',icon:'box'},
+  {path:'collections',label:'Collections',icon:'layers'},
+  {path:'inventory',label:'Inventory',icon:'box'},
+  {path:'orders',label:'Orders',icon:'cart'},
+  {path:'customers',label:'Customers',icon:'users'},
+ ]},
+ {title:'Marketing',items:[
+  {path:'discounts',label:'Discounts',icon:'tag'},
+  {path:'giftcards',label:'Gift cards',icon:'gift'},
+  {path:'newsletter',label:'Newsletter',icon:'mail'},
+  {path:'email-templates',label:'Email templates',icon:'mail'},
+  {path:'apps',label:'Apps',icon:'zap'},
+ ]},
+ {title:'Storefront',items:[
+  {path:'theme',label:'Theme',icon:'palette'},
+  {path:'header-footer',label:'Header & Footer',icon:'layers'},
+  {path:'menus',label:'Menus',icon:'layers'},
+  {path:'pages',label:'Pages',icon:'file'},
+  {path:'content',label:'Content',icon:'file'},
+  {path:'policies',label:'Policies',icon:'shield'},
+ ]},
+ {title:'Manage',items:[
+  {path:'staff',label:'Staff',icon:'shield'},
+  {path:'shipping',label:'Shipping',icon:'cart'},
+  {path:'settings',label:'Settings',icon:'gear'},
+  {path:'settings/checkout',label:'Checkout settings',icon:'gear'},
+ ]},
+];
+
+const fmt=(n:number)=>n>=1000?`${(n/1000).toFixed(n>=10000?0:1).replace(/\.0$/,'')}k`:String(n);
+
+export function SellerSidebar({storeSlug,storeName,role,plan,status,counts}:{
+ storeSlug:string;storeName:string;role:string;plan?:string;status?:string;
+ // Alert badges (parity with owner sidebar r3-008): shown only when >0.
+ counts?:{pendingOrders?:number;lowStock?:number};
+}){
+ const badgeFor=(path:string):{n:number;label:string}|null=>{
+  if(path==='orders'&&counts?.pendingOrders)return{n:counts.pendingOrders,label:'pending orders needing attention'};
+  if(path==='inventory'&&counts?.lowStock)return{n:counts.lowStock,label:'items low or out of stock'};
+  return null;
+ };
+ const base=`/dashboard/${storeSlug}`;
+ const pathname=usePathname()||base;
+ const router=useRouter();
+ const [collapsed,setCollapsed]=useState(false);
+ const [query,setQuery]=useState('');
+ const searchRef=useRef<HTMLInputElement>(null);
+ const asideRef=useRef<HTMLElement>(null);
+ const wantFocus=useRef(false);
+ // A filter left on after navigating hides the new page's own pill; clear it.
+ useEffect(()=>{setQuery('')},[pathname]);
+ // Press "/" anywhere (outside a field) to jump to the page filter; Esc clears
+ // it. When collapsed the input is not rendered, so expand first, then focus.
+ useEffect(()=>{
+  const onKey=(e:KeyboardEvent)=>{
+   const t=e.target as HTMLElement|null;
+   const typing=!!t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable);
+   if(e.key==='/'&&!typing&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
+    e.preventDefault();
+    if(collapsed){wantFocus.current=true;setCollapsed(false);
+     try{localStorage.setItem('storvia-seller-sidebar','open')}catch{}}
+    else searchRef.current?.focus();
+   }
+   if(e.key==='Escape'&&document.activeElement===searchRef.current){setQuery('');searchRef.current?.blur()}
+  };
+  window.addEventListener('keydown',onKey);return ()=>window.removeEventListener('keydown',onKey);
+ },[collapsed]);
+ useEffect(()=>{
+  if(!collapsed&&wantFocus.current){wantFocus.current=false;searchRef.current?.focus()}
+ },[collapsed]);
+ // Keep the active pill in view (mobile horizontal nav + long desktop list).
+ // Scroll ONLY the sidebar containers: scrollIntoView also scrolls the
+ // window, which made the main column jump on deep pages (e.g. Settings).
+ useEffect(()=>{
+  if(query.trim())return; // filtered list: don't yank scroll while typing
+  const aside=asideRef.current;
+  const el=aside?.querySelector<HTMLElement>('.ssb-active');
+  if(!aside||!el)return;
+  const behavior:ScrollBehavior=
+   window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
+  const nav=el.closest('nav');
+  if(nav&&nav.scrollWidth>nav.clientWidth){ // mobile: horizontal pill row
+   const delta=el.getBoundingClientRect().left-nav.getBoundingClientRect().left;
+   nav.scrollTo({left:nav.scrollLeft+delta-(nav.clientWidth-el.clientWidth)/2,behavior});
+  }
+  if(aside.scrollHeight>aside.clientHeight){ // desktop: long vertical list
+   const a=aside.getBoundingClientRect(),r=el.getBoundingClientRect();
+   if(r.top<a.top||r.bottom>a.bottom) // only when actually out of view
+    aside.scrollTo({top:aside.scrollTop+(r.top-a.top)-(aside.clientHeight-el.clientHeight)/2,behavior});
+  }
+ },[pathname,query]); // query dep: re-runs once the filter clears on navigation
+ useEffect(()=>{try{setCollapsed(localStorage.getItem('storvia-seller-sidebar')==='collapsed')}catch{}},[]);
+ const toggle=()=>setCollapsed(c=>{try{localStorage.setItem('storvia-seller-sidebar',c?'open':'collapsed')}catch{};return !c});
+
+ // Longest-prefix match wins so analytics/funnel beats analytics,
+ // and settings/checkout beats settings.
+ const activePath=useMemo(()=>{
+  let best:string|null=null;
+  for(const g of GROUPS)for(const i of g.items){
+   const href=i.path?`${base}/${i.path}`:base;
+   const hit=i.path?(pathname===href||pathname.startsWith(href+'/')):pathname===base;
+   if(hit&&(best===null||i.path.length>best.length))best=i.path;
+  }
+  return best;
+ },[pathname,base]);
+
+ const q=query.trim().toLowerCase();
+ const groups=q
+  ?GROUPS.map(g=>({...g,items:g.items.filter(i=>i.label.toLowerCase().includes(q))})).filter(g=>g.items.length)
+  :GROUPS;
+ // Enter in the filter opens the first match (outlined below while filtering).
+ const firstMatch=q?groups[0]?.items[0]:undefined;
+ const firstKey=firstMatch?(firstMatch.path||'overview'):null;
+ const matchCount=q?groups.reduce((n,g)=>n+g.items.length,0):0;
+
+ return <aside ref={asideRef} className={`ssb${collapsed?' ssb-collapsed':''}`} aria-label="Store dashboard">
+  <style>{`
+   .dash:has(.ssb){grid-template-columns:264px 1fr;
+    background:radial-gradient(900px 520px at 8% -10%,rgba(190,242,100,.38),transparent 60%),
+     radial-gradient(820px 520px at 100% 0%,rgba(254,215,170,.42),transparent 58%),
+     linear-gradient(160deg,#fffdf5,#f7fbef 55%,#fdf6ec)}
+   .dash:has(.ssb-collapsed){grid-template-columns:82px 1fr}
+   .ssb{position:sticky;top:14px;height:calc(100vh - 28px);margin:14px 0 14px 14px;overflow-y:auto;overflow-x:hidden;
+    padding:20px 14px;color:#1c2a12;border-radius:26px;
+    background:linear-gradient(165deg,rgba(255,255,255,.86),rgba(255,255,255,.62));
+    backdrop-filter:blur(20px) saturate(1.25);-webkit-backdrop-filter:blur(20px) saturate(1.25);
+    border:1px solid rgba(255,255,255,.92);
+    box-shadow:0 24px 55px rgba(101,163,13,.16),inset 0 1px 0 rgba(255,255,255,.95);z-index:20;
+    scrollbar-width:thin;scrollbar-color:rgba(132,204,22,.45) transparent}
+   .ssb .ssb-logo{display:flex;align-items:center;gap:10px;color:#16240d;font-weight:800;font-size:20px;padding:2px 8px}
+   .ssb .ssb-logo img{width:34px;height:34px;border-radius:10px;flex:none;object-fit:cover}
+   .ssb-store{margin:14px 2px 4px;padding:12px 14px;border-radius:18px;
+    background:rgba(255,255,255,.68);border:1px solid rgba(217,249,157,.95);
+    box-shadow:inset 0 1px 0 #fff,0 8px 20px rgba(101,163,13,.08)}
+   .ssb-store b{display:block;color:#16240d;font-size:15px;line-height:1.25;word-break:break-word}
+   .ssb-store span{display:block;color:#5b6b4a;font-size:12.5px;margin-top:3px;word-break:break-all}
+   .ssb-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+   .ssb-chip{background:#ecfccb;color:#3f6212;border:1px solid #bef264;font-size:11px;font-weight:750;
+    padding:2px 9px;border-radius:999px;text-transform:capitalize}
+   .ssb-chip.ssb-chip-plain{background:rgba(255,255,255,.85);color:#4b5a3c;border-color:rgba(190,242,100,.7)}
+   .ssb-search{width:100%;margin:12px 0 2px;padding:10px 14px;border-radius:999px;font:inherit;font-size:13.5px;
+    color:#1c2a12;background:rgba(255,255,255,.78);border:1px solid rgba(190,242,100,.85);outline:none}
+   .ssb-search::placeholder{color:#8a9a76}
+   .ssb-search:focus{border-color:#84cc16;box-shadow:0 0 0 3px rgba(163,230,53,.35)}
+   .ssb-search-hint{margin:7px 12px 0;font-size:12px;color:#5b6b4a}
+   .ssb-search-hint b{color:#365314}
+   .ssb-search-hint kbd{font:inherit;font-size:11px;background:rgba(255,255,255,.9);
+    border:1px solid rgba(190,242,100,.95);border-bottom-width:2px;border-radius:5px;padding:0 5px}
+   .ssb nav a.ssb-first{outline:1.5px dashed #84cc16;outline-offset:-1.5px}
+   .ssb h4{margin:17px 12px 6px;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:#7d8f66;font-weight:750}
+   .ssb nav{display:grid;gap:3px}
+   .ssb nav a,.ssb .ssb-foot a{position:relative;display:flex;align-items:center;gap:11px;padding:10px 13px;border-radius:999px;
+    color:#33431f;font-weight:550;font-size:14.5px;border:1px solid transparent;
+    transition:background .18s,color .18s,border-color .18s,transform .18s;white-space:nowrap}
+   .ssb nav a svg,.ssb .ssb-foot a svg{flex:none;color:#65a30d}
+   .ssb nav a:hover,.ssb .ssb-foot a:hover{background:rgba(255,255,255,.92);color:#16240d;transform:translateX(2px)}
+   .ssb nav a.ssb-active{background:linear-gradient(90deg,#bef264,#a3e635);border-color:#84cc16;color:#1a2e05;
+    font-weight:750;box-shadow:0 10px 22px rgba(132,204,22,.34),inset 0 1px 0 rgba(255,255,255,.75)}
+   .ssb nav a.ssb-active svg{color:#365314}
+   .ssb .ssb-count{margin-left:auto;background:#65a30d;color:#fff;border:1px solid #4d7c0f;
+    font-size:11.5px;font-weight:750;line-height:1;padding:3px 8px;border-radius:999px;
+    animation:ssb-pulse 2.2s ease-in-out infinite}
+   .ssb nav a.ssb-active .ssb-count{background:#365314;color:#ecfccb;border-color:#365314}
+   @keyframes ssb-pulse{0%,100%{box-shadow:0 0 0 0 rgba(132,204,22,.45)}50%{box-shadow:0 0 0 5px rgba(132,204,22,0)}}
+   .ssb-collapsed .ssb-count{display:block;position:absolute;top:6px;right:10px;width:9px;height:9px;
+    padding:0;margin:0;font-size:0;border-radius:50%}
+   .ssb-empty{margin:10px 12px;color:#7d8f66;font-size:13px}
+   .ssb-foot{margin-top:22px;padding-top:16px;border-top:1px solid rgba(190,242,100,.75);display:grid;gap:3px}
+   .ssb .ssb-view{background:#1a2e05;color:#ecfccb;justify-content:center;font-weight:700;
+    box-shadow:0 12px 24px rgba(26,46,5,.22)}
+   .ssb .ssb-view svg{color:#bef264}
+   .ssb .ssb-view:hover{background:#365314;color:#fff;transform:none}
+   .ssb-foot button{width:100%;justify-content:center;border-radius:999px;margin-top:4px;
+    background:rgba(255,255,255,.8);color:#33431f;border:1px solid rgba(190,242,100,.9)}
+   .ssb-foot button:hover{background:#fff;border-color:#84cc16;color:#16240d}
+   .ssb-toggle{width:100%;margin-top:10px;background:rgba(255,255,255,.62);color:#4b5a3c;
+    border:1px solid rgba(190,242,100,.85);border-radius:999px;padding:9px;cursor:pointer;font-weight:650;font:inherit;font-size:13.5px}
+   .ssb-toggle:hover{background:#fff;color:#16240d}
+   .ssb-collapsed .ssb-label,.ssb-collapsed h4,.ssb-collapsed .ssb-store,.ssb-collapsed .ssb-search{display:none}
+   .ssb-collapsed nav a,.ssb-collapsed .ssb-foot a{justify-content:center;padding:11px 0}
+   .ssb-collapsed nav a:hover,.ssb-collapsed .ssb-foot a:hover{transform:none}
+   .ssb-collapsed .ssb-logo{justify-content:center}.ssb-collapsed .ssb-logo span{display:none}
+
+   .ssb{animation:ssb-in .45s cubic-bezier(.22,1,.36,1) both;scroll-behavior:smooth}
+   @keyframes ssb-in{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}
+   .ssb nav a svg,.ssb .ssb-foot a svg{transition:transform .18s}
+   .ssb nav a:hover svg,.ssb .ssb-foot a:hover svg{transform:scale(1.12)}
+   .ssb nav a:active,.ssb .ssb-foot a:active{transform:scale(.98)}
+   .ssb nav a:focus-visible,.ssb .ssb-foot a:focus-visible,.ssb-toggle:focus-visible{
+    outline:2px solid #65a30d;outline-offset:2px}
+   .ssb::-webkit-scrollbar{width:6px}
+   .ssb::-webkit-scrollbar-thumb{background:rgba(132,204,22,.45);border-radius:999px}
+   .ssb::-webkit-scrollbar-track{background:transparent}
+   @media(prefers-reduced-motion:reduce){
+    .ssb{animation:none;scroll-behavior:auto}
+    .ssb nav a,.ssb .ssb-foot a,.ssb nav a svg,.ssb .ssb-foot a svg{transition:none}
+    .ssb .ssb-count{animation:none}
+   }
+   @media(max-width:820px){
+    .dash:has(.ssb),.dash:has(.ssb-collapsed){grid-template-columns:1fr}
+    .ssb{position:sticky;top:10px;height:auto;margin:10px 10px 0;padding:14px;border-radius:22px}
+    .ssb-store,.ssb h4,.ssb-toggle,.ssb-search,.ssb-search-hint{display:none}
+    .ssb nav{display:flex;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+    .ssb nav a{flex:none}
+    .ssb-foot{display:flex;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:10px}
+    .ssb-foot button{width:auto;margin-top:0}
+    .ssb .ssb-count{margin-left:2px}
+    .ssb-collapsed .ssb-label{display:inline}
+    .ssb-collapsed .ssb-count{display:inline;position:static;width:auto;height:auto;
+     padding:3px 8px;margin-left:2px;font-size:11.5px}
+    .ssb-collapsed nav a,.ssb-collapsed .ssb-foot a{justify-content:flex-start;padding:10px 13px}
+    .ssb-collapsed .ssb-logo{justify-content:flex-start}.ssb-collapsed .ssb-logo span{display:inline}
+   }
+  `}</style>
+  <Link href="/" className="ssb-logo"><img src="/logo.webp" alt="Storvia"/><span>Storvia</span></Link>
+  <div className="ssb-store">
+   <b>{storeName}</b>
+   <span>/{storeSlug} · {role}</span>
+   <div className="ssb-chips">
+    {plan&&<span className="ssb-chip">{plan} plan</span>}
+    {status&&<span className="ssb-chip ssb-chip-plain">{status}</span>}
+   </div>
+  </div>
+  {!collapsed&&<input ref={searchRef} className="ssb-search" type="search" value={query} placeholder="Find a page…  ( / )"
+    aria-label="Filter dashboard pages" aria-describedby={q?'ssb-search-hint':undefined}
+    onChange={e=>setQuery(e.target.value)}
+    onKeyDown={e=>{if(e.key==='Enter'&&firstMatch){e.preventDefault();
+     router.push(firstMatch.path?`${base}/${firstMatch.path}`:base)}}}/>}
+  {!collapsed&&q&&<p className="ssb-search-hint" id="ssb-search-hint" role="status">
+   {firstMatch?<><kbd>Enter</kbd> opens <b>{firstMatch.label}</b> · {matchCount} match{matchCount===1?'':'es'}</>
+    :<>No matches — <kbd>Esc</kbd> clears</>}</p>}
+  {groups.length===0&&<p className="ssb-empty" role="status">No page matches “{query}”.</p>}
+  {groups.map(g=><div key={g.title}>
+   <h4>{g.title}</h4>
+   <nav aria-label={g.title}>{g.items.map(i=>{
+    const active=activePath===i.path;
+    const badge=badgeFor(i.path);
+    return <Link key={i.path||'overview'} href={i.path?`${base}/${i.path}`:base}
+      className={[active?'ssb-active':'',(i.path||'overview')===firstKey?'ssb-first':''].filter(Boolean).join(' ')||undefined}
+      aria-current={active?'page':undefined}
+      aria-label={badge?`${i.label}, ${badge.n} ${badge.label}`:i.label}
+      title={collapsed?(badge?`${i.label} (${badge.n})`:i.label):undefined}>
+     <Icon name={i.icon} size={18}/><span className="ssb-label">{i.label}</span>
+     {badge&&<span className="ssb-count" aria-hidden="true">{fmt(badge.n)}</span>}
+    </Link>})}
+   </nav>
+  </div>)}
+  <div className="ssb-foot">
+   <Link href={`/s/${storeSlug}`} target="_blank" rel="noopener" className="ssb-view" aria-label="View store (opens in a new tab)" title={collapsed?'View store':undefined}>
+    <Icon name="globe" size={18}/><span className="ssb-label">View store</span></Link>
+   <Link href="/dashboard" aria-label="All stores" title={collapsed?'All stores':undefined}><Icon name="layers" size={18}/><span className="ssb-label">All stores</span></Link>
+   <Link href="/docs" aria-label="Developer docs" title={collapsed?'Developer docs':undefined}><Icon name="file" size={18}/><span className="ssb-label">Developer docs</span></Link>
+   <LogoutButton/>
+   <button type="button" className="ssb-toggle" onClick={toggle} aria-expanded={!collapsed}
+     aria-label={collapsed?'Expand sidebar':'Collapse sidebar'}>{collapsed?'›':'‹ Collapse'}</button>
+  </div>
+ </aside>;
+}

@@ -1,0 +1,66 @@
+// Agent 64 — WhatsApp Chat app (floating button) config + link building.
+// Config lives in Store.settings JSON (unknown keys survive store-settings
+// saves via normalizeStoreSettings' merge), so no schema change is needed:
+//   whatsapp (number, also editable in Settings), whatsappLabel,
+//   whatsappGreeting, whatsappMessage, whatsappAgentName,
+//   whatsappPosition ('right'|'left'), whatsappShowLabel (bool),
+//   whatsappDelaySeconds (0-30), whatsappHideOnCheckout (bool)
+// Bug fixed vs. the original inline button: it used settings.phone and
+// ignored the dedicated settings.whatsapp number, and sent no prefilled
+// message. Now whatsapp wins, phone is only a fallback.
+export type WhatsAppConfig={
+ number:string;label:string;greeting:string;message:string;agentName:string;
+ position:'right'|'left';showLabel:boolean;delaySeconds:number;
+ hideOnCheckout:boolean;
+};
+export const defaultWhatsApp={
+ label:'WhatsApp us',
+ greeting:'Assalam-o-Alaikum! 👋 How can we help you today?',
+ message:'Assalam-o-Alaikum! I have a question about {store}.',
+ agentName:'Support',
+};
+const str=(v:any,max:number)=>typeof v==='string'?v.slice(0,max):'';
+/**
+ * Normalize to wa.me digits (country code + number, no +/spaces).
+ * Handles +92…, 0092…, and local Pakistani 03xx… (11 digits -> 923xx…),
+ * the common way merchants type their number. Returns '' if unusable.
+ */
+export function normalizeWhatsAppNumber(raw:unknown):string{
+ let d=String(raw??'').replace(/[^0-9]/g,'');
+ if(d.startsWith('00'))d=d.slice(2);
+ if(d.length===11&&d.startsWith('0'))d='92'+d.slice(1);
+ if(d.length<7||d.length>15)return '';
+ return d;
+}
+export function whatsappConfig(settings:any):WhatsAppConfig{
+ const s=(settings&&typeof settings==='object')?settings:{};
+ const delay=Number(s.whatsappDelaySeconds);
+ return{
+  number:normalizeWhatsAppNumber(s.whatsapp)||normalizeWhatsAppNumber(s.phone),
+  label:str(s.whatsappLabel,40).trim()||defaultWhatsApp.label,
+  greeting:str(s.whatsappGreeting,300).trim()||defaultWhatsApp.greeting,
+  message:str(s.whatsappMessage,500).trim()||defaultWhatsApp.message,
+  agentName:str(s.whatsappAgentName,60).trim()||defaultWhatsApp.agentName,
+  position:s.whatsappPosition==='left'?'left':'right',
+  showLabel:s.whatsappShowLabel!==false,
+  delaySeconds:Number.isFinite(delay)?Math.min(30,Math.max(0,Math.round(delay))):0,
+  hideOnCheckout:s.whatsappHideOnCheckout!==false,
+ };
+}
+/** Fill {store} / {page} placeholders in the prefilled message. */
+export function fillWhatsAppMessage(template:string,storeName:string,pageUrl=''){
+ return template.replaceAll('{store}',storeName||'your store')
+  .replaceAll('{page}',pageUrl).trim();
+}
+/** https://wa.me/<digits>?text=<encoded> — null when no valid number. */
+export function whatsappChatLink(number:string,message=''):string|null{
+ const d=normalizeWhatsAppNumber(number);if(!d)return null;
+ return `https://wa.me/${d}${message?`?text=${encodeURIComponent(message)}`:''}`;
+}
+export function validateWhatsApp(cfg:WhatsAppConfig,rawNumber:string):string|null{
+ if(rawNumber.trim()&&!normalizeWhatsAppNumber(rawNumber))
+  return 'Enter a valid WhatsApp number with country code (e.g. 923001234567).';
+ if(!cfg.number)
+  return 'Add a WhatsApp number (with country code) so the button can open a chat.';
+ return null;
+}

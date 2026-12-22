@@ -1,0 +1,38 @@
+node_modules/
+.next/
+out/
+.env
+.env.*
+!.env.example
+*.db
+*.db-journal
+prisma/dev.db
+*.log
+uploads/
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+# local build/agent scratch — not needed live
+*-workflow.js
+complete100/
+homepage100/
+improve100/
+login-white/
+theme-editor/
+enhancements/
+enhancements2/
+modules/
+# binary assets are stored as base64 text in assets-b64/ and restored by
+# scripts/decode-assets.mjs before build (UTF-8-only git snapshot)
+public/*.webp
+public/*.png
+public/*.jpg
+public/*.jpeg
+public/*.gif
+public/*.ico
+public/**/*.webp
+public/**/*.png
+public/**/*.jpg
+public/**/*.jpeg
+public/**/*.gif
+public/**/*.ico

@@ -1,0 +1,156 @@
+import { createHmac, timingSafeEqual } from 'crypto';
+import { prisma } from './prisma';
+import { hasApp } from './apps';
+import { sendMail, smtpConfigured } from './mailer';
+import { escapeHtml, parseJSON, defaultSettings } from './utils';
+
+/**
+ * Abandoned Cart Email app (key: 'abandoned').
+ * Capture: POST /api/s/[slug]/abandoned (checkout email blur) upserts AbandonedCart.
+ * Recovery: order placement flips recovered=true. This module owns the
+ * recovery email (absolute storefront link + item list), honest SMTP
+ * reporting, resend cooldown, stats, dismiss, and the due-cart sweep
+ * used by POST /api/cron/abandoned-cart.
+ */
+export type CartItem = { title: string; quantity: number; price: number;
+  productId?: string; variantId?: string; variant?: string; image?: string };
+
+/** Signed recovery-link token (30 days): lets the email link restore the
+ *  cart on any device, since the storefront cart itself is localStorage. */
+const tokenSecret = () => process.env.AUTH_SECRET || process.env.CRON_SECRET || 'storvia-dev-secret';
+export function makeRecoveryToken(cartId: string, storeId: string): string {
+  const payload = Buffer.from(JSON.stringify({ c: cartId, s: storeId, e: Date.now() + 30 * 86400_000 })).toString('base64url');
+  const sig = createHmac('sha256', tokenSecret()).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+export function verifyRecoveryToken(token: string): { cartId: string; storeId: string } | null {
+  const [payload, sig] = String(token || '').split('.');
+  if (!payload || !sig) return null;
+  const expect = createHmac('sha256', tokenSecret()).update(payload).digest('base64url');
+  const a = Buffer.from(sig), b = Buffer.from(expect);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  try {
+    const d = JSON.parse(Buffer.from(payload, 'base64url').toString());
+    if (!d.c || !d.s || Number(d.e) < Date.now()) return null;
+    return { cartId: String(d.c), storeId: String(d.s) };
+  } catch { return null; }
+}
+
+export function parseCartItems(cart: string | null | undefined): CartItem[] {
+  const arr = parseJSON<any>(cart, []);
+  if (!Array.isArray(arr)) return [];
+  return arr
+    .filter((i) => i && typeof i.title === 'string')
+    .map((i) => ({
+      title: String(i.title).slice(0, 200),
+      quantity: Math.max(1, Math.min(99, Math.floor(Number(i.quantity) || 1))),
+      price: Math.max(0, Number(i.price) || 0),
+      ...(typeof i.productId === 'string' && i.productId ? { productId: i.productId.slice(0, 100) } : {}),
+      ...(typeof i.variantId === 'string' && i.variantId ? { variantId: i.variantId.slice(0, 100) } : {}),
+      ...(typeof i.variant === 'string' && i.variant ? { variant: i.variant.slice(0, 200) } : {}),
+      ...(typeof i.image === 'string' && i.image ? { image: i.image.slice(0, 500) } : {}),
+    }));
+}
+
+export function storeCurrency(store: { settings?: string | null }): string {
+  const s = { ...defaultSettings, ...parseJSON<any>(store?.settings, {}) };
+  return String((s as any).currency || 'Rs');
+}
+
+export function abandonedStats(carts: { total: number; recovered: boolean; emailedAt: Date | string | null }[]) {
+  const waiting = carts.filter((c) => !c.recovered && !c.emailedAt);
+  const emailed = carts.filter((c) => !c.recovered && c.emailedAt);
+  const recovered = carts.filter((c) => c.recovered);
+  const sum = (xs: typeof carts) => xs.reduce((a, c) => a + (Number(c.total) || 0), 0);
+  return {
+    total: carts.length,
+    waiting: waiting.length,
+    emailed: emailed.length,
+    recovered: recovered.length,
+    recoverableValue: sum(waiting) + sum(emailed),
+    recoveredValue: sum(recovered),
+    recoveryRate: carts.length ? Math.round((recovered.length / carts.length) * 100) : 0,
+  };
+}
+
+export function buildRecoveryEmail(opts: {
+  storeName: string; slug: string; currency: string; items: CartItem[]; total: number;
+  cartId?: string; storeId?: string;
+}) {
+  const base = (process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || '').replace(/\/$/, '');
+  const url = opts.cartId && opts.storeId
+    ? `${base}/s/${opts.slug}/recover?t=${makeRecoveryToken(opts.cartId, opts.storeId)}`
+    : `${base}/s/${opts.slug}/cart`;
+  const rows = opts.items.map((i) =>
+    `<tr><td style="padding:6px 0">${escapeHtml(i.title)} × ${i.quantity}</td>` +
+    `<td style="padding:6px 0;text-align:right">${escapeHtml(opts.currency)} ${(i.price * i.quantity).toLocaleString()}</td></tr>`).join('');
+  const subject = `You left something at ${opts.storeName}`;
+  const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto">
+    <h2>Still thinking it over?</h2>
+    <p>Hi! Your cart at <b>${escapeHtml(opts.storeName)}</b> is waiting for you:</p>
+    <table style="width:100%;border-collapse:collapse">${rows}
+    <tr><td style="padding:8px 0;border-top:1px solid #ddd"><b>Total</b></td>
+    <td style="padding:8px 0;border-top:1px solid #ddd;text-align:right"><b>${escapeHtml(opts.currency)} ${Number(opts.total).toLocaleString()}</b></td></tr></table>
+    <p style="margin:22px 0"><a href="${url}" style="background:#111;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none">Return to your cart</a></p>
+    <p style="color:#666;font-size:13px">If you already placed your order, please ignore this email.</p></div>`;
+  const text = `Your cart at ${opts.storeName} is waiting: ` +
+    opts.items.map((i) => `${i.title} x${i.quantity}`).join(', ') +
+    `. Total ${opts.currency} ${Number(opts.total).toLocaleString()}. Complete your order: ${url}`;
+  return { subject, html, text, url };
+}
+
+export type SendResult =
+  | { ok: true; sent: true; dev: boolean }
+  | { ok: false; error: string; status: number };
+
+/** Send one recovery email. Marks emailedAt only when mail really went out
+ *  (SMTP configured); in dev/no-SMTP it reports dev:true honestly instead of
+ *  claiming delivery. Resends are cooled down for 1h unless force. */
+export async function sendRecoveryEmail(
+  cartId: string, storeId: string, opts: { force?: boolean } = {},
+): Promise<SendResult> {
+  const cart = await prisma.abandonedCart.findFirst({ where: { id: cartId, storeId } });
+  if (!cart) return { ok: false, error: 'Not found.', status: 404 };
+  if (cart.recovered) return { ok: false, error: 'This cart already recovered (order placed).', status: 409 };
+  if (!opts.force && cart.emailedAt && Date.now() - new Date(cart.emailedAt).getTime() < 3600_000)
+    return { ok: false, error: 'Recovery email already sent within the last hour.', status: 429 };
+  const store = await prisma.store.findUnique({ where: { id: storeId } });
+  if (!store) return { ok: false, error: 'Store not found.', status: 404 };
+  const mail = buildRecoveryEmail({
+    storeName: store.name, slug: store.slug, currency: storeCurrency(store as any),
+    items: parseCartItems(cart.cart), total: cart.total, cartId: cart.id, storeId: cart.storeId,
+  });
+  const r: any = await sendMail(cart.email, mail.subject, mail.html, mail.text);
+  if (!r?.dev) await prisma.abandonedCart.update({ where: { id: cart.id }, data: { emailedAt: new Date() } });
+  return { ok: true, sent: true, dev: !!r?.dev };
+}
+
+/** Auto-send sweep: unrecovered, never-emailed carts idle for >= olderThanMinutes,
+ *  only for stores with the app installed. Safe to call from cron repeatedly. */
+export async function sendDueRecoveryEmails(opts: { olderThanMinutes?: number; limit?: number } = {}) {
+  const olderThanMinutes = Math.max(5, opts.olderThanMinutes ?? 60);
+  const limit = Math.min(200, Math.max(1, opts.limit ?? 50));
+  const cutoff = new Date(Date.now() - olderThanMinutes * 60_000);
+  const due = await prisma.abandonedCart.findMany({
+    where: { recovered: false, emailedAt: null, updatedAt: { lt: cutoff } },
+    orderBy: { updatedAt: 'asc' }, take: limit,
+  });
+  let sent = 0, dev = 0, skipped = 0, failed = 0;
+  const storeCache = new Map<string, any>();
+  for (const cart of due) {
+    if (!storeCache.has(cart.storeId))
+      storeCache.set(cart.storeId, await prisma.store.findUnique({ where: { id: cart.storeId } }));
+    const store = storeCache.get(cart.storeId);
+    if (!store || !hasApp(store, 'abandoned')) { skipped++; continue; }
+    try {
+      const r = await sendRecoveryEmail(cart.id, cart.storeId);
+      if (r.ok && r.dev) dev++; else if (r.ok) sent++; else skipped++;
+    } catch { failed++; }
+  }
+  return { due: due.length, sent, dev, skipped, failed, smtpConfigured: smtpConfigured() };
+}
+
+export async function dismissAbandonedCart(cartId: string, storeId: string) {
+  const r = await prisma.abandonedCart.deleteMany({ where: { id: cartId, storeId } });
+  return r.count > 0;
+}

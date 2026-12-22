@@ -1,0 +1,126 @@
+'use client';
+import {useEffect,useRef,useState} from 'react';
+import Link from 'next/link';
+import {useRouter} from 'next/navigation';
+import {getCart,setCart} from './storefront';
+
+/**
+ * Sticky Buy Bar app (catalog key: quickbuy).
+ * Fixed bottom bar on the product page that slides in once the shopper
+ * scrolls past the main buy box, so Add-to-cart / Buy-now stay reachable
+ * on long pages (reviews, related products). Uses the exact same cart
+ * storage as AddToCart (getCart/setCart -> localStorage + 'storvia-cart'
+ * event), so the header cart count, cart page revalidation and checkout
+ * all see items added from here. Variant, price and stock mirror the
+ * main buy box: first in-stock variant by default, sold-out variants
+ * disabled, quantity capped at real stock and at what is already in cart.
+ * The .sticky-buy class keeps each theme's distinct bar styling.
+ */
+export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;product:any;currency?:string;accent?:string}){
+ const router=useRouter();
+ const variants:any[]=product.variants||[];
+ const realVariants=variants.length>1;
+ const [variantId,setVariantId]=useState((variants.find((v:any)=>v.stock>0)||variants[0])?.id||'');
+ const [qty,setQty]=useState(1);
+ const [msg,setMsg]=useState('');
+ const [visible,setVisible]=useState(false);
+ const [dismissed,setDismissed]=useState(false);
+ const [barH,setBarH]=useState(96);
+ const barRef=useRef<HTMLDivElement>(null);
+
+ // Appear only after scrolling past the main buy area; hide near the top
+ // so it never duplicates the visible AddToCart controls. Hysteresis
+ // (show >420, hide <380) stops flicker when hovering at the threshold.
+ useEffect(()=>{
+  // rAF-throttled + change-only: the old handler called setVisible on every
+  // scroll event (dozens/sec on long product pages), scheduling a React
+  // render pass each time even when visibility never flipped. Now scroll
+  // events coalesce into one check per frame, and state only updates when
+  // the hysteresis threshold is actually crossed.
+  let raf=0,shown=false;
+  const update=()=>{raf=0;const next=window.scrollY>(shown?380:420);
+   if(next!==shown){shown=next;setVisible(next);}};
+  const onScroll=()=>{if(!raf)raf=requestAnimationFrame(update);};
+  update();
+  window.addEventListener('scroll',onScroll,{passive:true});
+  return()=>{cancelAnimationFrame(raf);window.removeEventListener('scroll',onScroll);};
+ },[]);
+
+ // Measure the real bar height for the spacer: on phones the bar wraps to
+ // 2-3 rows (variant + qty + two CTAs), far taller than a fixed 96px, so
+ // the old spacer let it cover footer/related content at page end.
+ useEffect(()=>{
+  const el=barRef.current;if(!el||typeof ResizeObserver==='undefined')return;
+  const ro=new ResizeObserver(()=>{const h=el.offsetHeight+24;
+   setBarH(prev=>prev===h?prev:h);});
+  ro.observe(el);return()=>ro.disconnect();
+ },[dismissed]);
+
+ const variant=variants.find((v:any)=>v.id===variantId);
+ const price=variant?variant.price:product.price;
+ const stock=variant?variant.stock:product.stock;
+ const compareAt=product.compareAt&&product.compareAt>price?product.compareAt:null;
+ const fmt=(n:number)=>`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
+
+ function add(goCheckout=false){
+  if(stock<=0)return;
+  const items=getCart(slug);
+  const found=items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId);
+  const cap=Math.max(1,Math.min(99,stock));
+  const already=found?found.quantity:0;
+  if(already>=cap){setMsg(`Only ${stock} in stock — all already in your cart.`);return}
+  if(found)found.quantity=Math.min(cap,found.quantity+qty);
+  else items.push({productId:product.id,variantId:variantId||undefined,title:product.title,
+   variant:realVariants?(variant?.title||''):'',price,image:product.image||'',quantity:Math.min(cap,qty)});
+  setCart(slug,items);
+  setMsg('Added to cart.');
+  if(goCheckout)router.push(`/s/${slug}/cart`);
+ }
+
+ if(dismissed)return null;
+ return <>
+  {/* Spacer so the fixed bar never covers footer content. */}
+  {visible&&<div aria-hidden style={{height:barH}}/>}
+  {/* inert+visibility while hidden: opacity/translate alone left the
+      variant select and CTA buttons keyboard-focusable off-screen. */}
+  <div ref={barRef} className="sticky-buy" role="region" aria-label={`Buy ${product.title}`}
+   inert={!visible} aria-hidden={!visible}
+   style={{position:'fixed',left:12,right:12,bottom:'calc(12px + env(safe-area-inset-bottom))',zIndex:60,
+    maxWidth:920,margin:'0 auto',display:'flex',alignItems:'center',gap:12,flexWrap:'wrap',
+    transform:visible?'translateY(0)':'translateY(140%)',opacity:visible?1:0,
+    visibility:visible?'visible':'hidden',
+    pointerEvents:visible?'auto':'none',
+    transition:visible?'transform .35s ease,opacity .35s ease,visibility 0s'
+      :'transform .35s ease,opacity .35s ease,visibility 0s linear .35s'}}>
+   {product.image&&<img src={product.image} alt="" style={{width:48,height:48,objectFit:'cover',borderRadius:10,flexShrink:0}}/>}
+   <div style={{minWidth:120,flex:'1 1 160px'}}>
+    <b style={{display:'block',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{product.title}</b>
+    <span className="row" style={{gap:8}}>
+     <b style={accent?{color:accent}:undefined}>{fmt(price)}</b>
+     {compareAt&&<s className="muted">{fmt(compareAt)}</s>}
+     <span className="muted">{stock>0?(stock<=5?`Only ${stock} left`:'In stock'):'Out of stock'}</span>
+    </span>
+    {msg&&<span role="status" style={{display:'block',fontSize:13}}>{msg} <Link href={`/s/${slug}/cart`} style={{fontWeight:700}}>View cart</Link></span>}
+   </div>
+   {realVariants&&<select className="input" aria-label="Variant" value={variantId}
+     style={{width:'auto',maxWidth:180}}
+     onChange={e=>{setVariantId(e.target.value);setQty(1);setMsg('')}}>
+    {variants.map((v:any)=><option key={v.id} value={v.id} disabled={v.stock<=0}>
+     {v.title} — {fmt(v.price)}{v.stock<=0?' (Sold out)':''}</option>)}
+   </select>}
+   <div className="row" style={{gap:6,alignItems:'center'}}>
+    <button type="button" className="btn secondary small" aria-label="Decrease quantity"
+     disabled={stock<=0||qty<=1} onClick={()=>setQty(Math.max(1,qty-1))}>−</button>
+    <span aria-label="Quantity" style={{minWidth:24,textAlign:'center',fontWeight:700}}>{qty}</span>
+    <button type="button" className="btn secondary small" aria-label="Increase quantity"
+     disabled={stock<=0||qty>=Math.min(99,stock)} onClick={()=>setQty(Math.min(99,stock,qty+1))}>+</button>
+   </div>
+   <button type="button" className="btn small" disabled={stock<=0} onClick={()=>add(false)}>
+    {stock<=0?'Sold out':'Add to cart'}</button>
+   <button type="button" className="btn secondary small" disabled={stock<=0} onClick={()=>add(true)}>Buy now</button>
+   <button type="button" aria-label="Dismiss buy bar" onClick={()=>setDismissed(true)}
+    style={{background:'none',border:'none',cursor:'pointer',fontSize:18,lineHeight:1,color:'inherit',
+     padding:4,minWidth:40,minHeight:40,flexShrink:0}}>×</button>
+  </div>
+ </>;
+}

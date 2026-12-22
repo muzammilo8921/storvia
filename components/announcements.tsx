@@ -1,0 +1,250 @@
+'use client';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import type { AnnouncementView } from '@/lib/announcements';
+import { useConfirm } from './modal-drawer';
+import { toast } from './toast';
+
+const LEVEL: Record<string, { bg: string; border: string; fg: string; label: string }> = {
+  info:     { bg: 'rgba(37,99,235,.10)',  border: 'rgba(37,99,235,.45)',  fg: '#1d4ed8', label: 'Info' },
+  success:  { bg: 'rgba(22,163,74,.10)',  border: 'rgba(22,163,74,.45)',  fg: '#15803d', label: 'New' },
+  warning:  { bg: 'rgba(217,119,6,.12)',  border: 'rgba(217,119,6,.5)',   fg: '#b45309', label: 'Notice' },
+  critical: { bg: 'rgba(220,38,38,.10)',  border: 'rgba(220,38,38,.5)',   fg: '#b91c1c', label: 'Important' },
+};
+const ANN_CSS = `
+@keyframes ann-rise{from{opacity:0;transform:translateY(8px) scale(.995)}to{opacity:1;transform:none}}
+.ann-rise{animation:ann-rise .45s cubic-bezier(.22,1,.36,1) both;transition:opacity .22s ease,transform .22s ease,box-shadow .25s ease}
+.ann-rise:hover{box-shadow:0 10px 28px rgba(15,23,42,.10)}
+.ann-leaving{opacity:0!important;transform:translateY(-6px) scale(.99)!important}
+.ann-card{transition:transform .25s cubic-bezier(.22,1,.36,1),box-shadow .25s ease}
+.ann-card:hover{transform:translateY(-2px);box-shadow:0 14px 34px rgba(15,23,42,.10)}
+.ann-chip{transition:all .2s ease;cursor:pointer}
+.ann-chip:hover{transform:translateY(-1px)}
+@media (prefers-reduced-motion:reduce){.ann-rise,.ann-card,.ann-chip{animation:none;transition:none}}
+`;
+const glass = (level: string): React.CSSProperties => ({
+  background: LEVEL[level]?.bg || LEVEL.info.bg,
+  border: `1px solid ${LEVEL[level]?.border || LEVEL.info.border}`,
+  backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)',
+  borderRadius: 14, padding: '12px 14px', marginTop: 14,
+});
+
+/** Seller-facing banners. Dismissal is per announcement version
+ *  (id+createdAt+content hash) in localStorage, so editing the title, body
+ *  or button link makes a previously dismissed notice show again (createdAt
+ *  alone never changes on edit); critical announcements cannot be dismissed. */
+export function AnnouncementBanner({ items }: { items: AnnouncementView[] }) {
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const [leaving, setLeaving] = useState<string[]>([]);
+  useEffect(() => {
+    try { setDismissed(JSON.parse(localStorage.getItem('storvia-ann-dismissed') || '[]')); } catch { /* ignore */ }
+  }, []);
+  const key = (a: AnnouncementView) => {
+    const s = `${a.title}\n${a.body}\n${a.linkUrl}\n${a.linkLabel}`;
+    let h = 5381;
+    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    return `${a.id}:${a.createdAt}:${(h >>> 0).toString(36)}`;
+  };
+  const dismiss = (a: AnnouncementView) => {
+    setLeaving(l => [...l, a.id]);
+    setTimeout(() => {
+    let cur: string[] = []; try { cur = JSON.parse(localStorage.getItem('storvia-ann-dismissed') || '[]'); } catch { /* ignore */ }
+    const next = [...new Set([...cur, key(a)])].slice(-100);
+    setDismissed(next);
+    try { localStorage.setItem('storvia-ann-dismissed', JSON.stringify(next)); } catch { /* ignore */ }
+    }, 230);
+  };
+  const shown = items.filter(a => a.level === 'critical' || !dismissed.includes(key(a)));
+  if (!shown.length) return null;
+  return <div aria-live="polite"><style>{ANN_CSS}</style>{shown.map((a, i) => (
+    <div key={a.id} className={`ann-rise${leaving.includes(a.id) ? ' ann-leaving' : ''}`} style={{ ...glass(a.level), animationDelay: `${i * 70}ms` }} role={a.level === 'critical' ? 'alert' : 'status'}>
+      <div className="row between" style={{ alignItems: 'flex-start', gap: 12 }}>
+        <div>
+          <span className="pill" style={{ marginRight: 8 }}>{LEVEL[a.level]?.label || 'Info'}</span>
+          <b>{a.title}</b>
+          {a.body && <p style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{a.body}</p>}
+          {a.linkUrl && <p style={{ margin: '8px 0 0' }}>
+            {a.linkUrl.startsWith('/')
+              ? <Link className="btn small" href={a.linkUrl}>{a.linkLabel || 'Open'}</Link>
+              : <a className="btn small" href={a.linkUrl} target="_blank" rel="noreferrer">{a.linkLabel || 'Open'}</a>}
+          </p>}
+        </div>
+        {a.level !== 'critical' && (
+          <button type="button" aria-label="Dismiss announcement" className="btn secondary small"
+            onClick={() => dismiss(a)}>×</button>
+        )}
+      </div>
+    </div>
+  ))}</div>;
+}
+
+type Draft = { id: string; title: string; body: string; level: string; audience: string;
+  linkUrl: string; linkLabel: string; pinned: boolean; startsAt: string; expiresAt: string };
+const empty: Draft = { id: '', title: '', body: '', level: 'info', audience: 'all',
+  linkUrl: '', linkLabel: '', pinned: false, startsAt: '', expiresAt: '' };
+const toLocalInput = (iso: string) => {
+  if (!iso) return '';
+  const d = new Date(iso); if (isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+async function ownerPost(payload: any) {
+  const r = await fetch('/api/owner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || 'Failed');
+  return d;
+}
+
+/** Owner portal manager: create / edit / show-hide / delete / email all users,
+ *  with level, audience, CTA link, pin and schedule. */
+export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
+  const router = useRouter();
+  const confirmDialog = useConfirm();
+  const [v, setV] = useState<Draft>(empty);
+  const [msg, setMsg] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState<'all'|'live'|'scheduled'|'expired'|'hidden'>('all');
+  // Re-render once a minute so a banner crossing its start/expiry boundary
+  // flips status (live -> expired etc.) without a manual page reload.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(t); }, []);
+  const [query, setQuery] = useState('');
+  const set = (k: keyof Draft, val: any) => setV(s => ({ ...s, [k]: val }));
+  const run = async (fn: () => Promise<any>, ok: string) => {
+    setBusy(true); setMsg(''); setErr('');
+    try { const d = await fn(); const text = d?.sent !== undefined ? `Emailed to ${d.sent} users.` : ok;
+      setMsg(text); toast.success(text); router.refresh(); }
+    catch (e: any) { const text = e.message || 'Failed'; setErr(text); toast.error(text); }
+    finally { setBusy(false); }
+  };
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!v.title.trim()) { setErr('Title is required.'); return; }
+    if (v.startsAt && v.expiresAt && v.expiresAt <= v.startsAt) { setErr('Expiry must be after the start time.'); return; }
+    const link = v.linkUrl.trim();
+    if (link && !((link.startsWith('/') && !link.startsWith('//')) || link.startsWith('https://'))) {
+      setErr('Button link must be an internal /path or an https:// URL (other links are dropped for safety).'); return;
+    }
+    run(async () => {
+      await ownerPost({ action: v.id ? 'announcement.update' : 'announcement.create', id: v.id,
+        name: v.title.trim(), body: v.body, level: v.level, audience: v.audience,
+        linkUrl: v.linkUrl, linkLabel: v.linkLabel, pinned: v.pinned,
+        startsAt: v.startsAt, expiresAt: v.expiresAt });
+      setV(empty);
+    }, v.id ? 'Announcement updated.' : 'Announcement published.');
+  };
+  const edit = (a: AnnouncementView) => {
+    setV({ id: a.id, title: a.title, body: a.body, level: a.level,
+      audience: a.audience, linkUrl: a.linkUrl, linkLabel: a.linkLabel, pinned: a.pinned,
+      startsAt: toLocalInput(a.startsAt), expiresAt: toLocalInput(a.expiresAt) });
+    requestAnimationFrame(() => document.getElementById('ann-title')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    setTimeout(() => document.getElementById('ann-title')?.focus({ preventScroll: true }), 350);
+  };
+  // 'scheduled' (start still ahead) and 'expired' (expiry already passed)
+  // were previously lumped together as "scheduled/expired", so the owner
+  // could not tell a future notice from a dead one at a glance.
+  const statusOf = (a: AnnouncementView): 'live'|'scheduled'|'expired'|'hidden' => {
+    if (!a.active) return 'hidden';
+    if (a.startsAt && new Date(a.startsAt) > now) return 'scheduled';
+    if (a.expiresAt && new Date(a.expiresAt) <= now) return 'expired';
+    return 'live';
+  };
+  const rel = (iso: string) => {
+    const ms = new Date(iso).getTime() - now.getTime();
+    const abs = Math.abs(ms);
+    const [n, unit] = abs < 3_600_000 ? [Math.max(1, Math.round(abs / 60_000)), 'min']
+      : abs < 86_400_000 ? [Math.round(abs / 3_600_000), 'hr']
+      : [Math.round(abs / 86_400_000), 'day'];
+    const label = `${n} ${unit}${n === 1 || unit === 'min' ? '' : 's'}`;
+    return ms >= 0 ? `in ${label}` : `${label} ago`;
+  };
+  const statusHint = (a: AnnouncementView) => {
+    const s = statusOf(a);
+    if (s === 'scheduled' && a.startsAt) return ` · starts ${rel(a.startsAt)}`;
+    if (s === 'expired' && a.expiresAt) return ` · expired ${rel(a.expiresAt)}`;
+    if (s === 'live' && a.expiresAt) return ` · ends ${rel(a.expiresAt)}`;
+    return '';
+  };
+  const visibleItems = items.filter(a => (filter === 'all' || statusOf(a) === filter) &&
+    (!query.trim() || `${a.title} ${a.body}`.toLowerCase().includes(query.trim().toLowerCase())));
+  return <div><style>{ANN_CSS}</style>
+    <form className="card ann-card" style={{ marginTop: 18 }} onSubmit={submit}>
+      <h2 style={{ marginTop: 0 }}>{v.id ? 'Edit announcement' : 'New announcement'}</h2>
+      {msg && <div className="success">{msg}</div>}{err && <div className="error">{err}</div>}
+      <div className="form-grid">
+        <div><label>Title * <span className="muted">({v.title.length}/120)</span></label><input id="ann-title" className="input" maxLength={120} placeholder="New: Apps marketplace is live"
+          value={v.title} onChange={e => set('title', e.target.value)} /></div>
+        <div><label>Level</label><select className="input" value={v.level} onChange={e => set('level', e.target.value)}>
+          <option value="info">Info</option><option value="success">Success / new</option>
+          <option value="warning">Warning</option><option value="critical">Critical (cannot be dismissed)</option></select></div>
+        <div><label>Audience</label><select className="input" value={v.audience} onChange={e => set('audience', e.target.value)}>
+          <option value="all">All signed-in users</option><option value="sellers">Store owners / staff only</option>
+          <option value="owner">Owner only (preview)</option></select></div>
+        <div><label>Button link (optional, /path or https://…)</label><input className="input" placeholder="/dashboard"
+          value={v.linkUrl} onChange={e => set('linkUrl', e.target.value)} /></div>
+        <div><label>Button label</label><input className="input" maxLength={60} placeholder="Open"
+          value={v.linkLabel} onChange={e => set('linkLabel', e.target.value)} /></div>
+        <div><label>Show from (optional)</label><input className="input" type="datetime-local"
+          value={v.startsAt} onChange={e => set('startsAt', e.target.value)} /></div>
+        <div><label>Hide after (optional)</label><input className="input" type="datetime-local"
+          value={v.expiresAt} onChange={e => set('expiresAt', e.target.value)} /></div>
+        <div><label>Pin to top</label><input type="checkbox" checked={v.pinned}
+          onChange={e => set('pinned', e.target.checked)} style={{ width: 20, height: 20 }} /></div>
+      </div>
+      <div style={{ marginTop: 12 }}><label>Message <span className="muted">({v.body.length}/4500)</span></label><textarea className="input" rows={4} maxLength={4500}
+        value={v.body} onChange={e => set('body', e.target.value)} /></div>
+      {(v.title || v.body) && <div><p className="muted" style={{ margin: '14px 0 0', fontSize: 12 }}>Preview — exactly as sellers see it{v.pinned ? ' · 📌 pinned' : ''} · {v.audience}</p>
+        <div className="ann-rise" style={{ ...glass(v.level), marginTop: 6 }}>
+          <span className="pill" style={{ marginRight: 8 }}>{LEVEL[v.level]?.label || 'Info'}</span><b>{v.title || 'Title'}</b>
+          {v.body && <p style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{v.body}</p>}
+          {v.linkUrl.trim() && <p style={{ margin: '8px 0 0' }}><span className="btn small">{v.linkLabel || 'Open'}</span></p>}
+        </div></div>}
+      <div className="row" style={{ marginTop: 16 }}>
+        <button className="btn" disabled={busy}>{v.id ? 'Save changes' : 'Publish announcement'}</button>
+        {v.id && <button type="button" className="btn secondary" onClick={() => setV(empty)}>Cancel edit</button>}
+      </div>
+    </form>
+
+    <div className="row" style={{ marginTop: 18, gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      {(['all','live','scheduled','expired','hidden'] as const).map(f => (
+        <button key={f} type="button" onClick={() => setFilter(f)} aria-pressed={filter === f}
+          className="pill ann-chip" style={filter === f
+            ? { background: 'rgba(255,255,255,.92)', border: '1px solid rgba(37,99,235,.55)', color: '#1d4ed8', fontWeight: 700, boxShadow: '0 6px 18px rgba(37,99,235,.14)' }
+            : { background: 'rgba(255,255,255,.55)', border: '1px solid rgba(148,163,184,.35)' }}>
+          {f[0].toUpperCase() + f.slice(1)} ({f === 'all' ? items.length : items.filter(a => statusOf(a) === f).length})
+        </button>))}
+      <input className="input" style={{ maxWidth: 240, marginLeft: 'auto' }} placeholder="Search announcements…"
+        value={query} onChange={e => setQuery(e.target.value)} aria-label="Search announcements" />
+    </div>
+    <div style={{ marginTop: 14, display: 'grid', gap: 14 }}>
+      {visibleItems.length === 0 && <div className="card"><p className="muted">{items.length === 0 ? 'No announcements yet.' : 'Nothing matches this filter/search.'}</p></div>}
+      {visibleItems.map(a => <div className="card ann-card" key={a.id}>
+        <div className="row between"><b>{a.pinned ? '📌 ' : ''}{a.title}</b>
+          <span className="pill">{statusOf(a)}{statusHint(a)} · {a.level} · {a.audience}</span></div>
+        {a.body && <p className="muted" style={{ whiteSpace: 'pre-wrap' }}>{a.body}</p>}
+        <p className="muted">{new Date(a.createdAt).toLocaleString()}
+          {a.startsAt ? ` · from ${new Date(a.startsAt).toLocaleString()}` : ''}
+          {a.expiresAt ? ` · until ${new Date(a.expiresAt).toLocaleString()}` : ''}
+          {a.linkUrl ? ` · ${a.linkUrl}` : ''}</p>
+        <div className="row">
+          <button className="btn secondary small" disabled={busy} onClick={() => edit(a)}>Edit</button>
+          <button className="btn secondary small" disabled={busy}
+            onClick={() => run(() => ownerPost({ action: 'announcement.toggle', id: a.id }), 'Updated.')}>{a.active ? 'Hide' : 'Show'}</button>
+          <button className="btn secondary small" disabled={busy}
+            onClick={async () => { if (await confirmDialog({
+                title: 'Email this announcement to all active users?',
+                description: `“${a.title}” will be sent to every active user. This cannot be unsent.`,
+                confirmLabel: 'Email all users', cancelLabel: 'Not yet' }))
+              run(() => ownerPost({ action: 'announcement.email', id: a.id }), 'Emailed.'); }}>Email all users</button>
+          <button className="btn danger small" disabled={busy}
+            onClick={async () => { if (await confirmDialog({
+                title: 'Delete this announcement?', danger: true,
+                description: `“${a.title}” will be removed for everyone. This cannot be undone — Hide keeps it for later.`,
+                confirmLabel: 'Delete', cancelLabel: 'Keep it' }))
+              run(() => ownerPost({ action: 'announcement.delete', id: a.id }), 'Deleted.'); }}>Delete</button>
+        </div>
+      </div>)}
+    </div>
+  </div>;
+}

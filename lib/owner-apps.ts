@@ -1,0 +1,98 @@
+import {prisma} from './prisma';
+import {APP_CATALOG,APP_KEYS,installedApps,type AppDef} from './apps';
+import {parseJSON} from './utils';
+import {logActivity} from './auth';
+
+// Owner apps management (agent 018). Catalog definitions stay in lib/apps.ts
+// (keys gate real storefront features); owner overrides (enabled/name/desc/
+// category/featured) persist in PlatformSetting key "appCatalog" — no schema
+// change. Disabling an app strips it from every store so hasApp() gating
+// turns the feature off everywhere immediately, and the dashboard install
+// route refuses re-install while disabled.
+export type ManagedApp=AppDef&{enabled:boolean;featured:boolean;installs:number;adoption:number};
+type Override={enabled?:boolean;featured?:boolean;name?:string;desc?:string;category?:string};
+const SETTING_KEY='appCatalog';
+async function getOverrides():Promise<Record<string,Override>>{
+ try{const row=await prisma.platformSetting.findUnique({where:{key:SETTING_KEY}});
+  const v=parseJSON<any>(row?.value,{});return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}catch{return{}}
+}
+async function saveOverrides(o:Record<string,Override>){
+ await prisma.platformSetting.upsert({where:{key:SETTING_KEY},
+  create:{key:SETTING_KEY,value:JSON.stringify(o)},update:{value:JSON.stringify(o)}});
+}
+export async function isAppEnabled(key:string):Promise<boolean>{
+ if(!APP_KEYS.includes(key))return false;
+ const o=await getOverrides();return o[key]?.enabled!==false;
+}
+/** Catalog as store owners should see it: enabled only, owner-renamed,
+ *  owner-featured apps first (stable: catalog order kept within each group).
+ *  The featured flag used to be dropped here, so the owner's Feature toggle
+ *  changed nothing sellers could see. */
+export async function visibleCatalog():Promise<(AppDef&{featured:boolean})[]>{
+ const o=await getOverrides();
+ return APP_CATALOG.filter(a=>o[a.key]?.enabled!==false)
+  .map(a=>({...a,name:o[a.key]?.name||a.name,desc:o[a.key]?.desc||a.desc,category:o[a.key]?.category||a.category,
+   featured:!!o[a.key]?.featured}))
+  .sort((x,y)=>Number(y.featured)-Number(x.featured));
+}
+export async function ownerAppsOverview(){
+ const [overrides,stores]=await Promise.all([getOverrides(),
+  prisma.store.findMany({orderBy:{createdAt:'desc'},
+   select:{id:true,name:true,slug:true,plan:true,status:true,apps:true,owner:{select:{email:true}}}} as any)]);
+ const list=(stores as any[]).map(s=>({id:s.id,name:s.name,slug:s.slug,plan:s.plan||'free',status:s.status,
+  ownerEmail:s.owner?.email||'',apps:installedApps(s)}));
+ const catalog:ManagedApp[]=APP_CATALOG.map(a=>{
+  const o=overrides[a.key]||{};const installs=list.filter(s=>s.apps.includes(a.key)).length;
+  return {...a,name:o.name||a.name,desc:o.desc||a.desc,category:o.category||a.category,
+   enabled:o.enabled!==false,featured:!!o.featured,installs,
+   adoption:list.length?Math.round(installs/list.length*100):0};});
+ return {catalog,stores:list,totalStores:list.length,
+  totalInstalls:catalog.reduce((n,a)=>n+a.installs,0),
+  enabledApps:catalog.filter(a=>a.enabled).length};
+}
+export async function setAppEnabled(actor:string,key:string,enabled:boolean){
+ if(!APP_KEYS.includes(key))return{ok:false as const,error:'Unknown app.',status:400};
+ const o=await getOverrides();o[key]={...o[key],enabled};await saveOverrides(o);
+ let removedFrom=0;
+ if(!enabled){ // real effect: uninstall everywhere so features turn off now
+  const stores=await prisma.store.findMany({select:{id:true,apps:true}} as any);
+  for(const s of stores as any[]){const cur=installedApps(s);
+   if(cur.includes(key)){await prisma.store.update({where:{id:s.id},
+    data:{apps:JSON.stringify(cur.filter(k=>k!==key))} as any});removedFrom++;}}
+ }
+ await logActivity(actor,enabled?'app.enabled':'app.disabled',`${key}${removedFrom?` removed from ${removedFrom} store(s)`:''}`);
+ return{ok:true as const,key,enabled,removedFrom};
+}
+export async function updateAppMeta(actor:string,key:string,meta:{name?:string;desc?:string;category?:string;featured?:boolean}){
+ if(!APP_KEYS.includes(key))return{ok:false as const,error:'Unknown app.',status:400};
+ const o=await getOverrides();const cur={...o[key]};
+ if(meta.name!==undefined)cur.name=meta.name.trim().slice(0,60)||undefined;
+ if(meta.desc!==undefined)cur.desc=meta.desc.trim().slice(0,240)||undefined;
+ if(meta.category!==undefined)cur.category=meta.category.trim().slice(0,40)||undefined;
+ if(meta.featured!==undefined)cur.featured=meta.featured;
+ o[key]=cur;await saveOverrides(o);
+ await logActivity(actor,'app.updated',key);
+ return{ok:true as const,key};
+}
+export async function setStoreApp(actor:string,storeId:string,key:string,install:boolean){
+ if(!APP_KEYS.includes(key))return{ok:false as const,error:'Unknown app.',status:400};
+ if(install&&!(await isAppEnabled(key)))return{ok:false as const,error:'This app is disabled platform-wide by the owner.',status:403};
+ const store=await prisma.store.findUnique({where:{id:storeId},select:{id:true,name:true,slug:true,apps:true}} as any) as any;
+ if(!store)return{ok:false as const,error:'Store not found.',status:404};
+ const cur=new Set(installedApps(store));install?cur.add(key):cur.delete(key);
+ await prisma.store.update({where:{id:storeId},data:{apps:JSON.stringify([...cur])} as any});
+ await logActivity(actor,install?'app.installed':'app.uninstalled',`${key} ${install?'on':'off'} ${store.slug}`);
+ return{ok:true as const,storeId,slug:store.slug,apps:[...cur]};
+}
+export async function bulkSetStoreApp(actor:string,key:string,install:boolean,storeIds?:string[]){
+ if(!APP_KEYS.includes(key))return{ok:false as const,error:'Unknown app.',status:400};
+ if(install&&!(await isAppEnabled(key)))return{ok:false as const,error:'This app is disabled platform-wide by the owner.',status:403};
+ const where=storeIds?.length?{id:{in:storeIds.slice(0,500)}}:{};
+ const stores=await prisma.store.findMany({where,select:{id:true,apps:true}} as any) as any[];
+ let changed=0;
+ for(const s of stores){const cur=new Set(installedApps(s));const had=cur.has(key);
+  install?cur.add(key):cur.delete(key);
+  if(had!==install){await prisma.store.update({where:{id:s.id},data:{apps:JSON.stringify([...cur])} as any});changed++;}}
+ await logActivity(actor,'app.bulk',`${key} ${install?'installed on':'removed from'} ${changed} store(s)`);
+ return{ok:true as const,key,install,changed,total:stores.length};
+}

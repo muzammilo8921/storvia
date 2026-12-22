@@ -1,0 +1,75 @@
+/* Spacing rhythm — owner + seller panels (round 3, agent 55).
+   Scoped to .dash (both panels are light white frosted glass; storefront
+   themes, homepage and auth keep their own spacing — homepage section
+   rhythm was already fixed in r2-061, not repeated here).
+
+   Problem: .card already pads 24px (globals.css), but UA margins on the
+   first/last child stacked on top of that padding, so card tops/bottoms
+   were uneven: a first-child h3 added ~19px, a first label 14px, a last
+   paragraph 16px. 38 panel headings already carry an inline
+   style={{marginTop:0}} workaround for exactly this; the ones that missed
+   it (e.g. owner/stores/[id] "Owner & plan" / "Theme, apps & settings",
+   and every owner filter form's labels) sat visibly lower than sibling
+   cards. This layer makes the workaround the default so inline styles
+   become harmless no-ops instead of load-bearing. */
+
+/* First child flush with the card's own padding. */
+.dash .card > h2:first-child,
+.dash .card > h3:first-child,
+.dash .card > p:first-child{
+  margin-top:0;
+}
+
+/* Filter/search form cards (owner users/stores/subscribers/orders/
+   products/activity): labels are first in their column div (or direct
+   children in activity), so their 14px top margin doubled the card's
+   top padding (38px top vs 24px bottom) and pushed inputs down.
+   Deliberately NOT .form-grid labels — there the label margin is the
+   row gap (form-grid row-gap is 0), so it must stay. */
+.dash form.card > label,
+.dash form.card > div > label:first-child{
+  margin-top:0;
+}
+
+/* One heading-to-content step inside cards: UA h3 margin-bottom is
+   ~19px while tables/labels elsewhere use a 14px step. */
+.dash .card > h3:first-child{
+  margin-bottom:14px;
+}
+
+/* Last paragraph flush with the card's bottom padding (KPI/stat cards
+   ended 16px lower than they started). */
+.dash .card > p:last-child{
+  margin-bottom:0;
+}
+
+/* Stacked cards in the panel column get the same 18px step pages
+   already hand-write as inline marginTop:18 (23 places). Inline styles
+   still win where present, so nothing doubles; this only covers pairs
+   that would otherwise touch edge-to-edge. */
+.dash .main > .card + .card{
+  margin-top:18px;
+}
+
+@media(max-width:640px){
+  /* Match the tighter phone card padding (16px) / KPI gap (12px). */
+  .dash .main > .card + .card{
+    margin-top:14px;
+  }
+}
+
+/* Page-header rhythm (round 4, agent 55). Every panel page (42 h1s across
+   owner + seller) is <h1> + <p class="muted"> subtitle. globals sets
+   .main h1{margin:0 0 6px} intending a 6px title-to-subtitle step, but the
+   subtitle's UA margin (1em = 16px top) wins the margin collapse, so the
+   real gap was 16px — and below the subtitle the gap varied by whatever
+   followed (16px UA bottom collapsing into the next block's hand-written
+   marginTop:16/18/20, or 24px into .kpis). A few pages already hand-fix
+   this inline (analytics cohorts: h1 marginBottom:4 + p margin:0).
+   Normalise once: subtitle flush under the title (the h1's 6px stands)
+   and one 18px step to the content below — the same 18px stacked-card
+   step above. Where the next block carries its own marginTop:20 it still
+   collapses to 20, so nothing doubles; inline styles still win. */
+.dash .main h1 + p.muted{
+  margin:0 0 18px;
+}

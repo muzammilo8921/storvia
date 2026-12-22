@@ -1,0 +1,34 @@
+/* Cursor glow — soft lime halo for the light white frosted-glass UI.
+   Decorative overlay: never intercepts clicks, below nav/pill/toasts.
+   JS scales it down over interactive elements / while pressed, so the
+   gradient has a brighter core that reads when concentrated. */
+.glow{
+  position:fixed;left:0;top:0;width:560px;height:560px;border-radius:50%;
+  pointer-events:none;z-index:60;opacity:0;
+  transform-origin:center;
+  contain:layout paint size;
+  background:radial-gradient(circle,
+    rgba(190,242,100,.24) 0%,
+    rgba(190,242,100,.16) 22%,
+    rgba(217,249,157,.10) 42%,
+    rgba(253,230,138,.05) 58%,
+    transparent 72%);
+  transition:opacity .55s ease;
+  will-change:transform,opacity;
+}
+@media (pointer:coarse),(hover:none),(prefers-reduced-motion:reduce){
+  .glow{display:none}
+}
+/* Windows High Contrast / forced colours: decorative tint must not sit
+   over forced-colour text. */
+@media (forced-colors:active){
+  .glow{display:none}
+}
+/* Users who ask the OS for less transparency get a fainter halo (inline
+   opacity from JS still applies on top of these lower gradient alphas). */
+@media (prefers-reduced-transparency:reduce){
+  .glow{background:radial-gradient(circle,
+    rgba(190,242,100,.10) 0%,
+    rgba(190,242,100,.06) 30%,
+    transparent 65%)}
+}

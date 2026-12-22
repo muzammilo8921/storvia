@@ -1,0 +1,50 @@
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { prisma } from '@/lib/prisma';
+import { requireStore, logActivity } from '@/lib/auth';
+import { parseJSON } from '@/lib/utils';
+import { loyaltyEnabled, loyaltyConfig, adjustPoints, tierFor } from '@/lib/loyalty';
+
+/** Merchant loyalty admin: overview/liability, rule config, manual adjust. */
+export async function GET(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const ctx = await requireStore(slug);
+  if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
+  const cfg = loyaltyConfig(ctx.store as any);
+  const [agg, top, holders] = await Promise.all([
+    prisma.customer.aggregate({ where: { storeId: ctx.store.id }, _sum: { points: true } }),
+    prisma.customer.findMany({ where: { storeId: ctx.store.id, points: { gt: 0 } },
+      orderBy: { points: 'desc' }, take: 50, select: { id: true, name: true, email: true, points: true } }),
+    prisma.customer.count({ where: { storeId: ctx.store.id, points: { gt: 0 } } }),
+  ]);
+  const outstanding = agg._sum.points ?? 0;
+  return NextResponse.json({ ok: true, enabled: loyaltyEnabled(ctx.store as any), config: cfg,
+    outstandingPoints: outstanding, liability: outstanding * cfg.pointValue, holders,
+    top: top.map(c => ({ ...c, tier: tierFor(c.points) })) });
+}
+const Adjust = z.object({ customerId: z.string().min(1), delta: z.number().int().refine(n => n !== 0 && Math.abs(n) <= 1_000_000),
+  reason: z.string().max(200).optional().default('') });
+const Config = z.object({ earnPer: z.number().min(1).max(1_000_000), pointValue: z.number().min(0.01).max(10_000),
+  minRedeem: z.number().int().min(1).max(1_000_000), maxRedeemPercent: z.number().min(1).max(100) });
+export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const ctx = await requireStore(slug);
+  if (!ctx || !['owner', 'admin'].includes(ctx.role))
+    return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
+  const body = await req.json().catch(() => null);
+  if (body?.action === 'config') {
+    const p = Config.safeParse(body.config);
+    if (!p.success) return NextResponse.json({ error: 'Check loyalty settings.' }, { status: 400 });
+    const settings = { ...parseJSON<any>((ctx.store as any).settings, {}), loyalty: p.data };
+    await prisma.store.update({ where: { id: ctx.store.id }, data: { settings: JSON.stringify(settings) } });
+    await logActivity(ctx.user.email, 'loyalty.config', slug);
+    return NextResponse.json({ ok: true, config: loyaltyConfig({ settings: JSON.stringify(settings) }) });
+  }
+  const p = Adjust.safeParse(body);
+  if (!p.success) return NextResponse.json({ error: 'Check adjustment details.' }, { status: 400 });
+  try {
+    const r = await adjustPoints(ctx.store.id, p.data.customerId, p.data.delta);
+    await logActivity(ctx.user.email, 'loyalty.adjust', `${slug} ${p.data.customerId} ${r.applied} ${p.data.reason}`.trim());
+    return NextResponse.json({ ok: true, ...r });
+  } catch (e: any) { return NextResponse.json({ error: e.message || 'Adjustment failed.' }, { status: 400 }); }
+}

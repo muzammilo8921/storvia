@@ -1,0 +1,110 @@
+/* Themes editor polish (improve100 r1-028) — light white glass only.
+   Scoped to .sv-theme-editor so storefront themes (incl. dark presets in the
+   live preview) are never restyled; preview keeps the merchant's own colors. */
+
+/* Editor panel: frosted white glass over the light dashboard */
+.sv-theme-editor .sv-te-panel{
+  background:linear-gradient(160deg,rgba(255,255,255,.92),rgba(255,255,255,.72));
+  -webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);
+  border:1px solid rgba(255,255,255,.9);
+  box-shadow:0 18px 44px rgba(109,40,217,.10),inset 0 1px 0 #fff;
+  animation:sv-te-rise .55s cubic-bezier(.22,1,.36,1) backwards;
+}
+@keyframes sv-te-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+
+/* Preset cards: lift + shine on hover, clear selected ring */
+.sv-theme-editor .sv-te-preset{
+  position:relative;overflow:hidden;
+  transition:transform .28s cubic-bezier(.22,1,.36,1),box-shadow .28s,border-color .28s;
+}
+.sv-theme-editor .sv-te-preset::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(115deg,transparent 35%,rgba(255,255,255,.55) 50%,transparent 65%);
+  transform:translateX(-120%);transition:transform .7s ease;
+}
+.sv-theme-editor .sv-te-preset:hover{transform:translateY(-4px);box-shadow:0 14px 30px rgba(17,24,39,.14)}
+.sv-theme-editor .sv-te-preset:hover::after{transform:translateX(120%)}
+.sv-theme-editor .sv-te-preset:focus-visible{outline:3px solid rgba(109,40,217,.45);outline-offset:2px}
+.sv-theme-editor .sv-te-preset.is-active{box-shadow:0 0 0 3px rgba(109,40,217,.25),0 12px 26px rgba(109,40,217,.18)}
+.sv-theme-editor .sv-te-preset img{transition:transform .45s cubic-bezier(.22,1,.36,1)}
+.sv-theme-editor .sv-te-preset:hover img{transform:scale(1.05)}
+
+/* Inputs: soft violet focus ring, smooth */
+.sv-theme-editor .sv-te-panel .input{transition:border-color .2s,box-shadow .2s,background .2s}
+.sv-theme-editor .sv-te-panel .input:focus{
+  border-color:#a78bfa;box-shadow:0 0 0 4px rgba(167,139,250,.22);outline:none;background:#fff;
+}
+.sv-theme-editor .sv-te-panel input[type="color"]{transition:transform .2s}
+.sv-theme-editor .sv-te-panel input[type="color"]:hover{transform:scale(1.08)}
+
+/* Live preview: sticks while scrolling the long editor, colors cross-fade
+   instead of snapping when a preset/palette/color changes */
+.sv-theme-editor .sv-te-preview{
+  position:sticky;top:20px;
+  box-shadow:0 24px 54px rgba(17,24,39,.14);
+  transition:background-color .4s ease,color .4s ease,max-width .45s cubic-bezier(.22,1,.36,1);
+  animation:sv-te-rise .55s .1s cubic-bezier(.22,1,.36,1) backwards;
+}
+.sv-theme-editor .sv-te-preview *{transition:background-color .35s ease,color .35s ease,border-radius .35s ease}
+
+/* Preview width toggle (r4-028): light glass chrome above the merchant's
+   own preview colors, so Desktop/Mobile is never confused with store design.
+   Mobile caps the preview at 390px — how most shoppers see the store. */
+.sv-theme-editor .sv-te-previewbar{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:10px 14px;font-size:13px;font-weight:700;color:#374151;
+  background:linear-gradient(160deg,rgba(255,255,255,.94),rgba(255,255,255,.78));
+  border-bottom:1px solid rgba(17,24,39,.08);
+}
+.sv-theme-editor .sv-te-previewtoggle{
+  display:inline-flex;gap:2px;padding:3px;border-radius:999px;
+  background:rgba(17,24,39,.06);border:1px solid rgba(255,255,255,.9);
+}
+.sv-theme-editor .sv-te-previewtoggle button{
+  border:0;background:transparent;color:#4b5563;cursor:pointer;
+  font:inherit;font-size:12px;font-weight:700;padding:5px 13px;border-radius:999px;
+  transition:background .25s ease,color .25s ease,transform .2s ease;
+}
+.sv-theme-editor .sv-te-previewtoggle button:hover{transform:translateY(-1px);color:#111827}
+.sv-theme-editor .sv-te-previewtoggle button:focus-visible{outline:3px solid rgba(109,40,217,.45);outline-offset:2px}
+.sv-theme-editor .sv-te-previewtoggle button.is-active{
+  color:#1a2e05;background:linear-gradient(135deg,#bef264,#84cc16);
+  box-shadow:0 4px 12px rgba(132,204,22,.35),inset 0 1px 0 rgba(255,255,255,.6);
+}
+
+/* Sticky glass save bar: always reachable at the bottom of the panel */
+.sv-theme-editor .sv-te-savebar{
+  position:sticky;bottom:14px;z-index:5;margin-top:20px;padding:10px;
+  background:rgba(255,255,255,.78);
+  -webkit-backdrop-filter:blur(14px) saturate(1.5);backdrop-filter:blur(14px) saturate(1.5);
+  border:1px solid rgba(255,255,255,.95);border-radius:16px;
+  box-shadow:0 14px 34px rgba(109,40,217,.16),inset 0 1px 0 #fff;
+}
+.sv-theme-editor .sv-te-savebar .btn{transition:transform .2s,box-shadow .2s,opacity .2s}
+.sv-theme-editor .sv-te-savebar .btn:not(:disabled):hover{transform:translateY(-1px);box-shadow:0 10px 22px rgba(109,40,217,.28)}
+.sv-theme-editor .sv-te-savebar .btn:disabled{cursor:default}
+.sv-theme-editor .sv-te-dirty-dot{
+  display:inline-block;width:8px;height:8px;border-radius:50%;background:#f59e0b;
+  animation:sv-te-pulse 1.4s ease-in-out infinite;
+}
+@keyframes sv-te-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.8)}}
+
+/* Color palettes: hover lift, clear ring on the palette matching current colors */
+.sv-theme-editor .sv-te-palette{transition:transform .2s cubic-bezier(.22,1,.36,1),box-shadow .2s,border-color .2s}
+.sv-theme-editor .sv-te-palette:hover{transform:translateY(-2px);box-shadow:0 8px 18px rgba(17,24,39,.12)}
+.sv-theme-editor .sv-te-palette:focus-visible{outline:3px solid rgba(109,40,217,.45);outline-offset:2px}
+.sv-theme-editor .sv-te-palette.is-active{border-color:#6d28d9;box-shadow:0 0 0 3px rgba(109,40,217,.25),0 8px 18px rgba(109,40,217,.16)}
+
+@media (max-width:900px){
+  .sv-theme-editor .sv-te-preview{position:static}
+}
+@media (prefers-reduced-motion:reduce){
+  .sv-theme-editor .sv-te-panel,.sv-theme-editor .sv-te-preview,
+  .sv-theme-editor .sv-te-dirty-dot{animation:none}
+  .sv-theme-editor .sv-te-preset,.sv-theme-editor .sv-te-preset::after,
+  .sv-theme-editor .sv-te-preview,.sv-theme-editor .sv-te-preview *,
+  .sv-theme-editor .sv-te-previewtoggle button{transition:none}
+  .sv-theme-editor .sv-te-previewtoggle button:hover{transform:none}
+  .sv-theme-editor .sv-te-preset:hover,.sv-theme-editor .sv-te-palette:hover{transform:none}
+  .sv-theme-editor .sv-te-palette{transition:none}
+}

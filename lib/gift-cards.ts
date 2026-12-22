@@ -1,0 +1,80 @@
+// Gift card helpers (agent 75). Single source of truth for gift-card status
+// and redemption maths so the storefront balance-check endpoint, the
+// dashboard, and checkout agree exactly. Checkout still re-validates and
+// decrements balance inside its transaction (conditional updateMany), so a
+// preview here never spends anything.
+import { randomInt } from 'node:crypto';
+import { expiryInstant } from './discounts';
+
+export type GiftCardLike = {
+  code: string; balance: number; initial: number;
+  active: boolean; expiresAt: Date | string | null;
+};
+
+export const normalizeGiftCode = (c: unknown) =>
+  String(c ?? '').trim().toUpperCase().replace(/\s+/g, '');
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+export type GiftCardStatus = 'active' | 'inactive' | 'expired' | 'empty';
+
+export function giftCardStatus(card: GiftCardLike, now = new Date()): GiftCardStatus {
+  if (!card.active) return 'inactive';
+  // Date-only expiry (dashboard picker, UTC midnight) means valid through
+  // that day — same rule as discounts (expiryInstant), not dead at 00:01.
+  if (card.expiresAt && expiryInstant(card.expiresAt) < now) return 'expired';
+  if (!(card.balance > 0)) return 'empty';
+  return 'active';
+}
+
+export type GiftCardEval =
+  | { ok: true; status: 'active'; balance: number; applied: number; remainingBalance: number; message: string }
+  | { ok: false; status: GiftCardStatus | 'not_found'; balance: 0; applied: 0; remainingBalance: 0; message: string };
+
+/**
+ * Validate a card WITHOUT spending it. `total` (optional) is the amount due;
+ * `applied` is what checkout would take from the card, capped at both the
+ * balance and the total, mirroring checkout's giftUsed calculation.
+ */
+export function evaluateGiftCard(
+  card: GiftCardLike | null | undefined,
+  total?: number,
+  now = new Date(),
+): GiftCardEval {
+  const fail = (status: GiftCardEval['status'], message: string): GiftCardEval =>
+    ({ ok: false, status, balance: 0, applied: 0, remainingBalance: 0, message });
+  if (!card) return fail('not_found', 'Gift card is not valid.');
+  const status = giftCardStatus(card, now);
+  if (status === 'inactive') return fail(status, 'This gift card is no longer active.');
+  if (status === 'expired') return fail(status, 'This gift card has expired.');
+  if (status === 'empty') return fail(status, 'This gift card has no balance left.');
+  const balance = round2(card.balance);
+  const due = total == null ? balance : Math.max(0, total);
+  const applied = round2(Math.min(balance, due));
+  return {
+    ok: true, status, balance, applied,
+    remainingBalance: round2(balance - applied),
+    message: applied > 0 ? `Gift card applied: ${applied}.` : 'Gift card is valid.',
+  };
+}
+
+/** Unambiguous alphabet (no 0/O/1/I) grouped as GIFT-XXXX-XXXX-XXXX. */
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export function generateGiftCode(): string {
+  const group = () => Array.from({ length: 4 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
+  return `GIFT-${group()}-${group()}-${group()}`;
+}
+
+/** Dashboard aggregates: outstanding liability is active, unexpired balance. */
+export function giftCardSummary(cards: GiftCardLike[], now = new Date()) {
+  let outstanding = 0, issued = 0, redeemed = 0, active = 0;
+  for (const c of cards) {
+    issued += Math.max(0, c.initial || 0);
+    redeemed += Math.max(0, (c.initial || 0) - Math.max(0, c.balance || 0));
+    if (giftCardStatus(c, now) === 'active') { active++; outstanding += Math.max(0, c.balance); }
+  }
+  return {
+    total: cards.length, active,
+    outstanding: round2(outstanding), issued: round2(issued), redeemed: round2(redeemed),
+  };
+}

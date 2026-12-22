@@ -1,0 +1,47 @@
+/* Storvia checkout — light white glass (r1-037). Scoped under .sv-checkout so
+   nothing else on the storefront or panels changes. Import from the checkout
+   page only; see improve100/r1-037.md for the exact wiring patch. */
+.sv-checkout{max-width:1080px;margin:0 auto;padding:28px 20px 56px;color:#111827;
+  background:radial-gradient(900px 420px at 15% -5%,rgba(190,242,100,.20),transparent 60%),
+             radial-gradient(800px 400px at 90% 0%,rgba(196,181,253,.22),transparent 60%),
+             linear-gradient(180deg,#ffffff,#f7f8f3)}
+.sv-checkout>h1{font-size:clamp(28px,4vw,38px);letter-spacing:-.03em;margin:0 0 20px;
+  animation:sv-co-rise .55s cubic-bezier(.22,1,.36,1) both}
+.sv-checkout .grid{gap:22px}
+.sv-checkout .card{background:rgba(255,255,255,.72);backdrop-filter:blur(18px) saturate(1.4);
+  -webkit-backdrop-filter:blur(18px) saturate(1.4);border:1px solid rgba(255,255,255,.85);
+  border-radius:22px;box-shadow:0 18px 44px rgba(17,24,39,.08),inset 0 1px 0 #fff;
+  animation:sv-co-rise .6s cubic-bezier(.22,1,.36,1) both}
+.sv-checkout .grid>.card:last-child{animation-delay:.09s;position:sticky;top:88px}
+.sv-checkout .input{background:rgba(255,255,255,.88);border-color:#e7e9df;border-radius:14px;
+  transition:border-color .18s ease,box-shadow .18s ease,background .18s ease}
+.sv-checkout .input:hover{border-color:#cbd5b5}
+.sv-checkout .input:focus{outline:none;border-color:#84cc16;background:#fff;
+  box-shadow:0 0 0 4px rgba(132,204,22,.18)}
+.sv-checkout label.row{padding:12px 14px;margin:8px 0;border:1px solid #e7e9df;border-radius:14px;
+  background:rgba(255,255,255,.65);transition:border-color .18s ease,background .18s ease,transform .18s ease}
+.sv-checkout label.row:hover{border-color:#a3c96b;background:#fff;transform:translateY(-1px)}
+.sv-checkout label.row:has(input:checked){border-color:#65a30d;background:rgba(247,254,231,.9);
+  box-shadow:0 8px 22px rgba(101,163,13,.14)}
+.sv-checkout label.row input{accent-color:#65a30d;width:18px;height:18px;flex:none}
+.sv-checkout .btn{border-radius:999px;padding:15px 22px;margin-top:20px;
+  background:linear-gradient(135deg,#111827,#1f2937);
+  transition:transform .18s ease,box-shadow .18s ease,opacity .18s ease}
+.sv-checkout .btn:hover:not(:disabled){background:linear-gradient(135deg,#1f2937,#111827);
+  transform:translateY(-2px);box-shadow:0 14px 30px rgba(17,24,39,.22)}
+.sv-checkout .btn:active:not(:disabled){transform:translateY(0) scale(.99)}
+.sv-checkout .btn:disabled{opacity:.5;cursor:not-allowed}
+.sv-checkout .error,.sv-checkout .success{border-radius:14px;animation:sv-co-rise .35s ease both}
+.sv-checkout .row.between{padding:7px 0}
+@keyframes sv-co-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@media(max-width:760px){
+  .sv-checkout{padding:20px 14px 110px}
+  .sv-checkout .grid>.card:last-child{position:static}
+  /* Keep Place order reachable without scrolling past the summary. */
+  .sv-checkout form.card .btn{position:sticky;bottom:14px;z-index:30;
+    box-shadow:0 16px 34px rgba(17,24,39,.28)}
+}
+@media(prefers-reduced-motion:reduce){
+  .sv-checkout *,.sv-checkout *::before,.sv-checkout *::after{
+    animation:none!important;transition:none!important}
+}

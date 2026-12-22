@@ -1,0 +1,151 @@
+import { prisma } from './prisma';
+import { sendMail } from './mailer';
+import { escapeHtml, parseJSON } from './utils';
+
+/**
+ * Email templates (Agent 83). Per-store editable transactional templates,
+ * persisted as JSON under Store.settings.emailTemplates — no schema migration,
+ * so parallel feature work cannot break the build. Defaults ship in code;
+ * a store's saved subject/body/enabled/CTA overrides merge over them.
+ * Bodies are plain text with {{variables}}; rendering escapes everything,
+ * so template text and variable values can never inject HTML.
+ */
+export type EmailTemplateKey =
+  | 'order_confirmation' | 'order_shipped' | 'order_delivered' | 'order_cancelled'
+  | 'welcome' | 'newsletter_welcome' | 'staff_invite' | 'back_in_stock';
+
+export interface EmailTemplate {
+  key: EmailTemplateKey; label: string; description: string;
+  subject: string; body: string; enabled: boolean;
+  ctaLabel: string; ctaUrl: string; variables: string[];
+}
+export interface EmailTemplateSettings {
+  accent: string; fromName: string;
+  templates: Partial<Record<EmailTemplateKey, Partial<EmailTemplate>>>;
+}
+
+const V = {
+  order: ['customer_name', 'order_number', 'order_total', 'payment_method', 'store_name', 'store_url'],
+};
+export const DEFAULT_TEMPLATES: EmailTemplate[] = [
+  { key: 'order_confirmation', label: 'Order confirmation', description: 'Sent automatically when a customer places an order at checkout.',
+    subject: 'Order {{order_number}} confirmed - {{store_name}}',
+    body: 'Thank you {{customer_name}}!\n\nYour order {{order_number}} at {{store_name}} is confirmed. Total: {{order_total}} ({{payment_method}}).\n\n{{payment_instructions}}\n\nWe will email you again when your order ships.',
+    enabled: true, ctaLabel: 'Visit store', ctaUrl: '{{store_url}}', variables: [...V.order, 'payment_instructions'] },
+  { key: 'order_shipped', label: 'Order shipped', description: 'Send when an order leaves for delivery.',
+    subject: 'Your order {{order_number}} is on its way - {{store_name}}',
+    body: 'Hi {{customer_name}},\n\nGood news - order {{order_number}} from {{store_name}} has shipped and is on its way to you.\n\n{{tracking_info}}',
+    enabled: true, ctaLabel: 'Visit store', ctaUrl: '{{store_url}}', variables: [...V.order, 'tracking_info'] },
+  { key: 'order_delivered', label: 'Order delivered', description: 'Send when an order is marked delivered.',
+    subject: 'Order {{order_number}} delivered - {{store_name}}',
+    body: 'Hi {{customer_name}},\n\nOrder {{order_number}} from {{store_name}} has been delivered. We hope you love it!\n\nThank you for shopping with us.',
+    enabled: true, ctaLabel: 'Shop again', ctaUrl: '{{store_url}}', variables: V.order },
+  { key: 'order_cancelled', label: 'Order cancelled', description: 'Send when an order is cancelled.',
+    subject: 'Order {{order_number}} cancelled - {{store_name}}',
+    body: 'Hi {{customer_name}},\n\nYour order {{order_number}} at {{store_name}} has been cancelled. If this was a mistake, please contact us and we will help.',
+    enabled: true, ctaLabel: 'Visit store', ctaUrl: '{{store_url}}', variables: V.order },
+  { key: 'welcome', label: 'Customer welcome', description: 'Welcome a new customer account.',
+    subject: 'Welcome to {{store_name}}',
+    body: 'Hi {{customer_name}},\n\nWelcome to {{store_name}}! Thanks for joining us - browse our latest products and offers anytime.',
+    enabled: true, ctaLabel: 'Start shopping', ctaUrl: '{{store_url}}', variables: ['customer_name', 'store_name', 'store_url'] },
+  { key: 'newsletter_welcome', label: 'Newsletter welcome', description: 'Sent when someone subscribes to the store newsletter.',
+    subject: 'You are subscribed - {{store_name}}',
+    body: 'Hi {{customer_name}},\n\nThanks for subscribing to {{store_name}}. You will be first to hear about new products and offers.',
+    enabled: true, ctaLabel: 'Visit store', ctaUrl: '{{store_url}}', variables: ['customer_name', 'store_name', 'store_url'] },
+  { key: 'staff_invite', label: 'Staff invite', description: 'Invite a team member to help run the store.',
+    subject: 'You were invited to {{store_name}} on Storvia',
+    body: 'Hi,\n\nYou were invited to help run {{store_name}} as {{role}}. Sign up or log in with this email, then open the dashboard.',
+    enabled: true, ctaLabel: 'Open Storvia', ctaUrl: '{{store_url}}', variables: ['role', 'store_name', 'store_url'] },
+  { key: 'back_in_stock', label: 'Back in stock', description: 'Notify a customer when a product returns.',
+    subject: '{{product_title}} is back in stock at {{store_name}}',
+    body: 'Hi {{customer_name}},\n\n{{product_title}} is back in stock at {{store_name}}. Grab yours before it sells out again!',
+    enabled: true, ctaLabel: 'Shop now', ctaUrl: '{{store_url}}', variables: ['customer_name', 'product_title', 'store_name', 'store_url'] },
+];
+export const TEMPLATE_KEYS = DEFAULT_TEMPLATES.map(t => t.key);
+
+export function parseTemplateSettings(settingsJson: string | null | undefined): Required<Omit<EmailTemplateSettings, 'templates'>> & { templates: EmailTemplate[] } {
+  const settings = parseJSON<any>(settingsJson, {});
+  const saved: EmailTemplateSettings = settings?.emailTemplates || { accent: '', fromName: '', templates: {} };
+  const accent = /^#[0-9a-f]{6}$/i.test(saved.accent || '') ? saved.accent : '#4d7c0f';
+  const templates = DEFAULT_TEMPLATES.map(d => {
+    const o = saved.templates?.[d.key] || {};
+    return { ...d,
+      subject: typeof o.subject === 'string' && o.subject.trim() ? o.subject.slice(0, 200) : d.subject,
+      body: typeof o.body === 'string' && o.body.trim() ? o.body.slice(0, 8000) : d.body,
+      enabled: typeof o.enabled === 'boolean' ? o.enabled : d.enabled,
+      ctaLabel: typeof o.ctaLabel === 'string' ? o.ctaLabel.slice(0, 60) : d.ctaLabel,
+      ctaUrl: typeof o.ctaUrl === 'string' ? o.ctaUrl.slice(0, 500) : d.ctaUrl,
+    };
+  });
+  return { accent, fromName: String(saved.fromName || '').slice(0, 80), templates };
+}
+
+export function sampleVars(store: { name: string; slug: string }): Record<string, string> {
+  const base = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/$/, '');
+  return { customer_name: 'Ayesha Khan', order_number: 'ST-1001', order_total: 'Rs 4,500',
+    payment_method: 'Cash on Delivery', payment_instructions: '', tracking_info: 'Courier: TCS · Tracking: 1234567890',
+    product_title: 'Classic Cotton Kurta', role: 'admin', store_name: store.name, store_url: `${base}/s/${store.slug}` };
+}
+
+const fill = (s: string, vars: Record<string, string>, escape: boolean) =>
+  s.replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (_, k) => { const v = vars[String(k).toLowerCase()] ?? ''; return escape ? escapeHtml(v) : v; });
+
+export function renderTemplate(t: EmailTemplate, vars: Record<string, string>, opts: { accent?: string; fromName?: string; storeName?: string } = {}) {
+  const accent = /^#[0-9a-f]{6}$/i.test(opts.accent || '') ? opts.accent! : '#4d7c0f';
+  const subject = fill(t.subject, vars, false).replace(/[\r\n]+/g, ' ').trim();
+  const textBody = fill(t.body, vars, false).replace(/\n{3,}/g, '\n\n').trim();
+  const paras = fill(escapeHtml(t.body), vars, true).split(/\n{2,}/)
+    .map(p => p.trim()).filter(Boolean)
+    .map(p => `<p style="margin:0 0 14px;line-height:1.6">${p.replace(/\n/g, '<br>')}</p>`).join('');
+  const ctaUrlRaw = fill(t.ctaUrl || '', vars, false).trim();
+  const ctaUrl = /^(https?:\/\/|\/)/i.test(ctaUrlRaw) ? ctaUrlRaw : '';
+  // Fill the label once and reuse it: the plain-text part previously printed the
+  // raw label, so a label like "Track {{order_number}}" shipped with the token
+  // (and an empty label shipped as ": <url>").
+  const ctaLabel = fill(t.ctaLabel || '', vars, false).trim();
+  const cta = ctaLabel && ctaUrl
+    ? `<p style="margin:22px 0 6px"><a href="${escapeHtml(ctaUrl)}" style="display:inline-block;background:${accent};color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:600">${escapeHtml(ctaLabel)}</a></p>` : '';
+  const brand = escapeHtml(opts.fromName || opts.storeName || vars.store_name || 'Storvia');
+  const html = `<div style="font-family:Inter,system-ui,sans-serif;background:#f4f7ec;padding:28px 12px"><div style="max-width:560px;margin:0 auto;background:rgba(255,255,255,.92);border-radius:16px;overflow:hidden;border:1px solid rgba(163,230,53,.45);box-shadow:0 10px 30px rgba(77,124,15,.10)"><div style="background:${accent};color:#fff;padding:20px 26px;font-size:20px;font-weight:700">${brand}</div><div style="padding:26px;color:#111827;font-size:15px">${paras}${cta}</div><div style="padding:14px 26px;border-top:1px solid #eef0f4;color:#9ca3af;font-size:12px">Sent by ${brand} via Storvia</div></div></div>`;
+  // A subject made only of unknown/empty variables fills to '' — never send a
+  // blank subject line; fall back to the store/brand name.
+  return { subject: subject || (opts.fromName || opts.storeName || vars.store_name || 'Storvia'), html,
+    text: textBody + (ctaUrl ? `\n\n${ctaLabel ? `${ctaLabel}: ` : ''}${ctaUrl}` : '') };
+}
+
+/** Save overrides, preserving every other key already in Store.settings. */
+export async function saveTemplateSettings(storeId: string, input: EmailTemplateSettings) {
+  const store = await prisma.store.findUnique({ where: { id: storeId }, select: { settings: true } });
+  if (!store) throw new Error('Store not found');
+  const settings = parseJSON<any>(store.settings, {});
+  const clean: EmailTemplateSettings = {
+    accent: /^#[0-9a-f]{6}$/i.test(input.accent || '') ? input.accent : '#4d7c0f',
+    fromName: String(input.fromName || '').slice(0, 80), templates: {},
+  };
+  for (const d of DEFAULT_TEMPLATES) {
+    const o = input.templates?.[d.key]; if (!o) continue;
+    clean.templates[d.key] = {
+      subject: String(o.subject ?? d.subject).slice(0, 200), body: String(o.body ?? d.body).slice(0, 8000),
+      enabled: o.enabled !== false, ctaLabel: String(o.ctaLabel ?? '').slice(0, 60), ctaUrl: String(o.ctaUrl ?? '').slice(0, 500),
+    };
+  }
+  settings.emailTemplates = clean;
+  await prisma.store.update({ where: { id: storeId }, data: { settings: JSON.stringify(settings) } });
+  return clean;
+}
+
+/** Render + send one template for a store. Disabled template = skipped, never silently sent. */
+export async function sendStoreTemplate(
+  store: { id: string; name: string; slug: string; settings: string },
+  key: EmailTemplateKey, to: string, vars: Record<string, string>,
+) {
+  const cfg = parseTemplateSettings(store.settings);
+  const t = cfg.templates.find(x => x.key === key);
+  if (!t) return { ok: false as const, skipped: true, error: 'Unknown template' };
+  if (!t.enabled) return { ok: false as const, skipped: true, error: 'Template disabled' };
+  const base = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/$/, '');
+  const rendered = renderTemplate(t, { store_name: store.name, store_url: `${base}/s/${store.slug}`, ...vars },
+    { accent: cfg.accent, fromName: cfg.fromName, storeName: store.name });
+  const r: any = await sendMail(to, rendered.subject, rendered.html, rendered.text);
+  return { ok: true as const, skipped: false, dev: !!r?.dev, subject: rendered.subject };
+}

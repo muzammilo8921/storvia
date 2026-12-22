@@ -1,0 +1,52 @@
+// Agent 64 — WhatsApp Chat app settings (dedicated route; does not touch
+// the shared [resource] route). Owner/admin only. Merges whatsapp* keys
+// (including the number itself) into Store.settings JSON, preserving
+// every other key.
+import {NextResponse} from 'next/server';import {z} from 'zod';
+import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
+import {parseJSON} from '@/lib/utils';import {hasApp} from '@/lib/apps';
+import {normalizeWhatsAppNumber,validateWhatsApp,whatsappConfig} from '@/lib/whatsapp';
+export const dynamic='force-dynamic';
+export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+ const {slug}=await params;const ctx=await requireStore(slug);
+ if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
+ return NextResponse.json({ok:true,installed:hasApp(ctx.store as any,'whatsapp'),
+  config:whatsappConfig(parseJSON<any>(ctx.store.settings,{}))});
+}
+const Body=z.object({
+ number:z.string().max(30).optional().default(''),
+ label:z.string().max(40).optional().default(''),
+ greeting:z.string().max(300).optional().default(''),
+ message:z.string().max(500).optional().default(''),
+ agentName:z.string().max(60).optional().default(''),
+ position:z.enum(['right','left']).optional().default('right'),
+ showLabel:z.boolean().optional().default(true),
+ delaySeconds:z.number().int().min(0).max(30).optional().default(0),
+ hideOnCheckout:z.boolean().optional().default(true),
+});
+export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+ const {slug}=await params;const ctx=await requireStore(slug);
+ if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
+ if(!['owner','admin'].includes(ctx.role))
+  return NextResponse.json({error:'Owner/admin only.'},{status:403});
+ if(!hasApp(ctx.store as any,'whatsapp'))
+  return NextResponse.json({error:'Install the WhatsApp Chat app first.'},{status:400});
+ const parsed=Body.safeParse(await req.json().catch(()=>null));
+ if(!parsed.success)return NextResponse.json({error:'Invalid WhatsApp settings.'},{status:400});
+ const d=parsed.data;
+ const stored=parseJSON<any>(ctx.store.settings,{});
+ const base=(stored&&typeof stored==='object')?stored:{};
+ // Empty number field = keep existing whatsapp/phone fallback, don't wipe it.
+ const number=d.number.trim()?normalizeWhatsAppNumber(d.number):'';
+ const settings={...base,
+  ...(number?{whatsapp:number}:{}),
+  whatsappLabel:d.label.trim(),whatsappGreeting:d.greeting.trim(),
+  whatsappMessage:d.message.trim(),whatsappAgentName:d.agentName.trim(),
+  whatsappPosition:d.position,whatsappShowLabel:d.showLabel,
+  whatsappDelaySeconds:d.delaySeconds,whatsappHideOnCheckout:d.hideOnCheckout};
+ const invalid=validateWhatsApp(whatsappConfig(settings),d.number);
+ if(invalid)return NextResponse.json({error:invalid},{status:400});
+ await prisma.store.update({where:{id:ctx.store.id},
+  data:{settings:JSON.stringify(settings)}});
+ return NextResponse.json({ok:true,config:whatsappConfig(settings)});
+}

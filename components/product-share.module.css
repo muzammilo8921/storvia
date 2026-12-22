@@ -1,0 +1,39 @@
+/* Product-page share pills — light white frosted glass, lime texture on
+   hover/focus like the platform buttons. No dark surfaces. */
+.row{display:inline-flex;flex-wrap:wrap;gap:10px}
+.pill{
+  position:relative;overflow:hidden;isolation:isolate;
+  display:inline-flex;align-items:center;gap:8px;min-height:42px;
+  padding:9px 16px;border-radius:999px;cursor:pointer;
+  font:inherit;font-size:14px;font-weight:650;color:#1c2b12;
+  background:linear-gradient(145deg,rgba(255,255,255,.82),rgba(255,255,255,.52));
+  border:1px solid rgba(255,255,255,.75);
+  box-shadow:0 8px 24px rgba(80,110,40,.12),inset 0 1px 0 rgba(255,255,255,.9);
+  backdrop-filter:blur(14px) saturate(1.5);-webkit-backdrop-filter:blur(14px) saturate(1.5);
+  transition:transform .25s ease,box-shadow .25s ease,color .25s ease;
+  animation:shareIn .55s ease backwards;
+}
+.pill:nth-child(2){animation-delay:.08s}
+.pill svg{width:18px;height:18px;flex:none;color:#4d7c0f;transition:color .25s ease,transform .25s ease}
+/* Lime texture wash that sweeps in on hover/focus. */
+.pill::before{
+  content:"";position:absolute;inset:0;z-index:-1;opacity:0;
+  background:
+    radial-gradient(120% 160% at 15% 0%,rgba(255,255,255,.55),transparent 55%),
+    linear-gradient(145deg,#d9f99d,#a3e635 55%,#84cc16);
+  transition:opacity .25s ease;
+}
+.pill:hover,.pill:focus-visible{
+  transform:translateY(-2px);color:#1a2e05;
+  box-shadow:0 14px 30px rgba(101,163,13,.28),inset 0 1px 0 rgba(255,255,255,.9);
+}
+.pill:hover::before,.pill:focus-visible::before{opacity:1}
+.pill:hover svg,.pill:focus-visible svg{color:#365314;transform:scale(1.08)}
+.pill:active{transform:translateY(0) scale(.98)}
+.pill:focus-visible{outline:2px solid #65a30d;outline-offset:2px}
+@keyframes shareIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@media (prefers-reduced-motion:reduce){
+  .pill{animation:none;transition:none}
+  .pill:hover,.pill:focus-visible,.pill:active{transform:none}
+  .pill:hover svg{transform:none}
+}

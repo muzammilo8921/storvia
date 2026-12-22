@@ -1,0 +1,246 @@
+/* ===== Storvia auth — WHITE light look (login / signup / forgot / reset / verify-OTP) =====
+   Integrated from login-white/01–30.md (Dec 22, 2026): white warm blurred background,
+   white frosted-glass card, dark text, lime-green pill switch + gold CTA, lime accents —
+   same family as homepage/panels (app/home.css tokens). Scoped entirely under
+   .auth-glass, imported only by app/login, app/signup, app/forgot-password
+   (reset + verify/OTP are steps inside those pages). CSS-only: no markup, handler,
+   id or logic changes — components/forms.tsx and forgot-password/page.tsx untouched.
+   Google/Apple: light-button styles below are ready, but no buttons are rendered
+   until an OAuth route exists (login-white/09.md: do not ship dead buttons). */
+
+.auth-glass{
+  --gold:#c9a227; --gold-hi:#f0d98c; --gold-mid:#d4af37; --gold-deep:#a8842a; --gold-ink:#2b2006;
+  --lime:#65a30d; --lime-deep:#4d7c0f; --lime-bright:#a3e635; --lime-pale:#ecfccb;
+  --ink:#1c2417; --ink-soft:#3f4a34; --muted:#5b6650;
+  --line:rgba(28,36,23,.13); --warm-shadow:rgba(120,100,40,.16);
+  --ease:cubic-bezier(.22,1,.36,1);
+  position:relative; isolation:isolate; overflow:hidden;
+  min-height:100vh; min-height:100dvh; display:grid; place-items:center; padding:32px 20px;
+  color:var(--ink); color-scheme:light;
+  background:
+    radial-gradient(820px 520px at 12% -10%, rgba(163,230,53,.20), transparent 65%),
+    radial-gradient(760px 560px at 92% 108%, rgba(201,162,39,.20), transparent 65%),
+    radial-gradient(560px 420px at 88% 6%,   rgba(253,224,171,.38), transparent 70%),
+    radial-gradient(520px 400px at 4% 92%,   rgba(217,249,157,.34), transparent 70%),
+    linear-gradient(180deg,#fffdf6 0%,#fffaf0 38%,#fffdf8 72%,#fff9ec 100%);
+  box-shadow:inset 0 0 240px rgba(201,162,39,.10);
+}
+.auth-glass ::selection{background:var(--lime-pale);color:var(--ink)}
+/* forgot-password: wrapper itself is .auth-wrap — background above already applies */
+.auth-glass.auth-wrap{padding:32px 20px}
+/* login/signup: inner .auth-wrap goes transparent so the white blur shows through */
+.auth-glass .auth-wrap{min-height:auto;padding:0;background:transparent;width:100%;display:grid;place-items:center}
+.auth-glass > *{position:relative;z-index:1}
+
+/* soft blurred orbs drifting slowly behind the card (lime + gold, pastel only) */
+.auth-glass::before,.auth-glass::after{
+  content:"";position:absolute;z-index:-1;border-radius:50%;pointer-events:none;
+  will-change:transform;filter:blur(70px) saturate(1.15)}
+.auth-glass::before{width:520px;height:520px;left:-140px;top:-180px;
+  background:radial-gradient(circle at 35% 35%,rgba(190,242,100,.55),rgba(163,230,53,.22) 55%,transparent 72%);
+  animation:auth-orb-a 26s ease-in-out infinite alternate}
+.auth-glass::after{width:560px;height:560px;right:-170px;bottom:-220px;
+  background:radial-gradient(circle at 60% 40%,rgba(240,217,140,.60),rgba(201,162,39,.24) 55%,transparent 72%);
+  animation:auth-orb-b 32s ease-in-out infinite alternate}
+@keyframes auth-orb-a{from{transform:translate(0,0) scale(1)}to{transform:translate(70px,46px) scale(1.08)}}
+@keyframes auth-orb-b{from{transform:translate(0,0) scale(1.05)}to{transform:translate(-64px,-52px) scale(1)}}
+
+/* ---- white frosted-glass card ---- */
+.auth-glass .auth-card{
+  position:relative;width:100%;max-width:440px;padding:38px 36px 30px;border-radius:28px;
+  background:linear-gradient(165deg,rgba(255,255,255,.86),rgba(255,255,255,.66) 48%,rgba(255,251,235,.74));
+  border:1px solid rgba(255,255,255,.95);
+  -webkit-backdrop-filter:blur(22px) saturate(1.5);backdrop-filter:blur(22px) saturate(1.5);
+  box-shadow:0 30px 80px var(--warm-shadow),0 12px 34px rgba(101,163,13,.10),
+             0 0 0 1px rgba(201,162,39,.14),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(201,162,39,.12);
+  animation:auth-card-in .6s var(--ease) both}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .auth-glass .auth-card{background:rgba(255,255,255,.94)}}
+.auth-glass .auth-card::before{content:"";position:absolute;inset:0 0 auto;height:2px;border-radius:28px 28px 0 0;
+  background:linear-gradient(90deg,transparent,var(--lime-bright),var(--gold-mid),transparent);pointer-events:none}
+@keyframes auth-card-in{from{opacity:0;transform:translateY(18px) scale(.985)}to{opacity:1;transform:none}}
+/* gentle one-by-one rise inside the card (replays when a step/form swaps in) */
+.auth-glass .auth-card > *{animation:auth-rise .55s var(--ease) both}
+.auth-glass .auth-card > *:nth-child(2){animation-delay:.06s}
+.auth-glass .auth-card > *:nth-child(3){animation-delay:.12s}
+.auth-glass .auth-card > *:nth-child(4){animation-delay:.18s}
+.auth-glass .auth-card > *:nth-child(5){animation-delay:.24s}
+.auth-glass .auth-card > *:nth-child(n+6){animation-delay:.30s}
+@keyframes auth-rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+/* ---- logo / headings / footer text: dark on white ---- */
+.auth-glass .logo{color:var(--ink)!important}
+.auth-glass .logo img{border-radius:50%;border:2px solid rgba(163,230,53,.85);padding:2px;background:#fff;
+  box-shadow:0 6px 18px rgba(101,163,13,.22),0 0 0 3px rgba(240,217,140,.35)}
+.auth-glass .logo:hover{text-decoration:none}
+.auth-glass .auth-card h1{margin:20px 0 6px;font-size:32px;line-height:1.12;letter-spacing:-.7px;color:var(--ink)}
+.auth-glass .muted{color:var(--muted);line-height:1.55}
+.auth-glass .field-hint{color:var(--muted);font-size:13px;margin-top:6px}
+/* links: lime-deep (readable on white), gold on hover; !important beats inline purple in forms */
+.auth-glass a{color:var(--lime-deep)!important;font-weight:700;text-decoration:none;
+  transition:color .2s ease}
+.auth-glass a:hover{color:var(--gold-deep)!important;text-decoration:underline;text-underline-offset:3px}
+.auth-glass .logo{font-weight:800}
+
+/* ---- labels & fields ---- */
+.auth-glass label{display:block;margin:18px 0 7px;color:var(--ink-soft);
+  font-size:12px;font-weight:700;letter-spacing:.09em;text-transform:uppercase}
+.auth-glass .input,.auth-glass select.input,.auth-glass textarea.input{
+  width:100%;min-height:52px;padding:13px 16px;border-radius:16px;
+  background:rgba(255,255,255,.88);border:1px solid var(--line);color:var(--ink);
+  font-size:16px;caret-color:var(--lime);
+  box-shadow:inset 0 1px 3px rgba(120,100,40,.07),0 1px 0 rgba(255,255,255,.9);
+  transition:border-color .2s ease,box-shadow .25s ease,background .2s ease}
+.auth-glass .input:hover{border-color:rgba(201,162,39,.55)}
+.auth-glass .input::placeholder{color:#9aa38e}
+.auth-glass .input:focus{outline:none;border-color:var(--lime);background:#fff;
+  box-shadow:0 0 0 4px rgba(163,230,53,.38),0 8px 24px rgba(101,163,13,.14)}
+.auth-glass .input:-webkit-autofill{-webkit-text-fill-color:var(--ink);
+  -webkit-box-shadow:0 0 0 60px #fffdf4 inset;box-shadow:0 0 0 60px #fffdf4 inset;transition:background-color 9999s}
+.auth-glass input[type="checkbox"]{accent-color:var(--lime);width:18px;height:18px}
+/* OTP / verification / reset code: centred, spaced, dark with lime caret */
+.auth-glass .otp-input{text-align:center;font-size:28px;font-weight:800;letter-spacing:.42em;
+  text-indent:.42em;color:var(--ink);padding:14px 10px}
+.auth-glass .otp-input::placeholder{color:#c3cbb4}
+
+/* ---- lime-green texture CTA (pill) + white secondary ---- */
+.auth-glass .btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:52px;
+  padding:13px 24px;border-radius:999px;border:1px solid rgba(101,163,13,.55);
+  background:radial-gradient(120% 160% at 18% -30%,rgba(255,255,255,.75),transparent 55%),
+             linear-gradient(135deg,#d8f79a 0%,#b8e62e 38%,#8fd10f 68%,#6db300 100%);
+  color:#1c2b05;font-size:15.5px;font-weight:800;letter-spacing:.01em;cursor:pointer;
+  box-shadow:0 14px 32px rgba(132,204,22,.36),0 3px 8px rgba(101,163,13,.25),
+             inset 0 1px 0 rgba(255,255,255,.8),inset 0 -2px 4px rgba(77,124,15,.30);
+  transition:transform .22s var(--ease),box-shadow .25s ease,filter .2s ease;
+  -webkit-tap-highlight-color:transparent}
+.auth-glass .btn:hover{filter:brightness(1.05);transform:translateY(-2px);
+  box-shadow:0 20px 42px rgba(132,204,22,.44),0 5px 12px rgba(101,163,13,.28),
+             inset 0 1px 0 rgba(255,255,255,.85),inset 0 -2px 4px rgba(77,124,15,.30)}
+.auth-glass .btn:active{transform:translateY(0) scale(.99)}
+.auth-glass .btn:disabled{opacity:.55;filter:saturate(.55);transform:none;cursor:not-allowed}
+.auth-glass .btn.secondary{
+  background:linear-gradient(155deg,rgba(255,255,255,.92),rgba(255,255,255,.66));
+  color:var(--ink);border:1px solid rgba(101,163,13,.38);
+  box-shadow:inset 0 1px 0 #fff,0 8px 22px rgba(120,100,40,.10);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.auth-glass .btn.secondary:hover{border-color:var(--lime);color:var(--lime-deep);
+  background:linear-gradient(155deg,#fff,rgba(247,254,231,.85));filter:none}
+
+/* ---- lime-green pill switch: Password / Email code (login only, no markup change) ---- */
+.auth-glass .auth-card .row:has(>button[aria-pressed]){
+  position:relative;display:flex;flex-wrap:nowrap;gap:0;padding:4px;border-radius:999px;
+  background:linear-gradient(180deg,rgba(250,246,235,.92),rgba(243,237,220,.78));
+  border:1px solid rgba(132,204,22,.30);
+  -webkit-backdrop-filter:blur(10px) saturate(1.15);backdrop-filter:blur(10px) saturate(1.15);
+  box-shadow:inset 0 2px 6px rgba(120,96,32,.14),inset 0 -1px 0 rgba(255,255,255,.9)}
+.auth-glass .auth-card .row:has(>button[aria-pressed])::before{
+  content:"";position:absolute;top:4px;bottom:4px;left:4px;width:calc((100% - 8px)/2);
+  border-radius:999px;pointer-events:none;
+  background:radial-gradient(120% 160% at 18% -30%,rgba(255,255,255,.75),transparent 55%),
+             linear-gradient(135deg,#d8f79a 0%,#b8e62e 38%,#8fd10f 68%,#6db300 100%);
+  border:1px solid rgba(101,163,13,.55);
+  box-shadow:0 8px 20px rgba(132,204,22,.38),inset 0 1px 0 rgba(255,255,255,.75),
+             inset 0 -2px 4px rgba(77,124,15,.35);
+  transition:transform .38s var(--ease)}
+.auth-glass .auth-card .row:has(>button[aria-pressed="true"]:last-child)::before{transform:translateX(100%)}
+.auth-glass .auth-card .row:has(>button[aria-pressed])>button{
+  position:relative;z-index:1;flex:1 1 0;min-width:0;min-height:44px;padding:10px 12px;
+  border-radius:999px;background:transparent;border:0;box-shadow:none;transform:none;filter:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;color:#6f6450;
+  font-size:14px;font-weight:700;white-space:nowrap;transition:color .25s ease}
+.auth-glass .auth-card .row:has(>button[aria-pressed])>button:hover{transform:none;filter:none;color:var(--gold-ink)}
+.auth-glass .auth-card .row:has(>button[aria-pressed])>button[aria-pressed="true"]{color:var(--gold-ink)}
+
+/* ---- Google / Apple light buttons (styles ready; render only with a real OAuth route) ---- */
+.auth-glass .auth-divider{display:flex;align-items:center;gap:14px;margin:24px 0 16px;
+  color:var(--muted);font-size:11.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
+.auth-glass .auth-divider::before,.auth-glass .auth-divider::after{content:"";flex:1;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(163,230,53,.65),rgba(201,162,39,.55),transparent)}
+.auth-glass .auth-social{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.auth-glass .auth-social-btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;
+  min-height:50px;padding:12px 16px;border-radius:999px;color:var(--ink)!important;font-weight:700;
+  background:linear-gradient(155deg,rgba(255,255,255,.94),rgba(255,255,255,.68));
+  border:1px solid rgba(28,36,23,.12);
+  box-shadow:inset 0 1px 0 #fff,0 10px 28px rgba(120,100,40,.12);
+  transition:transform .22s var(--ease),box-shadow .25s ease,border-color .2s ease}
+.auth-glass .auth-social-btn:hover{text-decoration:none;transform:translateY(-2px);
+  border-color:rgba(163,230,53,.8);box-shadow:inset 0 1px 0 #fff,0 16px 34px rgba(101,163,13,.18)}
+.auth-glass .auth-social-btn svg{width:20px;height:20px;flex:none}
+
+/* ---- error / success: light tints, dark readable text ---- */
+.auth-glass .error{background:rgba(254,242,242,.92);color:#b91c1c;
+  border:1px solid rgba(248,113,113,.55);border-radius:16px;padding:12px 14px;margin:14px 0;font-size:14px}
+.auth-glass .success{background:rgba(247,254,231,.92);color:#3f6212;
+  border:1px solid rgba(163,230,53,.65);border-radius:16px;padding:12px 14px;margin:14px 0;font-size:14px}
+
+/* ---- focus: lime ring visible on white and on gold ---- */
+.auth-glass :focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+.auth-glass .input:focus-visible{outline:3px solid var(--lime);outline-offset:1px}
+
+/* ---- tablet ---- */
+@media(min-width:521px) and (max-width:1024px){
+  .auth-glass{padding:40px 28px}
+  .auth-glass .auth-card{max-width:460px;padding:42px 40px 34px}
+}
+/* ---- mobile ---- */
+@media(max-width:520px){
+  .auth-glass,.auth-glass.auth-wrap{padding:20px 14px}
+  .auth-glass::before{width:340px;height:340px;left:-120px;top:-130px;filter:blur(52px) saturate(1.15)}
+  .auth-glass::after{width:360px;height:360px;right:-130px;bottom:-150px;filter:blur(52px) saturate(1.15)}
+  .auth-glass .auth-card{padding:30px 22px 24px;border-radius:24px}
+  .auth-glass .auth-card h1{font-size:27px}
+  .auth-glass .auth-social{grid-template-columns:1fr}
+  .auth-glass .auth-social-label-long{display:inline}
+}
+@media(max-width:380px){
+  .auth-glass .otp-input{font-size:23px;letter-spacing:.3em;text-indent:.3em}
+  .auth-glass .auth-card{padding:26px 18px 20px}
+}
+/* ---- motion / contrast safety ---- */
+@media(prefers-reduced-motion:reduce){
+  .auth-glass::before,.auth-glass::after,.auth-glass .auth-card,.auth-glass .auth-card>*{animation:none}
+  .auth-glass .btn,.auth-glass .auth-social-btn,
+  .auth-glass .auth-card .row:has(>button[aria-pressed])::before{transition:none}
+  .auth-glass .btn:hover,.auth-glass .auth-social-btn:hover{transform:none}
+}
+@media(forced-colors:active){
+  .auth-glass .auth-card,.auth-glass .btn,.auth-glass .input{border:1px solid ButtonText}
+  .auth-glass::before,.auth-glass::after{display:none}
+}
+
+/* ---- r1-006 live states: error/success entrance, invalid ring, busy shimmer, card sheen ---- */
+.auth-glass .error,.auth-glass .success{animation:auth-msg-in .38s var(--ease) both}
+@keyframes auth-msg-in{from{opacity:0;transform:translateY(-6px) scale(.99)}to{opacity:1;transform:none}}
+.auth-glass .input:user-invalid{border-color:rgba(220,38,38,.65);background:rgba(254,242,242,.85)}
+.auth-glass .input:user-invalid:focus{border-color:#dc2626;box-shadow:0 0 0 4px rgba(248,113,113,.35),0 8px 24px rgba(220,38,38,.12)}
+.auth-glass .input:user-valid{border-color:rgba(101,163,13,.55)}
+.auth-glass .btn:disabled{position:relative;overflow:hidden}
+.auth-glass .btn:disabled::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(105deg,transparent 30%,rgba(255,255,255,.55) 50%,transparent 70%);
+  animation:auth-btn-shimmer 1.15s linear infinite}
+@keyframes auth-btn-shimmer{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+@media(hover:hover) and (pointer:fine){
+  .auth-glass .auth-card{transition:box-shadow .45s var(--ease)}
+  .auth-glass .auth-card:hover{box-shadow:0 38px 96px var(--warm-shadow),0 16px 40px rgba(101,163,13,.13),
+    0 0 0 1px rgba(201,162,39,.22),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(201,162,39,.12)}
+}
+@media(hover:none){.auth-glass .btn:hover,.auth-glass .auth-social-btn:hover{transform:none}}
+@media(prefers-reduced-motion:reduce){
+  .auth-glass .error,.auth-glass .success,.auth-glass .btn:disabled::after{animation:none}
+  .auth-glass .auth-card{transition:none}}
+
+/* ---- r2-006 lime CTA sheen parity: login/forgot get signup's light sweep ---- */
+/* Primary lime buttons only: secondary (white) and the Password/Email-code
+   pill switch are excluded, and :not(:disabled) keeps the r1-006 busy
+   shimmer (::after above) fully in charge while a submit is in flight. */
+.auth-glass .btn{position:relative;overflow:hidden}
+.auth-glass .btn:not(.secondary):not(:disabled)::after{
+  content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.65) 50%,transparent 65%);
+  transform:translateX(-130%);transition:transform .65s var(--ease)}
+.auth-glass .btn:not(.secondary):not(:disabled):hover::after,
+.auth-glass .btn:not(.secondary):not(:disabled):focus-visible::after{transform:translateX(130%)}
+.auth-glass .auth-card .row:has(>button[aria-pressed])>button::after{content:none}
+@media(prefers-reduced-motion:reduce){
+  .auth-glass .btn:not(.secondary):not(:disabled)::after{display:none}}

@@ -1,0 +1,43 @@
+/* Seller dashboard overview — light white glass polish (improve100 r1-022).
+   Scoped to .seller-overview so owner panel / storefront / login are untouched. */
+.seller-overview>h1{letter-spacing:-.02em}
+.seller-overview .kpis .kpi{position:relative;overflow:hidden;transition:transform .28s cubic-bezier(.22,1,.36,1),box-shadow .28s ease,border-color .28s ease;animation:so-rise .6s cubic-bezier(.22,1,.36,1) backwards}
+.seller-overview .kpis .kpi:nth-child(2){animation-delay:.06s}
+.seller-overview .kpis .kpi:nth-child(3){animation-delay:.12s}
+.seller-overview .kpis .kpi:nth-child(4){animation-delay:.18s}
+.seller-overview .kpis .kpi:nth-child(5){animation-delay:.24s}
+.seller-overview .kpis .kpi::before{content:"";position:absolute;inset:0 0 auto;height:3px;background:linear-gradient(90deg,#bef264,#84cc16,#fde68a);opacity:.85}
+.seller-overview .kpis .kpi::after{content:"";position:absolute;top:0;bottom:0;width:55%;left:-70%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.75),transparent);transform:skewX(-18deg);transition:left .65s ease;pointer-events:none}
+.seller-overview .kpis .kpi:hover{transform:translateY(-4px);border-color:rgba(132,204,22,.55);box-shadow:0 24px 48px rgba(101,163,13,.18),inset 0 1px 0 rgba(255,255,255,.95)}
+.seller-overview .kpis .kpi:hover::after{left:120%}
+.seller-overview .kpi b{font-variant-numeric:tabular-nums}
+.seller-overview .grid>.card,.seller-overview>.card{animation:so-rise .65s cubic-bezier(.22,1,.36,1) .18s backwards}
+.seller-overview>.card{animation-delay:.28s}
+@keyframes so-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+/* 7-day bars grow from baseline, staggered; hover brightens + bolds label */
+.seller-overview .bar{transform-origin:bottom;transition:filter .2s ease,transform .2s ease;animation:so-grow .8s cubic-bezier(.22,1,.36,1) backwards}
+.seller-overview .bar-wrap:nth-child(2) .bar{animation-delay:.08s}
+.seller-overview .bar-wrap:nth-child(3) .bar{animation-delay:.16s}
+.seller-overview .bar-wrap:nth-child(4) .bar{animation-delay:.24s}
+.seller-overview .bar-wrap:nth-child(5) .bar{animation-delay:.32s}
+.seller-overview .bar-wrap:nth-child(6) .bar{animation-delay:.40s}
+.seller-overview .bar-wrap:nth-child(7) .bar{animation-delay:.48s}
+@keyframes so-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+.seller-overview .bar-wrap{transition:color .18s ease;font-variant-numeric:tabular-nums}
+.seller-overview .bar-wrap:hover{color:#365314;font-weight:650}
+.seller-overview .bar-wrap:hover .bar{filter:brightness(1.12) saturate(1.25);transform:scaleY(1.03)}
+/* Tables: gentle row hover, status pills readable at a glance (light tints) */
+.seller-overview tbody tr{transition:background .18s ease}
+.seller-overview tbody tr:hover{background:rgba(236,252,203,.55)}
+.seller-overview .pill{text-transform:capitalize;white-space:nowrap}
+.seller-overview .pill[data-status="pending"]{background:#fef9c3;color:#854d0e;border-color:#fde047}
+.seller-overview .pill[data-status="cancelled"]{background:#fee2e2;color:#991b1b;border-color:#fca5a5}
+.seller-overview .pill[data-status="shipped"],.seller-overview .pill[data-status="fulfilled"]{background:#dbeafe;color:#1e40af;border-color:#93c5fd}
+.seller-overview a:focus-visible{outline:2px solid #84cc16;outline-offset:3px;border-radius:6px}
+@media(max-width:640px){.seller-overview .kpis{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}.seller-overview .kpi b{font-size:24px}}
+@media(prefers-reduced-motion:reduce){.seller-overview .kpi,.seller-overview .grid>.card,.seller-overview>.card,.seller-overview .bar{animation:none!important}.seller-overview .kpi::after{display:none}.seller-overview .kpi:hover,.seller-overview .bar-wrap:hover .bar{transform:none}}
+/* r4-022: pending-orders action banner + lime links (was off-brand purple) */
+.seller-overview .so-link{color:#4d7c0f}
+.seller-overview .so-link:hover{color:#365314;text-decoration:underline}
+.seller-overview .so-pending{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin:14px 0 18px;padding:12px 16px;border:1px solid rgba(132,204,22,.45);border-radius:16px;background:linear-gradient(120deg,rgba(254,249,195,.75),rgba(236,252,203,.65));backdrop-filter:blur(10px);box-shadow:0 10px 28px rgba(101,163,13,.12),inset 0 1px 0 rgba(255,255,255,.9);color:#365314;animation:so-rise .55s cubic-bezier(.22,1,.36,1) backwards}
+@media(prefers-reduced-motion:reduce){.seller-overview .so-pending{animation:none!important}}

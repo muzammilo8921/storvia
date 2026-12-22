@@ -1,0 +1,153 @@
+'use client';
+import {useEffect, useRef, useState} from 'react';
+import {useRouter} from 'next/navigation';
+import type {PlatformSettings} from '@/lib/owner-settings';
+import {useConfirm} from './modal-drawer';
+import {toast} from './toast';
+import styles from './owner-settings-form.module.css';
+
+function Toggle({value, onChange, onLabel, offLabel, ariaLabel, disabled}: {
+  value: string; onChange: (v: string) => void; onLabel: string; offLabel: string; ariaLabel: string; disabled?: boolean;
+}) {
+  return (
+    <div className={styles.toggle} role="radiogroup" aria-label={ariaLabel}>
+      {[['on', onLabel], ['off', offLabel]].map(([v, text]) => (
+        <button key={v} type="button" role="radio" aria-checked={value === v} disabled={disabled}
+          onClick={() => onChange(v)}
+          className={`${styles.toggleBtn} ${value === v ? styles.toggleOn : ''}`}>{text}</button>
+      ))}
+    </div>
+  );
+}
+
+const Count = ({value, max}: {value: string; max: number}) =>
+  <span className={styles.count} aria-hidden="true">{value.length}/{max}</span>;
+
+export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
+  const router = useRouter();
+  const confirm = useConfirm();
+  const [v, setV] = useState<PlatformSettings>(initial);
+  const [saved, setSaved] = useState<PlatformSettings>(initial);
+  const [msg, setMsg] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const dirty = JSON.stringify(v) !== JSON.stringify(saved);
+  // Warn before leaving with unsaved changes (tab close / reload / external nav).
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+  // beforeunload never fires for in-app (Next.js) navigation, so clicking a
+  // sidebar link used to discard edits silently. Intercept same-origin link
+  // clicks in the capture phase (before Next's handler) and ask first.
+  const leaving = useRef(false);
+  useEffect(() => {
+    if (!dirty) return;
+    const onClick = async (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!a || a.target === '_blank' || a.hasAttribute('download')) return;
+      let url: URL;
+      try { url = new URL(a.href); } catch { return; }
+      if (url.origin !== window.location.origin) return; // external: beforeunload covers it
+      if (url.pathname === window.location.pathname && url.search === window.location.search) return; // hash-only
+      e.preventDefault(); e.stopPropagation();
+      if (leaving.current) return; // dialog already open
+      leaving.current = true;
+      try {
+        if (await confirm({title: 'Leave without saving?', danger: true,
+          description: 'You have unsaved platform settings. Leaving this page will discard them.',
+          confirmLabel: 'Discard and leave', cancelLabel: 'Stay and keep editing'})) {
+          router.push(url.pathname + url.search + url.hash);
+        }
+      } finally { leaving.current = false; }
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [dirty, confirm, router]);
+  const set = (k: keyof PlatformSettings) => (val: string) => { setMsg(''); setErr(''); setV(prev => ({...prev, [k]: val})); };
+
+  return (
+    <form className={styles.form} aria-busy={busy} onSubmit={async e => {
+      e.preventDefault(); if (busy) return; setMsg(''); setErr('');
+      // Glass confirm dialogs (ModalProvider) instead of native window.confirm.
+      if (v.maintenance === 'on' && saved.maintenance !== 'on' &&
+          !await confirm({title: 'Turn maintenance mode ON?', danger: true,
+            description: 'Visitors will see the maintenance message instead of the site until you turn it off.',
+            confirmLabel: 'Turn maintenance on', cancelLabel: 'Keep site live'})) return;
+      if (v.signupOpen === 'off' && saved.signupOpen !== 'off' &&
+          !await confirm({title: 'Close new signups?', danger: true,
+            description: 'New users will not be able to create an account until you reopen signups. Existing users can still log in.',
+            confirmLabel: 'Close signups', cancelLabel: 'Keep signups open'})) return;
+      setBusy(true);
+      try {
+        const r = await fetch('/api/owner/settings', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({settings: v}),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { const m = d.error || 'Failed to save settings.'; setErr(m); toast.error(m); return; }
+        setV(d.settings); setSaved(d.settings); setMsg('Settings saved to database.');
+        toast.success('Platform settings saved'); router.refresh();
+      } catch { const m = 'Network error — settings were not saved.'; setErr(m); toast.error(m); }
+      finally { setBusy(false); }
+    }}>
+      {msg && <div className="success" role="status">{msg}</div>}
+      {err && <div className="error" role="alert">{err}</div>}
+
+      <label className={styles.label} htmlFor="os-site">Site name <Count value={v.siteName} max={60} /></label>
+      <input id="os-site" className={styles.input} value={v.siteName} maxLength={60}
+        onChange={e => set('siteName')(e.target.value)} required disabled={busy} />
+
+      <label className={styles.label} htmlFor="os-support">Support email</label>
+      <input id="os-support" className={styles.input} type="email" value={v.supportEmail}
+        placeholder="support@example.com" autoComplete="email"
+        onChange={e => set('supportEmail')(e.target.value)} disabled={busy} />
+
+      <span className={styles.label} id="os-maint-label">Maintenance mode</span>
+      <Toggle value={v.maintenance} onChange={set('maintenance')} ariaLabel="Maintenance mode"
+        onLabel="On — site paused" offLabel="Off — site live" disabled={busy} />
+      <div className={`${styles.expand} ${v.maintenance === 'on' ? styles.expandOpen : ''}`}
+        aria-hidden={v.maintenance !== 'on'}>
+        <div className={styles.expandInner}>
+          <label className={styles.label} htmlFor="os-maint-msg">
+            Maintenance message shown to visitors <Count value={v.maintenanceMessage} max={300} /></label>
+          <textarea id="os-maint-msg" className={styles.input} rows={2} maxLength={300}
+            tabIndex={v.maintenance === 'on' ? 0 : -1} value={v.maintenanceMessage}
+            onChange={e => set('maintenanceMessage')(e.target.value)} disabled={busy} />
+        </div>
+      </div>
+
+      <span className={styles.label}>New signups</span>
+      <Toggle value={v.signupOpen} onChange={set('signupOpen')} ariaLabel="New signups"
+        onLabel="Open" offLabel="Closed" disabled={busy} />
+
+      <label className={styles.label} htmlFor="os-announce">
+        Platform announcement bar (blank = hidden) <Count value={v.announcementBar} max={300} /></label>
+      <input id="os-announce" className={styles.input} value={v.announcementBar} maxLength={300}
+        placeholder="e.g. New themes are live!" onChange={e => set('announcementBar')(e.target.value)} disabled={busy} />
+
+      <div className={styles.preview} aria-live="polite">
+        <div className={styles.previewTitle}>Live preview — what visitors see</div>
+        {v.announcementBar.trim()
+          ? <div className={styles.announceBar}>{v.announcementBar}</div>
+          : <div className={styles.previewEmpty}>No announcement bar (hidden).</div>}
+        {v.maintenance === 'on' && (
+          <div className={styles.maintenanceNote}>
+            ⚠ {v.maintenanceMessage.trim() || 'Maintenance mode is on (no message set).'}
+          </div>)}
+      </div>
+
+      <div className={styles.bar}>
+        <button className={styles.save} disabled={busy || !dirty}>
+          {busy ? 'Saving…' : 'Save settings'}
+        </button>
+        {dirty && !busy && <>
+          <button type="button" className={styles.discard}
+            onClick={() => { setV(saved); setMsg(''); setErr(''); }}>Discard changes</button>
+          <span className={styles.dirty}><span className={styles.dot} />Unsaved changes</span>
+        </>}
+      </div>
+    </form>
+  );
+}

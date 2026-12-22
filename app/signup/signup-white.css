@@ -1,0 +1,128 @@
+/* Signup-only polish (improve100 r1-007) — layered on ../auth-glass.css.
+   Scoped to .signup-white so login/forgot/panels are untouched. White light
+   glass only: live focus glow, valid-field feedback, lime CTA shine sweep. */
+
+/* card gently lifts + glows while any field is focused (live, smooth) */
+.signup-white .auth-card{transition:transform .45s var(--ease),box-shadow .45s ease}
+.signup-white .auth-card:focus-within{
+  transform:translateY(-3px);
+  box-shadow:0 38px 90px var(--warm-shadow),0 16px 40px rgba(101,163,13,.16),
+             0 0 0 1px rgba(163,230,53,.35),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(201,162,39,.12)}
+@media(hover:hover){
+  .signup-white .auth-card:hover{transform:translateY(-2px)}
+  .signup-white .auth-card:focus-within:hover{transform:translateY(-3px)}
+}
+
+/* label of the focused field warms to gold-deep; others stay soft */
+.signup-white label{transition:color .25s ease,letter-spacing .25s ease}
+.signup-white label:has(+ .input:focus){color:var(--gold-deep);letter-spacing:.12em}
+
+/* filled-and-valid fields get a calm lime edge + soft tick glow (no layout shift).
+   :not([aria-invalid]) matters: zod/server errors (e.g. email already taken,
+   name too short) set aria-invalid while the field is still HTML-:valid, and
+   this later-loaded rule used to paint a lime "all good" edge over the red
+   invalid ring from accessibility.css — contradictory signals (r3-007). */
+.signup-white .input:valid:not(.otp-input):not([aria-invalid="true"]){
+  border-color:rgba(101,163,13,.55);
+  box-shadow:inset 0 1px 3px rgba(120,100,40,.06),0 0 0 3px rgba(163,230,53,.20)}
+.signup-white .input:valid:not([aria-invalid="true"]):focus{border-color:var(--lime);
+  box-shadow:0 0 0 4px rgba(163,230,53,.42),0 8px 24px rgba(101,163,13,.16)}
+/* invalid (aria) always wins, even when HTML-valid: soft red wash + ring */
+.signup-white .input[aria-invalid="true"]{border-color:rgba(220,38,38,.65);
+  background:rgba(254,242,242,.85);
+  box-shadow:inset 0 1px 3px rgba(120,40,40,.06),0 0 0 3px rgba(248,113,113,.22)}
+.signup-white .input[aria-invalid="true"]:focus{border-color:#dc2626;
+  box-shadow:0 0 0 4px rgba(248,113,113,.35),0 8px 24px rgba(220,38,38,.12)}
+/* password hint turns lime once the 8-char rule is met (and no aria error) */
+.signup-white form:has(#signup-password:valid:not([aria-invalid="true"])) #signup-password-hint{color:var(--lime-deep);font-weight:700}
+.signup-white #signup-password-hint{transition:color .25s ease}
+
+/* OTP step: digits pop in with a soft lime halo once complete (6 chars) */
+.signup-white .otp-input{transition:border-color .25s ease,box-shadow .3s ease,transform .3s var(--ease)}
+.signup-white .otp-input:valid{border-color:var(--lime);transform:scale(1.015);
+  box-shadow:0 0 0 4px rgba(163,230,53,.40),0 10px 28px rgba(101,163,13,.18)}
+
+/* OTP rejected: verify() leaves the wrong 6-digit code in place and shows
+   .error, but the code is still HTML-:valid, so the lime "complete" halo
+   above kept celebrating a code the server just refused (same class of
+   contradictory signal r3-007 fixed for step-1 fields; the OTP input has
+   no aria-invalid wiring, so key off the card's error banner instead).
+   Red wash/ring until resend/success clears the error; no scale pop. */
+.signup-white .auth-card:has(.error) .otp-input{
+  border-color:rgba(220,38,38,.65);background:rgba(254,242,242,.85);transform:none;
+  box-shadow:inset 0 1px 3px rgba(120,40,40,.06),0 0 0 3px rgba(248,113,113,.22)}
+.signup-white .auth-card:has(.error) .otp-input:focus{border-color:#dc2626;
+  box-shadow:0 0 0 4px rgba(248,113,113,.35),0 8px 24px rgba(220,38,38,.12)}
+@media(forced-colors:active){
+  .signup-white .auth-card:has(.error) .otp-input{border:1px solid ButtonText;box-shadow:none}}
+
+/* lime CTA: light sheen sweeps across on hover/focus; press feels tactile.
+   Primary only (r4-007): the unscoped .btn rules also swept/shimmered the
+   white secondary "Resend code" button — auth-glass r2-006 deliberately
+   keeps sheen on the lime CTA, and Resend is merely locked (not busy)
+   while verifying, so it must not shimmer like it's resending. */
+.signup-white .btn{position:relative;overflow:hidden}
+.signup-white .btn:not(.secondary)::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.65) 50%,transparent 65%);
+  transform:translateX(-130%);transition:transform .65s var(--ease)}
+.signup-white .btn:not(.secondary):not(:disabled):hover::after,
+.signup-white .btn:not(.secondary):not(:disabled):focus-visible::after{transform:translateX(130%)}
+/* busy state ("Sending code..." / "Verifying..."): keep auth-glass's shimmer
+   instead of hiding it — this file loads after auth-glass.css, so a plain
+   display:none here silently killed the loading feedback on signup only */
+.signup-white .btn:not(.secondary):disabled::after{transition:none;
+  animation:auth-btn-shimmer 1.15s linear infinite}
+/* locked secondary: cancel auth-glass's all-buttons disabled shimmer */
+.signup-white .btn.secondary:disabled::after{animation:none;opacity:0}
+
+/* journey line under the card content — details, code, store (pure CSS, no markup) */
+.signup-white .auth-card::after{
+  content:"Your details  →  Email code  →  Your store";
+  display:block;margin-top:18px;padding-top:14px;text-align:center;
+  border-top:1px solid rgba(201,162,39,.22);
+  color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+  animation:auth-rise .55s var(--ease) .36s both}
+/* step-aware: on the OTP step the details step is done — tick it and warm
+   the line lime so progress reads live, still pure CSS (r3-007) */
+.signup-white .auth-card:has(.otp-input)::after{
+  content:"✓ Your details  →  Email code  →  Your store";
+  color:var(--lime-deep);border-top-color:rgba(101,163,13,.30)}
+
+@media(prefers-reduced-motion:reduce){
+  .signup-white .auth-card,.signup-white .otp-input,
+  .signup-white .btn:not(.secondary)::after{transition:none}
+  /* match the :not(.secondary) specificity above or shimmer survives (r4-007) */
+  .signup-white .btn:not(.secondary):disabled::after{animation:none}
+  .signup-white .auth-card:hover,.signup-white .auth-card:focus-within,
+  .signup-white .otp-input:valid{transform:none}
+  .signup-white .auth-card::after{animation:none}
+}
+
+/* password strength meter (r3-070, components/signup-password-strength.tsx):
+   4 glass segments that fill lime as the password improves; weak stays a
+   soft warm amber so it guides without shouting. Guidance only — submit
+   rule is unchanged (min 8). */
+.signup-white .pw-meter{margin-top:8px;animation:auth-rise .35s var(--ease) both}
+.signup-white .pw-meter-track{display:flex;gap:5px}
+.signup-white .pw-seg{flex:1;height:6px;border-radius:999px;
+  background:rgba(255,255,255,.65);
+  box-shadow:inset 0 1px 2px rgba(120,100,40,.14),inset 0 0 0 1px rgba(201,162,39,.18);
+  transition:background .35s ease,box-shadow .35s ease,transform .35s var(--ease)}
+.signup-white .pw-meter[data-score="1"] .pw-seg.on{background:linear-gradient(90deg,#fbbf24,#f59e0b);
+  box-shadow:0 2px 8px rgba(245,158,11,.35),inset 0 1px 0 rgba(255,255,255,.6)}
+.signup-white .pw-meter[data-score="2"] .pw-seg.on{background:linear-gradient(90deg,#d9f99d,#a3e635);
+  box-shadow:0 2px 8px rgba(163,230,53,.35),inset 0 1px 0 rgba(255,255,255,.6)}
+.signup-white .pw-meter[data-score="3"] .pw-seg.on,
+.signup-white .pw-meter[data-score="4"] .pw-seg.on{background:linear-gradient(90deg,#a3e635,#65a30d);
+  box-shadow:0 2px 10px rgba(101,163,13,.40),inset 0 1px 0 rgba(255,255,255,.55)}
+.signup-white .pw-meter[data-score="4"] .pw-seg.on{transform:scaleY(1.25)}
+.signup-white .pw-meter-text{margin:6px 0 0;font-size:13px;color:var(--muted);line-height:1.45}
+.signup-white .pw-meter[data-score="1"] .pw-meter-text strong{color:#b45309}
+.signup-white .pw-meter[data-score="2"] .pw-meter-text strong{color:var(--lime)}
+.signup-white .pw-meter[data-score="3"] .pw-meter-text strong,
+.signup-white .pw-meter[data-score="4"] .pw-meter-text strong{color:var(--lime-deep)}
+@media(prefers-reduced-motion:reduce){
+  .signup-white .pw-meter{animation:none}
+  .signup-white .pw-seg{transition:none}
+  .signup-white .pw-meter[data-score="4"] .pw-seg.on{transform:none}
+}

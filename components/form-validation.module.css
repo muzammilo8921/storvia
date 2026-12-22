@@ -1,0 +1,26 @@
+/* Inline field error (components/form-validation.tsx FieldError).
+   Deliberately NOT the global .error banner style (12px padding, 14px
+   margins) — under a single input that read as a second alert box.
+   Translucent red works on the light white-glass panels and on dark
+   storefront themes alike. */
+.fieldError{
+  display:flex;align-items:flex-start;gap:6px;
+  margin-top:6px;padding:7px 10px;border-radius:10px;
+  background:rgba(220,38,38,.08);
+  border:1px solid rgba(220,38,38,.22);
+  color:#b91c1c;font-size:13px;line-height:1.35;font-weight:600;
+  animation:sv-field-error-in .18s ease-out;
+}
+.fieldError::before{
+  content:"!";flex:none;
+  display:inline-flex;align-items:center;justify-content:center;
+  width:15px;height:15px;margin-top:1px;border-radius:50%;
+  background:#dc2626;color:#fff;font-size:10px;font-weight:800;line-height:1;
+}
+@keyframes sv-field-error-in{
+  from{opacity:0;transform:translateY(-3px)}
+  to{opacity:1;transform:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .fieldError{animation:none}
+}

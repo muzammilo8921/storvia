@@ -1,0 +1,17 @@
+/* ARC-style glowing bottom pill nav — light white frosted glass, lime glow.
+   Matches the homepage top nav (.sv-nav in app/home.css): same blur, warm
+   shadow, lime hover wash and lime active gradient, so both glass menus
+   read as one system on the light panels. */
+.pill{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:90;display:flex;align-items:center;gap:2px;padding:6px;border-radius:999px;background:rgba(255,255,255,.72);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5);border:1px solid rgba(101,163,13,.18);box-shadow:0 18px 46px rgba(120,100,40,.18),0 0 0 1px rgba(163,230,53,.22),0 10px 34px rgba(101,163,13,.22),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(212,175,55,.28);max-width:calc(100vw - 24px);animation:rise .55s cubic-bezier(.22,1,.36,1) both;transition:box-shadow .45s,background .45s}
+.pill:hover{background:rgba(255,255,255,.86);box-shadow:0 24px 56px rgba(120,100,40,.22),0 0 0 1px rgba(163,230,53,.4),0 12px 40px rgba(101,163,13,.3),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(212,175,55,.4)}
+@keyframes rise{from{opacity:0;transform:translate(-50%,22px)}to{opacity:1;transform:translate(-50%,0)}}
+.thumb{position:absolute;top:6px;left:0;height:calc(100% - 12px);border-radius:999px;background:linear-gradient(135deg,#d9f99d,#a3e635);box-shadow:0 6px 22px rgba(101,163,13,.38),0 0 26px rgba(163,230,53,.55),inset 0 1px 0 rgba(255,255,255,.75);transition:transform .45s cubic-bezier(.22,1,.36,1),width .45s cubic-bezier(.22,1,.36,1);pointer-events:none}
+.item{position:relative;z-index:1;display:inline-flex;align-items:center;gap:7px;padding:10px 16px;border-radius:999px;color:#3f4a35;font-size:14px;font-weight:600;white-space:nowrap;transition:color .25s,background .25s,transform .3s cubic-bezier(.22,1,.36,1)}
+.item:hover{color:#365314;background:rgba(217,249,157,.75);transform:translateY(-1px)}
+.item:active{transform:translateY(0) scale(.97)}
+.item.active{color:#1a2e05}
+.item.active:hover{background:transparent}
+.item:focus-visible{outline:2px solid #65a30d;outline-offset:2px}
+@media(max-width:640px){.item{padding:10px 11px}.label{display:none}.item.active .label{display:inline}}
+@media(prefers-reduced-motion:reduce){.pill{animation:none;transition:none}.thumb{transition:none}.item{transition:none}.item:hover{transform:none}}
+@media(prefers-reduced-transparency:reduce){.pill{background:rgba(255,255,255,.97);backdrop-filter:none;-webkit-backdrop-filter:none}}

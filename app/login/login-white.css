@@ -1,0 +1,71 @@
+/* Login-only polish (improve100 r3-006) — layered on ../auth-glass.css.
+   Scoped to .login-white so signup/forgot/panels are untouched. Login was the
+   only auth page without its own white file: it missed signup/forgot's live
+   focus lift, label warming, valid-field glow and OTP-complete halo.
+   White light glass only; lime CTA texture itself stays in auth-glass.css. */
+
+/* card gently lifts + glows while any field is focused (same family as signup/forgot) */
+.login-white .auth-card{transition:transform .45s var(--ease),box-shadow .45s ease}
+.login-white .auth-card:focus-within{
+  transform:translateY(-3px);
+  box-shadow:0 38px 90px var(--warm-shadow),0 16px 40px rgba(101,163,13,.16),
+             0 0 0 1px rgba(163,230,53,.35),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(201,162,39,.12)}
+@media(hover:hover){
+  .login-white .auth-card:hover{transform:translateY(-2px)}
+  .login-white .auth-card:focus-within:hover{transform:translateY(-3px)}
+}
+
+/* label of the focused field warms to gold-deep; others stay soft */
+.login-white label{transition:color .25s ease,letter-spacing .25s ease}
+.login-white label:has(+ .input:focus){color:var(--gold-deep);letter-spacing:.12em}
+
+/* filled-and-valid fields get a calm lime edge + soft glow (no layout shift);
+   empty required fields stay neutral, and a field cannot be :valid and
+   :user-invalid at once, so auth-glass's red invalid ring is unaffected */
+.login-white .input:valid:not(.otp-input){
+  border-color:rgba(101,163,13,.55);
+  box-shadow:inset 0 1px 3px rgba(120,100,40,.06),0 0 0 3px rgba(163,230,53,.20)}
+.login-white .input:valid:focus{border-color:var(--lime);
+  box-shadow:0 0 0 4px rgba(163,230,53,.42),0 8px 24px rgba(101,163,13,.16)}
+
+/* email-code step: digits pop in with a soft lime halo once complete (6 chars) */
+.login-white .otp-input{transition:border-color .25s ease,box-shadow .3s ease,transform .3s var(--ease)}
+.login-white .otp-input:valid{border-color:var(--lime);transform:scale(1.015);
+  box-shadow:0 0 0 4px rgba(163,230,53,.40),0 10px 28px rgba(101,163,13,.18)}
+
+/* server error present (wrong password / invalid code): the fields are still
+   HTML-:valid — a well-formed email, any password, 6 OTP digits — so the lime
+   "all good" edge/halo above used to glow under the red error banner,
+   contradictory signals (login's version of signup's r3-007 aria-invalid
+   fix; LoginForm sets no aria-invalid, it renders .error[role=alert]).
+   While .error is in the card, error styling wins; it clears on the next
+   submit/mode switch (setErr('') in forms.tsx), restoring the lime edge. */
+.login-white .auth-card:has(.error) .input,
+.login-white .auth-card:has(.error) .otp-input:valid{
+  border-color:rgba(220,38,38,.65);background:rgba(254,242,242,.85);
+  box-shadow:inset 0 1px 3px rgba(120,40,40,.06),0 0 0 3px rgba(248,113,113,.22)}
+.login-white .auth-card:has(.error) .otp-input:valid{transform:none}
+.login-white .auth-card:has(.error) .input:focus{
+  border-color:#dc2626;
+  box-shadow:0 0 0 4px rgba(248,113,113,.35),0 8px 24px rgba(220,38,38,.12)}
+.login-white .auth-card:has(.error) .input:focus-visible{outline-color:#dc2626}
+/* card focus glow follows suit: soft red ring instead of lime while errored */
+.login-white .auth-card:has(.error):focus-within{
+  box-shadow:0 38px 90px var(--warm-shadow),0 16px 40px rgba(220,38,38,.14),
+             0 0 0 1px rgba(248,113,113,.45),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(201,162,39,.12)}
+
+/* reassurance line under the card content — mirrors signup's journey line,
+   pure CSS, no markup change */
+.login-white .auth-card::after{
+  content:"Password  ·  or a one-time email code";
+  display:block;margin-top:18px;padding-top:14px;text-align:center;
+  border-top:1px solid rgba(201,162,39,.22);
+  color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+  animation:auth-rise .55s var(--ease) .36s both}
+
+@media(prefers-reduced-motion:reduce){
+  .login-white .auth-card,.login-white .otp-input{transition:none}
+  .login-white .auth-card:hover,.login-white .auth-card:focus-within,
+  .login-white .otp-input:valid{transform:none}
+  .login-white .auth-card::after{animation:none}
+}

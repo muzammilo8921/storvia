@@ -1,0 +1,83 @@
+/* Final CTA (r2-103) — light white frosted glass, lime accents.
+   Mirrors the old .sv-final rules in app/home.css so the swap is
+   visually identical, plus slow backdrop drift + arrow slide. */
+.section{padding-top:0}
+.panel{position:relative;border-radius:40px;overflow:hidden;
+ padding:clamp(52px,7vw,88px) 28px;text-align:center;
+ border:1px solid rgba(163,230,53,.5);
+ box-shadow:0 40px 96px rgba(120,100,40,.24),inset 0 1px 0 rgba(255,255,255,.9)}
+/* Glass sheen sweep on hover / keyboard focus inside the panel */
+.panel::before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
+ background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.45) 48%,transparent 62%);
+ transform:translateX(-120%);transition:transform 1.1s cubic-bezier(.22,1,.36,1)}
+.panel:hover::before,.panel:focus-within::before{transform:translateX(120%)}
+.bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+ animation:final-cta-drift 24s ease-in-out infinite alternate;
+ will-change:transform}
+@keyframes final-cta-drift{
+ from{transform:scale(1.02) translateY(0)}
+ to{transform:scale(1.09) translateY(-12px)}}
+.panel::after{content:"";position:absolute;inset:0;pointer-events:none;
+ background:
+  radial-gradient(560px 300px at 50% 0%,rgba(217,249,157,.5),transparent 70%),
+  linear-gradient(180deg,rgba(255,253,248,.82),rgba(255,250,235,.68))}
+.inner{position:relative;z-index:1}
+.inner h2{margin-top:18px}
+.sub{margin:0 auto 32px}
+.ctas{display:flex;justify-content:center;flex-wrap:wrap;gap:14px}
+.ctas :global(.sv-btn){min-height:52px}
+/* Reassurance chips — the panel's original claims, scannable.
+   Visible by default (no-JS safe); pop in staggered once HomeFx
+   adds .in to the panel. */
+.reassure{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;
+ list-style:none;margin:26px 0 0;padding:0}
+.reassure li{display:inline-flex;align-items:center;gap:7px;padding:8px 16px;
+ border-radius:999px;font-size:13.5px;font-weight:700;color:#3f6212;
+ background:rgba(255,255,255,.66);border:1px solid rgba(163,230,53,.55);
+ box-shadow:inset 0 1px 0 #fff,0 8px 20px rgba(101,163,13,.12);
+ backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+ transition:transform .35s cubic-bezier(.22,1,.36,1)}
+.reassure li:hover{transform:translateY(-2px)}
+.reassure li span{display:grid;place-items:center;width:18px;height:18px;flex:none;
+ border-radius:50%;font-size:11px;color:#fff;
+ background:linear-gradient(135deg,#a3e635,#65a30d)}
+.panel:global(.in) .reassure li{animation:final-cta-chip .7s cubic-bezier(.22,1,.36,1) both}
+.panel:global(.in) .reassure li:nth-child(2){animation-delay:.12s}
+.panel:global(.in) .reassure li:nth-child(3){animation-delay:.24s}
+@keyframes final-cta-chip{from{opacity:0;transform:translateY(14px) scale(.94)}
+ to{opacity:1;transform:none}}
+.arrow{display:inline-block;transition:transform .35s cubic-bezier(.22,1,.36,1)}
+.primary:hover .arrow,.primary:focus-visible .arrow{transform:translateX(4px)}
+@media(max-width:640px){
+ .panel{padding:42px 22px;border-radius:30px}
+ .ctas :global(.sv-btn){flex:1}
+}
+@media(prefers-reduced-motion:reduce){
+ .bg{animation:none}
+ .arrow{transition:none}
+ .panel::before{display:none}
+ .panel:global(.in) .reassure li{animation:none}
+ .reassure li{transition:none}
+}
+/* Glass stripped (Windows High Contrast / forced colours): the backdrop
+   photo, lime glow overlay and sheen carry no meaning, but the panel,
+   buttons and reassurance chips are defined only by translucent fills
+   and soft shadows that forced-colours mode discards — give them real
+   system-colour borders so the CTA keeps its boundaries (mirrors the
+   hero treatment in app/hero-polish.css r3-001). */
+@media(forced-colors:active){
+ .bg,.panel::before,.panel::after{display:none}
+ .panel,.reassure li,.ctas :global(.sv-btn),
+ .inner :global(.sv-eyebrow){border:1px solid ButtonText;box-shadow:none}
+ .reassure li span{border:1px solid ButtonText;color:ButtonText;background:Canvas}
+ .ctas :global(.sv-btn):focus-visible{outline:3px solid Highlight;outline-offset:3px}
+}
+/* Print: drop the photo/sheen/shadows (ink, muddy glass) and pin the
+   chips to their settled state so printing mid-reveal can't catch
+   them at opacity 0 from the staggered pop-in. */
+@media print{
+ .bg,.panel::before,.panel::after{display:none}
+ .panel{box-shadow:none;border:1px solid #ccc}
+ .reassure li{box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;
+  animation:none!important;opacity:1!important;transform:none!important}
+}

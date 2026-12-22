@@ -1,0 +1,59 @@
+/* Owner Apps — light white glass (r1-017). Isolated module: no global overrides. */
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0 4px}
+.search{flex:1 1 240px;max-width:380px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{appearance:none;border:1px solid rgba(255,255,255,.9);background:rgba(255,255,255,.62);
+  backdrop-filter:blur(14px) saturate(1.25);-webkit-backdrop-filter:blur(14px) saturate(1.25);
+  color:#334155;border-radius:999px;padding:8px 15px;font-size:13px;font-weight:700;cursor:pointer;
+  box-shadow:0 6px 18px rgba(100,116,139,.10),inset 0 1px 0 rgba(255,255,255,.95);
+  transition:transform .22s cubic-bezier(.22,1,.36,1),box-shadow .22s,background .22s,color .22s}
+.chip:hover{transform:translateY(-2px);box-shadow:0 12px 26px rgba(100,116,139,.16),inset 0 1px 0 #fff}
+.chip:active{transform:translateY(0) scale(.97)}
+.chip:focus-visible{outline:3px solid rgba(59,130,246,.45);outline-offset:2px}
+.chipOn{background:linear-gradient(135deg,rgba(255,255,255,.96),rgba(219,234,254,.85));color:#1d4ed8;
+  border-color:rgba(147,197,253,.9)}
+.count{margin-left:auto;font-size:13px;color:#64748b;font-weight:600}
+.sort{border:1px solid rgba(226,232,240,.95);background:rgba(255,255,255,.75);border-radius:999px;
+  padding:8px 12px;font-size:13px;font-weight:600;color:#334155;cursor:pointer;
+  transition:border-color .2s,box-shadow .2s}
+.sort:focus-visible{outline:3px solid rgba(59,130,246,.45);outline-offset:2px}
+
+.card{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.62))!important;
+  backdrop-filter:blur(18px) saturate(1.3);-webkit-backdrop-filter:blur(18px) saturate(1.3);
+  border:1px solid rgba(255,255,255,.95)!important;border-radius:22px!important;
+  box-shadow:0 16px 40px rgba(100,116,139,.12),inset 0 1px 0 rgba(255,255,255,1);
+  animation:rise .55s cubic-bezier(.22,1,.36,1) both;animation-delay:calc(var(--i,0)*55ms);
+  transition:transform .28s cubic-bezier(.22,1,.36,1),box-shadow .28s,opacity .28s;will-change:transform}
+.card:hover{transform:translateY(-5px);
+  box-shadow:0 26px 54px rgba(100,116,139,.18),inset 0 1px 0 #fff}
+@keyframes rise{from{opacity:0;transform:translateY(16px) scale(.985)}to{opacity:1;transform:none}}
+
+.bar{height:8px;background:rgba(148,163,184,.22);border-radius:99px;overflow:hidden;
+  box-shadow:inset 0 1px 2px rgba(100,116,139,.18)}
+.barFill{height:100%;border-radius:99px;position:relative;overflow:hidden;
+  background:linear-gradient(90deg,#fbbf24,#3b82f6);
+  transition:width .9s cubic-bezier(.22,1,.36,1)}
+.barFill::after{content:"";position:absolute;inset:0;
+  background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.55) 50%,transparent 70%);
+  transform:translateX(-100%);animation:shine 2.8s ease-in-out infinite}
+@keyframes shine{55%,100%{transform:translateX(100%)}}
+
+.tableWrap{background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.66))!important;
+  backdrop-filter:blur(18px) saturate(1.3);-webkit-backdrop-filter:blur(18px) saturate(1.3);
+  border:1px solid rgba(255,255,255,.95)!important;border-radius:22px!important;
+  box-shadow:0 16px 40px rgba(100,116,139,.12),inset 0 1px 0 #fff;
+  max-height:560px;overflow:auto;scroll-behavior:smooth;overscroll-behavior:contain}
+.tableWrap thead th{position:sticky;top:0;z-index:2;background:rgba(255,255,255,.92);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.tableWrap tbody tr{transition:background .18s}
+.tableWrap tbody tr:hover{background:rgba(219,234,254,.45)}
+.empty{padding:28px 8px;text-align:center;color:#64748b}
+
+/* While one owner action runs, every action button locks (no racing toggles/bulk ops). */
+.panel[aria-busy="true"] button:disabled{cursor:progress;opacity:.65}
+
+@media (prefers-reduced-motion:reduce){
+  .card,.barFill::after{animation:none}
+  .card,.chip,.barFill{transition:none}
+  .card:hover,.chip:hover{transform:none}
+}

@@ -1,0 +1,62 @@
+/* Forgot-password-only polish (improve100 r2-008) — layered on ../auth-glass.css.
+   Scoped to .forgot-white so login/signup/panels are untouched. Light white
+   frosted glass only, lime accents matching the login/signup buttons. */
+
+/* step progress: Email -> Code -> Done, white-glass dots on a hairline track */
+.forgot-white .forgot-steps{
+  display:flex;align-items:flex-start;justify-content:space-between;gap:8px;
+  list-style:none;margin:18px 2px 4px;padding:0;position:relative}
+.forgot-white .forgot-steps::before{
+  content:"";position:absolute;left:16%;right:16%;top:7px;height:2px;border-radius:2px;
+  background:linear-gradient(90deg,rgba(163,230,53,.55),rgba(201,162,39,.45))}
+.forgot-white .forgot-steps li{
+  position:relative;flex:1;display:grid;justify-items:center;gap:6px;
+  color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.forgot-white .forgot-steps li::before{
+  content:"";width:14px;height:14px;border-radius:50%;
+  background:linear-gradient(155deg,rgba(255,255,255,.95),rgba(255,255,255,.65));
+  border:1px solid rgba(101,163,13,.45);
+  box-shadow:inset 0 1px 0 #fff,0 4px 10px rgba(120,100,40,.14);
+  transition:background .35s var(--ease),border-color .35s ease,transform .35s var(--ease)}
+.forgot-white .forgot-steps li.is-done{color:var(--lime-deep)}
+.forgot-white .forgot-steps li.is-done::before{
+  background:radial-gradient(120% 160% at 18% -30%,rgba(255,255,255,.75),transparent 55%),
+             linear-gradient(135deg,#d8f79a,#8fd10f 70%,#6db300);
+  border-color:rgba(101,163,13,.6)}
+.forgot-white .forgot-steps li[aria-current="step"]{color:var(--ink)}
+.forgot-white .forgot-steps li[aria-current="step"]::before{
+  transform:scale(1.25);border-color:var(--lime);
+  box-shadow:0 0 0 4px rgba(163,230,53,.35),0 6px 14px rgba(101,163,13,.25)}
+
+/* card gently lifts while a field is focused (same family as signup-white) */
+.forgot-white .auth-card{transition:transform .45s var(--ease),box-shadow .45s ease}
+.forgot-white .auth-card:focus-within{
+  transform:translateY(-3px);
+  box-shadow:0 38px 90px var(--warm-shadow),0 16px 40px rgba(101,163,13,.16),
+             0 0 0 1px rgba(163,230,53,.35),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(201,162,39,.12)}
+
+/* focused field's label warms; filled-and-valid fields get a calm lime edge */
+.forgot-white label{transition:color .25s ease}
+.forgot-white label:has(+ .input:focus){color:var(--gold-deep)}
+.forgot-white .input:valid:not(.otp-input){
+  border-color:rgba(101,163,13,.55);
+  box-shadow:inset 0 1px 3px rgba(120,100,40,.06),0 0 0 3px rgba(163,230,53,.20)}
+.forgot-white .input:valid:focus{border-color:var(--lime);
+  box-shadow:0 0 0 4px rgba(163,230,53,.42),0 8px 24px rgba(101,163,13,.16)}
+/* complete 6-digit code pops softly; password hint turns lime at 8+ chars */
+.forgot-white .otp-input{transition:border-color .25s ease,box-shadow .3s ease,transform .3s var(--ease)}
+.forgot-white .otp-input:valid{border-color:var(--lime);transform:scale(1.015);
+  box-shadow:0 0 0 4px rgba(163,230,53,.40),0 10px 28px rgba(101,163,13,.18)}
+.forgot-white #forgot-password-hint{transition:color .25s ease}
+.forgot-white form:has(#forgot-password:valid) #forgot-password-hint{color:var(--lime-deep);font-weight:700}
+
+@media(prefers-reduced-motion:reduce){
+  .forgot-white .auth-card,.forgot-white .otp-input,
+  .forgot-white .forgot-steps li::before{transition:none}
+  .forgot-white .auth-card:focus-within,.forgot-white .otp-input:valid{transform:none}
+  .forgot-white .forgot-steps li[aria-current="step"]::before{transform:none}
+}
+
+/* resend countdown is a wait, not a busy state: no auth-glass busy shimmer */
+.forgot-white .btn.secondary.forgot-resend:disabled{opacity:.75;filter:none}
+.forgot-white .btn.secondary.forgot-resend:disabled::after{animation:none;background:none}

@@ -1,0 +1,72 @@
+/* Owner → Products polish (improve100 r1-016). Imported only by
+   components/owner-products.tsx, so these rules load only on /owner/products.
+   Light white glass to match the .dash panels; lime accent, dark text. */
+
+/* KPI cards: gentle staggered rise-in + hover lift */
+@keyframes op-rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.dash .kpis .kpi{animation:op-rise .55s cubic-bezier(.22,.8,.32,1) both;
+  transition:transform .25s ease,box-shadow .25s ease}
+.dash .kpis .kpi:nth-child(2){animation-delay:.05s}
+.dash .kpis .kpi:nth-child(3){animation-delay:.1s}
+.dash .kpis .kpi:nth-child(4){animation-delay:.15s}
+.dash .kpis .kpi:nth-child(5){animation-delay:.2s}
+.dash .kpis .kpi:nth-child(6){animation-delay:.25s}
+.dash .kpis .kpi:hover{transform:translateY(-3px);
+  box-shadow:0 24px 52px rgba(101,163,13,.18),inset 0 1px 0 rgba(255,255,255,.95)}
+
+/* Table rows: frosted hover highlight, thumbnail zoom */
+.dash table tbody tr{transition:background .2s ease}
+.dash table tbody tr:hover{background:rgba(255,255,255,.72)}
+.dash table tbody td img{transition:transform .25s ease,box-shadow .25s ease}
+.dash table tbody tr:hover td img{transform:scale(1.08);
+  box-shadow:0 8px 20px rgba(101,163,13,.25)}
+
+/* Status moderation pill */
+.op-status{display:inline-flex;flex-direction:column;gap:4px}
+.op-status-row{display:inline-flex;align-items:center;gap:7px}
+.op-dot{width:9px;height:9px;border-radius:999px;flex:none;
+  box-shadow:0 0 0 3px rgba(255,255,255,.85),0 1px 4px rgba(28,42,18,.25);
+  transition:background .25s ease}
+.op-status[data-status="active"] .op-dot{background:#65a30d}
+.op-status[data-status="draft"] .op-dot{background:#d97706}
+.op-status[data-status="archived"] .op-dot{background:#9ca3af}
+.dash select.op-select{min-width:112px;padding:6px 26px 6px 10px;border-radius:999px;
+  background:linear-gradient(165deg,rgba(255,255,255,.94),rgba(255,255,255,.7));
+  border:1px solid rgba(190,242,100,.95);font-weight:600;cursor:pointer;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 4px 14px rgba(101,163,13,.10);
+  transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease}
+.dash select.op-select:hover:not(:disabled){transform:translateY(-1px);
+  box-shadow:inset 0 1px 0 #fff,0 10px 22px rgba(101,163,13,.18)}
+.dash select.op-select:focus-visible{outline:2px solid rgba(163,230,53,.65);outline-offset:2px}
+.dash select.op-select:disabled{cursor:wait;opacity:.65}
+.op-status[data-status="draft"] select.op-select{border-color:rgba(217,119,6,.55)}
+.op-status[data-status="archived"] select.op-select{border-color:rgba(156,163,175,.6);color:#5b6b4a}
+
+/* Links + placeholders: lime-deep (readable on white glass), replacing the
+   old inline purple (#6d28d9) flagged in r3-016 */
+.op-link{color:#4d7c0f;font-weight:700;text-decoration:none;
+  text-decoration-color:rgba(132,204,22,.55);text-underline-offset:3px;
+  transition:color .2s ease,text-decoration-color .2s ease}
+.op-link:hover{color:#365314;text-decoration:underline;
+  text-decoration-color:#84cc16}
+.op-link:focus-visible{outline:2px solid rgba(163,230,53,.65);
+  outline-offset:2px;border-radius:4px}
+.op-thumb-empty{width:40px;height:40px;border-radius:8px;flex:none;
+  background:linear-gradient(150deg,rgba(236,252,203,.95),rgba(190,242,100,.45));
+  border:1px solid rgba(190,242,100,.8);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95)}
+.op-featured{color:#65a30d}
+
+/* Saved / error feedback */
+@keyframes op-pop{from{opacity:0;transform:translateY(3px) scale(.94)}to{opacity:1;transform:none}}
+@keyframes op-shake{0%,100%{transform:none}25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
+.op-saved{color:#4d7c0f;font-size:12px;font-weight:700;animation:op-pop .3s ease both}
+.op-error{color:#dc2626;font-size:12px;font-weight:600;animation:op-shake .3s ease both}
+
+@media(prefers-reduced-motion:reduce){
+  .dash .kpis .kpi,.op-saved,.op-error{animation:none}
+  .dash .kpis .kpi,.dash table tbody tr,.dash table tbody td img,
+  .dash select.op-select,.op-dot,.op-link{transition:none}
+  .dash .kpis .kpi:hover,.dash select.op-select:hover:not(:disabled),
+  .dash table tbody tr:hover td img{transform:none}
+}

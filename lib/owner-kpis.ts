@@ -1,0 +1,105 @@
+import { prisma } from '@/lib/prisma';
+
+// Owner dashboard KPIs — real aggregates from the database (no demo data).
+// Revenue always excludes cancelled orders, everywhere, consistently.
+const LIVE = { status: { not: 'cancelled' } } as const;
+const DAY = 86400000;
+
+export type OwnerKpis = Awaited<ReturnType<typeof getOwnerKpis>>;
+
+export async function getOwnerKpis(now = new Date()) {
+  const d7 = new Date(now.getTime() - 7 * DAY);
+  const d30 = new Date(now.getTime() - 30 * DAY);
+  const d60 = new Date(now.getTime() - 60 * DAY);
+  const startToday = new Date(now); startToday.setHours(0, 0, 0, 0);
+
+  const [
+    users, usersNew7, usersSuspended,
+    stores, storesActive, storesNew7,
+    products, subscribers,
+    revAll, rev30, revPrev30, revToday,
+    ordersTotal, orders30, ordersPending,
+    byStatus, byPlan, plans,
+    last7Orders, topStoreRows, recentStores, recentOrders,
+  ] = await Promise.all([
+    prisma.user.count(),
+    prisma.user.count({ where: { createdAt: { gte: d7 } } }),
+    prisma.user.count({ where: { status: 'suspended' } }),
+    prisma.store.count(),
+    prisma.store.count({ where: { status: 'active' } }),
+    prisma.store.count({ where: { createdAt: { gte: d7 } } }),
+    prisma.product.count(),
+    prisma.subscriber.count({ where: { storeId: null, status: 'subscribed' } }),
+    prisma.order.aggregate({ where: LIVE, _sum: { total: true } }),
+    prisma.order.aggregate({ where: { ...LIVE, createdAt: { gte: d30 } }, _sum: { total: true } }),
+    prisma.order.aggregate({ where: { ...LIVE, createdAt: { gte: d60, lt: d30 } }, _sum: { total: true } }),
+    prisma.order.aggregate({ where: { ...LIVE, createdAt: { gte: startToday } }, _sum: { total: true } }),
+    prisma.order.count(),
+    prisma.order.count({ where: { ...LIVE, createdAt: { gte: d30 } } }),
+    prisma.order.count({ where: { status: 'pending' } }),
+    prisma.order.groupBy({ by: ['status'], _count: { _all: true }, _sum: { total: true } }),
+    prisma.store.groupBy({ by: ['plan'], _count: { _all: true } }),
+    prisma.plan.findMany({ select: { name: true, price: true, active: true } }),
+    prisma.order.findMany({
+      where: { ...LIVE, createdAt: { gte: new Date(startToday.getTime() - 6 * DAY) } },
+      select: { total: true, createdAt: true },
+    }),
+    prisma.order.groupBy({
+      by: ['storeId'], where: LIVE, _sum: { total: true }, _count: { _all: true },
+      orderBy: { _sum: { total: 'desc' } }, take: 5,
+    }),
+    prisma.store.findMany({
+      orderBy: { createdAt: 'desc' }, take: 6,
+      include: { owner: { select: { email: true } }, _count: { select: { products: true, orders: true } } },
+    }),
+    prisma.order.findMany({
+      orderBy: { createdAt: 'desc' }, take: 6,
+      include: { store: { select: { name: true, slug: true } } },
+    }),
+  ]);
+
+  const revenue = revAll._sum.total ?? 0;
+  const revenue30 = rev30._sum.total ?? 0;
+  const revenuePrev30 = revPrev30._sum.total ?? 0;
+  const liveOrders = byStatus.filter(s => s.status !== 'cancelled')
+    .reduce((a, s) => a + s._count._all, 0);
+
+  // Estimated MRR: each store's plan name matched (case-insensitive) to Plan.price.
+  const priceByPlan = new Map(plans.map(p => [p.name.toLowerCase(), p.price]));
+  const planRows = byPlan.map(r => {
+    const price = priceByPlan.get((r.plan || 'free').toLowerCase()) ?? 0;
+    return { plan: r.plan || 'free', stores: r._count._all, price, mrr: price * r._count._all };
+  }).sort((a, b) => b.mrr - a.mrr || b.stores - a.stores);
+  const mrr = planRows.reduce((a, r) => a + r.mrr, 0);
+  const paidStores = planRows.filter(r => r.price > 0).reduce((a, r) => a + r.stores, 0);
+
+  const days = [...Array(7)].map((_, i) => new Date(startToday.getTime() - (6 - i) * DAY));
+  const dayTotals = days.map(d => last7Orders
+    .filter(o => o.createdAt >= d && o.createdAt < new Date(d.getTime() + DAY))
+    .reduce((a, o) => a + o.total, 0));
+
+  const topStoresRaw = await prisma.store.findMany({
+    where: { id: { in: topStoreRows.map(r => r.storeId) } },
+    select: { id: true, name: true, slug: true, plan: true },
+  });
+  const storeById = new Map(topStoresRaw.map(s => [s.id, s]));
+  const topStores = topStoreRows.map(r => ({
+    store: storeById.get(r.storeId), revenue: r._sum.total ?? 0, orders: r._count._all,
+  })).filter(r => r.store);
+
+  return {
+    users, usersNew7, usersSuspended,
+    stores, storesActive, storesSuspended: stores - storesActive, storesNew7,
+    products, subscribers,
+    revenue, revenue30, revenuePrev30, revenueToday: revToday._sum.total ?? 0,
+    revenueDeltaPct: revenuePrev30 > 0
+      ? Math.round(((revenue30 - revenuePrev30) / revenuePrev30) * 100)
+      : (revenue30 > 0 ? 100 : 0),
+    ordersTotal, orders30, ordersPending, liveOrders,
+    aov: liveOrders > 0 ? revenue / liveOrders : 0,
+    mrr, paidStores, planRows,
+    statusRows: byStatus.map(s => ({ status: s.status, count: s._count._all, total: s._sum.total ?? 0 }))
+      .sort((a, b) => b.count - a.count),
+    days, dayTotals, topStores, recentStores, recentOrders,
+  };
+}

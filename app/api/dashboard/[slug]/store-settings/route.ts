@@ -1,0 +1,61 @@
+// Agent 27 — Store settings API (dedicated route; does not touch the shared
+// [resource] route). Owner/admin only. Merges into Store.settings JSON so keys
+// owned by other features survive, syncs currency into theme JSON (the
+// storefront reads currency from theme), and supports owner-only store deletion.
+import {NextResponse} from 'next/server';
+import {z} from 'zod';
+import {prisma} from '@/lib/prisma';
+import {requireStore,logActivity} from '@/lib/auth';
+import {parseJSON} from '@/lib/utils';
+import {STORE_CATEGORIES,normalizeStoreSettings,parseStoreSettings,validateStoreSettings} from '@/lib/store-settings';
+
+const Body=z.object({
+ name:z.string().trim().min(2).max(80),
+ category:z.enum(STORE_CATEGORIES).optional().default('General'),
+ description:z.string().max(5000).optional().default(''),
+ settings:z.record(z.unknown()),
+});
+async function ctx(slug:string){
+ const c=await requireStore(slug);
+ if(!c)return{error:NextResponse.json({error:'Not allowed'},{status:403})};
+ if(!['owner','admin'].includes(c.role))
+  return{error:NextResponse.json({error:'Owner/admin only.'},{status:403})};
+ return{c};
+}
+export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+ const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;
+ return NextResponse.json({ok:true,name:c!.store.name,category:c!.store.category,
+  description:c!.store.description,slug:c!.store.slug,plan:(c!.store as any).plan,
+  status:(c!.store as any).status,settings:parseStoreSettings(c!.store.settings)});
+}
+export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+ const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;
+ const p=Body.safeParse(await req.json().catch(()=>null));
+ if(!p.success)return NextResponse.json({error:p.error.issues[0]?.message||'Invalid input'},{status:400});
+ // Merge over stored blob first (preserves other features' keys), then normalize.
+ const stored=parseJSON<any>(c!.store.settings,{});
+ const settings=normalizeStoreSettings({...stored,...p.data.settings});
+ const invalid=validateStoreSettings(settings);
+ if(invalid)return NextResponse.json({error:invalid},{status:400});
+ // Currency lives in settings AND theme; storefront/cart/checkout read theme.currency.
+ const theme=parseJSON<any>(c!.store.theme,{});
+ const themeObj=(theme&&typeof theme==='object'&&!Array.isArray(theme))?theme:{};
+ await prisma.store.update({where:{id:c!.store.id},data:{
+  name:p.data.name,category:p.data.category,description:p.data.description,
+  settings:JSON.stringify(settings),
+  theme:JSON.stringify({...themeObj,currency:settings.currency}),
+ }});
+ await logActivity(c!.user.email,'store.settings',`${slug} open=${settings.storeOpen} currency=${settings.currency}`);
+ return NextResponse.json({ok:true,settings});
+}
+// Danger zone: only the store owner (not admin/staff, not platform owner via
+// another store) may delete, and only by typing the exact slug. Cascades in schema.
+export async function DELETE(req:Request,{params}:{params:Promise<{slug:string}>}){
+ const{slug}=await params;const c=await requireStore(slug);
+ if(!c||c.role!=='owner')return NextResponse.json({error:'Only the store owner can delete this store.'},{status:403});
+ const body=await req.json().catch(()=>({}));
+ if(body?.confirmSlug!==slug)return NextResponse.json({error:'Type the store slug exactly to confirm deletion.'},{status:400});
+ await prisma.store.delete({where:{id:c.store.id}});
+ await logActivity(c.user.email,'store.deleted',slug);
+ return NextResponse.json({ok:true});
+}

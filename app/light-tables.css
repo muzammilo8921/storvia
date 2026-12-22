@@ -1,0 +1,113 @@
+/* Light tables — owner + seller panels only (.dash scope, so storefront
+   themes / docs / auth keep their own table look). Base table styles live in
+   globals.css; page modules (orders, customers, products, owner-apps…) load
+   after this file and still win where they define their own row treatment.
+   This only fills the gap for the many plain .dash tables: readable zebra
+   rows on white glass, hover wash, and a keyboard focus-within marker so
+   tabbing through row actions shows which row you are on. */
+
+.dash table caption{
+  caption-side:top;text-align:left;padding:4px 10px 10px;
+  font-size:13px;font-weight:700;color:#4d621f}
+.dash thead th{
+  background:rgba(247,254,231,.65);
+  border-bottom:1px solid rgba(163,230,53,.55)}
+.dash tbody tr{transition:background .18s ease}
+.dash tbody tr:nth-child(even){background:rgba(255,255,255,.45)}
+@media (hover:hover){
+  .dash tbody tr:hover{background:rgba(236,252,203,.65)}
+}
+.dash tbody tr:focus-within{background:rgba(236,252,203,.8)}
+.dash tbody tr:focus-within td:first-child{
+  box-shadow:inset 3px 0 0 #84cc16}
+.dash tbody tr:last-child td{border-bottom:0}
+.dash tfoot td,.dash tfoot th{
+  font-weight:700;border-top:1px solid rgba(163,230,53,.55);
+  border-bottom:0;background:rgba(247,254,231,.65)}
+
+@media (prefers-reduced-motion:reduce){
+  .dash tbody tr{transition:none}
+}
+@media (forced-colors:active){
+  .dash tbody tr:focus-within td:first-child{box-shadow:inset 3px 0 0 Highlight}
+}
+
+/* ---- Round 3 finishing: empty rows, action-cell alignment, scrollbars, print ---- */
+
+/* Empty-state rows (owner users/stores/subscribers, plan-assign… render a
+   lone <td colSpan class="muted">): centre them like a proper empty state
+   instead of a left-aligned data row, and keep zebra/hover washes off them
+   so they don't read as a selectable record. Inline padding on a few of
+   them still wins, which is fine. The customers history cell (colSpan,
+   module class, not .muted) is deliberately not matched. */
+.dash tbody td[colspan].muted{
+  text-align:center;padding:28px 16px;font-size:13.5px;line-height:1.55}
+.dash tbody td[colspan].muted a{
+  color:#4d7c0f;font-weight:700;text-underline-offset:3px}
+.dash tbody tr:has(>td[colspan].muted),
+.dash tbody tr:has(>td[colspan].muted):hover{background:transparent}
+
+/* Cells holding only a status pill / action button / thumbnail sit on the
+   text baseline of neighbouring multi-line cells (base is vertical-align:
+   top) — centre those, leave plain text cells top-aligned. */
+.dash td:has(>.pill),.dash td:has(>.btn),.dash td:has(>img){
+  vertical-align:middle}
+
+/* Wide tables scroll sideways on tablet/phone (responsive.css) and inside
+   overflow-x card wrappers on desktop: give that scroll a thin lime thumb
+   on the white glass instead of the chunky default grey bar. */
+.dash table,.dash div:has(>table){
+  scrollbar-width:thin;scrollbar-color:rgba(132,204,22,.55) transparent}
+.dash table::-webkit-scrollbar,.dash div:has(>table)::-webkit-scrollbar{
+  height:6px;width:6px}
+.dash table::-webkit-scrollbar-thumb,
+.dash div:has(>table)::-webkit-scrollbar-thumb{
+  background:rgba(132,204,22,.55);border-radius:999px}
+.dash table::-webkit-scrollbar-track,
+.dash div:has(>table)::-webkit-scrollbar-track{background:transparent}
+
+/* Print (owner revenue/orders, seller lists): repeat the header on every
+   page, never split a row across pages, drop the glass washes, and undo
+   the small-screen display:block scroll table so nothing is clipped. */
+@media print{
+  .dash table{display:table;overflow:visible;width:100%}
+  .dash thead{display:table-header-group}
+  .dash thead th{background:#fff;color:#374151;
+    border-bottom:1.5px solid #a3a380}
+  .dash tbody tr{break-inside:avoid;background:#fff!important}
+  .dash tbody tr:focus-within td:first-child{box-shadow:none}
+  .dash tfoot td,.dash tfoot th{background:#fff}
+}
+
+/* ---- Round 4: sticky header row on desktop ----
+   Only three tables had this (seller orders, owner stores, owner apps via
+   page modules); every other long .dash list (inventory, products,
+   collections, pages, campaigns, crud resources, owner revenue/orders…)
+   lost its column labels once you scrolled past the first screenful.
+   Scoped to >1024px: at/below that responsive.css turns tables into
+   display:block sideways scrollers, where sticky th is unreliable.
+   Tables inside overflow-x:auto card wrappers are unaffected visually —
+   the wrapper is their scroll container and is exactly as tall as the
+   table, so the header simply stays where it already was; unwrapped
+   tables stick to the viewport top, constrained to their card.
+   The cohort matrix opts out via its inline border-collapse:separate
+   (its cells are heat blocks, not a label header). Page-module sticky
+   rules load after this file and still win where they exist. */
+@media(min-width:1025px){
+  .dash table:not([style*="border-collapse"]) thead th{
+    position:sticky;top:0;z-index:2;
+    /* Near-opaque white glass: the base .65-alpha wash would let rows
+       show through as they scroll underneath the stuck header. */
+    background:linear-gradient(180deg,rgba(255,255,255,.96),rgba(247,254,231,.94));
+    backdrop-filter:blur(12px) saturate(1.2);
+    -webkit-backdrop-filter:blur(12px) saturate(1.2);
+    /* border-collapse:collapse drops the th bottom border while stuck
+       in some browsers; the inset shadow carries the lime rule instead,
+       plus a soft drop so the header reads as floating over rows. */
+    box-shadow:inset 0 -1px 0 rgba(163,230,53,.55),
+      0 10px 16px -12px rgba(101,163,13,.4)}
+}
+@media print{
+  .dash table thead th{position:static;box-shadow:none;
+    backdrop-filter:none;-webkit-backdrop-filter:none}
+}

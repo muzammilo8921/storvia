@@ -1,0 +1,187 @@
+/* ===== Storvia animations & smoothness (Agent 95) =====
+   Imported once in app/layout.tsx AFTER globals.css.
+   Rules: compositor-only (transform/opacity), no layout thrash, no
+   `transition:all`, hover effects only on hover-capable devices,
+   everything disabled under prefers-reduced-motion. Theme presets
+   (minimal/bold/elegant/fresh/luxe/rose) keep their own hover rules —
+   this layer only adds easing/durations where they were instant and
+   never overrides a theme's transform (specificity: theme rules win
+   for .theme-* descendants where they set transform/transition). */
+:root{
+  --sv-ease:cubic-bezier(.22,1,.36,1);          /* smooth out-expo-ish */
+  --sv-ease-spring:cubic-bezier(.34,1.4,.64,1); /* gentle overshoot */
+  --sv-dur-fast:140ms; --sv-dur:240ms; --sv-dur-slow:480ms;
+}
+html{scroll-behavior:smooth;scroll-padding-top:84px}
+body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+
+/* ---- Page enter: every route fades in (template re-mounts) ----
+   Opacity ONLY, no transform: a transformed .sv-page becomes the
+   containing block for position:fixed descendants (glass menu,
+   scroll-progress bar, back-to-top, sticky CTA, cart drawer), so
+   they anchored to the full-height page box and jumped into place
+   when the 480ms rise ended; it also forced every backdrop-filter
+   glass panel to re-rasterise each frame. Fading keeps the smooth
+   enter with fixed chrome stable from frame one. Per-section rise
+   still comes from .sv-reveal / .sv-anim-* on inner elements. */
+@keyframes sv-page-in{from{opacity:0}to{opacity:1}}
+.sv-page{animation:sv-page-in 320ms var(--sv-ease) both}
+
+/* ---- Reveal on scroll (components/reveal.tsx adds .is-in) ---- */
+.sv-reveal{opacity:0;transform:translateY(18px);transition:opacity .6s var(--sv-ease),transform .6s var(--sv-ease);transition-delay:var(--sv-delay,0ms)}
+.sv-reveal.is-in{opacity:1;transform:none}
+/* No-JS / SSR safety: if JS never runs, content must not stay hidden */
+@media(scripting:none){.sv-reveal{opacity:1;transform:none}}
+/* Print: never print mid-animation or un-revealed (blank) sections */
+@media print{.sv-page,.sv-reveal{animation:none;opacity:1;transform:none}}
+/* Homepage cards carry BOTH data-reveal and data-tilt: home.css's tilt
+   rule (later, equal specificity) replaced the reveal transition, so
+   opacity/filter snapped instantly instead of fading in. Restore the
+   staggered fade/blur here (higher specificity wins over both rules);
+   transform stays at the tilt rule's .45s with no delay so hover tilt
+   never lags behind the pointer. Reduced-motion in home.css still
+   kills all of this with transition:none!important. */
+.sv-home [data-reveal][data-tilt]{transition:opacity .9s cubic-bezier(.22,1,.36,1) var(--d,0ms),filter .9s var(--d,0ms),transform .45s cubic-bezier(.22,1,.36,1),box-shadow .45s}
+
+/* ---- Interactive elements: smooth state changes + press feedback ---- */
+.btn{transition:background-color var(--sv-dur) var(--sv-ease),color var(--sv-dur) var(--sv-ease),border-color var(--sv-dur) var(--sv-ease),box-shadow var(--sv-dur) var(--sv-ease),transform var(--sv-dur-fast) var(--sv-ease),opacity var(--sv-dur) var(--sv-ease)}
+.btn:active:not(:disabled){transform:translateY(1px) scale(.985)}
+.btn:disabled{cursor:not-allowed}
+a,button{transition:color var(--sv-dur-fast) var(--sv-ease),background-color var(--sv-dur-fast) var(--sv-ease),border-color var(--sv-dur-fast) var(--sv-ease),opacity var(--sv-dur-fast) var(--sv-ease)}
+:focus-visible{outline:2px solid #6d28d9;outline-offset:2px;transition:outline-offset var(--sv-dur-fast) var(--sv-ease)}
+.input,select.input,textarea.input{transition:border-color var(--sv-dur) var(--sv-ease),box-shadow var(--sv-dur) var(--sv-ease),background-color var(--sv-dur) var(--sv-ease)}
+.input:focus{box-shadow:0 0 0 4px rgba(109,40,217,.12)}
+.sidebar a{transition:background-color var(--sv-dur) var(--sv-ease),color var(--sv-dur) var(--sv-ease),transform var(--sv-dur-fast) var(--sv-ease)}
+.nav a{transition:color var(--sv-dur) var(--sv-ease),background-color var(--sv-dur) var(--sv-ease),border-color var(--sv-dur) var(--sv-ease)}
+
+/* ---- Disabled buttons are inert on hover ----
+   Every .btn:hover rule in globals.css/home.css (base, dash, all six
+   themes) also matched :disabled, so a busy/unavailable button lit up
+   and lifted under the pointer as if clickable (and stuck that way
+   after a touch tap). Restore each variant's resting colours on
+   :disabled:hover. The extra element selector outranks the theme
+   hover rules regardless of import order; auth-glass already guards
+   its own disabled state, so its desaturated busy look is untouched
+   (no filter reset here except luxe/rose, whose hover sets filter). */
+button.btn:disabled:hover{background:#111827;color:#fff;transform:none;box-shadow:none}
+button.btn.secondary:disabled:hover{background:#fff;color:#111827;border-color:#e5e7eb}
+button.btn.danger:disabled:hover{background:#dc2626;color:#fff}
+.dash button.btn:disabled:hover{background:linear-gradient(90deg,#bef264,#a3e635);color:#1a2e05;border-color:#84cc16;box-shadow:0 8px 20px rgba(132,204,22,.30)}
+.dash button.btn.secondary:disabled:hover{background:rgba(255,255,255,.88);color:#33431f;border-color:rgba(190,242,100,.9);box-shadow:none}
+.dash button.btn.danger:disabled:hover{background:#dc2626;color:#fff;border-color:#dc2626;box-shadow:none}
+.sv-home .sv-news button.btn:disabled:hover,.sv-home #faq button.btn:not(.secondary):disabled:hover{background:linear-gradient(135deg,#bef264,#84cc16);color:#1a2e05;box-shadow:0 14px 32px rgba(101,163,13,.32)}
+.theme-minimal button.btn:disabled:hover{background:#111827;color:#fff}
+.theme-minimal button.btn.secondary:disabled:hover{background:#fff;color:#111;border-color:#111}
+.theme-bold button.btn:disabled:hover{background:#ffd400;color:#0a0a0a;box-shadow:5px 5px 0 #0a0a0a}
+.theme-bold button.btn.secondary:disabled:hover{background:#fff;color:#0a0a0a}
+.theme-elegant button.btn:disabled:hover{background:transparent;color:#3e3428}
+.theme-elegant button.btn.secondary:disabled:hover{background:#fffaf0;color:#6b5d43;border-color:#d8c49a}
+.theme-elegant .header button.btn:disabled:hover{background:transparent!important;color:#3e3428!important}
+.theme-fresh button.btn:disabled:hover{background:linear-gradient(180deg,#84cc16,#65a30d);color:#fff;box-shadow:0 8px 20px rgba(101,163,13,.38),inset 0 -3px 0 rgba(54,83,20,.35)}
+.theme-fresh button.btn.secondary:disabled:hover{background:#fff;color:#3f6212;border-color:#a3e635;box-shadow:none}
+.theme-luxe button.btn:disabled:hover{background:linear-gradient(135deg,#f0d98c,#d4af37 55%,#a8842a);color:#0a0a0a;filter:none;box-shadow:0 8px 28px rgba(212,175,55,.22)}
+.theme-luxe button.btn.secondary:disabled:hover{background:transparent;color:#d4af37;border-color:rgba(212,175,55,.6);box-shadow:none}
+.theme-luxe .header button.btn:disabled:hover{background:transparent!important;color:#d4af37!important;box-shadow:none}
+.theme-rose button.btn:disabled:hover{background:linear-gradient(135deg,#f472b6,#db2777);color:#fff;filter:none;box-shadow:0 12px 28px rgba(219,39,119,.38),inset 0 1px 0 rgba(255,255,255,.45)}
+.theme-rose button.btn.secondary:disabled:hover{background:#fff;color:#be185d;border-color:#f9a8d4;box-shadow:none}
+
+/* ---- Missing hover affordances: inputs + disclosure summaries ----
+   Inputs/summaries only reacted on focus/click, so nothing signalled
+   they were interactive. Element-qualified selectors keep auth-glass's
+   own input hover (higher specificity) and dash focus ring winning;
+   the focus redeclare stops the hover border masking the focus border
+   while a focused field is hovered. */
+@media(hover:hover) and (pointer:fine){
+  input.input:hover:not(:disabled),select.input:hover:not(:disabled),textarea.input:hover:not(:disabled){border-color:#c4b5fd}
+  .dash .input:hover:not(:disabled){border-color:#a3e635}
+  input.input:focus,select.input:focus,textarea.input:focus{border-color:#6d28d9}
+  details>summary:hover{color:#6d28d9}
+  .dash details>summary:hover{color:#4d7c0f}
+}
+
+/* ---- Cards / KPIs / product cards ---- */
+.card{transition:box-shadow var(--sv-dur) var(--sv-ease),transform var(--sv-dur) var(--sv-ease),border-color var(--sv-dur) var(--sv-ease)}
+.product-card{transition:transform var(--sv-dur) var(--sv-ease),box-shadow var(--sv-dur) var(--sv-ease),border-color var(--sv-dur) var(--sv-ease)}
+.product-card img{transition:transform .55s var(--sv-ease),opacity var(--sv-dur) var(--sv-ease)}
+.kpi{transition:transform var(--sv-dur) var(--sv-ease),box-shadow var(--sv-dur) var(--sv-ease)}
+@media(hover:hover) and (pointer:fine){
+  .card:hover,.card:focus-within{box-shadow:0 14px 36px rgba(17,24,39,.09)}
+  .kpi:hover,.kpi:focus-within{transform:translateY(-3px)}
+  .sidebar a:hover{transform:translateX(2px)}
+  /* Keyboard parity: tabbing into a card lifts/zooms it like hovering */
+  .product-card:focus-within{transform:translateY(-3px);box-shadow:0 16px 36px rgba(17,24,39,.1)}
+  .product-card:hover img,.product-card:focus-within img{transform:scale(1.04)}
+  /* themes that forbid card lift/zoom keep their rule (higher specificity) */
+  .theme-minimal .product-card:hover img,.theme-elegant .product-card:hover img,
+  .theme-minimal .product-card:focus-within img,.theme-elegant .product-card:focus-within img{transform:none}
+  .theme-minimal .product-card:focus-within,.theme-elegant .product-card:focus-within{transform:none;box-shadow:none}
+}
+/* Touch: no sticky hover lift. Theme rules (.theme-fresh .product-card:hover
+   etc. in globals.css) outrank a plain .product-card:hover, so match their
+   specificity with the attribute selector — this file loads after globals. */
+@media(hover:none){
+  .product-card:hover,.kpi:hover,.card:hover,.btn:hover{transform:none}
+  [class*="theme-"] .product-card:hover,[class*="theme-"] .btn:hover{transform:none}
+  [class*="theme-"] .product-card:hover img{transform:none}
+}
+
+/* ---- Entrance utilities (stagger via inline --sv-delay) ---- */
+@keyframes sv-fade-up{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@keyframes sv-fade-in{from{opacity:0}to{opacity:1}}
+@keyframes sv-scale-in{from{opacity:0;transform:scale(.96) translateY(8px)}to{opacity:1;transform:none}}
+@keyframes sv-slide-in-right{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+@keyframes sv-slide-in-left{from{opacity:0;transform:translateX(-28px)}to{opacity:1;transform:none}}
+.sv-anim-fade-up{animation:sv-fade-up var(--sv-dur-slow) var(--sv-ease) both;animation-delay:var(--sv-delay,0ms)}
+.sv-anim-fade{animation:sv-fade-in var(--sv-dur) var(--sv-ease) both;animation-delay:var(--sv-delay,0ms)}
+.sv-anim-scale{animation:sv-scale-in var(--sv-dur) var(--sv-ease-spring) both;animation-delay:var(--sv-delay,0ms)}
+.sv-anim-right{animation:sv-slide-in-right var(--sv-dur) var(--sv-ease) both;animation-delay:var(--sv-delay,0ms)}
+.sv-anim-left{animation:sv-slide-in-left var(--sv-dur) var(--sv-ease) both;animation-delay:var(--sv-delay,0ms)}
+/* Auto-stagger direct children of grids/rows on first paint */
+.sv-stagger>*{animation:sv-fade-up var(--sv-dur-slow) var(--sv-ease) both}
+.sv-stagger>*:nth-child(2){animation-delay:60ms}.sv-stagger>*:nth-child(3){animation-delay:120ms}
+.sv-stagger>*:nth-child(4){animation-delay:180ms}.sv-stagger>*:nth-child(5){animation-delay:240ms}
+.sv-stagger>*:nth-child(6){animation-delay:300ms}.sv-stagger>*:nth-child(n+7){animation-delay:360ms}
+
+/* ---- Overlays: modal / drawer / toast / dropdown ---- */
+@keyframes sv-overlay-in{from{opacity:0}to{opacity:1}}
+@keyframes sv-toast-in{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+.sv-overlay{animation:sv-overlay-in var(--sv-dur) var(--sv-ease) both;backdrop-filter:blur(6px)}
+.sv-modal{animation:sv-scale-in var(--sv-dur) var(--sv-ease-spring) both}
+.sv-drawer{animation:sv-slide-in-right var(--sv-dur) var(--sv-ease) both}
+.sv-toast{animation:sv-toast-in var(--sv-dur) var(--sv-ease-spring) both}
+details>summary{cursor:pointer;transition:color var(--sv-dur-fast) var(--sv-ease)}
+
+/* ---- Feedback: alerts, success pop, spinner, skeleton, bars ---- */
+.error,.success{animation:sv-fade-up var(--sv-dur) var(--sv-ease) both}
+@keyframes sv-pop{0%{transform:scale(.6);opacity:0}60%{transform:scale(1.08)}100%{transform:scale(1);opacity:1}}
+.sv-pop{animation:sv-pop .45s var(--sv-ease-spring) both}
+@keyframes sv-spin{to{transform:rotate(360deg)}}
+.sv-spinner{width:18px;height:18px;border-radius:50%;border:2px solid rgba(109,40,217,.25);border-top-color:#6d28d9;animation:sv-spin .7s linear infinite;display:inline-block}
+@keyframes sv-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+.sv-skeleton{border-radius:12px;background:linear-gradient(100deg,#eceaf4 40%,#f7f5fd 50%,#eceaf4 60%);background-size:200% 100%;animation:sv-shimmer 1.4s linear infinite;min-height:16px}
+@keyframes sv-bar-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+.bar{transform-origin:bottom;animation:sv-bar-grow .7s var(--sv-ease) both}
+.bar-wrap:nth-child(2) .bar{animation-delay:60ms}.bar-wrap:nth-child(3) .bar{animation-delay:120ms}
+.bar-wrap:nth-child(4) .bar{animation-delay:180ms}.bar-wrap:nth-child(5) .bar{animation-delay:240ms}
+.bar-wrap:nth-child(6) .bar{animation-delay:300ms}.bar-wrap:nth-child(n+7) .bar{animation-delay:360ms}
+/* Progress / meter fills animate width via transform when using .sv-fill */
+.sv-fill{transform-origin:left;transition:transform .8s var(--sv-ease)}
+
+/* ---- Header / sticky bars settle smoothly ---- */
+.header,.sticky-buy{transition:box-shadow var(--sv-dur) var(--sv-ease),background-color var(--sv-dur) var(--sv-ease)}
+img{opacity:1}
+.store-hero img.bg{animation:sv-fade-in .8s var(--sv-ease) both}
+
+/* ---- Reduced motion: kill movement, keep instant state ---- */
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+  .sv-reveal{opacity:1;transform:none}
+  /* Theme hover transforms outrank the plain selectors; match specificity
+     so reduced-motion users get no lift/rotate/zoom jump at all. */
+  .product-card:hover,.product-card:focus-within,.kpi:hover,.kpi:focus-within,
+  .btn:active,.sidebar a:hover{transform:none}
+  [class*="theme-"] .product-card:hover,[class*="theme-"] .btn:hover{transform:none}
+  [class*="theme-"] .product-card:hover img,.product-card:hover img,
+  .product-card:focus-within img{transform:none}
+}

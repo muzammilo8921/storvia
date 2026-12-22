@@ -1,0 +1,48 @@
+import Link from 'next/link';
+import {DocsShell} from '@/components/docs';
+import {buildMetadata} from '@/lib/seo';
+// Title omits "Storvia": root template appends "· Storvia" (was duplicated).
+export const metadata=buildMetadata({title:'Developer Docs',description:'Build themes and sections for Storvia stores: theme settings, section types, storefront and dashboard APIs, apps and pixels.',path:'/docs'});
+export default function Page(){
+ return <DocsShell>
+  <span className="badge">Developer Docs</span>
+  <h1 style={{fontSize:44,letterSpacing:-1.5}}>Build themes &amp; sections for Storvia</h1>
+  <p style={{fontSize:18,lineHeight:1.7}}>A Storvia theme is not code that runs on our server. It is a <b>theme settings object</b> plus an ordered list of <b>sections</b>.
+  Products, collections, prices and stock always come live from the store dashboard — your theme only decides how they look. That is how products “sync” into a theme:
+  there is nothing to copy, the storefront reads the same database the dashboard writes.</p>
+
+  <h2>How a storefront is assembled</h2>
+  <pre>{`Store (dashboard)
+ ├─ theme settings   colors, fonts, header/card style, hero
+ ├─ sections[]       ordered home-page sections (hero, products, custom…)
+ ├─ products[]       title, price, compareAt, image, stock, variants, collection
+ ├─ collections[]    title, slug, image
+ └─ settings         shipping, tax, COD, pixel IDs
+        ↓  rendered live at /s/<store-slug>`}</pre>
+
+  <h2>Data available to a theme</h2>
+  <table><thead><tr><th>Variable</th><th>Fields</th></tr></thead><tbody>
+   <tr><td><code>store</code></td><td>name, slug, category, description</td></tr>
+   <tr><td><code>theme</code></td><td>primary, accent, background, text, font, announcement, heroTitle, heroText, heroImage, currency, preset, headerStyle, cardStyle, radius</td></tr>
+   <tr><td><code>product</code></td><td>id, title, slug, description, price, compareAt, image, stock, sku, featured, variants[], collection</td></tr>
+   <tr><td><code>collection</code></td><td>title, slug, description, image</td></tr>
+   <tr><td><code>cart</code></td><td>items (productId, variantId, title, price, quantity), subtotal</td></tr>
+   <tr><td><code>settings</code></td><td>shippingFee, freeShippingOver, taxPercent, codEnabled, currency, metaPixelId, tiktokPixelId, gaId, gtmId</td></tr>
+  </tbody></table>
+
+  <h2>Product sync, step by step</h2>
+  <ol style={{lineHeight:2}}>
+   <li>Seller adds/edits a product in <b>Dashboard → Products</b> (price, stock, variants, collection, featured flag).</li>
+   <li>Sections of type <code>products</code> show the newest active products; <code>featured</code> shows products ticked “Featured”.</li>
+   <li>A <code>featured-collection</code> section binds to one collection by <code>collectionSlug</code> — every product the seller puts in that collection appears automatically.</li>
+   <li>Draft products never appear. Stock changes at checkout are reflected immediately (sold-out state, variant stock).</li>
+  </ol>
+
+  <h2>Start here</h2>
+  <div className="grid grid3">
+   <Link className="card" href="/docs/themes"><h3>Themes</h3><p className="muted">Presets, settings schema, importing a Shopify theme zip.</p></Link>
+   <Link className="card" href="/docs/sections"><h3>Sections</h3><p className="muted">Built-in section types, custom HTML/CSS sections, section schema.</p></Link>
+   <Link className="card" href="/docs/api"><h3>API &amp; data</h3><p className="muted">Endpoints, apps gating, pixels, security rules.</p></Link>
+  </div>
+ </DocsShell>
+}

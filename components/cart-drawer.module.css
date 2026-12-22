@@ -1,0 +1,64 @@
+/* Cart drawer (improve100 r1-036) — light white glass, dark text.
+   Panel/backdrop/slide come from modal-drawer.module.css; this styles the
+   trigger, badge, line items and footer inside it. */
+.trigger{position:relative;display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border-radius:999px;border:1px solid rgba(255,255,255,.7);background:rgba(255,255,255,.72);backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);color:#111827;font:inherit;font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 6px 20px rgba(17,24,39,.10),inset 0 1px 0 rgba(255,255,255,.9);transition:transform .18s cubic-bezier(.22,1,.36,1),box-shadow .18s,background .18s}
+.trigger:hover{transform:translateY(-1px);background:rgba(255,255,255,.92);box-shadow:0 10px 26px rgba(17,24,39,.14),inset 0 1px 0 #fff}
+.trigger:active{transform:translateY(0) scale(.98)}
+.trigger:focus-visible{outline:2px solid var(--sv-accent,#84cc16);outline-offset:2px}
+.badge{min-width:20px;height:20px;padding:0 6px;border-radius:999px;display:inline-grid;place-items:center;background:#111827;color:#fff;font-size:11px;font-weight:800;line-height:1;animation:svCartPop .35s cubic-bezier(.22,1.4,.36,1) both}
+@keyframes svCartPop{0%{transform:scale(.6)}55%{transform:scale(1.25)}100%{transform:scale(1)}}
+
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.item{display:flex;gap:12px;align-items:flex-start;padding:12px;border-radius:16px;border:1px solid rgba(255,255,255,.75);background:rgba(255,255,255,.62);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 4px 14px rgba(17,24,39,.05);animation:svCartIn .38s cubic-bezier(.22,1,.36,1) both;transition:transform .18s,background .18s,box-shadow .18s}
+.item:hover{transform:translateY(-1px);background:rgba(255,255,255,.85);box-shadow:inset 0 1px 0 #fff,0 8px 20px rgba(17,24,39,.09)}
+@keyframes svCartIn{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
+.thumb{width:62px;height:62px;flex:none;object-fit:cover;border-radius:12px;border:1px solid rgba(17,24,39,.06)}
+.thumbFallback{display:grid;place-items:center;background:linear-gradient(135deg,#f3f4f6,#e5e7eb);color:#6b7280;font-size:22px;font-weight:800}
+.meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.title{font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+.variant,.unit{font-size:12.5px;color:#6b7280}
+.controls{display:flex;align-items:center;gap:12px;margin-top:8px;flex-wrap:wrap}
+.stepper{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:999px;border:1px solid rgba(17,24,39,.10);background:rgba(255,255,255,.8)}
+.stepper button{width:28px;height:28px;border:0;border-radius:999px;background:transparent;color:#111827;font-size:16px;line-height:1;cursor:pointer;transition:background .15s,transform .15s}
+.stepper button:hover:not(:disabled){background:#111827;color:#fff}
+.stepper button:active:not(:disabled){transform:scale(.9)}
+.stepper button:disabled{opacity:.35;cursor:not-allowed}
+.stepper span{min-width:26px;text-align:center;font-size:14px;font-weight:700}
+.remove{border:0;background:none;padding:4px 2px;color:#b91c1c;font:inherit;font-size:13px;font-weight:600;cursor:pointer;border-radius:6px}
+.remove:hover{text-decoration:underline}
+.lineTotal{font-size:14px;white-space:nowrap;animation:svCartPop .3s ease both}
+
+/* r4-036 revalidation notice: light amber glass, distinct from the dark undo bar */
+.notice{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px;padding:10px 14px;border-radius:12px;border:1px solid rgba(217,119,6,.28);background:rgba(254,243,199,.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:#92400e;font-size:13.5px;line-height:1.45;animation:svCartIn .3s ease both}
+.notice button{flex:none;border:0;background:none;color:#92400e;font:inherit;font-size:17px;font-weight:800;line-height:1;cursor:pointer;padding:0 2px;border-radius:6px}
+.notice button:hover{color:#78350f}
+.notice button:focus-visible{outline:2px solid #d97706;outline-offset:2px}
+
+.undo{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;padding:10px 14px;border-radius:12px;background:rgba(17,24,39,.92);color:#fff;font-size:13.5px;animation:svCartIn .3s ease both}
+.undo button{border:0;background:none;color:#a3e635;font:inherit;font-weight:800;cursor:pointer;padding:2px 4px}
+.undo button:hover{text-decoration:underline}
+
+.empty{text-align:center;padding:36px 10px 20px;display:flex;flex-direction:column;align-items:center;gap:8px}
+/* r3-053 icons quality: crisp stroke cart (same glyph as the drawer trigger)
+   in a light white-glass medallion with a lime tint, replacing the platform
+   emoji that rendered differently on every OS and clashed with the SVG set. */
+.emptyIcon{width:76px;height:76px;display:grid;place-items:center;border-radius:24px;color:#3f6212;background:linear-gradient(145deg,rgba(255,255,255,.92),rgba(236,252,203,.55));border:1px solid rgba(255,255,255,.85);box-shadow:inset 0 1px 0 #fff,0 14px 30px rgba(101,163,13,.16),0 4px 12px rgba(17,24,39,.07);animation:svCartFloat 2.6s ease-in-out infinite}
+.emptyIcon svg{display:block;filter:drop-shadow(0 2px 3px rgba(63,98,18,.18))}
+@keyframes svCartFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+.empty p{margin:0 0 10px;color:#6b7280;font-size:14px}
+
+.foot{width:100%;display:flex;flex-direction:column;gap:10px}
+.totalRow{display:flex;justify-content:space-between;align-items:baseline;font-size:15px}
+.total{font-size:19px;animation:svCartPop .3s ease both}
+.note{margin:0;color:#6b7280;font-size:12.5px}
+.checkout{display:flex;justify-content:center;padding:13px 18px;border-radius:999px;background:#111827;color:#fff;font-weight:800;font-size:15px;text-decoration:none;transition:background .18s,transform .18s,box-shadow .18s}
+.checkout:hover{background:var(--sv-accent,#65a30d);transform:translateY(-1px);box-shadow:0 10px 22px rgba(101,163,13,.28)}
+.viewCart{display:flex;justify-content:center;padding:11px 18px;border-radius:999px;border:1px solid rgba(17,24,39,.14);background:rgba(255,255,255,.75);color:#111827;font-weight:700;font-size:14px;text-decoration:none;transition:background .18s,transform .18s}
+.viewCart:hover{background:#fff;transform:translateY(-1px)}
+.footRow{display:flex;gap:10px}.footRow .viewCart{flex:1}
+.clear{display:flex;justify-content:center;align-items:center;padding:11px 18px;border-radius:999px;border:1px solid rgba(185,28,28,.22);background:rgba(255,255,255,.6);color:#b91c1c;font:inherit;font-weight:700;font-size:14px;cursor:pointer;transition:background .18s,transform .18s}
+.clear:hover:not(:disabled){background:rgba(254,226,226,.85);transform:translateY(-1px)}
+.clear:active:not(:disabled){transform:scale(.98)}
+.clear:disabled{opacity:.55;cursor:wait}
+.clear:focus-visible{outline:2px solid #b91c1c;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.badge,.item,.lineTotal,.total,.undo,.notice,.emptyIcon{animation:none!important}.trigger,.item,.checkout,.viewCart,.clear{transition:none!important}}

@@ -1,0 +1,203 @@
+'use client';
+import {useMemo,useRef,useState} from 'react';
+import {useRouter} from 'next/navigation';
+import {PAGE_BODY_MAX,PAGE_TEMPLATES,pageStats,renderPageBody,validatePage,type StorePage} from '@/lib/pages-editor';
+
+const TOOLS:{label:string;title:string;wrap?:[string,string];prefix?:string;block?:string}[]=[
+ {label:'H2',title:'Heading',prefix:'## '},
+ {label:'H3',title:'Sub-heading',prefix:'### '},
+ {label:'B',title:'Bold',wrap:['**','**']},
+ {label:'I',title:'Italic',wrap:['*','*']},
+ {label:'• List',title:'Bullet list',prefix:'- '},
+ {label:'1. List',title:'Numbered list',prefix:'1. '},
+ {label:'Quote',title:'Quote',prefix:'> '},
+ {label:'Link',title:'Link',wrap:['[','](https://)']},
+ {label:'— Line',title:'Divider',block:'\n---\n'},
+];
+
+export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
+ const router=useRouter();
+ const [query,setQuery]=useState('');
+ const [editing,setEditing]=useState<StorePage|null>(null); // null + open => new page
+ const [open,setOpen]=useState(false);
+ const [title,setTitle]=useState('');const [body,setBody]=useState('');const [published,setPublished]=useState(true);
+ const [err,setErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
+ const taRef=useRef<HTMLTextAreaElement>(null);
+
+ const filtered=useMemo(()=>pages.filter(p=>(p.title+' '+p.slug).toLowerCase().includes(query.toLowerCase())),[pages,query]);
+ const stats=pageStats(body);
+ const dirty=open&&(!editing||editing.title!==title||editing.body!==body||editing.published!==published);
+ const preview=useMemo(()=>renderPageBody(body),[body]);
+
+ function start(page?:StorePage,templateKey?:string){
+   if(dirty&&!confirm('Discard unsaved changes?'))return;
+   const tpl=PAGE_TEMPLATES.find(t=>t.key===templateKey);
+   setEditing(page||null);
+   setTitle(page?page.title:(tpl?.title||''));
+   setBody(page?page.body:(tpl?.body||''));
+   setPublished(page?page.published:true);
+   setErr('');setMsg('');setOpen(true);
+ }
+ function applyTool(tool:typeof TOOLS[number]){
+   const ta=taRef.current;if(!ta)return;
+   const s=ta.selectionStart??body.length,e=ta.selectionEnd??body.length;
+   let next:string,selStart:number,selEnd:number;
+   if(tool.block){
+     // Divider on its own lines, padded with blank lines so it never
+     // glues onto the surrounding paragraphs.
+     const before=body.slice(0,s),after=body.slice(e);
+     const lead=before&&!before.endsWith('\n\n')?(before.endsWith('\n')?'\n':'\n\n'):'';
+     const trail=!after?'\n\n':!after.startsWith('\n\n')?(after.startsWith('\n')?'\n':'\n\n'):'';
+     const insert=lead+'---'+trail;
+     next=before+insert+after;selStart=selEnd=s+insert.length;
+   }else if(tool.prefix){
+     // Apply to every selected line; clicking again toggles the marker
+     // off, and a different marker (H3 -> H2, list -> quote) is replaced
+     // instead of stacking up as "## ## text".
+     const lineStart=body.lastIndexOf('\n',s-1)+1;
+     const effEnd=e>s&&body[e-1]==='\n'?e-1:e;
+     let lineEnd=body.indexOf('\n',effEnd);if(lineEnd<0)lineEnd=body.length;
+     const lines=body.slice(lineStart,lineEnd).split('\n');
+     const marker=/^(?:#{1,3}\s+|[-*]\s+|\d+[.)]\s+|>\s+)/;
+     const own=tool.prefix==='1. '?/^\d+[.)]\s+/
+       :new RegExp('^'+tool.prefix.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+     const nonEmpty=lines.filter(l=>l.trim());
+     const toggleOff=nonEmpty.length>0&&nonEmpty.every(l=>own.test(l));
+     let n=0;
+     const out=lines.map(l=>{
+       if(!l.trim())return lines.length===1?tool.prefix:l;
+       const bare=l.replace(marker,'');
+       if(toggleOff)return bare;
+       n+=1;
+       return (tool.prefix==='1. '?`${n}. `:tool.prefix)+bare;
+     }).join('\n');
+     next=body.slice(0,lineStart)+out+body.slice(lineEnd);
+     // Keep the user's selection/caret over the same text, shifted by
+     // however much the markers before it grew or shrank.
+     const firstDelta=out.split('\n')[0].length-lines[0].length;
+     selStart=Math.max(lineStart,s+firstDelta);
+     selEnd=Math.max(selStart,e+(out.length-(lineEnd-lineStart)));
+   }else{
+     const [a,b]=tool.wrap!;
+     const sel=body.slice(s,e);
+     // Italic must not "unwrap" one asterisk of a bold **pair**.
+     const boldGuard=a==='*'&&(body[s-2]==='*'||body[e+1]==='*'||sel.startsWith('**'));
+     if(!boldGuard&&s>=a.length&&body.slice(s-a.length,s)===a&&body.slice(e,e+b.length)===b){
+       next=body.slice(0,s-a.length)+sel+body.slice(e+b.length);
+       selStart=s-a.length;selEnd=selStart+sel.length;
+     }else if(!boldGuard&&sel.length>a.length+b.length&&sel.startsWith(a)&&sel.endsWith(b)){
+       const inner=sel.slice(a.length,sel.length-b.length);
+       next=body.slice(0,s)+inner+body.slice(e);
+       selStart=s;selEnd=s+inner.length;
+     }else{
+       const text=sel||'text';
+       next=body.slice(0,s)+a+text+b+body.slice(e);
+       const urlAt=b.indexOf('https://');
+       if(urlAt>=0){ // Link: select the placeholder URL so pasting replaces it
+         selStart=s+a.length+text.length+urlAt;selEnd=selStart+'https://'.length;
+       }else{ // keep the wrapped text selected (placeholder included) for chaining/typing
+         selStart=s+a.length;selEnd=selStart+text.length;
+       }
+     }
+   }
+   setBody(next);
+   requestAnimationFrame(()=>{ta.focus();ta.setSelectionRange(selStart,selEnd)});
+ }
+ async function save(){
+   const v=validatePage(title,body);if(v){setErr(v);return}
+   setBusy(true);setErr('');
+   const url=editing?`/api/dashboard/${slug}/pages/${editing.id}`:`/api/dashboard/${slug}/pages`;
+   const r=await fetch(url,{method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:title.trim(),body,published})});
+   const d=await r.json().catch(()=>({}));setBusy(false);
+   if(r.ok){setMsg(`Saved “${title.trim()}”${published?' — live on your store.':' as a draft (hidden from customers).'}`);setOpen(false);setEditing(null);router.refresh()}
+   else setErr(d.error||'Failed to save');
+ }
+ async function duplicate(page:StorePage){
+   setBusy(true);
+   const r=await fetch(`/api/dashboard/${slug}/pages`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:page.title+' copy',body:page.body,published:false})});
+   setBusy(false);
+   if(r.ok){setMsg(`Duplicated “${page.title}” as a draft.`);router.refresh()}else setErr('Duplicate failed');
+ }
+ async function del(page:StorePage){
+   if(!confirm(`Delete page “${page.title}”? Customers will no longer see it.`))return;
+   const r=await fetch(`/api/dashboard/${slug}/pages/${page.id}`,{method:'DELETE'});
+   if(r.ok){if(editing?.id===page.id){setOpen(false);setEditing(null)}router.refresh()}else setErr('Delete failed');
+ }
+ async function togglePublished(page:StorePage){
+   const r=await fetch(`/api/dashboard/${slug}/pages/${page.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({published:!page.published})});
+   if(r.ok)router.refresh();else setErr('Could not update visibility');
+ }
+
+ return <div>
+  <div className="row between" style={{margin:'18px 0',flexWrap:'wrap',gap:10}}>
+   <span className="muted">{pages.length} page{pages.length===1?'':'s'} · {pages.filter(p=>p.published).length} live</span>
+   <div className="row" style={{gap:8,flexWrap:'wrap'}}>
+    <input className="input" style={{width:200}} placeholder="Search pages…" value={query} onChange={e=>setQuery(e.target.value)}/>
+    <select className="input" style={{width:190}} value="" onChange={e=>{if(e.target.value)start(undefined,e.target.value)}} aria-label="New page from template">
+     <option value="">+ New page from template…</option>
+     {PAGE_TEMPLATES.map(t=><option key={t.key} value={t.key}>{t.label}</option>)}
+    </select>
+   </div>
+  </div>
+  {msg&&<div className="success">{msg}</div>}
+  {err&&!open&&<div className="error">{err}</div>}
+
+  {open&&<div className="card" style={{marginBottom:20}}>
+   <div className="row between" style={{flexWrap:'wrap',gap:8}}>
+    <h3 style={{margin:0}}>{editing?`Edit page`:'New page'}{dirty?' • unsaved changes':''}</h3>
+    {editing&&<a className="btn secondary small" href={`/s/${slug}/pages/${editing.slug}`} target="_blank" rel="noreferrer">View on store ↗</a>}
+   </div>
+   {err&&<div className="error" style={{marginTop:12}}>{err}</div>}
+   <label style={{display:'block',marginTop:14}}>Title</label>
+   <input className="input" value={title} maxLength={120} placeholder="e.g. About us" onChange={e=>setTitle(e.target.value)}/>
+   <p className="muted" style={{fontSize:13,margin:'6px 0 0'}}>Web address: /s/{slug}/pages/{editing?editing.slug:'(made from the title)'} — renaming the title updates the address.</p>
+
+   <label style={{display:'block',marginTop:16}}>Content</label>
+   <div className="row" style={{gap:6,flexWrap:'wrap',marginBottom:8}}>
+    {TOOLS.map(t=><button key={t.label} type="button" title={t.title} className="btn secondary small" onClick={()=>applyTool(t)}>{t.label}</button>)}
+   </div>
+   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(280px,1fr))',gap:16}}>
+    <div>
+     <textarea ref={taRef} className="input" rows={16} value={body} onChange={e=>setBody(e.target.value)}
+       placeholder={'Write your page here.\n\n## A heading\n- A bullet point\n**Bold text** and [a link](https://example.com)'}/>
+     <p className="muted" style={{fontSize:13,color:stats.chars>PAGE_BODY_MAX?'#dc2626':undefined}}>
+      {stats.words} words · {stats.chars}/{PAGE_BODY_MAX} characters · ~{stats.readingMinutes} min read
+     </p>
+    </div>
+    <div>
+     <p className="muted" style={{margin:'0 0 8px',fontSize:13}}>Live preview — exactly how customers see it</p>
+     <div style={{border:'1px solid #e5e7eb',borderRadius:12,padding:'4px 18px 14px',minHeight:200,lineHeight:1.7,overflowWrap:'anywhere'}}>
+      <h1 style={{fontSize:26}}>{title||'Untitled page'}</h1>
+      {body.trim()? <div className="sv-prose" dangerouslySetInnerHTML={{__html:preview}}/> : <p className="muted">Nothing written yet.</p>}
+     </div>
+    </div>
+   </div>
+
+   <label className="row" style={{gap:8,marginTop:14,cursor:'pointer'}}>
+    <input type="checkbox" checked={published} onChange={e=>setPublished(e.target.checked)} style={{width:18,height:18}}/>
+    Published — visible to customers and linked in the store footer
+   </label>
+   <div className="row" style={{marginTop:16,gap:8}}>
+    <button className="btn" disabled={busy} onClick={save}>{busy?'Saving…':'Save page'}</button>
+    <button className="btn secondary" onClick={()=>{if(!dirty||confirm('Discard unsaved changes?')){setOpen(false);setEditing(null)}}}>Cancel</button>
+   </div>
+  </div>}
+
+  <div className="card" style={{padding:8,overflowX:'auto'}}>
+   {filtered.length===0?<p className="muted" style={{padding:16}}>{pages.length?'No pages match your search.':'No pages yet. Create an About, Contact or policy page from a template above — published pages appear in your store footer.'}</p>:
+   <table><thead><tr><th>Title</th><th>Address</th><th>Status</th><th>Words</th><th>Actions</th></tr></thead>
+   <tbody>{filtered.map(p=><tr key={p.id}>
+    <td><strong>{p.title}</strong></td>
+    <td className="muted">/pages/{p.slug}</td>
+    <td><span className="pill">{p.published?'Live':'Draft'}</span></td>
+    <td>{pageStats(p.body).words}</td>
+    <td><div className="row" style={{gap:6,flexWrap:'wrap'}}>
+     <button className="btn secondary small" onClick={()=>start(p)}>Edit</button>
+     <button className="btn secondary small" disabled={busy} onClick={()=>duplicate(p)}>Duplicate</button>
+     <button className="btn secondary small" onClick={()=>togglePublished(p)}>{p.published?'Unpublish':'Publish'}</button>
+     <a className="btn secondary small" href={`/s/${slug}/pages/${p.slug}`} target="_blank" rel="noreferrer">View</a>
+     <button className="btn danger small" onClick={()=>del(p)}>Delete</button>
+    </div></td></tr>)}</tbody></table>}
+  </div>
+ </div>;
+}

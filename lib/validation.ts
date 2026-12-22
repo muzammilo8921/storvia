@@ -1,0 +1,191 @@
+import {z, type ZodError, type ZodTypeAny} from 'zod';
+
+/**
+ * Shared form validation for Storvia — ONE source of truth used by both the
+ * browser forms (components/form-validation.tsx) and the API routes
+ * (lib/validation-server.ts), so client and server can never disagree.
+ *
+ * Rules mirror the existing server checks exactly (signup name 2-80, email
+ * max 254 lower-cased, password 8+ and <=72 BYTES because bcrypt truncates
+ * past 72 bytes, OTP 6 digits, checkout name/address/city minimums, ...).
+ * Messages are user-facing and shown under the offending field.
+ */
+
+export const emailSchema = z.string().trim().toLowerCase()
+  .min(1, 'Email is required.').max(254, 'Email is too long.')
+  .email('Enter a valid email address.');
+
+export const passwordSchema = z.string()
+  .min(8, 'Password must be at least 8 characters.')
+  .refine(v => new TextEncoder().encode(v).length <= 72,
+    'Password is too long (max 72 bytes).');
+
+export const otpSchema = z.string().trim()
+  .regex(/^\d{6}$/, 'Enter the 6-digit code.');
+
+export const slugSchema = z.string().trim().toLowerCase()
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+    'Use lowercase letters, numbers and hyphens only.')
+  .min(3, 'At least 3 characters.').max(50, 'At most 50 characters.');
+
+/** Pakistani / international phone: digits, +, spaces, dashes, 7-15 digits. */
+export const phoneSchema = z.string().trim().max(30, 'Phone is too long.')
+  .refine(v => {
+    if (v === '') return true;
+    if (!/^\+?[\d\s()-]+$/.test(v)) return false;
+    const digits = v.replace(/\D/g, '').length;
+    return digits >= 7 && digits <= 15;
+  }, 'Enter a valid phone number.');
+
+/**
+ * Numeric form input. NOT z.coerce.number(): coercion turns '' / null / []
+ * into 0 and true into 1, so a blank price or stock silently validated as
+ * zero. Only a real number or a plain numeric string counts; blank and
+ * anything else fail with the field's own message (not zod's raw
+ * "Expected number, received nan").
+ */
+function numericInput<T extends ZodTypeAny>(inner: T) {
+  return z.preprocess(v => {
+    if (typeof v === 'number') return v;
+    if (typeof v === 'string' && /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(v.trim()))
+      return Number(v.trim());
+    return NaN;
+  }, inner);
+}
+
+export const moneySchema = numericInput(
+  z.number({invalid_type_error: 'Enter a valid amount.'})
+    .finite('Enter a valid amount.').min(0, 'Amount cannot be negative.')
+    .max(100_000_000, 'Amount is too large.'),
+);
+
+/** Optional money: a blank field means "not set", never 0. */
+export const optionalMoneySchema = z.preprocess(
+  v => (v === '' || v === null || v === undefined ||
+    (typeof v === 'string' && v.trim() === '')) ? undefined : v,
+  moneySchema.optional(),
+);
+
+export const signupSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters.')
+    .max(80, 'Name is too long.'),
+  email: emailSchema,
+  password: passwordSchema,
+});
+export type SignupInput = z.infer<typeof signupSchema>;
+
+export const loginSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1, 'Password is required.'),
+});
+
+export const otpRequestSchema = z.object({
+  email: emailSchema,
+  purpose: z.enum(['verify', 'login', 'reset']).optional(),
+});
+
+export const otpVerifySchema = z.object({email: emailSchema, code: otpSchema});
+
+export const resetPasswordSchema = z.object({
+  email: emailSchema, code: otpSchema, password: passwordSchema,
+});
+
+export const newsletterSchema = z.object({email: emailSchema});
+
+export const createStoreSchema = z.object({
+  name: z.string().trim().min(2, 'Store name must be at least 2 characters.')
+    .max(80, 'Store name is too long.'),
+  slug: z.union([z.literal(''), slugSchema]).optional().default(''),
+  category: z.string().trim().min(1).max(50).optional().default('General'),
+});
+
+export const productSchema = z.object({
+  title: z.string().trim().min(2, 'Title must be at least 2 characters.')
+    .max(200, 'Title is too long.'),
+  description: z.string().max(5000).optional().default(''),
+  price: moneySchema,
+  compareAtPrice: optionalMoneySchema,
+  stock: numericInput(
+    z.number({invalid_type_error: 'Enter the stock quantity.'})
+      .int('Stock must be a whole number.')
+      .min(0, 'Stock cannot be negative.').max(1_000_000)),
+  status: z.enum(['active', 'draft', 'archived']).optional().default('active'),
+}).refine(d => d.compareAtPrice === undefined || d.compareAtPrice >= d.price,
+  {message: 'Compare-at price must be at least the price.', path: ['compareAtPrice']});
+
+export const discountSchema = z.object({
+  code: z.string().trim().toUpperCase()
+    .regex(/^[A-Z0-9_-]{3,50}$/, 'Code: 3-50 letters, numbers, - or _.'),
+  type: z.enum(['percent', 'fixed']),
+  value: numericInput(
+    z.number({invalid_type_error: 'Enter a discount value.'})
+      .finite('Enter a discount value.')
+      .positive('Value must be more than 0.')),
+  // Blank/absent min order means "no minimum" (0), as the form promises.
+  minOrder: z.preprocess(
+    v => (v === '' || v === null || v === undefined ||
+      (typeof v === 'string' && v.trim() === '')) ? 0 : v,
+    moneySchema),
+}).refine(d => d.type !== 'percent' || d.value <= 100,
+  {message: 'Percent discount cannot exceed 100%.', path: ['value']});
+
+export const checkoutSchema = z.object({
+  name: z.string().trim().min(2, 'Enter your full name.').max(100),
+  email: emailSchema,
+  phone: phoneSchema.optional().default(''),
+  address: z.string().trim().min(5, 'Enter your full address.').max(500),
+  city: z.string().trim().min(2, 'Enter your city.').max(100),
+  country: z.string().trim().max(100).optional().default(''),
+  note: z.string().max(500).optional().default(''),
+  discountCode: z.string().max(50).optional().default(''),
+  giftCardCode: z.string().max(50).optional().default(''),
+  paymentMethod: z.enum(['cod', 'bank_transfer']).optional(),
+  items: z.array(z.object({
+    productId: z.string().min(1),
+    variantId: z.string().optional(),
+    quantity: z.number().int().min(1).max(99),
+  })).min(1, 'Your cart is empty.').max(50),
+});
+export type CheckoutInput = z.infer<typeof checkoutSchema>;
+
+/** field name -> first error message for that field (for inline display). */
+export type FieldErrors = Record<string, string>;
+
+export function fieldErrors(error: ZodError): FieldErrors {
+  const out: FieldErrors = {};
+  for (const issue of error.issues) {
+    const key = issue.path.length ? String(issue.path[0]) : '_form';
+    if (!out[key]) out[key] = issue.message;
+  }
+  return out;
+}
+
+export type ValidationResult<T> =
+  | {success: true; data: T; errors: FieldErrors}
+  | {success: false; data: undefined; errors: FieldErrors; firstError: string};
+
+/** Validate unknown input (form state or request JSON) against a schema. */
+export function validate<T extends ZodTypeAny>(
+  schema: T, input: unknown,
+): ValidationResult<z.infer<T>> {
+  const p = schema.safeParse(input);
+  if (p.success) return {success: true, data: p.data, errors: {}};
+  const errors = fieldErrors(p.error);
+  return {success: false, data: undefined, errors,
+    firstError: Object.values(errors)[0] ?? 'Check the form and try again.'};
+}
+
+/** Validate a single field value (on blur / while typing after touch). */
+export function validateField<T extends ZodTypeAny>(
+  schema: T, field: string, value: unknown, allValues?: Record<string, unknown>,
+): string {
+  // Prefer the field's own sub-schema when the schema is a plain object.
+  const shape = (schema as any)?.shape as Record<string, ZodTypeAny> | undefined;
+  if (shape?.[field]) {
+    const p = shape[field].safeParse(value);
+    return p.success ? '' : (p.error.issues[0]?.message ?? 'Invalid value.');
+  }
+  const p = schema.safeParse({...allValues, [field]: value});
+  if (p.success) return '';
+  return fieldErrors(p.error)[field] ?? '';
+}

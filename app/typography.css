@@ -1,0 +1,100 @@
+/* Typography system layer (round 2, agent 60).
+   Imported once from app/layout.tsx right after globals.css.
+   Context: globals.css names Inter first in the stack but no webfont is
+   loaded anywhere (no next/font, @font-face, or font link), so text renders
+   in the local Inter if installed, else the OS UI font. This layer makes
+   that stack render consistently and crisply on the light glass UI without
+   adding a network font dependency (laptop-first, works offline). */
+
+/* Stop mobile Safari/Chrome auto-inflating text in landscape. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+
+/* Crisp text on frosted glass; kerning/ligatures where the font has them. */
+body{
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+  text-rendering:optimizeLegibility;
+  font-optical-sizing:auto;
+}
+
+/* Form controls do not inherit the page font by default: .input already sets
+   font-family:inherit, but .btn and plain buttons/inputs fell back to the
+   small UA font, so button labels rendered in a different typeface than the
+   surrounding UI. Family only — sizes/weights from classes still win. */
+button,input,select,textarea{font-family:inherit}
+
+/* Even heading line lengths (no lone orphan word on the last line) and
+   long store/product names wrap instead of overflowing glass cards. */
+h1,h2,h3{text-wrap:balance;overflow-wrap:break-word}
+p{text-wrap:pretty}
+
+/* Aligned figures where numbers are compared or tick: dashboard/owner
+   tables, KPI values, plan prices, OTP digits. */
+table,.price,.kpi b,.otp-input{font-variant-numeric:tabular-nums}
+
+/* Readable code in developer docs (was UA monospace at default size). */
+code,pre,kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+
+/* Brand lime text selection, matching the lime-green buttons. */
+::selection{background:#d9f99d;color:#1a2e05}
+
+/* Long-form prose (round 3, agent 54).
+   Merchant pages/policies and the dashboard live preview render
+   markdown-lite via renderPageBody (h2-h4, p, ul/ol, blockquote, code, hr,
+   a, strong/em) with NO element styling: UA heading sizes/margins, a bare
+   indented blockquote, unchipped inline code, and links indistinguishable
+   from text (globals sets a{text-decoration:none}). Blog posts already
+   inline-style their blocks, so they are deliberately not wired to this.
+   Add className="sv-prose" to the renderPageBody container to opt in;
+   colours use inherit/currentColor + the store accent var so every store
+   theme keeps its own palette on the light glass. */
+.sv-prose{line-height:1.75;overflow-wrap:anywhere}
+.sv-prose>:first-child{margin-top:0}
+.sv-prose>:last-child{margin-bottom:0}
+.sv-prose h2{font-size:1.45em;line-height:1.25;letter-spacing:-.02em;margin:1.5em 0 .55em}
+.sv-prose h3{font-size:1.18em;line-height:1.3;letter-spacing:-.01em;margin:1.35em 0 .5em}
+.sv-prose h4{font-size:1em;line-height:1.35;margin:1.25em 0 .45em}
+.sv-prose p{margin:0 0 1em}
+.sv-prose ul,.sv-prose ol{margin:0 0 1em;padding-left:1.4em}
+.sv-prose li{margin:.3em 0}
+.sv-prose li::marker{color:var(--sv-accent,#65a30d);font-weight:700}
+.sv-prose blockquote{
+  margin:1.2em 0;padding:.65em 1.1em;font-style:italic;
+  border-left:4px solid var(--sv-accent,#65a30d);border-radius:0 14px 14px 0;
+  background:rgba(255,255,255,.55);
+}
+.sv-prose code{
+  font-size:.88em;padding:.12em .45em;border-radius:7px;
+  background:rgba(132,204,22,.16);color:inherit;
+}
+.sv-prose hr{
+  border:0;height:1px;max-width:220px;margin:1.8em auto;
+  background:linear-gradient(90deg,transparent,var(--sv-accent,rgba(132,204,22,.75)),transparent);
+}
+.sv-prose a{
+  font-weight:600;text-decoration:underline;text-underline-offset:3px;
+  text-decoration-color:var(--sv-accent,#65a30d);text-decoration-thickness:1.5px;
+}
+.sv-prose a:hover{text-decoration-thickness:2.5px}
+.sv-prose img{border-radius:16px}
+
+/* Developer-docs body text had no line-height anywhere (globals only sizes
+   .docs h2/pre/code), so paragraphs/lists rendered at cramped UA "normal"
+   beside the roomy 1.6 code blocks. */
+.docs p,.docs li{line-height:1.7}
+.docs li{margin:.3em 0}
+.docs li::marker{color:#65a30d;font-weight:700}
+
+/* Sub/superscripts must not stretch the line box of surrounding text. */
+sub,sup{line-height:0}
+
+/* Readable body copy (round 4, agent 54).
+   globals.css sets no line-height on body, so outside the homepage (which
+   sets 1.5-1.65 per class in home.css) and .sv-prose/.docs, every paragraph
+   in the seller dashboard, owner panel and storefront — the muted page
+   intros, card descriptions, order/customer notes — rendered at cramped UA
+   "normal" (~1.2), and wrapped table cells touched line-to-line. Element
+   selectors only, so any class/inline line-height already set still wins;
+   headings, buttons, nav and sidebar items are untouched. */
+p,dd,figcaption,blockquote{line-height:1.6}
+td{line-height:1.45}

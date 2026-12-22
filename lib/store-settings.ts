@@ -1,0 +1,87 @@
+// Agent 27 — Store settings: single source of truth for the Store.settings JSON blob.
+// No schema change needed: extended fields live in the same JSON column, unknown
+// keys written by other features are preserved on save (merge, never replace).
+import {defaultSettings,parseJSON} from './utils';
+import {validPixelId} from './sanitize';
+import {validTikTokPixelId} from './tiktok-pixel';
+import {normalizeCodSettings,validateCodSettings,type CodSettings} from './cod-settings';
+import {normalizeTaxSettings,validateTaxSettings,type TaxRegionRate} from './tax-settings';
+
+export const STORE_CATEGORIES=['General','Fashion','Electronics','Beauty','Home & Living','Food & Grocery','Sports','Kids','Health','Digital Products','Other'] as const;
+export const STORE_CURRENCIES=['Rs','PKR','USD','$','EUR','€','GBP','£','AED','SAR','INR','BDT'] as const;
+export const STORE_TIMEZONES=['Asia/Karachi','Asia/Dubai','Asia/Riyadh','Asia/Kolkata','Asia/Dhaka','Europe/London','Europe/Berlin','America/New_York','America/Chicago','America/Los_Angeles','Australia/Sydney','UTC'] as const;
+
+export type StoreSettings={
+ email:string;phone:string;whatsapp:string;address:string;city:string;country:string;
+ timezone:string;currency:string;
+ shippingFee:number;freeShippingOver:number;taxPercent:number;minOrderAmount:number;
+ taxEnabled:boolean;taxLabel:string;taxInclusive:boolean;taxOnShipping:boolean;taxId:string;taxRegionRates:TaxRegionRate[];
+ deliveryEstimate:string;returnPolicy:string;
+ codEnabled:boolean;bankTransferEnabled:boolean;bankDetails:string;
+ codFee:number;codMinOrder:number;codMaxOrder:number;codInstructions:string;
+ storeOpen:boolean;pausedMessage:string;
+ seoTitle:string;seoDescription:string;
+ instagramUrl:string;facebookUrl:string;tiktokUrl:string;
+ metaPixelId:string;tiktokPixelId:string;gaId:string;gtmId:string;
+ [key:string]:unknown;
+};
+export const defaultStoreSettings:StoreSettings={
+ ...(defaultSettings as any),
+ whatsapp:'',city:'',country:'Pakistan',timezone:'Asia/Karachi',
+ minOrderAmount:0,deliveryEstimate:'2-4 business days',returnPolicy:'',
+ bankTransferEnabled:false,bankDetails:'',codFee:0,codMinOrder:0,codMaxOrder:0,codInstructions:'',
+ storeOpen:true,pausedMessage:'We are temporarily closed. Please check back soon.',
+ seoTitle:'',seoDescription:'',instagramUrl:'',facebookUrl:'',tiktokUrl:'',
+};
+const num=(v:any,fallback:number,min:number,max:number)=>{const n=Number(v);return Number.isFinite(n)?Math.min(max,Math.max(min,n)):fallback};
+const str=(v:any,max:number)=>typeof v==='string'?v.slice(0,max):'';
+const bool=(v:any,fallback:boolean)=>typeof v==='boolean'?v:fallback;
+
+/** Normalize any stored/partial blob into a complete, safe StoreSettings. */
+export function normalizeStoreSettings(raw:unknown):StoreSettings{
+ const o=(raw&&typeof raw==='object'&&!Array.isArray(raw))?raw as Record<string,any>:{};
+ return {...o,
+  email:str(o.email,200).trim().toLowerCase(),phone:str(o.phone,50).trim(),
+  whatsapp:str(o.whatsapp,30).replace(/[^0-9+]/g,''),address:str(o.address,500),
+  city:str(o.city,100),country:str(o.country,100)||'Pakistan',
+  timezone:(STORE_TIMEZONES as readonly string[]).includes(o.timezone)?o.timezone:'Asia/Karachi',
+  currency:(STORE_CURRENCIES as readonly string[]).includes(o.currency)?o.currency:'Rs',
+  shippingFee:num(o.shippingFee,250,0,1_000_000),
+  // 0 = free-shipping threshold OFF (previously 0 meant every order shipped free)
+  freeShippingOver:num(o.freeShippingOver,5000,0,100_000_000),
+  ...normalizeTaxSettings(o),minOrderAmount:num(o.minOrderAmount,0,0,100_000_000),
+  deliveryEstimate:str(o.deliveryEstimate,120),returnPolicy:str(o.returnPolicy,5000),
+  codEnabled:bool(o.codEnabled,true),bankTransferEnabled:bool(o.bankTransferEnabled,false),
+  bankDetails:str(o.bankDetails,2000),...normalizeCodSettings(o),storeOpen:bool(o.storeOpen,true),
+  pausedMessage:str(o.pausedMessage,300)||defaultStoreSettings.pausedMessage,
+  seoTitle:str(o.seoTitle,120),seoDescription:str(o.seoDescription,300),
+  instagramUrl:str(o.instagramUrl,300).trim(),facebookUrl:str(o.facebookUrl,300).trim(),tiktokUrl:str(o.tiktokUrl,300).trim(),
+  metaPixelId:str(o.metaPixelId,40).trim(),tiktokPixelId:str(o.tiktokPixelId,40).trim(),
+  gaId:str(o.gaId,40).trim(),gtmId:str(o.gtmId,40).trim(),
+ };
+}
+export function parseStoreSettings(json:string|null|undefined):StoreSettings{
+ return normalizeStoreSettings(parseJSON<any>(json,{}));
+}
+/** Returns an error message, or null when valid. Used by API (and mirrored in UI). */
+export function validateStoreSettings(s:StoreSettings):string|null{
+ if(s.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email))return 'Enter a valid store email.';
+ if(s.phone&&s.phone.replace(/[^0-9]/g,'').length<7)return 'Enter a valid phone number.';
+ if(s.whatsapp&&s.whatsapp.replace(/[^0-9]/g,'').length<7)return 'Enter a valid WhatsApp number (with country code).';
+ for(const[k,label]of[['instagramUrl','Instagram'],['facebookUrl','Facebook'],['tiktokUrl','TikTok']]as const){
+  const v=s[k] as string;if(v&&!/^https:\/\/(www\.)?[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i.test(v))return `${label} link must be a full https:// URL.`;}
+ for(const k of['metaPixelId','gaId','gtmId']as const){
+  const v=s[k] as string;if(v&&!validPixelId(v))return `Invalid ${k}. Use only letters, numbers, - and _.`;}
+ if(s.tiktokPixelId&&!validTikTokPixelId(s.tiktokPixelId))
+  return 'Invalid TikTok Pixel ID. Paste the ~20-character ID from TikTok Ads Manager -> Assets -> Events (letters and numbers only).';
+ const taxErr=validateTaxSettings(s);if(taxErr)return taxErr;
+ if(!s.codEnabled&&!s.bankTransferEnabled)return 'Enable at least one payment method (Cash on Delivery or bank transfer), or pause the store.';
+ if(s.bankTransferEnabled&&!s.bankDetails.trim())return 'Add bank account details, or turn bank transfer off.';
+ const codErr=validateCodSettings(s as CodSettings);if(codErr)return codErr;
+ return null;
+}
+/** Shipping for a discounted subtotal. freeShippingOver=0 disables the threshold. */
+export function shippingFor(s:Pick<StoreSettings,'shippingFee'|'freeShippingOver'>,discountedSubtotal:number):number{
+ if(s.freeShippingOver>0&&discountedSubtotal>=s.freeShippingOver)return 0;
+ return Math.max(0,Number(s.shippingFee)||0);
+}

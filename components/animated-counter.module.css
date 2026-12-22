@@ -1,0 +1,11 @@
+/* r2-095 animated counter: steady digit width while counting,
+   lime suffix matching the old .sv-stat b i accent in home.css. */
+.num{font-variant-numeric:tabular-nums;transform-origin:center}
+/* r4-087: one soft settle pop the moment the count lands, so the eye
+   registers "done" instead of the digits just stopping. Transform only
+   (no layout shift); the class is added solely after a real tween, so
+   SSR / reduced-motion / no-IO never animate. */
+.settled{animation:counter-settle .38s cubic-bezier(.2,1.4,.4,1)}
+@keyframes counter-settle{from{transform:scale(1.07)}to{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.settled{animation:none}}
+.suffix{font-style:normal;color:var(--lime,#65a30d)}

@@ -1,0 +1,72 @@
+/* Hover polish (round 4, agent 47): two leftover hover clashes with the
+   light white-glass + lime direction. Import AFTER buttons-pill.css in
+   app/layout.tsx (equal specificity to animations.css, so order decides).
+
+   1) Disabled platform buttons turned NAVY on hover. buttons-pill.css
+      recoloured the resting .btn to the lime texture, but animations.css
+      `button.btn:disabled:hover{background:#111827}` (0,3,1) outranks both
+      the resting pill rule and its :disabled rule (0,2,0 via :where), so a
+      busy/disabled button on blog/faq/docs/onboarding — and on login/
+      signup, whose auth-glass disabled rule sets only opacity/filter —
+      flashed dark navy under the pointer. Restore each variant's resting
+      pill look on :disabled:hover. The :where() scope adds no specificity,
+      so the higher-specificity .dash / .sv-home disabled-hover rules in
+      animations.css still win untouched, and storefront themes (which own
+      their buttons, minimal relies on the navy base) are excluded.
+
+   2) Checkboxes/radios still used the old violet accent (#6d28d9 in
+      accessibility.css) everywhere except auth, and gave no hover signal
+      despite being toggle targets across both panels (settings, sections
+      builder, plan-assign select-all, onboarding…). Lime accent to match
+      the panels, pointer cursor, and a soft lime ring on hover/focus of
+      the control itself. Storefront checkout radios/checkboxes keep the
+      theme's own accent via the same scope exclusion. */
+
+:where(body:not(:has(.sv-storefront))) button.btn:disabled:hover{
+  background:radial-gradient(120% 160% at 18% -30%,rgba(255,255,255,.75),transparent 55%),
+             linear-gradient(135deg,#d8f79a 0%,#b8e62e 38%,#8fd10f 68%,#6db300 100%);
+  color:#1c2b05;transform:none;box-shadow:none;
+}
+:where(body:not(:has(.sv-storefront))) button.btn.secondary:disabled:hover{
+  background:linear-gradient(155deg,rgba(255,255,255,.92),rgba(255,255,255,.66));
+  color:#26331a;border-color:rgba(101,163,13,.38);transform:none;box-shadow:none;
+}
+:where(body:not(:has(.sv-storefront))) button.btn.danger:disabled:hover{
+  background:linear-gradient(135deg,#f87171,#dc2626 60%,#b91c1c);
+  color:#fff;transform:none;box-shadow:none;
+}
+
+:where(body:not(:has(.sv-storefront))) input[type="checkbox"],
+:where(body:not(:has(.sv-storefront))) input[type="radio"],
+:where(body:not(:has(.sv-storefront))) input[type="range"]{
+  accent-color:#65a30d;cursor:pointer;
+  transition:box-shadow .18s cubic-bezier(.22,1,.36,1);
+}
+@media(hover:hover) and (pointer:fine){
+  :where(body:not(:has(.sv-storefront))) input[type="checkbox"]:hover:not(:disabled),
+  :where(body:not(:has(.sv-storefront))) input[type="radio"]:hover:not(:disabled){
+    box-shadow:0 0 0 4px rgba(163,230,53,.35);
+  }
+  /* Whole toggle row signals clickability, not just the 20px box. */
+  :where(body:not(:has(.sv-storefront))) label:has(>input[type="checkbox"]:not(:disabled)):hover,
+  :where(body:not(:has(.sv-storefront))) label:has(>input[type="radio"]:not(:disabled)):hover{
+    color:#3f6212;
+  }
+}
+:where(body:not(:has(.sv-storefront))) input[type="checkbox"]:disabled,
+:where(body:not(:has(.sv-storefront))) input[type="radio"]:disabled,
+:where(body:not(:has(.sv-storefront))) input[type="range"]:disabled{
+  cursor:not-allowed;
+}
+
+@media(prefers-reduced-motion:reduce){
+  :where(body:not(:has(.sv-storefront))) input[type="checkbox"],
+  :where(body:not(:has(.sv-storefront))) input[type="radio"],
+  :where(body:not(:has(.sv-storefront))) input[type="range"]{transition:none}
+}
+@media(forced-colors:active){
+  :where(body:not(:has(.sv-storefront))) input[type="checkbox"]:hover:not(:disabled),
+  :where(body:not(:has(.sv-storefront))) input[type="radio"]:hover:not(:disabled){
+    box-shadow:0 0 0 4px Highlight;
+  }
+}

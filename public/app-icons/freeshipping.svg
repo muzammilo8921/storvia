@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="freeshipping app icon">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34d399"/><stop offset="1" stop-color="#0d9488"/></linearGradient>
+<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+<rect x="4" y="4" width="88" height="88" rx="24" fill="url(#g)"/>
+<rect x="4" y="4" width="88" height="88" rx="24" fill="url(#s)"/>
+<circle cx="78" cy="18" r="16" fill="#fff" opacity=".18"/><circle cx="14" cy="84" r="12" fill="#000" opacity=".12"/>
+<g transform="translate(24 24) scale(2)" fill="rgba(255,255,255,.22)" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h13v11H2zM15 10h4l3 3v4h-7zM6 20a2 2 0 100-4 2 2 0 000 4zM18 20a2 2 0 100-4 2 2 0 000 4z"/></g>
+<rect x="4.75" y="4.75" width="86.5" height="86.5" rx="23.5" fill="none" stroke="#fff" stroke-opacity=".45"/>
+</svg>

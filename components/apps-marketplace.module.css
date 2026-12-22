@@ -1,0 +1,26 @@
+/* Apps marketplace (improve100 r1-030): light white glass toolbar + cards.
+   Isolated module — no global .card/.pill overrides, dashboard stays light. */
+.toolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:20px;padding:14px 16px;border-radius:20px;background:linear-gradient(165deg,rgba(255,255,255,.88),rgba(255,255,255,.6));backdrop-filter:blur(18px) saturate(1.25);-webkit-backdrop-filter:blur(18px) saturate(1.25);border:1px solid rgba(255,255,255,.95);box-shadow:0 14px 36px rgba(101,163,13,.10),inset 0 1px 0 rgba(255,255,255,.95)}
+.search{flex:1 1 220px;min-width:0;padding:10px 14px;border-radius:999px;border:1px solid rgba(148,163,184,.35);background:rgba(255,255,255,.85);color:#1c2a12;font:inherit;outline:none;transition:border-color .25s ease,box-shadow .25s ease}
+.search:focus{border-color:rgba(132,204,22,.7);box-shadow:0 0 0 4px rgba(132,204,22,.16)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:8px 14px;border-radius:999px;border:1px solid rgba(148,163,184,.35);background:rgba(255,255,255,.7);color:#3f6212;font:inherit;font-size:13px;font-weight:700;cursor:pointer;transition:transform .2s ease,background .25s ease,box-shadow .25s ease}
+.chip:hover{transform:translateY(-1px);background:#fff;box-shadow:0 8px 20px rgba(101,163,13,.14)}
+.chipOn{background:linear-gradient(135deg,#a3e635,#65a30d);color:#fff;border-color:transparent;box-shadow:0 10px 24px rgba(101,163,13,.28)}
+.count{font-size:13px;font-weight:700;color:#65a30d;white-space:nowrap}
+.grid{margin-top:20px}
+.card{position:relative;overflow:hidden;transition:transform .35s cubic-bezier(.22,1,.36,1),box-shadow .35s ease;animation:rise .55s cubic-bezier(.22,1,.36,1) both}
+.card::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.55) 48%,transparent 62%);transform:translateX(-120%);transition:transform .8s ease}
+.card:hover{transform:translateY(-5px);box-shadow:0 26px 54px rgba(101,163,13,.18),inset 0 1px 0 rgba(255,255,255,.95)}
+.card:hover::after{transform:translateX(120%)}
+.installed{outline:2px solid rgba(132,204,22,.45);outline-offset:-2px}
+.badges{display:inline-flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:center}
+/* Owner-featured apps sort first (lib/owner-apps visibleCatalog); badge makes
+   that visible to sellers instead of an unexplained order. Lime glass to match
+   the light panels / login buttons; dot pulses gently, off for reduced motion. */
+.featured{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:linear-gradient(135deg,rgba(163,230,53,.92),rgba(101,163,13,.92));color:#fff;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;box-shadow:0 6px 16px rgba(101,163,13,.30),inset 0 1px 0 rgba(255,255,255,.55)}
+.featured::before{content:"";width:6px;height:6px;border-radius:50%;background:#fff;box-shadow:0 0 0 0 rgba(255,255,255,.7);animation:featuredPulse 2.4s ease-out infinite}
+@keyframes featuredPulse{0%{box-shadow:0 0 0 0 rgba(255,255,255,.7)}70%{box-shadow:0 0 0 6px rgba(255,255,255,0)}100%{box-shadow:0 0 0 0 rgba(255,255,255,0)}}
+.empty{margin-top:20px;padding:36px 24px;text-align:center;border-radius:20px;background:rgba(255,255,255,.72);backdrop-filter:blur(16px);border:1px dashed rgba(148,163,184,.45);color:#64748b;animation:rise .4s ease both}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+@media (prefers-reduced-motion:reduce){.card,.empty{animation:none;transition:none}.card:hover{transform:none}.card::after{display:none}.featured::before{animation:none}}

@@ -1,0 +1,70 @@
+import Link from 'next/link';
+import styles from './trust-badges.module.css';
+
+/**
+ * Trust badges (improve100 r3-095). Light white frosted glass, server
+ * component, no client JS. Reusable on checkout / cart / product.
+ *
+ * Honesty rule (same as r2-102): a payment badge renders ONLY when the
+ * store actually enabled that method in settings; unknown (prop omitted)
+ * = no claim at all. No "secure checkout", returns or support promises
+ * the platform cannot back — checkout collects no card details, and
+ * order tracking exists at /s/[slug]/track, so those two are factual.
+ */
+const icon = {
+  cash: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2.5" y="6" width="19" height="12" rx="2.5" /><circle cx="12" cy="12" r="2.8" />
+      <path d="M6 9.5h.01M18 14.5h.01" />
+    </svg>
+  ),
+  bank: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 9.5 12 4l9 5.5" /><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8" /><path d="M3 20.5h18" />
+    </svg>
+  ),
+  lock: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="5" y="10.5" width="14" height="9.5" rx="2.5" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" />
+      <path d="M12 14.5v2" />
+    </svg>
+  ),
+  track: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 21s-6.5-5.2-6.5-10.2A6.5 6.5 0 0 1 12 4.3a6.5 6.5 0 0 1 6.5 6.5C18.5 15.8 12 21 12 21Z" />
+      <circle cx="12" cy="10.8" r="2.3" />
+    </svg>
+  ),
+};
+
+export function TrustBadges({codEnabled, bankTransferEnabled, trackHref, compact}: {
+  codEnabled?: boolean;
+  bankTransferEnabled?: boolean;
+  /** e.g. `/s/${slug}/track` — renders a real link badge when given. */
+  trackHref?: string;
+  compact?: boolean;
+}) {
+  const badges: {key: string; icon: React.ReactNode; title: string; sub: string; href?: string}[] = [];
+  if (codEnabled) badges.push({key: 'cod', icon: icon.cash, title: 'Cash on delivery', sub: 'Pay when your order arrives'});
+  if (bankTransferEnabled) badges.push({key: 'bank', icon: icon.bank, title: 'Bank transfer', sub: 'Pay from your own bank app'});
+  badges.push({key: 'nocard', icon: icon.lock, title: 'No card details needed', sub: 'Checkout never asks for your card'});
+  if (trackHref) badges.push({key: 'track', icon: icon.track, title: 'Track your order', sub: 'Follow it after you order', href: trackHref});
+  if (!badges.length) return null;
+  return (
+    <ul className={`${styles.row}${compact ? ` ${styles.compact}` : ''}`} aria-label="Payment and ordering information">
+      {badges.map((b, i) => {
+        const inner = (
+          <>
+            <span className={styles.icon}>{b.icon}</span>
+            <span className={styles.text}><b>{b.title}</b>{!compact && <small>{b.sub}</small>}</span>
+          </>
+        );
+        return (
+          <li key={b.key} className={styles.badge} style={{animationDelay: `${0.08 + i * 0.09}s`}}>
+            {b.href ? <Link href={b.href} className={styles.link}>{inner}</Link> : inner}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

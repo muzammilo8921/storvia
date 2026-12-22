@@ -1,0 +1,162 @@
+/* Buttons & pills (round 3, agent 56): unify the PLATFORM button/pill
+   language with the settled direction — lime-green texture pill CTAs and
+   white frosted-glass secondary pills, matching .sv-btn (home.css) and
+   .auth-glass .btn (auth-glass.css).
+
+   Problem: the base .btn/.pill/.badge in globals.css were still the old
+   dark-navy/violet scheme (radius 12px, purple hover), so platform pages
+   without their own override (blog, faq, support, docs, onboarding,
+   error pages) showed navy buttons and violet pills that clash with the
+   light white-glass + lime homepage, auth and panels.
+
+   Scoping: every rule is prefixed with
+   :where(body:not(:has(.sv-storefront))) — zero specificity, and the
+   whole layer switches off on storefront pages, where each theme preset
+   owns its buttons (minimal even relies on the base dark .btn). Because
+   the prefix adds no specificity, existing higher-specificity rules keep
+   winning untouched: .dash .btn, .auth-glass .btn, .sv-home #faq .btn.
+   Import AFTER light-tables.css in app/layout.tsx so equal-specificity
+   base rules here beat globals.css. */
+
+/* ---- Primary: lime-green texture pill (same texture as auth CTAs) ---- */
+:where(body:not(:has(.sv-storefront))) .btn{
+  border-radius:999px;
+  border:1px solid rgba(101,163,13,.55);
+  background:radial-gradient(120% 160% at 18% -30%,rgba(255,255,255,.75),transparent 55%),
+             linear-gradient(135deg,#d8f79a 0%,#b8e62e 38%,#8fd10f 68%,#6db300 100%);
+  color:#1c2b05;font-weight:800;letter-spacing:.01em;
+  padding:12px 24px;
+  box-shadow:0 12px 28px rgba(132,204,22,.34),0 3px 8px rgba(101,163,13,.22),
+             inset 0 1px 0 rgba(255,255,255,.8),inset 0 -2px 4px rgba(77,124,15,.30);
+  -webkit-tap-highlight-color:transparent;
+}
+@media(hover:hover) and (pointer:fine){
+  :where(body:not(:has(.sv-storefront))) .btn:hover{
+    background:radial-gradient(120% 160% at 18% -30%,rgba(255,255,255,.85),transparent 55%),
+               linear-gradient(135deg,#e2fbab 0%,#c4ef45 38%,#9ede1c 68%,#79c208 100%);
+    color:#1c2b05;transform:translateY(-2px);
+    box-shadow:0 18px 38px rgba(132,204,22,.42),0 5px 12px rgba(101,163,13,.26),
+               inset 0 1px 0 rgba(255,255,255,.85),inset 0 -2px 4px rgba(77,124,15,.30);
+  }
+}
+:where(body:not(:has(.sv-storefront))) .btn.small{padding:9px 18px}
+
+/* ---- Secondary: white frosted-glass pill ---- */
+:where(body:not(:has(.sv-storefront))) .btn.secondary{
+  background:linear-gradient(155deg,rgba(255,255,255,.92),rgba(255,255,255,.66));
+  color:#26331a;border:1px solid rgba(101,163,13,.38);
+  box-shadow:inset 0 1px 0 #fff,0 8px 22px rgba(120,100,40,.10);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+}
+@media(hover:hover) and (pointer:fine){
+  :where(body:not(:has(.sv-storefront))) .btn.secondary:hover{
+    background:linear-gradient(155deg,#fff,rgba(247,254,231,.88));
+    color:#3f6212;border-color:rgba(101,163,13,.65);
+  }
+}
+
+/* ---- Danger: stays red, gains the pill shape + a real hover state
+        (globals had none — .btn.danger silently swallowed .btn:hover) ---- */
+:where(body:not(:has(.sv-storefront))) .btn.danger{
+  background:linear-gradient(135deg,#f87171,#dc2626 60%,#b91c1c);
+  color:#fff;border:1px solid rgba(153,27,27,.55);
+  box-shadow:0 12px 28px rgba(220,38,38,.30),inset 0 1px 0 rgba(255,255,255,.45);
+}
+@media(hover:hover) and (pointer:fine){
+  :where(body:not(:has(.sv-storefront))) .btn.danger:hover{
+    background:linear-gradient(135deg,#fca5a5,#ef4444 60%,#dc2626);
+    color:#fff;box-shadow:0 18px 38px rgba(220,38,38,.38),inset 0 1px 0 rgba(255,255,255,.5);
+  }
+}
+
+/* ---- Disabled: flat and desaturated, never lifts (busy buttons in the
+        panels/auth keep their own higher-specificity treatments) ---- */
+:where(body:not(:has(.sv-storefront))) .btn:disabled{
+  opacity:.55;filter:saturate(.55);box-shadow:none;transform:none;cursor:not-allowed;
+}
+
+/* ---- Busy is not "not allowed": action buttons across the panels
+        (owner.tsx, apps.tsx, customer-detail-edit, owner store/user
+        actions, LoadingButton) set disabled + aria-busy while saving,
+        but only auth had a progress signal — everywhere else they read
+        as plain disabled with a not-allowed cursor. Busy buttons keep
+        their label legible ("Saving…"), show a progress cursor and the
+        same light sweep as the auth CTAs. Truly-disabled buttons (no
+        aria-busy, e.g. resend cooldown) keep the flat treatment above.
+        .auth-glass/.dash rules are higher-specificity and keep theirs. ---- */
+:where(body:not(:has(.sv-storefront))) .btn[aria-busy="true"]{
+  position:relative;overflow:hidden;
+  opacity:.85;filter:saturate(.85);cursor:progress;
+}
+:where(body:not(:has(.sv-storefront))) .btn[aria-busy="true"]::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.55) 50%,transparent 80%);
+  animation:btn-busy-sweep 1.15s linear infinite;
+}
+@keyframes btn-busy-sweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+
+/* ---- Keyboard focus: dark-lime two-tone ring instead of the old violet
+        global ring (accessibility.css), visible on light glass ---- */
+:where(body:not(:has(.sv-storefront))) .btn:focus-visible,
+:where(body:not(:has(.sv-storefront))) a.pill:focus-visible{
+  outline:3px solid #65a30d;outline-offset:3px;
+  box-shadow:0 0 0 6px rgba(255,255,255,.85),0 12px 28px rgba(132,204,22,.30);
+}
+
+/* ---- Pills & badges: lime glass instead of violet. All six storefront
+        presets and .dash override .pill/.badge themselves, and the
+        storefront scope above excludes them anyway; this recolours
+        platform/docs/blog pills and default status pills. ---- */
+:where(body:not(:has(.sv-storefront))) .pill{
+  background:linear-gradient(155deg,rgba(255,255,255,.9),rgba(236,252,203,.85));
+  color:#3f6212;border:1px solid rgba(163,230,53,.75);
+  padding:4px 11px;
+  box-shadow:inset 0 1px 0 #fff;
+}
+:where(body:not(:has(.sv-storefront))) .badge{
+  background:linear-gradient(155deg,rgba(255,255,255,.9),rgba(236,252,203,.85));
+  color:#3f6212;border:1px solid rgba(163,230,53,.75);
+  box-shadow:inset 0 1px 0 #fff,0 6px 16px rgba(101,163,13,.12);
+}
+
+/* ---- Interactive pills (filter chips: inventory status, funnel range,
+        customer profile links). They were indistinguishable from static
+        status pills and the aria-current one looked identical to the
+        rest — now links get a hit area + hover lift, and the current
+        filter is a filled lime pill. ---- */
+:where(body:not(:has(.sv-storefront))) a.pill{
+  display:inline-flex;align-items:center;gap:6px;min-height:32px;
+  padding:6px 14px;cursor:pointer;text-decoration:none;
+  transition:transform .22s cubic-bezier(.22,1,.36,1),box-shadow .22s ease,
+             background-color .22s ease,border-color .22s ease,color .22s ease;
+}
+@media(hover:hover) and (pointer:fine){
+  :where(body:not(:has(.sv-storefront))) a.pill:hover{
+    transform:translateY(-2px);border-color:#84cc16;color:#365314;
+    box-shadow:0 10px 22px rgba(101,163,13,.20),inset 0 1px 0 #fff;
+  }
+}
+:where(body:not(:has(.sv-storefront))) a.pill:active{transform:translateY(0) scale(.98)}
+:where(body:not(:has(.sv-storefront))) a.pill[aria-current]{
+  background:linear-gradient(135deg,#bef264,#84cc16);
+  color:#1a2e05;border-color:rgba(101,163,13,.55);font-weight:800;
+  box-shadow:0 10px 24px rgba(101,163,13,.32),inset 0 1px 0 rgba(255,255,255,.7);
+}
+
+@media(prefers-reduced-motion:reduce){
+  :where(body:not(:has(.sv-storefront))) .btn:hover,
+  :where(body:not(:has(.sv-storefront))) a.pill:hover,
+  :where(body:not(:has(.sv-storefront))) a.pill:active{transform:none}
+  :where(body:not(:has(.sv-storefront))) a.pill{transition:none}
+  :where(body:not(:has(.sv-storefront))) .btn[aria-busy="true"]::after{animation:none}
+}
+@media(forced-colors:active){
+  :where(body:not(:has(.sv-storefront))) .btn,
+  :where(body:not(:has(.sv-storefront))) .pill,
+  :where(body:not(:has(.sv-storefront))) .badge{border:1px solid ButtonText;box-shadow:none}
+  :where(body:not(:has(.sv-storefront))) .btn[aria-busy="true"]::after{display:none}
+}
+@media print{
+  :where(body:not(:has(.sv-storefront))) .btn,
+  :where(body:not(:has(.sv-storefront))) .badge{box-shadow:none}
+}

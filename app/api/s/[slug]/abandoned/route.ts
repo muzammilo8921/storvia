@@ -1,0 +1,73 @@
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { prisma } from '@/lib/prisma';
+import { hasApp } from '@/lib/apps';
+import { rateLimit } from '@/lib/auth';
+
+export const dynamic = 'force-dynamic';
+
+const S = z.object({
+  email: z.string().email().max(200),
+  items: z.array(z.object({
+    productId: z.string().max(100).optional(),
+    variantId: z.string().max(100).optional(),
+    title: z.string().max(200),
+    variant: z.string().max(200).optional().default(''),
+    image: z.string().max(500).optional().default(''),
+    quantity: z.number().int().min(1).max(99),
+    price: z.number().min(0),
+  })).min(1).max(50),
+});
+
+/** Capture an abandoned checkout (email entered, order not placed).
+ *  Items carrying a productId are re-priced from the database so the
+ *  stored cart/total (and the later recovery link) can't be spoofed
+ *  with client-supplied prices; unknown/inactive products are dropped. */
+export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const store = await prisma.store.findUnique({ where: { slug } });
+  if (!store || !hasApp(store as any, 'abandoned')) return NextResponse.json({ ok: true, skipped: true });
+  const p = S.safeParse(await req.json().catch(() => null));
+  if (!p.success) return NextResponse.json({ error: 'Invalid' }, { status: 400 });
+  const email = p.data.email.toLowerCase();
+  if (!rateLimit('abandoned:' + slug + ':' + email, 20, 3600_000)) return NextResponse.json({ ok: true });
+
+  const ids = [...new Set(p.data.items.map((i) => i.productId).filter(Boolean))] as string[];
+  const products = ids.length
+    ? await prisma.product.findMany({
+        where: { id: { in: ids }, storeId: store.id, status: 'active' },
+        include: { variants: true },
+      })
+    : [];
+  const byId = new Map(products.map((x) => [x.id, x]));
+  const items = p.data.items.flatMap((i) => {
+    if (!i.productId) return [{ title: i.title, quantity: i.quantity, price: i.price }];
+    const prod = byId.get(i.productId);
+    if (!prod) return [];
+    const variant = i.variantId ? prod.variants.find((v) => v.id === i.variantId) : undefined;
+    if (i.variantId && !variant) return [];
+    return [{
+      productId: prod.id,
+      ...(variant ? { variantId: variant.id, variant: prod.variants.length > 1 ? variant.title : '' } : {}),
+      title: prod.title,
+      image: prod.image || '',
+      quantity: i.quantity,
+      price: variant ? variant.price : prod.price,
+    }];
+  });
+  if (!items.length) return NextResponse.json({ ok: true, skipped: true });
+  const cart = JSON.stringify(items);
+  const total = items.reduce((a, i) => a + i.price * i.quantity, 0);
+
+  const existing = await prisma.abandonedCart.findUnique({
+    where: { storeId_email: { storeId: store.id, email } },
+  });
+  await prisma.abandonedCart.upsert({
+    where: { storeId_email: { storeId: store.id, email } },
+    // A changed cart is a fresh abandonment: clear emailedAt/recovered so
+    // the cron sweep and "send to all waiting" can email it again.
+    update: { cart, total, recovered: false, ...(existing && existing.cart !== cart ? { emailedAt: null } : {}) },
+    create: { storeId: store.id, email, cart, total },
+  });
+  return NextResponse.json({ ok: true });
+}
