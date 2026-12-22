@@ -1,5 +1,7 @@
 'use client';
 import React,{useEffect,useId,useMemo,useRef,useState} from 'react';
+// @types/react-dom not installed; typed require (same as modal-drawer)
+const {createPortal}=require('react-dom') as {createPortal:(c:React.ReactNode,t:Element)=>React.ReactPortal};
 
 type Opt={value:string;label:string;disabled?:boolean};
 type Props={
@@ -31,6 +33,9 @@ function optionsOf(children:React.ReactNode):Opt[]{
 // blue OS menu). Drop-in: same value/defaultValue/name/onChange(e.target.value)
 // contract, hidden input keeps GET/POST forms working, fixed-position menu so
 // it is never clipped by table/card overflow, full keyboard support.
+// Menu is PORTALLED to document.body: glass ancestors use backdrop-filter/
+// transform, which make position:fixed relative to that ancestor and made
+// menus open far from their trigger (user bug 22 Dec 2026).
 export default function CustomSelect(props:Props){
  const options=useMemo(()=>optionsOf(props.children),[props.children]);
  const controlled=props.value!==undefined;
@@ -62,12 +67,12 @@ export default function CustomSelect(props:Props){
  useEffect(()=>{
   if(!open)return;
   const onDoc=(e:MouseEvent)=>{if(!btnRef.current?.contains(e.target as Node)&&!menuRef.current?.contains(e.target as Node))setOpen(false);};
-  const onScroll=(e:Event)=>{if(menuRef.current?.contains(e.target as Node))return;setOpen(false);};
+  const onScroll=(e:Event)=>{if(menuRef.current?.contains(e.target as Node))return;place();};
   document.addEventListener('mousedown',onDoc);
   window.addEventListener('resize',onScroll);window.addEventListener('scroll',onScroll,true);
   return ()=>{document.removeEventListener('mousedown',onDoc);window.removeEventListener('resize',onScroll);window.removeEventListener('scroll',onScroll,true);};
  },[open]);
- useEffect(()=>{if(open)menuRef.current?.querySelector(`[data-i="${hi}"]`)?.scrollIntoView({block:'nearest'});},[hi,open]);
+ useEffect(()=>{const m=menuRef.current;const el=m?.querySelector(`[data-i="${hi}"]`) as HTMLElement|null;if(m&&el){const top=el.offsetTop,bottom=top+el.offsetHeight;if(top<m.scrollTop)m.scrollTop=top-6;else if(bottom>m.scrollTop+m.clientHeight)m.scrollTop=bottom-m.clientHeight+6;}},[hi,open]);
  const onKey=(e:React.KeyboardEvent)=>{
   if(props.disabled)return;
   if(!open&&(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Enter'||e.key===' ')){e.preventDefault();openMenu();return;}
@@ -91,7 +96,7 @@ export default function CustomSelect(props:Props){
    <span className="sv-select-label">{selected?.label??''}</span>
    <svg className={`sv-select-chev${open?' open':''}`} width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
   </button>
-  {open&&pos&&<div ref={menuRef} id={`sv-menu-${uid}`} role="listbox" className="sv-select-menu"
+  {open&&pos&&createPortal(<div ref={menuRef} id={`sv-menu-${uid}`} role="listbox" className="sv-select-menu"
    style={{left:pos.left,top:pos.top,bottom:pos.bottom,width:pos.width,maxHeight:pos.maxHeight}}>
    {options.map((o,i)=><button type="button" key={`${o.value}-${i}`} data-i={i} role="option"
      aria-selected={o.value===value} disabled={o.disabled}
@@ -100,6 +105,6 @@ export default function CustomSelect(props:Props){
      <span>{o.label}</span>{o.value===value&&<svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 13 4 4L19 7" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"/></svg>}
     </button>)}
    {options.length===0&&<div className="sv-select-empty">No options</div>}
-  </div>}
+  </div>,document.body)}
  </span>;
 }
