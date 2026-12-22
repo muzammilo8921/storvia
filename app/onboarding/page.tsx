@@ -1,20 +1,22 @@
+import './onboarding.css';
 import {redirect} from 'next/navigation';
 import {prisma} from '@/lib/prisma';
-import {getUser} from '@/lib/auth';
+import {getUser,isOwnerEmail} from '@/lib/auth';
 import {Logo} from '@/components/ui';
 import {OnboardingWizard} from '@/components/onboarding';
 import {privatePageMetadata} from '@/lib/seo';
 export const metadata=privatePageMetadata('Set up your store');
-
 export const dynamic='force-dynamic';
-
 export default async function Page(){
  const user=await getUser();
  if(!user)redirect('/login?next=/onboarding');
+ if(user.role==='OWNER'||isOwnerEmail(user.email))redirect('/owner');
  const existingStores=await prisma.store.count({where:{ownerId:user.id}}).catch(()=>0);
- return <div className="auth-wrap"><div className="card auth-card" style={{maxWidth:680,background:'rgba(255,255,255,.82)',backdropFilter:'blur(14px)'}}>
-  <Logo/><h1>Create your store</h1>
-  <p className="muted">Three quick steps — your store, theme and starter products are saved to your account ({user.email}). Edit everything later.</p>
-  <OnboardingWizard existingStores={existingStores}/>
- </div></div>;
+ return <div className="ob-page">
+  <div className="ob-orb ob-orb-a" aria-hidden="true"/><div className="ob-orb ob-orb-b" aria-hidden="true"/>
+  <div className="ob-card">
+   <div className="ob-head"><Logo/><h1>Create your store</h1><p>3 quick steps. Edit everything later.</p></div>
+   <OnboardingWizard existingStores={existingStores}/>
+  </div>
+ </div>;
 }

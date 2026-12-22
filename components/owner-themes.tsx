@@ -13,6 +13,10 @@ const contrast=(a:string,b:string)=>{if(!isHex(a)||!isHex(b))return 0;const[x,y]
 const blank={name:'',desc:'',theme:{primary:'#111827',accent:'#6d28d9',background:'#ffffff',text:'#111827',font:FONTS[0],headerStyle:'classic',cardStyle:'soft',radius:18}};
 
 function Preview({t}:{t:OwnerTheme['theme']}){
+  const preset=(t as any).preset;
+  if(preset&&['minimal','bold','elegant','fresh','luxe','rose'].includes(preset))
+   return <img src={`/themes/preview-${preset}.webp`} alt={`${preset} theme homepage preview`} loading="lazy"
+    style={{width:'100%',aspectRatio:'16/10',objectFit:'cover',objectPosition:'top',borderRadius:14,display:'block',border:'1px solid rgba(15,23,42,.12)'}}/>;
   const dark=t.headerStyle==='dark';
   return <div style={{background:t.background,color:t.text,fontFamily:t.font,borderRadius:14,overflow:'hidden',border:'1px solid rgba(15,23,42,.12)'}}>
     <div style={{background:dark?t.primary:'transparent',color:dark?'#fff':t.text,padding:'10px 14px',display:'flex',justifyContent:t.headerStyle==='centered'?'center':'space-between',fontWeight:800,fontSize:14}}>

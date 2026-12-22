@@ -1,0 +1,112 @@
+/* Storvia — Fresh theme · animations only · scoped, no resets, no pill nav */
+.theme-fresh{--ft-ease:cubic-bezier(.22,1,.36,1);--ft-spring:cubic-bezier(.34,1.56,.64,1);--ft-leaf:#16a34a;--ft-lime:#84cc16}
+@keyframes ft-rise{from{opacity:0;transform:translateY(28px)}to{opacity:1;transform:none}}
+@keyframes ft-pop{0%{opacity:0;transform:scale(.92) translateY(14px)}100%{opacity:1;transform:none}}
+@keyframes ft-drift{0%,100%{transform:translate3d(0,0,0) rotate(-2deg)}50%{transform:translate3d(10px,-16px,0) rotate(3deg)}}
+@keyframes ft-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+@keyframes ft-marquee{to{transform:translateX(-50%)}}
+@keyframes ft-shine{to{transform:translateX(220%) skewX(-18deg)}}
+@keyframes ft-pulse-ring{0%{box-shadow:0 0 0 0 rgba(132,204,22,.45)}100%{box-shadow:0 0 0 14px rgba(132,204,22,0)}}
+@keyframes ft-sway{0%,100%{transform:rotate(-1.2deg)}50%{transform:rotate(1.2deg)}}
+@keyframes ft-gradient{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+@keyframes ft-kenburns{from{transform:scale(1.12) translateY(0)}to{transform:scale(1) translateY(-2%)}}
+
+/* Entrance: header + hero copy cascade on load */
+.theme-fresh .header{animation:ft-rise .7s var(--ft-ease) both}
+.theme-fresh .ft-hero h1{animation:ft-rise .9s .08s var(--ft-ease) both}
+.theme-fresh .ft-hero p,.theme-fresh .ft-hero .muted{animation:ft-rise .9s .2s var(--ft-ease) both}
+.theme-fresh .ft-hero .btn{animation:ft-pop .8s .34s var(--ft-spring) both}
+.theme-fresh .ft-hero .pill{animation:ft-pop .7s var(--ft-spring) both}
+.theme-fresh .ft-hero img,.theme-fresh .ft-hero::after{animation:ft-kenburns 9s var(--ft-ease) both;will-change:transform}
+.theme-fresh .ft-hero::before{animation:ft-drift 11s ease-in-out infinite;will-change:transform}
+
+/* Scroll reveal (add .is-in via IntersectionObserver; visible by default fallback) */
+.theme-fresh .ft-reveal{opacity:0;transform:translateY(30px);transition:opacity .85s var(--ft-ease),transform .85s var(--ft-ease)}
+.theme-fresh .ft-reveal.is-in,.theme-fresh .ft-reveal.in-view{opacity:1;transform:none}
+.theme-fresh section h2.ft-reveal{transform:translateY(22px) scale(.98)}
+.theme-fresh .ft-reveal[data-delay="1"]{transition-delay:.1s}
+.theme-fresh .ft-reveal[data-delay="2"]{transition-delay:.2s}
+.theme-fresh .ft-reveal[data-delay="3"]{transition-delay:.3s}
+
+/* Stagger: grids, categories, quotes cascade when revealed */
+.theme-fresh .grid>.product-card,.theme-fresh .grid>.card,
+.theme-fresh .ft-cats>* ,.theme-fresh .ft-quotes>*{opacity:0;animation:ft-rise .8s var(--ft-ease) forwards}
+.theme-fresh .grid>:nth-child(1),.theme-fresh .ft-cats>:nth-child(1),.theme-fresh .ft-quotes>:nth-child(1){animation-delay:.05s}
+.theme-fresh .grid>:nth-child(2),.theme-fresh .ft-cats>:nth-child(2),.theme-fresh .ft-quotes>:nth-child(2){animation-delay:.13s}
+.theme-fresh .grid>:nth-child(3),.theme-fresh .ft-cats>:nth-child(3),.theme-fresh .ft-quotes>:nth-child(3){animation-delay:.21s}
+.theme-fresh .grid>:nth-child(4),.theme-fresh .ft-cats>:nth-child(4),.theme-fresh .ft-quotes>:nth-child(4){animation-delay:.29s}
+.theme-fresh .grid>:nth-child(5),.theme-fresh .ft-cats>:nth-child(5),.theme-fresh .ft-quotes>:nth-child(5){animation-delay:.37s}
+.theme-fresh .grid>:nth-child(6),.theme-fresh .ft-cats>:nth-child(6),.theme-fresh .ft-quotes>:nth-child(6){animation-delay:.45s}
+.theme-fresh .grid>:nth-child(n+7){animation-delay:.52s}
+
+/* Marquee strip */
+.theme-fresh .ft-marquee{overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+.theme-fresh .ft-marquee-track,.theme-fresh .ft-marquee>div{display:flex;width:max-content;animation:ft-marquee 26s linear infinite;will-change:transform}
+.theme-fresh .ft-marquee:hover .ft-marquee-track,.theme-fresh .ft-marquee:hover>div{animation-play-state:paused}
+
+/* Parallax-lite: layered hero/banner drift, transform-only */
+.theme-fresh .ft-banner{overflow:hidden}
+.theme-fresh .ft-banner img{transform:scale(1.08);transition:transform 1.2s var(--ft-ease)}
+.theme-fresh .ft-banner:hover img{transform:scale(1.14) translateY(-1.5%)}
+.theme-fresh .ft-banner .btn{animation:ft-float 4.5s ease-in-out infinite}
+@supports (animation-timeline:view()){
+  .theme-fresh .ft-hero img{animation:ft-kenburns linear both;animation-timeline:view();animation-range:entry 0% exit 100%}
+  .theme-fresh .ft-banner img{animation:ft-float linear both;animation-timeline:view();animation-range:entry 0% exit 100%}
+}
+
+/* Product + category cards: lift, image zoom, leaf tilt */
+.theme-fresh .product-card,.theme-fresh .card,.theme-fresh .ft-cats>*{
+  transition:transform .5s var(--ft-ease),box-shadow .5s var(--ft-ease),border-color .4s ease}
+.theme-fresh .product-card:hover,.theme-fresh .card:hover{transform:translateY(-8px);box-shadow:0 24px 48px -18px rgba(22,163,74,.32)}
+.theme-fresh .ft-cats>*:hover{transform:translateY(-6px) rotate(-.6deg);box-shadow:0 20px 40px -16px rgba(22,163,74,.3)}
+.theme-fresh .product-card img,.theme-fresh .ft-cats img{transition:transform .8s var(--ft-ease)}
+.theme-fresh .product-card:hover img{transform:scale(1.07)}
+.theme-fresh .ft-cats>*:hover img{transform:scale(1.09) rotate(1deg)}
+.theme-fresh .product-body{transition:transform .5s var(--ft-ease)}
+.theme-fresh .product-card:hover .product-body{transform:translateY(-2px)}
+.theme-fresh .product-card .pill{transition:transform .4s var(--ft-spring),background-color .3s ease}
+.theme-fresh .product-card:hover .pill{transform:scale(1.06) rotate(-2deg)}
+
+/* Buttons + nav: spring press, shine sweep, underline grow */
+.theme-fresh .btn{position:relative;overflow:hidden;transition:transform .35s var(--ft-spring),box-shadow .35s ease,background-color .3s ease}
+.theme-fresh .btn::after{content:"";position:absolute;inset:0;width:45%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);transform:translateX(-160%) skewX(-18deg);pointer-events:none}
+.theme-fresh .btn:hover{transform:translateY(-2px) scale(1.02);box-shadow:0 14px 30px -12px rgba(22,163,74,.5)}
+.theme-fresh .btn:hover::after{animation:ft-shine .8s var(--ft-ease)}
+.theme-fresh .btn:active{transform:translateY(0) scale(.97)}
+.theme-fresh .btn:focus-visible,.theme-fresh a:focus-visible,.theme-fresh input:focus-visible{outline:3px solid rgba(132,204,22,.65);outline-offset:3px}
+.theme-fresh .nav a{position:relative;transition:color .3s ease}
+.theme-fresh .nav a::after{content:"";position:absolute;left:0;bottom:-4px;height:2px;width:100%;border-radius:2px;background:linear-gradient(90deg,var(--ft-leaf),var(--ft-lime));transform:scaleX(0);transform-origin:left;transition:transform .4s var(--ft-ease)}
+.theme-fresh .nav a:hover::after,.theme-fresh .nav a.active::after{transform:scaleX(1)}
+
+/* Quotes, newsletter, footer */
+.theme-fresh .ft-quotes>*{transition:transform .5s var(--ft-ease),box-shadow .5s ease}
+.theme-fresh .ft-quotes>*:hover{transform:translateY(-6px) rotate(.4deg);box-shadow:0 22px 44px -20px rgba(22,163,74,.3)}
+.theme-fresh .ft-news{background-size:200% 200%;animation:ft-gradient 12s ease infinite}
+.theme-fresh .ft-news input{transition:box-shadow .35s ease,transform .35s var(--ft-ease)}
+.theme-fresh .ft-news input:focus{transform:translateY(-1px);box-shadow:0 0 0 4px rgba(132,204,22,.28)}
+.theme-fresh .ft-news .btn:hover{animation:ft-pulse-ring .9s ease-out}
+.theme-fresh .footer a{transition:color .3s ease,transform .3s var(--ft-ease);display:inline-block}
+.theme-fresh .footer a:hover{color:var(--ft-leaf);transform:translateX(3px)}
+.theme-fresh .pill{animation:ft-sway 5s ease-in-out infinite;transform-origin:center}
+
+/* Mobile: gentler travel, faster marquee, no hover-lift jump */
+@media (max-width:720px){
+  .theme-fresh .ft-reveal{transform:translateY(18px);transition-duration:.65s}
+  .theme-fresh .ft-marquee-track,.theme-fresh .ft-marquee>div{animation-duration:18s}
+  .theme-fresh .product-card:hover,.theme-fresh .card:hover,.theme-fresh .ft-cats>*:hover{transform:translateY(-3px)}
+  .theme-fresh .btn:hover{transform:none}
+  .theme-fresh .ft-hero::before{animation-duration:8s}
+}
+@media (hover:none){
+  .theme-fresh .product-card:active,.theme-fresh .ft-cats>*:active{transform:scale(.98)}
+}
+@media (prefers-reduced-motion:reduce){
+  .theme-fresh .header,.theme-fresh .ft-hero h1,.theme-fresh .ft-hero p,.theme-fresh .ft-hero .btn,
+  .theme-fresh .ft-hero img,.theme-fresh .ft-hero::before,.theme-fresh .ft-hero::after,
+  .theme-fresh .grid>*,.theme-fresh .ft-cats>*,.theme-fresh .ft-quotes>*,
+  .theme-fresh .ft-marquee-track,.theme-fresh .ft-marquee>div,.theme-fresh .ft-news,
+  .theme-fresh .ft-banner .btn,.theme-fresh .pill{animation:none!important}
+  .theme-fresh .ft-reveal,.theme-fresh .grid>.product-card,.theme-fresh .grid>.card,
+  .theme-fresh .ft-cats>*,.theme-fresh .ft-quotes>*{opacity:1;transform:none;transition:none}
+  .theme-fresh .product-card,.theme-fresh .card,.theme-fresh .btn,.theme-fresh .product-card img{transition:none}
+}

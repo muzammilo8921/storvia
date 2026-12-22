@@ -1,0 +1,121 @@
+/* Storvia theme: bold — QA polish only. Scoped under .theme-bold.
+   Final-pass fixes: overflow, focus, contrast, touch, motion, print. */
+.theme-bold{
+  --b-ink:#0a0a0b;--b-paper:#f7f5ee;--b-acid:#d8ff3d;--b-hot:#e63e12;
+  --b-line:rgba(10,10,11,.16);--b-focus:#0a0a0b;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+  overflow-x:clip;scrollbar-gutter:stable;
+}
+/* ---- Layout safety: nothing spills, nothing overlaps ---- */
+.theme-bold .sv-storefront,.theme-bold .sv-store-home{overflow-x:clip;min-width:0}
+.theme-bold section,.theme-bold .ft-hero,.theme-bold .ft-banner,
+.theme-bold .ft-cats,.theme-bold .ft-quotes,.theme-bold .ft-news{max-width:100%}
+.theme-bold .grid,.theme-bold .card,.theme-bold .product-card,
+.theme-bold .product-body{min-width:0}
+.theme-bold h1,.theme-bold h2,.theme-bold .product-body,
+.theme-bold .footer{overflow-wrap:break-word}
+.theme-bold h1,.theme-bold h2{text-wrap:balance}
+.theme-bold p,.theme-bold .muted{text-wrap:pretty}
+.theme-bold img{max-width:100%;height:auto}
+.theme-bold .product-card img,.theme-bold .ft-cats img{
+  display:block;width:100%;aspect-ratio:4/5;object-fit:cover;background:#e9e5d8}
+.theme-bold .ft-hero img{object-fit:cover;background:#e9e5d8}
+/* Long titles/prices never break a card */
+.theme-bold .product-body h3,.theme-bold .product-body .title{
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  overflow:hidden;line-height:1.25;min-height:2.5em}
+.theme-bold .product-body .price{white-space:nowrap;font-variant-numeric:tabular-nums}
+/* ---- Contrast QA: muted/hot text stays readable on paper ---- */
+.theme-bold .muted{color:#4c4c48}
+.theme-bold .footer .muted,.theme-bold .footer a{color:#d8d5c9}
+.theme-bold .pill{color:var(--b-ink)}
+.theme-bold .btn{color:var(--b-ink)}
+.theme-bold .btn-primary,.theme-bold .btn-dark{color:var(--b-paper)}
+.theme-bold a{color:inherit;text-underline-offset:3px}
+.theme-bold .nav a:hover{text-decoration:underline;text-decoration-thickness:2px;
+  text-decoration-color:var(--b-hot)}
+/* ---- Focus: loud, visible, never removed ---- */
+.theme-bold a:focus-visible,.theme-bold .btn:focus-visible,
+.theme-bold input:focus-visible,.theme-bold button:focus-visible,
+.theme-bold [tabindex]:focus-visible{
+  outline:3px solid var(--b-focus);outline-offset:3px;
+  box-shadow:0 0 0 6px var(--b-acid);border-radius:4px}
+.theme-bold .footer a:focus-visible,.theme-bold .ft-banner a:focus-visible{
+  outline-color:var(--b-acid);box-shadow:0 0 0 6px var(--b-ink)}
+.theme-bold input:focus{border-color:var(--b-ink)}
+.theme-bold input::placeholder{color:#6d6d66;opacity:1}
+.theme-bold ::selection{background:var(--b-acid);color:var(--b-ink)}
+/* ---- Touch + interaction states ---- */
+.theme-bold .btn,.theme-bold .nav a,.theme-bold .header button{
+  min-height:44px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.theme-bold .btn{display:inline-flex;align-items:center;justify-content:center;
+  gap:8px;cursor:pointer;user-select:none}
+.theme-bold .btn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--b-ink)}
+.theme-bold .btn[disabled],.theme-bold .btn.disabled,
+.theme-bold button[disabled]{opacity:.45;pointer-events:none;filter:grayscale(.4)}
+.theme-bold .product-card{transition:transform .35s cubic-bezier(.2,.75,.2,1),
+  box-shadow .35s ease}
+@media(hover:hover) and (pointer:fine){
+  .theme-bold .product-card:hover{transform:translateY(-6px) rotate(-.4deg)}
+  .theme-bold .product-card:hover img{transform:scale(1.04)}
+}
+.theme-bold .product-card img{transition:transform .6s cubic-bezier(.2,.75,.2,1)}
+/* Reveal fallback: content visible even if JS/observer never fires */
+.theme-bold .ft-reveal{opacity:1}
+@supports(animation-timeline:view()){
+  .theme-bold .ft-reveal{animation:boldQaReveal .7s ease both;
+    animation-timeline:view();animation-range:entry 0% entry 32%}
+}
+@keyframes boldQaReveal{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+/* Marquee never widens the page; pauses for readers */
+.theme-bold .ft-marquee{overflow:hidden;max-width:100vw}
+.theme-bold .ft-marquee:hover .ft-marquee-track{animation-play-state:paused}
+/* Scrollbar + anchor offset under sticky header */
+.theme-bold{scroll-padding-top:96px}
+.theme-bold ::-webkit-scrollbar{width:10px;height:10px}
+.theme-bold ::-webkit-scrollbar-track{background:var(--b-paper)}
+.theme-bold ::-webkit-scrollbar-thumb{background:var(--b-ink);
+  border:2px solid var(--b-paper);border-radius:99px}
+/* Empty / loading states look intentional, not broken */
+.theme-bold .grid:empty::after{content:"New drop coming soon.";
+  grid-column:1/-1;padding:48px 20px;text-align:center;font-weight:800;
+  letter-spacing:.08em;text-transform:uppercase;color:#4c4c48;
+  border:2px dashed var(--b-line);border-radius:16px;background:rgba(255,255,255,.5)}
+.theme-bold img[src=""],.theme-bold img:not([src]){visibility:hidden}
+/* ---- Mobile QA: 360px first, no pill menu, no squeeze ---- */
+@media(max-width:640px){
+  .theme-bold{scroll-padding-top:76px}
+  .theme-bold h1{font-size:clamp(40px,12.5vw,58px);line-height:.92}
+  .theme-bold h2{font-size:clamp(28px,8.5vw,40px);line-height:1}
+  .theme-bold section{padding-inline:18px}
+  .theme-bold .grid{gap:14px}
+  .theme-bold .header .nav{gap:14px;overflow-x:auto;scrollbar-width:none;
+    -webkit-overflow-scrolling:touch}
+  .theme-bold .header .nav::-webkit-scrollbar{display:none}
+  .theme-bold .btn{width:auto;max-width:100%;padding-inline:20px}
+  .theme-bold .ft-news input,.theme-bold .ft-news .btn{width:100%}
+  .theme-bold .ft-quotes blockquote{font-size:19px;line-height:1.45}
+  .theme-bold .footer{padding-bottom:calc(28px + env(safe-area-inset-bottom))}
+}
+@media(max-width:380px){
+  .theme-bold .grid{grid-template-columns:1fr 1fr}
+  .theme-bold .product-body{padding:12px}
+  .theme-bold .pill{font-size:10px;letter-spacing:.1em}
+}
+/* ---- Reduced motion / forced colors / print ---- */
+@media(prefers-reduced-motion:reduce){
+  .theme-bold .ft-hero,.theme-bold .ft-reveal,.theme-bold .product-card,
+  .theme-bold .product-card img,.theme-bold .btn,.theme-bold .ft-marquee-track{
+    animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  .theme-bold .ft-reveal{opacity:1;transform:none}
+}
+@media(forced-colors:active){
+  .theme-bold .btn,.theme-bold .pill,.theme-bold .product-card,
+  .theme-bold input{border:1px solid ButtonText}
+  .theme-bold a:focus-visible,.theme-bold .btn:focus-visible{outline:3px solid Highlight}
+}
+@media print{
+  .theme-bold .header,.theme-bold .ft-marquee,.theme-bold .ft-news{display:none}
+  .theme-bold section{padding-block:18px;break-inside:avoid}
+  .theme-bold .product-card{box-shadow:none;break-inside:avoid}
+}

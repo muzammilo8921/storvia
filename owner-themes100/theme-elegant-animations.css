@@ -1,0 +1,104 @@
+/* Storvia — Elegant theme: animations only. Slow, refined, editorial motion. */
+.theme-elegant{--eg-ease:cubic-bezier(.22,1,.36,1);--eg-gold:#b9975b;--eg-ink:#2b2620}
+@keyframes egFadeUp{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+@keyframes egFade{from{opacity:0}to{opacity:1}}
+@keyframes egLine{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes egKen{from{transform:scale(1.08)}to{transform:scale(1)}}
+@keyframes egMarquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@keyframes egSheen{from{background-position:180% 0}to{background-position:-80% 0}}
+@keyframes egFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+@keyframes egPulse{0%,100%{opacity:.45}50%{opacity:1}}
+
+/* Entrance: header settles, hero copy rises in sequence */
+.theme-elegant .header{animation:egFade .9s var(--eg-ease) both}
+.theme-elegant .header .nav a{position:relative;transition:color .35s ease,letter-spacing .35s ease}
+.theme-elegant .header .nav a::after{content:"";position:absolute;left:0;right:0;bottom:-6px;height:1px;background:var(--eg-gold);transform:scaleX(0);transform-origin:right;transition:transform .45s var(--eg-ease)}
+.theme-elegant .header .nav a:hover{letter-spacing:.02em}
+.theme-elegant .header .nav a:hover::after{transform:scaleX(1);transform-origin:left}
+.theme-elegant .ft-hero h1{animation:egFadeUp 1.1s var(--eg-ease) .1s both}
+.theme-elegant .ft-hero .muted,.theme-elegant .ft-hero p{animation:egFadeUp 1.1s var(--eg-ease) .28s both}
+.theme-elegant .ft-hero .btn{animation:egFadeUp 1.1s var(--eg-ease) .46s both}
+.theme-elegant .ft-hero img{animation:egKen 7s var(--eg-ease) both;will-change:transform}
+.theme-elegant .ft-hero .pill{animation:egFade 1s ease .05s both}
+.theme-elegant .ft-hero::after{content:"";display:block;height:1px;background:linear-gradient(90deg,transparent,var(--eg-gold),transparent);transform-origin:center;animation:egLine 1.6s var(--eg-ease) .5s both}
+
+/* Scroll reveal (JS adds .is-in; no-JS stays visible via .ft-reveal fallback below) */
+.theme-elegant .ft-reveal{opacity:0;transform:translateY(30px);transition:opacity .9s var(--eg-ease),transform .9s var(--eg-ease)}
+.theme-elegant .ft-reveal.is-in,.theme-elegant .ft-reveal.in-view{opacity:1;transform:none}
+.theme-elegant section h2{position:relative}
+.theme-elegant section h2::after{content:"";display:block;width:56px;height:1px;margin-top:12px;background:var(--eg-gold);transform:scaleX(0);transform-origin:left;transition:transform 1s var(--eg-ease) .15s}
+.theme-elegant section.is-in h2::after,.theme-elegant .ft-reveal.is-in h2::after{transform:scaleX(1)}
+
+/* Stagger: grids, categories, quotes cascade gently */
+.theme-elegant .grid>*{transition:opacity .8s var(--eg-ease),transform .8s var(--eg-ease)}
+.theme-elegant .grid.is-in>*:nth-child(1),.theme-elegant .ft-cats.is-in>*:nth-child(1){transition-delay:.05s}
+.theme-elegant .grid.is-in>*:nth-child(2),.theme-elegant .ft-cats.is-in>*:nth-child(2){transition-delay:.16s}
+.theme-elegant .grid.is-in>*:nth-child(3),.theme-elegant .ft-cats.is-in>*:nth-child(3){transition-delay:.27s}
+.theme-elegant .grid.is-in>*:nth-child(4),.theme-elegant .ft-cats.is-in>*:nth-child(4){transition-delay:.38s}
+.theme-elegant .grid.is-in>*:nth-child(5),.theme-elegant .ft-cats.is-in>*:nth-child(5){transition-delay:.49s}
+.theme-elegant .grid.is-in>*:nth-child(6),.theme-elegant .ft-cats.is-in>*:nth-child(6){transition-delay:.6s}
+.theme-elegant .ft-quotes .card{animation:egFadeUp 1s var(--eg-ease) both}
+.theme-elegant .ft-quotes .card:nth-child(2){animation-delay:.18s}
+.theme-elegant .ft-quotes .card:nth-child(3){animation-delay:.36s}
+
+/* Marquee: slow, letter-spaced ribbon; pauses on hover/touch */
+.theme-elegant .ft-marquee{overflow:hidden;white-space:nowrap}
+.theme-elegant .ft-marquee>*{display:inline-block;animation:egMarquee 36s linear infinite;will-change:transform}
+.theme-elegant .ft-marquee:hover>*,.theme-elegant .ft-marquee:active>*{animation-play-state:paused}
+
+/* Product cards: lift, image breathe, gold sheen sweep */
+.theme-elegant .product-card{position:relative;overflow:hidden;transition:transform .55s var(--eg-ease),box-shadow .55s var(--eg-ease)}
+.theme-elegant .product-card img{transition:transform .9s var(--eg-ease),filter .6s ease}
+.theme-elegant .product-card::before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(105deg,transparent 42%,rgba(255,248,230,.45) 50%,transparent 58%);background-size:220% 100%;background-position:180% 0;opacity:0}
+.theme-elegant .product-card:hover{transform:translateY(-6px);box-shadow:0 24px 48px -20px rgba(60,48,28,.32)}
+.theme-elegant .product-card:hover img{transform:scale(1.06)}
+.theme-elegant .product-card:hover::before{opacity:1;animation:egSheen 1.1s ease}
+.theme-elegant .product-body{transition:transform .55s var(--eg-ease)}
+.theme-elegant .product-card:hover .product-body{transform:translateY(-2px)}
+.theme-elegant .ft-cats .card,.theme-elegant .ft-cats>*{overflow:hidden;transition:transform .55s var(--eg-ease),box-shadow .55s ease}
+.theme-elegant .ft-cats .card:hover,.theme-elegant .ft-cats>*:hover{transform:translateY(-4px)}
+.theme-elegant .ft-cats img{transition:transform .9s var(--eg-ease)}
+.theme-elegant .ft-cats>*:hover img{transform:scale(1.07)}
+
+/* Buttons & inputs: quiet luxury feedback */
+.theme-elegant .btn{position:relative;overflow:hidden;transition:transform .35s var(--eg-ease),box-shadow .35s ease,background-color .35s ease,color .35s ease}
+.theme-elegant .btn::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 40%,rgba(255,255,255,.35) 50%,transparent 60%);background-size:220% 100%;background-position:180% 0;pointer-events:none}
+.theme-elegant .btn:hover{transform:translateY(-2px);box-shadow:0 14px 28px -14px rgba(60,48,28,.45)}
+.theme-elegant .btn:hover::after{animation:egSheen .9s ease}
+.theme-elegant .btn:active{transform:translateY(0) scale(.985)}
+.theme-elegant .btn:focus-visible,.theme-elegant a:focus-visible{outline:2px solid var(--eg-gold);outline-offset:3px}
+.theme-elegant input{transition:border-color .35s ease,box-shadow .35s ease}
+.theme-elegant input:focus{border-color:var(--eg-gold);box-shadow:0 0 0 3px rgba(185,151,91,.18);outline:none}
+.theme-elegant .pill{transition:transform .35s var(--eg-ease),background-color .35s ease}
+.theme-elegant .pill:hover{transform:translateY(-1px)}
+
+/* Banner & newsletter: parallax-lite drift, floating accent */
+.theme-elegant .ft-banner{overflow:hidden}
+.theme-elegant .ft-banner img{transform:scale(1.1);transition:transform 1.4s var(--eg-ease);will-change:transform}
+.theme-elegant .ft-banner:hover img{transform:scale(1.04) translateY(-6px)}
+.theme-elegant .ft-banner h2,.theme-elegant .ft-banner p{animation:egFadeUp 1s var(--eg-ease) both}
+.theme-elegant .ft-news .card,.theme-elegant .ft-news form{animation:egFloat 7s ease-in-out infinite}
+.theme-elegant .ft-news input:focus+ .btn,.theme-elegant .ft-news form:focus-within .btn{transform:translateY(-2px)}
+
+/* Footer links draw in; storefront page fades as a whole */
+.theme-elegant.sv-storefront,.theme-elegant .sv-store-home{animation:egFade .7s ease both}
+.theme-elegant .footer a{position:relative;transition:color .3s ease,padding-left .3s var(--eg-ease)}
+.theme-elegant .footer a:hover{padding-left:6px;color:var(--eg-gold)}
+.theme-elegant .footer .muted{animation:egPulse 5s ease-in-out infinite}
+
+/* Mobile: shorter travel, no hover lift, faster marquee */
+@media (max-width:640px){
+  .theme-elegant .ft-reveal{transform:translateY(18px);transition-duration:.7s}
+  .theme-elegant .ft-hero h1{animation-duration:.85s}
+  .theme-elegant .product-card:hover,.theme-elegant .ft-cats>*:hover{transform:none;box-shadow:none}
+  .theme-elegant .product-card:active img{transform:scale(1.04)}
+  .theme-elegant .ft-marquee>*{animation-duration:24s}
+  .theme-elegant .ft-news .card,.theme-elegant .ft-news form{animation:none}
+  .theme-elegant .btn:hover{transform:none}
+}
+@media (hover:none){.theme-elegant .product-card::before{display:none}}
+@media (prefers-reduced-motion:reduce){
+  .theme-elegant *, .theme-elegant *::before,.theme-elegant *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+  .theme-elegant .ft-reveal{opacity:1;transform:none}
+  .theme-elegant .ft-marquee>*{animation:none}
+}

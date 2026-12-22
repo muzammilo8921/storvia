@@ -1,0 +1,95 @@
+/* Storvia — Rose theme: animations only. Romantic, soft, petal-light motion. */
+.theme-rose{--rose-ease:cubic-bezier(.22,1,.36,1);--rose-soft:cubic-bezier(.4,0,.2,1)}
+@keyframes rose-fade-up{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+@keyframes rose-fade{from{opacity:0}to{opacity:1}}
+@keyframes rose-zoom{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
+@keyframes rose-marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@keyframes rose-float{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-10px) rotate(.6deg)}}
+@keyframes rose-drift{0%{transform:translate3d(0,0,0) rotate(0)}50%{transform:translate3d(14px,-18px,0) rotate(14deg)}100%{transform:translate3d(-8px,-34px,0) rotate(-8deg)}}
+@keyframes rose-glow{0%,100%{box-shadow:0 10px 34px rgba(225,90,130,.22)}50%{box-shadow:0 14px 44px rgba(225,90,130,.38)}}
+@keyframes rose-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+@keyframes rose-bloom{from{opacity:0;transform:scale(.82) rotate(-4deg)}to{opacity:1;transform:scale(1) rotate(0)}}
+@keyframes rose-line{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+
+/* Page entrance */
+.theme-rose .sv-storefront{animation:rose-fade .7s var(--rose-soft) both}
+.theme-rose .header{animation:rose-fade-up .65s var(--rose-ease) both}
+.theme-rose .nav a{position:relative;transition:color .3s var(--rose-soft)}
+.theme-rose .nav a::after{content:"";position:absolute;left:0;right:0;bottom:-5px;height:2px;border-radius:2px;background:linear-gradient(90deg,#e15a82,#f3a6bc);transform:scaleX(0);transform-origin:left;transition:transform .38s var(--rose-ease)}
+.theme-rose .nav a:hover::after,.theme-rose .nav a:focus-visible::after{transform:scaleX(1)}
+
+/* Hero — staggered, parallax-lite layers */
+.theme-rose .ft-hero{overflow:hidden}
+.theme-rose .ft-hero h1,.theme-rose .sv-store-home h1{animation:rose-fade-up .9s .08s var(--rose-ease) both}
+.theme-rose .ft-hero .muted,.theme-rose .sv-store-home .muted{animation:rose-fade-up .9s .22s var(--rose-ease) both}
+.theme-rose .ft-hero .btn{animation:rose-fade-up .9s .36s var(--rose-ease) both,rose-glow 3.4s 1.4s ease-in-out infinite}
+.theme-rose .ft-hero img{animation:rose-zoom 1.1s .15s var(--rose-ease) both;will-change:transform}
+.theme-rose .ft-hero::before,.theme-rose .ft-hero::after{content:"";position:absolute;border-radius:50%;pointer-events:none;filter:blur(2px);opacity:.55}
+.theme-rose .ft-hero::before{width:150px;height:150px;right:6%;top:10%;background:radial-gradient(circle,#f9cbd8,transparent 70%);animation:rose-drift 9s ease-in-out infinite alternate}
+.theme-rose .ft-hero::after{width:100px;height:100px;left:5%;bottom:12%;background:radial-gradient(circle,#f6d9e2,transparent 70%);animation:rose-drift 11s 1.2s ease-in-out infinite alternate-reverse}
+.theme-rose .ft-hero .pill{animation:rose-bloom .8s .05s var(--rose-ease) both}
+
+/* Scroll reveal (JS adds .is-in / .ft-reveal handles no-JS gracefully) */
+.theme-rose .ft-reveal{opacity:0;transform:translateY(28px);transition:opacity .85s var(--rose-ease),transform .85s var(--rose-ease)}
+.theme-rose .ft-reveal.is-in,.theme-rose .ft-reveal.in-view{opacity:1;transform:none}
+.theme-rose section h2{position:relative}
+.theme-rose section h2::after{content:"";display:block;width:52px;height:3px;margin-top:10px;border-radius:3px;background:linear-gradient(90deg,#e15a82,#f3a6bc);transform-origin:left;animation:rose-line .9s .2s var(--rose-ease) both}
+
+/* Stagger grids: categories, products, quotes */
+.theme-rose .grid>.card,.theme-rose .grid>.product-card,.theme-rose .ft-cats>* ,.theme-rose .ft-quotes>*{animation:rose-fade-up .8s var(--rose-ease) both}
+.theme-rose .grid>*:nth-child(2),.theme-rose .ft-cats>*:nth-child(2),.theme-rose .ft-quotes>*:nth-child(2){animation-delay:.08s}
+.theme-rose .grid>*:nth-child(3),.theme-rose .ft-cats>*:nth-child(3),.theme-rose .ft-quotes>*:nth-child(3){animation-delay:.16s}
+.theme-rose .grid>*:nth-child(4),.theme-rose .ft-cats>*:nth-child(4),.theme-rose .ft-quotes>*:nth-child(4){animation-delay:.24s}
+.theme-rose .grid>*:nth-child(5){animation-delay:.32s}
+.theme-rose .grid>*:nth-child(6){animation-delay:.4s}
+.theme-rose .grid>*:nth-child(n+7){animation-delay:.46s}
+
+/* Cards & products — lift, image bloom, shine sweep */
+.theme-rose .product-card,.theme-rose .card{transition:transform .45s var(--rose-ease),box-shadow .45s var(--rose-ease);will-change:transform}
+.theme-rose .product-card:hover,.theme-rose .card:hover{transform:translateY(-7px);box-shadow:0 22px 48px rgba(190,70,110,.18)}
+.theme-rose .product-card img,.theme-rose .ft-cats img{transition:transform .7s var(--rose-ease),filter .7s var(--rose-soft)}
+.theme-rose .product-card:hover img,.theme-rose .ft-cats>*:hover img{transform:scale(1.06) rotate(.4deg);filter:saturate(1.08)}
+.theme-rose .product-body{transition:transform .45s var(--rose-ease)}
+.theme-rose .product-card:hover .product-body{transform:translateY(-2px)}
+.theme-rose .ft-cats>*{transition:transform .45s var(--rose-ease),box-shadow .45s var(--rose-ease)}
+.theme-rose .ft-cats>*:hover{transform:translateY(-6px) rotate(-.4deg)}
+
+/* Buttons, pills, inputs */
+.theme-rose .btn{position:relative;overflow:hidden;transition:transform .3s var(--rose-ease),box-shadow .3s var(--rose-soft),background .3s}
+.theme-rose .btn:hover{transform:translateY(-2px);box-shadow:0 14px 32px rgba(225,90,130,.32)}
+.theme-rose .btn:active{transform:translateY(0) scale(.98)}
+.theme-rose .btn::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 40%,rgba(255,255,255,.45) 50%,transparent 60%);background-size:200% 100%;opacity:0;pointer-events:none}
+.theme-rose .btn:hover::after{opacity:1;animation:rose-shimmer .9s var(--rose-soft)}
+.theme-rose .pill{transition:transform .3s var(--rose-ease),background .3s,color .3s}
+.theme-rose .pill:hover{transform:translateY(-2px) scale(1.03)}
+.theme-rose input{transition:border-color .3s,box-shadow .3s}
+.theme-rose input:focus{box-shadow:0 0 0 4px rgba(243,166,188,.35);outline:none}
+
+/* Marquee, banner, newsletter, footer */
+.theme-rose .ft-marquee{overflow:hidden;white-space:nowrap}
+.theme-rose .ft-marquee>*{display:inline-flex;animation:rose-marquee 26s linear infinite;will-change:transform}
+.theme-rose .ft-marquee:hover>*{animation-play-state:paused}
+.theme-rose .ft-banner{animation:rose-zoom .95s var(--rose-ease) both}
+.theme-rose .ft-banner img{animation:rose-float 7s ease-in-out infinite}
+.theme-rose .ft-news{animation:rose-fade-up .9s var(--rose-ease) both}
+.theme-rose .ft-quotes>*{transition:transform .45s var(--rose-ease),box-shadow .45s}
+.theme-rose .ft-quotes>*:hover{transform:translateY(-5px) rotate(.3deg);box-shadow:0 18px 40px rgba(190,70,110,.14)}
+.theme-rose .footer{animation:rose-fade 1s var(--rose-soft) both}
+.theme-rose .footer a{transition:color .3s,transform .3s var(--rose-ease);display:inline-block}
+.theme-rose .footer a:hover{transform:translateX(3px)}
+
+/* Mobile: gentler, no heavy lift */
+@media(max-width:640px){
+ .theme-rose .ft-hero h1{animation-duration:.7s}
+ .theme-rose .product-card:hover,.theme-rose .card:hover{transform:translateY(-3px)}
+ .theme-rose .ft-marquee>*{animation-duration:18s}
+ .theme-rose .ft-hero::before{width:90px;height:90px}
+ .theme-rose .ft-hero::after{width:64px;height:64px}
+}
+@media(prefers-reduced-motion:reduce){
+ .theme-rose .sv-storefront,.theme-rose .header,.theme-rose .ft-hero h1,.theme-rose .ft-hero img,
+ .theme-rose .ft-hero::before,.theme-rose .ft-hero::after,.theme-rose .ft-marquee>*,
+ .theme-rose .ft-banner img,.theme-rose .grid>*,.theme-rose .ft-cats>*,.theme-rose .ft-quotes>*{animation:none}
+ .theme-rose .ft-reveal{opacity:1;transform:none;transition:none}
+ .theme-rose .product-card,.theme-rose .card,.theme-rose .btn{transition:none}
+}

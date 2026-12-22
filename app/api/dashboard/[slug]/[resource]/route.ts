@@ -1,6 +1,7 @@
 
 import {NextResponse} from 'next/server';import {z} from 'zod';
-import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';import {slugify,escapeHtml} from '@/lib/utils';import {sendMail} from '@/lib/mailer';import {APP_KEYS,installedApps} from '@/lib/apps';import {isAppEnabled} from '@/lib/owner-apps';import {sanitizeHtml,scopeCss,validPixelId,csvCell} from '@/lib/sanitize';import {checkProductLimit,planUsage} from '@/lib/plan-limits';import {parseVariants,variantPriceRange,totalVariantStock} from '@/lib/variants';import {isValidProductImageUrl} from '@/lib/product-images';import {isHexColor,isSafeFont,sanitizeColorsFonts} from '@/lib/theme-editor';import {normalizeGiftCode,generateGiftCode} from '@/lib/gift-cards';
+import {prisma} from '@/lib/prisma';
+import {seedThemeDemoProducts} from '@/lib/seed-theme-demo';import {requireStore} from '@/lib/auth';import {slugify,escapeHtml} from '@/lib/utils';import {sendMail} from '@/lib/mailer';import {APP_KEYS,installedApps} from '@/lib/apps';import {isAppEnabled} from '@/lib/owner-apps';import {sanitizeHtml,scopeCss,validPixelId,csvCell} from '@/lib/sanitize';import {checkProductLimit,planUsage} from '@/lib/plan-limits';import {parseVariants,variantPriceRange,totalVariantStock} from '@/lib/variants';import {isValidProductImageUrl} from '@/lib/product-images';import {isHexColor,isSafeFont,sanitizeColorsFonts} from '@/lib/theme-editor';import {normalizeGiftCode,generateGiftCode} from '@/lib/gift-cards';
 import {normalizeCode} from '@/lib/discounts';
 import {csvDownloadResponse} from '@/lib/csv-export';
 const str=z.string().max(5000).optional().default('');
@@ -84,7 +85,7 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string,res
   }
   if(resource==='theme'){
     const sections=(d.sections||[]).map((sec:any)=>({...sec,html:sec.html?sanitizeHtml(sec.html):'',css:sec.css?scopeCss(sec.css,'sv-'+String(sec.id).replace(/[^a-zA-Z0-9_-]/g,'')):''}));
-    const prev=(()=>{try{return JSON.parse(ctx.store.theme||'{}')}catch{return{}}})();await prisma.store.update({where:{id:sid},data:{theme:JSON.stringify(sanitizeColorsFonts({...prev,...d.theme})),sections:JSON.stringify(sections)}});return NextResponse.json({ok:true})}
+    const prev=(()=>{try{return JSON.parse(ctx.store.theme||'{}')}catch{return{}}})();await prisma.store.update({where:{id:sid},data:{theme:JSON.stringify(sanitizeColorsFonts({...prev,...d.theme})),sections:JSON.stringify(sections)}});const demoAdded=await seedThemeDemoProducts(sid,(d.theme&&d.theme.preset)||prev.preset);return NextResponse.json({ok:true,demoAdded})}
   if(resource==='settings'){
     for(const k of ['metaPixelId','tiktokPixelId','gaId','gtmId']){const v=(d.settings[k]||'').trim();if(v&&!validPixelId(v))return NextResponse.json({error:`Invalid ${k}. Use only letters, numbers, - and _.`},{status:400});d.settings[k]=v}
     await prisma.store.update({where:{id:sid},data:{...(d.name?{name:d.name}:{}),description:d.description||'',settings:JSON.stringify(d.settings)}});return NextResponse.json({ok:true})}

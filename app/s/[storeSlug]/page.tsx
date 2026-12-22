@@ -1,6 +1,8 @@
 
 import Link from 'next/link';import {notFound} from 'next/navigation';
 import './storefront-home.css';
+import './full-themes.css';
+import {FullThemeHome} from '@/components/full-theme-home';
 import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';
 import {ProductCard} from '@/components/product-card';import {hasApp} from '@/lib/apps';import {RecentlyViewed} from '@/components/recently-viewed';import {FeaturedCollectionSection} from '@/components/featured-collection';import {CategoriesSection} from '@/components/categories-section';import {HeroSection} from '@/components/hero-section';import {NewsletterSection} from '@/components/newsletter-section';import {sanitizeHtml,scopeCss} from '@/lib/sanitize';import {applyStoreVars} from '@/lib/custom-theme';import {CountdownTimer} from '@/components/countdown-timer';import {setting,sectionLimit,sectionAlign,sectionPadding,sectionBg,safeSectionLink} from '@/lib/sections';
 import {TestimonialsSection} from '@/components/testimonials-section';
@@ -15,8 +17,11 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  const featured=products.filter(p=>p.featured);
  const boundSlugs=[...new Set(store.sectionsArr.filter((x:any)=>x.type==='featured-collection'&&x.collectionSlug).map((x:any)=>x.collectionSlug))];
  const boundProducts=boundSlugs.length?await prisma.product.findMany({where:{storeId:store.id,status:'active',collection:{slug:{in:boundSlugs as string[]}}},orderBy:{createdAt:'desc'},include:{collection:true}}):[];
+ const covered=new Set(['hero','featured','collections','products','newsletter','banner','slideshow']);
  return <div className="sv-store-home">
-  {store.sectionsArr.filter((s:any)=>s.enabled).map((s:any)=>{const wrap={marginBottom:44,textAlign:sectionAlign(s) as any,background:sectionBg(s)||undefined,color:/^#[0-9a-fA-F]{3,8}$/.test(setting(s,'textColor'))?setting(s,'textColor'):undefined,padding:sectionPadding(s)?`${sectionPadding(s)}px 20px`:undefined,borderRadius:sectionBg(s)?18:undefined};const btnText=setting(s,'buttonText');const btnLink=safeSectionLink(setting(s,'buttonLink'),`/s/${storeSlug}/shop`);
+  <FullThemeHome storeSlug={storeSlug} storeName={store.name} theme={t} products={products}
+   collections={collections} currency={currency} wishlist={hasApp(store as any,'wishlist')}/>
+  {store.sectionsArr.filter((s:any)=>s.enabled&&!covered.has(s.type)).map((s:any)=>{const wrap={marginBottom:44,textAlign:sectionAlign(s) as any,background:sectionBg(s)||undefined,color:/^#[0-9a-fA-F]{3,8}$/.test(setting(s,'textColor'))?setting(s,'textColor'):undefined,padding:sectionPadding(s)?`${sectionPadding(s)}px 20px`:undefined,borderRadius:sectionBg(s)?18:undefined};const btnText=setting(s,'buttonText');const btnLink=safeSectionLink(setting(s,'buttonLink'),`/s/${storeSlug}/shop`);
    if(s.type==='hero')return <HeroSection key={s.id} section={s} theme={t} storeSlug={storeSlug}/>;
    if(s.type==='featured')return <section key={s.id} style={wrap}><div className="row between"><div><h2>{s.title}</h2>{s.text&&<p className="muted">{s.text}</p>}</div>
      <Link className="btn secondary" href={`/s/${storeSlug}/shop`}>View all</Link></div>

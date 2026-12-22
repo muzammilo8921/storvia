@@ -5,6 +5,7 @@ import {useConfirm} from '@/components/modal-drawer';
 import {toast} from '@/components/toast';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
+import {themeImage} from '@/lib/theme-images';
 import {THEME_PRESETS} from '@/lib/themes';
 import {sanitizeHtml,scopeCss,customSectionClass} from '@/lib/sanitize';
 import {SectionsBuilder} from '@/components/sections-builder';
@@ -47,7 +48,7 @@ export function ThemeEditor({slug,initialTheme,initialSections,storeName}:{slug:
    <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',marginBottom:20}}>
     {THEME_PRESETS.map(p=><button key={p.key} type="button" className={'sv-te-preset'+(theme.preset===p.key?' is-active':'')} aria-pressed={theme.preset===p.key} onClick={()=>applyPreset(p)}
       style={{textAlign:'left',border:theme.preset===p.key?'2px solid #6d28d9':'1px solid #e5e7eb',borderRadius:14,padding:12,background:p.theme.background,color:p.theme.text,cursor:'pointer',fontFamily:p.theme.font}}>
-      {p.theme.heroImage&&<img src={p.theme.heroImage} alt={p.name+' theme preview'} loading="lazy" style={{width:'100%',height:84,objectFit:'cover',borderRadius:10,marginBottom:8,display:'block'}}/>}<span className="row" style={{gap:6}}><span style={{width:18,height:18,borderRadius:6,background:p.theme.primary,display:'inline-block'}}/><span style={{width:18,height:18,borderRadius:6,background:p.theme.accent,display:'inline-block'}}/></span>
+      {<img src={themeImage(p.key).src} alt={p.name+' theme preview'} loading="lazy" style={{width:'100%',height:84,objectFit:'cover',borderRadius:10,marginBottom:8,display:'block'}}/>}<span className="row" style={{gap:6}}><span style={{width:18,height:18,borderRadius:6,background:p.theme.primary,display:'inline-block'}}/><span style={{width:18,height:18,borderRadius:6,background:p.theme.accent,display:'inline-block'}}/></span>
       <b style={{display:'block',marginTop:8}}>{p.name}</b><span style={{fontSize:12,opacity:.75}}>{p.desc}</span>
      </button>)}
    </div>

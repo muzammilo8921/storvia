@@ -3,6 +3,8 @@ import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {THEME_PRESETS} from '@/lib/themes';
+import {themeImage} from '@/lib/theme-images';
+import {demoProductsForTheme} from '@/lib/theme-demo-products';
 import {STORE_CATEGORIES,categoryByKey,onboardingSlug,onboardingChecklist,CURRENCIES} from '@/lib/onboarding';
 import {toast} from './toast';
 
@@ -105,98 +107,86 @@ export function OnboardingWizard({existingStores=0}:{existingStores?:number}){
   setBusy(false);
  }
 
- if(created)return <div>
-  <div className="success" role="status">Your store is live on the free plan.</div>
-  <h2 style={{margin:'14px 0 4px'}}>{created.name}</h2>
-  <p className="muted">Store link: <Link href={`/s/${created.slug}`} target="_blank">/s/{created.slug}</Link> · Plan: {created.plan||'free'} (owner can upgrade it later)</p>
-  <h3>Next steps</h3>
-  <ol style={{lineHeight:2,paddingLeft:20}}>
-   {onboardingChecklist(created.slug).map((c,i)=><li key={i}><Link href={c.href} target={c.href.startsWith('/s/')?'_blank':undefined}>{c.label}</Link></li>)}
-  </ol>
-  <div className="row" style={{marginTop:18}}>
-   <Link className="btn" href={`/dashboard/${created.slug}`}>Open dashboard</Link>
-   <Link className="btn secondary" href={`/s/${created.slug}`} target="_blank">View store</Link>
+ if(created)return <div className="ob-success">
+  <div className="ob-tick" aria-hidden="true">✓</div>
+  <h2>{created.name} is live</h2>
+  <p className="ob-hint"><Link href={`/s/${created.slug}`} target="_blank">/s/{created.slug}</Link></p>
+  <div className="ob-next">
+   {onboardingChecklist(created.slug).map((c,i)=>
+    <Link key={i} href={c.href} target={c.href.startsWith('/s/')?'_blank':undefined}><span>{c.label}</span><span>→</span></Link>)}
+  </div>
+  <div className="ob-actions">
+   <Link className="ob-ghost" href={`/s/${created.slug}`} target="_blank">View store</Link>
+   <Link className="ob-btn" href={`/dashboard/${created.slug}`}>Open dashboard</Link>
   </div>
  </div>;
 
- const cat=categoryByKey(form.category);
  const step1Ok=form.name.trim().length>=2&&slugState.status!=='checking';
+ const themeName=THEME_PRESETS.find(t=>t.key===form.themeKey)?.name;
  return <div ref={stepBox} tabIndex={-1}>
-  <div className="row" style={{gap:8,margin:'14px 0'}}>
-   {['Store','Look & details','Review'].map((label,i)=>
-    <span key={label} className="pill" aria-current={step===i+1?'step':undefined} style={{opacity:step===i+1?1:.45,fontWeight:step===i+1?700:400}}>{i+1}. {label}</span>)}
-  </div>
-  {existingStores>0&&step===1&&<p className="muted">You already have {existingStores} store{existingStores>1?'s':''} — this creates another one.</p>}
-  {restored&&<p className="muted" role="status">Draft restored — pick up where you left off. <button type="button" onClick={startFresh} style={{background:'none',border:'none',padding:0,cursor:'pointer',color:'#65a30d',fontWeight:600,textDecoration:'underline'}}>Start fresh</button></p>}
-  {err&&<div className="error" role="alert">{err}</div>}
+  <div className="ob-progress" aria-hidden="true"><i style={{width:`${step/3*100}%`}}/></div>
+  <div className="ob-steps">{['Store','Theme','Launch'].map((l,i)=>
+   <span key={l} className={step===i+1?'on':''} aria-current={step===i+1?'step':undefined}>{i+1} · {l}</span>)}</div>
+  {existingStores>0&&step===1&&<p className="ob-hint">You have {existingStores} store{existingStores>1?'s':''} — this adds another.</p>}
+  {restored&&<p className="ob-hint" role="status">Draft restored. <button type="button" onClick={startFresh} style={{background:'none',border:'none',padding:0,cursor:'pointer',color:'#65a30d',fontWeight:800,textDecoration:'underline'}}>Start fresh</button></p>}
+  {err&&<div className="ob-err" role="alert">{err}</div>}
 
-  {step===1&&<div>
+  {step===1&&<div className="ob-step" key="s1">
    <label htmlFor="ob-name">Store name</label>
-   <input id="ob-name" className="input" required maxLength={80} autoComplete="organization" placeholder="MUZAMMIL Clothing" value={form.name} onChange={e=>set({name:e.target.value})}/>
-   {form.name.trim().length===1&&<p className="muted" style={{marginTop:6}}>Store name needs at least 2 characters.</p>}
-   <label htmlFor="ob-slug">Store link (optional)</label>
-   <input id="ob-slug" className="input" maxLength={60} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="muzammil-clothing" value={form.slug} onChange={e=>set({slug:e.target.value})}/>
-   {slugState.slug&&<p className="muted" aria-live="polite" style={{marginTop:6}}>
+   <input id="ob-name" className="ob-input" required maxLength={80} autoComplete="organization" autoFocus placeholder="MUZAMMIL Clothing" value={form.name} onChange={e=>set({name:e.target.value})}/>
+   <label htmlFor="ob-slug">Store link</label>
+   <input id="ob-slug" className="ob-input" maxLength={60} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="muzammil-clothing" value={form.slug} onChange={e=>set({slug:e.target.value})}/>
+   {slugState.slug&&<p className="ob-hint" aria-live="polite">
     {slugState.status==='checking'&&`Checking /s/${slugState.slug}…`}
-    {slugState.status==='available'&&<span style={{color:'#15803d',fontWeight:600}}>✓ /s/{slugState.slug} is available</span>}
-    {slugState.status==='taken'&&<span style={{color:'#b45309',fontWeight:600}}>/s/{slugState.slug} is taken — we will use /s/{slugState.suggestion} instead, or edit the link above.</span>}
+    {slugState.status==='available'&&<span className="ob-ok">✓ /s/{slugState.slug} available</span>}
+    {slugState.status==='taken'&&<span className="ob-warn">Taken — we’ll use /s/{slugState.suggestion}</span>}
     {slugState.status==='error'&&`/s/${slugState.slug}`}
    </p>}
    <label id="ob-cat-label">What will you sell?</label>
-   <div role="group" aria-labelledby="ob-cat-label" style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(150px,1fr))',gap:10}}>
-    {STORE_CATEGORIES.map(c=><button type="button" key={c.key} aria-pressed={form.category===c.key} onClick={()=>pickCategory(c.key)}
-      style={{textAlign:'left',padding:14,borderRadius:14,cursor:'pointer',background:'rgba(255,255,255,.65)',backdropFilter:'blur(8px)',transition:'border-color .2s,box-shadow .2s',
-       border:form.category===c.key?'2px solid #65a30d':'1px solid #e5e7eb',boxShadow:form.category===c.key?'0 0 0 3px rgba(163,230,53,.35)':'none'}}>
-      <strong>{c.label}</strong><br/><span className="muted" style={{fontSize:13}}>{c.blurb}</span>
-     </button>)}
+   <div className="ob-grid" role="group" aria-labelledby="ob-cat-label">
+    {STORE_CATEGORIES.map((c,i)=><button type="button" key={c.key} className="ob-pick" style={{animationDelay:`${i*50}ms`}}
+      aria-pressed={form.category===c.key} onClick={()=>pickCategory(c.key)}>
+      <b>{c.label}</b><span>{c.blurb}</span></button>)}
    </div>
-   <button className="btn" style={{width:'100%',justifyContent:'center',marginTop:22}} disabled={!step1Ok} onClick={()=>setStep(2)}>Continue</button>
+   <div className="ob-actions"><button className="ob-btn" disabled={!step1Ok} onClick={()=>setStep(2)}>Continue →</button></div>
   </div>}
 
-  {step===2&&<div>
-   <label id="ob-theme-label">Pick a theme (changeable later)</label>
-   <div role="group" aria-labelledby="ob-theme-label" style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(150px,1fr))',gap:10}}>
-    {THEME_PRESETS.map(t=><button type="button" key={t.key} aria-pressed={form.themeKey===t.key} onClick={()=>set({themeKey:t.key})}
-      style={{textAlign:'left',padding:12,borderRadius:14,cursor:'pointer',background:t.theme.background,color:t.theme.text,transition:'border-color .2s,box-shadow .2s',
-       border:form.themeKey===t.key?'2px solid #65a30d':'1px solid #e5e7eb',boxShadow:form.themeKey===t.key?'0 0 0 3px rgba(163,230,53,.35)':'none',fontFamily:t.theme.font}}>
-      {t.theme.heroImage&&<img src={t.theme.heroImage} alt={t.name+' theme preview'} loading="lazy" style={{width:'100%',height:76,objectFit:'cover',borderRadius:10,marginBottom:8,display:'block'}}/>}<span style={{display:'inline-block',width:22,height:22,borderRadius:'50%',background:t.theme.accent,verticalAlign:'middle',marginRight:8}}/>
-      <strong>{t.name}</strong><br/><span style={{fontSize:13,opacity:.75}}>{t.desc}</span>
-     </button>)}
+  {step===2&&<div className="ob-step" key="s2">
+   <label id="ob-theme-label">Pick a theme</label>
+   <div className="ob-grid" role="group" aria-labelledby="ob-theme-label">
+    {THEME_PRESETS.map((t,i)=><button type="button" key={t.key} className="ob-pick ob-theme" style={{animationDelay:`${i*50}ms`}}
+      aria-pressed={form.themeKey===t.key} onClick={()=>set({themeKey:t.key})}>
+      <img src={themeImage(t.key).src} alt={t.name+' homepage preview'} loading="lazy"/>
+      <b>{t.name}</b><span>{demoProductsForTheme(t.key).length} demo products included</span></button>)}
    </div>
-   <label htmlFor="ob-desc">Short description (shown on your storefront)</label>
-   <textarea id="ob-desc" className="input" rows={2} maxLength={300} placeholder="Quality products, honest prices, fast delivery." value={form.description} onChange={e=>set({description:e.target.value})}/>
-   <p className="muted" aria-hidden="true" style={{textAlign:'right',fontSize:12,marginTop:4}}>{form.description.length}/300</p>
-   <div className="row" style={{alignItems:'flex-start'}}>
-    <div style={{flex:2,minWidth:200}}><label htmlFor="ob-phone">Phone / WhatsApp (optional)</label>
-     <input id="ob-phone" className="input" maxLength={30} type="tel" inputMode="tel" autoComplete="tel" placeholder="03xx-xxxxxxx" value={form.phone} onChange={e=>set({phone:e.target.value})}/></div>
-    <div style={{flex:1,minWidth:110}}><label htmlFor="ob-currency">Currency</label>
-     <select id="ob-currency" className="input" value={form.currency} onChange={e=>set({currency:e.target.value})}>
-      {CURRENCIES.map(c=><option key={c}>{c}</option>)}
-     </select></div>
+   <label htmlFor="ob-desc">Short description</label>
+   <textarea id="ob-desc" className="ob-input" rows={2} maxLength={300} placeholder="Quality products, honest prices." value={form.description} onChange={e=>set({description:e.target.value})}/>
+   <div className="ob-row">
+    <div><label htmlFor="ob-phone">Phone / WhatsApp</label>
+     <input id="ob-phone" className="ob-input" maxLength={30} type="tel" inputMode="tel" autoComplete="tel" placeholder="03xx-xxxxxxx" value={form.phone} onChange={e=>set({phone:e.target.value})}/></div>
+    <div><label htmlFor="ob-currency">Currency</label>
+     <select id="ob-currency" className="ob-input" value={form.currency} onChange={e=>set({currency:e.target.value})}>
+      {CURRENCIES.map(c=><option key={c}>{c}</option>)}</select></div>
    </div>
-   <label style={{display:'flex',gap:10,alignItems:'center',marginTop:16,fontWeight:500}}>
-    <input type="checkbox" checked={form.seedProducts} onChange={e=>set({seedProducts:e.target.checked})}/>
-    Add {cat.products.length} starter {cat.label.toLowerCase()} products I can edit later
-   </label>
-   <div className="row" style={{marginTop:22}}>
-    <button className="btn secondary" onClick={()=>setStep(1)}>Back</button>
-    <button className="btn" style={{flex:1,justifyContent:'center'}} onClick={()=>setStep(3)}>Review</button>
+   <label className="ob-check"><input type="checkbox" checked={form.seedProducts} onChange={e=>set({seedProducts:e.target.checked})}/>
+    Add {themeName} demo products</label>
+   <div className="ob-actions">
+    <button className="ob-ghost" onClick={()=>setStep(1)}>Back</button>
+    <button className="ob-btn" onClick={()=>setStep(3)}>Review →</button>
    </div>
   </div>}
 
-  {step===3&&<div>
-   <div className="card" style={{background:'rgba(255,255,255,.65)',backdropFilter:'blur(10px)'}}>
-    <p style={{margin:'4px 0'}}><strong>{form.name}</strong> · {form.category}</p>
-    <p className="muted" style={{margin:'4px 0'}}>Link: /s/{slugState.status==='taken'&&slugState.suggestion?slugState.suggestion:slugState.slug||onboardingSlug(form.name,form.slug)}</p>
-    <p className="muted" style={{margin:'4px 0'}}>Theme: {THEME_PRESETS.find(t=>t.key===form.themeKey)?.name} · Currency: {form.currency}{form.phone?` · Phone: ${form.phone}`:''}</p>
-    {form.description&&<p className="muted" style={{margin:'4px 0'}}>{form.description}</p>}
-    <p className="muted" style={{margin:'4px 0'}}>{form.seedProducts?`Includes ${cat.products.length} starter products, a ${cat.collection} collection, About/Shipping/Returns pages and a WELCOME10 discount.`:'Starts empty — add your own products from the dashboard.'}</p>
-    <p className="muted" style={{margin:'4px 0'}}>Plan: <strong>Free</strong> — the platform owner can assign Growth/Pro later from the owner panel.</p>
+  {step===3&&<div className="ob-step" key="s3">
+   <div className="ob-review">
+    <p><strong>{form.name}</strong> · {form.category}</p>
+    <p className="muted">/s/{slugState.status==='taken'&&slugState.suggestion?slugState.suggestion:slugState.slug||onboardingSlug(form.name,form.slug)}</p>
+    <p className="muted">{themeName} theme · {form.currency}{form.phone?` · ${form.phone}`:''}</p>
+    {form.description&&<p className="muted">{form.description}</p>}
+    <p className="muted">{form.seedProducts?`${demoProductsForTheme(form.themeKey).length} ${themeName} demo products included.`:'Starts empty.'} Free plan.</p>
    </div>
-   <div className="row" style={{marginTop:22}}>
-    <button className="btn secondary" disabled={busy} onClick={()=>setStep(2)}>Back</button>
-    <button className="btn" style={{flex:1,justifyContent:'center'}} disabled={busy||!step1Ok} onClick={create}>
-     {busy?'Creating your store…':'Create store'}</button>
+   <div className="ob-actions">
+    <button className="ob-ghost" disabled={busy} onClick={()=>setStep(2)}>Back</button>
+    <button className="ob-btn" disabled={busy||!step1Ok} onClick={create}>{busy?'Creating…':'Launch store 🚀'}</button>
    </div>
   </div>}
  </div>;

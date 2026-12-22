@@ -1,0 +1,153 @@
+/* Storvia — Rose theme · Testimonials
+   Soft romantic blush glass, petal accents, serif quotes.
+   Scoped under .theme-rose · no bottom pill · mobile perfect */
+
+.theme-rose .ft-quotes{
+  --rose:#c94f6d;--rose-deep:#9e2b4a;--rose-soft:#fdeef1;
+  --blush:#fff7f8;--ink:#3d1a24;--muted-rose:#8a5a68;
+  position:relative;isolation:isolate;overflow:hidden;
+  padding:clamp(56px,9vw,104px) clamp(20px,5vw,64px);
+  background:
+    radial-gradient(560px 320px at 8% 0%,rgba(249,168,188,.42),transparent 65%),
+    radial-gradient(620px 340px at 96% 100%,rgba(244,194,194,.38),transparent 65%),
+    linear-gradient(180deg,#fffafb,var(--rose-soft) 55%,#fff7f8);
+  color:var(--ink);text-align:center;
+}
+/* drifting petal glows */
+.theme-rose .ft-quotes::before,
+.theme-rose .ft-quotes::after{
+  content:"";position:absolute;z-index:-1;border-radius:62% 38% 58% 42%/48% 60% 40% 52%;
+  background:linear-gradient(135deg,rgba(249,168,188,.5),rgba(201,79,109,.14));
+  filter:blur(2px);pointer-events:none;animation:rosePetal 11s ease-in-out infinite alternate;
+}
+.theme-rose .ft-quotes::before{width:190px;height:190px;top:-64px;left:-42px}
+.theme-rose .ft-quotes::after{width:240px;height:240px;right:-78px;bottom:-92px;animation-delay:-5s}
+@keyframes rosePetal{from{transform:translateY(0) rotate(0)}to{transform:translateY(22px) rotate(14deg)}}
+
+/* heading */
+.theme-rose .ft-quotes .pill{
+  display:inline-flex;align-items:center;gap:8px;padding:7px 16px;border-radius:999px;
+  background:rgba(255,255,255,.72);border:1px solid rgba(201,79,109,.28);
+  color:var(--rose-deep);font-size:.72rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+}
+.theme-rose .ft-quotes .pill::before{content:"✿";font-size:.9rem;letter-spacing:0;color:var(--rose)}
+.theme-rose .ft-quotes h2{
+  margin:18px auto 10px;max-width:640px;
+  font-family:Georgia,"Playfair Display","Times New Roman",serif;
+  font-size:clamp(1.9rem,4.6vw,3rem);font-weight:600;line-height:1.12;letter-spacing:-.01em;
+}
+.theme-rose .ft-quotes h2 em{font-style:italic;color:var(--rose)}
+.theme-rose .ft-quotes>.muted,
+.theme-rose .ft-quotes>p{
+  margin:0 auto;max-width:520px;color:var(--muted-rose);
+  font-size:clamp(.95rem,2vw,1.05rem);line-height:1.65;
+}
+
+/* grid of quote cards */
+.theme-rose .ft-quotes .grid{
+  display:grid;gap:clamp(16px,2.6vw,28px);
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  max-width:1140px;margin:clamp(34px,5vw,52px) auto 0;text-align:left;
+}
+.theme-rose .ft-quotes .card{
+  position:relative;display:flex;flex-direction:column;gap:14px;
+  padding:clamp(24px,3vw,34px);border-radius:26px;
+  background:linear-gradient(160deg,rgba(255,255,255,.9),rgba(255,247,248,.62));
+  border:1px solid rgba(255,255,255,.85);
+  box-shadow:0 18px 44px rgba(158,43,74,.12),inset 0 1px 0 #fff;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  transition:transform .45s cubic-bezier(.22,1,.36,1),box-shadow .45s ease,border-color .45s ease;
+}
+.theme-rose .ft-quotes .card::before{
+  content:"“";position:absolute;top:6px;right:22px;
+  font-family:Georgia,serif;font-size:4.6rem;line-height:1;
+  color:rgba(201,79,109,.16);pointer-events:none;
+  transition:color .45s ease,transform .45s ease;
+}
+.theme-rose .ft-quotes .card:hover{
+  transform:translateY(-8px);
+  border-color:rgba(249,168,188,.75);
+  box-shadow:0 30px 60px rgba(158,43,74,.2),inset 0 1px 0 #fff;
+}
+.theme-rose .ft-quotes .card:hover::before{color:rgba(201,79,109,.34);transform:translateY(-3px) rotate(-4deg)}
+/* middle card lifted on desktop for editorial rhythm */
+@media(min-width:861px){
+  .theme-rose .ft-quotes .card:nth-child(2){transform:translateY(-14px)}
+  .theme-rose .ft-quotes .card:nth-child(2):hover{transform:translateY(-22px)}
+}
+
+/* stars, quote, author */
+.theme-rose .ft-quotes .stars{
+  color:#e8a13a;font-size:.95rem;letter-spacing:.28em;line-height:1;
+}
+.theme-rose .ft-quotes blockquote,
+.theme-rose .ft-quotes .card p{
+  margin:0;font-family:Georgia,"Playfair Display",serif;
+  font-size:clamp(1.02rem,1.6vw,1.14rem);font-style:italic;
+  line-height:1.68;color:#5b2a38;flex:1;
+}
+.theme-rose .ft-quotes .author{
+  display:flex;align-items:center;gap:13px;padding-top:16px;
+  border-top:1px dashed rgba(201,79,109,.28);
+}
+.theme-rose .ft-quotes .author img,
+.theme-rose .ft-quotes .avatar{
+  width:48px;height:48px;flex:0 0 48px;border-radius:50%;object-fit:cover;
+  display:grid;place-items:center;
+  background:linear-gradient(135deg,#f9a8bc,var(--rose));
+  color:#fff;font-weight:700;font-size:1rem;
+  border:2px solid #fff;box-shadow:0 8px 18px rgba(201,79,109,.32);
+}
+.theme-rose .ft-quotes .author strong{display:block;font-size:.95rem;color:var(--ink)}
+.theme-rose .ft-quotes .author span,.theme-rose .ft-quotes .author .muted{
+  display:block;margin-top:2px;font-size:.82rem;color:var(--muted-rose);
+}
+.theme-rose .ft-quotes .verified{
+  margin-left:auto;padding:5px 11px;border-radius:999px;white-space:nowrap;
+  background:rgba(201,79,109,.1);color:var(--rose-deep);
+  font-size:.68rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+}
+
+/* overall rating strip */
+.theme-rose .ft-quotes .rating-strip{
+  display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:10px 26px;
+  max-width:760px;margin:clamp(30px,4.5vw,44px) auto 0;
+  padding:16px 26px;border-radius:999px;
+  background:rgba(255,255,255,.66);border:1px solid rgba(201,79,109,.2);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  font-size:.9rem;color:var(--muted-rose);
+}
+.theme-rose .ft-quotes .rating-strip strong{color:var(--rose-deep);font-size:1.05rem}
+
+/* scroll reveal + stagger (pairs with .ft-reveal observer) */
+.theme-rose .ft-quotes .ft-reveal,
+.theme-rose .ft-quotes.ft-reveal .card{
+  opacity:0;transform:translateY(30px);
+  transition:opacity .8s ease,transform .8s cubic-bezier(.22,1,.36,1);
+}
+.theme-rose .ft-quotes .ft-reveal.is-visible,
+.theme-rose .ft-quotes.ft-reveal.is-visible .card{opacity:1;transform:translateY(0)}
+.theme-rose .ft-quotes.ft-reveal.is-visible .card:nth-child(2){transition-delay:.14s}
+.theme-rose .ft-quotes.ft-reveal.is-visible .card:nth-child(3){transition-delay:.28s}
+@media(min-width:861px){
+  .theme-rose .ft-quotes.ft-reveal.is-visible .card:nth-child(2){transform:translateY(-14px)}
+}
+
+/* responsive */
+@media(max-width:860px){
+  .theme-rose .ft-quotes .grid{grid-template-columns:1fr;max-width:540px}
+  .theme-rose .ft-quotes .card{padding:24px}
+  .theme-rose .ft-quotes .rating-strip{border-radius:24px}
+}
+@media(max-width:420px){
+  .theme-rose .ft-quotes{padding:52px 16px}
+  .theme-rose .ft-quotes .verified{display:none}
+  .theme-rose .ft-quotes .author{gap:11px}
+}
+@media(prefers-reduced-motion:reduce){
+  .theme-rose .ft-quotes::before,.theme-rose .ft-quotes::after{animation:none}
+  .theme-rose .ft-quotes .card,
+  .theme-rose .ft-quotes .ft-reveal,
+  .theme-rose .ft-quotes.ft-reveal .card{transition:none;opacity:1;transform:none}
+}

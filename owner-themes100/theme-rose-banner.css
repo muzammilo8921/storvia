@@ -1,0 +1,166 @@
+/* Storvia · Rose theme · Banner
+   Romantic editorial promo band: blush gradient, petal glow,
+   parallax-lite image, staggered copy, marquee edge. */
+.theme-rose .ft-banner{
+  --rose-ink:#4a1f2b;--rose:#c94f6d;--rose-deep:#9d2f4b;
+  --rose-blush:#fdeef1;--rose-petal:#f9d3dd;--rose-gold:#c9a24b;
+  position:relative;isolation:isolate;overflow:hidden;
+  display:grid;grid-template-columns:1.08fr .92fr;align-items:center;
+  gap:clamp(24px,4vw,56px);
+  margin:clamp(28px,5vw,64px) auto;max-width:1240px;
+  padding:clamp(34px,5vw,64px) clamp(24px,5vw,64px);
+  border-radius:clamp(24px,3vw,40px);
+  border:1px solid rgba(201,79,109,.18);
+  background:
+    radial-gradient(560px 320px at 88% -10%,rgba(255,255,255,.9),transparent 60%),
+    radial-gradient(480px 360px at -8% 110%,rgba(249,211,221,.85),transparent 62%),
+    linear-gradient(118deg,#fff7f8 0%,var(--rose-blush) 46%,#f8dbe2 100%);
+  box-shadow:0 28px 64px -28px rgba(157,47,75,.38),inset 0 1px 0 rgba(255,255,255,.9);
+  color:var(--rose-ink);
+}
+.theme-rose .ft-banner::before,
+.theme-rose .ft-banner::after{
+  content:"";position:absolute;border-radius:50%;pointer-events:none;z-index:-1;
+}
+.theme-rose .ft-banner::before{
+  width:340px;height:340px;right:-90px;top:-140px;
+  background:radial-gradient(circle,rgba(201,79,109,.22),transparent 68%);
+  animation:roseBannerBloom 9s ease-in-out infinite alternate;
+}
+.theme-rose .ft-banner::after{
+  width:220px;height:220px;left:-70px;bottom:-110px;
+  background:radial-gradient(circle,rgba(201,162,75,.20),transparent 68%);
+  animation:roseBannerBloom 11s ease-in-out infinite alternate-reverse;
+}
+@keyframes roseBannerBloom{from{transform:scale(1) translateY(0)}to{transform:scale(1.16) translateY(18px)}}
+
+/* Copy — staggered reveal */
+.theme-rose .ft-banner .ft-banner-copy{min-width:0}
+.theme-rose .ft-banner .pill{
+  display:inline-flex;align-items:center;gap:8px;
+  padding:7px 14px;border-radius:999px;
+  background:rgba(255,255,255,.72);border:1px solid rgba(201,79,109,.28);
+  color:var(--rose-deep);font-size:.72rem;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;backdrop-filter:blur(8px);
+}
+.theme-rose .ft-banner .pill::before{
+  content:"";width:7px;height:7px;border-radius:50%;background:var(--rose);
+  box-shadow:0 0 0 0 rgba(201,79,109,.45);animation:roseBannerPulse 2.2s ease-out infinite;
+}
+@keyframes roseBannerPulse{70%{box-shadow:0 0 0 9px rgba(201,79,109,0)}100%{box-shadow:0 0 0 0 rgba(201,79,109,0)}}
+.theme-rose .ft-banner h2{
+  margin:18px 0 12px;max-width:11ch;
+  font-size:clamp(2rem,4.6vw,3.6rem);line-height:1.04;font-weight:650;
+  letter-spacing:-.02em;text-wrap:balance;
+}
+.theme-rose .ft-banner h2 em{
+  font-style:italic;font-weight:500;color:var(--rose-deep);
+  background:linear-gradient(transparent 72%,rgba(249,211,221,.95) 72%);
+}
+.theme-rose .ft-banner .muted{
+  margin:0 0 26px;max-width:42ch;font-size:clamp(.98rem,1.4vw,1.08rem);
+  line-height:1.65;color:rgba(74,31,43,.72);
+}
+.theme-rose .ft-banner .ft-banner-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.theme-rose .ft-banner .btn{
+  position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:9px;
+  padding:14px 28px;border-radius:999px;border:1px solid transparent;
+  background:linear-gradient(120deg,var(--rose),var(--rose-deep));
+  color:#fff;font-weight:650;font-size:.95rem;text-decoration:none;cursor:pointer;
+  box-shadow:0 14px 30px -12px rgba(157,47,75,.65);
+  transition:transform .35s cubic-bezier(.22,1,.36,1),box-shadow .35s ease;
+}
+.theme-rose .ft-banner .btn::after{
+  content:"";position:absolute;inset:0;transform:translateX(-130%) skewX(-18deg);
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.45),transparent);
+  transition:transform .7s ease;
+}
+.theme-rose .ft-banner .btn:hover{transform:translateY(-3px);box-shadow:0 20px 38px -14px rgba(157,47,75,.7)}
+.theme-rose .ft-banner .btn:hover::after{transform:translateX(130%) skewX(-18deg)}
+.theme-rose .ft-banner .btn:active{transform:translateY(-1px) scale(.98)}
+.theme-rose .ft-banner .btn:focus-visible{outline:3px solid rgba(201,79,109,.45);outline-offset:3px}
+.theme-rose .ft-banner .ft-banner-note{
+  font-size:.84rem;font-weight:600;color:rgba(74,31,43,.6);letter-spacing:.02em;
+}
+.theme-rose .ft-banner.ft-reveal .pill,
+.theme-rose .ft-banner.ft-reveal h2,
+.theme-rose .ft-banner.ft-reveal .muted,
+.theme-rose .ft-banner.ft-reveal .ft-banner-actions{
+  opacity:0;transform:translateY(26px);
+  transition:opacity .8s ease,transform .8s cubic-bezier(.22,1,.36,1);
+}
+.theme-rose .ft-banner.ft-reveal.is-visible .pill{transition-delay:.05s}
+.theme-rose .ft-banner.ft-reveal.is-visible h2{transition-delay:.16s}
+.theme-rose .ft-banner.ft-reveal.is-visible .muted{transition-delay:.28s}
+.theme-rose .ft-banner.ft-reveal.is-visible .ft-banner-actions{transition-delay:.4s}
+.theme-rose .ft-banner.ft-reveal.is-visible .pill,
+.theme-rose .ft-banner.ft-reveal.is-visible h2,
+.theme-rose .ft-banner.ft-reveal.is-visible .muted,
+.theme-rose .ft-banner.ft-reveal.is-visible .ft-banner-actions{opacity:1;transform:none}
+
+/* Media — arched portrait, slow zoom + float badge */
+.theme-rose .ft-banner .ft-banner-media{
+  position:relative;min-height:clamp(260px,34vw,420px);
+  border-radius:999px 999px 28px 28px;overflow:hidden;
+  border:6px solid rgba(255,255,255,.75);
+  box-shadow:0 30px 56px -24px rgba(157,47,75,.5);
+  background:var(--rose-petal) url("/themes/rose.webp") center/cover no-repeat;
+}
+.theme-rose .ft-banner .ft-banner-media img{
+  position:absolute;inset:0;width:100%;height:112%;object-fit:cover;display:block;
+  animation:roseBannerDrift 14s ease-in-out infinite alternate;will-change:transform;
+}
+@keyframes roseBannerDrift{from{transform:translateY(-2.5%) scale(1.02)}to{transform:translateY(2.5%) scale(1.08)}}
+.theme-rose .ft-banner .ft-banner-media::after{
+  content:"";position:absolute;inset:0;
+  background:linear-gradient(180deg,transparent 52%,rgba(74,31,43,.34));
+}
+.theme-rose .ft-banner .ft-banner-badge{
+  position:absolute;z-index:2;left:18px;bottom:18px;
+  padding:11px 17px;border-radius:18px;
+  background:rgba(255,255,255,.82);backdrop-filter:blur(12px);
+  border:1px solid rgba(255,255,255,.9);
+  box-shadow:0 14px 32px -14px rgba(74,31,43,.45);
+  animation:roseBannerFloat 4.6s ease-in-out infinite;
+}
+.theme-rose .ft-banner .ft-banner-badge strong{display:block;font-size:1.15rem;color:var(--rose-deep);line-height:1.1}
+.theme-rose .ft-banner .ft-banner-badge span{font-size:.74rem;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:rgba(74,31,43,.62)}
+@keyframes roseBannerFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+
+/* Marquee ribbon under banner copy edge */
+.theme-rose .ft-banner .ft-marquee{
+  grid-column:1/-1;overflow:hidden;padding-top:18px;
+  border-top:1px solid rgba(201,79,109,.18);
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);
+  mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);
+}
+.theme-rose .ft-banner .ft-marquee-track{
+  display:flex;gap:44px;width:max-content;white-space:nowrap;
+  font-size:.8rem;font-weight:700;letter-spacing:.22em;text-transform:uppercase;
+  color:rgba(157,47,75,.62);animation:roseBannerMarquee 26s linear infinite;
+}
+.theme-rose .ft-banner .ft-marquee:hover .ft-marquee-track{animation-play-state:paused}
+@keyframes roseBannerMarquee{to{transform:translateX(-50%)}}
+
+/* Tablet & mobile */
+@media (max-width:860px){
+  .theme-rose .ft-banner{grid-template-columns:1fr;text-align:center;margin-inline:16px}
+  .theme-rose .ft-banner h2,.theme-rose .ft-banner .muted{margin-inline:auto}
+  .theme-rose .ft-banner .ft-banner-actions{justify-content:center}
+  .theme-rose .ft-banner .ft-banner-media{order:-1;min-height:300px;max-height:380px}
+}
+@media (max-width:480px){
+  .theme-rose .ft-banner{padding:26px 20px 30px;border-radius:26px;gap:22px}
+  .theme-rose .ft-banner .ft-banner-media{min-height:250px;border-width:4px}
+  .theme-rose .ft-banner .btn{width:100%;justify-content:center;padding:15px 22px}
+  .theme-rose .ft-banner .ft-banner-badge{left:12px;bottom:12px;padding:9px 13px}
+}
+@media (prefers-reduced-motion:reduce){
+  .theme-rose .ft-banner::before,.theme-rose .ft-banner::after,
+  .theme-rose .ft-banner .pill::before,.theme-rose .ft-banner .ft-banner-media img,
+  .theme-rose .ft-banner .ft-banner-badge,.theme-rose .ft-banner .ft-marquee-track{animation:none}
+  .theme-rose .ft-banner.ft-reveal .pill,.theme-rose .ft-banner.ft-reveal h2,
+  .theme-rose .ft-banner.ft-reveal .muted,.theme-rose .ft-banner.ft-reveal .ft-banner-actions{
+    opacity:1;transform:none;transition:none;
+  }
+}

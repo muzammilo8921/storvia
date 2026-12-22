@@ -1,0 +1,128 @@
+/* Storvia — Luxe theme · Testimonials
+   Ivory silk, champagne gold, editorial serif. Light glass, quiet luxury. */
+.theme-luxe .ft-quotes{
+  --lx-gold:#b08d4f;--lx-gold-2:#d6b97c;--lx-ink:#221d16;--lx-muted:#7a6f5f;
+  position:relative;overflow:hidden;isolation:isolate;
+  padding:clamp(64px,9vw,118px) clamp(20px,5vw,64px);
+  background:
+    radial-gradient(720px 360px at 12% 0%,rgba(214,185,124,.22),transparent 62%),
+    radial-gradient(640px 380px at 92% 100%,rgba(176,141,79,.16),transparent 60%),
+    linear-gradient(180deg,#fffdf8 0%,#faf3e7 52%,#fffdf8 100%);
+  color:var(--lx-ink);text-align:center;
+}
+.theme-luxe .ft-quotes::before{
+  content:"";position:absolute;inset:18px;border:1px solid rgba(176,141,79,.28);
+  border-radius:28px;pointer-events:none;z-index:-1;
+}
+.theme-luxe .ft-quotes::after{
+  content:"\201C";position:absolute;top:-38px;left:50%;transform:translateX(-50%);
+  font-family:Georgia,"Times New Roman",serif;font-size:clamp(150px,22vw,260px);
+  line-height:1;color:rgba(176,141,79,.10);pointer-events:none;z-index:-1;
+}
+.theme-luxe .ft-quotes .pill{
+  display:inline-flex;align-items:center;gap:10px;padding:7px 16px;
+  border:1px solid rgba(176,141,79,.45);border-radius:999px;background:rgba(255,255,255,.65);
+  backdrop-filter:blur(10px);color:var(--lx-gold);
+  font-size:11px;font-weight:700;letter-spacing:.32em;text-transform:uppercase;
+}
+.theme-luxe .ft-quotes .pill::before,
+.theme-luxe .ft-quotes .pill::after{content:"";width:22px;height:1px;background:var(--lx-gold-2)}
+.theme-luxe .ft-quotes h2{
+  margin:18px auto 10px;max-width:640px;
+  font-family:Georgia,"Times New Roman",serif;font-weight:500;
+  font-size:clamp(32px,5vw,54px);line-height:1.08;letter-spacing:-.01em;
+}
+.theme-luxe .ft-quotes h2 em{font-style:italic;color:var(--lx-gold)}
+.theme-luxe .ft-quotes .muted{
+  margin:0 auto;max-width:520px;color:var(--lx-muted);
+  font-size:15px;line-height:1.7;
+}
+.theme-luxe .ft-quotes .grid{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:clamp(16px,2.4vw,28px);max-width:1180px;margin:clamp(36px,5vw,56px) auto 0;
+  text-align:left;
+}
+.theme-luxe .ft-quotes .card{
+  position:relative;display:flex;flex-direction:column;gap:16px;
+  padding:clamp(26px,3vw,38px);border-radius:22px;
+  background:linear-gradient(160deg,rgba(255,255,255,.92),rgba(255,250,238,.72));
+  border:1px solid rgba(176,141,79,.22);
+  box-shadow:0 18px 44px rgba(90,68,32,.08),inset 0 1px 0 #fff;
+  backdrop-filter:blur(14px);
+  transition:transform .55s cubic-bezier(.22,1,.36,1),box-shadow .55s ease,border-color .55s ease;
+}
+.theme-luxe .ft-quotes .card::before{
+  content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;
+  background:linear-gradient(140deg,rgba(214,185,124,.75),transparent 42%,transparent 62%,rgba(176,141,79,.5));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;
+}
+.theme-luxe .ft-quotes .card:hover{
+  transform:translateY(-8px);border-color:rgba(176,141,79,.45);
+  box-shadow:0 30px 60px rgba(90,68,32,.15),inset 0 1px 0 #fff;
+}
+.theme-luxe .ft-quotes .card:nth-child(2){transform:translateY(-14px)}
+.theme-luxe .ft-quotes .card:nth-child(2):hover{transform:translateY(-22px)}
+.theme-luxe .ft-quotes .stars,
+.theme-luxe .ft-quotes [class*="star"]{
+  color:var(--lx-gold);font-size:14px;letter-spacing:.42em;line-height:1;
+}
+.theme-luxe .ft-quotes blockquote,
+.theme-luxe .ft-quotes .card p{
+  margin:0;font-family:Georgia,"Times New Roman",serif;
+  font-size:clamp(17px,1.6vw,20px);line-height:1.65;font-style:italic;color:#3a3226;
+}
+.theme-luxe .ft-quotes .card footer,
+.theme-luxe .ft-quotes .quote-author{
+  margin-top:auto;display:flex;align-items:center;gap:14px;
+  padding-top:18px;border-top:1px solid rgba(176,141,79,.2);
+}
+.theme-luxe .ft-quotes .card img,
+.theme-luxe .ft-quotes .avatar{
+  width:48px;height:48px;flex:0 0 48px;border-radius:50%;object-fit:cover;
+  border:2px solid #fff;outline:1px solid rgba(176,141,79,.55);
+  background:linear-gradient(135deg,var(--lx-gold-2),var(--lx-gold));
+}
+.theme-luxe .ft-quotes .card strong{display:block;font-size:14px;letter-spacing:.04em}
+.theme-luxe .ft-quotes .card small,
+.theme-luxe .ft-quotes .quote-role{
+  display:block;margin-top:2px;color:var(--lx-muted);
+  font-size:11px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;
+}
+.theme-luxe .ft-quotes .ft-reveal{opacity:0;transform:translateY(28px)}
+.theme-luxe .ft-quotes .ft-reveal.is-visible,
+.theme-luxe .ft-quotes .ft-reveal.visible{
+  opacity:1;transform:translateY(0);
+  transition:opacity .9s ease,transform .9s cubic-bezier(.22,1,.36,1);
+}
+.theme-luxe .ft-quotes .grid .card:nth-child(2){transition-delay:.12s}
+.theme-luxe .ft-quotes .grid .card:nth-child(3){transition-delay:.24s}
+@keyframes lx-shimmer{to{background-position:200% 50%}}
+.theme-luxe .ft-quotes .rating-line{
+  margin:clamp(34px,4vw,48px) auto 0;max-width:1180px;
+  display:flex;flex-wrap:wrap;justify-content:center;gap:14px 42px;
+  color:var(--lx-muted);font-size:12px;font-weight:700;
+  letter-spacing:.22em;text-transform:uppercase;
+}
+.theme-luxe .ft-quotes .rating-line b{
+  font-family:Georgia,serif;font-size:22px;letter-spacing:0;text-transform:none;
+  background:linear-gradient(100deg,var(--lx-gold),#e8d5a8,var(--lx-gold));
+  background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;
+  animation:lx-shimmer 5s linear infinite;
+}
+@media (max-width:900px){
+  .theme-luxe .ft-quotes .grid{grid-template-columns:1fr;max-width:560px}
+  .theme-luxe .ft-quotes .card:nth-child(2){transform:none}
+  .theme-luxe .ft-quotes .card:nth-child(2):hover{transform:translateY(-6px)}
+  .theme-luxe .ft-quotes::before{inset:10px;border-radius:20px}
+}
+@media (max-width:480px){
+  .theme-luxe .ft-quotes{padding:56px 18px}
+  .theme-luxe .ft-quotes .card{padding:26px 22px;border-radius:18px}
+  .theme-luxe .ft-quotes .rating-line{gap:10px 22px}
+}
+@media (prefers-reduced-motion:reduce){
+  .theme-luxe .ft-quotes .card,
+  .theme-luxe .ft-quotes .ft-reveal{transition:none;opacity:1;transform:none}
+  .theme-luxe .ft-quotes .rating-line b{animation:none}
+}

@@ -1,0 +1,155 @@
+/* Storvia — Bold theme · cards & buttons
+   High-contrast, chunky borders, offset shadows, tactile press states. */
+.theme-bold{
+  --bold-ink:#111; --bold-paper:#fff; --bold-accent:#ff4d00; --bold-accent-2:#ffd400;
+  --bold-line:2px solid var(--bold-ink); --bold-radius:14px;
+  --bold-shadow-sm:4px 4px 0 var(--bold-ink);
+  --bold-ease:cubic-bezier(.22,1,.36,1);
+}
+
+/* ---------- Buttons ---------- */
+.theme-bold .btn,
+.theme-bold .ft-hero .btn,
+.theme-bold .ft-banner .btn,
+.theme-bold .ft-news .btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:.5rem;
+  min-height:48px; padding:.8rem 1.6rem;
+  border:var(--bold-line); border-radius:999px;
+  background:var(--bold-ink); color:var(--bold-paper);
+  font-weight:800; font-size:.95rem; letter-spacing:.02em;
+  text-transform:uppercase; text-decoration:none; cursor:pointer;
+  box-shadow:var(--bold-shadow-sm);
+  transition:transform .18s var(--bold-ease),box-shadow .18s var(--bold-ease),
+    background-color .18s ease,color .18s ease;
+  -webkit-tap-highlight-color:transparent;
+}
+.theme-bold .btn:hover{
+  background:var(--bold-accent);
+  transform:translate(-2px,-2px); box-shadow:6px 6px 0 var(--bold-ink);
+}
+.theme-bold .btn:active{
+  transform:translate(3px,3px); box-shadow:1px 1px 0 var(--bold-ink);
+  transition-duration:.06s;
+}
+.theme-bold .btn:focus-visible{outline:3px solid var(--bold-accent-2);outline-offset:3px}
+.theme-bold .btn.secondary,.theme-bold .btn.ghost{background:var(--bold-paper);color:var(--bold-ink)}
+.theme-bold .btn.secondary:hover,.theme-bold .btn.ghost:hover{background:var(--bold-accent-2);color:var(--bold-ink)}
+.theme-bold .btn.accent{background:var(--bold-accent);color:#fff}
+.theme-bold .btn.accent:hover{background:var(--bold-ink)}
+.theme-bold .btn:disabled,.theme-bold .btn[aria-disabled="true"]{
+  opacity:.45; pointer-events:none; box-shadow:none;
+}
+
+/* Pills / badges / category chips */
+.theme-bold .pill,.theme-bold .ft-cats .pill{
+  display:inline-flex; align-items:center; gap:.35rem;
+  padding:.4rem .9rem; border:var(--bold-line); border-radius:999px;
+  background:var(--bold-paper); color:var(--bold-ink);
+  font-size:.8rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase;
+  transition:transform .18s var(--bold-ease),background-color .18s ease,box-shadow .18s var(--bold-ease);
+}
+.theme-bold .pill:hover,.theme-bold .pill.active{
+  background:var(--bold-accent-2);
+  transform:translate(-1px,-1px) rotate(-1deg); box-shadow:3px 3px 0 var(--bold-ink);
+}
+
+/* ---------- Product & generic cards ---------- */
+.theme-bold .product-card,.theme-bold .card{
+  position:relative; display:flex; flex-direction:column; overflow:hidden;
+  border:var(--bold-line); border-radius:var(--bold-radius);
+  background:var(--bold-paper); color:var(--bold-ink);
+  box-shadow:var(--bold-shadow-sm);
+  transition:transform .28s var(--bold-ease),box-shadow .28s var(--bold-ease);
+}
+.theme-bold .product-card:hover,.theme-bold .card:hover{
+  transform:translate(-3px,-3px); box-shadow:9px 9px 0 var(--bold-ink);
+}
+.theme-bold .product-card:nth-child(3n+2):hover{box-shadow:9px 9px 0 var(--bold-accent)}
+.theme-bold .product-card:nth-child(3n):hover{box-shadow:9px 9px 0 var(--bold-accent-2)}
+.theme-bold .product-card img,.theme-bold .card img{
+  display:block; width:100%; aspect-ratio:4/3; object-fit:cover;
+  border-bottom:var(--bold-line);
+  transition:transform .5s var(--bold-ease),filter .3s ease;
+}
+.theme-bold .product-card:hover img,.theme-bold .card:hover img{
+  transform:scale(1.06) rotate(.5deg); filter:saturate(1.15) contrast(1.05);
+}
+/* Sale / tag sticker on card corner */
+.theme-bold .product-card .pill,.theme-bold .card .pill{
+  position:absolute; top:.8rem; left:.8rem; z-index:2;
+  background:var(--bold-accent); color:#fff;
+  transform:rotate(-4deg); box-shadow:3px 3px 0 var(--bold-ink);
+}
+.theme-bold .product-body,.theme-bold .card .product-body{
+  display:flex; flex:1; flex-direction:column; gap:.45rem;
+  padding:1.05rem 1.1rem 1.2rem;
+}
+.theme-bold .product-body h3,.theme-bold .card h3{
+  margin:0; font-size:1.05rem; font-weight:800; line-height:1.25; letter-spacing:-.01em;
+}
+.theme-bold .product-body .muted,.theme-bold .card .muted{
+  color:#555; font-size:.88rem; line-height:1.45;
+}
+.theme-bold .product-body .price,.theme-bold .card .price{
+  margin-top:auto; font-size:1.2rem; font-weight:900; letter-spacing:-.02em;
+}
+.theme-bold .product-body .btn,.theme-bold .card .btn{width:100%;margin-top:.7rem}
+
+/* Grid rhythm + stagger reveal */
+.theme-bold .grid{
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:1.4rem;
+}
+.theme-bold .ft-reveal .product-card,.theme-bold .ft-reveal .card{
+  opacity:0; transform:translateY(26px);
+  transition:opacity .6s var(--bold-ease),transform .6s var(--bold-ease),box-shadow .28s var(--bold-ease);
+}
+.theme-bold .ft-reveal.is-visible .product-card,
+.theme-bold .ft-reveal.is-visible .card{opacity:1;transform:none}
+.theme-bold .ft-reveal.is-visible .product-card:nth-child(2),
+.theme-bold .ft-reveal.is-visible .card:nth-child(2){transition-delay:.07s}
+.theme-bold .ft-reveal.is-visible .product-card:nth-child(3),
+.theme-bold .ft-reveal.is-visible .card:nth-child(3){transition-delay:.14s}
+.theme-bold .ft-reveal.is-visible .product-card:nth-child(4),
+.theme-bold .ft-reveal.is-visible .card:nth-child(4){transition-delay:.21s}
+.theme-bold .ft-reveal.is-visible .product-card:nth-child(n+5),
+.theme-bold .ft-reveal.is-visible .card:nth-child(n+5){transition-delay:.28s}
+
+/* Testimonial / quote cards */
+.theme-bold .ft-quotes .card{
+  padding:1.6rem; background:var(--bold-accent-2);
+  font-weight:600; line-height:1.55;
+}
+.theme-bold .ft-quotes .card:nth-child(even){background:var(--bold-paper);transform:rotate(.6deg)}
+.theme-bold .ft-quotes .card:nth-child(odd){transform:rotate(-.6deg)}
+.theme-bold .ft-quotes .card:hover{transform:rotate(0) translate(-3px,-3px)}
+
+/* Newsletter input paired with button */
+.theme-bold .ft-news input,.theme-bold .sv-storefront input[type="email"]{
+  min-height:48px; padding:.8rem 1.1rem;
+  border:var(--bold-line); border-radius:999px;
+  background:var(--bold-paper); color:var(--bold-ink);
+  font:inherit; font-weight:600;
+  transition:box-shadow .18s var(--bold-ease),transform .18s var(--bold-ease);
+}
+.theme-bold .ft-news input:focus,.theme-bold .sv-storefront input[type="email"]:focus{
+  outline:none; transform:translate(-2px,-2px); box-shadow:var(--bold-shadow-sm);
+}
+
+/* ---------- Responsive & motion safety ---------- */
+@media (max-width:640px){
+  .theme-bold .grid{grid-template-columns:repeat(2,1fr);gap:.9rem}
+  .theme-bold .product-body{padding:.8rem .85rem 1rem}
+  .theme-bold .product-body h3{font-size:.95rem}
+  .theme-bold .btn{min-height:46px;padding:.7rem 1.2rem;font-size:.88rem}
+  .theme-bold .product-card,.theme-bold .card{box-shadow:3px 3px 0 var(--bold-ink)}
+}
+@media (max-width:380px){.theme-bold .grid{grid-template-columns:1fr}}
+@media (hover:none){
+  .theme-bold .product-card:hover,.theme-bold .card:hover{transform:none}
+  .theme-bold .btn:active{transform:translate(2px,2px)}
+}
+@media (prefers-reduced-motion:reduce){
+  .theme-bold .btn,.theme-bold .pill,.theme-bold .product-card,
+  .theme-bold .card,.theme-bold .product-card img{transition:none}
+  .theme-bold .ft-reveal .product-card,.theme-bold .ft-reveal .card{opacity:1;transform:none}
+}

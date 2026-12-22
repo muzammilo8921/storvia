@@ -1,0 +1,102 @@
+/* Storvia — Bold theme: animations only. Scoped, no resets, no pill nav. */
+.theme-bold{--b-ease:cubic-bezier(.16,1,.3,1);--b-spring:cubic-bezier(.34,1.56,.64,1);--b-fast:.22s;--b-med:.55s;--b-slow:.9s}
+@keyframes b-rise{from{opacity:0;transform:translateY(34px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes b-slide-l{from{opacity:0;transform:translateX(-44px)}to{opacity:1;transform:none}}
+@keyframes b-slide-r{from{opacity:0;transform:translateX(44px)}to{opacity:1;transform:none}}
+@keyframes b-pop{0%{opacity:0;transform:scale(.86) rotate(-1.5deg)}70%{transform:scale(1.03) rotate(.5deg)}100%{opacity:1;transform:none}}
+@keyframes b-marquee{to{transform:translateX(-50%)}}
+@keyframes b-kenburns{from{transform:scale(1.02)}to{transform:scale(1.14) translateY(-1.5%)}}
+@keyframes b-float{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-10px) rotate(1deg)}}
+@keyframes b-pulse-ring{0%{box-shadow:0 0 0 0 rgba(0,0,0,.18)}100%{box-shadow:0 0 0 16px rgba(0,0,0,0)}}
+@keyframes b-shine{to{background-position:200% center}}
+@keyframes b-wiggle{0%,100%{transform:rotate(0)}25%{transform:rotate(-3deg)}75%{transform:rotate(3deg)}}
+@keyframes b-bar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+/* Entrance — hero staged on load */
+.theme-bold .ft-hero h1{animation:b-rise var(--b-slow) var(--b-ease) both}
+.theme-bold .ft-hero p,.theme-bold .ft-hero .muted{animation:b-rise var(--b-slow) var(--b-ease) .12s both}
+.theme-bold .ft-hero .btn{animation:b-pop .7s var(--b-spring) .28s both}
+.theme-bold .ft-hero img,.theme-bold .ft-hero .ft-hero-media{animation:b-kenburns 14s ease-in-out infinite alternate;will-change:transform}
+.theme-bold .header{animation:b-slide-l .6s var(--b-ease) both}
+.theme-bold .nav a{position:relative;transition:transform var(--b-fast) var(--b-ease),opacity var(--b-fast)}
+.theme-bold .nav a::after{content:"";position:absolute;left:0;bottom:-4px;height:3px;width:100%;background:currentColor;transform:scaleX(0);transform-origin:left;transition:transform .35s var(--b-ease)}
+.theme-bold .nav a:hover{transform:translateY(-2px)}
+.theme-bold .nav a:hover::after,.theme-bold .nav a:focus-visible::after{transform:scaleX(1)}
+/* Scroll reveal (JS adds .is-in / .in; CSS-only fallback stays visible) */
+.theme-bold .ft-reveal{opacity:0;transform:translateY(36px);transition:opacity var(--b-med) var(--b-ease),transform var(--b-med) var(--b-ease)}
+.theme-bold .ft-reveal.is-in,.theme-bold .ft-reveal.in,.theme-bold .ft-reveal.visible{opacity:1;transform:none}
+.theme-bold .ft-reveal[data-dir="left"]{transform:translateX(-44px)}
+.theme-bold .ft-reveal[data-dir="right"]{transform:translateX(44px)}
+.theme-bold .ft-reveal[data-dir="zoom"]{transform:scale(.9)}
+.theme-bold .ft-reveal.is-in[data-dir],.theme-bold .ft-reveal.in[data-dir]{transform:none}
+@media (prefers-reduced-motion:no-preference){
+  .theme-bold section h2{animation:b-rise .8s var(--b-ease) both;animation-timeline:view();animation-range:entry 0% entry 45%}
+}
+/* Stagger grids: cards, categories, quotes */
+.theme-bold .grid>.product-card,.theme-bold .grid>.card,.theme-bold .ft-cats>*{animation:b-rise .7s var(--b-ease) both}
+.theme-bold .grid>:nth-child(2),.theme-bold .ft-cats>:nth-child(2){animation-delay:.07s}
+.theme-bold .grid>:nth-child(3),.theme-bold .ft-cats>:nth-child(3){animation-delay:.14s}
+.theme-bold .grid>:nth-child(4),.theme-bold .ft-cats>:nth-child(4){animation-delay:.21s}
+.theme-bold .grid>:nth-child(5),.theme-bold .ft-cats>:nth-child(5){animation-delay:.28s}
+.theme-bold .grid>:nth-child(6),.theme-bold .ft-cats>:nth-child(6){animation-delay:.35s}
+.theme-bold .grid>:nth-child(n+7),.theme-bold .ft-cats>:nth-child(n+7){animation-delay:.42s}
+.theme-bold .ft-quotes>*{animation:b-pop .75s var(--b-spring) both}
+.theme-bold .ft-quotes>:nth-child(2){animation-delay:.12s}
+.theme-bold .ft-quotes>:nth-child(3){animation-delay:.24s}
+/* Product / category hover — bold lift, image zoom, shine sweep */
+.theme-bold .product-card,.theme-bold .card{transition:transform .4s var(--b-ease),box-shadow .4s var(--b-ease);overflow:hidden}
+.theme-bold .product-card:hover,.theme-bold .card:hover{transform:translateY(-10px) rotate(-.4deg)}
+.theme-bold .product-card img,.theme-bold .card img,.theme-bold .ft-cats img{transition:transform .7s var(--b-ease),filter .7s}
+.theme-bold .product-card:hover img,.theme-bold .card:hover img,.theme-bold .ft-cats>*:hover img{transform:scale(1.09) rotate(.6deg)}
+.theme-bold .product-body{transition:transform .4s var(--b-ease)}
+.theme-bold .product-card:hover .product-body{transform:translateY(-3px)}
+.theme-bold .ft-cats>*{transition:transform .4s var(--b-spring)}
+.theme-bold .ft-cats>*:hover{transform:translateY(-8px) scale(1.02)}
+.theme-bold .pill{transition:transform var(--b-fast) var(--b-spring)}
+.theme-bold .pill:hover{transform:scale(1.08) rotate(-1deg)}
+/* Buttons & inputs — spring press, shine, focus lift */
+.theme-bold .btn{position:relative;overflow:hidden;transition:transform var(--b-fast) var(--b-spring),box-shadow var(--b-fast),filter var(--b-fast)}
+.theme-bold .btn::before{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.45) 50%,transparent 70%);background-size:200% 100%;background-position:120% center;pointer-events:none}
+.theme-bold .btn:hover{transform:translateY(-3px) scale(1.02)}
+.theme-bold .btn:hover::before{animation:b-shine .8s var(--b-ease)}
+.theme-bold .btn:active{transform:translateY(1px) scale(.97)}
+.theme-bold .ft-hero .btn:hover,.theme-bold .ft-banner .btn:hover{animation:b-pulse-ring .9s ease-out}
+.theme-bold input{transition:transform var(--b-fast) var(--b-ease),box-shadow var(--b-fast),border-color var(--b-fast)}
+.theme-bold input:focus{transform:translateY(-2px);outline:none}
+/* Marquee — seamless loop, pause on hover */
+.theme-bold .ft-marquee{overflow:hidden;white-space:nowrap}
+.theme-bold .ft-marquee-track,.theme-bold .ft-marquee-inner{display:inline-flex;gap:2.5rem;padding-right:2.5rem;animation:b-marquee 22s linear infinite;will-change:transform}
+.theme-bold .ft-marquee:hover .ft-marquee-track,.theme-bold .ft-marquee:hover .ft-marquee-inner{animation-play-state:paused}
+/* Banner parallax-lite + floating accents */
+.theme-bold .ft-banner{overflow:hidden}
+.theme-bold .ft-banner img,.theme-bold .ft-banner .ft-banner-media{transform:scale(1.12);transition:transform 1.2s var(--b-ease);will-change:transform}
+.theme-bold .ft-banner:hover img,.theme-bold .ft-banner:hover .ft-banner-media{transform:scale(1.16) translateY(-2%)}
+.theme-bold .ft-banner h2{animation:b-slide-l .8s var(--b-ease) both}
+.theme-bold .ft-banner .btn{animation:b-pop .7s var(--b-spring) .2s both}
+.theme-bold .ft-float{animation:b-float 5s ease-in-out infinite}
+.theme-bold .ft-news h2{animation:b-rise .8s var(--b-ease) both}
+.theme-bold .ft-news .btn:hover{animation:b-wiggle .45s ease-in-out}
+.theme-bold .footer a{transition:transform var(--b-fast),opacity var(--b-fast);display:inline-block}
+.theme-bold .footer a:hover{transform:translateX(4px);opacity:.85}
+.theme-bold h1,.theme-bold h2{transition:letter-spacing .5s var(--b-ease)}
+.theme-bold section:hover>h2{letter-spacing:.01em}
+/* Mobile: shorter travel, no rotation jank, faster marquee */
+@media (max-width:640px){
+  .theme-bold .ft-reveal{transform:translateY(22px)}
+  .theme-bold .ft-reveal[data-dir="left"],.theme-bold .ft-reveal[data-dir="right"]{transform:translateY(22px)}
+  .theme-bold .product-card:hover,.theme-bold .card:hover{transform:translateY(-5px)}
+  .theme-bold .ft-marquee-track,.theme-bold .ft-marquee-inner{animation-duration:16s}
+  .theme-bold .ft-hero img{animation-duration:18s}
+}
+@media (hover:none){
+  .theme-bold .product-card:active,.theme-bold .card:active{transform:scale(.985)}
+  .theme-bold .btn:active{transform:scale(.96)}
+}
+/* Accessibility */
+@media (prefers-reduced-motion:reduce){
+  .theme-bold .ft-hero h1,.theme-bold .ft-hero p,.theme-bold .ft-hero .btn,.theme-bold .ft-hero img,
+  .theme-bold .header,.theme-bold .grid>*,.theme-bold .ft-cats>*,.theme-bold .ft-quotes>*,
+  .theme-bold .ft-marquee-track,.theme-bold .ft-marquee-inner,.theme-bold .ft-float,
+  .theme-bold .ft-banner h2,.theme-bold .ft-banner .btn,.theme-bold section h2{animation:none!important}
+  .theme-bold .ft-reveal{opacity:1;transform:none;transition:none}
+  .theme-bold .product-card,.theme-bold .card,.theme-bold .btn,.theme-bold .nav a{transition:none}
+}

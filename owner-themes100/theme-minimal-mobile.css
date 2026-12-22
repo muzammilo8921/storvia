@@ -1,0 +1,110 @@
+/* Storvia — Minimal theme · mobile aspect
+   Airy white, hairline rules, generous space. Thumb-first, no bottom pill. */
+.theme-minimal .sv-storefront{--m-ink:#111;--m-muted:#737373;--m-line:#e7e7e7;--m-bg:#fff;--m-soft:#f7f7f5;--m-pad:20px;overflow-x:clip;background:var(--m-bg);color:var(--m-ink);-webkit-tap-highlight-color:transparent}
+.theme-minimal .sv-storefront img{max-width:100%;height:auto;display:block}
+.theme-minimal .sv-storefront section{padding:44px var(--m-pad)}
+.theme-minimal .sv-storefront h1{font-size:clamp(2rem,10vw,2.9rem);line-height:1.02;letter-spacing:-.035em;font-weight:600;margin:0}
+.theme-minimal .sv-storefront h2{font-size:1.45rem;line-height:1.12;letter-spacing:-.025em;font-weight:600;margin:0 0 8px}
+.theme-minimal .sv-storefront .muted{color:var(--m-muted);font-size:.95rem;line-height:1.55}
+.theme-minimal .sv-storefront .pill{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border:1px solid var(--m-line);border-radius:999px;font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--m-muted);background:#fff}
+.theme-minimal .sv-storefront .btn{min-height:48px;padding:0 22px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:999px;border:1px solid var(--m-ink);background:var(--m-ink);color:#fff;font-size:.92rem;font-weight:550;transition:transform .25s ease,background .25s ease,color .25s ease}
+.theme-minimal .sv-storefront .btn:active{transform:scale(.97)}
+.theme-minimal .sv-storefront .btn.ghost,.theme-minimal .sv-storefront .btn.secondary{background:transparent;color:var(--m-ink);border-color:var(--m-line)}
+.theme-minimal .sv-storefront input{min-height:50px;width:100%;padding:0 16px;border:1px solid var(--m-line);border-radius:14px;background:#fff;font-size:16px;color:var(--m-ink);outline:none;transition:border-color .2s,box-shadow .2s}
+.theme-minimal .sv-storefront input:focus{border-color:#111;box-shadow:0 0 0 3px rgba(0,0,0,.06)}
+
+/* Header: slim sticky glass, nav scrolls sideways instead of wrapping */
+.theme-minimal .header{position:sticky;top:0;z-index:40;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px var(--m-pad);background:rgba(255,255,255,.86);backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);border-bottom:1px solid var(--m-line)}
+.theme-minimal .header a,.theme-minimal .header button{min-height:44px;display:inline-flex;align-items:center}
+.theme-minimal .nav{display:flex;gap:20px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:10px var(--m-pad);border-bottom:1px solid var(--m-line);background:#fff}
+.theme-minimal .nav::-webkit-scrollbar{display:none}
+.theme-minimal .nav a{flex:0 0 auto;font-size:.88rem;color:var(--m-muted);padding:6px 0;position:relative}
+.theme-minimal .nav a::after{content:"";position:absolute;left:0;right:100%;bottom:0;height:1px;background:#111;transition:right .3s ease}
+.theme-minimal .nav a:active::after,.theme-minimal .nav a.active::after{right:0}
+.theme-minimal .nav a.active{color:var(--m-ink)}
+
+/* Hero: stacked, image below copy, soft entrance */
+.theme-minimal .sv-store-home{padding:0}
+.theme-minimal .ft-hero{padding:38px var(--m-pad) 30px;display:grid;gap:24px;text-align:left}
+.theme-minimal .ft-hero .muted{max-width:32ch;margin-top:14px}
+.theme-minimal .ft-hero .btn{width:100%;margin-top:22px}
+.theme-minimal .ft-hero-media{border-radius:22px;overflow:hidden;background:var(--m-soft);aspect-ratio:4/4.6}
+.theme-minimal .ft-hero-media img{width:100%;height:100%;object-fit:cover;animation:m-zoom 7s ease-out both}
+@keyframes m-zoom{from{transform:scale(1.07)}to{transform:scale(1)}}
+
+/* Marquee: quiet ticker, edge fade */
+.theme-minimal .ft-marquee{overflow:hidden;padding:13px 0;border-block:1px solid var(--m-line);-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+.theme-minimal .ft-marquee-track{display:flex;gap:38px;width:max-content;animation:m-scroll 26s linear infinite;font-size:.72rem;letter-spacing:.18em;text-transform:uppercase;color:var(--m-muted);white-space:nowrap}
+@keyframes m-scroll{to{transform:translateX(-50%)}}
+
+/* Categories: horizontal snap rail */
+.theme-minimal .ft-cats{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin:18px calc(var(--m-pad)*-1) 0;padding:2px var(--m-pad) 8px}
+.theme-minimal .ft-cats::-webkit-scrollbar{display:none}
+.theme-minimal .ft-cats>*{flex:0 0 68%;scroll-snap-align:start}
+.theme-minimal .ft-cats .card{border:1px solid var(--m-line);border-radius:18px;overflow:hidden;background:#fff;transition:transform .3s ease}
+.theme-minimal .ft-cats .card:active{transform:scale(.98)}
+.theme-minimal .ft-cats img{aspect-ratio:4/3;object-fit:cover;width:100%}
+.theme-minimal .ft-cats .card-body,.theme-minimal .ft-cats figcaption{padding:14px 16px;font-weight:550}
+
+/* Products: 2-col grid, large tap targets, no hover dependence */
+.theme-minimal .grid{display:grid;grid-template-columns:1fr 1fr;gap:22px 14px;margin-top:20px}
+.theme-minimal .product-card,.theme-minimal .card{background:#fff}
+.theme-minimal .product-card{border:0;border-radius:0;overflow:visible}
+.theme-minimal .product-card img,.theme-minimal .product-card .product-media{width:100%;aspect-ratio:3/3.8;object-fit:cover;border-radius:16px;background:var(--m-soft);transition:transform .45s cubic-bezier(.22,1,.36,1)}
+.theme-minimal .product-card:active img{transform:scale(.985)}
+.theme-minimal .product-body{padding:11px 2px 0;display:grid;gap:3px}
+.theme-minimal .product-body h3,.theme-minimal .product-body .title{font-size:.92rem;font-weight:550;line-height:1.3;margin:0}
+.theme-minimal .product-body .price{font-size:.9rem;color:var(--m-ink)}
+.theme-minimal .product-body .muted{font-size:.8rem}
+.theme-minimal .product-card .btn{width:100%;min-height:44px;margin-top:10px;background:#fff;color:#111;border-color:var(--m-line);font-size:.85rem}
+.theme-minimal .product-card .btn:active{background:#111;color:#fff}
+
+/* Banner / quotes / newsletter: single column, calm */
+.theme-minimal .ft-banner{margin:0 var(--m-pad);padding:34px 24px;border-radius:24px;background:var(--m-soft);display:grid;gap:16px;overflow:hidden;position:relative}
+.theme-minimal .ft-banner img{border-radius:16px;aspect-ratio:16/10;object-fit:cover;width:100%}
+.theme-minimal .ft-banner .btn{justify-self:start}
+.theme-minimal .ft-quotes{display:grid;gap:12px;margin-top:20px}
+.theme-minimal .ft-quotes .card,.theme-minimal .ft-quotes blockquote{margin:0;padding:22px;border:1px solid var(--m-line);border-radius:18px;font-size:1rem;line-height:1.55;background:#fff}
+.theme-minimal .ft-quotes cite,.theme-minimal .ft-quotes .muted{display:block;margin-top:12px;font-size:.82rem;font-style:normal}
+.theme-minimal .ft-news{padding:44px var(--m-pad);text-align:left;border-top:1px solid var(--m-line)}
+.theme-minimal .ft-news form{display:grid;gap:10px;margin-top:18px}
+.theme-minimal .ft-news .btn{width:100%}
+
+/* Footer: stacked links, safe-area padding, no pill clearance needed */
+.theme-minimal .footer{padding:40px var(--m-pad) calc(28px + env(safe-area-inset-bottom));border-top:1px solid var(--m-line);display:grid;gap:26px;background:#fff}
+.theme-minimal .footer nav,.theme-minimal .footer ul{display:grid;gap:4px;list-style:none;margin:0;padding:0}
+.theme-minimal .footer a{display:flex;align-items:center;min-height:42px;color:var(--m-muted);font-size:.92rem}
+.theme-minimal .footer h3,.theme-minimal .footer h4{font-size:.72rem;letter-spacing:.16em;text-transform:uppercase;margin:0 0 8px}
+
+/* Reveal + stagger (JS adds .in; content visible if JS absent via no-js fallback class pattern) */
+.theme-minimal .ft-reveal{opacity:0;transform:translateY(18px);transition:opacity .7s ease,transform .7s cubic-bezier(.22,1,.36,1)}
+.theme-minimal .ft-reveal.in{opacity:1;transform:none}
+.theme-minimal .grid .ft-reveal:nth-child(2n){transition-delay:.07s}
+.theme-minimal .ft-quotes .ft-reveal:nth-child(2){transition-delay:.08s}
+.theme-minimal .ft-quotes .ft-reveal:nth-child(3){transition-delay:.16s}
+
+@media (max-width:380px){
+  .theme-minimal .sv-storefront{--m-pad:16px}
+  .theme-minimal .grid{gap:18px 10px}
+  .theme-minimal .ft-cats>*{flex-basis:78%}
+  .theme-minimal .sv-storefront section{padding-block:36px}
+}
+@media (min-width:640px) and (max-width:900px){
+  .theme-minimal .sv-storefront{--m-pad:32px}
+  .theme-minimal .grid{grid-template-columns:repeat(3,1fr);gap:28px 18px}
+  .theme-minimal .ft-cats>*{flex-basis:38%}
+  .theme-minimal .ft-hero .btn,.theme-minimal .ft-news .btn{width:auto}
+  .theme-minimal .ft-news form{grid-template-columns:1fr auto}
+  .theme-minimal .footer{grid-template-columns:1.4fr 1fr 1fr}
+}
+@media (hover:hover){
+  .theme-minimal .product-card:hover img{transform:scale(1.03)}
+  .theme-minimal .sv-storefront .btn:hover{background:#333}
+  .theme-minimal .product-card .btn:hover{background:#111;color:#fff}
+  .theme-minimal .ft-marquee:hover .ft-marquee-track{animation-play-state:paused}
+}
+@media (prefers-reduced-motion:reduce){
+  .theme-minimal .ft-reveal{opacity:1;transform:none;transition:none}
+  .theme-minimal .ft-marquee-track,.theme-minimal .ft-hero-media img{animation:none}
+  .theme-minimal .sv-storefront .btn,.theme-minimal .product-card img{transition:none}
+}

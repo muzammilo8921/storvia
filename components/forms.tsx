@@ -26,7 +26,7 @@ export function SignupForm(){
  const signup=f.onSubmit(async data=>{f.setValues(data);setBusy(true);setErr('');const{r,d}=await post('/api/auth/signup',data);setBusy(false);
   if(r.ok){setStep(2);setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:'Code sent to your email.')}else f.applyServerErrors(d)});
  async function verify(e:any){e.preventDefault();setBusy(true);setErr('');const{r,d}=await post('/api/auth/verify',{email:f.values.email,code});setBusy(false);
-  if(r.ok)router.push('/onboarding');else setErr(d.error||'Invalid code')}
+  if(r.ok)router.push(d.redirect||'/onboarding');else setErr(d.error||'Invalid code')}
  async function resend(){if(busy)return;setBusy(true);setErr('');const{r,d}=await post('/api/auth/otp',{email:f.values.email,purpose:'verify'});setBusy(false);if(!d.cooldown)setCode('');setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'Wait a minute before resending.':'New code sent.'))}
  return <div className="auth-wrap"><div className="card auth-card">
   <Logo/><h1>Create account</h1><p className="muted">Start selling in minutes.</p>
@@ -50,16 +50,16 @@ export function SignupForm(){
 export function LoginForm(){
  const router=useRouter();const [mode,setMode]=useState<'password'|'otp'>('password');const [step,setStep]=useState(1);
  const [form,setForm]=useState({email:'',password:''});const [code,setCode]=useState('');const [err,setErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);const [otpPurpose,setOtpPurpose]=useState<'login'|'verify'>('login');
- function go(){const next=new URLSearchParams(location.search).get('next');router.push(next&&next.startsWith('/')&&!next.startsWith('//')&&!next.startsWith('/\\')?next:'/dashboard')}
+ function go(d?:any){if(d?.redirect==='/owner'){router.push('/owner');return}const next=new URLSearchParams(location.search).get('next');router.push(next&&next.startsWith('/')&&!next.startsWith('//')&&!next.startsWith('/\\')?next:(d?.redirect||'/dashboard'))}
  async function login(e:any){e.preventDefault();setBusy(true);setErr('');const{r,d}=await post('/api/auth/login',form);setBusy(false);
-  if(r.ok)go();else if(d.needsVerify){setOtpPurpose('verify');setCode('');setMode('otp');setStep(2);setMsg(d.devOtp?`Verify first. Dev OTP: ${d.devOtp}`:'Verify your email first. Code sent.')}else setErr(d.error||'Failed')}
+  if(r.ok)go(d);else if(d.needsVerify){setOtpPurpose('verify');setCode('');setMode('otp');setStep(2);setMsg(d.devOtp?`Verify first. Dev OTP: ${d.devOtp}`:'Verify your email first. Code sent.')}else setErr(d.error||'Failed')}
  async function requestOtp(e:any){e.preventDefault();setBusy(true);setErr('');setOtpPurpose('login');setCode('');const{r,d}=await post('/api/auth/otp',{email:form.email,purpose:'login'});setBusy(false);setStep(2);setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:'If an account exists, a code was sent.')}
  async function resend(){if(busy)return;setBusy(true);setErr('');const{r,d}=await post('/api/auth/otp',{email:form.email,purpose:otpPurpose});setBusy(false);if(!d.cooldown)setCode('');setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'Wait a minute before resending.':'If an account exists, a new code was sent.'))}
  async function verifyOtp(e:any){e.preventDefault();setBusy(true);setErr('');
   // try login OTP, fall back to verify OTP (new accounts)
   let res=await post('/api/auth/otp-login',{email:form.email,code});
   if(!res.r.ok)res=await post('/api/auth/verify',{email:form.email,code});
-  setBusy(false);if(res.r.ok)go();else setErr(res.d.error||'Invalid code')}
+  setBusy(false);if(res.r.ok)go(res.d);else setErr(res.d.error||'Invalid code')}
  return <div className="auth-wrap"><div className="card auth-card">
   <Logo/><h1>Welcome back</h1><p className="muted">Login to your dashboard.</p>
   {err&&<div className="error" role="alert">{err}</div>}{msg&&<div className="success" role="status">{msg}</div>}

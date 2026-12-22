@@ -12,7 +12,7 @@ export const dynamic='force-dynamic';
 export const metadata=privatePageMetadata('My stores');
 export default async function Page(){
  const user=await getUser();if(!user)redirect('/login');
- const owner=await isOwnerUser(user);
+ const owner=await isOwnerUser(user);if(owner)redirect('/owner');
  const stores=await getMyStores(user);
  const announcements=await getVisibleAnnouncements({isOwner:owner,hasStore:stores.length>0});
  return <div>

@@ -1,0 +1,147 @@
+/* Storvia — Luxe · banner: charcoal + champagne gold editorial promo,
+   serif display, hairline frame, shimmer, parallax-lite drift. */
+.theme-luxe .ft-banner {
+  --gold: #c6a15b; --gold-2: #e8d5a8; --cream: #f7f1e5;
+  position: relative; isolation: isolate; overflow: hidden;
+  margin: clamp(56px, 9vw, 110px) auto; max-width: 1240px; border-radius: 6px;
+  background:
+    radial-gradient(120% 160% at 85% -10%, rgba(198,161,91,.34), transparent 55%),
+    radial-gradient(90% 140% at 0% 110%, rgba(198,161,91,.18), transparent 55%),
+    linear-gradient(115deg, #100e0b, #1e1a14 52%, #14110d);
+  color: var(--cream); box-shadow: 0 40px 80px -40px rgba(23,20,16,.55);
+}
+.theme-luxe .ft-banner::before {
+  content: ""; position: absolute; inset: -6% 0; z-index: -2;
+  background: url("/themes/luxe.webp") center 38% / cover no-repeat;
+  opacity: .42; filter: saturate(.82) contrast(1.05);
+  animation: luxe-drift 22s ease-in-out infinite alternate;
+}
+.theme-luxe .ft-banner::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(90deg, rgba(16,14,11,.88), rgba(16,14,11,.55) 55%, rgba(16,14,11,.12));
+}
+@keyframes luxe-drift {
+  from { transform: translateY(-1.6%) scale(1.04); }
+  to { transform: translateY(1.6%) scale(1.09); }
+}
+.theme-luxe .ft-banner-inner {
+  position: relative; display: grid; align-items: center;
+  grid-template-columns: minmax(0,1.15fr) minmax(0,.85fr);
+  gap: clamp(24px, 5vw, 72px);
+  padding: clamp(44px, 7vw, 84px) clamp(24px, 6vw, 76px);
+}
+.theme-luxe .ft-banner-inner::before,
+.theme-luxe .ft-banner-inner::after {
+  content: ""; position: absolute; pointer-events: none; border-radius: 3px;
+}
+.theme-luxe .ft-banner-inner::before { inset: 14px; border: 1px solid rgba(198,161,91,.42); }
+.theme-luxe .ft-banner-inner::after { inset: 19px; border: 1px solid rgba(232,213,168,.16); }
+.theme-luxe .ft-banner .pill {
+  display: inline-flex; align-items: center; gap: 10px; padding: 7px 14px;
+  border: 1px solid rgba(198,161,91,.55); border-radius: 999px;
+  background: rgba(247,241,229,.06); color: var(--gold-2); backdrop-filter: blur(6px);
+  font-size: 11px; font-weight: 600; letter-spacing: .28em; text-transform: uppercase;
+}
+.theme-luxe .ft-banner .pill::before {
+  content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--gold);
+  animation: luxe-pulse 2.6s ease-out infinite;
+}
+@keyframes luxe-pulse {
+  70% { box-shadow: 0 0 0 8px rgba(198,161,91,0); }
+  100% { box-shadow: 0 0 0 0 rgba(198,161,91,0); }
+}
+.theme-luxe .ft-banner h2 {
+  margin: 22px 0 14px; color: var(--cream); text-wrap: balance;
+  font-family: "Playfair Display", "Cormorant Garamond", Georgia, serif;
+  font-size: clamp(34px, 5.2vw, 62px); font-weight: 500; line-height: 1.04;
+}
+.theme-luxe .ft-banner h2 em {
+  font-style: italic; color: transparent;
+  background: linear-gradient(100deg, var(--gold) 20%, #f3e3ba 45%, var(--gold) 70%);
+  background-size: 220% 100%; -webkit-background-clip: text; background-clip: text;
+  animation: luxe-shimmer 5.5s ease-in-out infinite;
+}
+@keyframes luxe-shimmer { 0%,100% { background-position: 110% 0; } 50% { background-position: -10% 0; } }
+.theme-luxe .ft-banner .muted {
+  max-width: 46ch; margin: 0; color: rgba(247,241,229,.72);
+  font-size: clamp(14px, 1.6vw, 16.5px); line-height: 1.7;
+}
+.theme-luxe .ft-banner-rule {
+  width: 64px; height: 1px; margin: 26px 0; transform-origin: left;
+  background: linear-gradient(90deg, var(--gold), transparent);
+  animation: luxe-rule 1.4s cubic-bezier(.22,1,.36,1) both;
+}
+@keyframes luxe-rule { from { transform: scaleX(0); } }
+.theme-luxe .ft-banner .btn {
+  display: inline-flex; align-items: center; gap: 12px; padding: 15px 30px;
+  border: 1px solid var(--gold); border-radius: 2px; text-decoration: none;
+  background: linear-gradient(180deg, #d4af6e, #b98f47); color: #1a150d;
+  font-size: 12px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase;
+  transition: transform .35s cubic-bezier(.22,1,.36,1), box-shadow .35s, filter .35s;
+}
+.theme-luxe .ft-banner .btn:hover, .theme-luxe .ft-banner .btn:focus-visible {
+  transform: translateY(-2px); filter: brightness(1.07); outline: none;
+  box-shadow: 0 18px 34px -16px rgba(198,161,91,.75);
+}
+.theme-luxe .ft-banner .btn::after {
+  content: "→"; font-size: 15px; letter-spacing: 0;
+  transition: transform .35s cubic-bezier(.22,1,.36,1);
+}
+.theme-luxe .ft-banner .btn:hover::after { transform: translateX(5px); }
+.theme-luxe .ft-banner .btn-ghost {
+  margin-left: 12px; background: transparent; color: var(--cream);
+  border-color: rgba(247,241,229,.38);
+}
+.theme-luxe .ft-banner .btn-ghost:hover { border-color: var(--gold-2); box-shadow: none; }
+.theme-luxe .ft-banner-media {
+  position: relative; justify-self: end; width: min(340px, 100%);
+  aspect-ratio: 4/5; border-radius: 4px; overflow: hidden;
+  box-shadow: 0 34px 60px -28px rgba(0,0,0,.75);
+}
+.theme-luxe .ft-banner-media img {
+  width: 100%; height: 100%; display: block; object-fit: cover;
+  transform: scale(1.02); transition: transform 1.2s cubic-bezier(.22,1,.36,1);
+}
+.theme-luxe .ft-banner:hover .ft-banner-media img { transform: scale(1.08); }
+.theme-luxe .ft-banner-media::after {
+  content: ""; position: absolute; inset: 12px; pointer-events: none;
+  border: 1px solid rgba(247,241,229,.55);
+}
+.theme-luxe .ft-banner-badge {
+  position: absolute; left: 18px; bottom: 18px; z-index: 1; padding: 10px 14px;
+  background: rgba(23,20,16,.72); border: 1px solid rgba(198,161,91,.5);
+  color: var(--cream); backdrop-filter: blur(8px);
+  font-size: 11px; letter-spacing: .2em; text-transform: uppercase;
+}
+.theme-luxe .ft-banner-badge strong {
+  display: block; font-family: Georgia, serif; font-size: 22px;
+  letter-spacing: 0; color: var(--gold-2);
+}
+.theme-luxe .ft-banner.ft-reveal > .ft-banner-inner > * > * {
+  opacity: 0; transform: translateY(26px);
+  transition: opacity .9s ease, transform .9s cubic-bezier(.22,1,.36,1);
+}
+.theme-luxe .ft-banner.ft-reveal.is-visible > .ft-banner-inner > * > * {
+  opacity: 1; transform: none;
+}
+.theme-luxe .ft-banner.ft-reveal.is-visible > .ft-banner-inner > * > *:nth-child(2) { transition-delay: .1s; }
+.theme-luxe .ft-banner.ft-reveal.is-visible > .ft-banner-inner > * > *:nth-child(3) { transition-delay: .2s; }
+.theme-luxe .ft-banner.ft-reveal.is-visible > .ft-banner-inner > * > *:nth-child(4) { transition-delay: .3s; }
+.theme-luxe .ft-banner.ft-reveal.is-visible > .ft-banner-inner > * > *:nth-child(5) { transition-delay: .4s; }
+@media (max-width: 760px) {
+  .theme-luxe .ft-banner { margin: 40px 16px; border-radius: 4px; }
+  .theme-luxe .ft-banner-inner { grid-template-columns: 1fr; padding: 40px 26px 34px; }
+  .theme-luxe .ft-banner::after {
+    background: linear-gradient(180deg, rgba(16,14,11,.82), rgba(16,14,11,.62));
+  }
+  .theme-luxe .ft-banner-media { justify-self: stretch; width: 100%; aspect-ratio: 16/10; }
+  .theme-luxe .ft-banner .btn { width: 100%; justify-content: center; }
+  .theme-luxe .ft-banner .btn-ghost { margin: 12px 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-luxe .ft-banner::before, .theme-luxe .ft-banner h2 em,
+  .theme-luxe .ft-banner .pill::before { animation: none; }
+  .theme-luxe .ft-banner.ft-reveal > .ft-banner-inner > * > * {
+    opacity: 1; transform: none; transition: none;
+  }
+}

@@ -18,10 +18,13 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import styles from './shopify-theme-editor.module.css';
+import '../app/s/[storeSlug]/full-themes.css';
+import {FullThemeHome} from './full-theme-home';
 import {SECTION_CATALOG,sectionDef,newSection,duplicateSection,normalizeSections,
  MAX_SECTIONS,setting,sectionLimit,sectionAlign,sectionPadding,sectionBg,
  safeSectionLink,type Section} from '@/lib/sections';
 import {THEME_PRESETS} from '@/lib/themes';
+import {themeImage} from '@/lib/theme-images';
 import {sanitizeColorsFonts,googleFontsHref} from '@/lib/theme-editor';
 import {sanitizeHtml,scopeCss,customSectionClass} from '@/lib/sanitize';
 import {applyStoreVars,extractSectionCode,AI_SECTION_PROMPT,AI_THEME_PROMPT,
@@ -666,7 +669,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      aria-pressed={theme.preset===p.key} onClick={()=>applyPreset(p)}
      style={{background:p.theme.background,color:p.theme.text,fontFamily:p.theme.font,
       border:theme.preset===p.key?'2px solid #65a30d':'1px solid rgba(0,0,0,.1)'}}>
-     {p.theme.heroImage&&<img src={p.theme.heroImage} alt="" loading="lazy"
+     {<img src={themeImage(p.key).src} alt="" loading="lazy"
       style={{width:'100%',height:52,objectFit:'cover',borderRadius:8,display:'block',marginBottom:7}}/>}
      <b style={{fontSize:13}}>{p.name}{theme.preset===p.key?' ✓':''}</b>
     </button>)}</div></F>
@@ -1026,7 +1029,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
        onClickCapture={e=>{const a=(e.target as HTMLElement).closest('a');
         if(a)e.preventDefault();}}>
        <style>{`.sv-te-store h1,.sv-te-store h2,.sv-te-store h3{font-family:${theme.headingFont||theme.font};font-weight:${theme.headingWeight??800}}`}</style>
-       <div className="sv-te-store">
+       <div className={`sv-te-store sv-storefront theme-${theme.preset||'minimal'}`}>
         {theme.announcementOn!==false&&theme.announcement&&
          <div className={`${styles.announcePreview} ${styles.secWrap} ${
            panel?.kind==='announcement'?styles.secSel:''}`}
@@ -1054,7 +1057,10 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
           <I d={ICON.cart} size={18}/> Cart</span>}
         </div>
         <div className={styles.storeMain}>
-         {sections.filter(s=>s.enabled).map(s=>
+         <div className={styles.secWrap}><span className={styles.secChip}>Full theme — {theme.preset||'minimal'}</span>
+          <FullThemeHome preview storeSlug={slug} storeName={storeName} theme={theme}
+           products={products} collections={collections} currency={theme.currency||'Rs'}/></div>
+         {sections.filter(s=>s.enabled&&!['hero','featured','collections','products','newsletter','banner','slideshow'].includes(s.type)).map(s=>
           <div key={s.id} id={`preview-sec-${s.id}`}
            className={`${styles.secWrap} ${panel?.kind==='section'&&panel.id===s.id?styles.secSel:''}`}
            onClick={()=>setPanel({kind:'section',id:s.id})}>

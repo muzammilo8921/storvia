@@ -1,0 +1,123 @@
+/* Storvia — theme: minimal · aspect: categories
+   Quiet editorial category index: hairlines, numbers, air.
+   Scoped under .theme-minimal. No pill nav, no global resets. */
+
+.theme-minimal .ft-cats{
+  --ink:#111312; --mut:#6f746f; --line:rgba(17,19,18,.12);
+  --paper:#fbfbf9; --soft:#f2f2ee; --acc:#111312;
+  padding:clamp(56px,9vw,112px) clamp(20px,5vw,64px);
+  background:var(--paper); color:var(--ink);
+  font-family:Inter,ui-sans-system,system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+.theme-minimal .ft-cats .ft-cats-head{
+  display:flex; align-items:flex-end; justify-content:space-between;
+  gap:24px; flex-wrap:wrap; margin:0 auto 40px; max-width:1240px;
+}
+.theme-minimal .ft-cats .pill{
+  display:inline-block; padding:0; border:0; background:none; border-radius:0;
+  font-size:11px; letter-spacing:.28em; text-transform:uppercase; color:var(--mut);
+}
+.theme-minimal .ft-cats .pill::before{
+  content:""; display:inline-block; width:28px; height:1px; margin-right:12px;
+  vertical-align:middle; background:var(--ink);
+}
+.theme-minimal .ft-cats h2{
+  margin:14px 0 0; font-size:clamp(34px,5vw,58px); line-height:1.02;
+  font-weight:520; letter-spacing:-.035em; text-wrap:balance;
+}
+.theme-minimal .ft-cats .muted{margin:0; max-width:300px; color:var(--mut);
+  font-size:14px; line-height:1.65;}
+.theme-minimal .ft-cats .grid{
+  display:grid; grid-template-columns:repeat(4,1fr); gap:1px;
+  max-width:1240px; margin:0 auto; background:var(--line);
+  border:1px solid var(--line);
+}
+.theme-minimal .ft-cats .card{
+  position:relative; display:flex; flex-direction:column; gap:18px;
+  padding:22px 22px 26px; background:var(--paper); border:0; border-radius:0;
+  color:inherit; text-decoration:none; overflow:hidden; isolation:isolate;
+  transition:background .45s ease;
+}
+.theme-minimal .ft-cats .card::after{ /* ink sweep on hover */
+  content:""; position:absolute; inset:auto 0 0; height:2px; z-index:2;
+  background:var(--ink); transform:scaleX(0); transform-origin:left;
+  transition:transform .55s cubic-bezier(.22,1,.36,1);
+}
+.theme-minimal .ft-cats .card:hover{background:#fff}
+.theme-minimal .ft-cats .card:hover::after{transform:scaleX(1)}
+.theme-minimal .ft-cats .card:focus-visible{outline:2px solid var(--ink); outline-offset:-2px}
+.theme-minimal .ft-cats .ft-cat-top{
+  display:flex; justify-content:space-between; align-items:center;
+  font-size:11px; letter-spacing:.22em; color:var(--mut);
+  font-variant-numeric:tabular-nums;
+}
+.theme-minimal .ft-cats .ft-cat-arrow{
+  display:grid; place-items:center; width:34px; height:34px; border-radius:50%;
+  border:1px solid var(--line); color:var(--ink); font-size:15px; letter-spacing:0;
+  transition:transform .45s cubic-bezier(.22,1,.36,1),background .35s,color .35s,border-color .35s;
+}
+.theme-minimal .ft-cats .card:hover .ft-cat-arrow{
+  background:var(--ink); color:#fff; border-color:var(--ink);
+  transform:translate(3px,-3px) rotate(45deg);
+}
+.theme-minimal .ft-cats .ft-cat-img{
+  aspect-ratio:4/3; overflow:hidden; background:var(--soft);
+}
+.theme-minimal .ft-cats .ft-cat-img img{
+  width:100%; height:100%; display:block; object-fit:cover;
+  filter:saturate(.82); transform:scale(1.001);
+  transition:transform .9s cubic-bezier(.22,1,.36,1),filter .6s ease;
+}
+.theme-minimal .ft-cats .card:hover .ft-cat-img img{transform:scale(1.07); filter:saturate(1)}
+.theme-minimal .ft-cats h3{
+  margin:auto 0 0; font-size:clamp(20px,2vw,26px); font-weight:540;
+  letter-spacing:-.02em; line-height:1.15;
+}
+.theme-minimal .ft-cats .ft-cat-meta{
+  display:flex; justify-content:space-between; gap:12px;
+  padding-top:14px; border-top:1px solid var(--line);
+  font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--mut);
+}
+.theme-minimal .ft-cats .ft-cat-meta b{font-weight:560; color:var(--ink)}
+/* wide lead tile when a category is marked featured */
+.theme-minimal .ft-cats .card.is-wide{grid-column:span 2}
+.theme-minimal .ft-cats .card.is-wide .ft-cat-img{aspect-ratio:16/7}
+/* scroll reveal + stagger (JS adds .is-in; safe if absent) */
+.theme-minimal .ft-cats.ft-reveal .card{opacity:0; transform:translateY(26px)}
+.theme-minimal .ft-cats.ft-reveal.is-in .card{
+  opacity:1; transform:none;
+  transition:opacity .7s ease,transform .8s cubic-bezier(.22,1,.36,1),background .45s ease;
+}
+.theme-minimal .ft-cats.ft-reveal.is-in .card:nth-child(2){transition-delay:.07s}
+.theme-minimal .ft-cats.ft-reveal.is-in .card:nth-child(3){transition-delay:.14s}
+.theme-minimal .ft-cats.ft-reveal.is-in .card:nth-child(4){transition-delay:.21s}
+.theme-minimal .ft-cats.ft-reveal.is-in .card:nth-child(5){transition-delay:.28s}
+.theme-minimal .ft-cats.ft-reveal.is-in .card:nth-child(6){transition-delay:.35s}
+.theme-minimal .ft-cats.ft-reveal.is-in .card:nth-child(7){transition-delay:.42s}
+.theme-minimal .ft-cats.ft-reveal.is-in .card:nth-child(8){transition-delay:.49s}
+@media (max-width:980px){
+  .theme-minimal .ft-cats .grid{grid-template-columns:repeat(2,1fr)}
+  .theme-minimal .ft-cats .card.is-wide{grid-column:span 2}
+}
+@media (max-width:560px){
+  .theme-minimal .ft-cats{padding:52px 16px 60px}
+  .theme-minimal .ft-cats .ft-cats-head{margin-bottom:26px}
+  .theme-minimal .ft-cats .muted{max-width:none}
+  .theme-minimal .ft-cats .grid{grid-template-columns:1fr 1fr; gap:1px}
+  .theme-minimal .ft-cats .card{padding:14px 14px 18px; gap:12px}
+  .theme-minimal .ft-cats .card.is-wide{grid-column:span 2}
+  .theme-minimal .ft-cats .card.is-wide .ft-cat-img{aspect-ratio:16/8}
+  .theme-minimal .ft-cats h3{font-size:17px}
+  .theme-minimal .ft-cats .ft-cat-meta{font-size:10px; padding-top:10px}
+  .theme-minimal .ft-cats .ft-cat-arrow{width:28px; height:28px; font-size:13px}
+}
+@media (hover:none){
+  .theme-minimal .ft-cats .card:active{background:#fff}
+  .theme-minimal .ft-cats .card:active .ft-cat-img img{transform:scale(1.04)}
+}
+@media (prefers-reduced-motion:reduce){
+  .theme-minimal .ft-cats .card,
+  .theme-minimal .ft-cats .ft-cat-img img,
+  .theme-minimal .ft-cats .ft-cat-arrow{transition:none}
+  .theme-minimal .ft-cats.ft-reveal .card{opacity:1; transform:none}
+}

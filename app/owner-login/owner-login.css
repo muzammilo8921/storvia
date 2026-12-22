@@ -1,0 +1,34 @@
+/* Owner login — completely separate, premium light white glass, lime CTA. */
+.ol-wrap{position:relative;min-height:100dvh;display:grid;place-items:center;padding:24px 16px;overflow:hidden;
+ background:linear-gradient(160deg,#fffdf6 0%,#f7fbe9 45%,#eef7dc 100%)}
+.ol-orb{position:absolute;border-radius:50%;filter:blur(60px);opacity:.55;pointer-events:none;animation:ol-float 9s ease-in-out infinite}
+.ol-orb-a{width:340px;height:340px;background:#d8f79a;top:-90px;left:-70px}
+.ol-orb-b{width:300px;height:300px;background:#fde68a;bottom:-100px;right:-60px;animation-delay:-4s}
+@keyframes ol-float{0%,100%{transform:translateY(0)}50%{transform:translateY(22px)}}
+.ol-card{position:relative;width:100%;max-width:400px;background:rgba(255,255,255,.78);backdrop-filter:blur(18px);
+ border:1px solid rgba(255,255,255,.9);border-radius:28px;padding:36px 30px 28px;
+ box-shadow:0 30px 70px rgba(90,120,20,.18),inset 0 1px 0 #fff;animation:ol-in .7s cubic-bezier(.2,.8,.2,1) both}
+@keyframes ol-in{from{opacity:0;transform:translateY(26px) scale(.98)}to{opacity:1;transform:none}}
+.ol-logo{display:block;margin:0 auto 10px;border-radius:16px;box-shadow:0 10px 24px rgba(90,120,20,.25)}
+.ol-kicker{text-align:center;letter-spacing:.22em;text-transform:uppercase;font-size:11px;font-weight:800;color:#65a30d;margin:0}
+.ol-card h1{text-align:center;font-size:30px;margin:6px 0 20px;color:#1a2e05;letter-spacing:-.02em}
+.ol-card label{display:block;font-size:13px;font-weight:700;color:#3f6212;margin:14px 0 6px}
+.ol-input{width:100%;box-sizing:border-box;padding:14px 16px;border-radius:16px;font-size:16px;color:#1a2e05;
+ background:rgba(255,255,255,.92);border:1.5px solid #e3efc8;outline:none;transition:border-color .2s,box-shadow .2s}
+.ol-input:focus{border-color:#a3d635;box-shadow:0 0 0 4px rgba(163,214,53,.22)}
+.ol-code{text-align:center;font-size:26px;letter-spacing:.45em;font-weight:800}
+.ol-btn{width:100%;margin-top:24px;padding:16px;border:0;border-radius:999px;cursor:pointer;
+ font-size:16px;font-weight:800;color:#213a02;
+ background:linear-gradient(135deg,#d8f79a,#b8e62e 45%,#8fd10f 75%,#6db300);
+ box-shadow:0 14px 30px rgba(109,179,0,.35);transition:transform .18s,box-shadow .18s}
+.ol-btn:hover{transform:translateY(-2px);box-shadow:0 20px 38px rgba(109,179,0,.42)}
+.ol-btn:disabled{opacity:.6;cursor:wait;transform:none}
+.ol-ghost{width:100%;margin-top:10px;padding:13px;border-radius:999px;cursor:pointer;font-weight:700;
+ background:rgba(255,255,255,.7);border:1.5px solid #e3efc8;color:#3f6212}
+.ol-err{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:14px;padding:12px 14px;font-size:14px;margin-bottom:6px}
+.ol-msg{background:#f7fee7;border:1px solid #d9f99d;color:#3f6212;border-radius:14px;padding:12px 14px;font-size:14px;margin-bottom:6px}
+.ol-alt{text-align:center;color:#6b7a52;font-size:14px;margin:16px 0 0}
+.ol-alt a{color:#4d7c0f;font-weight:800;text-decoration:none}
+.ol-alt a:hover{text-decoration:underline}
+@media (max-width:480px){.ol-card{padding:30px 22px 24px;border-radius:24px}.ol-card h1{font-size:26px}}
+@media (prefers-reduced-motion:reduce){.ol-orb,.ol-card{animation:none}}

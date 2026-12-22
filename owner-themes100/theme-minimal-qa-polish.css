@@ -1,0 +1,126 @@
+/* Storvia · minimal · qa-polish — final hardening pass.
+   Scoped to .theme-minimal only. No global resets, no bottom pill.
+   Fixes: overflow, focus, tap targets, truncation, motion, contrast. */
+
+.theme-minimal{
+  --qa-ink:#161616;--qa-muted:#6b6b6b;--qa-line:#e8e8e6;
+  --qa-bg:#fdfdfc;--qa-focus:#161616;--qa-radius:14px;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+  overflow-x:clip;overscroll-behavior-y:none;scroll-behavior:smooth;
+}
+.theme-minimal ::selection{background:#161616;color:#fff}
+
+/* ---- layout guards: nothing may push the page sideways ---- */
+.theme-minimal .sv-storefront,
+.theme-minimal .sv-store-home{max-width:100%;overflow-x:clip}
+.theme-minimal section{scroll-margin-top:88px;min-width:0}
+.theme-minimal img,.theme-minimal video{max-width:100%;height:auto;display:block}
+.theme-minimal .grid{min-width:0}
+.theme-minimal .grid>*{min-width:0} /* grid blowout from long titles */
+.theme-minimal h1,.theme-minimal h2{overflow-wrap:break-word;text-wrap:balance}
+.theme-minimal p,.theme-minimal .muted{overflow-wrap:anywhere;text-wrap:pretty}
+
+/* ---- header / nav: sticky-safe, never wraps into two rows ---- */
+.theme-minimal .header{backdrop-filter:saturate(1.2) blur(14px);
+  -webkit-backdrop-filter:saturate(1.2) blur(14px)}
+.theme-minimal .nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;
+  -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.theme-minimal .nav::-webkit-scrollbar{display:none}
+.theme-minimal .nav a{white-space:nowrap;flex:0 0 auto}
+
+/* ---- interactive polish: visible focus, honest tap targets ---- */
+.theme-minimal a,.theme-minimal button,.theme-minimal .btn,
+.theme-minimal input,.theme-minimal select,.theme-minimal textarea{
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.theme-minimal .btn,.theme-minimal button{min-height:44px}
+.theme-minimal .nav a,.theme-minimal .footer a{
+  display:inline-flex;align-items:center;min-height:40px}
+.theme-minimal a:focus-visible,.theme-minimal button:focus-visible,
+.theme-minimal .btn:focus-visible,.theme-minimal input:focus-visible,
+.theme-minimal select:focus-visible,.theme-minimal textarea:focus-visible,
+.theme-minimal [tabindex]:focus-visible{
+  outline:2px solid var(--qa-focus);outline-offset:3px;border-radius:6px}
+.theme-minimal .btn:active{transform:translateY(1px) scale(.99)}
+.theme-minimal .btn[disabled],.theme-minimal button[disabled]{
+  opacity:.45;pointer-events:none;box-shadow:none}
+.theme-minimal input{font-size:16px} /* stops iOS focus zoom */
+.theme-minimal input::placeholder{color:#a3a3a0;opacity:1}
+
+/* ---- cards / products: stable media, clamped text, no jump ---- */
+.theme-minimal .product-card,.theme-minimal .card{
+  contain:layout paint;border-radius:var(--qa-radius)}
+.theme-minimal .product-card img{aspect-ratio:4/5;object-fit:cover;
+  background:#f3f3f1;width:100%}
+.theme-minimal .product-body{min-width:0}
+.theme-minimal .product-body h3,.theme-minimal .product-card h3{
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  overflow:hidden;line-height:1.35;min-height:2.7em}
+.theme-minimal .pill{max-width:100%;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+
+/* ---- full-theme sections: containment + graceful empties ---- */
+.theme-minimal .ft-hero,.theme-minimal .ft-banner{overflow:clip;isolation:isolate}
+.theme-minimal .ft-hero img,.theme-minimal .ft-banner img{object-fit:cover}
+.theme-minimal .ft-marquee{overflow:hidden;white-space:nowrap;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);
+          mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+.theme-minimal .ft-marquee:hover>*{animation-play-state:paused}
+.theme-minimal .ft-cats,.theme-minimal .ft-quotes{
+  scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.theme-minimal .ft-cats::-webkit-scrollbar,
+.theme-minimal .ft-quotes::-webkit-scrollbar{display:none}
+.theme-minimal .ft-news input{min-width:0;flex:1 1 auto}
+.theme-minimal .ft-news .btn{flex:0 0 auto;white-space:nowrap}
+.theme-minimal .ft-reveal{will-change:opacity,transform}
+.theme-minimal .ft-reveal.is-in{will-change:auto}
+
+/* ---- footer: readable links, safe-area for notched phones ---- */
+.theme-minimal .footer{padding-bottom:calc(2rem + env(safe-area-inset-bottom))}
+.theme-minimal .footer a{text-underline-offset:3px}
+.theme-minimal .footer a:hover{text-decoration:underline}
+
+/* ---- hover only where hover truly exists (no sticky mobile hover) ---- */
+@media (hover:hover) and (pointer:fine){
+  .theme-minimal .product-card{transition:transform .35s ease,box-shadow .35s ease}
+  .theme-minimal .product-card:hover{transform:translateY(-4px);
+    box-shadow:0 18px 40px -22px rgba(0,0,0,.28)}
+  .theme-minimal .btn{transition:transform .2s ease,opacity .2s ease}
+  .theme-minimal .btn:hover{opacity:.88}
+}
+
+/* ---- small screens: tighten, never shrink text below readable ---- */
+@media (max-width:640px){
+  .theme-minimal section{scroll-margin-top:72px}
+  .theme-minimal h1{font-size:clamp(2rem,10vw,2.75rem);line-height:1.08}
+  .theme-minimal h2{font-size:clamp(1.45rem,6.5vw,1.9rem);line-height:1.15}
+  .theme-minimal .ft-news{flex-wrap:wrap}
+  .theme-minimal .ft-news .btn{width:100%}
+  .theme-minimal .product-body h3{min-height:0}
+}
+@media (max-width:380px){
+  .theme-minimal .btn{padding-inline:1rem}
+  .theme-minimal .pill{font-size:.72rem}
+}
+
+/* ---- accessibility: reduced motion + forced colours ---- */
+@media (prefers-reduced-motion:reduce){
+  .theme-minimal{scroll-behavior:auto}
+  .theme-minimal .ft-marquee>*{animation:none!important}
+  .theme-minimal .ft-reveal{opacity:1!important;transform:none!important;
+    transition:none!important}
+  .theme-minimal .product-card,.theme-minimal .btn{transition:none!important}
+  .theme-minimal .product-card:hover,.theme-minimal .btn:active{transform:none}
+}
+@media (forced-colors:active){
+  .theme-minimal .btn,.theme-minimal .pill,.theme-minimal input{
+    border:1px solid ButtonText}
+  .theme-minimal a:focus-visible,.theme-minimal button:focus-visible{
+    outline-color:Highlight}
+}
+
+/* ---- print: clean catalogue, no sticky chrome ---- */
+@media print{
+  .theme-minimal .header,.theme-minimal .ft-marquee,
+  .theme-minimal .ft-news{display:none!important}
+  .theme-minimal .product-card{break-inside:avoid;box-shadow:none}
+}

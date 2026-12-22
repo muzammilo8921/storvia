@@ -9,7 +9,8 @@ export const defaultSections:Section[]=[
  {id:'featured',type:'featured',title:'Featured',text:'Our best picks',enabled:true},
  {id:'collections',type:'collections',title:'Collections',text:'Shop by collection',enabled:true},
  {id:'products',type:'products',title:'Products',text:'Latest arrivals',enabled:true},
- {id:'newsletter',type:'newsletter',title:'Newsletter',text:'Get offers first',enabled:true},
+ {id:'testimonials',type:'testimonials',title:'Loved by customers',text:'',enabled:true},
+ {id:'newsletter',type:'newsletter',title:'Get offers first',text:'One email a week. No spam.',enabled:true},
 ];
 export const defaultSettings={email:'',phone:'',address:'',shippingFee:250,freeShippingOver:5000,taxPercent:0,codEnabled:true,currency:'Rs',metaPixelId:'',tiktokPixelId:'',gaId:'',gtmId:''};
 export const escapeHtml=(s:string)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c] as string));

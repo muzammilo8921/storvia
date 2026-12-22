@@ -1,0 +1,153 @@
+/* Storvia — Minimal theme · Testimonials
+   Quiet, airy social proof: hairlines, generous white space,
+   one oversized quote mark, no decoration competing with words. */
+
+.theme-minimal .ft-quotes{
+  --mq-ink:#111;--mq-soft:#6b6b6b;--mq-line:#e8e8e6;
+  --mq-paper:#fff;--mq-wash:#fafaf8;--mq-accent:#111;
+  position:relative;padding:clamp(72px,10vw,128px) clamp(20px,5vw,64px);
+  background:var(--mq-wash);color:var(--mq-ink);
+  font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+  overflow:hidden;isolation:isolate;
+}
+.theme-minimal .ft-quotes::before{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(560px 320px at 50% -8%,rgba(0,0,0,.045),transparent 70%);
+}
+.theme-minimal .ft-quotes .ft-quotes-head{
+  max-width:640px;margin:0 auto clamp(40px,6vw,64px);text-align:center;
+}
+.theme-minimal .ft-quotes .pill{
+  display:inline-flex;align-items:center;gap:8px;padding:6px 14px;
+  border:1px solid var(--mq-line);border-radius:999px;background:var(--mq-paper);
+  font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--mq-soft);
+}
+.theme-minimal .ft-quotes .pill::before{
+  content:"";width:6px;height:6px;border-radius:50%;background:var(--mq-accent);
+  animation:mqPulse 2.6s ease-in-out infinite;
+}
+.theme-minimal .ft-quotes h2{
+  margin:18px 0 10px;font-size:clamp(30px,4.4vw,46px);line-height:1.08;
+  font-weight:650;letter-spacing:-.03em;text-wrap:balance;
+}
+.theme-minimal .ft-quotes .muted{
+  margin:0;font-size:15.5px;line-height:1.65;color:var(--mq-soft);text-wrap:balance;
+}
+.theme-minimal .ft-quotes .ft-quotes-rating{
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  margin-top:22px;font-size:13px;color:var(--mq-soft);
+}
+.theme-minimal .ft-quotes .ft-stars{
+  display:inline-flex;gap:2px;color:var(--mq-ink);
+  font-size:15px;letter-spacing:2px;line-height:1;
+}
+.theme-minimal .ft-quotes .ft-quotes-rating strong{color:var(--mq-ink);font-weight:650}
+.theme-minimal .ft-quotes .grid{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:clamp(16px,2.4vw,28px);max-width:1180px;margin:0 auto;
+}
+.theme-minimal .ft-quotes .card{
+  position:relative;display:flex;flex-direction:column;gap:18px;
+  padding:clamp(26px,3vw,36px);background:var(--mq-paper);
+  border:1px solid var(--mq-line);border-radius:20px;
+  box-shadow:0 1px 2px rgba(0,0,0,.03);
+  transition:transform .55s cubic-bezier(.22,1,.36,1),
+    box-shadow .55s cubic-bezier(.22,1,.36,1),border-color .55s ease;
+}
+.theme-minimal .ft-quotes .card::before{
+  content:"\201C";position:absolute;top:6px;right:22px;
+  font-family:Georgia,"Times New Roman",serif;font-size:84px;line-height:1;
+  color:rgba(0,0,0,.07);pointer-events:none;
+  transition:color .55s ease,transform .55s cubic-bezier(.22,1,.36,1);
+}
+.theme-minimal .ft-quotes .card:hover{
+  transform:translateY(-6px);border-color:#d9d9d5;
+  box-shadow:0 24px 48px -24px rgba(0,0,0,.16),0 2px 6px rgba(0,0,0,.04);
+}
+.theme-minimal .ft-quotes .card:hover::before{
+  color:rgba(0,0,0,.14);transform:translateY(-3px) rotate(-3deg);
+}
+.theme-minimal .ft-quotes .card .ft-stars{font-size:13px}
+.theme-minimal .ft-quotes blockquote{
+  margin:0;flex:1;font-size:16.5px;line-height:1.7;letter-spacing:-.01em;
+  color:#262626;text-wrap:pretty;
+}
+.theme-minimal .ft-quotes .ft-quote-author{
+  display:flex;align-items:center;gap:13px;
+  padding-top:18px;border-top:1px solid var(--mq-line);
+}
+.theme-minimal .ft-quotes .ft-avatar{
+  flex:0 0 auto;width:44px;height:44px;border-radius:50%;object-fit:cover;
+  border:1px solid var(--mq-line);background:var(--mq-wash);
+  display:grid;place-items:center;font-size:14px;font-weight:650;color:var(--mq-ink);
+  transition:transform .55s cubic-bezier(.22,1,.36,1);
+}
+.theme-minimal .ft-quotes .card:hover .ft-avatar{transform:scale(1.06)}
+.theme-minimal .ft-quotes .ft-quote-author b{
+  display:block;font-size:14.5px;font-weight:650;letter-spacing:-.01em;
+}
+.theme-minimal .ft-quotes .ft-quote-author span{
+  display:block;margin-top:2px;font-size:12.5px;color:var(--mq-soft);
+}
+.theme-minimal .ft-quotes .ft-verified{
+  margin-left:auto;display:inline-flex;align-items:center;gap:5px;
+  font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--mq-soft);white-space:nowrap;
+}
+.theme-minimal .ft-quotes .ft-verified::before{
+  content:"\2713";display:grid;place-items:center;width:16px;height:16px;
+  border-radius:50%;background:var(--mq-ink);color:#fff;font-size:10px;
+}
+/* Featured quote — one voice, centred, larger */
+.theme-minimal .ft-quotes .card.ft-quote-featured{
+  grid-column:1/-1;align-items:center;text-align:center;
+  padding:clamp(40px,6vw,64px) clamp(24px,8vw,96px);
+  background:transparent;border:none;box-shadow:none;border-radius:0;
+}
+.theme-minimal .ft-quotes .card.ft-quote-featured:hover{
+  transform:none;box-shadow:none;
+}
+.theme-minimal .ft-quotes .card.ft-quote-featured::before{
+  position:static;font-size:72px;color:rgba(0,0,0,.12);margin-bottom:-34px;
+}
+.theme-minimal .ft-quotes .card.ft-quote-featured blockquote{
+  max-width:780px;font-size:clamp(22px,3.2vw,32px);line-height:1.45;
+  font-weight:550;letter-spacing:-.02em;color:var(--mq-ink);
+}
+.theme-minimal .ft-quotes .card.ft-quote-featured .ft-quote-author{
+  border-top:none;padding-top:0;
+}
+/* Scroll reveal + stagger (pairs with .ft-reveal observer) */
+.theme-minimal .ft-quotes .ft-reveal{
+  opacity:0;transform:translateY(26px);
+  transition:opacity .9s ease,transform .9s cubic-bezier(.22,1,.36,1);
+  transition-delay:calc(var(--i,0)*110ms);
+}
+.theme-minimal .ft-quotes .ft-reveal.is-in{opacity:1;transform:none}
+.theme-minimal .ft-quotes .card.ft-reveal{
+  transition:opacity .9s ease,transform .9s cubic-bezier(.22,1,.36,1),
+    box-shadow .55s cubic-bezier(.22,1,.36,1),border-color .55s ease;
+}
+.theme-minimal .ft-quotes .card.ft-reveal.is-in:hover{transform:translateY(-6px)}
+@keyframes mqPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.72)}}
+@media (max-width:960px){
+  .theme-minimal .ft-quotes .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .theme-minimal .ft-quotes .card:last-child{grid-column:1/-1}
+}
+@media (max-width:620px){
+  .theme-minimal .ft-quotes{padding:64px 18px}
+  .theme-minimal .ft-quotes .grid{grid-template-columns:1fr;gap:14px}
+  .theme-minimal .ft-quotes .card{padding:24px 22px;border-radius:16px}
+  .theme-minimal .ft-quotes blockquote{font-size:15.5px}
+  .theme-minimal .ft-quotes .ft-verified{display:none}
+  .theme-minimal .ft-quotes .card.ft-quote-featured{padding:32px 8px 8px}
+}
+@media (prefers-reduced-motion:reduce){
+  .theme-minimal .ft-quotes .ft-reveal{opacity:1;transform:none;transition:none}
+  .theme-minimal .ft-quotes .card,
+  .theme-minimal .ft-quotes .card::before,
+  .theme-minimal .ft-quotes .ft-avatar{transition:none}
+  .theme-minimal .ft-quotes .pill::before{animation:none}
+  .theme-minimal .ft-quotes .card:hover{transform:none}
+}

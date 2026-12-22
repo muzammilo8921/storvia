@@ -1,0 +1,117 @@
+/* Storvia · Elegant theme — QA polish only. Scoped under .theme-elegant.
+   Final pass: overflow, contrast, focus, touch, motion, print. No pill nav. */
+.theme-elegant{
+  --eg-ivory:#fbf8f2;--eg-ink:#211c16;--eg-gold:#8a6a35;
+  --eg-gold-bright:#b08a4f;--eg-line:rgba(176,138,79,.32);
+  --eg-muted:#5d5548;--eg-focus:#7a5c28;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+  overflow-x:clip;scrollbar-gutter:stable;scroll-behavior:smooth;
+  -webkit-tap-highlight-color:rgba(176,138,79,.18);
+}
+.theme-elegant ::selection{background:rgba(176,138,79,.32);color:var(--eg-ink)}
+
+/* Layout safety — nothing spills, overlaps, or forces sideways scroll */
+.theme-elegant .sv-storefront,.theme-elegant .sv-store-home{overflow-x:clip;min-width:0}
+.theme-elegant section,.theme-elegant .ft-hero,.theme-elegant .ft-banner,
+.theme-elegant .ft-cats,.theme-elegant .ft-quotes,.theme-elegant .ft-news,
+.theme-elegant .ft-marquee,.theme-elegant .header,.theme-elegant .footer{max-width:100%}
+.theme-elegant .grid,.theme-elegant .card,.theme-elegant .product-card,
+.theme-elegant .product-body,.theme-elegant .nav{min-width:0}
+.theme-elegant h1,.theme-elegant h2,.theme-elegant .product-body,
+.theme-elegant .footer{overflow-wrap:break-word}
+.theme-elegant h1,.theme-elegant h2{text-wrap:balance}
+.theme-elegant p,.theme-elegant .muted,.theme-elegant .ft-quotes{text-wrap:pretty}
+.theme-elegant img{max-width:100%;height:auto}
+.theme-elegant .product-card img,.theme-elegant .ft-cats img{
+  display:block;width:100%;aspect-ratio:4/5;object-fit:cover;background:#efe7d8}
+.theme-elegant .ft-hero img,.theme-elegant .ft-banner img{
+  display:block;width:100%;height:100%;object-fit:cover;background:#efe7d8}
+.theme-elegant .product-body h3,.theme-elegant .product-body .title{
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  overflow:hidden;line-height:1.35;min-height:2.7em}
+.theme-elegant .product-body .price{white-space:nowrap;font-variant-numeric:tabular-nums}
+.theme-elegant .ft-marquee{overflow:hidden;white-space:nowrap}
+.theme-elegant .ft-reveal{will-change:opacity,transform}
+
+/* Contrast QA — gold is decoration; text gold is darkened to pass on ivory */
+.theme-elegant .muted{color:var(--eg-muted)}
+.theme-elegant .footer .muted,.theme-elegant .footer a{color:#e8dfcf}
+.theme-elegant .pill{color:var(--eg-gold)}
+.theme-elegant .btn{color:var(--eg-ink)}
+.theme-elegant .btn-primary,.theme-elegant .btn-dark{color:var(--eg-ivory)}
+.theme-elegant a{color:inherit;text-underline-offset:4px}
+.theme-elegant .nav a:hover{text-decoration:underline;text-decoration-thickness:1px;
+  text-decoration-color:var(--eg-gold-bright)}
+
+/* Focus — fine gold ring, always visible, never removed */
+.theme-elegant a:focus-visible,.theme-elegant .btn:focus-visible,
+.theme-elegant input:focus-visible,.theme-elegant button:focus-visible,
+.theme-elegant [tabindex]:focus-visible{
+  outline:2px solid var(--eg-focus);outline-offset:3px;border-radius:2px}
+.theme-elegant input:focus{border-color:var(--eg-gold-bright);
+  box-shadow:0 0 0 3px rgba(176,138,79,.22)}
+.theme-elegant .btn:disabled,.theme-elegant input:disabled{
+  opacity:.55;cursor:not-allowed;transform:none;box-shadow:none}
+
+/* Touch + inputs — 44px targets, 16px fields stop iOS auto-zoom */
+.theme-elegant .btn,.theme-elegant .nav a,.theme-elegant .footer a{
+  min-height:44px;display:inline-flex;align-items:center}
+.theme-elegant input{font-size:16px;min-height:48px;max-width:100%}
+.theme-elegant .ft-news input{flex:1 1 220px;min-width:0}
+.theme-elegant .header{padding-top:env(safe-area-inset-top)}
+.theme-elegant .footer{padding-bottom:calc(28px + env(safe-area-inset-bottom))}
+
+/* Hover lift only where hover truly exists — no sticky tap states */
+@media (hover:hover) and (pointer:fine){
+  .theme-elegant .product-card,.theme-elegant .card{
+    transition:transform .5s cubic-bezier(.22,1,.36,1),box-shadow .5s ease}
+  .theme-elegant .product-card:hover,.theme-elegant .card:hover{
+    transform:translateY(-4px);box-shadow:0 18px 40px rgba(33,28,22,.12)}
+  .theme-elegant .btn{transition:transform .35s ease,box-shadow .35s ease,background .35s ease}
+  .theme-elegant .btn:hover{transform:translateY(-1px)}
+  .theme-elegant .btn:active{transform:translateY(0)}
+}
+
+/* Mobile QA — single column rhythm, readable type, no cramped rows */
+@media (max-width:640px){
+  .theme-elegant h1{font-size:clamp(2rem,10vw,2.75rem);line-height:1.08}
+  .theme-elegant h2{font-size:clamp(1.5rem,7vw,2rem);line-height:1.15}
+  .theme-elegant section{padding-inline:20px}
+  .theme-elegant .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .theme-elegant .ft-cats,.theme-elegant .ft-quotes{
+    grid-template-columns:1fr;gap:16px}
+  .theme-elegant .ft-news form{flex-direction:column;align-items:stretch}
+  .theme-elegant .ft-news .btn{justify-content:center;width:100%}
+  .theme-elegant .nav{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .theme-elegant .nav::-webkit-scrollbar{display:none}
+  .theme-elegant .header .btn{padding-inline:14px}
+}
+@media (max-width:380px){
+  .theme-elegant .grid{grid-template-columns:1fr}
+  .theme-elegant .product-card img{aspect-ratio:1/1}
+}
+
+/* Reduced motion — reveals land instantly, marquee/parallax stop */
+@media (prefers-reduced-motion:reduce){
+  .theme-elegant{scroll-behavior:auto}
+  .theme-elegant .ft-reveal,.theme-elegant .ft-hero>*,
+  .theme-elegant .product-card,.theme-elegant .card,.theme-elegant .btn{
+    animation:none!important;transition:none!important;transform:none!important;
+    opacity:1!important}
+  .theme-elegant .ft-marquee>*{animation:none!important}
+}
+
+/* Forced colours + print — structure survives without the gold */
+@media (forced-colors:active){
+  .theme-elegant .btn,.theme-elegant .pill,.theme-elegant input,
+  .theme-elegant .product-card,.theme-elegant .card{border:1px solid ButtonText}
+  .theme-elegant a:focus-visible,.theme-elegant .btn:focus-visible{
+    outline-color:Highlight}
+}
+@media print{
+  .theme-elegant .header,.theme-elegant .ft-marquee,.theme-elegant .ft-news,
+  .theme-elegant .btn{display:none!important}
+  .theme-elegant .sv-storefront{background:#fff;color:#000}
+  .theme-elegant section{padding-block:16px;break-inside:avoid}
+  .theme-elegant .product-card{break-inside:avoid;box-shadow:none}
+}

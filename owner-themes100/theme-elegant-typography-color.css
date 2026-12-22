@@ -1,0 +1,156 @@
+/* Storvia · Elegant theme — typography & color only */
+.theme-elegant{
+  --eg-ink:#211d19; --eg-ink-2:#4a4239; --eg-muted:#8a7f72;
+  --eg-ivory:#faf7f1; --eg-paper:#fffdf9; --eg-line:#e7ddd0;
+  --eg-gold:#b08d57; --eg-gold-2:#d6bc8d; --eg-gold-soft:#f1e7d6;
+  --eg-serif:"Playfair Display","Cormorant Garamond",Georgia,"Times New Roman",serif;
+  --eg-sans:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  color:var(--eg-ink); background:var(--eg-ivory);
+  font-family:var(--eg-sans); font-size:16px; line-height:1.65;
+  -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+}
+.theme-elegant .sv-storefront{background:var(--eg-ivory);color:var(--eg-ink)}
+.theme-elegant ::selection{background:var(--eg-gold);color:#fff}
+
+/* Headings — quiet serif, tight leading, optical sizes */
+.theme-elegant h1,.theme-elegant h2,.theme-elegant h3,
+.theme-elegant .ft-hero h1,.theme-elegant .ft-banner h2{
+  font-family:var(--eg-serif); font-weight:500; color:var(--eg-ink);
+  letter-spacing:-.015em; line-height:1.08; margin:0 0 .45em;
+}
+.theme-elegant h1{font-size:clamp(2.6rem,6vw,4.75rem)}
+.theme-elegant h2{font-size:clamp(1.9rem,4vw,3rem)}
+.theme-elegant h3{font-size:clamp(1.15rem,2vw,1.45rem);line-height:1.25}
+.theme-elegant h1 em,.theme-elegant h2 em,.theme-elegant .ft-hero em{
+  font-style:italic; font-weight:400; color:var(--eg-gold);
+}
+.theme-elegant p{color:var(--eg-ink-2);max-width:62ch}
+.theme-elegant .muted{color:var(--eg-muted);font-size:.92rem}
+.theme-elegant a{color:inherit;text-decoration:none}
+.theme-elegant a:hover{color:var(--eg-gold)}
+
+/* Eyebrow / labels — tracked caps, the elegant signature */
+.theme-elegant .pill,.theme-elegant .ft-cats span,.theme-elegant section>small{
+  font-family:var(--eg-sans); font-size:.68rem; font-weight:600;
+  letter-spacing:.28em; text-transform:uppercase; color:var(--eg-gold);
+}
+.theme-elegant .pill{
+  display:inline-flex; padding:.45rem .9rem; border:1px solid var(--eg-line);
+  border-radius:999px; background:var(--eg-paper);
+}
+
+/* Header & nav */
+.theme-elegant .header{
+  background:rgba(250,247,241,.88); backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--eg-line); color:var(--eg-ink);
+}
+.theme-elegant .header .logo,.theme-elegant .header strong{
+  font-family:var(--eg-serif); font-size:1.45rem; font-weight:600; letter-spacing:.02em;
+}
+.theme-elegant .nav a{
+  font-size:.72rem; font-weight:600; letter-spacing:.22em; text-transform:uppercase;
+  color:var(--eg-ink-2); padding:.4rem 0; position:relative; transition:color .3s ease;
+}
+.theme-elegant .nav a::after{
+  content:""; position:absolute; left:0; bottom:0; height:1px; width:100%;
+  background:var(--eg-gold); transform:scaleX(0); transform-origin:right;
+  transition:transform .45s cubic-bezier(.22,1,.36,1);
+}
+.theme-elegant .nav a:hover{color:var(--eg-ink)}
+.theme-elegant .nav a:hover::after{transform:scaleX(1);transform-origin:left}
+
+/* Hero / home */
+.theme-elegant .sv-store-home{background:linear-gradient(180deg,var(--eg-ivory),var(--eg-paper))}
+.theme-elegant .ft-hero{color:var(--eg-ink);text-align:left}
+.theme-elegant .ft-hero p{font-size:clamp(1rem,1.6vw,1.15rem);color:var(--eg-muted)}
+.theme-elegant .ft-hero .pill{margin-bottom:1.25rem}
+.theme-elegant .ft-marquee{
+  font-family:var(--eg-serif); font-style:italic; font-size:1.05rem;
+  letter-spacing:.06em; color:var(--eg-gold); border-block:1px solid var(--eg-line);
+  background:var(--eg-paper); padding:.85rem 0; white-space:nowrap; overflow:hidden;
+}
+
+/* Sections & cards */
+.theme-elegant section{color:var(--eg-ink)}
+.theme-elegant section h2{text-align:center}
+.theme-elegant section h2::after{
+  content:""; display:block; width:44px; height:1px; margin:.7rem auto 0;
+  background:linear-gradient(90deg,transparent,var(--eg-gold),transparent);
+}
+.theme-elegant .card,.theme-elegant .product-card{
+  background:var(--eg-paper); border:1px solid var(--eg-line); color:var(--eg-ink);
+  border-radius:4px; transition:border-color .35s ease,transform .35s ease,box-shadow .35s ease;
+}
+.theme-elegant .card:hover,.theme-elegant .product-card:hover{
+  border-color:var(--eg-gold-2); transform:translateY(-4px);
+  box-shadow:0 24px 48px -24px rgba(74,58,36,.28);
+}
+.theme-elegant .product-body{padding:1.1rem 1.15rem 1.3rem;text-align:center}
+.theme-elegant .product-body h3{font-size:1.12rem;margin-bottom:.25rem}
+.theme-elegant .product-body .muted{letter-spacing:.14em;text-transform:uppercase;font-size:.68rem}
+.theme-elegant .product-body strong,.theme-elegant .price{
+  font-family:var(--eg-serif); font-size:1.15rem; font-weight:600; color:var(--eg-gold);
+}
+.theme-elegant .grid{gap:clamp(1rem,2.5vw,1.75rem)}
+.theme-elegant .ft-cats{color:var(--eg-ink-2)}
+.theme-elegant .ft-cats h3{font-style:italic;font-weight:500}
+
+/* Banner, quotes, newsletter — inverted ink moments */
+.theme-elegant .ft-banner{background:#211d19;color:#f5eee3;text-align:center}
+.theme-elegant .ft-banner h2,.theme-elegant .ft-banner p{color:#f5eee3}
+.theme-elegant .ft-banner em{color:var(--eg-gold-2)}
+.theme-elegant .ft-quotes blockquote{
+  font-family:var(--eg-serif); font-style:italic; font-weight:400;
+  font-size:clamp(1.2rem,2.4vw,1.6rem); line-height:1.45; color:var(--eg-ink);
+}
+.theme-elegant .ft-quotes cite{
+  font-family:var(--eg-sans); font-style:normal; font-size:.68rem; font-weight:600;
+  letter-spacing:.26em; text-transform:uppercase; color:var(--eg-gold);
+}
+.theme-elegant .ft-news{background:var(--eg-gold-soft);color:var(--eg-ink);text-align:center}
+.theme-elegant .ft-news p{margin-inline:auto;color:var(--eg-ink-2)}
+
+/* Buttons & inputs */
+.theme-elegant .btn{
+  font-family:var(--eg-sans); font-size:.72rem; font-weight:600;
+  letter-spacing:.24em; text-transform:uppercase; border-radius:2px;
+  padding:1rem 2.1rem; background:var(--eg-ink); color:var(--eg-ivory);
+  border:1px solid var(--eg-ink); cursor:pointer;
+  transition:background .35s ease,color .35s ease,letter-spacing .35s ease;
+}
+.theme-elegant .btn:hover{background:var(--eg-gold);border-color:var(--eg-gold);color:#fff;letter-spacing:.3em}
+.theme-elegant .btn.secondary,.theme-elegant .btn.ghost{background:transparent;color:var(--eg-ink)}
+.theme-elegant .btn.secondary:hover,.theme-elegant .btn.ghost:hover{color:#fff}
+.theme-elegant input{
+  font-family:var(--eg-sans); font-size:.95rem; color:var(--eg-ink);
+  background:var(--eg-paper); border:1px solid var(--eg-line); border-radius:2px;
+  padding:.9rem 1.1rem; outline:none; transition:border-color .3s ease,box-shadow .3s ease;
+}
+.theme-elegant input::placeholder{color:var(--eg-muted);letter-spacing:.04em}
+.theme-elegant input:focus{border-color:var(--eg-gold);box-shadow:0 0 0 3px rgba(176,141,87,.16)}
+
+/* Footer */
+.theme-elegant .footer{background:#211d19;color:#cfc4b4;font-size:.9rem}
+.theme-elegant .footer h3,.theme-elegant .footer strong{
+  font-family:var(--eg-serif); color:#f5eee3; font-weight:500;
+}
+.theme-elegant .footer a{color:#cfc4b4;transition:color .3s ease}
+.theme-elegant .footer a:hover{color:var(--eg-gold-2)}
+.theme-elegant .footer .muted{color:#9a8d7a}
+
+/* Reveal + responsive type */
+.theme-elegant .ft-reveal{opacity:0;transform:translateY(22px);transition:opacity .9s ease,transform .9s cubic-bezier(.22,1,.36,1)}
+.theme-elegant .ft-reveal.in,.theme-elegant .ft-reveal.visible{opacity:1;transform:none}
+@media (max-width:640px){
+  .theme-elegant{font-size:15px}
+  .theme-elegant h1{font-size:2.45rem;line-height:1.12}
+  .theme-elegant h2{font-size:1.8rem}
+  .theme-elegant .nav a{letter-spacing:.14em;font-size:.68rem}
+  .theme-elegant .btn{width:100%;padding:1rem 1.2rem}
+  .theme-elegant .ft-hero,.theme-elegant .product-body{text-align:center}
+  .theme-elegant .ft-hero p{margin-inline:auto}
+}
+@media (prefers-reduced-motion:reduce){
+  .theme-elegant .ft-reveal{opacity:1;transform:none;transition:none}
+  .theme-elegant .card,.theme-elegant .product-card,.theme-elegant .btn{transition:none}
+}

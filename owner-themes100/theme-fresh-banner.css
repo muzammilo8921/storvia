@@ -1,0 +1,151 @@
+/* Storvia — Fresh theme · Banner
+   Botanical promo band: citrus gradient, drifting leaves, shine sweep.
+   Scoped under .theme-fresh; pairs with .ft-banner markup. */
+
+.theme-fresh .ft-banner{
+  --fresh-deep:#14532d; --fresh:#16a34a; --fresh-bright:#4ade80;
+  --citrus:#a3e635; --sun:#fde047; --cream:#f7fee7; --ink:#052e16;
+  position:relative; isolation:isolate; overflow:hidden;
+  margin:clamp(28px,5vw,64px) auto; max-width:1240px;
+  width:calc(100% - clamp(24px,5vw,64px));
+  border-radius:clamp(22px,3vw,36px);
+  padding:clamp(36px,6vw,72px) clamp(24px,6vw,72px);
+  color:var(--cream);
+  background:
+    radial-gradient(560px 300px at 88% -10%,rgba(253,224,71,.55),transparent 62%),
+    radial-gradient(520px 340px at -8% 110%,rgba(74,222,128,.5),transparent 60%),
+    linear-gradient(118deg,var(--fresh-deep) 0%,var(--fresh) 52%,#65a30d 100%);
+  box-shadow:0 28px 60px -24px rgba(20,83,45,.55),inset 0 1px 0 rgba(255,255,255,.35);
+}
+/* photo wash, kept subtle so copy stays readable */
+.theme-fresh .ft-banner::before{
+  content:""; position:absolute; inset:0; z-index:-2;
+  background:url("/themes/fresh.webp") center/cover no-repeat;
+  opacity:.22; mix-blend-mode:luminosity;
+  transform:scale(1.06); transition:transform 1.2s cubic-bezier(.22,1,.36,1);
+}
+.theme-fresh .ft-banner:hover::before{ transform:scale(1.12) translateX(-1.5%); }
+/* drifting leaf / dot pattern */
+.theme-fresh .ft-banner::after{
+  content:""; position:absolute; inset:-40% -10%; z-index:-1; pointer-events:none;
+  background:
+    radial-gradient(circle at 12% 30%,rgba(255,255,255,.28) 0 3px,transparent 4px),
+    radial-gradient(circle at 78% 22%,rgba(253,224,71,.5) 0 4px,transparent 5px),
+    radial-gradient(circle at 62% 78%,rgba(255,255,255,.22) 0 3px,transparent 4px),
+    radial-gradient(circle at 30% 84%,rgba(163,230,53,.45) 0 5px,transparent 6px);
+  background-size:340px 260px;
+  animation:freshBannerDrift 18s linear infinite;
+}
+@keyframes freshBannerDrift{ to{ transform:translate3d(340px,-130px,0); } }
+
+.theme-fresh .ft-banner .pill{
+  display:inline-flex; align-items:center; gap:8px;
+  padding:7px 14px; border-radius:999px;
+  background:rgba(255,255,255,.16); border:1px solid rgba(255,255,255,.38);
+  backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+  font-size:.72rem; font-weight:700; letter-spacing:.16em; text-transform:uppercase;
+}
+.theme-fresh .ft-banner .pill::before{
+  content:""; width:7px; height:7px; border-radius:50%;
+  background:var(--sun); box-shadow:0 0 0 0 rgba(253,224,71,.7);
+  animation:freshBannerPulse 2s ease-out infinite;
+}
+@keyframes freshBannerPulse{ 70%{ box-shadow:0 0 0 9px rgba(253,224,71,0); } 100%{ box-shadow:0 0 0 0 rgba(253,224,71,0); } }
+
+.theme-fresh .ft-banner h2{
+  margin:18px 0 10px; max-width:14ch;
+  font-size:clamp(2rem,5.2vw,3.9rem); line-height:1.02;
+  font-weight:800; letter-spacing:-.03em; color:#fff; text-wrap:balance;
+}
+.theme-fresh .ft-banner h2 em{
+  font-style:normal; color:transparent;
+  background:linear-gradient(92deg,var(--sun),var(--citrus) 60%,#bbf7d0);
+  -webkit-background-clip:text; background-clip:text;
+}
+.theme-fresh .ft-banner p,
+.theme-fresh .ft-banner .muted{
+  margin:0; max-width:46ch; font-size:clamp(.95rem,1.6vw,1.08rem);
+  line-height:1.65; color:rgba(247,254,231,.88);
+}
+
+/* CTA row */
+.theme-fresh .ft-banner .btn{
+  position:relative; overflow:hidden; display:inline-flex; align-items:center; gap:10px;
+  margin-top:26px; padding:14px 28px; border:0; border-radius:999px;
+  background:linear-gradient(180deg,#fff,#ecfccb); color:var(--ink);
+  font-weight:800; font-size:.95rem; text-decoration:none; cursor:pointer;
+  box-shadow:0 14px 30px -12px rgba(5,46,22,.6);
+  transition:transform .35s cubic-bezier(.22,1,.36,1),box-shadow .35s ease;
+}
+.theme-fresh .ft-banner .btn::after{
+  content:""; position:absolute; inset:0;
+  background:linear-gradient(105deg,transparent 35%,rgba(163,230,53,.55) 50%,transparent 65%);
+  transform:translateX(-120%); transition:transform .7s ease;
+}
+.theme-fresh .ft-banner .btn:hover{ transform:translateY(-3px); box-shadow:0 20px 38px -14px rgba(5,46,22,.65); }
+.theme-fresh .ft-banner .btn:hover::after{ transform:translateX(120%); }
+.theme-fresh .ft-banner .btn:active{ transform:translateY(-1px) scale(.98); }
+.theme-fresh .ft-banner .btn:focus-visible{ outline:3px solid var(--sun); outline-offset:3px; }
+.theme-fresh .ft-banner .btn + .btn{
+  margin-left:12px; background:transparent; color:#fff;
+  border:1px solid rgba(255,255,255,.55); box-shadow:none;
+}
+.theme-fresh .ft-banner .btn + .btn:hover{ background:rgba(255,255,255,.14); }
+
+/* split layout when an image / card sits beside copy */
+.theme-fresh .ft-banner .grid{
+  display:grid; grid-template-columns:1.15fr .85fr;
+  gap:clamp(24px,4vw,56px); align-items:center;
+}
+.theme-fresh .ft-banner .card{
+  position:relative; border-radius:24px; overflow:hidden;
+  border:1px solid rgba(255,255,255,.4);
+  box-shadow:0 24px 48px -20px rgba(5,46,22,.65);
+  transform:rotate(2deg);
+  transition:transform .6s cubic-bezier(.22,1,.36,1);
+}
+.theme-fresh .ft-banner:hover .card{ transform:rotate(0) translateY(-6px); }
+.theme-fresh .ft-banner .card img{
+  display:block; width:100%; height:100%; min-height:220px; object-fit:cover;
+}
+
+/* staggered entrance, replayed via .ft-reveal */
+.theme-fresh .ft-banner.ft-reveal > *,
+.theme-fresh .ft-banner .ft-reveal{ opacity:0; transform:translateY(26px); }
+.theme-fresh .ft-banner.ft-reveal.is-in > *,
+.theme-fresh .ft-banner .ft-reveal.is-in{
+  opacity:1; transform:none;
+  transition:opacity .8s ease,transform .8s cubic-bezier(.22,1,.36,1);
+}
+.theme-fresh .ft-banner.ft-reveal.is-in > :nth-child(2){ transition-delay:.1s; }
+.theme-fresh .ft-banner.ft-reveal.is-in > :nth-child(3){ transition-delay:.2s; }
+.theme-fresh .ft-banner.ft-reveal.is-in > :nth-child(4){ transition-delay:.3s; }
+
+/* slim announcement variant above the header */
+.theme-fresh .sv-storefront > .ft-banner:first-child,
+.theme-fresh .ft-banner--slim{
+  margin:0; width:100%; max-width:none; border-radius:0;
+  padding:10px 20px; text-align:center;
+  font-size:.82rem; font-weight:700; letter-spacing:.06em;
+  box-shadow:none;
+}
+.theme-fresh .ft-banner--slim .btn{ margin:0 0 0 14px; padding:6px 16px; font-size:.8rem; }
+
+@media (max-width:760px){
+  .theme-fresh .ft-banner{ text-align:left; }
+  .theme-fresh .ft-banner .grid{ grid-template-columns:1fr; }
+  .theme-fresh .ft-banner .card{ transform:none; order:-1; }
+  .theme-fresh .ft-banner .card img{ min-height:170px; }
+  .theme-fresh .ft-banner .btn{ width:100%; justify-content:center; }
+  .theme-fresh .ft-banner .btn + .btn{ margin:12px 0 0; }
+  .theme-fresh .ft-banner--slim .btn{ width:auto; margin:8px 0 0; }
+}
+@media (prefers-reduced-motion:reduce){
+  .theme-fresh .ft-banner::after,
+  .theme-fresh .ft-banner .pill::before{ animation:none; }
+  .theme-fresh .ft-banner::before,
+  .theme-fresh .ft-banner .btn,
+  .theme-fresh .ft-banner .card{ transition:none; }
+  .theme-fresh .ft-banner.ft-reveal > *,
+  .theme-fresh .ft-banner .ft-reveal{ opacity:1; transform:none; }
+}

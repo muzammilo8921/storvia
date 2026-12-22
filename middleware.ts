@@ -19,7 +19,7 @@ export async function middleware(req:NextRequest){
  let ok=false;
  const secret=sessionSecretOrNull(); // null in prod without strong AUTH_SECRET => fail closed
  if(token&&token.length<=4096&&secret){try{const {payload}=await jwtVerify(token,secret,sessionVerifyOptions);ok=validSessionClaims(payload as any)}catch{}}
- if(!ok){const url=new URL('/login',req.url);url.searchParams.set('next',req.nextUrl.pathname);return NextResponse.redirect(url)}
+ if(!ok){const isOwnerPath=req.nextUrl.pathname==='/owner'||req.nextUrl.pathname.startsWith('/owner/');const url=new URL(isOwnerPath?'/owner-login':'/login',req.url);if(!isOwnerPath)url.searchParams.set('next',req.nextUrl.pathname);return NextResponse.redirect(url)}
  return NextResponse.next();
 }
 export const config={matcher:['/dashboard/:path*','/onboarding/:path*','/owner/:path*','/api/:path*']};

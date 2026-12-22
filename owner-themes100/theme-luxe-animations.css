@@ -1,0 +1,98 @@
+/* Storvia Luxe — animations only. Slow, cinematic, gold-lit motion. */
+.theme-luxe{--lx-gold:#b8934a;--lx-gold-2:#e6c87a;--lx-ease:cubic-bezier(.22,1,.36,1);--lx-slow:cubic-bezier(.16,1,.3,1)}
+@keyframes lxRise{from{opacity:0;transform:translateY(34px)}to{opacity:1;transform:none}}
+@keyframes lxFade{from{opacity:0}to{opacity:1}}
+@keyframes lxZoom{from{opacity:0;transform:scale(1.08)}to{opacity:1;transform:scale(1)}}
+@keyframes lxShimmer{0%{background-position:200% center}100%{background-position:-200% center}}
+@keyframes lxMarquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@keyframes lxFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+@keyframes lxGlow{0%,100%{box-shadow:0 0 0 0 rgba(184,147,74,0)}50%{box-shadow:0 12px 44px -8px rgba(184,147,74,.45)}}
+@keyframes lxLine{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes lxDrift{from{transform:translate3d(0,0,0) scale(1.06)}to{transform:translate3d(0,-28px,0) scale(1.12)}}
+@keyframes lxSpinSlow{to{transform:rotate(360deg)}}
+
+/* Scroll reveal (pair with .ft-reveal / IntersectionObserver adding .is-in) */
+.theme-luxe .ft-reveal,.theme-luxe section,.theme-luxe .card{opacity:0;transform:translateY(34px);transition:opacity 1s var(--lx-slow),transform 1.1s var(--lx-slow)}
+.theme-luxe .ft-reveal.is-in,.theme-luxe section.is-in,.theme-luxe .card.is-in{opacity:1;transform:none}
+.theme-luxe .sv-store-home>section:nth-of-type(1){animation:lxFade 1.2s var(--lx-ease) both}
+.theme-luxe h1{animation:lxRise 1.2s var(--lx-slow) .15s both}
+.theme-luxe h2{position:relative;animation:lxRise 1s var(--lx-slow) both}
+.theme-luxe h2::after{content:"";display:block;width:64px;height:1px;margin-top:14px;background:linear-gradient(90deg,var(--lx-gold),transparent);transform-origin:left;animation:lxLine 1.4s var(--lx-slow) .35s both}
+.theme-luxe .muted{animation:lxFade 1.2s ease .45s both}
+.theme-luxe .pill{animation:lxRise .9s var(--lx-slow) both;transition:transform .45s var(--lx-ease),background .45s,color .45s,border-color .45s}
+.theme-luxe .pill:hover{transform:translateY(-2px);border-color:var(--lx-gold);color:var(--lx-gold)}
+
+/* Header / nav — quiet entrance, gold underline sweep */
+.theme-luxe .header{animation:lxFade .9s ease both;transition:background .5s,box-shadow .5s,backdrop-filter .5s}
+.theme-luxe .header:hover{box-shadow:0 18px 50px -28px rgba(40,30,10,.35)}
+.theme-luxe .nav a{position:relative;transition:color .4s,letter-spacing .4s}
+.theme-luxe .nav a::after{content:"";position:absolute;left:0;bottom:-6px;width:100%;height:1px;background:linear-gradient(90deg,var(--lx-gold),var(--lx-gold-2));transform:scaleX(0);transform-origin:right;transition:transform .55s var(--lx-slow)}
+.theme-luxe .nav a:hover{color:var(--lx-gold);letter-spacing:.04em}
+.theme-luxe .nav a:hover::after{transform:scaleX(1);transform-origin:left}
+
+/* Hero — parallax-lite drift, shimmer headline accent, floating media */
+.theme-luxe .ft-hero{overflow:hidden;animation:lxFade 1.2s ease both}
+.theme-luxe .ft-hero img,.theme-luxe .ft-hero .ft-hero-media{animation:lxDrift 14s ease-in-out infinite alternate;will-change:transform}
+.theme-luxe .ft-hero h1 em,.theme-luxe .ft-hero .gold{background:linear-gradient(100deg,var(--lx-gold) 20%,#f3dfae 50%,var(--lx-gold) 80%);background-size:200% auto;-webkit-background-clip:text;background-clip:text;color:transparent;animation:lxShimmer 5s linear infinite}
+.theme-luxe .ft-hero .btn{animation:lxRise 1s var(--lx-slow) .55s both,lxGlow 4s ease-in-out 1.8s infinite}
+.theme-luxe .ft-hero .ft-badge{animation:lxFloat 6s ease-in-out infinite}
+
+/* Buttons & inputs */
+.theme-luxe .btn{position:relative;overflow:hidden;transition:transform .5s var(--lx-ease),box-shadow .5s,background .5s,color .5s}
+.theme-luxe .btn::before{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.45) 50%,transparent 70%);transform:translateX(-120%);transition:transform .9s var(--lx-slow)}
+.theme-luxe .btn:hover{transform:translateY(-3px);box-shadow:0 20px 40px -16px rgba(120,90,30,.5)}
+.theme-luxe .btn:hover::before{transform:translateX(120%)}
+.theme-luxe .btn:active{transform:translateY(-1px) scale(.99)}
+.theme-luxe input{transition:border-color .45s,box-shadow .45s,transform .45s}
+.theme-luxe input:focus{border-color:var(--lx-gold);box-shadow:0 0 0 4px rgba(184,147,74,.16);outline:none}
+
+/* Marquee — slow, pause on hover */
+.theme-luxe .ft-marquee{overflow:hidden;white-space:nowrap}
+.theme-luxe .ft-marquee-track{display:inline-flex;gap:3rem;padding-right:3rem;animation:lxMarquee 42s linear infinite;will-change:transform}
+.theme-luxe .ft-marquee:hover .ft-marquee-track{animation-play-state:paused}
+
+/* Categories & product grid — stagger in, image zoom, lift */
+.theme-luxe .ft-cats>*{animation:lxRise 1s var(--lx-slow) both}
+.theme-luxe .grid>.product-card,.theme-luxe .grid>.card{animation:lxRise 1s var(--lx-slow) both}
+.theme-luxe .ft-cats>*:nth-child(2),.theme-luxe .grid>*:nth-child(2){animation-delay:.1s}
+.theme-luxe .ft-cats>*:nth-child(3),.theme-luxe .grid>*:nth-child(3){animation-delay:.2s}
+.theme-luxe .ft-cats>*:nth-child(4),.theme-luxe .grid>*:nth-child(4){animation-delay:.3s}
+.theme-luxe .ft-cats>*:nth-child(5),.theme-luxe .grid>*:nth-child(5){animation-delay:.4s}
+.theme-luxe .ft-cats>*:nth-child(6),.theme-luxe .grid>*:nth-child(6){animation-delay:.5s}
+.theme-luxe .grid>*:nth-child(7){animation-delay:.6s}
+.theme-luxe .grid>*:nth-child(8){animation-delay:.7s}
+.theme-luxe .product-card{overflow:hidden;transition:transform .65s var(--lx-slow),box-shadow .65s,border-color .65s}
+.theme-luxe .product-card img{transition:transform 1.1s var(--lx-slow),filter .8s}
+.theme-luxe .product-card:hover{transform:translateY(-8px);border-color:rgba(184,147,74,.55);box-shadow:0 34px 64px -28px rgba(70,52,16,.45)}
+.theme-luxe .product-card:hover img{transform:scale(1.07);filter:saturate(1.08)}
+.theme-luxe .product-body{transition:transform .65s var(--lx-slow)}
+.theme-luxe .product-card:hover .product-body{transform:translateY(-3px)}
+.theme-luxe .ft-cats img{transition:transform 1.1s var(--lx-slow)}
+.theme-luxe .ft-cats>*:hover img{transform:scale(1.08)}
+
+/* Banner, testimonials, newsletter */
+.theme-luxe .ft-banner{overflow:hidden}
+.theme-luxe .ft-banner img{animation:lxDrift 16s ease-in-out infinite alternate}
+.theme-luxe .ft-banner .btn{animation:lxGlow 4.5s ease-in-out infinite}
+.theme-luxe .ft-quotes>*{animation:lxRise 1.05s var(--lx-slow) both;transition:transform .6s var(--lx-slow),box-shadow .6s,border-color .6s}
+.theme-luxe .ft-quotes>*:nth-child(2){animation-delay:.15s}
+.theme-luxe .ft-quotes>*:nth-child(3){animation-delay:.3s}
+.theme-luxe .ft-quotes>*:hover{transform:translateY(-6px);border-color:rgba(184,147,74,.5);box-shadow:0 28px 54px -26px rgba(70,52,16,.4)}
+.theme-luxe .ft-news .btn{transition:transform .5s var(--lx-ease),box-shadow .5s}
+.theme-luxe .ft-news input:focus{transform:translateY(-1px)}
+.theme-luxe .footer a{transition:color .4s,padding-left .4s}
+.theme-luxe .footer a:hover{color:var(--lx-gold-2);padding-left:5px}
+.theme-luxe .sv-storefront a:focus-visible,.theme-luxe .btn:focus-visible{outline:2px solid var(--lx-gold);outline-offset:3px}
+
+@media (max-width:640px){
+  .theme-luxe .ft-reveal,.theme-luxe section,.theme-luxe .card{transform:translateY(20px);transition-duration:.8s}
+  .theme-luxe .ft-hero img,.theme-luxe .ft-banner img{animation-duration:18s}
+  .theme-luxe .ft-marquee-track{animation-duration:28s}
+  .theme-luxe .product-card:hover{transform:translateY(-4px)}
+  .theme-luxe h2::after{width:44px}
+}
+@media (prefers-reduced-motion:reduce){
+  .theme-luxe .ft-reveal,.theme-luxe section,.theme-luxe .card{opacity:1;transform:none}
+  .theme-luxe .ft-hero img,.theme-luxe .ft-banner img,.theme-luxe .ft-marquee-track,.theme-luxe .ft-hero .ft-badge{animation:none}
+  .theme-luxe .btn,.theme-luxe .product-card,.theme-luxe .nav a::after{transition:none}
+}

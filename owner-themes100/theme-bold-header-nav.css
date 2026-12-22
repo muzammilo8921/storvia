@@ -1,0 +1,135 @@
+/* Storvia — Bold theme · header-nav
+   High-contrast black/white + electric lime. Sticky slab header,
+   oversized wordmark, underline-sweep nav, no bottom pill. */
+.theme-bold{
+  --b-ink:#0a0a0a;--b-paper:#fff;--b-lime:#c8f31d;--b-lime2:#a8d80e;
+  --b-grey:#5c5c5c;--b-line:#0a0a0a;--b-ease:cubic-bezier(.22,1,.36,1);
+}
+/* ---------- Header shell ---------- */
+.theme-bold .header{
+  position:sticky;top:0;z-index:60;
+  display:flex;align-items:center;justify-content:space-between;gap:20px;
+  padding:0 clamp(16px,4vw,44px);min-height:72px;
+  background:rgba(255,255,255,.92);
+  -webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);
+  border-bottom:3px solid var(--b-ink);
+  box-shadow:0 1px 0 rgba(10,10,10,.06);
+  animation:b-drop .55s var(--b-ease) both;
+}
+@keyframes b-drop{from{transform:translateY(-100%);opacity:0}to{transform:none;opacity:1}}
+/* Announcement strip above header (marquee slot) */
+.theme-bold .ft-marquee{
+  background:var(--b-ink);color:var(--b-lime);overflow:hidden;white-space:nowrap;
+  font:700 11px/1 system-ui,sans-serif;letter-spacing:.22em;text-transform:uppercase;
+  padding:9px 0;border-bottom:3px solid var(--b-lime);
+}
+.theme-bold .ft-marquee>*{display:inline-block;animation:b-scroll 22s linear infinite}
+.theme-bold .ft-marquee:hover>*{animation-play-state:paused}
+@keyframes b-scroll{to{transform:translateX(-50%)}}
+/* ---------- Brand ---------- */
+.theme-bold .header .logo,
+.theme-bold .header>a:first-child{
+  font:900 clamp(22px,3vw,30px)/1 system-ui,sans-serif;
+  letter-spacing:-.04em;text-transform:uppercase;color:var(--b-ink);
+  text-decoration:none;display:inline-flex;align-items:center;gap:10px;
+  transition:transform .3s var(--b-ease);
+}
+.theme-bold .header .logo::before,
+.theme-bold .header>a:first-child::before{
+  content:"";width:14px;height:14px;flex:none;background:var(--b-lime);
+  border:3px solid var(--b-ink);transform:rotate(45deg);
+  transition:transform .45s var(--b-ease),background .3s;
+}
+.theme-bold .header .logo:hover::before,
+.theme-bold .header>a:first-child:hover::before{transform:rotate(225deg);background:var(--b-ink)}
+.theme-bold .header .logo:hover{transform:translateX(2px)}
+.theme-bold .header .logo span{color:var(--b-lime2);-webkit-text-stroke:1px var(--b-ink)}
+/* ---------- Nav links ---------- */
+.theme-bold .nav{display:flex;align-items:center;gap:clamp(14px,2.6vw,34px)}
+.theme-bold .nav a{
+  position:relative;padding:10px 2px;text-decoration:none;
+  font:800 13px/1 system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--b-ink);transition:color .25s;
+}
+.theme-bold .nav a::after{
+  content:"";position:absolute;left:0;right:0;bottom:2px;height:4px;
+  background:var(--b-lime);border:1px solid var(--b-ink);
+  transform:scaleX(0);transform-origin:right;
+  transition:transform .38s var(--b-ease);
+}
+.theme-bold .nav a:hover::after,
+.theme-bold .nav a.active::after,
+.theme-bold .nav a[aria-current="page"]::after{transform:scaleX(1);transform-origin:left}
+.theme-bold .nav a:hover{color:#000}
+.theme-bold .nav a.active,
+.theme-bold .nav a[aria-current="page"]{background:var(--b-lime);padding-inline:10px;box-shadow:3px 3px 0 var(--b-ink)}
+.theme-bold .nav a:focus-visible{outline:3px solid var(--b-lime);outline-offset:3px}
+/* Stagger nav in on load */
+.theme-bold .nav a{animation:b-rise .5s var(--b-ease) both}
+.theme-bold .nav a:nth-child(2){animation-delay:.06s}
+.theme-bold .nav a:nth-child(3){animation-delay:.12s}
+.theme-bold .nav a:nth-child(4){animation-delay:.18s}
+.theme-bold .nav a:nth-child(5){animation-delay:.24s}
+.theme-bold .nav a:nth-child(6){animation-delay:.30s}
+@keyframes b-rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+/* ---------- Header actions: search / cart / CTA ---------- */
+.theme-bold .header .btn,
+.theme-bold .nav .btn{
+  background:var(--b-ink);color:#fff;border:3px solid var(--b-ink);border-radius:0;
+  font:800 12px/1 system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;
+  padding:13px 20px;cursor:pointer;box-shadow:4px 4px 0 var(--b-lime);
+  transition:transform .2s var(--b-ease),box-shadow .2s var(--b-ease),background .2s,color .2s;
+}
+.theme-bold .header .btn:hover,.theme-bold .nav .btn:hover{
+  background:var(--b-lime);color:var(--b-ink);
+  transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--b-ink);
+}
+.theme-bold .header .btn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--b-ink)}
+.theme-bold .header input[type="search"],
+.theme-bold .header input{
+  border:3px solid var(--b-ink);border-radius:999px;background:#fff;color:var(--b-ink);
+  font:600 13px system-ui,sans-serif;padding:10px 16px;min-width:0;width:170px;
+  transition:width .35s var(--b-ease),box-shadow .25s;outline:none;
+}
+.theme-bold .header input:focus{width:230px;box-shadow:4px 4px 0 var(--b-lime)}
+.theme-bold .header input::placeholder{color:var(--b-grey);text-transform:uppercase;letter-spacing:.08em;font-size:11px}
+.theme-bold .header .pill{
+  background:var(--b-lime);color:var(--b-ink);border:2px solid var(--b-ink);
+  border-radius:999px;font:900 11px/1 system-ui,sans-serif;padding:4px 9px;
+  display:inline-grid;place-items:center;min-width:24px;
+  animation:b-pop .45s var(--b-ease) both;
+}
+@keyframes b-pop{0%{transform:scale(.4)}70%{transform:scale(1.25)}100%{transform:scale(1)}}
+/* Icon buttons (cart/account) */
+.theme-bold .header button:not(.btn){
+  width:44px;height:44px;flex:none;display:grid;place-items:center;cursor:pointer;
+  background:#fff;color:var(--b-ink);border:3px solid var(--b-ink);border-radius:50%;
+  transition:background .25s,transform .3s var(--b-ease);
+}
+.theme-bold .header button:not(.btn):hover{background:var(--b-lime);transform:rotate(-8deg) scale(1.06)}
+/* ---------- Mobile: compact bar + scrollable nav row ---------- */
+@media(max-width:820px){
+  .theme-bold .header{flex-wrap:wrap;min-height:0;padding:12px 16px 0;gap:10px 14px}
+  .theme-bold .header input{width:120px;padding:8px 13px}
+  .theme-bold .header input:focus{width:150px}
+  .theme-bold .header .btn{padding:11px 14px;box-shadow:3px 3px 0 var(--b-lime)}
+  .theme-bold .nav{
+    order:3;width:100%;gap:6px;overflow-x:auto;scrollbar-width:none;
+    padding:8px 2px 12px;-webkit-overflow-scrolling:touch;
+    mask-image:linear-gradient(90deg,#000 88%,transparent);
+  }
+  .theme-bold .nav::-webkit-scrollbar{display:none}
+  .theme-bold .nav a{flex:none;font-size:12px;padding:8px 10px;border:2px solid transparent}
+  .theme-bold .nav a:hover{border-color:var(--b-ink)}
+  .theme-bold .nav a::after{bottom:0;height:3px}
+}
+@media(max-width:420px){
+  .theme-bold .header .logo,.theme-bold .header>a:first-child{font-size:20px}
+  .theme-bold .header input{display:none}
+  .theme-bold .ft-marquee{font-size:10px;letter-spacing:.16em}
+}
+@media(prefers-reduced-motion:reduce){
+  .theme-bold .header,.theme-bold .nav a,.theme-bold .ft-marquee>*,
+  .theme-bold .header .pill{animation:none}
+  .theme-bold .nav a::after,.theme-bold .header .btn{transition:none}
+}

@@ -1,0 +1,114 @@
+/* Storvia Bold / Banner: black slab, acid accent, diagonal energy. Scoped .theme-bold */
+.theme-bold .ft-banner {
+  --ink:#0a0a0a; --paper:#fff; --acid:#c6f135; --hot:#ff3d2e;
+  position:relative; isolation:isolate; overflow:hidden;
+  margin:clamp(20px,4vw,48px) clamp(14px,4vw,40px);
+  padding:clamp(36px,6vw,72px) clamp(22px,5vw,64px);
+  border-radius:clamp(18px,3vw,32px); color:var(--paper);
+  background:
+    radial-gradient(560px 300px at 88% -10%,rgba(198,241,53,.38),transparent 62%),
+    radial-gradient(420px 260px at -6% 112%,rgba(255,61,46,.34),transparent 60%),
+    linear-gradient(118deg,#050505,#141414 58%,#1d1d12);
+  box-shadow:0 28px 64px -28px rgba(10,10,10,.55);
+}
+.theme-bold .ft-banner::before {
+  content:"SALE"; position:absolute; inset:auto -2% -18% auto; z-index:-1;
+  font-size:clamp(120px,24vw,300px); font-weight:900; line-height:.8;
+  letter-spacing:-.04em; color:transparent; pointer-events:none;
+  -webkit-text-stroke:2px rgba(255,255,255,.14);
+  animation:bold-drift 14s ease-in-out infinite alternate;
+}
+.theme-bold .ft-banner::after {
+  content:""; position:absolute; inset:0 0 auto; height:10px;
+  background:repeating-linear-gradient(-45deg,var(--acid) 0 16px,var(--ink) 16px 32px);
+  background-size:45px 100%; animation:bold-stripes 1.1s linear infinite;
+}
+@keyframes bold-drift { to { transform:translate3d(-28px,-14px,0); } }
+@keyframes bold-stripes { to { background-position-x:45px; } }
+@keyframes bold-rise { from { opacity:0; transform:translateY(26px); } }
+@keyframes bold-pulse {
+  0%,100% { transform:rotate(-3deg) scale(1); }
+  50% { transform:rotate(-3deg) scale(1.07); }
+}
+@keyframes bold-dot { to { box-shadow:0 0 0 10px rgba(255,61,46,0); } }
+.theme-bold .ft-banner > * { animation:bold-rise .7s cubic-bezier(.22,1,.36,1) both; }
+.theme-bold .ft-banner > *:nth-child(2) { animation-delay:.1s; }
+.theme-bold .ft-banner > *:nth-child(3) { animation-delay:.2s; }
+.theme-bold .ft-banner > *:nth-child(4) { animation-delay:.3s; }
+.theme-bold .ft-banner .pill {
+  display:inline-flex; align-items:center; gap:8px; padding:7px 14px;
+  border:1.5px solid var(--acid); border-radius:999px;
+  background:rgba(198,241,53,.12); color:var(--acid);
+  font-size:12px; font-weight:800; letter-spacing:.18em; text-transform:uppercase;
+}
+.theme-bold .ft-banner .pill::before {
+  content:""; width:8px; height:8px; border-radius:50%; background:var(--hot);
+  box-shadow:0 0 0 0 rgba(255,61,46,.6); animation:bold-dot 1.6s ease-out infinite;
+}
+.theme-bold .ft-banner h2 {
+  max-width:12ch; margin:18px 0 12px; text-wrap:balance;
+  font-size:clamp(38px,7vw,76px); font-weight:900; line-height:.95;
+  letter-spacing:-.03em; text-transform:uppercase;
+}
+.theme-bold .ft-banner h2 em,
+.theme-bold .ft-banner h2 strong {
+  font-style:normal; color:var(--ink); background:var(--acid); padding:0 .14em;
+  box-decoration-break:clone; -webkit-box-decoration-break:clone;
+}
+.theme-bold .ft-banner p,
+.theme-bold .ft-banner .muted {
+  max-width:46ch; margin:0 0 26px; color:rgba(255,255,255,.72);
+  font-size:clamp(15px,2vw,18px); line-height:1.55;
+}
+.theme-bold .ft-banner .ft-banner-badge {
+  position:absolute; top:clamp(26px,4vw,44px); right:clamp(20px,4vw,48px);
+  display:grid; place-items:center; width:clamp(84px,13vw,128px); aspect-ratio:1;
+  border-radius:50%; background:var(--hot); color:#fff; text-align:center;
+  font-weight:900; font-size:clamp(18px,3vw,28px); line-height:1;
+  box-shadow:0 16px 34px -12px rgba(255,61,46,.8);
+  animation:bold-pulse 2.6s ease-in-out infinite;
+}
+.theme-bold .ft-banner .btn {
+  display:inline-flex; align-items:center; gap:10px; padding:15px 30px;
+  border:2px solid var(--paper); border-radius:999px; background:var(--paper);
+  color:var(--ink); font-weight:800; font-size:15px; letter-spacing:.04em;
+  text-transform:uppercase; text-decoration:none; cursor:pointer;
+  transition:transform .25s cubic-bezier(.22,1,.36,1),background .25s,color .25s,box-shadow .25s;
+}
+.theme-bold .ft-banner .btn::after { content:"→"; transition:transform .25s; }
+.theme-bold .ft-banner .btn:hover,
+.theme-bold .ft-banner .btn:focus-visible {
+  background:var(--acid); border-color:var(--acid); transform:translateY(-3px);
+  box-shadow:0 16px 32px -14px rgba(198,241,53,.75); outline:none;
+}
+.theme-bold .ft-banner .btn:hover::after { transform:translateX(5px); }
+.theme-bold .ft-banner .btn:active { transform:translateY(-1px) scale(.98); }
+.theme-bold .ft-banner:has(img) {
+  display:grid; grid-template-columns:1.15fr .85fr; align-items:center;
+  gap:clamp(24px,4vw,56px);
+}
+.theme-bold .ft-banner img {
+  width:100%; height:100%; max-height:420px; object-fit:cover;
+  border-radius:20px; transform:rotate(2deg);
+  transition:transform .5s cubic-bezier(.22,1,.36,1);
+}
+.theme-bold .ft-banner:hover img { transform:rotate(0) scale(1.02); }
+.theme-bold .ft-banner.ft-reveal {
+  opacity:0; transform:translateY(36px) scale(.985);
+  transition:opacity .8s,transform .8s cubic-bezier(.22,1,.36,1);
+}
+.theme-bold .ft-banner.ft-reveal.is-visible { opacity:1; transform:none; }
+@media (max-width:720px) {
+  .theme-bold .ft-banner:has(img) { grid-template-columns:1fr; }
+  .theme-bold .ft-banner img { max-height:240px; order:2; }
+  .theme-bold .ft-banner .ft-banner-badge { top:auto; bottom:22px; right:18px; }
+  .theme-bold .ft-banner .btn { width:100%; justify-content:center; }
+  .theme-bold .ft-banner p,
+  .theme-bold .ft-banner .muted { max-width:32ch; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .theme-bold .ft-banner::before,.theme-bold .ft-banner::after,
+  .theme-bold .ft-banner > *,.theme-bold .ft-banner .pill::before,
+  .theme-bold .ft-banner .ft-banner-badge { animation:none; transition:none; }
+  .theme-bold .ft-banner.ft-reveal { opacity:1; transform:none; }
+}

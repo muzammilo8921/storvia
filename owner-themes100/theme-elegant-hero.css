@@ -1,0 +1,180 @@
+/* Storvia · Elegant theme — hero only
+   Editorial ivory, fine gold rules, slow serif reveal. No bottom pill. */
+.theme-elegant .ft-hero,
+.theme-elegant .sv-store-home > section:first-of-type {
+  --eg-ivory: #fbf8f2;
+  --eg-ink: #211c16;
+  --eg-gold: #b08a4f;
+  --eg-gold-soft: rgba(176, 138, 79, .32);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  align-items: center;
+  min-height: min(92svh, 880px);
+  padding: clamp(72px, 11vw, 132px) clamp(20px, 6vw, 84px);
+  background:
+    linear-gradient(90deg, rgba(251,248,242,.97) 0%, rgba(251,248,242,.88) 46%, rgba(251,248,242,.18) 78%),
+    url("/themes/elegant.webp") center right / cover no-repeat,
+    var(--eg-ivory);
+  color: var(--eg-ink);
+}
+/* Hairline frame + drifting light, parallax-lite via transform only */
+.theme-elegant .ft-hero::before,
+.theme-elegant .sv-store-home > section:first-of-type::before {
+  content: "";
+  position: absolute;
+  inset: clamp(14px, 2.4vw, 28px);
+  z-index: -1;
+  border: 1px solid var(--eg-gold-soft);
+  pointer-events: none;
+  animation: eg-frame 1.6s cubic-bezier(.22,1,.36,1) both;
+}
+.theme-elegant .ft-hero::after,
+.theme-elegant .sv-store-home > section:first-of-type::after {
+  content: "";
+  position: absolute;
+  inset: -30% -10% auto auto;
+  width: min(58vw, 720px);
+  aspect-ratio: 1;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(212,175,110,.28), transparent 68%);
+  filter: blur(8px);
+  animation: eg-drift 14s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+.theme-elegant .ft-hero > *,
+.theme-elegant .sv-store-home > section:first-of-type > * {
+  max-width: 640px;
+  animation: eg-rise 1s cubic-bezier(.22,1,.36,1) both;
+}
+.theme-elegant .ft-hero > *:nth-child(2),
+.theme-elegant .sv-store-home > section:first-of-type > *:nth-child(2) { animation-delay: .14s; }
+.theme-elegant .ft-hero > *:nth-child(3),
+.theme-elegant .sv-store-home > section:first-of-type > *:nth-child(3) { animation-delay: .28s; }
+.theme-elegant .ft-hero > *:nth-child(4),
+.theme-elegant .sv-store-home > section:first-of-type > *:nth-child(4) { animation-delay: .42s; }
+.theme-elegant .ft-hero .pill,
+.theme-elegant .sv-store-home > section:first-of-type .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--eg-gold);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .34em;
+  text-transform: uppercase;
+}
+.theme-elegant .ft-hero .pill::before,
+.theme-elegant .sv-store-home > section:first-of-type .pill::before {
+  content: "";
+  width: 44px;
+  height: 1px;
+  background: var(--eg-gold);
+  transform-origin: left;
+  animation: eg-rule 1.2s .25s cubic-bezier(.22,1,.36,1) both;
+}
+.theme-elegant .ft-hero h1,
+.theme-elegant .sv-store-home > section:first-of-type h1 {
+  margin: 22px 0 20px;
+  font-family: "Playfair Display", "Cormorant Garamond", Georgia, serif;
+  font-size: clamp(44px, 7.2vw, 92px);
+  font-weight: 500;
+  line-height: .98;
+  letter-spacing: -.025em;
+  text-wrap: balance;
+}
+.theme-elegant .ft-hero h1 em,
+.theme-elegant .sv-store-home > section:first-of-type h1 em {
+  color: var(--eg-gold);
+  font-style: italic;
+  font-weight: 400;
+}
+.theme-elegant .ft-hero p,
+.theme-elegant .ft-hero .muted,
+.theme-elegant .sv-store-home > section:first-of-type p {
+  max-width: 46ch;
+  margin: 0 0 34px;
+  color: rgba(33,28,22,.68);
+  font-size: clamp(15px, 1.6vw, 18px);
+  line-height: 1.75;
+}
+.theme-elegant .ft-hero .btn,
+.theme-elegant .sv-store-home > section:first-of-type .btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 54px;
+  padding: 0 34px;
+  border: 1px solid var(--eg-ink);
+  border-radius: 999px;
+  background: var(--eg-ink);
+  color: #fffaf1;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .22em;
+  text-transform: uppercase;
+  text-decoration: none;
+  transition: background .45s ease, color .45s ease, transform .45s cubic-bezier(.22,1,.36,1), box-shadow .45s ease;
+}
+.theme-elegant .ft-hero .btn::after,
+.theme-elegant .sv-store-home > section:first-of-type .btn::after {
+  content: "→";
+  font-size: 16px;
+  letter-spacing: 0;
+  transition: transform .45s cubic-bezier(.22,1,.36,1);
+}
+.theme-elegant .ft-hero .btn:hover,
+.theme-elegant .sv-store-home > section:first-of-type .btn:hover {
+  background: transparent;
+  color: var(--eg-ink);
+  transform: translateY(-3px);
+  box-shadow: 0 18px 36px rgba(90,68,35,.16);
+}
+.theme-elegant .ft-hero .btn:hover::after,
+.theme-elegant .sv-store-home > section:first-of-type .btn:hover::after { transform: translateX(5px); }
+.theme-elegant .ft-hero .btn:focus-visible,
+.theme-elegant .sv-store-home > section:first-of-type .btn:focus-visible {
+  outline: 2px solid var(--eg-gold);
+  outline-offset: 4px;
+}
+/* Optional hero image card (when markup provides one) */
+.theme-elegant .ft-hero img {
+  width: 100%;
+  height: auto;
+  border-radius: 220px 220px 18px 18px;
+  border: 1px solid var(--eg-gold-soft);
+  object-fit: cover;
+  animation: eg-kenburns 16s ease-in-out infinite alternate;
+}
+@keyframes eg-rise { from { opacity: 0; transform: translateY(34px); } to { opacity: 1; transform: none; } }
+@keyframes eg-frame { from { opacity: 0; inset: 34px; } to { opacity: 1; } }
+@keyframes eg-rule { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes eg-drift { from { transform: translate3d(0,0,0) scale(1); } to { transform: translate3d(-46px,34px,0) scale(1.08); } }
+@keyframes eg-kenburns { from { transform: scale(1); } to { transform: scale(1.06); } }
+@media (max-width: 720px) {
+  .theme-elegant .ft-hero,
+  .theme-elegant .sv-store-home > section:first-of-type {
+    min-height: 86svh;
+    align-items: end;
+    padding: 96px 22px 52px;
+    background:
+      linear-gradient(180deg, rgba(251,248,242,.18) 0%, rgba(251,248,242,.94) 58%, #fbf8f2 100%),
+      url("/themes/elegant.webp") center top / cover no-repeat;
+  }
+  .theme-elegant .ft-hero h1,
+  .theme-elegant .sv-store-home > section:first-of-type h1 { font-size: clamp(40px, 12vw, 56px); }
+  .theme-elegant .ft-hero .btn,
+  .theme-elegant .sv-store-home > section:first-of-type .btn { width: 100%; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-elegant .ft-hero *, .theme-elegant .ft-hero::before, .theme-elegant .ft-hero::after,
+  .theme-elegant .sv-store-home > section:first-of-type *,
+  .theme-elegant .sv-store-home > section:first-of-type::before,
+  .theme-elegant .sv-store-home > section:first-of-type::after { animation: none; transition: none; }
+}

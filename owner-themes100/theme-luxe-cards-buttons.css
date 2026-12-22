@@ -1,0 +1,192 @@
+/* Storvia · Luxe theme — cards & buttons
+   Champagne gold on ivory, hairline borders, slow elegant motion. */
+.theme-luxe {
+  --luxe-ink: #1c1917;
+  --luxe-gold: #b08d4f;
+  --luxe-gold-2: #d9bc7a;
+  --luxe-ivory: #fdfbf7;
+  --luxe-line: rgba(176, 141, 79, .28);
+  --luxe-shadow: 0 24px 48px -24px rgba(28, 25, 23, .28);
+}
+
+/* ---------- Cards ---------- */
+.theme-luxe .product-card,
+.theme-luxe .card {
+  position: relative;
+  background: linear-gradient(180deg, #fff, var(--luxe-ivory));
+  border: 1px solid var(--luxe-line);
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(28, 25, 23, .05);
+  transition: transform .55s cubic-bezier(.22, 1, .36, 1),
+    box-shadow .55s ease, border-color .55s ease;
+}
+/* Gold foil edge that draws itself on hover */
+.theme-luxe .product-card::before,
+.theme-luxe .card::before {
+  content: "";
+  position: absolute; inset: 0;
+  border: 1px solid transparent;
+  border-radius: inherit;
+  background: linear-gradient(135deg, var(--luxe-gold-2), transparent 40%,
+    transparent 60%, var(--luxe-gold)) border-box;
+  -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  opacity: 0; transition: opacity .6s ease; pointer-events: none; z-index: 2;
+}
+.theme-luxe .product-card:hover,
+.theme-luxe .card:hover {
+  transform: translateY(-8px);
+  border-color: rgba(176, 141, 79, .55);
+  box-shadow: var(--luxe-shadow);
+}
+.theme-luxe .product-card:hover::before,
+.theme-luxe .card:hover::before { opacity: 1; }
+
+.theme-luxe .product-card img,
+.theme-luxe .card img {
+  display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover;
+  transition: transform 1.1s cubic-bezier(.22, 1, .36, 1), filter .8s ease;
+}
+.theme-luxe .product-card:hover img,
+.theme-luxe .card:hover img { transform: scale(1.06); filter: saturate(1.05); }
+
+.theme-luxe .product-body {
+  padding: 20px 20px 22px;
+  text-align: center;
+  display: grid; gap: 6px; justify-items: center;
+}
+.theme-luxe .product-body h3,
+.theme-luxe .card h3 {
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: 1.05rem; font-weight: 500; letter-spacing: .02em;
+  color: var(--luxe-ink); margin: 0;
+}
+.theme-luxe .product-body .muted,
+.theme-luxe .card .muted {
+  font-size: .72rem; letter-spacing: .22em; text-transform: uppercase;
+  color: var(--luxe-gold);
+}
+.theme-luxe .product-body .price,
+.theme-luxe .card .price {
+  font-size: .95rem; letter-spacing: .08em; color: var(--luxe-ink);
+}
+.theme-luxe .product-body .price::before,
+.theme-luxe .card .price::before {
+  content: ""; display: block; width: 28px; height: 1px;
+  margin: 4px auto 8px;
+  background: linear-gradient(90deg, transparent, var(--luxe-gold), transparent);
+  transition: width .5s ease;
+}
+.theme-luxe .product-card:hover .price::before { width: 56px; }
+
+/* Category / quote cards share the same quiet luxury */
+.theme-luxe .ft-cats .card,
+.theme-luxe .ft-quotes .card { padding: 28px 24px; text-align: center; }
+.theme-luxe .ft-quotes .card p {
+  font-family: "Playfair Display", Georgia, serif;
+  font-style: italic; line-height: 1.7; color: #44403c;
+}
+
+/* Stagger in when revealed */
+.theme-luxe .ft-reveal .product-card,
+.theme-luxe .ft-reveal .card {
+  opacity: 0; transform: translateY(26px);
+  transition: opacity .8s ease, transform .8s cubic-bezier(.22, 1, .36, 1),
+    box-shadow .55s ease, border-color .55s ease;
+}
+.theme-luxe .ft-reveal.is-visible .product-card,
+.theme-luxe .ft-reveal.is-visible .card { opacity: 1; transform: none; }
+.theme-luxe .ft-reveal.is-visible .product-card:nth-child(2),
+.theme-luxe .ft-reveal.is-visible .card:nth-child(2) { transition-delay: .08s; }
+.theme-luxe .ft-reveal.is-visible .product-card:nth-child(3),
+.theme-luxe .ft-reveal.is-visible .card:nth-child(3) { transition-delay: .16s; }
+.theme-luxe .ft-reveal.is-visible .product-card:nth-child(4),
+.theme-luxe .ft-reveal.is-visible .card:nth-child(4) { transition-delay: .24s; }
+
+/* ---------- Buttons ---------- */
+.theme-luxe .btn,
+.theme-luxe .sv-storefront button.btn {
+  position: relative; overflow: hidden; isolation: isolate;
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 15px 36px; border-radius: 2px; cursor: pointer;
+  background: var(--luxe-ink); color: #f5eedd;
+  border: 1px solid var(--luxe-ink);
+  font-size: .74rem; font-weight: 600;
+  letter-spacing: .26em; text-transform: uppercase; text-decoration: none;
+  transition: color .45s ease, transform .35s ease, box-shadow .45s ease;
+}
+/* Champagne fill sweeps up */
+.theme-luxe .btn::after {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(120deg, var(--luxe-gold), var(--luxe-gold-2));
+  transform: translateY(101%);
+  transition: transform .5s cubic-bezier(.22, 1, .36, 1);
+}
+.theme-luxe .btn:hover {
+  color: #fff; transform: translateY(-2px);
+  box-shadow: 0 16px 32px -14px rgba(176, 141, 79, .75);
+}
+.theme-luxe .btn:hover::after { transform: translateY(0); }
+.theme-luxe .btn:active { transform: translateY(0) scale(.985); }
+.theme-luxe .btn:focus-visible {
+  outline: 2px solid var(--luxe-gold); outline-offset: 3px;
+}
+
+/* Ghost / outline variant */
+.theme-luxe .btn.btn-outline,
+.theme-luxe .btn.secondary {
+  background: transparent; color: var(--luxe-ink);
+  border-color: var(--luxe-line);
+}
+.theme-luxe .btn.btn-outline:hover,
+.theme-luxe .btn.secondary:hover { color: #fff; border-color: var(--luxe-gold); }
+
+/* Small card action — appears on hover (desktop), always visible on touch */
+.theme-luxe .product-card .btn {
+  padding: 11px 24px; font-size: .68rem; margin-top: 10px;
+}
+@media (hover: hover) {
+  .theme-luxe .product-card .btn {
+    opacity: 0; transform: translateY(8px);
+    transition: opacity .45s ease, transform .45s ease, color .45s ease;
+  }
+  .theme-luxe .product-card:hover .btn,
+  .theme-luxe .product-card:focus-within .btn { opacity: 1; transform: none; }
+}
+
+/* Pills — slim gold tags, never a bottom nav */
+.theme-luxe .pill {
+  display: inline-block; padding: 6px 14px; border-radius: 999px;
+  border: 1px solid var(--luxe-line); background: rgba(255, 255, 255, .7);
+  font-size: .66rem; letter-spacing: .2em; text-transform: uppercase;
+  color: var(--luxe-gold); transition: background .4s ease, color .4s ease;
+}
+.theme-luxe .pill:hover { background: var(--luxe-gold); color: #fff; }
+
+/* Newsletter input paired with luxe button */
+.theme-luxe .ft-news input {
+  padding: 15px 18px; border-radius: 2px; min-width: 0; flex: 1;
+  border: 1px solid var(--luxe-line); background: #fff;
+  font-size: .9rem; color: var(--luxe-ink); outline: none;
+  transition: border-color .4s ease, box-shadow .4s ease;
+}
+.theme-luxe .ft-news input:focus {
+  border-color: var(--luxe-gold);
+  box-shadow: 0 0 0 3px rgba(176, 141, 79, .18);
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 640px) {
+  .theme-luxe .product-body { padding: 16px 14px 18px; }
+  .theme-luxe .product-body h3 { font-size: .98rem; }
+  .theme-luxe .btn { padding: 14px 26px; letter-spacing: .2em; }
+  .theme-luxe .product-card .btn { width: 100%; }
+  .theme-luxe .product-card:hover { transform: translateY(-4px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-luxe .product-card, .theme-luxe .card, .theme-luxe .btn,
+  .theme-luxe .product-card img, .theme-luxe .ft-reveal .product-card {
+    transition: none; opacity: 1; transform: none;
+  }
+}

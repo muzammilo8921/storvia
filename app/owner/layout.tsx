@@ -14,7 +14,7 @@ export const metadata:Metadata={
  title:{default:'Owner overview',template:'%s · Owner · Storvia'},
 };
 export default async function Layout({children}:{children:React.ReactNode}){
- const owner=await requireOwner();if(!owner)redirect('/dashboard');
+ const owner=await requireOwner();if(!owner)redirect('/owner-login');
  let counts={users:0,stores:0,subscribers:0,pendingOrders:0,openTickets:0};
  try{
   const [users,stores,subscribers,pendingOrders,openTickets]=await Promise.all([

@@ -1,0 +1,124 @@
+/* Storvia · Minimal theme — header & navigation
+   Airy, editorial, monochrome. Hairlines, generous space, quiet motion. */
+
+.theme-minimal .header{
+  position:sticky;top:0;z-index:60;
+  display:flex;align-items:center;justify-content:space-between;gap:1.25rem;
+  padding:1rem clamp(1rem,4vw,3rem);
+  background:rgba(255,255,255,.82);
+  -webkit-backdrop-filter:blur(18px) saturate(1.4);
+  backdrop-filter:blur(18px) saturate(1.4);
+  border-bottom:1px solid rgba(17,17,17,.08);
+  transition:padding .35s ease,background .35s ease,box-shadow .35s ease;
+  animation:mn-header-in .7s cubic-bezier(.22,1,.36,1) both;
+}
+@keyframes mn-header-in{from{opacity:0;transform:translateY(-14px)}to{opacity:1;transform:none}}
+.theme-minimal .header:hover{background:rgba(255,255,255,.94);box-shadow:0 10px 34px rgba(17,17,17,.06)}
+
+/* Brand */
+.theme-minimal .header .logo,
+.theme-minimal .header a:first-child{
+  font-size:1.05rem;font-weight:600;letter-spacing:.22em;text-transform:uppercase;
+  color:#111;text-decoration:none;white-space:nowrap;
+  transition:letter-spacing .4s ease,opacity .3s ease;
+}
+.theme-minimal .header .logo:hover,
+.theme-minimal .header a:first-child:hover{letter-spacing:.3em;opacity:.72}
+.theme-minimal .header img{height:34px;width:auto;object-fit:contain}
+
+/* Nav */
+.theme-minimal .nav{display:flex;align-items:center;gap:clamp(.9rem,2.6vw,2.1rem);flex-wrap:wrap}
+.theme-minimal .nav a{
+  position:relative;padding:.35rem 0;
+  font-size:.78rem;font-weight:500;letter-spacing:.14em;text-transform:uppercase;
+  color:#555;text-decoration:none;transition:color .25s ease;
+  animation:mn-nav-in .6s cubic-bezier(.22,1,.36,1) both;
+}
+.theme-minimal .nav a:nth-child(1){animation-delay:.06s}
+.theme-minimal .nav a:nth-child(2){animation-delay:.12s}
+.theme-minimal .nav a:nth-child(3){animation-delay:.18s}
+.theme-minimal .nav a:nth-child(4){animation-delay:.24s}
+.theme-minimal .nav a:nth-child(5){animation-delay:.30s}
+.theme-minimal .nav a:nth-child(6){animation-delay:.36s}
+@keyframes mn-nav-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+.theme-minimal .nav a::after{
+  content:"";position:absolute;left:0;bottom:0;height:1px;width:100%;
+  background:#111;transform:scaleX(0);transform-origin:right;
+  transition:transform .38s cubic-bezier(.22,1,.36,1);
+}
+.theme-minimal .nav a:hover,.theme-minimal .nav a:focus-visible,
+.theme-minimal .nav a.active,.theme-minimal .nav a[aria-current="page"]{color:#111;outline:none}
+.theme-minimal .nav a:hover::after,.theme-minimal .nav a:focus-visible::after,
+.theme-minimal .nav a.active::after,.theme-minimal .nav a[aria-current="page"]::after{
+  transform:scaleX(1);transform-origin:left;
+}
+
+/* Header actions: search / cart / CTA */
+.theme-minimal .header .btn{
+  padding:.55rem 1.15rem;border:1px solid #111;border-radius:999px;
+  background:#111;color:#fff;font-size:.74rem;font-weight:600;
+  letter-spacing:.12em;text-transform:uppercase;text-decoration:none;cursor:pointer;
+  transition:background .3s ease,color .3s ease,transform .3s ease,box-shadow .3s ease;
+}
+.theme-minimal .header .btn:hover{
+  background:transparent;color:#111;transform:translateY(-1px);
+  box-shadow:0 8px 20px rgba(17,17,17,.12);
+}
+.theme-minimal .header .btn:active{transform:translateY(0) scale(.98)}
+.theme-minimal .header input{
+  width:min(210px,42vw);padding:.55rem .95rem;
+  border:1px solid rgba(17,17,17,.14);border-radius:999px;
+  background:rgba(255,255,255,.7);color:#111;font-size:.85rem;outline:none;
+  transition:border-color .3s ease,width .35s ease,background .3s ease,box-shadow .3s ease;
+}
+.theme-minimal .header input::placeholder{color:#9a9a9a;letter-spacing:.04em}
+.theme-minimal .header input:focus{
+  width:min(270px,52vw);background:#fff;border-color:#111;
+  box-shadow:0 0 0 4px rgba(17,17,17,.05);
+}
+.theme-minimal .header .pill{
+  display:inline-flex;align-items:center;gap:.35rem;
+  padding:.3rem .7rem;border:1px solid rgba(17,17,17,.14);border-radius:999px;
+  font-size:.72rem;font-weight:600;letter-spacing:.08em;color:#111;background:#fff;
+  transition:transform .25s ease,border-color .25s ease;
+}
+.theme-minimal .header .pill:hover{transform:translateY(-1px);border-color:#111}
+
+/* Announcement strip above header (reuses marquee hook, kept whisper-quiet) */
+.theme-minimal .ft-marquee{
+  overflow:hidden;padding:.45rem 0;background:#111;color:#f5f5f2;
+  font-size:.68rem;font-weight:500;letter-spacing:.24em;text-transform:uppercase;white-space:nowrap;
+}
+.theme-minimal .ft-marquee>*{display:inline-block;animation:mn-marquee 28s linear infinite}
+.theme-minimal .ft-marquee:hover>*{animation-play-state:paused}
+@keyframes mn-marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+
+/* Tablet */
+@media (max-width:900px){
+  .theme-minimal .header{padding:.85rem 1.1rem;gap:.8rem}
+  .theme-minimal .nav{gap:1.1rem}
+  .theme-minimal .header input{width:150px}
+  .theme-minimal .header input:focus{width:190px}
+}
+/* Mobile: brand + actions on row one, scrollable nav row beneath — no pill menu */
+@media (max-width:640px){
+  .theme-minimal .header{flex-wrap:wrap;padding:.8rem 1rem .55rem;row-gap:.55rem}
+  .theme-minimal .header .logo,.theme-minimal .header a:first-child{font-size:.92rem;letter-spacing:.18em}
+  .theme-minimal .header img{height:28px}
+  .theme-minimal .nav{
+    order:3;width:100%;flex-wrap:nowrap;overflow-x:auto;gap:1.35rem;
+    padding:.35rem .1rem .5rem;scrollbar-width:none;-webkit-overflow-scrolling:touch;
+    -webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);
+    mask-image:linear-gradient(90deg,#000 88%,transparent);
+  }
+  .theme-minimal .nav::-webkit-scrollbar{display:none}
+  .theme-minimal .nav a{flex:0 0 auto;font-size:.72rem}
+  .theme-minimal .header input{width:128px;padding:.45rem .8rem;font-size:.8rem}
+  .theme-minimal .header input:focus{width:160px}
+  .theme-minimal .header .btn{padding:.48rem .9rem;font-size:.68rem}
+}
+@media (prefers-reduced-motion:reduce){
+  .theme-minimal .header,.theme-minimal .nav a,.theme-minimal .ft-marquee>*{animation:none}
+  .theme-minimal .nav a::after,.theme-minimal .header .btn,
+  .theme-minimal .header input{transition:none}
+}

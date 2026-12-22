@@ -1,0 +1,169 @@
+/* Storvia — theme: minimal · aspect: cards-buttons
+   Quiet white-glass cards, hairline borders, restrained pill buttons.
+   Scoped under .theme-minimal; no global resets, no bottom pill menu. */
+
+.theme-minimal{
+  --mn-ink:#111827; --mn-muted:#6b7280; --mn-line:rgba(17,24,39,.09);
+  --mn-card:rgba(255,255,255,.82); --mn-card-solid:#fff;
+  --mn-accent:#111827; --mn-accent-soft:#f3f4f6;
+  --mn-radius:18px; --mn-radius-sm:12px;
+  --mn-shadow:0 1px 2px rgba(17,24,39,.04),0 8px 24px -16px rgba(17,24,39,.18);
+  --mn-shadow-hover:0 2px 4px rgba(17,24,39,.05),0 24px 44px -20px rgba(17,24,39,.28);
+  --mn-ease:cubic-bezier(.22,1,.36,1);
+}
+
+/* ---------- Generic cards ---------- */
+.theme-minimal .card,
+.theme-minimal .ft-cats .card,
+.theme-minimal .ft-quotes .card{
+  background:var(--mn-card);
+  -webkit-backdrop-filter:blur(14px) saturate(1.2);
+  backdrop-filter:blur(14px) saturate(1.2);
+  border:1px solid var(--mn-line);
+  border-radius:var(--mn-radius);
+  box-shadow:var(--mn-shadow);
+  color:var(--mn-ink);
+  padding:1.25rem;
+  transition:transform .45s var(--mn-ease),box-shadow .45s var(--mn-ease),border-color .3s ease;
+}
+.theme-minimal .card:hover,
+.theme-minimal .ft-cats .card:hover,
+.theme-minimal .ft-quotes .card:hover{
+  transform:translateY(-4px);
+  box-shadow:var(--mn-shadow-hover);
+  border-color:rgba(17,24,39,.16);
+}
+.theme-minimal .card h2,.theme-minimal .card h3{letter-spacing:-.02em;font-weight:650;line-height:1.2}
+.theme-minimal .card .muted,.theme-minimal .muted{color:var(--mn-muted);line-height:1.6}
+.theme-minimal .card img{border-radius:var(--mn-radius-sm);display:block;max-width:100%}
+
+/* ---------- Product cards ---------- */
+.theme-minimal .product-card{
+  background:var(--mn-card-solid);
+  border:1px solid var(--mn-line);
+  border-radius:var(--mn-radius);
+  box-shadow:var(--mn-shadow);
+  overflow:hidden;
+  display:flex;flex-direction:column;height:100%;
+  transition:transform .5s var(--mn-ease),box-shadow .5s var(--mn-ease),border-color .3s ease;
+}
+.theme-minimal .product-card:hover{
+  transform:translateY(-6px);
+  box-shadow:var(--mn-shadow-hover);
+  border-color:rgba(17,24,39,.15);
+}
+.theme-minimal .product-card img,
+.theme-minimal .product-card .product-media img{
+  width:100%;aspect-ratio:4/3;object-fit:cover;display:block;
+  transition:transform .7s var(--mn-ease),filter .5s ease;
+}
+.theme-minimal .product-card:hover img{transform:scale(1.045)}
+.theme-minimal .product-card .product-media{overflow:hidden;background:var(--mn-accent-soft)}
+.theme-minimal .product-body{
+  padding:1rem 1.1rem 1.15rem;display:flex;flex-direction:column;gap:.4rem;flex:1;
+}
+.theme-minimal .product-body h3,.theme-minimal .product-body h2{
+  font-size:1rem;font-weight:620;letter-spacing:-.015em;line-height:1.3;margin:0;color:var(--mn-ink);
+}
+.theme-minimal .product-body .muted{font-size:.875rem;margin:0}
+.theme-minimal .product-body .price,
+.theme-minimal .product-card .price{
+  margin-top:auto;padding-top:.55rem;font-weight:700;letter-spacing:-.01em;color:var(--mn-ink);
+}
+.theme-minimal .product-body .btn{margin-top:.65rem;align-self:flex-start}
+
+/* Stagger in grids (pairs with .ft-reveal scroll reveal) */
+.theme-minimal .grid>.product-card,.theme-minimal .grid>.card{animation:mn-rise .7s var(--mn-ease) both}
+.theme-minimal .grid>:nth-child(2){animation-delay:.06s}
+.theme-minimal .grid>:nth-child(3){animation-delay:.12s}
+.theme-minimal .grid>:nth-child(4){animation-delay:.18s}
+.theme-minimal .grid>:nth-child(5){animation-delay:.24s}
+.theme-minimal .grid>:nth-child(6){animation-delay:.3s}
+.theme-minimal .grid>:nth-child(n+7){animation-delay:.36s}
+@keyframes mn-rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
+.theme-minimal .ft-reveal .product-card,.theme-minimal .ft-reveal .card{animation:none}
+
+/* ---------- Buttons ---------- */
+.theme-minimal .btn,
+.theme-minimal .ft-hero .btn,
+.theme-minimal .ft-banner .btn,
+.theme-minimal .ft-news .btn{
+  appearance:none;border:1px solid var(--mn-accent);cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:.5rem;
+  padding:.72rem 1.35rem;border-radius:999px;
+  background:var(--mn-accent);color:#fff;
+  font:inherit;font-size:.92rem;font-weight:600;letter-spacing:.01em;line-height:1;
+  text-decoration:none;white-space:nowrap;
+  box-shadow:0 10px 22px -12px rgba(17,24,39,.55);
+  transition:transform .35s var(--mn-ease),box-shadow .35s var(--mn-ease),
+             background-color .25s ease,color .25s ease,border-color .25s ease;
+}
+.theme-minimal .btn:hover{
+  transform:translateY(-2px);
+  background:#000;border-color:#000;
+  box-shadow:0 16px 30px -14px rgba(17,24,39,.6);
+}
+.theme-minimal .btn:active{transform:translateY(0) scale(.98);box-shadow:var(--mn-shadow)}
+.theme-minimal .btn:focus-visible{
+  outline:2px solid var(--mn-ink);outline-offset:3px;
+}
+/* Secondary / ghost variant */
+.theme-minimal .btn.secondary,.theme-minimal .btn.ghost,.theme-minimal .btn-outline{
+  background:rgba(255,255,255,.75);color:var(--mn-ink);border-color:var(--mn-line);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:none;
+}
+.theme-minimal .btn.secondary:hover,.theme-minimal .btn.ghost:hover,.theme-minimal .btn-outline:hover{
+  background:#fff;border-color:rgba(17,24,39,.28);color:var(--mn-ink);
+}
+.theme-minimal .btn:disabled,.theme-minimal .btn[disabled]{
+  opacity:.45;cursor:not-allowed;transform:none;box-shadow:none;pointer-events:none;
+}
+.theme-minimal .btn.sm{padding:.52rem 1rem;font-size:.85rem}
+.theme-minimal .btn.lg{padding:.9rem 1.7rem;font-size:1rem}
+.theme-minimal .btn.block{width:100%}
+
+/* ---------- Pills / chips (labels, not a bottom menu) ---------- */
+.theme-minimal .pill{
+  display:inline-flex;align-items:center;gap:.35rem;
+  padding:.34rem .78rem;border-radius:999px;
+  background:var(--mn-accent-soft);color:var(--mn-ink);
+  border:1px solid var(--mn-line);
+  font-size:.78rem;font-weight:600;letter-spacing:.02em;line-height:1;
+  transition:background-color .25s ease,border-color .25s ease,transform .3s var(--mn-ease);
+}
+.theme-minimal a.pill:hover,.theme-minimal button.pill:hover{
+  background:#fff;border-color:rgba(17,24,39,.25);transform:translateY(-1px);
+}
+.theme-minimal .pill.active,.theme-minimal .pill[aria-pressed="true"]{
+  background:var(--mn-accent);color:#fff;border-color:var(--mn-accent);
+}
+
+/* ---------- Newsletter input + button pairing ---------- */
+.theme-minimal .ft-news input,.theme-minimal .sv-storefront input[type="email"]{
+  border:1px solid var(--mn-line);border-radius:999px;background:rgba(255,255,255,.9);
+  padding:.72rem 1.1rem;font:inherit;color:var(--mn-ink);min-width:0;
+  transition:border-color .25s ease,box-shadow .25s ease;
+}
+.theme-minimal .ft-news input:focus,.theme-minimal .sv-storefront input[type="email"]:focus{
+  outline:none;border-color:rgba(17,24,39,.4);
+  box-shadow:0 0 0 4px rgba(17,24,39,.07);
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width:640px){
+  .theme-minimal .card,.theme-minimal .ft-quotes .card{padding:1rem;border-radius:16px}
+  .theme-minimal .product-card{border-radius:16px}
+  .theme-minimal .product-body{padding:.85rem .9rem 1rem}
+  .theme-minimal .product-body .btn{width:100%;align-self:stretch}
+  .theme-minimal .btn{padding:.78rem 1.25rem;min-height:44px}
+  .theme-minimal .ft-hero .btn,.theme-minimal .ft-banner .btn{width:100%}
+  .theme-minimal .ft-news .btn{width:100%}
+}
+@media (hover:none){
+  .theme-minimal .product-card:hover,.theme-minimal .card:hover,.theme-minimal .btn:hover{transform:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .theme-minimal .grid>.product-card,.theme-minimal .grid>.card{animation:none}
+  .theme-minimal .product-card,.theme-minimal .card,.theme-minimal .btn,
+  .theme-minimal .product-card img{transition:none}
+}

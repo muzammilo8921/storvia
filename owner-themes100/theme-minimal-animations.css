@@ -1,0 +1,200 @@
+/* Storvia minimal · animations: quiet editorial motion, scoped, no bottom pill. */
+
+.theme-minimal {
+  --tm-ease: cubic-bezier(.22, 1, .36, 1);
+  --tm-ease-soft: cubic-bezier(.4, 0, .2, 1);
+  --tm-fast: .35s;
+  --tm-med: .7s;
+  --tm-slow: 1.1s;
+}
+
+/* ---------- Entrance: page & hero ---------- */
+@keyframes tm-rise {
+  from { opacity: 0; transform: translateY(26px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes tm-fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes tm-scale-in {
+  from { opacity: 0; transform: scale(1.04); }
+  to   { opacity: 1; transform: scale(1); }
+}
+@keyframes tm-line {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+
+.theme-minimal .header { animation: tm-fade var(--tm-med) var(--tm-ease-soft) both; }
+.theme-minimal .ft-hero > * { animation: tm-rise var(--tm-slow) var(--tm-ease) both; }
+.theme-minimal .ft-hero > *:nth-child(1) { animation-delay: .05s; }
+.theme-minimal .ft-hero > *:nth-child(2) { animation-delay: .18s; }
+.theme-minimal .ft-hero > *:nth-child(3) { animation-delay: .31s; }
+.theme-minimal .ft-hero > *:nth-child(4) { animation-delay: .44s; }
+.theme-minimal .ft-hero img,
+.theme-minimal .ft-hero .ft-hero-media { animation: tm-scale-in 1.4s var(--tm-ease) both; }
+
+/* Eyebrow / pill hairline draws itself in */
+.theme-minimal .pill { position: relative; animation: tm-fade var(--tm-med) var(--tm-ease-soft) both; }
+.theme-minimal h1::after,
+.theme-minimal h2::after {
+  content: ""; display: block; width: 56px; height: 1px; margin-top: 18px;
+  background: currentColor; opacity: .35; transform-origin: left center;
+  animation: tm-line 1s var(--tm-ease) .35s both;
+}
+.theme-minimal .ft-hero h1::after { margin-inline: auto; transform-origin: center; }
+
+/* ---------- Scroll reveal (add .is-in via IntersectionObserver) ---------- */
+.theme-minimal .ft-reveal,
+.theme-minimal .sv-store-home section,
+.theme-minimal .ft-cats > *,
+.theme-minimal .ft-quotes > *,
+.theme-minimal .ft-banner,
+.theme-minimal .ft-news {
+  opacity: 0; transform: translateY(28px);
+  transition: opacity var(--tm-slow) var(--tm-ease),
+              transform var(--tm-slow) var(--tm-ease);
+  will-change: opacity, transform;
+}
+.theme-minimal .ft-reveal.is-in,
+.theme-minimal .sv-store-home section.is-in,
+.theme-minimal .ft-cats > .is-in,
+.theme-minimal .ft-quotes > .is-in,
+.theme-minimal .ft-banner.is-in,
+.theme-minimal .ft-news.is-in { opacity: 1; transform: translateY(0); }
+
+/* Stagger children inside revealed groups */
+.theme-minimal .grid > *,
+.theme-minimal .ft-cats > *,
+.theme-minimal .ft-quotes > * {
+  transition-delay: calc(var(--i, 0) * 90ms);
+}
+.theme-minimal .grid > *:nth-child(1) { --i: 0; }
+.theme-minimal .grid > *:nth-child(2) { --i: 1; }
+.theme-minimal .grid > *:nth-child(3) { --i: 2; }
+.theme-minimal .grid > *:nth-child(4) { --i: 3; }
+.theme-minimal .grid > *:nth-child(5) { --i: 4; }
+.theme-minimal .grid > *:nth-child(6) { --i: 5; }
+.theme-minimal .grid > *:nth-child(7) { --i: 6; }
+.theme-minimal .grid > *:nth-child(8) { --i: 7; }
+
+/* Fallback: if JS never adds .is-in, content still appears */
+@keyframes tm-safety { to { opacity: 1; transform: none; } }
+.theme-minimal .ft-reveal,
+.theme-minimal .sv-store-home section { animation: tm-safety .01s linear 2.4s forwards; }
+.theme-minimal .ft-reveal.is-in,
+.theme-minimal .sv-store-home section.is-in { animation: none; }
+
+/* ---------- Marquee: slow, seamless, pauses on hover ---------- */
+@keyframes tm-marquee {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+.theme-minimal .ft-marquee { overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
+.theme-minimal .ft-marquee-track {
+  display: flex; width: max-content; gap: 3rem;
+  animation: tm-marquee 36s linear infinite;
+}
+.theme-minimal .ft-marquee:hover .ft-marquee-track { animation-play-state: paused; }
+
+/* ---------- Parallax-lite: slow drift on banner / hero media ---------- */
+@keyframes tm-drift {
+  from { transform: translateY(-2.5%) scale(1.06); }
+  to   { transform: translateY(2.5%) scale(1.06); }
+}
+.theme-minimal .ft-banner img,
+.theme-minimal .ft-banner .ft-banner-media {
+  animation: tm-drift 14s var(--tm-ease-soft) infinite alternate;
+}
+
+/* ---------- Hover: cards, products, categories ---------- */
+.theme-minimal .product-card,
+.theme-minimal .card,
+.theme-minimal .ft-cats > * {
+  transition: transform var(--tm-med) var(--tm-ease),
+              box-shadow var(--tm-med) var(--tm-ease),
+              border-color var(--tm-fast) var(--tm-ease-soft);
+}
+.theme-minimal .product-card:hover,
+.theme-minimal .card:hover,
+.theme-minimal .ft-cats > *:hover {
+  transform: translateY(-6px);
+  box-shadow: 0 24px 48px -24px rgba(20, 20, 20, .18);
+}
+.theme-minimal .product-card img,
+.theme-minimal .card img,
+.theme-minimal .ft-cats img {
+  transition: transform 1s var(--tm-ease), opacity var(--tm-fast) var(--tm-ease-soft);
+}
+.theme-minimal .product-card:hover img,
+.theme-minimal .card:hover img,
+.theme-minimal .ft-cats > *:hover img { transform: scale(1.05); }
+.theme-minimal .product-body { transition: transform var(--tm-med) var(--tm-ease); }
+.theme-minimal .product-card:hover .product-body { transform: translateY(-2px); }
+.theme-minimal .ft-quotes > * { transition: transform var(--tm-med) var(--tm-ease), opacity var(--tm-med) var(--tm-ease-soft); }
+.theme-minimal .ft-quotes > *:hover { transform: translateY(-4px); }
+
+/* ---------- Nav links: hairline underline sweep ---------- */
+.theme-minimal .nav a { position: relative; transition: opacity var(--tm-fast) var(--tm-ease-soft); }
+.theme-minimal .nav a::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -4px; height: 1px;
+  background: currentColor; transform: scaleX(0); transform-origin: right center;
+  transition: transform var(--tm-med) var(--tm-ease);
+}
+.theme-minimal .nav a:hover::after,
+.theme-minimal .nav a:focus-visible::after { transform: scaleX(1); transform-origin: left center; }
+.theme-minimal .footer a { transition: opacity var(--tm-fast) var(--tm-ease-soft); }
+.theme-minimal .footer a:hover { opacity: .55; }
+
+/* ---------- Buttons & inputs ---------- */
+.theme-minimal .btn {
+  transition: transform var(--tm-fast) var(--tm-ease),
+              background-color var(--tm-fast) var(--tm-ease-soft),
+              color var(--tm-fast) var(--tm-ease-soft),
+              box-shadow var(--tm-med) var(--tm-ease),
+              letter-spacing var(--tm-med) var(--tm-ease);
+}
+.theme-minimal .btn:hover { transform: translateY(-2px); letter-spacing: .04em; box-shadow: 0 14px 28px -16px rgba(20, 20, 20, .35); }
+.theme-minimal .btn:active { transform: translateY(0) scale(.98); transition-duration: .12s; }
+.theme-minimal .btn:focus-visible,
+.theme-minimal .nav a:focus-visible,
+.theme-minimal input:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.theme-minimal input { transition: border-color var(--tm-fast) var(--tm-ease-soft), box-shadow var(--tm-fast) var(--tm-ease-soft); }
+.theme-minimal input:focus { box-shadow: 0 0 0 4px rgba(20, 20, 20, .06); }
+.theme-minimal .ft-news .btn:hover { transform: translateY(-2px); }
+
+/* ---------- Mobile: shorter travel, no hover lift ---------- */
+@media (max-width: 640px) {
+  .theme-minimal .ft-reveal,
+  .theme-minimal .sv-store-home section { transform: translateY(16px); }
+  .theme-minimal .ft-reveal.is-in,
+  .theme-minimal .sv-store-home section.is-in { transform: translateY(0); }
+  .theme-minimal .product-card:hover,
+  .theme-minimal .card:hover,
+  .theme-minimal .ft-cats > *:hover { transform: none; box-shadow: none; }
+  .theme-minimal .ft-marquee-track { animation-duration: 26s; }
+  .theme-minimal .btn:active { transform: scale(.97); }
+}
+
+/* ---------- Reduced motion: everything settles instantly ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .theme-minimal .header,
+  .theme-minimal .ft-hero > *,
+  .theme-minimal .ft-hero img,
+  .theme-minimal .pill,
+  .theme-minimal .ft-marquee-track,
+  .theme-minimal .ft-banner img { animation: none; }
+  .theme-minimal .ft-reveal,
+  .theme-minimal .sv-store-home section,
+  .theme-minimal .ft-cats > *,
+  .theme-minimal .ft-quotes > *,
+  .theme-minimal .ft-banner,
+  .theme-minimal .ft-news { opacity: 1; transform: none; transition: none; }
+  .theme-minimal .product-card,
+  .theme-minimal .card,
+  .theme-minimal .btn,
+  .theme-minimal .nav a::after { transition: none; }
+  .theme-minimal h1::after,
+  .theme-minimal h2::after { animation: none; transform: scaleX(1); }
+}

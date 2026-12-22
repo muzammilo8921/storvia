@@ -36,7 +36,7 @@ export default async function Home(){
  const plans=dbPlans.map((p:any,i:number)=>({name:p.name,price:Number(p.price)||0,
   items:planFeatures(p.features),hot:dbPlans.length>1&&i===1}));
  const themes=THEME_PRESETS.map(t=>({key:t.key,name:t.name,desc:t.desc,
-  img:t.theme.heroImage,accent:t.theme.accent}));
+  img:`/themes/preview-${t.key}.webp`,accent:t.theme.accent}));
  const cta=user?'/dashboard':'/signup';
  return <div className="sv-home" id="top">
   <JsonLd data={platformJsonLd(dbPlans.map((p:any)=>({name:p.name,price:p.price})))}/>

@@ -1,0 +1,194 @@
+/* Storvia — theme: minimal · aspect: banner
+   Quiet, airy promo banner. One image, one line, one action.
+   Scoped under .theme-minimal. No global resets, no bottom pill. */
+
+.theme-minimal .ft-banner {
+  --mb-ink: #141414;
+  --mb-muted: #6b6b6b;
+  --mb-line: rgba(20, 20, 20, .09);
+  --mb-surface: #fafafa;
+  --mb-ease: cubic-bezier(.22, 1, .36, 1);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
+  align-items: stretch;
+  gap: clamp(1.25rem, 4vw, 3.5rem);
+  margin: clamp(1.5rem, 5vw, 4rem) auto;
+  padding: clamp(1.75rem, 5vw, 4rem);
+  max-width: 1200px;
+  background: var(--mb-surface);
+  border: 1px solid var(--mb-line);
+  border-radius: 24px;
+  color: var(--mb-ink);
+  font-family: inherit;
+}
+
+/* Soft parallax-lite wash drifting behind the copy */
+.theme-minimal .ft-banner::before {
+  content: "";
+  position: absolute;
+  inset: -40% -10% auto auto;
+  width: 55%;
+  aspect-ratio: 1;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(20,20,20,.055), transparent 68%);
+  animation: mb-drift 14s var(--mb-ease) infinite alternate;
+  pointer-events: none;
+}
+@keyframes mb-drift {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to   { transform: translate3d(-6%, 8%, 0) scale(1.08); }
+}
+
+/* Copy column */
+.theme-minimal .ft-banner .ft-banner-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: .9rem;
+  min-width: 0;
+}
+.theme-minimal .ft-banner .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  padding: .35rem .8rem;
+  border: 1px solid var(--mb-line);
+  border-radius: 999px;
+  background: #fff;
+  font-size: .72rem;
+  font-weight: 600;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--mb-muted);
+}
+.theme-minimal .ft-banner .pill::before {
+  content: "";
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--mb-ink);
+  animation: mb-pulse 2.6s ease-in-out infinite;
+}
+@keyframes mb-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .35; transform: scale(.72); }
+}
+.theme-minimal .ft-banner h2 {
+  margin: 0;
+  font-size: clamp(1.9rem, 4.6vw, 3.4rem);
+  font-weight: 650;
+  line-height: 1.04;
+  letter-spacing: -.03em;
+  text-wrap: balance;
+}
+.theme-minimal .ft-banner .muted,
+.theme-minimal .ft-banner p {
+  margin: 0;
+  max-width: 42ch;
+  font-size: clamp(.95rem, 1.4vw, 1.05rem);
+  line-height: 1.65;
+  color: var(--mb-muted);
+}
+.theme-minimal .ft-banner .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  margin-top: .35rem;
+  padding: .85rem 1.6rem;
+  border: 1px solid var(--mb-ink);
+  border-radius: 999px;
+  background: var(--mb-ink);
+  color: #fff;
+  font-size: .92rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform .45s var(--mb-ease), background .35s ease, color .35s ease, box-shadow .45s var(--mb-ease);
+}
+.theme-minimal .ft-banner .btn:hover {
+  background: #fff;
+  color: var(--mb-ink);
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px rgba(20,20,20,.12);
+}
+.theme-minimal .ft-banner .btn:active { transform: translateY(0) scale(.98); }
+.theme-minimal .ft-banner .btn:focus-visible {
+  outline: 2px solid var(--mb-ink);
+  outline-offset: 3px;
+}
+
+/* Media column — slow zoom, gentle lift on hover */
+.theme-minimal .ft-banner .ft-banner-media {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  min-height: 260px;
+  background: #eee;
+}
+.theme-minimal .ft-banner .ft-banner-media img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transform: scale(1.06);
+  transition: transform 1.4s var(--mb-ease);
+  will-change: transform;
+}
+.theme-minimal .ft-banner:hover .ft-banner-media img { transform: scale(1.12); }
+.theme-minimal .ft-banner .ft-banner-media::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 62%, rgba(0,0,0,.16));
+  opacity: 0;
+  transition: opacity .6s ease;
+  pointer-events: none;
+}
+.theme-minimal .ft-banner:hover .ft-banner-media::after { opacity: 1; }
+
+/* Staggered scroll reveal (pair with .ft-reveal observer) */
+.theme-minimal .ft-banner.ft-reveal .ft-banner-copy > *,
+.theme-minimal .ft-banner.ft-reveal .ft-banner-media {
+  opacity: 0;
+  transform: translateY(22px);
+  transition: opacity .9s var(--mb-ease), transform .9s var(--mb-ease);
+}
+.theme-minimal .ft-banner.ft-reveal.is-visible .ft-banner-copy > *,
+.theme-minimal .ft-banner.ft-reveal.is-visible .ft-banner-media {
+  opacity: 1;
+  transform: none;
+}
+.theme-minimal .ft-banner.ft-reveal.is-visible .ft-banner-copy > :nth-child(2) { transition-delay: .08s; }
+.theme-minimal .ft-banner.ft-reveal.is-visible .ft-banner-copy > :nth-child(3) { transition-delay: .16s; }
+.theme-minimal .ft-banner.ft-reveal.is-visible .ft-banner-copy > :nth-child(4) { transition-delay: .24s; }
+.theme-minimal .ft-banner.ft-reveal.is-visible .ft-banner-media { transition-delay: .18s; }
+
+/* Mobile: stack, image first, full-width action */
+@media (max-width: 720px) {
+  .theme-minimal .ft-banner {
+    grid-template-columns: 1fr;
+    gap: 1.4rem;
+    margin-inline: 1rem;
+    padding: 1.4rem;
+    border-radius: 20px;
+  }
+  .theme-minimal .ft-banner .ft-banner-media { order: -1; min-height: 210px; aspect-ratio: 16 / 10; }
+  .theme-minimal .ft-banner h2 { font-size: clamp(1.65rem, 8vw, 2.2rem); }
+  .theme-minimal .ft-banner .btn { width: 100%; justify-content: center; padding-block: 1rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-minimal .ft-banner::before,
+  .theme-minimal .ft-banner .pill::before { animation: none; }
+  .theme-minimal .ft-banner.ft-reveal .ft-banner-copy > *,
+  .theme-minimal .ft-banner.ft-reveal .ft-banner-media {
+    opacity: 1; transform: none; transition: none;
+  }
+  .theme-minimal .ft-banner .ft-banner-media img { transition: none; transform: none; }
+}

@@ -1,0 +1,130 @@
+/* Storvia — Theme: Minimal | Aspect: Typography & Color
+   Airy editorial system: warm off-white, ink black, soft sage accent.
+   Scoped only. No resets. No bottom pill. */
+.theme-minimal{
+  --m-bg:#fbfbfa; --m-surface:#ffffff; --m-ink:#111312; --m-ink2:#3a3f3d;
+  --m-muted:#7a807c; --m-line:#e7e9e6; --m-accent:#5b7a68; --m-accent2:#dfe9e1;
+  --m-gold:#b89a6a; --m-radius:18px;
+  --m-font:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --m-display:"Fraunces",Georgia,"Times New Roman",serif;
+  background:var(--m-bg); color:var(--m-ink); font-family:var(--m-font);
+  font-size:16px; line-height:1.65; letter-spacing:.01em;
+  -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+}
+.theme-minimal .sv-storefront{background:var(--m-bg);color:var(--m-ink)}
+.theme-minimal .sv-store-home{background:linear-gradient(180deg,#fff 0%,var(--m-bg) 420px)}
+.theme-minimal section{padding:clamp(56px,8vw,104px) clamp(20px,5vw,64px)}
+.theme-minimal h1,.theme-minimal h2,.theme-minimal h3{
+  font-family:var(--m-display);font-weight:500;color:var(--m-ink);
+  letter-spacing:-.02em;line-height:1.08;margin:0 0 .45em;text-wrap:balance}
+.theme-minimal h1{font-size:clamp(2.6rem,6.5vw,5.2rem)}
+.theme-minimal h2{font-size:clamp(1.9rem,4vw,3.1rem)}
+.theme-minimal h3{font-size:clamp(1.15rem,2vw,1.45rem);line-height:1.25}
+.theme-minimal p{color:var(--m-ink2);max-width:62ch;margin:0 0 1em}
+.theme-minimal .muted{color:var(--m-muted);font-size:.94rem;line-height:1.6}
+.theme-minimal a{color:inherit;text-decoration:none;transition:color .25s ease,opacity .25s ease}
+.theme-minimal a:hover{color:var(--m-accent)}
+.theme-minimal ::selection{background:var(--m-accent2);color:var(--m-ink)}
+
+/* Eyebrow / labels */
+.theme-minimal .pill,.theme-minimal .ft-eyebrow{
+  display:inline-flex;align-items:center;gap:.5rem;padding:.38rem .8rem;
+  border:1px solid var(--m-line);border-radius:999px;background:#fff;
+  font-size:.72rem;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--m-accent)}
+.theme-minimal .pill::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--m-accent)}
+
+/* Header / nav */
+.theme-minimal .header{
+  background:rgba(255,255,255,.82);backdrop-filter:blur(16px) saturate(1.2);
+  border-bottom:1px solid var(--m-line);color:var(--m-ink)}
+.theme-minimal .header .logo,.theme-minimal .brand{
+  font-family:var(--m-display);font-size:1.35rem;font-weight:600;letter-spacing:-.02em}
+.theme-minimal .nav{gap:clamp(1rem,3vw,2.2rem)}
+.theme-minimal .nav a{
+  font-size:.86rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--m-ink2);position:relative;padding:.35rem 0}
+.theme-minimal .nav a::after{content:"";position:absolute;left:0;bottom:0;height:1px;width:100%;
+  background:var(--m-ink);transform:scaleX(0);transform-origin:right;transition:transform .35s cubic-bezier(.22,1,.36,1)}
+.theme-minimal .nav a:hover{color:var(--m-ink)}
+.theme-minimal .nav a:hover::after{transform:scaleX(1);transform-origin:left}
+
+/* Hero */
+.theme-minimal .ft-hero{text-align:left;padding-top:clamp(64px,9vw,120px)}
+.theme-minimal .ft-hero h1 em{font-style:italic;color:var(--m-accent)}
+.theme-minimal .ft-hero p{font-size:clamp(1.02rem,1.6vw,1.18rem);color:var(--m-muted)}
+.theme-minimal .ft-hero .price,.theme-minimal .price{
+  font-variant-numeric:tabular-nums;font-weight:600;letter-spacing:-.01em;color:var(--m-ink)}
+.theme-minimal .price del,.theme-minimal .compare{color:var(--m-muted);font-weight:400}
+
+/* Buttons & inputs */
+.theme-minimal .btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:.55rem;
+  padding:.9rem 1.7rem;border-radius:999px;border:1px solid var(--m-ink);
+  background:var(--m-ink);color:#fff;font:600 .9rem/1 var(--m-font);
+  letter-spacing:.04em;cursor:pointer;
+  transition:transform .25s ease,background .25s ease,color .25s ease,box-shadow .25s ease}
+.theme-minimal .btn:hover{background:var(--m-accent);border-color:var(--m-accent);
+  transform:translateY(-2px);box-shadow:0 14px 30px rgba(91,122,104,.22)}
+.theme-minimal .btn:active{transform:translateY(0)}
+.theme-minimal .btn.secondary,.theme-minimal .btn.ghost{background:transparent;color:var(--m-ink);border-color:var(--m-line)}
+.theme-minimal .btn.secondary:hover{background:#fff;border-color:var(--m-ink);box-shadow:0 10px 24px rgba(17,19,18,.08)}
+.theme-minimal input,.theme-minimal textarea,.theme-minimal select{
+  font:400 .98rem var(--m-font);color:var(--m-ink);background:#fff;
+  border:1px solid var(--m-line);border-radius:12px;padding:.9rem 1rem;outline:none;
+  transition:border-color .25s ease,box-shadow .25s ease}
+.theme-minimal input::placeholder{color:#a8aea9}
+.theme-minimal input:focus{border-color:var(--m-accent);box-shadow:0 0 0 4px var(--m-accent2)}
+
+/* Cards / products */
+.theme-minimal .grid{gap:clamp(16px,2.5vw,28px)}
+.theme-minimal .card,.theme-minimal .product-card{
+  background:var(--m-surface);border:1px solid var(--m-line);border-radius:var(--m-radius);
+  overflow:hidden;transition:transform .35s cubic-bezier(.22,1,.36,1),box-shadow .35s ease,border-color .35s ease}
+.theme-minimal .card:hover,.theme-minimal .product-card:hover{
+  transform:translateY(-5px);border-color:#d4dad5;box-shadow:0 24px 48px rgba(17,19,18,.09)}
+.theme-minimal .product-body{padding:1.1rem 1.15rem 1.25rem}
+.theme-minimal .product-body h3{font-family:var(--m-font);font-size:1rem;font-weight:600;letter-spacing:-.01em;margin-bottom:.25rem}
+.theme-minimal .product-body .muted{font-size:.86rem}
+.theme-minimal .product-card img{transition:transform .6s cubic-bezier(.22,1,.36,1)}
+.theme-minimal .product-card:hover img{transform:scale(1.045)}
+
+/* Full-theme sections */
+.theme-minimal .ft-marquee{
+  border-block:1px solid var(--m-line);background:#fff;color:var(--m-muted);
+  font-size:.78rem;font-weight:600;letter-spacing:.22em;text-transform:uppercase;padding:.9rem 0;overflow:hidden;white-space:nowrap}
+.theme-minimal .ft-marquee span{margin:0 1.6rem}
+.theme-minimal .ft-cats h3{font-family:var(--m-font);font-weight:600;font-size:.98rem}
+.theme-minimal .ft-cats .muted{font-size:.85rem}
+.theme-minimal .ft-banner{background:var(--m-ink);color:#f4f5f3;border-radius:28px}
+.theme-minimal .ft-banner h2{color:#fff}.theme-minimal .ft-banner p{color:#c9cfcb}
+.theme-minimal .ft-banner .btn{background:#fff;color:var(--m-ink);border-color:#fff}
+.theme-minimal .ft-banner .btn:hover{background:var(--m-accent2);border-color:var(--m-accent2)}
+.theme-minimal .ft-quotes blockquote{
+  font-family:var(--m-display);font-size:clamp(1.25rem,2.4vw,1.7rem);line-height:1.4;
+  font-style:italic;color:var(--m-ink);margin:0}
+.theme-minimal .ft-quotes cite{font:600 .8rem var(--m-font);letter-spacing:.12em;text-transform:uppercase;color:var(--m-muted);font-style:normal}
+.theme-minimal .ft-news{background:var(--m-accent2);border-radius:28px;text-align:center}
+.theme-minimal .ft-news h2{margin-inline:auto}.theme-minimal .ft-news p{margin-inline:auto;color:var(--m-ink2)}
+
+/* Footer */
+.theme-minimal .footer{background:#fff;border-top:1px solid var(--m-line);color:var(--m-muted);font-size:.92rem}
+.theme-minimal .footer h3,.theme-minimal .footer h4{
+  font:600 .78rem var(--m-font);letter-spacing:.16em;text-transform:uppercase;color:var(--m-ink)}
+.theme-minimal .footer a{color:var(--m-muted)}.theme-minimal .footer a:hover{color:var(--m-ink)}
+
+/* Reveal animation (typography-led, gentle) */
+.theme-minimal .ft-reveal{opacity:0;transform:translateY(22px);
+  transition:opacity .8s ease,transform .8s cubic-bezier(.22,1,.36,1)}
+.theme-minimal .ft-reveal.in,.theme-minimal .ft-reveal.visible{opacity:1;transform:none}
+.theme-minimal .ft-reveal:nth-child(2){transition-delay:.08s}
+.theme-minimal .ft-reveal:nth-child(3){transition-delay:.16s}
+.theme-minimal .ft-reveal:nth-child(4){transition-delay:.24s}
+@media (prefers-reduced-motion:reduce){
+  .theme-minimal .ft-reveal{opacity:1;transform:none;transition:none}
+  .theme-minimal .btn,.theme-minimal .card,.theme-minimal .product-card{transition:none}}
+@media (max-width:640px){
+  .theme-minimal{font-size:15px}
+  .theme-minimal section{padding:48px 18px}
+  .theme-minimal .nav a{font-size:.78rem;letter-spacing:.05em}
+  .theme-minimal .btn{width:100%;padding:1rem 1.4rem}
+  .theme-minimal .ft-banner,.theme-minimal .ft-news{border-radius:20px}}

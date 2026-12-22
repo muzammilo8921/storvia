@@ -1,0 +1,149 @@
+/* Storvia — Elegant theme · Banner
+   Ivory / champagne-gold editorial banner: hairline frame, serif type,
+   slow Ken Burns image, light-glass copy card. Scoped, no pill menu. */
+
+.theme-elegant .ft-banner{
+  --eg-ink:#211d18; --eg-gold:#b08d4f; --eg-gold-2:#d9bd85;
+  --eg-ivory:#faf7f1; --eg-line:rgba(176,141,79,.45);
+  position:relative; isolation:isolate; overflow:hidden;
+  margin:clamp(28px,6vw,72px) auto; width:min(1240px,calc(100% - 32px));
+  min-height:clamp(380px,52vw,560px);
+  display:grid; align-items:center;
+  border-radius:6px; color:var(--eg-ink); background:var(--eg-ivory);
+  box-shadow:0 30px 70px -30px rgba(33,29,24,.45);
+}
+/* Image layer — slow zoom + drift (parallax-lite), never covers copy */
+.theme-elegant .ft-banner::before{
+  content:""; position:absolute; inset:-6% -2%; z-index:-2;
+  background:
+    linear-gradient(90deg,rgba(250,247,241,.96) 0%,rgba(250,247,241,.82) 42%,rgba(250,247,241,.08) 72%),
+    url("/themes/elegant.webp") center right/cover no-repeat;
+  animation:egBannerDrift 18s ease-in-out infinite alternate;
+  will-change:transform;
+}
+@keyframes egBannerDrift{
+  from{transform:scale(1.02) translateX(0)}
+  to{transform:scale(1.1) translateX(-1.6%)}
+}
+/* Double hairline frame, inset like a gallery mount */
+.theme-elegant .ft-banner::after{
+  content:""; position:absolute; inset:14px; z-index:1; pointer-events:none;
+  border:1px solid var(--eg-line);
+  outline:1px solid rgba(176,141,79,.22); outline-offset:5px;
+  animation:egFrameIn 1.4s cubic-bezier(.22,1,.36,1) both;
+}
+@keyframes egFrameIn{from{opacity:0;inset:26px}to{opacity:1;inset:14px}}
+
+.theme-elegant .ft-banner-inner{
+  position:relative; z-index:2; max-width:560px;
+  padding:clamp(40px,6vw,72px) clamp(28px,5vw,64px);
+}
+.theme-elegant .ft-banner .pill{
+  display:inline-flex; align-items:center; gap:10px;
+  padding:7px 16px; border:1px solid var(--eg-line); border-radius:999px;
+  background:rgba(255,255,255,.55); backdrop-filter:blur(8px);
+  font-size:11px; font-weight:600; letter-spacing:.32em; text-transform:uppercase;
+  color:var(--eg-gold);
+}
+.theme-elegant .ft-banner .pill::before,
+.theme-elegant .ft-banner .pill::after{
+  content:""; width:22px; height:1px; background:var(--eg-gold-2);
+}
+.theme-elegant .ft-banner h2{
+  margin:22px 0 14px; font-family:Georgia,"Playfair Display","Times New Roman",serif;
+  font-size:clamp(34px,5.4vw,62px); font-weight:500; line-height:1.06;
+  letter-spacing:.01em; text-wrap:balance;
+}
+.theme-elegant .ft-banner h2 em{font-style:italic; color:var(--eg-gold)}
+.theme-elegant .ft-banner p,
+.theme-elegant .ft-banner .muted{
+  margin:0 0 30px; max-width:42ch; font-size:clamp(14px,1.6vw,16.5px);
+  line-height:1.75; color:#5d554a;
+}
+/* Gold rule that draws itself in */
+.theme-elegant .ft-banner-rule{
+  width:64px; height:1px; margin:0 0 26px; border:0;
+  background:linear-gradient(90deg,var(--eg-gold),transparent);
+  transform-origin:left; animation:egRule 1.2s .35s cubic-bezier(.22,1,.36,1) both;
+}
+@keyframes egRule{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+
+/* CTA — outline fills with a champagne sweep on hover */
+.theme-elegant .ft-banner .btn{
+  position:relative; overflow:hidden; isolation:isolate;
+  display:inline-flex; align-items:center; gap:12px;
+  padding:15px 34px; border:1px solid var(--eg-ink); border-radius:2px;
+  background:transparent; color:var(--eg-ink); cursor:pointer;
+  font-size:12px; font-weight:700; letter-spacing:.26em; text-transform:uppercase;
+  text-decoration:none; transition:color .45s ease,border-color .45s ease,transform .3s ease;
+}
+.theme-elegant .ft-banner .btn::before{
+  content:""; position:absolute; inset:0; z-index:-1;
+  background:linear-gradient(120deg,var(--eg-ink),#3a332a);
+  transform:scaleX(0); transform-origin:right;
+  transition:transform .5s cubic-bezier(.22,1,.36,1);
+}
+.theme-elegant .ft-banner .btn:hover{color:#f6ecd9;border-color:var(--eg-ink);transform:translateY(-2px)}
+.theme-elegant .ft-banner .btn:hover::before{transform:scaleX(1);transform-origin:left}
+.theme-elegant .ft-banner .btn:active{transform:translateY(0)}
+.theme-elegant .ft-banner .btn:focus-visible{outline:2px solid var(--eg-gold);outline-offset:3px}
+.theme-elegant .ft-banner .btn .arrow{transition:transform .35s ease}
+.theme-elegant .ft-banner .btn:hover .arrow{transform:translateX(5px)}
+
+/* Staggered entrance (pairs with .ft-reveal scroll trigger) */
+.theme-elegant .ft-banner .pill,
+.theme-elegant .ft-banner h2,
+.theme-elegant .ft-banner p,
+.theme-elegant .ft-banner .btn{
+  animation:egRise .95s cubic-bezier(.22,1,.36,1) both;
+}
+.theme-elegant .ft-banner h2{animation-delay:.12s}
+.theme-elegant .ft-banner p{animation-delay:.24s}
+.theme-elegant .ft-banner .btn{animation-delay:.38s}
+@keyframes egRise{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+.theme-elegant .ft-banner.ft-reveal{opacity:0;transform:translateY(34px);transition:opacity .9s ease,transform .9s cubic-bezier(.22,1,.36,1)}
+.theme-elegant .ft-banner.ft-reveal.is-in,
+.theme-elegant .ft-banner.ft-reveal.in-view{opacity:1;transform:none}
+
+/* Slim secondary banner (sale / announcement strip variant) */
+.theme-elegant .ft-banner--slim{
+  min-height:0; text-align:center; justify-items:center;
+  padding:clamp(30px,4vw,48px) 24px;
+  background:linear-gradient(120deg,#f4ecdc,#faf7f1 55%,#efe3cb);
+}
+.theme-elegant .ft-banner--slim::before{inset:0;background:none;animation:none}
+.theme-elegant .ft-banner--slim h2{font-size:clamp(24px,3.4vw,38px);margin:14px 0 8px}
+.theme-elegant .ft-banner--slim p{margin-inline:auto;margin-bottom:22px}
+
+/* Mobile: copy on light glass over the image, frame tightens */
+@media (max-width:720px){
+  .theme-elegant .ft-banner{
+    width:calc(100% - 20px); min-height:440px; align-items:end;
+    border-radius:4px;
+  }
+  .theme-elegant .ft-banner::before{
+    inset:-4% 0;
+    background:
+      linear-gradient(180deg,rgba(250,247,241,.05) 30%,rgba(250,247,241,.94) 68%),
+      url("/themes/elegant.webp") center top/cover no-repeat;
+  }
+  .theme-elegant .ft-banner::after{inset:9px}
+  .theme-elegant .ft-banner-inner{
+    max-width:none; margin:12px; padding:26px 22px 30px;
+    background:rgba(255,255,255,.62); backdrop-filter:blur(14px) saturate(1.2);
+    border:1px solid rgba(255,255,255,.7); border-radius:4px;
+  }
+  .theme-elegant .ft-banner h2{font-size:32px;margin:16px 0 10px}
+  .theme-elegant .ft-banner p{margin-bottom:22px}
+  .theme-elegant .ft-banner .btn{width:100%;justify-content:center;padding:16px 20px}
+}
+@media (prefers-reduced-motion:reduce){
+  .theme-elegant .ft-banner::before,
+  .theme-elegant .ft-banner::after,
+  .theme-elegant .ft-banner .pill,
+  .theme-elegant .ft-banner h2,
+  .theme-elegant .ft-banner p,
+  .theme-elegant .ft-banner .btn,
+  .theme-elegant .ft-banner-rule{animation:none}
+  .theme-elegant .ft-banner.ft-reveal{opacity:1;transform:none;transition:none}
+}

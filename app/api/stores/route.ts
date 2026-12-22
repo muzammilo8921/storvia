@@ -2,6 +2,7 @@ import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {getUser,rateLimit,logActivity} from '@/lib/auth';
 import {slugify,defaultSections,defaultSettings} from '@/lib/utils';
 import {categoryByKey,isValidCategory,onboardingSlug,themeForStore,CURRENCIES} from '@/lib/onboarding';
+import {demoProductsForTheme} from '@/lib/theme-demo-products';
 
 const S=z.object({
  name:z.string().trim().min(2).max(80),
@@ -45,7 +46,7 @@ export async function POST(req:Request){
     const col=await tx.collection.create({data:{storeId:s.id,title:cat.collection,slug:slugify(cat.collection),
       description:`${cat.label} picks from ${d.name}`,image:cat.products[0]?.image||''}});
     if(d.seedProducts){
-     for(const prod of cat.products){
+     for(const prod of demoProductsForTheme((theme as any).preset)){
       const created=await tx.product.create({data:{storeId:s.id,collectionId:col.id,slug:slugify(prod.title),
         sku:slugify(prod.title).toUpperCase(),...prod}});
       await tx.variant.create({data:{productId:created.id,title:'Default',price:prod.price,stock:prod.stock,sku:created.sku}});

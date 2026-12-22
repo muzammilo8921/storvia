@@ -1,0 +1,137 @@
+/* Storvia — Rose theme · typography & color
+   Romantic editorial: blush porcelain, deep wine ink, rose-gold accents.
+   Serif display (Playfair/Georgia fallback) + clean humanist sans body. */
+
+.theme-rose{
+  --rose-ink:#3d1420; --rose-ink-2:#6b2a3c; --rose-muted:#9a6b76;
+  --rose-bg:#fff9f7; --rose-surface:#fff3ef; --rose-card:#ffffff;
+  --rose-line:rgba(180,83,105,.16); --rose-line-strong:rgba(180,83,105,.32);
+  --rose-primary:#c2435f; --rose-primary-deep:#9e2c47; --rose-soft:#fbe4e4;
+  --rose-blush:#f6c9c9; --rose-gold:#c08a4e; --rose-gold-soft:#e8c9a3;
+  --rose-serif:"Playfair Display","Cormorant Garamond",Georgia,"Times New Roman",serif;
+  --rose-sans:"Jost","Avenir Next",Inter,-apple-system,"Segoe UI",sans-serif;
+  --rose-grad:linear-gradient(120deg,#9e2c47,#c2435f 48%,#e07a8a 82%,#c08a4e);
+  background:var(--rose-bg); color:var(--rose-ink);
+  font-family:var(--rose-sans); font-size:16px; line-height:1.65;
+  -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+}
+.theme-rose .sv-storefront,.theme-rose .sv-store-home{background:var(--rose-bg);color:var(--rose-ink)}
+.theme-rose ::selection{background:var(--rose-blush);color:var(--rose-ink)}
+
+/* Display type — fluid, tight, italic accents */
+.theme-rose h1,.theme-rose h2,.theme-rose h3{
+  font-family:var(--rose-serif);font-weight:560;color:var(--rose-ink);
+  letter-spacing:-.015em;text-wrap:balance;margin:0 0 .45em}
+.theme-rose h1{font-size:clamp(2.6rem,7vw,5.4rem);line-height:1.02;font-weight:520}
+.theme-rose h2{font-size:clamp(1.9rem,4.4vw,3.2rem);line-height:1.12}
+.theme-rose h3{font-size:clamp(1.2rem,2.2vw,1.55rem);line-height:1.25}
+.theme-rose h1 em,.theme-rose h2 em,.theme-rose .ft-hero h1 em{
+  font-style:italic;font-weight:480;background:var(--rose-grad);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.theme-rose p{margin:0 0 1em;max-width:62ch;color:var(--rose-ink-2)}
+.theme-rose .muted{color:var(--rose-muted);font-size:.94rem;line-height:1.6}
+.theme-rose a{color:var(--rose-primary-deep);text-decoration-color:var(--rose-blush);
+  text-underline-offset:3px;transition:color .25s ease,text-decoration-color .25s ease}
+.theme-rose a:hover{color:var(--rose-primary);text-decoration-color:var(--rose-primary)}
+
+/* Eyebrows, labels, prices — letterspaced small caps */
+.theme-rose .pill,.theme-rose .ft-cats span,.theme-rose section .eyebrow{
+  font-family:var(--rose-sans);font-size:.72rem;font-weight:600;
+  letter-spacing:.22em;text-transform:uppercase;color:var(--rose-primary)}
+.theme-rose .pill{background:var(--rose-soft);border:1px solid var(--rose-line);
+  border-radius:999px;padding:.42rem .9rem;display:inline-flex;align-items:center;gap:.45rem}
+.theme-rose .pill::before{content:"";width:6px;height:6px;border-radius:50%;
+  background:var(--rose-gold);box-shadow:0 0 0 3px rgba(192,138,78,.18)}
+.theme-rose .product-card .price,.theme-rose .card .price{
+  font-family:var(--rose-serif);font-size:1.18rem;font-weight:600;color:var(--rose-primary-deep)}
+.theme-rose .product-card .price s,.theme-rose .card s{color:var(--rose-muted);
+  font-family:var(--rose-sans);font-size:.88rem;font-weight:400;margin-right:.4rem}
+
+/* Header & nav */
+.theme-rose .header{background:rgba(255,249,247,.86);backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--rose-line);color:var(--rose-ink)}
+.theme-rose .header .logo,.theme-rose .header strong{font-family:var(--rose-serif);
+  font-size:1.45rem;font-weight:600;letter-spacing:.01em;color:var(--rose-ink)}
+.theme-rose .nav a{font-size:.82rem;font-weight:550;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--rose-ink-2);text-decoration:none;
+  padding:.4rem .1rem;position:relative}
+.theme-rose .nav a::after{content:"";position:absolute;left:0;right:100%;bottom:0;height:1.5px;
+  background:var(--rose-grad);transition:right .35s cubic-bezier(.22,1,.36,1)}
+.theme-rose .nav a:hover,.theme-rose .nav a.active{color:var(--rose-primary-deep)}
+.theme-rose .nav a:hover::after,.theme-rose .nav a.active::after{right:0}
+
+/* Hero, marquee, banner, quotes, newsletter */
+.theme-rose .ft-hero{background:radial-gradient(60% 90% at 85% 10%,#fde8e4 0,transparent 60%),
+  linear-gradient(180deg,#fff9f7,#fff1ec)}
+.theme-rose .ft-hero p{font-size:clamp(1rem,1.6vw,1.18rem);color:var(--rose-ink-2)}
+.theme-rose .ft-marquee{background:var(--rose-ink);color:#fbe9e2;overflow:hidden;
+  font-family:var(--rose-serif);font-style:italic;font-size:1.05rem;letter-spacing:.04em}
+.theme-rose .ft-marquee span{padding:0 1.4rem;white-space:nowrap}
+.theme-rose .ft-banner{background:linear-gradient(120deg,#9e2c47,#c2435f 60%,#d96a7c);
+  color:#fff6f1;border-radius:24px}
+.theme-rose .ft-banner h2,.theme-rose .ft-banner p{color:#fff6f1}
+.theme-rose .ft-banner .pill{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.3);color:#ffe9dd}
+.theme-rose .ft-quotes blockquote{font-family:var(--rose-serif);font-style:italic;
+  font-size:clamp(1.15rem,2.4vw,1.5rem);line-height:1.45;color:var(--rose-ink);margin:0}
+.theme-rose .ft-quotes cite{font-family:var(--rose-sans);font-style:normal;font-size:.78rem;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--rose-gold)}
+.theme-rose .ft-news{background:var(--rose-surface);border:1px solid var(--rose-line);border-radius:24px}
+.theme-rose section{color:var(--rose-ink)}
+
+/* Cards, grid, product body */
+.theme-rose .grid{gap:clamp(1rem,2.4vw,1.75rem)}
+.theme-rose .card,.theme-rose .product-card{background:var(--rose-card);
+  border:1px solid var(--rose-line);border-radius:20px;color:var(--rose-ink);
+  transition:border-color .3s ease,box-shadow .3s ease,transform .3s ease}
+.theme-rose .card:hover,.theme-rose .product-card:hover{border-color:var(--rose-line-strong);
+  box-shadow:0 22px 44px -22px rgba(158,44,71,.35);transform:translateY(-3px)}
+.theme-rose .product-body{padding:1.05rem 1.15rem 1.25rem}
+.theme-rose .product-body h3,.theme-rose .product-card h3{font-size:1.12rem;margin-bottom:.25rem}
+.theme-rose .ft-cats .card,.theme-rose .ft-cats a{font-family:var(--rose-serif);
+  font-size:1.25rem;color:var(--rose-ink);text-decoration:none}
+.theme-rose .ft-cats a:hover{color:var(--rose-primary-deep)}
+
+/* Buttons & inputs */
+.theme-rose .btn{font-family:var(--rose-sans);font-size:.84rem;font-weight:600;
+  letter-spacing:.14em;text-transform:uppercase;border-radius:999px;
+  padding:.85rem 1.7rem;border:1px solid transparent;cursor:pointer;
+  background:var(--rose-grad);color:#fff8f3;
+  box-shadow:0 14px 28px -14px rgba(158,44,71,.65);
+  transition:transform .25s ease,box-shadow .25s ease,filter .25s ease}
+.theme-rose .btn:hover{transform:translateY(-2px);filter:brightness(1.05);
+  box-shadow:0 20px 34px -16px rgba(158,44,71,.7)}
+.theme-rose .btn:active{transform:translateY(0)}
+.theme-rose .btn.ghost,.theme-rose .btn.secondary{background:transparent;color:var(--rose-primary-deep);
+  border-color:var(--rose-line-strong);box-shadow:none}
+.theme-rose .btn.ghost:hover,.theme-rose .btn.secondary:hover{background:var(--rose-soft)}
+.theme-rose input,.theme-rose .ft-news input{font-family:var(--rose-sans);font-size:.98rem;
+  color:var(--rose-ink);background:#fff;border:1px solid var(--rose-line-strong);
+  border-radius:999px;padding:.85rem 1.25rem;outline:none;
+  transition:border-color .25s ease,box-shadow .25s ease}
+.theme-rose input::placeholder{color:var(--rose-muted)}
+.theme-rose input:focus{border-color:var(--rose-primary);
+  box-shadow:0 0 0 4px rgba(194,67,95,.14)}
+
+/* Footer */
+.theme-rose .footer{background:#2e0f19;color:#e9cdd2;border-top:1px solid rgba(232,201,163,.18)}
+.theme-rose .footer h3,.theme-rose .footer strong{font-family:var(--rose-serif);color:#fff3ec}
+.theme-rose .footer a{color:#e9cdd2;text-decoration:none;font-size:.94rem}
+.theme-rose .footer a:hover{color:var(--rose-gold-soft)}
+.theme-rose .footer .muted{color:#b98a94}
+
+/* Reveal motion (pairs with .ft-reveal observer classes) */
+.theme-rose .ft-reveal{opacity:0;transform:translateY(22px);
+  transition:opacity .8s ease,transform .8s cubic-bezier(.22,1,.36,1)}
+.theme-rose .ft-reveal.in,.theme-rose .ft-reveal.visible{opacity:1;transform:none}
+
+@media (max-width:640px){
+  .theme-rose{font-size:15px}
+  .theme-rose h1{font-size:clamp(2.3rem,11vw,3.2rem)}
+  .theme-rose .nav a{font-size:.76rem;letter-spacing:.1em}
+  .theme-rose .btn{padding:.8rem 1.4rem;width:auto}
+  .theme-rose .ft-marquee{font-size:.95rem}
+}
+@media (prefers-reduced-motion:reduce){
+  .theme-rose .ft-reveal{opacity:1;transform:none;transition:none}
+  .theme-rose .btn,.theme-rose .card,.theme-rose .product-card{transition:none}
+}
