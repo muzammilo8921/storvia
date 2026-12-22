@@ -67,7 +67,7 @@
 .sv-burger{display:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);
  background:rgba(255,255,255,.8);font-size:18px;cursor:pointer}
 .sv-mobile{position:absolute;top:calc(100% + 10px);left:0;right:0;display:grid;gap:4px;padding:16px;border-radius:26px;
- background:rgba(255,255,255,.92);backdrop-filter:blur(24px);border:1px solid var(--line);box-shadow:var(--shadow)}
+ background:#ffffff;z-index:60;border:1px solid var(--line);box-shadow:var(--shadow)}
 .sv-mobile a{padding:12px 14px;border-radius:14px;font-weight:700}
 .sv-mobile a:hover{background:rgba(217,249,157,.7)}
 /* hero */
@@ -380,7 +380,7 @@
 .sv-home .sv-burger:active{transform:scale(.92)}
 .sv-home .sv-burger[aria-expanded="true"]{background:linear-gradient(135deg,#bef264,#84cc16);color:#1a2e05}
 .sv-home .sv-mobile{transform-origin:top center;animation:sv-mobile-in .45s cubic-bezier(.22,1,.36,1) both;
- background:linear-gradient(160deg,rgba(255,255,255,.96),rgba(255,251,235,.88));
+ background:linear-gradient(160deg,#ffffff,#fffdf2);opacity:1;z-index:60;
  box-shadow:0 30px 70px rgba(120,100,40,.24),inset 0 1px 0 #fff}
 @keyframes sv-mobile-in{from{opacity:0;transform:translateY(-12px) scale(.97)}to{opacity:1;transform:none}}
 .sv-home .sv-mobile a:not(.sv-btn){display:flex;align-items:center;justify-content:space-between;

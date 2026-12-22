@@ -1,7 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
-import {BackToTop} from './back-to-top';
 import {ScrollSpy} from './scroll-spy';
 
 /** Homepage-only client effects: scroll reveal, counters, tilt/glow, progress. */
@@ -57,7 +56,7 @@ export function HomeFx(){
   return ()=>{io?.disconnect();ro?.disconnect();cancelAnimationFrame(raf);cancelAnimationFrame(barRaf);window.removeEventListener('scroll',onScroll);window.removeEventListener('resize',onResize);window.removeEventListener('mousemove',onMove);document.documentElement.removeEventListener('mouseleave',reset);window.removeEventListener('blur',reset);window.removeEventListener('scroll',reset);};
  },[]);
  return <><div className="sv-progress" aria-hidden="true"/>
-  <ScrollSpy/><BackToTop/></>;
+  <ScrollSpy/></>;
 }
 
 export function HomeNav({user}:{user:boolean}){
@@ -76,9 +75,9 @@ export function HomeNav({user}:{user:boolean}){
   </div>
   {open&&<nav className="sv-mobile" aria-label="Mobile">
    {links.map(([l,h])=><a key={h} href={h} onClick={()=>setOpen(false)}>{l}</a>)}
-   <Link href="/docs">Developers</Link><Link href="/blog">Blog</Link>
-   {!user&&<Link href="/login">Login</Link>}
-   <Link className="sv-btn" href={user?'/dashboard':'/signup'}>{user?'Dashboard':'Start free'}</Link>
+   <Link href="/docs" onClick={()=>setOpen(false)}>Developers</Link><Link href="/blog" onClick={()=>setOpen(false)}>Blog</Link>
+   {!user&&<Link href="/login" onClick={()=>setOpen(false)}>Login</Link>}
+   <Link className="sv-btn" href={user?'/dashboard':'/signup'} onClick={()=>setOpen(false)}>{user?'Dashboard':'Start free'}</Link>
   </nav>}
  </div></header>;
 }

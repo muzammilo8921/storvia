@@ -5,7 +5,7 @@ export const metadata=buildMetadata({title:'API & data — Developer Docs',descr
 export default function Page(){
  return <DocsShell>
   <span className="badge">API &amp; data</span>
-  <h1 style={{fontSize:40,letterSpacing:-1}}>API, apps &amp; pixels</h1>
+  <h1 style={{fontSize:'clamp(28px,7.5vw,40px)',lineHeight:1.12,letterSpacing:-1}}>API, apps &amp; pixels</h1>
 
   <h2>Storefront endpoints (public)</h2>
   <table><thead><tr><th>Endpoint</th><th>What it does</th></tr></thead><tbody>

@@ -5,7 +5,7 @@ export const metadata=buildMetadata({title:'Themes — Developer Docs',descripti
 export default function Page(){
  return <DocsShell>
   <span className="badge">Themes</span>
-  <h1 style={{fontSize:40,letterSpacing:-1}}>Theme structure &amp; settings</h1>
+  <h1 style={{fontSize:'clamp(28px,7.5vw,40px)',lineHeight:1.12,letterSpacing:-1}}>Theme structure &amp; settings</h1>
   <p style={{lineHeight:1.7}}>Every store has one theme settings object. Six full presets ship with Storvia
   (Minimal, Bold, Elegant, Fresh, Dark Luxe, Rose) — each sets colors, font, header style, product-card style and corner radius together.
   Sellers then customize any value in <b>Dashboard → Theme</b> with a live preview.</p>

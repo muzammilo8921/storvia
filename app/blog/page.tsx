@@ -13,7 +13,7 @@ export const metadata=buildMetadata({
 export default function Page(){
  return <DocsShell>
   <span className="badge">Blog · Developer guide</span>
-  <h1 style={{fontSize:42,letterSpacing:-1.2}}>How to build a theme for Storvia (and how products sync into it)</h1>
+  <h1 style={{fontSize:'clamp(28px,7.5vw,42px)',lineHeight:1.15,letterSpacing:-1.2}}>How to build a theme for Storvia (and how products sync into it)</h1>
   <p className="muted">For developers and store owners who want their own look — without touching server code.</p>
 
   <h2>1. A Storvia theme is settings + sections</h2>

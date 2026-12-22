@@ -46,7 +46,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
    <div><ProductGallery image={product.image} title={product.title}/></div>
    <div>
     {product.collection&&<span className="pill">{product.collection.title}</span>}
-    <h1 style={{fontSize:40,letterSpacing:-1,margin:'12px 0'}}>{product.title}</h1>
+    <h1 style={{fontSize:'clamp(27px,7vw,40px)',lineHeight:1.12,overflowWrap:'anywhere',letterSpacing:-1,margin:'12px 0'}}>{product.title}</h1>
     {appsOn('reviews')&&product.reviews.length>0&&<p><a href="#reviews" style={{color:'inherit',textDecoration:'none'}}><Stars n={avg}/> <span className="muted">{avg.toFixed(1)} ({product.reviews.length} reviews)</span></a></p>}
     <div className="row"><span style={{fontSize:30,fontWeight:800,color:t.accent}}>{vRange.max>vRange.min?`${money(vRange.min,currency)} – ${money(vRange.max,currency)}`:money(vRange.min,currency)}</span>
     {product.compareAt&&product.compareAt>vRange.min&&<s className="muted" style={{fontSize:20}}>{money(product.compareAt,currency)}</s>}

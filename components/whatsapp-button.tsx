@@ -30,7 +30,7 @@ export function WhatsAppButton({config,storeName}:{config:WhatsAppConfig;storeNa
  if(config.hideOnCheckout&&/\/(checkout|cart)(\/|$)/.test(pathname))return null;
  const side=config.position==='left'?{left:18}:{right:18};
  const link=whatsappChatLink(config.number,text);
- return <div style={{position:'fixed',bottom:'calc(18px + env(safe-area-inset-bottom,0px))',zIndex:70,...side,
+ return <div style={{position:'fixed',bottom:pathname.includes('/product/')?'calc(118px + env(safe-area-inset-bottom,0px))':'calc(18px + env(safe-area-inset-bottom,0px))',zIndex:70,...side,
    display:'flex',flexDirection:'column',alignItems:config.position==='left'?'flex-start':'flex-end',gap:10,
    fontFamily:'inherit'}}>
   {open&&<div role="dialog" aria-label={`Chat with ${storeName} on WhatsApp`}
@@ -41,15 +41,15 @@ export function WhatsAppButton({config,storeName}:{config:WhatsAppConfig;storeNa
     <span style={{flex:1,minWidth:0}}><b style={{display:'block',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{storeName}</b>
      <small style={{opacity:.85}}>{config.agentName} · typically replies within a few hours</small></span>
     <button type="button" aria-label="Close WhatsApp chat" onClick={()=>setOpen(false)}
-     style={{background:'none',border:0,color:'#fff',fontSize:20,cursor:'pointer',lineHeight:1}}>×</button>
+     style={{background:'none',border:0,color:'#fff',fontSize:20,cursor:'pointer',lineHeight:1,minWidth:44,minHeight:44}}>×</button>
    </div>
    <div style={{padding:14,background:'#ece5dd'}}>
-    <div style={{background:'#fff',borderRadius:'4px 12px 12px 12px',padding:'10px 12px',fontSize:14,
+    <div style={{background:'#fff',borderRadius:'4px 12px 12px 12px',padding:'10px 12px',fontSize:16,
       boxShadow:'0 1px 2px rgba(0,0,0,.12)',whiteSpace:'pre-wrap'}}>{config.greeting}</div>
     <textarea aria-label="Your WhatsApp message" value={text} maxLength={500} rows={3}
      onChange={e=>setText(e.target.value)}
      style={{width:'100%',boxSizing:'border-box',marginTop:12,border:'1px solid #d8d8d8',borderRadius:12,
-      padding:'10px 12px',fontSize:14,fontFamily:'inherit',resize:'vertical'}}/>
+      padding:'10px 12px',fontSize:16,fontFamily:'inherit',resize:'vertical'}}/>
     <a href={link||'#'} target="_blank" rel="noreferrer"
      style={{display:'flex',justifyContent:'center',alignItems:'center',gap:8,marginTop:10,
       background:'#25d366',color:'#fff',fontWeight:700,padding:'12px 16px',borderRadius:999,textDecoration:'none'}}>
@@ -59,7 +59,7 @@ export function WhatsAppButton({config,storeName}:{config:WhatsAppConfig;storeNa
   <button type="button" onClick={()=>setOpen(o=>!o)}
    aria-label={`${config.label} — chat with ${storeName} on WhatsApp`} aria-expanded={open}
    style={{display:'flex',alignItems:'center',gap:9,background:'#25d366',color:'#fff',border:0,cursor:'pointer',
-    padding:config.showLabel?'13px 18px':'14px',borderRadius:999,fontWeight:700,fontSize:15,fontFamily:'inherit',
+    padding:config.showLabel?'13px 18px':'14px',minHeight:52,minWidth:52,borderRadius:999,fontWeight:700,fontSize:15,fontFamily:'inherit',
     boxShadow:'0 10px 30px rgba(0,0,0,.28)'}}>
    <WaIcon/>{config.showLabel&&config.label}
   </button>

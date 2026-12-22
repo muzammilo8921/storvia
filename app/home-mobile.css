@@ -1,41 +1,13 @@
-/* Storvia homepage mobile fixes (improve100 r2-055) — light white glass only.
-   Import AFTER ./home.css and ./hero-polish.css in app/page.tsx.
-   Scoped to .sv-home; no desktop rules change.
-
-   Bug fixed: at <=820px three fixed bars stack at the bottom — the glowing
-   pill nav (bottom:18px+safe-area, ~52px tall), the sticky CTA
-   (bottom:88px, no safe-area) and back-to-top (bottom:96px, right:18px).
-   Back-to-top landed directly on the sticky CTA's right end, the pill
-   overlapped the CTA on notched phones (safe-area moved only the pill),
-   and with no bottom clearance the footer/newsletter end could never be
-   scrolled clear of the fixed bars. */
-
+/* Storvia homepage mobile (optimize/01-04,17,18): bottom pill nav and
+   sticky mobile CTA are REMOVED — no reserved bottom stack. Only the
+   back-to-top remains, at the safe-area edge. Mobile menu is opaque
+   white and scrollable (app/optimize.css). */
 @media(max-width:820px){
- /* Stack with gaps, all tracking the same safe-area inset as the pill nav:
-    pill top edge ~= 70px+inset, sticky CTA sits above it, back-to-top
-    above the CTA instead of on top of it. */
- .sv-home .sv-top{right:14px;
-  bottom:calc(158px + env(safe-area-inset-bottom,0px))}
- /* r3-097: sticky CTA hidden/dismissed -> back-to-top drops to just
-    above the pill nav instead of floating over an empty slot. */
- html[data-sv-sticky-cta="off"] .sv-home .sv-top{
-  bottom:calc(92px + env(safe-area-inset-bottom,0px));
-  transition:bottom .45s cubic-bezier(.22,1,.36,1),opacity .35s ease,
-   transform .35s cubic-bezier(.22,1,.36,1),visibility 0s linear .35s}
- html[data-sv-sticky-cta="off"] .sv-home .sv-top.show{
-  transition:bottom .45s cubic-bezier(.22,1,.36,1),opacity .35s ease,
-   transform .35s cubic-bezier(.22,1,.36,1),visibility 0s}
- /* Clearance so the last footer row can scroll above the fixed stack. */
- .sv-home{padding-bottom:calc(162px + env(safe-area-inset-bottom,0px))}
- /* Anchor jumps land below the sticky glass nav, not under it. */
- .sv-home section{scroll-margin-top:88px}
+ .sv-home .sv-top{right:14px;bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+ .sv-home{padding-bottom:calc(4px + env(safe-area-inset-bottom,0px))}
+ .sv-home section{scroll-margin-top:84px}
 }
-
-/* Landscape phones: the fixed stack would eat most of a short viewport;
-   back-to-top is redundant there, the CTA + pill nav stay. */
-@media(max-width:820px) and (max-height:500px){
- .sv-home .sv-top{display:none}
-}
+@media(max-width:820px) and (max-height:500px){.sv-home .sv-top{display:none}}
 
 @media(max-width:520px){
  /* Panels used clamp() with a 44px floor on every side: at 360px the
@@ -44,7 +16,7 @@
  .sv-home .sv-why,.sv-home .sv-news{padding:36px 22px;border-radius:30px}
  .sv-home .sv-card{padding:22px}
  .sv-home .sv-quote{padding:22px}
- .sv-home section{padding:48px 0}
+ .sv-home section{padding:40px 0}
  /* Newsletter: input (inline min-width:220px) + button wrapped into an
     off-centre two-row lump. Stack full-width; !important beats the
     inline min-width on the input. */
@@ -54,7 +26,7 @@
  /* Dashboard-mock order rows: long names pushed the amount out of the
     clipped mock. Truncate the text column, keep the amount pinned. */
  .sv-home .sv-order{gap:10px;padding:12px 14px}
- .sv-home .sv-order>div{min-width:0}
+ .sv-home .sv-order>span{min-width:0}
  .sv-home .sv-order b,.sv-home .sv-order small{
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .sv-home .sv-order .amt{flex:none}

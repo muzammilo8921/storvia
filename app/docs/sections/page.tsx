@@ -5,7 +5,7 @@ export const metadata=buildMetadata({title:'Sections — Developer Docs',descrip
 export default function Page(){
  return <DocsShell>
   <span className="badge">Sections</span>
-  <h1 style={{fontSize:40,letterSpacing:-1}}>Section development</h1>
+  <h1 style={{fontSize:'clamp(28px,7.5vw,40px)',lineHeight:1.12,letterSpacing:-1}}>Section development</h1>
   <p style={{lineHeight:1.7}}>The home page is an ordered array of sections. Sellers add, remove, reorder, enable/disable and edit them in
   Dashboard → Theme. Developers ship new looks by combining built-in types or writing a custom section.</p>
 

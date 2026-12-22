@@ -3,7 +3,6 @@ import './home.css';
 import './hero-polish.css';
 import './features-polish.css';
 import './home-mobile.css';
-import './back-to-top.css';
 import './tilt-cards.css';
 import './scroll-spy.css';
 import {Icon} from '@/components/ui';
@@ -18,7 +17,6 @@ import {HowItWorks} from '@/components/how-it-works';
 import {FeaturedStores} from '@/components/featured-stores';
 import {FinalCta} from '@/components/final-cta';
 import {HomeFeatures} from '@/components/home-features';
-import {StickyMobileCta} from '@/components/sticky-mobile-cta';
 import {getUser} from '@/lib/auth';
 import {getActivePlans,planFeatures} from '@/lib/plans';
 import {THEME_PRESETS} from '@/lib/themes';
@@ -267,6 +265,5 @@ export default async function Home(){
   {/* FOOTER */}
   <HomeFooter user={!!user}/>
 
-  <StickyMobileCta user={!!user}/>
  </div>;
 }

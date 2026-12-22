@@ -6,7 +6,7 @@ export const metadata=buildMetadata({title:'Developer Docs',description:'Build t
 export default function Page(){
  return <DocsShell>
   <span className="badge">Developer Docs</span>
-  <h1 style={{fontSize:44,letterSpacing:-1.5}}>Build themes &amp; sections for Storvia</h1>
+  <h1 style={{fontSize:'clamp(30px,8vw,44px)',lineHeight:1.1,letterSpacing:-1.5}}>Build themes &amp; sections for Storvia</h1>
   <p style={{fontSize:18,lineHeight:1.7}}>A Storvia theme is not code that runs on our server. It is a <b>theme settings object</b> plus an ordered list of <b>sections</b>.
   Products, collections, prices and stock always come live from the store dashboard — your theme only decides how they look. That is how products “sync” into a theme:
   there is nothing to copy, the storefront reads the same database the dashboard writes.</p>

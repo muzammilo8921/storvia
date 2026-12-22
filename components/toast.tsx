@@ -129,7 +129,7 @@ export default function ToastProvider(){
      a live region inserted into the DOM in the same commit as its first
      toast is missed by some screen readers. Empty it is height-0 and
      pointer-events:none, so nothing shows or blocks clicks. */
-  return <div aria-live="polite" aria-atomic="false" style={{position:'fixed',left:'50%',transform:'translateX(-50%)',bottom:'calc(96px + env(safe-area-inset-bottom, 0px))',zIndex:9999,display:'flex',flexDirection:'column',alignItems:'center',gap:10,width:'min(92vw,440px)',pointerEvents:'none'}}>
+  return <div aria-live="polite" aria-atomic="false" style={{position:'fixed',left:'50%',transform:'translateX(-50%)',bottom:'calc(16px + env(safe-area-inset-bottom, 0px))',zIndex:9999,display:'flex',flexDirection:'column',alignItems:'center',gap:10,width:'min(92vw,440px)',pointerEvents:'none'}}>
     {/* Own entry keyframes with fill "backwards" only: the shared
         .sv-toast rule in animations.css uses fill "both", whose retained
         final keyframe overrides the inline leaving opacity/transform,
@@ -144,13 +144,13 @@ export default function ToastProvider(){
       onFocus={()=>pause(t.id,'focus')}
       onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))resume(t.id,'focus');}}
       onKeyDown={e=>{if(e.key==='Escape')dismiss(t.id);}}
-      style={{pointerEvents:'auto',position:'relative',overflow:'hidden',width:'100%',display:'flex',alignItems:'center',gap:11,padding:'13px 15px',borderRadius:16,color:'#1c2a1e',background:'linear-gradient(150deg,rgba(255,255,255,.88),rgba(247,252,240,.72))',border:'1px solid rgba(255,255,255,.75)',boxShadow:'0 18px 45px rgba(63,98,18,.18),inset 0 1px 0 rgba(255,255,255,.9)',backdropFilter:'blur(16px) saturate(1.4)',WebkitBackdropFilter:'blur(16px) saturate(1.4)',fontSize:14,fontWeight:600,lineHeight:1.35,opacity:t.leaving?0:1,transition:'opacity .2s ease,transform .2s ease',transform:t.leaving?'translateY(8px) scale(.98)':'none'}}>
+      style={{pointerEvents:'auto',position:'relative',overflow:'hidden',width:'100%',display:'flex',alignItems:'center',gap:11,padding:'13px 15px',borderRadius:16,color:'#1c2a1e',background:'linear-gradient(150deg,#ffffff,#f7fcec)',border:'1px solid rgba(255,255,255,.75)',boxShadow:'0 18px 45px rgba(63,98,18,.18),inset 0 1px 0 rgba(255,255,255,.9)',backdropFilter:'blur(16px) saturate(1.4)',WebkitBackdropFilter:'blur(16px) saturate(1.4)',fontSize:14,fontWeight:600,lineHeight:1.35,opacity:t.leaving?0:1,transition:'opacity .2s ease,transform .2s ease',transform:t.leaving?'translateY(8px) scale(.98)':'none'}}>
       <span aria-hidden style={{flex:'0 0 auto',width:24,height:24,borderRadius:'50%',display:'grid',placeItems:'center',fontSize:13,fontWeight:800,color:ICON_FG[t.kind],background:ICON_BG[t.kind],boxShadow:'inset 0 1px 0 rgba(255,255,255,.65),0 2px 6px rgba(28,42,30,.18)'}}>{ICON[t.kind]}</span>
       <span style={{flex:1,minWidth:0,overflowWrap:'anywhere'}}>{t.message}</span>
       {t.action&&(t.action.href
         ?<a href={t.action.href} onClick={()=>dismiss(t.id)} style={{flex:'0 0 auto',color:'#4d7c0f',fontWeight:800,textDecoration:'none'}}>{t.action.label}</a>
         :<button type="button" onClick={()=>{t.action?.onClick?.();dismiss(t.id);}} style={{flex:'0 0 auto',background:'none',border:0,color:'#4d7c0f',fontWeight:800,cursor:'pointer',font:'inherit',padding:2}}>{t.action.label}</button>)}
-      <button type="button" aria-label="Dismiss notification" onClick={()=>dismiss(t.id)} style={{flex:'0 0 auto',background:'none',border:0,color:'rgba(28,42,30,.55)',cursor:'pointer',fontSize:16,lineHeight:1,padding:4,borderRadius:8}}>✕</button>
+      <button type="button" aria-label="Dismiss notification" onClick={()=>dismiss(t.id)} style={{flex:'0 0 auto',background:'none',border:0,color:'rgba(28,42,30,.55)',cursor:'pointer',fontSize:16,lineHeight:1,padding:4,borderRadius:8,minWidth:44,minHeight:44}}>✕</button>
       {t.duration>0&&<span key={t.tick} aria-hidden className="sv-toast-bar" style={{position:'absolute',left:0,bottom:0,height:3,width:'100%',transformOrigin:'left',background:ACCENT[t.kind],animation:`sv-toast-bar ${t.duration}ms linear forwards`,animationPlayState:t.paused?'paused':'running'}}/>}
     </div>)}
   </div>;
