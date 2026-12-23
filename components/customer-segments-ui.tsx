@@ -2,7 +2,7 @@
 // Saved segments + CSV import UI (FEATURE-PARITY §06 B2/B8/B11, A15).
 // Rule builder with live preview count (evaluated client-side with the same
 // engine the server uses), templates, duplicate/delete, segment CSV export.
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomSelect from './custom-select';
 import { useConfirm } from './modal-drawer';
@@ -12,6 +12,7 @@ import {
   type SegmentDef, type SegmentRule,
 } from '@/lib/customer-segments';
 import type { CustomerRow } from '@/lib/customers-list';
+import { CsvImport } from './csv-import';
 
 export type SavedSegment = { id: string; name: string; def: SegmentDef; count: number; revenue: number; share: number };
 
@@ -38,8 +39,6 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
   const [rules, setRules] = useState<SegmentRule[]>([{ field: 'orders', op: '>=', value: '2' }]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [importReport, setImportReport] = useState('');
-  const fileRef = useRef<HTMLInputElement>(null);
 
   const def: SegmentDef = { match, rules };
   const preview = useMemo(() => {
@@ -86,19 +85,6 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
       router.refresh();
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   }
-  async function importFile(file: File) {
-    if (busy) return; setBusy(true); setErr(''); setImportReport('');
-    try {
-      if (file.size > 2_000_000) throw new Error('CSV file is too large (max 2 MB).');
-      const csv = await file.text();
-      const d = await crm(slug, { action: 'import', csv });
-      setImportReport(`Import done: ${d.created} created, ${d.updated} updated` +
-        (d.duplicates ? `, ${d.duplicates} duplicate row(s) merged` : '') +
-        (d.errors?.length ? `. Skipped: ${d.errors.join(' ')}` : '.'));
-      toast.success('Customers imported.');
-      router.refresh();
-    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
-  }
 
   const setRule = (i: number, patch: Partial<SegmentRule>) =>
     setRules(rules.map((r, n) => (n === i ? { ...r, ...patch } : r)));
@@ -125,15 +111,11 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
         {canManage && <button className="btn secondary small" onClick={() => (open ? setOpen(false) : startNew())}>
           {open ? 'Close builder' : '+ New segment'}</button>}
         {canManage && <>
-          <button className="btn secondary small" disabled={busy} onClick={() => fileRef.current?.click()}>
-            {busy ? 'Working…' : 'Import CSV'}</button>
+          <CsvImport slug={slug} kind="customers" />
           <a className="btn secondary small" href={`/api/dashboard/${slug}/crm?template=csv`}>Template</a>
-          <input ref={fileRef} type="file" accept=".csv,text/csv" hidden aria-label="Import customers CSV"
-            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importFile(f); }} />
         </>}
       </div>
       {err && <div className="error" role="alert" style={{ marginTop: 10 }}>{err}</div>}
-      {importReport && <p className="muted" role="status" style={{ marginTop: 10 }}>{importReport}</p>}
 
       {open && canManage && (
         <div className="card" style={{ marginTop: 12 }}>

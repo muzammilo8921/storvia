@@ -1,0 +1,88 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+
+export type AppliedLoyalty = { points: number; discount: number; balance: number; tier: string };
+
+/** Checkout loyalty redemption: look up balance by the checkout email,
+ *  quote against the merchandise subtotal, apply as a tender. The server
+ *  re-quotes and spends atomically in the checkout transaction. */
+export function LoyaltyApply({ slug, currency, email, subtotal, onApplied }: {
+  slug: string; currency: string; email: string; subtotal: number;
+  onApplied: (a: AppliedLoyalty | null) => void;
+}) {
+  const [info, setInfo] = useState<any>(null);
+  const [points, setPoints] = useState('');
+  const [applied, setApplied] = useState<AppliedLoyalty | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  // Balance follows the checkout email; changing email drops any quote.
+  useEffect(() => {
+    setApplied(null); onApplied(null); setInfo(null); setErr('');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return;
+    let live = true;
+    const t = setTimeout(() => {
+      fetch(`/api/s/${slug}/loyalty?email=${encodeURIComponent(email.trim())}`)
+        .then(r => r.ok ? r.json() : null)
+        .then(d => { if (live && d?.ok) setInfo(d); })
+        .catch(() => {});
+    }, 500);
+    return () => { live = false; clearTimeout(t); };
+  }, [slug, email]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A changed subtotal (discount applied/removed, cart edit) invalidates
+  // the quote — drop it rather than show a total checkout won't match.
+  const subtotalRef = useRef(subtotal);
+  useEffect(() => {
+    if (subtotalRef.current !== subtotal) {
+      subtotalRef.current = subtotal;
+      if (applied) { setApplied(null); onApplied(null); setErr('Order total changed — apply your points again.'); }
+    }
+  }, [subtotal]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!info || !(info.points > 0)) return null;
+  const cfg = info.config || {};
+  async function apply() {
+    const want = Math.floor(Number(points) || 0);
+    if (want <= 0) { setErr('Enter how many points to use.'); return; }
+    setBusy(true); setErr('');
+    try {
+      const r = await fetch(`/api/s/${slug}/loyalty`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), points: want, subtotal }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setErr(d.error || 'Could not apply points.'); return; }
+      const a = { points: d.points, discount: d.discount, balance: d.balance, tier: info.tier };
+      setApplied(a); onApplied(a);
+    } catch { setErr('Network error — try again.'); } finally { setBusy(false); }
+  }
+  return (
+    <div style={{ marginTop: 18 }}>
+      <label htmlFor="co-loyalty">Loyalty points</label>
+      <p className="muted" style={{ margin: '4px 0 8px' }}>
+        You have <b>{info.points}</b> points ({info.tier}) worth {currency} {Number(info.value || 0).toLocaleString()}.
+        {info.progress?.nextTier ? ` ${info.progress.pointsToNext} more to ${info.progress.nextTier}.` : ''}
+        {cfg.minRedeem ? ` Redeem at least ${cfg.minRedeem}, up to ${cfg.maxRedeemPercent}% of your items total.` : ''}
+      </p>
+      {applied ? (
+        <div className="success" role="status">
+          Using {applied.points} points — {currency} {applied.discount.toLocaleString()} off.{' '}
+          <button type="button" className="btn secondary small"
+            onClick={() => { setApplied(null); onApplied(null); }}>Remove</button>
+        </div>
+      ) : (
+        <div className="row" style={{ gap: 8 }}>
+          <input id="co-loyalty" className="input" type="number" min={0} max={info.points}
+            inputMode="numeric" placeholder="Points to use" value={points}
+            onChange={e => setPoints(e.target.value)} style={{ flex: 1 }} />
+          <button type="button" className="btn secondary" disabled={busy}
+            onClick={() => setPoints(String(info.points))}>Use all</button>
+          <button type="button" className="btn" disabled={busy} onClick={apply}>
+            {busy ? 'Checking…' : 'Apply'}</button>
+        </div>
+      )}
+      {err && <div className="error" role="alert" style={{ marginTop: 8 }}>{err}</div>}
+    </div>
+  );
+}

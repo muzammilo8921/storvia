@@ -7,11 +7,11 @@ import styles from './apps-marketplace.module.css';
 import Link from 'next/link';
 // Where each installed app is managed/seen — install must not be a dead end.
 const MANAGE:Record<string,(slug:string)=>{href:string;label:string}>={
- reviews:s=>({href:`/dashboard/${s}/products`,label:'Manage reviews'}),
+ reviews:s=>({href:`/dashboard/${s}/content`,label:'Moderate reviews'}),
  wishlist:s=>({href:`/s/${s}/wishlist`,label:'View wishlist'}),
- loyalty:s=>({href:`/dashboard/${s}/customers`,label:'View customers'}),
+ loyalty:s=>({href:`/dashboard/${s}/customers`,label:'Points & rules'}),
  recently:s=>({href:`/s/${s}/shop`,label:'View storefront'}),
- backinstock:s=>({href:`/dashboard/${s}/inventory`,label:'View inventory'}),
+ backinstock:s=>({href:`/dashboard/${s}/inventory`,label:'Waiting customers'}),
  quickbuy:s=>({href:`/s/${s}/shop`,label:'View storefront'}),
 };
 const PANEL_APPS=['freeshipping','countdown','whatsapp','abandoned'];

@@ -5,6 +5,7 @@ import {AddToCart} from '@/components/storefront';import {ReviewsSection} from '
 import {WishlistButton,BackInStockForm} from '@/components/storefront-apps';import {StickyBuyBar} from '@/components/sticky-buy-bar';import {RecentlyViewed,TrackRecent} from '@/components/recently-viewed';import {ViewContentEvent} from '@/components/pixels';import {Stars} from '@/components/ui';import {ProductCard} from '@/components/product-card';import {ProductGlassPanel} from '@/components/product-glass-panel';import {ProductShare} from '@/components/product-share';import {ProductGallery} from '@/components/product-gallery';import {variantPriceRange,totalVariantStock,hasRealVariants} from '@/lib/variants';
 import {sanitizeHtml} from '@/lib/sanitize';import {isProductLive,listedProductWhere,liveProductWhere,parseTags,parseIdList} from '@/lib/products';
 import {optionsForProduct,isPurchasable} from '@/lib/product-options';
+import {loyaltyConfig,pointsForAmount} from '@/lib/loyalty';
 import {JsonLd} from '@/components/json-ld';import {Breadcrumbs} from '@/components/breadcrumbs';import {buildMetadata,productJsonLd,breadcrumbJsonLd,metaDescription} from '@/lib/seo';
 export const dynamic='force-dynamic';
 /** Param is slug (canonical), id (legacy links) or an old slug (redirect). */
@@ -54,9 +55,11 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
  const sameCollection=product.collectionId?await prisma.product.findMany({where:{storeId:store.id,...listedProductWhere(),collectionId:product.collectionId,id:{notIn:[product.id,...pickIds]}},take:4,orderBy:{createdAt:'desc'},include:{reviews:{where:{status:'approved'},select:{rating:true}}}}):[];
  const related=sameCollection.length>=4?sameCollection:[...sameCollection,...await prisma.product.findMany({where:{storeId:store.id,...listedProductWhere(),id:{notIn:[product.id,...pickIds,...sameCollection.map(p=>p.id)]}},take:4-sameCollection.length,orderBy:{createdAt:'desc'},include:{reviews:{where:{status:'approved'},select:{rating:true}}}})];
  const appsOn=(k:string)=>hasApp(store as any,k);
- const verified=appsOn('reviews')?await verifiedBuyerEmails(store.id,product.id):new Set<string>();
+ const reviewsOn=appsOn('reviews')&&(product as any).reviewsEnabled!==false;
+ const anySoldOutVariant=product.variants.some((v:any)=>!isPurchasable(v));
+ const verified=reviewsOn?await verifiedBuyerEmails(store.id,product.id):new Set<string>();
  const initialReviews=product.reviews.slice(0,10).map((r:any)=>({...publicReview(r,verified),createdAt:r.createdAt.toISOString()}));
- const jsonLd=[productJsonLd({store:store as any,product:product as any,currency,priceMin:vRange.min,priceMax:vRange.max,offerCount:realVariants?product.variants.length:1,stock:vStock,reviewsEnabled:appsOn('reviews')}),
+ const jsonLd=[productJsonLd({store:store as any,product:product as any,currency,priceMin:vRange.min,priceMax:vRange.max,offerCount:realVariants?product.variants.length:1,stock:vStock,reviewsEnabled:reviewsOn}),
   breadcrumbJsonLd([{name:store.name,path:`/s/${storeSlug}`},{name:'Shop',path:`/s/${storeSlug}/shop`},...(product.collection?[{name:product.collection.title,path:`/s/${storeSlug}/collections/${product.collection.slug}`}]:[]),{name:product.title,path:`/s/${storeSlug}/product/${product.slug||product.id}`}])];
  return <div>
   <JsonLd data={jsonLd}/>
@@ -72,7 +75,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
    <div>
     {product.collection&&<Link className="pill" href={`/s/${storeSlug}/collections/${encodeURIComponent(product.collection.slug)}`}>{product.collection.title}</Link>}
     <h1 style={{fontSize:'clamp(27px,7vw,40px)',lineHeight:1.12,overflowWrap:'anywhere',letterSpacing:-1,margin:'12px 0'}}>{product.title}</h1>
-    {appsOn('reviews')&&product.reviews.length>0&&<p><a href="#reviews" style={{color:'inherit',textDecoration:'none'}}><Stars n={avg}/> <span className="muted">{avg.toFixed(1)} ({product.reviews.length} reviews)</span></a></p>}
+    {reviewsOn&&product.reviews.length>0&&<p><a href="#reviews" style={{color:'inherit',textDecoration:'none'}}><Stars n={avg}/> <span className="muted">{avg.toFixed(1)} ({product.reviews.length} reviews)</span></a></p>}
     <div className="row"><span style={{fontSize:30,fontWeight:800,color:t.accent}}>{vRange.max>vRange.min?`${money(vRange.min,currency)} – ${money(vRange.max,currency)}`:money(vRange.min,currency)}</span>
     {product.compareAt&&product.compareAt>vRange.min&&<s className="muted" style={{fontSize:20}}>{money(product.compareAt,currency)}</s>}
     {realVariants&&<span className="pill">{product.variants.length} variants</span>}</div>
@@ -94,13 +97,13 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
     <div className="row" style={{marginTop:14}}>
      {appsOn('wishlist')&&<WishlistButton slug={storeSlug} product={JSON.parse(JSON.stringify(product))}/>}
      <ProductShare title={product.title} storeName={store.name}/>
-     {appsOn('loyalty')&&<span className="pill">Earn {Math.max(1,Math.floor(product.price/100))} loyalty points</span>}
+     {appsOn('loyalty')&&pointsForAmount(vRange.min,loyaltyConfig(store as any))>0&&<span className="pill">Earn {pointsForAmount(vRange.min,loyaltyConfig(store as any))} loyalty points</span>}
     </div>
-    {appsOn('backinstock')&&!anyBuyable&&<BackInStockForm slug={storeSlug} productId={product.id}/>}
+    {appsOn('backinstock')&&(!anyBuyable||anySoldOutVariant)&&<BackInStockForm slug={storeSlug} productId={product.id} variants={JSON.parse(JSON.stringify(product.variants))}/>}
     {appsOn('quickbuy')&&<StickyBuyBar slug={storeSlug} currency={currency} accent={t.accent} product={JSON.parse(JSON.stringify(product))}/>}
    </div>
   </div>
-  {appsOn('reviews')&&<ReviewsSection slug={storeSlug} productId={product.id} initial={initialReviews} summary={reviewSummary(product.reviews)} accent={t.accent}/>}
+  {reviewsOn&&<ReviewsSection slug={storeSlug} productId={product.id} initial={initialReviews} summary={reviewSummary(product.reviews)} accent={t.accent} reviewPoints={appsOn('loyalty')?loyaltyConfig(store as any).reviewPoints:0}/>}
   {appsOn('recently')&&<RecentlyViewed slug={storeSlug} currentId={product.id} currency={currency} accent={t.accent} wishlist={appsOn('wishlist')}/>}
   {upsells.length>0&&<section style={{marginTop:50}}><h2>Upgrade your pick</h2>
    <div className="grid grid4">{upsells.map(p=><ProductCard key={p.id} slug={storeSlug} product={p} currency={currency} accent={t.accent} wishlist={appsOn('wishlist')}/>)}</div></section>}

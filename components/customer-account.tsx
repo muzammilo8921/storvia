@@ -1,14 +1,19 @@
 'use client';
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
+import {getCart,setCart} from './storefront';
+import {mergeWishlistWithAccount,setWishlist,getWishlist,wishSyncedKey} from './wishlist';
+import {CustomerReturn} from './customer-return';
 import Link from 'next/link';
 import styles from './customer-account.module.css';
 /** Storefront customer account (complete100/087): email-OTP sign-in/register,
  * order history with items/status, loyalty points, editable profile/address. */
-type Item={id:string;title:string;variant:string;price:number;quantity:number};
+type Item={id:string;productId?:string|null;title:string;variant:string;price:number;quantity:number};
+type Wish={productId:string;title:string;price:number;savedPrice:number;image:string;stock:number};
+type Download={orderItemId:string;orderNumber:string;title:string;fileName:string;downloadsUsed:number;downloadLimit:number;remaining:number|null;expiresAt:string|null;expired:boolean;canDownload:boolean};
 type Order={id:string;number:string;status:string;paymentMethod:string;total:number;discount:number;shipping:number;tax?:number;discountCode?:string|null;createdAt:string;items:Item[]};
 type Customer={name:string;email:string;phone:string;address:string;city:string;points:number};
 type Address={id:string;label:string;name:string;phone:string;line:string;city:string;country:string;isDefault:boolean};
-const STATUS:Record<string,string>={pending:'Pending',confirmed:'Confirmed',processing:'Processing',shipped:'Shipped',delivered:'Delivered',cancelled:'Cancelled',refunded:'Refunded'};
+const STATUS:Record<string,string>={pending:'Pending',confirmed:'Confirmed',processing:'Processing',shipped:'Shipped',delivered:'Delivered',cancelled:'Cancelled',refunded:'Refunded',partially_refunded:'Partially refunded',returned:'Returned'};
 
 export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName:string;currency:string}){
  const api=`/api/s/${slug}/account`;
@@ -23,17 +28,35 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
  const [cooldown,setCooldown]=useState(0);
  const [orderQuery,setOrderQuery]=useState('');const [orderStatus,setOrderStatus]=useState('all');
  const [addresses,setAddresses]=useState<Address[]>([]);
+ const [wishlist,setWishlistState]=useState<Wish[]>([]);
+ const [downloads,setDownloads]=useState<Download[]>([]);
+ const [returns,setReturns]=useState<any[]>([]);
+ const [ordersPage,setOrdersPage]=useState({page:1,total:0,hasMore:false});
+ const [statusCounts,setStatusCounts]=useState<Record<string,number>>({});
+ const [deleteText,setDeleteText]=useState('');const [reordering,setReordering]=useState('');
+ const mergedFor=useRef('');const searchReady=useRef(false);
  const [addrForm,setAddrForm]=useState<any>(null);
- const statusCounts=useMemo(()=>{const m:Record<string,number>={};for(const o of orders)m[o.status]=(m[o.status]||0)+1;return m;},[orders]);
- const visibleOrders=useMemo(()=>{const q=orderQuery.trim().toLowerCase();
-  return orders.filter(o=>(orderStatus==='all'||o.status===orderStatus)&&
-   (!q||o.number.toLowerCase().includes(q)||o.items.some(i=>i.title.toLowerCase().includes(q))));},
-  [orders,orderQuery,orderStatus]);
+ const visibleOrders=orders;
  const money=(n:number)=>`${currency} ${Number(n||0).toLocaleString()}`;
  const apply=(d:any)=>{setCustomer(d.customer);setAddresses(d.addresses||[]);setOrders(d.orders||[]);setStats(d.stats||{orders:0,spent:0,points:d.customer?.points||0});
-  if(d.customer)setForm({name:d.customer.name||'',phone:d.customer.phone||'',address:d.customer.address||'',city:d.customer.city||''});};
+  setWishlistState(d.wishlist||[]);setDownloads(d.downloads||[]);setReturns(d.returns||[]);
+  if(d.ordersPage)setOrdersPage(d.ordersPage);if(d.statusCounts)setStatusCounts(d.statusCounts);
+  if(d.customer)setForm({name:d.customer.name||'',phone:d.customer.phone||'',address:d.customer.address||'',city:d.customer.city||''});
+  // Merge guest wishlist into the account once per sign-in (C13).
+  if(d.customer&&mergedFor.current!==d.customer.email){mergedFor.current=d.customer.email;
+   mergeWishlistWithAccount(slug).then(list=>{if(list)setWishlistState(list)});}};
  useEffect(()=>{if(cooldown<=0)return;const t=setTimeout(()=>setCooldown(c=>c-1),1000);return ()=>clearTimeout(t);},[cooldown]);
- useEffect(()=>{fetch(api).then(async r=>{if(r.ok)apply(await r.json());}).catch(()=>{}).finally(()=>setLoading(false));},[api]);
+ useEffect(()=>{fetch(api).then(async r=>{if(r.ok)apply(await r.json());}).catch(()=>{}).finally(()=>setLoading(false));},[api]); // eslint-disable-line
+ async function fetchOrders(page:number,append=false){
+  const qs=new URLSearchParams({page:String(page),q:orderQuery.trim(),status:orderStatus});
+  const r=await fetch(`${api}?${qs}`);if(!r.ok)return;const d=await r.json();
+  setOrders(prev=>append?[...prev,...(d.orders||[])]:d.orders||[]);
+  if(d.ordersPage)setOrdersPage(d.ordersPage);if(d.statusCounts)setStatusCounts(d.statusCounts);}
+ // Server-side search/filter so orders beyond the first page are findable.
+ useEffect(()=>{if(!customer)return;
+  if(!searchReady.current){searchReady.current=true;return;}
+  const t=setTimeout(()=>fetchOrders(1),350);return ()=>clearTimeout(t);
+ },[orderQuery,orderStatus]); // eslint-disable-line
  async function post(body:any){
   setBusy(true);setMsg('');
   try{const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -51,7 +74,33 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
  async function verify(e:React.FormEvent){e.preventDefault();
   const d=await post({action:'verify',email,code,name:name||undefined});if(d)apply(d);}
  async function addressAction(body:any){const d=await post(body);if(d){apply(d);setAddrForm(null);setMsg('Address saved.');}}
- async function logout(){await post({action:'logout'});setCustomer(null);setOrders([]);setStep('email');setCode('');}
+ async function logout(){await post({action:'logout'});localStorage.removeItem(wishSyncedKey(slug));
+  mergedFor.current='';searchReady.current=false;setCustomer(null);setOrders([]);setWishlistState([]);setDownloads([]);setReturns([]);setStep('email');setCode('');}
+ async function reorder(o:Order){setReordering(o.id);setMsg('');
+  const d=await post({action:'reorder',orderId:o.id});setReordering('');
+  if(!d)return;
+  if(!d.lines?.length){setMsg(`Nothing from order #${o.number} can be reordered${d.skipped?.length?`: ${d.skipped.map((x:any)=>`${x.title} (${x.reason})`).join(', ')}`:''}.`);return;}
+  const cart=getCart(slug);
+  for(const l of d.lines){const f=cart.find(c=>c.productId===l.productId&&(c.variantId||'')===(l.variantId||''));
+   if(f)f.quantity=Math.min(99,f.quantity+l.quantity);else cart.push(l);}
+  setCart(slug,cart);
+  setMsg(`${d.lines.reduce((a:number,l:any)=>a+l.quantity,0)} item(s) from #${o.number} added to cart${d.skipped?.length?`. Skipped: ${d.skipped.map((x:any)=>`${x.title} (${x.reason})`).join(', ')}`:''}.`);}
+ function wishMove(w:Wish){const cart=getCart(slug);
+  const f=cart.find(c=>c.productId===w.productId&&!c.variantId);
+  if(f)f.quantity=Math.min(99,f.quantity+1);
+  else cart.push({productId:w.productId,title:w.title,variant:'',price:w.price,image:w.image,quantity:1});
+  setCart(slug,cart);
+  setWishlist(slug,getWishlist(slug).filter(i=>i.id!==w.productId));
+  setWishlistState(prev=>prev.filter(i=>i.productId!==w.productId));
+  setMsg(`${w.title} moved to cart.`);}
+ function wishRemove(w:Wish){setWishlist(slug,getWishlist(slug).filter(i=>i.id!==w.productId));
+  setWishlistState(prev=>prev.filter(i=>i.productId!==w.productId));}
+ async function deleteAccount(e:React.FormEvent){e.preventDefault();
+  if(deleteText!=='DELETE'||!customer)return;
+  const d=await post({action:'delete-account',confirm:'DELETE',email:customer.email});
+  if(d?.deleted){localStorage.removeItem(wishSyncedKey(slug));mergedFor.current='';
+   setCustomer(null);setOrders([]);setStep('email');
+   setMsg('Your account and personal details have been deleted. Past orders were anonymised.');}}
  async function saveProfile(e:React.FormEvent){e.preventDefault();setBusy(true);setMsg('');
   try{const r=await fetch(api,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});
    const d=await r.json().catch(()=>({}));
@@ -96,21 +145,22 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
    {[['Orders',String(stats.orders)],['Total spent',money(stats.spent)],['Loyalty points',String(stats.points)]].map(([k,v],i)=>
     <div key={k} className={`${styles.card} ${styles.stat}`} style={{'--i':i+1} as React.CSSProperties}><div className="muted">{k}</div><div className={styles.statValue}>{v}</div></div>)}
   </div>
+  {msg&&<p role="status" aria-live="polite" style={{margin:0}}>{msg} <Link href={`/s/${slug}/cart`}>View cart</Link></p>}
   <section className={styles.card} style={{'--i':4} as React.CSSProperties}>
    <h2 style={{marginTop:0}}>Order history</h2>
    {!orders.length&&<p className="muted">No orders yet. <Link href={`/s/${slug}/shop`}>Browse the shop</Link> — orders you place with {customer.email} will appear here.</p>}
-   {orders.length>1&&<div className={styles.orderTools}>
+   {stats.orders>1&&<div className={styles.orderTools}>
     <input className={`input ${styles.orderSearch}`} type="search" placeholder="Search order # or product…" aria-label="Search your orders"
      value={orderQuery} onChange={e=>setOrderQuery(e.target.value)}/>
     <div className={styles.chips} role="group" aria-label="Filter orders by status">
      {['all',...Object.keys(STATUS).filter(s=>statusCounts[s])].map(s=>
       <button key={s} type="button" aria-pressed={orderStatus===s}
        className={`${styles.chip}${orderStatus===s?` ${styles.chipOn}`:''}`} onClick={()=>setOrderStatus(s)}>
-       {s==='all'?'All':STATUS[s]} <span className={styles.chipCount}>{s==='all'?orders.length:statusCounts[s]}</span>
+       {s==='all'?'All':STATUS[s]} <span className={styles.chipCount}>{s==='all'?stats.orders:statusCounts[s]}</span>
       </button>)}
     </div>
    </div>}
-   {orders.length>0&&!visibleOrders.length&&<p className="muted" role="status">No orders match{orderQuery.trim()?` “${orderQuery.trim()}”`:''}{orderStatus!=='all'?` with status ${STATUS[orderStatus]||orderStatus}`:''}. <button type="button" className={styles.clearBtn} onClick={()=>{setOrderQuery('');setOrderStatus('all');}}>Clear filters</button></p>}
+   {stats.orders>0&&!visibleOrders.length&&!loading&&<p className="muted" role="status">No orders match{orderQuery.trim()?` “${orderQuery.trim()}”`:''}{orderStatus!=='all'?` with status ${STATUS[orderStatus]||orderStatus}`:''}. <button type="button" className={styles.clearBtn} onClick={()=>{setOrderQuery('');setOrderStatus('all');}}>Clear filters</button></p>}
    <div style={{display:'grid',gap:14}}>
     {visibleOrders.map((o,i)=><article key={o.id} className={styles.order} style={{'--i':i} as React.CSSProperties}>
      <div className="row between" style={{flexWrap:'wrap',gap:8}}>
@@ -125,9 +175,60 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
       Payment: {o.paymentMethod.toUpperCase()}{o.shipping?` · Shipping ${money(o.shipping)}`:''}{o.tax?` · Tax ${money(o.tax)}`:''}{o.discount?` · Discount${o.discountCode?` (${o.discountCode})`:''} −${money(o.discount)}`:''}
       {' · '}<Link href={`/s/${slug}/track?order=${encodeURIComponent(o.number)}`} aria-label={`Track order ${o.number}`}>Track</Link>
      </p>
+     <div className="row" style={{gap:8,marginTop:10,flexWrap:'wrap'}}>
+      <button type="button" className="btn small" disabled={reordering===o.id} onClick={()=>reorder(o)}>
+       {reordering===o.id?'Adding…':'Buy again'}</button>
+      <Link className={`btn small ${styles.ghost}`} href={`/s/${slug}/cart`}>View cart</Link>
+     </div>
+     <CustomerReturn slug={slug} number={o.number} email={customer.email} status={o.status}
+      items={o.items} initialCases={returns.filter((c:any)=>c.orderId===o.id)}/>
     </article>)}
+   {ordersPage.hasMore&&<button type="button" className={`btn ${styles.ghost}`} disabled={busy}
+     onClick={()=>fetchOrders(ordersPage.page+1,true)}>
+     Load more orders ({orders.length} of {ordersPage.total})</button>}
    </div>
   </section>
+  <section className={styles.card} style={{'--i':5} as React.CSSProperties}>
+   <h2 style={{marginTop:0}}>Wishlist</h2>
+   {!wishlist.length&&<p className="muted">Nothing saved yet. Tap the heart on any product — saved items stay on your account across devices. <Link href={`/s/${slug}/wishlist`}>Open wishlist</Link></p>}
+   <div style={{display:'grid',gap:10}}>
+    {wishlist.map(w=><div key={w.productId} className="row between" style={{gap:10,flexWrap:'wrap'}}>
+     <span><b>{w.title}</b>{w.stock<=0&&<span className="pill" style={{marginLeft:8}}>Sold out</span>}<br/>
+      <span className="muted">{money(w.price)}{w.savedPrice>w.price?` · price dropped from ${money(w.savedPrice)}`:''}</span></span>
+     <span className="row" style={{gap:6}}>
+      <Link className={`btn small ${styles.ghost}`} href={`/s/${slug}/product/${w.productId}`}>View</Link>
+      <button className="btn small" disabled={w.stock<=0} onClick={()=>wishMove(w)}>Move to cart</button>
+      <button className={`btn small ${styles.ghost}`} onClick={()=>wishRemove(w)}>Remove</button>
+     </span></div>)}
+   </div>
+  </section>
+  <section className={styles.card} style={{'--i':5} as React.CSSProperties}>
+   <h2 style={{marginTop:0}}>Downloads</h2>
+   {!downloads.length&&<p className="muted">No digital downloads yet. Files from digital products you buy will appear here.</p>}
+   <div style={{display:'grid',gap:10}}>
+    {downloads.map(d=><div key={d.orderItemId} className="row between" style={{gap:10,flexWrap:'wrap'}}>
+     <span><b>{d.fileName}</b><br/><span className="muted">{d.title} · order #{d.orderNumber}
+      {d.remaining!==null?` · ${d.remaining} of ${d.downloadLimit} downloads left`:' · unlimited downloads'}
+      {d.expiresAt?` · ${d.expired?'expired':'expires'} ${new Date(d.expiresAt).toLocaleDateString()}`:''}</span></span>
+     {d.canDownload
+      ?<a className="btn small" href={`/api/s/${slug}/account/download?item=${encodeURIComponent(d.orderItemId)}`}>Download</a>
+      :<span className="pill">{d.expired?'Expired':'Limit reached'}</span>}
+    </div>)}
+   </div>
+  </section>
+  {returns.length>0&&<section className={styles.card} style={{'--i':5} as React.CSSProperties}>
+   <h2 style={{marginTop:0}}>Returns &amp; refunds</h2>
+   <div style={{display:'grid',gap:8}}>
+    {returns.map((c:any)=><p key={c.number} style={{margin:0}}>
+     <b>{c.number}</b> · order #{c.orderNumber} · {String(c.kind).replace('_',' ')} · <b>{String(c.status).replace('_',' ')}</b>
+     {c.instructions?<><br/><span className="muted">{c.instructions}</span></>:null}
+     {c.declineReason?<><br/><span className="muted">{c.declineReason}</span></>:null}
+     {(c.refunds||[]).map((r:any,i:number)=><span key={i}><br/><span className="muted">
+      Refund {r.currency} {(r.amountMinor/100).toLocaleString()} · {String(r.method).replace('_',' ')} · {r.status}
+      {r.storeCreditCode?` · code ${r.storeCreditCode}`:''}</span></span>)}
+    </p>)}
+   </div>
+  </section>}
   <section className={styles.card} style={{'--i':5} as React.CSSProperties}>
    <h2 style={{marginTop:0}}>Address book</h2>
    {!addresses.length&&<p className="muted">No saved addresses yet. Add one and checkout will prefill it.</p>}
@@ -169,6 +270,21 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
     <div><button className="btn" disabled={busy||!dirty}>{busy?'Saving…':'Save profile'}</button>{dirty&&<span className={styles.dirty}><span className={styles.dot}/>Unsaved changes</span>}</div>
    </form>
    {msg&&<p role="status" aria-live="polite">{msg}</p>}
+  </section>
+  <section className={styles.card} style={{'--i':7} as React.CSSProperties}>
+   <h2 style={{marginTop:0}}>Your data</h2>
+   <p className="muted">Download everything this store holds about you, or delete your account.
+    Deleting erases your personal details and anonymises past orders (totals stay for the store's records). This cannot be undone.</p>
+   <div className="row" style={{gap:8,flexWrap:'wrap',marginBottom:14}}>
+    <a className={`btn ${styles.ghost}`} href={`/api/s/${slug}/account?export=1`}>Download my data</a>
+   </div>
+   <form onSubmit={deleteAccount} style={{display:'grid',gap:10,maxWidth:420}}>
+    <label>Type DELETE to delete your account
+     <input className="input" value={deleteText} onChange={e=>setDeleteText(e.target.value)}
+      placeholder="DELETE" autoComplete="off" aria-label="Type DELETE to confirm account deletion"/></label>
+    <div><button className="btn danger" disabled={busy||deleteText!=='DELETE'}>
+     {busy?'Deleting…':'Delete my account'}</button></div>
+   </form>
   </section>
  </div>;
 }

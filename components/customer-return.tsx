@@ -5,12 +5,14 @@ import { useEffect, useState } from 'react';
 import CustomSelect from './custom-select';
 import { RETURN_REASONS } from '@/lib/returns';
 
-export function CustomerReturn({ slug, number, email, items, status }: {
+export function CustomerReturn({ slug, number, email, items, status, initialCases }: {
   slug: string; number: string; email: string;
   items: { id: string; title: string; variant: string; quantity: number }[]; status: string;
+  /** Account page passes cases it already loaded — no per-order fetch. */
+  initialCases?: any[];
 }) {
   const [open, setOpen] = useState(false);
-  const [cases, setCases] = useState<any[]>([]);
+  const [cases, setCases] = useState<any[]>(initialCases || []);
   const [kind, setKind] = useState(['pending', 'confirmed'].includes(status) ? 'cancel_request' : 'return');
   const [outcome, setOutcome] = useState('refund');
   const [reasonCode, setReasonCode] = useState('damaged');
@@ -25,7 +27,7 @@ export function CustomerReturn({ slug, number, email, items, status }: {
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number, email }) });
     if (r.ok) { const d = await r.json(); setCases(d.cases || []); }
   }
-  useEffect(() => { loadCases(); }, [number]); // eslint-disable-line
+  useEffect(() => { if (!initialCases) loadCases(); }, [number]); // eslint-disable-line
   if (['cancelled', 'refunded', 'returned', 'draft'].includes(status) && !cases.length) return null;
 
   async function submit(e: React.FormEvent) {

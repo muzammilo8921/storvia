@@ -9,11 +9,14 @@ import {liveWhere} from '@/lib/content';import {menuTargetLists,menuTargetMaps} 
 import {LOCALE_COOKIE,localeDir,resolveStoreLocale,storeLanguageSettings} from '@/lib/i18n';
 export const dynamic='force-dynamic';
 export async function generateMetadata({params}:{params:Promise<{storeSlug:string}>}){
- const {storeSlug}=await params;const store=await getStore(storeSlug);
- return storeMetadata(store as any);
+ const {storeSlug}=await params;const store=await getStore(storeSlug,{preview:true});
+ const meta:any=storeMetadata(store as any);
+ // Draft preview must never be indexed or shared as the live store.
+ if((store as any)?.previewTheme)meta.robots={index:false,follow:false};
+ return meta;
 }
 export default async function Layout({children,params}:{children:React.ReactNode;params:Promise<{storeSlug:string}>}){
- const {storeSlug}=await params;const store=await getStore(storeSlug);if(!store)notFound();
+ const {storeSlug}=await params;const store=await getStore(storeSlug,{preview:true});if(!store)notFound();
  const t=sanitizeColorsFonts(store.themeObj);const fontHref=googleFontsHref(t.font,t.headingFont);
  if((store.settingsObj as any).storeOpen===false)return <div className="auth-wrap"><div className="card auth-card" style={{textAlign:'center'}}>
   <h1>{store.name}</h1><p className="muted">{(store.settingsObj as any).pausedMessage||'We are temporarily closed. Please check back soon.'}</p>
@@ -46,6 +49,9 @@ export default async function Layout({children,params}:{children:React.ReactNode
   <PixelScripts settings={publicPixelSettings(settings)}/><FunnelTracker slug={storeSlug}/>
   <TikTokPixelConnect pixelId={(settings as any).tiktokPixelId} slug={storeSlug} currency={(settings as any).currency}/>
   <AnnouncementBar slug={storeSlug} theme={t}/>
+  {(store as any).previewTheme&&<div role="status" style={{background:'#1c2a12',color:'#ecfccb',textAlign:'center',padding:'9px 14px',fontSize:13.5,fontWeight:700}}>
+   Draft preview — “{(store as any).previewTheme.name}” is not live. Shoppers still see your published theme.{' '}
+   <a href={`/s/${storeSlug}/preview?exit=1`} style={{color:'#bef264',textDecoration:'underline'}}>Exit preview</a></div>}
   {hasApp(store as any,'countdown')&&(()=>{const c=countdownConfig(settings);return <CountdownBar message={c.message} endsAt={c.endsAt} evergreen={c.evergreen} expiredText={c.expiredText} link={c.link||`/s/${storeSlug}/shop`} background={t.accent}/>})()}
   <StoreHeader menuTargets={menuTargets} locale={locale} languages={languages} markets={marketList} slug={storeSlug} storeName={store.name} theme={t} wishlistEnabled={hasApp(store as any,'wishlist')} freeOver={hasApp(store as any,'freeshipping')?Number(settings.freeShippingOver||0):undefined} codEnabled={!!settings.codEnabled} bankTransferEnabled={!!(settings as any).bankTransferEnabled}/>
   <main className="container" style={{paddingTop:28,paddingBottom:20}}>{children}</main>

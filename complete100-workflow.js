@@ -1,0 +1,24 @@
+export const meta = { name: "storvia-complete100", description: "100 agents complete Storvia platform", phases: ["build","integrate","qa"] };
+const FEATURES = [
+"owner sidebar navigation","owner dashboard KPIs","owner analytics charts","owner stores list details","owner store detail page","owner users list","owner user suspend activate","owner plan pricing CRUD","owner manual plan assign","owner plan limits enforcement","owner announcements","owner newsletter campaigns","owner settings","owner activity log","owner revenue reports","owner orders overview","owner products overview","owner apps management","owner themes management","owner support tickets",
+"signup email password database","login session secure","owner email owner role","password reset flow","create store onboarding","my stores list","store settings","store domains slug","products CRUD","product variants","product images upload url","inventory stock","collections CRUD","orders list","order detail status","order place checkout COD","cart working","discounts coupons","customers list","customer detail",
+"theme minimal distinct","theme bold distinct","theme elegant distinct","theme fresh distinct","theme dark luxe distinct","theme rose distinct","theme editor colors fonts","sections builder","custom section html css","header footer editor","announcement bar","hero section","featured collection section","newsletter section","faq section","testimonials section","apps reviews working","apps wishlist working","apps loyalty working","apps countdown working",
+"apps free shipping bar","apps recently viewed","apps sticky buy bar","apps whatsapp button","apps back in stock","apps abandoned cart","pixel meta connect","pixel tiktok connect","pixel ga4 gtm","analytics store dashboard","analytics funnel","analytics cohorts","sales reports csv export","abandoned checkouts","gift cards","blog posts","pages editor","menus navigation editor","shipping zones rates","tax settings",
+"payments COD settings","checkout settings","email templates","store policies pages","search storefront","wishlist page","account customer page","order tracking page","glass sidebar seller","glass login gold reference","glowing bottom pill nav","generated theme images","generated app icons","mobile responsive all pages","animations smoothness all","empty states","toast notifications","modal drawer system","form validation","database schema integrity",
+"security sanitization","rate limiting","seo meta jsonld","sitemap robots","performance optimization","error pages","loading states","accessibility","urdu english labels minimal","final qa checklist"
+];
+phase("build");
+const r = await parallel(FEATURES.map((f,i)=>()=>agent(
+`Agent ${i+1} of 100 completing Storvia platform (real app workspace/storvia Next.js+Prisma+SQLite; single-file workspace/storvia-single/index.html with glass UI + generated images). Owner email: owner@example.com must be OWNER. No demo: real signup saved in database, others create stores, owner panel with glass sidebar, plans pricing, analytics, all stores details, manual plan assign, every subpage/app/theme working, order placement working, each theme distinct.
+Your feature: "${f}". Inspect existing implementation, implement/fix it in the real app where feasible in isolated files, otherwise write exact code/spec to workspace/storvia/complete100/${String(i+1).padStart(3,"0")}.md. Do not break build. Return one line status.`,
+{key:`c-${i+1}`,label:f,phase:"build",timeoutMs:1800000})),{concurrency:20});
+log(`build ${r.filter(Boolean).length}/100`);
+phase("integrate");
+const built = await agent(
+`Integration agent: Integrate complete100/*.md into real Storvia app workspace/storvia. Must-haves: owner sidebar glass panel with many features (dashboard, analytics, stores+details, users, plans pricing CRUD, manual plan assign, announcements, newsletter, settings, activity), OWNER_EMAIL=owner@example.com (env example + code fallback), real signup/login saved DB, create store, products/orders/checkout COD working, 6+ distinct themes, apps working toggles, pixel connect, sections. Glass UI like workspace/storvia-single/index.html. Run prisma generate/db push if possible, npm run build, fix errors. Zip project (no node_modules/.env secrets) to workspace/storvia-complete.zip. Report build result, features, gaps honestly.`,
+{key:"integrate100",label:"integrate complete platform",phase:"integrate",timeoutMs:3600000});
+phase("qa");
+const qa = await parallel([1,2,3,4,5].map(n=>()=>agent(
+`QA agent ${n}: verify Storvia complete platform workspace/storvia: build status, owner panel routes, signup/store/order/theme/app flows in code, zip exists. Report pass/fail list.`,
+{key:`qa-${n}`,label:`qa ${n}`,phase:"qa",timeoutMs:1200000})),{concurrency:5});
+return {message:"complete100 done", built:String(built).slice(0,3000), qa:qa.filter(Boolean).map(x=>String(x).slice(0,500))};
