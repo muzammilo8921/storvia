@@ -6,10 +6,10 @@
 // across many accounts/emails, and gives every /api/* route a baseline cap —
 // including dashboard/owner routes that had no limit at all.
 //
-// Store is in-memory per instance (same caveat as lib/auth.ts): correct for the
-// current single-instance SQLite deployment. If Storvia ever runs multiple
-// instances, swap `buckets` for Redis/Upstash behind checkRateLimit() — the
-// call sites and headers stay identical.
+// Store is in-memory per instance (same caveat as lib/auth.ts): a soft per-instance
+// flood cap on Vercel. The strict auth/OTP limits are DB-backed and shared
+// across instances (lib/auth-guard.ts RateLimitBucket); this layer only
+// needs to blunt per-IP floods, so per-instance counting is acceptable.
 
 export interface RateLimitResult {
   allowed: boolean;

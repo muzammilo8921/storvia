@@ -3,6 +3,7 @@ import {prisma} from '@/lib/prisma';import {getUser,rateLimit,logActivity} from 
 import {slugify,defaultSections,defaultSettings} from '@/lib/utils';
 import {categoryByKey,isValidCategory,onboardingSlug,themeForStore,CURRENCIES} from '@/lib/onboarding';
 import {demoProductsForTheme} from '@/lib/theme-demo-products';
+import {storeDto} from '@/lib/tenant';
 
 const S=z.object({
  name:z.string().trim().min(2).max(80),
@@ -12,13 +13,15 @@ const S=z.object({
  description:z.string().trim().max(300).optional().default(''),
  phone:z.string().trim().max(30).optional().default(''),
  currency:z.string().max(8).optional().default('Rs'),
- seedProducts:z.boolean().optional().default(true),
+ seedProducts:z.boolean().optional().default(false), // demo products only on explicit signup choice
 });
 
 export async function GET(){
  const user=await getUser();if(!user)return NextResponse.json({error:'Login required'},{status:401});
- const stores=await prisma.store.findMany({where:{OR:[{ownerId:user.id},{staff:{some:{email:user.email,status:{in:['invited','active']}}}}]},orderBy:{createdAt:'desc'}});
- return NextResponse.json({stores});
+ const stores=await prisma.store.findMany({where:{OR:[{ownerId:user.id},{staff:{some:{email:user.email,status:{in:['invited','active']}}}}]},include:{staff:{where:{email:user.email},select:{role:true}}},orderBy:{createdAt:'desc'}});
+ // Allowlisted DTO only: settings/theme/sections blobs carry bankDetails,
+ // domainToken and payment/pixel config — never send them from a list API.
+ return NextResponse.json({stores:stores.map(s=>storeDto(s,s.ownerId===user.id?'owner':(s.staff[0]?.role||'staff')))});
 }
 
 export async function POST(req:Request){
@@ -41,8 +44,9 @@ export async function POST(req:Request){
   while(await prisma.store.findUnique({where:{slug},select:{id:true}}))slug=`${base}-${i++}`;
   try{
    store=await prisma.$transaction(async tx=>{
-    const s=await tx.store.create({data:{ownerId:user.id,name:d.name,slug,category,description:d.description,
-      theme:JSON.stringify(theme),sections:JSON.stringify(defaultSections),settings:JSON.stringify(settings)}});
+    const s=await tx.store.create({data:{ownerId:user.id,name:d.name,slug,category,description:d.description,plan:'trial',
+      planStatus:'trialing',trialStartedAt:new Date(),
+      theme:JSON.stringify(theme),sections:JSON.stringify(defaultSections),settings:JSON.stringify(settings)} as any});
     const col=await tx.collection.create({data:{storeId:s.id,title:cat.collection,slug:slugify(cat.collection),
       description:`${cat.label} picks from ${d.name}`,image:cat.products[0]?.image||''}});
     if(d.seedProducts){
@@ -69,5 +73,5 @@ export async function POST(req:Request){
  }
  if(!store)return NextResponse.json({error:'Could not create store. Try another name.'},{status:400});
  await logActivity(user.email,'store.create',`${store.slug} (${category}, theme=${theme.preset}, plan=${store.plan})`).catch(()=>{});
- return NextResponse.json({ok:true,store});
+ return NextResponse.json({ok:true,store:storeDto(store,'owner')});
 }

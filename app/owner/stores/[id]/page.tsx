@@ -1,6 +1,6 @@
 import Link from 'next/link';import {notFound} from 'next/navigation';
 import {prisma} from '@/lib/prisma';import {OwnerStoreAction} from '@/components/owner-store-actions';import {PlanAssignSelect} from '@/components/plan-assign';import {money,parseJSON} from '@/lib/utils';
-import {fmtDate,themeSummary,appList} from '@/lib/owner-stores';import {normalizeTaxSettings} from '@/lib/tax-settings';
+import {fmtDate,themeSummary,appList} from '@/lib/owner-stores';import {normalizeTaxSettings} from '@/lib/tax-settings';import {marketsFromSettings,PROVIDER_META} from '@/lib/markets';import {connectionStatuses} from '@/lib/payment-connections';
 export const dynamic='force-dynamic';
 export default async function Page({params}:{params:Promise<{id:string}>}){
  const {id}=await params;
@@ -18,7 +18,7 @@ export default async function Page({params}:{params:Promise<{id:string}>}){
   prisma.order.groupBy({by:['status'],where:{storeId:id},_count:{_all:true}}),
  ]);
  const revenue=agg._sum.total||0;const t=themeSummary(store.theme);const apps=appList(store.apps);
- const settings=parseJSON<any>(store.settings,{});const tax=normalizeTaxSettings(settings);const c=store._count;const suspended=(store as any).status==='suspended';
+ const settings=parseJSON<any>(store.settings,{});const mkt=marketsFromSettings(settings);const payConns=await connectionStatuses(store.id).catch(()=>[]);const tax=normalizeTaxSettings(settings);const c=store._count;const suspended=(store as any).status==='suspended';
  const stat=(label:string,value:string|number,delay=0)=><div className="card osd-stat" style={{padding:16,animationDelay:`${delay}ms`}}><div className="muted" style={{fontSize:13}}>{label}</div><div style={{fontSize:24,fontWeight:800}}>{value}</div></div>;
  const row=(k:string,v:React.ReactNode)=><tr key={k}><td className="muted" style={{width:190}}>{k}</td><td>{v}</td></tr>;
  return <div className="owner-store-detail"><style>{`
@@ -65,6 +65,8 @@ export default async function Page({params}:{params:Promise<{id:string}>}){
     {row('Contact',[settings.email,settings.phone,settings.address].filter(Boolean).join(' · ')||'Not set')}
     {row('Shipping',`Fee ${money(Number(settings.shippingFee||0))} · free over ${money(Number(settings.freeShippingOver||0))} · COD ${settings.codEnabled===false?'off':'on'}`)}
     {row('Tax',tax.taxEnabled?`${tax.taxLabel} ${tax.taxPercent}%${tax.taxInclusive?' (included in prices)':''}${tax.taxOnShipping?' · on shipping too':''}${tax.taxRegionRates.length?` · ${tax.taxRegionRates.length} region rate${tax.taxRegionRates.length===1?'':'s'}`:''} · Tax ID / NTN: ${tax.taxId||'not set'}`:`Off · Tax ID / NTN: ${tax.taxId||'not set'}`)}
+    {row('Business country / markets',`${mkt.businessCountry} · ${mkt.markets.map(m=>`${m.country} ${m.currency}${m.codEnabled?' COD':''}`).join(', ')}`)}
+    {row('Payment providers',payConns.length?payConns.map(c=>`${PROVIDER_META[c.provider as keyof typeof PROVIDER_META]?.label||c.provider}: ${c.status} (${c.mode})`).join(' · '):'Manual only (COD/bank)')}
     {row('Pixels / analytics',[settings.metaPixelId&&'Meta',settings.tiktokPixelId&&'TikTok',settings.gaId&&'GA',settings.gtmId&&'GTM'].filter(Boolean).join(', ')||'None connected')}
     {row('Content',`${c.pages} pages · ${c.posts} blog posts · ${c.discounts} discounts · ${c.giftCards} gift cards`)}
     {row('Staff list',store.staff.length?store.staff.map(s=>`${s.email} (${s.role}, ${s.status})`).join('; '):'No staff invited')}

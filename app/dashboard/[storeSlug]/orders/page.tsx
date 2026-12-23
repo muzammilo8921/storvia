@@ -5,6 +5,7 @@ import { requireStore } from '@/lib/auth';
 import { money, parseJSON, defaultSettings } from '@/lib/utils';
 import { ORDER_STATUSES, ORDERS_PAGE_SIZE, parseOrdersListParams, ordersWhere, ordersOrderBy, ordersQuery } from '@/lib/orders-list';
 import OrderStatusSelect from '@/components/order-status-select';
+import { isOwnerAdmin } from '@/lib/tenant';
 import { EmptyState } from '@/components/empty-state';
 import styles from './orders.module.css';
 
@@ -24,7 +25,7 @@ export default async function Page({ params, searchParams }: {
   const [total, statusGroups, revenueAgg] = await Promise.all([
     prisma.order.count({ where }),
     prisma.order.groupBy({ by: ['status'], where: { storeId: ctx.store.id }, _count: { _all: true } }),
-    prisma.order.aggregate({ where: { ...where, status: p.status || { not: 'cancelled' } }, _sum: { total: true }, _avg: { total: true }, _count: { _all: true } }),
+    prisma.order.aggregate({ where: { ...where, status: p.status || { notIn: ['cancelled','refunded','returned'] } }, _sum: { total: true }, _avg: { total: true }, _count: { _all: true } }),
   ]);
   const counts: Record<string, number> = {};
   let allCount = 0;
@@ -50,7 +51,7 @@ export default async function Page({ params, searchParams }: {
   const statCards = [
     { label: filtered ? 'Matching orders' : 'Total orders', value: String(total), hint: `${allCount} all-time in this store` },
     ...(p.status !== 'cancelled' ? [
-      { label: 'Revenue', value: money(revenueAgg._sum.total || 0, currency), hint: filtered ? 'For current filter' : 'Excluding cancelled' },
+      { label: 'Revenue', value: money(revenueAgg._sum.total || 0, currency), hint: filtered ? 'For current filter' : 'Excl. cancelled/refunded' },
       { label: 'Average order', value: money(revenueAgg._avg.total || 0, currency), hint: revenueAgg._count._all > 0 ? `Across ${revenueAgg._count._all} order${revenueAgg._count._all === 1 ? '' : 's'}${p.status ? '' : ' (excl. cancelled)'}` : 'No orders yet' },
     ] : []),
     { label: 'Awaiting action', value: String(counts.pending || 0), hint: (counts.pending || 0) > 0 ? 'Pending orders to confirm' : 'All caught up' },
@@ -66,7 +67,7 @@ export default async function Page({ params, searchParams }: {
             {p.q && <> for “{p.q}”</>}
           </p>
         </div>
-        <a className={styles.export} href={`/api/dashboard/${storeSlug}/export-orders`}>Export CSV ↓</a>
+        {isOwnerAdmin(ctx.role)&&<a className={styles.export} href={`/api/dashboard/${storeSlug}/export-orders${ordersQuery(p,{page:1})}`}>Export CSV ↓</a>}
       </div>
 
       <div className={styles.stats}>
@@ -108,7 +109,7 @@ export default async function Page({ params, searchParams }: {
               {orders.map((o, i) => (
                 <tr key={o.id} className={styles.row} style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }}>
                   <td><Link href={`${base}/${o.id}`} className={styles.orderLink}>{o.number}</Link></td>
-                  <td>{o.name}<br /><span className="muted">{o.email}{o.city ? ` · ${o.city}` : ''}</span></td>
+                  <td><Link href={`${base}/${o.id}`} className={styles.orderLink}>{o.name}</Link><br /><span className="muted">{o.email}{o.city ? ` · ${o.city}` : ''}</span></td>
                   <td>{o.items.reduce((a, it) => a + it.quantity, 0)}</td>
                   <td style={{ textTransform: 'uppercase' }}>{o.paymentMethod || 'cod'}</td>
                   <td><OrderStatusSelect slug={storeSlug} id={o.id} status={o.status} number={o.number} /></td>

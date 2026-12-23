@@ -3,7 +3,7 @@ import {notFound} from 'next/navigation';
 import {prisma} from '@/lib/prisma';
 import {BlogBody} from '@/lib/blog-render';
 import {buildMetadata} from '@/lib/seo';
-export const dynamic='force-dynamic';
+export const revalidate=3600;
 export async function generateMetadata({params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
  const post=await (prisma as any).platformPost.findFirst({where:{slug,published:true}}).catch(()=>null);

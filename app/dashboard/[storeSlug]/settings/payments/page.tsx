@@ -1,0 +1,27 @@
+import {requireStore} from '@/lib/auth';
+import {parseJSON} from '@/lib/utils';
+import {ALL_PROVIDERS,PROVIDER_META,marketsFromSettings,providerUnavailableReason} from '@/lib/markets';
+import {CREDENTIAL_FIELDS,connectionStatuses} from '@/lib/payment-connections';
+import {SettingsNav} from '@/components/settings-nav';
+import {PaymentsSettings} from '@/components/markets-payments-settings';
+export const dynamic='force-dynamic';
+export default async function Page({params}:{params:Promise<{storeSlug:string}>}){
+ const {storeSlug}=await params;const ctx=await requireStore(storeSlug);if(!ctx)return null;
+ if(!['owner','admin'].includes(ctx.role))return <div><h1>Payments</h1><p className="muted">Owner/admin only.</p></div>;
+ const settings=parseJSON<any>(ctx.store.settings,{});
+ const {businessCountry}=marketsFromSettings(settings);
+ const statuses=await connectionStatuses(ctx.store.id);
+ const byProvider=Object.fromEntries(statuses.map(s=>[s.provider,s]));
+ const providers=ALL_PROVIDERS.filter(p=>PROVIDER_META[p].kind==='online').map(p=>({
+  provider:p,label:PROVIDER_META[p].label,
+  unavailableReason:providerUnavailableReason(p,businessCountry),
+  liveCheckout:PROVIDER_META[p].liveCheckout,
+  fields:(CREDENTIAL_FIELDS[p]||[]).map(f=>({key:f.key,label:f.label,secret:f.secret})),
+  status:byProvider[p]?.status||'ready',mode:byProvider[p]?.mode||'live',
+  publicLabel:byProvider[p]?.publicLabel||'',hasCredentials:!!byProvider[p]?.hasCredentials}));
+ return <div><h1>Payments</h1><SettingsNav slug={storeSlug}/>
+  <PaymentsSettings slug={storeSlug} businessCountry={businessCountry} providers={providers}
+   codEnabled={settings.codEnabled!==false}
+   bankTransferEnabled={!!settings.bankTransferEnabled}
+   bankReady={!!String(settings.bankDetails||'').trim()}/></div>;
+}

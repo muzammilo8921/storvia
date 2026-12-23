@@ -9,7 +9,7 @@ export function SafeImage({src,fallback='/product-placeholder.webp',alt='',...re
  {src?:string|null;fallback?:string;alt?:string}&React.ImgHTMLAttributes<HTMLImageElement>){
  const [failed,setFailed]=useState(false);
  const useFallback=!src||failed;
- return <img {...rest} src={useFallback?fallback:src} alt={useFallback?'':alt}
+ return <img loading="lazy" decoding="async" {...rest} src={useFallback?fallback:src} alt={useFallback?'':alt}
   aria-hidden={useFallback||undefined}
   onError={()=>{if(!failed)setFailed(true)}}/>;
 }

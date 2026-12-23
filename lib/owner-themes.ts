@@ -109,7 +109,26 @@ export async function getOwnerThemes(): Promise<{themes: OwnerTheme[]; defaultKe
 /** Enabled presets for store-facing pickers (integration point for theme-editor). */
 export async function getEnabledThemePresets() {
   const {themes} = await getOwnerThemes();
-  return themes.filter(t => t.enabled).map(t => ({key: t.key, name: t.name, desc: t.desc, theme: t.theme}));
+  return themes.filter(t => t.enabled).map(t => ({key: t.key, name: t.name, desc: t.desc, version: t.version,
+    theme: {...t.theme, heroImage: THEME_PRESETS.find(p => p.key === t.key)?.theme.heroImage || '/themes/minimal.webp'}}));
+}
+
+/** One theme by key without scanning every store (theme-update check). */
+export async function getOwnerThemeByKey(key: string): Promise<OwnerTheme | null> {
+  const doc = await readDoc();
+  const preset = THEME_PRESETS.find(p => p.key === key);
+  const custom = doc.custom.find(c => c.key === key);
+  if (!preset && !custom) return null;
+  const override = preset ? (doc.overrides[key] || {}) : {};
+  const raw = preset ? {...preset.theme, ...(override.theme || {})} : custom!.theme;
+  const tokens = themeTokensSchema.safeParse(raw);
+  return {
+    key, name: override.name || preset?.name || custom!.name,
+    desc: override.desc ?? preset?.desc ?? custom!.desc,
+    builtin: !!preset, enabled: !doc.disabled.includes(key),
+    isDefault: doc.defaultKey === key, usage: 0, version: doc.versions[key] || 1,
+    theme: {...(tokens.success ? tokens.data : (raw as ThemeTokens)), preset: key},
+  };
 }
 
 type Result = {ok: true; message: string} | {ok: false; error: string};

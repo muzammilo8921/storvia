@@ -1,5 +1,5 @@
 import {NextResponse} from 'next/server';
-import {requireStore} from '@/lib/auth';
+import {requireStore,logActivity} from '@/lib/auth';import {isOwnerAdmin} from '@/lib/tenant';
 import {parseJSON,defaultSettings} from '@/lib/utils';
 import {parseReportType,parsePeriod,salesReportCsv} from '@/lib/sales-report';
 import {csvDownloadResponse} from '@/lib/csv-export';
@@ -10,6 +10,7 @@ export const dynamic='force-dynamic';
 export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
+ if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const sp=new URL(req.url).searchParams;
  const type=parseReportType(sp.get('type'));
  const period=parsePeriod(sp);
@@ -17,5 +18,6 @@ export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
  const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};
  const csv=await salesReportCsv(ctx.store,type,period,settings.currency||'Rs');
  const safeSlug=slug.replace(/[^a-z0-9-]/gi,'-');
+ await logActivity(ctx.user.email,'store.export',`${slug} sales-report type=${type} period=${period.label} role=${ctx.role}`);
  return csvDownloadResponse(csv, `${safeSlug}-sales-${type}-${period.label}.csv`);
 }

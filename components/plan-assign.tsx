@@ -15,7 +15,7 @@ export function PlanAssignSelect({storeId,plan,plans,storeName}:{storeId:string;
  // Local value so cancel/error visibly reverts: a select controlled only by the
  // server prop can keep showing the picked plan after a cancelled confirm.
  const[value,setValue]=useState(plan);useEffect(()=>{setValue(plan)},[plan]);
- const options=[...new Set(['free',...plans,plan])]; // keep current (maybe inactive) plan visible
+ const options=[...new Set([...plans,plan])]; // keep current (maybe inactive) plan visible
  return <span className="row" style={{alignItems:'center',gap:6}}>
   <CustomSelect className="input" style={{width:140,padding:'7px 10px'}} value={value} disabled={busy||confirming}
    aria-label={`Plan for ${storeName||'store'}`}
@@ -35,13 +35,11 @@ export function PlanAssignSelect({storeId,plan,plans,storeName}:{storeId:string;
       body:JSON.stringify({storeId,plan:next})});
      const d=await r.json().catch(()=>({}));
      if(!r.ok){setValue(plan);toast.error(d.error||'Could not assign plan.');}
-     else{setDone(d.overLimit?`✓ ${d.productCount}/${d.productLimit} products — over limit`:'✓ assigned');
-      if(d.overLimit)toast.warning(`${storeName||'Store'} is now on ${next}, but over its product limit (${d.productCount}/${d.productLimit}).`);
-      else toast.success(`${storeName||'Store'} moved to the ${next} plan.`);}
+     else{setDone('✓ assigned');toast.success(`${storeName||'Store'} moved to the ${next} plan.`);}
     }catch{setValue(plan);toast.error('Network error — plan not changed.')}
     setBusy(false);router.refresh();
    }}>
-   {options.map(p=><option key={p} value={p}>{p}{p===plan&&!plans.includes(p)&&p!=='free'?' (inactive)':''}</option>)}
+   {options.map(p=><option key={p} value={p}>{p}{p===plan&&!plans.includes(p)&&p!=='trial'?' (inactive)':''}</option>)}
   </CustomSelect>
   <span className="muted" role="status" aria-live="polite">{busy?'saving…':done}</span>
  </span>;
@@ -55,7 +53,7 @@ type PlanRow={name:string;price:number;productLimit:number;features:string};
 export function PlanAssignPanel(){
  const router=useRouter();const confirmDialog=useConfirm();
  const[stores,setStores]=useState<StoreRow[]>([]);const[plans,setPlans]=useState<PlanRow[]>([]);
- const[q,setQ]=useState('');const[plan,setPlan]=useState('free');const[picked,setPicked]=useState<string[]>([]);
+ const[q,setQ]=useState('');const[plan,setPlan]=useState('growth');const[picked,setPicked]=useState<string[]>([]);
  const[busy,setBusy]=useState(false);const[msg,setMsg]=useState('');const[err,setErr]=useState('');
  // Confirm-phase guard (see PlanAssignSelect): without it a double-click on
  // Assign queues two confirm dialogs and confirming both POSTs the bulk
@@ -78,19 +76,17 @@ export function PlanAssignPanel(){
  const toggle=(id:string)=>setPicked(p=>p.includes(id)?p.filter(x=>x!==id):[...p,id]);
  // Pre-assign preview from data already loaded: how many picked stores will
  // actually move, how many are already on the plan, and how many movers would
- // land over the plan's product limit — shown before the owner confirms.
+ // shown before the owner confirms.
  const pickedStores=stores.filter(s=>picked.includes(s.id));
  const movers=pickedStores.filter(s=>s.plan!==plan);
  const already=pickedStores.length-movers.length;
- const limit=plans.find(p=>p.name===plan)?.productLimit??0;
- const overLimit=limit>0?movers.filter(s=>s.products>limit).length:0;
  const assign=async()=>{
   if(assigning.current)return;
   if(!picked.length){setErr('Tick at least one store.');return}
   assigning.current=true;setConfirming(true);
   const ok=await confirmDialog({title:`Assign the "${plan}" plan to ${picked.length} store${picked.length===1?'':'s'}?`,
    description:`${movers.length} will move to "${plan}"${already?`, ${already} already on it (unchanged)`:''}`
-    +`${overLimit?`. ${overLimit} would be over the ${limit}-product limit`:''}. `
+    +'. '
     +'Saved to the database immediately. Each changed store owner will be emailed.',
    confirmLabel:`Assign ${plan}`});
   setConfirming(false);
@@ -100,14 +96,14 @@ export function PlanAssignPanel(){
    const r=await fetch('/api/owner/plan-assign',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({storeIds:picked,plan})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok||d.results){const over=(d.results||[]).filter((x:any)=>x.ok&&x.overLimit).length;
+   if(r.ok||d.results){
     const why=[...new Set((d.results||[]).filter((x:any)=>!x.ok).map((x:any)=>x.error).filter(Boolean))].join(' ');
     const summary=`Assigned: ${d.assigned} changed, ${d.unchanged} already on ${plan}, ${d.failed} failed.`
-     +(over?` ${over} store(s) now over the product limit.`:'')+(why?` ${why}`:'');
+     +(why?` ${why}`:'');
     setMsg(summary);
     // Toast mirrors the inline summary (which stays for reference); partial
     // failures / over-limit stores warn instead of claiming clean success.
-    if(d.failed||over)toast.warning(summary);else toast.success(summary);
+    if(d.failed)toast.warning(summary);else toast.success(summary);
     setPicked([]);await load();router.refresh()}
    else{setErr(d.error||'Could not assign plan.');toast.error(d.error||'Could not assign plan.');}
   }catch{setErr('Network error — nothing changed.');toast.error('Network error — nothing changed.')}
@@ -119,7 +115,7 @@ export function PlanAssignPanel(){
   {msg&&<div className="success" role="status" aria-live="polite">{msg}</div>}{err&&<div className="error" role="alert">{err}</div>}
   <div className="row" style={{gap:10,flexWrap:'wrap',alignItems:'end'}}>
    <div><label htmlFor="plan-assign-plan">Plan</label><CustomSelect id="plan-assign-plan" className="input" value={plan} onChange={e=>setPlan(e.target.value)}>
-    {plans.map(p=><option key={p.name} value={p.name}>{p.name} — Rs {p.price}/mo · {p.productLimit?p.productLimit+' products':'unlimited products'}</option>)}</CustomSelect></div>
+    {plans.map(p=><option key={p.name} value={p.name}>{p.name} — Rs {p.price}/mo · everything included</option>)}</CustomSelect></div>
    <div style={{flex:1,minWidth:200}}><label htmlFor="plan-assign-search">Search stores</label>
     <input id="plan-assign-search" className="input" type="search" placeholder="Store name, slug, owner email or current plan" value={q} onChange={e=>setQ(e.target.value)}/></div>
    <button className="btn" disabled={busy||confirming||!movers.length} onClick={assign}>
@@ -128,7 +124,6 @@ export function PlanAssignPanel(){
   {picked.length>0&&<div className="row" role="status" aria-live="polite" style={{gap:6,flexWrap:'wrap',alignItems:'center',marginTop:10}}>
    <span className="pill">{movers.length} will move to {plan}</span>
    {already>0&&<span className="pill">{already} already on {plan}</span>}
-   {overLimit>0&&<span className="pill" style={{color:'#b45309',borderColor:'rgba(245,158,11,.45)'}}>⚠ {overLimit} over the {limit}-product limit</span>}
    {!movers.length&&<span className="muted" style={{fontSize:13}}>Nothing to change — pick a different plan or other stores.</span>}
    <button type="button" className="muted" disabled={busy||confirming} onClick={()=>setPicked([])}
     style={{background:'none',border:0,cursor:'pointer',fontSize:13,textDecoration:'underline'}}>Clear selection</button>

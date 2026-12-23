@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {inventoryRows,inventorySummary,LOW_STOCK_THRESHOLD} from '@/lib/inventory';
-import {InventoryAdjust} from '@/components/inventory-adjust';
+import {InventoryAdjust} from '@/components/inventory-adjust';import {isOwnerAdmin} from '@/lib/tenant';
 export const dynamic='force-dynamic';
 // Dedicated Inventory page: every SKU/variant, out/low first, restock inline.
 // Reachable at /dashboard/<slug>/inventory (add to sidebar links in layout when integrating).
@@ -31,7 +31,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    {[['','All',s.skus],['out','Out of stock',s.out],['low','Low stock',s.low],['in','In stock',s.inStock]].map(([v,l,c])=>
     <Link key={l as string} className="pill" href={hrefFor(v as string)} aria-current={status===v?'page':undefined}
      style={status===v?{background:'linear-gradient(90deg,#bef264,#a3e635)',color:'#1a2e05',borderColor:'#84cc16'}:undefined}>{l} ({c})</Link>)}
-   <Link className="pill" href={`/api/dashboard/${storeSlug}/export-products`}>Export CSV</Link>
+   {isOwnerAdmin(ctx.role)&&<Link className="pill" href={`/api/dashboard/${storeSlug}/export-products`}>Export CSV</Link>}
    <form method="get" role="search" style={{display:'inline-flex',gap:6,alignItems:'center',marginLeft:'auto'}}>
     {status&&<input type="hidden" name="status" value={status}/>}
     <label className="muted" htmlFor="inv-q">Search</label>

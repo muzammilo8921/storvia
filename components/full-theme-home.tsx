@@ -25,7 +25,7 @@ export function FullThemeHome({storeSlug,storeName,theme,products,collections,cu
  storeSlug:string;storeName:string;theme:any;products:any[];collections:any[];
  currency:string;wishlist?:boolean;preview?:boolean;
 }){
- const preset=theme?.preset||'minimal';
+ const preset=['minimal','bold','elegant','fresh','luxe','rose'].includes(theme?.preset)?theme.preset:'minimal';
  const heroImg=theme?.heroImage&&String(theme.heroImage).startsWith('/')?theme.heroImage:`/themes/${preset}.webp`;
  const featured=(products.filter((p:any)=>p.featured).length?products.filter((p:any)=>p.featured):products).slice(0,8);
  const cats=collections.length?collections.slice(0,4).map((c:any,i:number)=>({
@@ -34,7 +34,7 @@ export function FullThemeHome({storeSlug,storeName,theme,products,collections,cu
  const marquee=['Free delivery','Cash on delivery','Easy returns','New arrivals','Quality checked'];
  return <div className={`ft-home ft-${preset}`}>
   <section className="ft-hero ft-reveal">
-   <SafeImage className="ft-hero-img" src={heroImg} fallback={`/themes/${preset}.webp`} alt={storeName} loading="eager" decoding="async"/>
+   <SafeImage className="ft-hero-img" src={heroImg} fallback="/themes/minimal.webp" alt={storeName} loading="eager" decoding="async"/>
    <div className="ft-hero-shade" aria-hidden="true"/>
    <div className="ft-hero-copy">
     <p className="ft-kicker">{storeName}</p>

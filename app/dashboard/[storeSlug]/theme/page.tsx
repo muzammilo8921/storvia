@@ -6,6 +6,7 @@ import {sanitizeColorsFonts} from '@/lib/theme-editor';
 import {prisma} from '@/lib/prisma';
 import {ShopifyThemeEditor} from '@/components/shopify-theme-editor';
 import {ThemeUpdateBanner} from '@/components/theme-update-banner';
+import {getEnabledThemePresets} from '@/lib/owner-themes';
 import '../../../theme-editor-glass.css';
 export const dynamic='force-dynamic';
 export const metadata={title:'Theme editor'};
@@ -16,16 +17,17 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  const theme=sanitizeColorsFonts({...defaultTheme,...parseJSON<any>(ctx.store.theme,{})});
  const sections=parseJSON<any[]>(ctx.store.sections,defaultSections);
  const {header,footer}=normalizeHeaderFooter(theme);
- const [products,collections]=await Promise.all([
+ const [products,collections,presets]=await Promise.all([
   prisma.product.findMany({where:{storeId:ctx.store.id,status:'active'},
    orderBy:{createdAt:'desc'},take:48,include:{collection:{select:{slug:true}}}}),
   prisma.collection.findMany({where:{storeId:ctx.store.id},orderBy:{createdAt:'asc'},
    include:{_count:{select:{products:{where:{status:'active'}}}}}}),
+  getEnabledThemePresets().catch(()=>[]),
  ]);
  return <><ThemeUpdateBanner slug={storeSlug}/><ShopifyThemeEditor slug={storeSlug} storeName={ctx.store.name}
   storeDescription={ctx.store.description||ctx.store.category}
   initialTheme={theme} initialSections={sections}
-  initialHeader={header} initialFooter={footer}
+  initialHeader={header} initialFooter={footer} presets={presets}
   products={products.map(p=>({id:p.id,title:p.title,price:p.price,compareAt:p.compareAt,
    image:p.image,stock:p.stock,featured:p.featured,
    collectionSlug:p.collection?.slug||'',createdAt:p.createdAt.toISOString()}))}

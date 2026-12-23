@@ -4,6 +4,8 @@ import {requireStore} from '@/lib/auth';import {SellerSidebar} from '@/component
 import {getVisibleAnnouncements} from '@/lib/announcements';import {AnnouncementBanner} from '@/components/announcements';
 import {prisma} from '@/lib/prisma';import {inventoryRows,inventorySummary} from '@/lib/inventory';
 import {privatePageMetadata} from '@/lib/seo';
+import Link from 'next/link';
+import {getPlanAccess,planRecordFromStore} from '@/lib/plan-state';
 import type {Metadata} from 'next';
 export const dynamic='force-dynamic';
 /* Seller dashboard is private: noindex/nofollow for the whole
@@ -31,8 +33,14 @@ export default async function Layout({children,params}:{children:React.ReactNode
   const s=inventorySummary(inventoryRows(products));
   counts={pendingOrders,lowStock:s.out+s.low};
  }catch{/* badges are decorative; never block the dashboard on them */}
+ const planAccess=((ctx.store as any).trialStartedAt||(ctx.store as any).currentPeriodEndsAt||(ctx.store as any).planStatus==='paused')
+  ?getPlanAccess(planRecordFromStore(ctx.store as any)):null;
  return <div className="dash">
   <SellerSidebar storeSlug={storeSlug} storeName={ctx.store.name} role={ctx.role} plan={(ctx.store as any).plan} status={(ctx.store as any).status} counts={counts}/>
-  <main className="main"><AnnouncementBanner items={announcements}/>{children}</main>
+  <main className="main"><AnnouncementBanner items={announcements}/>
+   {planAccess?.banner&&<p className="card" role="status" style={{display:'flex',gap:12,alignItems:'center',justifyContent:'space-between',flexWrap:'wrap'}}>
+    <span>{planAccess.banner}</span>
+    <Link className="btn small" href={`/dashboard/${storeSlug}/settings/billing`}>Billing</Link></p>}
+   {children}</main>
  </div>
 }

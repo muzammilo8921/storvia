@@ -1,9 +1,13 @@
-// Owner user suspend/activate helpers (Agent 7).
-export const OWNER_EMAIL = 'muzammilhussain7143@gmail.com'; // canonical, see lib/owner-role.ts
+// Owner user suspend/activate helpers. Owner identity is env-only
+// (lib/owner-role.ts); platform-owner status is the OWNER role in DB,
+// never an email match.
+import {OWNER_EMAIL,isOwnerEmail} from './owner-role';
+export {OWNER_EMAIL,isOwnerEmail};
 export type SuspendableUser = { email: string; role?: string | null; status?: string | null };
 export const isPlatformOwner = (u?: SuspendableUser | null) =>
-  !!u && (u.role === 'OWNER' || u.email.toLowerCase().trim() === OWNER_EMAIL);
-// A suspended account is blocked everywhere; the platform owner can never be locked out.
+  !!u && u.role === 'OWNER';
+// A suspended account is blocked everywhere, owner included (the owner
+// panel refuses to suspend an owner in the first place).
 export const isSuspended = (u?: SuspendableUser | null) =>
-  !!u && u.status === 'suspended' && !isPlatformOwner(u);
+  !!u && u.status === 'suspended';
 export const SUSPENDED_MESSAGE = 'Your account has been suspended by the Storvia owner. Contact support to restore access.';

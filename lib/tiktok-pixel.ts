@@ -5,20 +5,8 @@
 // (PixelScripts); this module + components/tiktok-pixel.tsx add the funnel
 // events TikTok Ads optimises on: AddToCart, InitiateCheckout, SPA pageviews.
 
-/** TikTok pixel IDs are ~20 alphanumerics (usually starting with "C").
- *  Accept 10-30 alphanumerics so a valid ID is never rejected, reject the
- *  rest so nothing injectable ever reaches the inline loader script. */
-export const validTikTokPixelId = (v?: string | null): boolean =>
-  /^[A-Za-z0-9]{10,30}$/.test(String(v || '').trim());
-
-const ISO: Record<string, string> = {
-  Rs: 'PKR', PKR: 'PKR', $: 'USD', USD: 'USD', '€': 'EUR', EUR: 'EUR',
-  '£': 'GBP', GBP: 'GBP', AED: 'AED', SAR: 'SAR', INR: 'INR', BDT: 'BDT',
-};
-/** TikTok requires an ISO-4217 code; store settings may hold "Rs"/"$"/"€". */
-export const isoCurrency = (c?: string | null): string =>
-  ISO[String(c || '').trim()] || (/^[A-Za-z]{3}$/.test(String(c || '').trim())
-    ? String(c).trim().toUpperCase() : 'PKR');
+import {validTikTokPixelId,isoCurrency} from './pixel-ids';
+export {validTikTokPixelId,isoCurrency};
 
 export type TikTokContent = {
   content_id: string; content_type: 'product'; content_name?: string;

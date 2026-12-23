@@ -45,6 +45,13 @@ model Store {
   settings String @default("{}")
   status String @default("active")
   plan String @default("free")
+  planStatus String @default("trialing")
+  planId String?
+  trialStartedAt DateTime?
+  currentPeriodEndsAt DateTime?
+  paymentPending Boolean @default(false)
+  paymentPendingSince DateTime?
+  pausedAt DateTime?
   apps String @default("[]")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -60,6 +67,12 @@ model Store {
   reviews Review[]
   giftCards GiftCard[]
   staff Staff[]
+  payments Payment[]
+  invoices Invoice[]
+  checkoutSessions CheckoutSession[]
+  auditLogs AuditLog[]
+  paymentConnections StorePaymentConnection[]
+  uploadedImages UploadedImage[]
   @@index([ownerId])
 }
 model Staff {
@@ -148,6 +161,9 @@ model Order {
   city String @default("")
   status String @default("pending")
   paymentMethod String @default("cod")
+  paymentStatus String @default("pending")
+  currency String @default("PKR")
+  marketCountry String @default("")
   subtotal Float @default(0)
   discount Float @default(0)
   shipping Float @default(0)
@@ -253,7 +269,7 @@ model Plan {
   id String @id @default(cuid())
   name String @unique
   price Float @default(0)
-  productLimit Int @default(50)
+  productLimit Int @default(0)
   features String @default("")
   active Boolean @default(true)
   createdAt DateTime @default(now())
@@ -352,4 +368,128 @@ model PlatformPost {
   published Boolean @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// --- Trial + plan billing (additive; existing Store.plan / Plan rows kept) ---
+// Store fields added in Store model above. Unique constraints below are
+// idempotency guarantees: webhook replay and double-apply cannot double-charge
+// a plan period. Invoice.number must be generated in the same transaction
+// from a counter/sequence, never max()+1 in app code.
+model Payment {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  planId String
+  provider String
+  providerRef String?
+  manualReference String @default("")
+  amountMinor Int
+  refundedMinor Int @default(0)
+  currency String @default("PKR")
+  status String @default("pending")
+  periodStartsAt DateTime?
+  periodEndsAt DateTime?
+  createdAt DateTime @default(now())
+  verifiedAt DateTime?
+  invoice Invoice?
+  @@unique([provider, providerRef])
+  @@index([storeId, createdAt])
+}
+model Invoice {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  paymentId String @unique
+  payment Payment @relation(fields:[paymentId], references:[id], onDelete:Cascade)
+  number String @unique
+  planId String
+  amountMinor Int
+  currency String @default("PKR")
+  taxMinor Int @default(0)
+  periodStartsAt DateTime
+  periodEndsAt DateTime
+  issuedAt DateTime @default(now())
+  @@index([storeId, issuedAt])
+}
+model CheckoutSession {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  planId String
+  provider String
+  providerRef String
+  status String @default("created")
+  expiresAt DateTime?
+  createdAt DateTime @default(now())
+  @@unique([provider, providerRef])
+  @@index([storeId, createdAt])
+}
+model WebhookEvent {
+  id String @id @default(cuid())
+  provider String
+  providerEventId String
+  type String
+  status String @default("processing")
+  attempts Int @default(0)
+  processedAt DateTime @default(now())
+  @@unique([provider, providerEventId])
+}
+model AuditLog {
+  id String @id @default(cuid())
+  actorType String
+  actorId String?
+  storeId String?
+  store Store? @relation(fields:[storeId], references:[id], onDelete:SetNull)
+  action String
+  detail String?
+  createdAt DateTime @default(now())
+  @@index([storeId, createdAt])
+  @@index([actorType, createdAt])
+}
+
+// Shared DB-backed rate limiting for auth/OTP (lib/auth-guard.ts).
+// keyHash = sha256(action:identity) — no raw email/IP stored.
+model RateLimitBucket {
+  keyHash String
+  windowStart Int
+  count Int @default(0)
+  expiresAt DateTime
+  @@id([keyHash, windowStart])
+  @@index([expiresAt])
+}
+
+// Seller payment-provider connections (markets/payments round). Credentials
+// are AES-256-GCM encrypted (lib/payment-connections.ts), never sent to the
+// browser; only masked status/label leave the server.
+model StorePaymentConnection {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  provider String
+  status String @default("ready") // ready | keys_saved | connected | disabled
+  mode String @default("live") // live | test
+  encryptedCredentials String @default("")
+  publicLabel String @default("")
+  lastVerifiedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([storeId, provider])
+  @@index([storeId])
+}
+
+// Durable uploaded images (shared-ui/security round). Vercel's filesystem is
+// ephemeral, so uploads must never live only on disk: when
+// BLOB_READ_WRITE_TOKEN is set they go to Vercel Blob object storage
+// (lib/uploads.ts); otherwise bytes are stored here in Postgres and served
+// by /api/uploads/<id>.<ext> with immutable cache headers.
+model UploadedImage {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  mime String
+  ext String
+  size Int
+  data Bytes
+  createdAt DateTime @default(now())
+  @@index([storeId, createdAt])
 }

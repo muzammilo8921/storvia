@@ -17,7 +17,11 @@ export type CartItem = { title: string; quantity: number; price: number;
 
 /** Signed recovery-link token (30 days): lets the email link restore the
  *  cart on any device, since the storefront cart itself is localStorage. */
-const tokenSecret = () => process.env.AUTH_SECRET || process.env.CRON_SECRET || 'storvia-dev-secret';
+const tokenSecret = () => {
+  const s = process.env.AUTH_SECRET;
+  if (!s || s.length < 32) throw new Error('AUTH_SECRET must be set (32+ chars)');
+  return s;
+};
 export function makeRecoveryToken(cartId: string, storeId: string): string {
   const payload = Buffer.from(JSON.stringify({ c: cartId, s: storeId, e: Date.now() + 30 * 86400_000 })).toString('base64url');
   const sig = createHmac('sha256', tokenSecret()).update(payload).digest('base64url');
@@ -26,7 +30,9 @@ export function makeRecoveryToken(cartId: string, storeId: string): string {
 export function verifyRecoveryToken(token: string): { cartId: string; storeId: string } | null {
   const [payload, sig] = String(token || '').split('.');
   if (!payload || !sig) return null;
-  const expect = createHmac('sha256', tokenSecret()).update(payload).digest('base64url');
+  let expect: string;
+  try { expect = createHmac('sha256', tokenSecret()).update(payload).digest('base64url'); }
+  catch { return null; } // no strong AUTH_SECRET => no token verifies (fail closed)
   const a = Buffer.from(sig), b = Buffer.from(expect);
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   try {

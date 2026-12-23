@@ -1,5 +1,6 @@
 import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z} from 'zod';
-import {prisma} from '@/lib/prisma';import {verifyOtp,rateLimit,logActivity,clearSession} from '@/lib/auth';
+import {prisma} from '@/lib/prisma';import {verifyOtp,logActivity,clearSession} from '@/lib/auth';
+import {authRateLimited,sameOriginOk} from '@/lib/auth-guard';
 // Same password rules as signup (incl. bcrypt 72-byte limit).
 const S=z.object({
  email:z.string().trim().toLowerCase().email().max(254),
@@ -9,10 +10,11 @@ const S=z.object({
 // Password reset step 2: verify the emailed code, set the new password and
 // bump tokenVersion so every existing session (incl. a stolen one) is revoked.
 export async function POST(req:Request){
+ if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
  const p=S.safeParse(await req.json().catch(()=>null));
  if(!p.success)return NextResponse.json({error:'Enter the 6-digit code and a password of 8+ characters.'},{status:400});
  const {email,code,password}=p.data;
- if(!rateLimit('reset:'+email,10,15*60_000))return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
+ if(await authRateLimited(req,'reset',email,10,15*60_000))return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
  const user=await prisma.user.findUnique({where:{email}});
  if(!user||!user.emailVerifiedAt)return NextResponse.json({error:'Invalid or expired code.'},{status:400});
  if(!(await verifyOtp(email,'reset',code)))

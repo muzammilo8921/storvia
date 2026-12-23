@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SINGLE = join(ROOT, '..', 'storvia-single', 'index.html');
-const OWNER = 'muzammilhussain7143@gmail.com';
 const results = [];
 const check = (section, name, ok, detail = '', warnOnly = false) =>
   results.push({ section, name, status: ok ? 'PASS' : warnOnly ? 'WARN' : 'FAIL', detail });
@@ -17,10 +16,12 @@ const has = (p) => existsSync(join(ROOT, p));
 
 // 1. Owner invariant
 const ownerRole = read('lib/owner-role.ts');
-check('owner', `canonical OWNER_EMAIL is ${OWNER}`, ownerRole.includes(`OWNER_EMAIL = '${OWNER}'`));
-check('owner', 'roleForEmail promotes owner, others USER', /roleForEmail[\s\S]*?'OWNER' : 'USER'/.test(ownerRole));
-check('owner', 'ensureOwnerRole self-heals + cannot be demoted (api guard)',
-  ownerRole.includes('ensureOwnerRole') && read('app/api/owner/route.ts').includes('cannot be demoted'));
+check('owner', 'OWNER_EMAIL is env-only (no hardcoded address)',
+  ownerRole.includes('process.env.OWNER_EMAIL') && !/[\w.+-]+@[\w-]+\.[\w.]+/.test(ownerRole));
+check('owner', 'signup never grants OWNER; bootstrap token gates setup',
+  ownerRole.includes('verifyBootstrapToken') && read('app/api/auth/owner-login/route.ts').includes('verifyBootstrapToken'));
+check('owner', 'platform owner cannot be demoted (api guard)',
+  read('app/api/owner/route.ts').includes('cannot be demoted'));
 check('owner', 'owner panel pages exist (glass sidebar layout + subpages)',
   ['app/owner/layout.tsx','app/owner/page.tsx','app/owner/users/page.tsx','app/owner/stores/page.tsx',
    'app/owner/stores/[id]/page.tsx','app/owner/plans/page.tsx','app/owner/analytics/page.tsx',

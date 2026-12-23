@@ -1,5 +1,5 @@
 import Link from 'next/link';import {notFound} from 'next/navigation';
-import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';import {money} from '@/lib/utils';import {OrderDetailStatus,OrderStatusPill} from '@/components/order-detail-status';import {paymentMethodLabel,orderTotalsMismatch} from '@/lib/order-detail';import {TaxIdLine} from '@/components/tax-id-line';
+import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';import {money} from '@/lib/utils';import {OrderDetailStatus,OrderStatusPill} from '@/components/order-detail-status';import {OrderRefund} from '@/components/order-refund';import {isOwnerAdmin} from '@/lib/tenant';import {paymentMethodLabel,orderTotalsMismatch} from '@/lib/order-detail';import {TaxIdLine} from '@/components/tax-id-line';
 export const dynamic='force-dynamic';
 export default async function Page({params}:{params:Promise<{storeSlug:string;id:string}>}){
  const {storeSlug,id}=await params;const ctx=await requireStore(storeSlug);if(!ctx)return null;
@@ -25,6 +25,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
   <div>
    <div className="card"><h3 style={{marginTop:0}}>Customer</h3><p>{order.name}<br/><a href={`mailto:${order.email}`}>{order.email}</a>{order.phone&&<><br/><a href={`tel:${order.phone}`}>{order.phone}</a></>}{(order.address||order.city)&&<><br/>{[order.address,order.city].filter(Boolean).join(', ')}</>}</p></div>
    <div className="card" style={{marginTop:18}}><h3 style={{marginTop:0}}>Status</h3><OrderDetailStatus slug={storeSlug} id={order.id} status={order.status}/></div>
+   {isOwnerAdmin(ctx.role)&&<OrderRefund slug={storeSlug} id={order.id} status={order.status} total={order.total}/> }
   </div>
  </div></div>
 }

@@ -80,3 +80,8 @@ pre{overflow-x:auto;max-width:100%}
  .card{padding:18px}
 }
 @media(prefers-reduced-motion:reduce){.sv-select-menu{animation:none}.sv-select-chev{transition:none}}
+
+/* logo at small sizes: dark wordmark + defined mark edge on white glass */
+.logo{color:#16240d}.logo img{border:1px solid rgba(101,163,13,.45);box-shadow:0 2px 8px rgba(63,98,18,.22);background:#fff}
+html{scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}

@@ -15,7 +15,7 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
   { limit?: number; showSearch?: boolean; heading?: string; headingAs?: 'h1' | 'h2'; signedIn?: boolean }) {
   // /support redirects anonymous visitors to plain /login, losing the
   // destination; send them via login?next= so they land on support after.
-  const supportHref = signedIn ? '/support' : '/login?next=/support';
+  const supportHref = '/support'; // public pre-sales page; tickets after login
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState<FaqCategory | 'All'>('All');
   const [open, setOpen] = useState<string | null>(FAQS[0]?.q ?? null);
@@ -89,7 +89,7 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
         )}
         {items.length === 0
           ? <p className="muted" style={{ textAlign: 'center', padding: 24 }}>
-              No questions match “{query}”. <Link href={supportHref} style={{ color: '#6d28d9', fontWeight: 600 }}>Ask support instead →</Link></p>
+              No questions match “{query}”. <Link href={supportHref} style={{ color: '#65a30d', fontWeight: 600 }}>Ask support instead →</Link></p>
           : items.map(f => {
               const isOpen = open === f.q, id = faqId(f.q);
               return (
@@ -101,7 +101,7 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
                       background: 'none', border: 0, cursor: 'pointer', textAlign: 'left', padding: '18px 22px',
                       font: 'inherit', fontWeight: 700, fontSize: 16, color: '#111827' }}>
                     <span>{f.q} <span className="pill" style={{ marginLeft: 8 }}>{f.category}</span></span>
-                    <span aria-hidden style={{ color: '#6d28d9', fontSize: 22, lineHeight: 1, transform: isOpen ? 'rotate(45deg)' : 'none', transition: 'transform .2s' }}>+</span>
+                    <span aria-hidden style={{ color: '#65a30d', fontSize: 22, lineHeight: 1, transform: isOpen ? 'rotate(45deg)' : 'none', transition: 'transform .2s' }}>+</span>
                   </button>
                   <div id={id} role="region" aria-labelledby={`${id}-btn`}
                     className={`${styles.panel}${isOpen ? ` ${styles.panelOpen}` : ''}`}>
@@ -126,7 +126,7 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
             <Link className="btn secondary" href="/faq">See all {FAQS.length} questions</Link></p>
         )}
         <p className="muted" style={{ textAlign: 'center', marginTop: 16 }}>
-          Still stuck? <Link href={supportHref} style={{ color: '#6d28d9', fontWeight: 600 }}>Open a support ticket</Link> and we will reply there.</p>
+          Still stuck? <Link href={supportHref} style={{ color: '#65a30d', fontWeight: 600 }}>Open a support ticket</Link> and we will reply there.</p>
       </div>
     </section>
   );

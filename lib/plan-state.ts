@@ -1,0 +1,252 @@
+/**
+ * Storvia plan state machine — free month, grace, pause, restore.
+ *
+ * Model (owner decision, 2026-12-23):
+ * - Every feature is included on every plan. No feature gates.
+ * - Free month: full platform for 30 days from store creation, no card.
+ * - After the free month a paid plan is required.
+ * - 7-day grace after expiry/failed payment: store keeps selling.
+ * - After grace, unpaid: storefront paused, dashboard read-only + export.
+ * - Data kept 90 days after pause. Paying restores everything instantly.
+ * - A store NEVER pauses while a payment is pending verification.
+ *
+ * This module is pure (no DB, no imports) so it can be unit-tested and
+ * used identically in API routes, middleware, and UI. Server code must
+ * call `getPlanAccess` on every request that reads/writes store data —
+ * hiding UI is not enforcement.
+ */
+
+export type PlanStatus =
+  | "trialing" // inside free month
+  | "active" // paid and current
+  | "past_due" // payment failed / trial ended, inside grace
+  | "paused" // grace over, unpaid: storefront paused, read-only dashboard
+  | "cancelled"; // cancelled, active until period end, then paused path
+
+export interface PlanRecord {
+  status: PlanStatus;
+  /** When the free month started (store creation). */
+  trialStartedAt: Date | null;
+  /** End of current paid period, if any. */
+  currentPeriodEndsAt: Date | null;
+  /** True while a manual/provider payment awaits verification. */
+  paymentPending: boolean;
+  /** When paymentPending was set. Pending protection expires after
+   *  MAX_PENDING_DAYS so a fake "I've paid" is not free forever. */
+  paymentPendingSince: Date | null;
+  /** When the store entered paused state, for the 90-day data clock. */
+  pausedAt: Date | null;
+}
+
+export const TRIAL_DAYS = 30;
+export const GRACE_DAYS = 7;
+export const DATA_RETENTION_DAYS = 90;
+export const MAX_PENDING_DAYS = 7;
+export const REMINDER_DAYS_BEFORE = [7, 3, 1] as const;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function trialEndsAt(rec: PlanRecord): Date | null {
+  if (!rec.trialStartedAt) return null;
+  return new Date(rec.trialStartedAt.getTime() + TRIAL_DAYS * DAY_MS);
+}
+
+/** The moment the store stops being fully live if unpaid. */
+export function liveUntil(rec: PlanRecord): Date | null {
+  if (rec.status === "trialing") return trialEndsAt(rec);
+  if (rec.status === "active" || rec.status === "cancelled") {
+    return rec.currentPeriodEndsAt;
+  }
+  if (rec.status === "past_due") {
+    // Grace runs from when the paid period (or trial) actually ended,
+    // never from "now" — otherwise every check would restart grace.
+    return rec.currentPeriodEndsAt ?? trialEndsAt(rec);
+  }
+  return null;
+}
+
+export type AccessLevel = "full" | "grace" | "paused";
+
+export interface PlanAccess {
+  level: AccessLevel;
+  /** Storefront visible and taking orders. */
+  storefrontLive: boolean;
+  /** Seller can edit products/settings. */
+  canEdit: boolean;
+  /** Seller can view/export data and fulfil existing orders. */
+  canExportAndFulfil: boolean;
+  /** Whole days left of trial/paid period (null if not applicable). */
+  daysLeft: number | null;
+  /** Whole days left of grace (null if not in grace). */
+  graceDaysLeft: number | null;
+  /** Short, honest, minimal copy for dashboard chip/banner. Null = show nothing. */
+  banner: string | null;
+  /** True on reminder days (7/3/1 days left) — send email + banner.
+   *  Also true every grace day: reminder job MUST dedupe by store+day. */
+  reminderDue: boolean;
+  /** True when trial/period dates are both missing: backfill failed.
+   *  Access fails toward the seller, but audit this as a data error. */
+  dataError: boolean;
+}
+
+export function getPlanAccess(rec: PlanRecord, now: Date = new Date()): PlanAccess {
+  const until = liveUntil(rec);
+
+  // Still inside trial / paid period. past_due here = a renewal attempt
+  // failed early; the paid period itself has not ended, so stay full.
+  if (rec.status !== "paused" && until && now < until) {
+    const daysLeft = daysBetween(now, until);
+    if (rec.status === "trialing") {
+      return {
+        ...full(daysLeft, `Free month: ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`),
+        reminderDue: (REMINDER_DAYS_BEFORE as readonly number[]).includes(daysLeft),
+      };
+    }
+    return full(daysLeft, rec.status === "cancelled"
+      ? "Plan ends soon. Renew to keep your store live."
+      : rec.status === "past_due"
+        ? "Payment failed. Update payment to keep your store live."
+        : null);
+  }
+
+  // Trial/period ended or payment failed. Grace clock runs from `until`
+  // (or from now if we somehow have no date — fail toward the seller).
+  const graceStart = until ?? now;
+  const graceEnd = new Date(graceStart.getTime() + GRACE_DAYS * DAY_MS);
+
+  // Never pause while payment verification is pending — but pending
+  // protection expires, otherwise "I've paid" is a free-forever exploit.
+  const pendingExpired =
+    rec.paymentPending &&
+    (rec.paymentPendingSince === null ||
+      now.getTime() > rec.paymentPendingSince.getTime() + MAX_PENDING_DAYS * DAY_MS);
+  // paymentPending with null since is a data error: protection does not
+  // apply (fail secure). Backfill must stamp paymentPendingSince.
+  const pendingProtects = rec.paymentPending && !pendingExpired;
+  // Already paused: grace must not restart from `now` on every check.
+  // Only a pending payment temporarily restores selling.
+  if (pendingProtects || (rec.status !== "paused" && now < graceEnd)) {
+    const graceDaysLeft = Math.max(0, daysBetween(now, graceEnd));
+    return {
+      level: "grace",
+      storefrontLive: true,
+      canEdit: true,
+      canExportAndFulfil: true,
+      daysLeft: 0,
+      graceDaysLeft,
+      banner: pendingProtects
+        ? "Payment received. Confirming… your store stays live."
+        : "Free month ended. Choose a plan to keep your store live.",
+      reminderDue: true,
+      dataError: until === null || (rec.paymentPending && rec.paymentPendingSince === null),
+    };
+  }
+
+  // Grace over, unpaid: paused but never destroyed.
+  return {
+    level: "paused",
+    storefrontLive: false,
+    canEdit: false,
+    canExportAndFulfil: true,
+    daysLeft: 0,
+    graceDaysLeft: 0,
+    banner: "Store paused. Choose a plan to go live again. Your data is safe.",
+    reminderDue: false,
+    dataError: until === null || (rec.paymentPending && rec.paymentPendingSince === null),
+  };
+}
+
+function full(daysLeft: number, banner: string | null): PlanAccess {
+  return {
+    level: "full",
+    storefrontLive: true,
+    canEdit: true,
+    canExportAndFulfil: true,
+    daysLeft,
+    graceDaysLeft: null,
+    banner,
+    reminderDue: false,
+    dataError: false,
+  };
+}
+
+function daysBetween(from: Date, to: Date): number {
+  return Math.ceil((to.getTime() - from.getTime()) / DAY_MS);
+}
+
+/** Date after which paused-store data may be deleted (with final warning first). */
+export function dataDeletionDate(rec: PlanRecord): Date | null {
+  if (!rec.pausedAt) return null;
+  return new Date(rec.pausedAt.getTime() + DATA_RETENTION_DAYS * DAY_MS);
+}
+
+/**
+ * Transitions. Call these from verified webhook handlers / owner actions
+ * only — never from a browser redirect or client-supplied status.
+ */
+export function onPaymentVerified(rec: PlanRecord, periodEndsAt: Date): PlanRecord {
+  return {
+    ...rec,
+    status: "active",
+    currentPeriodEndsAt: periodEndsAt,
+    paymentPending: false,
+    paymentPendingSince: null,
+    pausedAt: null,
+  };
+}
+
+export function onPaymentFailed(rec: PlanRecord): PlanRecord {
+  return { ...rec, status: "past_due", paymentPending: false, paymentPendingSince: null };
+}
+
+export function onPaymentPending(rec: PlanRecord, now: Date = new Date()): PlanRecord {
+  // Keep the original pending start on repeat clicks so the age limit
+  // cannot be reset by pressing "I've paid" again.
+  return {
+    ...rec,
+    paymentPending: true,
+    paymentPendingSince: rec.paymentPending && rec.paymentPendingSince ? rec.paymentPendingSince : now,
+  };
+}
+
+/**
+ * Call after computing access on any request/job: stamps pausedAt the
+ * first time a store enters paused so the 90-day data clock starts.
+ * Returns the record to persist, or null if nothing changed.
+ */
+export function stampPausedIfNeeded(rec: PlanRecord, access: PlanAccess, now: Date = new Date()): PlanRecord | null {
+  if (access.level === "paused" && (rec.pausedAt === null || rec.status !== "paused")) {
+    return { ...rec, status: "paused", pausedAt: rec.pausedAt ?? now };
+  }
+  return null;
+}
+
+export function onCancel(rec: PlanRecord): PlanRecord {
+  // Stays live until currentPeriodEndsAt, then grace -> paused path.
+  return { ...rec, status: "cancelled" };
+}
+
+/** Build a PlanRecord from a Store row (new trial/billing fields).
+ *  Legacy stores (plan "free", no trialStartedAt) fall back to createdAt;
+ *  backfill trialStartedAt before enforcing pause on existing stores. */
+export function planRecordFromStore(store: {
+  plan?: string | null; planStatus?: string | null;
+  trialStartedAt?: Date | string | null; currentPeriodEndsAt?: Date | string | null;
+  paymentPending?: boolean | null; paymentPendingSince?: Date | string | null;
+  pausedAt?: Date | string | null; createdAt?: Date | string | null;
+}): PlanRecord {
+  const date = (v: Date | string | null | undefined) =>
+    v ? (v instanceof Date ? v : new Date(v)) : null;
+  const known: PlanStatus[] = ["trialing", "active", "past_due", "paused", "cancelled"];
+  const status = known.includes(store.planStatus as PlanStatus)
+    ? (store.planStatus as PlanStatus)
+    : store.plan === "growth" || store.plan === "pro" ? "active" : "trialing";
+  return {
+    status,
+    trialStartedAt: date(store.trialStartedAt) ?? date(store.createdAt),
+    currentPeriodEndsAt: date(store.currentPeriodEndsAt),
+    paymentPending: !!store.paymentPending,
+    paymentPendingSince: date(store.paymentPendingSince),
+    pausedAt: date(store.pausedAt),
+  };
+}

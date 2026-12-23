@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'; import { rateLimit } from '@/lib/auth';
 import { clientIp } from '@/lib/rate-limit';
 import { evaluateDiscount, normalizeCode, discountLabel } from '@/lib/discounts';
 import { parseJSON, defaultSettings } from '@/lib/utils';
+import { assertStoreSellable } from '@/lib/tenant';
 
 // Storefront coupon preview: "Apply" at checkout shows the saving before the
 // order is placed. Preview only — usedCount is consumed in checkout's
@@ -18,8 +19,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   const { slug } = await params;
   const store = await prisma.store.findUnique({ where: { slug } });
   if (!store) return NextResponse.json({ error: 'Store not found' }, { status: 404 });
-  if ((store as any).status === 'suspended')
-    return NextResponse.json({ error: 'This store is temporarily unavailable.' }, { status: 403 });
+  const sellable = assertStoreSellable(store as any);
+  if (!sellable.ok) return NextResponse.json({ error: sellable.error }, { status: sellable.status });
   const p = S.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: 'Enter a discount code.' }, { status: 400 });
   // Per shopper IP, not per store: the old slug-only bucket gave the WHOLE

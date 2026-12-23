@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {inventoryRows,inventorySummary,parseAdjustment,LOW_STOCK_THRESHOLD} from '@/lib/inventory';
-import {notifyBackInStockSafe} from '@/lib/back-in-stock';
+import {notifyBackInStockSafe} from '@/lib/back-in-stock';import {isOwnerAdmin} from '@/lib/tenant';
 export const dynamic='force-dynamic';
 // GET /api/dashboard/:slug/inventory?status=out|low|in&q=&threshold=
 // POST {productId, variantId?, setTo} | {productId, variantId?, delta}  (restock / correction)
@@ -23,6 +23,7 @@ const Body=z.object({productId:z.string().min(1).max(100),variantId:z.string().m
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
+ if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403}); // stock edits are owner/admin; staff read only
  const raw=await req.json().catch(()=>null);
  const adj=parseAdjustment(raw);if(adj.error)return NextResponse.json({error:adj.error},{status:400});
  const p=Body.safeParse(raw);if(!p.success)return NextResponse.json({error:'Invalid input'},{status:400});

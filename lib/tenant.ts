@@ -1,0 +1,88 @@
+// Tenant scope helpers: staff roles, sellable-store gate, settings merge,
+// safe store DTO, campaign caps. Single source so every route agrees.
+
+export const isOwnerAdmin = (role: unknown) => role === 'owner' || role === 'admin';
+
+/** Campaign send caps (per send + frequency). */
+export const STORE_CAMPAIGN_MAX_RECIPIENTS = 1000;
+export const STORE_CAMPAIGN_MAX_PER_DAY = 3;
+export const OWNER_CAMPAIGN_MAX_RECIPIENTS = 5000;
+
+import {getPlanAccess,planRecordFromStore} from './plan-state';
+type StoreLike = { status?: string | null; settings?: string | null; plan?: string|null; planStatus?: string|null; trialStartedAt?: Date|string|null; currentPeriodEndsAt?: Date|string|null; paymentPending?: boolean|null; paymentPendingSince?: Date|string|null; pausedAt?: Date|string|null; createdAt?: Date|string|null };
+type SettingsLike = { storeOpen?: unknown; pausedMessage?: unknown } | null | undefined;
+
+export type Sellable = { ok: true } | { ok: false; status: number; error: string };
+
+/**
+ * Gate for anything that can create/price an order. A suspended store takes
+ * NO orders (checkout, discount/gift-card preview, shipping quote); a paused
+ * store (storeOpen=false) likewise. Call before any order/stock/money work.
+ */
+export function assertStoreSellable(store: StoreLike | null | undefined, settings?: SettingsLike): Sellable {
+  if (!store) return { ok: false, status: 404, error: 'Store not found' };
+  if (store.status === 'suspended')
+    return { ok: false, status: 403, error: 'This store is temporarily unavailable.' };
+  let s: any = settings;
+  if (s === undefined) {
+    try { s = JSON.parse(store.settings || '{}'); } catch { s = {}; }
+  }
+  // Plan pause (free month + grace over, unpaid): no orders. Legacy stores
+  // with no trial/period dates are NOT paused here (backfill first, jan:
+  // existing stores must not instantly pause) unless explicitly paused.
+  if (store.planStatus==='paused'||store.trialStartedAt||store.currentPeriodEndsAt){
+    if(!getPlanAccess(planRecordFromStore(store as any)).storefrontLive)
+      return { ok:false, status:403, error:'This store is temporarily unavailable.' };
+  }
+  if (s && s.storeOpen === false)
+    return { ok: false, status: 403, error: String(s.pausedMessage || 'This store is temporarily closed.') };
+  return { ok: true };
+}
+
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Merge a settings patch over the stored JSON blob. Unknown keys owned by
+ * other features (bankDetails, domainToken, checkout, shippingZones, pixel
+ * tokens, …) survive a save that only knows about its own fields — a save
+ * must never replace the whole blob. Prototype-polluting keys are dropped.
+ */
+export function mergeSettingsBlob(storedJson: string | null | undefined, patch: Record<string, unknown>): Record<string, unknown> {
+  let stored: any = {};
+  try { stored = JSON.parse(storedJson || '{}'); } catch { stored = {}; }
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) stored = {};
+  const out: Record<string, unknown> = { ...stored };
+  for (const [k, v] of Object.entries(patch || {})) {
+    if (UNSAFE_KEYS.has(k)) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * Allowlisted store DTO for /api/stores. Never leaks the settings/theme/
+ * sections/apps blobs — those carry bankDetails, domainToken, payment and
+ * pixel-token config that plain staff (and even owners, via this list API)
+ * must not receive. Role is the caller's role in that store.
+ */
+export function storeDto(store: any, role: string) {
+  return {
+    id: store.id, name: store.name, slug: store.slug,
+    category: store.category || 'General', description: store.description || '',
+    status: store.status || 'active', plan: store.plan || 'free', role,
+    createdAt: store.createdAt, updatedAt: store.updatedAt,
+  };
+}
+
+/** Paused-plan read-only: dashboard writes blocked, reads/export/order
+ *  fulfilment allowed. Legacy rows without trial dates are not paused
+ *  here (backfill first) unless explicitly paused. */
+export function assertStoreWritable(store: StoreLike | null | undefined, opts?: { fulfil?: boolean }): Sellable {
+  if (!store) return { ok: false, status: 404, error: 'Store not found' };
+  if (opts?.fulfil) return { ok: true };
+  if (store.planStatus === 'paused' || store.trialStartedAt || store.currentPeriodEndsAt) {
+    if (!getPlanAccess(planRecordFromStore(store as any)).canEdit)
+      return { ok: false, status: 402, error: 'Store paused. Choose a plan to edit again. Your data is safe.' };
+  }
+  return { ok: true };
+}

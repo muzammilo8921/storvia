@@ -1,0 +1,287 @@
+/**
+ * Storvia plan billing — provider-agnostic core.
+ *
+ * Rules enforced here:
+ * - Hosted checkout only. Card data never touches Storvia.
+ * - Client sends planId only. Server maps plan -> price. Amounts in
+ *   minor units with explicit currency.
+ * - Plan state changes ONLY from verified webhooks or owner manual
+ *   verification — never from a browser redirect.
+ * - Webhooks: signature verified by provider adapter, idempotent via
+ *   WebhookEvent unique (provider, providerEventId).
+ * - Providers: Safepay/PayFast (Pakistan owner), Stripe (supported-country
+ *   entity), bank_transfer/manual fallback so expiry is never a dead end.
+ *
+ * This file is the core logic with injected dependencies (db, provider
+ * adapters) so it drops into the existing app without guessing its ORM
+ * helpers. Wire `deps` to Prisma + provider SDKs in the route files.
+ */
+
+import { onPaymentVerified, onPaymentFailed, onPaymentPending, trialEndsAt, type PlanRecord } from "./plan-state";
+
+/** Plan-billing providers (owner). Distinct from lib/markets ProviderId
+ *  (seller checkout methods) — do not merge the two. */
+export type BillingProviderId = "safepay" | "payfast" | "stripe" | "bank_transfer";
+export type PlanId = "growth" | "pro";
+
+/** Server-owned price map. Never accept amount/currency from the client. */
+export const PLAN_PRICES: Record<PlanId, { amountMinor: number; currency: string; periodDays: number }> = {
+  growth: { amountMinor: 149900, currency: "PKR", periodDays: 30 }, // Rs 1,499
+  pro: { amountMinor: 349900, currency: "PKR", periodDays: 30 }, // Rs 3,499
+};
+
+export interface CheckoutSession {
+  /** Provider-hosted checkout URL to redirect the seller to. */
+  url: string;
+  providerRef: string;
+}
+
+export interface ProviderAdapter {
+  id: BillingProviderId;
+  /** Create a hosted checkout session for exactly this amount/currency. */
+  createCheckout(args: {
+    storeId: string;
+    planId: PlanId;
+    amountMinor: number;
+    currency: string;
+    successUrl: string;
+    cancelUrl: string;
+  }): Promise<CheckoutSession>;
+  /**
+   * Verify webhook signature and normalize the event.
+   * Return null for events we ignore. Throw on bad signature.
+   */
+  parseWebhook(args: {
+    rawBody: string;
+    headers: Record<string, string | undefined>;
+  }): Promise<NormalizedPaymentEvent | null>;
+}
+
+export interface NormalizedPaymentEvent {
+  providerEventId: string;
+  type: "payment.verified" | "payment.failed" | "payment.refunded";
+  storeId: string;
+  planId: PlanId;
+  providerRef: string;
+  amountMinor: number;
+  currency: string;
+  /** For refunds: true if the full payment was returned. */
+  refundFull?: boolean;
+}
+
+export interface BillingDeps {
+  /**
+   * Webhook idempotency with retry: claim must be ATOMIC (unique insert)
+   * so concurrent duplicate deliveries can't both proceed. Returns
+   * "new" first time, "duplicate"
+   * if already DONE, "retry" if a previous attempt failed (status/attempts
+   * in schema). A failed handler must never be blocked as duplicate.
+   */
+  recordWebhookEvent(
+    provider: BillingProviderId,
+    event: NormalizedPaymentEvent,
+  ): Promise<"new" | "duplicate" | "retry">;
+  markWebhookDone(provider: BillingProviderId, providerEventId: string): Promise<void>;
+  markWebhookFailed(provider: BillingProviderId, providerEventId: string): Promise<void>;
+  getPlanRecord(storeId: string): Promise<PlanRecord>;
+  /** planId null = keep existing plan (e.g. failed payment must not
+   *  overwrite the plan of an active store). */
+  savePlanRecord(storeId: string, rec: PlanRecord, planId: PlanId | null): Promise<void>;
+  /**
+   * ONE transaction: Payment + Invoice + plan record update together.
+   * Must itself be idempotent on (provider, providerRef): if marking the
+   * webhook done fails after applying, a retry replay must not double-apply.
+   * A crash must never leave money recorded with no plan, or plan with
+   * no invoice.
+   */
+  applyVerifiedPayment(args: {
+    storeId: string;
+    planId: PlanId;
+    provider: BillingProviderId;
+    providerRef: string;
+    amountMinor: number;
+    currency: string;
+    periodStartsAt: Date;
+    periodEndsAt: Date;
+    planRecord: PlanRecord;
+  }): Promise<void>;
+  /** Bind a server-created checkout session to store+plan. Webhook events
+   *  are only trusted if providerRef matches a session WE created —
+   *  valid signature alone does not prove the metadata is ours. */
+  saveCheckoutSession(args: { provider: BillingProviderId; providerRef: string; storeId: string; planId: PlanId }): Promise<void>;
+  findCheckoutSession(provider: BillingProviderId, providerRef: string): Promise<{ storeId: string; planId: PlanId } | null>;
+  /** Original payment lookup for refund validation, including cumulative
+   *  refundedMinor so several partial refunds cannot exceed the original. Refund providerRef
+   *  may be the original payment reference, not the checkout session
+   *  reference — adapters must map it to the original payment. */
+  findPaymentByProviderRef(provider: BillingProviderId, providerRef: string): Promise<{ storeId: string; planId: PlanId; amountMinor: number; currency: string; refundedMinor: number } | null>;
+  audit(action: string, storeId: string, detail: Record<string, unknown>): Promise<void>;
+}
+
+/** Start plan checkout. Seller picks plan; server decides everything else. */
+export async function startPlanCheckout(args: {
+  adapter: ProviderAdapter;
+  deps: BillingDeps;
+  storeId: string;
+  /** Validated store slug, for the return URL only. */
+  storeSlug: string;
+  planId: PlanId;
+  /** From server config only. Never raw client input (open redirects). */
+  appBaseUrl: string;
+}): Promise<CheckoutSession> {
+  const price = PLAN_PRICES[args.planId];
+  if (!price) throw new Error("Unknown plan");
+  if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(args.storeSlug)) throw new Error("Invalid store");
+  const base = new URL(args.appBaseUrl);
+  if (base.protocol !== "https:" && base.hostname !== "localhost") {
+    throw new Error("Invalid app base URL");
+  }
+  const session = await args.adapter.createCheckout({
+    storeId: args.storeId,
+    planId: args.planId,
+    amountMinor: price.amountMinor,
+    currency: price.currency,
+    successUrl: new URL(`/dashboard/${args.storeSlug}/settings/billing?paid=confirming`, base).toString(),
+    cancelUrl: new URL(`/dashboard/${args.storeSlug}/settings/billing?paid=cancelled`, base).toString(),
+  });
+  if (!session.providerRef || !session.url) throw new Error("Provider returned no checkout session");
+  await args.deps.saveCheckoutSession({
+    provider: args.adapter.id,
+    providerRef: session.providerRef,
+    storeId: args.storeId,
+    planId: args.planId,
+  });
+  return session;
+}
+
+/**
+ * Handle a provider webhook. Safe to call repeatedly with the same event:
+ * duplicates are recorded once and ignored after.
+ */
+export async function handlePaymentWebhook(args: {
+  adapter: ProviderAdapter;
+  deps: BillingDeps;
+  rawBody: string;
+  headers: Record<string, string | undefined>;
+  now?: Date;
+}): Promise<{ handled: boolean; duplicate?: boolean }> {
+  const event = await args.adapter.parseWebhook({ rawBody: args.rawBody, headers: args.headers });
+  if (!event) return { handled: false };
+  if (!event.providerEventId || !event.providerRef || !event.storeId ||
+      !Number.isInteger(event.amountMinor) || event.amountMinor < 0 ||
+      (event.type === "payment.refunded" && event.amountMinor === 0)) {
+    await args.deps.audit("payment.invalid_event", event.storeId || "", { provider: args.adapter.id });
+    return { handled: false };
+  }
+
+  // Amount/currency must match the server price map. A verified event for
+  // the wrong amount is never applied — it is audited for the owner.
+  const expected = PLAN_PRICES[event.planId];
+  const isRefund = event.type === "payment.refunded";
+  if (!expected || (!isRefund && (event.amountMinor !== expected.amountMinor || event.currency !== expected.currency))) {
+    await args.deps.audit("payment.amount_mismatch", event.storeId, {
+      provider: args.adapter.id,
+      providerRef: event.providerRef,
+      planId: event.planId,
+    });
+    return { handled: false };
+  }
+
+  // Session binding: event metadata is only trusted if it matches a
+  // checkout session this server created for that store and plan.
+  const refundBound = isRefund
+    ? await args.deps.findPaymentByProviderRef(args.adapter.id, event.providerRef) : null;
+  const bound = isRefund ? refundBound
+    : await args.deps.findCheckoutSession(args.adapter.id, event.providerRef);
+  const refundTooBig = refundBound !== null &&
+    (event.amountMinor + refundBound.refundedMinor > refundBound.amountMinor ||
+     event.currency !== refundBound.currency);
+  if (!bound || bound.storeId !== event.storeId || bound.planId !== event.planId || refundTooBig) {
+    await args.deps.audit("payment.session_mismatch", event.storeId, {
+      provider: args.adapter.id,
+      providerRef: event.providerRef,
+    });
+    return { handled: false };
+  }
+
+  const seen = await args.deps.recordWebhookEvent(args.adapter.id, event);
+  if (seen === "duplicate") return { handled: true, duplicate: true };
+
+  try {
+    return await applyEvent(args, event, expected);
+  } catch (err) {
+    await args.deps.markWebhookFailed(args.adapter.id, event.providerEventId);
+    throw err;
+  }
+}
+
+async function applyEvent(
+  args: Parameters<typeof handlePaymentWebhook>[0],
+  event: NormalizedPaymentEvent,
+  expected: (typeof PLAN_PRICES)[PlanId],
+): Promise<{ handled: boolean; duplicate?: boolean }> {
+
+  const now = args.now ?? new Date();
+  const rec = await args.deps.getPlanRecord(event.storeId);
+
+  if (event.type === "payment.verified") {
+    // Early renewal extends from the later of now and current period /
+    // trial end, so paying early never loses paid or trial days.
+    const currentEnd = rec.currentPeriodEndsAt ?? trialEndsAt(rec);
+    const periodStartsAt = currentEnd && currentEnd > now ? currentEnd : now;
+    const periodEndsAt = new Date(periodStartsAt.getTime() + expected.periodDays * 24 * 60 * 60 * 1000);
+    await args.deps.applyVerifiedPayment({
+      storeId: event.storeId,
+      planId: event.planId,
+      provider: args.adapter.id,
+      providerRef: event.providerRef,
+      amountMinor: event.amountMinor,
+      currency: event.currency,
+      periodStartsAt,
+      periodEndsAt,
+      planRecord: onPaymentVerified(rec, periodEndsAt),
+    });
+    await args.deps.audit("payment.verified", event.storeId, { provider: args.adapter.id, planId: event.planId });
+  } else if (event.type === "payment.failed") {
+    // planId null: a failed payment never overwrites an active store's plan.
+    await args.deps.savePlanRecord(event.storeId, onPaymentFailed(rec), null);
+    await args.deps.audit("payment.failed", event.storeId, { provider: args.adapter.id, planId: event.planId });
+  } else if (event.type === "payment.refunded") {
+    // Refund recorded; owner decides plan adjustment. Never auto-pause a
+    // store from a refund event alone without an owner action.
+    await args.deps.audit("payment.refunded", event.storeId, {
+      provider: args.adapter.id,
+      planId: event.planId,
+      refundFull: event.refundFull ?? false,
+      amountMinor: event.amountMinor,
+    });
+  }
+
+  await args.deps.markWebhookDone(args.adapter.id, event.providerEventId);
+  return { handled: true };
+}
+
+/**
+ * Bank-transfer / manual fallback: seller says "I've paid" with a
+ * reference. Store stays live (paymentPending) until owner verifies.
+ * Caller MUST rate-limit per store (e.g. 3/day); pending clock from
+ * plan-state (7 days, repeat clicks don't reset it) bounds protection.
+ */
+export async function markManualPaymentPending(args: {
+  deps: BillingDeps;
+  storeId: string;
+  planId: PlanId;
+  reference: string;
+}): Promise<void> {
+  const reference = args.reference.trim();
+  if (!PLAN_PRICES[args.planId]) throw new Error("Unknown plan");
+  if (reference.length < 3) throw new Error("Enter the payment reference");
+  const rec = await args.deps.getPlanRecord(args.storeId);
+  // Keep existing planId: an unverified claim must not change plan state.
+  // Requested plan is recorded separately in audit/pending queue.
+  await args.deps.savePlanRecord(args.storeId, onPaymentPending(rec), null);
+  await args.deps.audit("payment.pending_manual", args.storeId, {
+    requestedPlanId: args.planId,
+    reference: reference.slice(0, 80),
+  });
+}

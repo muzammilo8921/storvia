@@ -155,7 +155,7 @@ export function DocsShell({children}: {children: React.ReactNode}) {
         <div className="container header-in">
           <Logo />
           <nav className="nav sv-docs-nav" aria-label="Developer docs">{LINKS.map(navLink)}</nav>
-          <Link className="btn small" href="/signup">Start free</Link>
+          <Link className="btn small" href="/signup">Start free month</Link>
         </div>
       </header>
       <main ref={mainRef} id="docs-content" className="container docs sv-docs-main" style={{maxWidth: 860, paddingTop: 36, paddingBottom: 70}}>

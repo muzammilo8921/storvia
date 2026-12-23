@@ -2,7 +2,7 @@ import Link from 'next/link';
 import {DocsShell} from '@/components/docs';
 import {buildMetadata} from '@/lib/seo';
 import {prisma} from '@/lib/prisma';
-export const dynamic='force-dynamic';
+export const revalidate=3600;
 // Title omits "Storvia": the root layout template appends "· Storvia"
 // (previously rendered "...build a theme for Storvia · Storvia", and the
 // page had no description/canonical/OG at all).
@@ -13,7 +13,7 @@ export const metadata=buildMetadata({
  keywords:['Storvia blog','build a theme','theme sections','Shopify theme import','developer guide'],
 });
 export default async function Page(){
- const posts=await (prisma as any).platformPost.findMany({where:{published:true},orderBy:{createdAt:'desc'},take:30}).catch(()=>[]);
+ const posts=(await (prisma as any).platformPost?.findMany({where:{published:true},orderBy:{createdAt:'desc'},take:30})?.catch(()=>[]))??[];
  return <DocsShell>
   {posts.length>0&&<><span className="badge">Blog</span><h1 style={{fontSize:'clamp(28px,7vw,40px)',letterSpacing:-1.2,margin:'14px 0 6px'}}>Latest posts</h1>
   <div className="grid" style={{gridTemplateColumns:'repeat(auto-fill,minmax(260px,1fr))',margin:'18px 0 36px'}}>
@@ -37,28 +37,28 @@ export default async function Page(){
   <p style={{lineHeight:1.8}}>There is no product import into a theme. The storefront reads the same database as the dashboard:
   add a product, change a price, sell out a variant — the theme shows it instantly. Use a <b>featured-collection</b> section
   bound to a collection slug to control exactly which products appear on the home page, and tick “Featured” on products for the
-  featured row. Full details: <Link href="/docs" style={{color:'#6d28d9',fontWeight:700}}>Developer Docs</Link>.</p>
+  featured row. Full details: <Link href="/docs" style={{color:'#65a30d',fontWeight:700}}>Developer Docs</Link>.</p>
 
   <h2>3. Build your own sections</h2>
   <p style={{lineHeight:1.8}}>Need something unique? Dashboard → Theme → “Build your own section” accepts your HTML and CSS.
   Scripts are stripped and CSS is scoped to your section, so you can design freely without breaking the store.
-  Section schema and examples: <Link href="/docs/sections" style={{color:'#6d28d9',fontWeight:700}}>Sections doc</Link>.</p>
+  Section schema and examples: <Link href="/docs/sections" style={{color:'#65a30d',fontWeight:700}}>Sections doc</Link>.</p>
 
   <h2>4. Coming from Shopify?</h2>
   <p style={{lineHeight:1.8}}>Upload your Shopify theme .zip in Dashboard → Theme. Storvia converts its sections, headings,
   colors and fonts into a Storvia theme and reports anything it could not convert (Liquid itself cannot run here).
-  Mapping table: <Link href="/docs/themes" style={{color:'#6d28d9',fontWeight:700}}>Themes doc</Link>.</p>
+  Mapping table: <Link href="/docs/themes" style={{color:'#65a30d',fontWeight:700}}>Themes doc</Link>.</p>
 
   <h2>5. Apps and pixels</h2>
   <p style={{lineHeight:1.8}}>Reviews, wishlist, loyalty points, abandoned-cart emails and more are one-click apps in
   Dashboard → Apps — installing turns the feature on, uninstalling turns it off. Meta/TikTok/Google pixel IDs go in
   Dashboard → Settings and fire PageView, ViewContent and Purchase events automatically.
-  See <Link href="/docs/api" style={{color:'#6d28d9',fontWeight:700}}>API &amp; data</Link>.</p>
+  See <Link href="/docs/api" style={{color:'#65a30d',fontWeight:700}}>API &amp; data</Link>.</p>
 
   <div className="card" style={{textAlign:'center',padding:36,marginTop:36}}>
    <h2 style={{marginTop:0}}>Ready to build?</h2>
-   <p className="muted">Create a free store and open Dashboard → Theme.</p>
-   <Link className="btn" href="/signup">Start free</Link>
+   <p className="muted">Start your free month and open Dashboard → Theme.</p>
+   <Link className="btn" href="/signup">Start free month</Link>
   </div>
  </DocsShell>
 }

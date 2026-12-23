@@ -50,7 +50,10 @@ const GROUPS:Group[]=[
   {path:'staff',label:'Staff',icon:'shield'},
   {path:'shipping',label:'Shipping',icon:'cart'},
   {path:'settings',label:'Settings',icon:'gear'},
+  {path:'settings/markets',label:'Markets',icon:'globe'},
+  {path:'settings/payments',label:'Payments',icon:'tag'},
   {path:'settings/checkout',label:'Checkout settings',icon:'gear'},
+  {path:'settings/billing',label:'Billing',icon:'tag'},
  ]},
 ];
 
@@ -132,9 +135,11 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts}:{
  },[pathname,base]);
 
  const q=query.trim().toLowerCase();
+ // Plain staff never see owner/admin pages (codes, gift-card money, staff list).
+ const visible=role==='staff'?GROUPS.map(g=>({...g,items:g.items.filter(i=>!['discounts','giftcards','staff'].includes(i.path))})).filter(g=>g.items.length):GROUPS;
  const groups=q
-  ?GROUPS.map(g=>({...g,items:g.items.filter(i=>i.label.toLowerCase().includes(q))})).filter(g=>g.items.length)
-  :GROUPS;
+  ?visible.map(g=>({...g,items:g.items.filter(i=>i.label.toLowerCase().includes(q))})).filter(g=>g.items.length)
+  :visible;
  // Enter in the filter opens the first match (outlined below while filtering).
  const firstMatch=q?groups[0]?.items[0]:undefined;
  const firstKey=firstMatch?(firstMatch.path||'overview'):null;

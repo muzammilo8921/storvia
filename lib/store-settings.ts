@@ -2,8 +2,7 @@
 // No schema change needed: extended fields live in the same JSON column, unknown
 // keys written by other features are preserved on save (merge, never replace).
 import {defaultSettings,parseJSON} from './utils';
-import {validPixelId} from './sanitize';
-import {validTikTokPixelId} from './tiktok-pixel';
+import {pixelIdError,PIXEL_FIELDS} from './pixel-ids';
 import {normalizeCodSettings,validateCodSettings,type CodSettings} from './cod-settings';
 import {normalizeTaxSettings,validateTaxSettings,type TaxRegionRate} from './tax-settings';
 
@@ -70,12 +69,10 @@ export function validateStoreSettings(s:StoreSettings):string|null{
  if(s.whatsapp&&s.whatsapp.replace(/[^0-9]/g,'').length<7)return 'Enter a valid WhatsApp number (with country code).';
  for(const[k,label]of[['instagramUrl','Instagram'],['facebookUrl','Facebook'],['tiktokUrl','TikTok']]as const){
   const v=s[k] as string;if(v&&!/^https:\/\/(www\.)?[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i.test(v))return `${label} link must be a full https:// URL.`;}
- for(const k of['metaPixelId','gaId','gtmId']as const){
-  const v=s[k] as string;if(v&&!validPixelId(v))return `Invalid ${k}. Use only letters, numbers, - and _.`;}
- if(s.tiktokPixelId&&!validTikTokPixelId(s.tiktokPixelId))
-  return 'Invalid TikTok Pixel ID. Paste the ~20-character ID from TikTok Ads Manager -> Assets -> Events (letters and numbers only).';
+ for(const f of PIXEL_FIELDS){const e=pixelIdError(f.key,s[f.key]);if(e)return e;}
  const taxErr=validateTaxSettings(s);if(taxErr)return taxErr;
- if(!s.codEnabled&&!s.bankTransferEnabled)return 'Enable at least one payment method (Cash on Delivery or bank transfer), or pause the store.';
+ const marketMethods=Array.isArray((s as any).markets)?(s as any).markets.flatMap((m:any)=>Array.isArray(m?.paymentMethods)?m.paymentMethods:[]):[];
+ if(!s.codEnabled&&!s.bankTransferEnabled&&!marketMethods.some((m:string)=>!['cod','bank_transfer'].includes(m)))return 'Enable at least one payment method, or pause the store.';
  if(s.bankTransferEnabled&&!s.bankDetails.trim())return 'Add bank account details, or turn bank transfer off.';
  const codErr=validateCodSettings(s as CodSettings);if(codErr)return codErr;
  return null;

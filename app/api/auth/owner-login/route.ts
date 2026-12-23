@@ -1,84 +1,119 @@
 import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';
-import {createSession,issueOtp,verifyOtp,rateLimit,logActivity,isOwnerEmail,OWNER_EMAIL} from '@/lib/auth';
+import {createSession,issueOtp,verifyOtp,logActivity,isOwnerEmail,ownerEmail,verifyBootstrapToken} from '@/lib/auth';
+import {authRateLimited,sameOriginOk} from '@/lib/auth-guard';
 
 /**
- * Dedicated owner login (Dec 22 2026 order): completely separate from the
- * seller /login + /signup flow. Only the canonical OWNER_EMAIL may use it.
- * First time: action=setup creates the owner account with a password the
- * owner himself sets (never hardcoded) + email OTP verify, then straight
- * to the sidebar owner dashboard at /owner. Non-owner emails are rejected
- * with a clear message pointing sellers to /login.
+ * Dedicated owner login, separate from seller /login + /signup.
+ * Owner identity is OWNER_EMAIL from env only (unset = fail closed, this
+ * route does nothing). There is NO public status/setup probe: nothing
+ * here reveals whether an owner account exists.
+ *
+ * - login: normal email+password, only for an existing verified account
+ *   with role OWNER. Email match alone never grants/promotes owner.
+ * - setup (bootstrap): only while no verified OWNER account exists for
+ *   OWNER_EMAIL, and only with the one-time OWNER_BOOTSTRAP_TOKEN env
+ *   secret (>=32 chars, constant-time compare) + a password the owner
+ *   sets. The account stays unverified/non-owner until the emailed code
+ *   is verified, so a squatted/unverified row can be reclaimed by the
+ *   token holder and nobody can squat the owner password. Once a verified
+ *   OWNER exists the token is dead (single-use); remove it from env.
+ * - verify: emailed code -> role OWNER + session to /owner.
+ * - resend: requires the correct password or the bootstrap token, so
+ *   strangers cannot spam codes to the owner mailbox.
  */
 const S=z.object({
- action:z.enum(['status','login','setup','verify','resend']),
- email:z.string().trim().toLowerCase().email().max(254).optional(),
+ action:z.enum(['login','setup','verify','resend']),
+ email:z.string().trim().toLowerCase().email().max(254),
  name:z.string().trim().min(2).max(80).optional(),
  password:z.string().min(1).max(200).optional(),
  code:z.string().regex(/^\d{6}$/).optional(),
+ bootstrapToken:z.string().min(1).max(500).optional(),
 });
-const notOwner=()=>NextResponse.json({error:'This login is only for the Storvia owner. Sellers, please use the normal login.'},{status:403});
+const DUMMY_HASH='$2b$12$5OLy3C1rcLZv0k/L3LeqNOEePm2RkRCKAVDQwypVnQ2OgMnYzFDJC';
+const invalid=()=>NextResponse.json({error:'Invalid owner email or password.'},{status:401});
+const mailFailed=()=>NextResponse.json({error:'The verification email could not be sent. Check SMTP settings and try again.',needsVerify:true},{status:502});
+
+async function sendCode(owner:string){
+ try{
+  const r=await issueOtp(owner,'verify');
+  if(r.limited)return NextResponse.json({error:'Too many codes requested. Try again later.',needsVerify:true,cooldown:true,retryAfterSeconds:r.retryAfterSeconds},{status:429});
+  return NextResponse.json({ok:true,needsVerify:true,cooldown:r.cooldown,retryAfterSeconds:r.retryAfterSeconds,...(r.devOtp?{devOtp:r.devOtp}:{})});
+ }catch{return mailFailed()}
+}
 
 export async function POST(req:Request){
+ if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
  const p=S.safeParse(await req.json().catch(()=>null));
  if(!p.success)return NextResponse.json({error:'Check email and password.'},{status:400});
- const {action}=p.data;
- const email=(p.data.email||OWNER_EMAIL).toLowerCase().trim();
- if(!rateLimit('owner-login:'+email,10,15*60_000))
+ const {action,email}=p.data;
+ const owner=ownerEmail();
+ if(await authRateLimited(req,'owner-login',email,10,15*60_000))
   return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
- if(action!=='status'&&!isOwnerEmail(email))return notOwner();
+ // Fail closed when OWNER_EMAIL is unset; never reveal the configured value.
+ if(!owner||!isOwnerEmail(email))return invalid();
 
- const user=await prisma.user.findUnique({where:{email:OWNER_EMAIL}});
-
- if(action==='status'){
-  return NextResponse.json({ok:true,setupNeeded:!user,needsVerify:!!user&&!user.emailVerifiedAt});
- }
+ const user=await prisma.user.findUnique({where:{email:owner}});
+ const verifiedOwner=!!user&&!!user.emailVerifiedAt&&user.role==='OWNER';
 
  if(action==='setup'){
-  if(user&&user.emailVerifiedAt)
-   return NextResponse.json({error:'Owner account already exists. Just log in.',alreadySetup:true},{status:409});
-  if(!user){
-   const password=p.data.password||'';
-   if(password.length<8||Buffer.byteLength(password)>72)
-    return NextResponse.json({error:'Set a password of 8+ characters.'},{status:400});
-   const passwordHash=await bcrypt.hash(password,12);
+  if(verifiedOwner||!verifyBootstrapToken(p.data.bootstrapToken))
+   return NextResponse.json({error:'Owner setup is not available.'},{status:403});
+  const password=p.data.password||'';
+  if(password.length<8||Buffer.byteLength(password)>72)
+   return NextResponse.json({error:'Set a password of 8+ characters.'},{status:400});
+  const passwordHash=await bcrypt.hash(password,12);
+  // Pending state: unverified + non-owner until the emailed code verifies.
+  // Overwriting an unverified/non-owner row is safe here because the
+  // bootstrap token holder is the operator; it also undoes any squat.
+  if(user){
+   await prisma.user.update({where:{id:user.id},data:{
+    name:p.data.name||user.name,passwordHash,role:'USER',status:'active',
+    emailVerifiedAt:null,tokenVersion:{increment:1}} as any});
+  }else{
    try{
-    await prisma.user.create({data:{name:p.data.name||'Owner',email:OWNER_EMAIL,passwordHash,role:'OWNER'}});
-    await logActivity(OWNER_EMAIL,'owner.setup','Owner account created via /owner-login, awaiting email verification');
-   }catch(e:any){ if(e?.code!=='P2002')throw e; }
+    await prisma.user.create({data:{name:p.data.name||'Owner',email:owner,passwordHash,role:'USER'}});
+   }catch(e:any){if(e?.code!=='P2002')throw e;
+    return NextResponse.json({error:'Owner setup is not available.'},{status:403});}
   }
-  // Existing unverified owner: never overwrite the password (same guard as
-  // signup) — just (re)send the verification code to the owner mailbox.
-  const r=await issueOtp(OWNER_EMAIL,'verify');
-  return NextResponse.json({ok:true,needsVerify:true,cooldown:r.cooldown,...(r.cooldown?{}:{devOtp:r.devOtp})});
- }
-
- if(action==='resend'){
-  if(!user)return NextResponse.json({error:'No owner account yet. Set it up first.',needsSetup:true},{status:404});
-  const r=await issueOtp(OWNER_EMAIL,'verify');
-  return NextResponse.json({ok:true,needsVerify:true,cooldown:r.cooldown,...(r.cooldown?{}:{devOtp:r.devOtp})});
+  await prisma.otpCode.updateMany({where:{email:owner,usedAt:null},data:{usedAt:new Date()}});
+  await logActivity(owner,'owner.setup','Owner bootstrap started, awaiting email verification');
+  return sendCode(owner);
  }
 
  if(action==='verify'){
   if(!p.data.code)return NextResponse.json({error:'Enter the 6-digit code.'},{status:400});
-  if(!(await verifyOtp(OWNER_EMAIL,'verify',p.data.code)))
+  if(!user||!(await verifyOtp(owner,'verify',p.data.code)))
    return NextResponse.json({error:'Invalid or expired code.'},{status:400});
-  const verified=await prisma.user.update({where:{email:OWNER_EMAIL},data:{emailVerifiedAt:new Date(),role:'OWNER',status:'active'}}).catch(()=>null);
-  if(!verified)return NextResponse.json({error:'Owner account not found.',needsSetup:true},{status:404});
+  const verified=await prisma.user.update({where:{id:user.id},
+   data:{emailVerifiedAt:new Date(),role:'OWNER',status:'active'}}).catch(()=>null);
+  if(!verified)return NextResponse.json({error:'Invalid or expired code.'},{status:400});
+  await logActivity(owner,'owner.verify','Owner email verified; bootstrap complete, remove OWNER_BOOTSTRAP_TOKEN from env');
   await createSession(verified);
   return NextResponse.json({ok:true,redirect:'/owner'});
  }
 
- // action === 'login'
- if(!user)
-  return NextResponse.json({error:'No owner account yet. Set your password below — one time only.',needsSetup:true},{status:404});
- const ok=await bcrypt.compare(p.data.password||'',user.passwordHash);
- if(!ok)return NextResponse.json({error:'Invalid owner email or password.'},{status:401});
- if(!user.emailVerifiedAt){
-  const r=await issueOtp(OWNER_EMAIL,'verify');
-  return NextResponse.json({error:'Verify your email first. Code sent.',needsVerify:true,...(r.cooldown?{}:{devOtp:r.devOtp})},{status:403});
+ if(action==='resend'){
+  // Only someone who knows the password (or holds the bootstrap token
+  // while setup is pending) may trigger another code.
+  const okPw=!!user&&await bcrypt.compare(p.data.password||'',user.passwordHash);
+  const okToken=!verifiedOwner&&verifyBootstrapToken(p.data.bootstrapToken);
+  if(!user||user.emailVerifiedAt&&verifiedOwner||(!okPw&&!okToken))return invalid();
+  return sendCode(owner);
  }
- const healed=user.role==='OWNER'?user:await prisma.user.update({where:{id:user.id},data:{role:'OWNER',status:'active'}}).catch(()=>user);
- await createSession(healed as any);
+
+ // action === 'login': normal login for the verified OWNER account only.
+ const ok=await bcrypt.compare(p.data.password||'',user?.passwordHash||DUMMY_HASH);
+ if(!user||!ok)return invalid();
+ if(!user.emailVerifiedAt){
+  // Bootstrap-created account that has not verified yet (password proven).
+  try{
+   const r=await issueOtp(owner,'verify');
+   if(r.limited)return NextResponse.json({error:'Too many codes requested. Try again later.',needsVerify:true,retryAfterSeconds:r.retryAfterSeconds},{status:429});
+   return NextResponse.json({error:r.cooldown?'Verify your email first. Wait a minute before a new code.':'Verify your email first. Code sent.',needsVerify:true,cooldown:r.cooldown,retryAfterSeconds:r.retryAfterSeconds,...(r.devOtp?{devOtp:r.devOtp}:{})},{status:403});
+  }catch{return mailFailed()}
+ }
+ if(user.role!=='OWNER'||(user as any).status==='suspended')return invalid();
+ await createSession(user);
  return NextResponse.json({ok:true,redirect:'/owner'});
 }

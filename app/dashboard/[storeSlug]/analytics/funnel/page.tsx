@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { requireStore } from '@/lib/auth';
 import { getStoreFunnel, clampFunnelDays } from '@/lib/analytics-funnel';
 import { money, parseJSON, defaultSettings } from '@/lib/utils';
@@ -15,7 +16,7 @@ export default async function Page({
 }) {
   const { storeSlug } = await params;
   const ctx = await requireStore(storeSlug);
-  if (!ctx) return null;
+  if (!ctx) redirect('/dashboard');
   const days = clampFunnelDays((await searchParams).days ?? 30);
   const f = await getStoreFunnel(ctx.store.id, days);
   const settings = { ...defaultSettings, ...parseJSON<any>(ctx.store.settings, {}) };

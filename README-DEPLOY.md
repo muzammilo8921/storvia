@@ -8,11 +8,12 @@ No card required. Render free now asks for payment, so use Vercel.
 3. Open the project → **Storage** tab → **Create Database** → **Neon (Postgres)** → free plan → Connect to project. This automatically sets `DATABASE_URL` in the project.
 4. Project → **Settings → Environment Variables**, add:
    - `AUTH_SECRET` = any long random string (32+ characters)
-   - `OWNER_EMAIL` = `muzammilhussain7143@gmail.com`
+   - `OWNER_EMAIL` = your owner email (env-only; no hardcoded owner in code)
+   - `OWNER_BOOTSTRAP_TOKEN` = 32+ random chars, one-time for first owner setup at `/owner-login` (remove after setup)
    - Optional for real email OTP/newsletter: `SMTP_HOST`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASS` (Gmail App Password), `SMTP_FROM`
    - Optional: `CRON_SECRET` (16+ chars), `NEXT_PUBLIC_APP_URL` = live URL e.g. `https://storvia.vercel.app`
 5. **Deployments → Redeploy** (or push a commit). The build runs `prisma db push`, creating all tables in Neon automatically.
-6. Open the live URL, sign up with the owner email — that account automatically becomes OWNER. Create a store and test.
+6. Open the live URL, go to `/owner-login` → **Set up owner**, enter the owner email, set a password, enter the `OWNER_BOOTSTRAP_TOKEN`, then the emailed code. Remove `OWNER_BOOTSTRAP_TOKEN` from env afterwards. (Normal signup never grants OWNER.)
 
 ## Notes
 - **Neon Postgres free tier**: permanent data, no wipe on redeploy.

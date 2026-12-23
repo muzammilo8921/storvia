@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'; import { z } from 'zod';
 import { prisma } from '@/lib/prisma'; import { rateLimit } from '@/lib/auth';
 import { evaluateGiftCard, normalizeGiftCode } from '@/lib/gift-cards';
 import { parseJSON, defaultSettings } from '@/lib/utils';
+import { assertStoreSellable } from '@/lib/tenant';
 
 // Storefront gift-card balance check / checkout preview (agent 75).
 // Preview only — balance is spent in checkout's transaction, which
@@ -19,8 +20,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   const { slug } = await params;
   const store = await prisma.store.findUnique({ where: { slug } });
   if (!store) return NextResponse.json({ error: 'Store not found' }, { status: 404 });
-  if ((store as any).status === 'suspended')
-    return NextResponse.json({ error: 'This store is temporarily unavailable.' }, { status: 403 });
+  const sellable = assertStoreSellable(store as any);
+  if (!sellable.ok) return NextResponse.json({ error: sellable.error }, { status: sellable.status });
   const p = S.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: 'Enter a gift card code.' }, { status: 400 });
   const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';

@@ -24,7 +24,8 @@
  * CLI: `node scripts/db-integrity-check.mjs` (exit 1 on errors).
  */
 
-export const OWNER_EMAIL = 'muzammilhussain7143@gmail.com';
+import {ownerEmail} from './owner-role';
+export const OWNER_EMAIL = ownerEmail(); // env-only, '' when unset
 
 /** Every model in prisma/schema.prisma — keep in sync when adding a model. */
 export const EXPECTED_TABLES = [
@@ -359,17 +360,19 @@ export async function auditDatabaseIntegrity(db: RawClient): Promise<IntegrityRe
       `Duplicate ${label} differing only by case`,
     );
 
-  // Canonical owner must be OWNER whenever the account exists.
+  // Configured owner (OWNER_EMAIL env) must be OWNER whenever the account
+  // exists. ownerEmail() validates the address, so interpolation is safe.
   if (present.has('User')) {
-    try {
+    if (!OWNER_EMAIL) warn('owner', 'OWNER_EMAIL is not set — owner login/setup are disabled (fail closed)');
+    else try {
       const rows = await db.$queryRawUnsafe<{role: string; status: string}[]>(
         `SELECT role, status FROM User WHERE lower(email)='${OWNER_EMAIL}'`,
       );
-      if (rows.length > 1) err('owner', `${rows.length} accounts exist for ${OWNER_EMAIL}`, rows.length);
+      if (rows.length > 1) err('owner', `${rows.length} accounts exist for the configured owner email`, rows.length);
       else if (rows.length === 1 && rows[0].role !== 'OWNER')
-        err('owner', `${OWNER_EMAIL} exists but role is "${rows[0].role}", not OWNER (lib/owner-role.ts self-heals on login; fix the row)`);
+        err('owner', `Configured owner account exists but role is "${rows[0].role}", not OWNER (complete the bootstrap setup or fix the row)`);
       else if (rows.length === 0)
-        warn('owner', `${OWNER_EMAIL} has not signed up yet — first signup must create role OWNER`);
+        warn('owner', 'Configured owner account does not exist yet — run the one-time bootstrap setup');
     } catch (e) {
       err('owner', (e as Error).message);
     }

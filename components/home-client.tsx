@@ -61,23 +61,40 @@ export function HomeFx(){
 
 export function HomeNav({user}:{user:boolean}){
  const [open,setOpen]=useState(false);
+ const navRef=useRef<HTMLElement>(null);
+ // Mobile menu must not stay open: close on Escape, outside tap, or
+ // resize to desktop width where the burger disappears.
+ useEffect(()=>{
+  if(!open)return;
+  const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false);};
+  const onDown=(e:PointerEvent)=>{
+   if(navRef.current&&!navRef.current.contains(e.target as Node))setOpen(false);};
+  const onResize=()=>{if(window.innerWidth>900)setOpen(false);};
+  document.addEventListener('keydown',onKey);
+  document.addEventListener('pointerdown',onDown);
+  window.addEventListener('resize',onResize);
+  return ()=>{document.removeEventListener('keydown',onKey);
+   document.removeEventListener('pointerdown',onDown);
+   window.removeEventListener('resize',onResize);};
+ },[open]);
  const links:[string,string][]=[['Features','#features'],['Themes','#themes'],['Apps','#apps'],['How','#how'],['Pricing','#pricing'],['FAQ','#faq']];
- return <header className="sv-navwrap"><div className="sv-nav">
+ return <header className="sv-navwrap" ref={navRef}><div className="sv-nav">
   <Link href="/" className="sv-logo" aria-label="Storvia home"><img src="/logo.webp" alt=""/><span>Storvia</span></Link>
   <nav className="sv-links" aria-label="Main">{links.map(([l,h])=><a key={h} href={h}>{l}</a>)}
    <Link href="/docs">Developers</Link><Link href="/blog">Blog</Link></nav>
   <div className="sv-navcta">
    {user?<Link className="sv-btn" href="/dashboard">Dashboard</Link>
     :<><Link className="sv-btn ghost" href="/login">Login</Link>
-      <Link className="sv-btn" href="/signup">Start free</Link></>}
-   <button type="button" className="sv-burger" aria-expanded={open} aria-label="Menu"
+      <Link className="sv-btn" href="/signup">Start free month</Link></>}
+   <button type="button" className="sv-burger" aria-expanded={open}
+    aria-controls="sv-mobile-menu" aria-label={open?'Close menu':'Open menu'}
     onClick={()=>setOpen(!open)}>{open?'✕':'☰'}</button>
   </div>
-  {open&&<nav className="sv-mobile" aria-label="Mobile">
+  {open&&<nav className="sv-mobile" id="sv-mobile-menu" aria-label="Mobile">
    {links.map(([l,h])=><a key={h} href={h} onClick={()=>setOpen(false)}>{l}</a>)}
    <Link href="/docs" onClick={()=>setOpen(false)}>Developers</Link><Link href="/blog" onClick={()=>setOpen(false)}>Blog</Link>
    {!user&&<Link href="/login" onClick={()=>setOpen(false)}>Login</Link>}
-   <Link className="sv-btn" href={user?'/dashboard':'/signup'} onClick={()=>setOpen(false)}>{user?'Dashboard':'Start free'}</Link>
+   <Link className="sv-btn" href={user?'/dashboard':'/signup'} onClick={()=>setOpen(false)}>{user?'Dashboard':'Start free month'}</Link>
   </nav>}
  </div></header>;
 }
@@ -86,7 +103,7 @@ export type HomeTheme={key:string;name:string;desc:string;img:string;accent:stri
 export function ThemeShowcase({themes,user}:{themes:HomeTheme[];user:boolean}){
  const [i,setI]=useState(0);const t=themes[i]||themes[0];
  if(!t)return null;
- return <div className="sv-themebox">
+ return <><div className="sv-themebox">
   <div className="sv-theme-tabs" role="tablist" aria-label="Themes">
    {themes.map((x,j)=><button key={x.key} type="button" role="tab" aria-selected={j===i}
     className={j===i?'on':''} onClick={()=>setI(j)}>
@@ -95,40 +112,16 @@ export function ThemeShowcase({themes,user}:{themes:HomeTheme[];user:boolean}){
   <div className="sv-theme-preview" data-tilt>
    <img key={t.img} src={t.img} alt={`${t.name} theme storefront preview`} loading="lazy"/>
    <div className="sv-theme-cap"><div><b>{t.name}</b><p>{t.desc}</p></div>
-    <Link className="sv-btn small" href={user?'/dashboard':'/signup'}>Use {t.name}</Link></div>
+    <Link className="sv-btn small" href={user?'/dashboard':`/signup?theme=${encodeURIComponent(t.key)}`}>Use {t.name}</Link></div>
   </div>
- </div>;
+ </div>
+ <div className="sv-theme-grid" role="group" aria-label="All themes">
+  {themes.map((x,j)=><button key={x.key} type="button"
+   className={`sv-theme-card${j===i?' on':''}`} aria-pressed={j===i}
+   aria-label={`Preview the ${x.name} theme`} onClick={()=>setI(j)}>
+   <img src={x.img} alt="" loading="lazy" decoding="async"/>
+   <span>{x.name}</span></button>)}
+ </div></>;
 }
 
-export type HomePlan={name:string;price:number;items:string[];hot:boolean};
-export function Pricing({plans,user}:{plans:HomePlan[];user:boolean}){
- const [yearly,setYearly]=useState(false);
- const fmt=(n:number)=>`Rs ${n.toLocaleString()}`;
- return <>
-  <div className="sv-toggle" role="group" aria-label="Billing period">
-   <button type="button" className={!yearly?'on':''} aria-pressed={!yearly} onClick={()=>setYearly(false)}>Monthly</button>
-   <button type="button" className={yearly?'on':''} aria-pressed={yearly} onClick={()=>setYearly(true)}>Yearly</button>
-  </div>
-  <div className="sv-plans">{plans.map(p=>{
-   const amount=p.price===0?0:(yearly?p.price*12:p.price);
-   return <article key={p.name} className={`sv-plan${p.hot?' hot':''}`} data-reveal data-tilt>
-    {p.hot&&<span className="sv-pop">Most loved</span>}
-    <h3>{p.name}</h3>
-    <div className="sv-price">{p.price===0?'Free':fmt(amount)}
-     {p.price>0&&<small>/{yearly?'year':'month'}</small>}</div>
-    <p className="sv-plan-note">{p.price===0?'Free forever. Start selling today.':yearly?`${fmt(p.price)}/month, billed yearly.`:'Per month. Upgrade when you grow.'}</p>
-    <ul>{p.items.map(x=><li key={x}><span aria-hidden="true">✓</span>{x}</li>)}</ul>
-    <Link className={`sv-btn${p.hot?'':' ghost'}`} href={user?'/dashboard':'/signup'}>
-     {p.price===0?'Start free':`Choose ${p.name}`}</Link>
-   </article>;})}
-  </div>
-  <div className="sv-compare" data-reveal>
-   <table><thead><tr><th>Compare</th>{plans.map(p=><th key={p.name}>{p.name}</th>)}</tr></thead>
-   <tbody>{[...new Set(plans.flatMap(p=>p.items))].map(f=><tr key={f}><td>{f}</td>
-    {plans.map(p=><td key={p.name} aria-label={p.items.includes(f)?'Included':'Not included'}>
-     {p.items.includes(f)?<span className="sv-yes">✓</span>:<span className="sv-no">—</span>}</td>)}</tr>)}
-   </tbody></table>
-  </div>
-  <p className="sv-micro">Prices in PKR, from our live plans. Questions about a plan? <Link href="/support">Talk to us</Link>.</p>
- </>;
-}
+export type HomePlan={slug?:string;name:string;price:number;items:string[];hot:boolean};

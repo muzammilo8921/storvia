@@ -64,7 +64,9 @@ export async function domainClaimedByOther(domain:string,exceptStoreId:string){
 export async function slugForHost(host:string):Promise<string|null>{
   const h=normalizeDomain(host);if(!h||h==='localhost')return null;
   if(h.endsWith(`.${PLATFORM_DOMAIN}`)){const slug=h.slice(0,-PLATFORM_DOMAIN.length-1);return RESERVED_SLUGS.has(slug)?null:slug}
-  const stores=await prisma.store.findMany({select:{slug:true,settings:true}});
+  // Narrow by the JSON blob first (exact domainOf check still decides), so
+  // domain serving never scans every store's settings on a cache miss.
+  const stores=await prisma.store.findMany({where:{settings:{contains:`"customDomain":"${h}"`}},select:{slug:true,settings:true}});
   const hit=stores.find(s=>{const d=domainOf(s);return d.customDomain===h&&d.domainStatus==='verified'});
   return hit?.slug||null;
 }

@@ -36,7 +36,7 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
 
   const rows: CustomerRow[] = customers.map((c) => {
     const mine = byCustomer.get(c.id) || [];
-    const paid = mine.filter((o) => o.status !== 'cancelled');
+    const paid = mine.filter((o) => !['cancelled','refunded','returned'].includes(o.status));
     const totalSpent = paid.reduce((s, o) => s + o.total, 0);
     return {
       id: c.id, name: c.name, email: c.email, phone: c.phone, address: c.address, city: c.city,
@@ -53,12 +53,8 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
   return (
     <div>
       <h1>Customers</h1>
-      <p className="muted">
-        Everyone who has bought from your store — added automatically at checkout — plus anyone you add manually.
-        Search, segment by loyalty, see spend and order history, and export to CSV.
-      </p>
       {customers.length>0&&<div className="row" style={{flexWrap:'wrap',gap:8,margin:'12px 0'}}><span className="muted">Open profile:</span>{customers.map(c=><Link key={c.id} className="pill" href={`/dashboard/${storeSlug}/customers/${c.id}`}>{c.name}</Link>)}</div>}
-      <CustomersList slug={storeSlug} rows={rows} currency={currency} />
+      <CustomersList slug={storeSlug} rows={rows} currency={currency} canExport={['owner','admin'].includes(ctx.role)} />
     </div>
   );
 }

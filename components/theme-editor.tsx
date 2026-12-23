@@ -134,23 +134,30 @@ export function CustomSectionBuilder({onAdd}:{onAdd:(s:any)=>void}){
   <button type="button" className="btn secondary" style={{marginTop:14}} onClick={()=>onAdd({id:'custom-'+Date.now().toString(36),type:'custom',title,text:'',enabled:true,html,css})}>Add my section</button>
  </div>
 }
-export function ShopifyImport({slug,onDone}:{slug:string;onDone:()=>void}){
+export function ShopifyImport({slug,onDone,onImported}:{slug:string;onDone:()=>void;onImported?:(theme:any,source:string)=>void}){
  const [busy,setBusy]=useState(false);const [report,setReport]=useState<any>(null);const [err,setErr]=useState('');
  return <div style={{border:'1px solid #eceaf4',borderRadius:14,padding:16,marginBottom:20}}>
   <h3 style={{marginTop:0}}>Import a Shopify theme</h3>
-  <p className="muted">Upload a Shopify theme .zip. Storvia converts its sections, settings, colors and fonts into a Storvia theme. Liquid code cannot run here, so known Shopify sections are mapped to Storvia sections and anything unmapped is reported.</p>
-  {err&&<div className="error">{err}</div>}
-  {report&&<div className="success">Imported theme “{report.themeName}”: {report.mapped.length} sections mapped
-   {report.mapped.length?` (${report.mapped.join(', ')})`:''}.
-   {report.unmapped.length?` Not converted: ${report.unmapped.join(', ')}.`:' All sections converted.'}
-   {report.colorsApplied?' Colors/fonts applied.':''} Reloading editor…</div>}
-  <input type="file" accept=".zip" disabled={busy} onChange={async e=>{
-   const f=e.target.files?.[0];if(!f)return;setBusy(true);setErr('');setReport(null);
+  <p className="muted">Converted to a draft for preview — your live theme stays. Liquid cannot run here.</p>
+  {err&&<div className="error" role="alert">{err}</div>}
+  {report&&<div className="success" role="status" style={{overflowWrap:'anywhere'}}>Draft ready
+   {report.themeName?`: “${report.themeName}”`:''}
+   {(report.mapped?.length??0)>0?` · ${report.mapped.length} sections mapped`:''}
+   {(report.unmapped?.length??0)>0?` · not converted: ${report.unmapped.join(', ')}`:''}
+   {report.colorsApplied?' · colours/fonts applied':''}. Preview it, then Publish.</div>}
+  <input type="file" accept=".zip" disabled={busy} aria-label="Upload a Shopify theme zip" onChange={async e=>{
+   const f=e.target.files?.[0];e.target.value='';if(!f)return;
+   if(!/\.zip$/i.test(f.name)){setErr('Upload a .zip file.');return}
+   if(f.size>25*1024*1024){setErr('Theme zip is too large (max 25 MB).');return}
+   setBusy(true);setErr('');setReport(null);
    const fd=new FormData();fd.append('file',f);
-   const r=await fetch(`/api/dashboard/${slug}/theme-import`,{method:'POST',body:fd});
-   const d=await r.json().catch(()=>({}));setBusy(false);
-   if(r.ok){setReport(d);setTimeout(onDone,1200)}else setErr(d.error||'Import failed');
+   try{const r=await fetch(`/api/dashboard/${slug}/theme-import`,{method:'POST',body:fd});
+    const d=await r.json().catch(()=>({}));
+    if(r.ok&&d.storviaTheme){setReport(d);if(onImported)onImported(d.storviaTheme,'Shopify theme .zip');else onDone();}
+    else setErr(d.error||'Import failed');
+   }catch{setErr('Network error — import failed.');}
+   setBusy(false);
   }}/>
-  {busy&&<p className="muted">Converting theme…</p>}
+  {busy&&<p className="muted" role="status">Converting theme…</p>}
  </div>
 }

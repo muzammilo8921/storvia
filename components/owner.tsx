@@ -26,7 +26,7 @@ export function PlanSelect({storeId,plan,plans}:{storeId:string;plan:string;plan
  return <CustomSelect className="input" style={{width:140,padding:'7px 10px'}} value={plan} onChange={async e=>{
   await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'store.plan',id:storeId,plan:e.target.value})});
   router.refresh();
- }}>{[...new Set(['free',...plans])].map(p=><option key={p} value={p}>{p}</option>)}</CustomSelect>
+ }}>{[...new Set([...plans,plan])].map(p=><option key={p} value={p}>{p}</option>)}</CustomSelect>
 }
 export function OwnerForm({action,fields,button,initial,extra}:{action:string;fields:{name:string;label:string;type?:string;placeholder?:string}[];button:string;initial?:Record<string,any>;extra?:Record<string,any>}){
  const router=useRouter();const [v,setV]=useState<any>(initial||{});const [msg,setMsg]=useState('');const [err,setErr]=useState('');

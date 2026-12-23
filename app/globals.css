@@ -38,6 +38,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:12px 10p
 .cardstyle-sharp .product-card{border-radius:4px}.cardstyle-sharp .btn{border-radius:4px}
 .cardstyle-round .product-card{border-radius:28px}.cardstyle-round .btn{border-radius:999px}
 .product-card{border-radius:var(--sv-radius,18px)}
+.custom-section{position:relative;overflow:hidden}
 .custom-section img{max-width:100%;height:auto;border-radius:14px}
 .sticky-buy{position:sticky;bottom:12px;z-index:40;background:#fff;border:1px solid #eceaf4;border-radius:16px;padding:12px 16px;box-shadow:0 14px 36px rgba(17,24,39,.16)}
 .docs h2{margin-top:38px;letter-spacing:-.5px}.docs pre{background:#111827;color:#e5e7eb;padding:16px;border-radius:14px;overflow:auto;font-size:13px;line-height:1.6}

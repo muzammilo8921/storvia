@@ -1,7 +1,7 @@
 // Orders list (agent 34): shared constants + pure query parsing/building.
 // Used by app/dashboard/[storeSlug]/orders/page.tsx. Status values must match
 // the PATCH validator in app/api/dashboard/[slug]/[resource]/[id]/route.ts.
-export const ORDER_STATUSES = ['pending', 'confirmed', 'shipped', 'delivered', 'cancelled'] as const;
+export const ORDER_STATUSES = ['pending', 'confirmed', 'shipped', 'delivered', 'cancelled', 'refunded', 'returned'] as const;
 export type OrderStatusValue = (typeof ORDER_STATUSES)[number];
 export const ORDER_SORTS = ['newest', 'oldest', 'total-desc', 'total-asc'] as const;
 export type OrderSort = (typeof ORDER_SORTS)[number];

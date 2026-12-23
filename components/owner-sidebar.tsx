@@ -8,7 +8,7 @@ import {LogoutButton} from '@/components/forms';
 type Item={href:string;label:string;icon:string;badge?:number;badgeLabel?:string;alert?:boolean;exact?:boolean};
 type Group={title:string;items:Item[]};
 
-export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;stores:number;subscribers:number;pendingOrders?:number;openTickets?:number}}){
+export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;stores:number;subscribers:number;pendingOrders?:number;openTickets?:number;pendingPayments?:number}}){
  const pathname=usePathname()||'/owner';
  const router=useRouter();
  const [collapsed,setCollapsed]=useState(false);
@@ -54,6 +54,7 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
   ]},
   {title:'Business',items:[
    {href:'/owner/plans',label:'Plans',icon:'tag'},
+   {href:'/owner/billing',label:'Billing',icon:'gift',badge:counts.pendingPayments,alert:true,badgeLabel:'pending plan payments'},
    {href:'/owner/apps',label:'Apps catalogue',icon:'zap'},
    {href:'/owner/themes',label:'Themes catalogue',icon:'palette'},
    {href:'/owner/announcements',label:'Announcements',icon:'star'},

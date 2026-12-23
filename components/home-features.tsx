@@ -22,7 +22,7 @@ const FEATURES: [string, string, string[]][] = [
   ['Newsletter', 'Subscribers and campaigns, built in.', ['Subscribers', 'Campaigns', 'Built in']],
   ['Analytics', 'Sales, orders, top products.', ['Sales', 'Orders', 'Top products']],
   ['Customers', 'Profiles, history, staff roles.', ['Profiles', 'History', 'Staff roles']],
-  ['Secure', 'Email OTP. Hashed passwords.', ['Email OTP', 'Hashed passwords']],
+  ['Secure', 'Safe login with email code.', ['Email code', 'Safe login']],
 ];
 
 const sprite = (i: number, cols: number) => ({

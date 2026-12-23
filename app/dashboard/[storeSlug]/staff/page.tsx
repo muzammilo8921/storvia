@@ -1,13 +1,14 @@
 import { prisma } from '@/lib/prisma';
 import { requireStore } from '@/lib/auth';
 import { Crud } from '@/components/crud';
+import { redirect } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
 
 export default async function Page({ params }: { params: Promise<{ storeSlug: string }> }) {
   const { storeSlug } = await params;
   const ctx = await requireStore(storeSlug);
-  if (!ctx) return null;
+  if (!ctx || ctx.role === 'staff') redirect(`/dashboard/${storeSlug}`);
   const sid = ctx.store.id;
 
   const items = await prisma.staff.findMany({

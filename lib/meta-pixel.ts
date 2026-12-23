@@ -6,17 +6,14 @@
 //   metaPixelId (public), metaCapiToken (SECRET — never send to storefront),
 //   metaTestEventCode, metaConnectedAt, metaPixelName.
 import {createHash} from 'node:crypto';
+import {validMetaPixelId,isoCurrency,publicPixelSettings} from './pixel-ids';
+export {validMetaPixelId,publicPixelSettings};
 
-/** Real Meta pixel/dataset IDs are numeric (typically 15-16 digits). */
-export const validMetaPixelId=(v:unknown)=>/^\d{10,20}$/.test(String(v??'').trim());
 export const validCapiToken=(v:unknown)=>/^[A-Za-z0-9._-]{20,512}$/.test(String(v??'').trim());
 export const validTestEventCode=(v:unknown)=>/^TEST\d{3,10}$/i.test(String(v??'').trim());
 
 /** Meta requires ISO-4217 currency; map Storvia display symbols. */
-export function metaCurrency(c?:string):string{
- const m:Record<string,string>={Rs:'PKR',PKR:'PKR','$':'USD',USD:'USD','€':'EUR',EUR:'EUR','£':'GBP',GBP:'GBP',AED:'AED',SAR:'SAR',INR:'INR',BDT:'BDT'};
- return m[String(c||'Rs').trim()]||'PKR';
-}
+export const metaCurrency=isoCurrency;
 export const sha256=(v:string)=>createHash('sha256').update(v.trim().toLowerCase()).digest('hex');
 export const maskToken=(t?:string)=>t?`••••${t.slice(-4)}`:'';
 
@@ -27,11 +24,6 @@ export function metaStatus(settings:any):MetaStatus{
  return{connected:!!pixelId,pixelId,pixelName:String(s.metaPixelName||''),
   capiConfigured:validCapiToken(s.metaCapiToken),capiTokenMasked:maskToken(String(s.metaCapiToken||'')),
   testEventCode:String(s.metaTestEventCode||''),connectedAt:String(s.metaConnectedAt||'')};
-}
-/** Strip secrets before settings reach any client component / storefront. */
-export function publicPixelSettings(settings:any){
- const s=settings&&typeof settings==='object'?settings:{};
- return{metaPixelId:s.metaPixelId||'',tiktokPixelId:s.tiktokPixelId||'',gaId:s.gaId||'',gtmId:s.gtmId||'',currency:s.currency||'Rs'};
 }
 
 const GRAPH='https://graph.facebook.com/v21.0';

@@ -20,7 +20,7 @@ export function DomainSettings({slug}:{slug:string}){
     <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input value={newSlug} onChange={e=>checkSlug(e.target.value)} placeholder={state.slug} style={{flex:1,minWidth:180}}/>
       <button disabled={busy||!avail?.available} onClick={()=>act({action:'rename-slug',slug:newSlug})}>Rename</button></div>
     {avail&&<p className="muted">{avail.available?`✓ ${avail.slug} is available`:(avail.error+(avail.suggestions?.length?' Try: '+avail.suggestions.join(', '):''))}</p>}
-    <label style={{display:'block',marginTop:16}}>Custom domain {state.plan!=='pro'&&<span className="muted">(Pro plan)</span>}</label>
+    <label style={{display:'block',marginTop:16}}>Custom domain</label>
     <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input value={domain} onChange={e=>setDomain(e.target.value)} placeholder="shop.yourbrand.com" style={{flex:1,minWidth:180}}/>
       <button disabled={busy||!domain.trim()} onClick={()=>act({action:'set-domain',domain})}>Connect</button>
       {state.customDomain&&<><button disabled={busy} onClick={()=>act({action:'verify-domain'})}>Verify DNS</button>

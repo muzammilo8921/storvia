@@ -1,0 +1,300 @@
+/**
+ * Storvia markets — business country vs shopper market.
+ *
+ * Two different "countries", never mixed:
+ * - Business country (seller): decides which payment providers they can
+ *   legally connect. Stripe is NOT available to Pakistan-registered
+ *   businesses; Pakistan sellers lead with Safepay/PayFast + wallets.
+ * - Shopper market (per store): currency, shipping fee, free-over
+ *   threshold, COD on/off, delivery estimate, offered payment methods.
+ *
+ * Checkout follows the shopper's selected market and shows the exact
+ * total before Place Order. Server computes all money from product IDs,
+ * quantities, and market — client-sent prices are ignored.
+ */
+
+export type ProviderId = "safepay" | "payfast" | "stripe" | "jazzcash" | "easypaisa" | "raast" | "cod" | "bank_transfer";
+
+/** Providers a seller can connect, by business country. Extend as needed. */
+export const PROVIDERS_BY_BUSINESS_COUNTRY: Record<string, ProviderId[]> = {
+  PK: ["safepay", "payfast", "jazzcash", "easypaisa", "raast", "cod", "bank_transfer"],
+  AE: ["stripe", "cod", "bank_transfer"],
+  US: ["stripe", "bank_transfer"],
+  GB: ["stripe", "bank_transfer"],
+  // Default for unlisted countries: manual methods always work.
+  DEFAULT: ["cod", "bank_transfer"],
+};
+
+export function providersForBusinessCountry(country: string): ProviderId[] {
+  return PROVIDERS_BY_BUSINESS_COUNTRY[country.toUpperCase()] ?? PROVIDERS_BY_BUSINESS_COUNTRY.DEFAULT;
+}
+
+/** Plain, minimal reason a provider is unavailable. Null = available. */
+export function providerUnavailableReason(provider: ProviderId, businessCountry: string): string | null {
+  if (providersForBusinessCountry(businessCountry).includes(provider)) return null;
+  if (provider === "stripe") return "Stripe isn't available for businesses in your country yet.";
+  return "Not available in your country yet.";
+}
+
+export interface Market {
+  /** ISO country code shoppers in this market are in, e.g. "PK". */
+  country: string;
+  currency: string; // ISO, e.g. "PKR"
+  shippingFeeMinor: number;
+  freeShippingOverMinor: number | null;
+  codEnabled: boolean;
+  deliveryEstimate: string; // e.g. "2-4 working days"
+  /** Connected provider ids offered in this market. */
+  paymentMethods: ProviderId[];
+  isDefault: boolean;
+  /** Market-currency units per 1 base-currency unit (seller-set; 1 = same). */
+  exchangeRate?: number;
+  /** Tax % override for this market; null/undefined = store tax settings. */
+  taxPercent?: number | null;
+  active?: boolean;
+}
+
+/**
+ * Default market for existing COD-only stores: nothing breaks, no reset.
+ * Pass the store's CURRENT shipping behaviour so backfill never silently
+ * changes what shoppers pay.
+ */
+export function defaultPakistanMarket(current?: {
+  shippingFeeMinor: number;
+  freeShippingOverMinor: number | null;
+}): Market {
+  return {
+    country: "PK",
+    currency: "PKR",
+    shippingFeeMinor: current?.shippingFeeMinor ?? 0,
+    freeShippingOverMinor: current?.freeShippingOverMinor ?? null,
+    codEnabled: true,
+    deliveryEstimate: "2-4 working days",
+    paymentMethods: ["cod"],
+    isDefault: true,
+  };
+}
+
+export interface CartLine {
+  productId: string;
+  variantId?: string;
+  quantity: number;
+  /** Server-looked-up unit price in market currency, minor units. */
+  unitPriceMinor: number;
+}
+
+export interface CheckoutTotals {
+  currency: string;
+  subtotalMinor: number;
+  shippingMinor: number;
+  discountMinor: number;
+  totalMinor: number;
+  freeShipping: boolean;
+  /** Exact cash/card amount the shopper commits to. Always shown pre-order. */
+  displayTotal: string;
+}
+
+export function computeTotals(args: {
+  market: Market;
+  lines: CartLine[];
+  discountMinor?: number;
+}): CheckoutTotals {
+  // Defensive: server money code never trusts caller validation.
+  for (const l of args.lines) {
+    if (!Number.isInteger(l.quantity) || l.quantity <= 0) throw new Error("Invalid quantity");
+    if (!Number.isInteger(l.unitPriceMinor) || l.unitPriceMinor < 0) throw new Error("Invalid price");
+  }
+  const subtotal = args.lines.reduce((sum, l) => sum + l.unitPriceMinor * l.quantity, 0);
+  const discount = Math.max(0, Math.min(args.discountMinor ?? 0, subtotal));
+  // Rule: free-shipping threshold is checked AFTER discount.
+  // Document this in Settings so sellers are not surprised.
+  const freeShipping =
+    args.market.freeShippingOverMinor !== null &&
+    subtotal - discount >= args.market.freeShippingOverMinor;
+  const shipping = args.lines.length === 0 || freeShipping ? 0 : args.market.shippingFeeMinor;
+  const total = subtotal - discount + shipping;
+  return {
+    currency: args.market.currency,
+    subtotalMinor: subtotal,
+    shippingMinor: shipping,
+    discountMinor: discount,
+    totalMinor: total,
+    freeShipping,
+    displayTotal: formatMoney(total, args.market.currency),
+  };
+}
+
+/** Minor-unit exponent per currency. JPY/KRW have none; KWD/BHD/OMR have 3. */
+export const CURRENCY_EXPONENT: Record<string, number> = {
+  JPY: 0, KRW: 0, VND: 0,
+  KWD: 3, BHD: 3, OMR: 3, JOD: 3, TND: 3,
+};
+export function currencyExponent(currency: string): number {
+  return CURRENCY_EXPONENT[currency] ?? 2;
+}
+export function formatMoney(amountMinor: number, currency: string): string {
+  if (!Number.isFinite(amountMinor)) throw new Error("Invalid amount");
+  const exp = currencyExponent(currency);
+  const major = amountMinor / 10 ** exp;
+  if (currency === "PKR") {
+    // Whole rupees when exact; paisa shown when present so an exact
+    // checkout total never rounds.
+    if (amountMinor % 100 === 0) return `Rs ${major.toLocaleString("en-PK")}`;
+    return `Rs ${major.toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+  return `${currency} ${major.toFixed(exp)}`;
+}
+
+/** Validate a market before save. Returns plain errors, minimal text. */
+export function validateMarket(m: Market, connectedProviders: ProviderId[]): string[] {
+  const errors: string[] = [];
+  if (!/^[A-Z]{2}$/.test(m.country)) errors.push("Pick a country.");
+  if (!/^[A-Z]{3}$/.test(m.currency)) errors.push("Pick a currency.");
+  if (!Number.isInteger(m.shippingFeeMinor) || m.shippingFeeMinor < 0) errors.push("Shipping fee can't be negative.");
+  if (m.freeShippingOverMinor !== null && (!Number.isInteger(m.freeShippingOverMinor) || m.freeShippingOverMinor < 0)) {
+    errors.push("Free-shipping amount can't be negative.");
+  }
+  if (m.paymentMethods.length === 0) errors.push("Pick at least one payment method.");
+  for (const method of m.paymentMethods) {
+    if (method !== "cod" && method !== "bank_transfer" && !connectedProviders.includes(method)) {
+      errors.push(`Connect ${method} before offering it.`);
+    }
+  }
+  if (m.codEnabled && !m.paymentMethods.includes("cod")) {
+    errors.push("COD is on but not in payment methods.");
+  }
+  if (!m.codEnabled && m.paymentMethods.includes("cod")) {
+    errors.push("COD is off but still in payment methods.");
+  }
+  if (new Set(m.paymentMethods).size !== m.paymentMethods.length) {
+    errors.push("Duplicate payment methods.");
+  }
+  return errors;
+}
+
+// --- Settings integration (seller markets + payments) ---------------------
+export const PROVIDER_META: Record<ProviderId, {label:string; kind:'online'|'manual'; oauth:boolean; liveCheckout:boolean}> = {
+  safepay:{label:'Safepay',kind:'online',oauth:false,liveCheckout:false},
+  payfast:{label:'PayFast',kind:'online',oauth:false,liveCheckout:false},
+  jazzcash:{label:'JazzCash',kind:'online',oauth:false,liveCheckout:false},
+  easypaisa:{label:'Easypaisa',kind:'online',oauth:false,liveCheckout:false},
+  raast:{label:'Raast',kind:'online',oauth:false,liveCheckout:false},
+  stripe:{label:'Stripe',kind:'online',oauth:true,liveCheckout:true},
+  cod:{label:'Cash on Delivery',kind:'manual',oauth:false,liveCheckout:true},
+  bank_transfer:{label:'Bank transfer',kind:'manual',oauth:false,liveCheckout:true},
+};
+export const ALL_PROVIDERS = Object.keys(PROVIDER_META) as ProviderId[];
+
+export const COUNTRIES: {code:string;name:string;currency:string}[] = [
+  {code:'PK',name:'Pakistan',currency:'PKR'},{code:'AE',name:'United Arab Emirates',currency:'AED'},
+  {code:'SA',name:'Saudi Arabia',currency:'SAR'},{code:'GB',name:'United Kingdom',currency:'GBP'},
+  {code:'US',name:'United States',currency:'USD'},{code:'CA',name:'Canada',currency:'CAD'},
+  {code:'AU',name:'Australia',currency:'AUD'},{code:'IN',name:'India',currency:'INR'},
+  {code:'BD',name:'Bangladesh',currency:'BDT'},{code:'LK',name:'Sri Lanka',currency:'LKR'},
+  {code:'NP',name:'Nepal',currency:'NPR'},{code:'QA',name:'Qatar',currency:'QAR'},
+  {code:'KW',name:'Kuwait',currency:'KWD'},{code:'OM',name:'Oman',currency:'OMR'},
+  {code:'BH',name:'Bahrain',currency:'BHD'},{code:'MY',name:'Malaysia',currency:'MYR'},
+  {code:'SG',name:'Singapore',currency:'SGD'},{code:'DE',name:'Germany',currency:'EUR'},
+  {code:'FR',name:'France',currency:'EUR'},{code:'NL',name:'Netherlands',currency:'EUR'},
+  {code:'JP',name:'Japan',currency:'JPY'},{code:'CN',name:'China',currency:'CNY'},
+  {code:'TR',name:'Türkiye',currency:'TRY'},{code:'ZA',name:'South Africa',currency:'ZAR'},
+  {code:'NG',name:'Nigeria',currency:'NGN'},{code:'KE',name:'Kenya',currency:'KES'},
+];
+export const countryName=(code:string)=>COUNTRIES.find(c=>c.code===code)?.name||code;
+/** Stripe-supported business countries (subset offered in COUNTRIES). */
+export const STRIPE_COUNTRIES=['AE','GB','US','CA','AU','SG','DE','FR','NL','JP'];
+// Extend provider map for listed countries.
+for(const c of COUNTRIES){
+  if(PROVIDERS_BY_BUSINESS_COUNTRY[c.code])continue;
+  PROVIDERS_BY_BUSINESS_COUNTRY[c.code]=STRIPE_COUNTRIES.includes(c.code)
+    ?['stripe','cod','bank_transfer']:['cod','bank_transfer'];
+}
+
+const isProvider=(v:any):v is ProviderId=>ALL_PROVIDERS.includes(v);
+const minor=(v:any,max=100_000_000_00)=>{const n=Math.round(Number(v));return Number.isFinite(n)?Math.min(max,Math.max(0,n)):0};
+
+/** Normalize one stored market; returns null for unusable rows. */
+export function normalizeMarket(raw:any):Market|null{
+  if(!raw||typeof raw!=='object')return null;
+  const country=String(raw.country||'').toUpperCase().slice(0,2);
+  const currency=String(raw.currency||'').toUpperCase().slice(0,3);
+  if(!/^[A-Z]{2}$/.test(country)||!/^[A-Z]{3}$/.test(currency))return null;
+  const methods=[...new Set((Array.isArray(raw.paymentMethods)?raw.paymentMethods:[]).filter(isProvider))] as ProviderId[];
+  const cod=raw.codEnabled===true;
+  const rate=Number(raw.exchangeRate);
+  return {country,currency,
+    shippingFeeMinor:minor(raw.shippingFeeMinor),
+    freeShippingOverMinor:raw.freeShippingOverMinor==null?null:minor(raw.freeShippingOverMinor),
+    codEnabled:cod,
+    deliveryEstimate:String(raw.deliveryEstimate||'').slice(0,80),
+    paymentMethods:methods.length?methods:(cod?['cod']:['bank_transfer']),
+    isDefault:raw.isDefault===true,
+    exchangeRate:Number.isFinite(rate)&&rate>0?Math.min(rate,1_000_000):1,
+    taxPercent:raw.taxPercent==null?null:Math.min(100,Math.max(0,Number(raw.taxPercent)||0)),
+    active:raw.active!==false};
+}
+
+export interface MarketsConfig{businessCountry:string;markets:Market[];configured:boolean}
+/**
+ * Read markets from the Store.settings blob. Legacy stores (no markets key)
+ * get one default market mirroring their current shipping/COD/bank setup,
+ * so checkout totals never change until the seller saves markets.
+ */
+export function marketsFromSettings(settings:any):MarketsConfig{
+  const s=settings&&typeof settings==='object'?settings:{};
+  const biz=/^[A-Z]{2}$/.test(String(s.businessCountry||'').toUpperCase())
+    ?String(s.businessCountry).toUpperCase()
+    :(COUNTRIES.find(c=>c.name.toLowerCase()===String(s.country||'').trim().toLowerCase())?.code||'PK');
+  const stored=(Array.isArray(s.markets)?s.markets:[]).map(normalizeMarket).filter(Boolean) as Market[];
+  if(stored.length){
+    if(!stored.some(m=>m.isDefault))stored[0].isDefault=true;
+    return{businessCountry:biz,markets:stored,configured:true};
+  }
+  const cur=String(s.currency||'Rs');const currency=cur==='Rs'?'PKR':(/^[A-Z]{3}$/.test(cur)?cur:'PKR');
+  const methods:ProviderId[]=[];
+  if(s.codEnabled!==false)methods.push('cod');
+  if(s.bankTransferEnabled)methods.push('bank_transfer');
+  if(!methods.length)methods.push('cod');
+  const fee=Math.max(0,Number(s.shippingFee??250)||0);
+  const freeOver=Math.max(0,Number(s.freeShippingOver)||0);
+  return{businessCountry:biz,configured:false,markets:[{
+    country:biz,currency,
+    shippingFeeMinor:Math.round(fee*10**currencyExponent(currency)),
+    freeShippingOverMinor:freeOver>0?Math.round(freeOver*10**currencyExponent(currency)):null,
+    codEnabled:methods.includes('cod'),
+    deliveryEstimate:String(s.deliveryEstimate||'2-4 business days').slice(0,80),
+    paymentMethods:methods,isDefault:true,exchangeRate:1,taxPercent:null,active:true}]};
+}
+export function marketForCountry(cfg:MarketsConfig,country?:string):Market{
+  const active=cfg.markets.filter(m=>m.active!==false);
+  const list=active.length?active:cfg.markets;
+  return list.find(m=>m.country===String(country||'').toUpperCase())
+    ||list.find(m=>m.isDefault)||list[0];
+}
+/** Base-currency major amount -> market minor units (seller exchange rate). */
+export function toMarketMinor(baseMajor:number,market:Market):number{
+  return Math.round(Math.max(0,Number(baseMajor)||0)*(market.exchangeRate||1)*10**currencyExponent(market.currency));
+}
+export function minorToMajor(amountMinor:number,currency:string):number{
+  return amountMinor/10**currencyExponent(currency);
+}
+export interface MethodAvailability{provider:ProviderId;label:string;available:boolean;reason:string|null}
+/**
+ * Every provider, with greyed reason. `connected` = providers with saved
+ * credentials (server-verified ids only). Online providers without a live
+ * hosted-checkout integration stay unavailable — never a fake pay button.
+ */
+export function methodAvailability(args:{businessCountry:string;market:Market;connected:ProviderId[];bankReady:boolean}):MethodAvailability[]{
+  return ALL_PROVIDERS.map(provider=>{
+    const meta=PROVIDER_META[provider];
+    let reason:string|null=null;
+    const countryReason=providerUnavailableReason(provider,args.businessCountry);
+    if(countryReason)reason=countryReason;
+    else if(!args.market.paymentMethods.includes(provider))reason=`Not offered in ${countryName(args.market.country)}.`;
+    else if(provider==='cod'&&!args.market.codEnabled)reason='COD is off in this market.';
+    else if(provider==='bank_transfer'&&!args.bankReady)reason='Bank details not added yet.';
+    else if(meta.kind==='online'&&!args.connected.includes(provider))reason='Not connected yet.';
+    else if(meta.kind==='online'&&!meta.liveCheckout)reason='Keys saved. Live checkout coming soon.';
+    return{provider,label:meta.label,available:!reason,reason};
+  });
+}

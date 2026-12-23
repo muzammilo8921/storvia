@@ -8,41 +8,42 @@ async function post(body:any){
  const d=await r.json().catch(()=>({}));return{r,d};
 }
 
-/** Separate owner login: email + password, first-time setup, OTP verify.
- *  Success always lands directly on the sidebar owner dashboard /owner. */
+/** Separate owner login: email + password, emailed-code verify.
+ *  First-time setup is a manual choice (no status probe): it needs the
+ *  one-time bootstrap token from the server env. Success lands directly
+ *  on the sidebar owner dashboard /owner. */
 export function OwnerLoginForm(){
  const router=useRouter();
  const [mode,setMode]=useState<'login'|'setup'|'verify'>('login');
  const [email,setEmail]=useState('');
  const [password,setPassword]=useState('');
+ const [bootstrapToken,setBootstrapToken]=useState('');
  const [code,setCode]=useState('');
  const [err,setErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
-
- useEffect(()=>{ // first visit ever? show one-time setup instead of login
-  post({action:'status'}).then(({d})=>{
-   if(d.setupNeeded){setMode('setup');setMsg('First time — set your owner password. One time only.');}
-   else if(d.needsVerify){setMode('verify');setMsg('Enter the code sent to your owner email.');}
-  }).catch(()=>{});
- },[]);
+ const [show,setShow]=useState(false);const [cooldown,setCooldown]=useState(0);
+ useEffect(()=>{if(cooldown<=0)return;const t=setTimeout(()=>setCooldown(c=>c-1),1000);return ()=>clearTimeout(t)},[cooldown]);
+ const startCd=(d:any)=>setCooldown(Math.max(1,Math.min(3600,Math.ceil(d?.retryAfterSeconds||60))));
 
  function done(d:any){router.push(d.redirect||'/owner');router.refresh();}
+ function switchMode(m:'login'|'setup'){setMode(m);setErr('');setMsg(m==='setup'?'First time only: enter the bootstrap token from your server env and set your owner password.':'');}
  async function submit(e:any){
   e.preventDefault();setBusy(true);setErr('');
-  const {r,d}=await post({action:mode,email,password,code});
+  const {r,d}=await post({action:mode,email,password,code,...(mode==='setup'?{bootstrapToken}:{})});
   setBusy(false);
-  if(r.ok&&mode!=='setup'&&mode!=='verify')return done(d);
-  if(r.ok&&mode==='verify')return done(d);
-  if(d.needsSetup){setMode('setup');setMsg('First time — set your owner password. One time only.');return;}
-  if(d.needsVerify||mode==='setup'){
-   if(r.ok||d.needsVerify){setMode('verify');setCode('');setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:'Code sent to your owner email.');return;}
+  if(r.ok&&(mode==='login'||mode==='verify'))return done(d);
+  if(d.needsVerify&&(r.ok||r.status===403)){
+   setMode('verify');setCode('');startCd(d);
+   setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'A code was already sent — wait a minute before resending.':'Code sent to your owner email.'));
+   return;
   }
-  if(d.alreadySetup){setMode('login');setMsg('Owner account exists — just log in.');return;}
   setErr(d.error||'Failed. Try again.');
  }
  async function resend(){
-  if(busy)return;setBusy(true);setErr('');
-  const {d}=await post({action:'resend',email});
-  setBusy(false);setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'Wait a minute before resending.':'New code sent.'));
+  if(busy||cooldown>0)return;setBusy(true);setErr('');
+  const {r,d}=await post({action:'resend',email,password,bootstrapToken});
+  setBusy(false);startCd(d);
+  if(!r.ok){setErr(d.error||'Could not send a new code.');return;}
+  setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'Wait a minute before resending.':'New code sent.'));
  }
  return <div className="ol-wrap">
   <div className="ol-orb ol-orb-a" aria-hidden="true"/><div className="ol-orb ol-orb-b" aria-hidden="true"/>
@@ -58,22 +59,36 @@ export function OwnerLoginForm(){
     <input id="ol-email" className="ol-input" type="email" required autoComplete="email" autoFocus
      placeholder="Owner email" value={email} onChange={e=>setEmail(e.target.value)}/>
     <label htmlFor="ol-password">{mode==='setup'?'Set password':'Password'}</label>
-    <input id="ol-password" className="ol-input" type="password" required minLength={mode==='setup'?8:1}
-     autoComplete={mode==='setup'?'new-password':'current-password'}
-     placeholder={mode==='setup'?'8+ characters':'Your password'}
-     value={password} onChange={e=>setPassword(e.target.value)}/>
+    <div style={{position:'relative'}}>
+     <input id="ol-password" className="ol-input" style={{paddingRight:84}} type={show?'text':'password'} required minLength={mode==='setup'?8:1}
+      autoComplete={mode==='setup'?'new-password':'current-password'} autoCapitalize="none" autoCorrect="off" spellCheck={false}
+      placeholder={mode==='setup'?'8+ characters':'Your password'}
+      value={password} onChange={e=>setPassword(e.target.value)}/>
+     <button type="button" aria-pressed={show} aria-controls="ol-password" aria-label={show?'Hide password':'Show password'}
+      onMouseDown={e=>e.preventDefault()} onClick={()=>setShow(s=>!s)}
+      style={{position:'absolute',right:8,top:'50%',transform:'translateY(-50%)',border:0,background:'rgba(163,230,53,.3)',borderRadius:999,padding:'6px 12px',fontWeight:700,cursor:'pointer'}}>{show?'Hide':'Show'}</button>
+    </div>
+   </>}
+   {mode==='setup'&&<>
+    <label htmlFor="ol-token">Bootstrap token</label>
+    <input id="ol-token" className="ol-input" type="password" required autoComplete="off"
+     placeholder="OWNER_BOOTSTRAP_TOKEN from server env"
+     value={bootstrapToken} onChange={e=>setBootstrapToken(e.target.value)}/>
    </>}
    {mode==='verify'&&<>
     <label htmlFor="ol-code">Email code</label>
     <input id="ol-code" className="ol-input ol-code" inputMode="numeric" autoComplete="one-time-code"
      maxLength={6} pattern="[0-9]{6}" autoFocus required placeholder="000000"
      value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,''))}/>
+    <p className="ol-alt">Expires in 10 minutes. Check spam/junk.</p>
    </>}
    <button className="ol-btn" disabled={busy}>
     {busy?'Please wait…':mode==='setup'?'Create owner account':mode==='verify'?'Verify & open dashboard':'Open owner dashboard'}
    </button>
-   {mode==='verify'&&<button type="button" className="ol-ghost" disabled={busy} onClick={resend}>Resend code</button>}
-   {mode==='login'&&<p className="ol-alt"><Link href="/forgot-password">Forgot password?</Link></p>}
+   {mode==='verify'&&<button type="button" className="ol-ghost" disabled={busy||cooldown>0} onClick={resend}>{cooldown>0?`Resend code in ${cooldown}s`:'Resend code'}</button>}
+   {mode==='login'&&<p className="ol-alt"><Link href="/forgot-password?from=owner">Forgot password?</Link></p>}
+   {mode==='login'&&<p className="ol-alt">First time? <button type="button" style={{background:'none',border:'none',padding:0,cursor:'pointer',font:'inherit',textDecoration:'underline',color:'inherit'}} onClick={()=>switchMode('setup')}>Set up owner</button></p>}
+   {mode==='setup'&&<p className="ol-alt"><button type="button" style={{background:'none',border:'none',padding:0,cursor:'pointer',font:'inherit',textDecoration:'underline',color:'inherit'}} onClick={()=>switchMode('login')}>Back to owner login</button></p>}
    <p className="ol-alt">Seller? <Link href="/login">Normal login</Link></p>
   </form>
  </div>;

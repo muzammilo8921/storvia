@@ -1,10 +1,10 @@
 import {z} from 'zod';
 import {prisma} from './prisma';
+import {ownerEmail} from './owner-role';
 
-/** The platform owner. OWNER_EMAIL in .env.local overrides, but this account
- *  must always be OWNER even if the env var is lost (see complete100/013.md
- *  for the one-line lib/auth.ts patch that consumes this constant). */
-export const PLATFORM_OWNER_EMAIL = 'muzammilhussain7143@gmail.com'; // canonical, see lib/owner-role.ts — env cannot replace it
+/** The platform owner email, from OWNER_EMAIL env only ('' when unset —
+ *  fail closed, no hardcoded fallback). See lib/owner-role.ts. */
+export const PLATFORM_OWNER_EMAIL = ownerEmail();
 
 const onOff = z.enum(['on', 'off']);
 export const platformSettingsSchema = z.object({
@@ -20,7 +20,7 @@ export const SETTING_KEYS = Object.keys(platformSettingsSchema.shape) as (keyof 
 
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   siteName: 'Storvia',
-  supportEmail: PLATFORM_OWNER_EMAIL,
+  supportEmail: '', // never default to the owner's personal email
   maintenance: 'off',
   maintenanceMessage: 'Storvia is briefly down for maintenance. Please check back soon.',
   signupOpen: 'on',

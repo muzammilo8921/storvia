@@ -25,42 +25,46 @@ import styles from './login-password-field.module.css';
  * Value/onChange are controlled by LoginForm exactly as before — no
  * submit, validation or auth behaviour changes.
  */
-export function LoginPasswordField({value,onChange}:{value:string;onChange:(value:string)=>void}){
+export function LoginPasswordField({value,onChange,id='login-password',label='Password',autoComplete='current-password',name,describedBy,onBlur,ariaInvalid}:{
+ value:string;onChange:(value:string)=>void;id?:string;label?:string;
+ autoComplete?:string;name?:string;describedBy?:string;onBlur?:()=>void;ariaInvalid?:boolean}){
  const [show,setShow]=useState(false);
  const [caps,setCaps]=useState(false);
  function trackCaps(e:React.KeyboardEvent<HTMLInputElement>){
   if(typeof e.getModifierState==='function')setCaps(e.getModifierState('CapsLock'));
  }
  return <div className={styles.wrap}>
-  <label className={styles.label} htmlFor="login-password">Password</label>
+  <label className={styles.label} htmlFor={id}>{label}</label>
   <div className={styles.fieldWrap}>
    <input
-    id="login-password"
+    id={id}
+    name={name}
     className="input"
     style={{paddingRight:84}}
     type={show?'text':'password'}
     required
-    autoComplete="current-password"
+    autoComplete={autoComplete}
     autoCapitalize="none"
     autoCorrect="off"
     spellCheck={false}
-    aria-describedby={caps?'login-caps-hint':undefined}
+    aria-invalid={ariaInvalid||undefined}
+    aria-describedby={[caps?`${id}-caps-hint`:null,describedBy].filter(Boolean).join(' ')||undefined}
     value={value}
     onChange={e=>onChange(e.target.value)}
     onKeyDown={trackCaps}
     onKeyUp={trackCaps}
-    onBlur={()=>setCaps(false)}
+    onBlur={()=>{setCaps(false);onBlur?.()}}
    />
    <button
     type="button"
     className={styles.toggle}
     aria-pressed={show}
-    aria-controls="login-password"
+    aria-controls={id}
     aria-label={show?'Hide password':'Show password'}
     onMouseDown={e=>e.preventDefault()}
     onClick={()=>setShow(s=>!s)}
    >{show?'Hide':'Show'}</button>
   </div>
-  {caps&&<p className={styles.capsHint} id="login-caps-hint" role="status">Caps Lock is on — passwords are case-sensitive.</p>}
+  {caps&&<p className={styles.capsHint} id={`${id}-caps-hint`} role="status">Caps Lock is on — passwords are case-sensitive.</p>}
  </div>;
 }

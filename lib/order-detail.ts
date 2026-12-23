@@ -12,6 +12,8 @@ export const ORDER_STATUS_META: Record<OrderStatusValue, { label: string; hint: 
   shipped:   { label: 'Shipped',   hint: 'On its way to the customer.',              bg: '#ede9fe', fg: '#6d28d9' },
   delivered: { label: 'Delivered', hint: 'Delivered to the customer. Complete.',     bg: '#dcfce7', fg: '#166534' },
   cancelled: { label: 'Cancelled', hint: 'Cancelled. No further action.',            bg: '#fee2e2', fg: '#991b1b' },
+  refunded:  { label: 'Refunded',  hint: 'Refunded to the customer. No further action.', bg: '#ffedd5', fg: '#9a3412' },
+  returned:  { label: 'Returned',  hint: 'Returned by the customer and restocked.',     bg: '#e0e7ff', fg: '#3730a3' },
 };
 
 /** Forward fulfilment flow (cancelled is a side exit, not a step). */
@@ -29,7 +31,7 @@ export function nextOrderStatuses(status: string): OrderStatusValue[] {
 }
 
 export function isTerminalOrderStatus(status: string): boolean {
-  return status === 'delivered' || status === 'cancelled';
+  return ['delivered', 'cancelled', 'refunded', 'returned'].includes(status);
 }
 
 export type OrderTimelineStep = { status: OrderStatusValue; label: string; state: 'done' | 'current' | 'todo' | 'cancelled' };
@@ -38,10 +40,10 @@ export type OrderTimelineStep = { status: OrderStatusValue; label: string; state
  *  steps are derived from the current status only (createdAt/updatedAt are
  *  shown separately on the page) — never fabricate step times. */
 export function orderTimeline(status: string): OrderTimelineStep[] {
-  if (status === 'cancelled') {
+  if (status === 'cancelled' || status === 'refunded' || status === 'returned') {
     return [
       { status: 'pending', label: 'Placed', state: 'done' },
-      { status: 'cancelled', label: 'Cancelled', state: 'cancelled' },
+      { status: status as OrderStatusValue, label: ORDER_STATUS_META[status as OrderStatusValue].label, state: 'cancelled' },
     ];
   }
   const idx = Math.max(0, ORDER_FLOW.indexOf(status as OrderStatusValue));

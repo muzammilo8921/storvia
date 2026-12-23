@@ -7,7 +7,7 @@ type Opt={value:string;label:string;disabled?:boolean};
 type Props={
  value?:string|number;defaultValue?:string|number;name?:string;id?:string;
  className?:string;style?:React.CSSProperties;disabled?:boolean;required?:boolean;
- 'aria-label'?:string;title?:string;children?:React.ReactNode;
+ 'aria-label'?:string;'aria-labelledby'?:string;title?:string;children?:React.ReactNode;
  onChange?:(e:any)=>void;onBlur?:(e:any)=>void;onFocus?:(e:any)=>void;
 };
 function textOf(node:React.ReactNode):string{
@@ -53,9 +53,10 @@ export default function CustomSelect(props:Props){
   const r=btnRef.current?.getBoundingClientRect();if(!r)return;
   const width=Math.max(r.width,180);
   const left=Math.max(8,Math.min(r.left,window.innerWidth-width-8));
-  const below=window.innerHeight-r.bottom-12,above=r.top-12;
-  if(below>=180||below>=above)setPos({left,top:r.bottom+6,width,maxHeight:Math.min(320,below)});
-  else setPos({left,bottom:window.innerHeight-r.top+6,width,maxHeight:Math.min(320,above)});
+  // Anchored BELOW the trigger always (user rule): near the viewport bottom
+  // the menu shrinks and scrolls internally instead of flipping above.
+  const below=Math.max(96,window.innerHeight-r.bottom-12);
+  setPos({left,top:r.bottom+6,width,maxHeight:Math.min(320,below)});
  };
  const openMenu=()=>{if(props.disabled)return;place();setHi(Math.max(0,options.findIndex(o=>o.value===value)));setOpen(true);};
  const choose=(o:Opt)=>{
@@ -80,8 +81,12 @@ export default function CustomSelect(props:Props){
   if(e.key==='Escape'){e.preventDefault();setOpen(false);}
   else if(e.key==='ArrowDown'){e.preventDefault();setHi(h=>{let n=h;do{n=Math.min(options.length-1,n+1)}while(options[n]?.disabled&&n<options.length-1);return n;});}
   else if(e.key==='ArrowUp'){e.preventDefault();setHi(h=>{let n=h;do{n=Math.max(0,n-1)}while(options[n]?.disabled&&n>0);return n;});}
-  else if(e.key==='Home'){e.preventDefault();setHi(0);}
-  else if(e.key==='End'){e.preventDefault();setHi(options.length-1);}
+  else if(e.key==='Home'){e.preventDefault();const i=options.findIndex(o=>!o.disabled);if(i>=0)setHi(i);}
+  else if(e.key==='End'){e.preventDefault();for(let i=options.length-1;i>=0;i--)if(!options[i].disabled){setHi(i);break;}}
+  else if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey){ // typeahead
+   const q=e.key.toLowerCase();const order=[...options.keys()].map(i=>(hi+1+i)%options.length);
+   const hit=order.find(i=>!options[i].disabled&&options[i].label.toLowerCase().startsWith(q));
+   if(hit!==undefined)setHi(hit);}
   else if(e.key==='Enter'||e.key===' '){e.preventDefault();if(options[hi])choose(options[hi]);}
   else if(e.key==='Tab'){setOpen(false);}
  };
@@ -90,7 +95,8 @@ export default function CustomSelect(props:Props){
   <button type="button" ref={btnRef} id={props.id} title={props.title}
    className={`sv-select-btn ${props.className||''}`} disabled={props.disabled}
    aria-haspopup="listbox" aria-expanded={open} aria-controls={`sv-menu-${uid}`}
-   aria-label={props['aria-label']} aria-required={props.required||undefined}
+   aria-label={props['aria-label']} aria-labelledby={props['aria-labelledby']} aria-required={props.required||undefined}
+   aria-activedescendant={open&&options[hi]?`sv-opt-${uid}-${hi}`:undefined}
    onClick={()=>open?setOpen(false):openMenu()} onKeyDown={onKey}
    onBlur={props.onBlur} onFocus={props.onFocus}>
    <span className="sv-select-label">{selected?.label??''}</span>
@@ -98,7 +104,7 @@ export default function CustomSelect(props:Props){
   </button>
   {open&&pos&&createPortal(<div ref={menuRef} id={`sv-menu-${uid}`} role="listbox" className="sv-select-menu"
    style={{left:pos.left,top:pos.top,bottom:pos.bottom,width:pos.width,maxHeight:pos.maxHeight}}>
-   {options.map((o,i)=><button type="button" key={`${o.value}-${i}`} data-i={i} role="option"
+   {options.map((o,i)=><button type="button" key={`${o.value}-${i}`} id={`sv-opt-${uid}-${i}`} data-i={i} role="option"
      aria-selected={o.value===value} disabled={o.disabled}
      className={`sv-select-opt${o.value===value?' selected':''}${i===hi?' hi':''}`}
      onMouseEnter={()=>setHi(i)} onClick={()=>choose(o)}>

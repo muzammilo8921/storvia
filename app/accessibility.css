@@ -26,7 +26,7 @@
   box-shadow:0 12px 32px rgba(2,6,20,.35);
   transition:top .18s ease;
 }
-.sv-skip-link:focus,.sv-skip-link:focus-visible{top:0;outline:3px solid #d4af37;outline-offset:0}
+.sv-skip-link:focus,.sv-skip-link:focus-visible{top:0;outline:3px solid #65a30d;outline-offset:0}
 /* Skip target: programmatic focus only, no outline ring, not hidden
    under the sticky header / pill nav when jumped to. */
 #main-content{scroll-margin-top:84px}
@@ -36,7 +36,7 @@
    Two-tone ring (dark outline + light halo) stays visible on both
    light pages and dark sidebars/heroes (1.4.11). */
 :focus-visible{
-  outline:3px solid #6d28d9;outline-offset:2px;
+  outline:3px solid #3f6212;outline-offset:2px;
   box-shadow:0 0 0 5px rgba(255,255,255,.85);
 }
 .sidebar :focus-visible,.footer :focus-visible,.store-hero :focus-visible,
@@ -72,14 +72,14 @@ html{scroll-padding-top:88px;scroll-padding-bottom:112px}
 .btn{min-height:44px;justify-content:center}
 .btn.small{min-height:40px}
 .nav a,.sidebar a,.footer a{display:inline-flex;align-items:center;min-height:32px}
-input[type="checkbox"],input[type="radio"]{width:20px;height:20px;accent-color:#6d28d9;flex:none}
+input[type="checkbox"],input[type="radio"]{width:20px;height:20px;accent-color:#4d7c0f;flex:none}
 select.input{min-height:44px}
 
 /* ---- Text contrast helpers ----
    .muted #6b7280 on #f8f7fc ≈ 4.6:1 (AA for normal text). Placeholder
    must not be the only label, but keep it readable too. */
 ::placeholder{color:#6b7280;opacity:1}
-::selection{background:#ddd6fe;color:#111827}
+::selection{background:#d9f99d;color:#111827}
 /* Links inside body copy must be identifiable without colour alone */
 p a:not(.btn),li a:not(.btn),td a:not(.btn){text-decoration:underline;text-underline-offset:2px}
 .nav a,.sidebar a,.footer a,.logo{text-decoration:none}

@@ -8,6 +8,7 @@ import {themeImage} from '@/lib/theme-images';
 import {demoProductsForTheme} from '@/lib/theme-demo-products';
 import {STORE_CATEGORIES,categoryByKey,onboardingSlug,onboardingChecklist,CURRENCIES} from '@/lib/onboarding';
 import {toast} from './toast';
+import {intentLabel,planName,type AuthIntent} from '@/lib/auth-intent';
 
 /** Multi-step create-store wizard: 1) name/link/category (live slug check)
  *  2) theme + details  3) review & create  -> success checklist.
@@ -18,10 +19,10 @@ type SlugState={status:'idle'|'checking'|'available'|'taken'|'error';slug:string
 const DRAFT_KEY='storvia-onboarding-draft';
 const DEFAULT_FORM={name:'',slug:'',category:'Clothing',themeKey:'minimal',description:'',phone:'',currency:'Rs',seedProducts:true};
 
-export function OnboardingWizard({existingStores=0}:{existingStores?:number}){
+export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:number;intent?:AuthIntent}){
  const router=useRouter();
  const [step,setStep]=useState(1);
- const [form,setForm]=useState({...DEFAULT_FORM});
+ const [form,setForm]=useState({...DEFAULT_FORM,...(intent.theme?{themeKey:intent.theme}:{})});
  const [slugState,setSlugState]=useState<SlugState>({status:'idle',slug:''});
  const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
  const [created,setCreated]=useState<any>(null);
@@ -46,7 +47,8 @@ export function OnboardingWizard({existingStores=0}:{existingStores?:number}){
     themeKey:THEME_PRESETS.some(t=>t.key===f.themeKey)?f.themeKey:DEFAULT_FORM.themeKey,
     currency:CURRENCIES.includes(f.currency)?f.currency:DEFAULT_FORM.currency,
     seedProducts:typeof f.seedProducts==='boolean'?f.seedProducts:true};
-   if(JSON.stringify(next)===JSON.stringify(DEFAULT_FORM))return;
+   if(intent.theme)next.themeKey=intent.theme; // CTA-chosen theme wins over an old draft
+   if(JSON.stringify(next)===JSON.stringify({...DEFAULT_FORM,...(intent.theme?{themeKey:intent.theme}:{})}))return;
    setForm(next);
    setStep(next.name.trim().length>=2&&[2,3].includes(d.step)?d.step:1);
    setRestored(true);
@@ -90,7 +92,7 @@ export function OnboardingWizard({existingStores=0}:{existingStores?:number}){
 
  function pickCategory(key:string){
   const cat=categoryByKey(key);
-  set({category:key,themeKey:cat.suggestedTheme});
+  set(intent.theme?{category:key}:{category:key,themeKey:cat.suggestedTheme});
  }
 
  async function create(){
@@ -116,8 +118,11 @@ export function OnboardingWizard({existingStores=0}:{existingStores?:number}){
    {onboardingChecklist(created.slug).map((c,i)=>
     <Link key={i} href={c.href} target={c.href.startsWith('/s/')?'_blank':undefined}><span>{c.label}</span><span>→</span></Link>)}
   </div>
+  {intent.plan&&intent.plan!=='free'&&<p className="ob-hint">{planName(intent.plan)} plan: 1 month free first, then request activation.</p>}
   <div className="ob-actions">
    <Link className="ob-ghost" href={`/s/${created.slug}`} target="_blank">View store</Link>
+   {intent.plan&&intent.plan!=='free'
+    ?<Link className="ob-ghost" href="/support">Request {planName(intent.plan)}</Link>:null}
    <Link className="ob-btn" href={`/dashboard/${created.slug}`}>Open dashboard</Link>
   </div>
  </div>;
@@ -128,6 +133,7 @@ export function OnboardingWizard({existingStores=0}:{existingStores?:number}){
   <div className="ob-progress" aria-hidden="true"><i style={{width:`${step/3*100}%`}}/></div>
   <div className="ob-steps">{['Store','Theme','Launch'].map((l,i)=>
    <span key={l} className={step===i+1?'on':''} aria-current={step===i+1?'step':undefined}>{i+1} · {l}</span>)}</div>
+  {intentLabel(intent)&&<p className="ob-hint" role="status">{intentLabel(intent)}</p>}
   {existingStores>0&&step===1&&<p className="ob-hint">You have {existingStores} store{existingStores>1?'s':''} — this adds another.</p>}
   {restored&&<p className="ob-hint" role="status">Draft restored. <button type="button" onClick={startFresh} style={{background:'none',border:'none',padding:0,cursor:'pointer',color:'#65a30d',fontWeight:800,textDecoration:'underline'}}>Start fresh</button></p>}
   {err&&<div className="ob-err" role="alert">{err}</div>}
@@ -183,7 +189,7 @@ export function OnboardingWizard({existingStores=0}:{existingStores?:number}){
     <p className="muted">/s/{slugState.status==='taken'&&slugState.suggestion?slugState.suggestion:slugState.slug||onboardingSlug(form.name,form.slug)}</p>
     <p className="muted">{themeName} theme · {form.currency}{form.phone?` · ${form.phone}`:''}</p>
     {form.description&&<p className="muted">{form.description}</p>}
-    <p className="muted">{form.seedProducts?`${demoProductsForTheme(form.themeKey).length} ${themeName} demo products included.`:'Starts empty.'} Free plan.</p>
+    <p className="muted">{form.seedProducts?`${demoProductsForTheme(form.themeKey).length} ${themeName} demo products included.`:'Starts empty.'} Free for 1 month.{intent.plan&&intent.plan!=='free'?` ${planName(intent.plan)} requested after trial.`:''}</p>
    </div>
    <div className="ob-actions">
     <button className="ob-ghost" disabled={busy} onClick={()=>setStep(2)}>Back</button>

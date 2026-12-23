@@ -3,8 +3,7 @@ export const dynamic='force-dynamic';
 const FIELDS=[
  {name:'name',label:'Plan name (slug)',placeholder:'growth'},
  {name:'price',label:'Price / month (Rs)',type:'number'},
- {name:'productLimit',label:'Product limit (0 = unlimited)',type:'number'},
- {name:'features',label:'Features (comma separated)',placeholder:'Unlimited products, staff, campaigns'},
+ {name:'features',label:'One line',placeholder:'Everything included. For growing stores.'},
 ];
 export default async function Page(){
  await ensureDefaultPlans();
@@ -18,8 +17,8 @@ export default async function Page(){
  const orphans=(counts as any[]).filter(c=>!plans.some(p=>p.name===c.plan));
  const orphanStores=orphans.reduce((s,c)=>s+(c._count||0),0);
  return <div><h1>Plans &amp; pricing</h1>
- <p className="muted">Create, edit, deactivate or delete plans. Active plans appear on the public homepage pricing instantly.
- Assign a plan to a store from the Stores page. Deleting a plan moves its stores to <b>free</b>; renaming a plan updates its stores.</p>
+ <p className="muted">Everything included on every plan. Free 1 month, then paid. Homepage shows Growth Rs 1,499 / Pro Rs 3,499.
+ Deleting a plan moves its stores to <b>trial</b>; renaming a plan updates its stores.</p>
  {orphanStores>0&&<div className="error" role="alert">{orphanStores} store{orphanStores===1?' is':'s are'} on plan name{orphans.length===1?'':'s'} with no matching plan ({orphans.map(c=>`${c.plan||'(blank)'} × ${c._count}`).join(', ')}) — not counted in MRR below. Reassign {orphanStores===1?'it':'them'} in “Manually assign a plan”, or recreate the plan.</div>}
  <div className="grid grid3" style={{marginTop:18}}>
   <div className="card"><p className="muted">Active plans</p><div className="price">{plans.filter(p=>p.active).length}</div></div>
@@ -32,16 +31,16 @@ export default async function Page(){
    <span className="pill">{p.active?'active':'inactive'}</span>
    <h2 style={{margin:'10px 0 2px',textTransform:'capitalize'}}>{p.name}</h2>
    <div className="price">{p.price===0?'Free':money(p.price)}<span className="muted" style={{fontSize:15}}>{p.price===0?'':'/mo'}</span></div>
-   <p className="muted">{p.productLimit===0?'Unlimited products':`${p.productLimit} products`} · {countFor(p.name)} store{countFor(p.name)===1?'':'s'} · {money(p.price*countFor(p.name))}/mo{!p.active&&countFor(p.name)>0?' (inactive — still billed)':''}</p>
+   <p className="muted">Everything included · {countFor(p.name)} store{countFor(p.name)===1?'':'s'} · {money(p.price*countFor(p.name))}/mo{!p.active&&countFor(p.name)>0?' (inactive — still billed)':''}</p>
    {planFeatures(p.features).length
     ?<ul style={{lineHeight:1.9,paddingLeft:18}}>{planFeatures(p.features).map((f,i)=><li key={`${i}-${f}`}>{f}</li>)}</ul>
-    :<p className="muted">No features listed yet — add some below so the homepage card is not empty.</p>}
+    :<p className="muted">Everything included.</p>}
    <div className="row">
-    {p.name!=='free'&&<OwnerAction action="plan.toggle" id={p.id} label={p.active?'Deactivate':'Activate'}/>}
-    {p.name!=='free'&&<OwnerAction action="plan.delete" id={p.id} label="Delete" danger confirmText={`Delete plan ${p.name}? Its ${countFor(p.name)} store(s) move to free.`}/>}
+    {<OwnerAction action="plan.toggle" id={p.id} label={p.active?'Deactivate':'Activate'}/>}
+    {<OwnerAction action="plan.delete" id={p.id} label="Delete" danger confirmText={`Delete plan ${p.name}? Its ${countFor(p.name)} store(s) move to trial.`}/>}
    </div>
    <OwnerForm action="plan.update" button="Save changes" extra={{id:p.id}}
-     initial={{name:p.name,price:String(p.price),productLimit:String(p.productLimit),features:p.features}} fields={FIELDS}/>
+     initial={{name:p.name,price:String(p.price),features:p.features}} fields={FIELDS}/>
   </div>)}
  </div>
  <PlanAssignPanel/>

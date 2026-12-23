@@ -2,12 +2,13 @@ import {NextResponse} from 'next/server';import {z} from 'zod';import {prisma} f
 import {rateLimit} from '@/lib/auth';import {hasApp} from '@/lib/apps';
 import {reviewSummary,verifiedBuyerEmails,isVerifiedBuyer,publicReview} from '@/lib/reviews';
 const S=z.object({productId:z.string().min(1),authorName:z.string().trim().min(2).max(80),
- authorEmail:z.string().trim().email().optional().or(z.literal('')),
+ authorEmail:z.string().trim().email(),
  rating:z.number().int().min(1).max(5),title:z.string().trim().max(120).optional().default(''),
  body:z.string().trim().min(3).max(2000)});
 async function gatedStore(slug:string){
  const store=await prisma.store.findUnique({where:{slug}});
  if(!store)return {error:NextResponse.json({error:'Store not found'},{status:404})};
+ if((store as any).status==='suspended')return {error:NextResponse.json({error:'Store not found'},{status:404})};
  if(!hasApp(store as any,'reviews'))
   return {error:NextResponse.json({error:'Reviews are off for this store.'},{status:403})};
  return {store};
@@ -46,10 +47,14 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  const existing=email?await prisma.review.findFirst({where:{storeId:store!.id,productId:p.data.productId,
   authorEmail:{equals:email}}}) : null;
  const data={authorName:p.data.authorName,authorEmail:email,rating:p.data.rating,title:p.data.title,body:p.data.body};
- const review=existing
-  ?await prisma.review.update({where:{id:existing.id},data:{...data,status:'approved'}})
-  :await prisma.review.create({data:{storeId:store!.id,productId:p.data.productId,...data}});
+ // Anti-spam/impersonation: only a verified buyer publishes instantly.
+ // Everyone else (incl. edits claiming someone else's email) goes to the
+ // seller's moderation queue as 'pending' — never auto-approved.
  const verified=await isVerifiedBuyer(store!.id,p.data.productId,email);
- return NextResponse.json({ok:true,updated:!!existing,verified,
+ const status=verified?'approved':'pending';
+ const review=existing
+  ?await prisma.review.update({where:{id:existing.id},data:{...data,status}})
+  :await prisma.review.create({data:{storeId:store!.id,productId:p.data.productId,...data,status}});
+ return NextResponse.json({ok:true,updated:!!existing,verified,status,
   review:publicReview(review,new Set(verified&&email?[email]:[]))});
 }

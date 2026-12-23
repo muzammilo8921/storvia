@@ -5,7 +5,8 @@ import {requireOwner} from '@/lib/auth';
 import {OwnerUserActions} from '@/components/owner-user-actions';
 import {parseOwnerUserFilters,ownerUserWhere} from '@/lib/owner-users';
 export const dynamic='force-dynamic';
-const PRIMARY_OWNER='muzammilhussain7143@gmail.com';
+import {ownerEmail} from '@/lib/owner-role';
+const PRIMARY_OWNER=ownerEmail(); // env-only, '' when unset
 const PAGE_SIZE=25;
 export default async function Page({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
  const me=await requireOwner();
@@ -58,7 +59,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   <div className="card ou-table" style={{overflowX:'auto',marginTop:18}}><table>
    <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Stores</th><th>Joined</th><th>Actions</th></tr></thead>
    <tbody>{users.length===0?<tr><td colSpan={6} className="muted">No users match. <Link href="/owner/users">Clear filters</Link></td></tr>
-   :users.map(u=>{const isPrimary=u.email.toLowerCase()===PRIMARY_OWNER;const isSelf=me?.id===u.id;return <tr key={u.id} className="ou-row">
+   :users.map(u=>{const isPrimary=!!PRIMARY_OWNER&&u.email.toLowerCase()===PRIMARY_OWNER;const isSelf=me?.id===u.id;return <tr key={u.id} className="ou-row">
     <td><span className="ou-avatar" aria-hidden="true">{(u.name||u.email).trim().charAt(0).toUpperCase()}</span><b>{u.name||'—'}</b>{isPrimary&&<span className="pill" style={{marginLeft:8}}>Primary owner</span>}{isSelf&&<span className="muted"> (you)</span>}
      <div className="muted">{u.email} · {u.emailVerifiedAt?'verified':'unverified'}</div></td>
     <td><span className="pill">{(u as any).role}</span></td>

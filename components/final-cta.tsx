@@ -34,7 +34,7 @@ export function FinalCta({user}:{user:boolean}){
        :<Link className="sv-btn ghost" href="/login">Login</Link>}
      </div>
      <ul className={styles.reassure}>
-      {['Free to start','No card needed','Yours from day one'].map(t=>
+      {['Free for 1 month','No card needed','Yours from day one'].map(t=>
        <li key={t}><span aria-hidden="true">✓</span>{t}</li>)}
      </ul>
     </div>

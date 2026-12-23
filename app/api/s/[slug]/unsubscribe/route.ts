@@ -4,7 +4,7 @@ import {NextResponse} from 'next/server';import {z} from 'zod';import {prisma} f
 // status='subscribed'). Always returns ok so emails can't be probed.
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const store=await prisma.store.findUnique({where:{slug}});
- if(!store)return NextResponse.json({error:'Store not found'},{status:404});
+ if(!store||store.status==='suspended')return NextResponse.json({error:'Store not found'},{status:404});
  const p=z.object({email:z.string().email()}).safeParse(await req.json().catch(()=>null));
  if(!p.success)return NextResponse.json({error:'Invalid email.'},{status:400});
  const email=p.data.email.toLowerCase().trim();

@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';
 import AdmZip from 'adm-zip';
-import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
-import {parseJSON,defaultTheme,defaultSections} from '@/lib/utils';
+import {requireStore,logActivity} from '@/lib/auth';
+import {parseJSON,defaultTheme} from '@/lib/utils';
 import {sanitizeHtml} from '@/lib/sanitize';
 
 // Shopify section type -> Storvia section type
@@ -42,16 +42,37 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx||!['owner','admin'].includes(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const form=await req.formData().catch(()=>null);
- const file=form?.get('file') as File|null;
- if(!file)return NextResponse.json({error:'Upload a Shopify theme .zip file.'},{status:400});
+ const file=form?.get('file');
+ if(!(file instanceof File)||file.size===0)
+  return NextResponse.json({error:'Upload a Shopify theme .zip file.'},{status:400});
+ if(!/\.zip$/i.test(file.name))return NextResponse.json({error:'Upload a .zip file.'},{status:400});
  if(file.size>25*1024*1024)return NextResponse.json({error:'Theme zip is too large (max 25 MB).'},{status:400});
  let zip:AdmZip;
  try{zip=new AdmZip(Buffer.from(await file.arrayBuffer()))}
  catch{return NextResponse.json({error:'That file is not a valid .zip.'},{status:400})}
- const entries=zip.getEntries().filter(e=>!e.isDirectory);
+ const all=zip.getEntries();
+ // Zip-bomb / traversal caps — checked from headers BEFORE decompressing.
+ if(all.length>2000)return NextResponse.json({error:'Theme zip has too many files (max 2000).'},{status:400});
+ let totalUncompressed=0;
+ for(const e of all){
+  const name=e.entryName.replace(/\\/g,'/');
+  if(name.startsWith('/')||/^[a-zA-Z]:/.test(name)||name.split('/').includes('..'))
+   return NextResponse.json({error:'Theme zip contains an unsafe file path.'},{status:400});
+  const extAttr=Number((e.header as any)?.attr||0);
+  if(((extAttr>>>16)&0o170000)===0o120000)
+   return NextResponse.json({error:'Theme zip contains a symbolic link.'},{status:400});
+  const size=Number((e.header as any)?.size||0);
+  const compressed=Number((e.header as any)?.compressedSize||0);
+  if(size>10*1024*1024)return NextResponse.json({error:'A file inside the zip is too large (max 10 MB each).'},{status:400});
+  if(compressed>0&&size/compressed>100)return NextResponse.json({error:'Theme zip compression ratio is unsafe.'},{status:400});
+  totalUncompressed+=size;
+  if(totalUncompressed>50*1024*1024)return NextResponse.json({error:'Theme zip unpacks too large (max 50 MB).'},{status:400});
+ }
+ const entries=all.filter(e=>!e.isDirectory);
  const read=(suffix:string)=>{
   const e=entries.find(x=>x.entryName.replace(/\\/g,'/').endsWith(suffix));
-  return e?e.getData().toString('utf8'):null;
+  if(!e||Number((e.header as any)?.size||0)>2*1024*1024)return null; // only small JSON is read
+  return e.getData().toString('utf8');
  };
  // Storvia theme zip: a theme.json (exported from the editor / made by any
  // AI) is returned to the editor, which validates it and saves it as a
@@ -72,9 +93,17 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  const schemaRaw=read('config/settings_schema.json');
  if(!settingsRaw&&!indexRaw)return NextResponse.json({error:'Not a Shopify theme: config/settings_data.json or templates/index.json not found in the zip.'},{status:400});
  let settingsData:any={},indexData:any={},schemaData:any=[];
- try{if(settingsRaw)settingsData=JSON.parse(settingsRaw)}catch{}
- try{if(indexRaw)indexData=JSON.parse(indexRaw)}catch{}
- try{if(schemaRaw)schemaData=JSON.parse(schemaRaw)}catch{}
+ const parseNamed=(raw:string|null,name:string)=>{
+  if(!raw)return{value:null};
+  try{return{value:JSON.parse(raw)}}
+  catch{return{error:`${name} inside the zip is not valid JSON — nothing imported.`}};
+ };
+ const ps=parseNamed(settingsRaw,'config/settings_data.json');
+ if(ps.error)return NextResponse.json({error:ps.error},{status:400});settingsData=ps.value||{};
+ const pi=parseNamed(indexRaw,'templates/index.json');
+ if(pi.error)return NextResponse.json({error:pi.error},{status:400});indexData=pi.value||{};
+ const pc=parseNamed(schemaRaw,'config/settings_schema.json');
+ if(pc.error)return NextResponse.json({error:pc.error},{status:400});schemaData=pc.value||[];
  const themeName=(Array.isArray(schemaData)?schemaData.find((x:any)=>x?.theme_name)?.theme_name:'')||file.name.replace(/\.zip$/i,'');
  // Collect sections from templates/index.json (order + sections map), fall back to settings_data current.sections
  const rawSections:any[]=[];
@@ -126,8 +155,15 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  const fontRaw=JSON.stringify(current).match(/"[^"]*font[^"]*"\s*:\s*"([^"]+)"/i)?.[1]||'';
  if(/serif|georgia|playfair|times/i.test(fontRaw)){theme.font='Georgia, serif';colorsApplied=true}
  else if(/sans|inter|helvetica|arial/i.test(fontRaw)){theme.font='Inter, system-ui, sans-serif';colorsApplied=true}
- const finalSections=sections.length?sections:defaultSections;
- await prisma.store.update({where:{id:ctx.store.id},data:{theme:JSON.stringify(theme),sections:JSON.stringify(finalSections)}});
- await logActivity(ctx.user.email,'theme.import',`${slug}: ${themeName} mapped=${mapped.length} unmapped=${unmapped.length}`);
- return NextResponse.json({ok:true,themeName,mapped,unmapped,colorsApplied,sectionCount:finalSections.length});
+ if(!sections.length)
+  return NextResponse.json({error:'No convertible sections found in this theme — nothing imported.'+
+   (unmapped.length?` Not convertible: ${[...new Set(unmapped)].slice(0,10).join(', ')}.`:''),
+   mapped,unmapped:[...new Set(unmapped)]},{status:400});
+ const finalSections=sections;
+ // Draft only: conversion NEVER overwrites the live theme. The editor loads
+ // this as a draft for preview; seller publishes explicitly.
+ await logActivity(ctx.user.email,'theme.import.draft',`${slug}: ${themeName} mapped=${mapped.length} unmapped=${unmapped.length}`);
+ return NextResponse.json({ok:true,themeName,mapped,unmapped:[...new Set(unmapped)],colorsApplied,sectionCount:finalSections.length,
+  report:{mapped:mapped.length,skipped:[...new Set(unmapped)].length,sections:finalSections.length,colorsApplied,liquid:'Liquid does not run — sections were converted, check the draft before publishing.'},
+  storviaTheme:{name:themeName,theme,sections:finalSections}});
 }

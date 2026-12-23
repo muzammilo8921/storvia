@@ -17,7 +17,7 @@ abandoned-cart email, free-shipping bar, recently viewed, countdown, WhatsApp, b
 
 **Light glass panels:** owner portal + seller dashboard use a light warm blurred background, frosted white glass sidebar/cards, lime-green accent, dark text and pill nav items (no dark background image in panels).
 
-Stack: Next.js 15 + TypeScript + Prisma + SQLite. Logo: `public/logo.webp`.
+Stack: Next.js 15 + TypeScript + Prisma + PostgreSQL. Logo: `public/logo.webp`.
 
 ## Run on your laptop (Windows)
 
@@ -32,9 +32,9 @@ npm run dev
 ```
 
 4. Open http://localhost:3000 in Chrome.
-5. Click **Start free** → sign up. Without SMTP configured (see below), the OTP code is
-   shown on the signup screen in dev mode and printed in the terminal — so local testing works.
-6. Create your store (demo products are added automatically), open the dashboard,
+5. Click **Start free month** → sign up. In production the email code is never
+   shown on screen; locally (development only) it may be printed in the terminal.
+6. Create your store, open the dashboard,
    then **View store** to see your shop at `/s/your-store-name`. Try checkout with code `WELCOME10`.
 
 To stop: press `Ctrl + C` in the terminal. To run again later: `npm run dev`.
@@ -45,38 +45,41 @@ Production build check: `npm run build` then `npm start`.
 
 1. In your Google account, turn on **2-Step Verification**, then create an **App Password**
    (Google Account → Security → App passwords). You get a 16-character password.
-2. Put these in `.env.local` in this folder (never share this file or commit it; `.gitignore` already covers it). The platform owner is `muzammilhussain7143@gmail.com` — that account is always role OWNER (hardcoded fallback in `lib/owner-role.ts`, even if `OWNER_EMAIL` is unset) and can open `/owner`:
+2. Put these in `.env.local` in this folder (never share this file or commit it; `.gitignore` already covers it). Owner identity comes only from `OWNER_EMAIL` in env — there is no hardcoded owner address, and if it is unset owner login/setup are disabled (fail closed):
 
 ```ini
-DATABASE_URL="file:./dev.db"
+DATABASE_URL="postgresql://user:password@host:5432/storvia"
 AUTH_SECRET="paste-a-long-random-secret-here-at-least-32-chars"
 SMTP_HOST="smtp.gmail.com"
 SMTP_PORT="587"
-SMTP_USER="your-email@gmail.com"
+SMTP_USER="your-email@example.com"
 SMTP_PASS="your-16-char-app-password"
-SMTP_FROM="Storvia <your-email@gmail.com>"
-OWNER_EMAIL="muzammilhussain7143@gmail.com"
+SMTP_FROM="Storvia <your-email@example.com>"
+OWNER_EMAIL="you@example.com"
+# One-time only, for first owner setup at /owner-login (32+ random chars).
+# Remove it from env after setup; it stops working once the owner is verified.
+OWNER_BOOTSTRAP_TOKEN=""
 ```
 
-3. Restart `npm run dev`. Now OTP codes, order confirmations, staff invites and
+3. First owner setup: open `/owner-login`, choose **Set up owner**, enter the owner email, a password you set, and the `OWNER_BOOTSTRAP_TOKEN` value, then enter the emailed code. After that, remove `OWNER_BOOTSTRAP_TOKEN` from env and just log in normally.
+4. Restart `npm run dev`. Now OTP codes, order confirmations, staff invites and
    newsletter campaigns are sent as real email. (In production the OTP is never shown on screen.)
 
-## Go live later (Vercel + Postgres)
+## Go live (Vercel + Postgres)
 
-SQLite is perfect on your laptop, but live hosting needs Postgres:
+Live hosting uses Postgres (the Prisma schema provider is `postgresql` — the
+same locally and in production):
 
 1. Create a free Postgres database (e.g. Neon or Supabase) and copy its connection string.
-2. In `prisma/schema.prisma` change `provider = "sqlite"` to `provider = "postgresql"`.
-3. Push this folder to GitHub, import it in **Vercel**, and set environment variables there:
-   `DATABASE_URL` (Postgres string), `AUTH_SECRET` (long random), and the `SMTP_*` vars.
-4. Deploy. Vercel runs `npm run build` (which runs `prisma generate`). Run
-   `npx prisma db push` once against the live database to create tables.
-5. Add your custom domain in Vercel → Settings → Domains.
+2. Push this folder to GitHub, import it in **Vercel**, and set environment variables there:
+   `DATABASE_URL` (Postgres string), `AUTH_SECRET` (long random), `OWNER_EMAIL`, and the `SMTP_*` vars.
+3. Deploy. The build runs `prisma generate` and `prisma db push`, creating tables automatically.
+4. Add your custom domain in Vercel → Settings → Domains.
 
 ## Notes
 
 - Passwords are bcrypt-hashed; OTP codes are stored only as hashes (10-min expiry, max 5 tries).
 - Sessions are JWTs in an httpOnly cookie. `/dashboard` is protected by middleware.
 - Cart is saved per store in the browser (localStorage). Orders/customers save to the database.
-- Data file: `prisma/dev.db` (back this up to keep your local data).
+- Data lives in PostgreSQL via `DATABASE_URL` (back up the database to keep your data).
 - Design/module specs used to build this are in `modules/`.

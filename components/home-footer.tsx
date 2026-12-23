@@ -36,15 +36,13 @@ export function HomeFooter({user}:{user:boolean}){
       <img src="/logo.webp" alt="" width={34} height={34} loading="lazy" decoding="async"/><span>Storvia</span>
      </Link>
      <p className={s.tag}>Build your store. Own your future.</p>
-     <p className={s.status}><i aria-hidden="true"/>All systems live — stores open in minutes</p>
      <div className={s.news}>
       <a className={s.newsLink} href="#newsletter">
        <span>Get Storvia tips &amp; new themes</span>
        <span className={s.newsArrow} aria-hidden="true">→</span>
       </a>
-      <p className={s.newsMicro}>The Storvia letter — once in a while, never spam.</p>
      </div>
-     <Link className="sv-btn small" href={cta}>{user?'Dashboard':'Start free'}</Link>
+     <Link className="sv-btn small" href={cta}>{user?'Dashboard':'Start free month'}</Link>
     </div>
     {cols.map((col,ci)=><nav key={col.title} aria-label={col.title} className={s.col}>
      <h3>{col.title}</h3>
@@ -56,7 +54,6 @@ export function HomeFooter({user}:{user:boolean}){
    <div className={s.bottom}>
     <span>© {new Date().getFullYear()} Storvia</span>
     <span className={s.motto}>Your store. Your rules.</span>
-    <Link href="/owner-login" style={{opacity:.55,fontSize:13}}>Owner login</Link>
     <a className={s.top} href="#top" aria-label="Back to top">↑<span>Top</span></a>
    </div>
   </div>

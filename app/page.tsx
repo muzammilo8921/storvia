@@ -10,76 +10,80 @@ import {NewsletterForm} from '@/components/forms';
 import {FaqSection} from '@/components/faq-section';
 import {HomeFx,HomeNav,ThemeShowcase} from '@/components/home-client';
 import {PricingGlass} from '@/components/pricing-glass';
-import {AnimatedCounter} from '@/components/animated-counter';
 import {HomeFooter} from '@/components/home-footer';
 import {MarqueeStrip} from '@/components/marquee-strip';
 import {HowItWorks} from '@/components/how-it-works';
-import {FeaturedStores} from '@/components/featured-stores';
 import {FinalCta} from '@/components/final-cta';
 import {HomeFeatures} from '@/components/home-features';
-import {getUser} from '@/lib/auth';
+import {PLAN_PRICES} from '@/lib/billing';
 import {getActivePlans,planFeatures} from '@/lib/plans';
 import {THEME_PRESETS} from '@/lib/themes';
 import {APP_CATALOG} from '@/lib/apps';
 import {SECTION_TYPES} from '@/lib/sections';
 import {JsonLd} from '@/components/json-ld';
 import {platformJsonLd} from '@/lib/seo';
-export const dynamic='force-dynamic';
+// ISR, not force-dynamic: first paint must not wait on auth/DB (jan batch 12).
+// Plans refresh hourly; signed-in state is not needed to render marketing copy.
+export const revalidate=3600;
 
 const cats=['Clothing','Beauty','Electronics','Food','Home','Sports','Jewellery','Shoes','Gifts','Handmade'];
 const sprite=(i:number,cols:number)=>({backgroundPosition:`${(i%cols)*(100/(cols-1))}% ${Math.floor(i/cols)*100}%`});
 const d=(ms:number)=>({'--d':`${ms}ms`} as React.CSSProperties);
 
-// Pricing is owner-managed in /owner/plans (Plan table); defaults seed on first read.
+// Paid plans only (free = 1-month trial). Prices: lib/billing.ts PLAN_PRICES.
 export default async function Home(){
- const [user,dbPlans]=await Promise.all([getUser(),getActivePlans()]);
- const plans=dbPlans.map((p:any,i:number)=>({name:p.name,price:Number(p.price)||0,
-  items:planFeatures(p.features),hot:dbPlans.length>1&&i===1}));
+ const user=false;const dbPlans=await getActivePlans();
+ const INCLUDED=['Everything included','All themes & apps','COD checkout','Discounts & newsletter','Staff accounts'];
+ const clean=(x:string)=>x.replace(/\s*\(live\)/gi,'').replace(/^basic theme$/i,'All themes').trim();
+ // Server price map wins for growth/pro so cards always show Rs 1,499 / 3,499.
+ const plans=dbPlans.map((p:any)=>{const slug=String(p.name).toLowerCase();return{slug,
+  name:String(p.name).replace(/[-_]+/g,' ').replace(/\b\w/g,(c:string)=>c.toUpperCase()),
+  price:(PLAN_PRICES as any)[slug]?(PLAN_PRICES as any)[slug].amountMinor/100:(Number(p.price)||0),
+  items:['growth','pro'].includes(slug)?INCLUDED:planFeatures(p.features).map(clean).filter(Boolean),
+  hot:slug==='growth'};});
  const themes=THEME_PRESETS.map(t=>({key:t.key,name:t.name,desc:t.desc,
   img:`/themes/preview-${t.key}.webp`,accent:t.theme.accent}));
  const cta=user?'/dashboard':'/signup';
  return <div className="sv-home" id="top">
-  <JsonLd data={platformJsonLd(dbPlans.map((p:any)=>({name:p.name,price:p.price})))}/>
+  {/* First paint visible: reveal/hero animations must never hide or blur
+      content before JS runs (jan batch 12). Overrides home.css opacity-0. */}
+  <style>{`.sv-home [data-reveal],.sv-home .sv-hero h1 .w{opacity:1!important;transform:none!important;filter:none!important;animation:none!important}
+   .sv-home .sv-hero-sub,.sv-home .sv-ctas,.sv-home .sv-chips,.sv-home .sv-dash,.sv-home .sv-navwrap{animation:none!important;opacity:1!important}`}</style>
+  <JsonLd data={platformJsonLd(plans.map(p=>({name:p.name,price:p.price})))}/>
   <HomeFx/><HomeNav user={!!user}/>
 
   {/* HERO */}
   <section className="sv-hero"><div className="sv-wrap">
    <span className="sv-eyebrow"><i aria-hidden="true"/>Your store. Your rules.</span>
-   <h1 aria-label="Open your store. Own your future.">
-    {['Open','your','store.'].map((w,i)=><span key={w} aria-hidden="true" className="w" style={d(i*70)}>{w}{'\u00A0'}</span>)}
-    <br aria-hidden="true"/>
-    <span aria-hidden="true" className="w" style={d(230)}>Own{"\u00A0"}</span>
-    <span aria-hidden="true" className="w" style={d(300)}>your{"\u00A0"}</span>
-    <span aria-hidden="true" className="w accent" style={d(370)}>future.</span>
-   </h1>
+   <h1>Open your store.<br/>Own your <span className="accent">future.</span></h1>
    <p className="sv-hero-sub">A beautiful storefront, COD checkout, discounts and email marketing —
     everything you need to sell, in one place.</p>
    <div className="sv-ctas">
-    <Link className="sv-btn" href={cta}>{user?'Open dashboard':'Start free'} <span aria-hidden="true">→</span></Link>
+    <Link className="sv-btn" href={cta}>{user?'Open dashboard':'Start free month'} <span aria-hidden="true">→</span></Link>
     <a className="sv-btn ghost" href="#features">Explore</a>
    </div>
-   <ul className="sv-chips" aria-label="Included"><li>Free</li><li>COD</li><li>Themes</li><li>Analytics</li></ul>
+   <ul className="sv-chips" aria-label="Included"><li>Free first month</li><li>COD</li><li>Themes</li><li>Analytics</li></ul>
 
    <div className="sv-hero-visual">
     <div className="sv-float sv-f1" aria-hidden="true">✓ Order placed<small>Cash on delivery</small></div>
     <div className="sv-float sv-f2" aria-hidden="true">↗ Sales growing<small>Live analytics</small></div>
-    <div className="sv-dash" data-tilt role="img" aria-label="A Storvia store dashboard preview">
+    <div className="sv-dash" data-tilt role="img" aria-label="A Storvia store dashboard preview with demo data">
      <div className="sv-dash-bar"><i style={{background:'#fca5a5'}}/><i style={{background:'#fde68a'}}/><i style={{background:'#a3e635'}}/>
-      <span className="url">yourstore.storvia</span><span>Preview</span></div>
+      <span className="url">storvia-tawny.vercel.app/s/your-store</span><span className="sv-demo-tag">Demo data</span></div>
      <div className="sv-dash-body">
       <aside className="sv-side" aria-hidden="true">
        <span className="sv-logo"><img src="/logo.webp" alt=""/>Storvia</span>
        {[['chart','Home',1],['box','Products',0],['cart','Orders',0],['users','Customers',0],
          ['palette','Themes',0],['layers','Apps',0],['tag','Discounts',0],['gear','Settings',0]]
-        .map(([icon,label,on]:any)=><a key={label} className={on?'on':''}><Icon name={icon} size={18}/>{label}</a>)}
+        .map(([icon,label,on]:any)=><span key={label} className={on?'on':''}><Icon name={icon} size={18}/>{label}</span>)}
       </aside>
       <div className="sv-main">
        <div className="sv-main-head"><div><b>Good morning, seller</b><small>Your store at a glance</small></div>
-        <span className="sv-live"><i aria-hidden="true"/>Store live</span></div>
+        <span className="sv-live"><i aria-hidden="true"/>Demo data</span></div>
        <div className="sv-kpis">
-        <div className="sv-kpi"><small>Sales</small><b>Rs 84,200</b><span>↗ This week</span></div>
-        <div className="sv-kpi"><small>Orders</small><b>126</b><span>↗ COD ready</span></div>
-        <div className="sv-kpi"><small>Visitors</small><b>3,480</b><span>↗ Growing</span></div>
+        <div className="sv-kpi"><small>Sales</small><b>Live</b><span>↗ Sales chart</span></div>
+        <div className="sv-kpi"><small>Orders</small><b>COD</b><span>↗ Ready</span></div>
+        <div className="sv-kpi"><small>Visitors</small><b>Growing</b><span>↗ Analytics</span></div>
        </div>
        <div className="sv-chart" aria-hidden="true">
         <svg viewBox="0 0 640 190" fill="none">
@@ -111,7 +115,7 @@ export default async function Home(){
    <div className="sv-stats" style={{marginTop:34}}>
     {[[THEME_PRESETS.length,'Themes'],[SECTION_TYPES.length,'Sections'],[APP_CATALOG.length,'Apps'],[plans.length,'Plans']]
      .map(([n,label],i)=><div className="sv-stat" key={label as string} data-reveal style={d(i*110)}>
-      <b><AnimatedCounter value={n as number} suffix="+" delay={i*110}/></b><span>{label}</span></div>)}
+      <b>{n as number}</b><span>{label}</span></div>)}
    </div>
   </div></section>
 
@@ -126,14 +130,9 @@ export default async function Home(){
    <div data-reveal>
     <span className="sv-eyebrow"><i aria-hidden="true"/>Themes</span>
     <h2>A look for <em>every brand</em></h2>
-    <p className="sv-sub">Tap a theme to preview it. Colors, fonts and sections stay yours to change.</p>
+    <p className="sv-sub">All six themes, included. Tap one to preview it.</p>
    </div>
    <div data-reveal><ThemeShowcase themes={themes} user={!!user}/></div>
-   <div className="sv-theme-grid">
-    {themes.map((t,i)=><Link key={t.key} href={cta} className="sv-theme-card" data-reveal
-      style={{...sprite(i,3),...d((i%3)*110)}} aria-label={`Start with the ${t.name} theme`}>
-     <span>{t.name}</span></Link>)}
-   </div>
   </div></section>
 
   {/* APPS */}
@@ -162,7 +161,7 @@ export default async function Home(){
      <li><i aria-hidden="true">✓</i><span><b>Pixels connected</b> — Meta and TikTok, ready for ads.</span></li>
      <li><i aria-hidden="true">✓</i><span><b>Staff roles</b> — your team helps, you stay in control.</span></li>
     </ul>
-    <Link className="sv-btn" href={cta}>{user?'Open dashboard':'Start free'} <span aria-hidden="true">→</span></Link>
+    <Link className="sv-btn" href={cta}>{user?'Open dashboard':'Start free month'} <span aria-hidden="true">→</span></Link>
    </div>
    <img className="ph" src="/home-17.webp" alt="Storvia analytics preview in frosted glass" loading="lazy" data-reveal data-tilt/>
   </div></section>
@@ -183,24 +182,24 @@ export default async function Home(){
       <figcaption><b>{title}</b><span>{text}</span></figcaption></figure>)}
    </div>
    <div className="sv-grid sv-g3">
-    {[['/home-51.webp','Secure by design','Email OTP sign-in, hashed passwords, protected sessions.'],
+    {[['/home-51.webp','Secure by design','Safe login with email code.'],
       ['/home-46.webp','Every category','Clothing to handmade — sections for how you sell.'],
-      ['/home-45.webp','Your own link','A store address that is yours to share everywhere.']]
+      ['/home-45.webp','Your own link','storvia-tawny.vercel.app/s/your-store — yours to share everywhere.']]
      .map(([img,title,text],i)=><article className="sv-card" key={title} data-reveal data-tilt style={d(i*110)}>
       <img src={img} alt="" loading="lazy" style={{width:'100%',height:170,objectFit:'cover',borderRadius:20,marginBottom:20}}/>
       <h3>{title}</h3><p>{text}</p></article>)}
    </div>
   </div></section>
 
-  {/* FEATURED STORES (real active stores; hidden when none) */}
-  <FeaturedStores/>
+  {/* No store showcase: test/demo stores must not be presented as real
+      selling stores (jan P0). Re-add only with verified live sellers. */}
 
   {/* PRICING (live DB plans) */}
   <section id="pricing"><div className="sv-wrap">
    <div className="sv-center" data-reveal>
     <span className="sv-eyebrow"><i aria-hidden="true"/>Pricing</span>
-    <h2>Simple, <em>honest</em> pricing</h2>
-    <p className="sv-sub">Start free. Upgrade when you grow.</p>
+    <h2>Simple <em>pricing</em></h2>
+    <p className="sv-sub">Everything included. Free for 1 month.</p>
    </div>
    <PricingGlass plans={plans} user={!!user}/>
   </div></section>
@@ -223,7 +222,7 @@ export default async function Home(){
         <span className="tag">{tag}</span><p>{text}</p><footer>{title}</footer></article>)}
      </div>
      <p className="sv-center" style={{marginTop:36}}>
-      <Link className="sv-btn" href={cta}>Start free <span aria-hidden="true">→</span></Link></p>
+      <Link className="sv-btn" href={cta}>Start free month <span aria-hidden="true">→</span></Link></p>
     </div>
    </div>
   </div></section>
@@ -235,6 +234,7 @@ export default async function Home(){
    <div className="sv-center" data-reveal>
     <span className="sv-eyebrow"><i aria-hidden="true"/>Learn</span>
     <h2>Guides for <em>builders</em></h2>
+    <p className="sv-sub">Theme guide, developer docs and real support.</p>
    </div>
    <div className="sv-grid sv-g3">
     {[['/blog','Build a theme','How Storvia themes work, step by step.'],
@@ -254,8 +254,7 @@ export default async function Home(){
      <h2>The Storvia letter</h2>
      <p className="sv-sub" style={{margin:'0 auto'}}>New features and selling tips. Once in a while, never spam.</p>
      <NewsletterForm/>
-     <p className="sv-micro">One email now and then. Unsubscribe anytime.</p>
-    </div>
+         </div>
    </div>
   </div></section>
 

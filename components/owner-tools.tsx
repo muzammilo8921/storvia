@@ -8,7 +8,7 @@ type Note={label:string;href:string;tone:string};
 const PAGES:Result[]=[
  ['Overview','/owner'],['Analytics','/owner/analytics'],['Revenue','/owner/revenue'],
  ['Users','/owner/users'],['Stores','/owner/stores'],['All orders','/owner/orders'],
- ['All products','/owner/products'],['Plans','/owner/plans'],['Apps catalogue','/owner/apps'],
+ ['All products','/owner/products'],['Plans','/owner/plans'],['Billing','/owner/billing'],['Apps catalogue','/owner/apps'],
  ['Themes catalogue','/owner/themes'],['Announcements','/owner/announcements'],
  ['Blog','/owner/blog'],['Newsletter','/owner/subscribers'],['Campaigns','/owner/campaigns'],['Support','/owner/support'],
  ['Activity','/owner/activity'],['Settings','/owner/settings'],

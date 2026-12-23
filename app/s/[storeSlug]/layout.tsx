@@ -3,6 +3,7 @@ import Link from 'next/link';import {notFound} from 'next/navigation';
 import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';import {CartCount} from '@/components/storefront';import {PixelScripts} from '@/components/pixels';import {FunnelTracker} from '@/components/funnel-tracker';import {publicPixelSettings} from '@/lib/meta-pixel';import {TikTokPixelConnect} from '@/components/tiktok-pixel';import {hasApp} from '@/lib/apps';import {googleFontsHref,sanitizeColorsFonts} from '@/lib/theme-editor';import {AnnouncementBar} from '@/components/announcement-bar';import {CountdownBar} from '@/components/countdown-timer';import {countdownConfig} from '@/lib/countdown';
 import {StoreHeader,StoreFooter} from '@/components/store-chrome';import {WhatsAppButton} from '@/components/whatsapp-button';import {whatsappConfig} from '@/lib/whatsapp';
 import {JsonLd} from '@/components/json-ld';import {storeMetadata,storeJsonLd} from '@/lib/seo';
+import {getPlanAccess,planRecordFromStore} from '@/lib/plan-state';import {marketsFromSettings,countryName} from '@/lib/markets';import {isOwnerEmail} from '@/lib/owner-role';
 export const dynamic='force-dynamic';
 export async function generateMetadata({params}:{params:Promise<{storeSlug:string}>}){
  const {storeSlug}=await params;const store=await getStore(storeSlug);
@@ -14,22 +15,29 @@ export default async function Layout({children,params}:{children:React.ReactNode
  if((store.settingsObj as any).storeOpen===false)return <div className="auth-wrap"><div className="card auth-card" style={{textAlign:'center'}}>
   <h1>{store.name}</h1><p className="muted">{(store.settingsObj as any).pausedMessage||'We are temporarily closed. Please check back soon.'}</p>
   <p className="muted">Powered by <Link href="/" style={{fontWeight:700}}>Storvia</Link></p></div></div>;
- if((store as any).status==='suspended')return <div className="auth-wrap"><div className="card auth-card" style={{textAlign:'center'}}>
+ const planPaused=((store as any).planStatus==='paused'||(store as any).trialStartedAt||(store as any).currentPeriodEndsAt)
+  &&!getPlanAccess(planRecordFromStore(store as any)).storefrontLive;
+ if(planPaused||(store as any).status==='suspended')return <div className="auth-wrap"><div className="card auth-card" style={{textAlign:'center'}}>
   <h1>{store.name}</h1><p className="muted">This store is temporarily unavailable.</p>
   <p className="muted">Powered by <Link href="/" style={{fontWeight:700}}>Storvia</Link></p></div></div>;
  const settings=store.settingsObj;
  const pages=await prisma.page.findMany({where:{storeId:store.id,published:true}});
+ const ownerRow=await prisma.user.findUnique({where:{id:store.ownerId},select:{email:true}}).catch(()=>null);
+ const rawEmail=String(settings.email||'').trim().toLowerCase();
+ const contactEmail=rawEmail&&rawEmail!==String(ownerRow?.email||'').toLowerCase()&&!isOwnerEmail(rawEmail)?rawEmail:'';
+ const marketList=marketsFromSettings(settings).markets.filter(m=>m.active!==false)
+  .map(m=>({country:m.country,currency:m.currency,label:countryName(m.country),isDefault:!!m.isDefault}));
  return <div className={`sv-storefront cardstyle-${t.cardStyle||'soft'} theme-${t.preset||'minimal'} headerstyle-${t.headerStyle||'classic'}`} style={{background:t.background,color:t.text,fontFamily:t.font,fontSize:t.bodySize,minHeight:'100vh',['--sv-radius' as any]:`${t.radius??18}px`,['--sv-accent' as any]:t.accent,['--sv-primary' as any]:t.primary,['--sv-surface' as any]:t.surface,['--sv-muted' as any]:t.muted,['--sv-button-text' as any]:t.buttonText}}>
   {fontHref&&<link rel="stylesheet" href={fontHref}/>}
-  <style>{`.sv-storefront h1,.sv-storefront h2,.sv-storefront h3{font-family:${t.headingFont};font-weight:${t.headingWeight}}.sv-storefront h1{font-size:${t.headingSize}px}.sv-storefront .muted{color:${t.muted}}.sv-storefront .card{background:${t.surface}}`}</style>
+  <style>{`.sv-storefront [id]{scroll-margin-top:96px}.sv-storefront img{max-width:100%}.sv-storefront .header-in{flex-wrap:wrap;height:auto;min-height:68px;padding-top:8px;padding-bottom:8px;row-gap:8px}@media(max-width:480px){.sv-storefront .container{padding-left:14px;padding-right:14px}.sv-storefront .header-in{gap:10px}} .sv-storefront h1,.sv-storefront h2,.sv-storefront h3{font-family:${t.headingFont};font-weight:${t.headingWeight}}.sv-storefront h1{font-size:${t.headingSize}px}.sv-storefront .muted{color:${t.muted}}.sv-storefront .card{background:${t.surface}}`}</style>
   <JsonLd data={storeJsonLd(store as any)}/>
   <PixelScripts settings={publicPixelSettings(settings)}/><FunnelTracker slug={storeSlug}/>
   <TikTokPixelConnect pixelId={(settings as any).tiktokPixelId} slug={storeSlug} currency={(settings as any).currency}/>
   <AnnouncementBar slug={storeSlug} theme={t}/>
   {hasApp(store as any,'countdown')&&(()=>{const c=countdownConfig(settings);return <CountdownBar message={c.message} endsAt={c.endsAt} evergreen={c.evergreen} expiredText={c.expiredText} link={c.link||`/s/${storeSlug}/shop`} background={t.accent}/>})()}
-  <StoreHeader slug={storeSlug} storeName={store.name} theme={t} wishlistEnabled={hasApp(store as any,'wishlist')} freeOver={hasApp(store as any,'freeshipping')?Number(settings.freeShippingOver||0):undefined} codEnabled={!!settings.codEnabled} bankTransferEnabled={!!(settings as any).bankTransferEnabled}/>
+  <StoreHeader markets={marketList} slug={storeSlug} storeName={store.name} theme={t} wishlistEnabled={hasApp(store as any,'wishlist')} freeOver={hasApp(store as any,'freeshipping')?Number(settings.freeShippingOver||0):undefined} codEnabled={!!settings.codEnabled} bankTransferEnabled={!!(settings as any).bankTransferEnabled}/>
   <main className="container" style={{paddingTop:28,paddingBottom:20}}>{children}</main>
   {hasApp(store as any,'whatsapp')&&<WhatsAppButton config={whatsappConfig(settings)} storeName={store.name}/>}
-  <StoreFooter slug={storeSlug} store={store} theme={t} settings={settings} pages={pages}/>
+  <StoreFooter contactEmail={contactEmail} slug={storeSlug} store={store} theme={t} settings={settings} pages={pages}/>
  </div>
 }

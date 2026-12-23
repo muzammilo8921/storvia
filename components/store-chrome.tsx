@@ -5,6 +5,7 @@ import {FooterSubscribe} from '@/components/footer-subscribe';
 import {normalizeHeaderFooter,resolveHref,isExternal} from '@/lib/header-footer';
 import {normalizeMenus,menuAt,menuItemHref,menuItemExternal,menuItemPath} from '@/lib/menus';
 import {StoreSearch} from '@/components/store-search';
+import {MarketSelector} from '@/components/market-selector';
 /** Storefront header/footer rendered from theme.header / theme.footer
  * (complete100/050). Defaults reproduce the old hardcoded chrome. */
 function NavLink({slug,link}:{slug:string;link:{label:string;href:string}}){
@@ -13,7 +14,7 @@ function NavLink({slug,link}:{slug:string;link:{label:string;href:string}}){
   ? <a href={href} target="_blank" rel="noreferrer">{link.label}</a>
   : <Link href={href}>{link.label}</Link>;
 }
-export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEnabled,bankTransferEnabled}:{slug:string;storeName:string;theme:any;wishlistEnabled?:boolean;freeOver?:number;codEnabled?:boolean;bankTransferEnabled?:boolean}){
+export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEnabled,bankTransferEnabled,markets}:{slug:string;storeName:string;theme:any;wishlistEnabled?:boolean;freeOver?:number;codEnabled?:boolean;bankTransferEnabled?:boolean;markets?:{country:string;currency:string;label:string;isDefault?:boolean}[]}){
  const {header}=normalizeHeaderFooter(theme);
  const dark=theme.headerStyle==='dark';const centered=theme.headerStyle==='centered';
  const bg=header.background||(dark?theme.primary:undefined);
@@ -52,6 +53,7 @@ export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEn
       : nav.map((l,i)=>l.href==='/wishlist'&&wishlistEnabled
       ? <Link key={i} href={`/s/${slug}/wishlist`}><WishlistCount slug={slug}/></Link>
       : <NavLink key={i} slug={slug} link={l}/>)}</nav>
+    {markets&&markets.length>1&&<MarketSelector slug={slug} markets={markets} fg={fg}/>}
     <StoreSearch slug={slug} currency={theme.currency||'Rs'} accent={theme.accent} fg={fg}/>
     <Link href={`/s/${slug}/account`} style={{color:fg,fontWeight:600}}>Account</Link>
     {header.showCart&&<CartDrawer slug={slug} currency={theme.currency||'Rs'} accent={theme.accent} freeOver={freeOver} codEnabled={codEnabled} bankTransferEnabled={bankTransferEnabled}/>}
@@ -67,7 +69,7 @@ export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEn
   </header>
  );
 }
-export function StoreFooter({slug,store,theme,settings,pages}:{slug:string;store:any;theme:any;settings:any;pages:{id:string;slug:string;title:string}[]}){
+export function StoreFooter({slug,store,theme,settings,pages,contactEmail=''}:{slug:string;store:any;theme:any;settings:any;pages:{id:string;slug:string;title:string}[];contactEmail?:string}){
  const {footer}=normalizeHeaderFooter(theme);
  const socials=[['instagramUrl','Instagram'],['facebookUrl','Facebook'],['tiktokUrl','TikTok']]
   .filter(([k])=>settings?.[k]) as [string,string][];
@@ -82,7 +84,7 @@ export function StoreFooter({slug,store,theme,settings,pages}:{slug:string;store
     {footer.columns.map((col,i)=><div key={i}>
      <b style={{color:footer.textColor||'#fff'}}>{col.title}</b>
      <div style={{display:'grid',gap:8,marginTop:10}}>
-      {col.links.map((l,j)=><NavLink key={j} slug={slug} link={l}/>)}
+      {col.links.filter(l=>!String(l.href).includes('owner-login')).map((l,j)=><NavLink key={j} slug={slug} link={l}/>)}
      </div>
     </div>)}
     {footer.showPages&&pages.length>0&&<div>
@@ -92,7 +94,15 @@ export function StoreFooter({slug,store,theme,settings,pages}:{slug:string;store
      </div>
     </div>}
    </div>
-   {footer.showContact&&<p style={{marginTop:16}}>{[settings?.address,settings?.city,settings?.phone,settings?.email].filter(Boolean).join(' · ')}</p>}
+   {/* Never publish a personal account email: settings.email is seeded from
+       the seller account (owner's Gmail included). Layout passes contactEmail
+       only when it differs from the account + platform-owner email. */}
+   {footer.showContact&&<p style={{marginTop:16}}>{[settings?.address,settings?.city,settings?.phone,contactEmail].filter(Boolean).join(' · ')}</p>}
+   <p style={{marginTop:10,display:'flex',gap:16,flexWrap:'wrap'}}>
+    <Link href={`/s/${slug}/policies`}>Policies</Link>
+    <Link href={`/s/${slug}/track`}>Track order</Link>
+    <Link href={`/s/${slug}/unsubscribe`}>Unsubscribe</Link>
+   </p>
    {footer.showSocial&&socials.length>0&&<div className="row">
     {socials.map(([k,label])=><a key={k} href={settings[k]} target="_blank" rel="noreferrer">{label}</a>)}
    </div>}

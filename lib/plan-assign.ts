@@ -3,13 +3,12 @@ import {logActivity} from './auth';
 import {sendMail} from './mailer';
 import {escapeHtml,money} from './utils';
 import {ensureDefaultPlans,normalizePlanName} from './plans';
+import {planRecordFromStore} from './plan-state';
+import {nextPeriod,auditBilling} from './billing-server';
 
-// Owner manual plan assignment (complete100 #009).
-// Store.plan stores the plan NAME (schema: Store.plan String @default("free"),
-// Plan.name @unique). 'free' is always assignable even before a Plan row exists.
-
-export const OWNER_EMAIL='muzammilhussain7143@gmail.com';
-export const FREE_PLAN={name:'free',price:0,productLimit:50,features:'Starter store',active:true};
+// Owner manual plan assignment = owner override only (comp / extend).
+// Normal path is seller billing. Everything included on every plan;
+// no product cap. Assigning a paid plan also stamps plan state (+30 days).
 
 export type AssignResult={
  ok:true;storeId:string;storeName:string;slug:string;ownerEmail:string;
@@ -21,17 +20,13 @@ export type AssignError={ok:false;status:number;error:string};
 export async function listAssignablePlans(){
  await ensureDefaultPlans();
  const plans=await prisma.plan.findMany({where:{active:true},orderBy:{price:'asc'}});
- return plans.some(p=>p.name==='free')?plans:[{id:'free',...FREE_PLAN,createdAt:new Date()},...plans];
+ return plans.filter(p=>p.price>0);
 }
 
 async function resolvePlan(name:string){
  await ensureDefaultPlans();
  const planName=normalizePlanName(name);
  if(!planName)return{error:'Choose a plan.'}as const;
- if(planName==='free'){
-  const row=await prisma.plan.findUnique({where:{name:'free'}});
-  return{plan:row&&row.active?row:{...FREE_PLAN}}as const;
- }
  const row=await prisma.plan.findUnique({where:{name:planName}});
  if(!row)return{error:`Plan "${planName}" does not exist. Create it on Owner → Plans first.`}as const;
  if(!row.active)return{error:`Plan "${planName}" is inactive. Activate it on Owner → Plans first.`}as const;
@@ -50,29 +45,33 @@ export async function assignPlanToStore(opts:{
  const r=await resolvePlan(opts.plan);
  if('error'in r&&r.error)return{ok:false,status:400,error:r.error};
  const plan=r.plan;
- const previousPlan=(store as any).plan||'free';
- const changed=previousPlan!==plan.name;
+ const previousPlan=(store as any).plan||'trial';
+ const changed=true; // assigning always extends 30 days, even same plan
  if(changed){
-  await prisma.store.update({where:{id:store.id},data:{plan:plan.name}as any});
+  const rec=planRecordFromStore(store as any);
+  const {periodEndsAt}=nextPeriod(rec,30);
+  try{await prisma.store.update({where:{id:store.id},data:{plan:plan.name,planId:plan.name,planStatus:'active',currentPeriodEndsAt:periodEndsAt,paymentPending:false,paymentPendingSince:null,pausedAt:null}as any});}
+  catch{await prisma.store.update({where:{id:store.id},data:{plan:plan.name}as any});} // pre-migration DB
+  await auditBilling('owner',null,store.id,'plan.assigned',{plan:plan.name,previousPlan,periodEndsAt:periodEndsAt.toISOString()});
   await logActivity(opts.actor,'store.plan.assign',
-   `${store.slug} (${store.owner.email}): ${previousPlan} -> ${plan.name} (${money(plan.price)}/mo, limit ${plan.productLimit})`);
+   `${store.slug} (${store.owner.email}): ${previousPlan} -> ${plan.name} (${money(plan.price)}/mo, owner override)`);
  }
  let notified=false;
  if(changed&&opts.notify!==false){
   try{
-   await sendMail(store.owner.email,`Your Storvia store "${store.name}" is now on the ${plan.name} plan`,
+   const mail=await sendMail(store.owner.email,`Your Storvia store "${store.name}" is now on the ${plan.name} plan`,
     `<div style="font-family:sans-serif"><h2>Plan updated</h2><p>Hi ${escapeHtml(store.owner.name||'')},</p>`+
     `<p>Your store <b>${escapeHtml(store.name)}</b> (/s/${escapeHtml(store.slug)}) was moved from the `+
     `<b>${escapeHtml(previousPlan)}</b> plan to the <b>${escapeHtml(plan.name)}</b> plan `+
-    `(${money(plan.price)}/month, ${plan.productLimit?`up to ${plan.productLimit} products`:'unlimited products'}) by the Storvia team.</p></div>`,
-    `Your store ${store.name} (/s/${store.slug}) was moved from ${previousPlan} to the ${plan.name} plan (${money(plan.price)}/month, ${plan.productLimit?`up to ${plan.productLimit} products`:'unlimited products'}).`);
-   notified=true;
+    `(${money(plan.price)}/month, everything included) by the Storvia team.</p></div>`,
+    `Your store ${store.name} (/s/${store.slug}) was moved from ${previousPlan} to the ${plan.name} plan (${money(plan.price)}/month, everything included).`);
+   notified=!!(mail as any)?.sent;
   }catch{/* mail is best-effort; assignment already saved */}
  }
  const productCount=store._count.products;
  return{ok:true,storeId:store.id,storeName:store.name,slug:store.slug,ownerEmail:store.owner.email,
-  previousPlan,plan:plan.name,price:plan.price,productLimit:plan.productLimit,
-  productCount,overLimit:plan.productLimit>0&&productCount>plan.productLimit,changed,notified};
+  previousPlan,plan:plan.name,price:plan.price,productLimit:0,
+  productCount,overLimit:false,changed,notified};
 }
 
 // Assign one plan to many stores; per-store results, one failure never blocks the rest.
@@ -86,20 +85,3 @@ export async function assignPlanToStores(storeIds:string[],plan:string,actor:str
   unchanged:results.filter(r=>r.ok&&!r.changed).length,failed:results.filter(r=>!r.ok).length};
 }
 
-// Enforcement hook for product creation (plan limits were previously never checked).
-export async function getStorePlanLimits(storeId:string){
- const store=await prisma.store.findUnique({where:{id:storeId},select:{plan:true,_count:{select:{products:true}}}}as any);
- if(!store)return null;
- const name=((store as any).plan||'free')as string;
- const row=name==='free'?null:await prisma.plan.findUnique({where:{name}});
- const productLimit=row?row.productLimit:FREE_PLAN.productLimit;
- const productCount=(store as any)._count.products as number;
- return{plan:name,productLimit,productCount,canAddProduct:productLimit===0||productCount<productLimit};
-}
-export async function assertCanAddProduct(storeId:string){
- const l=await getStorePlanLimits(storeId);
- if(!l)return{ok:false as const,error:'Store not found.'};
- if(!l.canAddProduct)return{ok:false as const,
-  error:`Product limit reached (${l.productCount}/${l.productLimit} on the ${l.plan} plan). Ask the platform owner to upgrade your plan.`};
- return{ok:true as const,...l};
-}

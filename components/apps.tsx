@@ -4,6 +4,17 @@ import {AppIcon} from './app-icon';
 import {toast} from './toast';
 import {useConfirm} from './modal-drawer';
 import styles from './apps-marketplace.module.css';
+import Link from 'next/link';
+// Where each installed app is managed/seen — install must not be a dead end.
+const MANAGE:Record<string,(slug:string)=>{href:string;label:string}>={
+ reviews:s=>({href:`/dashboard/${s}/products`,label:'Manage reviews'}),
+ wishlist:s=>({href:`/s/${s}/wishlist`,label:'View wishlist'}),
+ loyalty:s=>({href:`/dashboard/${s}/customers`,label:'View customers'}),
+ recently:s=>({href:`/s/${s}/shop`,label:'View storefront'}),
+ backinstock:s=>({href:`/dashboard/${s}/inventory`,label:'View inventory'}),
+ quickbuy:s=>({href:`/s/${s}/shop`,label:'View storefront'}),
+};
+const PANEL_APPS=['freeshipping','countdown','whatsapp','abandoned'];
 export function AppsGrid({slug,catalog,installed}:{slug:string;catalog:any[];installed:string[]}){
  const router=useRouter();const confirmDialog=useConfirm();const [apps,setApps]=useState<string[]>(installed);const [busy,setBusy]=useState('');
  const [query,setQuery]=useState('');const [cat,setCat]=useState('All');const [err,setErr]=useState('');
@@ -25,7 +36,8 @@ export function AppsGrid({slug,catalog,installed}:{slug:string;catalog:any[];ins
    const r=await fetch(`/api/dashboard/${slug}/apps`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:a.key,install})});
    const d=await r.json().catch(()=>({}));
    if(r.ok){setApps(Array.isArray(d.apps)?d.apps:install?[...apps,a.key]:apps.filter(k=>k!==a.key));
-    toast.success(install?`${a.name} installed — it is live on your store.`:`${a.name} uninstalled.`);router.refresh()}
+    toast.success(install?(PANEL_APPS.includes(a.key)?`${a.name} installed — set up below.`:`${a.name} installed — it is live on your store.`):`${a.name} uninstalled.`);router.refresh();
+    if(install&&PANEL_APPS.includes(a.key))setTimeout(()=>document.getElementById('app-'+a.key)?.scrollIntoView({behavior:'smooth',block:'start'}),350)}
    else{const m=d.error||'Could not update this app. Please try again.';setErr(m);toast.error(m)}
   }catch{const m='Network error — this app was not changed. Check your connection and try again.';setErr(m);toast.error(m)}
   finally{setBusy('')}
@@ -34,8 +46,8 @@ export function AppsGrid({slug,catalog,installed}:{slug:string;catalog:any[];ins
   <div className={styles.toolbar}>
    <input className={styles.search} type="search" value={query} onChange={e=>setQuery(e.target.value)}
     placeholder="Search apps…" aria-label="Search apps"/>
-   <div className={styles.chips} role="tablist" aria-label="Filter apps by category">
-    {cats.map(c=><button key={c} type="button" role="tab" aria-selected={cat===c}
+   <div className={styles.chips} aria-label="Filter apps by category">
+    {cats.map(c=><button key={c} type="button" aria-pressed={cat===c}
      className={`${styles.chip} ${cat===c?styles.chipOn:''}`} onClick={()=>setCat(c)}>{c}</button>)}
    </div>
    <span className={styles.count} aria-live="polite">{apps.length} installed · {shown.length} shown</span>
@@ -51,8 +63,14 @@ export function AppsGrid({slug,catalog,installed}:{slug:string;catalog:any[];ins
     title="Featured by Storvia — shown first in the marketplace">Featured</span>}
    <span className="pill">{on?'Installed':a.category}</span></span></div>
    <h3 style={{margin:'14px 0 6px'}}>{a.name}</h3><p className="muted" style={{minHeight:44}}>{a.desc}</p>
-   <button className={on?'btn danger small':'btn small'} disabled={!!busy} aria-busy={busy===a.key} onClick={()=>toggle(a)}>
+   <div className="row" style={{gap:8,flexWrap:'wrap'}}>
+   <button className={on?'btn danger small':'btn small'} disabled={!!busy} aria-busy={busy===a.key}
+    aria-label={busy===a.key?`${on?'Uninstalling':'Installing'} ${a.name}…`:`${on?'Uninstall':'Install'} ${a.name}`}
+    onClick={()=>toggle(a)}>
     {busy===a.key?(on?'Uninstalling…':'Installing…'):on?'Uninstall':'Install'}</button>
+   {on&&MANAGE[a.key]&&<Link className="btn secondary small" href={MANAGE[a.key](slug).href}>{MANAGE[a.key](slug).label}</Link>}
+   {on&&PANEL_APPS.includes(a.key)&&<a className="btn secondary small" href={`#app-${a.key}`}>Set up ↓</a>}
+   </div>
   </div>})}
  </div>}
  </div>

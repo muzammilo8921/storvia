@@ -25,7 +25,7 @@ const FIELDS = [
 ] as const;
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : '—');
 
-export default function CustomersList({ slug, rows, currency }: { slug: string; rows: CustomerRow[]; currency: string }) {
+export default function CustomersList({ slug, rows, currency, canExport = false }: { slug: string; rows: CustomerRow[]; currency: string; canExport?: boolean }) {
   const router = useRouter();
   const confirmDialog = useConfirm();
   const [q, setQ] = useState(''); const [segment, setSegment] = useState<CustomerSegment>('all');
@@ -128,7 +128,7 @@ export default function CustomersList({ slug, rows, currency }: { slug: string; 
           <CustomSelect className="input" aria-label="Sort customers" style={{ width: 180 }} value={sort} onChange={(e) => setSort(e.target.value as CustomerSort)}>
             {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </CustomSelect>
-          <button className="btn secondary" onClick={exportCsv} disabled={!visible.length}>Export CSV</button>
+          {canExport&&<button className="btn secondary" onClick={exportCsv} disabled={!visible.length}>Export CSV</button>}
           <button className="btn" onClick={() => openForm()}>Add customer</button>
         </div>
       </div>

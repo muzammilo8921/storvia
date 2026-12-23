@@ -1,27 +1,17 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
-import {prisma} from '@/lib/prisma';import {getUser,requireOwner,logActivity} from '@/lib/auth';
-import {OWNER_EMAIL,assignPlanToStore,assignPlanToStores,listAssignablePlans} from '@/lib/plan-assign';
+import {prisma} from '@/lib/prisma';import {requireOwner} from '@/lib/auth';
+import {assignPlanToStore,assignPlanToStores,listAssignablePlans} from '@/lib/plan-assign';
 
 // Owner manual plan assign. POST {storeId|slug,plan,notify?} or {storeIds:[],plan}.
 // GET returns assignable plans + every store with its current plan (for the panel UI).
-async function owner(){
- const o=await requireOwner();if(o)return o;
- // Task rule: this email is always OWNER, even if OWNER_EMAIL env is unset.
- const u=await getUser();
- if(u&&u.email.toLowerCase()===OWNER_EMAIL){
-  const updated=await prisma.user.update({where:{id:u.id},data:{role:'OWNER'}as any});
-  await logActivity(u.email,'owner.promoted','owner email match (plan-assign)');
-  return updated;
- }
- return null;
-}
+async function owner(){return requireOwner()}
 export async function GET(){
  if(!await owner())return NextResponse.json({error:'Owner only.'},{status:403});
  const[plans,stores]=await Promise.all([listAssignablePlans(),
   prisma.store.findMany({orderBy:{createdAt:'desc'},
    select:{id:true,name:true,slug:true,plan:true,status:true,owner:{select:{email:true}},_count:{select:{products:true,orders:true}}}}as any)]);
- return NextResponse.json({plans:plans.map(p=>({name:p.name,price:p.price,productLimit:p.productLimit,features:p.features})),
-  stores:(stores as any[]).map(s=>({id:s.id,name:s.name,slug:s.slug,plan:s.plan||'free',status:s.status,
+ return NextResponse.json({plans:plans.map(p=>({name:p.name,price:p.price,productLimit:0,features:p.features})),
+  stores:(stores as any[]).map(s=>({id:s.id,name:s.name,slug:s.slug,plan:s.plan||'trial',status:s.status,
    ownerEmail:s.owner.email,products:s._count.products,orders:s._count.orders}))});
 }
 const S=z.object({plan:z.string().trim().min(1).max(60),

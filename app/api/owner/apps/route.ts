@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {requireOwner} from '@/lib/auth';
 import {ownerAppsOverview,setAppEnabled,updateAppMeta,setStoreApp,bulkSetStoreApp} from '@/lib/owner-apps';
-// Owner only (requireOwner promotes muzammilhussain7143@gmail.com to OWNER).
+// Owner only (requireOwner: OWNER role in DB; identity env-only, lib/owner-role.ts).
 // GET: managed catalog + adoption + every store's installed apps.
 // POST actions: {action:'toggle',key,enabled} | {action:'meta',key,name?,desc?,category?,featured?}
 //   | {action:'store',storeId,key,install} | {action:'bulk',key,install,storeIds?}

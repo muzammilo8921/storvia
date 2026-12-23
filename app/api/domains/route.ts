@@ -42,8 +42,6 @@ export async function POST(req:Request){
     catch(e:any){if(String(e.message).includes('Unique'))return err('That address was just taken. Pick another.',409);throw e}
   }
   if(p.data.action==='set-domain'){
-    if(!['pro'].includes((store.plan||'free').toLowerCase())&&user.role!=='OWNER')
-      return err('Custom domain is a Pro plan feature. Ask the owner to assign Pro, or upgrade.',403);
     const v=validateDomain(p.data.domain||'');if(!v.ok)return err(v.error);
     if(await domainClaimedByOther(v.domain,store.id))return err('That domain is already connected to another Storvia store.',409);
     const token=settings.customDomain===v.domain&&settings.domainToken?settings.domainToken:newDomainToken();

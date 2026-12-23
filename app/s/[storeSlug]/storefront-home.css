@@ -201,3 +201,12 @@
   .sv-store-home details>summary{min-height:44px}
   .sv-store-home>section .btn{min-height:44px}
 }
+
+/* P0 (jan): lime ovals must never cover featured products. The bold theme
+   stamped a lime "TOP PICK"/"NEW DROP" pill over every product image, and
+   section decoration pseudos could paint above the grid. Remove the stamp;
+   keep decoration behind, products above. */
+.sv-storefront.theme-bold .sv-store-home .product-card::after{content:none!important;display:none!important}
+.sv-store-home .ft-grid,.sv-store-home .grid{position:relative;z-index:1}
+.sv-store-home section::before,.sv-store-home section::after{pointer-events:none;z-index:0}
+.sv-store-home .ft-cell .product-card{position:relative;z-index:1}

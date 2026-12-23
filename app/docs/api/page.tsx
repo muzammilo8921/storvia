@@ -28,10 +28,13 @@ POST   /api/dashboard/:slug/theme-import        multipart Shopify theme .zip
 POST   /api/dashboard/:slug/settings            store + shipping/tax + pixel IDs
 POST   /api/dashboard/:slug/apps                { key, install }
 POST   /api/dashboard/:slug/campaign            newsletter email campaign
-GET    /api/dashboard/:slug/export-products     CSV download
-GET    /api/dashboard/:slug/export-orders       CSV download`}</pre>
+GET    /api/dashboard/:slug/export-products     CSV download (owner/admin, audited)
+GET    /api/dashboard/:slug/export-orders       CSV download (owner/admin, audited)
+POST   /api/dashboard/:slug/import-products     product CSV import, preview first (owner/admin)
+GET    /api/dashboard/:slug/export-all          full store JSON export (owner/admin, audited)
+POST   /api/dashboard/:slug/orders/:id/refund   refund/return (owner/admin)`}</pre>
   <p style={{lineHeight:1.7}}>Auth is an httpOnly JWT cookie after email-OTP verification. Every dashboard query is scoped to the
-  store and checked against owner/staff membership. Plain staff cannot change theme, settings, apps, gift cards or send campaigns.</p>
+  store and checked against owner/staff membership. Plain staff handle products/orders/customers only: they cannot change theme, settings, apps, discounts or gift cards, send campaigns, view staff/subscribers, or export CSV (exports are owner/admin and audit-logged). Campaigns are capped per send and per day. Suspended or paused stores take no orders.</p>
 
   <h2>Apps gating</h2>
   <p style={{lineHeight:1.7}}>Installed apps are stored per store. Features check the install state before rendering or accepting data —
@@ -42,7 +45,7 @@ GET    /api/dashboard/:slug/export-orders       CSV download`}</pre>
     ['wishlist','Wishlist button, nav link and /wishlist page'],
     ['loyalty','Points badge + points earned at checkout (1 pt per Rs 100)'],
     ['abandoned','Checkout email capture + recovery emails in Dashboard → Apps'],
-    ['freeshipping','Free-shipping progress bar in cart'],
+    ['freeshipping','Free-shipping progress bar in header, cart, drawer and checkout'],
     ['recently','Recently-viewed row on product pages'],
     ['countdown','Sale banner on storefront'],
     ['whatsapp','Floating WhatsApp button (store phone)'],
@@ -54,14 +57,21 @@ GET    /api/dashboard/:slug/export-orders       CSV download`}</pre>
   <h2>Pixels</h2>
   <p style={{lineHeight:1.7}}>Sellers paste Meta Pixel, TikTok Pixel, GA4 and GTM IDs in Dashboard → Settings.
   IDs are validated, injected only on that store’s storefront, and events fire automatically:
-  <code>PageView</code> on load, <code>ViewContent</code> on product pages, and <code>Purchase</code> /
-  <code>CompletePayment</code> / GA4 <code>purchase</code> once on the order-confirmation page with value + currency.</p>
+  <code>PageView</code> on load and SPA navigation, <code>ViewContent</code> on product pages,
+  <code>AddToCart</code>, <code>InitiateCheckout</code>, and <code>Purchase</code> /
+  <code>CompletePayment</code> / GA4 <code>purchase</code> once on the order-confirmation page with value + currency.
+  Add GA4 in one place only — the GA4 field or inside GTM, not both. Apps and pixels are included on every plan
+  (the free plan is a 1-month trial).</p>
+  <h2>Product import</h2>
+  <p style={{lineHeight:1.7}}><code>POST /api/dashboard/:slug/import-products</code> accepts Storvia CSV
+  (same columns as Export) or a Shopify product CSV. Send <code>{`{"csv":"…","preview":true}`}</code> first
+  for create/update counts and row errors — nothing is written until you confirm without <code>preview</code>.</p>
 
   <h2>Security rules for developers</h2>
   <ul style={{lineHeight:2}}>
    <li>Never put secrets in theme/section content — it is public HTML.</li>
    <li>Custom HTML/CSS is sanitized and scoped (see Sections doc).</li>
-   <li>Pixel IDs accept only letters, numbers, <code>-</code> and <code>_</code>.</li>
+   <li>Pixel IDs must match each provider&apos;s real format (Meta numbers, TikTok ID, <code>G-</code> GA4, <code>GTM-</code> container) — malformed IDs are rejected on save and never injected.</li>
    <li>All inputs are validated with zod; passwords and OTP codes are hashed; OTPs expire in 10 minutes with attempt limits.</li>
   </ul>
  </DocsShell>

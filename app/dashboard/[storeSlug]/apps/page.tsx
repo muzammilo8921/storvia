@@ -12,19 +12,18 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};
  const carts=hasApp(ctx.store as any,'abandoned')
   ?await prisma.abandonedCart.findMany({where:{storeId:ctx.store.id},orderBy:{createdAt:'desc'},take:50}):[];
- return <div><h1>Apps</h1><p className="muted">Install apps to turn features on in your store. Uninstall turns them off instantly.</p>
+ return <div><h1>Apps</h1><p className="muted">Free on every plan.</p>
  <AppsGrid slug={storeSlug} catalog={await visibleCatalog()} installed={installed}/>
- {hasApp(ctx.store as any,'freeshipping')&&<div className="card" style={{marginTop:24}}>
+ {hasApp(ctx.store as any,'freeshipping')&&<div id="app-freeshipping" className="card" style={{marginTop:24,scrollMarginTop:90}}>
   <h3 style={{marginTop:0}}>Free Shipping Bar</h3>
   {freeShippingMisconfigured(true,settings.freeShippingOver)
    ?<div className="error">Installed, but not showing: your free-shipping threshold is off (0). Set &ldquo;Free shipping over&rdquo; in <Link href={`/dashboard/${storeSlug}/settings`} style={{fontWeight:700}}>Settings</Link> and the bar appears in cart &amp; checkout.</div>
-   :<><p className="muted">Showing in cart &amp; checkout. Free shipping over {money(settings.currency||'Rs',Number(settings.freeShippingOver))} (shipping fee {money(settings.currency||'Rs',Number(settings.shippingFee||0))} below that). Change it in <Link href={`/dashboard/${storeSlug}/settings`} style={{fontWeight:700}}>Settings</Link>.</p>
-   <p className="muted" style={{marginBottom:6}}>Preview at 60% of goal:</p>
+   :<><p className="muted">Free over {money(settings.currency||'Rs',Number(settings.freeShippingOver))} · <Link href={`/dashboard/${storeSlug}/settings`} style={{fontWeight:700}}>Settings</Link></p>
    <FreeShippingBar total={Number(settings.freeShippingOver)*0.6} over={Number(settings.freeShippingOver)} currency={settings.currency||'Rs'}/></>}
  </div>}
- {hasApp(ctx.store as any,'countdown')&&<CountdownSettings slug={storeSlug} initial={countdownConfig(settings)}/>}
- {hasApp(ctx.store as any,'whatsapp')&&<WhatsAppSettings slug={storeSlug} initial={whatsappConfig(settings)} storeName={ctx.store.name}/>}
- {hasApp(ctx.store as any,'abandoned')&&<div className="card" style={{marginTop:24,overflowX:'auto'}}>
+ {hasApp(ctx.store as any,'countdown')&&<div id="app-countdown" style={{scrollMarginTop:90}}><CountdownSettings slug={storeSlug} initial={countdownConfig(settings)}/></div>}
+ {hasApp(ctx.store as any,'whatsapp')&&<div id="app-whatsapp" style={{scrollMarginTop:90}}><WhatsAppSettings slug={storeSlug} initial={whatsappConfig(settings)} storeName={ctx.store.name}/></div>}
+ {hasApp(ctx.store as any,'abandoned')&&<div id="app-abandoned" className="card" style={{marginTop:24,overflowX:'auto',scrollMarginTop:90}}>
   <h3 style={{marginTop:0}}>Abandoned carts</h3>
   <AbandonedList slug={storeSlug} carts={JSON.parse(JSON.stringify(carts))} currency={settings.currency}/>
  </div>}

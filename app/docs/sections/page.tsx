@@ -19,7 +19,7 @@ export default function Page(){
   "image": "https://…",         // banner / slideshow
   "collectionSlug": "shoes",    // featured-collection binding
   "html": "<h2>Hi</h2>",        // custom sections only
-  "css": "h2{color:#6d28d9}",   // custom sections only, auto-scoped
+  "css": "h2{color:#65a30d}",   // custom sections only, auto-scoped
   "settings": { }               // free-form string settings
 }`}</pre>
 

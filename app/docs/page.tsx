@@ -11,6 +11,9 @@ export default function Page(){
   Products, collections, prices and stock always come live from the store dashboard — your theme only decides how they look. That is how products “sync” into a theme:
   there is nothing to copy, the storefront reads the same database the dashboard writes.</p>
 
+  <h2>Stack</h2>
+  <p style={{lineHeight:1.8}}>Next.js + TypeScript + Prisma + <b>PostgreSQL</b> (live on Vercel). Local development uses the same Postgres schema via <code>DATABASE_URL</code>.</p>
+
   <h2>How a storefront is assembled</h2>
   <pre>{`Store (dashboard)
  ├─ theme settings   colors, fonts, header/card style, hero

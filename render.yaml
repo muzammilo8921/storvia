@@ -24,7 +24,9 @@ services:
       - key: CRON_SECRET
         generateValue: true
       - key: OWNER_EMAIL
-        value: muzammilhussain7143@gmail.com
+        sync: false # set in dashboard; owner identity is env-only, never in code
+      - key: OWNER_BOOTSTRAP_TOKEN
+        sync: false # one-time first owner setup token (32+ chars); remove after setup
       # Fill these in the Render dashboard for real OTP/newsletter email.
       # Without them the app runs, but OTP codes are only shown on screen
       # in dev mode — real users cannot receive email.

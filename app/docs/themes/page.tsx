@@ -14,7 +14,7 @@ export default function Page(){
   <pre>{`{
   "preset": "minimal | bold | elegant | fresh | luxe | rose | custom",
   "primary": "#111827",        // header/footer/announcement
-  "accent": "#6d28d9",         // buttons, prices, links
+  "accent": "#65a30d",         // buttons, prices, links
   "background": "#ffffff",
   "text": "#111827",
   "font": "Inter, system-ui, sans-serif",
@@ -66,7 +66,7 @@ export default function Page(){
   </ul>
 
   <h2>Importing a Shopify theme</h2>
-  <p style={{lineHeight:1.7}}>Sellers can upload a Shopify theme <b>.zip</b> in Dashboard → Theme → <b>Themes</b> → “Upload theme .zip” (or Theme settings → “Import a Shopify theme”). Unlike a Storvia theme.json zip, which becomes a draft, the Shopify converter replaces the live theme after asking.
+  <p style={{lineHeight:1.7}}>Sellers can upload a Shopify theme <b>.zip</b> in Dashboard → Theme → <b>Themes</b> → “Upload theme .zip”. Both Storvia and Shopify zips become a <b>draft</b> for preview — the live theme never changes until Publish. Zips are capped (25 MB, 2000 files, 50 MB unpacked); unsafe paths and links are rejected, and a theme with no convertible sections imports nothing.
   Storvia is not Shopify and cannot execute Liquid, so the importer is a <b>converter</b>:</p>
   <ol style={{lineHeight:2}}>
    <li>Reads <code>config/settings_data.json</code>, <code>config/settings_schema.json</code> and <code>templates/index.json</code> from the zip.</li>

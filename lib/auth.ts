@@ -2,11 +2,12 @@ import {SignJWT,jwtVerify} from 'jose';
 import {cookies} from 'next/headers';
 import {createHash,randomInt,timingSafeEqual} from 'node:crypto';
 import {prisma} from './prisma';
-import {OWNER_EMAIL,isOwnerEmail,isOwnerUserLike,ensureOwnerRole} from './owner-role';
-export {OWNER_EMAIL,isOwnerEmail,ensureOwnerRole};
-import {sendOtpMail,smtpConfigured} from './mailer';
+import {OWNER_EMAIL,ownerEmail,isOwnerEmail,isOwnerUserLike,ensureOwnerRole,verifyBootstrapToken} from './owner-role';
+export {OWNER_EMAIL,ownerEmail,isOwnerEmail,ensureOwnerRole,verifyBootstrapToken};
+import {sendOtpMail,smtpConfigured,MailNotConfiguredError} from './mailer';
+export {smtpConfigured,MailNotConfiguredError};
 import {randomUUID} from 'node:crypto';
-import {SESSION_COOKIE,SESSION_ISSUER,SESSION_AUDIENCE,SESSION_MAX_AGE_SECONDS,sessionSecret,sessionVerifyOptions,sessionCookieOptions,validSessionClaims} from './session-security';
+import {SESSION_COOKIE,SESSION_ISSUER,SESSION_AUDIENCE,SESSION_MAX_AGE_SECONDS,authSecret,sessionSecret,sessionVerifyOptions,sessionCookieOptions,validSessionClaims} from './session-security';
 const secret=sessionSecret;
 export async function createSession(user:{id:string;email:string;tokenVersion:number}){
  const token=await new SignJWT({email:user.email.toLowerCase(),tv:user.tokenVersion}).setProtectedHeader({alg:'HS256',typ:'JWT'}).setSubject(user.id).setJti(randomUUID()).setIssuer(SESSION_ISSUER).setAudience(SESSION_AUDIENCE).setIssuedAt().setExpirationTime(`${SESSION_MAX_AGE_SECONDS}s`).sign(secret());
@@ -21,8 +22,8 @@ export async function getUser(){
   if(!validSessionClaims(payload as any))return null;
   const user=await prisma.user.findUnique({where:{id:String(payload.sub)}});
   if(!user||!user.emailVerifiedAt||user.tokenVersion!==payload.tv||user.email.toLowerCase()!==String(payload.email).toLowerCase())return null;
-  if((user as any).status==='suspended'&&!isOwnerUserLike(user as any))return null;
-  return ensureOwnerRole(user as any); // canonical owner self-heals to OWNER/active
+  if((user as any).status==='suspended')return null;
+  return user; // no email-match promotion / self-heal: role in DB is the truth
  }catch{return null}
 }
 export async function requireStore(slug:string){
@@ -36,21 +37,47 @@ export async function requireStore(slug:string){
  if(staff.status!=='active'||staff.userId!==user.id)await prisma.staff.update({where:{id:staff.id},data:{status:'active',userId:user.id}});
  return{user,store,role:staff.role};
 }
-const hashCode=(email:string,purpose:string,code:string)=>createHash('sha256').update(`${email}:${purpose}:${code}:${process.env.AUTH_SECRET||''}`).digest('hex');
+// AUTH_SECRET is required (>=32 chars, enforced by authSecret) — OTP hashes
+// are never keyed by an empty/known fallback secret.
+const hashCode=(email:string,purpose:string,code:string)=>createHash('sha256').update(`${email}:${purpose}:${code}:${authSecret()}`).digest('hex');
 // Per-account rate limit, backed by the bounded sliding-window store in
 // lib/rate-limit.ts (same store the middleware per-IP limiter uses).
 export {rateLimit} from './rate-limit';
-export async function issueOtp(email:string,purpose:string){
+export type IssueOtpResult={cooldown:boolean;limited:boolean;retryAfterSeconds:number;sent:boolean;devOtp?:string};
+/**
+ * Issue + email an OTP. The issuance cap lives here so every caller
+ * (signup, login, resend, forgot-password, owner, customer) shares one
+ * budget per email across all purposes: max 5 codes/hour, 60s cooldown
+ * between codes. Throws when the code cannot be sent (SMTP missing in
+ * production, transport error, weak AUTH_SECRET) — callers must surface
+ * that failure, never claim a code was sent. The code itself is only
+ * ever returned as devOtp in development with SMTP unconfigured.
+ */
+export async function issueOtp(email:string,purpose:string):Promise<IssueOtpResult>{
  email=email.toLowerCase().trim();
- const recent=await prisma.otpCode.findFirst({where:{email,purpose,usedAt:null},orderBy:{createdAt:'desc'}});
- if(recent&&Date.now()-recent.createdAt.getTime()<60_000)return{cooldown:true as const};
+ authSecret(); // fail before creating anything if AUTH_SECRET is weak/missing
+ if(process.env.NODE_ENV==='production'&&!smtpConfigured())throw new MailNotConfiguredError();
+ const now=Date.now();
+ const issued=await prisma.otpCode.findMany({where:{email,createdAt:{gt:new Date(now-3600_000)}} ,
+  orderBy:{createdAt:'asc'},select:{createdAt:true}});
+ const last=issued[issued.length-1];
+ if(last&&now-last.createdAt.getTime()<60_000)
+  return{cooldown:true,limited:false,retryAfterSeconds:Math.ceil((60_000-(now-last.createdAt.getTime()))/1000),sent:false};
+ if(issued.length>=5)
+  return{cooldown:true,limited:true,retryAfterSeconds:Math.max(1,Math.ceil((issued[0].createdAt.getTime()+3600_000-now)/1000)),sent:false};
  await prisma.otpCode.updateMany({where:{email,purpose,usedAt:null},data:{usedAt:new Date()}});
  const code=String(randomInt(0,1000000)).padStart(6,'0');
- await prisma.otpCode.create({data:{email,purpose,codeHash:hashCode(email,purpose,code),expiresAt:new Date(Date.now()+10*60_000)}});
- await sendOtpMail(email,code,purpose);
- const devOtp=(!smtpConfigured()&&process.env.NODE_ENV==='development')?code:undefined;
- if(devOtp)console.log(`[Storvia OTP] ${email} ${purpose}: ${code}`);
- return{cooldown:false as const,devOtp};
+ const rec=await prisma.otpCode.create({data:{email,purpose,codeHash:hashCode(email,purpose,code),expiresAt:new Date(now+10*60_000)}});
+ try{
+  const r=await sendOtpMail(email,code,purpose);
+  const devOtp=(!r.sent&&process.env.NODE_ENV==='development')?code:undefined;
+  if(devOtp)console.log(`[Storvia OTP] ${email} ${purpose}: ${code}`);
+  return{cooldown:false,limited:false,retryAfterSeconds:0,sent:r.sent,devOtp};
+ }catch(e){
+  // A code that was not delivered must not stay valid/guessable.
+  await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null},data:{usedAt:new Date()}}).catch(()=>{});
+  throw e;
+ }
 }
 export async function verifyOtp(email:string,purpose:string,code:string){
  email=email.toLowerCase().trim();
@@ -70,7 +97,7 @@ export async function logActivity(actor:string,action:string,detail=''){
  try{await prisma.activityLog.create({data:{actor,action,detail:String(detail).slice(0,500)}})}catch{}
 }
 export async function requireOwner(){
- const user=await getUser();if(!user)return null; // getUser already promotes canonical owner
+ const user=await getUser();if(!user)return null; // OWNER role in DB only; email match grants nothing
  if(isOwnerUserLike(user as any))return user;
  return null;
 }

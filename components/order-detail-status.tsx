@@ -24,6 +24,7 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
   const [current, setCurrent] = useState(status);
   const [pick, setPick] = useState(status);
   const [busy, setBusy] = useState(false);
+  const [busyTarget, setBusyTarget] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const meta = ORDER_STATUS_META[current as OrderStatusValue] || ORDER_STATUS_META.pending;
@@ -34,14 +35,14 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
     if (to === current || busy) return;
     // Lock before the async confirm so a second click can't queue another
     // dialog/update while it is open (mirrors order-status-select).
-    setBusy(true); setMsg(''); setErr('');
+    setBusy(true); setBusyTarget(to); setMsg(''); setErr('');
     if (to === 'cancelled') {
       const ok = await confirm({
         title: 'Cancel this order?', danger: true,
         description: 'The customer will see it as cancelled when tracking. You can change the status back afterwards.',
         confirmLabel: 'Cancel order', cancelLabel: 'Keep order',
       });
-      if (!ok) { setBusy(false); return; }
+      if (!ok) { setBusy(false); setBusyTarget(''); return; }
     }
     try {
       const r = await fetch(`/api/dashboard/${slug}/orders/${id}`, {
@@ -55,7 +56,7 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
       router.refresh();
     } catch {
       setErr('Network error — status was not changed. Try again.');
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setBusyTarget(''); }
   }
 
   const dot = (state: string) => ({
@@ -89,7 +90,7 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
             <button key={s} type="button" disabled={busy}
               className={s === 'cancelled' ? 'btn small danger' : 'btn small'}
               onClick={() => update(s)}>
-              {busy ? 'Saving…' : s === 'cancelled' ? 'Cancel order' : `Mark ${ORDER_STATUS_META[s].label.toLowerCase()}`}
+              {busyTarget === s ? 'Saving…' : s === 'cancelled' ? 'Cancel order' : `Mark ${ORDER_STATUS_META[s].label.toLowerCase()}`}
             </button>
           ))}
         </div>
@@ -99,10 +100,10 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
       <div className="row" style={{ marginTop: 6 }}>
         <CustomSelect className="input" style={{ width: 200 }} value={pick} disabled={busy}
           onChange={(e) => setPick(e.target.value)} aria-label="Order status">
-          {ORDER_STATUSES.map((s) => <option key={s} value={s}>{ORDER_STATUS_META[s].label}</option>)}
+          {ORDER_STATUSES.filter((s) => s !== 'refunded' && s !== 'returned').map((s) => <option key={s} value={s}>{ORDER_STATUS_META[s].label}</option>)}
         </CustomSelect>
         <button type="button" className="btn small secondary" disabled={busy || pick === current} onClick={() => update(pick)}>
-          {busy ? 'Saving…' : 'Update'}
+          {busyTarget === pick && busy ? 'Saving…' : 'Update'}
         </button>
       </div>
       {msg && <p className="pill" style={{ marginTop: 12, background: '#dcfce7', color: '#166534' }}>{msg}</p>}

@@ -13,7 +13,7 @@ export async function GET() {
   return NextResponse.json({
     ok: true,
     settings: await getPlatformSettings(),
-    ownerEmail: PLATFORM_OWNER_EMAIL,
+    ownerEmail: PLATFORM_OWNER_EMAIL||owner.email,
     smtpConfigured: smtpConfigured(),
   });
 }

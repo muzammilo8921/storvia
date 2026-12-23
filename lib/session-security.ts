@@ -6,11 +6,14 @@ export const SESSION_AUDIENCE = 'storvia-web';
 export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days, matches JWT exp
 export const SESSION_ALGORITHMS = ['HS256'] as const; // pin alg: reject none/RS256 confusion
 
-export function sessionSecret(): Uint8Array {
+export function authSecret(): string {
   const s = process.env.AUTH_SECRET;
-  if (process.env.NODE_ENV === 'production' && (!s || s.length < 32))
-    throw new Error('AUTH_SECRET must be set (32+ chars) in production');
-  return new TextEncoder().encode(s || 'dev-only-change-me-long-random-secret-1234567890');
+  if (!s || s.length < 32)
+    throw new Error('AUTH_SECRET must be set (32+ chars)');
+  return s;
+}
+export function sessionSecret(): Uint8Array {
+  return new TextEncoder().encode(authSecret());
 }
 export function sessionSecretOrNull(): Uint8Array | null {
   try { return sessionSecret(); } catch { return null; } // middleware: fail closed (redirect to login)

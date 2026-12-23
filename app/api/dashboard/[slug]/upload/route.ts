@@ -1,14 +1,13 @@
 import { NextResponse } from 'next/server';
-import { randomBytes } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
-import path from 'node:path';
 import { requireStore, rateLimit } from '@/lib/auth';
 import { MAX_PRODUCT_IMAGE_BYTES, sniffImageType, isValidProductImageUrl, productImageError } from '@/lib/product-images';
+import { storeUploadedImage, uploadQuotaError } from '@/lib/uploads';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-// POST multipart {file} -> stores under <cwd>/uploads/<storeId>/<random>.<ext>
+// POST multipart {file} -> durable storage (Vercel Blob when
+// BLOB_READ_WRITE_TOKEN is set, else Postgres — never ephemeral local disk)
 // and returns {ok,url}. POST JSON {url} -> validates/normalizes a remote image
 // URL without fetching it (no SSRF surface). Store members only (requireStore).
 export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
@@ -39,9 +38,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   if (!sniffed)
     return NextResponse.json({ error: 'Only PNG, JPG, WebP, GIF or AVIF images can be uploaded.' }, { status: 415 });
 
-  const name = `${Date.now().toString(36)}-${randomBytes(12).toString('hex')}.${sniffed.ext}`;
-  const dir = path.join(process.cwd(), 'uploads', ctx.store.id);
-  await mkdir(dir, { recursive: true });
-  await writeFile(path.join(dir, name), bytes);
-  return NextResponse.json({ ok: true, url: `/api/uploads/${ctx.store.id}/${name}`, size: file.size, mime: sniffed.mime });
+  const quota = await uploadQuotaError(ctx.store.id, file.size);
+  if (quota) return NextResponse.json({ error: quota }, { status: 413 });
+  try {
+    const stored = await storeUploadedImage(ctx.store.id, bytes, sniffed);
+    return NextResponse.json({ ok: true, url: stored.url, size: file.size, mime: sniffed.mime });
+  } catch (e) {
+    console.error('[upload] durable storage failed:', e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: 'Upload failed. Try again, or paste an image URL.' }, { status: 502 });
+  }
 }

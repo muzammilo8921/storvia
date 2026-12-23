@@ -1,11 +1,11 @@
 import {prisma} from '@/lib/prisma';
 
-/** Owner-managed subscription plans (Plan model). Store.plan stores Plan.name.
- * productLimit: 0 = unlimited. Names are slugs so store.plan stays stable. */
+/** Paid plans only. Everything included on every plan; free 1 month, then
+ *  paid (lib/plan-state.ts). Server prices: lib/billing.ts PLAN_PRICES.
+ *  productLimit kept in DB for old rows, always 0 = unlimited, never gated. */
 export const DEFAULT_PLANS=[
- {name:'free',price:0,productLimit:50,features:'1 store, 50 products, COD checkout, Basic theme'},
- {name:'growth',price:1499,productLimit:0,features:'Unlimited products, Discounts + gift cards, Newsletter campaigns, Staff accounts'},
- {name:'pro',price:3499,productLimit:0,features:'Everything in Growth, Advanced analytics, Priority support, Custom domain (live)'},
+ {name:'growth',price:1499,productLimit:0,features:'Everything included. For growing stores.'},
+ {name:'pro',price:3499,productLimit:0,features:'Everything included. More scale. Priority support.'},
 ];
 export const normalizePlanName=(s:string)=>String(s||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40);
 export const planFeatures=(s:string)=>String(s||'').split(/[\n,]/).map(x=>x.trim()).filter(Boolean);
@@ -20,15 +20,11 @@ export async function ensureDefaultPlans(){
 export async function getActivePlans(){
  await ensureDefaultPlans();
  const plans=await prisma.plan.findMany({where:{active:true},orderBy:{price:'asc'}}).catch(()=>[] as any[]);
- return plans.length?plans:DEFAULT_PLANS.map((p,i)=>({id:`default-${i}`,active:true,...p}));
+ const paid=plans.filter((p:any)=>Number(p.price)>0);
+ return paid.length?paid:DEFAULT_PLANS.map((p,i)=>({id:`default-${i}`,active:true,...p}));
 }
 export async function getPlanForStore(store:{plan?:string|null}){
  await ensureDefaultPlans();
- return prisma.plan.findUnique({where:{name:store.plan||'free'}}).catch(()=>null);
-}
-/** True if the store may add another product under its plan (0 limit = unlimited). */
-export async function withinProductLimit(store:{id:string;plan?:string|null}){
- const plan=await getPlanForStore(store);
- if(!plan||!plan.productLimit)return true;
- return (await prisma.product.count({where:{storeId:store.id}}))<plan.productLimit;
+ if(!store.plan||store.plan==='free'||store.plan==='trial')return null;
+ return prisma.plan.findUnique({where:{name:store.plan}}).catch(()=>null);
 }

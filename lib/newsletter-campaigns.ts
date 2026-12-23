@@ -3,6 +3,7 @@ import { prisma } from './prisma';
 import { sendMail, smtpConfigured } from './mailer';
 import { escapeHtml } from './utils';
 import { logActivity } from './auth';
+import { OWNER_CAMPAIGN_MAX_RECIPIENTS } from './tenant';
 
 /**
  * Owner newsletter campaigns (Agent 12).
@@ -115,6 +116,8 @@ export async function sendCampaign(id: string, actor: string) {
   if (!c.subject.trim() || !c.body.trim()) return { error: 'Subject and message are required before sending.' as const };
   const recipients = await resolveAudience(c.audience);
   if (!recipients.length) return { error: 'This audience has no recipients yet.' as const };
+  if (recipients.length > OWNER_CAMPAIGN_MAX_RECIPIENTS)
+    return { error: `Audience has ${recipients.length} recipients — over the ${OWNER_CAMPAIGN_MAX_RECIPIENTS} per-campaign cap. Split the audience instead of sending a partial blast.` as const, recipients: recipients.length };
   if (!smtpConfigured()) {
     c.lastError = 'SMTP is not configured (SMTP_HOST/SMTP_USER/SMTP_PASS), so nothing was sent.';
     c.updatedAt = new Date().toISOString(); await saveCampaigns(list);

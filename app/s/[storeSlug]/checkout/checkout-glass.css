@@ -45,3 +45,7 @@
   .sv-checkout *,.sv-checkout *::before,.sv-checkout *::after{
     animation:none!important;transition:none!important}
 }
+
+.sv-checkout label{color:#1f2937;font-weight:600}
+.sv-checkout .muted{color:#475569}
+.sv-checkout .input{color:#111827}

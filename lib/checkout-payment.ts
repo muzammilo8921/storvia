@@ -1,8 +1,9 @@
 // Payment-method resolution for storefront checkout (COD-first platform).
 // Single source of truth so API, form, email and confirmation agree.
-export type PaymentMethod = 'cod' | 'bank_transfer';
-export const paymentLabel = (m: string) =>
-  m === 'bank_transfer' ? 'Bank transfer (advance payment)' : 'Cash on Delivery';
+export type PaymentMethod = 'cod'|'bank_transfer'|'safepay'|'payfast'|'jazzcash'|'easypaisa'|'raast'|'stripe';
+const LABELS:Record<string,string>={cod:'Cash on Delivery',bank_transfer:'Bank transfer (advance payment)',
+ safepay:'Safepay',payfast:'PayFast',jazzcash:'JazzCash',easypaisa:'Easypaisa',raast:'Raast',stripe:'Card (Stripe)'};
+export const paymentLabel = (m: string) => LABELS[m] || 'Cash on Delivery';
 
 /** Resolve the customer's chosen method against what the store enabled.
  *  No choice sent (older clients) -> COD if enabled, else bank transfer.

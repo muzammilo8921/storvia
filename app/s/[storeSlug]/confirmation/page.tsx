@@ -3,9 +3,10 @@ import Link from 'next/link';import {getStore} from '@/lib/store';import {Purcha
 export const metadata={title:'Order placed',robots:{index:false,follow:false}};
 const fmt=(n:number)=> (Math.round(n*100)/100).toLocaleString('en-US',{maximumFractionDigits:2});
 export default async function Page({params,searchParams}:{params:Promise<{storeSlug:string}>;searchParams:Promise<any>}){
- const {storeSlug}=await params;const sp=await searchParams;const store=await getStore(storeSlug);const currency=store?.themeObj.currency||'Rs';const ord=sp.order&&store?await prisma.order.findFirst({where:{number:String(sp.order),storeId:store.id},include:{items:true}}).catch(()=>null):null;
+ const {storeSlug}=await params;const sp=await searchParams;const store=await getStore(storeSlug);const ord=sp.order&&store?await prisma.order.findFirst({where:{number:String(sp.order),storeId:store.id},include:{items:true}}).catch(()=>null):null;
  // The database order is the source of truth: never show a total or payment
  // method taken from the URL, which anyone could edit in the address bar.
+ const currency=(ord as any)?.currency?((ord as any).currency==='PKR'?'Rs':(ord as any).currency):(store?.themeObj.currency||'Rs');
  if(!ord)return <div className="card" style={{textAlign:'center',padding:56,maxWidth:640,margin:'30px auto'}}>
   <h1>Order not found</h1>
   <p className="muted">We could not find that order. If you just placed it, check your email for the order number, or track it below.</p>
@@ -32,11 +33,11 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    <div className="row" style={{justifyContent:'space-between'}}><span className="muted">Shipping</span><span>{ord.shipping>0?`${currency} ${fmt(ord.shipping)}`:'Free'}</span></div>
    {ord.tax>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">Tax</span><span>{currency} {fmt(ord.tax)}</span></div>}
    <TaxIdLine settings={store?.settings}/>
-   <div className="row" style={{justifyContent:'space-between'}}><span>Total ({bank?'Bank transfer':'Cash on Delivery'})</span><b>{currency} {fmt(ord.total)}</b></div>
+   <div className="row" style={{justifyContent:'space-between'}}><span>Total ({ord.paymentMethod==='bank_transfer'?'Bank transfer':ord.paymentMethod==='cod'?'Cash on Delivery':ord.paymentMethod})</span><b>{currency} {fmt(ord.total)}</b></div>
   </div>
   {bank
    ?<>{bankDetails&&<div className="success" style={{textAlign:'left',whiteSpace:'pre-line',maxWidth:440,margin:'0 auto'}}><b>Please transfer {currency} {fmt(ord.total)} to:</b>{'\n'}{bankDetails}{'\n'}Use order number {ord.number} as the payment reference.</div>}<p className="muted">Your order is confirmed once we receive the transfer.</p></>
-   :<><p className="muted">Pay {currency} {fmt(ord.total)} in cash when your order arrives.</p>{(store?.settingsObj as any)?.codInstructions&&<p className="muted" style={{whiteSpace:'pre-line'}}>{String((store!.settingsObj as any).codInstructions)}</p>}</>}
+   :ord.paymentMethod==='cod'?<><p className="muted">Pay {currency} {fmt(ord.total)} in cash when your order arrives.</p>{(store?.settingsObj as any)?.codInstructions&&<p className="muted" style={{whiteSpace:'pre-line'}}>{String((store!.settingsObj as any).codInstructions)}</p>}</>:<p className="muted">{(ord as any).paymentStatus==='paid'?'Payment received. Thank you!':'Payment is being confirmed. We will email you once it clears.'}</p>}
   <p className="muted">We will contact you to confirm. Track your order anytime with your order number and email.</p>
   <div className="row" style={{justifyContent:'center',marginTop:20}}>
    <Link className="btn" href={`/s/${storeSlug}/track`}>Track order</Link>

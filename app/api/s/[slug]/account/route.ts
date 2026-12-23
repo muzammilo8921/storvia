@@ -1,5 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
-import {prisma} from '@/lib/prisma';import {issueOtp,verifyOtp,rateLimit} from '@/lib/auth';
+import {prisma} from '@/lib/prisma';import {issueOtp,verifyOtp,rateLimit,smtpConfigured} from '@/lib/auth';
 import {customerOtpPurpose,setCustomerSession,clearCustomerSession,getCustomerSession,publicCustomer} from '@/lib/customer-account';
 export const dynamic='force-dynamic';
 
@@ -49,11 +49,15 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  if(p.data.action==='request-otp'){
   // Same message either way; OTP doubles as registration, so any email may
   // receive one (rate-limited per store+email).
+  if(process.env.NODE_ENV==='production'&&!smtpConfigured())
+   return NextResponse.json({error:'Email is not configured, so a code cannot be sent. Try again later.'},{status:502});
   if(!rateLimit(`cust-otp:${store.id}:${email}`,5,3600_000))
-   return NextResponse.json({ok:true,message:'If the email is valid, a code was sent.'});
-  const r=await issueOtp(email,customerOtpPurpose(store.id));
-  return NextResponse.json({ok:true,message:'If the email is valid, a code was sent.',
-   cooldown:r.cooldown,...(r.cooldown?{}:{devOtp:r.devOtp})});
+   return NextResponse.json({ok:true,message:'If the email is valid, a code will be sent.'});
+  try{
+   const r=await issueOtp(email,customerOtpPurpose(store.id));
+   return NextResponse.json({ok:true,message:'If the email is valid, a code will be sent.',
+    cooldown:r.cooldown,limited:r.limited,retryAfterSeconds:r.retryAfterSeconds,...(r.devOtp?{devOtp:r.devOtp}:{})});
+  }catch{return NextResponse.json({error:'The code email could not be sent. Try again later.'},{status:502})}
  }
  // verify
  if(!rateLimit(`cust-verify:${store.id}:${email}`,10,15*60_000))

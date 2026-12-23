@@ -6,15 +6,17 @@ export async function GET(){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
  const dayAgo=new Date(Date.now()-86400_000);
- const [pendingOrders,openTickets,newUsers,newStores,lowStock,suspended]=await Promise.all([
+ const [pendingOrders,openTickets,newUsers,newStores,lowStock,suspended,pendingPayments]=await Promise.all([
   prisma.order.count({where:{status:'pending'}}),
   prisma.supportTicket.count({where:{status:'open'}}),
   prisma.user.count({where:{createdAt:{gte:dayAgo}}}),
   prisma.store.count({where:{createdAt:{gte:dayAgo}}}),
   prisma.product.count({where:{status:'active',stock:{lte:5,gt:0}}}),
   prisma.store.count({where:{status:'suspended'}}),
+  (prisma as any).payment.count({where:{status:'pending'}}).catch(()=>0),
  ]);
  const items=[
+  pendingPayments&&{label:`${pendingPayments} pending plan payment${pendingPayments===1?'':'s'}`,href:'/owner/billing',tone:'alert'},
   pendingOrders&&{label:`${pendingOrders} pending order${pendingOrders===1?'':'s'}`,href:'/owner/orders?status=pending',tone:'alert'},
   openTickets&&{label:`${openTickets} open support ticket${openTickets===1?'':'s'}`,href:'/owner/support',tone:'alert'},
   newStores&&{label:`${newStores} new store${newStores===1?'':'s'} today`,href:'/owner/stores',tone:'good'},

@@ -19,6 +19,7 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
  const [s,setS]=useState<any>(initial);
  const [msg,setMsg]=useState('');const [err,setErr]=useState('');
  const [busy,setBusy]=useState(false);const [confirmSlug,setConfirmSlug]=useState('');
+ const [query,setQuery]=useState('');
  const set=(k:string,v:any)=>setS((p:any)=>({...p,[k]:v}));
  const snapshot=useMemo(()=>JSON.stringify({name,category,description,initial}),[]); // eslint-disable-line
  const dirty=JSON.stringify({name:storeName,category:cat,description:desc,initial:s})!==snapshot;
@@ -62,15 +63,34 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
   if(r.ok){router.push('/dashboard');router.refresh();}
   else{setErr(d.error||'Could not delete store.');setBusy(false);}
  }
- const section=(title:string,sub:string,children:React.ReactNode)=>(
-  <section className="card" style={{marginTop:20,maxWidth:860}}>
-   <h3 style={{marginTop:0}}>{title}</h3><p className="muted" style={{marginTop:-8}}>{sub}</p>{children}</section>);
+ const q=query.trim().toLowerCase();
+ const section=(title:string,sub:string,children:React.ReactNode,keywords='')=>{
+  if(q&&!(title+' '+sub+' '+keywords).toLowerCase().includes(q))return null;
+  const id='settings-'+title.toLowerCase().replace(/[^a-z0-9]+/g,'-');
+  return <section id={id} className="card" style={{marginTop:20,maxWidth:860,scrollMarginTop:90}}>
+   <h3 style={{marginTop:0}}>{title}</h3><p className="muted" style={{marginTop:-8}}>{sub}</p>{children}</section>;};
+ const SECTIONS:[string,string][]=[['General','name category email phone whatsapp address city country currency timezone'],
+  ['Shipping, tax & orders','shipping fee free delivery tax gst vat minimum order return exchange policy'],
+  ['Payments','cod cash on delivery bank transfer iban account'],
+  ['Store availability','open pause closed paused message'],
+  ['SEO & social links','seo google instagram facebook tiktok'],
+  ['Pixels & analytics','meta facebook tiktok pixel ga4 google analytics gtm tag manager']];
+ const visibleSections=SECTIONS.filter(([t,k])=>!q||(t+' '+k).toLowerCase().includes(q));
 
  return <form onSubmit={save}>
   {msg&&<div className="success" style={{maxWidth:860}}>{msg}</div>}
   {err&&<div className="error" style={{maxWidth:860}}>{err}</div>}
   {status==='suspended'&&<div className="error" style={{maxWidth:860}}>
    This store is suspended by the platform owner. Settings can be edited, but the storefront stays unavailable until it is reactivated.</div>}
+  <div style={{maxWidth:860,marginTop:16}}>
+   <input className="input" type="search" aria-label="Search settings" placeholder="Search settings — e.g. bank, tax, pixel, shipping…"
+    value={query} onChange={e=>setQuery(e.target.value)}/>
+   <nav className="row" style={{gap:8,flexWrap:'wrap',marginTop:10}} aria-label="Settings sections">
+    {visibleSections.map(([t])=><a key={t} className="pill" href={'#settings-'+t.toLowerCase().replace(/[^a-z0-9]+/g,'-')}>{t}</a>)}
+    <a className="pill" href={`/dashboard/${slug}/settings/checkout`}>Checkout</a>
+   </nav>
+   {q&&visibleSections.length===0&&<p className="muted" role="status">No settings match “{query}”. <button type="button" className="btn small secondary" onClick={()=>setQuery('')}>Clear search</button></p>}
+  </div>
 
   {section('General','How your store appears and how customers reach you.',<>
    <div className="form-grid">
@@ -79,7 +99,7 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
      {STORE_CATEGORIES.map(c=><option key={c} value={c}>{c}</option>)}</CustomSelect></div>
     <div><label>Store URL</label><input className="input" value={`/s/${slug}`} readOnly disabled/>
      <p className="muted" style={{fontSize:12,marginTop:4}}>Slug cannot change (existing links keep working). <Link href={`/s/${slug}`} target="_blank">Open storefront</Link></p></div>
-    <div><label>Plan</label><input className="input" value={plan||'free'} readOnly disabled/>
+    <div><label>Plan</label><input className="input" value={plan||'trial'} readOnly disabled/>
      <p className="muted" style={{fontSize:12,marginTop:4}}>Plans are assigned by the platform owner.</p></div>
    </div>
    <label>Description</label><textarea className="input" rows={3} maxLength={5000} value={desc} onChange={e=>setDesc(e.target.value)}/>
@@ -92,7 +112,7 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
      {STORE_CURRENCIES.map(c=><option key={c} value={c}>{c}</option>)}</CustomSelect></div>
     <div><label>Timezone</label><CustomSelect className="input" value={s.timezone||'Asia/Karachi'} onChange={e=>set('timezone',e.target.value)}>
      {STORE_TIMEZONES.map(t=><option key={t} value={t}>{t}</option>)}</CustomSelect></div>
-   </div></>)}
+   </div></>,'name category email phone whatsapp address city country currency timezone')}
 
   {section('Shipping, tax & orders','These values are used at checkout for every order.',<>
    <div className="form-grid">
@@ -116,7 +136,7 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
    </>}
    <label>Return / exchange policy</label>
    <textarea className="input" rows={3} maxLength={5000} placeholder="e.g. 7-day exchange for damaged items…" value={s.returnPolicy||''} onChange={e=>set('returnPolicy',e.target.value)}/>
-  </>)}
+  </>,'shipping fee free delivery tax gst vat minimum order return exchange policy')}
 
   {section('Payments','At least one payment method must stay on while the store is open.',<>
    {toggle('codEnabled','Cash on Delivery','Customers pay in cash when the order arrives.')}
@@ -130,13 +150,13 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
    {toggle('bankTransferEnabled','Bank transfer','Show your bank details at checkout for advance payment.')}
    {s.bankTransferEnabled&&<><label>Bank account details</label>
     <textarea className="input" rows={3} maxLength={2000} placeholder={'Bank name\nAccount title\nAccount / IBAN number'} value={s.bankDetails||''} onChange={e=>set('bankDetails',e.target.value)}/></>}
-  </>)}
+  </>,'cod cash on delivery bank transfer iban account')}
 
   {section('Store availability','Pause your store without deleting anything.',<>
    {toggle('storeOpen','Store is open','When off, visitors see your paused message and checkout is blocked.')}
    {!s.storeOpen&&<><label>Paused message</label>
     <input className="input" maxLength={300} value={s.pausedMessage||''} onChange={e=>set('pausedMessage',e.target.value)}/></>}
-  </>)}
+  </>,'open pause closed paused message')}
 
   {section('SEO & social links','Used for search results and your storefront footer.',<>
    <div className="form-grid">
@@ -147,7 +167,7 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
    </div>
    <label>SEO description</label>
    <textarea className="input" rows={2} maxLength={300} value={s.seoDescription||''} onChange={e=>set('seoDescription',e.target.value)}/>
-  </>)}
+  </>,'seo google instagram facebook tiktok')}
 
   {section('Pixels & analytics','They load only on your storefront; a Purchase event fires on order confirmation.',<>
    <div className="form-grid">
@@ -156,7 +176,7 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
     {text('gaId','Google Analytics ID (GA4)','G-XXXXXXXXXX')}
     {text('gtmId','Google Tag Manager ID','GTM-XXXXXXX')}
    </div>
-   <PixelStatus metaPixelId={s.metaPixelId} tiktokPixelId={s.tiktokPixelId} gaId={s.gaId} gtmId={s.gtmId}/></>)}
+   <PixelStatus metaPixelId={s.metaPixelId} tiktokPixelId={s.tiktokPixelId} gaId={s.gaId} gtmId={s.gtmId}/></>,'meta facebook tiktok pixel ga4 google analytics gtm tag manager')}
 
   <div className="row" style={{marginTop:20,gap:12,alignItems:'center'}}>
    <button className="btn" disabled={busy||!dirty}>{busy?'Saving…':dirty?'Save settings':'Saved'}</button>

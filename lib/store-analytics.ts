@@ -1,5 +1,5 @@
 // Store analytics (agent 70): pure aggregation over real DB rows + one fetch helper.
-// Revenue excludes cancelled orders everywhere (matches Overview page).
+// Revenue excludes cancelled/refunded/returned orders everywhere.
 import {prisma} from '@/lib/prisma';
 import {csvCell} from './sanitize';
 
@@ -17,7 +17,7 @@ export type AnalyticsOrder={id:string;number:string;name:string;email:string;cit
 
 const DAY=86400000;
 export const dayKey=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-const live=(o:AnalyticsOrder)=>o.status!=='cancelled';
+const live=(o:AnalyticsOrder)=>!['cancelled','refunded','returned'].includes(o.status);
 const sum=(a:number[])=>a.reduce((x,y)=>x+y,0);
 export const pctChange=(cur:number,prev:number)=>prev===0?(cur===0?0:null):((cur-prev)/prev)*100;
 
@@ -25,7 +25,7 @@ function totals(orders:AnalyticsOrder[]){
  const ok=orders.filter(live);
  const revenue=sum(ok.map(o=>o.total));
  return {revenue,orders:ok.length,allOrders:orders.length,
-  cancelled:orders.length-ok.length,
+  cancelled:orders.filter(o=>o.status==='cancelled').length,
   aov:ok.length?revenue/ok.length:0,
   units:sum(ok.flatMap(o=>o.items.map(i=>i.quantity))),
   discounts:sum(ok.map(o=>o.discount)),shipping:sum(ok.map(o=>o.shipping)),

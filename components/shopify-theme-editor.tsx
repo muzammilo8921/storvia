@@ -15,7 +15,7 @@ import CustomSelect from './custom-select';
  * no draft version in the DB, so Save and Publish both write the live store
  * (same behaviour as the previous editor); Publish is the explicit go-live.
  */
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {memo,useEffect,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import styles from './shopify-theme-editor.module.css';
@@ -133,11 +133,24 @@ function RangeField({label,value,min,max,unit,onChange}:{label:string;value:numb
   <output>{value}{unit||''}</output></div></F>;
 }
 
+const CustomPreview=memo(function CustomPreview({s,storeName,currency,wrap,placeholder}:{
+ s:Section;storeName:string;currency:string;wrap:any;placeholder:React.ReactNode}){
+ const cls=customSectionClass(s.id);
+ const css=useMemo(()=>s.css?scopeCss(s.css,cls):'',[s.css,cls]);
+ const html=useMemo(()=>s.html?sanitizeHtml(applyStoreVars(s.html,{name:storeName,currency})):'',
+  [s.html,storeName,currency]);
+ return <section className={`custom-section ${cls}`} style={wrap}>
+  {css&&<style dangerouslySetInnerHTML={{__html:css}}/>}
+  {html?<div dangerouslySetInnerHTML={{__html:html}}/>:placeholder}</section>;
+});
+
 export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme,
- initialSections,initialHeader,initialFooter,products,collections}:{
+ initialSections,initialHeader,initialFooter,products,collections,presets}:{
  slug:string;storeName:string;storeDescription?:string;initialTheme:any;
  initialSections:any[];initialHeader:any;initialFooter:any;
- products:EditorProduct[];collections:EditorCollection[]}){
+ products:EditorProduct[];collections:EditorCollection[];
+ presets?:{key:string;name:string;desc:string;version?:number;theme:any}[]}){
+ const themePresets=presets?.length?presets:THEME_PRESETS;
  const router=useRouter();const confirmDialog=useConfirm();
  const [doc,setDoc]=useState<Doc>(()=>({theme:initialTheme,
   sections:normalizeSections(initialSections),header:initialHeader,footer:initialFooter}));
@@ -159,6 +172,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  const [importErr,setImportErr]=useState('');
  const [zipBusy,setZipBusy]=useState(false);
  const htmlFileRef=useRef<HTMLInputElement>(null);
+ const zipFileRef=useRef<HTMLInputElement>(null);
+ const jsonFileRef=useRef<HTMLInputElement>(null);
  const libKey=`storvia:${slug}:custom-sections`;
  const draftKey=`storvia:${slug}:theme-drafts`;
  useEffect(()=>{try{
@@ -167,10 +182,15 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    const b=JSON.parse(localStorage.getItem(draftKey)||'[]');
    if(Array.isArray(b))setDrafts(b.filter(x=>x&&x.theme&&Array.isArray(x.sections)));
   }catch{/* corrupt local data: start empty, editor itself is unaffected */}},[libKey,draftKey]);
- const saveCustomLib=(next:SavedCustomSection[])=>{setCustomLib(next);
-  try{localStorage.setItem(libKey,JSON.stringify(next));}catch{setBar({msg:'Browser storage is full — section library could not be saved.',err:true});}};
- const saveDrafts=(next:ThemeDraft[])=>{setDrafts(next);
-  try{localStorage.setItem(draftKey,JSON.stringify(next));}catch{setBar({msg:'Browser storage is full — theme draft could not be saved.',err:true});}};
+ const persistLocal=(key:string,next:any[],label:string)=>{
+  let items=next;let text=JSON.stringify(items);
+  while(text.length>1_800_000&&items.length>1){items=items.slice(0,-1);text=JSON.stringify(items);}
+  try{localStorage.setItem(key,text);
+   if(items.length<next.length)setBar({msg:`${label} trimmed to fit this device’s storage.`});
+  }catch{setBar({msg:`This device’s storage is full — ${label.toLowerCase()} could not be saved.`,err:true});}
+  return items;};
+ const saveCustomLib=(next:SavedCustomSection[])=>setCustomLib(persistLocal(libKey,next,'Section library'));
+ const saveDrafts=(next:ThemeDraft[])=>setDrafts(persistLocal(draftKey,next,'Theme drafts'));
  async function copyText(text:string,msg:string){
   try{await navigator.clipboard.writeText(text);setBar({msg});}
   catch{const ta=document.createElement('textarea');ta.value=text;
@@ -190,7 +210,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  const docRef=useRef(doc);
  const lastPush=useRef(0);const [,bump]=useState(0);
  const {theme,sections,header,footer}=doc;
- const dirty=JSON.stringify(doc)!==saved;
+ const dirty=useMemo(()=>JSON.stringify(doc)!==saved,[doc,saved]);
  const selected=panel?.kind==='section'?sections.find(s=>s.id===panel.id):undefined;
  const themeLabel=theme.themeName||THEME_PRESETS.find(p=>p.key===theme.preset)?.name||'Current theme';
  const fontHref=googleFontsHref(theme.font,theme.headingFont||theme.font);
@@ -232,6 +252,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
 
  useEffect(()=>{
   const onKey=(e:KeyboardEvent)=>{
+   if(e.key==='Escape'){setRailOpen(false);setPicker(false);setThemesOpen(false);setPanel(null);return;}
    const mod=e.ctrlKey||e.metaKey;if(!mod)return;
    const t=e.target as HTMLElement;
    const typing=/INPUT|TEXTAREA|SELECT/.test(t?.tagName||'');
@@ -279,8 +300,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   router.push(`/dashboard/${slug}`);
  }
  const reveal=(id:string)=>setTimeout(()=>{
-  document.getElementById(`preview-sec-${id}`)?.scrollIntoView({behavior:'smooth',block:'center'});
-  document.getElementById(`rail-sec-${id}`)?.scrollIntoView({behavior:'smooth',block:'nearest'});
+  const behavior=window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
+  document.getElementById(`preview-sec-${id}`)?.scrollIntoView({behavior,block:'center'});
+  document.getElementById(`rail-sec-${id}`)?.scrollIntoView({behavior,block:'nearest'});
  },80);
  function addSection(type:string){
   if(sections.length>=MAX_SECTIONS){setBar({msg:`Maximum ${MAX_SECTIONS} sections reached.`,err:true});return;}
@@ -307,18 +329,48 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  function move(id:string,dir:number){
   update(d=>{const a=[...d.sections];const i=a.findIndex(x=>x.id===id);const j=i+dir;
    if(i<0||j<0||j>=a.length)return d;[a[i],a[j]]=[a[j],a[i]];return{...d,sections:a};});
+  reveal(id);
  }
- function dropOn(targetId:string,after:boolean){
-  if(!dragId||dragId===targetId)return;
-  update(d=>{const a=[...d.sections];const from=a.findIndex(x=>x.id===dragId);
-   const[m]=a.splice(from,1);let to=a.findIndex(x=>x.id===targetId)+(after?1:0);
+ function dropOn(targetId:string,after:boolean,sourceId?:string){
+  const src=sourceId||dragId;
+  if(!src||src===targetId)return;
+  update(d=>{const a=[...d.sections];const from=a.findIndex(x=>x.id===src);
+   if(from<0)return d;const[m]=a.splice(from,1);
+   let to=a.findIndex(x=>x.id===targetId)+(after?1:0);
    a.splice(to,0,m);return{...d,sections:a};});
+  reveal(src);
+ }
+ /* Touch/pen drag (HTML5 DnD never fires on phones): pointer-track the grip,
+    highlight the row under the finger, drop on release. */
+ function gripPointerDown(e:React.PointerEvent,id:string){
+  if(e.pointerType==='mouse')return;
+  e.preventDefault();setDragId(id);
+  let target:{id:string;after:boolean}|null=null;
+  const onMove=(ev:PointerEvent)=>{
+   const rail=document.getElementById('theme-rail');
+   if(rail){const r=rail.getBoundingClientRect();
+    if(ev.clientY<r.top+48)rail.scrollBy(0,-14);
+    else if(ev.clientY>r.bottom-48)rail.scrollBy(0,14);}
+   const row=(document.elementFromPoint(ev.clientX,ev.clientY) as HTMLElement|null)
+    ?.closest('[data-rail-id]') as HTMLElement|null;
+   if(!row||row.dataset.railId===id){target=null;setOver(null);return;}
+   const r=row.getBoundingClientRect();
+   target={id:row.dataset.railId!,after:ev.clientY>r.top+r.height/2};
+   setOver(o=>o&&o.id===target!.id&&o.after===target!.after?o:target);
+  };
+  const onUp=()=>{window.removeEventListener('pointermove',onMove);
+   window.removeEventListener('pointerup',onUp);window.removeEventListener('pointercancel',onUp);
+   if(target)dropOn(target.id,target.after,id);
+   setDragId(null);setOver(null);};
+  window.addEventListener('pointermove',onMove);
+  window.addEventListener('pointerup',onUp);
+  window.addEventListener('pointercancel',onUp);
  }
  async function applyPreset(p:any){
   if(dirty&&theme.preset!==p.key&&!await confirmDialog({title:`Apply the ${p.name} theme?`,
    description:'Applying a theme replaces your colors, fonts and hero image in the editor. Your sections stay. Nothing goes live until you Save or Publish, and undo can bring your edits back.',
    confirmLabel:'Apply theme'}))return;
-  update(d=>({...d,theme:{...d.theme,...p.theme,
+  update(d=>({...d,theme:{...d.theme,...p.theme,themeName:p.name,themeVersion:p.version||1,
    ...(d.theme.heroImage&&!String(d.theme.heroImage).startsWith('/themes/')
     ?{heroImage:d.theme.heroImage}:{})}}));
  }
@@ -342,7 +394,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    html:s.html,css:s.css||'',settings:{...(s.settings||{})},
    createdAt:new Date().toISOString()};
   saveCustomLib([item,...customLib.filter(x=>!(x.name===item.name&&x.html===item.html))].slice(0,50));
-  setBar({msg:`“${item.name}” saved to My custom sections (this browser). Find it in Add section.`});
+  setBar({msg:`“${item.name}” saved (this device only). Find it in Add section.`});
  }
  /** Paste/upload of AI code: <style> moves to CSS box, scripts reported. */
  function applyCustomCode(s:Section,raw:string,source:string){
@@ -399,8 +451,10 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  }
  async function uploadThemeZip(file:File){
   if(zipBusy)return;
+  if(!/\.zip$/i.test(file.name)){setImportErr('Upload a .zip file.');return}
+  if(file.size>25*1024*1024){setImportErr('Theme zip is too large (max 25 MB).');return}
   if(!await confirmDialog({title:'Upload this theme .zip?',
-   description:'A Storvia theme zip (containing theme.json) is added as a draft for preview. A Shopify theme zip is converted by the existing importer and replaces your LIVE theme immediately, then the editor reloads.',
+   description:'Storvia or Shopify theme zip — added as a draft for preview. Your live theme stays until you Publish.',
    confirmLabel:'Upload zip'}))return;
   setZipBusy(true);setImportErr('');
   try{
@@ -408,9 +462,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    const r=await fetch(`/api/dashboard/${slug}/theme-import`,{method:'POST',body:fd});
    const d=await r.json().catch(()=>({}));
    if(!r.ok)throw new Error(d.error||'Theme zip import failed.');
-   if(d.storviaTheme){importThemeData(d.storviaTheme,'theme .zip');return;}
-   setBar({msg:`Shopify theme “${d.themeName}” converted and live (${d.sectionCount} sections${d.unmapped?.length?`, not converted: ${d.unmapped.join(', ')}`:''}). Reloading editor…`});
-   setTimeout(()=>window.location.reload(),1800);
+   if(d.storviaTheme){importThemeData(d.storviaTheme,'theme .zip');
+    if(d.unmapped?.length)setBar({msg:`Draft ready — not converted: ${d.unmapped.join(', ')}. Preview, then Publish.`});
+    return;}
   }catch(e:any){setImportErr(e?.message||'Theme zip import failed.');}
   finally{setZipBusy(false);}
  }
@@ -494,14 +548,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     <p style={{fontSize:12,opacity:.75}}>{st.note||'No spam — offers and new arrivals only.'}</p>
    </section>;
   }
-  if(s.type==='custom'){
-   const cls=customSectionClass(s.id);
-   return <section className={`custom-section ${cls}`} style={wrap}>
-    {s.css&&<style dangerouslySetInnerHTML={{__html:scopeCss(s.css,cls)}}/>}
-    {s.html?<div dangerouslySetInnerHTML={{__html:sanitizeHtml(
-      applyStoreVars(s.html,{name:storeName,currency}))}}/>
-     :placeholder('Custom section (AI / code)','Paste HTML from any AI in the section settings — it previews here instantly.')}</section>;
-  }
+  if(s.type==='custom')return <CustomPreview s={s} storeName={storeName} currency={currency}
+   wrap={wrap} placeholder={placeholder('Custom section (AI / code)','Paste HTML in section settings.')}/>;
   if(s.type==='testimonials')
    return <div style={{...wrap,marginBottom:0}}>
     {s.text?.trim()? <TestimonialsSection section={s} accent={theme.accent}/>
@@ -666,7 +714,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     placeholder={themeLabel} value={theme.themeName||''}
     onChange={e=>setTheme('themeName',e.target.value)}/></F>
    <F label="Theme presets"><div className={styles.presetGrid}>
-    {THEME_PRESETS.map(p=><button key={p.key} type="button" className={styles.preset}
+    {themePresets.map(p=><button key={p.key} type="button" className={styles.preset}
      aria-pressed={theme.preset===p.key} onClick={()=>applyPreset(p)}
      style={{background:p.theme.background,color:p.theme.text,fontFamily:p.theme.font,
       border:theme.preset===p.key?'2px solid #65a30d':'1px solid rgba(0,0,0,.1)'}}>
@@ -693,7 +741,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     value={theme.heroImage||''} onChange={e=>setTheme('heroImage',e.target.value)}/></F>
    {theme.publishedAt&&<div className={styles.railNote} style={{marginTop:16}}>
     Last published {new Date(theme.publishedAt).toLocaleString()}.</div>}
-   <div style={{marginTop:18}}><ShopifyImport slug={slug} onDone={()=>router.refresh()}/></div>
+   <div style={{marginTop:18}}><ShopifyImport slug={slug} onDone={()=>router.refresh()} onImported={(t,src)=>importThemeData(t,src)}/></div>
   </>;
 
   const s=selected;if(!s)return null;
@@ -806,11 +854,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    </>}
    {s.type==='custom'&&<>
     <div className={styles.aiBox}>
-     <b>Design this section with any AI</b>
-     <p>Copy the prompt, give it to ChatGPT / Claude / any AI, then paste the
-      HTML it gives you below — it previews instantly. Variables
-      {' '}<code>{'{{store.name}}'}</code> and <code>{'{{store.currency}}'}</code>
-      {' '}are replaced with your store name and currency.</p>
+     <b>Design with any AI</b>
+     <p>Copy prompt → paste its HTML below. HTML/CSS only — JavaScript is stripped.</p>
      <div className={styles.aiBtns}>
       <button type="button" className={`${styles.btn} ${styles.btnPublish}`}
        onClick={()=>copyText(AI_SECTION_PROMPT,'AI prompt copied — paste it into any AI, describe your section, then paste its HTML here.')}>
@@ -827,7 +872,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
        onClick={()=>saveToLibrary(s)}>Save to My custom sections</button>
      </div>
     </div>
-    <F label="Paste HTML here" hint="Scripts, iframes and on* handlers are removed for safety. A pasted <style> block is moved to the CSS box automatically.">
+    <F label="Paste HTML here" hint="JavaScript, iframes and on* handlers are stripped.">
      <textarea className={styles.input} rows={7} maxLength={20000} value={s.html||''}
       placeholder={'<div style="padding:40px;text-align:center">\n  <h2>Welcome to {{store.name}}</h2>\n</div>'}
       onPaste={e=>{const t=e.clipboardData.getData('text');
@@ -838,7 +883,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      <div className={styles.warnBox} role="alert">This code contains scripts /
       iframes / event handlers — they are stripped in the preview and on your
       store for safety. Ask your AI for HTML + inline styles only.</div>}
-    <F label="Custom CSS (optional)" hint="Automatically scoped to this section only.">
+    <F label="Custom CSS (optional)" hint="Scoped to this section only.">
      <textarea className={styles.input} rows={4} maxLength={10000} value={s.css||''}
       onChange={e=>patchSection(s.id,{css:e.target.value},true)}/></F>
    </>}
@@ -894,6 +939,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    <button type="button" className={styles.iconBtn} aria-label="Back to dashboard"
     title="Back to dashboard" onClick={goBack}><I d={ICON.back}/></button>
    <button type="button" className={styles.iconBtn} aria-label="Toggle sections panel"
+    aria-expanded={railOpen} aria-controls="theme-rail"
     title="Sections" onClick={()=>setRailOpen(o=>!o)}><I d={ICON.list}/></button>
    <div className={styles.themeName}>
     <span style={{minWidth:0}}>{themeLabel}
@@ -903,10 +949,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      {theme.published?'Published':'Not published yet'}</span>
    </div>
    <span className={styles.spacer}/>
-   <CustomSelect className={styles.templateSelect} aria-label="Template" value="home"
-    onChange={()=>{}} title="Sections edit your store home page">
-    <option value="home">Home page</option>
-   </CustomSelect>
+   <span className={styles.templateSelect} title="Sections edit your store home page">Home page</span>
    <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
     onClick={()=>{setImportErr('');setThemesOpen(true);}}
     title="Theme library: drafts, import, export, publish">
@@ -936,7 +979,17 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   </div>
 
   <div className={styles.body}>
-   <aside className={`${styles.rail} ${railOpen?styles.railOpen:''}`} aria-label="Theme sections">
+   {railOpen&&<button type="button" className={styles.railScrim} aria-label="Close sections panel"
+    onClick={()=>setRailOpen(false)}/>}
+   <aside id="theme-rail" className={`${styles.rail} ${railOpen?styles.railOpen:''}`} aria-label="Theme sections"
+    onDragOver={e=>{const r=e.currentTarget.getBoundingClientRect();
+     if(e.clientY<r.top+48)e.currentTarget.scrollBy(0,-14);
+     else if(e.clientY>r.bottom-48)e.currentTarget.scrollBy(0,14);}}>
+    <div className={styles.railCloseRow}>
+     <b>Sections</b>
+     <button type="button" className={styles.iconBtn} aria-label="Close sections panel"
+      onClick={()=>setRailOpen(false)}><I d={ICON.x} size={16}/></button>
+    </div>
     <div className={styles.groupLabel}><span>Header</span></div>
     {pinnedRow('announcement','Announcement bar',
      theme.announcementOn===false?'Hidden':(String(theme.announcement||'').split('|')[0].trim()||'No message'),
@@ -947,17 +1000,19 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      <span>{sections.filter(s=>s.enabled).length}/{sections.length} visible</span></div>
     {sections.map((s,i)=>{
      const def=sectionDef(s.type);const isSel=panel?.kind==='section'&&panel.id===s.id;
-     return <div key={s.id} id={`rail-sec-${s.id}`}
+     return <div key={s.id} id={`rail-sec-${s.id}`} data-rail-id={s.id}
       className={`${styles.row} ${isSel?styles.rowSel:''} ${s.enabled?'':styles.rowHidden} ${
        dragId===s.id?styles.rowDragging:''} ${
        over?.id===s.id?(over.after?styles.rowOverAfter:styles.rowOverBefore):''}`}
       onDragOver={e=>{if(!dragId||dragId===s.id)return;e.preventDefault();
        const r=e.currentTarget.getBoundingClientRect();
-       setOver({id:s.id,after:e.clientY>r.top+r.height/2});}}
+       const after=e.clientY>r.top+r.height/2;
+       setOver(o=>o&&o.id===s.id&&o.after===after?o:{id:s.id,after});}}
       onDragLeave={()=>setOver(o=>o?.id===s.id?null:o)}
       onDrop={e=>{e.preventDefault();dropOn(s.id,over?.after??false);
        setDragId(null);setOver(null);}}>
       <span className={styles.grip} draggable title="Drag to reorder" aria-hidden="true"
+       onPointerDown={e=>gripPointerDown(e,s.id)}
        onDragStart={e=>{setDragId(s.id);e.dataTransfer.effectAllowed='move';
         try{e.dataTransfer.setData('text/plain',s.id);
          const row=document.getElementById(`rail-sec-${s.id}`);
@@ -1009,10 +1064,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
       style={{width:'100%'}} onClick={()=>{setImportErr('');setThemesOpen(true);setRailOpen(false);}}>
       <I d={TYPE_ICON.collections} size={16}/> Theme library — add / import theme</button>
-     <div className={styles.railNote}>
-      Drag the grip to reorder, click a section (here or in the preview) to edit it.
-      Save writes to your live store; Publish does the same and stamps the theme as published.
-     </div>
+     <div className={styles.railNote}>Drag grip or use ↑ ↓ to reorder.</div>
     </div>
    </aside>
 
@@ -1112,7 +1164,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    <div className={styles.picker} onClick={e=>e.stopPropagation()}>
     <div className={styles.inspHead}>
      <div style={{flex:1}}><h2>Add section</h2>
-      <p>It is added {panel?.kind==='section'?'below the selected section':'at the end of your home page'} — drag to reorder anytime.</p></div>
+      <p>Added {panel?.kind==='section'?'below the selected section':'at the end'}.</p></div>
      <button type="button" className={styles.iconBtn} aria-label="Close section picker"
       onClick={()=>setPicker(false)}><I d={ICON.x} size={16}/></button>
     </div>
@@ -1129,13 +1181,12 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       onClick={()=>addSection('custom')}>
       <span className={styles.rowIcon}><I d={TYPE_ICON.custom} size={18}/></span>
       <span><b>Custom section (AI / code)</b>
-       <small>Design a section with any AI (ChatGPT, Claude…) and paste its HTML,
-        upload an .html file, or write your own code. Live preview, drag to reorder.</small></span>
+       <small>Paste AI HTML or upload .html. JavaScript is stripped.</small></span>
      </button>
      {customLib.length>0&&<div className={styles.libBox}>
       <div className={styles.groupLabel} style={{margin:'4px 2px 8px'}}>
-       <span>My custom sections</span><span>saved in this browser</span></div>
-      {customLib.map(item=><div key={item.id} className={styles.libRow}>
+       <span>My custom sections</span><span>this device only</span></div>
+      {customLib.filter(item=>!pickerQ.trim()||item.name.toLowerCase().includes(pickerQ.trim().toLowerCase())).slice(0,8).map(item=><div key={item.id} className={styles.libRow}>
        <button type="button" className={styles.rowMain}
         onClick={()=>insertSavedCustom(item)}>
         <span className={styles.rowIcon}><I d={TYPE_ICON.custom} size={15}/></span>
@@ -1169,9 +1220,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     onClick={e=>e.stopPropagation()}>
     <div className={styles.inspHead}>
      <div style={{flex:1}}><h2>Themes</h2>
-      <p>Your live theme plus drafts. Drafts are kept in this browser
-       (localStorage, per store) until you publish one — publishing writes it
-       to your store. Preview loads a draft into the editor first.</p></div>
+      <p>Drafts are saved on this device only, until you Publish.</p></div>
      <button type="button" className={styles.iconBtn} aria-label="Close theme library"
       onClick={()=>setThemesOpen(false)}><I d={ICON.x} size={16}/></button>
     </div>
@@ -1197,8 +1246,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      </span>
     </div>
 
-    <div className={styles.groupLabel}><span>Draft themes</span>
-     <span>{drafts.length} saved in this browser</span></div>
+    <div className={styles.groupLabel}><span>Draft themes · this device only</span>
+     <span>{drafts.length} · this device only</span></div>
     {drafts.length===0&&<div className={styles.railNote}>No drafts yet — duplicate
      the current theme, create a blank one, or add a theme below.</div>}
     {drafts.map(d=><div key={d.id} className={styles.themeRow}>
@@ -1228,7 +1277,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
         exportThemeJson(d.name,d.theme,d.sections,d.header,d.footer))}>Export</button>
       <button type="button" className={`${styles.btn} ${styles.dangerBtn}`}
        onClick={async()=>{if(await confirmDialog({title:`Delete draft “${d.name}”?`,
-         description:'The draft is removed from this browser. Your live theme is not changed.',
+         description:'Removed from this device. Live theme unchanged.',
          confirmLabel:'Delete draft',danger:true})){
          saveDrafts(drafts.filter(x=>x.id!==d.id));
          setBar({msg:`Draft “${d.name}” deleted.`});}}}>Delete</button>
@@ -1247,27 +1296,23 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
         sections:[newSection('hero'),newSection('products'),newSection('newsletter')]};
        addDraft(d);setBar({msg:'Blank theme draft created — Preview it to start editing.'});}}>
       Create blank theme</button>
-     <label className={`${styles.btn} ${styles.btnGhost}`} style={{cursor:'pointer'}}>
-      {zipBusy?'Uploading zip…':'Upload theme .zip'}
-      <input type="file" accept=".zip,application/zip" hidden disabled={zipBusy}
-       aria-label="Upload a theme zip (Storvia theme.json or Shopify theme)"
-       onChange={e=>{const f=e.target.files?.[0];e.target.value='';
-        if(f)uploadThemeZip(f);}}/>
-     </label>
-     <label className={`${styles.btn} ${styles.btnGhost}`} style={{cursor:'pointer'}}>
-      Upload theme .json
-      <input type="file" accept=".json,application/json" hidden
-       aria-label="Upload a Storvia theme JSON file"
-       onChange={async e=>{const f=e.target.files?.[0];e.target.value='';
-        if(f)importThemeData(await f.text(),`file “${f.name}”`);}}/>
-     </label>
+     <button type="button" className={`${styles.btn} ${styles.btnGhost}`} disabled={zipBusy}
+      onClick={()=>zipFileRef.current?.click()}>{zipBusy?'Uploading zip…':'Upload theme .zip'}</button>
+     <input ref={zipFileRef} type="file" accept=".zip,application/zip" hidden disabled={zipBusy}
+      aria-label="Upload a theme zip (Storvia theme.json or Shopify theme)"
+      onChange={e=>{const f=e.target.files?.[0];e.target.value='';
+       if(f)uploadThemeZip(f);}}/>
+     <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
+      onClick={()=>jsonFileRef.current?.click()}>Upload theme .json</button>
+     <input ref={jsonFileRef} type="file" accept=".json,application/json" hidden
+      aria-label="Upload a Storvia theme JSON file"
+      onChange={async e=>{const f=e.target.files?.[0];e.target.value='';
+       if(f){if(f.size>1024*1024){setImportErr('Theme JSON is too large (max 1 MB).');return;}
+        importThemeData(await f.text(),`file “${f.name}”`);}}}/>
     </div>
-    <p className={styles.hintText}>Zip: a Storvia theme zip containing
-     <code> theme.json</code> becomes a draft for preview. A Shopify theme zip is
-     converted by the existing importer and replaces your live theme (you will
-     be asked first). Liquid code cannot run on Storvia.</p>
+    <p className={styles.hintText}>Zip imports become drafts. Liquid cannot run here.</p>
     <F label="Or paste theme JSON (from any AI)"
-     hint="Shape: { name, theme: {colors, fonts…}, sections: […] } — see /docs/themes. It is validated, saved as a draft and loaded for preview; nothing goes live until you Publish.">
+     hint="Saved as a draft on this device. Publish to go live.">
      <textarea className={styles.input} rows={6} value={importText}
       placeholder={'{\n  "name": "My Theme",\n  "theme": { "primary": "#111827", "accent": "#65a30d", … },\n  "sections": [ { "type": "hero", "title": "Welcome", … } ]\n}'}
       onChange={e=>{setImportText(e.target.value);if(importErr)setImportErr('');}}/></F>
