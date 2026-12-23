@@ -16,6 +16,13 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
   const previewSeq = useRef(0);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const api = `/api/dashboard/${slug}/email-templates`;
+  const mailApi = `/api/dashboard/${slug}/email-connection`;
+  const [mail,setMail]=useState<any>(null); const [presets,setPresets]=useState<any>({});
+  const [form,setForm]=useState<any>({provider:'gmail',host:'smtp.gmail.com',port:587,username:'',fromEmail:'',fromName:'',replyTo:'',appPassword:'',alerts:{newSubscriber:true,newOrder:true}});
+  useEffect(()=>{(async()=>{const r=await fetch(mailApi);const d=await r.json().catch(()=>null);if(d){setPresets(d.presets||{});if(d.connection){setMail(d.connection);setForm((f:any)=>({...f,...d.connection,appPassword:''}));}}})()},[mailApi]);
+  const saveMail=async()=>{setBusy(true);const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(form)});const d=await r.json().catch(()=>null);setBusy(false);if(!r.ok){setMsg(d?.error||'Could not connect mail');return}setMail(d.connection);setForm((f:any)=>({...f,appPassword:''}));setMsg('✅ Store mail connected. Password saved encrypted, never shown.');};
+  const testMail=async()=>{setBusy(true);const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'test'})});const d=await r.json().catch(()=>null);setBusy(false);setMsg(r.ok?`✅ Test email sent to ${d.to}`:(d?.error||'Test failed'));};
+
   const cur = templates.find(t => t.key === active);
 
   useEffect(() => { (async () => {
@@ -91,7 +98,26 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
 
   if (!templates.length) return <p className="muted">{msg || 'Loading templates…'}</p>;
   return <div>
-    {smtp === false && <p className="card" style={{ padding: 14 }}>⚠️ Email sending (SMTP) is not configured on the server yet, so test emails and order emails will not actually be delivered until the owner adds SMTP settings. Templates still save and preview normally.</p>}
+    <div className="card" style={{padding:18,marginBottom:18,display:'grid',gap:12}}>
+      <div><b>Connect your store mail</b><div className="muted">Order, newsletter and alert emails send from your own mail. Use an app password — encrypted, never shown again.</div></div>
+      {mail&&<p>✅ Connected: <b>{mail.fromEmail}</b> via {mail.provider}</p>}
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
+        <label>Provider<select value={form.provider} onChange={e=>{const v=e.target.value;setForm({...form,provider:v,host:presets[v]?.host||form.host,port:presets[v]?.port||587})}} style={{width:'100%'}}>{Object.entries(presets).map(([k,v]:any)=><option key={k} value={k}>{v.label}</option>)}</select></label>
+        <label>Email<input value={form.username} onChange={e=>setForm({...form,username:e.target.value,fromEmail:e.target.value})} style={{width:'100%'}} placeholder="you@gmail.com"/></label>
+        <label>App password<input type="password" autoComplete="new-password" value={form.appPassword} onChange={e=>setForm({...form,appPassword:e.target.value})} style={{width:'100%'}} placeholder={mail?'Leave blank to keep saved':'16-character app password'}/></label>
+        <label>From name<input value={form.fromName||''} onChange={e=>setForm({...form,fromName:e.target.value})} style={{width:'100%'}}/></label>
+        <label>Reply-to<input value={form.replyTo||''} onChange={e=>setForm({...form,replyTo:e.target.value})} style={{width:'100%'}}/></label>
+        {form.provider==='custom'&&<><label>SMTP host<input value={form.host} onChange={e=>setForm({...form,host:e.target.value})} style={{width:'100%'}}/></label>
+        <label>Port<input type="number" value={form.port} onChange={e=>setForm({...form,port:Number(e.target.value)})} style={{width:'100%'}}/></label></>}
+      </div>
+      <small className="muted">{presets[form.provider]?.help}</small>
+      <label><input type="checkbox" checked={!!form.alerts?.newSubscriber} onChange={e=>setForm({...form,alerts:{...form.alerts,newSubscriber:e.target.checked}})}/> Newsletter subscriber alerts</label>
+      <label><input type="checkbox" checked={!!form.alerts?.newOrder} onChange={e=>setForm({...form,alerts:{...form.alerts,newOrder:e.target.checked}})}/> New order alerts</label>
+      <div style={{display:'flex',gap:10,flexWrap:'wrap'}}><button className="btn primary" disabled={busy} onClick={saveMail}>Connect mail</button>
+      <button className="btn" disabled={busy||!mail} onClick={testMail}>Send test</button>
+      {mail&&<button className="btn" disabled={busy} onClick={async()=>{await fetch(mailApi,{method:'DELETE'});setMail(null);setMsg('Store mail disconnected.');}}>Disconnect</button>}</div>
+    </div>
+    {smtp === false && !mail && <p className="card" style={{ padding: 14 }}>⚠️ Email sending (SMTP) is not configured on the server yet, so test emails and order emails will not actually be delivered until the owner adds SMTP settings. Templates still save and preview normally.</p>}
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(200px,260px) 1fr', gap: 18, alignItems: 'start' }}>
       <div className="card" style={{ padding: 10, display: 'grid', gap: 4 }}>
         {templates.map(t => <button key={t.key} onClick={() => setActive(t.key)}
@@ -127,7 +153,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
             const d = await call({ accent, fromName, templates: all }, 'PUT');
             if (d) { setMsg('✅ Templates saved.'); doPreview(); }
           }}>Save templates</button>
-          <button className="btn" disabled={busy} onClick={() => doPreview()}>Refresh preview</button>
+          <button className="btn" disabled={busy} onClick={() => doPreview()}>Refresh preview</button><button className="btn" disabled={busy} onClick={async()=>{const r=await fetch(api);const d=await r.json();setTemplates(d.templates);setMsg('Reset to saved templates.');}}>Reset</button>
           <button className="btn" disabled={busy} onClick={async () => {
             const d = await call({ action: 'test', key: cur.key, draft: draft(cur), accent, fromName });
             if (d) setMsg(d.dev || !d.smtpConfigured ? `Test rendered for ${d.to}, but SMTP is not configured so it was not delivered.` : `✅ Test email sent to ${d.to}.`);

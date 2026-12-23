@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';
+import {sendStoreTemplate} from '@/lib/email-templates';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';import {slugify} from '@/lib/utils';import {parseVariants,variantPriceRange,totalVariantStock} from '@/lib/variants';import {isValidProductImageUrl} from '@/lib/product-images';import {notifyBackInStockSafe} from '@/lib/back-in-stock';
 import {normalizeCode} from '@/lib/discounts';import {normalizeGiftCode} from '@/lib/gift-cards';import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 const models:any={products:'product',collections:'collection',orders:'order',customers:'customer',discounts:'discount',giftcards:'giftCard',pages:'page',posts:'blogPost',reviews:'review',staff:'staff',subscribers:'subscriber'};
@@ -141,6 +142,8 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string,re
      });
      if(!updated)return err('Order status changed just now. Refresh and try again.',409);
      await logActivity(ctx.user.email,'order.status',`${slug} ${existing.number} ${from}->${to}`);
+     const key:any=({confirmed:'order_confirmation',shipped:'order_shipped',delivered:'order_delivered',cancelled:'order_cancelled'} as any)[to];
+     if(key&&existing.email)sendStoreTemplate(ctx.store,key,existing.email,{customer_name:existing.name,order_number:existing.number,order_total:`${existing.currency||'Rs'} ${existing.total}`,payment_method:existing.paymentMethod,tracking_info:''}).catch(()=>{});
      return NextResponse.json({ok:true,data:updated});
    }
 

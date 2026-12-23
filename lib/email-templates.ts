@@ -12,7 +12,8 @@ import { escapeHtml, parseJSON } from './utils';
  */
 export type EmailTemplateKey =
   | 'order_confirmation' | 'order_shipped' | 'order_delivered' | 'order_cancelled'
-  | 'welcome' | 'newsletter_welcome' | 'staff_invite' | 'back_in_stock';
+  | 'welcome' | 'newsletter_welcome' | 'staff_invite' | 'back_in_stock'
+  | 'order_placed' | 'order_refund' | 'abandoned_cart' | 'trial_reminder' | 'billing' | 'newsletter_alert' | 'otp';
 
 export interface EmailTemplate {
   key: EmailTemplateKey; label: string; description: string;
@@ -60,6 +61,13 @@ export const DEFAULT_TEMPLATES: EmailTemplate[] = [
     subject: '{{product_title}} is back in stock at {{store_name}}',
     body: 'Hi {{customer_name}},\n\n{{product_title}} is back in stock at {{store_name}}. Grab yours before it sells out again!',
     enabled: true, ctaLabel: 'Shop now', ctaUrl: '{{store_url}}', variables: ['customer_name', 'product_title', 'store_name', 'store_url'] },
+  { key: 'order_placed', label: 'Order placed', description: 'Sent when an order is placed, before confirmation.', subject: 'Order {{order_number}} received - {{store_name}}', body: 'Hi {{customer_name}},\n\nWe received order {{order_number}} at {{store_name}}. Total: {{order_total}}. We will confirm it shortly.', enabled: true, ctaLabel: 'Visit store', ctaUrl: '{{store_url}}', variables: V.order },
+  { key: 'order_refund', label: 'Refund', description: 'Sent when a refund is issued.', subject: 'Refund for order {{order_number}} - {{store_name}}', body: 'Hi {{customer_name}},\n\nA refund of {{refund_amount}} for order {{order_number}} at {{store_name}} has been issued.', enabled: true, ctaLabel: 'Visit store', ctaUrl: '{{store_url}}', variables: [...V.order,'refund_amount'] },
+  { key: 'abandoned_cart', label: 'Abandoned cart', description: 'Reminder to finish checkout.', subject: 'You left something at {{store_name}}', body: 'Hi {{customer_name}},\n\nYour cart at {{store_name}} is waiting. Complete your order before items sell out.', enabled: true, ctaLabel: 'Complete order', ctaUrl: '{{store_url}}', variables: ['customer_name','store_name','store_url'] },
+  { key: 'trial_reminder', label: 'Trial reminder', description: 'Free month ending reminder for the store owner.', subject: 'Your Storvia free month ends soon', body: 'Hi {{customer_name}},\n\nYour free month for {{store_name}} ends in {{days_left}} days. Choose a plan to keep selling without a break.', enabled: true, ctaLabel: 'Choose plan', ctaUrl: '{{store_url}}', variables: ['customer_name','days_left','store_name','store_url'] },
+  { key: 'billing', label: 'Billing / invoice', description: 'Plan payment and invoice email.', subject: 'Storvia billing - {{store_name}}', body: 'Hi {{customer_name}},\n\n{{billing_message}}\n\nAmount: {{order_total}}', enabled: true, ctaLabel: 'Open billing', ctaUrl: '{{store_url}}', variables: ['customer_name','billing_message','order_total','store_name','store_url'] },
+  { key: 'newsletter_alert', label: 'Newsletter alert (owner)', description: 'Alert to owner on a new subscriber.', subject: 'New subscriber - {{store_name}}', body: 'New newsletter subscriber for {{store_name}}: {{customer_name}}', enabled: true, ctaLabel: 'Open dashboard', ctaUrl: '{{store_url}}', variables: ['customer_name','store_name','store_url'] },
+  { key: 'otp', label: 'OTP code', description: 'Platform verification code design reference.', subject: 'Your Storvia code', body: 'Your code is {{code}}. Valid for 10 minutes. Do not share it.', enabled: true, ctaLabel: '', ctaUrl: '', variables: ['code','store_name','store_url'] },
 ];
 export const TEMPLATE_KEYS = DEFAULT_TEMPLATES.map(t => t.key);
 
@@ -84,7 +92,7 @@ export function sampleVars(store: { name: string; slug: string }): Record<string
   const base = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/$/, '');
   return { customer_name: 'Ayesha Khan', order_number: 'ST-1001', order_total: 'Rs 4,500',
     payment_method: 'Cash on Delivery', payment_instructions: '', tracking_info: 'Courier: TCS · Tracking: 1234567890',
-    product_title: 'Classic Cotton Kurta', role: 'admin', store_name: store.name, store_url: `${base}/s/${store.slug}` };
+    product_title: 'Classic Cotton Kurta', role: 'admin', refund_amount:'Rs 1,000', days_left:'3', billing_message:'Your plan payment was received.', code:'123456', store_name: store.name, store_url: `${base}/s/${store.slug}` };
 }
 
 const fill = (s: string, vars: Record<string, string>, escape: boolean) =>
@@ -146,6 +154,5 @@ export async function sendStoreTemplate(
   const base = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/$/, '');
   const rendered = renderTemplate(t, { store_name: store.name, store_url: `${base}/s/${store.slug}`, ...vars },
     { accent: cfg.accent, fromName: cfg.fromName, storeName: store.name });
-  const r: any = await sendMail(to, rendered.subject, rendered.html, rendered.text);
-  return { ok: true as const, skipped: false, dev: !!r?.dev, subject: rendered.subject };
+  try{const r:any=await sendMail(to,rendered.subject,rendered.html,rendered.text,{storeId:store.id});const {logEmail}=await import('./store-mail');await logEmail(store.id,key,to,rendered.subject,r?.dev?'dev':'sent');return{ok:true as const,skipped:false,dev:!!r?.dev,subject:rendered.subject};}catch(e:any){const {logEmail}=await import('./store-mail');await logEmail(store.id,key,to,rendered.subject,'failed',e?.message||'');throw e;}
 }

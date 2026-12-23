@@ -73,6 +73,8 @@ model Store {
   auditLogs AuditLog[]
   paymentConnections StorePaymentConnection[]
   uploadedImages UploadedImage[]
+  emailConnection StoreEmailConnection?
+  emailLogs EmailLog[]
   @@index([ownerId])
 }
 model Staff {
@@ -492,4 +494,35 @@ model UploadedImage {
   data Bytes
   createdAt DateTime @default(now())
   @@index([storeId, createdAt])
+}
+
+model StoreEmailConnection {
+  id String @id @default(cuid())
+  storeId String @unique
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  provider String @default("gmail")
+  host String @default("smtp.gmail.com")
+  port Int @default(587)
+  username String @default("")
+  fromEmail String @default("")
+  fromName String @default("")
+  replyTo String @default("")
+  encryptedPassword String @default("")
+  status String @default("connected")
+  alerts String @default("{}")
+  lastVerifiedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+model EmailLog {
+  id String @id @default(cuid())
+  storeId String?
+  store Store? @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  templateKey String @default("")
+  toEmail String
+  subject String @default("")
+  status String @default("sent")
+  error String @default("")
+  createdAt DateTime @default(now())
+  @@index([storeId,createdAt])
 }

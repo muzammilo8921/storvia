@@ -126,7 +126,7 @@ export async function sendRecoveryEmail(
     storeName: store.name, slug: store.slug, currency: storeCurrency(store as any),
     items: parseCartItems(cart.cart), total: cart.total, cartId: cart.id, storeId: cart.storeId,
   });
-  const r: any = await sendMail(cart.email, mail.subject, mail.html, mail.text);
+  const r: any = await sendMail(cart.email, mail.subject, mail.html, mail.text,{storeId});
   if (!r?.dev) await prisma.abandonedCart.update({ where: { id: cart.id }, data: { emailedAt: new Date() } });
   return { ok: true, sent: true, dev: !!r?.dev };
 }
