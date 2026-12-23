@@ -71,6 +71,11 @@ export interface NormalizedPaymentEvent {
   currency: string;
   /** For refunds: true if the full payment was returned. */
   refundFull?: boolean;
+  /** Secondary provider id (Stripe payment_intent) for refund matching. */
+  altRef?: string;
+  /** Refunds only: amountMinor is the CUMULATIVE refunded total so far
+   *  (Stripe charge.amount_refunded), not this event's delta. */
+  refundCumulative?: boolean;
 }
 
 export interface BillingDeps {
@@ -108,6 +113,16 @@ export interface BillingDeps {
     periodStartsAt: Date;
     periodEndsAt: Date;
     planRecord: PlanRecord;
+    altRef?: string;
+  }): Promise<void>;
+  /** Record a refund delta against the original payment (cumulative cap
+   *  already validated by the core). Status: refunded / partially_refunded.
+   *  Plan state is NOT auto-changed — owner decides. */
+  recordRefund(args: {
+    provider: BillingProviderId;
+    providerRef: string;
+    amountMinor: number;
+    refundFull: boolean;
   }): Promise<void>;
   /** Bind a server-created checkout session to store+plan. Webhook events
    *  are only trusted if providerRef matches a session WE created —
@@ -201,8 +216,16 @@ export async function handlePaymentWebhook(args: {
     ? await args.deps.findPaymentByProviderRef(args.adapter.id, event.providerRef) : null;
   const bound = isRefund ? refundBound
     : await args.deps.findCheckoutSession(args.adapter.id, event.providerRef);
+  // Cumulative events (Stripe) report the running total: convert to a
+  // delta. A replayed/older cumulative total yields delta <= 0 = no-op.
+  const refundDelta = isRefund && refundBound
+    ? (event.refundCumulative
+        ? event.amountMinor - refundBound.refundedMinor
+        : event.amountMinor)
+    : 0;
   const refundTooBig = refundBound !== null &&
-    (event.amountMinor + refundBound.refundedMinor > refundBound.amountMinor ||
+    (refundDelta < 0 ||
+     refundBound.refundedMinor + refundDelta > refundBound.amountMinor ||
      event.currency !== refundBound.currency);
   if (!bound || bound.storeId !== event.storeId || bound.planId !== event.planId || refundTooBig) {
     await args.deps.audit("payment.session_mismatch", event.storeId, {
@@ -216,7 +239,9 @@ export async function handlePaymentWebhook(args: {
   if (seen === "duplicate") return { handled: true, duplicate: true };
 
   try {
-    return await applyEvent(args, event, expected);
+    if (isRefund && refundBound)
+      event.refundFull = refundBound.refundedMinor + refundDelta >= refundBound.amountMinor;
+    return await applyEvent(args, event, expected, refundDelta);
   } catch (err) {
     await args.deps.markWebhookFailed(args.adapter.id, event.providerEventId);
     throw err;
@@ -227,6 +252,7 @@ async function applyEvent(
   args: Parameters<typeof handlePaymentWebhook>[0],
   event: NormalizedPaymentEvent,
   expected: (typeof PLAN_PRICES)[PlanId],
+  refundDelta = 0,
 ): Promise<{ handled: boolean; duplicate?: boolean }> {
 
   const now = args.now ?? new Date();
@@ -248,6 +274,7 @@ async function applyEvent(
       periodStartsAt,
       periodEndsAt,
       planRecord: onPaymentVerified(rec, periodEndsAt),
+      altRef: event.altRef,
     });
     await args.deps.audit("payment.verified", event.storeId, { provider: args.adapter.id, planId: event.planId });
   } else if (event.type === "payment.failed") {
@@ -255,13 +282,23 @@ async function applyEvent(
     await args.deps.savePlanRecord(event.storeId, onPaymentFailed(rec), null);
     await args.deps.audit("payment.failed", event.storeId, { provider: args.adapter.id, planId: event.planId });
   } else if (event.type === "payment.refunded") {
-    // Refund recorded; owner decides plan adjustment. Never auto-pause a
-    // store from a refund event alone without an owner action.
+    // Refund recorded on the payment + invoice stays as issued; owner
+    // decides plan adjustment. Never auto-pause a store from a refund
+    // event alone without an owner action. Delta 0 = replayed cumulative
+    // total, already recorded.
+    if (refundDelta > 0) {
+      await args.deps.recordRefund({
+        provider: args.adapter.id,
+        providerRef: event.providerRef,
+        amountMinor: refundDelta,
+        refundFull: event.refundFull ?? false,
+      });
+    }
     await args.deps.audit("payment.refunded", event.storeId, {
       provider: args.adapter.id,
       planId: event.planId,
       refundFull: event.refundFull ?? false,
-      amountMinor: event.amountMinor,
+      amountMinor: refundDelta,
     });
   }
 

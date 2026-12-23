@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ProductCard } from '@/components/product-card';
 import {
-  recentKey, parseRecent, pushRecent, pruneRecent, RECENT_SHOW, type RecentEntry,
+  recentKey, parseRecent, pushRecent, pruneRecent, removeRecent, RECENT_SHOW, type RecentEntry,
 } from '@/lib/recently-viewed';
 
 // Recently Viewed app — storefront pieces. Render these only when the store
@@ -24,7 +24,7 @@ export function TrackRecent({ slug, product }: { slug: string; product: any }) {
   return null;
 }
 
-type FreshProduct = { id: string; title: string; price: number; compareAt: number | null; image: string; stock: number };
+type FreshProduct = { id: string; title: string; price: number; compareAt: number | null; image: string; stock: number; ratingAverage?: number; reviewCount?: number };
 
 /** "Recently viewed" rail. Shows fresh server data; falls back to the stored
  *  snapshot if the resolver is unreachable. Deleted/archived products are
@@ -80,7 +80,17 @@ export function RecentlyViewed({ slug, currentId, currency, accent, wishlist, li
         </button>
       </div>
       <div className="grid grid4">
-        {items.map(p => <ProductCard key={p.id} slug={slug} product={p} currency={currency} accent={accent} wishlist={wishlist} />)}
+        {items.map(p => (
+          <div key={p.id} style={{ position: 'relative' }}>
+            <ProductCard slug={slug} product={p} currency={currency} accent={accent} wishlist={wishlist} />
+            <button type="button" aria-label={`Remove ${p.title} from recently viewed`}
+              title="Remove from history"
+              onClick={() => { write(slug, removeRecent(read(slug), p.id));
+                setItems(prev => prev.filter(x => x.id !== p.id)); }}
+              style={{ position: 'absolute', top: 10, left: 10, zIndex: 2, width: 28, height: 28,
+                borderRadius: 999, border: '1px solid rgba(0,0,0,.08)', cursor: 'pointer',
+                background: 'rgba(255,255,255,.85)', color: '#64748b', lineHeight: 1 }}>×</button>
+          </div>))}
       </div>
     </section>
   );

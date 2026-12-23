@@ -39,6 +39,7 @@ const GROUPS:Group[]=[
  {title:'Marketing',items:[
   {path:'discounts',label:'Discounts',icon:'tag'},
   {path:'giftcards',label:'Gift cards',icon:'gift'},
+  {path:'product-types',label:'Digital & subscriptions',icon:'zap'},
   {path:'newsletter',label:'Newsletter',icon:'mail'},
   {path:'email-templates',label:'Email templates',icon:'mail'},
   {path:'apps',label:'Apps',icon:'zap'},
@@ -144,8 +145,12 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
  },[pathname,base]);
 
  const q=query.trim().toLowerCase();
- // Plain staff never see owner/admin pages (codes, gift-card money, staff list).
- const visible=role==='staff'?GROUPS.map(g=>({...g,items:g.items.filter(i=>!['discounts','giftcards','staff'].includes(i.path))})).filter(g=>g.items.length):GROUPS;
+ // Plain staff never see owner/admin pages (codes, money, analytics,
+ // settings/payments/billing/theme/apps, staff list) — those routes 403.
+ const STAFF_HIDDEN=['discounts','giftcards','staff','analytics','analytics/funnel','analytics/cohorts',
+  'newsletter','email-templates','apps','theme','header-footer','menus','shipping','settings',
+  'settings/markets','settings/payments','settings/checkout','settings/billing','settings/redirects','b2b'];
+ const visible=role==='staff'?GROUPS.map(g=>({...g,items:g.items.filter(i=>!STAFF_HIDDEN.includes(i.path))})).filter(g=>g.items.length):GROUPS;
  const groups=q
   ?visible.map(g=>({...g,items:g.items.filter(i=>i.label.toLowerCase().includes(q)||tr(i.label).toLowerCase().includes(q))})).filter(g=>g.items.length)
   :visible;

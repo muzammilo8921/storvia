@@ -4,6 +4,7 @@
 import {useState} from 'react';
 import Link from 'next/link';
 import {usePathname} from 'next/navigation';
+import {matchesSettingsQuery} from '@/lib/settings-search';
 
 const ITEMS:{path:string;label:string;keywords:string}[]=[
   {path:'settings',label:'General',keywords:'name email phone address currency timezone seo sitemap robots google pixel'},
@@ -17,6 +18,8 @@ const ITEMS:{path:string;label:string;keywords:string}[]=[
   {path:'staff',label:'Staff',keywords:'team roles invite admin'},
   {path:'settings/developer',label:'Developer',keywords:'api key webhook developer integration'},
   {path:'settings/languages',label:'Languages',keywords:'urdu english rtl language accessibility contrast translate'},
+  {path:'settings/redirects',label:'Redirects',keywords:'redirect url slug 301 old link'},
+  {path:'settings/activity',label:'Activity',keywords:'audit log history staff actions security'},
   {path:'settings/billing',label:'Billing',keywords:'plan trial growth pro subscription'},
 ];
 export function SettingsNav({slug}:{slug:string}){
@@ -24,7 +27,7 @@ export function SettingsNav({slug}:{slug:string}){
   const [q,setQ]=useState('');
   const base=`/dashboard/${slug}`;
   const query=q.trim().toLowerCase();
-  const visible=ITEMS.filter(i=>!query||(i.label+' '+i.keywords).toLowerCase().includes(query));
+  const visible=ITEMS.filter(i=>matchesSettingsQuery(i.label+' '+i.keywords,query));
   return <div style={{maxWidth:860,marginTop:14}}>
     <input className="input" type="search" aria-label="Search settings" placeholder="Search settings…"
       value={q} onChange={e=>setQ(e.target.value)}/>

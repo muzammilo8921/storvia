@@ -9,6 +9,7 @@ import {STORE_CATEGORIES,STORE_CURRENCIES,STORE_TIMEZONES} from '@/lib/store-set
 import {parseRegionRatesText,regionRatesToText} from '@/lib/tax-settings';
 import {TaxPreview} from '@/components/tax-preview';
 import {PixelStatus} from '@/components/pixel-status';
+import {matchesSettingsQuery} from '@/lib/settings-search';
 
 type Props={slug:string;name:string;category:string;description:string;plan:string;status:string;initial:any};
 export function StoreSettingsForm({slug,name,category,description,plan,status,initial}:Props){
@@ -66,7 +67,7 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
  }
  const q=query.trim().toLowerCase();
  const section=(title:string,sub:string,children:React.ReactNode,keywords='')=>{
-  if(q&&!(title+' '+sub+' '+keywords).toLowerCase().includes(q))return null;
+  if(q&&!matchesSettingsQuery(title+' '+sub+' '+keywords,q))return null;
   const id='settings-'+title.toLowerCase().replace(/[^a-z0-9]+/g,'-');
   return <section id={id} className="card" style={{marginTop:20,maxWidth:860,scrollMarginTop:90}}>
    <h3 style={{marginTop:0}}>{title}</h3><p className="muted" style={{marginTop:-8}}>{sub}</p>{children}</section>;};
@@ -76,7 +77,7 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
   ['Store availability','open pause closed paused message'],
   ['SEO & social links','seo google search console sitemap robots instagram facebook tiktok'],
   ['Pixels & analytics','meta facebook tiktok pixel ga4 google analytics gtm tag manager']];
- const visibleSections=SECTIONS.filter(([t,k])=>!q||(t+' '+k).toLowerCase().includes(q));
+ const visibleSections=SECTIONS.filter(([t,k])=>matchesSettingsQuery(t+' '+k,q));
 
  return <form onSubmit={save}>
   {msg&&<div className="success" style={{maxWidth:860}}>{msg}</div>}

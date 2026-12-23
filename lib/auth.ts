@@ -7,6 +7,7 @@ export {OWNER_EMAIL,ownerEmail,isOwnerEmail,ensureOwnerRole,verifyBootstrapToken
 import {sendOtpMail,smtpConfigured,MailNotConfiguredError} from './mailer';
 export {smtpConfigured,MailNotConfiguredError};
 import {randomUUID} from 'node:crypto';
+import {normalizeRole,isInviteExpired} from './staff-roles';
 import {SESSION_COOKIE,SESSION_ISSUER,SESSION_AUDIENCE,SESSION_MAX_AGE_SECONDS,authSecret,sessionSecret,sessionVerifyOptions,sessionCookieOptions,validSessionClaims} from './session-security';
 const secret=sessionSecret;
 export async function createSession(user:{id:string;email:string;tokenVersion:number}){
@@ -30,12 +31,21 @@ export async function requireStore(slug:string){
  const user=await getUser();if(!user)return null;
  const store=await prisma.store.findUnique({where:{slug}});
  if(!store)return null;
- if(store.ownerId===user.id)return{user,store,role:'owner'};
+ if(store.ownerId===user.id)return{user,store,role:'owner' as const,staffId:null as string|null};
  const staff=await prisma.staff.findFirst({where:{storeId:store.id,email:user.email,status:{in:['invited','active']}}});
- if(!staff)return null;
+ if(!staff)return null; // suspended/expired/removed: no access, re-checked every request
+ // Invite expiry (7 days): an expired pending invite grants nothing until
+ // owner/admin re-invites (which resets expiry). Mark it so the staff page
+ // shows 'expired' instead of a forever-pending invite.
+ if(isInviteExpired(staff as any)){
+  await prisma.staff.updateMany({where:{id:staff.id,status:'invited'},data:{status:'expired'}}).catch(()=>{});
+  return null;
+ }
  // Verified-email account matching the invite = acceptance; activate explicitly instead of silently treating 'invited' as active.
- if(staff.status!=='active'||staff.userId!==user.id)await prisma.staff.update({where:{id:staff.id},data:{status:'active',userId:user.id}});
- return{user,store,role:staff.role};
+ const staleActive=!(staff as any).lastActiveAt||Date.now()-new Date((staff as any).lastActiveAt).getTime()>3600_000;
+ if(staff.status!=='active'||staff.userId!==user.id||staleActive)
+  await prisma.staff.update({where:{id:staff.id},data:{status:'active',userId:user.id,...(staleActive?{lastActiveAt:new Date()}:{})}}).catch(()=>{});
+ return{user,store,role:normalizeRole(staff.role),staffId:staff.id as string|null};
 }
 // AUTH_SECRET is required (>=32 chars, enforced by authSecret) — OTP hashes
 // are never keyed by an empty/known fallback secret.
@@ -109,8 +119,15 @@ export async function verifyOtp(email:string,purpose:string,code:string){
  return used.count===1;
 }
 
-export async function logActivity(actor:string,action:string,detail=''){
- try{await prisma.activityLog.create({data:{actor,action,detail:String(detail).slice(0,500)}})}catch{}
+export async function logActivity(actor:string,action:string,detail='',scope?:string|{storeId?:string;resource?:string;resourceId?:string}){
+ const s=typeof scope==='string'?{storeId:scope}:(scope||{});
+ try{await (prisma as any).activityLog.create({data:{actor,action,detail:String(detail).slice(0,500),
+  storeId:s.storeId||null,resource:s.resource||null,resourceId:s.resourceId||null}})}catch{}
+}
+/** Default-deny helper: member of the store AND one of `roles`, else null. */
+export async function requireStoreRole(slug:string,roles:string[]){
+ const ctx=await requireStore(slug);
+ return ctx&&roles.includes(ctx.role)?ctx:null;
 }
 export async function requireOwner(){
  const user=await getUser();if(!user)return null; // OWNER role in DB only; email match grants nothing

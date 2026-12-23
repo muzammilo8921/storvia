@@ -7,6 +7,7 @@
 import {prisma} from './prisma';
 import {encryptCredentials,decryptCredentials,verifyStripeSignature,verifySafepaySignature,verifyPayFastHash,createSafepayCheckout,createPayFastCheckout,credentialsComplete} from './payment-connections';
 import {planRecordFromStore,trialEndsAt,type PlanRecord} from './plan-state';
+import {sendMail} from './mailer';import {escapeHtml} from './utils';import {siteUrl} from './site-url';
 import type {BillingDeps,BillingProviderId,NormalizedPaymentEvent,PlanId,ProviderAdapter} from './billing';
 
 export const BILLING_PROVIDERS:{id:BillingProviderId;label:string;fields:{key:string;label:string}[];hosted:boolean}[]=[
@@ -56,12 +57,38 @@ export async function saveOwnerProviderCredentials(provider:BillingProviderId,va
   const missing=spec.fields.filter(f=>f.key!=='mode'&&!clean[f.key]).map(f=>f.label);
   throw new Error(`Add: ${missing.join(', ')}.`);
  }
+ // Obvious-format checks so a pasted wrong key fails here, not at checkout.
+ if(provider==='stripe'){
+  if(!/^(sk|rk)_(test|live)_/.test(clean.secretKey||''))
+   throw new Error('Stripe secret key must start with sk_test_, sk_live_ or rk_.');
+  if(clean.webhookSecret&&!/^whsec_/.test(clean.webhookSecret))
+   throw new Error('Stripe webhook secret must start with whsec_.');
+ }
+ if(provider==='bank_transfer'&&(clean.instructions||'').length<10)
+  throw new Error('Add full payment instructions (bank, account title, IBAN/account number).');
  await prisma.platformSetting.upsert({where:{key:settingKey(provider)},
   create:{key:settingKey(provider),value:encryptCredentials(clean)},
   update:{value:encryptCredentials(clean)}});
 }
 export async function clearOwnerProviderCredentials(provider:BillingProviderId){
  await prisma.platformSetting.deleteMany({where:{key:settingKey(provider)}});
+}
+/** Honest connection test. Stripe has a safe read-only ping; Safepay/
+ * PayFast have no credential-ping we can rely on, so we say keys are saved
+ * and only a signed webhook proves them — never fake "verified". */
+export async function testOwnerProvider(provider:BillingProviderId):Promise<{ok:boolean;message:string}>{
+ const creds=await ownerProviderCredentials(provider).catch(()=>null);
+ if(!creds)return{ok:false,message:'Not connected. Add keys first.'};
+ if(provider==='bank_transfer')return{ok:true,message:'Instructions saved. Sellers see them on Billing.'};
+ if(provider==='stripe'){
+  try{
+   const r=await fetch('https://api.stripe.com/v1/balance',
+    {headers:{Authorization:`Bearer ${creds.secretKey}`}});
+   if(r.ok)return{ok:true,message:`Stripe keys verified (${(creds.secretKey||'').includes('_test_')?'test':'live'} mode).`};
+   return{ok:false,message:'Stripe rejected these keys. Check and save again.'};
+  }catch{return{ok:false,message:'Could not reach Stripe. Try again.'};}
+ }
+ return{ok:true,message:'Keys saved. This provider is proven by its first signed webhook — run a test payment to confirm.'};
 }
 export async function auditBilling(actorType:string,actorId:string|null,storeId:string|null,action:string,detail:Record<string,unknown>){
  try{await (prisma as any).auditLog.create({data:{actorType,actorId,storeId,action,detail:JSON.stringify(detail).slice(0,1000)}})}catch{}
@@ -71,6 +98,17 @@ function storePlanData(rec:PlanRecord,planId:PlanId|null){
  return{...(planId?{plan:planId,planId}:{}),planStatus:rec.status,
   trialStartedAt:rec.trialStartedAt,currentPeriodEndsAt:rec.currentPeriodEndsAt,
   paymentPending:rec.paymentPending,paymentPendingSince:rec.paymentPendingSince,pausedAt:rec.pausedAt};
+}
+export async function sendInvoiceEmail(storeId:string,invoice:any){
+ const store=await prisma.store.findUnique({where:{id:storeId},
+  include:{owner:{select:{email:true,name:true}}}}).catch(()=>null) as any;
+ if(!store?.owner?.email)return;
+ const amount=`${invoice.currency==='PKR'?'Rs':invoice.currency} ${(invoice.amountMinor/100).toLocaleString('en-PK')}`;
+ const day=(d:any)=>new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+ const link=`${siteUrl()}/dashboard/${store.slug}/settings/billing/invoice/${invoice.id}`;
+ const text=`Payment received for ${store.name}. Invoice ${invoice.number}: Storvia ${invoice.planId} plan, ${amount}, ${day(invoice.periodStartsAt)} to ${day(invoice.periodEndsAt)}. View invoice: ${link}`;
+ await sendMail(store.owner.email,`Storvia invoice ${invoice.number} — ${store.name}`,
+  `<div style="font-family:sans-serif"><h2>Payment received</h2><p>${escapeHtml(text)}</p></div>`,text);
 }
 export const billingDeps:BillingDeps={
  async recordWebhookEvent(provider,event){
@@ -95,20 +133,38 @@ export const billingDeps:BillingDeps={
   await prisma.store.update({where:{id:storeId},data:storePlanData(rec,planId) as any});
  },
  async applyVerifiedPayment(a){
+  let invoiceCreated:any=null;
   await prisma.$transaction(async tx=>{
    const db:any=tx;
    const existing=await db.payment.findUnique({where:{provider_providerRef:{provider:a.provider,providerRef:a.providerRef}}});
    const payment=existing
-    ?await db.payment.update({where:{id:existing.id},data:{status:'verified',verifiedAt:new Date(),periodStartsAt:a.periodStartsAt,periodEndsAt:a.periodEndsAt}})
+    ?await db.payment.update({where:{id:existing.id},data:{status:'verified',verifiedAt:new Date(),periodStartsAt:a.periodStartsAt,periodEndsAt:a.periodEndsAt,...(a.altRef?{providerAltRef:a.altRef}:{})}})
     :await db.payment.create({data:{storeId:a.storeId,planId:a.planId,provider:a.provider,providerRef:a.providerRef,
+       providerAltRef:a.altRef||null,
        amountMinor:a.amountMinor,currency:a.currency,status:'verified',verifiedAt:new Date(),
        periodStartsAt:a.periodStartsAt,periodEndsAt:a.periodEndsAt}});
+   // One verified payment settles the queue: other pending claims for this
+   // store are superseded so a stale claim can never extend a second month.
+   await db.payment.updateMany({where:{storeId:a.storeId,status:'pending',id:{not:payment.id}},
+    data:{status:'superseded'}});
    const inv=await db.invoice.findUnique({where:{paymentId:payment.id}});
-   if(!inv)await db.invoice.create({data:{storeId:a.storeId,paymentId:payment.id,
-    number:`SV-${payment.id.slice(-8).toUpperCase()}`,planId:a.planId,amountMinor:a.amountMinor,
+   if(!inv)invoiceCreated=await db.invoice.create({data:{storeId:a.storeId,paymentId:payment.id,
+    number:`SV-${payment.id.slice(-10).toUpperCase()}`,planId:a.planId,amountMinor:a.amountMinor,
     currency:a.currency,periodStartsAt:a.periodStartsAt,periodEndsAt:a.periodEndsAt}});
    await tx.store.update({where:{id:a.storeId},data:storePlanData(a.planRecord,a.planId) as any});
   });
+  // Receipt email only when the invoice is first created (webhook replays
+  // and owner re-verify never re-send). Best-effort: payment already saved.
+  if(invoiceCreated)await sendInvoiceEmail(a.storeId,invoiceCreated).catch(()=>{});
+ },
+ async recordRefund(a){
+  const db:any=prisma;
+  const row=await db.payment.findFirst({where:{provider:a.provider,
+   OR:[{providerRef:a.providerRef},{providerAltRef:a.providerRef}]}}).catch(()=>null);
+  if(!row)return;
+  const refundedMinor=Math.min(row.amountMinor,(row.refundedMinor||0)+a.amountMinor);
+  await db.payment.update({where:{id:row.id},data:{refundedMinor,
+   status:refundedMinor>=row.amountMinor?'refunded':'partially_refunded'}});
  },
  async saveCheckoutSession(a){
   await (prisma as any).checkoutSession.upsert({
@@ -121,7 +177,8 @@ export const billingDeps:BillingDeps={
   return row?{storeId:row.storeId,planId:row.planId as PlanId}:null;
  },
  async findPaymentByProviderRef(provider,providerRef){
-  const row=await (prisma as any).payment.findUnique({where:{provider_providerRef:{provider,providerRef}}}).catch(()=>null);
+  const row=await (prisma as any).payment.findFirst({where:{provider,
+   OR:[{providerRef},{providerAltRef:providerRef}]}}).catch(()=>null);
   return row?{storeId:row.storeId,planId:row.planId as PlanId,amountMinor:row.amountMinor,currency:row.currency,refundedMinor:row.refundedMinor||0}:null;
  },
  async audit(action,storeId,detail){await auditBilling('system',null,storeId||null,action,detail);},
@@ -161,7 +218,15 @@ export async function billingAdapter(provider:BillingProviderId):Promise<Provide
     const storeId=String(obj?.metadata?.storeId||'');const planId=String(obj?.metadata?.planId||'') as PlanId;
     if(body?.type==='checkout.session.completed'&&obj?.payment_status==='paid')
      return{providerEventId:String(body.id||''),type:'payment.verified',storeId,planId,
-      providerRef:String(obj.id||''),amountMinor:Number(obj.amount_total),currency:String(obj.currency||'').toUpperCase()};
+      providerRef:String(obj.id||''),altRef:String(obj.payment_intent||'')||undefined,
+      amountMinor:Number(obj.amount_total),currency:String(obj.currency||'').toUpperCase()};
+    if(body?.type==='charge.refunded')
+     // obj = charge; amount_refunded is the cumulative total. Metadata was
+     // copied from payment_intent_data at checkout creation.
+     return{providerEventId:String(body.id||''),type:'payment.refunded',storeId,planId,
+      providerRef:String(obj.payment_intent||''),amountMinor:Number(obj.amount_refunded||0),
+      currency:String(obj.currency||'').toUpperCase(),
+      refundCumulative:true,refundFull:Number(obj.amount_refunded||0)>=Number(obj.amount||0)};
     if(body?.type==='checkout.session.async_payment_failed'||body?.type==='checkout.session.expired')
      return{providerEventId:String(body.id||''),type:'payment.failed',storeId,planId,
       providerRef:String(obj.id||''),amountMinor:Number(obj.amount_total||0),currency:String(obj.currency||'PKR').toUpperCase()};

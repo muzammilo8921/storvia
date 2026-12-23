@@ -25,7 +25,7 @@ export function ProductGallery({image,title,media}:{
  const touchX=useRef<number|null>(null);
 
  const visible=items.filter(m=>!broken.has(m.url));
- const current=variantImage
+ const current=variantImage&&!broken.has(variantImage)
    ? {kind:'image' as const,url:variantImage,alt:title,variantTitle:undefined}
    : visible[Math.min(index,Math.max(0,visible.length-1))];
 

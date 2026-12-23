@@ -30,16 +30,16 @@ export function ThemeUpdateBanner({slug}:{slug:string}){
   <span>Theme update available · v{info.storeVersion} → v{info.defaultVersion}</span>
   <button type="button" className="btn small" disabled={busy} onClick={async()=>{
    if(!await confirmDialog({title:`Update theme to v${info.defaultVersion}?`,
-     description:'Colours, fonts and shape reset to the new default. Your content, sections and products stay. Save any unsaved editor changes first — the editor reloads.',
-     confirmLabel:'Update theme'}))return;
+     description:'The new default colours, fonts and shape are saved as a draft merged over your content and sections. Review it in Themes, then Publish — your live theme does not change yet.',
+     confirmLabel:'Save update as draft'}))return;
    setBusy(true);
    try{const r=await fetch(url,{method:'POST'});
     const d=await r.json().catch(()=>({}));
-    if(r.ok){toast.success(d.message||'Theme updated.');setInfo({...info,updateAvailable:false});setTimeout(()=>location.reload(),700);}
+    if(r.ok){toast.success(d.message||'Update saved as draft.');setInfo({...info,updateAvailable:false});}
     else toast.error(d.error||'Update failed.');
    }catch{toast.error('Network error.');}
    finally{setBusy(false);}
-  }}>{busy?'Updating…':'Update theme'}</button>
+  }}>{busy?'Saving draft…':'Review update'}</button>
   <button type="button" className="btn small secondary" disabled={busy} onClick={dismiss}>Later</button>
  </div>;
 }

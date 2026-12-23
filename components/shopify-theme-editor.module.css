@@ -215,3 +215,46 @@ textarea.input{resize:vertical;line-height:1.55}
 .railScrim{display:none}
 .railCloseRow{display:none}
 @media(max-width:760px){.railScrim{display:block}.railCloseRow{display:flex}}
+
+/* Mobile editor (parity #25): phone-first shell — compact topbar, bottom-sheet
+   inspector, 44px touch targets, no hover-only actions, preview fills width. */
+@media(max-width:760px){
+ .topbar{gap:6px;padding:8px 10px}
+ .topbar .toggle button{padding:8px 10px;min-height:40px}
+ .topbar .btn{height:42px;padding:0 14px}
+ .iconBtn{width:42px;height:42px}
+ .themeName{font-size:14px;flex:1;min-width:0}
+ .themeName small{display:block}
+ .badge{display:none}
+ .canvas{padding:10px 6px 90px}
+ .previewBar{font-size:11.5px;flex-wrap:wrap}
+ .deviceMobile{max-width:100%}
+ .deviceMobile .frame{border-radius:20px;border-width:3px}
+ .inspector{top:auto;left:0;right:0;bottom:0;width:100%;max-height:78dvh;
+  border-left:0;border-top:1px solid rgba(190,242,100,.8);
+  border-radius:22px 22px 0 0;box-shadow:0 -24px 60px rgba(28,42,18,.28);
+  padding:14px 16px calc(24px + env(safe-area-inset-bottom));
+  animation:sheetIn .32s cubic-bezier(.22,1,.36,1)}
+ .grid2{grid-template-columns:1fr}
+ .row{padding:8px 6px}
+ .rowMain{min-height:44px}
+ .miniBtn{width:36px;height:36px}
+ .rowActions{position:static;transform:none;opacity:1;pointer-events:auto;
+  background:transparent;border:0;box-shadow:none}
+ .grip{padding:10px 4px}
+ .addBtn{min-height:48px}
+ .seg button{min-height:42px}
+ .input{font-size:16px;padding:12px} /* 16px stops iOS focus zoom */
+ .checkRow{min-height:44px}
+ .pickerOverlay{padding:0;place-items:end center}
+ .picker{width:100%;max-height:92dvh;border-radius:22px 22px 0 0;
+  padding:18px 16px calc(20px + env(safe-area-inset-bottom))}
+ .pickerGrid{grid-template-columns:1fr}
+ .themeBtns .btn{min-height:42px}
+ .toastBar{bottom:calc(16px + env(safe-area-inset-bottom));border-radius:18px}
+}
+@keyframes sheetIn{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+@media(max-width:420px){
+ .topbar .btnGhost{padding:0 10px}
+ .toggle button span{display:none}
+}

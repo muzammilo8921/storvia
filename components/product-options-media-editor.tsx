@@ -5,7 +5,7 @@
 // lines (keeping price/stock/SKU of combinations that already exist),
 // bulk-set price/stock, and manage ordered gallery media with alt text and
 // an optional variant link. First gallery image is the featured image.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ProductImageField } from '@/components/product-image-field';
 import {
   MAX_OPTIONS, MAX_MEDIA, generateCombinations, combinationTitle,
@@ -75,7 +75,7 @@ export function ProductOptionsMediaEditor({ slug, options, media, variantsText, 
   const setMedia = (next: ProductMedia[]) => {
     onMedia(next.slice(0, MAX_MEDIA));
     const first = next.find((m) => m.kind === 'image');
-    if (first) onFeaturedImage(first.url);
+    onFeaturedImage(first ? first.url : '');
   };
   const moveMedia = (i: number, dir: -1 | 1) => {
     const next = [...media]; const j = i + dir;
@@ -93,9 +93,7 @@ export function ProductOptionsMediaEditor({ slug, options, media, variantsText, 
             <input className="input" style={{ width: 160 }} aria-label="Option name"
               placeholder="Size" value={axis.name}
               onChange={(e) => setAxis(i, { ...axis, name: e.target.value })} />
-            <input className="input" style={{ flex: 1, minWidth: 200 }} aria-label={`${axis.name || 'Option'} values`}
-              placeholder="S, M, L" value={axis.values.map((v) => v.value).join(', ')}
-              onChange={(e) => setValues(i, e.target.value)} />
+            <AxisValuesInput axis={axis} onText={(text) => setValues(i, text)} />
             <button type="button" className="btn secondary small"
               onClick={() => onOptions(options.filter((_, j) => j !== i))}>Remove</button>
           </div>
@@ -175,4 +173,19 @@ export function ProductOptionsMediaEditor({ slug, options, media, variantsText, 
       </>}
     </div>
   </div>;
+}
+
+/** Comma-separated values input that keeps the seller's raw text while
+ *  typing (a controlled join(', ') would eat the comma they just typed). */
+function AxisValuesInput({ axis, onText }: { axis: ProductOption; onText: (t: string) => void }) {
+  const joined = axis.values.map((v) => v.value).join(', ');
+  const [text, setText] = useState(joined);
+  useEffect(() => {
+    const parsed = text.split(',').map((x) => x.trim()).filter(Boolean).join(', ');
+    if (parsed !== joined) setText(joined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [joined]);
+  return <input className="input" style={{ flex: 1, minWidth: 200 }}
+    aria-label={`${axis.name || 'Option'} values`} placeholder="S, M, L" value={text}
+    onChange={(e) => { setText(e.target.value); onText(e.target.value); }} />;
 }

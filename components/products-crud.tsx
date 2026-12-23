@@ -87,8 +87,16 @@ export function ProductsCrud({ slug, items, collections }: { slug: string; items
     setBusy('save');
     try {
       const payload = productPayload(form);
+      let productId = editing?.id || '';
       if (editing) await call(`/api/dashboard/${slug}/products/${editing.id}`, 'PATCH', payload);
-      else await call(`/api/dashboard/${slug}/products`, 'POST', payload);
+      else { const created = await call(`/api/dashboard/${slug}/products`, 'POST', payload);
+        productId = created?.data?.id || created?.id || ''; }
+      // Digital download file (C12): private endpoint, never on the product.
+      if (productId && (form.digitalUrl.trim() || editing?.digitalFile))
+        await call(`/api/dashboard/${slug}/digital-files`, 'POST', form.digitalUrl.trim()
+          ? { action: 'set', productId, name: form.digitalName.trim(), url: form.digitalUrl.trim(),
+              downloadLimit: Number(form.digitalLimit), expiryDays: Number(form.digitalExpiry) }
+          : { action: 'delete', productId });
       const done = editing ? `“${payload.title}” updated.` : `“${payload.title}” added.`;
       setShow(false); setMsg(done); toast.success(done);
       router.refresh();
@@ -227,8 +235,14 @@ export function ProductsCrud({ slug, items, collections }: { slug: string; items
         <div><label>Tags (comma separated)</label><input className="input" value={form.tags} onChange={(e) => set('tags', e.target.value)} placeholder="summer, sale, cotton" /></div>
         <div><label>Featured</label><input type="checkbox" checked={form.featured} onChange={(e) => set('featured', e.target.checked)} style={{ width: 20, height: 20 }} /></div>
         <div><label>Final sale (no returns)</label><input type="checkbox" checked={form.finalSale} onChange={(e) => set('finalSale', e.target.checked)} style={{ width: 20, height: 20 }} /></div>
+        <div><label>Reviews on this product</label><input type="checkbox" checked={form.reviewsEnabled} onChange={(e) => set('reviewsEnabled', e.target.checked)} style={{ width: 20, height: 20 }} /></div>
         <div><label>Weight (kg, for per-kg shipping)</label><input className="input" type="number" min="0" max="1000" step="0.01" value={form.weightKg} onChange={(e) => set('weightKg', e.target.value)} placeholder="0.5" /></div>
         <div><label>Requires shipping</label><input type="checkbox" checked={form.requiresShipping} onChange={(e) => set('requiresShipping', e.target.checked)} style={{ width: 20, height: 20 }} /></div>
+        <div style={{ gridColumn: '1/-1' }}><label>Digital download link (https, optional — buyers get it in My account → Downloads; leave empty for physical products)</label>
+          <input className="input" type="url" placeholder="https://your-storage.example/file.pdf" value={form.digitalUrl} onChange={(e) => set('digitalUrl', e.target.value)} /></div>
+        <div><label>Download file name (optional)</label><input className="input" maxLength={200} value={form.digitalName} onChange={(e) => set('digitalName', e.target.value)} placeholder="e.g. Ebook PDF" /></div>
+        <div><label>Downloads per order (0 = unlimited)</label><input className="input" type="number" min="0" max="1000" step="1" value={form.digitalLimit} onChange={(e) => set('digitalLimit', e.target.value)} /></div>
+        <div><label>Download expires after days (0 = never)</label><input className="input" type="number" min="0" max="3650" step="1" value={form.digitalExpiry} onChange={(e) => set('digitalExpiry', e.target.value)} /></div>
         <div style={{ gridColumn: '1/-1' }}><label>Short description (shown on cards + product page)</label>
           <input className="input" maxLength={300} value={form.shortDescription} onChange={(e) => set('shortDescription', e.target.value)} /></div>
         <div style={{ gridColumn: '1/-1' }}><ProductImageField slug={slug} value={form.image} onChange={(v) => set('image', v)} /></div>

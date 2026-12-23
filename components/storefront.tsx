@@ -9,13 +9,14 @@ import {trackAddToCart} from './pixels';
 import {DiscountApply,type AppliedDiscount} from './discount-apply';
 import {CheckoutEstimatedTotal,isCodBlocked} from './checkout-estimated-total';
 import {GiftCardApply,type AppliedGiftCard} from './gift-card-apply';
+import {LoyaltyApply,type AppliedLoyalty} from './loyalty-apply';
 import {pickOption} from '@/lib/shipping-zones';
 import {shippingOptionsFor,optionFeeMinor} from '@/lib/checkout-shipping';
 import {computeTax,taxSettingsForMarket} from '@/lib/tax-settings';
 import {marketForCountry,methodAvailability,toMarketMinor,minorToMajor,countryName,currencyExponent} from '@/lib/markets';
 import {useLocale} from './language-toggle';
 import {optionsForProduct,optionValuesFor,valueState,findVariant,isPurchasable,purchasableCap,defaultVariant,featuredImage} from '@/lib/product-options';
-export type CartItem={productId:string;variantId?:string;title:string;variant:string;price:number;image:string;quantity:number;weightKg?:number;requiresShipping?:boolean};
+export type CartItem={productId:string;variantId?:string;sellingPlanId?:string;planLabel?:string;kind?:string;title:string;variant:string;price:number;image:string;quantity:number;weightKg?:number;requiresShipping?:boolean};
 export const cartKey=(slug:string)=>`storvia-cart-${slug}`;
 export function getCart(slug:string):CartItem[]{try{const a=JSON.parse(localStorage.getItem(cartKey(slug))||'[]');if(!Array.isArray(a))return[];return a.filter(i=>i&&typeof i.productId==='string'&&Number.isFinite(i.price)).map(i=>({...i,title:String(i.title||''),variant:String(i.variant||''),image:String(i.image||''),quantity:Math.min(99,Math.max(1,Math.floor(Number(i.quantity)||1)))}))}catch{return[]}}
 export function setCart(slug:string,items:CartItem[]){localStorage.setItem(cartKey(slug),JSON.stringify(items));window.dispatchEvent(new Event('storvia-cart'))}
@@ -39,12 +40,25 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
  const [selection,setSelection]=useState<Record<string,string>>(
    initial&&options.length?optionValuesFor(initial,options):{});
  const [qty,setQty]=useState(1);const [msg,setMsg]=useState('');
+ const [typeInfo,setTypeInfo]=useState<any>(null);const [planId,setPlanId]=useState('');
+ useEffect(()=>{let live=true;
+  fetch(`/api/s/${slug}/product-types?productId=${product.id}`).then(r=>r.ok?r.json():null)
+   .then(d=>{if(live&&d)setTypeInfo(d)}).catch(()=>{});
+  return()=>{live=false}},[slug,product.id]);
+ const plans=(typeInfo?.plans||[]).filter((pl:any)=>!pl.variantId||pl.variantId===variantId);
+ const plan=plans.find((pl:any)=>pl.id===planId)||null;
+ const kind=typeInfo?.kind||product.kind||'physical';
+ const preorderAt=typeInfo?.preorderReleaseAt||product.preorderReleaseAt;
+ const isPreorder=preorderAt&&new Date(preorderAt)>new Date();
  const variant=variants.find((v:any)=>v.id===variantId)||initial;
- const price=variant?variant.price:product.price;
+ const basePrice=variant?variant.price:product.price;
+ const price=plan?(plan.trialDays>0?0:Math.round(basePrice*(1-Math.min(90,plan.discountPercent||0)/100)*100)/100)
+   :isPreorder&&typeInfo?.preorderDepositPercent!=null?Math.round(basePrice*typeInfo.preorderDepositPercent)/100
+   :basePrice;
  const compareAt=variant?.compareAt??product.compareAt;
  const stock=variant?variant.stock:product.stock;
- const cap=variant?purchasableCap(variant):Math.min(99,Math.max(0,stock));
- const buyable=variant?isPurchasable(variant):stock>0;
+ const cap=['digital','membership'].includes(kind)||isPreorder?99:(variant?purchasableCap(variant):Math.min(99,Math.max(0,stock)));
+ const buyable=['digital','membership'].includes(kind)||isPreorder?true:(variant?isPurchasable(variant):stock>0);
  const backorder=buyable&&variant&&variant.trackStock!==false&&stock<=0;
  const fmt=(n:number)=>`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
  function choose(v:any){
@@ -68,10 +82,10 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
  function add(goCheckout=false){
   if(!buyable)return;
   const items=getCart(slug);
-  const found=items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId);
+  const found=items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId&&(i.sellingPlanId||'')===(planId||''));
   const limit=Math.max(1,cap);
   if(found)found.quantity=Math.min(limit,found.quantity+qty);
-  else items.push({productId:product.id,variantId:variantId||undefined,title:product.title,variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:Math.min(limit,qty),weightKg:variant?.weightKg>0?variant.weightKg:(product.weightKg||0),requiresShipping:variant?.requiresShipping!==false&&product.requiresShipping!==false});
+  else items.push({productId:product.id,variantId:variantId||undefined,sellingPlanId:planId||undefined,planLabel:plan?`Subscription every ${plan.intervalCount} ${plan.interval}(s)${plan.trialDays?` · ${plan.trialDays}d free trial`:''}`:undefined,kind,title:product.title,variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:Math.min(limit,qty),weightKg:['digital','membership'].includes(kind)?0:(variant?.weightKg>0?variant.weightKg:(product.weightKg||0)),requiresShipping:!['digital','membership'].includes(kind)&&variant?.requiresShipping!==false&&product.requiresShipping!==false});
   setCart(slug,items);setMsg(t('addedToCart'));trackAddToCart({id:product.id,title:product.title,price,quantity:qty,currency});
   if(goCheckout)router.push(`/s/${slug}/cart`);
  }
@@ -102,6 +116,25 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
     className={v.id===variantId?'btn small':'btn secondary small'}
     style={!isPurchasable(v)?{opacity:.45,textDecoration:'line-through',cursor:'not-allowed'}:undefined}
     onClick={()=>choose(v)}>{v.title}{!isPurchasable(v)?` — ${t('soldOut')}`:''}</button>)}</div></>}
+  {(kind!=='physical'||isPreorder||typeInfo?.memberOnly)&&<p className="row" style={{gap:6,flexWrap:'wrap',marginTop:14}}>
+   {kind==='digital'&&<span className="pill">Instant download</span>}
+   {kind==='bundle'&&<span className="pill">Bundle</span>}
+   {kind==='membership'&&<span className="pill">Membership</span>}
+   {isPreorder&&<span className="pill">Pre-order · ships {new Date(preorderAt).toISOString().slice(0,10)}</span>}
+   {typeInfo?.memberOnly&&<span className="pill">Members only</span>}
+  </p>}
+  {kind==='bundle'&&typeInfo?.components?.length>0&&<p className="muted">Includes: {typeInfo.components.map((c:any)=>`${c.qty} × ${c.title}${c.variantTitle?` (${c.variantTitle})`:''}`).join(', ')}</p>}
+  {kind==='digital'&&typeInfo?.assets?.length>0&&<p className="muted">Files: {typeInfo.assets.map((a:any)=>a.name).join(', ')} — download link after payment.</p>}
+  {plans.length>0&&<div role="radiogroup" aria-label="Purchase type" style={{marginTop:14}}>
+   <label className="row" style={{gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}>
+    <input type="radio" name="buytype" checked={!planId} onChange={()=>setPlanId('')}/>
+    <span>One-time · {fmt(basePrice)}</span></label>
+   {plans.map((pl:any)=><label key={pl.id} className="row" style={{gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}>
+    <input type="radio" name="buytype" checked={planId===pl.id} onChange={()=>setPlanId(pl.id)}/>
+    <span>Subscribe every {pl.intervalCount} {pl.interval}(s) · {fmt(Math.round(basePrice*(1-Math.min(90,pl.discountPercent||0)/100)*100)/100)}
+     {pl.discountPercent?` (−${pl.discountPercent}%)`:''}{pl.trialDays?` · ${pl.trialDays} days free trial`:''}
+     <span className="muted" style={{display:'block',fontSize:13}}>Each cycle creates an order you pay for. Pause or cancel anytime.</span></span></label>)}
+  </div>}
   <div className="row" style={{marginTop:18,alignItems:'center'}}>
    <input aria-label={t('quantity')} className="input" type="number" min={1} max={qtyMax} value={qty} onChange={e=>setQty(Math.min(qtyMax,Math.max(1,Number(e.target.value)||1)))} style={{width:90}}/>
    <button className="btn" disabled={!buyable} onClick={()=>add(false)}>{!buyable?t('soldOut'):t('addToCart')}</button>
@@ -137,13 +170,13 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
  // quantity to real stock, drop deleted/inactive/sold-out lines with a notice,
  // so the cart total always matches what checkout will charge.
  useEffect(()=>{const cur=getCart(slug);if(!cur.length)return;let live=true;
-  fetch(`/api/s/${slug}/cart`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:cur.map(i=>({productId:i.productId,variantId:i.variantId,quantity:i.quantity}))})})
+  fetch(`/api/s/${slug}/cart`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:cur.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))})})
   .then(r=>r.ok?r.json():null).then(d=>{if(!live||!d?.lines)return;const notes:string[]=[];const next:CartItem[]=[];
    d.lines.forEach((l:any,idx:number)=>{const old=cur[idx];
     if(!l.available){notes.push(`"${old.title||'An item'}" was removed (${l.reason==='out_of_stock'?'out of stock':'no longer available'}).`);return}
     if(l.price!==old.price)notes.push(`Price of "${l.title}" updated to ${currency} ${l.price.toLocaleString()}.`);
     if(l.quantity<old.quantity)notes.push(`Only ${l.stock} of "${l.title}" in stock, quantity adjusted.`);
-    next.push({productId:l.productId,variantId:l.variantId||undefined,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false})});
+    next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false})});
    if(JSON.stringify(next)!==JSON.stringify(cur)){setItems(next);setCart(slug,next)}
    if(notes.length)setNotice(notes.join(' '))}).catch(()=>{});
   return()=>{live=false}},[slug,currency]);
@@ -155,7 +188,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))',alignItems:'start'}}>
   <div className="card">{items.map((i,idx)=><div key={i.productId+':'+(i.variantId||'')} className="row between" style={{borderBottom:'1px solid #f0eef7',padding:'14px 0',flexWrap:'wrap',gap:10}}>
    <div className="row">{i.image&&<img src={i.image} alt={i.title} style={{width:64,height:64,objectFit:'cover',borderRadius:12}}/>}
-   <div><b>{i.title}</b>{i.variant&&<div className="muted">{i.variant}</div>}<div className="muted">{currency} {i.price.toLocaleString()}</div></div></div>
+   <div><b>{i.title}</b>{i.variant&&<div className="muted">{i.variant}</div>}{i.planLabel&&<div className="muted">{i.planLabel}</div>}<div className="muted">{currency} {i.price.toLocaleString()}</div></div></div>
    <div className="row">
     <button className="btn secondary small" aria-label={t('decreaseQuantity')} onClick={()=>{const a=[...items];if(a[idx].quantity<=1)update(items.filter((_,k)=>k!==idx));else{a[idx]={...a[idx],quantity:a[idx].quantity-1};update(a)}}}>-</button>
     <input aria-label={t('quantityOf',{title:i.title})} className="input" type="number" min={1} max={99} value={i.quantity} style={{width:64,textAlign:'center'}} onChange={e=>{const a=[...items];a[idx]={...a[idx],quantity:Math.min(99,Math.max(1,Number(e.target.value)||1))};update(a)}}/>
@@ -178,7 +211,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
   </div>
  </div></div>
 }
-export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabled=false,bankDetails='',codFee=0,codMinOrder=0,codMaxOrder=0,codInstructions='',abandonedApp,freeOver,accent,checkout,shippingSettings,markets}:{slug:string;currency:string;codEnabled:boolean;bankTransferEnabled?:boolean;bankDetails?:string;codFee?:number;codMinOrder?:number;codMaxOrder?:number;codInstructions?:string;abandonedApp?:boolean;freeOver?:number;accent?:string;checkout?:any;shippingSettings?:any;markets?:any;prefill?:{name:string;email:string;phone:string;address:string;city:string}}){
+export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabled=false,bankDetails='',codFee=0,codMinOrder=0,codMaxOrder=0,codInstructions='',abandonedApp,loyaltyApp,freeOver,accent,checkout,shippingSettings,markets}:{slug:string;currency:string;codEnabled:boolean;bankTransferEnabled?:boolean;bankDetails?:string;codFee?:number;codMinOrder?:number;codMaxOrder?:number;codInstructions?:string;abandonedApp?:boolean;loyaltyApp?:boolean;freeOver?:number;accent?:string;checkout?:any;shippingSettings?:any;markets?:any;prefill?:{name:string;email:string;phone:string;address:string;city:string}}){
  const co={requirePhone:true,companyField:'hidden',showOrderNote:true,orderNoteRequired:false,orderNoteLabel:'Order note (optional)',allowDiscountCodes:true,allowGiftCards:true,termsRequired:false,termsText:'',marketingOptInEnabled:false,marketingOptInLabel:'',marketingOptInDefaultChecked:false,checkoutNotice:'',showCartNote:true,tipEnabled:false,tipLabel:'Add a tip',tipPresets:[5,10,15],allowCustomTip:true,giftMessageEnabled:false,giftWrapEnabled:false,giftWrapFee:0,...(checkout||{})};
  const [marketCountry,setMarketCountry]=useState<string>(markets?.markets?.find((m:any)=>m.isDefault)?.country||markets?.markets?.[0]?.country||'');
  useEffect(()=>{try{const saved=localStorage.getItem(`storvia-market-${slug}`);
@@ -197,7 +230,7 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
  const [tipPercent,setTipPercent]=useState(0);const [tipCustom,setTipCustom]=useState('');
  const [giftWrap,setGiftWrap]=useState(false);const [giftMessage,setGiftMessage]=useState('');
  const idemRef=useRef<{key:string;sig:string}>({key:'',sig:''});
- useEffect(()=>{const n=getCartNote(slug);if(n)setForm(f=>f.note?f:{...f,note:n})},[slug]);const [appliedDisc,setAppliedDisc]=useState<AppliedDiscount|null>(null);const [appliedGift,setAppliedGift]=useState<AppliedGiftCard|null>(null);
+ useEffect(()=>{const n=getCartNote(slug);if(n)setForm(f=>f.note?f:{...f,note:n})},[slug]);const [appliedDisc,setAppliedDisc]=useState<AppliedDiscount|null>(null);const [appliedGift,setAppliedGift]=useState<AppliedGiftCard|null>(null);const [appliedLoyalty,setAppliedLoyalty]=useState<AppliedLoyalty|null>(null);
  useEffect(()=>{setItems(getCart(slug))},[slug]);
  // Stale checkout (jan P0): emptying/changing the cart elsewhere (drawer,
  // cart page, another tab) must clear/update this checkout, not leave a
@@ -206,7 +239,7 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
  const itemsRef=useRef<CartItem[]|null>(null);itemsRef.current=items;
  useEffect(()=>{const sync=()=>{const next=getCart(slug);
    if(JSON.stringify(itemsRef.current)===JSON.stringify(next))return;
-   setAppliedDisc(null);setAppliedGift(null);setItems(next)};
+   setAppliedDisc(null);setAppliedGift(null);setAppliedLoyalty(null);setItems(next)};
   window.addEventListener('storvia-cart',sync);
   const g=(e:StorageEvent)=>{if(e.key===cartKey(slug))sync()};
   window.addEventListener('storage',g);
@@ -214,10 +247,10 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
  // Revalidate against the server on entry (price/stock/availability), same
  // as CartView, so the total below is what checkout will actually charge.
  useEffect(()=>{const cur=getCart(slug);if(!cur.length)return;let live=true;
-  fetch(`/api/s/${slug}/cart`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:cur.map(i=>({productId:i.productId,variantId:i.variantId,quantity:i.quantity}))})})
+  fetch(`/api/s/${slug}/cart`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:cur.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))})})
   .then(r=>r.ok?r.json():null).then(d=>{if(!live||!d?.lines)return;
    const next:CartItem[]=[];
-   d.lines.forEach((l:any)=>{if(l.available)next.push({productId:l.productId,variantId:l.variantId||undefined,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false})});
+   d.lines.forEach((l:any)=>{if(l.available)next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false})});
    if(JSON.stringify(next)!==JSON.stringify(cur)){setItems(next);setCart(slug,next);
     if(next.length<cur.length)setErr('Some items were removed — they are no longer available.')}}).catch(()=>{});
   return()=>{live=false}},[slug]);
@@ -250,7 +283,8 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
  const tipMinorNow=!co.tipEnabled?0:tipPercent>0?Math.round(discSubMinor*tipPercent/100):tipCustomMinor;
  const tipNow=market?minorToMajor(tipMinorNow,market.currency):tipMinorNow/100;
  const wrapNow=co.giftWrapEnabled&&giftWrap?conv(co.giftWrapFee||0):0;
- const beforeGift=Math.max(0,discounted+shipNet+(taxQuote?.addedToTotal||0)+feeNow+tipNow+wrapNow);
+ const loyaltyNow=Math.min(conv(appliedLoyalty?.discount||0),Math.max(0,discounted+shipNet+(taxQuote?.addedToTotal||0)+feeNow+tipNow+wrapNow));
+ const beforeGift=Math.max(0,discounted+shipNet+(taxQuote?.addedToTotal||0)+feeNow+tipNow+wrapNow-loyaltyNow);
  const giftNow=Math.min(conv(appliedGift?.applied||0),beforeGift);
  const exactTotal=Math.max(0,beforeGift-giftNow);
  const money=(n:number)=>`${displayCurrency} ${Number(n).toLocaleString(undefined,{maximumFractionDigits:2})}`;
@@ -261,25 +295,25 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
   <form className="card" onSubmit={async e=>{e.preventDefault();if(busy)return;
    const fresh=getCart(slug);
    if(!fresh.length){setItems([]);return}
-   if(JSON.stringify(fresh)!==JSON.stringify(items)){setItems(fresh);setAppliedDisc(null);setAppliedGift(null);setErr('Your cart changed — please review the updated total.');return}
+   if(JSON.stringify(fresh)!==JSON.stringify(items)){setItems(fresh);setAppliedDisc(null);setAppliedGift(null);setAppliedLoyalty(null);setErr('Your cart changed — please review the updated total.');return}
    setBusy(true);setErr('');
    // Stale guard at submit (not just on entry): price/stock/availability may
    // have changed while this page sat open. Never place an order at a total
    // the shopper did not just see — refresh the cart and ask for review.
-   try{const vr=await fetch(`/api/s/${slug}/cart`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:fresh.map(i=>({productId:i.productId,variantId:i.variantId,quantity:i.quantity}))})});
+   try{const vr=await fetch(`/api/s/${slug}/cart`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:fresh.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))})});
     const vd=await vr.json().catch(()=>null);
     if(vr.ok&&vd?.lines){const next:CartItem[]=[];let changed=false;
      vd.lines.forEach((l:any,idx:number)=>{if(!l.available){changed=true;return}
       if(l.price!==fresh[idx].price||l.quantity!==fresh[idx].quantity)changed=true;
-      next.push({productId:l.productId,variantId:l.variantId||undefined,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false})});
-     if(changed){setItems(next);setCart(slug,next);setAppliedDisc(null);setAppliedGift(null);setBusy(false);
+      next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false})});
+     if(changed){setItems(next);setCart(slug,next);setAppliedDisc(null);setAppliedGift(null);setAppliedLoyalty(null);setBusy(false);
       setErr(next.length?'Prices or stock changed — please review the updated total before placing your order.':'Some items are no longer available and were removed from your cart.');return}}
    }catch{/* offline: server checkout still recomputes and rejects stale lines */}
    // Idempotency key: stable across retries of this exact payload, fresh
    // when cart/email/payment/extras change so a new order is never swallowed.
-   const sig=JSON.stringify([items.map(i=>[i.productId,i.variantId||'',i.quantity,i.price]),form.email.toLowerCase(),pay,market?.country||'',exactTotal,tipPercent,tipCustomMinor,giftWrap,form.discountCode,form.giftCardCode]);
-   if(idemRef.current.sig!==sig)idemRef.current={key:(globalThis.crypto?.randomUUID?crypto.randomUUID():`ck-${Date.now()}-${Math.random().toString(36).slice(2,12)}`),sig};
-   try{const r=await fetch(`/api/s/${slug}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,cartNote:co.showCartNote?getCartNote(slug):'',idempotencyKey:idemRef.current.key,tipPercent:co.tipEnabled?tipPercent:0,tipCustomMinor:co.tipEnabled&&!tipPercent?tipCustomMinor:0,giftWrap:co.giftWrapEnabled&&giftWrap,giftMessage:co.giftMessageEnabled?giftMessage:'',discountCodes:form.discountCode.split(',').map((c:string)=>c.trim()).filter(Boolean),giftCardCodes:form.giftCardCode.split(',').map((c:string)=>c.trim()).filter(Boolean),shippingOptionId:shipOpt?.id||'',locale,termsAccepted:terms,marketingOptIn:mkt,paymentMethod:pay,marketCountry:market?.country||'',country:market?countryName(market.country):'',items:items.map(i=>({productId:i.productId,variantId:i.variantId,quantity:i.quantity}))})});
+   const sig=JSON.stringify([items.map(i=>[i.productId,i.variantId||'',i.quantity,i.price]),form.email.toLowerCase(),pay,market?.country||'',exactTotal,tipPercent,tipCustomMinor,giftWrap,form.discountCode,form.giftCardCode,appliedLoyalty?.points||0]);
+   if(idemRef.current.sig!==sig)idemRef.current={key:(typeof globalThis.crypto?.randomUUID==='function'?crypto.randomUUID():`ck-${Date.now()}-${Math.random().toString(36).slice(2,12)}`),sig};
+   try{const r=await fetch(`/api/s/${slug}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,cartNote:co.showCartNote?getCartNote(slug):'',idempotencyKey:idemRef.current.key,tipPercent:co.tipEnabled?tipPercent:0,tipCustomMinor:co.tipEnabled&&!tipPercent?tipCustomMinor:0,giftWrap:co.giftWrapEnabled&&giftWrap,giftMessage:co.giftMessageEnabled?giftMessage:'',discountCodes:form.discountCode.split(',').map((c:string)=>c.trim()).filter(Boolean),giftCardCodes:form.giftCardCode.split(',').map((c:string)=>c.trim()).filter(Boolean),loyaltyPoints:appliedLoyalty?.points||0,shippingOptionId:shipOpt?.id||'',locale,termsAccepted:terms,marketingOptIn:mkt,paymentMethod:pay,marketCountry:market?.country||'',country:market?countryName(market.country):'',items:items.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))})});
    const d=await r.json().catch(()=>({}));
    if(r.ok&&d.paymentForm){setCart(slug,[]);const f=document.createElement('form');f.method='POST';f.action=d.paymentForm.action;for(const [k,v] of Object.entries(d.paymentForm.fields||{})){const i=document.createElement('input');i.type='hidden';i.name=k;i.value=String(v);f.appendChild(i)}document.body.appendChild(f);f.submit();return}
    if(r.ok&&d.redirectUrl){setCart(slug,[]);window.location.href=d.redirectUrl;return} if(r.ok){setCart(slug,[]);setCartNote(slug,'');router.push(`/s/${slug}/confirmation?order=${d.number}&total=${d.total}&pay=${d.paymentMethod||pay}`)}else{setBusy(false);setErr(d.error||'Checkout failed')}}
@@ -302,6 +336,7 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
     {co.allowDiscountCodes&&<DiscountApply slug={slug} currency={currency} items={items.map(i=>({productId:i.productId,variantId:i.variantId,quantity:i.quantity}))} value={form.discountCode} email={form.email} shippingFee={shipOpt?.kind==='pickup'?0:(shipOpt?.fee||0)} onChange={v=>setForm(f=>({...f,discountCode:v}))} onApplied={setAppliedDisc}/>}
     {co.allowGiftCards&&<GiftCardApply slug={slug} currency={currency} totalDue={beforeGift} value={form.giftCardCode} onChange={v=>setForm(f=>({...f,giftCardCode:v}))} onApplied={setAppliedGift}/>}
    </div>
+   {loyaltyApp&&<LoyaltyApply slug={slug} currency={currency} email={form.email} subtotal={Math.max(0,baseTotal-(appliedDisc?.discount||0))} onApplied={setAppliedLoyalty}/>}
    {markets&&markets.markets.filter((m:any)=>m.active!==false).length>1&&<div style={{marginTop:18}}>
      <label htmlFor="co-country">{t('country')}</label>
      <CustomSelect id="co-country" className="input" value={marketCountry} aria-label={t('country')}
@@ -353,9 +388,10 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
   </form>
   <div className="card"><h3 style={{marginTop:0}}>{t('yourOrder')}</h3>
    {freeOver!==undefined&&barOver!==undefined&&<FreeShippingBar total={discounted} over={conv(barOver)} currency={displayCurrency} accent={accent}/>}
-   {items.map((i,idx)=><p key={idx} className="row between"><span>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity}</span><b>{money(conv(i.price)*i.quantity)}</b></p>)}
+   {items.map((i,idx)=><p key={idx} className="row between"><span>{i.title}{i.variant?` (${i.variant})`:''}{i.planLabel?` — ${i.planLabel}`:''} × {i.quantity}</span><b>{money(conv(i.price)*i.quantity)}</b></p>)}
    <hr style={{borderColor:'#f0eef7'}}/><p className="row between"><span>{t('subtotal')}</span><b><bdi>{money(total)}</bdi></b></p>
    {appliedDisc&&(appliedDisc.applied?.length?appliedDisc.applied.map((a,i)=><p key={i} className="row between" style={{color:'#65a30d'}}><span>{t('discount')} ({a.code||a.title})</span><b>− {money(conv(a.amount+a.shippingAmount))}</b></p>):<p className="row between" style={{color:'#65a30d'}}><span>{t('discount')} ({appliedDisc.code||appliedDisc.title||'automatic'})</span><b>− {money(conv(appliedDisc.discount+(appliedDisc.shippingDiscount||0)))}</b></p>)}
+   {appliedLoyalty&&<p className="row between" style={{color:'#65a30d'}}><span>Loyalty points ({appliedLoyalty.points})</span><b>− {money(loyaltyNow)}</b></p>}
    {appliedGift&&<p className="row between" style={{color:'#65a30d'}}><span>{t('giftCard')} (••{appliedGift.code.slice(-4)})</span><b>− {money(conv(appliedGift.applied))}</b></p>}
    {pay==='cod'&&codFee>0&&<p className="row between"><span>{t('codFee')}</span><b>{money(conv(codFee))}</b></p>}
    {tipNow>0&&<p className="row between"><span>{co.tipLabel||'Tip'}{tipPercent?` (${tipPercent}%)`:''}</span><b>{money(tipNow)}</b></p>}

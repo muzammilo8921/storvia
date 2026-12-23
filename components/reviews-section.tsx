@@ -2,32 +2,47 @@
 import CustomSelect from './custom-select';
 import {useCallback,useEffect,useState} from 'react';
 import {useRouter} from 'next/navigation';
-type Rev={id:string;authorName:string;rating:number;title:string;body:string;createdAt:string;verified?:boolean};
+type Rev={id:string;authorName:string;rating:number;title:string;body:string;createdAt:string;verified?:boolean;helpfulCount?:number;reply?:string;replyAt?:string|null};
 type Summary={count:number;average:number;recommendPercent:number;distribution:{stars:number;count:number;percent:number}[]};
 const stars=(n:number)=>'★'.repeat(Math.round(n))+'☆'.repeat(Math.max(0,5-Math.round(n)));
-export function ReviewsSection({slug,productId,initial,summary:initialSummary,accent}:
- {slug:string;productId:string;initial:Rev[];summary:Summary;accent?:string}){
+export function ReviewsSection({slug,productId,initial,summary:initialSummary,accent,reviewPoints=0}:
+ {slug:string;productId:string;initial:Rev[];summary:Summary;accent?:string;reviewPoints?:number}){
  const router=useRouter();
  const [reviews,setReviews]=useState<Rev[]>(initial);
  const [summary,setSummary]=useState<Summary>(initialSummary);
  const [sort,setSort]=useState('newest');const [filter,setFilter]=useState(0);
+ const [search,setSearch]=useState('');const [verifiedOnly,setVerifiedOnly]=useState(false);
+ const [voted,setVoted]=useState<Record<string,boolean>>(()=>{try{return JSON.parse(localStorage.getItem(`storvia-helpful-${slug}`)||'{}')}catch{return{}}});
  const [page,setPage]=useState(1);const [hasMore,setHasMore]=useState(initial.length>=10);
  const [loading,setLoading]=useState(false);
  const load=useCallback(async(nextPage:number,append:boolean,s=sort,f=filter)=>{
   setLoading(true);
-  try{const q=new URLSearchParams({productId,sort:s,page:String(nextPage),perPage:'10',...(f?{rating:String(f)}:{})});
+  try{const q=new URLSearchParams({productId,sort:s,page:String(nextPage),perPage:'10',...(f?{rating:String(f)}:{}),
+    ...(search.trim()?{q:search.trim()}:{}),...(verifiedOnly?{verified:'1'}:{})});
    const r=await fetch(`/api/s/${slug}/reviews?${q}`);const d=await r.json().catch(()=>({}));
    if(r.ok){setReviews(prev=>append?[...prev,...(d.reviews||[])]:d.reviews||[]);
     if(d.summary)setSummary(d.summary);setHasMore(!!d.hasMore);setPage(nextPage);}
-  }finally{setLoading(false)}},[slug,productId,sort,filter]);
- useEffect(()=>{if(sort!=='newest'||filter)load(1,false)},[sort,filter]); // eslint-disable-line
+  }finally{setLoading(false)}},[slug,productId,sort,filter,search,verifiedOnly]);
+ useEffect(()=>{if(sort!=='newest'||filter||verifiedOnly)load(1,false)},[sort,filter,verifiedOnly]); // eslint-disable-line
+ useEffect(()=>{if(!search.trim())return;const t=setTimeout(()=>load(1,false),400);return()=>clearTimeout(t)},[search]); // eslint-disable-line
+ async function helpful(r:Rev){if(voted[r.id])return;
+  const next={...voted,[r.id]:true};setVoted(next);
+  try{localStorage.setItem(`storvia-helpful-${slug}`,JSON.stringify(next))}catch{}
+  setReviews(prev=>prev.map(x=>x.id===r.id?{...x,helpfulCount:(x.helpfulCount||0)+1}:x));
+  try{const res=await fetch(`/api/s/${slug}/reviews`,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'helpful',reviewId:r.id})});
+   const d=await res.json().catch(()=>({}));
+   if(res.ok&&typeof d.helpfulCount==='number')
+    setReviews(prev=>prev.map(x=>x.id===r.id?{...x,helpfulCount:d.helpfulCount}:x));
+  }catch{}}
  const [form,setForm]=useState({authorName:'',authorEmail:'',rating:5,title:'',body:''});
  const [hover,setHover]=useState(0);const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
  async function submit(e:React.FormEvent){e.preventDefault();if(busy)return;setBusy(true);setErr('');setMsg('');
   try{const r=await fetch(`/api/s/${slug}/reviews`,{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({productId,...form})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setMsg(d.verified?'Thanks! Your review is live with a Verified buyer badge.':'Thanks for your review!');
+   if(r.ok){setMsg(d.status==='pending'?'Thanks! Your review is awaiting moderation and will appear once approved.'
+     :d.verified?`Thanks! Your review is live with a Verified buyer badge.${d.pointsAwarded?` You earned ${d.pointsAwarded} loyalty points.`:''}`:'Thanks for your review!');
     setForm({authorName:'',authorEmail:'',rating:5,title:'',body:''});
     setSort('newest');setFilter(0);await load(1,false,'newest',0);router.refresh();}
    else setErr(d.error||'Could not submit your review.');}
@@ -62,20 +77,35 @@ export function ReviewsSection({slug,productId,initial,summary:initialSummary,ac
      <label className="muted">Sort</label>
      <CustomSelect className="input" style={{width:'auto'}} value={sort} onChange={e=>setSort(e.target.value)}>
       <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
-      <option value="highest">Highest rated</option><option value="lowest">Lowest rated</option></CustomSelect>
+      <option value="highest">Highest rated</option><option value="lowest">Lowest rated</option>
+      <option value="helpful">Most helpful</option></CustomSelect>
+     <input className="input" style={{width:'auto',flex:1,minWidth:140}} type="search"
+      placeholder="Search reviews…" aria-label="Search reviews" value={search}
+      onChange={e=>setSearch(e.target.value)}/>
+     <label className="row" style={{gap:6,cursor:'pointer'}}>
+      <input type="checkbox" checked={verifiedOnly} onChange={e=>setVerifiedOnly(e.target.checked)}/>
+      Verified only</label>
     </div>
-    {reviews.length===0?<p className="muted">{filter?`No ${filter}-star reviews yet.`:'No reviews yet. Be the first.'}</p>:
+    {reviews.length===0?<p className="muted">{search.trim()?`No reviews match “${search.trim()}”.`:filter?`No ${filter}-star reviews yet.`:'No reviews yet. Be the first.'}</p>:
      reviews.map(r=><div className="card" key={r.id} style={{marginBottom:14}}>
       <span className="stars" aria-label={`${r.rating} out of 5 stars`}>{stars(r.rating)}</span>
       {r.title&&<b> {r.title}</b>}
       {r.verified&&<span className="pill" style={{marginLeft:8}}>✓ Verified buyer</span>}
       <p>{r.body}</p>
-      <p className="muted">— {r.authorName}, {new Date(r.createdAt).toLocaleDateString()}</p></div>)}
+      <p className="muted">— {r.authorName}, {new Date(r.createdAt).toLocaleDateString()}</p>
+      {r.reply&&<div style={{borderLeft:'3px solid #84cc16',paddingLeft:12,margin:'10px 0'}}>
+       <b>Store reply</b>{r.replyAt&&<span className="muted"> · {new Date(r.replyAt).toLocaleDateString()}</span>}
+       <p style={{margin:'4px 0'}}>{r.reply}</p></div>}
+      <button type="button" className="btn secondary small" disabled={!!voted[r.id]}
+       aria-pressed={!!voted[r.id]} onClick={()=>helpful(r)}>
+       {voted[r.id]?'✓ Helpful':'Helpful'}{(r.helpfulCount||0)>0?` (${r.helpfulCount})`:''}</button>
+      </div>)}
     {hasMore&&<button className="btn secondary" disabled={loading} onClick={()=>load(page+1,true)}>
      {loading?'Loading…':'Load more reviews'}</button>}
    </div>
    <form className="card" onSubmit={submit}>
     <h3 style={{marginTop:0}}>Write a review</h3>
+    {reviewPoints>0&&<p className="muted">Verified buyers earn {reviewPoints} loyalty points for an approved review.</p>}
     {msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}
     <label>Your rating</label>
     <div className="row" role="radiogroup" aria-label="Rating" style={{gap:2,marginBottom:8}}>

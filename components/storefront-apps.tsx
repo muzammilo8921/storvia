@@ -1,17 +1,20 @@
 'use client';
 import {useEffect,useState} from 'react';
 import Link from 'next/link';
+import {toggleWishItem,parseWishlist} from '@/lib/wishlist';
+import CustomSelect from './custom-select';
 export type WishItem={id:string;title:string;price:number;image:string};
 const wishKey=(slug:string)=>`storvia-wishlist-${slug}`;
-export function getWishlist(slug:string):WishItem[]{try{const a=JSON.parse(localStorage.getItem(wishKey(slug))||'[]');return Array.isArray(a)?a:[]}catch{return[]}}
+export function getWishlist(slug:string):WishItem[]{try{return parseWishlist(localStorage.getItem(wishKey(slug)))}catch{return[]}}
 export function WishlistButton({slug,product}:{slug:string;product:any}){
  const [on,setOn]=useState(false);
- useEffect(()=>{setOn(getWishlist(slug).some(i=>i.id===product.id))},[slug,product.id]);
- return <button type="button" className="btn secondary" onClick={()=>{
-  let list=getWishlist(slug);
-  if(list.some(i=>i.id===product.id)){list=list.filter(i=>i.id!==product.id);setOn(false)}
-  else{list.push({id:product.id,title:product.title,price:product.price,image:product.image||''});setOn(true)}
-  localStorage.setItem(wishKey(slug),JSON.stringify(list));window.dispatchEvent(new Event('storvia-wishlist'));
+ useEffect(()=>{const f=()=>setOn(getWishlist(slug).some(i=>i.id===product.id));
+  f();window.addEventListener('storvia-wishlist',f);
+  return()=>window.removeEventListener('storvia-wishlist',f)},[slug,product.id]);
+ return <button type="button" className="btn secondary" aria-pressed={on} onClick={()=>{
+  const r=toggleWishItem(getWishlist(slug) as any,product);
+  localStorage.setItem(wishKey(slug),JSON.stringify(r.list));
+  window.dispatchEvent(new Event('storvia-wishlist'));setOn(r.on);
  }}>{on?'♥ Saved to wishlist':'♡ Add to wishlist'}</button>
 }
 export function WishlistView({slug,currency}:{slug:string;currency:string}){
@@ -48,16 +51,32 @@ export function TrackRecent({slug,product}:{slug:string;product:any}){
  },[slug,product.id]);
  return null;
 }
-export function BackInStockForm({slug,productId}:{slug:string;productId:string}){
+export function BackInStockForm({slug,productId,variants}:{slug:string;productId:string;variants?:any[]}){
+ const soldOut=(variants||[]).filter((v:any)=>v&&v.active!==false&&v.trackStock!==false&&v.stock<=0&&!String(v.backorder||'').startsWith('allow'));
  const [email,setEmail]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);const [done,setDone]=useState(false);
- return <form className="card" style={{marginTop:18}} onSubmit={async e=>{e.preventDefault();if(busy||done)return;setBusy(true);
-  try{const r=await fetch(`/api/s/${slug}/back-in-stock`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,productId})});
+ const [variantId,setVariantId]=useState(soldOut.length===1?soldOut[0].id:'');
+ const submit=async(action:'subscribe'|'unsubscribe')=>{
+  if(busy)return;setBusy(true);
+  try{const r=await fetch(`/api/s/${slug}/back-in-stock`,{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({email,productId,variantId:variantId||undefined,action})});
   const d=await r.json().catch(()=>({}));
-  if(r.ok){setDone(true);setMsg(d.already?'You are already on the list — we will email you when it is back.':'We will email you when it is back in stock.')}
-  else setMsg(d.error||'Please enter a valid email.')}catch{setMsg('Something went wrong, please try again.')}finally{setBusy(false)}}}>
-  <b>Sold out — notify me</b>{msg&&<div className="success">{msg}</div>}
-  {!done&&<div className="row" style={{marginTop:10}}><input className="input" type="email" required placeholder="Your email" value={email} onChange={e=>setEmail(e.target.value)} style={{flex:1}}/>
-  <button className="btn" disabled={busy}>{busy?'Saving…':'Notify me'}</button></div>}
+  if(r.ok){if(action==='unsubscribe'){setDone(false);setMsg('Removed — we will not email you about this.')}
+   else{setDone(true);setMsg(d.already?'You are already on the list — we will email you when it is back.':'We will email you when it is back in stock.')}}
+  else setMsg(d.error||'Please enter a valid email.')}catch{setMsg('Something went wrong, please try again.')}finally{setBusy(false)}};
+ return <form className="card" style={{marginTop:18}} onSubmit={e=>{e.preventDefault();if(!done)submit('subscribe')}}>
+  <b>{soldOut.length&&soldOut.length<(variants||[]).length?'A variant is sold out — notify me':'Sold out — notify me'}</b>
+  {msg&&<div className="success" role="status">{msg}</div>}
+  {!done&&<>
+   {soldOut.length>1&&<div style={{marginTop:10}}><label htmlFor="bis-variant">Variant</label>
+    <CustomSelect id="bis-variant" className="input" value={variantId}
+     onChange={(e:any)=>setVariantId(e.target.value)}>
+     <option value="">Any variant</option>
+     {soldOut.map((v:any)=><option key={v.id} value={v.id}>{v.title}</option>)}
+    </CustomSelect></div>}
+   <div className="row" style={{marginTop:10}}><input className="input" type="email" required placeholder="Your email" aria-label="Your email" value={email} onChange={e=>setEmail(e.target.value)} style={{flex:1}}/>
+   <button className="btn" disabled={busy}>{busy?'Saving…':'Notify me'}</button></div></>}
+  {done&&<button type="button" className="btn secondary small" style={{marginTop:10}} disabled={busy}
+   onClick={()=>submit('unsubscribe')}>No longer interested</button>}
  </form>
 }
 export {FreeShippingBar} from './free-shipping-bar';
