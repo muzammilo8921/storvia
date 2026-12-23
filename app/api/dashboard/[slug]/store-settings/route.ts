@@ -1,3 +1,4 @@
+import {assertStoreWritable} from '@/lib/tenant';
 // Agent 27 — Store settings API (dedicated route; does not touch the shared
 // [resource] route). Owner/admin only. Merges into Store.settings JSON so keys
 // owned by other features survive, syncs currency into theme JSON (the
@@ -29,7 +30,7 @@ export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>})
   status:(c!.store as any).status,settings:parseStoreSettings(c!.store.settings)});
 }
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
- const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;
+ const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  const p=Body.safeParse(await req.json().catch(()=>null));
  if(!p.success)return NextResponse.json({error:p.error.issues[0]?.message||'Invalid input'},{status:400});
  // Merge over stored blob first (preserves other features' keys), then normalize.
@@ -45,7 +46,7 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   settings:JSON.stringify(settings),
   theme:JSON.stringify({...themeObj,currency:settings.currency}),
  }});
- await logActivity(c!.user.email,'store.settings',`${slug} open=${settings.storeOpen} currency=${settings.currency}`);
+ await logActivity(c!.user.email,'store.settings',`${slug} open=${settings.storeOpen} currency=${settings.currency}`,c!.store.id);
  return NextResponse.json({ok:true,settings});
 }
 // Danger zone: only the store owner (not admin/staff, not platform owner via

@@ -16,18 +16,23 @@ export default async function Page({params,searchParams}:
  const rec=planRecordFromStore(ctx.store as any);
  const access=getPlanAccess(rec);
  const deletion=dataDeletionDate(rec);
- const [safepay,payfast,stripe,bank,invoices]=await Promise.all([
+ const [safepay,payfast,stripe,bank,invoices,pending]=await Promise.all([
   ownerProviderCredentials('safepay').catch(()=>null),
   ownerProviderCredentials('payfast').catch(()=>null),
   ownerProviderCredentials('stripe').catch(()=>null),
   ownerProviderCredentials('bank_transfer').catch(()=>null),
   (prisma as any).invoice.findMany({where:{storeId:ctx.store.id},orderBy:{issuedAt:'desc'},take:24}).catch(()=>[]),
+  (prisma as any).payment.findFirst({where:{storeId:ctx.store.id,status:'pending'},
+   orderBy:{createdAt:'asc'}}).catch(()=>null),
  ]);
  return <div>
   <h1>Billing</h1><SettingsNav slug={storeSlug}/>
   <p className="muted">Everything included. Free for 1 month, then paid.</p>
   {access.banner&&<p className="card" role="status">{access.banner}
    {access.level==='paused'&&deletion?` Data kept until ${day(deletion)}.`:' Data kept 90 days after pause.'}</p>}
+  {pending&&<p className="card" role="status">Payment confirming: {pending.planId} plan
+   {pending.manualReference?` · Ref ${pending.manualReference}`:''} · sent {day(new Date(pending.createdAt))}.
+   Your store stays live while we verify.</p>}
   {paid==='confirming'&&<p className="card" role="status">Payment received. Confirming… your store stays live.</p>}
   {paid==='cancelled'&&<p className="card" role="status">Payment cancelled. Your store is unchanged.</p>}
   <div className="grid grid3" style={{marginTop:18}}>
@@ -53,7 +58,7 @@ export default async function Page({params,searchParams}:
   {invoices.length===0?<p className="muted">None yet.</p>:
    <div className="card" style={{overflowX:'auto'}}><table className="table">
     <thead><tr><th>Number</th><th>Plan</th><th>Amount</th><th>Period</th></tr></thead>
-    <tbody>{invoices.map((i:any)=><tr key={i.id}><td>{i.number}</td>
+    <tbody>{invoices.map((i:any)=><tr key={i.id}><td><a href={`/dashboard/${storeSlug}/settings/billing/invoice/${i.id}`}>{i.number}</a></td>
      <td style={{textTransform:'capitalize'}}>{i.planId}</td><td>{fmt(i.amountMinor)}</td>
      <td>{day(new Date(i.periodStartsAt))} – {day(new Date(i.periodEndsAt))}</td></tr>)}</tbody>
    </table></div>}

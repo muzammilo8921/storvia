@@ -27,8 +27,15 @@ export default function Page(){
   "heroImage": "https://…",
   "currency": "Rs"
 }`}</pre>
-  <p style={{lineHeight:1.7}}>Save a theme with <code>POST /api/dashboard/:slug/theme</code> (owner/admin session required),
-  body <code>{`{ theme, sections }`}</code>. The storefront applies it on the next page load — no build step.</p>
+  <p style={{lineHeight:1.7}}>Themes are <b>server drafts</b>: edits autosave to a draft
+  (<code>GET/POST /api/dashboard/:slug/themes</code>, <code>PATCH /themes/:id</code> with
+  <code> baseVersion</code> for conflict protection) and the live store is untouched until
+  <code> POST /themes/:id/publish</code> applies theme + sections + header/footer atomically,
+  backing up the previous live theme (restore from Themes → Backups). The legacy
+  <code> POST /api/dashboard/:slug/theme</code> now also saves a draft and returns its id.
+  Drafts can be shared with a 7-day preview link (<code>POST /themes/:id/preview-link</code>);
+  saving the draft again revokes it. Caps: 20 drafts, 40 sections, 50 blocks per section,
+  512 KB per theme document — same on every plan.</p>
 
 
   <h2>Theme library, drafts &amp; theme JSON</h2>
@@ -37,8 +44,8 @@ export default function Page(){
   Export each one. Anyone can add a theme there: upload a <b>.zip</b>, upload/paste <b>theme JSON</b>,
   create a blank theme, or copy the built-in <b>AI prompt</b> and let any AI (ChatGPT, Claude…)
   generate the JSON. Imported JSON is validated, saved as a draft and loaded into the editor for
-  preview — nothing goes live until Publish. Drafts and the saved-custom-sections library are kept
-  in the seller&apos;s browser (localStorage, per store); the published theme lives in the store database.</p>
+  preview — nothing goes live until Publish. Drafts and the saved-custom-sections library live
+  in the store database, so they work on any device.</p>
   <p style={{lineHeight:1.7}}>A Storvia theme file is one JSON object — this is also the
   <code> theme.json</code> expected inside a Storvia theme <b>.zip</b> (a Shopify theme zip is
   converted instead, see below):</p>

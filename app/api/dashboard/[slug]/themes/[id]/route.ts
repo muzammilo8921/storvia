@@ -1,0 +1,69 @@
+import {NextResponse} from 'next/server';
+import {prisma} from '@/lib/prisma';
+import {logActivity,rateLimit} from '@/lib/auth';
+import {themeCtx,themeError} from '@/lib/theme-drafts-http';
+import {normalizeThemePayload,serializeTheme,ThemeDraftError} from '@/lib/theme-drafts';
+import {defaultTheme} from '@/lib/utils';
+
+const db=()=>(prisma as any);
+async function find(ctx:any,id:string){
+ const row=await db().storeTheme.findFirst({where:{id,storeId:ctx.store.id}});
+ if(!row)throw new ThemeDraftError('Theme not found.',404);
+ return row;
+}
+export async function GET(_req:Request,
+ {params}:{params:Promise<{slug:string;id:string}>}){
+ const {slug,id}=await params;
+ const {ctx,error}=await themeCtx(slug,false);
+ if(error)return error;
+ try{return NextResponse.json({ok:true,theme:serializeTheme(await find(ctx,id),true)});}
+ catch(e){return themeError(e);}
+}
+/** Autosave a draft (or rename). baseVersion required for payload saves:
+ *  a stale editor gets 409 instead of silently overwriting another admin. */
+export async function PATCH(req:Request,
+ {params}:{params:Promise<{slug:string;id:string}>}){
+ const {slug,id}=await params;
+ const {ctx,error}=await themeCtx(slug,true);
+ if(error)return error;
+ if(!rateLimit('theme-autosave:'+ctx!.store.id,600,3600_000))
+  return NextResponse.json({error:'Saving too often. Wait a moment.'},{status:429});
+ try{
+  const body=await req.json().catch(()=>null);
+  if(!body||typeof body!=='object')throw new ThemeDraftError('Invalid request.');
+  const row=await find(ctx,id);
+  if(row.status==='live'&&body.payload)
+   throw new ThemeDraftError(
+    'The live theme cannot be edited directly — save a draft, then Publish.',409);
+  const data:any={updatedBy:ctx!.user.email,version:{increment:1}};
+  if(typeof body.name==='string'&&body.name.trim())data.name=body.name.trim().slice(0,80);
+  if(body.payload){
+   if(body.baseVersion!==row.version)
+    throw new ThemeDraftError(
+     'This draft changed elsewhere (another tab or admin). Reload the editor to see the newest version.',409);
+   data.payload=JSON.stringify(normalizeThemePayload(body.payload,defaultTheme));
+  }
+  // Atomic version check: only update if version is still what we read.
+  const res=await db().storeTheme.updateMany(
+   {where:{id:row.id,storeId:ctx!.store.id,version:row.version},data});
+  if(res.count!==1)
+   throw new ThemeDraftError(
+    'This draft changed elsewhere (another tab or admin). Reload the editor.',409);
+  const updated=await find(ctx,id);
+  return NextResponse.json({ok:true,theme:serializeTheme(updated,true)});
+ }catch(e){return themeError(e);}
+}
+export async function DELETE(_req:Request,
+ {params}:{params:Promise<{slug:string;id:string}>}){
+ const {slug,id}=await params;
+ const {ctx,error}=await themeCtx(slug,true);
+ if(error)return error;
+ try{
+  const row=await find(ctx,id);
+  if(row.status==='live')
+   throw new ThemeDraftError('The live theme cannot be deleted. Publish another draft first.',409);
+  await db().storeTheme.delete({where:{id:row.id}});
+  await logActivity(ctx!.user.email,'theme.draft.delete',`${slug}: ${row.name}`);
+  return NextResponse.json({ok:true});
+ }catch(e){return themeError(e);}
+}

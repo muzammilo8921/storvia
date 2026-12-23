@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import {assertStoreWritable} from '@/lib/tenant';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireStore, logActivity } from '@/lib/auth';
@@ -18,17 +19,27 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
     prisma.customer.count({ where: { storeId: ctx.store.id, points: { gt: 0 } } }),
   ]);
   const outstanding = agg._sum.points ?? 0;
+  const [ledger, tierRows] = await Promise.all([
+    (prisma as any).loyaltyLedger.findMany({ where: { storeId: ctx.store.id },
+      orderBy: { createdAt: 'desc' }, take: 50,
+      include: { customer: { select: { name: true, email: true } } } }).catch(() => []),
+    prisma.customer.findMany({ where: { storeId: ctx.store.id, points: { gt: 0 } },
+      select: { points: true }, take: 5000 }),
+  ]);
+  const tiers: Record<string, number> = {};
+  for (const c of tierRows) tiers[tierFor(c.points)] = (tiers[tierFor(c.points)] || 0) + 1;
   return NextResponse.json({ ok: true, enabled: loyaltyEnabled(ctx.store as any), config: cfg,
-    outstandingPoints: outstanding, liability: outstanding * cfg.pointValue, holders,
+    outstandingPoints: outstanding, liability: outstanding * cfg.pointValue, holders, tiers, ledger,
     top: top.map(c => ({ ...c, tier: tierFor(c.points) })) });
 }
 const Adjust = z.object({ customerId: z.string().min(1), delta: z.number().int().refine(n => n !== 0 && Math.abs(n) <= 1_000_000),
   reason: z.string().max(200).optional().default('') });
 const Config = z.object({ earnPer: z.number().min(1).max(1_000_000), pointValue: z.number().min(0.01).max(10_000),
-  minRedeem: z.number().int().min(1).max(1_000_000), maxRedeemPercent: z.number().min(1).max(100) });
+  minRedeem: z.number().int().min(1).max(1_000_000), maxRedeemPercent: z.number().min(1).max(100),
+  reviewPoints: z.number().int().min(0).max(10_000).optional().default(0) });
 export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const ctx = await requireStore(slug);
+  const ctx = await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   if (!ctx || !['owner', 'admin'].includes(ctx.role))
     return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
   const body = await req.json().catch(() => null);

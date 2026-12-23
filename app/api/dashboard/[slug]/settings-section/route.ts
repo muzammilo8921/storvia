@@ -1,3 +1,4 @@
+import {assertStoreWritable} from '@/lib/tenant';
 // Taxes + Notifications settings sections. Owner/admin only, allowlisted
 // merge into Store.settings (other screens' keys survive).
 import {NextResponse} from 'next/server';
@@ -23,7 +24,7 @@ export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>})
     ...storeLanguageSettings(settings)});
 }
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
-  const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;
+  const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   const body:any=await req.json().catch(()=>null);
   const stored=parseJSON<any>(c!.store.settings,{});
   const settings={...(stored&&typeof stored==='object'&&!Array.isArray(stored)?stored:{})};
@@ -50,7 +51,7 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
     settings.defaultLanguage=langs.defaultLanguage;
   }else return NextResponse.json({error:'Unknown section.'},{status:400});
   await prisma.store.update({where:{id:c!.store.id},data:{settings:JSON.stringify(settings)}});
-  await logActivity(c!.user.email,'store.settings-section',`${slug} ${body.section}`);
+  await logActivity(c!.user.email,'store.settings-section',`${slug} ${body.section}`,c!.store.id);
   return NextResponse.json({ok:true,taxes:normalizeTaxSettings(settings),
     notifications:notificationsFromSettings(settings),
     ...storeLanguageSettings(settings)});

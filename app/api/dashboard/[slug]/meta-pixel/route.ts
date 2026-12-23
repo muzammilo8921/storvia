@@ -1,3 +1,4 @@
+import {assertStoreWritable} from '@/lib/tenant';
 // Agent 67 — Meta Pixel connect API (owner/admin of the store only).
 // GET    -> connection status (token masked, never returned raw)
 // POST   -> {pixelId, capiToken?, testEventCode?} connect (verifies with Meta
@@ -25,7 +26,7 @@ export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>})
  return NextResponse.json({ok:true,...metaStatus(settings)});
 }
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
- const{slug}=await params;const{error,c,settings}=await ctx(slug);if(error)return error;
+ const{slug}=await params;const{error,c,settings}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  const body=await req.json().catch(()=>({}));
  if(body?.action==='test'){
   const st=metaStatus(settings);
@@ -62,7 +63,7 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   message:capiToken?'Meta Pixel connected and verified with Meta.':'Meta Pixel connected. Events now fire on your storefront.'});
 }
 export async function DELETE(_req:Request,{params}:{params:Promise<{slug:string}>}){
- const{slug}=await params;const{error,c,settings}=await ctx(slug);if(error)return error;
+ const{slug}=await params;const{error,c,settings}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  const next={...settings,metaPixelId:'',metaCapiToken:'',metaTestEventCode:'',metaPixelName:'',metaConnectedAt:''};
  await save(c!.store.id,next);
  await logActivity(c!.user.email,'store.meta_pixel.disconnect',slug);

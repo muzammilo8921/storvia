@@ -1,0 +1,22 @@
+import {NextResponse} from 'next/server';
+import {prisma} from '@/lib/prisma';
+import {logActivity} from '@/lib/auth';
+import {themeCtx,themeError} from '@/lib/theme-drafts-http';
+import {createDraft,parsePayload,serializeTheme,ThemeDraftError} from '@/lib/theme-drafts';
+
+/** Restore a backup snapshot into a NEW draft (never straight to live). */
+export async function POST(_req:Request,
+ {params}:{params:Promise<{slug:string;id:string}>}){
+ const {slug,id}=await params;
+ const {ctx,error}=await themeCtx(slug,true);
+ if(error)return error;
+ try{
+  const snap=await (prisma as any).themeSnapshot.findFirst(
+   {where:{id,storeId:ctx!.store.id}});
+  if(!snap)throw new ThemeDraftError('Backup not found.',404);
+  const row=await createDraft(ctx!.store,ctx!.user.email,
+   `Restored · ${snap.name||'backup'}`,parsePayload(snap.payload));
+  await logActivity(ctx!.user.email,'theme.snapshot.restore',`${slug}: ${snap.name}`);
+  return NextResponse.json({ok:true,theme:serializeTheme(row,true)});
+ }catch(e){return themeError(e);}
+}

@@ -2,14 +2,14 @@ import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {parseBulkItems,normalizeReason} from '@/lib/inventory';
 import {adjustStock,reconcileVariant,InvError} from '@/lib/inventory-service';
-import {notifyBackInStockSafe} from '@/lib/back-in-stock';import {isOwnerAdmin} from '@/lib/tenant';
+import {notifyBackInStockSafe} from '@/lib/back-in-stock';import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 export const dynamic='force-dynamic';
 const db=prisma as any;
 // POST {items:[{productId,variantId?,locationId?,setTo,expectedStock,lowStockThreshold?}],reason?,note?}
 // All-or-nothing. 409 {conflicts:[{productId,variantId,expectedStock,currentStock}]}
 // when any row changed since editing started — never silently overwrite sales.
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
- const {slug}=await params;const ctx=await requireStore(slug);
+ const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const raw=await req.json().catch(()=>null);

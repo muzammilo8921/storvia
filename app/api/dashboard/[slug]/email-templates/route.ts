@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import {assertStoreWritable} from '@/lib/tenant';
 import { z } from 'zod';
 import { requireStore, rateLimit, logActivity } from '@/lib/auth';
 import { smtpConfigured } from '@/lib/mailer';
@@ -30,7 +31,7 @@ const Put = z.object({
 
 export async function PUT(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const ctx = await requireStore(slug);
+  const ctx = await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
   if (!['owner', 'admin'].includes(ctx.role))
     return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
@@ -54,7 +55,7 @@ const Post = z.object({
 
 export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const ctx = await requireStore(slug);
+  const ctx = await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
   const p = Post.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: 'Invalid input' }, { status: 400 });

@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { rateLimit } from '@/lib/auth';
-import { loyaltyEnabled, loyaltyConfig, loyaltyBalance, quoteRedemption, pointsForAmount } from '@/lib/loyalty';
+import { loyaltyEnabled, loyaltyConfig, loyaltyBalance, quoteRedemption, pointsForAmount, loyaltyHistory } from '@/lib/loyalty';
+import { getCustomerSession } from '@/lib/customer-account';
 
 /** Storefront loyalty: balance lookup + redemption quote (no deduction here;
  *  points are spent atomically inside checkout — see complete100/059.md). */
@@ -21,7 +22,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
     return NextResponse.json({ error: 'Too many lookups. Try later.' }, { status: 429 });
   const cfg = loyaltyConfig(store as any);
   const bal = await loyaltyBalance(store.id, email);
+  // Ledger history only for the signed-in owner of that email — a bare
+  // email lookup must never expose someone else's points activity.
+  const session = await getCustomerSession(store.id).catch(() => null);
+  const history = session && bal && session.email.toLowerCase() === email
+    ? await loyaltyHistory(store.id, bal.customerId) : undefined;
   return NextResponse.json({ ok: true, config: cfg, points: bal?.points ?? 0, tier: bal?.tier ?? 'Member',
+    progress: bal?.progress ?? null, history,
     value: (bal?.points ?? 0) * cfg.pointValue });
 }
 const S = z.object({ email: z.string().email(), points: z.number().int().min(1).max(1_000_000),

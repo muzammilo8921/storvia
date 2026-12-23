@@ -1,6 +1,10 @@
 import {NextResponse} from 'next/server';
+import {assertStoreWritable} from '@/lib/tenant';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
-import {parseJSON} from '@/lib/utils';import {getOwnerThemeByKey} from '@/lib/owner-themes';
+import {parseJSON,defaultTheme,defaultSections} from '@/lib/utils';import {getOwnerThemeByKey} from '@/lib/owner-themes';
+import {createDraft,normalizeThemePayload} from '@/lib/theme-drafts';
+import {normalizeHeaderFooter} from '@/lib/header-footer';
+import {logActivity} from '@/lib/auth';
 export const dynamic='force-dynamic';
 // Theme versioning: owner edits DEFAULT theme (new version). Store keeps its
 // snapshot until the seller themselves clicks Update here. Content, products
@@ -21,7 +25,7 @@ export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>})
 }
 export async function POST(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const s=await status(slug);
- if(!s)return NextResponse.json({error:'Store not found.'},{status:404});
+ if(!s)return NextResponse.json({error:'Store not found.'},{status:404});const __pw=assertStoreWritable((s.ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!['owner','admin'].includes(s.ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  if(!s.def||!s.def.enabled)return NextResponse.json({error:'Theme not available.'},{status:400});
  if(!s.updateAvailable)return NextResponse.json({ok:true,message:'Already up to date.',version:s.storeVersion});
@@ -34,6 +38,19 @@ export async function POST(_req:Request,{params}:{params:Promise<{slug:string}>}
   announcement:s.theme.announcement,announcementOn:s.theme.announcementOn,
   currency:s.theme.currency,header:s.theme.header,footer:s.theme.footer,
   themeName:s.theme.themeName,published:s.theme.published,publishedAt:s.theme.publishedAt};
- await prisma.store.update({where:{id:s.ctx.store.id},data:{theme:JSON.stringify(merged)}});
- return NextResponse.json({ok:true,message:`Theme updated to v${s.defaultVersion}.`,version:s.defaultVersion});
+ // Review-first (parity #3): the update lands as a DRAFT merged over the
+ // seller's content; live colours/fonts are never reset silently.
+ const {header,footer}=normalizeHeaderFooter(s.theme);
+ const sections=parseJSON<any>(s.ctx.store.sections,defaultSections);
+ try{
+  const draft=await createDraft(s.ctx.store,s.ctx.user.email,
+   `${s.theme.themeName||s.preset} update v${s.defaultVersion}`,
+   normalizeThemePayload({theme:merged,
+    sections:Array.isArray(sections)?sections:defaultSections,header,footer},
+    defaultTheme));
+  await logActivity(s.ctx.user.email,'theme.update.draft',`${slug}: v${s.defaultVersion}`);
+  return NextResponse.json({ok:true,draftId:draft.id,
+   message:`Update v${s.defaultVersion} saved as a draft — open Themes in the editor to review and Publish. Your live theme is unchanged.`,
+   version:s.defaultVersion});
+ }catch(e:any){return NextResponse.json({error:e?.message||'Update failed.'},{status:e?.status||400});}
 }

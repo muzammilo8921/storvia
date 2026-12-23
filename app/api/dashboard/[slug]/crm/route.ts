@@ -249,13 +249,32 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
         await syncDefaultAddress(customer.id);
         return NextResponse.json({ ok: true, addresses: await listAddresses(customer) });
       }
+      case 'import-preview': {
+        const parsed = parseCustomerCsv(String(d.csv || ''));
+        if (!parsed.ok) return err(parsed.error);
+        const existing = await prisma.customer.findMany({
+          where: { storeId: sid, email: { in: parsed.rows.map((r) => r.email) } },
+          select: { email: true },
+        });
+        const have = new Set(existing.map((c) => c.email));
+        const skip = d.duplicatePolicy === 'skip';
+        return NextResponse.json({ ok: true, preview: true, source: parsed.source,
+          totalRows: parsed.totalRows, customers: parsed.rows.length,
+          wouldCreate: parsed.rows.filter((r) => !have.has(r.email)).length,
+          wouldUpdate: skip ? 0 : parsed.rows.filter((r) => have.has(r.email)).length,
+          wouldSkip: skip ? parsed.rows.filter((r) => have.has(r.email)).length : 0,
+          duplicates: parsed.duplicates,
+          sample: parsed.rows.slice(0, 5).map((r) => ({ name: r.name, email: r.email, exists: have.has(r.email) })),
+          errors: parsed.errors.slice(0, 50), warnings: parsed.warnings });
+      }
       case 'import': {
         const parsed = parseCustomerCsv(String(d.csv || ''));
         if (!parsed.ok) return err(parsed.error);
-        let created = 0, updated = 0;
+        let created = 0, updated = 0, skipped = 0;
         for (const row of parsed.rows) {
           const existing = await prisma.customer.findUnique({
             where: { storeId_email: { storeId: sid, email: row.email } } });
+          if (existing && d.duplicatePolicy === 'skip') { skipped++; continue; }
           // Import never blanks existing data with empty cells, and tags merge.
           const data: any = {
             name: row.name,
@@ -273,7 +292,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
           await logCustomerEvent(sid, saved.id, 'import', existing ? 'Updated by CSV import' : 'Created by CSV import', actor);
         }
         await logActivity(actor, 'customers.import', `${slug} created=${created} updated=${updated} errors=${parsed.errors.length}`);
-        return NextResponse.json({ ok: true, created, updated, duplicates: parsed.duplicates, errors: parsed.errors.slice(0, 50) });
+        return NextResponse.json({ ok: true, source: parsed.source, created, updated, skipped, duplicates: parsed.duplicates, errors: parsed.errors.slice(0, 50), warnings: parsed.warnings });
       }
       default:
         return err('Unknown action.', 404);

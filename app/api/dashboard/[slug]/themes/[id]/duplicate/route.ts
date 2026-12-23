@@ -1,0 +1,21 @@
+import {NextResponse} from 'next/server';
+import {prisma} from '@/lib/prisma';
+import {logActivity} from '@/lib/auth';
+import {themeCtx,themeError} from '@/lib/theme-drafts-http';
+import {createDraft,parsePayload,serializeTheme,ThemeDraftError} from '@/lib/theme-drafts';
+
+export async function POST(_req:Request,
+ {params}:{params:Promise<{slug:string;id:string}>}){
+ const {slug,id}=await params;
+ const {ctx,error}=await themeCtx(slug,true);
+ if(error)return error;
+ try{
+  const src=await (prisma as any).storeTheme.findFirst(
+   {where:{id,storeId:ctx!.store.id}});
+  if(!src)throw new ThemeDraftError('Theme not found.',404);
+  const row=await createDraft(ctx!.store,ctx!.user.email,
+   `${src.name} copy`,parsePayload(src.payload));
+  await logActivity(ctx!.user.email,'theme.draft.duplicate',`${slug}: ${src.name}`);
+  return NextResponse.json({ok:true,theme:serializeTheme(row,true)});
+ }catch(e){return themeError(e);}
+}

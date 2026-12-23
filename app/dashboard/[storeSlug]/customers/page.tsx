@@ -2,6 +2,8 @@ import { prisma } from '@/lib/prisma';
 import { requireStore } from '@/lib/auth';
 import { parseJSON, defaultSettings } from '@/lib/utils';
 import CustomersList from '@/components/customers-list';
+import { LoyaltyPanel } from '@/components/loyalty-panel';
+import { hasApp } from '@/lib/apps';
 import { loadCrmCustomers } from '@/lib/customer-crm';
 import { parseSegmentDef, evaluateSegment, segmentStats } from '@/lib/customer-segments';
 import type { CustomerRow } from '@/lib/customers-list';
@@ -34,6 +36,7 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
       <h1>Customers</h1>
       <CustomersList slug={storeSlug} rows={rows} currency={currency} segments={segments}
         canExport={['owner', 'admin'].includes(ctx.role)} />
+      {hasApp(ctx.store as any, 'loyalty') && <LoyaltyPanel slug={storeSlug} currency={currency} />}
     </div>
   );
 }

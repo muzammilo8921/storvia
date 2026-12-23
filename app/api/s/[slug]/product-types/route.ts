@@ -1,0 +1,37 @@
+// Public product-type info for the product page: selling plans, bundle
+// contents, digital file names (never URLs), membership plans.
+import {NextResponse} from 'next/server';
+import {prisma} from '@/lib/prisma';
+import {normalizeKind, planPrice} from '@/lib/product-types';
+import {bundleComponents} from '@/lib/product-types-server';
+
+const db = prisma as any;
+export async function GET(req: Request, {params}: {params: Promise<{slug: string}>}) {
+  const {slug} = await params;
+  const store = await prisma.store.findUnique({where: {slug}, select: {id: true}});
+  if (!store) return NextResponse.json({error: 'Store not found'}, {status: 404});
+  const productId = new URL(req.url).searchParams.get('productId') || '';
+  const membershipPlans = await db.membershipPlan.findMany({
+    where: {storeId: store.id, active: true}, orderBy: {position: 'asc'},
+    select: {id: true, name: true, description: true, price: true, interval: true, intervalCount: true, discountPercent: true},
+  }).catch(() => []);
+  if (!productId) return NextResponse.json({membershipPlans});
+  const prod: any = await prisma.product.findFirst({where: {id: productId, storeId: store.id, status: 'active'}});
+  if (!prod) return NextResponse.json({error: 'Product not found'}, {status: 404});
+  const [plans, assets, components] = await Promise.all([
+    db.sellingPlan.findMany({where: {storeId: store.id, productId, active: true}, orderBy: {position: 'asc'}}).catch(() => []),
+    db.digitalAsset.findMany({where: {storeId: store.id, productId, active: true},
+      select: {id: true, name: true, downloadLimit: true, expiryDays: true}}).catch(() => []),
+    normalizeKind(prod.kind) === 'bundle' ? bundleComponents(store.id, productId) : Promise.resolve([]),
+  ]);
+  return NextResponse.json({
+    kind: normalizeKind(prod.kind), memberOnly: !!prod.memberOnly,
+    preorderReleaseAt: prod.preorderReleaseAt, preorderDepositPercent: prod.preorderDepositPercent,
+    plans: plans.map((p: any) => ({id: p.id, name: p.name, interval: p.interval, intervalCount: p.intervalCount,
+      discountPercent: p.discountPercent, trialDays: p.trialDays, minCycles: p.minCycles,
+      variantId: p.variantId, price: planPrice(prod.price, p.discountPercent)})),
+    assets,
+    components: components.map((c: any) => ({title: c.title, variantTitle: c.variantTitle, qty: c.qty})),
+    membershipPlans,
+  });
+}

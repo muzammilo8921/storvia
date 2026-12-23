@@ -6,6 +6,7 @@ import { money, parseJSON, defaultSettings } from '@/lib/utils';
 import { ORDER_LIST_STATUSES, ORDERS_PAGE_SIZE, parseOrdersListParams, ordersWhere, ordersOrderBy, ordersQuery } from '@/lib/orders-list';
 import OrdersTable from '@/components/orders-table';
 import OrderDraftCreate from '@/components/order-draft-create';
+import { OrderImport } from '@/components/order-import';
 import AbandonedActions from '@/components/abandoned-actions';
 import { parseTags } from '@/lib/customer-segments';
 import { hasApp } from '@/lib/apps';
@@ -91,6 +92,7 @@ export default async function Page({ params, searchParams }: {
         <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
           {admin && <OrderDraftCreate slug={storeSlug} products={draftProducts as any} currency={currency} />}
           {admin && <a className={styles.export} href={`/api/dashboard/${storeSlug}/export-orders${ordersQuery(p,{page:1})}`}>Export CSV ↓</a>}
+          {admin && <OrderImport slug={storeSlug} />}
         </div>
       </div>
 

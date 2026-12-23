@@ -1,17 +1,18 @@
 import {NextResponse} from 'next/server';
+import {assertStoreWritable} from '@/lib/tenant';
 import AdmZip from 'adm-zip';
-import {requireStore,logActivity} from '@/lib/auth';
+import {requireStore,logActivity,rateLimit} from '@/lib/auth';
 import {parseJSON,defaultTheme} from '@/lib/utils';
 import {sanitizeHtml} from '@/lib/sanitize';
 
 // Shopify section type -> Storvia section type
 const MAP:Record<string,string>={
- 'image-banner':'hero','slideshow':'hero','video':'banner','banner':'banner',
- 'featured-collection':'featured-collection','featured-product':'products','collection-list':'collections',
+ 'image-banner':'hero','slideshow':'slideshow','video':'video','banner':'banner',
+ 'featured-collection':'featured-collection','featured-product':'featured-product','collection-list':'collections',
  'rich-text':'richtext','multicolumn':'multicolumn','newsletter':'newsletter',
- 'testimonials':'testimonials','collapsible-content':'faq','faq':'faq',
+ 'testimonials':'testimonials','collapsible-content':'collapsible','faq':'faq',
  'countdown':'countdown','custom-liquid':'custom','custom-html':'custom','html':'custom',
- 'image-with-text':'richtext','logo-list':'multicolumn','main-product':'products',
+ 'image-with-text':'image-with-text','logo-list':'logo-list','main-product':'products','gallery':'gallery',
 };
 function stripLiquid(s:string){
  return sanitizeHtml(String(s||'')
@@ -39,8 +40,10 @@ function findColor(obj:any,keys:string[]):string{
  return'';
 }
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
- const {slug}=await params;const ctx=await requireStore(slug);
+ const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx||!['owner','admin'].includes(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
+ if(!rateLimit('theme-import:'+ctx.store.id,10,3600_000))
+  return NextResponse.json({error:'Too many theme imports. Try again in a while.'},{status:429});
  const form=await req.formData().catch(()=>null);
  const file=form?.get('file');
  if(!(file instanceof File)||file.size===0)
@@ -116,6 +119,15 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  collect(indexData);
  if(rawSections.length===0)collect(settingsData?.current);
  const mapped:string[]=[],unmapped:string[]=[],sections:any[]=[];
+ const notes:string[]=[];
+ if(rawSections.length>40)
+  notes.push(`${rawSections.length-40} sections over the 40-section cap were dropped`);
+ const otherTemplates=entries.map(e=>e.entryName.replace(/\\/g,'/'))
+  .filter(n=>/templates\/(?!index\.json)[^/]+\.json$/.test(n))
+  .map(n=>n.split('/').pop());
+ if(otherTemplates.length)
+  notes.push(`other templates not converted: ${[...new Set(otherTemplates)].slice(0,8).join(', ')}`);
+ let shopifyImageRefs=0;
  let n=0;
  for(const sec of rawSections.slice(0,40)){
   const type=String(sec.type);
@@ -123,7 +135,10 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   const target=MAP[type];
   if(!target){unmapped.push(type);continue}
   const {title,text,image}=pickText(sec.settings);
-  const blocks=sec.blocks&&typeof sec.blocks==='object'?Object.values(sec.blocks):[];
+  const allBlocks=sec.blocks&&typeof sec.blocks==='object'?Object.values(sec.blocks):[];
+  if(allBlocks.length>50)notes.push(`section "${type}": blocks capped at 50`);
+  const blocks=allBlocks.slice(0,50);
+  shopifyImageRefs+=JSON.stringify(sec.settings||{}).split('shopify://').length-1;
   const blockText=blocks.map((b:any)=>pickText(b?.settings)).filter(b=>b.title||b.text)
     .map(b=>[b.title,b.text].filter(Boolean).join(' — ')).join('\n');
   sections.push({
@@ -163,7 +178,9 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  // Draft only: conversion NEVER overwrites the live theme. The editor loads
  // this as a draft for preview; seller publishes explicitly.
  await logActivity(ctx.user.email,'theme.import.draft',`${slug}: ${themeName} mapped=${mapped.length} unmapped=${unmapped.length}`);
+ if(shopifyImageRefs)notes.push(`${shopifyImageRefs} Shopify-hosted image reference(s) could not be copied — re-add those images in the editor`);
  return NextResponse.json({ok:true,themeName,mapped,unmapped:[...new Set(unmapped)],colorsApplied,sectionCount:finalSections.length,
-  report:{mapped:mapped.length,skipped:[...new Set(unmapped)].length,sections:finalSections.length,colorsApplied,liquid:'Liquid does not run — sections were converted, check the draft before publishing.'},
+  report:{mapped:mapped.length,skipped:[...new Set(unmapped)].length,sections:finalSections.length,colorsApplied,notes,
+   liquid:'Liquid does not run — sections were converted, check the draft before publishing.'},
   storviaTheme:{name:themeName,theme,sections:finalSections}});
 }

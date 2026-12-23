@@ -3,7 +3,7 @@ export const dynamic='force-dynamic';
 export default async function Page({params}:{params:Promise<{storeSlug:string}>}){
  const {storeSlug}=await params;const ctx=await requireStore(storeSlug);if(!ctx)return null;const sid=ctx.store.id;
  const [items,collections]=await Promise.all([
-  prisma.product.findMany({where:{storeId:sid},include:{variants:true,collection:{select:{id:true,title:true}}},orderBy:{createdAt:'desc'}}),
+  (prisma as any).product.findMany({where:{storeId:sid},include:{variants:true,collection:{select:{id:true,title:true}},digitalFile:{select:{name:true,url:true,downloadLimit:true,expiryDays:true}}},orderBy:{createdAt:'desc'}}),
   prisma.collection.findMany({where:{storeId:sid},select:{id:true,title:true},orderBy:{title:'asc'}}),
  ]);
  const plain=JSON.parse(JSON.stringify(items)).map((p:any)=>({...p,

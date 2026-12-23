@@ -1,9 +1,10 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';import bcrypt from 'bcryptjs';
-import {prisma} from '@/lib/prisma';import {requireOwner,logActivity} from '@/lib/auth';
+import {prisma} from '@/lib/prisma';import {requireOwner,logActivity,rateLimit} from '@/lib/auth';
 import {PLAN_PRICES,type BillingProviderId,type PlanId} from '@/lib/billing';
 import {onPaymentVerified,planRecordFromStore,getPlanAccess} from '@/lib/plan-state';
 import {billingDeps,nextPeriod,ownerProviderStatuses,saveOwnerProviderCredentials,
- clearOwnerProviderCredentials,auditBilling} from '@/lib/billing-server';
+ clearOwnerProviderCredentials,auditBilling,testOwnerProvider} from '@/lib/billing-server';
+import {sendMail} from '@/lib/mailer';import {escapeHtml} from '@/lib/utils';import {siteUrl} from '@/lib/site-url';
 export const dynamic='force-dynamic';
 
 // Owner billing: pending upgrade queue, payments, invoices, provider
@@ -14,7 +15,7 @@ export async function GET(){
  const db:any=prisma;
  const [pending,payments,invoices,audit,providers,stores]=await Promise.all([
   db.payment.findMany({where:{status:'pending'},orderBy:{createdAt:'asc'},take:100,
-   include:{store:{select:{name:true,slug:true,owner:{select:{email:true}}}}}}).catch(()=>[]),
+   include:{store:{select:{name:true,slug:true,paymentPendingSince:true,owner:{select:{email:true}}}}}}).catch(()=>[]),
   db.payment.findMany({orderBy:{createdAt:'desc'},take:50,
    include:{store:{select:{name:true,slug:true}}}}).catch(()=>[]),
   db.invoice.findMany({orderBy:{issuedAt:'desc'},take:50,
@@ -32,7 +33,7 @@ export async function GET(){
 }
 
 const Body=z.object({
- action:z.enum(['verify','reject','connect','disconnect']),
+ action:z.enum(['verify','reject','connect','disconnect','test']),
  paymentId:z.string().max(100).optional().default(''),
  provider:z.enum(['safepay','payfast','stripe','bank_transfer']).optional(),
  values:z.record(z.string().max(500)).optional().default({}),
@@ -57,23 +58,38 @@ export async function POST(req:Request){
       data:{paymentPending:false,paymentPendingSince:null} as any});
     });
     await auditBilling('owner',owner.id,payment.storeId,'payment.rejected',{paymentId:payment.id,planId:payment.planId});
+    const seller=await prisma.user.findUnique({where:{id:payment.store.ownerId},select:{email:true}}).catch(()=>null);
+    if(seller?.email){const link=`${siteUrl()}/dashboard/${payment.store.slug}/settings/billing`;
+     const text=`We could not verify your Storvia payment (reference ${payment.manualReference||payment.providerRef||''}) for ${payment.store.name}. Check the reference and try again: ${link}`;
+     await sendMail(seller.email,`Storvia payment not verified — ${payment.store.name}`,
+      `<div style="font-family:sans-serif"><p>${escapeHtml(text)}</p></div>`,text).catch(()=>{});}
     return NextResponse.json({ok:true,message:'Rejected.'});
    }
    const planId=payment.planId as PlanId;const price=PLAN_PRICES[planId];
    if(!price||payment.amountMinor!==price.amountMinor)
     return NextResponse.json({error:'Amount does not match plan price.'},{status:400});
+   if(!payment.providerRef){payment.providerRef=`manual:${payment.id}`;
+    await db.payment.update({where:{id:payment.id},data:{providerRef:payment.providerRef}});}
    const rec=planRecordFromStore(payment.store);
    const {periodStartsAt,periodEndsAt}=nextPeriod(rec,price.periodDays);
    await billingDeps.applyVerifiedPayment({storeId:payment.storeId,planId,
-    provider:payment.provider as BillingProviderId,providerRef:payment.providerRef||`manual:${payment.id}`,
+    provider:payment.provider as BillingProviderId,providerRef:payment.providerRef,
     amountMinor:payment.amountMinor,currency:payment.currency,periodStartsAt,periodEndsAt,
     planRecord:onPaymentVerified(rec,periodEndsAt)});
    await auditBilling('owner',owner.id,payment.storeId,'payment.verified_manual',{paymentId:payment.id,planId});
    await logActivity(owner.email,'billing.verify',`${payment.store.slug} ${planId}`);
    return NextResponse.json({ok:true,message:'Verified. Plan active.'});
   }
-  // Provider connect/disconnect: reauth with owner password, keys encrypted.
   if(!p.data.provider)return NextResponse.json({error:'Choose a provider.'},{status:400});
+  if(!rateLimit('owner-billing:'+owner.id,20,3600_000))
+   return NextResponse.json({error:'Too many billing actions. Try again later.'},{status:429});
+  // Test uses saved keys server-side only; nothing is revealed.
+  if(p.data.action==='test'){
+   const r=await testOwnerProvider(p.data.provider);
+   await auditBilling('owner',owner.id,null,'billing.provider_tested',{provider:p.data.provider,ok:r.ok});
+   return NextResponse.json({ok:r.ok,message:r.message},{status:r.ok?200:400});
+  }
+  // Provider connect/disconnect: reauth with owner password, keys encrypted.
   const ok=await bcrypt.compare(p.data.password,owner.passwordHash||'');
   if(!ok)return NextResponse.json({error:'Enter your password to continue.'},{status:401});
   if(p.data.action==='connect'){

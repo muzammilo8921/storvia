@@ -1,3 +1,4 @@
+import {assertStoreWritable} from '@/lib/tenant';
 // Seller payment providers API. Owner/admin only. Credentials are accepted
 // once, encrypted at rest, and NEVER returned (masked status only).
 // Saving keys = "keys_saved" (ready-to-connect), not a fake "connected":
@@ -38,7 +39,7 @@ export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>})
     }))});
 }
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
-  const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;
+  const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   const body:any=await req.json().catch(()=>null);
   const provider=String(body?.provider||'') as ProviderId;
   const action=String(body?.action||'save');

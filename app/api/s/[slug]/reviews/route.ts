@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';import {prisma} from '@/lib/prisma';
-import {rateLimit} from '@/lib/auth';import {hasApp} from '@/lib/apps';
-import {reviewSummary,verifiedBuyerEmails,isVerifiedBuyer,publicReview} from '@/lib/reviews';
+import {rateLimit} from '@/lib/auth';import {clientIp} from '@/lib/rate-limit';
+import {loyaltyEnabled,loyaltyConfig,awardReviewPoints} from '@/lib/loyalty';import {hasApp} from '@/lib/apps';
+import {reviewSummary,verifiedBuyerEmails,isVerifiedBuyer,publicReview,looksLikeSpam} from '@/lib/reviews';
 const S=z.object({productId:z.string().min(1),authorName:z.string().trim().min(2).max(80),
  authorEmail:z.string().trim().email(),
  rating:z.number().int().min(1).max(5),title:z.string().trim().max(120).optional().default(''),
@@ -17,31 +18,53 @@ export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const {store,error}=await gatedStore(slug);if(error)return error;
  const q=new URL(req.url).searchParams;const productId=q.get('productId')||'';
  if(!productId)return NextResponse.json({error:'productId required'},{status:400});
- const prod=await prisma.product.findFirst({where:{id:productId,storeId:store!.id},select:{id:true}});
+ const prod=await prisma.product.findFirst({where:{id:productId,storeId:store!.id},select:{id:true,reviewsEnabled:true} as any});
  if(!prod)return NextResponse.json({error:'Product not found'},{status:404});
+ if((prod as any).reviewsEnabled===false)return NextResponse.json({error:'Reviews are off for this product.'},{status:403});
  const rating=Math.min(5,Math.max(0,Number(q.get('rating'))||0));
  const page=Math.max(1,Number(q.get('page'))||1);
  const perPage=Math.min(50,Math.max(1,Number(q.get('perPage'))||10));
  const sort=q.get('sort')||'newest';
  const orderBy:any=sort==='oldest'?{createdAt:'asc'}:sort==='highest'?[{rating:'desc'},{createdAt:'desc'}]
-  :sort==='lowest'?[{rating:'asc'},{createdAt:'desc'}]:{createdAt:'desc'};
- const where:any={storeId:store!.id,productId,status:'approved',...(rating?{rating}:{})};
- const [rows,total,all,verified]=await Promise.all([
+  :sort==='lowest'?[{rating:'asc'},{createdAt:'desc'}]
+  :sort==='helpful'?[{helpfulCount:'desc'},{createdAt:'desc'}]:{createdAt:'desc'};
+ const search=(q.get('q')||'').trim().slice(0,80);
+ const verifiedOnly=q.get('verified')==='1';
+ const where:any={storeId:store!.id,productId,status:'approved',...(rating?{rating}:{}),
+  ...(search?{OR:[{title:{contains:search,mode:'insensitive'}},{body:{contains:search,mode:'insensitive'}},{authorName:{contains:search,mode:'insensitive'}}]}:{})};
+ const verified=await verifiedBuyerEmails(store!.id,productId);
+ if(verifiedOnly)where.authorEmail={in:[...verified]};
+ const [rows,total,all]=await Promise.all([
   prisma.review.findMany({where,orderBy,skip:(page-1)*perPage,take:perPage}),
   prisma.review.count({where}),
-  prisma.review.findMany({where:{storeId:store!.id,productId,status:'approved'},select:{rating:true}}),
-  verifiedBuyerEmails(store!.id,productId)]);
+  prisma.review.findMany({where:{storeId:store!.id,productId,status:'approved'},select:{rating:true}})]);
  return NextResponse.json({reviews:rows.map(r=>publicReview(r,verified)),total,page,perPage,
   hasMore:page*perPage<total,summary:reviewSummary(all)});
 }
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const {store,error}=await gatedStore(slug);if(error)return error;
- const p=S.safeParse(await req.json().catch(()=>null));
+ const raw=await req.json().catch(()=>null);
+ // "Was this helpful?" — one vote per review per shopper enforced client-side
+ // (localStorage) plus IP+review rate limit here; count is atomic.
+ if(raw?.action==='helpful'){
+  const reviewId=String(raw.reviewId||'');
+  if(!reviewId||reviewId.length>64)return NextResponse.json({error:'Review not found'},{status:404});
+  const ip=clientIp(req.headers);
+  if(!rateLimit('review-helpful:'+reviewId+':'+ip,1,86400_000))
+   return NextResponse.json({error:'Already counted.'},{status:429});
+  const r=await prisma.review.updateMany({where:{id:reviewId,storeId:store!.id,status:'approved'},
+   data:{helpfulCount:{increment:1}} as any});
+  if(!r.count)return NextResponse.json({error:'Review not found'},{status:404});
+  const row=await prisma.review.findUnique({where:{id:reviewId},select:{helpfulCount:true} as any});
+  return NextResponse.json({ok:true,helpfulCount:(row as any)?.helpfulCount||0});
+ }
+ const p=S.safeParse(raw);
  if(!p.success)return NextResponse.json({error:p.error.issues[0]?.message||'Check review details.'},{status:400});
  if(!rateLimit('review:'+p.data.productId+':'+(p.data.authorEmail||p.data.authorName).toLowerCase(),3,3600_000))
   return NextResponse.json({error:'Too many reviews. Please try again later.'},{status:429});
- const prod=await prisma.product.findFirst({where:{id:p.data.productId,storeId:store!.id},select:{id:true}});
+ const prod=await prisma.product.findFirst({where:{id:p.data.productId,storeId:store!.id},select:{id:true,reviewsEnabled:true} as any});
  if(!prod)return NextResponse.json({error:'Product not found'},{status:404});
+ if((prod as any).reviewsEnabled===false)return NextResponse.json({error:'Reviews are off for this product.'},{status:403});
  const email=(p.data.authorEmail||'').trim().toLowerCase();
  // One review per buyer email per product: resubmitting updates it instead of duplicating.
  const existing=email?await prisma.review.findFirst({where:{storeId:store!.id,productId:p.data.productId,
@@ -51,10 +74,15 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  // Everyone else (incl. edits claiming someone else's email) goes to the
  // seller's moderation queue as 'pending' — never auto-approved.
  const verified=await isVerifiedBuyer(store!.id,p.data.productId,email);
- const status=verified?'approved':'pending';
+ const status=verified&&!looksLikeSpam(p.data.title,p.data.body)?'approved':'pending';
  const review=existing
   ?await prisma.review.update({where:{id:existing.id},data:{...data,status}})
   :await prisma.review.create({data:{storeId:store!.id,productId:p.data.productId,...data,status}});
- return NextResponse.json({ok:true,updated:!!existing,verified,status,
+ let pointsAwarded=0;
+ if(status==='approved'&&verified&&loyaltyEnabled(store as any)){
+  const rp=loyaltyConfig(store as any).reviewPoints;
+  if(rp>0)pointsAwarded=await awardReviewPoints(store!.id,email,review.id,rp).catch(()=>0);
+ }
+ return NextResponse.json({ok:true,updated:!!existing,verified,status,pointsAwarded,
   review:publicReview(review,new Set(verified&&email?[email]:[]))});
 }

@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {resyncVariantTotals} from '@/lib/inventory-service';
-import {isOwnerAdmin} from '@/lib/tenant';
+import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 export const dynamic='force-dynamic';
 const db=prisma as any;
 const Body=z.object({name:z.string().trim().min(1).max(80).optional(),address:z.string().max(500).optional(),
@@ -16,6 +16,7 @@ async function patch(req:Request,slug:string,id:string,forceDeactivate=false){
  const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
+ const __pw=assertStoreWritable(ctx.store as any);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  const p=Body.safeParse(forceDeactivate?{active:false}:await req.json().catch(()=>null));
  if(!p.success||!Object.keys(p.data).length)return NextResponse.json({error:'Invalid input'},{status:400});
  try{

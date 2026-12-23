@@ -14,6 +14,7 @@ import {prisma} from '@/lib/prisma';
 import {getCredentials,verifyStripeSignature,verifySafepaySignature,verifyPayFastHash} from '@/lib/payment-connections';
 import {currencyExponent} from '@/lib/markets';
 import {confirmProviderRefund} from '@/lib/returns-server';
+import {activatePurchases} from '@/lib/product-types-server';
 
 const LIVE=['stripe','safepay','payfast'];
 
@@ -161,6 +162,9 @@ export async function POST(req:Request,{params}:{params:Promise<{provider:string
         paymentStatus:'paid',
         ...(providerTxnRef?{paymentRef:providerTxnRef}:{}),
         status:order.status==='pending'||order.status==='awaiting_payment'?'processing':order.status} as any});
+      // Paid: deliver digital grants, start memberships/subscriptions.
+      await activatePurchases(order.id,{paid:true,
+        origin:process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin}).catch(()=>{});
       await (prisma as any).storePaymentConnection.updateMany({
         where:{storeId:store.id,provider},
         data:{status:'connected',lastVerifiedAt:new Date()}});

@@ -3,7 +3,7 @@ import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {inventoryRows,inventorySummary,parseAdjustment} from '@/lib/inventory';
 import {adjustStock,ensureDefaultLocation,listLocations,reconcileVariant,incomingMap,InvError} from '@/lib/inventory-service';
 import {parseStoreSettings} from '@/lib/store-settings';
-import {notifyBackInStockSafe} from '@/lib/back-in-stock';import {isOwnerAdmin} from '@/lib/tenant';
+import {notifyBackInStockSafe} from '@/lib/back-in-stock';import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 export const dynamic='force-dynamic';
 const db=prisma as any;
 // GET /api/dashboard/:slug/inventory?status=out|low|in&q=&threshold=
@@ -46,7 +46,7 @@ const Body=z.object({productId:z.string().min(1).max(100),variantId:z.string().m
  lowStockThreshold:z.coerce.number().int().min(0).max(100000).optional().nullable(),
  setTo:z.coerce.number().int().optional(),delta:z.coerce.number().int().optional()});
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
- const {slug}=await params;const ctx=await requireStore(slug);
+ const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const raw=await req.json().catch(()=>null);

@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {ensureDefaultLocation,listLocations} from '@/lib/inventory-service';
-import {isOwnerAdmin} from '@/lib/tenant';
+import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 export const dynamic='force-dynamic';
 const db=prisma as any;
 export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
@@ -12,7 +12,7 @@ export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>})
   const locations=await listLocations(db,ctx.store.id);
   const levels=await db.inventoryLevel.groupBy({by:['locationId'],where:{storeId:ctx.store.id},
    _sum:{available:true,unavailable:true}});
-  const units=new Map(levels.map((l:any)=>[l.locationId,l._sum]));
+  const units=new Map<string,any>(levels.map((l:any)=>[l.locationId,l._sum]));
   return NextResponse.json({data:locations.map((l:any)=>({...l,
    units:units.get(l.id)?.available||0,unavailableUnits:units.get(l.id)?.unavailable||0}))});
  }catch{return NextResponse.json({data:[]});}
@@ -23,7 +23,7 @@ const Body=z.object({name:z.string().trim().min(1).max(80),address:z.string().ma
  pickupReadyHours:z.coerce.number().int().min(0).max(720).optional(),
  pickupInstructions:z.string().max(1000).optional(),isDefault:z.boolean().optional()});
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
- const {slug}=await params;const ctx=await requireStore(slug);
+ const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const p=Body.safeParse(await req.json().catch(()=>null));

@@ -1,3 +1,4 @@
+import {assertStoreWritable} from '@/lib/tenant';
 // Seller markets API. Owner/admin only. Business country (provider
 // eligibility) is separate from shopper markets (currency/shipping/COD/
 // methods per country). Stored in Store.settings (businessCountry+markets);
@@ -27,7 +28,7 @@ export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>})
     bankReady:!!String(settings.bankDetails||'').trim()});
 }
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
-  const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;
+  const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   const body=await req.json().catch(()=>null);
   if(!body||typeof body!=='object')return NextResponse.json({error:'Invalid input'},{status:400});
   const businessCountry=String((body as any).businessCountry||'').toUpperCase();
@@ -72,6 +73,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
     bankTransferEnabled:def.paymentMethods.includes('bank_transfer')?true:!!base.bankTransferEnabled&&markets.some(m=>m.paymentMethods.includes('bank_transfer')),
     currency:def.currency==='PKR'?(base.currency||'Rs'):def.currency};
   await prisma.store.update({where:{id:c!.store.id},data:{settings:JSON.stringify(settings)}});
-  await logActivity(c!.user.email,'store.markets',`${slug} business=${businessCountry} markets=${markets.map(m=>m.country).join(',')}`);
+  await logActivity(c!.user.email,'store.markets',`${slug} business=${businessCountry} markets=${markets.map(m=>m.country).join(',')}`,c!.store.id);
   return NextResponse.json({ok:true,businessCountry,markets,configured:true,connected});
 }

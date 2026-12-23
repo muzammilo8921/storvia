@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import {assertStoreWritable} from '@/lib/tenant';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireStore, logActivity } from '@/lib/auth';
@@ -50,7 +51,7 @@ const Body = z.discriminatedUnion('action', [
 
 export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const { error, c } = await ctx(slug); if (error) return error;
+  const { error, c } = await ctx(slug); if (error) return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   const p = Body.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: 'Invalid input.' }, { status: 400 });
   const d = p.data;

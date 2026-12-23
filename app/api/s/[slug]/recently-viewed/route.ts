@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { hasApp } from '@/lib/apps';
 import { RECENT_MAX } from '@/lib/recently-viewed';
+import { listedProductWhere } from '@/lib/products';
 
 // Fresh-data resolver for the Recently Viewed app. The browser sends the ids
 // it remembers (newest first); we return only products that still exist, are
@@ -27,11 +28,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   const ids = [...new Set(parsed.data.ids)];
   if (ids.length === 0) return NextResponse.json({ products: [] });
 
+  // Listed+live only: hidden/unlisted/scheduled products never resurface
+  // in the rail just because the shopper once had the direct link.
   const rows = await prisma.product.findMany({
-    where: { storeId: store.id, status: 'active', id: { in: ids } },
-    select: { id: true, title: true, price: true, compareAt: true, image: true, stock: true },
+    where: { storeId: store.id, ...listedProductWhere(), id: { in: ids } },
+    select: { id: true, title: true, price: true, compareAt: true, image: true, stock: true,
+      reviews: { where: { status: 'approved' }, select: { rating: true } } },
   });
-  const byId = new Map(rows.map(r => [r.id, r]));
+  const byId = new Map(rows.map(r => {
+    const ratings = r.reviews.map(x => x.rating);
+    return [r.id, { id: r.id, title: r.title, price: r.price, compareAt: r.compareAt,
+      image: r.image, stock: r.stock, reviewCount: ratings.length,
+      ratingAverage: ratings.length ? Math.round(ratings.reduce((a, b) => a + b, 0) / ratings.length * 10) / 10 : 0 }];
+  }));
   const products = ids.map(id => byId.get(id)).filter(Boolean);
   return NextResponse.json({ products });
 }

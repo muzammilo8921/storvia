@@ -4,43 +4,139 @@ import {sharedRateLimited} from '@/lib/auth-guard';
 import {customerOtpPurpose,setCustomerSession,clearCustomerSession,getCustomerSession,publicCustomer} from '@/lib/customer-account';
 import {listAddresses,syncDefaultAddress,logCustomerEvent} from '@/lib/customer-crm';
 import {PAID_EXCLUDED} from '@/lib/customer-segments';
+import {parseWishlist,mergeWishlist,serializeWishlist,downloadEligible,downloadState,reorderQty,anonymisedOrder,WISHLIST_MAX} from '@/lib/customer-account-features';
 export const dynamic='force-dynamic';
+const PAGE_SIZE=20;
 
 async function storeOf(slug:string){
  const store=await prisma.store.findUnique({where:{slug}});
  return store&&store.status!=='suspended'?store:null;
 }
-async function accountPayload(store:any,customer:any){
- const where={storeId:store.id,OR:[{customerId:customer.id},{email:customer.email.toLowerCase()}]};
- // History list shows the latest 50, but the stat cards must be true totals
- // across all orders — count/aggregate separately instead of deriving from
- // the capped list (which silently under-reported past 50 orders).
- const [orders,orderCount,spentAgg,addresses]=await Promise.all([
-  prisma.order.findMany({where,include:{items:true},orderBy:{createdAt:'desc'},take:50}),
-  prisma.order.count({where}),
-  prisma.order.aggregate({where:{...where,status:{notIn:[...PAID_EXCLUDED]}},_sum:{total:true}}),listAddresses(customer)]);
- return {customer:publicCustomer(customer),addresses,
-  orders:orders.map(o=>({id:o.id,number:o.number,status:o.status,paymentMethod:o.paymentMethod,
-   subtotal:o.subtotal,discount:o.discount,shipping:o.shipping,tax:o.tax,total:o.total,
-   discountCode:o.discountCode,createdAt:o.createdAt,
-   items:o.items.map(i=>({id:i.id,title:i.title,variant:i.variant,price:i.price,quantity:i.quantity}))})),
-  stats:{orders:orderCount,
-   spent:spentAgg._sum.total||0,
-   points:customer.points}};
+const ownWhere=(store:any,customer:any)=>({storeId:store.id,OR:[{customerId:customer.id},{email:customer.email.toLowerCase()}]});
+
+/** Resolve stored wishlist entries against the live catalog (current
+ * price/stock, deleted/unpublished dropped) and prune the stored list. */
+async function resolvedWishlist(store:any,customer:any){
+ const entries=parseWishlist((customer as any).wishlist);
+ if(!entries.length)return[];
+ const products=await prisma.product.findMany({where:{storeId:store.id,id:{in:entries.map(e=>e.productId)},status:'active'},
+  select:{id:true,title:true,price:true,image:true,stock:true,slug:true}});
+ const by=new Map(products.map(p=>[p.id,p]));
+ const live=entries.filter(e=>by.has(e.productId));
+ if(live.length!==entries.length)
+  await prisma.customer.update({where:{id:customer.id},data:{wishlist:serializeWishlist(live)} as any}).catch(()=>{});
+ return live.map(e=>{const p=by.get(e.productId)!;
+  return {productId:p.id,title:p.title,slug:p.slug,price:p.price,savedPrice:e.savedPrice,image:p.image,stock:p.stock,addedAt:e.addedAt};});
 }
 
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+/** Downloads library: eligible orders' items that have a digital file.
+ * File URL is NEVER included — download goes through the grant endpoint. */
+async function downloadsLibrary(store:any,customer:any){
+ const orders=await prisma.order.findMany({where:ownWhere(store,customer),
+  select:{id:true,number:true,status:true,paymentStatus:true,createdAt:true,
+   items:{select:{id:true,productId:true,title:true,quantity:true}}}});
+ const eligible=orders.filter(o=>downloadEligible(o));
+ const productIds=[...new Set(eligible.flatMap(o=>o.items.map(i=>i.productId).filter(Boolean) as string[]))];
+ if(!productIds.length)return[];
+ const [files,grants]=await Promise.all([
+  (prisma as any).digitalFile.findMany({where:{storeId:store.id,productId:{in:productIds}}}),
+  (prisma as any).downloadGrant.findMany({where:{storeId:store.id,assetId:'',
+   orderItemId:{in:eligible.flatMap(o=>o.items.map(i=>i.id))}}})]);
+ const fileBy=new Map<string,any>(files.map((f:any)=>[f.productId,f] as [string,any]));
+ const grantBy=new Map<string,any>(grants.map((g:any)=>[g.orderItemId,g] as [string,any]));
+ const out:any[]=[];
+ for(const o of eligible)for(const i of o.items){
+  const f=i.productId?fileBy.get(i.productId):null;if(!f)continue;
+  const used=grantBy.get(i.id)?.downloadsUsed||0;
+  const st=downloadState(f,o.createdAt,used);
+  out.push({orderItemId:i.id,orderNumber:o.number,title:i.title,fileName:f.name||i.title,
+   downloadsUsed:used,downloadLimit:f.downloadLimit,remaining:st.remaining,
+   expiresAt:st.expiresAt,expired:st.expired,canDownload:st.canDownload,orderedAt:o.createdAt});
+ }
+ return out.sort((a,b)=>String(b.orderedAt).localeCompare(String(a.orderedAt)));
+}
+
+async function accountPayload(store:any,customer:any,opts:{page?:number;q?:string;status?:string}={}){
+ const where=ownWhere(store,customer);
+ const page=Math.max(1,Math.min(500,Math.floor(opts.page||1)));
+ const q=(opts.q||'').trim().slice(0,80);
+ const status=(opts.status||'all').trim();
+ const listWhere:any={...where};
+ if(status&&status!=='all')listWhere.status=status;
+ if(q)listWhere.AND=[{OR:[{number:{contains:q,mode:'insensitive'}},
+  {items:{some:{title:{contains:q,mode:'insensitive'}}}}]}];
+ const [orders,filteredCount,orderCount,spentAgg,addresses,statusGroups,wishlist,downloads,returnCases]=await Promise.all([
+  prisma.order.findMany({where:listWhere,include:{items:true},orderBy:{createdAt:'desc'},
+   skip:(page-1)*PAGE_SIZE,take:PAGE_SIZE}),
+  prisma.order.count({where:listWhere}),
+  prisma.order.count({where}),
+  prisma.order.aggregate({where:{...where,status:{notIn:[...PAID_EXCLUDED]}},_sum:{total:true}}),
+  listAddresses(customer),
+  prisma.order.groupBy({by:['status'],where,_count:{_all:true}}),
+  resolvedWishlist(store,customer),
+  downloadsLibrary(store,customer),
+  (prisma as any).returnCase.findMany({where:{storeId:store.id,order:{OR:[{customerId:customer.id},{email:customer.email.toLowerCase()}]}},
+   include:{lines:true,refunds:true},orderBy:{createdAt:'desc'},take:50})]);
+ const orderNumberById=new Map<string,string>();
+ if(returnCases.length){
+  const os=await prisma.order.findMany({where:{id:{in:[...new Set<string>(returnCases.map((c:any)=>c.orderId as string))]}},
+   select:{id:true,number:true}});
+  for(const o of os)orderNumberById.set(o.id,o.number);
+ }
+ return {customer:publicCustomer(customer),addresses,wishlist,downloads,
+  returns:returnCases.map((c:any)=>({number:c.number,orderId:c.orderId,orderNumber:orderNumberById.get(c.orderId)||'',
+   kind:c.kind,status:c.status,outcome:c.outcome,reasonCode:c.reasonCode,
+   instructions:c.status==='approved'?c.instructions:'',declineReason:c.declineReason,
+   returnTracking:c.returnTracking||'',createdAt:c.createdAt,
+   lines:(c.lines||[]).map((l:any)=>({title:l.title,variant:l.variant,qtyRequested:l.qtyRequested,qtyReceived:l.qtyReceived})),
+   refunds:(c.refunds||[]).map((r:any)=>({amountMinor:r.amountMinor,currency:r.currency,method:r.method,status:r.status,
+    storeCreditCode:r.method==='store_credit'&&r.status==='paid'?r.storeCreditCode:''}))})),
+  orders:orders.map(o=>({id:o.id,number:o.number,status:o.status,paymentMethod:o.paymentMethod,
+   paymentStatus:o.paymentStatus,currency:o.currency,
+   subtotal:o.subtotal,discount:o.discount,shipping:o.shipping,tax:o.tax,total:o.total,
+   discountCode:o.discountCode,createdAt:o.createdAt,deliveredAt:o.deliveredAt,
+   items:o.items.map(i=>({id:i.id,productId:i.productId,title:i.title,variant:i.variant,price:i.price,quantity:i.quantity}))})),
+  ordersPage:{page,pageSize:PAGE_SIZE,total:filteredCount,hasMore:page*PAGE_SIZE<filteredCount},
+  statusCounts:Object.fromEntries(statusGroups.map(g=>[g.status,g._count._all])),
+  stats:{orders:orderCount,spent:spentAgg._sum.total||0,points:customer.points}};
+}
+
+export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const store=await storeOf(slug);
  if(!store)return NextResponse.json({error:'Store not found'},{status:404});
  const customer=await getCustomerSession(store.id);
  if(!customer)return NextResponse.json({customer:null},{status:401});
- return NextResponse.json(await accountPayload(store,customer));
+ const url=new URL(req.url);
+ if(url.searchParams.get('export')==='1'){
+  // Privacy self-service (C18): everything held about this customer, JSON.
+  const payload=await accountPayload(store,customer,{page:1});
+  const allOrders=await prisma.order.findMany({where:ownWhere(store,customer),
+   include:{items:true},orderBy:{createdAt:'desc'}});
+  const body=JSON.stringify({exportedAt:new Date().toISOString(),store:store.slug,
+   customer:payload.customer,addresses:payload.addresses,wishlist:payload.wishlist,
+   downloads:payload.downloads,returns:payload.returns,
+   orders:allOrders.map(o=>({number:o.number,status:o.status,paymentMethod:o.paymentMethod,
+    paymentStatus:o.paymentStatus,currency:o.currency,subtotal:o.subtotal,discount:o.discount,
+    shipping:o.shipping,tax:o.tax,total:o.total,createdAt:o.createdAt,
+    items:o.items.map(i=>({title:i.title,variant:i.variant,price:i.price,quantity:i.quantity}))}))},null,2);
+  return new NextResponse(body,{headers:{'Content-Type':'application/json',
+   'Content-Disposition':`attachment; filename="my-data-${slug}.json"`,'Cache-Control':'no-store'}});
+ }
+ return NextResponse.json(await accountPayload(store,customer,{
+  page:Number(url.searchParams.get('page')||1),
+  q:url.searchParams.get('q')||'',status:url.searchParams.get('status')||'all'}));
 }
 
+const WishItem=z.object({id:z.string().max(64).optional(),productId:z.string().max(64).optional(),
+ price:z.number().min(0).max(1e9).optional(),savedPrice:z.number().min(0).max(1e9).optional()});
 const Post=z.discriminatedUnion('action',[
  z.object({action:z.literal('request-otp'),email:z.string().email()}),
  z.object({action:z.literal('verify'),email:z.string().email(),code:z.string().regex(/^\d{6}$/),name:z.string().trim().max(80).optional()}),
  z.object({action:z.literal('logout')}),
+ z.object({action:z.literal('wishlist-merge'),items:z.array(WishItem).max(WISHLIST_MAX)}),
+ z.object({action:z.literal('wishlist-set'),items:z.array(WishItem).max(WISHLIST_MAX)}),
+ z.object({action:z.literal('reorder'),orderId:z.string().min(1).max(64)}),
+ z.object({action:z.literal('delete-account'),confirm:z.literal('DELETE'),email:z.string().email()}),
  z.object({action:z.literal('address-add'),address:z.object({label:z.string().trim().max(40).optional().default('Home'),name:z.string().trim().max(120).optional().default(''),phone:z.string().trim().max(40).optional().default(''),line:z.string().trim().min(1).max(500),city:z.string().trim().max(120).optional().default(''),country:z.string().trim().max(80).optional().default(''),isDefault:z.boolean().optional().default(false)})}),
  z.object({action:z.literal('address-update'),addressId:z.string().max(64),address:z.object({label:z.string().trim().max(40).optional().default('Home'),name:z.string().trim().max(120).optional().default(''),phone:z.string().trim().max(40).optional().default(''),line:z.string().trim().min(1).max(500),city:z.string().trim().max(120).optional().default(''),country:z.string().trim().max(80).optional().default(''),isDefault:z.boolean().optional().default(false)})}),
  z.object({action:z.literal('address-delete'),addressId:z.string().max(64)}),
@@ -52,11 +148,76 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  const p=Post.safeParse(await req.json().catch(()=>null));
  if(!p.success)return NextResponse.json({error:'Invalid request.'},{status:400});
  if(p.data.action==='logout'){
-  // Revoke server-side too: bump tokenVersion so the cookie dies everywhere,
-  // not just in this browser (stateless JWT otherwise lives 30 days).
   const s=await getCustomerSession(store.id);
   if(s)await prisma.customer.update({where:{id:s.id},data:{tokenVersion:{increment:1}} as any}).catch(()=>{});
   await clearCustomerSession();return NextResponse.json({ok:true});}
+ // --- Signed-in account actions (wishlist / reorder / deletion) ---
+ if(['wishlist-merge','wishlist-set','reorder','delete-account'].includes(p.data.action)){
+  const session=await getCustomerSession(store.id);
+  if(!session)return NextResponse.json({error:'Sign in first.'},{status:401});
+  const d:any=p.data;
+  if(d.action==='wishlist-merge'||d.action==='wishlist-set'){
+   const incoming=parseWishlist(d.items);
+   // Only this store's live products may enter the account wishlist.
+   const valid=incoming.length?await prisma.product.findMany({where:{storeId:store.id,
+    id:{in:incoming.map(e=>e.productId)},status:'active'},select:{id:true,price:true}}):[];
+   const priceBy=new Map(valid.map(v=>[v.id,v.price]));
+   const clean=incoming.filter(e=>priceBy.has(e.productId))
+    .map(e=>({...e,savedPrice:e.savedPrice||priceBy.get(e.productId)||0,
+     addedAt:e.addedAt.startsWith('1970')?new Date().toISOString():e.addedAt}));
+   const next=d.action==='wishlist-merge'
+    ?mergeWishlist(parseWishlist((session as any).wishlist),clean):clean;
+   const updated=await prisma.customer.update({where:{id:session.id},
+    data:{wishlist:serializeWishlist(next)} as any});
+   return NextResponse.json({ok:true,wishlist:await resolvedWishlist(store,updated)});
+  }
+  if(d.action==='reorder'){
+   const order=await prisma.order.findFirst({where:{id:d.orderId,...ownWhere(store,session)},
+    include:{items:true}});
+   if(!order)return NextResponse.json({error:'Order not found.'},{status:404});
+   const productIds=[...new Set(order.items.map(i=>i.productId).filter(Boolean) as string[])];
+   const products=productIds.length?await prisma.product.findMany({
+    where:{storeId:store.id,id:{in:productIds}},include:{variants:true}}):[];
+   const by=new Map(products.map(x=>[x.id,x]));
+   const lines:any[]=[];const skipped:any[]=[];
+   for(const item of order.items){
+    const product=item.productId?by.get(item.productId):null;
+    const variants=(product?.variants||[]).filter((v:any)=>v.active!==false);
+    const variant=item.variant
+     ?variants.find((v:any)=>v.title===item.variant)||null
+     :(variants.length===1?variants[0]:variants.find((v:any)=>v.isDefault)||variants[0]||null);
+    const r=reorderQty(item.quantity,product as any,variant as any,!!item.variant);
+    if(!r.qty){skipped.push({title:item.title,variant:item.variant,reason:r.reason||'unavailable'});continue;}
+    lines.push({productId:product!.id,variantId:variants.length>1?variant?.id:undefined,
+     title:product!.title,variant:variants.length>1?(variant?.title||''):'',
+     price:variant?.price??product!.price,image:variant?.image||product!.image,
+     quantity:r.qty,weightKg:(variant as any)?.weightKg>0?(variant as any).weightKg:((product as any).weightKg||0),
+     requiresShipping:(variant as any)?.requiresShipping!==false&&(product as any).requiresShipping!==false,
+     capped:r.qty<item.quantity});
+   }
+   return NextResponse.json({ok:true,lines,skipped});
+  }
+  // delete-account: typed DELETE + own email, then PII erased, orders
+  // anonymised (totals/items kept), related PII rows removed, cookie dead.
+  if(d.email.toLowerCase().trim()!==session.email.toLowerCase())
+   return NextResponse.json({error:'Email does not match this account.'},{status:400});
+  const email=session.email.toLowerCase();
+  await prisma.$transaction(async(tx:any)=>{
+   await tx.order.updateMany({where:ownWhere(store,session),data:anonymisedOrder(session.id)});
+   await tx.returnCase.updateMany({where:{storeId:store.id,customerEmail:email},
+    data:{customerEmail:'',customerPhone:'',reasonNote:'',photoUrl:''}});
+   await tx.review.updateMany({where:{storeId:store.id,authorEmail:email},
+    data:{authorName:'Deleted customer',authorEmail:''}});
+   await tx.subscriber.deleteMany({where:{storeId:store.id,email}});
+   await tx.stockAlert.deleteMany({where:{storeId:store.id,email}});
+   await tx.abandonedCart.deleteMany({where:{storeId:store.id,email}});
+   await tx.downloadGrant.deleteMany({where:{storeId:store.id,customerId:session.id}});
+   await tx.otpCode.deleteMany({where:{email,purpose:customerOtpPurpose(store.id)}});
+   await tx.customer.delete({where:{id:session.id}}); // addresses/events cascade
+  });
+  await clearCustomerSession();
+  return NextResponse.json({ok:true,deleted:true});
+ }
  if(p.data.action.startsWith('address-')){
   const session=await getCustomerSession(store.id);
   if(!session)return NextResponse.json({error:'Sign in first.'},{status:401});
@@ -93,8 +254,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  }
  const email=(p.data as any).email.toLowerCase().trim();
  if(p.data.action==='request-otp'){
-  // Same message either way; OTP doubles as registration, so any email may
-  // receive one (rate-limited per store+email).
   if(process.env.NODE_ENV==='production'&&!smtpConfigured())
    return NextResponse.json({error:'Email is not configured, so a code cannot be sent. Try again later.'},{status:502});
   if(await sharedRateLimited(req,`cust-otp:${store.id}`,email,5,3600_000))
@@ -110,14 +269,12 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
  if(!await verifyOtp(email,customerOtpPurpose(store.id),(p.data as any).code))
   return NextResponse.json({error:'Wrong or expired code.'},{status:400});
- // Existing checkout customer keeps their record/orders; new email registers.
  const customer=await prisma.customer.upsert({
   where:{storeId_email:{storeId:store.id,email}},
   update:(p.data as any).name?{name:(p.data as any).name}:{},
   create:{storeId:store.id,email,name:(p.data as any).name||email.split('@')[0]}});
  if((customer as any).status==='blocked')
   return NextResponse.json({error:'This account is blocked by the store. Contact the store.'},{status:403});
- // Link past guest orders placed with this email so history is complete.
  await prisma.order.updateMany({where:{storeId:store.id,email,customerId:null},data:{customerId:customer.id}});
  await setCustomerSession(customer);
  return NextResponse.json(await accountPayload(store,customer));

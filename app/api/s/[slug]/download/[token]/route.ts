@@ -1,0 +1,17 @@
+// Tokenised digital delivery. Uniform 404 for bad/expired/revoked/
+// exhausted grants so tokens cannot be probed.
+import {NextResponse} from 'next/server';
+import {prisma} from '@/lib/prisma';
+import {claimDownload} from '@/lib/product-types-server';
+import {sharedRateLimited} from '@/lib/auth-guard';
+
+export async function GET(req: Request, {params}: {params: Promise<{slug: string; token: string}>}) {
+  const {slug, token} = await params;
+  if (await sharedRateLimited(req, 'download:' + slug, token.slice(0, 16), 30, 3600_000))
+    return NextResponse.json({error: 'Too many attempts. Try later.'}, {status: 429});
+  const store = await prisma.store.findUnique({where: {slug}, select: {id: true}});
+  if (!store) return NextResponse.json({error: 'Not found'}, {status: 404});
+  const hit = await claimDownload(store.id, token);
+  if (!hit) return NextResponse.json({error: 'This download link is invalid, expired or used up. Contact the store.'}, {status: 404});
+  return NextResponse.redirect(hit.url, 302);
+}

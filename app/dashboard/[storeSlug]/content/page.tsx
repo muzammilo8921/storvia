@@ -16,9 +16,9 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  <h2 style={{marginTop:36}}>Reviews</h2>
  {(()=>{const sum=reviewSummary(reviews.filter(r=>r.status==='approved'));
    const pending=reviews.filter(r=>r.status==='pending').length;
-   return <p className="muted">{reviews.length} total · {sum.count} approved · {pending} pending · average {sum.count?sum.average.toFixed(1)+'★':'—'} · {sum.distribution.map(d=>`${d.stars}★:${d.count}`).join('  ')}. Change a review's status to approve, hold (pending) or hide it on the storefront.</p>})()}
+   return <p className="muted">{reviews.length} total · {sum.count} approved · {pending} pending · average {sum.count?sum.average.toFixed(1)+'★':'—'} · {sum.distribution.map(d=>`${d.stars}★:${d.count}`).join('  ')}. Change a review's status to approve, hold (pending) or hide it on the storefront, and add a public reply shoppers see under the review.</p>})()}
  <Crud slug={storeSlug} resource="reviews" items={JSON.parse(JSON.stringify(reviewRows))}
-  columns={[{key:'productTitle',label:'Product'},{key:'authorName',label:'Author'},{key:'rating',label:'Rating'},{key:'body',label:'Review'},{key:'status',label:'Status'}]}
-  fields={[{key:'status',label:'Status',type:'select',options:['approved','pending','hidden']}]} addLabel="Add"/>
+  columns={[{key:'productTitle',label:'Product'},{key:'authorName',label:'Author'},{key:'rating',label:'Rating'},{key:'body',label:'Review'},{key:'helpfulCount',label:'Helpful'},{key:'reply',label:'Your reply'},{key:'status',label:'Status'}]}
+  fields={[{key:'status',label:'Status',type:'select',options:['approved','pending','hidden']},{key:'reply',label:'Public reply (shown under the review)',type:'textarea'}]} addLabel="Add"/>
  </div>
 }

@@ -4,6 +4,7 @@ import {inventoryRows,inventorySummary} from '@/lib/inventory';
 import {ensureDefaultLocation,listLocations,reconcileVariant,incomingMap} from '@/lib/inventory-service';
 import {parseStoreSettings} from '@/lib/store-settings';
 import {InventoryManager} from '@/components/inventory-manager';import {isOwnerAdmin} from '@/lib/tenant';
+import {BackInStockPanel} from '@/components/back-in-stock-panel';import {hasApp} from '@/lib/apps';
 export const dynamic='force-dynamic';
 const db=prisma as any;
 // Inventory: bulk grid, per-item low-stock thresholds, locations, transfers,
@@ -67,5 +68,6 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
   {all.length===0?<p className="muted">No products yet. <Link href={`/dashboard/${storeSlug}/products`}>Add a product</Link> and its stock will appear here.</p>
   :<InventoryManager slug={storeSlug} rows={rows} locations={locations} transfers={transfers}
      canEdit={isOwnerAdmin(ctx.role)} threshold={threshold}/>}
+  {hasApp(ctx.store as any,'backinstock')&&<BackInStockPanel slug={storeSlug}/>}
  </div>;
 }

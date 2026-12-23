@@ -1,3 +1,4 @@
+import {assertStoreWritable} from '@/lib/tenant';
 // Agent 64 — WhatsApp Chat app settings (dedicated route; does not touch
 // the shared [resource] route). Owner/admin only. Merges whatsapp* keys
 // (including the number itself) into Store.settings JSON, preserving
@@ -25,7 +26,7 @@ const Body=z.object({
  hideOnCheckout:z.boolean().optional().default(true),
 });
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
- const {slug}=await params;const ctx=await requireStore(slug);
+ const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!['owner','admin'].includes(ctx.role))
   return NextResponse.json({error:'Owner/admin only.'},{status:403});

@@ -36,7 +36,8 @@ POST   /api/dashboard/:slug/apps                { key, install }
 POST   /api/dashboard/:slug/campaign            newsletter email campaign
 GET    /api/dashboard/:slug/export-products     CSV download (owner/admin, audited)
 GET    /api/dashboard/:slug/export-orders       CSV download (owner/admin, audited)
-POST   /api/dashboard/:slug/import-products     product CSV import, preview first (owner/admin)
+POST   /api/dashboard/:slug/import-products     product CSV import/migration, preview first (owner/admin)
+POST   /api/dashboard/:slug/import-orders       order CSV import/migration, preview first (owner/admin)
 GET    /api/dashboard/:slug/export-customers    CSV download (owner/admin, audited)
 GET    /api/dashboard/:slug/export-all[?format=zip]  full store export: JSON, or ZIP of CSVs+JSON+manifest (owner/admin, audited)
 GET    /api/dashboard/:slug/plan-usage          plan/trial state + usage (no feature limits)
@@ -103,10 +104,19 @@ PATCH /api/v1/:slug/products/:id   { price, stock, status }  (write:products)`}<
   keys and the signed webhook receiver is ready, but shoppers are not offered these methods until live checkout
   is switched on for them. Plan billing for sellers follows the same rule in the owner panel.</p>
 
-  <h2>Product import</h2>
-  <p style={{lineHeight:1.7}}><code>POST /api/dashboard/:slug/import-products</code> accepts Storvia CSV
-  (same columns as Export) or a Shopify product CSV. Send <code>{`{"csv":"…","preview":true}`}</code> first
-  for create/update counts and row errors — nothing is written until you confirm without <code>preview</code>. Honest limit: on Shopify files only the first variant/image row per product handle is imported — extra variant and image rows are skipped, and HTML descriptions are stored as plain text.</p>
+  <h2>CSV import / export / migration</h2>
+  <p style={{lineHeight:1.7}}>Products, customers and orders each export to a CSV that re-imports
+  losslessly (one row per variant / line item), and each import accepts Storvia, Shopify and
+  WooCommerce files. Send <code>{`{"csv":"…","preview":true}`}</code> first: the preview reports the
+  detected source, create/update/skip counts, variant/image/item counts, a sample, per-row errors and
+  warnings for source data Storvia has no field for (e.g. barcode, cost) — nothing is written until you
+  confirm without <code>preview</code>. <code>duplicatePolicy</code> is <code>update</code> or <code>skip</code>;
+  product imports also accept <code>partial:true</code> (only columns present are written).
+  Shopify variant/image rows are grouped by handle and WooCommerce variations by parent SKU, so no
+  variant or image is silently dropped. Order imports dedupe by order number, keep the original date,
+  link/create the customer, and never reduce stock unless <code>decrementStock:true</code> is sent.
+  Customer import is <code>POST /api/dashboard/:slug/crm</code> with <code>action:"import-preview"</code> /
+  <code>action:"import"</code>. All imports/exports are owner/admin and audit-logged.</p>
 
   <h2>Security rules for developers</h2>
   <ul style={{lineHeight:2}}>

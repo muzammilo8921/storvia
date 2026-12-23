@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
-import {isOwnerAdmin} from '@/lib/tenant';
+import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 export const dynamic='force-dynamic';
 const db=prisma as any;
 export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
@@ -20,7 +20,7 @@ const Body=z.object({originLocationId:z.string().min(1).max(100),
   qty:z.coerce.number().int().min(1).max(1_000_000)})).min(1).max(100)});
 // POST creates a draft transfer (stock moves on ship, see transfers/[id]).
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
- const {slug}=await params;const ctx=await requireStore(slug);
+ const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const p=Body.safeParse(await req.json().catch(()=>null));

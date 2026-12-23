@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import {assertStoreWritable} from '@/lib/tenant';
 import { requireStore, rateLimit } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { MAX_PRODUCT_IMAGE_BYTES, isValidProductImageUrl, productImageError } from '@/lib/product-images';
@@ -36,7 +37,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
 
 export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const ctx = await requireStore(slug);
+  const ctx = await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
   if (!rateLimit(`upload:${ctx.store.id}:${(ctx.user as any).id}`, 60, 10 * 60_000))
     return NextResponse.json({ error: 'Too many uploads. Wait a few minutes and try again.' }, { status: 429 });
@@ -84,7 +85,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 
 export async function DELETE(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const ctx = await requireStore(slug);
+  const ctx = await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
   const id = new URL(req.url).searchParams.get('id') || '';
   if (!/^[A-Za-z0-9_-]+$/.test(id)) return NextResponse.json({ error: 'Upload id required.' }, { status: 400 });

@@ -1,11 +1,15 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';
 import {isPurchasable,purchasableCap,featuredImage} from '@/lib/product-options';
+import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,intervalLabel} from '@/lib/product-types';
+import {bundleStock} from '@/lib/product-types-server';
 // Cart revalidation: the browser cart (localStorage) can hold stale prices/titles
 // or products that were deleted, deactivated or sold out since they were added.
 // POST the cart lines, get back server-truth price/stock/availability per line
-// so the cart page matches what checkout will actually charge.
-const S=z.object({items:z.array(z.object({productId:z.string().min(1).max(100),variantId:z.string().max(100).optional(),quantity:z.number().int().min(1).max(99)})).max(50)});
+// so the cart page matches what checkout will actually charge. Product types:
+// digital/membership always available, bundle stock from components, preorder
+// deposit pricing, selling-plan (subscription) pricing incl. trial = 0.
+const S=z.object({items:z.array(z.object({productId:z.string().min(1).max(100),variantId:z.string().max(100).optional(),sellingPlanId:z.string().max(100).optional(),quantity:z.number().int().min(1).max(99)})).max(50)});
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
  const store=await prisma.store.findUnique({where:{slug},select:{id:true}});if(!store)return NextResponse.json({error:'Store not found'},{status:404});
@@ -13,20 +17,37 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  const ids=[...new Set(p.data.items.map(i=>i.productId))];
  const products=ids.length?await prisma.product.findMany({where:{id:{in:ids},storeId:store.id},include:{variants:true}}):[];
  const byId=new Map(products.map(pr=>[pr.id,pr]));
- const lines=p.data.items.map(item=>{
-  const prod=byId.get(item.productId);
-  if(!prod||prod.status!=='active')return{productId:item.productId,variantId:item.variantId||null,available:false,reason:'unavailable',quantity:item.quantity};
-  const variant=item.variantId?prod.variants.find(v=>v.id===item.variantId):prod.variants[0];
-  if(item.variantId&&!variant)return{productId:item.productId,variantId:item.variantId,available:false,reason:'unavailable',quantity:item.quantity};
-  const stock=variant?variant.stock:prod.stock;
-  const cap=variant?purchasableCap(variant as any):Math.min(99,Math.max(0,stock));
-  const available=variant?isPurchasable(variant as any):stock>0;
-  return{productId:prod.id,variantId:variant?.id||null,available,reason:available?null:'out_of_stock',
+ const lines:any[]=[];
+ for(const item of p.data.items){
+  const prod:any=byId.get(item.productId);
+  if(!prod||prod.status!=='active'){lines.push({productId:item.productId,variantId:item.variantId||null,sellingPlanId:item.sellingPlanId||null,available:false,reason:'unavailable',quantity:item.quantity});continue}
+  const variant=item.variantId?prod.variants.find((v:any)=>v.id===item.variantId):prod.variants[0];
+  if(item.variantId&&!variant){lines.push({productId:item.productId,variantId:item.variantId,sellingPlanId:item.sellingPlanId||null,available:false,reason:'unavailable',quantity:item.quantity});continue}
+  const kind=normalizeKind(prod.kind);const virtual=isVirtualKind(kind);
+  const preorder=isPreorder(prod)?preorderSplit(variant?variant.price:prod.price,prod.preorderDepositPercent):null;
+  let stock=variant?variant.stock:prod.stock;
+  let cap=variant?purchasableCap(variant as any):Math.min(99,Math.max(0,stock));
+  let available=variant?isPurchasable(variant as any):stock>0;
+  if(virtual||preorder){available=true;cap=99;stock=Math.max(stock,99)}
+  if(kind==='bundle'){
+    const b=await bundleStock(store.id,prod.id);
+    stock=b.available==null?99:b.available;cap=Math.min(99,stock);available=stock>0;
+  }
+  let price=preorder?preorder.deposit:(variant?variant.price:prod.price);
+  let planLabel='';
+  if(item.sellingPlanId){
+    const plan=await (prisma as any).sellingPlan.findFirst({where:{id:item.sellingPlanId,storeId:store.id,productId:prod.id,active:true}}).catch(()=>null);
+    if(!plan){lines.push({productId:prod.id,variantId:variant?.id||null,sellingPlanId:item.sellingPlanId,available:false,reason:'unavailable',quantity:item.quantity});continue}
+    price=plan.trialDays>0?0:planPrice(variant?variant.price:prod.price,plan.discountPercent);
+    planLabel=`Subscription ${intervalLabel(plan.interval,plan.intervalCount)}${plan.trialDays?` · ${plan.trialDays}d free trial`:''}`;
+  }
+  lines.push({productId:prod.id,variantId:variant?.id||null,sellingPlanId:item.sellingPlanId||null,planLabel,kind,
+   preorderReleaseAt:preorder?prod.preorderReleaseAt:null,available,reason:available?null:'out_of_stock',
    title:prod.title,variant:prod.variants.length>1?(variant?.title||''):'',
    image:(variant as any)?.image||featuredImage(prod as any),
-   price:variant?variant.price:prod.price,stock,quantity:Math.min(item.quantity,Math.max(1,cap||1)),
-   weightKg:(variant as any)?.weightKg>0?(variant as any).weightKg:((prod as any).weightKg||0),
-   requiresShipping:(variant as any)?.requiresShipping!==false&&(prod as any).requiresShipping!==false};
- });
+   price,stock,quantity:Math.min(item.quantity,Math.max(1,cap||1)),
+   weightKg:virtual?0:((variant as any)?.weightKg>0?(variant as any).weightKg:(prod.weightKg||0)),
+   requiresShipping:!virtual&&(variant as any)?.requiresShipping!==false&&prod.requiresShipping!==false});
+ }
  return NextResponse.json({lines});
 }

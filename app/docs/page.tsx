@@ -57,7 +57,7 @@ export default function Page(){
    <li>Shopify themes are <b>converted</b>, not run — Liquid and theme JavaScript never execute; custom sections are sanitized HTML/CSS only.</li>
    <li>Draft themes and the saved-custom-sections library live in the seller&apos;s browser (localStorage, per store); only the published theme is in the database.</li>
    <li>Shopify product CSV import keeps the first variant/image row per product handle — extra variant and image rows are skipped for now, so check imported products before selling.</li>
-   <li>No POS, subscriptions, digital downloads, or multi-location inventory yet.</li>
+   <li>Digital downloads, bundles, subscriptions (manual renewal — buyer pays each cycle, no automatic card charge), pre-orders and memberships are in Dashboard → Digital &amp; subscriptions.</li>
   </ul>
 
   <h2>Start here</h2>
