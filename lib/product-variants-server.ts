@@ -11,7 +11,7 @@ import type { VariantInput } from './variants';
 /** Normalise options/media on a product payload and keep the denormalized
  *  featured `image` in sync: first gallery image wins; a lone legacy image
  *  becomes the first gallery item. Mutates and returns the payload. */
-export function prepareOptionsMedia<T extends Record<string, any>>(data: T, existing?: any): T {
+export function prepareOptionsMedia(data: Record<string, any>, existing?: any): Record<string, any> {
   if ('options' in data) data.options = normalizeOptions(data.options);
   if ('media' in data) {
     const media = parseMedia(data.media);
@@ -72,7 +72,7 @@ export async function syncVariants(
 ): Promise<void> {
   const rows = variantRows(productId, parsed, options, mediaJson);
   const existing = await prisma.variant.findMany({ where: { productId } });
-  const byTitle = new Map(existing.map((v: any) => [v.title.toLowerCase(), v]));
+  const byTitle = new Map<string, any>(existing.map((v: any) => [v.title.toLowerCase(), v]));
   const kept = new Set<string>();
   const ops: any[] = [];
   for (const row of rows) {

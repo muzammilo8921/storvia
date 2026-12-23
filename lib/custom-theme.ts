@@ -1,8 +1,7 @@
 // Custom AI sections + custom theme import/export (user req 2026-12-22).
 // Pure helpers shared by the theme editor (client) and storefront (server).
-// No DB schema for theme drafts / a custom-section library exists, so the
-// editor keeps those in localStorage per store (labelled as such in the UI);
-// publishing a draft writes through the existing theme save API.
+// Drafts/library live server-side (lib/theme-drafts.ts); these helpers only
+// validate/convert documents before they are saved as drafts.
 import {SECTION_TYPES,normalizeSections,type Section} from './sections';
 import {sanitizeHtml} from './sanitize';
 import {escapeHtml} from './utils';
@@ -112,6 +111,8 @@ export type ThemeImportResult=
 export function validateThemeJson(input:unknown):ThemeImportResult{
  let data:any=input;
  if(typeof input==='string'){
+  if(input.length>1024*1024)
+   return{ok:false,error:'Theme JSON is too large (max 1 MB).'};
   const text=input.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
   if(!text)return{ok:false,error:'Paste the theme JSON first — the box is empty.'};
   try{data=JSON.parse(text);}
@@ -174,6 +175,11 @@ export function validateThemeJson(input:unknown):ThemeImportResult{
  }
  // Fresh ids (imported ids could collide / carry another store's scope class),
  // custom HTML sanitized now so the draft preview is exactly what publishes.
+ for(let i=0;i<data.sections.length;i++){
+  const img=data.sections[i]?.image;
+  if(img&&typeof img==='string'&&img.trim()&&!/^(https:\/\/|\/)/.test(img.trim()))
+   return{ok:false,error:`sections[${i}].image must be an https:// URL or a path starting with /.`};
+ }
  const sections=normalizeSections(data.sections).map((s,i)=>({
   ...s,id:`imp-${Date.now().toString(36)}-${i}`,
   html:s.type==='custom'?sanitizeHtml(extractSectionCode(s.html||'').html):s.html,

@@ -1,0 +1,318 @@
+// Server engine for product types: digital grants, bundle stock,
+// subscriptions (manual/COD renewal — never claimed auto-charge),
+// memberships and preorder reservations. All queries store-scoped;
+// new tables are plain-id (see schema) so ownership is enforced here.
+import {createHash, randomBytes} from 'node:crypto';
+import {prisma} from './prisma';
+import {sendMail} from './mailer';
+import {escapeHtml} from './utils';
+import {addInterval, bundleAvailability, intervalLabel, isPreorder, normalizeKind, round2} from './product-types';
+
+const db = prisma as any;
+export const hashToken = (t: string) => createHash('sha256').update(String(t)).digest('hex');
+export const newToken = () => randomBytes(32).toString('base64url');
+const mail = (to: string, subject: string, body: string, storeId?: string) =>
+  sendMail(to, subject, `<div style="font-family:system-ui,sans-serif;line-height:1.6">${escapeHtml(body).replace(/\n/g, '<br>')}</div>`, body, {storeId}).catch(() => null);
+
+/** Bundle components enriched with live stock/title for availability + UI. */
+export async function bundleComponents(storeId: string, bundleProductId: string) {
+  const items = await db.bundleItem.findMany({where: {storeId, bundleProductId}, orderBy: {position: 'asc'}}).catch(() => []);
+  const out: any[] = [];
+  for (const it of items) {
+    const prod = await prisma.product.findFirst({where: {id: it.componentProductId, storeId}, include: {variants: true}});
+    if (!prod) continue;
+    const variant = it.componentVariantId
+      ? prod.variants.find((v: any) => v.id === it.componentVariantId)
+      : (prod.variants.length === 1 ? prod.variants[0] : null);
+    out.push({...it, title: prod.title, variantTitle: variant && prod.variants.length > 1 ? variant.title : '',
+      variantId: variant?.id || '', stock: variant ? variant.stock : prod.stock,
+      trackStock: variant ? (variant as any).trackStock !== false : true,
+      backorder: variant ? String((variant as any).backorder || 'deny') : 'deny',
+      price: variant ? variant.price : prod.price, kind: normalizeKind((prod as any).kind)});
+  }
+  return out;
+}
+export async function bundleStock(storeId: string, bundleProductId: string) {
+  const comps = await bundleComponents(storeId, bundleProductId);
+  return {components: comps, available: bundleAvailability(comps)};
+}
+
+/** Best active membership (highest member discount) for an email. */
+export async function activeMembership(storeId: string, email: string) {
+  const rows = await db.membership.findMany({
+    where: {storeId, email: String(email || '').toLowerCase(), status: 'active', endsAt: {gt: new Date()}},
+  }).catch(() => []);
+  let best: any = null;
+  for (const m of rows) {
+    const plan = await db.membershipPlan.findFirst({where: {id: m.planId, storeId}});
+    if (plan && (!best || plan.discountPercent > best.plan.discountPercent)) best = {membership: m, plan};
+  }
+  return best;
+}
+
+/** Checkout-time records: subscriptions + preorder reservations.
+ *  Grants/membership activation happen in activatePurchases once paid
+ *  (or immediately for digitalDelivery='immediate' / free orders). */
+export async function recordCheckoutPurchases(args: {
+  store: any; order: any; lines: any[]; paid: boolean; origin: string; currency: string;
+}) {
+  const {store, order, lines, paid, origin} = args;
+  const email = String(order.email).toLowerCase();
+  for (const l of lines) {
+    if (l.sellingPlanId && l.plan) {
+      const exists = await db.customerSubscription.findFirst({where: {storeId: store.id, lastOrderId: order.id, planId: l.plan.id}});
+      if (!exists) {
+        const token = newToken();
+        const trialDays = Math.max(0, Math.floor(l.plan.trialDays || 0));
+        const now = new Date();
+        const sub = await db.customerSubscription.create({data: {
+          storeId: store.id, customerId: order.customerId || '', email,
+          productId: l.productId, variantId: l.variantId || '', planId: l.plan.id,
+          quantity: l.quantity, unitPrice: l.planUnitPrice ?? l.price, currency: args.currency,
+          status: !paid && order.paymentStatus === 'awaiting_payment' ? 'pending_payment'
+            : trialDays > 0 ? 'trialing' : 'active',
+          cyclesDone: trialDays > 0 ? 0 : 1, minCycles: l.plan.minCycles || 0,
+          maxCycles: l.plan.maxCycles ?? null, interval: l.plan.interval,
+          intervalCount: l.plan.intervalCount,
+          trialEndsAt: trialDays > 0 ? new Date(now.getTime() + trialDays * 86400_000) : null,
+          nextRenewalAt: trialDays > 0 ? new Date(now.getTime() + trialDays * 86400_000)
+            : addInterval(now, l.plan.interval, l.plan.intervalCount),
+          tokenHash: hashToken(token), lastOrderId: order.id,
+        }});
+        await mail(email, `Your subscription — ${store.name}`,
+          `${l.title}: ${intervalLabel(l.plan.interval, l.plan.intervalCount)}${trialDays ? `, free trial ${trialDays} days` : ''}.\n` +
+          `Each cycle creates an order you pay for with the store's payment methods (no automatic card charge).\n` +
+          `Pause, skip or cancel: ${origin}/s/${store.slug}/subscriptions?token=${token}\nSubscription: ${sub.id}`, store.id);
+      }
+    }
+    if (l.preorder) {
+      await db.preorderReservation.create({data: {
+        storeId: store.id, orderId: order.id, productId: l.productId, email,
+        releaseAt: new Date(l.preorder.releaseAt), depositPaid: round2(l.price * l.quantity),
+        balanceDue: round2((l.preorder.balance || 0) * l.quantity), currency: args.currency,
+      }}).catch(() => null); // unique order+product+email = idempotent
+    }
+  }
+  await activatePurchases(order.id, {paid, origin});
+}
+
+/** Paid-order activation (webhook / seller confirms / COD delivered):
+ *  issue download grants, start/extend memberships, activate pending
+ *  subscriptions. Idempotent — safe to call on every status change. */
+export async function activatePurchases(orderId: string, opts: {paid: boolean; origin?: string}) {
+  const order = await prisma.order.findUnique({where: {id: orderId}, include: {items: true}});
+  if (!order || ['cancelled', 'refunded', 'returned'].includes(order.status)) return {grants: 0};
+  const store = await prisma.store.findUnique({where: {id: order.storeId}});
+  if (!store) return {grants: 0};
+  const origin = opts.origin || process.env.NEXT_PUBLIC_SITE_URL || '';
+  const email = String(order.email).toLowerCase();
+  let grants = 0;
+  for (const item of order.items) {
+    if (!item.productId) continue;
+    const prod: any = await prisma.product.findFirst({where: {id: item.productId, storeId: store.id}, include: {variants: true}});
+    if (!prod) continue;
+    const kind = normalizeKind(prod.kind);
+    const deliverNow = opts.paid || prod.digitalDelivery === 'immediate' || order.total <= 0;
+    if (kind === 'digital' && deliverNow) {
+      const variant = prod.variants.find((v: any) => v.title === item.variant) || null;
+      const assets = await db.digitalAsset.findMany({where: {storeId: store.id, productId: prod.id, active: true}, orderBy: {position: 'asc'}}).catch(() => []);
+      const single = await db.digitalFile.findFirst({where: {storeId: store.id, productId: prod.id}}).catch(() => null);
+      if (single && !assets.some((a: any) => a.url === single.url))
+        assets.push({id: single.id, variantId: '', name: single.name || prod.title,
+          downloadLimit: single.downloadLimit > 0 ? single.downloadLimit : null,
+          expiryDays: single.expiryDays > 0 ? single.expiryDays : null});
+      for (const asset of assets) {
+        if (asset.variantId && variant && asset.variantId !== variant.id) continue;
+        const token = newToken();
+        try {
+          await db.downloadGrant.create({data: {
+            storeId: store.id, customerId: order.customerId || null,
+            orderId: order.id, orderItemId: item.id, assetId: asset.id,
+            productId: prod.id, email, tokenHash: hashToken(token),
+            downloadsLeft: asset.downloadLimit ?? null,
+            expiresAt: asset.expiryDays ? new Date(Date.now() + asset.expiryDays * 86400_000) : null,
+          }});
+          grants++;
+          await mail(email, `Your download: ${asset.name} — ${store.name}`,
+            `Thanks for order ${order.number}.\nDownload ${asset.name}: ${origin}/api/s/${store.slug}/download/${token}\n` +
+            `${asset.downloadLimit ? `Downloads allowed: ${asset.downloadLimit}. ` : ''}${asset.expiryDays ? `Link expires in ${asset.expiryDays} days.` : ''}`,
+            store.id);
+        } catch { /* already granted for this order+asset */ }
+      }
+    }
+    if (kind === 'membership' && prod.membershipPlanId && deliverNow) {
+      const plan = await db.membershipPlan.findFirst({where: {id: prod.membershipPlanId, storeId: store.id}});
+      if (plan) {
+        const existing = await db.membership.findUnique({
+          where: {storeId_email_planId: {storeId: store.id, email, planId: plan.id}}}).catch(() => null);
+        if (!existing || existing.orderId !== order.id) {
+          const base = existing && existing.status === 'active' && existing.endsAt > new Date()
+            ? existing.endsAt : new Date();
+          const endsAt = addInterval(base, plan.interval, plan.intervalCount);
+          await db.membership.upsert({
+            where: {storeId_email_planId: {storeId: store.id, email, planId: plan.id}},
+            update: {status: 'active', endsAt, orderId: order.id, customerId: order.customerId || ''},
+            create: {storeId: store.id, customerId: order.customerId || '', email, planId: plan.id,
+              status: 'active', startsAt: new Date(), endsAt, orderId: order.id},
+          });
+          await mail(email, `Membership active — ${store.name}`,
+            `${plan.name} is active until ${endsAt.toISOString().slice(0, 10)}.` +
+            `${plan.discountPercent ? `\nMember discount: ${plan.discountPercent}% at checkout.` : ''}`, store.id);
+        }
+      }
+    }
+  }
+  if (opts.paid) {
+    const pending = await db.customerSubscription.findMany({
+      where: {storeId: store.id, lastOrderId: order.id, status: 'pending_payment'}}).catch(() => []);
+    for (const sub of pending) {
+      const plan = await db.sellingPlan.findFirst({where: {id: sub.planId, storeId: store.id}});
+      const trialDays = Math.max(0, Math.floor(plan?.trialDays || 0));
+      await db.customerSubscription.update({where: {id: sub.id}, data: {
+        status: trialDays > 0 ? 'trialing' : 'active',
+        ...(trialDays > 0 ? {trialEndsAt: new Date(Date.now() + trialDays * 86400_000),
+          nextRenewalAt: new Date(Date.now() + trialDays * 86400_000)} : {}),
+      }});
+    }
+  }
+  return {grants};
+}
+
+/** Cancelled/refunded order: revoke its grants, subscriptions,
+ *  memberships and preorder reservations. */
+export async function revokePurchases(orderId: string) {
+  const order = await prisma.order.findUnique({where: {id: orderId}});
+  if (!order) return;
+  await db.downloadGrant.updateMany({where: {orderId, revokedAt: null}, data: {revokedAt: new Date()}}).catch(() => null);
+  await db.customerSubscription.updateMany({where: {storeId: order.storeId, lastOrderId: orderId,
+    status: {in: ['pending_payment', 'trialing', 'active', 'paused']}}, data: {status: 'cancelled'}}).catch(() => null);
+  await db.membership.updateMany({where: {storeId: order.storeId, orderId, status: 'active'},
+    data: {status: 'cancelled'}}).catch(() => null);
+  await db.preorderReservation.updateMany({where: {orderId, status: 'reserved'},
+    data: {status: 'cancelled'}}).catch(() => null);
+}
+
+/** Atomic download claim: one conditional update, so parallel clicks
+ *  cannot exceed the limit. Returns the asset URL or null (uniform). */
+export async function claimDownload(storeId: string, token: string) {
+  const grant = await db.downloadGrant.findUnique({where: {tokenHash: hashToken(token)}}).catch(() => null);
+  if (!grant || grant.storeId !== storeId || grant.revokedAt) return null;
+  if (grant.expiresAt && grant.expiresAt < new Date()) return null;
+  const asset = await db.digitalAsset.findFirst({where: {id: grant.assetId, storeId, active: true}})
+    || await db.digitalFile.findFirst({where: {id: grant.assetId, storeId}}).catch(() => null);
+  if (!asset) return null;
+  if (grant.downloadsLeft != null) {
+    const r = await db.downloadGrant.updateMany({
+      where: {id: grant.id, revokedAt: null, downloadsLeft: {gt: 0}},
+      data: {downloadsLeft: {decrement: 1}, downloadsUsed: {increment: 1}, lastDownloadAt: new Date()}});
+    if (r.count === 0) return null;
+  } else {
+    await db.downloadGrant.update({where: {id: grant.id}, data: {downloadsUsed: {increment: 1}, lastDownloadAt: new Date()}});
+  }
+  return {url: asset.url, name: asset.name};
+}
+
+/** Renewal + preorder-release + membership-expiry sweep (cron + dashboard
+ *  "run now"). Manual renewal: creates a pending order per cycle; the
+ *  buyer pays by COD/bank/online link — no auto-charge is claimed. */
+export async function runProductTypeSweeps(limit = 50, origin = '') {
+  const now = new Date();
+  let renewed = 0, skippedStock = 0, released = 0, expiredMemberships = 0;
+  const due = await db.customerSubscription.findMany({
+    where: {status: {in: ['active', 'trialing']}, nextRenewalAt: {lte: now}},
+    orderBy: {nextRenewalAt: 'asc'}, take: limit}).catch(() => []);
+  for (const sub of due) {
+    if (sub.cancelAtPeriodEnd) {
+      await db.customerSubscription.update({where: {id: sub.id}, data: {status: 'cancelled'}});
+      continue;
+    }
+    if (sub.maxCycles && sub.cyclesDone >= sub.maxCycles) {
+      await db.customerSubscription.update({where: {id: sub.id}, data: {status: 'expired'}});
+      continue;
+    }
+    const store = await prisma.store.findUnique({where: {id: sub.storeId}});
+    const prod: any = await prisma.product.findFirst({where: {id: sub.productId, storeId: sub.storeId}, include: {variants: true}});
+    if (!store || !prod || prod.status !== 'active') {
+      await db.customerSubscription.update({where: {id: sub.id}, data: {status: 'on_hold'}}).catch(() => null);
+      continue;
+    }
+    const kind = normalizeKind(prod.kind);
+    const variant = sub.variantId ? prod.variants.find((v: any) => v.id === sub.variantId) : prod.variants[0];
+    const comps = kind === 'bundle' ? await bundleComponents(sub.storeId, prod.id) : [];
+    const cycle = sub.cyclesDone + 1;
+    const number = 'SV-' + Date.now().toString(36).toUpperCase() + randomBytes(3).toString('hex').toUpperCase();
+    const last = sub.lastOrderId ? await prisma.order.findUnique({where: {id: sub.lastOrderId}}) : null;
+    try {
+      const order = await prisma.$transaction(async (tx: any) => {
+        await tx.subscriptionRenewal.create({data: {storeId: sub.storeId, subscriptionId: sub.id, cycle}});
+        // Stock: physical tracked lines + bundle components, conditional.
+        const dec = async (productId: string, variantId: string, qty: number, title: string) => {
+          if (variantId) {
+            const r = await tx.variant.updateMany({where: {id: variantId, stock: {gte: qty}}, data: {stock: {decrement: qty}}});
+            if (r.count === 0) throw new Error('STOCK:' + title);
+          } else {
+            const r = await tx.product.updateMany({where: {id: productId, stock: {gte: qty}}, data: {stock: {decrement: qty}}});
+            if (r.count === 0) throw new Error('STOCK:' + title);
+          }
+        };
+        if (kind === 'bundle') {
+          for (const c of comps) if (c.trackStock && !String(c.backorder).startsWith('allow'))
+            await dec(c.componentProductId, c.variantId, c.qty * sub.quantity, c.title);
+        } else if (kind === 'physical' && !isPreorder(prod) && (!variant || (variant as any).trackStock !== false)
+            && !(variant && String((variant as any).backorder || '').startsWith('allow'))) {
+          await dec(prod.id, variant?.id || '', sub.quantity, prod.title);
+        }
+        const total = round2(sub.unitPrice * sub.quantity);
+        const created = await tx.order.create({data: {
+          storeId: sub.storeId, customerId: sub.customerId || last?.customerId || null,
+          channel: 'subscription', number, email: sub.email, name: last?.name || sub.email,
+          phone: last?.phone || '', address: last?.address || '', city: last?.city || '',
+          status: 'pending', paymentMethod: last?.paymentMethod || 'cod', paymentStatus: 'pending',
+          currency: sub.currency, subtotal: total, total,
+          shippingMethod: kind === 'physical' || kind === 'bundle' ? 'ship' : 'none',
+          note: `Subscription renewal cycle ${cycle}`,
+          items: {create: [{productId: prod.id, title: prod.title,
+            variant: prod.variants.length > 1 ? (variant?.title || '') : '',
+            price: sub.unitPrice, quantity: sub.quantity}]},
+        }});
+        await tx.subscriptionRenewal.updateMany({where: {subscriptionId: sub.id, cycle}, data: {orderId: created.id}});
+        let next = addInterval(sub.nextRenewalAt, sub.interval, sub.intervalCount);
+        while (next <= now) next = addInterval(next, sub.interval, sub.intervalCount); // catch-up: one order
+        await tx.customerSubscription.update({where: {id: sub.id}, data: {
+          cyclesDone: cycle, status: 'active', trialEndsAt: null, nextRenewalAt: next,
+          lastOrderId: created.id,
+          ...(sub.maxCycles && cycle >= sub.maxCycles ? {status: 'expired'} : {}),
+        }});
+        return created;
+      });
+      renewed++;
+      await mail(sub.email, `Subscription renewal ${order.number} — ${store.name}`,
+        `${prod.title} renewal order ${order.number}: ${sub.currency} ${order.total}. ` +
+        `Pay with the store's payment methods${last?.paymentMethod === 'cod' || !last ? ' (cash on delivery)' : ''}.` +
+        `${origin ? `\nTrack: ${origin}/s/${store.slug}/track` : ''}`, store.id);
+    } catch (e: any) {
+      if (String(e?.message || '').startsWith('STOCK:')) {
+        skippedStock++;
+        await db.customerSubscription.update({where: {id: sub.id},
+          data: {nextRenewalAt: new Date(now.getTime() + 86400_000)}}).catch(() => null);
+        await mail(sub.email, `Subscription delayed — ${store.name}`,
+          `${prod.title} is out of stock; your renewal will retry tomorrow. No charge was made.`, store.id);
+      } // P2002 = another sweep already claimed this cycle: no-op
+    }
+  }
+  const preorders = await db.preorderReservation.findMany({
+    where: {status: 'reserved', releaseAt: {lte: now}}, take: limit}).catch(() => []);
+  for (const r of preorders) {
+    const store = await prisma.store.findUnique({where: {id: r.storeId}});
+    const prod = await prisma.product.findFirst({where: {id: r.productId, storeId: r.storeId}});
+    await db.preorderReservation.update({where: {id: r.id}, data: {status: 'released', notifiedAt: now}});
+    released++;
+    if (store) await mail(r.email, `Pre-order released — ${store.name}`,
+      `${prod?.title || 'Your pre-order'} is released.${r.balanceDue > 0 ? ` Balance due: ${r.currency} ${r.balanceDue}.` : ''} The store will fulfil your order now.`,
+      store.id);
+  }
+  const exp = await db.membership.updateMany({
+    where: {status: 'active', endsAt: {lte: now}}, data: {status: 'expired'}}).catch(() => ({count: 0}));
+  expiredMemberships = exp.count || 0;
+  return {renewed, skippedStock, released, expiredMemberships};
+}

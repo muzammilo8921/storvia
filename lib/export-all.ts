@@ -3,6 +3,8 @@
 // so the route only does auth, fetching and zipping. Formula-safe cells via
 // csvCell, UTF-8 BOM per CSV so Excel opens Urdu names correctly.
 import { csvCell } from './sanitize';
+import { productsExportCsv } from './product-csv';
+import { ordersExportCsv } from './order-csv';
 
 export type ExportFile = { name: string; content: string };
 type Row = Record<string, any>;
@@ -50,7 +52,7 @@ const COLUMNS: Record<string, string[]> = {
   collections: ['id', 'title', 'slug', 'description', 'image', 'createdAt'],
   orders: ['id', 'number', 'name', 'email', 'phone', 'address', 'city', 'status', 'paymentMethod', 'paymentStatus', 'currency', 'marketCountry', 'subtotal', 'discount', 'shipping', 'tax', 'total', 'discountCode', 'giftCardCode', 'note', 'createdAt', 'updatedAt'],
   'order-items': ['id', 'orderId', 'orderNumber', 'productId', 'title', 'variant', 'price', 'quantity', 'lineTotal'],
-  customers: ['id', 'name', 'email', 'phone', 'address', 'city', 'points', 'createdAt'],
+  customers: ['id', 'name', 'email', 'phone', 'address', 'city', 'tags', 'note', 'points', 'createdAt'],
   discounts: ['id', 'code', 'type', 'value', 'minOrder', 'usageLimit', 'usedCount', 'active', 'expiresAt', 'createdAt'],
   pages: ['id', 'title', 'slug', 'body', 'published', 'createdAt'],
   posts: ['id', 'title', 'slug', 'excerpt', 'body', 'image', 'published', 'createdAt'],
@@ -73,8 +75,15 @@ export function buildExportFiles(data: ExportData, exportedAt = new Date()): Exp
     discounts: data.discounts, pages: data.pages, posts: data.posts,
     subscribers: data.subscribers, reviews: data.reviews,
   };
+  // products.csv / orders.csv use the re-importable migration format
+  // (one row per variant / line item); the rest are plain table dumps.
+  const collectionTitle = new Map(data.collections.map((c) => [c.id, c.title]));
   const files: ExportFile[] = Object.entries(sets).map(([name, rows]) => ({
-    name: `${name}.csv`, content: rowsToCsv(rows, COLUMNS[name]),
+    name: `${name}.csv`,
+    content: name === 'products'
+      ? productsExportCsv(rows.map((r) => ({ ...r, collection: r.collectionId ? { title: collectionTitle.get(r.collectionId) || '' } : null })))
+      : name === 'orders' ? ordersExportCsv(rows)
+      : rowsToCsv(rows, COLUMNS[name]),
   }));
   const counts = Object.fromEntries(Object.entries(sets).map(([k, v]) => [k, v.length]));
   const truncated = Object.entries(data.truncated).filter(([, v]) => v).map(([k]) => k);
@@ -105,8 +114,10 @@ export function buildExportFiles(data: ExportData, exportedAt = new Date()): Exp
       `Storvia full data export — ${data.store.name} (${data.store.slug})`,
       `Exported ${exportedAt.toISOString()}`,
       '',
-      'products.csv / variants.csv   catalogue (one row per variant in variants.csv)',
-      'orders.csv / order-items.csv  orders and their line items',
+      'products.csv                  catalogue, re-importable (one row per variant)',
+      'variants.csv                  variant table dump',
+      'orders.csv                    orders, re-importable (one row per line item)',
+      'order-items.csv               line-item table dump',
       'customers.csv, collections.csv, discounts.csv, pages.csv, posts.csv,',
       'subscribers.csv, reviews.csv  the rest of the store',
       'store.json                    everything above as one JSON document',

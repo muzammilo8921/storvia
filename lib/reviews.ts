@@ -22,5 +22,17 @@ export async function isVerifiedBuyer(storeId:string,productId:string,email:stri
 /** Public shape: never leak authorEmail to the storefront. */
 export function publicReview(r:any,verified:Set<string>){
  return {id:r.id,productId:r.productId,authorName:r.authorName,rating:r.rating,title:r.title,body:r.body,
-  createdAt:r.createdAt,verified:!!r.authorEmail&&verified.has(String(r.authorEmail).trim().toLowerCase())};
+  createdAt:r.createdAt,helpfulCount:r.helpfulCount||0,
+  reply:r.reply||'',replyAt:r.replyAt||null,
+  verified:!!r.authorEmail&&verified.has(String(r.authorEmail).trim().toLowerCase())};
+}
+
+/** Spam heuristics: link/phone-stuffed reviews never auto-publish, even from
+ *  a verified buyer — they wait in the seller's moderation queue. */
+export function looksLikeSpam(title:string,body:string):boolean{
+ const text=`${title} ${body}`;
+ if(/https?:\/\/|www\./i.test(text))return true;
+ if(/(?:\+?\d[\s-]?){10,}/.test(text.replace(/[^\d+\s-]/g,'')))return true;
+ if(/(.)\1{9,}/.test(text))return true; // aaaaaaaaaa…
+ return false;
 }

@@ -10,7 +10,11 @@ export const SECTION_TYPES=[
  'hero','featured','collections','products','featured-collection','banner',
  'slideshow','richtext','text','multicolumn','testimonials','faq',
  'countdown','newsletter','custom','logo-list',
+ 'video','image-with-text','gallery','collapsible','featured-product',
 ] as const;
+/** Section types whose repeatable rows are blocks (add/remove/reorder/hide). */
+export const BLOCK_TYPES=['multicolumn','faq','testimonials','logo-list','slideshow','collapsible','gallery'] as const;
+export const MAX_BLOCKS=50;
 export type SectionType=typeof SECTION_TYPES[number];
 
 export type SectionDef={type:SectionType;label:string;desc:string;group:string;
@@ -32,6 +36,11 @@ export const SECTION_CATALOG:SectionDef[]=[
  {type:'countdown',label:'Countdown sale',group:'Marketing',desc:'Live ticking countdown to a sale end date',defaults:{title:'Sale ends soon!',text:'Limited time offer — order today!'}},
  {type:'newsletter',label:'Newsletter',group:'Marketing',desc:'Email signup box (saves real subscribers)',defaults:{title:'Newsletter',text:'Get offers first',settings:{buttonText:'Subscribe',placeholder:'Your email',successText:'Subscribed. Welcome!',note:'No spam — offers and new arrivals only.',style:'card'}},hint:'Settings: buttonText, placeholder, successText, note, style (card|minimal|gradient)'},
  {type:'logo-list',label:'Logo list',group:'Content',desc:'Brand / partner logos in a row',defaults:{title:'As featured in',text:'Brand One\nBrand Two\nBrand Three\nBrand Four'},hint:'One logo per line: Name, or Name | https://image-url'},
+ {type:'video',label:'Video',group:'Content',desc:'YouTube or Vimeo video with heading',defaults:{title:'Watch',text:'',settings:{videoUrl:''}},hint:'Paste a YouTube or Vimeo link in section settings.'},
+ {type:'image-with-text',label:'Image with text',group:'Content',desc:'Image beside heading, text and button',defaults:{title:'Our story',text:'Tell customers what makes your store special.'}},
+ {type:'gallery',label:'Gallery',group:'Content',desc:'Photo grid — one image per block',defaults:{title:'Gallery',text:''},hint:'Add one block per photo.'},
+ {type:'collapsible',label:'Collapsible rows',group:'Content',desc:'Expandable rows (shipping, returns, size guide…)',defaults:{title:'Good to know',text:'Shipping — Orders arrive in 2-4 working days.\nReturns — 7-day hassle-free returns.'},hint:'One row per block, or one "Heading — text" per line.'},
+ {type:'featured-product',label:'Featured product',group:'Products',desc:'One product, big — pick it in section settings',defaults:{title:'Featured product',text:''}},
  {type:'custom',label:'Custom HTML/CSS',group:'Marketing',desc:'Your own HTML + CSS (scripts removed, CSS auto-scoped)',defaults:{title:'My section',text:'',html:'<h2>Welcome</h2><p>Write anything here.</p>',css:'h2{color:#6d28d9}'}},
 ];
 export const sectionDef=(t:string)=>SECTION_CATALOG.find(d=>d.type===t);
@@ -63,8 +72,31 @@ export function normalizeSections(raw:any):Section[]{
    collectionSlug:String(s.collectionSlug??'').slice(0,100),
    html:String(s.html??'').slice(0,20000),css:String(s.css??'').slice(0,10000),
    settings:(s.settings&&typeof s.settings==='object'&&!Array.isArray(s.settings))
-     ?Object.fromEntries(Object.entries(s.settings).slice(0,20).map(([k,v])=>[k.slice(0,40),String(v).slice(0,2000)])):{}};
+     ?Object.fromEntries(Object.entries(s.settings).slice(0,20).map(([k,v])=>[k.slice(0,40),String(v).slice(0,2000)])):{},
+   blocks:normalizeBlocks(s.blocks)};
  });
+}
+export function normalizeBlocks(raw:any){
+ if(!Array.isArray(raw))return undefined;
+ const seen=new Set<string>();
+ const out=raw.filter(b=>b&&typeof b==='object').slice(0,MAX_BLOCKS).map((b:any,i:number)=>{
+  let id=String(b.id||'').slice(0,50)||`blk-${i}-${Math.random().toString(36).slice(2,7)}`;
+  if(seen.has(id))id=`blk-${i}-${Math.random().toString(36).slice(2,7)}`;
+  seen.add(id);
+  return{id,title:String(b.title??'').slice(0,200),text:String(b.text??'').slice(0,2000),
+   image:String(b.image??'').slice(0,2000),link:String(b.link??'').slice(0,500),
+   enabled:b.enabled!==false};});
+ return out.length?out:undefined;
+}
+/** Enabled blocks, or rows parsed from legacy newline text (pre-blocks sections). */
+export function sectionBlocks(s:Section):{title:string;text:string;image?:string;link?:string}[]{
+ if(s.blocks?.length)return s.blocks.filter(b=>b.enabled);
+ return String(s.text||'').split('\n').map(l=>l.trim()).filter(Boolean).slice(0,MAX_BLOCKS)
+  .map(line=>{const[h,...rest]=line.split(' — ');
+   if(s.type==='logo-list'){const[name,img]=line.split('|').map(x=>x.trim());
+    return{title:name||'',text:'',image:img||''};}
+   if(s.type==='gallery')return{title:'',text:'',image:line};
+   return{title:(h||'').trim(),text:rest.join(' — ').trim()};});
 }
 export const setting=(s:Section,k:string,fallback='')=>s.settings?.[k]??fallback;
 export const sectionLimit=(s:Section,fallback:number)=>{
@@ -80,8 +112,25 @@ export const sectionBg=(s:Section)=>{
 /** Only internal paths / https links may be used as a section button. */
 export function safeSectionLink(link:string,fallback:string){
  const l=(link||'').trim();
- if(l.startsWith('/')&&!l.startsWith('//'))return l;
  if(/^https:\/\/[^\s]+$/i.test(l))return l;
+ if(l.startsWith('/')&&!l.startsWith('//')){
+  // Bare store paths taught by AI prompts (/shop, /cart…) 404 at platform
+  // root — rewrite inside this store using the fallback's /s/<slug> base.
+  const base=fallback.match(/^\/s\/[^/]+/)?.[0];
+  if(base&&!l.startsWith('/s/')&&
+   /^\/(shop|cart|checkout|blog|track|collections|pages|product|search|account|wishlist|gift-card)(\/|\?|#|$)/.test(l))
+   return base+l;
+  return l;
+ }
  return fallback;
+}
+/** YouTube/Vimeo embed URL from a watch/share link, else ''. */
+export function videoEmbedUrl(raw:string):string{
+ const l=String(raw||'').trim();
+ const yt=l.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/);
+ if(yt)return`https://www.youtube-nocookie.com/embed/${yt[1]}`;
+ const vm=l.match(/vimeo\.com\/(?:video\/)?(\d{5,15})/);
+ if(vm)return`https://player.vimeo.com/video/${vm[1]}`;
+ return'';
 }
 export const MAX_SECTIONS=40;

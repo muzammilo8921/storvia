@@ -31,7 +31,7 @@ async function levelFor(tx:any,storeId:string,variantId:string,locationId:string
 export async function reconcileVariant(tx:any,store:any,product:any,variant:any){
  const def=await ensureDefaultLocation(tx,store);
  const locations=await listLocations(tx,store.id);
- const byId=new Map(locations.map((l:any)=>[l.id,l]));
+ const byId=new Map<string,any>(locations.map((l:any)=>[l.id,l] as [string,any]));
  let levels=await tx.inventoryLevel.findMany({where:{variantId:variant.id}});
  if(!levels.length){levels=[await levelFor(tx,store.id,variant.id,def.id,variant.stock)];}
  const sellable=(ls:any[])=>ls.reduce((s,l)=>{const loc=byId.get(l.locationId);
@@ -119,7 +119,7 @@ export async function adjustStock(tx:any,a:AdjustArgs){
    const lv=await levelFor(tx,a.store.id,a.variant.id,def.id);
    await tx.inventoryLevel.update({where:{id:lv.id},data:{available:{increment:delta}}});
   }else{ // spread a total decrement over fulfilling locations, default first
-   let left=-delta;const byId=new Map(locations.map((l:any)=>[l.id,l]));
+   let left=-delta;const byId=new Map<string,any>(locations.map((l:any)=>[l.id,l] as [string,any]));
    const ordered=[...levels].sort((x,y)=>(y.locationId===def.id?1:0)-(x.locationId===def.id?1:0));
    for(const lv of ordered){if(left<=0)break;const l=byId.get(lv.locationId);
     if(!l?.active||!l?.fulfillOnline)continue;

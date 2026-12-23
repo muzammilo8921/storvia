@@ -61,3 +61,8 @@ export function pushRecent(list: RecentEntry[], product: any, now = Date.now()):
 export function pruneRecent(list: RecentEntry[], keepIds: Set<string>): RecentEntry[] {
   return list.filter(i => keepIds.has(i.id));
 }
+
+/** Remove one entry (shopper tidying their history). */
+export function removeRecent(list: RecentEntry[], id: string): RecentEntry[] {
+  return list.filter(i => i.id !== id);
+}

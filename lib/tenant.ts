@@ -48,16 +48,28 @@ const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
  * tokens, …) survive a save that only knows about its own fields — a save
  * must never replace the whole blob. Prototype-polluting keys are dropped.
  */
+const isPlainObj = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** Deep-merge plain objects (checkout:{tip} must not wipe checkout:{terms});
+ *  arrays/scalars/null replace, undefined leaves the stored value alone,
+ *  prototype-polluting keys are dropped at every depth. */
+function deepMerge(base: Record<string, unknown>, patch: Record<string, unknown>, depth = 0): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...base };
+  for (const [k, v] of Object.entries(patch || {})) {
+    if (UNSAFE_KEYS.has(k) || v === undefined) continue;
+    out[k] = depth < 8 && isPlainObj(v) && isPlainObj(out[k])
+      ? deepMerge(out[k] as Record<string, unknown>, v, depth + 1)
+      : v;
+  }
+  return out;
+}
+
 export function mergeSettingsBlob(storedJson: string | null | undefined, patch: Record<string, unknown>): Record<string, unknown> {
   let stored: any = {};
   try { stored = JSON.parse(storedJson || '{}'); } catch { stored = {}; }
-  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) stored = {};
-  const out: Record<string, unknown> = { ...stored };
-  for (const [k, v] of Object.entries(patch || {})) {
-    if (UNSAFE_KEYS.has(k)) continue;
-    out[k] = v;
-  }
-  return out;
+  if (!isPlainObj(stored)) stored = {};
+  return deepMerge(stored, patch || {});
 }
 
 /**

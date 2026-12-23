@@ -73,9 +73,10 @@ export type ProductLike = {
   upsellIds?: string; crossSellIds?: string; visibility?: string;
   publishAt?: string | Date | null;
   compareAt?: number | null; image?: string; stock: number; sku?: string;
-  status: string; featured?: boolean; finalSale?: boolean; collectionId?: string | null;
+  status: string; featured?: boolean; finalSale?: boolean; reviewsEnabled?: boolean; collectionId?: string | null;
   collection?: { id: string; title: string } | null; variants?: ProductVariant[];
   weightKg?: number; requiresShipping?: boolean; options?: string; media?: string;
+  digitalFile?: { name: string; url: string; downloadLimit: number; expiryDays: number } | null;
   createdAt?: string;
 };
 export type ProductForm = {
@@ -84,8 +85,9 @@ export type ProductForm = {
   seoTitle: string; seoDescription: string; upsellIds: string[]; crossSellIds: string[];
   visibility: ProductVisibility; publishAt: string;
   price: string; compareAt: string; image: string;
-  stock: string; sku: string; status: ProductStatus; featured: boolean; finalSale: boolean;
+  stock: string; sku: string; status: ProductStatus; featured: boolean; finalSale: boolean; reviewsEnabled: boolean;
   weightKg: string; requiresShipping: boolean;
+  digitalName: string; digitalUrl: string; digitalLimit: string; digitalExpiry: string;
   collectionId: string; variants: string; options: ProductOption[]; media: ProductMedia[];
 };
 /** datetime-local value (local time) from an ISO/Date publishAt. */
@@ -100,8 +102,9 @@ export const emptyProductForm = (): ProductForm => ({
   tags: '', vendor: '', productType: '', seoTitle: '', seoDescription: '',
   upsellIds: [], crossSellIds: [], visibility: 'visible', publishAt: '',
   price: '', compareAt: '', image: '', stock: '0',
-  sku: '', status: 'active', featured: false, finalSale: false, collectionId: '', variants: '',
+  sku: '', status: 'active', featured: false, finalSale: false, reviewsEnabled: true, collectionId: '', variants: '',
   weightKg: '', requiresShipping: true, options: [], media: [],
+  digitalName: '', digitalUrl: '', digitalLimit: '5', digitalExpiry: '0',
 });
 export function productToForm(p: ProductLike): ProductForm {
   return {
@@ -118,10 +121,12 @@ export function productToForm(p: ProductLike): ProductForm {
     compareAt: p.compareAt == null ? '' : String(p.compareAt),
     image: p.image || '', stock: String(p.stock ?? 0), sku: p.sku || '',
     status: (PRODUCT_STATUSES as readonly string[]).includes(p.status)
-      ? p.status as ProductStatus : 'draft', featured: !!p.featured, finalSale: !!p.finalSale,
+      ? p.status as ProductStatus : 'draft', featured: !!p.featured, finalSale: !!p.finalSale, reviewsEnabled: p.reviewsEnabled !== false,
     collectionId: p.collectionId || p.collection?.id || '',
     variants: formatVariants(p.variants),
     weightKg: p.weightKg ? String(p.weightKg) : '', requiresShipping: p.requiresShipping !== false,
+    digitalName: p.digitalFile?.name || '', digitalUrl: p.digitalFile?.url || '',
+    digitalLimit: String(p.digitalFile?.downloadLimit ?? 5), digitalExpiry: String(p.digitalFile?.expiryDays ?? 0),
     options: parseOptions(p.options),
     // Legacy single image becomes the first gallery item so the editor shows it.
     media: parseMedia(p.media).length ? parseMedia(p.media)
@@ -174,6 +179,12 @@ export function validateProductForm(f: ProductForm): string | null {
   if (f.seoDescription.trim().length > 300) return 'SEO description must be 300 characters or less.';
   if (f.publishAt && isNaN(new Date(f.publishAt).getTime())) return 'Publish date is invalid.';
   if (f.weightKg.trim() !== '' && (!Number.isFinite(Number(f.weightKg)) || Number(f.weightKg) < 0 || Number(f.weightKg) > 1000)) return 'Weight must be 0–1000 kg.';
+  if (f.digitalUrl.trim() && !/^https:\/\/[^\s]+$/.test(f.digitalUrl.trim()))
+    return 'Download link must be a valid https:// URL (or leave empty for a physical product).';
+  if (!Number.isInteger(Number(f.digitalLimit)) || Number(f.digitalLimit) < 0 || Number(f.digitalLimit) > 1000)
+    return 'Download limit must be a whole number 0–1000 (0 = unlimited).';
+  if (!Number.isInteger(Number(f.digitalExpiry)) || Number(f.digitalExpiry) < 0 || Number(f.digitalExpiry) > 3650)
+    return 'Download expiry must be a whole number of days 0–3650 (0 = never).';
   if (f.options.length > 3) return 'At most 3 options (e.g. Size, Colour, Material).';
   for (const axis of f.options) {
     if (!axis.name.trim()) return 'Every option needs a name.';
@@ -198,7 +209,7 @@ export function productPayload(f: ProductForm) {
     price: Number(f.price),
     compareAt: f.compareAt.trim() === '' ? null : Number(f.compareAt),
     image: f.image.trim(), stock: Math.floor(Number(f.stock)), sku: f.sku.trim(),
-    status: f.status, featured: !!f.featured, finalSale: !!f.finalSale,
+    status: f.status, featured: !!f.featured, finalSale: !!f.finalSale, reviewsEnabled: f.reviewsEnabled !== false,
     collectionId: f.collectionId || null, variants: f.variants.trim(),
     weightKg: f.weightKg.trim() === '' ? 0 : Math.min(1000, Math.max(0, Number(f.weightKg) || 0)),
     requiresShipping: !!f.requiresShipping,

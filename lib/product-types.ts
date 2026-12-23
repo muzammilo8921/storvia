@@ -1,0 +1,76 @@
+// Product types parity (19 subscriptions/digital, 07 bundles): pure
+// helpers shared by checkout, cart, dashboard and storefront. No DB here
+// so scripts/check-product-types.mjs can unit-test them directly.
+export const PRODUCT_KINDS = ['physical', 'digital', 'bundle', 'membership'] as const;
+export type ProductKind = (typeof PRODUCT_KINDS)[number];
+export const normalizeKind = (k: unknown): ProductKind =>
+  (PRODUCT_KINDS as readonly string[]).includes(String(k)) ? (String(k) as ProductKind) : 'physical';
+/** Digital + membership are never shipped and never decrement stock. */
+export const isVirtualKind = (k: unknown) => ['digital', 'membership'].includes(normalizeKind(k));
+
+export const INTERVALS = ['day', 'week', 'month', 'year'] as const;
+export type Interval = (typeof INTERVALS)[number];
+export const normalizeInterval = (i: unknown): Interval =>
+  (INTERVALS as readonly string[]).includes(String(i)) ? (String(i) as Interval) : 'month';
+export const clampIntervalCount = (n: unknown) =>
+  Math.min(24, Math.max(1, Math.floor(Number(n) || 1)));
+
+/** Add N intervals with month-end clamp (Jan 31 + 1 month = Feb 28/29,
+ *  never Mar 3). Renewal-date drift is the classic subscription bug. */
+export function addInterval(from: Date, interval: string, count: number): Date {
+  const d = new Date(from.getTime());
+  const n = clampIntervalCount(count);
+  switch (normalizeInterval(interval)) {
+    case 'day': d.setUTCDate(d.getUTCDate() + n); return d;
+    case 'week': d.setUTCDate(d.getUTCDate() + 7 * n); return d;
+    case 'year': {
+      const day = d.getUTCDate();
+      d.setUTCDate(1); d.setUTCFullYear(d.getUTCFullYear() + n);
+      const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+      d.setUTCDate(Math.min(day, last)); return d;
+    }
+    default: {
+      const day = d.getUTCDate();
+      d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n);
+      const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+      d.setUTCDate(Math.min(day, last)); return d;
+    }
+  }
+}
+export const intervalLabel = (interval: string, count: number) => {
+  const n = clampIntervalCount(count);
+  const unit = normalizeInterval(interval);
+  return n === 1 ? `every ${unit}` : `every ${n} ${unit}s`;
+};
+export const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+export const clampPercent = (n: unknown, max = 100) =>
+  Math.min(max, Math.max(0, Number(n) || 0));
+/** Per-cycle subscription price from the one-time price. */
+export const planPrice = (price: number, discountPercent: unknown) =>
+  round2(Math.max(0, price) * (1 - clampPercent(discountPercent, 90) / 100));
+
+export type BundleComponent = { qty: number; stock: number; trackStock?: boolean };
+/** Sellable bundles = scarcest tracked component (floor). No components
+ *  or all-untracked = null (unlimited / not a real bundle yet). */
+export function bundleAvailability(components: BundleComponent[]): number | null {
+  const tracked = components.filter(c => c.trackStock !== false && c.qty > 0);
+  if (!components.length) return 0;
+  if (!tracked.length) return null;
+  return Math.max(0, Math.min(...tracked.map(c => Math.floor(Math.max(0, c.stock) / c.qty))));
+}
+
+export const isPreorder = (p: { preorderReleaseAt?: Date | string | null }, now = new Date()) =>
+  !!p?.preorderReleaseAt && new Date(p.preorderReleaseAt).getTime() > now.getTime();
+/** Amount charged now for a preorder line; balance is due at release. */
+export function preorderSplit(price: number, depositPercent: unknown) {
+  const pct = depositPercent == null || depositPercent === '' ? 100
+    : Math.min(100, Math.max(0, Number(depositPercent) || 0));
+  const deposit = round2(Math.max(0, price) * pct / 100);
+  return { deposit, balance: round2(Math.max(0, price) - deposit), percent: pct };
+}
+export const kindLabel = (k: unknown) =>
+  ({ physical: 'Physical', digital: 'Digital download', bundle: 'Bundle', membership: 'Membership' } as Record<string, string>)[normalizeKind(k)];
+export const isHttpsUrl = (u: unknown) => {
+  try { const url = new URL(String(u || '')); return url.protocol === 'https:' || url.hostname === 'localhost'; }
+  catch { return false; }
+};

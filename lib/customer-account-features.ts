@@ -1,0 +1,77 @@
+/** Customer-account parity helpers (C4/C8/C12/C13/C18): pure, unit-testable.
+ * Wishlist shape on Customer.wishlist + guest localStorage merge, download
+ * entitlement/expiry, reorder availability. No prisma import. */
+export type WishEntry = { productId: string; savedPrice: number; addedAt: string };
+export const WISHLIST_MAX = 100;
+
+const idOk = (v: unknown): v is string =>
+  typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v);
+
+/** Parse stored wishlist JSON; accepts guest shape {id,price} too. */
+export function parseWishlist(raw: unknown): WishEntry[] {
+  let a: unknown = raw;
+  if (typeof raw === 'string') { try { a = JSON.parse(raw || '[]'); } catch { return []; } }
+  if (!Array.isArray(a)) return [];
+  const seen = new Set<string>(); const out: WishEntry[] = [];
+  for (const x of a as any[]) {
+    const productId = x?.productId ?? x?.id;
+    if (!idOk(productId) || seen.has(productId)) continue;
+    seen.add(productId);
+    const price = Number(x?.savedPrice ?? x?.price);
+    out.push({ productId, savedPrice: Number.isFinite(price) && price >= 0 ? price : 0,
+      addedAt: typeof x?.addedAt === 'string' ? x.addedAt : new Date(0).toISOString() });
+    if (out.length >= WISHLIST_MAX) break;
+  }
+  return out;
+}
+/** Merge guest + account lists: union, earliest savedPrice wins (price-drop
+ * badge keeps meaning), order = account first then guest-only. */
+export function mergeWishlist(account: WishEntry[], guest: WishEntry[]): WishEntry[] {
+  const by = new Map<string, WishEntry>();
+  for (const e of [...account, ...guest]) if (!by.has(e.productId)) by.set(e.productId, e);
+  return [...by.values()].slice(0, WISHLIST_MAX);
+}
+export const serializeWishlist = (l: WishEntry[]) => JSON.stringify(l.slice(0, WISHLIST_MAX));
+
+/** Orders whose digital items may be downloaded: paid online, or COD once
+ * the seller confirmed it. Pending/cancelled/refunded/returned/draft: no. */
+export function downloadEligible(order: { status: string; paymentStatus?: string }): boolean {
+  if (['cancelled', 'refunded', 'returned', 'draft', 'pending'].includes(order.status)) return false;
+  if (order.paymentStatus === 'paid') return true;
+  return ['confirmed', 'processing', 'shipped', 'delivered', 'partially_refunded'].includes(order.status);
+}
+export function downloadState(file: { downloadLimit: number; expiryDays: number },
+  orderCreatedAt: Date | string, used: number, now = new Date()) {
+  const expiresAt = file.expiryDays > 0
+    ? new Date(new Date(orderCreatedAt).getTime() + file.expiryDays * 86400_000) : null;
+  const expired = !!expiresAt && expiresAt.getTime() <= now.getTime();
+  const remaining = file.downloadLimit > 0 ? Math.max(0, file.downloadLimit - used) : null; // null = unlimited
+  return { expiresAt, expired, remaining, canDownload: !expired && (remaining === null || remaining > 0) };
+}
+export const isHttpsUrl = (v: unknown): v is string => {
+  try { const u = new URL(String(v)); return u.protocol === 'https:' && !!u.hostname; } catch { return false; }
+};
+
+/** Reorder availability for one past line against the live product/variant.
+ * Returns qty that can be added (capped by tracked stock) or a skip reason. */
+export function reorderQty(want: number,
+  product: { status: string; stock: number } | null,
+  variant: { stock: number; trackStock?: boolean; backorder?: string; active?: boolean } | null,
+  variantWanted: boolean): { qty: number; reason?: string } {
+  if (!product || product.status !== 'active') return { qty: 0, reason: 'no longer sold' };
+  if (variantWanted && (!variant || variant.active === false)) return { qty: 0, reason: 'option no longer available' };
+  const track = variant ? variant.trackStock !== false : true;
+  const stock = variant ? variant.stock : product.stock;
+  const backorder = variant?.backorder && variant.backorder !== 'deny';
+  if (track && stock <= 0 && !backorder) return { qty: 0, reason: 'sold out' };
+  const cap = track && !backorder ? Math.min(99, stock) : 99;
+  return { qty: Math.max(0, Math.min(Math.floor(want) || 1, cap)) };
+}
+
+/** Anonymised order identity after account deletion: totals/items kept for
+ * seller accounting, every PII field scrubbed (jan batch 22 bar). */
+export function anonymisedOrder(customerId: string) {
+  return { customerId: null, name: 'Deleted customer',
+    email: `deleted-${customerId}@deleted.invalid`, phone: '', address: '',
+    city: '', province: '', postalCode: '', note: '', giftMessage: '', timeline: '[]' };
+}

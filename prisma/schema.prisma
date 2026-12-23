@@ -63,6 +63,7 @@ model Store {
   discounts Discount[]
   subscribers Subscriber[]
   stockAlerts StockAlert[]
+  loyaltyLedger LoyaltyLedger[]
   pages Page[]
   posts BlogPost[]
   reviews Review[]
@@ -82,6 +83,8 @@ model Store {
   notFoundHits NotFoundHit[]
   returnCases ReturnCase[]
   refunds Refund[]
+  digitalFiles DigitalFile[]
+  downloadGrants DownloadGrant[]
   apiKeys ApiKey[]
   webhookSubscriptions WebhookSubscription[]
   webhookDeliveries WebhookDelivery[]
@@ -92,6 +95,9 @@ model Store {
   locations Location[]
   inventoryMovements InventoryMovement[]
   transfers Transfer[]
+  storeThemes StoreTheme[]
+  themeSnapshots ThemeSnapshot[]
+  savedSections SavedSection[]
   @@index([ownerId])
 }
 model Staff {
@@ -103,8 +109,13 @@ model Staff {
   email String
   role String @default("staff")
   status String @default("invited")
+  invitedById String?
+  inviteExpiresAt DateTime?
+  lastActiveAt DateTime?
+  suspendedAt DateTime?
   createdAt DateTime @default(now())
   @@unique([storeId,email])
+  @@index([storeId,status])
 }
 model Collection {
   id String @id @default(cuid())
@@ -151,6 +162,7 @@ model Product {
   status String @default("active")
   featured Boolean @default(false)
   finalSale Boolean @default(false)
+  reviewsEnabled Boolean @default(true) // per-product reviews on/off (parity A26)
   // Shipping (parity 10): parcel weight for per-kg / weight-tier rates;
   // requiresShipping=false = digital/virtual, never charged shipping.
   weightKg Float @default(0)
@@ -162,12 +174,23 @@ model Product {
   // featured; `image` stays the denormalized featured image for cards/OG.
   options String @default("[]")
   media String @default("[]")
+  // Product types (parity 19/07): physical|digital|bundle|membership.
+  // digital/membership never ship or decrement stock; bundle stock is
+  // derived from BundleItem components; preorder = future releaseAt.
+  kind String @default("physical")
+  memberOnly Boolean @default(false)
+  membershipPlanId String @default("")
+  digitalDelivery String @default("on_payment") // on_payment | immediate
+  preorderReleaseAt DateTime?
+  preorderDepositPercent Int? // null/100 = pay in full now
   variants Variant[]
   redirects ProductRedirect[]
   reviews Review[]
   orderItems OrderItem[]
   priceListItems PriceListItem[]
   stockAlerts StockAlert[]
+  digitalFile DigitalFile?
+  downloadGrants DownloadGrant[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   @@unique([storeId,slug])
@@ -315,6 +338,11 @@ model Customer {
   addresses CustomerAddress[]
   events CustomerEvent[]
   points Int @default(0)
+  loyaltyLedger LoyaltyLedger[]
+  // Account wishlist (parity C13): JSON [{productId,savedPrice,addedAt}] —
+  // merged with guest localStorage on sign-in, synced on change after.
+  wishlist String @default("[]")
+  downloadGrants DownloadGrant[]
   status String @default("active") // active | blocked (seller fraud blocklist)
   tokenVersion Int @default(0) // bump = revoke every customer session
   createdAt DateTime @default(now())
@@ -397,6 +425,11 @@ model Order {
   promoDiscount Float @default(0)
   shippingDiscount Float @default(0)
   giftCardAmount Float @default(0)
+  // Loyalty tender (reviews/loyalty depth): points spent like a gift card
+  // after tax/shipping; earned on merchandise actually paid for.
+  loyaltyPointsRedeemed Int @default(0)
+  loyaltyDiscount Float @default(0) // market-currency amount applied
+  loyaltyPointsEarned Int @default(0)
   orderDiscounts OrderDiscount[]
   orderGiftCards OrderGiftCard[]
   note String @default("")
@@ -659,9 +692,15 @@ model Review {
   rating Int @default(5)
   title String @default("")
   body String
-  status String @default("approved")
+  status String @default("approved") // approved | pending | hidden
+  helpfulCount Int @default(0)
+  reply String @default("") // merchant public reply
+  replyAt DateTime?
   createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
   @@index([storeId,status])
+  @@index([productId,status,createdAt])
+  @@index([storeId,authorEmail])
 }
 
 model Plan {
@@ -685,8 +724,12 @@ model ActivityLog {
   actor String @default("")
   action String
   detail String @default("")
+  storeId String?
+  resource String?
+  resourceId String?
   createdAt DateTime @default(now())
   @@index([createdAt])
+  @@index([storeId,createdAt])
 }
 model PlatformSetting {
   id String @id @default(cuid())
@@ -747,13 +790,34 @@ model StockAlert {
   store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
   productId String
   product Product @relation(fields:[productId], references:[id], onDelete:Cascade)
+  variantId String @default("") // "" = whole product; else that variant only
+  variantTitle String @default("")
   email String
-  status String @default("pending") // pending | notified
+  status String @default("pending") // pending | notified | unsubscribed
   createdAt DateTime @default(now())
   notifiedAt DateTime?
-  @@unique([productId,email])
+  @@unique([productId,variantId,email])
   @@index([storeId,status])
   @@index([productId,status])
+}
+
+// Loyalty points ledger: every earn/redeem/adjust/clawback, auditable like
+// GiftCardLedger. Customer.points stays the spendable balance.
+model LoyaltyLedger {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  customerId String
+  customer Customer @relation(fields:[customerId], references:[id], onDelete:Cascade)
+  orderId String?
+  delta Int // +earn/grant/restore, -redeem/clawback/adjust
+  balanceAfter Int
+  reason String @default("adjust") // earn|redeem|adjust|cancel_restore|refund_clawback
+  note String @default("")
+  createdAt DateTime @default(now())
+  @@index([customerId,createdAt])
+  @@index([storeId,createdAt])
+  @@index([orderId])
 }
 
 model PlatformPost {
@@ -781,6 +845,9 @@ model Payment {
   planId String
   provider String
   providerRef String?
+  // Secondary provider id for refund matching (Stripe payment_intent;
+  // providerRef holds the checkout session id). Additive, nullable.
+  providerAltRef String?
   manualReference String @default("")
   amountMinor Int
   refundedMinor Int @default(0)
@@ -792,6 +859,7 @@ model Payment {
   verifiedAt DateTime?
   invoice Invoice?
   @@unique([provider, providerRef])
+  @@index([provider, providerAltRef])
   @@index([storeId, createdAt])
 }
 model Invoice {
@@ -1158,4 +1226,237 @@ model Refund {
   @@index([storeId, status, createdAt])
   @@index([orderId])
   @@index([providerRef])
+}
+
+// Digital downloads (parity C12): file URL lives ONLY here — never on Product,
+// so storefront product serialization can never leak it. Seller sets an
+// https URL (their storage/CDN); entitlement derives from the customer's
+// eligible orders, usage counted per order item in DownloadGrant.
+model DigitalFile {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  productId String @unique
+  product Product @relation(fields:[productId], references:[id], onDelete:Cascade)
+  name String @default("")
+  url String
+  downloadLimit Int @default(5) // per order item; 0 = unlimited
+  expiryDays Int @default(0) // from order date; 0 = never expires
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([storeId])
+}
+model DownloadGrant {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  customerId String?
+  customer Customer? @relation(fields:[customerId], references:[id], onDelete:Cascade)
+  productId String
+  product Product @relation(fields:[productId], references:[id], onDelete:Cascade)
+  orderItemId String
+  downloadsUsed Int @default(0)
+  lastDownloadAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  // Token-grant delivery (product-types): emailed download links.
+  // assetId "" = account-library grant (DigitalFile); otherwise the
+  // DigitalAsset/DigitalFile id this grant delivers.
+  orderId String @default("")
+  assetId String @default("")
+  email String @default("")
+  tokenHash String? @unique
+  downloadsLeft Int? // null = unlimited
+  expiresAt DateTime?
+  revokedAt DateTime?
+  @@unique([orderItemId, assetId])
+  @@index([storeId,customerId])
+  @@index([storeId, email])
+  @@index([orderId])
+}
+
+// Themes/editor parity (FEATURE-PARITY #11): server draft themes.
+// One live StoreTheme per store (enforced in publish transaction); Store.theme/
+// Store.sections stay as the published cache the storefront reads, written
+// only on publish — draft edits never leak live. payload = JSON text
+// {theme, sections, header, footer} (header/footer also mirrored into
+// theme.header/theme.footer on publish for the existing chrome readers).
+model StoreTheme {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  name String @default("Theme")
+  status String @default("draft") // draft | live
+  payload String @default("{}")
+  version Int @default(1) // optimistic-concurrency counter, +1 per autosave/publish
+  publishedAt DateTime?
+  createdBy String @default("")
+  updatedBy String @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([storeId, status])
+  @@index([storeId, updatedAt])
+}
+// Backup taken before every publish/switch; restore creates a new draft.
+// Pruned to the newest 10 per store.
+model ThemeSnapshot {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  storeThemeId String?
+  label String @default("before-publish")
+  name String @default("")
+  payload String @default("{}")
+  createdAt DateTime @default(now())
+  @@index([storeId, createdAt])
+}
+// Server custom-section library (replaces per-browser localStorage).
+model SavedSection {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  name String @default("My section")
+  section String @default("{}") // JSON Section (custom type)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([storeId, createdAt])
+}
+
+// --- Product types parity: digital / bundles / subscriptions /
+// preorders / memberships. Plain id columns (no relations) so these
+// tables stay additive; every query is store-scoped in code. ---
+model DigitalAsset {
+  id String @id @default(cuid())
+  storeId String
+  productId String
+  variantId String @default("") // "" = all variants
+  name String
+  url String // private delivery link, never sent to buyers except via a grant
+  downloadLimit Int? // null = unlimited
+  expiryDays Int? // null = never expires
+  active Boolean @default(true)
+  position Int @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([storeId, productId, active])
+}
+model BundleItem {
+  id String @id @default(cuid())
+  storeId String
+  bundleProductId String
+  componentProductId String
+  componentVariantId String @default("")
+  qty Int @default(1)
+  position Int @default(0)
+  createdAt DateTime @default(now())
+  @@unique([bundleProductId, componentProductId, componentVariantId])
+  @@index([storeId, bundleProductId])
+}
+model SellingPlan {
+  id String @id @default(cuid())
+  storeId String
+  productId String
+  variantId String @default("") // "" = all variants
+  name String @default("")
+  interval String @default("month") // day | week | month | year
+  intervalCount Int @default(1)
+  discountPercent Float @default(0)
+  trialDays Int @default(0)
+  minCycles Int @default(0)
+  maxCycles Int?
+  active Boolean @default(true)
+  position Int @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([storeId, productId, active])
+}
+model CustomerSubscription {
+  id String @id @default(cuid())
+  storeId String
+  customerId String @default("")
+  email String
+  productId String
+  variantId String @default("")
+  planId String
+  quantity Int @default(1)
+  unitPrice Float @default(0) // snapshot per cycle, store base currency
+  currency String @default("PKR")
+  status String @default("pending_payment") // pending_payment|trialing|active|paused|cancelled|expired|on_hold
+  cyclesDone Int @default(0)
+  minCycles Int @default(0)
+  maxCycles Int?
+  interval String @default("month")
+  intervalCount Int @default(1)
+  trialEndsAt DateTime?
+  nextRenewalAt DateTime
+  cancelAtPeriodEnd Boolean @default(false)
+  cancelReason String @default("")
+  tokenHash String @default("") // customer manage-link token, hashed
+  lastOrderId String @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([storeId, status, nextRenewalAt])
+  @@index([storeId, email])
+  @@index([lastOrderId])
+}
+model SubscriptionRenewal {
+  id String @id @default(cuid())
+  storeId String
+  subscriptionId String
+  cycle Int
+  orderId String @default("")
+  status String @default("created") // created | skipped_stock
+  createdAt DateTime @default(now())
+  @@unique([subscriptionId, cycle])
+  @@index([storeId, createdAt])
+}
+model MembershipPlan {
+  id String @id @default(cuid())
+  storeId String
+  name String
+  description String @default("")
+  price Float @default(0)
+  interval String @default("month")
+  intervalCount Int @default(1)
+  discountPercent Float @default(0) // member pricing at checkout
+  active Boolean @default(true)
+  position Int @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([storeId, active])
+}
+model Membership {
+  id String @id @default(cuid())
+  storeId String
+  customerId String @default("")
+  email String
+  planId String
+  status String @default("active") // active | expired | cancelled
+  startsAt DateTime @default(now())
+  endsAt DateTime
+  orderId String @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([storeId, email, planId])
+  @@index([storeId, email, status])
+  @@index([storeId, status, endsAt])
+}
+model PreorderReservation {
+  id String @id @default(cuid())
+  storeId String
+  orderId String
+  orderItemId String @default("")
+  productId String
+  email String
+  releaseAt DateTime
+  depositPaid Float @default(0)
+  balanceDue Float @default(0)
+  currency String @default("PKR")
+  status String @default("reserved") // reserved | released | cancelled | fulfilled
+  notifiedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([orderId, productId, email])
+  @@index([storeId, status, releaseAt])
+  @@index([storeId, email])
 }

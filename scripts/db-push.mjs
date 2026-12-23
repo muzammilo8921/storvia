@@ -6,3 +6,11 @@ if (!url || url.startsWith('file:')) {
 }
 console.log('[db-push] Pushing Prisma schema to Postgres...');
 execSync('npx prisma db push --skip-generate', { stdio: 'inherit' });
+// Trial/plan backfill on every deploy: idempotent (NULL fields only), so
+// legacy stores get their free month from launch and never instant-pause.
+// Non-fatal: the daily trial cron re-runs the same stamps as a backstop.
+try {
+  execSync('node scripts/backfill-trial.mjs', { stdio: 'inherit' });
+} catch (e) {
+  console.warn('[db-push] Trial backfill failed (cron will retry):', e?.message || e);
+}

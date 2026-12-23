@@ -33,7 +33,7 @@ export const EXPECTED_TABLES = [
   'Customer', 'Order', 'OrderItem', 'Discount', 'GiftCard', 'Subscriber',
   'Page', 'BlogPost', 'Review', 'Plan', 'Announcement', 'ActivityLog',
   'PlatformSetting', 'AbandonedCart', 'SupportTicket', 'SupportMessage',
-  'StockAlert',
+  'StockAlert', 'StoreTheme', 'ThemeSnapshot', 'SavedSection',
 ] as const;
 
 /**

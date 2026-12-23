@@ -3,7 +3,8 @@ export const money=(n:number,currency='Rs')=>`${currency} ${Number(n||0).toLocal
 export const parseJSON=<T,>(s:string|null|undefined,fallback:T):T=>{try{return s?JSON.parse(s):fallback}catch{return fallback}};
 export type Theme={primary:string;accent:string;background:string;text:string;font:string;headingFont?:string;buttonText?:string;surface?:string;muted?:string;bodySize?:number;headingSize?:number;headingWeight?:number;announcement:string;heroTitle:string;heroText:string;heroImage:string;currency:string;preset?:string;headerStyle?:string;cardStyle?:string;radius?:number;announcementOn?:boolean;announcementLink?:string;announcementBg?:string;announcementFg?:string};
 export const defaultTheme:Theme={primary:'#111827',accent:'#6d28d9',background:'#ffffff',text:'#111827',font:'Inter, system-ui, sans-serif',announcement:'Free delivery on orders over Rs 5,000',heroTitle:'Welcome to our store',heroText:'Quality products, honest prices, fast delivery.',heroImage:'/themes/minimal.webp',currency:'Rs',headingFont:'Inter, system-ui, sans-serif',buttonText:'#ffffff',surface:'#ffffff',muted:'#6b7280',bodySize:16,headingSize:34,headingWeight:800,preset:'minimal',headerStyle:'minimal',cardStyle:'flat',radius:0};
-export type Section={id:string;type:string;title:string;text:string;enabled:boolean;html?:string;css?:string;image?:string;collectionSlug?:string;settings?:Record<string,string>};
+export type SectionBlock={id:string;title:string;text:string;image?:string;link?:string;enabled:boolean};
+export type Section={id:string;type:string;title:string;text:string;enabled:boolean;html?:string;css?:string;image?:string;collectionSlug?:string;settings?:Record<string,string>;blocks?:SectionBlock[]};
 export const defaultSections:Section[]=[
  {id:'hero',type:'hero',title:'Hero',text:'',enabled:true},
  {id:'featured',type:'featured',title:'Featured',text:'Our best picks',enabled:true},
