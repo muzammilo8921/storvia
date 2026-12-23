@@ -14,7 +14,7 @@ export function HomeFx(){
    root?.classList.add('sv-anim');
    io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){
      (e.target as HTMLElement).classList.add('in');
-     io?.unobserve(e.target);}}),{threshold:.08,rootMargin:'0px 0px 10% 0px'});
+     io?.unobserve(e.target);}}),{threshold:.12,rootMargin:'0px 0px -12% 0px'});
    els.forEach(el=>io?.observe(el));
   }else{els.forEach(el=>el.classList.add('in'));}
   const bar=document.querySelector<HTMLElement>('.sv-progress');
