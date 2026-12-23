@@ -1,0 +1,33 @@
+.trigger{position:absolute;left:10px;top:10px;z-index:2;display:inline-flex;align-items:center;gap:6px;
+ min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.75);
+ background:rgba(255,255,255,.78);-webkit-backdrop-filter:blur(10px) saturate(1.4);backdrop-filter:blur(10px) saturate(1.4);
+ box-shadow:0 4px 14px rgba(0,0,0,.14);color:#111827;font-size:13px;font-weight:700;cursor:pointer;
+ opacity:0;transform:translateY(4px);touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+ transition:opacity .18s ease,transform .18s ease,background .18s ease}
+.trigger svg{width:16px;height:16px}
+:global(.product-card):hover .trigger,:global(.product-card):focus-within .trigger,.trigger:focus-visible{opacity:1;transform:none}
+.trigger:hover{background:#fff}
+.trigger:active{transform:scale(.97)}
+.trigger:focus-visible{outline:3px solid rgba(109,40,217,.45);outline-offset:2px}
+/* Touch: no hover, so keep it visible (first tap must work). */
+@media(hover:none){.trigger{opacity:1;transform:none}}
+.dialog{border:0;border-radius:24px;padding:0;width:min(760px,calc(100vw - 24px));max-height:calc(100dvh - 24px);
+ overflow:auto;background:rgba(255,255,255,.96);box-shadow:0 30px 80px rgba(17,24,39,.35);color:#111827}
+.dialog::backdrop{background:rgba(17,24,39,.5);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.dialog[open]{animation:qvIn .28s cubic-bezier(.22,1,.36,1) both}
+@keyframes qvIn{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+.close{position:sticky;top:10px;float:right;z-index:2;width:44px;height:44px;margin:10px 10px -54px 0;
+ border-radius:999px;border:1px solid rgba(17,24,39,.1);background:rgba(255,255,255,.85);
+ font-size:24px;line-height:1;cursor:pointer;color:#111827}
+.close:focus-visible{outline:3px solid rgba(109,40,217,.45);outline-offset:2px}
+.body{display:grid;grid-template-columns:1fr 1fr;gap:22px;padding:22px;align-items:start}
+.img{width:100%;height:100%;min-height:260px;max-height:420px;object-fit:cover;border-radius:18px;background:#f3f4f6}
+.info{min-width:0}
+.info h2{margin:4px 0 8px;font-size:24px;letter-spacing:-.5px;overflow-wrap:anywhere}
+.meta{margin:0 0 6px;color:#6b7280;font-size:13.5px}
+.price{margin:8px 0;font-size:22px;font-weight:800}
+.desc{line-height:1.65;color:#374151;overflow-wrap:anywhere}
+.full{display:inline-flex;align-items:center;min-height:44px;margin-top:10px;font-weight:700;text-decoration:none}
+.full:hover{text-decoration:underline}
+@media(max-width:640px){.body{grid-template-columns:1fr;padding:16px}.img{min-height:200px;max-height:300px}}
+@media(prefers-reduced-motion:reduce){.trigger{transition:none}.dialog[open]{animation:none}}

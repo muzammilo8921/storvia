@@ -1,7 +1,7 @@
 
 import Link from 'next/link';
 export function Logo({dark=false}:{dark?:boolean}){
- return <Link href="/" className="logo" aria-label="Storvia home" style={dark?{color:'#fff'}:{}}><img src="/logo.webp" alt="" width={40} height={40} decoding="async"/><span>Storvia</span></Link>
+ return <Link href="/" className="logo" aria-label="Storvia home" style={dark?{color:'#fff'}:{}}><img src="/logo-96.webp" alt="" width={40} height={40} decoding="async"/><span>Storvia</span></Link>
 }
 const paths:any={
  chart:'M4 20V10M10 20V4M16 20v-8M22 20H2', box:'M21 8l-9-5-9 5v8l9 5 9-5V8zM3 8l9 5 9-5M12 13v8',

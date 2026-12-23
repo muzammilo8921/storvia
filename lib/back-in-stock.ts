@@ -71,9 +71,10 @@ export async function notifyBackInStock(productId:string):Promise<number>{
  let sent=0;
  for(const alert of pending){
   try{
-   await sendMail(alert.email,`${product.title} is back in stock at ${product.store.name}`,
-    `<div style="font-family:sans-serif"><h2>Good news!</h2><p><b>${esc(product.title)}</b> is back in stock at <b>${esc(product.store.name)}</b>.</p><p><a href="${esc(url)}">View the product</a> — stock is limited, order soon.</p></div>`,
-    `${product.title} is back in stock at ${product.store.name}. View it: ${url}`);
+   const {sendStoreTemplate}=await import('./email-templates');
+   const r:any=await sendStoreTemplate(product.store as any,'back_in_stock',alert.email,
+    {customer_name:'there',product_title:product.title,store_url:url});
+   if(!r.ok&&!r.suppressed)throw new Error(r.error||'not sent');
    await prisma.$executeRawUnsafe(
     `UPDATE "StockAlert" SET "status"='notified',"notifiedAt"=? WHERE "id"=?`,Date.now(),alert.id);
    sent++;

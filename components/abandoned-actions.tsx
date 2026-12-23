@@ -1,0 +1,88 @@
+'use client';
+// Abandoned-cart recovery actions in the relevant place (Orders page).
+// Reuses the existing /abandoned-cart API + lib (send / sendAll / dismiss);
+// the full list stays in Apps. Owner/admin only — the page only renders
+// this for them, and the API re-checks.
+import { useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useConfirm } from './modal-drawer';
+import { toast } from './toast';
+import { money } from '@/lib/utils';
+
+export type AbandonedRow = {
+  id: string; email: string; total: number; emailedAt: string | null;
+  createdAt: string; items: { title: string; quantity: number }[];
+};
+
+export default function AbandonedActions({ slug, carts, currency, installed, waiting, recoverable }: {
+  slug: string; carts: AbandonedRow[]; currency: string;
+  installed: boolean; waiting: number; recoverable: number;
+}) {
+  const router = useRouter();
+  const confirm = useConfirm();
+  const [busy, setBusy] = useState('');
+  if (!carts.length) return null;
+
+  async function act(body: Record<string, unknown>, label: string) {
+    if (busy) return;
+    if (body.action === 'dismiss' && !(await confirm({
+      title: 'Dismiss this cart?', danger: true,
+      description: 'It leaves the waiting list and no recovery email will be sent for it.',
+      confirmLabel: 'Dismiss', cancelLabel: 'Keep it',
+    }))) return;
+    setBusy(label);
+    try {
+      const r = await fetch(`/api/dashboard/${slug}/abandoned-cart`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { toast.error(d.error || 'That did not work.'); return; }
+      const m = d.dev ? 'SMTP is not configured yet — nothing was actually sent.'
+        : body.action === 'sendAll' ? `Recovery emails sent: ${d.sent}${d.failed ? `, failed: ${d.failed}` : ''}`
+        : body.action === 'dismiss' ? 'Cart dismissed.' : 'Recovery email sent.';
+      (d.dev ? toast.warning : toast.success)(m);
+      router.refresh();
+    } catch { toast.error('Network error — nothing was sent or changed.'); }
+    finally { setBusy(''); }
+  }
+
+  return (
+    <div className="card" style={{ marginTop: 18 }}>
+      <div className="row between" style={{ flexWrap: 'wrap', gap: 10 }}>
+        <h3 style={{ margin: 0 }}>Abandoned checkouts</h3>
+        <span className="muted">{waiting} waiting · {money(recoverable, currency)} recoverable</span>
+      </div>
+      {!installed
+        ? <p className="muted" style={{ marginBottom: 0 }}>
+            Install the Abandoned Cart Email app in{' '}
+            <Link href={`/dashboard/${slug}/apps`}>Apps</Link> to send recovery emails.</p>
+        : <>
+          <table style={{ marginTop: 10 }}><tbody>
+            {carts.map((c) => (
+              <tr key={c.id}>
+                <td>{c.email}<br /><span className="muted" style={{ fontSize: 12 }}>
+                  {c.items.map((i) => `${i.title} × ${i.quantity}`).join(', ') || 'Cart'}
+                  {' · '}{new Date(c.createdAt).toLocaleDateString()}
+                  {c.emailedAt ? ` · emailed ${new Date(c.emailedAt).toLocaleDateString()}` : ''}</span></td>
+                <td><b>{money(c.total, currency)}</b></td>
+                <td><div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  <button className="btn secondary small" disabled={!!busy}
+                    onClick={() => act({ action: 'send', id: c.id, force: !!c.emailedAt }, c.id)}>
+                    {busy === c.id ? 'Sending…' : c.emailedAt ? 'Resend recovery' : 'Send recovery'}</button>
+                  <button className="btn secondary small" disabled={!!busy}
+                    onClick={() => act({ action: 'dismiss', id: c.id }, `d-${c.id}`)}>Dismiss</button>
+                </div></td>
+              </tr>
+            ))}
+          </tbody></table>
+          <div className="row" style={{ marginTop: 12, flexWrap: 'wrap', gap: 8 }}>
+            {waiting > 0 && <button className="btn small" disabled={!!busy}
+              onClick={() => act({ action: 'sendAll' }, 'all')}>
+              {busy === 'all' ? 'Sending…' : `Send recovery to all ${waiting} waiting`}</button>}
+            <Link className="btn secondary small" href={`/dashboard/${slug}/apps`}>All abandoned carts</Link>
+          </div>
+        </>}
+    </div>
+  );
+}

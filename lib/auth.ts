@@ -1,6 +1,6 @@
 import {SignJWT,jwtVerify} from 'jose';
 import {cookies} from 'next/headers';
-import {createHash,randomInt,timingSafeEqual} from 'node:crypto';
+import {createHmac,randomInt,timingSafeEqual} from 'node:crypto';
 import {prisma} from './prisma';
 import {OWNER_EMAIL,ownerEmail,isOwnerEmail,isOwnerUserLike,ensureOwnerRole,verifyBootstrapToken} from './owner-role';
 export {OWNER_EMAIL,ownerEmail,isOwnerEmail,ensureOwnerRole,verifyBootstrapToken};
@@ -39,7 +39,10 @@ export async function requireStore(slug:string){
 }
 // AUTH_SECRET is required (>=32 chars, enforced by authSecret) — OTP hashes
 // are never keyed by an empty/known fallback secret.
-const hashCode=(email:string,purpose:string,code:string)=>createHash('sha256').update(`${email}:${purpose}:${code}:${authSecret()}`).digest('hex');
+// HMAC keyed by AUTH_SECRET, bound to email+purpose: a leaked OtpCode table
+// cannot be brute-forced offline without the secret, and a code minted for
+// one purpose/email never verifies for another.
+const hashCode=(email:string,purpose:string,code:string)=>createHmac('sha256',authSecret()).update(`${email}:${purpose}:${code}`).digest('hex');
 // Per-account rate limit, backed by the bounded sliding-window store in
 // lib/rate-limit.ts (same store the middleware per-IP limiter uses).
 export {rateLimit} from './rate-limit';
@@ -58,16 +61,24 @@ export async function issueOtp(email:string,purpose:string):Promise<IssueOtpResu
  authSecret(); // fail before creating anything if AUTH_SECRET is weak/missing
  if(process.env.NODE_ENV==='production'&&!smtpConfigured())throw new MailNotConfiguredError();
  const now=Date.now();
- const issued=await prisma.otpCode.findMany({where:{email,createdAt:{gt:new Date(now-3600_000)}} ,
-  orderBy:{createdAt:'asc'},select:{createdAt:true}});
- const last=issued[issued.length-1];
- if(last&&now-last.createdAt.getTime()<60_000)
-  return{cooldown:true,limited:false,retryAfterSeconds:Math.ceil((60_000-(now-last.createdAt.getTime()))/1000),sent:false};
- if(issued.length>=5)
-  return{cooldown:true,limited:true,retryAfterSeconds:Math.max(1,Math.ceil((issued[0].createdAt.getTime()+3600_000-now)/1000)),sent:false};
- await prisma.otpCode.updateMany({where:{email,purpose,usedAt:null},data:{usedAt:new Date()}});
- const code=String(randomInt(0,1000000)).padStart(6,'0');
- const rec=await prisma.otpCode.create({data:{email,purpose,codeHash:hashCode(email,purpose,code),expiresAt:new Date(now+10*60_000)}});
+ // Count-check-create under a per-email advisory lock: parallel requests
+ // previously all passed the cooldown/cap check before any row existed.
+ const issuedOrRec=await prisma.$transaction(async(tx)=>{
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'otp:'+email},0))`;
+  const issued=await tx.otpCode.findMany({where:{email,createdAt:{gt:new Date(now-3600_000)}},
+   orderBy:{createdAt:'asc'},select:{createdAt:true}});
+  const last=issued[issued.length-1];
+  if(last&&now-last.createdAt.getTime()<60_000)
+   return{cooldown:true,limited:false,retryAfterSeconds:Math.ceil((60_000-(now-last.createdAt.getTime()))/1000),sent:false} as IssueOtpResult;
+  if(issued.length>=5)
+   return{cooldown:true,limited:true,retryAfterSeconds:Math.max(1,Math.ceil((issued[0].createdAt.getTime()+3600_000-now)/1000)),sent:false} as IssueOtpResult;
+  await tx.otpCode.updateMany({where:{email,purpose,usedAt:null},data:{usedAt:new Date()}});
+  const code=String(randomInt(0,1000000)).padStart(6,'0');
+  const rec=await tx.otpCode.create({data:{email,purpose,codeHash:hashCode(email,purpose,code),expiresAt:new Date(now+10*60_000)}});
+  return{rec,code};
+ });
+ if(!('rec' in issuedOrRec))return issuedOrRec;
+ const {rec,code}=issuedOrRec;
  try{
   const r=await sendOtpMail(email,code,purpose);
   const devOtp=(!r.sent&&process.env.NODE_ENV==='development')?code:undefined;
@@ -80,6 +91,7 @@ export async function issueOtp(email:string,purpose:string):Promise<IssueOtpResu
  }
 }
 export async function verifyOtp(email:string,purpose:string,code:string){
+ if(!/^\d{6}$/.test(String(code||'')))return false; // malformed never touches DB/attempts
  email=email.toLowerCase().trim();
  const rec=await prisma.otpCode.findFirst({where:{email,purpose,usedAt:null},orderBy:{createdAt:'desc'}});
  if(!rec||rec.expiresAt<new Date())return false;
@@ -88,7 +100,11 @@ export async function verifyOtp(email:string,purpose:string,code:string){
  if(claimed.count===0)return false;
  const expected=Buffer.from(rec.codeHash);const actual=Buffer.from(hashCode(email,purpose,code));
  const ok=expected.length===actual.length&&timingSafeEqual(expected,actual);
- if(!ok)return false;
+ if(!ok){
+  // Burn the code on the 5th failure so it cannot sit live until expiry.
+  if(rec.attempts+1>=5)await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null},data:{usedAt:new Date()}}).catch(()=>{});
+  return false;
+ }
  const used=await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null},data:{usedAt:new Date()}});
  return used.count===1;
 }

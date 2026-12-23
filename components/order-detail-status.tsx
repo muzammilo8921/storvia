@@ -8,13 +8,13 @@ import CustomSelect from './custom-select';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  ORDER_STATUSES, ORDER_STATUS_META, nextOrderStatuses, orderTimeline,
+  ORDER_STATUSES, ORDER_STATUS_META, DRAFT_META, nextOrderStatuses, orderTimeline,
   type OrderStatusValue,
 } from '@/lib/order-detail';
 import { useConfirm } from './modal-drawer';
 
 export function OrderStatusPill({ status }: { status: string }) {
-  const meta = ORDER_STATUS_META[status as OrderStatusValue] || ORDER_STATUS_META.pending;
+  const meta = status === 'draft' ? DRAFT_META : ORDER_STATUS_META[status as OrderStatusValue] || ORDER_STATUS_META.pending;
   return <span className="pill" style={{ background: meta.bg, color: meta.fg }}>{meta.label}</span>;
 }
 

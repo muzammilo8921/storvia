@@ -1,0 +1,25 @@
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { rateLimit } from '@/lib/auth';
+import { applyUnsubscribe } from '@/lib/marketing';
+
+// Platform unsubscribe: signed token (owner-campaign footer + RFC 8058
+// one-click ?t=) or bare email. Creates a suppression row so owner campaigns
+// to registered-user audiences honour it too.
+export async function POST(req: Request) {
+  const queryToken = new URL(req.url).searchParams.get('t') || '';
+  const body: any = await req.json().catch(() => ({}));
+  const token = String(body?.token || queryToken || '');
+  if (token) {
+    if (!rateLimit('newsletter-unsubscribe-token', 60, 3600_000)) return NextResponse.json({ ok: true });
+    const r = await applyUnsubscribe({ storeId: null, token });
+    if (!r.ok) return NextResponse.json({ error: 'This unsubscribe link is invalid or expired.' }, { status: 400 });
+    return NextResponse.json({ ok: true });
+  }
+  const p = z.object({ email: z.string().email() }).safeParse(body);
+  if (!p.success) return NextResponse.json({ error: 'Invalid email.' }, { status: 400 });
+  const email = p.data.email.toLowerCase().trim();
+  if (!rateLimit('newsletter-unsubscribe:' + email, 5, 3600_000)) return NextResponse.json({ ok: true });
+  await applyUnsubscribe({ storeId: null, email });
+  return NextResponse.json({ ok: true });
+}

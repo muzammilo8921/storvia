@@ -1,0 +1,222 @@
+'use client';
+// Fulfilment panel (parity): COD confirmation (call / WhatsApp tap-to-send +
+// outcome recording), order edit before dispatch, packing slip + invoice
+// print links. Server recomputes prices/totals/stock — see orders-actions.
+import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import CustomSelect from './custom-select';
+import { toast } from './toast';
+import { money } from '@/lib/utils';
+import { whatsappChatLink } from '@/lib/whatsapp';
+import { codConfirmMessage, recomputeOrderTotals, type CodState } from '@/lib/order-fulfilment';
+import type { DraftProduct } from './order-draft-create';
+
+export type FulfilmentOrder = {
+  id: string; number: string; status: string; paymentMethod: string;
+  name: string; email: string; phone: string; address: string; city: string;
+  province: string; postalCode: string; note: string;
+  discount: number; shipping: number; taxRate: number; taxInclusive: boolean;
+  total: number; currency: string;
+  items: { id: string; productId: string | null; title: string; variant: string; price: number; quantity: number }[];
+};
+type Line = { itemId?: string; productId: string; variantId: string; title: string; variant: string; price: number; quantity: number };
+
+export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, editBlock, products }: {
+  slug: string; storeName: string; order: FulfilmentOrder; cod: CodState;
+  canEdit: boolean; editBlock: string | null; products: DraftProduct[];
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  const [channel, setChannel] = useState('phone');
+  const [codNote, setCodNote] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState({ name: order.name, email: order.email, phone: order.phone,
+    address: order.address, city: order.city, province: order.province,
+    postalCode: order.postalCode, note: order.note,
+    shipping: String(order.shipping), discount: String(order.discount) });
+  const [lines, setLines] = useState<Line[]>(order.items.map((i) => ({
+    itemId: i.id, productId: i.productId || '', variantId: '',
+    title: i.title, variant: i.variant, price: i.price, quantity: i.quantity })));
+  const set = (k: string) => (e: any) => setForm({ ...form, [k]: e.target.value });
+
+  const isCod = (order.paymentMethod || 'cod') === 'cod';
+  const needsCod = isCod && ['pending', 'confirmed'].includes(order.status);
+  const waLink = needsCod ? whatsappChatLink(order.phone, codConfirmMessage({
+    storeName, name: order.name, number: order.number, total: order.total,
+    currency: order.currency, items: order.items })) : null;
+
+  const totals = useMemo(() => recomputeOrderTotals({
+    lines: lines.filter((l) => l.quantity > 0),
+    discount: Number(form.discount) || 0, shipping: Number(form.shipping) || 0,
+    taxRate: order.taxRate, taxInclusive: order.taxInclusive,
+  }), [lines, form.discount, form.shipping, order.taxRate, order.taxInclusive]);
+
+  async function act(action: string, extra: Record<string, unknown>, okMsg: string) {
+    if (busy) return false;
+    setBusy(action); setErr('');
+    try {
+      const r = await fetch(`/api/dashboard/${slug}/orders-actions`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, orderId: order.id, ...extra }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setErr(d.error || 'That did not work.'); return false; }
+      toast.success(okMsg); router.refresh(); return true;
+    } catch { setErr('Network error — nothing was changed.'); return false; }
+    finally { setBusy(''); }
+  }
+
+  const outcomeBtn = (outcome: string, label: string, cls = 'btn secondary small') => (
+    <button key={outcome} className={cls} disabled={!!busy}
+      onClick={() => void act('cod-confirm', { outcome, channel, note: codNote },
+        outcome === 'confirmed' ? 'COD confirmed.' : `Recorded: ${label}.`).then((ok) => ok && setCodNote(''))}>
+      {label}</button>
+  );
+
+  return (
+    <div className="card" style={{ marginTop: 18 }}>
+      <h3 style={{ marginTop: 0 }}>Fulfilment</h3>
+      {err && <div className="error" role="alert">{err}</div>}
+      <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+        <a className="btn secondary small" target="_blank" rel="noreferrer"
+          href={`/dashboard/${slug}/orders/${order.id}/packing-slip`}>Packing slip</a>
+        <a className="btn secondary small" target="_blank" rel="noreferrer"
+          href={`/dashboard/${slug}/orders/${order.id}/invoice`}>Invoice</a>
+        {canEdit && !editBlock && !editing &&
+          <button className="btn secondary small" onClick={() => setEditing(true)}>Edit order</button>}
+      </div>
+      {editBlock && order.status !== 'draft' &&
+        <p className="muted" style={{ fontSize: 13 }}>{editBlock}</p>}
+
+      {isCod && (
+        <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: 12 }}>
+          <b>Cash on delivery</b>{' '}
+          <span className="muted" style={{ fontSize: 13 }}>
+            {cod.confirmed
+              ? `Confirmed${cod.lastAt ? ` · last contact ${new Date(cod.lastAt).toLocaleString()}` : ''}`
+              : cod.attempts
+                ? `${cod.attempts} attempt${cod.attempts === 1 ? '' : 's'} · last: ${cod.lastOutcome || '—'}${cod.lastAt ? ` ${new Date(cod.lastAt).toLocaleString()}` : ''}`
+                : 'Not confirmed yet — call or WhatsApp the customer before dispatch.'}
+          </span>
+          {needsCod && <>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+              {order.phone && <a className="btn secondary small" href={`tel:${order.phone}`}>Call {order.phone}</a>}
+              {waLink
+                ? <a className="btn secondary small" target="_blank" rel="noreferrer" href={waLink}>WhatsApp confirmation</a>
+                : <span className="muted" style={{ fontSize: 13 }}>No usable phone for WhatsApp.</span>}
+              <CustomSelect className="input" style={{ width: 'auto' }} value={channel}
+                aria-label="Confirmation channel" onChange={(e: any) => setChannel(e.target.value)}>
+                <option value="phone">By phone</option>
+                <option value="whatsapp">By WhatsApp</option>
+                <option value="other">Other</option>
+              </CustomSelect>
+            </div>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+              <input className="input" style={{ flex: '1 1 200px' }} value={codNote}
+                aria-label="Confirmation note" placeholder="Note (optional)"
+                onChange={(e) => setCodNote(e.target.value)} />
+              {outcomeBtn('confirmed', 'Customer confirmed', 'btn small')}
+              {outcomeBtn('no-answer', 'No answer')}
+              {outcomeBtn('refused', 'Refused')}
+              {outcomeBtn('wrong-number', 'Wrong number')}
+            </div>
+          </>}
+        </div>
+      )}
+
+      {editing && (
+        <form style={{ borderTop: '1px solid #e5e7eb', paddingTop: 12, marginTop: 12 }}
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const items = lines.map((l) => l.itemId
+              ? { itemId: l.itemId, quantity: l.quantity }
+              : { productId: l.productId, variantId: l.variantId || null, quantity: l.quantity });
+            if (await act('order-edit', { ...form,
+              shipping: Number(form.shipping) || 0, discount: Number(form.discount) || 0, items },
+              'Order updated.')) setEditing(false);
+          }}>
+          <b>Edit order</b>
+          <p className="muted" style={{ fontSize: 13 }}>
+            {order.status === 'draft'
+              ? 'Draft: no stock is taken until you convert it.'
+              : 'Stock adjusts by the quantity change; totals and tax recompute from the rate on this order.'}
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 8 }}>
+            {([['name', 'Customer name'], ['email', 'Email'], ['phone', 'Phone'],
+               ['address', 'Address'], ['city', 'City'], ['province', 'Province'],
+               ['postalCode', 'Postal code'], ['note', 'Order note']] as const).map(([k, label]) => (
+              <label key={k} style={{ fontSize: 13 }}>{label}
+                <input className="input" value={form[k]} onChange={set(k)} /></label>
+            ))}
+            <label style={{ fontSize: 13 }}>Shipping ({order.currency})
+              <input className="input" type="number" min="0" step="any" value={form.shipping} onChange={set('shipping')} /></label>
+            <label style={{ fontSize: 13 }}>Manual discount ({order.currency})
+              <input className="input" type="number" min="0" step="any" value={form.discount} onChange={set('discount')} /></label>
+          </div>
+          <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
+            {lines.map((l, idx) => (
+              <div key={idx} className="row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                {l.itemId
+                  ? <span style={{ flex: '1 1 200px' }}>{l.title}{l.variant ? ` (${l.variant})` : ''}
+                      <span className="muted"> · {money(l.price, order.currency)}</span></span>
+                  : <>
+                      <CustomSelect className="input" style={{ flex: '1 1 200px' }} value={l.productId}
+                        aria-label="Product"
+                        onChange={(e: any) => {
+                          const p = products.find((x) => x.id === e.target.value);
+                          const next = [...lines];
+                          next[idx] = { ...l, productId: e.target.value, variantId: '',
+                            title: p?.title || '', variant: '', price: p?.price || 0 };
+                          setLines(next);
+                        }}>
+                        <option value="">Choose product…</option>
+                        {products.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+                      </CustomSelect>
+                      {(() => {
+                        const p = products.find((x) => x.id === l.productId);
+                        return p && p.variants.length > 1 ? (
+                          <CustomSelect className="input" style={{ width: 'auto' }} value={l.variantId}
+                            aria-label="Variant"
+                            onChange={(e: any) => {
+                              const v = p.variants.find((x) => x.id === e.target.value);
+                              const next = [...lines];
+                              next[idx] = { ...l, variantId: e.target.value,
+                                variant: v?.title || '', price: v?.price ?? p.price };
+                              setLines(next);
+                            }}>
+                            <option value="">Variant…</option>
+                            {p.variants.map((v) => <option key={v.id} value={v.id}>{v.title} · {money(v.price, order.currency)}</option>)}
+                          </CustomSelect>) : null;
+                      })()}
+                    </>}
+                <label style={{ fontSize: 13 }}>Qty
+                  <input className="input" type="number" min="0" max="999" style={{ width: 80 }}
+                    value={l.quantity} aria-label={`Quantity ${l.title}`}
+                    onChange={(e) => {
+                      const next = [...lines];
+                      next[idx] = { ...l, quantity: Math.max(0, Math.min(999, Math.floor(Number(e.target.value) || 0))) };
+                      setLines(next);
+                    }} /></label>
+                <span className="muted" style={{ fontSize: 13 }}>0 removes</span>
+              </div>
+            ))}
+          </div>
+          <button type="button" className="btn secondary small" style={{ marginTop: 8 }}
+            onClick={() => setLines([...lines, { productId: '', variantId: '', title: '', variant: '', price: 0, quantity: 1 }])}>
+            Add product</button>
+          <p style={{ marginTop: 12 }}>
+            Subtotal {money(totals.subtotal, order.currency)} · Discount -{money(totals.discount, order.currency)}
+            {' '}· Shipping {money(totals.shipping, order.currency)} · Tax {money(totals.tax, order.currency)}
+            {' '}· <b>New total {money(totals.total, order.currency)}</b>
+            <span className="muted"> (was {money(order.total, order.currency)})</span></p>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn small" disabled={!!busy} type="submit">
+              {busy === 'order-edit' ? 'Saving…' : 'Save changes'}</button>
+            <button className="btn secondary small" type="button" onClick={() => setEditing(false)}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}

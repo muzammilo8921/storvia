@@ -233,7 +233,26 @@ export interface StoreLike {
   status?: string | null; settingsObj?: any; themeObj?: any;
 }
 export const storePath = (slug: string) => `/s/${encodeURIComponent(slug)}`;
-export const storeUrl = (slug: string) => absUrl(storePath(slug))!;
+/** Verified custom domain = canonical origin (FEATURE-PARITY §12 #40):
+ * canonical/OG/JSON-LD/sitemap/RSS point at https://<domain>/... with no
+ * /s/<slug> prefix. Unverified/absent domain keeps the platform origin. */
+export function verifiedDomain(settingsObj?: any): string | null {
+  const d = String(settingsObj?.customDomain || '').trim().toLowerCase();
+  if (!d || settingsObj?.domainStatus !== 'verified') return null;
+  return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(d) ? d : null;
+}
+export const storeOrigin = (store: { slug: string; settingsObj?: any }) => {
+  const d = verifiedDomain(store.settingsObj);
+  return d ? `https://${d}` : siteUrl();
+};
+/** Absolute canonical URL for a store-relative path ("/blog/x", "/shop"). */
+export const storeCanonicalUrl = (store: { slug: string; settingsObj?: any }, rel = '/') => {
+  const d = verifiedDomain(store.settingsObj);
+  const clean = rel.startsWith('/') ? rel : `/${rel}`;
+  return d ? `https://${d}${clean === '/' ? '' : clean}` : `${siteUrl()}${storePath(store.slug)}${clean === '/' ? '' : clean}`;
+};
+export const storeUrl = (slug: string, settingsObj?: any) =>
+  storeCanonicalUrl({ slug, settingsObj });
 
 /** Storefront metadata from the merchant's own SEO settings (seoTitle /
  *  seoDescription in Store.settings), falling back to name/description.
@@ -242,22 +261,26 @@ export function storeMetadata(store: StoreLike | null, path?: string): Metadata 
   if (!store) return buildMetadata({ title: 'Store not found', noindex: true });
   const seo = store.settingsObj || {};
   const closed = store.status === 'suspended' || seo.storeOpen === false;
-  return buildMetadata({
+  const meta = buildMetadata({
     title: (seo.seoTitle || '').trim() || store.name,
     description: (seo.seoDescription || '').trim() || store.description || `Shop online at ${store.name}.`,
-    path: path || storePath(store.slug),
-    image: store.themeObj?.heroImage || undefined,
+    path: path || storeCanonicalUrl(store),
+    image: seo.ogImage || store.themeObj?.heroImage || undefined,
     imageAlt: store.name,
     siteName: store.name,
     noindex: closed,
     keywords: [store.name, store.category || ''].filter(Boolean),
   });
+  const verification: Record<string, unknown> = {};
+  if (seo.googleVerification) verification.google = seo.googleVerification;
+  if (seo.bingVerification) verification.other = { 'msvalidate.01': seo.bingVerification };
+  return Object.keys(verification).length ? { ...meta, verification } : meta;
 }
 
 /** schema.org Store (+ WebSite with product search) for a storefront. */
 export function storeJsonLd(store: StoreLike): JsonLd {
   const s = store.settingsObj || {};
-  const url = storeUrl(store.slug);
+  const url = storeUrl(store.slug, store.settingsObj);
   return pruneJsonLd({
     '@context': 'https://schema.org',
     '@graph': [
@@ -308,11 +331,11 @@ export interface ProductJsonLdInput {
 }
 
 export function productJsonLd({ store, product, currency, priceMin, priceMax, offerCount, stock, reviewsEnabled }: ProductJsonLdInput): JsonLd {
-  const url = `${storeUrl(store.slug)}/product/${encodeURIComponent(product.id)}`;
+  const url = storeCanonicalUrl(store, `/product/${encodeURIComponent(product.id)}`);
   const reviews = reviewsEnabled ? product.reviews || [] : [];
   const avg = reviews.length ? reviews.reduce((a, r) => a + r.rating, 0) / reviews.length : 0;
   const availability = stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock';
-  const seller = { '@type': 'Store', name: store.name, url: storeUrl(store.slug) };
+  const seller = { '@type': 'Store', name: store.name, url: storeUrl(store.slug, store.settingsObj) };
   const offers = offerCount && offerCount > 1 && priceMax > priceMin
     ? {
         '@type': 'AggregateOffer', url, lowPrice: priceMin, highPrice: priceMax,
@@ -366,12 +389,16 @@ export function breadcrumbJsonLd(items: Array<{ name: string; path: string }>): 
 
 export function blogPostingJsonLd(args: {
   store: StoreLike;
-  post: { title: string; slug: string; excerpt?: string | null; image?: string | null; createdAt: Date | string };
+  post: { title: string; slug: string; excerpt?: string | null; image?: string | null; imageAlt?: string | null;
+    authorName?: string | null; tags?: string | null; createdAt: Date | string;
+    publishAt?: Date | string | null; updatedAt?: Date | string | null };
   description?: string;
 }): JsonLd {
   const { store, post } = args;
-  const url = `${storeUrl(store.slug)}/blog/${encodeURIComponent(post.slug)}`;
-  const published = new Date(post.createdAt).toISOString();
+  const url = storeCanonicalUrl(store, `/blog/${encodeURIComponent(post.slug)}`);
+  const published = new Date(post.publishAt || post.createdAt).toISOString();
+  const modified = new Date(post.updatedAt || post.publishAt || post.createdAt).toISOString();
+  const author = (post.authorName || '').trim();
   return pruneJsonLd({
     '@context': 'https://schema.org',
     '@type': 'BlogPosting',
@@ -382,10 +409,13 @@ export function blogPostingJsonLd(args: {
     url,
     mainEntityOfPage: url,
     datePublished: published,
-    dateModified: published,
-    author: { '@type': 'Organization', name: store.name, url: storeUrl(store.slug) },
-    publisher: { '@type': 'Organization', name: store.name, url: storeUrl(store.slug) },
-    isPartOf: { '@type': 'Blog', name: `${store.name} blog`, url: `${storeUrl(store.slug)}/blog` },
+    dateModified: modified,
+    keywords: (post.tags || '').trim() || undefined,
+    author: author
+      ? { '@type': 'Person', name: author }
+      : { '@type': 'Organization', name: store.name, url: storeUrl(store.slug, store.settingsObj) },
+    publisher: { '@type': 'Organization', name: store.name, url: storeUrl(store.slug, store.settingsObj) },
+    isPartOf: { '@type': 'Blog', name: `${store.name} blog`, url: storeCanonicalUrl(store, '/blog') },
   });
 }
 
@@ -407,6 +437,60 @@ export function itemListJsonLd(args: {
         ? { offers: { '@type': 'Offer', price: it.price, priceCurrency: currencyCode(it.currency) } }
         : {}),
     })),
+  });
+}
+
+/** WebPage for seller pages (+ FAQPage when Q&A headings are present). */
+export function webPageJsonLd(args: {
+  store: StoreLike; title: string; relPath: string; description?: string;
+  updatedAt?: Date | string | null; createdAt?: Date | string | null;
+}): JsonLd {
+  const url = storeCanonicalUrl(args.store, args.relPath);
+  return pruneJsonLd({
+    '@context': 'https://schema.org', '@type': 'WebPage', '@id': `${url}#page`,
+    name: args.title, url,
+    description: metaDescription(args.description) || undefined,
+    isPartOf: { '@type': 'WebSite', name: args.store.name, url: storeUrl(args.store.slug, args.store.settingsObj) },
+    datePublished: args.createdAt ? new Date(args.createdAt).toISOString() : undefined,
+    dateModified: args.updatedAt ? new Date(args.updatedAt).toISOString() : undefined,
+  });
+}
+/** Extract FAQ Q&A from markdown-lite: "## Question?" + following lines. */
+export function extractFaq(body: string): { q: string; a: string }[] {
+  const out: { q: string; a: string }[] = [];
+  let q = ''; let a: string[] = [];
+  const flush = () => { if (q && a.join(' ').trim()) out.push({ q, a: stripHtml(a.join(' ')).slice(0, 1000) }); q = ''; a = []; };
+  for (const raw of String(body || '').split(/\r?\n/)) {
+    const line = raw.trim();
+    const h = line.match(/^#{2,3}\s+(.+\?)\s*$/);
+    if (h) { flush(); q = stripHtml(h[1]); continue; }
+    if (/^#{1,3}\s+/.test(line)) { flush(); continue; }
+    if (q && line) a.push(line.replace(/^[-*>]\s*/, ''));
+  }
+  flush();
+  return out.slice(0, 30);
+}
+export function faqJsonLdForBody(body: string): JsonLd | null {
+  const faqs = extractFaq(body);
+  if (faqs.length < 2) return null;
+  return pruneJsonLd({
+    '@context': 'https://schema.org', '@type': 'FAQPage',
+    mainEntity: faqs.map((f) => ({
+      '@type': 'Question', name: f.q,
+      acceptedAnswer: { '@type': 'Answer', text: f.a },
+    })),
+  });
+}
+export function collectionJsonLd(args: {
+  store: StoreLike; title: string; slug: string; description?: string | null; image?: string | null;
+}): JsonLd {
+  const url = storeCanonicalUrl(args.store, `/collections/${encodeURIComponent(args.slug)}`);
+  return pruneJsonLd({
+    '@context': 'https://schema.org', '@type': 'CollectionPage', '@id': `${url}#collection`,
+    name: args.title, url,
+    description: metaDescription(args.description, 300) || undefined,
+    image: absUrl(args.image),
+    isPartOf: { '@type': 'WebSite', name: args.store.name, url: storeUrl(args.store.slug, args.store.settingsObj) },
   });
 }
 

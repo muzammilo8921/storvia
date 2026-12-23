@@ -7,6 +7,7 @@ import styles from './customer-account.module.css';
 type Item={id:string;title:string;variant:string;price:number;quantity:number};
 type Order={id:string;number:string;status:string;paymentMethod:string;total:number;discount:number;shipping:number;tax?:number;discountCode?:string|null;createdAt:string;items:Item[]};
 type Customer={name:string;email:string;phone:string;address:string;city:string;points:number};
+type Address={id:string;label:string;name:string;phone:string;line:string;city:string;country:string;isDefault:boolean};
 const STATUS:Record<string,string>={pending:'Pending',confirmed:'Confirmed',processing:'Processing',shipped:'Shipped',delivered:'Delivered',cancelled:'Cancelled',refunded:'Refunded'};
 
 export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName:string;currency:string}){
@@ -21,13 +22,15 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
  const [form,setForm]=useState({name:'',phone:'',address:'',city:''});
  const [cooldown,setCooldown]=useState(0);
  const [orderQuery,setOrderQuery]=useState('');const [orderStatus,setOrderStatus]=useState('all');
+ const [addresses,setAddresses]=useState<Address[]>([]);
+ const [addrForm,setAddrForm]=useState<any>(null);
  const statusCounts=useMemo(()=>{const m:Record<string,number>={};for(const o of orders)m[o.status]=(m[o.status]||0)+1;return m;},[orders]);
  const visibleOrders=useMemo(()=>{const q=orderQuery.trim().toLowerCase();
   return orders.filter(o=>(orderStatus==='all'||o.status===orderStatus)&&
    (!q||o.number.toLowerCase().includes(q)||o.items.some(i=>i.title.toLowerCase().includes(q))));},
   [orders,orderQuery,orderStatus]);
  const money=(n:number)=>`${currency} ${Number(n||0).toLocaleString()}`;
- const apply=(d:any)=>{setCustomer(d.customer);setOrders(d.orders||[]);setStats(d.stats||{orders:0,spent:0,points:d.customer?.points||0});
+ const apply=(d:any)=>{setCustomer(d.customer);setAddresses(d.addresses||[]);setOrders(d.orders||[]);setStats(d.stats||{orders:0,spent:0,points:d.customer?.points||0});
   if(d.customer)setForm({name:d.customer.name||'',phone:d.customer.phone||'',address:d.customer.address||'',city:d.customer.city||''});};
  useEffect(()=>{if(cooldown<=0)return;const t=setTimeout(()=>setCooldown(c=>c-1),1000);return ()=>clearTimeout(t);},[cooldown]);
  useEffect(()=>{fetch(api).then(async r=>{if(r.ok)apply(await r.json());}).catch(()=>{}).finally(()=>setLoading(false));},[api]);
@@ -47,6 +50,7 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
   setMsg(d.devOtp?`Dev code: ${d.devOtp}`:(d.cooldown?'A code was already sent — it is still valid. Wait a minute before resending.':'We emailed you a 6-digit code. It expires in 10 minutes.'));}
  async function verify(e:React.FormEvent){e.preventDefault();
   const d=await post({action:'verify',email,code,name:name||undefined});if(d)apply(d);}
+ async function addressAction(body:any){const d=await post(body);if(d){apply(d);setAddrForm(null);setMsg('Address saved.');}}
  async function logout(){await post({action:'logout'});setCustomer(null);setOrders([]);setStep('email');setCode('');}
  async function saveProfile(e:React.FormEvent){e.preventDefault();setBusy(true);setMsg('');
   try{const r=await fetch(api,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});
@@ -125,6 +129,37 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
    </div>
   </section>
   <section className={styles.card} style={{'--i':5} as React.CSSProperties}>
+   <h2 style={{marginTop:0}}>Address book</h2>
+   {!addresses.length&&<p className="muted">No saved addresses yet. Add one and checkout will prefill it.</p>}
+   <div style={{display:'grid',gap:10}}>
+    {addresses.map(a=><div key={a.id} className="row between" style={{gap:10,flexWrap:'wrap'}}>
+     <span><b>{a.label}</b>{a.isDefault&&<span className="pill" style={{marginLeft:8}}>Default</span>}<br/>
+      <span className="muted">{[a.name,a.line,a.city,a.country,a.phone].filter(Boolean).join(' · ')}</span></span>
+     <span className="row" style={{gap:6}}>
+      {!a.isDefault&&<button className={`btn ${styles.ghost}`} disabled={busy} onClick={()=>addressAction({action:'address-default',addressId:a.id})}>Make default</button>}
+      <button className={`btn ${styles.ghost}`} onClick={()=>setAddrForm({...a})}>Edit</button>
+      <button className={`btn ${styles.ghost}`} disabled={busy} onClick={()=>addressAction({action:'address-delete',addressId:a.id})}>Delete</button>
+     </span>
+    </div>)}
+   </div>
+   {!addrForm&&<button className="btn" style={{marginTop:14}} onClick={()=>setAddrForm({label:'Home',name:customer.name,phone:customer.phone,line:'',city:'',country:'',isDefault:addresses.length===0})}>+ Add address</button>}
+   {addrForm&&<form style={{display:'grid',gap:12,marginTop:14}} onSubmit={e=>{e.preventDefault();
+     const {id,...address}=addrForm;
+     addressAction(id?{action:'address-update',addressId:id,address}:{action:'address-add',address});}}>
+    <div className="form-grid">
+     {(['label','name','phone','city','country'] as const).map(k=><label key={k} style={{textTransform:'capitalize'}}>{k}
+      <input className="input" value={addrForm[k]||''} onChange={e=>setAddrForm({...addrForm,[k]:e.target.value})}/></label>)}
+    </div>
+    <label>Address line<input className="input" required value={addrForm.line||''} onChange={e=>setAddrForm({...addrForm,line:e.target.value})} autoComplete="street-address"/></label>
+    <label className="row" style={{gap:8}}><input type="checkbox" checked={!!addrForm.isDefault}
+     onChange={e=>setAddrForm({...addrForm,isDefault:e.target.checked})}/> Default address</label>
+    <div className="row" style={{gap:8}}>
+     <button className="btn" disabled={busy}>{busy?'Saving…':'Save address'}</button>
+     <button type="button" className={`btn ${styles.ghost}`} onClick={()=>setAddrForm(null)}>Cancel</button>
+    </div>
+   </form>}
+  </section>
+  <section className={styles.card} style={{'--i':6} as React.CSSProperties}>
    <h2 style={{marginTop:0}}>Profile &amp; delivery address</h2>
    <form onSubmit={saveProfile} className="form-grid" style={{display:'grid',gap:12}}>
     <label>Name<input className="input" required value={form.name} onChange={e=>setForm({...form,name:e.target.value})} autoComplete="name"/></label>

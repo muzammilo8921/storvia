@@ -1,0 +1,100 @@
+'use client';
+import {useRef,useState} from 'react';
+import {useRouter} from 'next/navigation';
+/** Redirects manager (FEATURE-PARITY §12): old -> new address, 301/302,
+ * CSV import/export, hit counts, 404 monitor with one-click redirect. */
+type Redirect={id:string;fromPath:string;toPath:string;statusCode:number;hits:number;lastHitAt?:string|null};
+type NotFound={id:string;path:string;hits:number;referrer:string;lastHitAt:string};
+export function RedirectsManager({slug,initial,notFound,canEdit}:
+ {slug:string;initial:Redirect[];notFound:NotFound[];canEdit:boolean}){
+ const router=useRouter();
+ const [rows,setRows]=useState(initial);
+ const [fromPath,setFromPath]=useState('');const [toPath,setToPath]=useState('');
+ const [statusCode,setStatusCode]=useState(301);
+ const [editing,setEditing]=useState<string|null>(null);
+ const [err,setErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
+ const [importErrors,setImportErrors]=useState<string[]>([]);
+ const fileRef=useRef<HTMLInputElement>(null);
+ async function refresh(){
+  const r=await fetch(`/api/dashboard/${slug}/redirects`);
+  const d=await r.json().catch(()=>({}));
+  if(r.ok)setRows(d.data.redirects);
+  router.refresh();
+ }
+ async function save(){
+  setBusy(true);setErr('');setMsg('');
+  const r=await fetch(editing?`/api/dashboard/${slug}/redirects/${editing}`:`/api/dashboard/${slug}/redirects`,
+   {method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({fromPath,toPath,statusCode})});
+  const d=await r.json().catch(()=>({}));setBusy(false);
+  if(r.ok){setMsg(editing?'Redirect updated.':'Redirect added — the old address now forwards.');
+   setFromPath('');setToPath('');setEditing(null);refresh()}
+  else setErr(d.error||'Failed to save');
+ }
+ async function del(row:Redirect){
+  if(!confirm(`Delete redirect ${row.fromPath} → ${row.toPath}? The old address will show a 404 again.`))return;
+  const r=await fetch(`/api/dashboard/${slug}/redirects/${row.id}`,{method:'DELETE'});
+  if(r.ok)refresh();else setErr('Delete failed');
+ }
+ async function importCsv(file:File){
+  setBusy(true);setErr('');setImportErrors([]);
+  const csv=await file.text();
+  const r=await fetch(`/api/dashboard/${slug}/redirects`,{method:'POST',
+   headers:{'Content-Type':'application/json'},body:JSON.stringify({csv})});
+  const d=await r.json().catch(()=>({}));setBusy(false);
+  if(r.ok){setMsg(`Imported ${d.saved} redirect(s).`);setImportErrors(d.errors||[]);refresh()}
+  else setErr(d.error||'Import failed');
+ }
+ return <div>
+  {msg&&<div className="success">{msg}</div>}
+  {err&&<div className="error">{err}</div>}
+  {importErrors.length>0&&<div className="error" role="alert"><b>Skipped rows:</b>
+   <ul style={{margin:'6px 0 0',paddingLeft:18}}>{importErrors.map((e,i)=><li key={i}>{e}</li>)}</ul></div>}
+  {canEdit&&<div className="card" style={{marginBottom:20}}>
+   <h3 style={{marginTop:0}}>{editing?'Edit redirect':'Add redirect'}</h3>
+   <div className="form-grid">
+    <div><label>Old address</label><input className="input" value={fromPath}
+     placeholder="/old-page" onChange={e=>setFromPath(e.target.value)}/></div>
+    <div><label>New address</label><input className="input" value={toPath}
+     placeholder="/pages/about or https://…" onChange={e=>setToPath(e.target.value)}/></div>
+    <div><label>Type</label><select className="input" value={statusCode}
+     onChange={e=>setStatusCode(Number(e.target.value))}>
+     <option value={301}>301 — permanent</option><option value={302}>302 — temporary</option>
+    </select></div>
+   </div>
+   <div className="row" style={{marginTop:14,gap:8,flexWrap:'wrap'}}>
+    <button className="btn" disabled={busy||!fromPath.trim()||!toPath.trim()} onClick={save}>
+     {busy?'Saving…':editing?'Save redirect':'Add redirect'}</button>
+    {editing&&<button className="btn secondary" onClick={()=>{setEditing(null);setFromPath('');setToPath('')}}>Cancel</button>}
+    <span style={{flex:1}}/>
+    <input ref={fileRef} type="file" accept=".csv,text/csv" style={{display:'none'}}
+     onChange={e=>{const f=e.target.files?.[0];if(f)importCsv(f);e.target.value=''}}/>
+    <button type="button" className="btn secondary" disabled={busy} onClick={()=>fileRef.current?.click()}>Import CSV</button>
+    <a className="btn secondary" href={`/api/dashboard/${slug}/redirects?export=1`}>Export CSV</a>
+   </div>
+   <p className="muted" style={{fontSize:13}}>Addresses are store-relative (no /s/{slug} prefix). Renaming a page or post slug creates its redirect automatically. CSV columns: Redirect from, Redirect to, Status.</p>
+  </div>}
+  <div className="card" style={{padding:8,overflowX:'auto',marginBottom:24}}>
+   {rows.length===0?<p className="muted" style={{padding:16}}>No redirects yet. Add one when you move a page, or import your old Shopify/WordPress URLs.</p>:
+   <table><thead><tr><th>Old address</th><th>New address</th><th>Type</th><th>Hits</th><th>Actions</th></tr></thead>
+   <tbody>{rows.map(r=><tr key={r.id}>
+    <td><code>{r.fromPath}</code></td><td><code>{r.toPath}</code></td>
+    <td><span className="pill">{r.statusCode}</span></td><td>{r.hits}</td>
+    <td>{canEdit&&<div className="row" style={{gap:6}}>
+     <button className="btn secondary small" onClick={()=>{setEditing(r.id);setFromPath(r.fromPath);setToPath(r.toPath);setStatusCode(r.statusCode);window.scrollTo({top:0,behavior:'smooth'})}}>Edit</button>
+     <button className="btn danger small" onClick={()=>del(r)}>Delete</button>
+    </div>}</td></tr>)}</tbody></table>}
+  </div>
+  <h2>404s — missing addresses visitors tried</h2>
+  <div className="card" style={{padding:8,overflowX:'auto'}}>
+   {notFound.length===0?<p className="muted" style={{padding:16}}>No missing addresses recorded. When a visitor lands on a dead link in your store, it appears here.</p>:
+   <table><thead><tr><th>Missing address</th><th>Hits</th><th>Last seen</th><th></th></tr></thead>
+   <tbody>{notFound.map(n=><tr key={n.id}>
+    <td><code>{n.path}</code>{n.referrer&&<div className="muted" style={{fontSize:12}}>from {n.referrer}</div>}</td>
+    <td>{n.hits}</td><td className="muted">{new Date(n.lastHitAt).toLocaleString()}</td>
+    <td>{canEdit&&<button className="btn secondary small"
+     onClick={()=>{setEditing(null);setFromPath(n.path);setToPath('');window.scrollTo({top:0,behavior:'smooth'})}}>
+     Redirect…</button>}</td></tr>)}</tbody></table>}
+  </div>
+ </div>;
+}

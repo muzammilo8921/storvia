@@ -6,8 +6,10 @@ const nextConfig={
   {key:'X-Content-Type-Options',value:'nosniff'},
   {key:'X-Frame-Options',value:'DENY'},
   {key:'Referrer-Policy',value:'strict-origin-when-cross-origin'},
-  {key:'Permissions-Policy',value:'camera=(), microphone=(), geolocation=()'},
+  {key:'Permissions-Policy',value:'camera=(), microphone=(), geolocation=(), payment=(self), usb=(), serial=(), bluetooth=(), interest-cohort=()'},
   {key:'Cross-Origin-Opener-Policy',value:'same-origin'},
+  {key:'X-Permitted-Cross-Domain-Policies',value:'none'},
+  {key:'Origin-Agent-Cluster',value:'?1'},
   {key:'X-DNS-Prefetch-Control',value:'off'},
   {key:'Strict-Transport-Security',value:'max-age=63072000; includeSubDomains'},
   // CSP: custom-section HTML/CSS is sanitized + scoped (lib/sanitize.ts);
@@ -25,6 +27,9 @@ const nextConfig={
    "frame-src https://www.googletagmanager.com",
    "media-src 'self' https: blob:",
    "object-src 'none'","base-uri 'self'","form-action 'self'","frame-ancestors 'none'",
+   "worker-src 'self' blob:","manifest-src 'self'","child-src 'self' blob:",
+   // Violations land in ActivityLog via /api/csp-report (directive+origin only)
+   "report-uri /api/csp-report",
    ...(process.env.NODE_ENV==='production'?["upgrade-insecure-requests"]:[]),
   ].join('; ')}
  ]},

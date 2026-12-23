@@ -1,14 +1,18 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';
 import {parseJSON,defaultSettings} from '@/lib/utils';
-import {quoteShipping} from '@/lib/shipping-zones';import {assertStoreSellable} from '@/lib/tenant';import {marketsFromSettings,marketForCountry,minorToMajor,toMarketMinor,countryName} from '@/lib/markets';
+import {pickOption} from '@/lib/shipping-zones';import {shippingOptionsFor,optionFeeMinor} from '@/lib/checkout-shipping';
+import {assertStoreSellable} from '@/lib/tenant';import {marketsFromSettings,marketForCountry,minorToMajor,countryName} from '@/lib/markets';
 
 const S=z.object({city:z.string().max(100).optional().default(''),
+ province:z.string().max(100).optional().default(''),postalCode:z.string().max(20).optional().default(''),
  country:z.string().max(100).optional().default(''),marketCountry:z.string().max(2).optional().default(''),
  subtotal:z.coerce.number().min(0).max(100_000_000).default(0),
- weightKg:z.coerce.number().min(0).max(1000).optional().default(0)});
-// Public storefront quote: POST {city,country,subtotal} -> fee/zone/rate/estimate.
-// Checkout re-quotes server-side, so this is display-only and safe to expose.
+ weightKg:z.coerce.number().min(0).max(1000).optional().default(0),
+ itemCount:z.coerce.number().int().min(0).max(10000).optional().default(0)});
+// Public storefront quote: all options the customer can choose (zones/rates/
+// pickup/local, markets merged) in the market currency. Display-only —
+// checkout re-prices the chosen option id server-side from DB weights.
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
  const store=await prisma.store.findUnique({where:{slug}});
@@ -19,16 +23,19 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  const sellable=assertStoreSellable(store as any,settings);
  if(!sellable.ok)return NextResponse.json({error:sellable.error},{status:sellable.status});
  const cfg=marketsFromSettings(settings);
- if(cfg.configured){
-   if(p.data.marketCountry&&!cfg.markets.some(m=>m.country===p.data.marketCountry.toUpperCase()&&m.active!==false))
-     return NextResponse.json({error:`We don't deliver to ${countryName(p.data.marketCountry.toUpperCase())} yet.`},{status:400});
-   const market=marketForCountry(cfg,p.data.marketCountry||undefined);
-   const subtotalMinor=toMarketMinor(p.data.subtotal,market);
-   const free=market.freeShippingOverMinor!=null&&subtotalMinor>=market.freeShippingOverMinor;
-   const feeMinor=free?0:market.shippingFeeMinor;
-   return NextResponse.json({ok:true,fee:minorToMajor(feeMinor,market.currency),feeMinor,
-     currency:market.currency,marketCountry:market.country,free,zoneName:null,rateName:null,
-     estimate:market.deliveryEstimate,source:'market'});
- }
- return NextResponse.json({ok:true,...quoteShipping(settings,p.data)});
+ if(cfg.configured&&p.data.marketCountry&&!cfg.markets.some(m=>m.country===p.data.marketCountry.toUpperCase()&&m.active!==false))
+   return NextResponse.json({error:`We don't deliver to ${countryName(p.data.marketCountry.toUpperCase())} yet.`},{status:400});
+ const market=marketForCountry(cfg,p.data.marketCountry||undefined);
+ const options=shippingOptionsFor({settings,market,configured:cfg.configured,opts:{
+   city:p.data.city,province:p.data.province,postalCode:p.data.postalCode,
+   country:p.data.country||countryName(market.country),
+   subtotal:p.data.subtotal,weightKg:p.data.weightKg,itemCount:p.data.itemCount}})
+  .map(o=>{const feeMinor=optionFeeMinor(o,market);
+   return{...o,fee:minorToMajor(feeMinor,market.currency),feeMinor,
+     freeOver:Math.round(o.freeOver*(market.exchangeRate||1)*100)/100}});
+ const first=pickOption(options as any);
+ return NextResponse.json({ok:true,options,currency:market.currency,marketCountry:market.country,
+   fee:first?.fee??0,feeMinor:(first as any)?.feeMinor??0,free:first?.free??false,
+   zoneName:first?.zoneName??null,rateName:first?.rateName??null,
+   estimate:first?.estimate??'',source:first?.source??'none'});
 }

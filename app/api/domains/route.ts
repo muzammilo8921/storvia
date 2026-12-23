@@ -1,24 +1,69 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {getUser,requireStore,rateLimit} from '@/lib/auth';
-import {parseJSON} from '@/lib/utils';
-import {slugAvailability,validateSlug,validateDomain,domainOf,domainClaimedByOther,newDomainToken,verifyDomainDns,dnsInstructions,storeSubdomain,CNAME_TARGET} from '@/lib/store-domains';
+import {parseJSON} from '@/lib/utils';import {clientIp} from '@/lib/rate-limit';
+import {slugAvailability,validateSlug,validateDomain,domainOf,domainClaimedByOther,newDomainToken,verifyDomainDns,dnsInstructions,storeSubdomain,domainHosts,domainStatusLine,CNAME_TARGET} from '@/lib/store-domains';
+import {attachDomain,detachDomain,vercelDomainsConfigured} from '@/lib/vercel-domains';
 export const dynamic='force-dynamic';
 const err=(m:string,s=400)=>NextResponse.json({error:m},{status:s});
 
+/** Domain state machine (jan batch 11 + parity 17):
+ *  pending -> ownership-verified -> verified (DNS both proofs)
+ *          -> live (attached to hosting + SSL active) | failed(reason)
+ *  "Verified" alone never claimed to serve; the status line says which. */
+async function saveDomain(storeId:string,settings:any,patch:Record<string,unknown>){
+  const next={...settings,...patch};
+  await prisma.store.update({where:{id:storeId},data:{settings:JSON.stringify(next)}});
+  return next;
+}
+/** After DNS verification: attach domain + www/apex twin to hosting so SSL
+ *  provisions. Returns the settings patch for the resulting state. */
+async function provisionHosting(domain:string):Promise<Record<string,unknown>>{
+  const results=[];
+  for(const host of domainHosts(domain))results.push(await attachDomain(host));
+  const primary=results[0];
+  // The primary host decides Live; a still-provisioning www/apex twin is
+  // noted, never blocks the primary from serving.
+  if(primary.ok){
+    const twinPending=results.slice(1).find(r=>!r.ok);
+    return{domainStatus:'live',sslStatus:'active',domainLiveAt:new Date().toISOString(),
+      domainDetail:primary.detail+(twinPending?` Twin address: ${twinPending.detail}`:'')};
+  }
+  if(primary.sslStatus==='not-configured')
+    return{domainStatus:'verified',sslStatus:'not-configured',domainDetail:primary.detail};
+  if(primary.sslStatus==='failed')
+    return{domainStatus:'failed',sslStatus:'failed',domainDetail:primary.detail};
+  return{domainStatus:'verified',sslStatus:'provisioning',domainDetail:primary.detail};
+}
+function domainPayload(store:any,settings:any){
+  const d=domainOf({settings:JSON.stringify(settings)});
+  return{slug:store.slug,path:`/s/${store.slug}`,subdomain:storeSubdomain(store.slug),plan:store.plan,
+    customDomain:d.customDomain||'',domainStatus:d.domainStatus||'none',
+    sslStatus:d.sslStatus||'',statusLine:domainStatusLine(d),detail:d.domainDetail||'',
+    live:d.domainStatus==='live',hostingConfigured:vercelDomainsConfigured(),
+    domainVerifiedAt:d.domainVerifiedAt||'',domainLiveAt:d.domainLiveAt||'',
+    instructions:d.customDomain?dnsInstructions(d.customDomain,d.domainToken||''):[]};
+}
+
 /** GET ?slug=foo            -> public availability check (signup / rename UI)
- *  GET ?store=<slug>        -> current domain state for that store (member only) */
+ *  GET ?store=<slug>        -> current domain state for that store (member
+ *                              only); polls hosting/SSL while provisioning */
 export async function GET(req:Request){
   const q=new URL(req.url).searchParams;
   if(q.get('slug')!==null){
-    if(!rateLimit('slug-check:'+(req.headers.get('x-forwarded-for')||'local'),60,60_000))return err('Too many checks. Wait a minute.',429);
+    if(!rateLimit('slug-check:'+clientIp(req.headers),60,60_000))return err('Too many checks. Wait a minute.',429);
     return NextResponse.json(await slugAvailability(q.get('slug')||''));
   }
   const storeSlug=q.get('store')||'';const ctx=await requireStore(storeSlug);
   if(!ctx)return err('Login required / store not found.',401);
+  let settings=parseJSON<any>(ctx.store.settings,{});
   const d=domainOf(ctx.store);
-  return NextResponse.json({slug:ctx.store.slug,path:`/s/${ctx.store.slug}`,subdomain:storeSubdomain(ctx.store.slug),plan:ctx.store.plan,
-    customDomain:d.customDomain||'',domainStatus:d.domainStatus||'none',domainVerifiedAt:d.domainVerifiedAt||'',
-    instructions:d.customDomain?dnsInstructions(d.customDomain,d.domainToken||''):[]});
+  // Poll SSL provisioning on read so "Setting up SSL…" resolves to Live
+  // without the seller pressing anything again.
+  if(d.customDomain&&d.domainStatus==='verified'&&d.sslStatus==='provisioning'&&vercelDomainsConfigured()){
+    const patch=await provisionHosting(d.customDomain);
+    settings=await saveDomain(ctx.store.id,settings,patch);
+  }
+  return NextResponse.json(domainPayload(ctx.store,settings));
 }
 
 const Body=z.object({store:z.string().min(1),action:z.enum(['rename-slug','set-domain','verify-domain','remove-domain']),
@@ -44,20 +89,40 @@ export async function POST(req:Request){
   if(p.data.action==='set-domain'){
     const v=validateDomain(p.data.domain||'');if(!v.ok)return err(v.error);
     if(await domainClaimedByOther(v.domain,store.id))return err('That domain is already connected to another Storvia store.',409);
-    const token=settings.customDomain===v.domain&&settings.domainToken?settings.domainToken:newDomainToken();
-    const next={...settings,customDomain:v.domain,domainStatus:'pending',domainToken:token,domainVerifiedAt:''};
-    await prisma.store.update({where:{id:store.id},data:{settings:JSON.stringify(next)}});
-    return NextResponse.json({ok:true,customDomain:v.domain,domainStatus:'pending',cnameTarget:CNAME_TARGET,instructions:dnsInstructions(v.domain,token)});
+    // Re-connecting the same domain keeps the token so DNS the seller
+    // already added stays valid; a new domain gets a fresh claim window.
+    const same=settings.customDomain===v.domain;
+    const token=same&&settings.domainToken?settings.domainToken:newDomainToken();
+    const next=await saveDomain(store.id,settings,{customDomain:v.domain,domainStatus:'pending',domainToken:token,
+      domainVerifiedAt:'',domainLiveAt:'',sslStatus:'',domainDetail:'',
+      domainClaimedAt:same&&settings.domainClaimedAt?settings.domainClaimedAt:new Date().toISOString()});
+    return NextResponse.json({ok:true,cnameTarget:CNAME_TARGET,...domainPayload(store,next)});
   }
   if(p.data.action==='verify-domain'){
     const d=domainOf(store);if(!d.customDomain)return err('Add a custom domain first.');
+    // An expired claim may have been taken by another store meanwhile.
+    if(await domainClaimedByOther(d.customDomain,store.id))
+      return err('That domain is now connected to another Storvia store.',409);
     const r=await verifyDomainDns(d.customDomain,d.domainToken||'');
-    const next={...settings,domainStatus:r.verified?'verified':'pending',domainVerifiedAt:r.verified?new Date().toISOString():settings.domainVerifiedAt||''};
-    await prisma.store.update({where:{id:store.id},data:{settings:JSON.stringify(next)}});
-    return NextResponse.json({ok:r.verified,domainStatus:next.domainStatus,method:r.method,detail:r.detail},{status:r.verified?200:422});
+    if(!r.verified){
+      const next=await saveDomain(store.id,settings,{
+        domainStatus:r.ownership?'ownership-verified':'pending',domainDetail:r.detail});
+      return NextResponse.json({ok:false,ownership:r.ownership,routing:r.routing,...domainPayload(store,next)},{status:422});
+    }
+    const hosting=await provisionHosting(d.customDomain);
+    const next=await saveDomain(store.id,settings,{
+      domainVerifiedAt:new Date().toISOString(),...hosting});
+    const payload=domainPayload(store,next);
+    return NextResponse.json({ok:payload.domainStatus!=='failed',ownership:true,routing:true,...payload},
+      {status:payload.domainStatus==='failed'?502:200});
   }
-  // remove-domain
-  const next={...settings,customDomain:'',domainStatus:'',domainToken:'',domainVerifiedAt:''};
-  await prisma.store.update({where:{id:store.id},data:{settings:JSON.stringify(next)}});
-  return NextResponse.json({ok:true,customDomain:'',domainStatus:'none',path:`/s/${store.slug}`});
+  // remove-domain: detach from hosting first so no orphan cert/route remains.
+  const d=domainOf(store);const notes:string[]=[];
+  if(d.customDomain)for(const host of domainHosts(d.customDomain)){
+    const r=await detachDomain(host);if(!r.ok)notes.push(r.detail);
+  }
+  const next=await saveDomain(store.id,settings,{customDomain:'',domainStatus:'',domainToken:'',
+    domainVerifiedAt:'',domainClaimedAt:'',domainLiveAt:'',sslStatus:'',domainDetail:''});
+  return NextResponse.json({ok:true,...domainPayload(store,next),
+    ...(notes.length?{warning:notes.join(' ')}:{})});
 }

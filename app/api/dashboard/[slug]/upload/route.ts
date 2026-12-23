@@ -1,15 +1,39 @@
 import { NextResponse } from 'next/server';
 import { requireStore, rateLimit } from '@/lib/auth';
-import { MAX_PRODUCT_IMAGE_BYTES, sniffImageType, isValidProductImageUrl, productImageError } from '@/lib/product-images';
-import { storeUploadedImage, uploadQuotaError } from '@/lib/uploads';
+import { prisma } from '@/lib/prisma';
+import { MAX_PRODUCT_IMAGE_BYTES, isValidProductImageUrl, productImageError } from '@/lib/product-images';
+import { verifyImage } from '@/lib/image-verify';
+import { storeVerifiedImage, quarantineUpload, deleteUpload, storageConfig, uploadUsage } from '@/lib/uploads';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-// POST multipart {file} -> durable storage (Vercel Blob when
-// BLOB_READ_WRITE_TOKEN is set, else Postgres — never ephemeral local disk)
-// and returns {ok,url}. POST JSON {url} -> validates/normalizes a remote image
-// URL without fetching it (no SSRF surface). Store members only (requireStore).
+// Uploads (jan uploads-object-storage + parity C11/C12):
+//  GET    -> storage backend (honest config), quota usage, recent uploads
+//  POST multipart {file} -> structural verify (magic bytes + full format
+//    walk + dimension/pixel caps + EXIF/metadata strip); failures are
+//    quarantined (recorded, never served, count toward quota), successes
+//    go to Vercel Blob or Postgres — never ephemeral local disk.
+//  POST JSON {url} -> validates a remote image URL without fetching it.
+//  DELETE ?id= -> delete own upload (+ Blob object); blocked while a
+//    product still uses it. Store members only (requireStore).
+export async function GET(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const ctx = await requireStore(slug);
+  if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
+  const [usage, uploads] = await Promise.all([
+    uploadUsage(ctx.store.id),
+    (prisma as any).uploadedImage.findMany({
+      where: { storeId: ctx.store.id }, orderBy: { createdAt: 'desc' }, take: 100,
+      select: { id: true, status: true, storage: true, url: true, ext: true, size: true, width: true, height: true, quarantineReason: true, createdAt: true },
+    }).catch(() => []),
+  ]);
+  return NextResponse.json({
+    ok: true, storage: storageConfig(), usage,
+    uploads: uploads.map((u: any) => ({ ...u, url: u.url || (u.status === 'ready' && u.storage === 'db' ? `/api/uploads/${u.id}.${u.ext}` : '') })),
+  });
+}
+
 export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
@@ -34,17 +58,42 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     return NextResponse.json({ error: `Image is too large (max ${MAX_PRODUCT_IMAGE_BYTES / 1024 / 1024} MB).` }, { status: 413 });
 
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const sniffed = sniffImageType(bytes);
-  if (!sniffed)
-    return NextResponse.json({ error: 'Only PNG, JPG, WebP, GIF or AVIF images can be uploaded.' }, { status: 415 });
-
-  const quota = await uploadQuotaError(ctx.store.id, file.size);
-  if (quota) return NextResponse.json({ error: quota }, { status: 413 });
-  try {
-    const stored = await storeUploadedImage(ctx.store.id, bytes, sniffed);
-    return NextResponse.json({ ok: true, url: stored.url, size: file.size, mime: sniffed.mime });
-  } catch (e) {
-    console.error('[upload] durable storage failed:', e instanceof Error ? e.message : e);
-    return NextResponse.json({ error: 'Upload failed. Try again, or paste an image URL.' }, { status: 502 });
+  const verified = verifyImage(bytes);
+  if (!verified.ok) {
+    const quarantineId = await quarantineUpload(ctx.store.id, bytes, verified.sniffed, verified.reason).catch(() => null);
+    return NextResponse.json(
+      { error: verified.reason, quarantined: true, quarantineId },
+      { status: verified.sniffed ? 422 : 415 },
+    );
   }
+  try {
+    const stored = await storeVerifiedImage(ctx.store.id, verified.bytes, verified.sniffed, verified.width, verified.height, verified.stripped);
+    return NextResponse.json({
+      ok: true, id: stored.id, url: stored.url, storage: stored.storage,
+      size: verified.bytes.length, mime: verified.sniffed.mime,
+      width: stored.width, height: stored.height,
+      ...(stored.stripped.length ? { strippedMetadata: stored.stripped } : {}),
+    });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : 'Upload failed. Try again, or paste an image URL.';
+    const quota = /limit reached/i.test(message);
+    if (!quota) console.error('[upload] durable storage failed:', message);
+    return NextResponse.json({ error: message }, { status: quota ? 413 : 502 });
+  }
+}
+
+export async function DELETE(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const ctx = await requireStore(slug);
+  if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
+  const id = new URL(req.url).searchParams.get('id') || '';
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) return NextResponse.json({ error: 'Upload id required.' }, { status: 400 });
+  const row = await (prisma as any).uploadedImage.findFirst({ where: { id, storeId: ctx.store.id } }).catch(() => null);
+  if (!row) return NextResponse.json({ error: 'Upload not found.' }, { status: 404 });
+  const url = row.url || `/api/uploads/${row.id}.${row.ext}`;
+  const inUse = await prisma.product.count({ where: { storeId: ctx.store.id, image: { contains: url } } }).catch(() => 0);
+  if (inUse > 0)
+    return NextResponse.json({ error: `This image is used by ${inUse} product${inUse === 1 ? '' : 's'}. Remove it from the product first.` }, { status: 409 });
+  const { blobDeleted } = await deleteUpload(row);
+  return NextResponse.json({ ok: true, ...(blobDeleted === false ? { warning: 'Removed from Storvia, but the object-storage copy could not be deleted — check BLOB_READ_WRITE_TOKEN.' } : {}) });
 }

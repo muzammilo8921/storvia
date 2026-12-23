@@ -1,42 +1,48 @@
-import Link from 'next/link';import {notFound} from 'next/navigation';import {headers} from 'next/headers';
+import Link from 'next/link';import {notFound} from 'next/navigation';
 import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';
 import {autoExcerpt,extractHeadings,postDate,readingMinutes,relatedPosts,renderBlogBody} from '@/lib/blog';
-import {JsonLd} from '@/components/json-ld';import {buildMetadata,blogPostingJsonLd,breadcrumbJsonLd} from '@/lib/seo';
+import {JsonLd} from '@/components/json-ld';import {buildMetadata,blogPostingJsonLd,breadcrumbJsonLd,storeCanonicalUrl} from '@/lib/seo';
+import {liveWhere,displayDate,tagList} from '@/lib/content';
 export const dynamic='force-dynamic';
 async function load(storeSlug:string,postSlug:string){
  const store=await getStore(storeSlug);if(!store)return null;
- const post=await prisma.blogPost.findFirst({where:{storeId:store.id,slug:postSlug,published:true}});
+ const post=await prisma.blogPost.findFirst({where:{storeId:store.id,slug:postSlug,...liveWhere()}});
  return post?{store,post}:null;
 }
 export async function generateMetadata({params}:{params:Promise<{storeSlug:string;postSlug:string}>}){
  const {storeSlug,postSlug}=await params;const ctx=await load(storeSlug,postSlug);
  if(!ctx)return {title:'Post not found'};
- const {store,post}=ctx;const description=autoExcerpt(post,155);
- return buildMetadata({title:`${post.title} — ${store.name}`,description,
-  path:`/s/${storeSlug}/blog/${post.slug}`,image:post.image||undefined,imageAlt:post.title,
-  siteName:store.name,type:'article',publishedTime:post.createdAt.toISOString(),
-  modifiedTime:post.createdAt.toISOString(),authors:[store.name]});
+ const {store,post}=ctx;
+ return buildMetadata({title:post.seoTitle.trim()||`${post.title} — ${store.name}`,
+  description:post.seoDescription.trim()||autoExcerpt(post,155),
+  path:storeCanonicalUrl(store as any,`/blog/${post.slug}`),
+  image:post.ogImage||post.image||undefined,imageAlt:post.imageAlt||post.title,
+  siteName:store.name,type:'article',noindex:post.noindex,
+  keywords:tagList(post.tags),
+  publishedTime:displayDate(post).toISOString(),
+  modifiedTime:(post.updatedAt||displayDate(post)).toISOString(),
+  authors:[post.authorName||store.name]});
 }
 export default async function Page({params}:{params:Promise<{storeSlug:string;postSlug:string}>}){
  const {storeSlug,postSlug}=await params;const ctx=await load(storeSlug,postSlug);if(!ctx)notFound();
  const {store,post}=ctx;
- const others=await prisma.blogPost.findMany({where:{storeId:store.id,published:true,NOT:{id:post.id}},orderBy:{createdAt:'desc'}});
+ const others=await prisma.blogPost.findMany({where:{storeId:store.id,...liveWhere(),NOT:{id:post.id}},orderBy:[{publishAt:'desc'},{createdAt:'desc'}]});
  const related=relatedPosts([post,...others],post,3);
- const newer=[...others].filter(p=>p.createdAt>post.createdAt).sort((a,b)=>+a.createdAt-+b.createdAt)[0];
- const older=[...others].filter(p=>p.createdAt<post.createdAt).sort((a,b)=>+b.createdAt-+a.createdAt)[0];
- const h=await headers();const host=h.get('x-forwarded-host')||h.get('host')||'';
- const proto=h.get('x-forwarded-proto')||'https';
- const url=host?`${proto}://${host}/s/${storeSlug}/blog/${post.slug}`:`/s/${storeSlug}/blog/${post.slug}`;
+ const newer=[...others].filter(p=>displayDate(p)>displayDate(post)).sort((a,b)=>+displayDate(a)-+displayDate(b))[0];
+ const older=[...others].filter(p=>displayDate(p)<displayDate(post)).sort((a,b)=>+displayDate(b)-+displayDate(a))[0];
+ const url=storeCanonicalUrl(store as any,`/blog/${post.slug}`);
  const share=[['WhatsApp',`https://wa.me/?text=${encodeURIComponent(post.title+' '+url)}`],
   ['Facebook',`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`],
   ['X',`https://twitter.com/intent/tweet?text=${encodeURIComponent(post.title)}&url=${encodeURIComponent(url)}`]];
  return <div>
-  <JsonLd data={[blogPostingJsonLd({store:store as any,post,description:autoExcerpt(post,155)}),breadcrumbJsonLd([{name:store.name,path:`/s/${storeSlug}`},{name:'Blog',path:`/s/${storeSlug}/blog`},{name:post.title,path:`/s/${storeSlug}/blog/${post.slug}`}])]}/>
+  <JsonLd data={[blogPostingJsonLd({store:store as any,post,description:autoExcerpt(post,155)}),breadcrumbJsonLd([{name:store.name,path:storeCanonicalUrl(store as any,'/')},{name:'Blog',path:storeCanonicalUrl(store as any,'/blog')},{name:post.title,path:storeCanonicalUrl(store as any,`/blog/${post.slug}`)}])]}/>
   <article style={{maxWidth:760,margin:'0 auto'}}>
    <Link href={`/s/${storeSlug}/blog`} className="muted">← Blog</Link>
    <h1 style={{marginBottom:6}}>{post.title}</h1>
-   <p className="muted"><time dateTime={post.createdAt.toISOString()}>{postDate(post.createdAt)}</time> · {readingMinutes(post.body)} min read · {store.name}</p>
-   {post.image&&<img src={post.image} alt="" loading="eager" decoding="async" style={{width:'100%',borderRadius:20,margin:'16px 0'}}/>}
+   <p className="muted"><time dateTime={displayDate(post).toISOString()}>{postDate(displayDate(post))}</time> · {readingMinutes(post.body)} min read · {post.authorName||store.name}</p>
+   {tagList(post.tags).length>0&&<p style={{display:'flex',gap:6,flexWrap:'wrap'}}>
+    {tagList(post.tags).map(t=><Link key={t} className="pill" href={`/s/${storeSlug}/blog?tag=${encodeURIComponent(t)}`}>{t}</Link>)}</p>}
+   {post.image&&<img src={post.image} alt={post.imageAlt||post.title} loading="eager" decoding="async" style={{width:'100%',borderRadius:20,margin:'16px 0'}}/>}
    {(()=>{const toc=extractHeadings(post.body);return toc.length>=2&&<>
     <style>{`.sv-blog-toc a{color:inherit;text-decoration:none;border-radius:8px;padding:3px 8px;margin-left:-8px;display:inline-block;transition:background .18s,color .18s}
 .sv-blog-toc a:hover{background:rgba(132,204,22,.16)}
@@ -60,9 +66,9 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;po
   </article>
   {related.length>0&&<section style={{marginTop:44}}><h2>Related posts</h2>
    <div className="grid grid3">{related.map(p=><Link key={p.id} href={`/s/${storeSlug}/blog/${p.slug}`} className="product-card">
-    {p.image&&<img src={p.image} alt="" loading="lazy" decoding="async"/>}<div className="product-body"><b>{p.title}</b>
+    {p.image&&<img src={p.image} alt={p.imageAlt||p.title} loading="lazy" decoding="async"/>}<div className="product-body"><b>{p.title}</b>
     <p className="muted">{autoExcerpt(p)}</p>
-    <span className="muted" style={{fontSize:13}}><time dateTime={p.createdAt.toISOString()}>{postDate(p.createdAt)}</time> · {readingMinutes(p.body)} min read</span></div></Link>)}</div>
+    <span className="muted" style={{fontSize:13}}><time dateTime={displayDate(p).toISOString()}>{postDate(displayDate(p))}</time> · {readingMinutes(p.body)} min read</span></div></Link>)}</div>
   </section>}
  </div>;
 }

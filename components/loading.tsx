@@ -170,7 +170,7 @@ export function PageLoading({ label = 'Loading Storvia…' }: { label?: string }
         boxShadow: '0 18px 50px rgba(109,40,217,.14)', display: 'grid', justifyItems: 'center', gap: 16,
       }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="sv-loading-pulse" src="/logo.webp" alt="" width={52} height={52} style={{ borderRadius: 14, objectFit: 'cover', animation: 'sv-load-pulse 1.6s ease-in-out infinite' }} />
+        <img className="sv-loading-pulse" src="/logo-192.webp" alt="" width={52} height={52} style={{ borderRadius: 14, objectFit: 'cover', animation: 'sv-load-pulse 1.6s ease-in-out infinite' }} />
         <Spinner size={26} label={label} />
         <p style={{ margin: 0, color: '#6b7280', fontWeight: 600, fontSize: 14 }}>{label}</p>
       </div>

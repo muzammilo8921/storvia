@@ -8,18 +8,18 @@ import { useRouter } from 'next/navigation';
 import { useConfirm } from './modal-drawer';
 import { toast } from './toast';
 
-type Customer = { id: string; name: string; email: string; phone: string; address: string; city: string };
+type Customer = { id: string; name: string; email: string; phone: string; address: string; city: string; status?: string };
 
 export function CustomerDetailEdit({ slug, customer, canDelete }: { slug: string; customer: Customer; canDelete: boolean }) {
   const router = useRouter();
   const confirmDialog = useConfirm();
-  const [form, setForm] = useState({ ...customer });
+  const [form, setForm] = useState({ name: customer.name, email: customer.email, phone: customer.phone, address: customer.address, city: customer.city });
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const set = (k: keyof Customer) => (e: any) => setForm({ ...form, [k]: e.target.value });
 
   async function save(e: any) {
     e.preventDefault(); if (busy) return; setBusy(true); setErr('');
-    const { id, ...data } = form;
+    const data = form; const id = customer.id;
     try {
       const r = await fetch(`/api/dashboard/${slug}/customers/${id}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
@@ -48,6 +48,18 @@ export function CustomerDetailEdit({ slug, customer, canDelete }: { slug: string
     } finally { setBusy(false); }
   }
 
+  async function act(body: any, msg: string) {
+    if (busy) return; setBusy(true); setErr('');
+    try {
+      const r = await fetch(`/api/dashboard/${slug}/customers/${customer.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { toast.success(msg); router.refresh(); } else setErr(d.error || 'Failed');
+    } catch { setErr('Could not reach the server. Check your connection and try again.'); }
+    finally { setBusy(false); }
+  }
+  const blocked = customer.status === 'blocked';
   return <form onSubmit={save}>
     {err && <div className="error" role="alert">{err}</div>}
     <div className="form-grid">
@@ -61,6 +73,16 @@ export function CustomerDetailEdit({ slug, customer, canDelete }: { slug: string
       <button className="btn" disabled={busy} aria-busy={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
       {canDelete && <button type="button" className="btn danger" disabled={busy} onClick={del}>Delete customer</button>}
     </div>
+    {canDelete && <div className="row" style={{ marginTop: 12 }}>
+      <button type="button" className="btn secondary small" disabled={busy}
+        onClick={() => act({ revokeSessions: true }, 'All sessions revoked.')}>Revoke sessions</button>
+      {blocked
+        ? <button type="button" className="btn secondary small" disabled={busy}
+            onClick={() => act({ status: 'active' }, 'Customer unblocked.')}>Unblock customer</button>
+        : <button type="button" className="btn danger small" disabled={busy}
+            onClick={async () => { if (await confirmDialog({ title: `Block ${customer.name}?`, description: 'They cannot sign in or place new orders with this email, and live sessions end now.', confirmLabel: 'Block', cancelLabel: 'Cancel', danger: true })) act({ status: 'blocked' }, 'Customer blocked.'); }}>Block customer</button>}
+      {blocked && <span className="pill" style={{ background: '#fee2e2', color: '#991b1b' }}>Blocked</span>}
+    </div>}
     <p className="muted" style={{ fontSize: 13 }}>Changing the email re-links future checkouts to this profile; past orders keep the email they were placed with.</p>
   </form>;
 }

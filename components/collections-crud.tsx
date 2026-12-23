@@ -10,6 +10,7 @@ import CustomSelect from './custom-select';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ProductImageField } from '@/components/product-image-field';
+import { SeoFields } from '@/components/seo-fields';
 import { EmptyState } from '@/components/empty-state';
 import { toast } from '@/components/toast';
 import { useConfirm } from '@/components/modal-drawer';
@@ -91,7 +92,7 @@ export function CollectionsCrud({ slug, items, products }: {
       for (const pid of unassign) await call(`/api/dashboard/${slug}/products/${pid}`, 'PATCH', { collectionId: null });
       setShow(false);
       toast.success(`“${payload.title}” ${editing ? 'updated' : 'created'} · ${form.productIds.length} product(s) assigned.`,
-        savedSlug ? { action: { label: 'View', href: `/s/${slug}/shop?collection=${savedSlug}` } } : undefined);
+        savedSlug ? { action: { label: 'View', href: `/s/${slug}/collections/${savedSlug}` } } : undefined);
       router.refresh();
     } catch (ex: any) { setErr(ex.message); router.refresh(); } finally { setBusy(''); }
   }
@@ -171,13 +172,18 @@ export function CollectionsCrud({ slug, items, products }: {
           <input id="col-title" className="input" required autoFocus maxLength={120} value={form.title} placeholder="e.g. New Arrivals"
             onChange={(e) => setForm({ ...form, title: e.target.value })} />
           <p className="muted" style={{ fontSize: 12, margin: '6px 0 0' }}>
-            Storefront link: /s/{slug}/shop?collection={editing && form.title.trim() === editing.title ? editing.slug : previewSlug(form.title)}
-            {' '}(slug auto-generated from title; a number is added if taken)</p></div>
+            Storefront link: /s/{slug}/collections/{form.slug || previewSlug(form.title)}
+            {' '}(renaming the title never changes the address)</p></div>
         <div style={{ gridColumn: '1/-1' }}><ProductImageField slug={slug} value={form.image}
           onChange={(v) => setForm({ ...form, image: v })} /></div>
         <div style={{ gridColumn: '1/-1' }}><label htmlFor="col-desc">Description</label>
           <textarea id="col-desc" className="input" rows={3} maxLength={5000} value={form.description}
             onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
+        <div style={{ gridColumn: '1/-1' }}>
+          <SeoFields value={form} fallbackTitle={form.title} fallbackDescription={form.description}
+            urlPrefix={`/s/${slug}/collections/`}
+            onChange={(v) => setForm({ ...form, ...v })} />
+        </div>
         <div style={{ gridColumn: '1/-1' }}>
           <label htmlFor="col-product-filter">Products in this collection ({form.productIds.length} selected)</label>
           <input id="col-product-filter" className="input" type="search" placeholder="Filter products…" value={pq} onChange={(e) => setPq(e.target.value)} />
@@ -222,7 +228,7 @@ export function CollectionsCrud({ slug, items, products }: {
             <td><b>{c.title}</b><br /><span className="muted" style={{ fontSize: 12 }}>{c.slug}</span>
               {c.description ? <><br /><span className="muted" style={{ fontSize: 12 }}>{c.description.slice(0, 90)}{c.description.length > 90 ? '…' : ''}</span></> : null}</td>
             <td>{productCountOf(c) === 0 ? <span className="pill">Empty</span> : productCountOf(c)}</td>
-            <td><a href={`/s/${slug}/shop?collection=${c.slug}`} target="_blank" rel="noreferrer" aria-label={`View ${c.title} on storefront (opens in new tab)`}>View</a></td>
+            <td><a href={`/s/${slug}/collections/${c.slug}`} target="_blank" rel="noreferrer" aria-label={`View ${c.title} on storefront (opens in new tab)`}>View</a></td>
             <td><div className="row">
               <button className="btn secondary small" disabled={!!busy} aria-label={`Edit ${c.title}`} onClick={() => open(c)}>Edit</button>
               <button className="btn secondary small" disabled={!!busy} aria-label={`Duplicate ${c.title}`} onClick={() => duplicate(c)}>{busy === `dup-${c.id}` ? 'Duplicating…' : 'Duplicate'}</button>

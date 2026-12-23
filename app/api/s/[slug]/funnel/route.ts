@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { rateLimit } from '@/lib/auth';
+import { clientIp } from '@/lib/rate-limit';
 import { isFunnelStep, recordFunnelEvent } from '@/lib/analytics-funnel';
 
 export const dynamic = 'force-dynamic';
@@ -9,7 +10,7 @@ export const dynamic = 'force-dynamic';
  *  rate-limits per IP+store, stores no PII (anonymous session id only). */
 export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+  const ip = clientIp(req.headers);
   if (!rateLimit(`funnel:${ip}:${slug}`, 120, 60_000))
     return NextResponse.json({ ok: false }, { status: 429 });
   const body = await req.json().catch(() => null);
@@ -21,7 +22,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   if (!store || store.status === 'suspended')
     return NextResponse.json({ error: 'Store not found.' }, { status: 404 });
   let productId: string | undefined;
-  if (body.step === 'product_view' && typeof body.productId === 'string') {
+  if ((body.step === 'product_view' || body.step === 'add_to_cart') && typeof body.productId === 'string') {
     const p = await prisma.product.findFirst({
       where: { id: body.productId, storeId: store.id }, select: { id: true },
     });

@@ -78,3 +78,26 @@ export function giftCardSummary(cards: GiftCardLike[], now = new Date()) {
     outstanding: round2(outstanding), issued: round2(issued), redeemed: round2(redeemed),
   };
 }
+
+/** Masked code for lists: bearer secret, show last 4 only. */
+export const maskGiftCode = (code: string) => `••${String(code || '').slice(-4)}`;
+export type GiftLedgerEntry = { delta: number; balanceAfter: number; reason: string; note?: string; orderId?: string | null; createdAt?: Date | string };
+/** Verify a ledger chain ends at the card balance (audit helper). */
+export function ledgerMatchesBalance(entries: GiftLedgerEntry[], balance: number): boolean {
+  if (!entries.length) return true;
+  const sorted = [...entries].sort((a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
+  return Math.abs(sorted[sorted.length - 1].balanceAfter - round2(balance)) < 0.005;
+}
+/**
+ * Apply several gift cards to an amount due, in order. Pure preview of what
+ * checkout does transactionally; each card capped at remaining due.
+ */
+export function evaluateGiftCards(cards: (GiftCardLike & { id?: string })[], totalDue: number, now = new Date()) {
+  let remaining = Math.max(0, totalDue);
+  const applied = cards.map(card => {
+    const ev = evaluateGiftCard(card, remaining, now);
+    if (ev.ok) remaining = round2(remaining - ev.applied);
+    return { card, ...ev };
+  });
+  return { applied, totalApplied: round2(Math.max(0, totalDue) - remaining), remainingDue: remaining };
+}

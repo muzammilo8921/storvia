@@ -3,6 +3,7 @@ import CustomSelect from './custom-select';
 import {useMemo,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {PAGE_BODY_MAX,PAGE_TEMPLATES,pageStats,renderPageBody,validatePage,type StorePage} from '@/lib/pages-editor';
+import {SeoFields,PublishFields,emptySeo,toLocalInput,type SeoValue,type PublishValue} from './seo-fields';
 
 const TOOLS:{label:string;title:string;wrap?:[string,string];prefix?:string;block?:string}[]=[
  {label:'H2',title:'Heading',prefix:'## '},
@@ -22,12 +23,13 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
  const [editing,setEditing]=useState<StorePage|null>(null); // null + open => new page
  const [open,setOpen]=useState(false);
  const [title,setTitle]=useState('');const [body,setBody]=useState('');const [published,setPublished]=useState(true);
+ const [seo,setSeo]=useState<SeoValue>(emptySeo);const [pub,setPub]=useState<PublishValue>({published:true,publishAt:''});
  const [err,setErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
  const taRef=useRef<HTMLTextAreaElement>(null);
 
  const filtered=useMemo(()=>pages.filter(p=>(p.title+' '+p.slug).toLowerCase().includes(query.toLowerCase())),[pages,query]);
  const stats=pageStats(body);
- const dirty=open&&(!editing||editing.title!==title||editing.body!==body||editing.published!==published);
+ const dirty=open&&(!editing||editing.title!==title||editing.body!==body||editing.published!==pub.published||(editing.slug||'')!==seo.slug||(editing.seoTitle||'')!==seo.seoTitle||(editing.seoDescription||'')!==seo.seoDescription);
  const preview=useMemo(()=>renderPageBody(body),[body]);
 
  function start(page?:StorePage,templateKey?:string){
@@ -37,6 +39,8 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    setTitle(page?page.title:(tpl?.title||''));
    setBody(page?page.body:(tpl?.body||''));
    setPublished(page?page.published:true);
+   setSeo(page?{slug:page.slug,seoTitle:page.seoTitle||'',seoDescription:page.seoDescription||'',ogImage:page.ogImage||'',noindex:!!page.noindex}:emptySeo);
+   setPub({published:page?page.published:true,publishAt:toLocalInput(page?.publishAt)});
    setErr('');setMsg('');setOpen(true);
  }
  function applyTool(tool:typeof TOOLS[number]){
@@ -108,9 +112,9 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    const v=validatePage(title,body);if(v){setErr(v);return}
    setBusy(true);setErr('');
    const url=editing?`/api/dashboard/${slug}/pages/${editing.id}`:`/api/dashboard/${slug}/pages`;
-   const r=await fetch(url,{method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:title.trim(),body,published})});
+   const r=await fetch(url,{method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:title.trim(),body,published:pub.published,publishAt:pub.publishAt?new Date(pub.publishAt).toISOString():null,...seo})});
    const d=await r.json().catch(()=>({}));setBusy(false);
-   if(r.ok){setMsg(`Saved “${title.trim()}”${published?' — live on your store.':' as a draft (hidden from customers).'}`);setOpen(false);setEditing(null);router.refresh()}
+   if(r.ok){setMsg(`Saved “${title.trim()}”${pub.published?(pub.publishAt&&new Date(pub.publishAt).getTime()>Date.now()?' — scheduled.':' — live on your store.'):' as a draft (hidden from customers).'}`);setOpen(false);setEditing(null);router.refresh()}
    else setErr(d.error||'Failed to save');
  }
  async function duplicate(page:StorePage){
@@ -151,7 +155,7 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    {err&&<div className="error" style={{marginTop:12}}>{err}</div>}
    <label style={{display:'block',marginTop:14}}>Title</label>
    <input className="input" value={title} maxLength={120} placeholder="e.g. About us" onChange={e=>setTitle(e.target.value)}/>
-   <p className="muted" style={{fontSize:13,margin:'6px 0 0'}}>Web address: /s/{slug}/pages/{editing?editing.slug:'(made from the title)'} — renaming the title updates the address.</p>
+   <p className="muted" style={{fontSize:13,margin:'6px 0 0'}}>Renaming the title never changes the web address — edit the slug below if you want a new one (the old address redirects).</p>
 
    <label style={{display:'block',marginTop:16}}>Content</label>
    <div className="row" style={{gap:6,flexWrap:'wrap',marginBottom:8}}>
@@ -174,10 +178,9 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
     </div>
    </div>
 
-   <label className="row" style={{gap:8,marginTop:14,cursor:'pointer'}}>
-    <input type="checkbox" checked={published} onChange={e=>setPublished(e.target.checked)} style={{width:18,height:18}}/>
-    Published — visible to customers and linked in the store footer
-   </label>
+   <PublishFields value={pub} onChange={v=>{setPub(v);setPublished(v.published)}}/>
+   <SeoFields value={seo} onChange={setSeo} fallbackTitle={title}
+    fallbackDescription={body.replace(/[#>*`]/g,'').slice(0,155)} urlPrefix={`/s/${slug}/pages/`}/>
    <div className="row" style={{marginTop:16,gap:8}}>
     <button className="btn" disabled={busy} onClick={save}>{busy?'Saving…':'Save page'}</button>
     <button className="btn secondary" onClick={()=>{if(!dirty||confirm('Discard unsaved changes?')){setOpen(false);setEditing(null)}}}>Cancel</button>
@@ -190,7 +193,7 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    <tbody>{filtered.map(p=><tr key={p.id}>
     <td><strong>{p.title}</strong></td>
     <td className="muted">/pages/{p.slug}</td>
-    <td><span className="pill">{p.published?'Live':'Draft'}</span></td>
+    <td><span className="pill">{!p.published?'Draft':(p.publishAt&&new Date(p.publishAt).getTime()>Date.now()?'Scheduled':'Live')}</span></td>
     <td>{pageStats(p.body).words}</td>
     <td><div className="row" style={{gap:6,flexWrap:'wrap'}}>
      <button className="btn secondary small" onClick={()=>start(p)}>Edit</button>

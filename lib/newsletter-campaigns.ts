@@ -3,7 +3,9 @@ import { prisma } from './prisma';
 import { sendMail, smtpConfigured } from './mailer';
 import { escapeHtml } from './utils';
 import { logActivity } from './auth';
-import { OWNER_CAMPAIGN_MAX_RECIPIENTS } from './tenant';
+import { OWNER_CAMPAIGN_MAX_RECIPIENTS, OWNER_CAMPAIGN_MAX_PER_DAY } from './tenant';
+import { makeConsentToken } from './marketing-core';
+import { siteUrl } from './site-url';
 
 /**
  * Owner newsletter campaigns (Agent 12).
@@ -69,7 +71,12 @@ export async function resolveAudience(audience: Audience): Promise<string[]> {
     const stores = await prisma.store.findMany({ where, select: { owner: { select: { email: true } } } });
     stores.forEach(s => add(s.owner?.email));
   }
-  return [...emails];
+  // Suppression honoured for every audience: a platform unsubscribe blocks
+  // user/owner audiences too, not just the landing-page list.
+  const suppressed = new Set((await prisma.subscriber.findMany({
+    where: { storeId: null, status: 'unsubscribed' }, select: { email: true } }))
+    .map(x => x.email.toLowerCase().trim()));
+  return [...emails].filter(e => !suppressed.has(e));
 }
 export async function audienceCounts(): Promise<Record<Audience, number>> {
   const out = {} as Record<Audience, number>;
@@ -77,7 +84,7 @@ export async function audienceCounts(): Promise<Record<Audience, number>> {
   return out;
 }
 
-export function renderCampaignHtml(c: Pick<Campaign, 'subject' | 'preheader' | 'body' | 'ctaLabel' | 'ctaUrl'>) {
+export function renderCampaignHtml(c: Pick<Campaign, 'subject' | 'preheader' | 'body' | 'ctaLabel' | 'ctaUrl'>, unsubscribeUrl = '') {
   const paras = escapeHtml(c.body).split(/\n{2,}/).map(p =>
     `<p style="margin:0 0 16px;line-height:1.65;color:#374151;font-size:16px">${p.replace(/\n/g, '<br>')}</p>`).join('');
   const safeUrl = /^https?:\/\//i.test(c.ctaUrl) ? c.ctaUrl : '';
@@ -91,16 +98,16 @@ export function renderCampaignHtml(c: Pick<Campaign, 'subject' | 'preheader' | '
     <h1 style="margin:0 0 20px;color:#111827;font-size:27px;line-height:1.25">${escapeHtml(c.subject)}</h1>
     ${paras}${cta}
     <hr style="border:0;border-top:1px solid #e7eed8;margin:28px 0 14px">
-    <p style="margin:0;color:#8a937b;font-size:12px;line-height:1.6">You are receiving this because you subscribed to Storvia or created a Storvia account. Reply to this email to unsubscribe.</p>
+    <p style="margin:0;color:#8a937b;font-size:12px;line-height:1.6">You are receiving this because you subscribed to Storvia or created a Storvia account.${unsubscribeUrl ? ` <a href="${escapeHtml(unsubscribeUrl)}" style="color:#8a937b">Unsubscribe</a>` : ''}</p>
   </div></div>`;
 }
 
 /** Plain-text twin of renderCampaignHtml: same http(s)-only CTA guard (the old
  *  inline text version printed ctaUrl unchecked) plus the unsubscribe line. */
-export function renderCampaignText(c: Pick<Campaign, 'subject' | 'body' | 'ctaLabel' | 'ctaUrl'>) {
+export function renderCampaignText(c: Pick<Campaign, 'subject' | 'body' | 'ctaLabel' | 'ctaUrl'>, unsubscribeUrl = '') {
   const safeUrl = /^https?:\/\//i.test(c.ctaUrl) ? c.ctaUrl : '';
   const cta = c.ctaLabel && safeUrl ? `\n\n${c.ctaLabel}: ${safeUrl}` : '';
-  return `${c.subject}\n\n${c.body}${cta}\n\n—\nYou are receiving this because you subscribed to Storvia or created a Storvia account. Reply to this email to unsubscribe.`;
+  return `${c.subject}\n\n${c.body}${cta}\n\n—\nYou are receiving this because you subscribed to Storvia or created a Storvia account.${unsubscribeUrl ? ` Unsubscribe: ${unsubscribeUrl}` : ''}`;
 }
 
 /**
@@ -114,6 +121,11 @@ export async function sendCampaign(id: string, actor: string) {
   if (!c) return { error: 'Campaign not found.' as const };
   if (c.status === 'sent' || c.status === 'sending') return { error: `Campaign already ${c.status}. Duplicate it to send again.` as const };
   if (!c.subject.trim() || !c.body.trim()) return { error: 'Subject and message are required before sending.' as const };
+  const startOfDay = new Date(); startOfDay.setUTCHours(0, 0, 0, 0);
+  const sentToday = await prisma.activityLog.count({
+    where: { action: 'newsletter.campaign.send', createdAt: { gte: startOfDay } } }).catch(() => 0);
+  if (sentToday >= OWNER_CAMPAIGN_MAX_PER_DAY)
+    return { error: `Campaign limit reached (${OWNER_CAMPAIGN_MAX_PER_DAY} per day). Try tomorrow.` as const };
   const recipients = await resolveAudience(c.audience);
   if (!recipients.length) return { error: 'This audience has no recipients yet.' as const };
   if (recipients.length > OWNER_CAMPAIGN_MAX_RECIPIENTS)
@@ -125,10 +137,18 @@ export async function sendCampaign(id: string, actor: string) {
   }
   c.status = 'sending'; c.recipients = recipients.length; c.sent = 0; c.failed = 0; c.lastError = '';
   await saveCampaigns(list);
-  const html = renderCampaignHtml(c);
-  const text = renderCampaignText(c);
   for (const to of recipients) {
-    try { const r = await sendMail(to, c.subject, html, text); if ((r as any)?.dev) c.failed++; else c.sent++; }
+    const token = makeConsentToken('unsubscribe', '', to);
+    const page = `${siteUrl()}/newsletter/unsubscribe?t=${token}`;
+    try {
+      const r = await sendMail(to, c.subject, renderCampaignHtml(c, page), renderCampaignText(c, page), {
+        headers: {
+          'List-Unsubscribe': `<${siteUrl()}/api/newsletter/unsubscribe?t=${token}>`,
+          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+        },
+      });
+      if ((r as any)?.dev) c.failed++; else c.sent++;
+    }
     catch (e: any) { c.failed++; c.lastError = String(e?.message || e).slice(0, 300); }
   }
   c.status = c.sent > 0 ? 'sent' : 'failed';

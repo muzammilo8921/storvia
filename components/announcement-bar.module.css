@@ -1,0 +1,28 @@
+/* Announcement bar: 44px first-tap targets, message never slides under the
+   dismiss button, rotation animates (fade+rise) instead of snapping. */
+.bar{position:relative;display:flex;align-items:center;justify-content:center;gap:2px;
+ min-height:44px;padding-top:2px;padding-bottom:2px;
+ padding-left:max(48px,env(safe-area-inset-left,0px));
+ padding-right:max(48px,env(safe-area-inset-right,0px))}
+.msg{flex:0 1 auto;min-width:0;overflow-wrap:anywhere;text-align:center;
+ animation:annIn .45s cubic-bezier(.22,1,.36,1) both}
+.msg a{display:inline-flex;align-items:center;min-height:44px;color:inherit;
+ text-decoration:underline;text-underline-offset:3px;touch-action:manipulation;
+ -webkit-tap-highlight-color:transparent}
+.btn{flex:none;display:grid;place-items:center;width:44px;height:44px;margin:-6px 0;
+ background:none;border:0;color:inherit;cursor:pointer;font-size:18px;line-height:1;
+ border-radius:999px;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+ transition:background .18s,transform .18s cubic-bezier(.34,1.56,.64,1),opacity .18s}
+.btn:hover{background:rgba(127,127,127,.18)}
+.btn:active{transform:scale(.92)}
+.btn:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+.dismiss{position:absolute;right:max(4px,env(safe-area-inset-right,0px));top:50%;
+ translate:0 -50%;opacity:.8;font-size:20px}
+.dots{display:flex;gap:5px;flex:none;margin-left:6px}
+.dot{width:6px;height:6px;border-radius:999px;background:currentColor;opacity:.35;
+ transition:opacity .25s,transform .25s}
+.dotOn{opacity:.95;transform:scale(1.25)}
+@keyframes annIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(max-width:480px){.dots{display:none}.bar{gap:0}}
+@media(prefers-reduced-motion:reduce){.msg{animation:none}.btn,.dot{transition:none}
+ .btn:active{transform:none}}

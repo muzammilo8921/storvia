@@ -8,12 +8,12 @@ export {isoCurrency};
 type Item={item_id:string;item_name:string;price:number;quantity?:number};
 const dl=(obj:any)=>{try{const w:any=window;if(!w.__svGtm)return;w.dataLayer=w.dataLayer||[];w.dataLayer.push({ecommerce:null});w.dataLayer.push(obj)}catch{}};
 // Single funnel for every commerce event: Meta + TikTok + GA4 (gtag) + GTM (dataLayer).
-export function trackCommerce(kind:'view_item'|'add_to_cart'|'begin_checkout'|'purchase',o:{value:number;currency?:string;items:Item[];transactionId?:string}){
+export function trackCommerce(kind:'view_item'|'add_to_cart'|'begin_checkout'|'purchase',o:{value:number;currency?:string;items:Item[];transactionId?:string;eventId?:string}){
  const w:any=typeof window!=='undefined'?window:{};const currency=isoCurrency(o.currency);const value=Number(o.value)||0;
  const ids=o.items.map(i=>i.item_id);const contents=o.items.map(i=>({id:i.item_id,quantity:i.quantity||1,item_price:i.price}));
  const metaName={view_item:'ViewContent',add_to_cart:'AddToCart',begin_checkout:'InitiateCheckout',purchase:'Purchase'}[kind];
  const ttName={view_item:'ViewContent',add_to_cart:'AddToCart',begin_checkout:'InitiateCheckout',purchase:'CompletePayment'}[kind];
- try{w.fbq&&w.fbq('track',metaName,{content_ids:ids,contents,content_type:'product',value,currency,...(o.transactionId?{order_id:o.transactionId}:{})})}catch{}
+ try{w.fbq&&w.fbq('track',metaName,{content_ids:ids,contents,content_type:'product',value,currency,...(o.transactionId?{order_id:o.transactionId}:{})},o.eventId?{eventID:o.eventId}:undefined)}catch{}
  // TikTok contents schema differs from Meta's: content_id/content_type/price.
  const ttContents=o.items.map(i=>({content_id:i.item_id,content_type:'product',content_name:i.item_name,quantity:i.quantity||1,price:i.price}));
  try{w.ttq&&w.ttq.track(ttName,{contents:ttContents,content_type:'product',value,currency,...(o.transactionId?{order_id:o.transactionId}:{})})}catch{}
@@ -54,7 +54,7 @@ export function PurchaseEvent({order,total,currency,items=[]}:{order:string;tota
   try{if(sessionStorage.getItem(key))return}catch{}
   // fbq/gtag/ttq stubs queue calls before their scripts load, so fire now;
   // mark dedupe only after firing so a quick navigation cannot lose it.
-  trackCommerce('purchase',{value:total,currency,items,transactionId:order});
+  trackCommerce('purchase',{value:total,currency,items,transactionId:order,eventId:'purchase-'+order}); // dedupes with server CAPI Purchase
   try{sessionStorage.setItem(key,'1')}catch{}
  },[order,total,currency,JSON.stringify(items)]);
  return null;

@@ -1,16 +1,39 @@
 import Link from 'next/link';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
-import {inventoryRows,inventorySummary,LOW_STOCK_THRESHOLD} from '@/lib/inventory';
-import {InventoryAdjust} from '@/components/inventory-adjust';import {isOwnerAdmin} from '@/lib/tenant';
+import {inventoryRows,inventorySummary} from '@/lib/inventory';
+import {ensureDefaultLocation,listLocations,reconcileVariant,incomingMap} from '@/lib/inventory-service';
+import {parseStoreSettings} from '@/lib/store-settings';
+import {InventoryManager} from '@/components/inventory-manager';import {isOwnerAdmin} from '@/lib/tenant';
 export const dynamic='force-dynamic';
-// Dedicated Inventory page: every SKU/variant, out/low first, restock inline.
-// Reachable at /dashboard/<slug>/inventory (add to sidebar links in layout when integrating).
+const db=prisma as any;
+// Inventory: bulk grid, per-item low-stock thresholds, locations, transfers,
+// stock history. Single-location stores see no location picker.
 export default async function Page({params,searchParams}:{params:Promise<{storeSlug:string}>;
  searchParams:Promise<{status?:string;q?:string}>}){
  const {storeSlug}=await params;const sp=await searchParams;
  const ctx=await requireStore(storeSlug);if(!ctx)return null;
+ const threshold=parseStoreSettings(ctx.store.settings).lowStockThreshold;
  const products=await prisma.product.findMany({where:{storeId:ctx.store.id},include:{variants:true},orderBy:{title:'asc'}});
- const all=inventoryRows(products);const s=inventorySummary(all);
+ let locations:any[]=[];let transfers:any[]=[];let levels:any[]=[];let incoming=new Map<string,number>();
+ try{
+  await db.$transaction(async(tx:any)=>{
+   await ensureDefaultLocation(tx,ctx.store);
+   for(const p of products)for(const v of p.variants)await reconcileVariant(tx,ctx.store,p,v);
+  });
+  locations=await listLocations(db,ctx.store.id);
+  transfers=await db.transfer.findMany({where:{storeId:ctx.store.id},
+   include:{items:true},orderBy:{createdAt:'desc'},take:50});
+  levels=await db.inventoryLevel.findMany({where:{storeId:ctx.store.id}});
+  incoming=await incomingMap(db,ctx.store.id);
+ }catch{/* pre-migration DB: single-pool view still works */}
+ const levelByVariant=new Map<string,any[]>();
+ for(const l of levels){const arr=levelByVariant.get(l.variantId)||[];arr.push(l);levelByVariant.set(l.variantId,arr);}
+ const all=inventoryRows(products,threshold).map(r=>({...r,
+  levels:(r.variantId?levelByVariant.get(r.variantId)||[]:[]).map((l:any)=>({locationId:l.locationId,
+   available:l.available,unavailable:l.unavailable,incoming:incoming.get(r.variantId+':'+l.locationId)||0})),
+  incoming:[...incoming.entries()].filter(([k])=>k.startsWith((r.variantId||'')+':'))
+   .reduce((s,[,v])=>s+v,0)}));
+ const s=inventorySummary(all);
  const status=['out','low','in'].includes(sp.status||'')?sp.status!:'';
  const q=(sp.q||'').trim();
  let rows=all;
@@ -18,9 +41,8 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
  if(q){const needle=q.toLowerCase();rows=rows.filter(r=>(r.title+' '+(r.variantTitle||'')+' '+r.sku).toLowerCase().includes(needle));}
  const hrefFor=(v:string)=>{const u=new URLSearchParams();if(v)u.set('status',v);if(q)u.set('q',q);
   const qs=u.toString();return `/dashboard/${storeSlug}/inventory${qs?`?${qs}`:''}`;};
- const badge=(st:string)=>st==='out'?['Out of stock','#dc2626']:st==='low'?['Low stock','#d97706']:['In stock','#16a34a'];
  return <div><h1>Inventory</h1>
-  <p className="muted">Stock for every product and variant. Low = {LOW_STOCK_THRESHOLD} or fewer. Checkout decrements stock atomically; restock or correct counts here.</p>
+  <p className="muted">Stock for every product and variant, by location. Checkout cannot oversell; every change is in stock history.</p>
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:14,margin:'16px 0'}}>
    <div className="card kpi"><span className="muted">Units in stock</span><b>{s.units.toLocaleString()}</b><span className="muted">{s.skus} SKUs</span></div>
    <div className="card kpi"><span className="muted">Inventory value</span><b>{s.value.toLocaleString()}</b></div>
@@ -42,16 +64,8 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    </form>
   </div>
   <p className="muted" role="status">Showing {rows.length} of {s.skus} SKUs{q?` matching \u201c${q}\u201d`:''}.</p>
-  <div className="card" style={{overflowX:'auto'}}>
-  {rows.length===0?<p className="muted">{all.length===0
-    ?<>No products yet. <Link href={`/dashboard/${storeSlug}/products`}>Add a product</Link> and its stock will appear here.</>
-    :<>No inventory rows match{q?` \u201c${q}\u201d`:''}{status?' in this filter':''}. <Link href={`/dashboard/${storeSlug}/inventory`}>Clear search and filters</Link>.</>}</p>:
-  <table><thead><tr><th>Product</th><th>SKU</th><th>Price</th><th>Stock</th><th>Status</th><th>Value</th><th>Restock / correct</th></tr></thead>
-  <tbody>{rows.map(r=>{const [label,color]=badge(r.status);return <tr key={r.productId+(r.variantId||'')}>
-   <td><b>{r.title}</b>{r.variantTitle?` — ${r.variantTitle}`:''}{r.productStatus!=='active'?' (draft)':''}</td>
-   <td>{r.sku||'—'}</td><td>{r.price.toLocaleString()}</td><td><b>{r.stock}</b></td>
-   <td><span className="pill" style={{color}}>{label}</span></td><td>{r.value.toLocaleString()}</td>
-   <td><InventoryAdjust slug={storeSlug} productId={r.productId} variantId={r.variantId} stock={r.stock}/></td></tr>;})}
-  </tbody></table>}
-  </div></div>;
+  {all.length===0?<p className="muted">No products yet. <Link href={`/dashboard/${storeSlug}/products`}>Add a product</Link> and its stock will appear here.</p>
+  :<InventoryManager slug={storeSlug} rows={rows} locations={locations} transfers={transfers}
+     canEdit={isOwnerAdmin(ctx.role)} threshold={threshold}/>}
+ </div>;
 }

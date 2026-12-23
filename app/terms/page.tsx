@@ -3,6 +3,7 @@ import Link from 'next/link';
 import {Logo} from '@/components/ui';
 import {privatePageMetadata} from '@/lib/seo';
 
+export const dynamic='force-static';
 export const metadata=privatePageMetadata('Terms');
 
 const SECTIONS:[string,string][]=[

@@ -59,6 +59,7 @@ model Store {
   collections Collection[]
   orders Order[]
   customers Customer[]
+  customerSegments CustomerSegment[]
   discounts Discount[]
   subscribers Subscriber[]
   stockAlerts StockAlert[]
@@ -66,6 +67,8 @@ model Store {
   posts BlogPost[]
   reviews Review[]
   giftCards GiftCard[]
+  discountRedemptions DiscountRedemption[]
+  giftCardLedger GiftCardLedger[]
   staff Staff[]
   payments Payment[]
   invoices Invoice[]
@@ -75,6 +78,20 @@ model Store {
   uploadedImages UploadedImage[]
   emailConnection StoreEmailConnection?
   emailLogs EmailLog[]
+  urlRedirects UrlRedirect[]
+  notFoundHits NotFoundHit[]
+  returnCases ReturnCase[]
+  refunds Refund[]
+  apiKeys ApiKey[]
+  webhookSubscriptions WebhookSubscription[]
+  webhookDeliveries WebhookDelivery[]
+  emailSuppressions EmailSuppression[]
+  courierBookings CourierBooking[]
+  companies Company[]
+  priceLists PriceList[]
+  locations Location[]
+  inventoryMovements InventoryMovement[]
+  transfers Transfer[]
   @@index([ownerId])
 }
 model Staff {
@@ -97,8 +114,13 @@ model Collection {
   slug String
   description String @default("")
   image String @default("")
+  seoTitle String @default("")
+  seoDescription String @default("")
+  ogImage String @default("")
+  noindex Boolean @default(false)
   products Product[]
   createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
   @@unique([storeId,slug])
 }
 model Product {
@@ -110,6 +132,17 @@ model Product {
   title String
   slug String
   description String @default("")
+  descriptionHtml String @default("")
+  shortDescription String @default("")
+  tags String @default("")
+  vendor String @default("")
+  productType String @default("")
+  seoTitle String @default("")
+  seoDescription String @default("")
+  upsellIds String @default("[]")
+  crossSellIds String @default("[]")
+  visibility String @default("visible")
+  publishAt DateTime?
   price Float @default(0)
   compareAt Float?
   image String @default("")
@@ -117,14 +150,38 @@ model Product {
   sku String @default("")
   status String @default("active")
   featured Boolean @default(false)
+  finalSale Boolean @default(false)
+  // Shipping (parity 10): parcel weight for per-kg / weight-tier rates;
+  // requiresShipping=false = digital/virtual, never charged shipping.
+  weightKg Float @default(0)
+  requiresShipping Boolean @default(true)
+  lowStockThreshold Int? // null = store default (settings.lowStockThreshold, 5)
+  // Variants/options/media parity (B1/C1): JSON strings, codebase style.
+  // options: [{name,values:[{value,color?,image?}]}] max 3 axes (swatches B23).
+  // media: [{kind:image|external,url,alt,variantTitle?}] ordered, first=image
+  // featured; `image` stays the denormalized featured image for cards/OG.
+  options String @default("[]")
+  media String @default("[]")
   variants Variant[]
+  redirects ProductRedirect[]
   reviews Review[]
   orderItems OrderItem[]
+  priceListItems PriceListItem[]
   stockAlerts StockAlert[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   @@unique([storeId,slug])
   @@index([storeId,status])
+}
+model ProductRedirect {
+  id String @id @default(cuid())
+  storeId String
+  fromSlug String
+  productId String
+  product Product @relation(fields:[productId], references:[id], onDelete:Cascade)
+  createdAt DateTime @default(now())
+  @@unique([storeId,fromSlug])
+  @@index([productId])
 }
 model Variant {
   id String @id @default(cuid())
@@ -134,6 +191,112 @@ model Variant {
   price Float
   stock Int @default(0)
   sku String @default("")
+  // 0 = inherit product weightKg at checkout.
+  weightKg Float @default(0)
+  // Option combination {"Size":"M","Colour":"Red"}; title stays derived
+  // "M / Red" so orders/cart/search keep working unchanged.
+  optionValues String @default("{}")
+  compareAt Float?
+  image String @default("")
+  trackStock Boolean @default(true)
+  backorder String @default("deny") // deny | allow | allow_notify
+  requiresShipping Boolean @default(true)
+  active Boolean @default(true)
+  isDefault Boolean @default(false)
+  position Int @default(0)
+  lowStockThreshold Int? // null = product/store default
+  levels InventoryLevel[]
+  @@index([productId,position])
+}
+// --- Inventory parity: locations, levels, movement ledger, transfers ---
+// Variant.stock / Product.stock remain the sellable total = sum of
+// InventoryLevel.available over active fulfillOnline locations.
+model Location {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  name String
+  address String @default("")
+  city String @default("")
+  country String @default("")
+  phone String @default("")
+  isDefault Boolean @default(false)
+  active Boolean @default(true)
+  fulfillOnline Boolean @default(true)
+  pickupEnabled Boolean @default(false)
+  pickupReadyHours Int @default(24)
+  pickupInstructions String @default("")
+  rank Int @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  levels InventoryLevel[]
+  @@index([storeId,active])
+}
+model InventoryLevel {
+  id String @id @default(cuid())
+  storeId String
+  variantId String
+  variant Variant @relation(fields:[variantId], references:[id], onDelete:Cascade)
+  locationId String
+  location Location @relation(fields:[locationId], references:[id], onDelete:Cascade)
+  available Int @default(0)
+  unavailable Int @default(0)
+  reorderPoint Int?
+  reorderQty Int?
+  updatedAt DateTime @updatedAt
+  @@unique([variantId,locationId])
+  @@index([storeId,locationId])
+}
+model InventoryMovement {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  productId String @default("")
+  variantId String @default("")
+  locationId String @default("")
+  title String @default("")
+  sku String @default("")
+  deltaAvailable Int @default(0)
+  deltaUnavailable Int @default(0)
+  beforeQty Int @default(0)
+  afterQty Int @default(0)
+  reason String @default("correction")
+  refType String @default("")
+  refId String @default("")
+  actor String @default("")
+  note String @default("")
+  createdAt DateTime @default(now())
+  @@index([storeId,variantId,createdAt])
+  @@index([storeId,createdAt])
+}
+model Transfer {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  number String
+  originLocationId String
+  destinationLocationId String
+  status String @default("draft")
+  expectedAt DateTime?
+  note String @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  items TransferItem[]
+  @@unique([storeId,number])
+  @@index([storeId,status])
+}
+model TransferItem {
+  id String @id @default(cuid())
+  transferId String
+  transfer Transfer @relation(fields:[transferId], references:[id], onDelete:Cascade)
+  productId String @default("")
+  variantId String
+  title String @default("")
+  qty Int
+  shippedQty Int @default(0)
+  receivedQty Int @default(0)
+  rejectedQty Int @default(0)
+  @@index([transferId])
 }
 model Customer {
   id String @id @default(cuid())
@@ -144,10 +307,58 @@ model Customer {
   phone String @default("")
   address String @default("")
   city String @default("")
+  companyId String?
+  company Company? @relation(fields:[companyId], references:[id], onDelete:SetNull)
+  tags String @default("[]")
+  note String @default("")
   orders Order[]
+  addresses CustomerAddress[]
+  events CustomerEvent[]
   points Int @default(0)
+  status String @default("active") // active | blocked (seller fraud blocklist)
+  tokenVersion Int @default(0) // bump = revoke every customer session
   createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
   @@unique([storeId,email])
+  @@index([storeId,createdAt])
+}
+model CustomerAddress {
+  id String @id @default(cuid())
+  customerId String
+  customer Customer @relation(fields:[customerId], references:[id], onDelete:Cascade)
+  label String @default("Home")
+  name String @default("")
+  phone String @default("")
+  line String @default("")
+  city String @default("")
+  country String @default("")
+  isDefault Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  @@index([customerId,isDefault])
+}
+model CustomerSegment {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  name String
+  rules String @default("{\"match\":\"all\",\"rules\":[]}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  @@unique([storeId,name])
+  @@index([storeId,createdAt])
+}
+model CustomerEvent {
+  id String @id @default(cuid())
+  storeId String
+  customerId String
+  customer Customer @relation(fields:[customerId], references:[id], onDelete:Cascade)
+  type String @default("note")
+  body String @default("")
+  actor String @default("")
+  createdAt DateTime @default(now())
+  @@index([storeId,customerId,createdAt])
+  @@index([customerId,createdAt])
 }
 model Order {
   id String @id @default(cuid())
@@ -155,12 +366,18 @@ model Order {
   store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
   customerId String?
   customer Customer? @relation(fields:[customerId], references:[id], onDelete:SetNull)
+  companyId String?
+  company Company? @relation(fields:[companyId], references:[id], onDelete:SetNull)
+  channel String @default("online")
+  posRef String? @unique
   number String @unique
   email String
   name String
   phone String @default("")
   address String @default("")
   city String @default("")
+  province String @default("")
+  postalCode String @default("")
   status String @default("pending")
   paymentMethod String @default("cod")
   paymentStatus String @default("pending")
@@ -173,11 +390,65 @@ model Order {
   total Float @default(0)
   discountCode String @default("")
   giftCardCode String @default("")
+  // Money split (discounts-depth): legacy `discount` = promoDiscount +
+  // giftCardAmount. shippingDiscount is NOT in `discount` (Order.shipping is
+  // already net of it) so totals never double-count. Analytics must sum
+  // promoDiscount+shippingDiscount for "discount given", gift separately.
+  promoDiscount Float @default(0)
+  shippingDiscount Float @default(0)
+  giftCardAmount Float @default(0)
+  orderDiscounts OrderDiscount[]
+  orderGiftCards OrderGiftCard[]
   note String @default("")
+  // Shipping/tax snapshot (parity 10/09): what the customer actually chose
+  // and was charged — zone/rate/pickup + tax rate/label/inclusive at sale.
+  shippingMethod String @default("ship")
+  shippingZone String @default("")
+  shippingRate String @default("")
+  deliveryEstimate String @default("")
+  pickupLocation String @default("")
+  taxRate Float @default(0)
+  taxLabel String @default("")
+  taxInclusive Boolean @default(false)
   items OrderItem[]
+  courierBookings CourierBooking[]
+  // Orders/customers parity: seller tags (JSON array, same shape as
+  // Customer.tags) + internal timeline (JSON array of
+  // {id,kind,body,actor,at}; status/note/tag/draft events appended by
+  // orders-actions + the order PATCH route, courier/refund/return entries
+  // are derived from their own tables at read time, never duplicated here).
+  // Draft orders: status="draft", channel="draft", no stock taken until
+  // draft-convert decrements it; excluded from revenue/customer spend.
+  tags String @default("[]")
+  timeline String @default("[]")
+  // Returns/refunds ledger (parity 05): reserved cumulative refunded total
+  // (pending+processing+paid), paid cap, exact gift portion, delivery time
+  // for the return window, provider payment reference for provider refunds.
+  // Cart/checkout parity: auditable exact-total lines (were buried in note /
+  // missing), gift options, and the client idempotency key that makes a
+  // retried checkout return this order instead of creating a second one.
+  codFee Float @default(0)
+  tip Float @default(0)
+  tipMinor Int @default(0)
+  giftWrap Boolean @default(false)
+  giftWrapFee Float @default(0)
+  giftMessage String @default("")
+  checkoutKey String?
+  refundedMinor Int @default(0)
+  paidMinor Int @default(0)
+  giftCardMinor Int @default(0)
+  giftRefundedMinor Int @default(0)
+  discountRestored Boolean @default(false)
+  deliveredAt DateTime?
+  paymentRef String @default("")
+  returnCases ReturnCase[]
+  refunds Refund[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  @@unique([storeId,checkoutKey])
   @@index([storeId,status,createdAt])
+  @@index([storeId,email])
+  @@index([storeId,phone])
 }
 model OrderItem {
   id String @id @default(cuid())
@@ -194,16 +465,62 @@ model Discount {
   id String @id @default(cuid())
   storeId String
   store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
-  code String
-  type String @default("percent")
+  // null for automatic discounts (Postgres unique allows many NULLs per store)
+  code String?
+  title String @default("")
+  method String @default("code") // code | automatic
+  kind String @default("order") // order | products | bxgy | shipping
+  type String @default("percent") // percent | fixed (shipping: %/amount off shipping; bxgy getPercent in bxgy JSON)
   value Float @default(10)
   minOrder Float @default(0)
+  minQty Int?
+  maxOrder Float?
+  maxDiscount Float?
   usageLimit Int?
+  perCustomerLimit Int?
   usedCount Int @default(0)
   active Boolean @default(true)
+  startsAt DateTime?
   expiresAt DateTime?
+  // JSON: {productIds,collectionIds,excludeProductIds,excludeSaleItems,perItem,emails,firstOrderOnly,countries}
+  scope String @default("{}")
+  // JSON: {buyQty,getQty,buyProductIds,buyCollectionIds,getProductIds,getCollectionIds,getPercent,getFixed}
+  bxgy String @default("{}")
+  // JSON: {product,order,shipping} — classes this discount may combine with
+  combine String @default("{}")
   createdAt DateTime @default(now())
+  redemptions DiscountRedemption[]
+  orderDiscounts OrderDiscount[]
   @@unique([storeId,code])
+  @@index([storeId,method,active])
+}
+model DiscountRedemption {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  discountId String
+  discount Discount @relation(fields:[discountId], references:[id], onDelete:Cascade)
+  orderId String?
+  email String @default("")
+  phone String @default("")
+  amount Float @default(0)
+  createdAt DateTime @default(now())
+  @@index([discountId,email])
+  @@index([discountId,phone])
+  @@index([orderId])
+}
+model OrderDiscount {
+  id String @id @default(cuid())
+  orderId String
+  order Order @relation(fields:[orderId], references:[id], onDelete:Cascade)
+  discountId String?
+  discount Discount? @relation(fields:[discountId], references:[id], onDelete:SetNull)
+  code String @default("")
+  title String @default("")
+  kind String @default("order")
+  amount Float @default(0) // merchandise amount (market currency of order)
+  shippingAmount Float @default(0)
+  @@index([orderId])
 }
 model GiftCard {
   id String @id @default(cuid())
@@ -212,10 +529,42 @@ model GiftCard {
   code String
   balance Float
   initial Float
+  currency String @default("")
+  recipientEmail String @default("")
+  recipientName String @default("")
+  message String @default("")
   active Boolean @default(true)
   expiresAt DateTime?
   createdAt DateTime @default(now())
+  ledger GiftCardLedger[]
+  orderGiftCards OrderGiftCard[]
   @@unique([storeId,code])
+}
+model GiftCardLedger {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  giftCardId String
+  giftCard GiftCard @relation(fields:[giftCardId], references:[id], onDelete:Cascade)
+  orderId String?
+  delta Float // +issue/adjust/refund-restore, -redeem
+  balanceAfter Float
+  reason String @default("adjust") // issue|redeem|adjust|cancel_restore|reactivate|refund
+  note String @default("")
+  createdAt DateTime @default(now())
+  @@index([giftCardId,createdAt])
+  @@index([orderId])
+}
+model OrderGiftCard {
+  id String @id @default(cuid())
+  orderId String
+  order Order @relation(fields:[orderId], references:[id], onDelete:Cascade)
+  giftCardId String?
+  giftCard GiftCard? @relation(fields:[giftCardId], references:[id], onDelete:SetNull)
+  code String @default("")
+  amount Float @default(0) // market-currency amount applied to order
+  baseAmount Float @default(0) // amount taken from card balance (store currency)
+  @@index([orderId])
 }
 model Subscriber {
   id String @id @default(cuid())
@@ -235,8 +584,15 @@ model Page {
   slug String
   body String @default("")
   published Boolean @default(true)
+  publishAt DateTime?
+  seoTitle String @default("")
+  seoDescription String @default("")
+  ogImage String @default("")
+  noindex Boolean @default(false)
   createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
   @@unique([storeId,slug])
+  @@index([storeId,published,publishAt])
 }
 model BlogPost {
   id String @id @default(cuid())
@@ -247,9 +603,50 @@ model BlogPost {
   excerpt String @default("")
   body String @default("")
   image String @default("")
+  imageAlt String @default("")
+  authorName String @default("")
+  tags String @default("")
   published Boolean @default(true)
+  publishAt DateTime?
+  seoTitle String @default("")
+  seoDescription String @default("")
+  ogImage String @default("")
+  noindex Boolean @default(false)
   createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
   @@unique([storeId,slug])
+  @@index([storeId,published,publishAt])
+}
+
+// URL redirects manager (FEATURE-PARITY §12): store-relative exact paths,
+// 301/302, auto-created on slug change, CSV import/export. Served by
+// middleware via /api/redirects/resolve.
+model UrlRedirect {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  fromPath String
+  toPath String
+  statusCode Int @default(301)
+  hits Int @default(0)
+  lastHitAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([storeId,fromPath])
+  @@index([storeId])
+}
+// 404 monitor: one row per missing storefront path (beacon from not-found).
+model NotFoundHit {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  path String
+  hits Int @default(1)
+  referrer String @default("")
+  lastHitAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  @@unique([storeId,path])
+  @@index([storeId,lastHitAt])
 }
 model Review {
   id String @id @default(cuid())
@@ -491,9 +888,20 @@ model UploadedImage {
   mime String
   ext String
   size Int
+  // Bytes only for storage="db" (ready) and status="quarantined" rows.
+  // Blob-backed rows keep data empty and carry the CDN url, so quota and
+  // deletion accounting cover object storage too (lib/uploads.ts).
   data Bytes
+  status String @default("ready") // pending | ready | quarantined
+  storage String @default("db") // db | blob
+  url String @default("")
+  width Int?
+  height Int?
+  sha256 String @default("")
+  quarantineReason String @default("")
   createdAt DateTime @default(now())
   @@index([storeId, createdAt])
+  @@index([storeId, status])
 }
 
 model StoreEmailConnection {
@@ -525,4 +933,229 @@ model EmailLog {
   error String @default("")
   createdAt DateTime @default(now())
   @@index([storeId,createdAt])
+}
+
+// POS / B2B basics: company (wholesale) accounts + price lists.
+// A company optionally uses one price list; a list is a % off plus
+// optional fixed per-product prices (fixed price wins, see lib/pos-b2b.ts).
+model Company {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  name String
+  email String @default("")
+  phone String @default("")
+  taxId String @default("")
+  paymentTermsDays Int @default(0)
+  priceListId String?
+  priceList PriceList? @relation(fields:[priceListId], references:[id], onDelete:SetNull)
+  customers Customer[]
+  orders Order[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([storeId])
+}
+model PriceList {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  name String
+  percentOff Float @default(0)
+  items PriceListItem[]
+  companies Company[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([storeId])
+}
+model PriceListItem {
+  id String @id @default(cuid())
+  priceListId String
+  priceList PriceList @relation(fields:[priceListId], references:[id], onDelete:Cascade)
+  productId String
+  product Product @relation(fields:[productId], references:[id], onDelete:Cascade)
+  price Float
+  @@unique([priceListId,productId])
+}
+
+// Suppression list (notifications round): an address here is never mailed
+// marketing again; bounce/complaint also blocks transactional mail.
+// Unsubscribe blocks marketing only, so order emails still reach buyers.
+model EmailSuppression {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  email String
+  reason String @default("manual") // unsubscribe | bounce | complaint | manual
+  source String @default("")
+  createdAt DateTime @default(now())
+  @@unique([storeId,email])
+  @@index([storeId,createdAt])
+}
+// Courier booking basics (notifications round): manual booking record per
+// order (seller books with their own courier account; no fake API booking).
+// Tracking number feeds the shipped email + customer WhatsApp link.
+model CourierBooking {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  orderId String
+  order Order @relation(fields:[orderId], references:[id], onDelete:Cascade)
+  courier String @default("other")
+  trackingNumber String @default("")
+  trackingUrl String @default("")
+  status String @default("booked") // booked|picked_up|in_transit|out_for_delivery|delivered|returned|cancelled
+  codAmount Float @default(0)
+  fee Float @default(0)
+  note String @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([storeId,createdAt])
+  @@index([orderId])
+}
+
+// Developer API keys (apps/API round): only sha256 hash stored; plaintext
+// shown once at creation. scopes = JSON array, e.g. ["read:orders"].
+model ApiKey {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  name String
+  prefix String
+  keyHash String @unique
+  scopes String @default("[]")
+  createdBy String @default("")
+  lastUsedAt DateTime?
+  expiresAt DateTime?
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([storeId,createdAt])
+}
+// Outbound webhooks: secret signs every delivery (HMAC-SHA256, see
+// lib/webhooks-out.ts). events = JSON array of event names or ["*"].
+model WebhookSubscription {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  url String
+  secret String
+  events String @default("[]")
+  active Boolean @default(true)
+  failureCount Int @default(0)
+  lastDeliveredAt DateTime?
+  lastFailedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deliveries WebhookDelivery[]
+  @@index([storeId,active])
+}
+model WebhookDelivery {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  subscriptionId String
+  subscription WebhookSubscription @relation(fields:[subscriptionId], references:[id], onDelete:Cascade)
+  event String
+  payload String
+  status String @default("pending") // pending|delivered|failed|dead
+  attempts Int @default(0)
+  nextAttemptAt DateTime?
+  lastStatusCode Int?
+  lastError String @default("")
+  deliveredAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([storeId,createdAt])
+  @@index([status,nextAttemptAt])
+}
+
+// --- Returns / refunds / exchanges (FEATURE-PARITY 05 + jan refunds-import) ---
+// Additive only. Money is Int minor units in the order currency. Refund rows
+// are the ledger; Order.refundedMinor is the reserved cumulative total
+// (pending+processing+paid) so concurrent refunds can never exceed paid.
+model ReturnCase {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  orderId String
+  order Order @relation(fields:[orderId], references:[id], onDelete:Cascade)
+  number String
+  kind String @default("return") // return|exchange|refund_only|cancel_request
+  status String @default("requested") // requested|approved|declined|in_transit|received|inspected|completed|cancelled
+  outcome String @default("refund") // refund|store_credit|exchange|replacement
+  reasonCode String @default("other")
+  reasonNote String @default("")
+  photoUrl String @default("")
+  customerEmail String @default("")
+  customerPhone String @default("")
+  instructions String @default("")
+  declineReason String @default("")
+  returnTracking String @default("")
+  createdBy String @default("customer") // customer|seller
+  replacementOrderId String @default("")
+  balanceDueMinor Int @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  decidedAt DateTime?
+  receivedAt DateTime?
+  completedAt DateTime?
+  lines ReturnLine[]
+  refunds Refund[]
+  @@unique([storeId, number])
+  @@index([storeId, status, createdAt])
+  @@index([orderId])
+}
+model ReturnLine {
+  id String @id @default(cuid())
+  caseId String
+  returnCase ReturnCase @relation(fields:[caseId], references:[id], onDelete:Cascade)
+  orderItemId String @default("")
+  productId String?
+  title String
+  variant String @default("")
+  qtyRequested Int @default(1)
+  qtyReceived Int @default(0)
+  qtyRestock Int @default(0)
+  qtyDamaged Int @default(0)
+  restockedQty Int @default(0)
+  unitPaidMinor Int @default(0)
+  exchangeProductId String @default("")
+  exchangeVariant String @default("")
+  exchangeQty Int @default(0)
+  exchangeUnitMinor Int @default(0)
+  @@index([caseId])
+  @@index([orderItemId])
+}
+model Refund {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  orderId String
+  order Order @relation(fields:[orderId], references:[id], onDelete:Cascade)
+  returnCaseId String?
+  returnCase ReturnCase? @relation(fields:[returnCaseId], references:[id], onDelete:SetNull)
+  number String @default("")
+  amountMinor Int
+  currency String @default("PKR")
+  method String @default("manual") // provider|cod_payout|bank|wallet|store_credit|gift_card|manual
+  status String @default("pending") // pending|processing|paid|failed|cancelled
+  provider String @default("")
+  providerRef String @default("")
+  idempotencyKey String @unique
+  reason String @default("")
+  reasonCode String @default("other")
+  itemsMinor Int @default(0)
+  shippingMinor Int @default(0)
+  taxMinor Int @default(0)
+  restockingFeeMinor Int @default(0)
+  returnShippingFeeMinor Int @default(0)
+  giftCardMinor Int @default(0)
+  storeCreditCode String @default("")
+  actorEmail String @default("")
+  note String @default("")
+  paidAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([storeId, status, createdAt])
+  @@index([orderId])
+  @@index([providerRef])
 }

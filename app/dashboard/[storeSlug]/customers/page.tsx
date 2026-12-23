@@ -2,7 +2,8 @@ import { prisma } from '@/lib/prisma';
 import { requireStore } from '@/lib/auth';
 import { parseJSON, defaultSettings } from '@/lib/utils';
 import CustomersList from '@/components/customers-list';
-import Link from 'next/link';
+import { loadCrmCustomers } from '@/lib/customer-crm';
+import { parseSegmentDef, evaluateSegment, segmentStats } from '@/lib/customer-segments';
 import type { CustomerRow } from '@/lib/customers-list';
 
 export const dynamic = 'force-dynamic';
@@ -14,47 +15,25 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
   const sid = ctx.store.id;
   const currency = parseJSON((ctx.store as any).settings, defaultSettings).currency || 'Rs';
 
-  const [customers, orders] = await Promise.all([
-    prisma.customer.findMany({ where: { storeId: sid }, orderBy: { createdAt: 'desc' } }),
-    prisma.order.findMany({
-      where: { storeId: sid },
-      select: { id: true, number: true, status: true, total: true, createdAt: true, customerId: true, email: true },
-      orderBy: { createdAt: 'desc' },
-    }),
+  // One facts loader shared with CRM API/export so segment counts agree (§06).
+  const [crmRows, segmentRows] = await Promise.all([
+    loadCrmCustomers(sid),
+    prisma.customerSegment.findMany({ where: { storeId: sid }, orderBy: { createdAt: 'asc' } }),
   ]);
-
-  // Link orders by customerId; fall back to email for older/unlinked orders in this store.
-  const byCustomer = new Map<string, typeof orders>();
-  const byEmail = new Map(customers.map((c) => [c.email.toLowerCase(), c.id]));
-  for (const o of orders) {
-    const cid = o.customerId || byEmail.get((o.email || '').toLowerCase());
-    if (!cid) continue;
-    const list = byCustomer.get(cid) || [];
-    list.push(o);
-    byCustomer.set(cid, list);
-  }
-
-  const rows: CustomerRow[] = customers.map((c) => {
-    const mine = byCustomer.get(c.id) || [];
-    const paid = mine.filter((o) => !['cancelled','refunded','returned'].includes(o.status));
-    const totalSpent = paid.reduce((s, o) => s + o.total, 0);
-    return {
-      id: c.id, name: c.name, email: c.email, phone: c.phone, address: c.address, city: c.city,
-      points: (c as any).points ?? 0, createdAt: c.createdAt.toISOString(),
-      ordersCount: paid.length, cancelledCount: mine.length - paid.length,
-      totalSpent, avgOrder: paid.length ? totalSpent / paid.length : 0,
-      lastOrderAt: paid[0]?.createdAt.toISOString() ?? null,
-      recentOrders: mine.slice(0, 10).map((o) => ({
-        id: o.id, number: o.number, status: o.status, total: o.total, createdAt: o.createdAt.toISOString(),
-      })),
-    };
+  const rows: CustomerRow[] = crmRows;
+  const segments = segmentRows.map((seg) => {
+    const parsed = parseSegmentDef(seg.rules);
+    const def = parsed.ok ? parsed.def : { match: 'all' as const, rules: [] };
+    const members = crmRows.filter((c) => evaluateSegment(def, c));
+    return { id: seg.id, name: seg.name, def, ...segmentStats(members),
+      share: crmRows.length ? Math.round((members.length / crmRows.length) * 100) : 0 };
   });
 
   return (
     <div>
       <h1>Customers</h1>
-      {customers.length>0&&<div className="row" style={{flexWrap:'wrap',gap:8,margin:'12px 0'}}><span className="muted">Open profile:</span>{customers.map(c=><Link key={c.id} className="pill" href={`/dashboard/${storeSlug}/customers/${c.id}`}>{c.name}</Link>)}</div>}
-      <CustomersList slug={storeSlug} rows={rows} currency={currency} canExport={['owner','admin'].includes(ctx.role)} />
+      <CustomersList slug={storeSlug} rows={rows} currency={currency} segments={segments}
+        canExport={['owner', 'admin'].includes(ctx.role)} />
     </div>
   );
 }

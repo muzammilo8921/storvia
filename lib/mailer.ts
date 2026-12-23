@@ -15,8 +15,9 @@ export class MailNotConfiguredError extends Error{
  * never report "sent" for mail that did not go out. Only in development
  * is unconfigured mail logged to the terminal instead ({dev:true,sent:false}).
  */
-export async function sendMail(to:string,rawSubject:string,html:string,text?:string,opts:{storeId?:string}={}){
- if(opts.storeId){const {sendViaStoreMail}=await import('./store-mail');const r=await sendViaStoreMail(opts.storeId,to,rawSubject,html,text);if(r)return{dev:false,sent:true,via:'store'};}
+export async function sendMail(to:string,rawSubject:string,html:string,text?:string,opts:{storeId?:string;headers?:Record<string,string>}={}){
+ const headers=opts.headers?Object.fromEntries(Object.entries(opts.headers).map(([k,v])=>[k,sanitizeHeaderValue(String(v),500)])):undefined;
+ if(opts.storeId){const {sendViaStoreMail}=await import('./store-mail');const r=await sendViaStoreMail(opts.storeId,to,rawSubject,html,text,headers);if(r)return{dev:false,sent:true,via:'store'};}
  const subject=sanitizeHeaderValue(rawSubject,300); // CRLF/header-injection guard for every caller
  if(!smtpConfigured()){
   if(process.env.NODE_ENV==='production')throw new MailNotConfiguredError();
@@ -25,7 +26,7 @@ export async function sendMail(to:string,rawSubject:string,html:string,text?:str
  }
  const port=Number(process.env.SMTP_PORT||587);
  const t=nodemailer.createTransport({host:process.env.SMTP_HOST,port,secure:port===465,auth:{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}});
- await t.sendMail({from:process.env.SMTP_FROM||process.env.SMTP_USER,to,subject,html,text:text||html.replace(/<[^>]+>/g,' ')});
+ await t.sendMail({from:process.env.SMTP_FROM||process.env.SMTP_USER,to,subject,html,text:text||html.replace(/<[^>]+>/g,' '),headers});
  return{dev:false,sent:true};
 }
 export function otpHtml(code:string,label:string){

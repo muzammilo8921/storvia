@@ -26,7 +26,7 @@ function bearerMatches(header: string | null, secret: string): boolean {
   return timingSafeEqual(given, expected);
 }
 
-export async function POST(req: Request) {
+async function handle(req: Request) {
   const secret = process.env.CRON_SECRET;
   if (!secret || secret.length < MIN_CRON_SECRET_LENGTH) {
     if (process.env.NODE_ENV === 'production')
@@ -45,3 +45,6 @@ export async function POST(req: Request) {
   });
   return NextResponse.json({ ok: true, ...result });
 }
+
+export const GET = handle;
+export const POST = handle;

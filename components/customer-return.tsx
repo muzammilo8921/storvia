@@ -1,0 +1,107 @@
+'use client';
+// Customer self-serve return / exchange / cancel request from the track page.
+// Verified server-side by order number + checkout email (same as tracking).
+import { useEffect, useState } from 'react';
+import CustomSelect from './custom-select';
+import { RETURN_REASONS } from '@/lib/returns';
+
+export function CustomerReturn({ slug, number, email, items, status }: {
+  slug: string; number: string; email: string;
+  items: { id: string; title: string; variant: string; quantity: number }[]; status: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [cases, setCases] = useState<any[]>([]);
+  const [kind, setKind] = useState(['pending', 'confirmed'].includes(status) ? 'cancel_request' : 'return');
+  const [outcome, setOutcome] = useState('refund');
+  const [reasonCode, setReasonCode] = useState('damaged');
+  const [reasonNote, setReasonNote] = useState('');
+  const [photoUrl, setPhotoUrl] = useState('');
+  const [qty, setQty] = useState<Record<string, number>>({});
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
+
+  async function loadCases() {
+    const r = await fetch(`/api/s/${slug}/returns`, { method: 'PUT',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number, email }) });
+    if (r.ok) { const d = await r.json(); setCases(d.cases || []); }
+  }
+  useEffect(() => { loadCases(); }, [number]); // eslint-disable-line
+  if (['cancelled', 'refunded', 'returned', 'draft'].includes(status) && !cases.length) return null;
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); if (busy) return;
+    const lines = items.filter(i => (qty[i.id] || 0) > 0)
+      .map(i => ({ orderItemId: i.id, qty: qty[i.id] }));
+    if (!lines.length) { setErr('Choose a quantity for at least one item.'); return; }
+    setBusy(true); setMsg(''); setErr('');
+    try {
+      const r = await fetch(`/api/s/${slug}/returns`, { method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ number, email, kind, outcome, reasonCode, reasonNote, photoUrl, lines }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setErr(d.error || 'Could not send your request.'); return; }
+      setMsg(`Request ${d.case.number} sent. The store will review it and email you.`);
+      setOpen(false); await loadCases();
+    } catch { setErr('Network error — please try again.'); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div style={{ marginTop: 22, borderTop: '1px solid rgba(100,116,139,.25)', paddingTop: 16 }}>
+      <h3 style={{ margin: '0 0 8px' }}>Returns & refunds</h3>
+      {cases.map((c: any) => (
+        <p key={c.number} className="muted" style={{ margin: '6px 0', fontSize: 14 }}>
+          <b>{c.number}</b> · {c.kind.replace('_', ' ')} · <b>{c.status}</b>
+          {c.instructions && c.status === 'approved' ? <><br />{c.instructions}</> : null}
+          {c.declineReason ? <><br />{c.declineReason}</> : null}
+          {(c.refunds || []).map((r: any, i: number) => (
+            <span key={i}><br />Refund {r.currency} {(r.amountMinor / 100).toLocaleString()} · {r.method.replace('_', ' ')} · {r.status}
+              {r.storeCreditCode ? ` · code ${r.storeCreditCode}` : ''}</span>
+          ))}
+        </p>
+      ))}
+      {msg && <div className="success">{msg}</div>}
+      {!open ? (
+        <button type="button" className="btn secondary small" onClick={() => setOpen(true)}>
+          Request return / refund</button>
+      ) : (
+        <form onSubmit={submit}>
+          {err && <div className="error" role="alert">{err}</div>}
+          <div className="form-grid">
+            <div><label>Request</label>
+              <CustomSelect className="input" value={kind} onChange={e => setKind(e.target.value)}>
+                <option value="return">Return items</option>
+                <option value="refund_only">Refund only</option>
+                <option value="cancel_request">Cancel order</option>
+              </CustomSelect></div>
+            <div><label>I would like</label>
+              <CustomSelect className="input" value={outcome} onChange={e => setOutcome(e.target.value)}>
+                <option value="refund">Refund</option>
+                <option value="store_credit">Store credit</option>
+              </CustomSelect></div>
+            <div><label>Reason</label>
+              <CustomSelect className="input" value={reasonCode} onChange={e => setReasonCode(e.target.value)}>
+                {RETURN_REASONS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+              </CustomSelect></div>
+          </div>
+          {items.map(i => (
+            <div key={i.id} style={{ display: 'flex', gap: 10, alignItems: 'center', margin: '8px 0' }}>
+              <span style={{ flex: 1 }}>{i.title}{i.variant ? ` (${i.variant})` : ''} × {i.quantity}</span>
+              <input className="input" type="number" min={0} max={i.quantity} style={{ width: 76 }}
+                aria-label={`Return quantity for ${i.title}`} value={qty[i.id] || 0}
+                onChange={e => setQty(q => ({ ...q, [i.id]: Math.max(0, Math.min(i.quantity, Number(e.target.value) || 0)) }))} />
+            </div>
+          ))}
+          <label>Details (optional)</label>
+          <input className="input" maxLength={500} value={reasonNote} onChange={e => setReasonNote(e.target.value)} />
+          <label>Photo link (optional)</label>
+          <input className="input" type="url" maxLength={500} placeholder="https://…" value={photoUrl} onChange={e => setPhotoUrl(e.target.value)} />
+          <div className="row" style={{ gap: 8, marginTop: 14 }}>
+            <button className="btn small" disabled={busy}>{busy ? 'Sending…' : 'Send request'}</button>
+            <button type="button" className="btn secondary small" onClick={() => setOpen(false)}>Back</button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}

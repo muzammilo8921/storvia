@@ -45,7 +45,7 @@ export async function getStoreMail(storeId:string){
   const row=await (prisma as any).storeEmailConnection.findUnique({where:{storeId}});
   return publicStoreMail(row);
 }
-export async function sendViaStoreMail(storeId:string,to:string,subject:string,html:string,text?:string){
+export async function sendViaStoreMail(storeId:string,to:string,subject:string,html:string,text?:string,headers?:Record<string,string>){
   const row=await (prisma as any).storeEmailConnection.findUnique({where:{storeId}});
   if(!row?.encryptedPassword||row.status!=='connected') return null;
   const cred=decryptCredentials(row.encryptedPassword);
@@ -53,7 +53,7 @@ export async function sendViaStoreMail(storeId:string,to:string,subject:string,h
   const t=nodemailer.createTransport({host:row.host,port:row.port,secure:row.port===465,
     auth:{user:row.username,pass:cred.password},connectionTimeout:10000,greetingTimeout:10000,socketTimeout:15000});
   await t.sendMail({from:row.fromName?`"${sanitizeHeaderValue(row.fromName,80)}" <${row.fromEmail}>`:row.fromEmail,
-    replyTo:row.replyTo||undefined,to,subject:sanitizeHeaderValue(subject,300),html,text});
+    replyTo:row.replyTo||undefined,to,subject:sanitizeHeaderValue(subject,300),html,text,headers});
   await (prisma as any).storeEmailConnection.update({where:{storeId},data:{lastVerifiedAt:new Date()}}).catch(()=>{});
   return {sent:true,via:'store'};
 }

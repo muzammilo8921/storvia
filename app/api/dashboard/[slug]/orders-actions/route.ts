@@ -1,0 +1,349 @@
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { randomBytes } from 'node:crypto';
+import { prisma } from '@/lib/prisma';
+import { requireStore, logActivity } from '@/lib/auth';
+import { isOwnerAdmin, assertStoreWritable } from '@/lib/tenant';
+import { parseJSON, defaultSettings } from '@/lib/utils';
+import { normalizeTags, parseTags } from '@/lib/customer-segments';
+import { appendOrderTimeline } from '@/lib/order-detail';
+import { COD_OUTCOMES, COD_CHANNELS, codOutcomeTag, orderEditBlock,
+  recomputeOrderTotals, stockDeltas, type CodOutcome } from '@/lib/order-fulfilment';
+
+// Orders parity actions that have no existing home (status changes, refunds,
+// courier and abandoned recovery keep their own routes — not duplicated):
+//  - note-add / tags-set: internal timeline note + seller tags on an order
+//  - draft-create: seller draft order (status=draft, NO stock taken, prices
+//    recomputed server-side from the catalog, like POS)
+//  - draft-convert: draft -> pending, stock decremented conditionally in
+//    one transaction (no oversell vs checkout/POS), timeline appended
+//  - draft-delete: only drafts (real orders keep the existing DELETE route)
+//  - cod-confirm: record a COD confirmation attempt (phone/WhatsApp/other);
+//    confirmed moves pending->confirmed, failures tag the order for follow-up
+//  - order-edit: owner/admin edit of contact/address + items/shipping/manual
+//    discount before dispatch, stock delta + totals recomputed in one tx
+// Notes/tags/COD: any store member (fulfilment). Draft/edit money: owner/admin.
+export const dynamic = 'force-dynamic';
+const err = (m: string, s = 400) => NextResponse.json({ error: m }, { status: s });
+
+const Body = z.object({ action: z.string().max(40) }).passthrough();
+const DraftLine = z.object({
+  productId: z.string().min(1).max(100),
+  variantId: z.string().max(100).optional().nullable(),
+  quantity: z.number().int().min(1).max(999),
+});
+
+export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const ctx = await requireStore(slug);
+  if (!ctx) return err('Not allowed', 403);
+  const sid = ctx.store.id;
+  const admin = isOwnerAdmin(ctx.role);
+  const p = Body.safeParse(await req.json().catch(() => null));
+  if (!p.success) return err('Invalid request.');
+  const d: any = p.data;
+  const actor = ctx.user.email;
+
+  const ownOrder = async (id: unknown) =>
+    typeof id === 'string' ? prisma.order.findFirst({ where: { id, storeId: sid }, include: { items: true } }) : null;
+
+  try {
+    switch (d.action) {
+      case 'note-add': {
+        const writable = assertStoreWritable(ctx.store as any, { fulfil: true });
+        if (!writable.ok) return err(writable.error, writable.status);
+        const order = await ownOrder(d.orderId);
+        if (!order) return err('Order not found.', 404);
+        const body = String(d.body || '').trim().slice(0, 2000);
+        if (!body) return err('Write a note first.');
+        const timeline = appendOrderTimeline((order as any).timeline, { kind: 'note', body, actor });
+        await prisma.order.update({ where: { id: order.id }, data: { timeline } as any });
+        return NextResponse.json({ ok: true });
+      }
+      case 'tags-set': {
+        const writable = assertStoreWritable(ctx.store as any, { fulfil: true });
+        if (!writable.ok) return err(writable.error, writable.status);
+        const order = await ownOrder(d.orderId);
+        if (!order) return err('Order not found.', 404);
+        const tags = normalizeTags(d.tags);
+        const timeline = appendOrderTimeline((order as any).timeline,
+          { kind: 'tag', body: tags.length ? `Tags: ${tags.join(', ')}` : 'Tags cleared', actor });
+        await prisma.order.update({ where: { id: order.id },
+          data: { tags: JSON.stringify(tags), timeline } as any });
+        return NextResponse.json({ ok: true, tags });
+      }
+      case 'draft-create': {
+        if (!admin) return err('Owner/admin only.', 403);
+        const writable = assertStoreWritable(ctx.store as any);
+        if (!writable.ok) return err(writable.error, writable.status);
+        const linesIn = z.array(DraftLine).min(1).max(100).safeParse(d.items);
+        if (!linesIn.success) return err('Add at least one product line.');
+        const name = String(d.name || '').trim().slice(0, 120);
+        const email = String(d.email || '').trim().toLowerCase().slice(0, 254);
+        if (!name) return err('Customer name is required.');
+        if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err('Customer email looks invalid.');
+        const shipping = Math.max(0, Math.min(1_000_000, Number(d.shipping) || 0));
+        const discountIn = Math.max(0, Math.min(100_000_000, Number(d.discount) || 0));
+        // Merge duplicate lines; prices/titles come from the catalog only.
+        const merged = new Map<string, { productId: string; variantId?: string | null; quantity: number }>();
+        for (const i of linesIn.data) {
+          const k = `${i.productId}:${i.variantId || ''}`;
+          const m = merged.get(k);
+          if (m) m.quantity = Math.min(999, m.quantity + i.quantity); else merged.set(k, { ...i });
+        }
+        const lines: any[] = [];
+        for (const item of merged.values()) {
+          const prod = await prisma.product.findFirst({
+            where: { id: item.productId, storeId: sid, status: 'active' }, include: { variants: true } });
+          if (!prod) return err('A product is unavailable.');
+          if (!item.variantId && prod.variants.length > 1)
+            return err(`Choose a variant for ${prod.title}.`);
+          const variant = item.variantId
+            ? prod.variants.find((v: any) => v.id === item.variantId) : prod.variants[0];
+          if (item.variantId && !variant) return err('A product variant is unavailable.');
+          lines.push({ productId: prod.id, variantId: variant?.id || null, title: prod.title,
+            variant: prod.variants.length > 1 ? (variant?.title || '') : '',
+            price: variant ? variant.price : prod.price, quantity: item.quantity });
+        }
+        const subtotal = lines.reduce((s, l) => s + l.price * l.quantity, 0);
+        const discount = Math.min(discountIn, subtotal + shipping);
+        const total = Math.max(0, subtotal - discount + shipping);
+        const settings = { ...defaultSettings, ...parseJSON<any>(ctx.store.settings, {}) };
+        const tags = normalizeTags(d.tags);
+        const number = 'DRAFT-' + Date.now().toString(36).toUpperCase()
+          + randomBytes(3).toString('hex').toUpperCase();
+        const order = await prisma.$transaction(async (tx: any) => {
+          let customerId: string | null = null;
+          if (email) {
+            const customer = await tx.customer.upsert({
+              where: { storeId_email: { storeId: sid, email } },
+              update: { name, ...(d.phone ? { phone: String(d.phone).slice(0, 40) } : {}),
+                ...(d.city ? { city: String(d.city).slice(0, 120) } : {}) },
+              create: { storeId: sid, name, email, phone: String(d.phone || '').slice(0, 40),
+                address: String(d.address || '').slice(0, 500), city: String(d.city || '').slice(0, 120) },
+            });
+            customerId = customer.id;
+          }
+          return tx.order.create({ data: {
+            storeId: sid, customerId, channel: 'draft', number, email, name,
+            phone: String(d.phone || '').slice(0, 40),
+            address: String(d.address || '').slice(0, 500),
+            city: String(d.city || '').slice(0, 120),
+            status: 'draft', paymentMethod: 'cod', paymentStatus: 'pending',
+            currency: settings.currency || 'Rs', subtotal, discount, shipping, tax: 0, total,
+            note: String(d.note || '').slice(0, 2000),
+            tags: JSON.stringify(tags),
+            timeline: appendOrderTimeline('[]',
+              { kind: 'created', body: `Draft order created by ${actor}`, actor }),
+            items: { create: lines.map((l) => ({ productId: l.productId, title: l.title,
+              variant: l.variant, price: l.price, quantity: l.quantity })) },
+          } as any });
+        });
+        await logActivity(actor, 'order.draft.create', `${slug} ${number} total=${total}`);
+        return NextResponse.json({ ok: true, data: { id: order.id, number, total } });
+      }
+      case 'draft-convert': {
+        if (!admin) return err('Owner/admin only.', 403);
+        const writable = assertStoreWritable(ctx.store as any, { fulfil: true });
+        if (!writable.ok) return err(writable.error, writable.status);
+        const order = await ownOrder(d.orderId);
+        if (!order) return err('Order not found.', 404);
+        if (order.status !== 'draft') return err('Only a draft order can be converted.', 409);
+        // Take stock now (drafts never held it), conditionally per line so a
+        // concurrent checkout/POS sale can never oversell. Variant matched by
+        // title, same convention as the order PATCH restock path.
+        const converted = await prisma.$transaction(async (tx: any) => {
+          for (const item of order.items) {
+            if (!item.productId) continue;
+            const prod = await tx.product.findFirst({
+              where: { id: item.productId, storeId: sid }, include: { variants: true } });
+            if (!prod) throw new Error('GONE:' + item.title);
+            const variant = prod.variants.find((v: any) => v.title === item.variant)
+              || (prod.variants.length === 1 ? prod.variants[0] : null);
+            if (variant) {
+              const r = await tx.variant.updateMany({
+                where: { id: variant.id, stock: { gte: item.quantity } },
+                data: { stock: { decrement: item.quantity } } });
+              if (r.count === 0) throw new Error('STOCK:' + item.title);
+              const vars = await tx.variant.findMany({ where: { productId: prod.id }, select: { stock: true } });
+              await tx.product.update({ where: { id: prod.id },
+                data: { stock: vars.reduce((s: number, v: any) => s + Math.max(0, v.stock), 0) } });
+            } else {
+              const r = await tx.product.updateMany({
+                where: { id: prod.id, stock: { gte: item.quantity } },
+                data: { stock: { decrement: item.quantity } } });
+              if (r.count === 0) throw new Error('STOCK:' + item.title);
+            }
+          }
+          const r = await tx.order.updateMany({
+            where: { id: order.id, storeId: sid, status: 'draft' },
+            data: { status: 'pending', channel: 'manual',
+              timeline: appendOrderTimeline((order as any).timeline,
+                { kind: 'status', body: 'Draft converted to order (pending)', actor }) } as any });
+          if (r.count === 0) throw new Error('CONFLICT');
+          return tx.order.findUnique({ where: { id: order.id } });
+        });
+        await logActivity(actor, 'order.draft.convert', `${slug} ${order.number}`);
+        return NextResponse.json({ ok: true, data: { id: converted.id, number: converted.number, status: 'pending' } });
+      }
+      case 'draft-delete': {
+        if (!admin) return err('Owner/admin only.', 403);
+        const order = await ownOrder(d.orderId);
+        if (!order) return err('Order not found.', 404);
+        if (order.status !== 'draft') return err('Only a draft order can be deleted here.', 409);
+        await prisma.order.delete({ where: { id: order.id } });
+        await logActivity(actor, 'order.draft.delete', `${slug} ${order.number}`);
+        return NextResponse.json({ ok: true });
+      }
+      case 'cod-confirm': {
+        const writable = assertStoreWritable(ctx.store as any, { fulfil: true });
+        if (!writable.ok) return err(writable.error, writable.status);
+        const order = await ownOrder(d.orderId);
+        if (!order) return err('Order not found.', 404);
+        if ((order.paymentMethod || 'cod') !== 'cod')
+          return err('COD confirmation is only for cash-on-delivery orders.', 409);
+        if (!['pending', 'confirmed'].includes(order.status))
+          return err(`A ${order.status} order no longer needs COD confirmation.`, 409);
+        const outcome = String(d.outcome || '') as CodOutcome;
+        if (!(COD_OUTCOMES as readonly string[]).includes(outcome)) return err('Pick an outcome.');
+        const channel = (COD_CHANNELS as readonly string[]).includes(String(d.channel))
+          ? String(d.channel) : 'phone';
+        const note = String(d.note || '').trim().slice(0, 500);
+        const timeline = appendOrderTimeline((order as any).timeline, {
+          kind: 'cod-confirm',
+          body: `COD ${outcome} via ${channel}${note ? ` — ${note}` : ''}`, actor });
+        const tag = codOutcomeTag(outcome);
+        const tags = tag
+          ? normalizeTags([...parseTags((order as any).tags), tag])
+          : parseTags((order as any).tags).filter((t) => !t.startsWith('cod-'));
+        // CAS on status so a concurrent cancel/ship can never be overwritten
+        // back to confirmed; a confirmed COD order leaves pending exactly once.
+        const nextStatus = outcome === 'confirmed' ? 'confirmed' : order.status;
+        const r = await prisma.order.updateMany({
+          where: { id: order.id, storeId: sid, status: order.status },
+          data: { status: nextStatus, timeline, tags: JSON.stringify(tags) } as any });
+        if (r.count === 0) return err('Order changed just now. Refresh and try again.', 409);
+        await logActivity(actor, 'order.cod.confirm', `${slug} ${order.number} ${outcome} via ${channel}`);
+        return NextResponse.json({ ok: true, data: { status: nextStatus, outcome } });
+      }
+      case 'order-edit': {
+        if (!admin) return err('Owner/admin only.', 403);
+        const writable = assertStoreWritable(ctx.store as any, { fulfil: true });
+        if (!writable.ok) return err(writable.error, writable.status);
+        const order = await ownOrder(d.orderId);
+        if (!order) return err('Order not found.', 404);
+        const block = orderEditBlock(order as any);
+        if (block) return err(block, 409);
+        const name = String(d.name ?? order.name).trim().slice(0, 120);
+        const email = String(d.email ?? order.email).trim().toLowerCase().slice(0, 254);
+        if (!name) return err('Customer name is required.');
+        if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err('Customer email looks invalid.');
+        // Full line replacement: existing lines keep their snapshot price
+        // (itemId), new lines are priced from the catalog only. Qty 0 drops.
+        const EditLine = z.object({
+          itemId: z.string().max(100).optional().nullable(),
+          productId: z.string().max(100).optional().nullable(),
+          variantId: z.string().max(100).optional().nullable(),
+          quantity: z.number().int().min(0).max(999),
+        });
+        const linesIn = z.array(EditLine).min(1).max(100).safeParse(d.items);
+        if (!linesIn.success) return err('Send the order lines to save.');
+        const lines: any[] = [];
+        for (const l of linesIn.data) {
+          if (l.quantity === 0) continue;
+          if (l.itemId) {
+            const old = order.items.find((i: any) => i.id === l.itemId);
+            if (!old) return err('An order line no longer exists. Refresh and try again.', 409);
+            lines.push({ productId: old.productId, title: old.title, variant: old.variant,
+              price: old.price, quantity: l.quantity });
+          } else if (l.productId) {
+            const prod = await prisma.product.findFirst({
+              where: { id: l.productId, storeId: sid, status: 'active' }, include: { variants: true } });
+            if (!prod) return err('A product is unavailable.');
+            if (!l.variantId && prod.variants.length > 1)
+              return err(`Choose a variant for ${prod.title}.`);
+            const variant = l.variantId
+              ? prod.variants.find((v: any) => v.id === l.variantId) : prod.variants[0];
+            if (l.variantId && !variant) return err('A product variant is unavailable.');
+            lines.push({ productId: prod.id, title: prod.title,
+              variant: prod.variants.length > 1 ? (variant?.title || '') : '',
+              price: variant ? variant.price : prod.price, quantity: l.quantity });
+          } else return err('Each line needs a product.');
+        }
+        if (!lines.length) return err('An order needs at least one line. Cancel it instead to remove everything.');
+        // Merge duplicates (same product+variant) so stock deltas stay exact.
+        const merged = new Map<string, any>();
+        for (const l of lines) {
+          const k = `${l.productId || l.title} ${l.variant}`;
+          const m = merged.get(k);
+          if (m) m.quantity = Math.min(999, m.quantity + l.quantity); else merged.set(k, { ...l });
+        }
+        const newLines = [...merged.values()];
+        const totals = recomputeOrderTotals({ lines: newLines,
+          discount: Number(d.discount ?? order.discount) || 0,
+          shipping: Number(d.shipping ?? order.shipping) || 0,
+          taxRate: (order as any).taxRate, taxInclusive: (order as any).taxInclusive });
+        const deltas = order.status === 'draft' ? [] : stockDeltas(order.items as any, newLines);
+        const summary = `Edited: ${order.items.length}→${newLines.length} lines, `
+          + `total ${order.total}→${totals.total} ${order.currency}`;
+        await prisma.$transaction(async (tx: any) => {
+          // CAS on updatedAt+status first: a concurrent edit/status change
+          // aborts before any stock moves.
+          const r = await tx.order.updateMany({
+            where: { id: order.id, storeId: sid, status: order.status, updatedAt: order.updatedAt },
+            data: { name, email,
+              phone: String(d.phone ?? order.phone).slice(0, 40),
+              address: String(d.address ?? order.address).slice(0, 500),
+              city: String(d.city ?? order.city).slice(0, 120),
+              province: String(d.province ?? (order as any).province).slice(0, 120),
+              postalCode: String(d.postalCode ?? (order as any).postalCode).slice(0, 20),
+              note: String(d.note ?? order.note).slice(0, 2000),
+              ...totals, promoDiscount: totals.discount,
+              timeline: appendOrderTimeline((order as any).timeline,
+                { kind: 'edit', body: summary, actor }) } as any });
+          if (r.count === 0) throw new Error('CONFLICT');
+          for (const dl of deltas) {
+            const prod = await tx.product.findFirst({
+              where: { id: dl.productId, storeId: sid }, include: { variants: true } });
+            if (!prod) continue; // product deleted since sale: nothing to move
+            const variant = prod.variants.find((v: any) => v.title === dl.variant)
+              || (prod.variants.length === 1 ? prod.variants[0] : null);
+            if (dl.delta > 0) {
+              const rr = variant
+                ? await tx.variant.updateMany({ where: { id: variant.id, stock: { gte: dl.delta } },
+                    data: { stock: { decrement: dl.delta } } })
+                : await tx.product.updateMany({ where: { id: prod.id, stock: { gte: dl.delta } },
+                    data: { stock: { decrement: dl.delta } } });
+              if (rr.count === 0) throw new Error('STOCK:' + dl.title);
+            } else if (variant) {
+              await tx.variant.update({ where: { id: variant.id },
+                data: { stock: { increment: -dl.delta } } });
+            } else {
+              await tx.product.update({ where: { id: prod.id },
+                data: { stock: { increment: -dl.delta } } });
+            }
+            if (variant) {
+              const vars = await tx.variant.findMany({ where: { productId: prod.id }, select: { stock: true } });
+              await tx.product.update({ where: { id: prod.id },
+                data: { stock: vars.reduce((s: number, v: any) => s + Math.max(0, v.stock), 0) } });
+            }
+          }
+          await tx.orderItem.deleteMany({ where: { orderId: order.id } });
+          await tx.orderItem.createMany({ data: newLines.map((l) => ({
+            orderId: order.id, productId: l.productId, title: l.title,
+            variant: l.variant, price: l.price, quantity: l.quantity })) });
+        });
+        await logActivity(actor, 'order.edit', `${slug} ${order.number} ${summary}`);
+        return NextResponse.json({ ok: true, data: { id: order.id, ...totals } });
+      }
+      default:
+        return err('Unknown action.', 404);
+    }
+  } catch (e: any) {
+    const m = String(e?.message || '');
+    if (m.startsWith('STOCK:')) return err(`Not enough stock for ${m.slice(6)}. Nothing was changed.`, 409);
+    if (m.startsWith('GONE:')) return err(`Product no longer exists: ${m.slice(5)}. Draft kept.`, 409);
+    if (m === 'CONFLICT') return err('Order changed just now. Refresh and try again.', 409);
+    return err('Could not save. Please try again.', 500);
+  }
+}

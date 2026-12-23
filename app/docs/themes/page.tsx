@@ -48,7 +48,7 @@ export default function Page(){
   "theme": { ...theme settings schema above... },
   "sections": [
     { "type": "hero", "title": "Welcome", "text": "…", "enabled": true,
-      "image": "", "settings": { "buttonText": "Shop now", "buttonLink": "/shop" } },
+      "image": "", "settings": { "buttonText": "Shop now", "buttonLink": "/s/your-store/shop" } },
     { "type": "custom", "title": "AI section", "enabled": true,
       "html": "<div style=\"padding:40px\">Welcome to {{store.name}}</div>", "css": "" },
     { "type": "newsletter", "title": "Newsletter", "text": "Get offers first", "enabled": true }
@@ -64,6 +64,10 @@ export default function Page(){
    <li>Export downloads exactly this format, so an exported theme can be re-imported into any store,
     zipped as <code>theme.json</code>, or handed to an AI/developer to modify.</li>
   </ul>
+
+  <p style={{lineHeight:1.7}}>Button links must be full storefront paths (<code>/s/your-store/shop</code>) or
+  <code> https://</code> URLs — a bare <code>/shop</code> is not a Storvia route and will 404. Header, footer and
+  menus are edited separately in Dashboard → Header &amp; footer / Menus and are not part of the theme JSON.</p>
 
   <h2>Importing a Shopify theme</h2>
   <p style={{lineHeight:1.7}}>Sellers can upload a Shopify theme <b>.zip</b> in Dashboard → Theme → <b>Themes</b> → “Upload theme .zip”. Both Storvia and Shopify zips become a <b>draft</b> for preview — the live theme never changes until Publish. Zips are capped (25 MB, 2000 files, 50 MB unpacked); unsafe paths and links are rejected, and a theme with no convertible sections imports nothing.

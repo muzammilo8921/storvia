@@ -1,0 +1,62 @@
+'use client';
+import {useEffect,useRef,useState} from 'react';
+import Link from 'next/link';
+import {AddToCart} from './storefront';
+import {SafeImage} from './safe-image';
+import {money} from '@/lib/utils';
+import styles from './quick-view.module.css';
+export type QuickViewProduct={id:string;slug?:string;title:string;price:number;
+ compareAt?:number|null;image?:string;stock:number;sku?:string;vendor?:string;
+ productType?:string;shortDescription?:string;description?:string;
+ ratingAvg?:number;ratingCount?:number;
+ variants?:{id:string;title:string;price:number;stock:number;sku?:string;weightKg?:number}[]};
+/** Quick view: native <dialog> (Esc/backdrop/focus handled by the browser)
+ * with the real AddToCart, so variant/qty/stock/cart rules match the
+ * product page exactly. Mounted only while open, so qty resets each time. */
+export function QuickView({slug,product,currency,accent}:
+ {slug:string;product:QuickViewProduct;currency:string;accent?:string}){
+ const [open,setOpen]=useState(false);
+ const ref=useRef<HTMLDialogElement>(null);
+ const href=`/s/${slug}/product/${product.slug||product.id}`;
+ useEffect(()=>{const d=ref.current;if(!d)return;
+  if(open&&!d.open)d.showModal(); if(!open&&d.open)d.close();},[open]);
+ const desc=(product.shortDescription||product.description||'').trim();
+ return <>
+  <button type="button" className={styles.trigger}
+   aria-haspopup="dialog" aria-label={`Quick view ${product.title}`}
+   onClick={e=>{e.preventDefault();e.stopPropagation();setOpen(true)}}>
+   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z"/>
+    <circle cx="12" cy="12" r="3"/></svg>
+   Quick view</button>
+  {open&&<dialog ref={ref} className={styles.dialog} aria-label={`Quick view: ${product.title}`}
+   onClose={()=>setOpen(false)}
+   onClick={e=>{if(e.target===ref.current)setOpen(false)}}>
+   <button type="button" className={styles.close} aria-label="Close quick view"
+    autoFocus onClick={()=>setOpen(false)}>×</button>
+   <div className={styles.body}>
+    <SafeImage className={styles.img} src={product.image} alt={product.title}
+     width={800} height={600}/>
+    <div className={styles.info}>
+     {(product.vendor||product.productType)&&
+      <p className={styles.meta}>{[product.vendor,product.productType].filter(Boolean).join(' · ')}</p>}
+     <h2>{product.title}</h2>
+     {!!product.ratingCount&&<p className={styles.meta}>
+      <span className="stars" aria-hidden="true">
+       {'★'.repeat(Math.round(product.ratingAvg||0))}{'☆'.repeat(5-Math.round(product.ratingAvg||0))}</span>
+      {' '}{(product.ratingAvg||0).toFixed(1)} ({product.ratingCount})</p>}
+     <p className={styles.price} style={accent?{color:accent}:undefined}>
+      {money(product.price,currency)}
+      {product.compareAt&&product.compareAt>product.price&&
+       <s className="muted"> {money(product.compareAt,currency)}</s>}
+      {product.stock<=0&&<span className="pill"> Sold out</span>}</p>
+     {desc&&<p className={styles.desc}>{desc.length>280?desc.slice(0,280)+'…':desc}</p>}
+     <AddToCart slug={slug} currency={currency} product={product}/>
+     <Link className={styles.full} href={href} style={accent?{color:accent}:undefined}>
+      View full details →</Link>
+    </div>
+   </div>
+  </dialog>}
+ </>;
+}

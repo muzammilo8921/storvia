@@ -32,8 +32,11 @@ export function OwnerBilling(){
   <h2 style={{marginTop:28}}>Providers</h2>
   <div className="grid grid3">{d.providers.map((p:any)=><div className="card" key={p.id}>
    <h3 style={{marginTop:0}}>{p.label}</h3>
-   <p><span className="pill">{p.connected?`Connected (${p.source})`:'Not connected'}</span>
-   {!p.hosted&&p.id!=='bank_transfer'&&<span className="muted" style={{fontSize:13}}> Ready to connect</span>}</p>
+   <p><span className="pill">{p.connected
+     ?(p.id==='bank_transfer'?`Instructions saved (${p.source})`:`Keys saved (${p.source}${p.mode==='test'?' · test':''}) — hosted checkout on`)
+     :'Not connected'}</span></p>
+   {p.id!=='bank_transfer'&&<p className="muted" style={{fontSize:12,wordBreak:'break-all'}}>
+     Webhook: {typeof window!=='undefined'?window.location.origin:''}/api/webhooks/billing/{p.id}</p>}
    {p.fields.map((label:string,i:number)=>{
     const key=p.id+':'+i;
     return <input key={key} className="input" style={{marginBottom:8}} type={p.id==='bank_transfer'?'text':'password'}
@@ -41,12 +44,9 @@ export function OwnerBilling(){
      value={vals[key]||''} onChange={e=>setVals(v=>({...v,[key]:e.target.value}))}/>;})}
    <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
     <button className="btn small" disabled={!!busy} onClick={()=>{
-     const fieldKeys:{[k:string]:string[]}={safepay:['apiKey','secretKey','webhookSecret'],
-      payfast:['merchantId','securedKey','webhookSecret'],stripe:['secretKey','webhookSecret'],
-      bank_transfer:['instructions']};
      const values:Record<string,string>={};
-     (fieldKeys[p.id]||[]).forEach((k,i)=>{values[k]=vals[p.id+':'+i]||'';});
-     act({action:'connect',provider:p.id,values,password:pw},p.id);}}>Connect</button>
+     (p.fieldKeys||[]).forEach((k:string,i:number)=>{values[k]=vals[p.id+':'+i]||'';});
+     act({action:'connect',provider:p.id,values,password:pw},p.id);}}>{p.connected?'Update keys':'Connect'}</button>
     {p.connected&&p.source==='saved'&&<button className="btn small secondary" disabled={!!busy}
      onClick={()=>act({action:'disconnect',provider:p.id,password:pw},p.id)}>Disconnect</button>}
    </div></div>)}</div>

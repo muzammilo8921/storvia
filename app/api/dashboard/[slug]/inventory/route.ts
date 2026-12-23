@@ -1,68 +1,79 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
-import {inventoryRows,inventorySummary,parseAdjustment,LOW_STOCK_THRESHOLD} from '@/lib/inventory';
+import {inventoryRows,inventorySummary,parseAdjustment} from '@/lib/inventory';
+import {adjustStock,ensureDefaultLocation,listLocations,reconcileVariant,incomingMap,InvError} from '@/lib/inventory-service';
+import {parseStoreSettings} from '@/lib/store-settings';
 import {notifyBackInStockSafe} from '@/lib/back-in-stock';import {isOwnerAdmin} from '@/lib/tenant';
 export const dynamic='force-dynamic';
+const db=prisma as any;
 // GET /api/dashboard/:slug/inventory?status=out|low|in&q=&threshold=
-// POST {productId, variantId?, setTo} | {productId, variantId?, delta}  (restock / correction)
+// Rows carry per-location levels + incoming; summary/threshold back-compat.
+// POST {productId,variantId?,setTo|delta,locationId?,reason?,note?,expectedStock?,lowStockThreshold?}
 export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  const u=new URL(req.url);
- const threshold=Math.min(1000,Math.max(0,parseInt(u.searchParams.get('threshold')||'',10)||LOW_STOCK_THRESHOLD));
+ const storeDefault=parseStoreSettings(ctx.store.settings).lowStockThreshold;
+ const rawT=u.searchParams.get('threshold');
+ const threshold=rawT===null||rawT===''?storeDefault:Math.min(100000,Math.max(0,parseInt(rawT,10)||0));
  const products=await prisma.product.findMany({where:{storeId:ctx.store.id},include:{variants:true},orderBy:{title:'asc'}});
- let rows=inventoryRows(products,threshold);
+ let locations:any[]=[];let levels:any[]=[];let incoming=new Map<string,number>();
+ try{
+  await db.$transaction(async(tx:any)=>{
+   await ensureDefaultLocation(tx,ctx.store);
+   for(const p of products)for(const v of p.variants)await reconcileVariant(tx,ctx.store,p,v);
+  });
+  locations=await listLocations(db,ctx.store.id);
+  levels=await db.inventoryLevel.findMany({where:{storeId:ctx.store.id}});
+  incoming=await incomingMap(db,ctx.store.id);
+ }catch{/* pre-migration DB: single-pool rows still served */}
+ const levelByVariant=new Map<string,any[]>();
+ for(const l of levels){const arr=levelByVariant.get(l.variantId)||[];arr.push(l);levelByVariant.set(l.variantId,arr);}
+ let rows=inventoryRows(products,threshold).map(r=>({...r,
+  levels:(r.variantId?levelByVariant.get(r.variantId)||[]:[]).map((l:any)=>({locationId:l.locationId,
+   available:l.available,unavailable:l.unavailable,incoming:incoming.get(r.variantId+':'+l.locationId)||0})),
+  incoming:[...incoming.entries()].filter(([k])=>k.startsWith((r.variantId||'')+':'))
+   .reduce((s,[,v])=>s+v,0)}));
  const status=u.searchParams.get('status'),q=(u.searchParams.get('q')||'').toLowerCase();
  const summary=inventorySummary(rows);
  if(status)rows=rows.filter(r=>r.status===status);
  if(q)rows=rows.filter(r=>(r.title+' '+(r.variantTitle||'')+' '+r.sku).toLowerCase().includes(q));
- return NextResponse.json({data:rows,summary,threshold});
+ return NextResponse.json({data:rows,summary,threshold,locations});
 }
 const Body=z.object({productId:z.string().min(1).max(100),variantId:z.string().max(100).optional().nullable(),
+ locationId:z.string().max(100).optional().nullable(),reason:z.string().max(40).optional(),
+ note:z.string().max(500).optional(),expectedStock:z.coerce.number().int().min(0).optional(),
+ lowStockThreshold:z.coerce.number().int().min(0).max(100000).optional().nullable(),
  setTo:z.coerce.number().int().optional(),delta:z.coerce.number().int().optional()});
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
- if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403}); // stock edits are owner/admin; staff read only
+ if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const raw=await req.json().catch(()=>null);
  const adj=parseAdjustment(raw);if(adj.error)return NextResponse.json({error:adj.error},{status:400});
  const p=Body.safeParse(raw);if(!p.success)return NextResponse.json({error:'Invalid input'},{status:400});
- const {productId,variantId}=p.data;
  try{
-  const result=await prisma.$transaction(async(tx:any)=>{
-   const product=await tx.product.findFirst({where:{id:productId,storeId:ctx.store.id},include:{variants:true}});
-   if(!product)throw new Error('NOT_FOUND');
-   const variant=variantId?product.variants.find((v:any)=>v.id===variantId):null;
-   if(variantId&&!variant)throw new Error('NOT_FOUND');
-   // Atomic conditional update: a negative delta can never drive stock below 0,
-   // even against a concurrent checkout decrement.
-   const apply=async(model:any,id:string,current:number)=>{
-     if(adj.setTo!==undefined){await model.update({where:{id},data:{stock:adj.setTo}});return adj.setTo;}
-     const r=await model.updateMany({where:{id,stock:{gte:Math.max(0,-(adj.delta as number))}},
-       data:{stock:{increment:adj.delta}}});
-     if(r.count===0)throw new Error('NEGATIVE');
-     return current+(adj.delta as number);
-   };
-   let newStock:number;
-   if(variant){
-     newStock=await apply(tx.variant,variant.id,variant.stock);
-     // Re-sync denormalised Product.stock = sum of variant stocks.
-     const vars=await tx.variant.findMany({where:{productId:product.id},select:{stock:true}});
-     await tx.product.update({where:{id:product.id},
-       data:{stock:vars.reduce((s:number,v:any)=>s+Math.max(0,v.stock),0)}});
-   }else{
-     newStock=await apply(tx.product,product.id,product.stock);
-     // Keep a lone Default variant in step so checkout-by-variant agrees.
-     if(product.variants.length===1)
-       await tx.variant.update({where:{id:product.variants[0].id},data:{stock:newStock}});
+  const result=await db.$transaction(async(tx:any)=>{
+   const product=await tx.product.findFirst({where:{id:p.data.productId,storeId:ctx.store.id},include:{variants:true}});
+   if(!product)throw new InvError('NOT_FOUND','Product not found in this store.');
+   const variant=p.data.variantId?product.variants.find((v:any)=>v.id===p.data.variantId)
+    :(product.variants.length===1?product.variants[0]:null);
+   if(p.data.variantId&&!variant)throw new InvError('NOT_FOUND','Variant not found in this store.');
+   if(!variant&&product.variants.length>1)throw new InvError('NOT_FOUND','Choose a variant.');
+   const r=await adjustStock(tx,{store:ctx.store,product,variant,...adj,
+    locationId:p.data.locationId||null,reason:p.data.reason,note:p.data.note,
+    expectedStock:p.data.expectedStock,actor:ctx.user.email,refType:'adjust'});
+   if(p.data.lowStockThreshold!==undefined){
+    if(variant)await tx.variant.update({where:{id:variant.id},data:{lowStockThreshold:p.data.lowStockThreshold}});
+    else await tx.product.update({where:{id:product.id},data:{lowStockThreshold:p.data.lowStockThreshold}});
    }
-   return {productId,variantId:variantId||null,stock:newStock};
+   return{productId:product.id,variantId:variant?.id||null,...r};
   });
-  if(result.stock>0)await notifyBackInStockSafe(result.productId); // Back in Stock app
+  if(result.stock>0)await notifyBackInStockSafe(result.productId);
   return NextResponse.json({ok:true,...result});
  }catch(e:any){
-  if(e.message==='NOT_FOUND')return NextResponse.json({error:'Product/variant not found in this store.'},{status:404});
-  if(e.message==='NEGATIVE')return NextResponse.json({error:'Adjustment would make stock negative.'},{status:400});
+  if(e instanceof InvError)return NextResponse.json({error:e.message},
+   {status:e.code==='NOT_FOUND'?404:e.code==='CONFLICT'?409:400});
   return NextResponse.json({error:'Could not adjust stock.'},{status:500});
  }
 }

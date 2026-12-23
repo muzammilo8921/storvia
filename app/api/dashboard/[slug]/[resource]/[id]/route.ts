@@ -1,19 +1,24 @@
 import {NextResponse} from 'next/server';
 import {sendStoreTemplate} from '@/lib/email-templates';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';import {slugify} from '@/lib/utils';import {parseVariants,variantPriceRange,totalVariantStock} from '@/lib/variants';import {isValidProductImageUrl} from '@/lib/product-images';import {notifyBackInStockSafe} from '@/lib/back-in-stock';
-import {normalizeCode} from '@/lib/discounts';import {normalizeGiftCode} from '@/lib/gift-cards';import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
+import {normalizeCode,withDiscountScope,discountFromForm,discountToForm} from '@/lib/discounts';import {normalizeGiftCode} from '@/lib/gift-cards';import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
+import {emitWebhook,orderWebhookData,productWebhookData} from '@/lib/webhooks-out';import {sanitizeHtml} from '@/lib/sanitize';import {normalizeTags,htmlToText,parseIdList,normalizeIdList} from '@/lib/products';
+import {normalizeTags as normalizeCustomerTags} from '@/lib/customer-segments';
+import {appendOrderTimeline} from '@/lib/order-detail';
+import {normalizeTags as normalizePostTags} from '@/lib/content';
+import {prepareOptionsMedia,syncVariants,skuConflict,parseOptions} from '@/lib/product-variants-server';import {autoRedirect,contentPath,RESERVED_SLUGS_CONTENT} from '@/lib/redirects';
 const models:any={products:'product',collections:'collection',orders:'order',customers:'customer',discounts:'discount',giftcards:'giftCard',pages:'page',posts:'blogPost',reviews:'review',staff:'staff',subscribers:'subscriber'};
 // Per-resource field allowlist: a PATCH can never write another resource's
 // fields (e.g. balance on a product, price on an order) or money totals.
 const FIELDS:any={
- products:['title','description','price','compareAt','image','stock','sku','status','featured','collectionId'],
- collections:['title','description','image'],
+ products:['title','slug','description','descriptionHtml','shortDescription','tags','vendor','productType','seoTitle','seoDescription','upsellIds','crossSellIds','visibility','publishAt','price','compareAt','image','stock','sku','status','featured','finalSale','weightKg','requiresShipping','collectionId','options','media'],
+ collections:['title','slug','description','image','seoTitle','seoDescription','ogImage','noindex'],
  orders:['status','note','paymentMethod','name','email','phone','address','city'],
- customers:['name','email','phone','address','city'],
- discounts:['code','type','value','minOrder','usageLimit','expiresAt','active'],
- giftcards:['code','balance','expiresAt','active'],
- pages:['title','body','published'],
- posts:['title','excerpt','body','image','published'],
+ customers:['name','email','phone','address','city','status','tags','note'], // status=blocklist, owner/admin only (gate above)
+ discounts:['code','title','method','kind','type','value','minOrder','minQty','maxOrder','maxDiscount','usageLimit','perCustomerLimit','startsAt','expiresAt','firstOrderOnly','excludeSale','excludeSaleItems','productIds','collectionIds','excludeProductIds','perItem','eligibleEmails','countries','buyQty','getQty','buyProductIds','getProductIds','getPercent','combineProduct','combineOrder','combineShipping','active'],
+ giftcards:['code','balance','expiresAt','active','recipientEmail','recipientName','message','currency'],
+ pages:['title','slug','body','published','publishAt','seoTitle','seoDescription','ogImage','noindex'],
+ posts:['title','slug','excerpt','body','image','imageAlt','authorName','tags','published','publishAt','seoTitle','seoDescription','ogImage','noindex'],
  reviews:['status'],
  staff:['role'],
  subscribers:['status'],
@@ -21,11 +26,11 @@ const FIELDS:any={
 // Plain staff: fulfilment + draft content only. Price/stock/publish, customer
 // PII edits, codes and money stay owner/admin (jan staff matrix).
 const STAFF_FIELDS:any={
- products:['title','description','image','sku','collectionId'],
+ products:['title','description','descriptionHtml','shortDescription','tags','vendor','productType','seoTitle','seoDescription','image','sku','collectionId'],
  collections:['title','description','image'],
  orders:['status','note'],
  pages:['title','body'],
- posts:['title','excerpt','body','image'],
+ posts:['title','excerpt','body','image','imageAlt','authorName','tags'],
  reviews:['status'],
 };
 const err=(m:string,s=400)=>NextResponse.json({error:m},{status:s});
@@ -70,70 +75,150 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string,re
  // Staff sending only forbidden fields (e.g. price) is a permission error,
  // not a silent no-op success.
  if(!admin&&Object.keys(data).length===0&&Object.keys(body).length>0)return err('Owner/admin only for that change.',403);
- for(const k of ['price','compareAt','stock','value','minOrder','balance'])if(k in data)data[k]=data[k]===''?null:Number(data[k]);
+ for(const k of ['price','compareAt','stock','value','minOrder','maxDiscount','balance','weightKg'])if(k in data)data[k]=data[k]===''?null:Number(data[k]);
  if('usageLimit' in data)data.usageLimit=data.usageLimit===''||data.usageLimit==null?null:Math.floor(Number(data.usageLimit));
  if('expiresAt' in data)data.expiresAt=data.expiresAt?new Date(data.expiresAt):null;
+ if('startsAt' in data)data.startsAt=data.startsAt?new Date(data.startsAt):null;
+ if('minQty' in data)data.minQty=data.minQty===''||data.minQty==null?null:Math.floor(Number(data.minQty));
  if('usageLimit' in data&&data.usageLimit!=null&&(!Number.isFinite(data.usageLimit)||data.usageLimit<1))return err('Usage limit must be at least 1, or blank for unlimited.');
  if('expiresAt' in data&&data.expiresAt&&isNaN(data.expiresAt.getTime()))return err('Invalid expiry date.');
- for(const k of ['featured','active','published'])if(k in data)data[k]=!!data[k];
- if(resource==='orders'&&data.status&&!['pending','confirmed','shipped','delivered','cancelled'].includes(data.status))
-   return err(['refunded','returned'].includes(data.status)?'Use the refund/return action on the order page (owner/admin, with amount and reason).':'Bad status');
- if(resource==='products'&&data.status&&!['active','draft'].includes(data.status))return err('Bad status');
+ if('startsAt' in data&&data.startsAt&&isNaN(data.startsAt.getTime()))return err('Invalid start date.');
+ if('minQty' in data&&data.minQty!=null&&(!Number.isFinite(data.minQty)||data.minQty<1||data.minQty>999))return err('Minimum quantity must be 1-999, or blank.');
+ if('maxDiscount' in data&&data.maxDiscount!=null&&(!Number.isFinite(data.maxDiscount)||data.maxDiscount<=0))return err('Max discount must be more than 0, or blank.');
+ if(data.method&&!['code','automatic'].includes(data.method))return err('Bad method');
+ if(data.kind&&!['order','products','bxgy','shipping'].includes(data.kind))return err('Bad kind');
+ for(const k of ['featured','finalSale','active','published','firstOrderOnly','excludeSale','excludeSaleItems','perItem','combineProduct','combineOrder','combineShipping','requiresShipping','noindex'])if(k in data)data[k]=!!data[k];
+ if(resource==='orders'&&data.status&&!['pending','confirmed','ready_for_pickup','shipped','delivered','cancelled'].includes(data.status))
+   return err(['refunded','returned','partially_refunded'].includes(data.status)?'Use the refund/return action on the order page (owner/admin, with amount and reason).':'Bad status');
+ if(resource==='products'&&data.status&&!['active','draft','archived'].includes(data.status))return err('Bad status');
+ if(resource==='products'&&data.visibility&&!['visible','unlisted','hidden'].includes(data.visibility))return err('Bad visibility');
+ if(resource==='products'&&'publishAt' in data){data.publishAt=data.publishAt?new Date(data.publishAt):null;if(data.publishAt&&isNaN(data.publishAt.getTime()))return err('Invalid publish date.')}
+ if(resource==='products'){
+   if('descriptionHtml' in data){data.descriptionHtml=sanitizeHtml(String(data.descriptionHtml??'').slice(0,20000));if(data.descriptionHtml)data.description=htmlToText(data.descriptionHtml).slice(0,5000)}
+   if('tags' in data)data.tags=normalizeTags(data.tags);
+   for(const k of ['shortDescription','vendor','productType','seoTitle','seoDescription'])if(k in data)data[k]=String(data[k]??'').trim().slice(0,['shortDescription','seoDescription'].includes(k)?300:k==='seoTitle'?120:100);
+   for(const k of ['upsellIds','crossSellIds'])if(k in data)data[k]=normalizeIdList(data[k],id);
+   if('slug' in data){data.slug=slugify(String(data.slug||''));if(!data.slug)delete data.slug}
+   if('options' in data)data.options=String(data.options??'[]').slice(0,20000);
+   if('media' in data)data.media=String(data.media??'[]').slice(0,60000);
+ }
+ if(['pages','posts','collections'].includes(resource)){
+   if('slug' in data){data.slug=slugify(String(data.slug||''));
+     if(RESERVED_SLUGS_CONTENT.has(data.slug))return err(`"${data.slug}" is a reserved address.`)}
+   for(const k of ['seoTitle','seoDescription'])if(k in data)data[k]=String(data[k]??'').trim().slice(0,k==='seoTitle'?200:400);
+   if('ogImage' in data&&!isValidProductImageUrl(data.ogImage))return err('Social image must be an uploaded file, an http(s) image URL, or a path starting with /.');
+   if('publishAt' in data){data.publishAt=data.publishAt?new Date(data.publishAt):null;
+     if(data.publishAt&&isNaN(data.publishAt.getTime()))return err('Invalid publish date.')}
+   if(resource==='posts'){
+     if('tags' in data)data.tags=normalizePostTags(data.tags);
+     for(const k of ['imageAlt','authorName'])if(k in data)data[k]=String(data[k]??'').trim().slice(0,k==='authorName'?80:200);
+   }
+ }
  if(resource==='reviews'&&data.status&&!['approved','pending','hidden'].includes(data.status))return err('Bad status');
+ if(resource==='customers'&&data.status&&!['active','blocked'].includes(data.status))return err('Bad status');
+ if(resource==='customers'&&'tags' in data)data.tags=JSON.stringify(normalizeCustomerTags(data.tags));
  if(resource==='subscribers'&&data.status&&!['subscribed','unsubscribed'].includes(data.status))return err('Bad status');
  if('image' in data&&['products','collections','posts'].includes(resource)&&!isValidProductImageUrl(data.image))return err('Image must be an uploaded file, an http(s) image URL, or a path starting with /.');
  if(data.role&&!['admin','staff'].includes(data.role))return err('Bad role');
  if(data.type&&!['percent','fixed'].includes(data.type))return err('Bad type');
  if(data.paymentMethod&&!['cod','bank_transfer'].includes(data.paymentMethod))return err('Bad payment method');
  for(const k of ['price','stock','minOrder'])if(k in data&&(data[k]==null||!Number.isFinite(data[k])||data[k]<0))return err(`Invalid ${k}`);
+ if('weightKg' in data&&(data.weightKg==null||!Number.isFinite(data.weightKg)||data.weightKg<0||data.weightKg>1000))return err('Weight must be 0–1000 kg');
  if('value' in data&&(!Number.isFinite(data.value)||data.value<=0))return err('Value must be more than 0.');
- if('balance' in data&&(!Number.isFinite(data.balance)||data.balance<1||data.balance>100000000||Math.round(data.balance*100)!==data.balance*100))return err('Amount must be at least 1, with at most 2 decimals.');
+ if('balance' in data&&(!Number.isFinite(data.balance)||data.balance<0||data.balance>100000000||Math.round(data.balance*100)!==data.balance*100))return err('Balance must be 0 or more, with at most 2 decimals.');
  if('compareAt' in data&&data.compareAt!=null&&(!Number.isFinite(data.compareAt)||data.compareAt<0))return err('Invalid compareAt');
  if('stock' in data)data.stock=Math.floor(data.stock);
  if(data.email){data.email=String(data.email).toLowerCase().trim();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(data.email))return err('Invalid email')}
  for(const k of ['title','name','description','body','excerpt','note','phone','address','city','sku'])if(k in data)data[k]=String(data[k]??'').slice(0,k==='body'?50000:5000);
  if('code' in data){
    data.code=resource==='discounts'?normalizeCode(data.code):normalizeGiftCode(data.code);
-   if(resource==='discounts'&&data.code.length<2)return err('Code must be at least 2 characters.');
+   if(resource==='discounts'&&data.code.length<2)data.code=data.code||null; // validated vs method below
    if(resource==='giftcards'&&(data.code.length<3||data.code.length>50))return err('Code must be 3–50 characters.');
  }
  if(!data.collectionId&&'collectionId' in data)data.collectionId=null;
  try{
-   const existing=await (prisma as any)[model].findFirst({where:{id,storeId:ctx.store.id},...(resource==='orders'?{include:{items:true}}:{})});
+   const existing=await (prisma as any)[model].findFirst({where:{id,storeId:ctx.store.id},...(resource==='orders'?{include:{items:true,orderDiscounts:true,orderGiftCards:true}}:{})});
    if(!existing)return err('Not found',404);
-   if('title' in data){data.title=data.title.trim();if(!data.title)return err('Title is required.');data.slug=slugify(data.title)}
+   if('title' in data&&resource!=='discounts'){data.title=data.title.trim();if(!data.title)return err('Title is required.')} // slug changes only via explicit slug field
    if('name' in data&&resource==='customers'){data.name=data.name.trim();if(!data.name)return err('Name is required.')}
-   if(data.slug&&data.slug!==existing.slug){let base=data.slug,i=2;while(await (prisma as any)[model].findFirst({where:{storeId:ctx.store.id,slug:data.slug,NOT:{id}}}))data.slug=`${base}-${i++}`}
+   if(!admin&&['pages','posts'].includes(resource)&&existing.published)
+     return err('Staff can edit drafts only. Ask an owner/admin to unpublish it first.',403);
+   if(data.slug&&data.slug!==existing.slug&&['products','pages','posts','collections'].includes(resource)
+     &&await (prisma as any)[model].findFirst({where:{storeId:ctx.store.id,slug:data.slug,NOT:{id}}}))
+     return err(`That web address is already used by another ${resource.slice(0,-1)}.`);
    if(resource==='discounts'&&(data.type??existing.type)==='percent'&&(data.value??existing.value)>100)return err('Percent discount cannot exceed 100.');
+   if(resource==='discounts'){
+     const built=discountFromForm({...discountToForm(existing),...data,
+       excludeSaleItems:data.excludeSaleItems??data.excludeSale??discountToForm(existing).excludeSaleItems});
+     if('error' in built)return err(built.error);
+     for(const k of Object.keys(data))delete data[k];
+     Object.assign(data,built.data);
+   }
    if(data.collectionId&&!(await prisma.collection.findFirst({where:{id:data.collectionId,storeId:ctx.store.id}})))return err('Collection not found in this store.');
+   if(resource==='products')for(const k of ['upsellIds','crossSellIds'])if(k in data){const ids=parseIdList(data[k]);
+     if(ids.length&&await prisma.product.count({where:{storeId:ctx.store.id,id:{in:ids}}})!==ids.length)return err('Upsell/cross-sell product not found in this store.')}
+   if(resource==='products'){prepareOptionsMedia(data,existing);
+     if('sku' in data||typeof body.variants==='string'){
+       const pv=typeof body.variants==='string'?parseVariants(body.variants,Number(data.price??existing.price),Number(data.stock??existing.stock)):[];
+       const dupSku=await skuConflict(prisma,ctx.store.id,[String(data.sku??existing.sku??''),...pv.map((v:any)=>v.sku)],id);
+       if(dupSku)return err(`SKU "${dupSku}" is already used in this store. SKUs must be unique.`);}}
 
    if(resource==='orders'&&data.status&&data.status!==existing.status){
      // Terminal money states never move via PATCH; refund/return route owns them.
      if(['refunded','returned'].includes(existing.status))return err(`This order is ${existing.status} and cannot change status.`);
+     // Drafts hold no stock: convert/delete via orders-actions only, never
+     // PATCH (cancelling a draft here would wrongly restock it).
+     if(existing.status==='draft')return err('This is a draft order. Convert or delete it from the order page.',409);
      const to=data.status,from=existing.status;
      // Cancelling a shipped/delivered order is RTO/return handling: owner/admin.
      if(to==='cancelled'&&['shipped','delivered'].includes(from)&&!admin)return err('Owner/admin only to cancel a shipped order (RTO).',403);
      const {status:_s,...rest}=data;
      const updated=await prisma.$transaction(async(tx:any)=>{
-       const r=await tx.order.updateMany({where:{id,storeId:ctx.store.id,status:from},data:{status:to,...rest}});
+       const r=await tx.order.updateMany({where:{id,storeId:ctx.store.id,status:from},data:{status:to,...rest,...(to==='delivered'&&!existing.deliveredAt?{deliveredAt:new Date()}:{}),timeline:appendOrderTimeline(existing.timeline,{kind:'status',body:`Status ${from} -> ${to}`,actor:ctx.user.email})}});
        if(r.count===0)throw new Error('CONFLICT');
        if(to==='cancelled'){
          await moveOrderStock(tx,ctx.store.id,existing,1);
          // Give the discount use back; restore gift balance when the gift
          // portion is exact (no discount code also applied).
-         if(existing.discountCode)await tx.discount.updateMany({where:{storeId:ctx.store.id,code:existing.discountCode,usedCount:{gt:0}},data:{usedCount:{decrement:1}}});
-         else if(existing.giftCardCode&&existing.discount>0)await tx.giftCard.updateMany({where:{storeId:ctx.store.id,code:existing.giftCardCode},data:{balance:{increment:existing.discount}}});
+         if(existing.orderDiscounts?.length)for(const od of existing.orderDiscounts)if(od.discountId)await tx.discount.updateMany({where:{id:od.discountId,storeId:ctx.store.id,usedCount:{gt:0}},data:{usedCount:{decrement:1}}});
+         else if(existing.discountCode)await tx.discount.updateMany({where:{storeId:ctx.store.id,code:existing.discountCode,usedCount:{gt:0}},data:{usedCount:{decrement:1}}});
+         await tx.discountRedemption.deleteMany({where:{orderId:id}});
+         if(existing.orderGiftCards?.length){for(const og of existing.orderGiftCards){const back=og.baseAmount>0?og.baseAmount:og.amount;if(!(back>0))continue;
+           const card=og.giftCardId?await tx.giftCard.findFirst({where:{id:og.giftCardId,storeId:ctx.store.id}}):await tx.giftCard.findFirst({where:{storeId:ctx.store.id,code:og.code}});
+           if(card){await tx.giftCard.update({where:{id:card.id},data:{balance:{increment:back}}});
+             await tx.giftCardLedger.create({data:{storeId:ctx.store.id,giftCardId:card.id,orderId:id,delta:back,balanceAfter:Math.round((card.balance+back)*100)/100,reason:'cancel_restore',note:existing.number}});}}}
+         else{const giftBack=existing.giftCardAmount>0?existing.giftCardAmount:(!existing.discountCode&&!existing.orderDiscounts?.length?existing.discount:0);
+           if(existing.giftCardCode&&giftBack>0){const card=await tx.giftCard.findFirst({where:{storeId:ctx.store.id,code:existing.giftCardCode}});
+             if(card){await tx.giftCard.update({where:{id:card.id},data:{balance:{increment:giftBack}}});
+               await tx.giftCardLedger.create({data:{storeId:ctx.store.id,giftCardId:card.id,orderId:id,delta:giftBack,balanceAfter:Math.round((card.balance+giftBack)*100)/100,reason:'cancel_restore',note:existing.number}});}}}
        }
        if(from==='cancelled'){
          await moveOrderStock(tx,ctx.store.id,existing,-1);
-         if(existing.discountCode){
+         if(existing.orderDiscounts?.length){
+           for(const od of existing.orderDiscounts){if(!od.discountId)continue;
+             const disc=await tx.discount.findFirst({where:{id:od.discountId,storeId:ctx.store.id}});
+             if(disc?.usageLimit&&disc.usedCount>=disc.usageLimit)throw new Error('DISCOUNT_USED_UP');
+             if(disc)await tx.discount.update({where:{id:disc.id},data:{usedCount:{increment:1}}});}
+         }else if(existing.discountCode){
            const disc=await tx.discount.findFirst({where:{storeId:ctx.store.id,code:existing.discountCode}});
            if(disc?.usageLimit&&disc.usedCount>=disc.usageLimit)throw new Error('DISCOUNT_USED_UP');
            if(disc)await tx.discount.update({where:{id:disc.id},data:{usedCount:{increment:1}}});
-         }else if(existing.giftCardCode&&existing.discount>0){
-           const r2=await tx.giftCard.updateMany({where:{storeId:ctx.store.id,code:existing.giftCardCode,balance:{gte:existing.discount}},data:{balance:{decrement:existing.discount}}});
-           if(r2.count===0)throw new Error('GIFT_SPENT');
          }
+         for(const od of existing.orderDiscounts||[])if(od.discountId)
+           await tx.discountRedemption.create({data:{storeId:ctx.store.id,discountId:od.discountId,orderId:id,email:existing.email,phone:existing.phone||'',amount:(od.amount||0)+(od.shippingAmount||0)}});
+         if(existing.orderGiftCards?.length){for(const og of existing.orderGiftCards){const again=og.baseAmount>0?og.baseAmount:og.amount;if(!(again>0))continue;
+           const card=og.giftCardId?await tx.giftCard.findFirst({where:{id:og.giftCardId,storeId:ctx.store.id}}):await tx.giftCard.findFirst({where:{storeId:ctx.store.id,code:og.code}});
+           if(!card)throw new Error('GIFT_SPENT');
+           const r2=await tx.giftCard.updateMany({where:{id:card.id,balance:{gte:again}},data:{balance:{decrement:again}}});
+           if(r2.count===0)throw new Error('GIFT_SPENT');
+           await tx.giftCardLedger.create({data:{storeId:ctx.store.id,giftCardId:card.id,orderId:id,delta:-again,balanceAfter:Math.round((card.balance-again)*100)/100,reason:'reactivate',note:existing.number}});}}
+         else{const giftAgain=existing.giftCardAmount>0?existing.giftCardAmount:(!existing.discountCode&&!existing.orderDiscounts?.length?existing.discount:0);
+           if(existing.giftCardCode&&giftAgain>0){
+             const card=await tx.giftCard.findFirst({where:{storeId:ctx.store.id,code:existing.giftCardCode}});
+             const r2=await tx.giftCard.updateMany({where:{storeId:ctx.store.id,code:existing.giftCardCode,balance:{gte:giftAgain}},data:{balance:{decrement:giftAgain}}});
+             if(r2.count===0)throw new Error('GIFT_SPENT');
+             if(card)await tx.giftCardLedger.create({data:{storeId:ctx.store.id,giftCardId:card.id,orderId:id,delta:-giftAgain,balanceAfter:Math.round((card.balance-giftAgain)*100)/100,reason:'reactivate',note:existing.number}});
+           }}
        }
        return tx.order.findUnique({where:{id}});
      }).catch((e:any)=>{
@@ -142,25 +227,55 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string,re
      });
      if(!updated)return err('Order status changed just now. Refresh and try again.',409);
      await logActivity(ctx.user.email,'order.status',`${slug} ${existing.number} ${from}->${to}`);
-     const key:any=({confirmed:'order_confirmation',shipped:'order_shipped',delivered:'order_delivered',cancelled:'order_cancelled'} as any)[to];
-     if(key&&existing.email)sendStoreTemplate(ctx.store,key,existing.email,{customer_name:existing.name,order_number:existing.number,order_total:`${existing.currency||'Rs'} ${existing.total}`,payment_method:existing.paymentMethod,tracking_info:''}).catch(()=>{});
+     const key:any=({confirmed:'order_confirmation',ready_for_pickup:'order_ready_pickup',shipped:'order_shipped',delivered:'order_delivered',cancelled:'order_cancelled'} as any)[to];
+     emitWebhook(ctx.store.id,'order.updated',orderWebhookData({...updated,items:existing.items})).catch(()=>{});
+     if(key&&existing.email){const {latestBooking,trackingInfoText}=await import('@/lib/notifications-center');const booking=to==='shipped'?await latestBooking(existing.id):null;sendStoreTemplate(ctx.store,key,existing.email,{customer_name:existing.name,order_number:existing.number,order_total:`${existing.currency||'Rs'} ${existing.total}`,payment_method:existing.paymentMethod,tracking_info:trackingInfoText(booking)}).catch(()=>{});}
      return NextResponse.json({ok:true,data:updated});
    }
 
    if(resource==='products'&&typeof body.variants==='string'&&!admin)return err('Owner/admin only for variants.',403);
-   const wr=await (prisma as any)[model].updateMany({where:{id,storeId:ctx.store.id},data});
-   if(wr.count===0)return err('Not found',404);
+   if(resource==='customers'&&(body.revokeSessions===true||data.status==='blocked')){
+     if(!admin)return err('Owner/admin only.',403);
+     data.tokenVersion={increment:1}; // kill every live customer session now
+   }
+   if(resource==='giftcards'&&'balance' in data&&data.balance!==existing.balance){
+     const delta=Math.round((data.balance-existing.balance)*100)/100;
+     const updated=await prisma.$transaction(async(tx:any)=>{
+       const card=await tx.giftCard.update({where:{id},data});
+       await tx.giftCardLedger.create({data:{storeId:ctx.store.id,giftCardId:id,delta,balanceAfter:data.balance,reason:'adjust',note:`Adjusted by ${ctx.user.email}`}});
+       return card});
+     await logActivity(ctx.user.email,'giftcards.adjust',`${slug} ${id} delta=${delta} balance=${data.balance}`);
+     return NextResponse.json({ok:true,data:updated});
+   }
+   const slugChanged=['pages','posts'].includes(resource)&&data.slug&&existing.slug&&data.slug!==existing.slug;
+   if(slugChanged){
+     await prisma.$transaction(async(tx:any)=>{
+       const r=await (tx as any)[model].updateMany({where:{id,storeId:ctx.store.id},data});
+       if(r.count===0)throw new Error('NOT_FOUND');
+       // Old address 301s to the new one (only if it was ever published).
+       if(existing.published)await autoRedirect(tx,ctx.store.id,
+         contentPath(resource,existing.slug),contentPath(resource,data.slug));
+     });
+   }else{
+     const wr=await (prisma as any)[model].updateMany({where:{id,storeId:ctx.store.id},data});
+     if(wr.count===0)return err('Not found',404);
+   }
+   if(resource==='products'&&data.slug&&existing.slug&&data.slug!==existing.slug){
+     // Old URL keeps working via redirect; new slug is canonical, so drop any
+     // stale redirect that claimed it.
+     await (prisma as any).productRedirect.deleteMany({where:{storeId:ctx.store.id,fromSlug:data.slug}}).catch(()=>{});
+     await (prisma as any).productRedirect.upsert({where:{storeId_fromSlug:{storeId:ctx.store.id,fromSlug:existing.slug}},
+       update:{productId:id},create:{storeId:ctx.store.id,fromSlug:existing.slug,productId:id}}).catch(()=>{});
+   }
    const updated=await (prisma as any)[model].findFirst({where:{id,storeId:ctx.store.id}});
    if(resource==='products'&&typeof body.variants==='string'){
      const parsedVariants=parseVariants(body.variants,Number(data.price??existing.price),Number(data.stock??existing.stock));
-     await prisma.$transaction([
-       prisma.variant.deleteMany({where:{productId:id}}),
-       prisma.variant.createMany({data:parsedVariants.map(v=>({productId:id,...v}))}),
-       prisma.product.update({where:{id},data:{price:variantPriceRange(parsedVariants,Number(data.price??existing.price)).min,stock:totalVariantStock(parsedVariants)}}),
-     ]);
+     // Stable ids for kept variants; removed ones soft-disabled (B18/B19).
+     await syncVariants(prisma,id,parsedVariants,parseOptions(data.options??existing.options),data.media??existing.media);
+     await prisma.product.update({where:{id},data:{price:variantPriceRange(parsedVariants,Number(data.price??existing.price)).min,stock:totalVariantStock(parsedVariants)}});
    }
-   if(resource==='products')await notifyBackInStockSafe(id);
-   if(['discounts','giftcards','staff'].includes(resource))await logActivity(ctx.user.email,`${resource}.update`,`${slug} ${id} ${Object.keys(data).join(',')}`);
+   if(resource==='products'){await notifyBackInStockSafe(id);emitWebhook(ctx.store.id,'product.updated',productWebhookData(updated)).catch(()=>{})}
+   if(['discounts','giftcards','staff','pages','posts','collections'].includes(resource)||(resource==='customers'&&(data.status||body.revokeSessions)))await logActivity(ctx.user.email,`${resource}.update`,`${slug} ${id} ${Object.keys(data).join(',')}${body.revokeSessions?' revokeSessions':''}`);
    return NextResponse.json({ok:true,data:updated});
  }catch(e:any){
    if(String(e.message||'').startsWith('STOCK:'))return err(`Not enough stock to reactivate: ${e.message.slice(6)}.`,409);
@@ -184,5 +299,6 @@ export async function DELETE(req:Request,{params}:{params:Promise<{slug:string,r
  const dr=await (prisma as any)[model].deleteMany({where:{id,storeId:ctx.store.id}});
  if(dr.count===0)return err('Not found',404);
  await logActivity(ctx.user.email,`${resource}.delete`,`${slug} ${id}`);
+ if(resource==='products')emitWebhook(ctx.store.id,'product.deleted',productWebhookData(existing)).catch(()=>{});
  return NextResponse.json({ok:true});
 }

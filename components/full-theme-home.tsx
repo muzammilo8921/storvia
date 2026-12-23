@@ -29,7 +29,7 @@ export function FullThemeHome({storeSlug,storeName,theme,products,collections,cu
  const heroImg=theme?.heroImage&&String(theme.heroImage).startsWith('/')?theme.heroImage:`/themes/${preset}.webp`;
  const featured=(products.filter((p:any)=>p.featured).length?products.filter((p:any)=>p.featured):products).slice(0,8);
  const cats=collections.length?collections.slice(0,4).map((c:any,i:number)=>({
-   title:c.title,image:c.image||FALLBACK_CATS[i%4].image,href:`/s/${storeSlug}/shop?collection=${c.slug}`,
+   title:c.title,image:c.image||FALLBACK_CATS[i%4].image,href:`/s/${storeSlug}/collections/${c.slug}`,
   })):FALLBACK_CATS.map(c=>({...c,href:`/s/${storeSlug}/shop`}));
  const marquee=['Free delivery','Cash on delivery','Easy returns','New arrivals','Quality checked'];
  return <div className={`ft-home ft-${preset}`}>

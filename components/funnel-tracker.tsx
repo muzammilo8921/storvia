@@ -9,6 +9,7 @@ export function FunnelTracker({ slug }: { slug: string }) {
   const pathname = usePathname() || '';
   const sent = useRef<Set<string>>(new Set());
   const cartQty = useRef<number | null>(null);
+  const cartItems = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
     const sessionId = () => {
@@ -48,17 +49,33 @@ export function FunnelTracker({ slug }: { slug: string }) {
       }
     }
 
-    const readQty = () => {
+    const readCart = (): { productId?: string; quantity?: number }[] => {
       try {
         const items = JSON.parse(localStorage.getItem(`storvia-cart-${slug}`) || '[]');
-        return Array.isArray(items) ? items.reduce((a, i) => a + (Number(i?.quantity) || 0), 0) : 0;
-      } catch { return 0; }
+        return Array.isArray(items) ? items : [];
+      } catch { return []; }
     };
-    if (cartQty.current === null) cartQty.current = readQty();
+    const qtyOf = (items: { quantity?: number }[]) =>
+      items.reduce((a, i) => a + (Number(i?.quantity) || 0), 0);
+    if (cartQty.current === null) {
+      const items = readCart();
+      cartQty.current = qtyOf(items);
+      cartItems.current = new Map(items.filter((i) => i.productId)
+        .map((i) => [i.productId as string, Number(i.quantity) || 0]));
+    }
     const onCart = () => {
-      const q = readQty();
-      if (cartQty.current !== null && q > cartQty.current) send('add_to_cart');
+      const items = readCart();
+      const q = qtyOf(items);
+      if (cartQty.current !== null && q > cartQty.current) {
+        // Attribute to the product whose quantity grew (per-product funnel).
+        const prev = cartItems.current;
+        const grown = items.find((i) => i.productId &&
+          (Number(i.quantity) || 0) > (prev.get(i.productId) || 0));
+        send('add_to_cart', grown?.productId ? { productId: grown.productId } : {});
+      }
       cartQty.current = q;
+      cartItems.current = new Map(items.filter((i) => i.productId)
+        .map((i) => [i.productId as string, Number(i.quantity) || 0]));
     };
     window.addEventListener('storvia-cart', onCart);
     return () => window.removeEventListener('storvia-cart', onCart);

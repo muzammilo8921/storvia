@@ -53,7 +53,7 @@ export function CategoriesSection({
         {shown.map((c, i) => (
           <Link
             key={c.id}
-            href={`/s/${storeSlug}/shop?collection=${encodeURIComponent(c.slug)}`}
+            href={`/s/${storeSlug}/collections/${encodeURIComponent(c.slug)}`}
             className={styles.card}
             style={{'--cat-delay': `${Math.min(i, 8) * 70}ms`} as CSSProperties}
             aria-label={

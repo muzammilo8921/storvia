@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { rateLimit } from '@/lib/auth';
+import { sharedRateLimited } from '@/lib/auth-guard';
 import { getStore } from '@/lib/store';
 import { normalizeOrderNumber, toTrackedOrder } from '@/lib/order-tracking';
 
@@ -16,7 +16,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   const p = S.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: 'Enter your order number and email.' }, { status: 400 });
   const email = p.data.email.toLowerCase().trim();
-  if (!rateLimit('track:' + slug + ':' + email, 20, 15 * 60_000))
+  if (await sharedRateLimited(req, 'track:' + slug, email, 20, 15 * 60_000))
     return NextResponse.json({ error: 'Too many attempts. Try again later.' }, { status: 429 });
   const order = await prisma.order.findFirst({
     where: { storeId: store.id, number: normalizeOrderNumber(p.data.number), email },

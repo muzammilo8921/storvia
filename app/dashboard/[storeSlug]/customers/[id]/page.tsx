@@ -6,6 +6,9 @@ import { money, parseJSON, defaultSettings } from '@/lib/utils';
 import { customerStats, whatsappLink, customerInitials } from '@/lib/customer-detail';
 import { paymentMethodLabel } from '@/lib/order-detail';
 import { CustomerDetailEdit } from '@/components/customer-detail-edit';
+import { CustomerCrmPanel } from '@/components/customer-crm-panel';
+import { parseTags } from '@/lib/customer-segments';
+import { listAddresses } from '@/lib/customer-crm';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,6 +38,16 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
     prisma.abandonedCart.findFirst({ where: { storeId: sid, email: customer.email, recovered: false } }),
   ]);
 
+  const [events, addresses] = await Promise.all([
+    prisma.customerEvent.findMany({ where: { storeId: sid, customerId: customer.id }, orderBy: { createdAt: 'desc' }, take: 100 }),
+    listAddresses(customer),
+  ]);
+  const timeline = [
+    ...events.map((e) => ({ id: e.id, kind: e.type, body: e.body, actor: e.actor, at: e.createdAt.toISOString() })),
+    ...orders.map((o) => ({ id: `order-${o.id}`, kind: 'order', body: `Order ${o.number} · ${o.status} · ${o.total}`, actor: '', at: o.createdAt.toISOString() })),
+    ...reviews.map((r) => ({ id: `review-${r.id}`, kind: 'review', body: `${r.rating}★ ${r.title || 'Review'} (${r.status})`, actor: '', at: r.createdAt.toISOString() })),
+    { id: 'joined', kind: 'created', body: 'Customer added', actor: '', at: customer.createdAt.toISOString() },
+  ].sort((a, b) => b.at.localeCompare(a.at));
   const currency = parseJSON((ctx.store as any).settings, defaultSettings).currency || 'Rs';
   const s = customerStats(orders);
   const wa = whatsappLink(customer.phone);
@@ -81,7 +94,7 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
         <div className="card" style={{ marginTop: 18 }}>
           <h3 style={{ marginTop: 0 }}>Edit customer</h3>
           <CustomerDetailEdit slug={storeSlug} canDelete={canDelete}
-            customer={{ id: customer.id, name: customer.name, email: customer.email, phone: customer.phone, address: customer.address, city: customer.city }} />
+            customer={{ id: customer.id, name: customer.name, email: customer.email, phone: customer.phone, address: customer.address, city: customer.city, status: (customer as any).status }} />
         </div>
 
         {s.topProducts.length > 0 && <div className="card" style={{ marginTop: 18 }}>
@@ -90,6 +103,13 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
             <tr key={p.title}><td>{p.title}</td><td>×{p.quantity}</td><td>{money(p.spent, currency)}</td></tr>
           ))}</tbody></table>
         </div>}
+
+        <div style={{ marginTop: 18 }}>
+          <CustomerCrmPanel slug={storeSlug} customerId={customer.id} canManage={canDelete}
+            initialTags={parseTags((customer as any).tags)} initialNote={(customer as any).note ?? ''}
+            initialAddresses={addresses.map((a) => ({ id: a.id, label: a.label, name: a.name, phone: a.phone, line: a.line, city: a.city, country: a.country, isDefault: a.isDefault }))}
+            initialTimeline={timeline} />
+        </div>
 
         {reviews.length > 0 && <div className="card" style={{ marginTop: 18 }}>
           <h3 style={{ marginTop: 0 }}>Reviews ({reviews.length})</h3>

@@ -1,0 +1,374 @@
+import { prisma } from './prisma';
+import { sendMail } from './mailer';
+import { siteUrl } from './site-url';
+import { hasApp } from './apps';
+import { logActivity } from './auth';
+import { STORE_CAMPAIGN_MAX_PER_DAY, STORE_CAMPAIGN_MAX_RECIPIENTS } from './tenant';
+import {
+  makeConsentToken, verifyConsentToken, segmentRecipients, campaignCapCheck,
+  parseMarketingConfig, escapeHtml, fillVars, SEGMENTS, PAID_EXCLUDED,
+  type SegmentId, type CustomerFacts, type MarketingConfig,
+} from './marketing-core';
+
+export * from './marketing-core';
+
+/**
+ * Marketing server engine (parity §13): double opt-in, signed unsubscribe +
+ * suppression, preset-segment campaigns with hard caps, and flow basics
+ * (welcome / abandoned series / win-back / post-purchase thank-you).
+ * No schema migration — see lib/marketing-core.ts header.
+ */
+
+type StoreLike = { id: string; name: string; slug: string; settings: string; apps?: string | null; status?: string };
+
+export const confirmUrl = (slug: string | null, token: string) =>
+  slug ? `${siteUrl()}/s/${slug}/confirm-subscription?t=${token}` : `${siteUrl()}/newsletter/confirm?t=${token}`;
+export const unsubscribePageUrl = (slug: string | null, token: string) =>
+  slug ? `${siteUrl()}/s/${slug}/unsubscribe?t=${token}` : `${siteUrl()}/newsletter/unsubscribe?t=${token}`;
+export const unsubscribeApiUrl = (slug: string | null, token: string) =>
+  slug ? `${siteUrl()}/api/s/${slug}/unsubscribe?t=${token}` : `${siteUrl()}/api/newsletter/unsubscribe?t=${token}`;
+
+/** Footer + RFC 8058 one-click headers for every marketing mail. */
+export function marketingFooter(storeName: string, slug: string | null, storeId: string, email: string) {
+  const token = makeConsentToken('unsubscribe', storeId, email);
+  const page = unsubscribePageUrl(slug, token);
+  return {
+    html: `<hr style="border:0;border-top:1px solid #e5e7eb;margin:28px 0 12px"><p style="color:#6b7280;font-size:12px;line-height:1.6">You are receiving this because you subscribed to ${escapeHtml(storeName)}. <a href="${page}" style="color:#6b7280">Unsubscribe</a></p>`,
+    text: `\n\n—\nYou are receiving this because you subscribed to ${storeName}. Unsubscribe: ${page}`,
+    headers: {
+      'List-Unsubscribe': `<${unsubscribeApiUrl(slug, token)}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    },
+  };
+}
+
+const norm = (e: string) => e.toLowerCase().trim();
+
+/** Suppression: an unsubscribed row blocks marketing everywhere for that list. */
+export async function isSuppressed(storeId: string | null, email: string): Promise<boolean> {
+  const row = await prisma.subscriber.findFirst({
+    where: { storeId, email: norm(email), status: 'unsubscribed' }, select: { id: true },
+  }).catch(() => null);
+  if (row) return true;
+  if (storeId) { // notifications-centre suppression list (bounce/complaint/manual too)
+    const { suppressionFor } = await import('./notifications-center');
+    if (await suppressionFor(storeId, email)) return true;
+  }
+  return false;
+}
+/** Bulk suppression set for a send (one query, not one per recipient). */
+export async function suppressedEmails(storeId: string): Promise<Set<string>> {
+  const rows = await (prisma as any).emailSuppression.findMany({
+    where: { storeId }, select: { email: true }, take: 20000 }).catch(() => []);
+  return new Set(rows.map((r: any) => norm(r.email)));
+}
+
+// ---------- double opt-in ----------------------------------------------------
+/** Create/refresh a PENDING subscriber and send only the confirmation mail.
+ *  Already-subscribed is a no-op (no welcome spam, no status downgrade).
+ *  Throws when the confirm mail cannot be sent — caller must say so. */
+export async function requestDoubleOptIn(opts: { store: StoreLike | null; email: string }) {
+  const email = norm(opts.email);
+  const storeId = opts.store?.id ?? null;
+  const existing = await prisma.subscriber.findFirst({ where: { storeId, email } });
+  if (existing?.status === 'subscribed') return { alreadySubscribed: true as const, pending: false };
+  if (existing) await prisma.subscriber.update({ where: { id: existing.id }, data: { status: 'pending' } });
+  else await prisma.subscriber.create({ data: { storeId, email, status: 'pending' } });
+  const name = opts.store?.name || 'Storvia';
+  const url = confirmUrl(opts.store?.slug ?? null, makeConsentToken('confirm', storeId || '', email));
+  const subject = `Confirm your subscription to ${name}`;
+  const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto"><h2>Confirm your subscription</h2>
+    <p>Tap the button to confirm you want emails from <b>${escapeHtml(name)}</b>. If you did not ask for this, ignore this email — you will not be subscribed.</p>
+    <p style="margin:22px 0"><a href="${url}" style="background:#365314;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:700">Confirm subscription</a></p>
+    <p style="color:#666;font-size:13px">This link expires in 48 hours.</p></div>`;
+  const r: any = await sendMail(email, subject, html,
+    `Confirm your subscription to ${name}: ${url}\nIf you did not ask for this, ignore this email. Link expires in 48 hours.`,
+    opts.store ? { storeId: opts.store.id } : {});
+  return { alreadySubscribed: false as const, pending: true, dev: !!r?.dev };
+}
+
+/** Flip pending -> subscribed on a valid signed token, then welcome flow. */
+export async function confirmSubscription(token: string, expectedStoreId: string) {
+  const t = verifyConsentToken(token, 'confirm');
+  if (!t || t.storeId !== (expectedStoreId || '')) return { ok: false as const, error: 'This confirmation link is invalid or expired. Subscribe again to get a new one.' };
+  const storeId = t.storeId || null;
+  const row = await prisma.subscriber.findFirst({ where: { storeId, email: t.email } });
+  if (!row) return { ok: false as const, error: 'This confirmation link is invalid or expired. Subscribe again to get a new one.' };
+  if (row.status === 'subscribed') return { ok: true as const, already: true };
+  if (row.status !== 'pending') return { ok: false as const, error: 'This address is unsubscribed. Subscribe again to re-join.' };
+  await prisma.subscriber.update({ where: { id: row.id }, data: { status: 'subscribed' } });
+  // Confirmed re-opt-in clears an unsubscribe suppression, never bounce/complaint.
+  if (storeId) await (prisma as any).emailSuppression.deleteMany({
+    where: { storeId, email: t.email, reason: 'unsubscribe' } }).catch(() => {});
+  // Welcome flow (config-gated) + owner alert, only after real confirmation.
+  if (storeId) {
+    const store = await prisma.store.findUnique({ where: { id: storeId } });
+    if (store) {
+      const cfg = parseMarketingConfig(store.settings);
+      if (cfg.welcome.enabled) {
+        const { sendStoreTemplate } = await import('./email-templates');
+        await sendStoreTemplate(store as any, 'newsletter_welcome', t.email, { customer_name: t.email }).catch(() => {});
+      }
+      const owner = await prisma.user.findUnique({ where: { id: store.ownerId }, select: { email: true } });
+      const conn = await (prisma as any).storeEmailConnection.findUnique({ where: { storeId } }).catch(() => null);
+      let alerts: any = {}; try { alerts = JSON.parse(conn?.alerts || '{}'); } catch {}
+      if (owner && alerts.newSubscriber !== false) {
+        const { sendStoreTemplate } = await import('./email-templates');
+        await sendStoreTemplate(store as any, 'newsletter_alert', owner.email, { customer_name: t.email }).catch(() => {});
+      }
+    }
+  } else {
+    await sendMail(t.email, 'You are subscribed to Storvia',
+      `<div style="font-family:sans-serif;max-width:520px;margin:auto"><h2>Welcome to Storvia</h2><p>Thanks for subscribing. You will hear about new features and seller tips.</p></div>`,
+      'Welcome to Storvia. Thanks for subscribing.').catch(() => {});
+  }
+  return { ok: true as const, already: false };
+}
+
+/** Apply an unsubscribe (signed token preferred; bare email kept for the
+ *  storefront form). Platform unsubscribes create a suppression row so owner
+ *  campaigns to user audiences honour them too. */
+export async function applyUnsubscribe(opts: { storeId: string | null; email?: string; token?: string }) {
+  let email = opts.email ? norm(opts.email) : '';
+  if (opts.token) {
+    const t = verifyConsentToken(opts.token, 'unsubscribe');
+    if (!t || t.storeId !== (opts.storeId || '')) return { ok: false as const };
+    email = t.email;
+  }
+  if (!email.includes('@')) return { ok: false as const };
+  const existing = await prisma.subscriber.findFirst({ where: { storeId: opts.storeId, email } });
+  if (existing) await prisma.subscriber.update({ where: { id: existing.id }, data: { status: 'unsubscribed' } });
+  else await prisma.subscriber.create({ data: { storeId: opts.storeId, email, status: 'unsubscribed' } });
+  if (opts.storeId) {
+    const { addSuppression } = await import('./notifications-center');
+    await addSuppression(opts.storeId, email, 'unsubscribe', opts.token ? 'one-click' : 'unsubscribe-page').catch(() => {});
+  }
+  return { ok: true as const, email };
+}
+
+// ---------- segments ---------------------------------------------------------
+export async function customerFacts(storeId: string): Promise<CustomerFacts[]> {
+  const [customers, orders] = await Promise.all([
+    prisma.customer.findMany({ where: { storeId }, select: { email: true }, take: 10000 }),
+    prisma.order.findMany({
+      where: { storeId, status: { notIn: PAID_EXCLUDED } },
+      select: { email: true, total: true, createdAt: true }, take: 20000, orderBy: { createdAt: 'desc' },
+    }),
+  ]);
+  const map = new Map<string, CustomerFacts>();
+  for (const c of customers) map.set(norm(c.email), { email: norm(c.email), paidOrders: 0, totalSpent: 0, lastOrderAt: null });
+  for (const o of orders) {
+    const e = norm(o.email);
+    const f = map.get(e) || { email: e, paidOrders: 0, totalSpent: 0, lastOrderAt: null };
+    f.paidOrders++; f.totalSpent += Number(o.total) || 0;
+    if (!f.lastOrderAt || new Date(o.createdAt) > new Date(f.lastOrderAt)) f.lastOrderAt = o.createdAt;
+    map.set(e, f);
+  }
+  return [...map.values()];
+}
+
+export async function resolveSegmentRecipients(storeId: string, seg: SegmentId): Promise<string[]> {
+  const subs = await prisma.subscriber.findMany({
+    where: { storeId, status: 'subscribed' }, select: { email: true }, take: 20000,
+  });
+  const emails = subs.map(s => s.email);
+  if (seg === 'all') return segmentRecipients(seg, emails, []);
+  return segmentRecipients(seg, emails, await customerFacts(storeId));
+}
+
+export async function segmentCounts(storeId: string): Promise<Record<SegmentId, number>> {
+  const subs = await prisma.subscriber.findMany({
+    where: { storeId, status: 'subscribed' }, select: { email: true }, take: 20000,
+  });
+  const facts = await customerFacts(storeId);
+  const out = {} as Record<SegmentId, number>;
+  for (const s of SEGMENTS) out[s.id] = segmentRecipients(s.id, subs.map(x => x.email), facts).length;
+  return out;
+}
+
+// ---------- store campaigns (caps, footer, per-recipient errors) ------------
+export interface CampaignInput {
+  subject: string; preheader?: string; body: string;
+  ctaLabel?: string; ctaUrl?: string; segment: SegmentId; mode?: 'send' | 'test';
+}
+const startOfUtcDay = () => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); return d; };
+
+export async function campaignsSentToday(slug: string): Promise<number> {
+  return prisma.activityLog.count({
+    where: { action: 'store.campaign', detail: { startsWith: `${slug} ` }, createdAt: { gte: startOfUtcDay() } },
+  }).catch(() => 0);
+}
+
+export async function sendStoreCampaign(store: StoreLike, actorEmail: string, input: CampaignInput) {
+  const subject = input.subject.trim().slice(0, 200);
+  const safeUrl = /^https?:\/\//i.test(input.ctaUrl || '') ? input.ctaUrl! : '';
+  const render = (email: string) => {
+    const foot = marketingFooter(store.name, store.slug, store.id, email);
+    const paras = escapeHtml(input.body).split(/\n{2,}/).map(p =>
+      `<p style="margin:0 0 16px;line-height:1.65">${p.replace(/\n/g, '<br>')}</p>`).join('');
+    const cta = input.ctaLabel && safeUrl
+      ? `<p style="margin:22px 0"><a href="${escapeHtml(safeUrl)}" style="background:#365314;color:#fff;padding:12px 24px;border-radius:999px;text-decoration:none;font-weight:700">${escapeHtml(input.ctaLabel)}</a></p>` : '';
+    const pre = input.preheader ? `<span style="display:none;max-height:0;overflow:hidden">${escapeHtml(input.preheader)}</span>` : '';
+    return {
+      html: `<div style="font-family:sans-serif;max-width:600px;margin:auto;padding:24px">${pre}${paras}${cta}${foot.html}</div>`,
+      text: `${input.body}${input.ctaLabel && safeUrl ? `\n\n${input.ctaLabel}: ${safeUrl}` : ''}${foot.text}`,
+      headers: foot.headers,
+    };
+  };
+
+  if (input.mode === 'test') {
+    const testsToday = await prisma.activityLog.count({
+      where: { action: 'store.campaign.test', detail: { startsWith: `${store.slug} ` }, createdAt: { gte: startOfUtcDay() } },
+    }).catch(() => 0);
+    if (testsToday >= 5) return { ok: false as const, status: 429, error: 'Test limit reached (5 per day).' };
+    const m = render(actorEmail);
+    try {
+      const r: any = await sendMail(actorEmail, `[Test] ${subject}`, m.html, m.text, { storeId: store.id, headers: m.headers });
+      await logActivity(actorEmail, 'store.campaign.test', `${store.slug} to=${actorEmail}`);
+      return { ok: true as const, test: true, sent: r?.dev ? 0 : 1, dev: !!r?.dev, recipients: 1 };
+    } catch (e: any) { return { ok: false as const, status: 502, error: `Test email failed: ${String(e?.message || e).slice(0, 200)}` }; }
+  }
+
+  const suppressed = await suppressedEmails(store.id);
+  const allRecipients = await resolveSegmentRecipients(store.id, input.segment);
+  const recipients = allRecipients.filter(e => !suppressed.has(norm(e)));
+  const suppressedCount = allRecipients.length - recipients.length;
+  const cap = campaignCapCheck(recipients.length, STORE_CAMPAIGN_MAX_RECIPIENTS,
+    await campaignsSentToday(store.slug), STORE_CAMPAIGN_MAX_PER_DAY);
+  if (!cap.ok) return { ok: false as const, status: recipients.length > STORE_CAMPAIGN_MAX_RECIPIENTS ? 413 : 429, error: cap.error! };
+
+  const { logEmail } = await import('./store-mail');
+  let sent = 0, failed = 0, dev = 0; let lastError = '';
+  for (const to of recipients) {
+    const m = render(to);
+    try {
+      const r: any = await sendMail(to, subject, m.html, m.text, { storeId: store.id, headers: m.headers });
+      if (r?.dev) { dev++; failed++; await logEmail(store.id, 'marketing_campaign', to, subject, 'dev'); }
+      else { sent++; await logEmail(store.id, 'marketing_campaign', to, subject, 'sent'); }
+    } catch (e: any) {
+      failed++; lastError = String(e?.message || e).slice(0, 300);
+      await logEmail(store.id, 'marketing_campaign', to, subject, 'failed', lastError);
+    }
+  }
+  await logActivity(actorEmail, 'store.campaign',
+    `${store.slug} segment=${input.segment} sent=${sent} failed=${failed} suppressed=${suppressedCount} recipients=${recipients.length}`);
+  return { ok: true as const, sent, failed, dev, suppressed: suppressedCount, recipients: recipients.length, segment: input.segment, lastError };
+}
+
+// ---------- flows -------------------------------------------------------------
+async function recentlyEmailed(storeId: string, email: string, hours = 20): Promise<boolean> {
+  const row = await (prisma as any).emailLog.findFirst({
+    where: { storeId, toEmail: norm(email), templateKey: { startsWith: 'marketing_' }, status: 'sent', createdAt: { gt: new Date(Date.now() - hours * 3600_000) } },
+    select: { id: true },
+  }).catch(() => null);
+  return !!row;
+}
+
+async function sendFlowMail(store: StoreLike, key: string, to: string, subject: string, body: string) {
+  const foot = marketingFooter(store.name, store.slug, store.id, to);
+  const paras = escapeHtml(body).split(/\n{2,}/).map(p =>
+    `<p style="margin:0 0 16px;line-height:1.65">${p.replace(/\n/g, '<br>')}</p>`).join('');
+  const { logEmail } = await import('./store-mail');
+  try {
+    const r: any = await sendMail(to, subject,
+      `<div style="font-family:sans-serif;max-width:600px;margin:auto;padding:24px">${paras}${foot.html}</div>`,
+      `${body}${foot.text}`, { storeId: store.id, headers: foot.headers });
+    await logEmail(store.id, key, norm(to), subject, r?.dev ? 'dev' : 'sent');
+    return r?.dev ? 'dev' : 'sent';
+  } catch (e: any) {
+    await logEmail(store.id, key, norm(to), subject, 'failed', String(e?.message || e).slice(0, 300));
+    return 'failed';
+  }
+}
+
+export interface FlowRunResult { stores: number; abandoned: number; winback: number; postPurchase: number; skipped: number; failed: number }
+
+/** One sweep of every enabled flow. Idempotent: EmailLog dedupe keys make a
+ *  re-run (cron retry, manual run) send nothing twice. Frequency cap: at most
+ *  one marketing email per recipient per 20h across flows + campaigns. */
+export async function runMarketingFlows(opts: { storeId?: string } = {}): Promise<FlowRunResult> {
+  const out: FlowRunResult = { stores: 0, abandoned: 0, winback: 0, postPurchase: 0, skipped: 0, failed: 0 };
+  const stores = await prisma.store.findMany({
+    where: { status: { not: 'suspended' }, ...(opts.storeId ? { id: opts.storeId } : {}) }, take: 200,
+  });
+  const now = Date.now();
+  for (const store of stores as any[]) {
+    out.stores++;
+    const cfg: MarketingConfig = parseMarketingConfig(store.settings);
+    try {
+      // --- abandoned series: step1 at delay, step2 +24h, step3 +72h ---
+      if (cfg.abandoned.enabled && hasApp(store, 'abandoned')) {
+        const { sendRecoveryEmail } = await import('./abandoned-cart');
+        const carts = await prisma.abandonedCart.findMany({
+          where: { storeId: store.id, recovered: false, updatedAt: { lt: new Date(now - cfg.abandoned.delayHours * 3600_000) } },
+          orderBy: { updatedAt: 'asc' }, take: 50,
+        });
+        for (const cart of carts) {
+          const logs = await (prisma as any).emailLog.findMany({
+            where: { storeId: store.id, templateKey: { startsWith: `marketing_abandoned:${cart.id}:` }, status: 'sent' },
+            orderBy: { createdAt: 'asc' }, select: { createdAt: true },
+          }).catch(() => []);
+          // Legacy/manual sends set emailedAt without a log: count as step 1.
+          const stepsDone = logs.length || (cart.emailedAt ? 1 : 0);
+          if (stepsDone >= 3) { out.skipped++; continue; }
+          const lastAt = logs.length ? new Date(logs[logs.length - 1].createdAt).getTime()
+            : cart.emailedAt ? new Date(cart.emailedAt).getTime() : 0;
+          const waitH = stepsDone === 0 ? 0 : stepsDone === 1 ? 24 : 72;
+          if (lastAt && now - lastAt < waitH * 3600_000) { out.skipped++; continue; }
+          if (await isSuppressed(store.id, cart.email)) { out.skipped++; continue; }
+          if (stepsDone > 0 && await recentlyEmailed(store.id, cart.email)) { out.skipped++; continue; }
+          const r = await sendRecoveryEmail(cart.id, store.id, { force: true, step: stepsDone + 1 });
+          if (r.ok && !r.dev) out.abandoned++; else if (r.ok) out.skipped++; else out.failed++;
+        }
+      }
+      // --- win-back + post-purchase need confirmed subscribers only ---
+      if (cfg.winback.enabled || cfg.postPurchase.enabled) {
+        const suppressed = await suppressedEmails(store.id);
+        const subs = new Set((await prisma.subscriber.findMany({
+          where: { storeId: store.id, status: 'subscribed' }, select: { email: true }, take: 20000,
+        })).map(s => norm(s.email)).filter(e => !suppressed.has(e)));
+        if (cfg.winback.enabled && subs.size) {
+          const facts = await customerFacts(store.id);
+          const cutoff = now - cfg.winback.delayHours * 3600_000;
+          let batch = 0;
+          for (const f of facts) {
+            if (batch >= 50) break;
+            if (!subs.has(f.email) || f.paidOrders < 1 || !f.lastOrderAt) continue;
+            if (new Date(f.lastOrderAt).getTime() > cutoff) continue;
+            const recent = await (prisma as any).emailLog.findFirst({
+              where: { storeId: store.id, toEmail: f.email, templateKey: 'marketing_winback', status: 'sent', createdAt: { gt: new Date(now - 90 * 86400_000) } },
+              select: { id: true },
+            }).catch(() => null);
+            if (recent || await recentlyEmailed(store.id, f.email)) { out.skipped++; continue; }
+            const vars = { store_name: store.name, customer_name: f.email };
+            const r = await sendFlowMail(store, 'marketing_winback', f.email,
+              fillVars(cfg.winback.subject, vars), fillVars(cfg.winback.body, vars));
+            batch++; if (r === 'sent') out.winback++; else if (r === 'failed') out.failed++; else out.skipped++;
+          }
+        }
+        if (cfg.postPurchase.enabled && subs.size) {
+          const dueBefore = new Date(now - cfg.postPurchase.delayHours * 3600_000);
+          const dueAfter = new Date(now - cfg.postPurchase.delayHours * 3600_000 - 7 * 86400_000);
+          const orders = await prisma.order.findMany({
+            where: { storeId: store.id, status: { notIn: PAID_EXCLUDED }, createdAt: { lte: dueBefore, gte: dueAfter } },
+            select: { number: true, email: true, name: true }, take: 50, orderBy: { createdAt: 'asc' },
+          });
+          for (const o of orders) {
+            const email = norm(o.email);
+            if (!subs.has(email)) { out.skipped++; continue; }
+            const key = `marketing_thankyou:${o.number}`;
+            const done = await (prisma as any).emailLog.findFirst({
+              where: { storeId: store.id, templateKey: key, status: 'sent' }, select: { id: true },
+            }).catch(() => null);
+            if (done || await recentlyEmailed(store.id, email)) { out.skipped++; continue; }
+            const vars = { store_name: store.name, customer_name: o.name || email, order_number: o.number };
+            const r = await sendFlowMail(store, key, email,
+              fillVars(cfg.postPurchase.subject, vars), fillVars(cfg.postPurchase.body, vars));
+            if (r === 'sent') out.postPurchase++; else if (r === 'failed') out.failed++; else out.skipped++;
+          }
+        }
+      }
+    } catch { out.failed++; }
+  }
+  return out;
+}

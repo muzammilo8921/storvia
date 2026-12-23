@@ -4,13 +4,17 @@
 // only the small formatting subset below can produce HTML.
 import {escapeHtml} from './utils';
 
-export const PAGE_BODY_MAX=5000; // matches zod `str` limit in the dashboard API
+export const PAGE_BODY_MAX=50000; // matches dashboard API pages schema
 export const PAGE_TITLE_MAX=120;
 
-export type StorePage={id:string;title:string;slug:string;body:string;published:boolean;createdAt?:string};
+export type StorePage={id:string;title:string;slug:string;body:string;published:boolean;createdAt?:string;
+ publishAt?:string|null;seoTitle?:string;seoDescription?:string;ogImage?:string;noindex?:boolean;updatedAt?:string};
 
 function inline(s:string):string{
   let out=escapeHtml(s);
+  // images ![alt](url) — http(s) or site-relative only
+  out=out.replace(/!\[([^\]]{0,200})\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g,
+    (_m,alt,url)=>`<img src="${url.replace(/"/g,'%22')}" alt="${alt}" loading="lazy" decoding="async" style="max-width:100%;border-radius:14px;display:block;margin:14px auto">`);
   // links [text](url) — only http(s), mailto, tel or site-relative targets
   out=out.replace(/\[([^\]]{1,120})\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+|tel:[^\s)]+|\/[^\s)]*)\)/g,
     (_m,text,url)=>`<a href="${url.replace(/"/g,'%22')}"${url.startsWith('http')?' target="_blank" rel="noopener noreferrer"':''}>${text}</a>`);
@@ -23,11 +27,17 @@ function inline(s:string):string{
 /** Render page body (markdown-lite) to safe HTML. Plain old bodies still work. */
 export function renderPageBody(body:string):string{
   const lines=String(body||'').replace(/\r\n/g,'\n').split('\n');
-  const html:string[]=[];let list:string[]=[];let ordered=false;let para:string[]=[];
+  const html:string[]=[];let list:string[]=[];let ordered=false;let para:string[]=[];let table:string[][]=[];
   const flushPara=()=>{if(para.length){html.push(`<p>${para.map(inline).join('<br>')}</p>`);para=[]}};
   const flushList=()=>{if(list.length){const t=ordered?'ol':'ul';html.push(`<${t}>${list.map(i=>`<li>${inline(i)}</li>`).join('')}</${t}>`);list=[]}};
+  const flushTable=()=>{if(!table.length)return;const rows=table;table=[];
+    html.push(`<div style="overflow-x:auto"><table><thead><tr>${rows[0].map(c=>`<th>${inline(c)}</th>`).join('')}</tr></thead>`+
+     `<tbody>${rows.slice(1).map(r=>`<tr>${r.map(c=>`<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`)};
   for(const raw of lines){
     const line=raw.trimEnd();const t=line.trim();
+    if(/^\|.*\|$/.test(t)){if(/^\|[\s:|-]+\|$/.test(t))continue;
+      flushPara();flushList();table.push(t.slice(1,-1).split('|').map(c=>c.trim()));continue}
+    flushTable();
     const ul=t.match(/^[-*]\s+(.*)$/);const ol=t.match(/^\d+[.)]\s+(.*)$/);
     if(ul||ol){flushPara();const isOl=!!ol;if(list.length&&ordered!==isOl)flushList();ordered=isOl;list.push((ul||ol)![1]);continue}
     flushList();
@@ -38,7 +48,7 @@ export function renderPageBody(body:string):string{
     if(t.startsWith('> ')){flushPara();html.push(`<blockquote>${inline(t.slice(2))}</blockquote>`);continue}
     para.push(t);
   }
-  flushPara();flushList();
+  flushPara();flushList();flushTable();
   return html.join('\n');
 }
 

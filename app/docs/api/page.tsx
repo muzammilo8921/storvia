@@ -15,6 +15,12 @@ export default function Page(){
    <tr><td><code>POST /api/s/:slug/reviews</code></td><td>Submit a product review (only when the Reviews app is installed).</td></tr>
    <tr><td><code>POST /api/s/:slug/abandoned</code></td><td>Capture checkout email + cart (only when the Abandoned Cart app is installed).</td></tr>
    <tr><td><code>POST /api/newsletter</code></td><td>Platform newsletter signup.</td></tr>
+   <tr><td><code>POST /api/s/:slug/discount</code> · <code>gift-card</code></td><td>Validate a discount / gift-card code against the cart (server-computed totals).</td></tr>
+   <tr><td><code>POST /api/s/:slug/shipping-quote</code></td><td>Shipping quote for the shopper&apos;s market/country.</td></tr>
+   <tr><td><code>GET /api/s/:slug/search</code></td><td>Storefront product search suggestions.</td></tr>
+   <tr><td><code>POST /api/s/:slug/account</code></td><td>Customer account sign-in / order history for that store.</td></tr>
+   <tr><td><code>POST /api/s/:slug/back-in-stock</code> · <code>loyalty</code> · <code>recently-viewed</code> · <code>recover</code> · <code>unsubscribe</code></td><td>App-gated storefront features (only when the matching app is installed).</td></tr>
+   <tr><td><code>POST /api/webhooks/payments/:provider</code></td><td>Signed, idempotent payment webhook. Amount/currency must match the server order total exactly.</td></tr>
   </tbody></table>
 
   <h2>Dashboard endpoints (owner/staff session)</h2>
@@ -31,10 +37,37 @@ POST   /api/dashboard/:slug/campaign            newsletter email campaign
 GET    /api/dashboard/:slug/export-products     CSV download (owner/admin, audited)
 GET    /api/dashboard/:slug/export-orders       CSV download (owner/admin, audited)
 POST   /api/dashboard/:slug/import-products     product CSV import, preview first (owner/admin)
-GET    /api/dashboard/:slug/export-all          full store JSON export (owner/admin, audited)
-POST   /api/dashboard/:slug/orders/:id/refund   refund/return (owner/admin)`}</pre>
+GET    /api/dashboard/:slug/export-customers    CSV download (owner/admin, audited)
+GET    /api/dashboard/:slug/export-all[?format=zip]  full store export: JSON, or ZIP of CSVs+JSON+manifest (owner/admin, audited)
+GET    /api/dashboard/:slug/plan-usage          plan/trial state + usage (no feature limits)
+POST   /api/dashboard/:slug/markets|payments|shipping-zones|checkout-settings
+POST   /api/dashboard/:slug/email-templates|header-footer|menus|meta-pixel
+POST   /api/dashboard/:slug/upload              product image upload (type/size checked)
+GET    /api/dashboard/:slug/analytics?range=7|30|90|all[&from&to][&compare=prev|year|none]
+GET    /api/dashboard/:slug/analytics-funnel?days=7|30|90[&format=csv]
+GET    /api/dashboard/:slug/sales-report?type=summary|daily|products|customers|orders|payments|refusals
+POST   /api/dashboard/:slug/orders/:id/refund   refund/return (owner/admin)
+GET|POST /api/dashboard/:slug/orders/:id/returns  return cases + line-item refund/exchange (owner/admin write)
+GET    /api/dashboard/:slug/returns[?status=]    returns queue + pending payouts + report
+POST   /api/dashboard/:slug/returns/:caseId/approve|decline|receive|settle
+POST   /api/dashboard/:slug/refunds/:id/mark-paid|cancel   COD/bank payout obligation
+POST   /api/s/:slug/returns                     customer return request (order no. + email/phone)
+PUT    /api/s/:slug/returns                     customer return status`}</pre>
   <p style={{lineHeight:1.7}}>Auth is an httpOnly JWT cookie after email-OTP verification. Every dashboard query is scoped to the
   store and checked against owner/staff membership. Plain staff handle products/orders/customers only: they cannot change theme, settings, apps, discounts or gift cards, send campaigns, view staff/subscribers, or export CSV (exports are owner/admin and audit-logged). Campaigns are capped per send and per day. Suspended or paused stores take no orders.</p>
+
+  <h2>Developer API keys &amp; webhooks</h2>
+  <p style={{lineHeight:1.7}}>Create scoped keys in Dashboard → Settings → Developer (owner/admin). The key is shown once;
+  only its hash is stored. Send <code>Authorization: Bearer svk_…</code>. A key works only for its own store (600 req/hour).</p>
+  <pre>{`GET   /api/v1/:slug/products|orders|customers?take=50&skip=0   (read:* scopes)
+GET   /api/v1/:slug/products|orders|customers/:id
+PATCH /api/v1/:slug/orders/:id     { status }        (write:orders; cancel in dashboard)
+PATCH /api/v1/:slug/products/:id   { price, stock, status }  (write:products)`}</pre>
+  <p style={{lineHeight:1.7}}>Webhooks (same page) POST JSON for <code>order.created/updated/refunded</code>, <code>return.requested/updated</code>, <code>refund.created/paid</code>,
+  <code>product.created/updated/deleted</code> and <code>customer.created</code>, signed with
+  <code>X-Storvia-Signature: t=&lt;unix&gt;,v1=HMAC_SHA256(secret, &quot;t.body&quot;)</code>.
+  Verify in constant time and reject timestamps older than 5 minutes. Non-2xx deliveries retry with
+  backoff (6 attempts) and appear in the delivery log; endpoints failing 25 times are disabled.</p>
 
   <h2>Apps gating</h2>
   <p style={{lineHeight:1.7}}>Installed apps are stored per store. Features check the install state before rendering or accepting data —
@@ -62,10 +95,18 @@ POST   /api/dashboard/:slug/orders/:id/refund   refund/return (owner/admin)`}</p
   <code>CompletePayment</code> / GA4 <code>purchase</code> once on the order-confirmation page with value + currency.
   Add GA4 in one place only — the GA4 field or inside GTM, not both. Apps and pixels are included on every plan
   (the free plan is a 1-month trial).</p>
+  <h2>Payments — what is live</h2>
+  <p style={{lineHeight:1.7}}>Checkout payment methods are resolved server-side; a method the store has not
+  enabled is rejected, never silently switched. <b>Live today:</b> Cash on Delivery, bank transfer, and Stripe
+  hosted checkout when the seller connects their own Stripe account (Stripe-supported countries only).
+  <b>Connectable, not yet live at checkout:</b> Safepay, PayFast, JazzCash, Easypaisa, Raast — sellers can save
+  keys and the signed webhook receiver is ready, but shoppers are not offered these methods until live checkout
+  is switched on for them. Plan billing for sellers follows the same rule in the owner panel.</p>
+
   <h2>Product import</h2>
   <p style={{lineHeight:1.7}}><code>POST /api/dashboard/:slug/import-products</code> accepts Storvia CSV
   (same columns as Export) or a Shopify product CSV. Send <code>{`{"csv":"…","preview":true}`}</code> first
-  for create/update counts and row errors — nothing is written until you confirm without <code>preview</code>.</p>
+  for create/update counts and row errors — nothing is written until you confirm without <code>preview</code>. Honest limit: on Shopify files only the first variant/image row per product handle is imported — extra variant and image rows are skipped, and HTML descriptions are stored as plain text.</p>
 
   <h2>Security rules for developers</h2>
   <ul style={{lineHeight:2}}>

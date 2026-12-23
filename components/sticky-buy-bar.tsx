@@ -1,5 +1,6 @@
 'use client';
 import CustomSelect from './custom-select';
+import {isPurchasable,purchasableCap,defaultVariant,featuredImage} from '@/lib/product-options';
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
@@ -19,9 +20,9 @@ import {getCart,setCart} from './storefront';
  */
 export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;product:any;currency?:string;accent?:string}){
  const router=useRouter();
- const variants:any[]=product.variants||[];
+ const variants:any[]=(product.variants||[]).filter((v:any)=>v.active!==false);
  const realVariants=variants.length>1;
- const [variantId,setVariantId]=useState((variants.find((v:any)=>v.stock>0)||variants[0])?.id||'');
+ const [variantId,setVariantId]=useState(defaultVariant(variants)?.id||'');
  const [qty,setQty]=useState(1);
  const [msg,setMsg]=useState('');
  const [visible,setVisible]=useState(false);
@@ -59,20 +60,20 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
 
  const variant=variants.find((v:any)=>v.id===variantId);
  const price=variant?variant.price:product.price;
- const stock=variant?variant.stock:product.stock;
+ const stock=variant?variant.stock:product.stock;const buyable=variant?isPurchasable(variant):stock>0;const capQty=variant?purchasableCap(variant):Math.min(99,Math.max(0,stock));
  const compareAt=product.compareAt&&product.compareAt>price?product.compareAt:null;
  const fmt=(n:number)=>`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
 
  function add(goCheckout=false){
-  if(stock<=0)return;
+  if(!buyable)return;
   const items=getCart(slug);
   const found=items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId);
-  const cap=Math.max(1,Math.min(99,stock));
+  const cap=Math.max(1,capQty);
   const already=found?found.quantity:0;
   if(already>=cap){setMsg(`Only ${stock} in stock — all already in your cart.`);return}
   if(found)found.quantity=Math.min(cap,found.quantity+qty);
   else items.push({productId:product.id,variantId:variantId||undefined,title:product.title,
-   variant:realVariants?(variant?.title||''):'',price,image:product.image||'',quantity:Math.min(cap,qty)});
+   variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:Math.min(cap,qty)});
   setCart(slug,items);
   setMsg('Added to cart.');
   if(goCheckout)router.push(`/s/${slug}/cart`);
@@ -99,26 +100,26 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
     <span className="row" style={{gap:8}}>
      <b style={accent?{color:accent}:undefined}>{fmt(price)}</b>
      {compareAt&&<s className="muted">{fmt(compareAt)}</s>}
-     <span className="muted">{stock>0?(stock<=5?`Only ${stock} left`:'In stock'):'Out of stock'}</span>
+     <span className="muted">{buyable?(stock>0&&stock<=5&&variant?.trackStock!==false?`Only ${stock} left`:'In stock'):'Out of stock'}</span>
     </span>
     {msg&&<span role="status" style={{display:'block',fontSize:13}}>{msg} <Link href={`/s/${slug}/cart`} style={{fontWeight:700}}>View cart</Link></span>}
    </div>
    {realVariants&&<CustomSelect className="input" aria-label="Variant" value={variantId}
      style={{width:'auto',maxWidth:180}}
      onChange={e=>{setVariantId(e.target.value);setQty(1);setMsg('')}}>
-    {variants.map((v:any)=><option key={v.id} value={v.id} disabled={v.stock<=0}>
-     {v.title} — {fmt(v.price)}{v.stock<=0?' (Sold out)':''}</option>)}
+    {variants.map((v:any)=><option key={v.id} value={v.id} disabled={!isPurchasable(v)}>
+     {v.title} — {fmt(v.price)}{!isPurchasable(v)?' (Sold out)':''}</option>)}
    </CustomSelect>}
    <div className="row" style={{gap:6,alignItems:'center'}}>
     <button type="button" className="btn secondary small" aria-label="Decrease quantity"
-     disabled={stock<=0||qty<=1} onClick={()=>setQty(Math.max(1,qty-1))}>−</button>
+     disabled={!buyable||qty<=1} onClick={()=>setQty(Math.max(1,qty-1))}>−</button>
     <span aria-label="Quantity" style={{minWidth:24,textAlign:'center',fontWeight:700}}>{qty}</span>
     <button type="button" className="btn secondary small" aria-label="Increase quantity"
-     disabled={stock<=0||qty>=Math.min(99,stock)} onClick={()=>setQty(Math.min(99,stock,qty+1))}>+</button>
+     disabled={!buyable||qty>=Math.max(1,capQty)} onClick={()=>setQty(Math.min(Math.max(1,capQty),qty+1))}>+</button>
    </div>
-   <button type="button" className="btn small" disabled={stock<=0} onClick={()=>add(false)}>
-    {stock<=0?'Sold out':'Add to cart'}</button>
-   <button type="button" className="btn secondary small" disabled={stock<=0} onClick={()=>add(true)}>Buy now</button>
+   <button type="button" className="btn small" disabled={!buyable} onClick={()=>add(false)}>
+    {!buyable?'Sold out':'Add to cart'}</button>
+   <button type="button" className="btn secondary small" disabled={!buyable} onClick={()=>add(true)}>Buy now</button>
    <button type="button" aria-label="Dismiss buy bar" onClick={()=>setDismissed(true)}
     style={{background:'none',border:'none',cursor:'pointer',fontSize:18,lineHeight:1,color:'inherit',
      padding:4,minWidth:40,minHeight:40,flexShrink:0}}>×</button>

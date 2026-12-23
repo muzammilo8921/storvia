@@ -5,17 +5,22 @@
 // (Product.collectionId is single-valued in prisma/schema.prisma).
 export type CollectionLike = {
   id: string; title: string; slug: string; description?: string; image?: string;
+  seoTitle?: string; seoDescription?: string; ogImage?: string; noindex?: boolean;
   createdAt?: string; _count?: { products: number }; productCount?: number;
 };
 export type AssignableProduct = {
   id: string; title: string; status?: string; collectionId?: string | null;
   collection?: { id: string; title: string } | null;
 };
-export type CollectionForm = { title: string; description: string; image: string; productIds: string[] };
+export type CollectionForm = { title: string; description: string; image: string; productIds: string[];
+  slug: string; seoTitle: string; seoDescription: string; ogImage: string; noindex: boolean };
 
-export const emptyCollectionForm = (): CollectionForm => ({ title: '', description: '', image: '', productIds: [] });
+export const emptyCollectionForm = (): CollectionForm => ({ title: '', description: '', image: '', productIds: [],
+  slug: '', seoTitle: '', seoDescription: '', ogImage: '', noindex: false });
 export const collectionToForm = (c: CollectionLike, products: AssignableProduct[]): CollectionForm => ({
   title: c.title || '', description: c.description || '', image: c.image || '',
+  slug: c.slug || '', seoTitle: c.seoTitle || '', seoDescription: c.seoDescription || '',
+  ogImage: c.ogImage || '', noindex: !!c.noindex,
   productIds: products.filter((p) => p.collectionId === c.id).map((p) => p.id),
 });
 export const productCountOf = (c: CollectionLike) => c._count?.products ?? c.productCount ?? 0;
@@ -36,6 +41,8 @@ export function validateCollectionForm(f: CollectionForm): string {
 }
 export const collectionPayload = (f: CollectionForm) => ({
   title: f.title.trim(), description: f.description.trim(), image: f.image.trim(),
+  slug: f.slug.trim(), seoTitle: f.seoTitle.trim(), seoDescription: f.seoDescription.trim(),
+  ogImage: f.ogImage.trim(), noindex: f.noindex,
 });
 
 /** Diff for assignment sync: ids to move INTO collectionId, ids to clear (null). */

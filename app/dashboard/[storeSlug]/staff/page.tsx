@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma';
 import { requireStore } from '@/lib/auth';
 import { Crud } from '@/components/crud';
 import { redirect } from 'next/navigation';
+import { SettingsNav } from '@/components/settings-nav';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +27,7 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
   return (
     <div>
       <h1>Staff</h1>
+      <SettingsNav slug={storeSlug} />
       <p className="muted" style={{ maxWidth: 640 }}>
         Invite teammates by email — they get an invite mail and join by signing
         up or logging in with that same email. Status stays{' '}

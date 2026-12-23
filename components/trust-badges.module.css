@@ -42,3 +42,9 @@
  .badge{animation:none;transition:none}
  .badge:hover{transform:none}
  .icon{transition:none}.badge:hover .icon{transform:none}}
+
+/* First-tap + touch: linked badge is a full 44px target; hover lift only
+   where hover exists (no stuck-lifted badge after a tap). */
+.link{min-height:44px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.link:active{transform:scale(.98)}
+@media(hover:none){.badge:hover{transform:none}.badge:hover .icon{transform:none}}

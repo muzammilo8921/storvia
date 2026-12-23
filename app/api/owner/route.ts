@@ -3,6 +3,29 @@ import {prisma} from '@/lib/prisma';import {requireOwner,logActivity} from '@/li
 import {sendMail} from '@/lib/mailer';import {escapeHtml} from '@/lib/utils';
 import {normalizeMeta,serializeBody,parseAnnouncement} from '@/lib/announcements';
 import {normalizePlanName,ensureDefaultPlans} from '@/lib/plans';import {isPlatformOwner} from '@/lib/suspension';import {isOwnerEmail} from '@/lib/owner-role';
+
+// Owner blast with marketing compliance: suppression honoured, hard recipient
+// cap (refuse, never truncate), signed unsubscribe footer + one-click headers.
+async function ownerBlast(emails:string[],subject:string,bodyHtml:string,bodyText:string){
+ const {makeConsentToken}=await import('@/lib/marketing-core');
+ const {siteUrl}=await import('@/lib/site-url');
+ const {OWNER_CAMPAIGN_MAX_RECIPIENTS}=await import('@/lib/tenant');
+ const suppressed=new Set((await prisma.subscriber.findMany({where:{storeId:null,status:'unsubscribed'},select:{email:true}})).map(x=>x.email.toLowerCase()));
+ const recipients=[...new Set(emails.map(e=>e.toLowerCase()))].filter(e=>!suppressed.has(e));
+ if(recipients.length>OWNER_CAMPAIGN_MAX_RECIPIENTS)
+  return {error:`Audience has ${recipients.length} recipients — over the ${OWNER_CAMPAIGN_MAX_RECIPIENTS} per-campaign cap. Nothing sent.`};
+ let sent=0,failed=0;
+ for(const to of recipients){
+  const token=makeConsentToken('unsubscribe','',to);
+  const page=`${siteUrl()}/newsletter/unsubscribe?t=${token}`;
+  const r=await sendMail(to,subject,
+   `${bodyHtml}<hr style="border:0;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="color:#6b7280;font-size:12px">You are receiving this because you subscribed to Storvia or created a Storvia account. <a href="${page}" style="color:#6b7280">Unsubscribe</a></p>`,
+   `${bodyText}\n\nUnsubscribe: ${page}`,
+   {headers:{'List-Unsubscribe':`<${siteUrl()}/api/newsletter/unsubscribe?t=${token}>`,'List-Unsubscribe-Post':'List-Unsubscribe=One-Click'}}).catch(()=>null);
+  if((r as any)?.sent)sent++;else failed++;
+ }
+ return {sent,failed,recipients:recipients.length};
+}
 const S=z.object({action:z.string().max(60),id:z.string().max(100).optional().default(''),
  name:z.string().max(120).optional().default(''),body:z.string().max(5000).optional().default(''),
  price:z.coerce.number().min(0).max(10000000).optional().default(0),productLimit:z.coerce.number().int().min(0).max(1000000).optional().default(0),
@@ -88,17 +111,19 @@ export async function POST(req:Request){
      const a=parseAnnouncement(row);
      const users=await prisma.user.findMany({where:{status:'active',emailVerifiedAt:{not:null}},select:{email:true}});
      const html=`<div style="font-family:sans-serif"><h2>${escapeHtml(a.title)}</h2><p>${escapeHtml(a.body).replace(/\n/g,'<br>')}</p>${a.linkUrl?`<p>${escapeHtml(a.linkUrl)}</p>`:''}<p style="color:#6b7280">— Storvia</p></div>`;
-     let sent=0;for(const u of users){const r=await sendMail(u.email,a.title,html,`${a.title}\n\n${a.body}`).catch(()=>null);if((r as any)?.sent)sent++}
-     await logActivity(actor,d.action,`id=${a.id} sent=${sent}`);
-     return NextResponse.json({ok:true,sent});
+     const r=await ownerBlast(users.map(u=>u.email),a.title,html,`${a.title}\n\n${a.body}`);
+     if('error' in r)return NextResponse.json({error:r.error},{status:413});
+     await logActivity(actor,d.action,`id=${a.id} sent=${r.sent} failed=${r.failed}`);
+     return NextResponse.json({ok:true,...r});
    }
    case 'setting.save':await prisma.platformSetting.upsert({where:{key:d.key},update:{value:d.value},create:{key:d.key,value:d.value}});break;
    case 'newsletter.send':{
-     const subs=await prisma.subscriber.findMany({where:{storeId:null,status:'subscribed'}});
+     const subs=await prisma.subscriber.findMany({where:{storeId:null,status:'subscribed'},select:{email:true}});
      const html=`<div style="font-family:sans-serif">${escapeHtml(d.body).replace(/\n/g,'<br>')}</div>`;
-     let sent=0;for(const s of subs){const r=await sendMail(s.email,d.subject||'Storvia news',html,d.body).catch(()=>null);if((r as any)?.sent)sent++}
-     await logActivity(actor,d.action,`sent=${sent}`);
-     return NextResponse.json({ok:true,sent});
+     const r=await ownerBlast(subs.map(x=>x.email),d.subject||'Storvia news',html,d.body);
+     if('error' in r)return NextResponse.json({error:r.error},{status:413});
+     await logActivity(actor,d.action,`sent=${r.sent} failed=${r.failed}`);
+     return NextResponse.json({ok:true,...r});
    }
    case 'subscriber.delete':await prisma.subscriber.delete({where:{id:d.id}});break;
    default:return NextResponse.json({error:'Unknown action.'},{status:400});

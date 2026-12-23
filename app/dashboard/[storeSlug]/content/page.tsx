@@ -1,4 +1,4 @@
-import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';import {Crud} from '@/components/crud';import {reviewSummary} from '@/lib/reviews';import {PagesEditor} from '@/components/pages-editor';
+import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';import {Crud} from '@/components/crud';import {reviewSummary} from '@/lib/reviews';import {PagesEditor} from '@/components/pages-editor';import {BlogEditor} from '@/components/blog-editor';
 export const dynamic='force-dynamic';
 export default async function Page({params}:{params:Promise<{storeSlug:string}>}){
  const {storeSlug}=await params;const ctx=await requireStore(storeSlug);if(!ctx)return null;const sid=ctx.store.id;
@@ -12,9 +12,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  <h2 style={{marginTop:28}}>Pages</h2>
  <PagesEditor slug={storeSlug} pages={JSON.parse(JSON.stringify(pages))}/>
  <h2 style={{marginTop:36}}>Blog</h2>
- <Crud slug={storeSlug} resource="posts" items={JSON.parse(JSON.stringify(posts))}
-  columns={[{key:'image',label:'Image'},{key:'title',label:'Title'},{key:'slug',label:'Slug'},{key:'published',label:'Published'}]}
-  fields={[{key:'title',label:'Title'},{key:'excerpt',label:'Excerpt',type:'textarea'},{key:'body',label:'Body',type:'textarea'},{key:'image',label:'Image URL'},{key:'published',label:'Published',type:'checkbox'}]} addLabel="Add post"/>
+ <BlogEditor slug={storeSlug} posts={JSON.parse(JSON.stringify(posts))}/>
  <h2 style={{marginTop:36}}>Reviews</h2>
  {(()=>{const sum=reviewSummary(reviews.filter(r=>r.status==='approved'));
    const pending=reviews.filter(r=>r.status==='pending').length;

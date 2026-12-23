@@ -5,6 +5,8 @@ import { slugify } from '@/lib/utils';
 import { isOwnerAdmin, assertStoreWritable } from '@/lib/tenant';
 import { parseProductCsv, PRODUCT_IMPORT_MAX_BYTES } from '@/lib/product-csv';
 import { isValidProductImageUrl } from '@/lib/product-images';
+import { sanitizeHtml } from '@/lib/sanitize';
+import { normalizeTags, htmlToText } from '@/lib/products';
 
 export const dynamic = 'force-dynamic';
 
@@ -61,8 +63,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     }
     const wantedSlug = slugify(row.slug || row.title) || slugify(row.title);
     const match = bySlug.get(wantedSlug) || (row.sku ? bySku.get(row.sku.toLowerCase()) : undefined);
+    const descriptionHtml = row.descriptionHtml ? sanitizeHtml(row.descriptionHtml) : '';
     const data = {
-      title: row.title, description: row.description, price: row.price,
+      title: row.title, price: row.price,
+      description: descriptionHtml ? htmlToText(descriptionHtml).slice(0, 5000) : row.description,
+      descriptionHtml, shortDescription: row.shortDescription,
+      tags: normalizeTags(row.tags), vendor: row.vendor, productType: row.productType,
+      seoTitle: row.seoTitle, seoDescription: row.seoDescription,
+      visibility: row.visibility, publishAt: row.publishAt ? new Date(row.publishAt) : null,
       compareAt: row.compareAt, stock: row.stock, sku: row.sku,
       status: row.status, featured: row.featured, image: row.image,
     };

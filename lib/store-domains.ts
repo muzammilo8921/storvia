@@ -1,5 +1,5 @@
 import {randomBytes} from 'node:crypto';
-import {resolveCname,resolveTxt} from 'node:dns/promises';
+import {resolve4,resolveCname,resolveTxt} from 'node:dns/promises';
 import {prisma} from './prisma';
 import {parseJSON} from './utils';
 
@@ -34,7 +34,12 @@ export async function slugAvailability(raw:string,exceptStoreId?:string){
   return{available:false,slug:v.slug,error:`"${v.slug}" is already taken.`,suggestions};
 }
 export const storeUrl=(slug:string)=>`/s/${slug}`;
-export const storeSubdomain=(slug:string)=>`${slug}.${PLATFORM_DOMAIN}`;
+/** <slug>.<platform> is advertised ONLY when wildcard DNS + wildcard cert
+ *  are proven live (owner sets the env flag). Otherwise the honest store
+ *  address is the /s/<slug> path — never advertise a subdomain that may
+ *  not resolve (parity 17 A1/C7). */
+export const PLATFORM_SUBDOMAINS_LIVE=process.env.NEXT_PUBLIC_PLATFORM_SUBDOMAINS_LIVE==='1';
+export const storeSubdomain=(slug:string)=>PLATFORM_SUBDOMAINS_LIVE?`${slug}.${PLATFORM_DOMAIN}`:'';
 
 export function normalizeDomain(raw:string){
   let d=String(raw||'').trim().toLowerCase();
@@ -51,34 +56,137 @@ export function validateDomain(raw:string):{ok:true;domain:string}|{ok:false;err
   if(['localhost','example.com','example.org','example.net'].includes(domain)||domain.endsWith('.local')||domain.endsWith('.internal'))return{ok:false,error:'That domain cannot be connected.'};
   return{ok:true,domain};
 }
-export type DomainSettings={customDomain?:string;domainStatus?:'pending'|'verified'|'failed';domainToken?:string;domainVerifiedAt?:string};
-export const domainOf=(store:{settings:string}):DomainSettings=>{const s=parseJSON<any>(store.settings,{});return{customDomain:s.customDomain||'',domainStatus:s.domainStatus||(s.customDomain?'pending':undefined),domainToken:s.domainToken||'',domainVerifiedAt:s.domainVerifiedAt||''}};
+export type DomainStatus='pending'|'ownership-verified'|'verified'|'live'|'failed';
+export type DomainSettings={
+ customDomain?:string;domainStatus?:DomainStatus;domainToken?:string;
+ domainVerifiedAt?:string;domainClaimedAt?:string;domainLiveAt?:string;
+ sslStatus?:string;domainDetail?:string;
+};
+export const domainOf=(store:{settings:string}):DomainSettings=>{const s=parseJSON<any>(store.settings,{});return{
+ customDomain:s.customDomain||'',domainStatus:s.domainStatus||(s.customDomain?'pending':undefined),
+ domainToken:s.domainToken||'',domainVerifiedAt:s.domainVerifiedAt||'',
+ domainClaimedAt:s.domainClaimedAt||'',domainLiveAt:s.domainLiveAt||'',
+ sslStatus:s.sslStatus||'',domainDetail:s.domainDetail||''}};
 export const newDomainToken=()=>`storvia-verify=${randomBytes(16).toString('hex')}`;
 
-/** Another store already claiming this domain (any status) blocks reuse — prevents hijack. */
+/** Apex <-> www twin: connecting example.com also claims/serves
+ *  www.example.com (and vice versa). Other subdomains have no twin. */
+export function twinDomain(domain:string):string{
+ const parts=domain.split('.');
+ if(parts.length===2)return`www.${domain}`;
+ if(parts.length===3&&parts[0]==='www')return parts.slice(1).join('.');
+ return '';
+}
+export const domainHosts=(domain:string)=>[domain,twinDomain(domain)].filter(Boolean);
+
+/** An unverified claim expires after 7 days so a pending claim cannot
+ *  squat a domain forever (parity 17 B11). Verified/live never expire. */
+export const DOMAIN_CLAIM_TTL_MS=7*24*3600_000;
+export function claimExpired(d:DomainSettings,now=Date.now()):boolean{
+ if(!d.customDomain||d.domainStatus==='verified'||d.domainStatus==='live')return false;
+ const at=Date.parse(d.domainClaimedAt||'');
+ return Number.isFinite(at)&&now-at>DOMAIN_CLAIM_TTL_MS;
+}
+
+/** Another store claiming this domain (or its www/apex twin) blocks reuse
+ *  — prevents hijack. Expired unverified claims no longer block. */
 export async function domainClaimedByOther(domain:string,exceptStoreId:string){
-  const stores=await prisma.store.findMany({select:{id:true,settings:true}});
-  return stores.some(s=>s.id!==exceptStoreId&&domainOf(s).customDomain===domain);
+ const hosts=new Set(domainHosts(domain));
+ const stores=await prisma.store.findMany({select:{id:true,settings:true}});
+ return stores.some(s=>{
+  if(s.id===exceptStoreId)return false;
+  const d=domainOf(s);
+  return Boolean(d.customDomain)&&domainHosts(d.customDomain as string).some(h=>hosts.has(h))&&!claimExpired(d);
+ });
 }
-/** Resolve an incoming Host header to a store slug: verified custom domain or <slug>.storvia.app. */
+/** Resolve an incoming Host header to a store slug: DNS-verified custom
+ *  domain (or its twin), or <slug>.<platform domain> for a real store.
+ *  Unverified/unknown hosts resolve to null — middleware answers 404. */
 export async function slugForHost(host:string):Promise<string|null>{
-  const h=normalizeDomain(host);if(!h||h==='localhost')return null;
-  if(h.endsWith(`.${PLATFORM_DOMAIN}`)){const slug=h.slice(0,-PLATFORM_DOMAIN.length-1);return RESERVED_SLUGS.has(slug)?null:slug}
-  // Narrow by the JSON blob first (exact domainOf check still decides), so
-  // domain serving never scans every store's settings on a cache miss.
-  const stores=await prisma.store.findMany({where:{settings:{contains:`"customDomain":"${h}"`}},select:{slug:true,settings:true}});
-  const hit=stores.find(s=>{const d=domainOf(s);return d.customDomain===h&&d.domainStatus==='verified'});
-  return hit?.slug||null;
+ const h=normalizeDomain(host);if(!h||h==='localhost')return null;
+ if(h.endsWith(`.${PLATFORM_DOMAIN}`)){
+  const slug=h.slice(0,-PLATFORM_DOMAIN.length-1);
+  if(RESERVED_SLUGS.has(slug)||slug.includes('.'))return null;
+  const store=await prisma.store.findUnique({where:{slug},select:{slug:true}});
+  return store?.slug||null;
+ }
+ // Narrow by the JSON blob first (exact domainOf check still decides), so
+ // domain serving never scans every store's settings on a cache miss.
+ // Twin hosts are not in the blob, so also try the twin's stored form.
+ const candidates=[h,twinDomain(h)].filter(Boolean);
+ const stores=await prisma.store.findMany({
+  where:{OR:candidates.map(c=>({settings:{contains:`"customDomain":"${c}"`}}))},
+  select:{slug:true,settings:true}});
+ const hit=stores.find(s=>{const d=domainOf(s);
+  return Boolean(d.customDomain)&&domainHosts(d.customDomain as string).includes(h)
+   &&(d.domainStatus==='verified'||d.domainStatus==='live')});
+ return hit?.slug||null;
 }
-/** Verified when TXT _storvia-verify.<domain> contains the token, or CNAME points at Storvia. */
-export async function verifyDomainDns(domain:string,token:string):Promise<{verified:boolean;method:string;detail:string}>{
-  try{const txt=(await resolveTxt(`_storvia-verify.${domain}`)).map(r=>r.join(''));
-    if(token&&txt.some(t=>t.trim()===token))return{verified:true,method:'TXT',detail:'Verification TXT record found.'}}catch{}
-  try{const cnames=(await resolveCname(domain)).map(c=>c.toLowerCase().replace(/\.$/,''));
-    if(cnames.includes(CNAME_TARGET))return{verified:true,method:'CNAME',detail:`CNAME points to ${CNAME_TARGET}.`}}catch{}
-  return{verified:false,method:'',detail:`No matching DNS yet. Add TXT _storvia-verify with your token, or CNAME ${domain} → ${CNAME_TARGET}, then verify again (DNS can take up to a few hours).`};
+/** Live primary domain for a slug (canonical 301 target), or null. Only
+ *  'live' (hosting attached + SSL active) redirects — a merely verified
+ *  domain must not steal traffic it cannot serve yet. */
+export async function liveDomainForSlug(slug:string):Promise<string|null>{
+ const store=await prisma.store.findUnique({where:{slug},select:{settings:true}});
+ if(!store)return null;
+ const d=domainOf(store);
+ return d.customDomain&&d.domainStatus==='live'?d.customDomain:null;
 }
-export const dnsInstructions=(domain:string,token:string)=>[
-  {type:'CNAME',host:domain.split('.').length>2?domain.split('.')[0]:'@',value:CNAME_TARGET,note:'Points your domain at your Storvia store (apex domains: use your registrar ALIAS/ANAME or www + redirect).'},
-  {type:'TXT',host:'_storvia-verify',value:token,note:'Proves you own the domain.'},
-];
+
+export type DomainDnsCheck={ownership:boolean;routing:boolean;verified:boolean;detail:string};
+/** BOTH proofs are required before a domain may serve (parity 17 B3):
+ *  ownership = TXT _storvia-verify.<domain> contains the token;
+ *  routing = CNAME to Storvia, or A records matching the CNAME target
+ *  (apex ALIAS/ANAME/CNAME-flattening). TXT-only used to mark a domain
+ *  "verified" that could never receive traffic. */
+export async function verifyDomainDns(domain:string,token:string):Promise<DomainDnsCheck>{
+ let ownership=false,routing=false;
+ try{const txt=(await resolveTxt(`_storvia-verify.${domain}`)).map(r=>r.join(''));
+  ownership=Boolean(token)&&txt.some(t=>t.trim()===token)}catch{}
+ try{const cnames=(await resolveCname(domain)).map(c=>c.toLowerCase().replace(/\.$/,''));
+  routing=cnames.includes(CNAME_TARGET)}catch{}
+ if(!routing){
+  try{
+   const[hostIps,targetIps]=await Promise.all([resolve4(domain).catch(()=>[] as string[]),resolve4(CNAME_TARGET).catch(()=>[] as string[])]);
+   routing=hostIps.length>0&&targetIps.length>0&&hostIps.some(ip=>targetIps.includes(ip));
+  }catch{}
+ }
+ const verified=ownership&&routing;
+ const detail=verified
+  ?'DNS verified: ownership TXT and routing record both found.'
+  :ownership
+   ?`Ownership TXT found, but ${domain} does not point at Storvia yet. Add the CNAME/ALIAS record below, then verify again.`
+   :routing
+    ?`Routing record found, but the ownership TXT is missing. Add TXT _storvia-verify.${domain} with your token, then verify again.`
+    :`No matching DNS yet. Add both records below, then verify again (DNS can take up to a few hours). Do not change your MX records — your email stays as it is.`;
+ return{ownership,routing,verified,detail};
+}
+/** Full record names, not registrar-relative fragments: for
+ *  shop.brand.com the TXT host is _storvia-verify.shop.brand.com — the old
+ *  "_storvia-verify" instruction sent subdomain sellers to the wrong name
+ *  and they could never verify. */
+export const dnsInstructions=(domain:string,token:string)=>{
+ const twin=twinDomain(domain);
+ const rows=[
+  {type:'CNAME',host:domain,value:CNAME_TARGET,note:domain.split('.').length>2
+    ?'Points your domain at your Storvia store.'
+    :'Apex domain: if your registrar rejects CNAME at the root, use its ALIAS/ANAME record with the same value.'},
+  {type:'TXT',host:`_storvia-verify.${domain}`,value:token,note:'Proves you own the domain. Both records are required.'},
+ ];
+ if(twin)rows.push({type:'CNAME',host:twin,value:CNAME_TARGET,note:'So both the www and non-www address reach your store.'});
+ return rows;
+};
+/** One plain status line for the seller (jan batch 11): no raw enum, no
+ *  dead "connected" state that does not serve. */
+export function domainStatusLine(d:DomainSettings):string{
+ if(!d.customDomain)return'';
+ switch(d.domainStatus){
+  case'live':return`Live — https://${d.customDomain} serves your store.`;
+  case'verified':
+   return d.sslStatus==='provisioning'
+    ?'DNS verified. Setting up hosting and SSL…'
+    :'DNS verified. Hosting/SSL is not connected yet, so the domain may not serve your store — press Verify DNS to finish setup.';
+  case'ownership-verified':return'Waiting for DNS — ownership proven, routing record still missing.';
+  case'failed':return`Problem: ${d.domainDetail||'domain setup failed. Press Verify DNS to retry.'}`;
+  default:return'Waiting for DNS — add both records below, then press Verify DNS.';
+ }
+}

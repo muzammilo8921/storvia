@@ -15,6 +15,9 @@ export type CheckoutSettings={
  marketingOptInEnabled:boolean;marketingOptInLabel:string;marketingOptInDefaultChecked:boolean;
  maxQuantityPerItem:number;    // 1..99
  maxItemsPerOrder:number;      // total quantity cap, 0 = unlimited
+ showCartNote:boolean;         // note field on the cart page, carried to the order
+ tipEnabled:boolean;tipLabel:string;tipPresets:number[];allowCustomTip:boolean;
+ giftMessageEnabled:boolean;giftWrapEnabled:boolean;giftWrapFee:number; // base currency, 0 = free wrap
 };
 export const defaultCheckoutSettings:CheckoutSettings={
  checkoutNotice:'',thankYouMessage:'Thank you! Your order has been placed.',
@@ -24,6 +27,8 @@ export const defaultCheckoutSettings:CheckoutSettings={
  termsRequired:false,termsText:'I agree to the terms and conditions.',
  marketingOptInEnabled:false,marketingOptInLabel:'Email me offers and updates',
  marketingOptInDefaultChecked:false,maxQuantityPerItem:99,maxItemsPerOrder:0,
+ showCartNote:true,tipEnabled:false,tipLabel:'Add a tip',tipPresets:[5,10,15],allowCustomTip:true,
+ giftMessageEnabled:false,giftWrapEnabled:false,giftWrapFee:0,
 };
 const str=(v:any,max:number,fb='')=>typeof v==='string'?v.slice(0,max):fb;
 const bool=(v:any,fb:boolean)=>typeof v==='boolean'?v:fb;
@@ -44,6 +49,12 @@ export function normalizeCheckoutSettings(raw:unknown):CheckoutSettings{
   marketingOptInLabel:str(o.marketingOptInLabel,120,d.marketingOptInLabel),
   marketingOptInDefaultChecked:bool(o.marketingOptInDefaultChecked,false),
   maxQuantityPerItem:int(o.maxQuantityPerItem,99,1,99),maxItemsPerOrder:int(o.maxItemsPerOrder,0,0,10000),
+  showCartNote:bool(o.showCartNote,true),
+  tipEnabled:bool(o.tipEnabled,false),tipLabel:str(o.tipLabel,60,d.tipLabel)||d.tipLabel,
+  tipPresets:(()=>{const a=Array.isArray(o.tipPresets)?[...new Set(o.tipPresets.map((n:any)=>Math.floor(Number(n))).filter((n:number)=>n>=1&&n<=100))].sort((a:number,b:number)=>a-b).slice(0,5):[];return a.length?a:[...d.tipPresets]})(),
+  allowCustomTip:bool(o.allowCustomTip,true),
+  giftMessageEnabled:bool(o.giftMessageEnabled,false),giftWrapEnabled:bool(o.giftWrapEnabled,false),
+  giftWrapFee:Math.min(100000,Math.max(0,Math.round((Number(o.giftWrapFee)||0)*100)/100)),
  };
  if(!s.showOrderNote)s.orderNoteRequired=false;
  if(!s.marketingOptInEnabled)s.marketingOptInDefaultChecked=false;
@@ -59,8 +70,9 @@ export function validateCheckoutSettings(s:CheckoutSettings):string|null{
  if(s.marketingOptInEnabled&&!s.marketingOptInLabel.trim())return 'Add a label for the marketing opt-in, or turn it off.';
  return null;
 }
-export type CheckoutSubmission={phone?:string;company?:string;note?:string;discountCode?:string;
- giftCardCode?:string;termsAccepted?:boolean;items?:{quantity:number}[]};
+export type CheckoutSubmission={phone?:string;company?:string;note?:string;cartNote?:string;discountCode?:string;
+ giftCardCode?:string;termsAccepted?:boolean;items?:{quantity:number}[];
+ tipPercent?:number;tipCustomMinor?:number;giftWrap?:boolean;giftMessage?:string};
 /** Server-side enforcement; returns an error message or null. Mirrored in the form. */
 export function validateCheckoutSubmission(s:CheckoutSettings,d:CheckoutSubmission):string|null{
  const phone=(d.phone||'').trim();
@@ -75,5 +87,28 @@ export function validateCheckoutSubmission(s:CheckoutSettings,d:CheckoutSubmissi
  if(items.some(i=>i.quantity>s.maxQuantityPerItem))return `Maximum ${s.maxQuantityPerItem} of any one item per order.`;
  if(s.maxItemsPerOrder>0&&items.reduce((a,i)=>a+i.quantity,0)>s.maxItemsPerOrder)
   return `Maximum ${s.maxItemsPerOrder} items per order at this store.`;
+ // Stale-settings guard: a checkout page opened before the seller turned a
+ // feature off must fail loudly, never silently charge/drop the extra.
+ if(!s.showCartNote&&(d.cartNote||'').trim()&&(d.cartNote||'').trim()!==(d.note||'').trim())
+  return 'Cart notes are not accepted at this store. Refresh checkout and try again.';
+ if(!s.tipEnabled&&((d.tipPercent||0)>0||(d.tipCustomMinor||0)>0))
+  return 'Tips are not accepted at this store. Refresh checkout and try again.';
+ if(s.tipEnabled&&(d.tipPercent||0)>0&&!s.tipPresets.includes(d.tipPercent!))
+  return 'That tip option is not available. Refresh checkout and choose again.';
+ if(s.tipEnabled&&(d.tipCustomMinor||0)>0&&!s.allowCustomTip)
+  return 'Custom tips are not accepted at this store.';
+ if((d.tipPercent||0)>0&&(d.tipCustomMinor||0)>0)return 'Choose either a tip percentage or a custom tip, not both.';
+ if(!s.giftWrapEnabled&&d.giftWrap)return 'Gift wrap is not available at this store. Refresh checkout and try again.';
+ if(!s.giftMessageEnabled&&(d.giftMessage||'').trim())
+  return 'Gift messages are not available at this store. Refresh checkout and try again.';
  return null;
+}
+/** Tip in market minor units: preset % of the discounted merchandise
+ *  subtotal (never shipping/tax), or a custom minor amount capped at that
+ *  subtotal so a forged request cannot inflate the order beyond the goods. */
+export function tipMinorFor(s:CheckoutSettings,d:{tipPercent?:number;tipCustomMinor?:number},discountedSubtotalMinor:number):number{
+ if(!s.tipEnabled)return 0;
+ const base=Math.max(0,Math.floor(discountedSubtotalMinor));
+ if((d.tipPercent||0)>0)return Math.round(base*Math.min(100,d.tipPercent!)/100);
+ return Math.min(base,Math.max(0,Math.floor(d.tipCustomMinor||0)));
 }

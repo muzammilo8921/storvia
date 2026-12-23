@@ -18,7 +18,7 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
    for(const field of fields){
      let v=item?item[field.key]:'';
      if(field.key==='variants'&&item?.variants)v=formatVariants(item.variants);
-     if(field.type==='checkbox')v=item?!!item[field.key]:field.key!=='featured';
+     if(field.type==='checkbox')v=item?!!item[field.key]:['active','published'].includes(field.key); // opt-in flags (firstOrderOnly etc.) start off
      // Selects must submit a real value: previously new items sent '' while the UI
      // displayed the first option, so product/discount/staff creation failed validation.
      // Default staff invites to least-privilege 'staff', not the first ('admin') option.
@@ -81,15 +81,39 @@ export function OrderStatus({slug,id,status}:{slug:string;id:string;status:strin
   <button className="btn" onClick={async()=>{const r=await fetch(`/api/dashboard/${slug}/orders/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:v})});if(r.ok){setMsg('Updated.');router.refresh()}}}>Update</button>
   {msg&&<span className="pill">{msg}</span>}</div>
 }
-export function CampaignForm({slug}:{slug:string}){
- const [form,setForm]=useState({subject:'',body:''});const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
- return <form className="card" style={{marginTop:20}} onSubmit={async e=>{e.preventDefault();setBusy(true);setErr('');setMsg('');
-  const r=await fetch(`/api/dashboard/${slug}/campaign`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});
-  const d=await r.json().catch(()=>({}));setBusy(false);
-  if(r.ok)setMsg(`Campaign sent to ${d.sent} subscribers.`+(d.capped?` Capped at ${d.cap} per send (${d.recipients} subscribed).`:''));else setErr(d.error||'Failed')}}>
-  <h3 style={{marginTop:0}}>Send campaign</h3>{msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}
+export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;label:string;count:number}[]}){
+ const [form,setForm]=useState({subject:'',preheader:'',body:'',ctaLabel:'',ctaUrl:'',segment:'all'});
+ const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState('');
+ const opts=segments?.length?segments:[{id:'all',label:'All subscribed',count:0}];
+ async function send(mode:'send'|'test'){
+  setBusy(mode);setErr('');setMsg('');
+  try{
+   const r=await fetch(`/api/dashboard/${slug}/campaign`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,mode})});
+   const d=await r.json().catch(()=>({}));
+   if(r.ok)setMsg(mode==='test'?(d.dev?'Test created, but email is not configured yet (nothing delivered).':'Test email sent to you.')
+    :`Campaign sent to ${d.sent} of ${d.recipients} recipients.`+(d.failed?` ${d.failed} failed.`:'')+(d.suppressed?` ${d.suppressed} suppressed skipped.`:''));
+   else setErr(d.error||'Failed');
+  }catch{setErr('Network error. Please try again.')}
+  setBusy('');
+ }
+ return <form className="card" style={{marginTop:20}} onSubmit={e=>{e.preventDefault();send('send')}}>
+  <h3 style={{marginTop:0}}>Send campaign</h3>
+  <p className="muted">Only confirmed subscribers. Max 1,000 recipients and 3 campaigns per day — bigger audiences are refused, never partly sent. Every email carries an unsubscribe link.</p>
+  {msg&&<div className="success" role="status">{msg}</div>}{err&&<div className="error" role="alert">{err}</div>}
+  <label htmlFor="campaign-segment">Audience</label>
+  <CustomSelect id="campaign-segment" className="input" value={form.segment} onChange={(e:any)=>setForm({...form,segment:e.target.value})}>
+   {opts.map(o=><option key={o.id} value={o.id}>{o.label} ({o.count})</option>)}
+  </CustomSelect>
   <label htmlFor="campaign-subject">Subject</label><input id="campaign-subject" className="input" required value={form.subject} onChange={e=>setForm({...form,subject:e.target.value})}/>
+  <label htmlFor="campaign-preheader">Preview text (optional)</label><input id="campaign-preheader" className="input" value={form.preheader} onChange={e=>setForm({...form,preheader:e.target.value})}/>
   <label htmlFor="campaign-body">Message</label><textarea id="campaign-body" className="input" rows={6} required value={form.body} onChange={e=>setForm({...form,body:e.target.value})}/>
-  <button className="btn" style={{marginTop:16}} disabled={busy}>{busy?'Sending...':'Send to subscribers'}</button>
+  <div className="row" style={{gap:12,flexWrap:'wrap'}}>
+   <div style={{flex:'1 1 180px'}}><label htmlFor="campaign-cta-label">Button text (optional)</label><input id="campaign-cta-label" className="input" value={form.ctaLabel} onChange={e=>setForm({...form,ctaLabel:e.target.value})}/></div>
+   <div style={{flex:'2 1 240px'}}><label htmlFor="campaign-cta-url">Button link</label><input id="campaign-cta-url" className="input" type="url" placeholder="https://…" value={form.ctaUrl} onChange={e=>setForm({...form,ctaUrl:e.target.value})}/></div>
+  </div>
+  <div className="row" style={{gap:12,marginTop:16,flexWrap:'wrap'}}>
+   <button className="btn" disabled={!!busy}>{busy==='send'?'Sending...':'Send campaign'}</button>
+   <button className="btn secondary" type="button" disabled={!!busy} onClick={()=>send('test')}>{busy==='test'?'Sending test...':'Send test to me'}</button>
+  </div>
  </form>
 }

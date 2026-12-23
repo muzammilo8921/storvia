@@ -1,33 +1,37 @@
 // Owner plan-billing server wiring: Prisma deps for lib/billing.ts core,
 // provider adapters, owner credential storage (encrypted, never browser).
-// Providers: Stripe hosted checkout (eligible-country owner account),
-// Safepay/PayFast ready-to-connect (signed webhook adapter; hosted
-// checkout activates when merchant API access is connected), bank/manual.
+// Providers: Safepay + PayFast hosted checkout (Pakistan owner; wallets on
+// their hosted pages), Stripe hosted checkout (eligible-country owner
+// account only — not Pakistan), bank/manual fallback. Plan state changes
+// only from signed webhooks or owner manual verification.
 import {prisma} from './prisma';
-import {encryptCredentials,decryptCredentials,verifyStripeSignature,verifyHmacSignature} from './payment-connections';
+import {encryptCredentials,decryptCredentials,verifyStripeSignature,verifySafepaySignature,verifyPayFastHash,createSafepayCheckout,createPayFastCheckout,credentialsComplete} from './payment-connections';
 import {planRecordFromStore,trialEndsAt,type PlanRecord} from './plan-state';
 import type {BillingDeps,BillingProviderId,NormalizedPaymentEvent,PlanId,ProviderAdapter} from './billing';
 
 export const BILLING_PROVIDERS:{id:BillingProviderId;label:string;fields:{key:string;label:string}[];hosted:boolean}[]=[
- {id:'safepay',label:'Safepay (Pakistan)',hosted:false,fields:[{key:'apiKey',label:'API key'},{key:'secretKey',label:'Secret key'},{key:'webhookSecret',label:'Webhook secret'}]},
- {id:'payfast',label:'PayFast (Pakistan)',hosted:false,fields:[{key:'merchantId',label:'Merchant ID'},{key:'securedKey',label:'Secured key'},{key:'webhookSecret',label:'Webhook secret'}]},
+ {id:'safepay',label:'Safepay (Pakistan)',hosted:true,fields:[{key:'apiKey',label:'API key'},{key:'secretKey',label:'Secret key'},{key:'webhookSecret',label:'Webhook secret'},{key:'mode',label:'Mode: test or live'}]},
+ {id:'payfast',label:'PayFast (Pakistan)',hosted:true,fields:[{key:'merchantId',label:'Merchant ID'},{key:'merchantName',label:'Merchant name'},{key:'securedKey',label:'Secured key'},{key:'mode',label:'Mode: test or live'}]},
  {id:'stripe',label:'Stripe (supported countries)',hosted:true,fields:[{key:'secretKey',label:'Secret key'},{key:'webhookSecret',label:'Webhook signing secret'}]},
  {id:'bank_transfer',label:'Bank transfer (manual)',hosted:false,fields:[{key:'instructions',label:'Payment instructions shown to sellers'}]},
 ];
 const ENV_KEYS:Partial<Record<BillingProviderId,Record<string,string>>>={
  stripe:{secretKey:'STRIPE_SECRET_KEY',webhookSecret:'STRIPE_WEBHOOK_SECRET'},
- safepay:{apiKey:'SAFEPAY_API_KEY',secretKey:'SAFEPAY_SECRET_KEY',webhookSecret:'SAFEPAY_WEBHOOK_SECRET'},
- payfast:{merchantId:'PAYFAST_MERCHANT_ID',securedKey:'PAYFAST_SECURED_KEY',webhookSecret:'PAYFAST_WEBHOOK_SECRET'},
+ safepay:{apiKey:'SAFEPAY_API_KEY',secretKey:'SAFEPAY_SECRET_KEY',webhookSecret:'SAFEPAY_WEBHOOK_SECRET',mode:'SAFEPAY_MODE'},
+ payfast:{merchantId:'PAYFAST_MERCHANT_ID',merchantName:'PAYFAST_MERCHANT_NAME',securedKey:'PAYFAST_SECURED_KEY',mode:'PAYFAST_MODE'},
 };
 const settingKey=(p:string)=>`billing:provider:${p}`;
 
+const complete=(provider:BillingProviderId,c:Record<string,string>|null)=>
+ provider==='bank_transfer'?!!c?.instructions?.trim():credentialsComplete(provider,c);
+/** Complete credentials only — a partial save never counts as connected. */
 export async function ownerProviderCredentials(provider:BillingProviderId):Promise<Record<string,string>|null>{
  const row=await prisma.platformSetting.findUnique({where:{key:settingKey(provider)}}).catch(()=>null);
- if(row?.value){const c=decryptCredentials(row.value);if(c&&Object.values(c).some(Boolean))return c;}
+ if(row?.value){const c=decryptCredentials(row.value);if(complete(provider,c))return c;}
  const env=ENV_KEYS[provider];if(!env)return null;
  const out:Record<string,string>={};
  for(const [k,name] of Object.entries(env))if(process.env[name])out[k]=process.env[name] as string;
- return Object.keys(out).length?out:null;
+ return complete(provider,out)?out:null;
 }
 /** Masked status only — safe for the owner browser. Never returns values. */
 export async function ownerProviderStatuses(){
@@ -35,7 +39,11 @@ export async function ownerProviderStatuses(){
   const creds=await ownerProviderCredentials(p.id).catch(()=>null);
   const row=await prisma.platformSetting.findUnique({where:{key:settingKey(p.id)}}).catch(()=>null);
   return{id:p.id,label:p.label,hosted:p.hosted,fields:p.fields.map(f=>f.label),
-   connected:!!creds,source:row?.value?'saved':creds?'env':'none',
+   fieldKeys:p.fields.map(f=>f.key),
+   // Honest status: keys saved != verified live. Only a signed webhook
+   // proves a provider; hosted checkout is code-live once keys are complete.
+   connected:!!creds,keysSaved:!!creds,mode:creds?.mode==='test'?'test':'live',
+   source:row?.value?'saved':creds?'env':'none',
    instructions:p.id==='bank_transfer'?(creds?.instructions||''):undefined};
  }));
 }
@@ -43,7 +51,11 @@ export async function saveOwnerProviderCredentials(provider:BillingProviderId,va
  const spec=BILLING_PROVIDERS.find(p=>p.id===provider);if(!spec)throw new Error('Unknown provider');
  const clean:Record<string,string>={};
  for(const f of spec.fields){const v=String(values[f.key]||'').trim().slice(0,500);if(v)clean[f.key]=v;}
- if(!Object.keys(clean).length)throw new Error('Enter the provider details.');
+ if(clean.mode)clean.mode=clean.mode.toLowerCase()==='test'?'test':'live';
+ if(!complete(provider,clean)){
+  const missing=spec.fields.filter(f=>f.key!=='mode'&&!clean[f.key]).map(f=>f.label);
+  throw new Error(`Add: ${missing.join(', ')}.`);
+ }
  await prisma.platformSetting.upsert({where:{key:settingKey(provider)},
   create:{key:settingKey(provider),value:encryptCredentials(clean)},
   update:{value:encryptCredentials(clean)}});
@@ -156,21 +168,74 @@ export async function billingAdapter(provider:BillingProviderId):Promise<Provide
     return null;
    }};
  }
- if(provider==='safepay'||provider==='payfast'){
-  // Ready-to-connect: credentials + signed webhook verification are wired;
-  // hosted checkout activates with the merchant account's API access.
-  return{id:provider,
-   async createCheckout(){throw new Error('Online payment is not connected yet. Use bank transfer below.');},
+ if(provider==='safepay'){
+  const mode=creds.mode==='test'?'test':'live' as const;
+  return{id:'safepay',
+   async createCheckout(a){
+    const r=await createSafepayCheckout({apiKey:creds.apiKey,secretKey:creds.secretKey,mode,
+     amountMinor:a.amountMinor,currency:a.currency,orderId:`bill-${a.planId}-${a.storeId}`,
+     metadata:{store_id:a.storeId,plan_id:a.planId},
+     successUrl:a.successUrl,cancelUrl:a.cancelUrl});
+    if('error' in r)throw new Error(r.error);
+    return{url:r.url,providerRef:r.tracker};
+   },
    async parseWebhook({rawBody,headers}){
-    const secret=creds.webhookSecret||'';
-    if(!secret||!verifyHmacSignature(rawBody,headers['x-storvia-signature']||headers['x-signature']||'',secret))
+    if(!verifySafepaySignature(rawBody,headers['x-sfpy-signature']||'',creds.webhookSecret||''))
      throw new Error('Bad signature');
     const b=JSON.parse(rawBody);
-    const type=b?.status==='paid'||b?.status==='success'?'payment.verified':b?.status==='failed'?'payment.failed':null;
-    if(!type)return null;
-    return{providerEventId:String(b.eventId||b.id||''),type,storeId:String(b.storeId||''),
-     planId:String(b.planId||'') as PlanId,providerRef:String(b.providerRef||b.sessionId||''),
-     amountMinor:Number(b.amountMinor),currency:String(b.currency||'').toUpperCase()} as NormalizedPaymentEvent;
+    const type=String(b?.type||b?.event||'');
+    const meta=b?.data?.metadata||b?.metadata||{};
+    const storeId=String(meta.store_id||'');const planId=String(meta.plan_id||'') as PlanId;
+    let tracker=b?.data?.tracker||b?.tracker||'';
+    if(tracker&&typeof tracker==='object')tracker=tracker.token||'';
+    const amt=b?.data?.amount??b?.amount;
+    // Tracker was created server-side for the exact plan price and is bound
+    // to store+plan via CheckoutSession; signed webhook + binding is proof
+    // even when Safepay omits amount from the event.
+    const {PLAN_PRICES}=await import('./billing');
+    const amountMinor=amt==null?(PLAN_PRICES[planId]?.amountMinor??0):Number(amt);
+    const currency=String(b?.data?.currency||b?.currency||'PKR').toUpperCase();
+    if(type==='payment.succeeded'||b?.data?.success===true)
+     return{providerEventId:String(b.id||`${tracker}:paid`),type:'payment.verified',storeId,planId,
+      providerRef:String(tracker),amountMinor,currency} as NormalizedPaymentEvent;
+    if(type==='payment.failed')
+     return{providerEventId:String(b.id||`${tracker}:failed`),type:'payment.failed',storeId,planId,
+      providerRef:String(tracker),amountMinor,currency} as NormalizedPaymentEvent;
+    return null;
+   }};
+ }
+ if(provider==='payfast'){
+  const mode=creds.mode==='test'?'test':'live' as const;
+  return{id:'payfast',
+   async createCheckout(a){
+    const basketId=`bill-${a.planId}-${a.storeId}`;
+    const origin=new URL(a.successUrl).origin;
+    const r=await createPayFastCheckout({merchantId:creds.merchantId,merchantName:creds.merchantName,
+     securedKey:creds.securedKey,mode,amountMinor:a.amountMinor,basketId,
+     email:a.email||'',phone:a.phone||'',successUrl:a.successUrl,failureUrl:a.cancelUrl,
+     ipnUrl:`${origin}/api/webhooks/billing/payfast`,description:`Storvia ${a.planId} plan`});
+    if('error' in r)throw new Error(r.error);
+    return{url:'',providerRef:basketId,form:r};
+   },
+   async parseWebhook({rawBody}){
+    let b:any;try{b=JSON.parse(rawBody)}catch{b=Object.fromEntries(new URLSearchParams(rawBody).entries())}
+    const basketId=String(b.basket_id||b.BASKET_ID||'');
+    const errCode=String(b.err_code||b.ERR_CODE||'');
+    const hash=String(b.validation_hash||b.VALIDATION_HASH||'');
+    if(!verifyPayFastHash({basketId,securedKey:creds.securedKey||'',merchantId:creds.merchantId||'',errCode,hash}))
+     throw new Error('Bad signature');
+    const m=basketId.match(/^bill-(growth|pro)-(.+)$/);
+    if(!m)return null;
+    const planId=m[1] as PlanId;const storeId=m[2];
+    const amt=b.transaction_amount??b.TXNAMT??b.amount;
+    const {PLAN_PRICES}=await import('./billing');
+    const amountMinor=amt==null?(PLAN_PRICES[planId]?.amountMinor??0):Math.round(Number(amt)*100);
+    const txn=String(b.transaction_id||b.TRANSACTION_ID||basketId);
+    if(errCode==='000'||errCode==='00')
+     return{providerEventId:`${basketId}:${txn}:paid`,type:'payment.verified',storeId,planId,
+      providerRef:basketId,amountMinor,currency:'PKR'} as NormalizedPaymentEvent;
+    return{providerEventId:`${basketId}:${txn}:failed`,type:'payment.failed',storeId,planId,
+     providerRef:basketId,amountMinor,currency:'PKR'} as NormalizedPaymentEvent;
    }};
  }
  return null;

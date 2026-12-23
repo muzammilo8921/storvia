@@ -1,0 +1,27 @@
+/* Grid/list toggle + list layout for shop/search (B10). Server-rendered
+   links (URL ?view=list) so the first tap works with no JS and the view is
+   shareable/back-button safe. 44px targets, smooth press feedback. */
+.toggle{display:inline-flex;gap:4px;padding:4px;border-radius:999px;margin:0 0 14px;
+ background:rgba(255,255,255,.65);border:1px solid rgba(17,24,39,.09);
+ -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.btn{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:8px 16px;
+ border-radius:999px;font-size:13.5px;font-weight:650;color:#374151;text-decoration:none;
+ touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+ transition:background .2s,color .2s,transform .18s cubic-bezier(.34,1.56,.64,1),box-shadow .2s}
+.btn svg{width:16px;height:16px;flex:none}
+.btn:hover{background:#fff}
+.btn:active{transform:scale(.96)}
+.btnOn{background:#111827;color:#fff;box-shadow:0 8px 22px rgba(17,24,39,.20)}
+.btnOn:hover{background:#111827}
+.btn:focus-visible{outline:3px solid rgba(109,40,217,.45);outline-offset:2px}
+/* List: one product per row, horizontal card. Doubled class beats the
+   mobile .grid4 2-column !important rule in optimize.css. */
+.list.list{grid-template-columns:1fr!important;gap:14px}
+.list :global(.product-card){width:100%}
+.list :global(.product-card)>a{display:flex;align-items:stretch}
+.list :global(.product-card)>a>img{width:190px;height:auto;min-height:150px;flex:none;object-fit:cover}
+.list :global(.product-body){display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0}
+@media(max-width:640px){
+ .list :global(.product-card)>a>img{width:118px;min-height:118px}
+ .btn{padding:8px 14px}}
+@media(prefers-reduced-motion:reduce){.btn{transition:none}.btn:active{transform:none}}

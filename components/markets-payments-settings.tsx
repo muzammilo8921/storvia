@@ -26,7 +26,7 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
     const next=COUNTRIES.find(c=>!used.has(c.code))||COUNTRIES[0];
     setMarkets(ms=>[...ms,{country:next.code,currency:next.currency,shippingFeeMinor:0,
       freeShippingOverMinor:null,codEnabled:false,deliveryEstimate:'7-14 business days',
-      paymentMethods:['bank_transfer'],isDefault:false,exchangeRate:1,taxPercent:null,active:true}]);
+      paymentMethods:['bank_transfer'],isDefault:false,exchangeRate:1,taxPercent:null,taxInclusive:null,active:true}]);
   }
   async function save(){
     if(busy)return;setBusy(true);setMsg('');setErr('');
@@ -86,6 +86,14 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
           <input className="input" type="number" min={0} max={100} placeholder="Store tax"
             value={m.taxPercent==null?'':m.taxPercent}
             onChange={e=>patch(i,{taxPercent:e.target.value.trim()===''?null:Math.min(100,Math.max(0,Number(e.target.value)||0))})}/></div>
+        <div><label>Prices include tax?</label>
+          <CustomSelect className="input" aria-label="Tax included in prices"
+            value={m.taxInclusive==null?'store':m.taxInclusive?'included':'added'}
+            onChange={(e:any)=>patch(i,{taxInclusive:e.target.value==='store'?null:e.target.value==='included'})}>
+            <option value="store">Store tax setting</option>
+            <option value="included">Included in price</option>
+            <option value="added">Added at checkout</option>
+          </CustomSelect></div>
         <div><label>Delivery estimate</label>
           <input className="input" maxLength={80} value={m.deliveryEstimate}
             onChange={e=>patch(i,{deliveryEstimate:e.target.value})}/></div>
@@ -116,7 +124,7 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
               {PROVIDER_META[p].label}{disabled?' — unavailable':''}</button>;
           })}
         </div>
-        <p className="muted" style={{marginBottom:0}}>Eligible in {countryName(biz)}: {eligible.map(p=>PROVIDER_META[p].label).join(', ')}.</p>
+        <p className="muted" style={{marginBottom:0}}>Eligible in {countryName(biz)}: {eligible.map(p=>PROVIDER_META[p].label).join(', ')}. PayFast: PKR markets only. Safepay: PKR/USD only.</p>
       </div>
     </section>)}
     <div className="row" style={{marginTop:20,gap:12}}>
@@ -135,14 +143,14 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
   const router=useRouter();
   const [providers,setProviders]=useState(initial);
   const [open,setOpen]=useState<string|null>(null);
-  const [creds,setCreds]=useState<Record<string,string>>({});
+  const [creds,setCreds]=useState<Record<string,string>>({});const [mode,setMode]=useState<'test'|'live'>('live');
   const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState('');
   async function act(provider:ProviderId,action:'save'|'disconnect'){
     if(busy)return;setBusy(provider);setMsg('');setErr('');
     try{
       const r=await fetch(`/api/dashboard/${slug}/payments`,{method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({provider,action,credentials:creds})});
+        body:JSON.stringify({provider,action,credentials:creds,mode})});
       const d=await r.json().catch(()=>({}));
       if(r.ok){
         setProviders(ps=>ps.map(p=>p.provider===provider
@@ -155,8 +163,8 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
     setBusy('');
   }
   const statusLabel=(p:ProviderRow)=>p.unavailableReason?'Unavailable'
-    :p.status==='connected'?'Connected'
-    :p.status==='keys_saved'?(p.liveCheckout?'Ready — live at checkout':'Keys saved — live checkout coming soon')
+    :p.status==='connected'?'Connected — verified by webhook'
+    :p.status==='keys_saved'?(p.liveCheckout?'Keys saved — live at checkout':'Keys saved — direct checkout not live; wallets via Safepay/PayFast')
     :'Ready to connect';
   return <div>
     {msg&&<div className="success" style={{maxWidth:860}}>{msg}</div>}
@@ -182,7 +190,14 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
                 <input className="input" type={f.secret?'password':'text'} autoComplete="off"
                   value={creds[f.key]||''} onChange={e=>setCreds(c=>({...c,[f.key]:e.target.value}))}/>
               </div>)}
-              <p className="muted">Keys are encrypted on the server and never shown again.</p>
+              <div style={{marginTop:10}}><label>Mode</label>
+                <CustomSelect className="input" value={mode} aria-label="Provider mode"
+                  onChange={(e:any)=>setMode(e.target.value)}>
+                  <option value="live">Live</option><option value="test">Test / sandbox</option>
+                </CustomSelect></div>
+              <p className="muted">Keys are encrypted on the server and never shown again.
+                {p.liveCheckout&&<> Webhook URL for {p.label}: <span style={{wordBreak:'break-all'}}>
+                {typeof window!=='undefined'?window.location.origin:''}/api/webhooks/payments/{p.provider}</span></>}</p>
               <div className="row" style={{gap:10}}>
                 <button type="button" className="btn" disabled={busy===p.provider}
                   onClick={()=>act(p.provider,'save')}>{busy===p.provider?'Saving…':'Save keys'}</button>

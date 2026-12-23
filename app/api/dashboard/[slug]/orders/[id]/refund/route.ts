@@ -1,73 +1,53 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { requireStore, logActivity } from '@/lib/auth';
-import { isOwnerAdmin } from '@/lib/tenant';
-import { validateRefund, refundNoteLine } from '@/lib/refunds';
-
+import { sellerCtx, returnErrorResponse, caseDto } from '@/lib/returns-http';
+import { createReturnCase, receiveCase, settleCase, loadOrder, orderReturnables, createRefundLedger } from '@/lib/returns-server';
+import { toMinor } from '@/lib/returns';
 export const dynamic = 'force-dynamic';
-
 const Body = z.object({
   kind: z.enum(['refund', 'return']),
   amount: z.coerce.number(),
   reason: z.string().min(1).max(300),
   restock: z.boolean().optional().default(false),
+  idempotencyKey: z.string().max(120).optional(),
 });
-
-// POST /api/dashboard/:slug/orders/:id/refund — owner/admin only.
-// Records a refund/return: status + note + audit, optional restock.
-// COD/bank money moves outside Storvia; no gateway is charged back here.
+// Legacy whole-order endpoint, now a thin wrapper over the refund ledger:
+// partial amounts stay partial (partially_refunded), cumulative cap applies,
+// COD becomes a pending payout, provider orders refund via the provider.
 export async function POST(req: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
-  const ctx = await requireStore(slug);
-  if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
-  if (!isOwnerAdmin(ctx.role))
-    return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
+  const { ctx, error } = await sellerCtx(slug, true);
+  if (error) return error;
   const p = Body.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: 'Choose refund/return, an amount and a reason.' }, { status: 400 });
-
-  const order = await prisma.order.findFirst({
-    where: { id, storeId: ctx.store.id }, include: { items: true },
-  });
-  if (!order) return NextResponse.json({ error: 'Order not found.' }, { status: 404 });
-  const v = validateRefund({
-    kind: p.data.kind, amount: p.data.amount, reason: p.data.reason,
-    orderStatus: order.status, orderTotal: order.total,
-  });
-  if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
-
-  const restock = p.data.restock || v.kind === 'return';
-  const note = [order.note, refundNoteLine(v.kind, v.amount, v.reason, ctx.user.email, restock)]
-    .filter(Boolean).join(' ');
-  // Conditional status flip: a concurrent refund/return cannot double-restock.
-  const updated = await prisma.$transaction(async tx => {
-    const r = await tx.order.updateMany({
-      where: { id: order.id, storeId: ctx.store.id, status: order.status },
-      data: { status: v.nextStatus, note },
-    });
-    if (r.count === 0) return null;
-    if (restock) {
-      for (const item of order.items) {
-        if (!item.productId) continue;
-        const prod = await tx.product.findFirst({
-          where: { id: item.productId, storeId: ctx.store.id }, include: { variants: true },
-        });
-        if (!prod) continue;
-        const variant = prod.variants.find(x => x.title === item.variant) || (prod.variants.length === 1 ? prod.variants[0] : null);
-        if (variant) {
-          await tx.variant.update({ where: { id: variant.id }, data: { stock: { increment: item.quantity } } });
-          const vars = await tx.variant.findMany({ where: { productId: prod.id }, select: { stock: true } });
-          await tx.product.update({ where: { id: prod.id }, data: { stock: vars.reduce((s, v) => s + Math.max(0, v.stock), 0) } });
-        } else {
-          await tx.product.update({ where: { id: prod.id }, data: { stock: { increment: item.quantity } } });
-        }
-      }
+  try {
+    const order = await loadOrder(ctx!.store.id, id);
+    if (['cancelled', 'refunded', 'returned'].includes(order.status))
+      return NextResponse.json({ error: `This order is already ${order.status}.` }, { status: 400 });
+    const amountMinor = toMinor(p.data.amount, order.currency || 'PKR');
+    if (amountMinor <= 0) return NextResponse.json({ error: 'Enter a refund amount greater than 0.' }, { status: 400 });
+    const lines = orderReturnables(order)
+      .filter((r: any) => r.refundableQty > 0)
+      .map((r: any) => ({ orderItemId: r.item.id, qty: r.refundableQty }));
+    if (!lines.length) {
+      const refunds = await createRefundLedger({ store: ctx!.store, order, actor: ctx!.user.email,
+        amountMinor, reason: p.data.reason, idempotencyKey: p.data.idempotencyKey });
+      const updated = await (prisma as any).order.findUnique({ where: { id } });
+      return NextResponse.json({ ok: true, order: updated, refunds });
     }
-    return tx.order.findUnique({ where: { id: order.id } });
-  });
-  if (!updated)
-    return NextResponse.json({ error: 'Order status changed just now. Refresh and try again.' }, { status: 409 });
-  await logActivity(ctx.user.email, `order.${v.kind}`,
-    `${slug} ${order.number} amount=${v.amount} restock=${restock} reason=${v.reason}`);
-  return NextResponse.json({ ok: true, order: updated });
+    const created = await createReturnCase({ store: ctx!.store, orderId: id, createdBy: 'seller',
+      kind: p.data.kind === 'return' ? 'return' : 'refund_only', outcome: 'refund',
+      reasonCode: 'other', reasonNote: p.data.reason, lines });
+    if (p.data.kind === 'return' || p.data.restock) {
+      await receiveCase({ store: ctx!.store, caseId: created.id, actor: ctx!.user.email,
+        lines: created.lines.map((l: any) => ({ lineId: l.id, qtyReceived: l.qtyRequested,
+          qtyRestock: l.qtyRequested, qtyDamaged: 0 })) });
+    }
+    const settled = await settleCase({ store: ctx!.store, caseId: created.id, actor: ctx!.user.email,
+      amountOverrideMinor: amountMinor, restockingFeePercent: 0, returnShippingFeeMinor: 0,
+      idempotencyKey: p.data.idempotencyKey });
+    const updated = await (prisma as any).order.findUnique({ where: { id } });
+    return NextResponse.json({ ok: true, order: updated, case: caseDto(settled.case), refunds: settled.refunds });
+  } catch (e) { return returnErrorResponse(e); }
 }

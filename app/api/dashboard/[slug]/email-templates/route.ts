@@ -23,7 +23,7 @@ const Template = z.object({
   enabled: z.boolean(), ctaLabel: z.string().max(60), ctaUrl: z.string().max(500),
 });
 const Put = z.object({
-  accent: z.string().regex(/^#[0-9a-f]{6}$/i).default('#6d28d9'),
+  accent: z.string().regex(/^#[0-9a-f]{6}$/i).default('#4d7c0f'),
   fromName: z.string().max(80).default(''),
   templates: z.record(z.string(), Template),
 });
@@ -76,7 +76,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   const rendered = renderTemplate({ ...t, enabled: true }, sampleVars(ctx.store),
     { accent: p.data.accent || cfg.accent, fromName: p.data.fromName ?? cfg.fromName, storeName: ctx.store.name });
   const { sendMail } = await import('@/lib/mailer');
-  const r: any = await sendMail(to, `[Test] ${rendered.subject}`, rendered.html, rendered.text);
-  await logActivity(ctx.user.email, 'email_templates.test', `${slug} ${p.data.key} -> ${to}`);
-  return NextResponse.json({ ok: true, to, dev: !!r?.dev, smtpConfigured: smtpConfigured() });
+  const { logEmail } = await import('@/lib/store-mail');
+  try {
+    const r: any = await sendMail(to, `[Test] ${rendered.subject}`, rendered.html, rendered.text, { storeId: ctx.store.id });
+    await logEmail(ctx.store.id, `test:${p.data.key}`, to, `[Test] ${rendered.subject}`, r?.dev ? 'dev' : 'sent');
+    await logActivity(ctx.user.email, 'email_templates.test', `${slug} ${p.data.key} -> ${to}`);
+    return NextResponse.json({ ok: true, to, dev: !!r?.dev, via: r?.via || 'platform', smtpConfigured: smtpConfigured() });
+  } catch (e: any) {
+    await logEmail(ctx.store.id, `test:${p.data.key}`, to, `[Test] ${rendered.subject}`, 'failed', e?.message || '');
+    return NextResponse.json({ error: 'Test email could not be sent. Connect your store mail above, or check the server SMTP settings.' }, { status: 502 });
+  }
 }

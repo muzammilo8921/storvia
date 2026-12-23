@@ -1,13 +1,26 @@
 import {NextResponse} from 'next/server';
-import {slugForHost} from '@/lib/store-domains';
+import {slugForHost,liveDomainForSlug} from '@/lib/store-domains';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
-// Middleware-only host -> store resolution. Returns a slug ONLY for a
-// DNS-verified custom domain or <slug>.<platform domain>; the mapping is
-// public by nature (the domain itself points here), no store data leaks.
+// Middleware-only resolution. ?host= -> slug ONLY for a DNS-verified custom
+// domain (or twin) / <slug>.<platform domain>. ?slug= -> live custom domain
+// for the canonical /s/<slug> 301. Mappings are public by nature (the
+// domain itself points here); no store data leaks. A lookup FAILURE is 503,
+// distinct from unknown host (slug:null) so middleware can 404 unknown
+// hosts without taking verified domains down on a DB hiccup.
 export async function GET(req:Request){
- const host=(new URL(req.url).searchParams.get('host')||'').slice(0,253);
- if(!host||!/^[a-z0-9.-]+$/i.test(host))return NextResponse.json({slug:null});
- const slug=await slugForHost(host).catch(()=>null);
- return NextResponse.json({slug},{headers:{'Cache-Control':'public, max-age=60, stale-while-revalidate=300'}});
+ const q=new URL(req.url).searchParams;
+ const headers={'Cache-Control':'public, max-age=60, stale-while-revalidate=300'};
+ try{
+  if(q.get('slug')!==null){
+   const slug=(q.get('slug')||'').slice(0,40);
+   if(!/^[a-z0-9-]+$/.test(slug))return NextResponse.json({domain:null},{headers});
+   return NextResponse.json({domain:await liveDomainForSlug(slug)},{headers});
+  }
+  const host=(q.get('host')||'').slice(0,253);
+  if(!host||!/^[a-z0-9.-]+$/i.test(host))return NextResponse.json({slug:null},{headers});
+  return NextResponse.json({slug:await slugForHost(host)},{headers});
+ }catch{
+  return NextResponse.json({error:'Domain lookup unavailable.'},{status:503});
+ }
 }

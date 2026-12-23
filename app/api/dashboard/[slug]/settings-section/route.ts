@@ -6,6 +6,7 @@ import {requireStore,logActivity} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';
 import {normalizeTaxSettings,validateTaxSettings} from '@/lib/tax-settings';
 import {notificationsFromSettings} from '@/lib/notifications-settings';
+import {storeLanguageSettings} from '@/lib/i18n';
 
 async function ctx(slug:string){
   const c=await requireStore(slug);
@@ -18,7 +19,8 @@ export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>})
   const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;
   const settings=parseJSON<any>(c!.store.settings,{});
   return NextResponse.json({ok:true,taxes:normalizeTaxSettings(settings),
-    notifications:notificationsFromSettings(settings)});
+    notifications:notificationsFromSettings(settings),
+    ...storeLanguageSettings(settings)});
 }
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
   const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;
@@ -39,9 +41,17 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
       return NextResponse.json({error:'Add the email for new-order alerts.'},{status:400});
     settings.notifications={orderConfirmation:n.orderConfirmation!==false,
       newOrderSeller:n.newOrderSeller===true,sellerEmail};
+  }else if(body?.section==='languages'){
+    // Allowlisted: only en/ur, at least one, default must be published.
+    const langs=storeLanguageSettings({languages:body.languages,defaultLanguage:body.defaultLanguage});
+    if(!Array.isArray(body.languages)||!body.languages.length)
+      return NextResponse.json({error:'Keep at least one language on.'},{status:400});
+    settings.languages=langs.languages;
+    settings.defaultLanguage=langs.defaultLanguage;
   }else return NextResponse.json({error:'Unknown section.'},{status:400});
   await prisma.store.update({where:{id:c!.store.id},data:{settings:JSON.stringify(settings)}});
   await logActivity(c!.user.email,'store.settings-section',`${slug} ${body.section}`);
   return NextResponse.json({ok:true,taxes:normalizeTaxSettings(settings),
-    notifications:notificationsFromSettings(settings)});
+    notifications:notificationsFromSettings(settings),
+    ...storeLanguageSettings(settings)});
 }

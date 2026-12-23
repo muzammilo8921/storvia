@@ -1,0 +1,141 @@
+import {prisma} from './prisma';
+import {liveWhere} from './content';
+/** URL redirects (FEATURE-PARITY §12): exact store-relative paths only
+ * (no regex/wildcards in v1), 301/302, loop + chain-collapse + reserved /
+ * live-route guards. fromPath/toPath are store-relative ("/pages/about"),
+ * toPath may also be an absolute https URL (migration / external). */
+
+export const REDIRECT_CODES=[301,302] as const;
+const RESERVED_PREFIXES=['/api','/dashboard','/owner','/login','/signup','/owner-login','/onboarding','/cart','/checkout','/account','/sitemap.xml','/robots.txt'];
+export const RESERVED_SLUGS_CONTENT=new Set(['shop','blog','pages','policies','cart','checkout','account','track','search','product','api','wishlist','recover','confirmation','unsubscribe','sitemap.xml','robots.txt']);
+
+/** Normalise a store-relative path: leading /, no trailing slash (except
+ * root), no query/hash, decoded, lowercased, collapsed slashes.
+ * Accepts full /s/<slug>/... or absolute same-store URLs by stripping. */
+export function normalizePath(raw:unknown,storeSlug?:string):string{
+  let v=String(raw||'').trim();
+  if(!v)return '';
+  try{if(/^https?:\/\//i.test(v))v=new URL(v).pathname}catch{return ''}
+  v=v.split('#')[0].split('?')[0];
+  try{v=decodeURIComponent(v)}catch{/* keep raw */}
+  if(!v.startsWith('/'))v='/'+v;
+  v=v.replace(/\/{2,}/g,'/').toLowerCase();
+  if(storeSlug&&v.startsWith(`/s/${storeSlug.toLowerCase()}/`))v=v.slice(storeSlug.length+3)||'/';
+  else if(storeSlug&&v===`/s/${storeSlug.toLowerCase()}`)v='/';
+  if(v.length>1)v=v.replace(/\/+$/,'');
+  return v.slice(0,500);
+}
+export function normalizeToPath(raw:unknown,storeSlug?:string):string{
+  const v=String(raw||'').trim();
+  if(/^https:\/\//i.test(v)){
+    try{const u=new URL(v);return u.toString().slice(0,500)}catch{return ''}
+  }
+  return normalizePath(v,storeSlug);
+}
+export const isExternalTo=(to:string)=>/^https:\/\//i.test(to);
+
+/** Pure validation (no DB): shape, reserved, self-loop. Loop-across-rows and
+ * live-route checks need the store's rows — see validateRedirectForStore. */
+export function validateRedirectShape(fromRaw:unknown,toRaw:unknown,statusCode:unknown,storeSlug?:string):
+  {ok:true;fromPath:string;toPath:string;statusCode:number}|{ok:false;error:string}{
+  const fromPath=normalizePath(fromRaw,storeSlug);
+  const toPath=normalizeToPath(toRaw,storeSlug);
+  const code=Number(statusCode)||301;
+  if(!fromPath||fromPath==='/')return{ok:false,error:'Old address is required (e.g. /old-page).'};
+  if(!toPath)return{ok:false,error:'New address is required (e.g. /shop or https://…).'};
+  if(!REDIRECT_CODES.includes(code as any))return{ok:false,error:'Status must be 301 (permanent) or 302 (temporary).'};
+  if(RESERVED_PREFIXES.some(p=>fromPath===p||fromPath.startsWith(p+'/')))
+    return{ok:false,error:`"${fromPath}" is a reserved address and cannot redirect.`};
+  if(fromPath===toPath)return{ok:false,error:'Old and new addresses are the same.'};
+  if(/[<>"'\s]/.test(fromPath)||(!isExternalTo(toPath)&&/[<>"'\s]/.test(toPath)))
+    return{ok:false,error:'Addresses cannot contain spaces or quotes.'};
+  return{ok:true,fromPath,toPath,statusCode:code};
+}
+
+/** Would adding from->to create a loop in the existing map? Walks ≤10 hops. */
+export function createsLoop(rows:{fromPath:string;toPath:string}[],fromPath:string,toPath:string,exceptId?:string,ids?:string[]):boolean{
+  if(isExternalTo(toPath))return false;
+  const map=new Map<string,string>();
+  rows.forEach((r,i)=>{if(!exceptId||ids?.[i]!==exceptId)map.set(r.fromPath,r.toPath)});
+  map.set(fromPath,toPath);
+  let cur=fromPath;
+  for(let hop=0;hop<10;hop++){
+    const next=map.get(cur);
+    if(!next||isExternalTo(next))return false;
+    if(next===fromPath)return true;
+    cur=next;
+  }
+  return true; // chain too long counts as a loop for safety
+}
+
+/** Fixed storefront routes a redirect may not shadow. */
+const FIXED_LIVE=new Set(['/','/shop','/blog','/policies','/search','/track','/cart','/checkout','/account','/wishlist','/recover','/unsubscribe','/confirmation']);
+/** Is this path a live storefront URL right now? (published+due content,
+ * active product by id/slug, collection shop URL, fixed routes, policies) */
+export async function isLivePath(storeId:string,path:string):Promise<boolean>{
+  if(FIXED_LIVE.has(path))return true;
+  const seg=path.split('/').filter(Boolean);
+  try{
+    if(seg[0]==='pages'&&seg[1])return !!(await prisma.page.findFirst({where:{storeId,slug:seg[1],...liveWhere()},select:{id:true}}));
+    if(seg[0]==='blog'&&seg[1]&&seg[1]!=='rss.xml')return !!(await prisma.blogPost.findFirst({where:{storeId,slug:seg[1],...liveWhere()},select:{id:true}}));
+    if(seg[0]==='product'&&seg[1])return !!(await prisma.product.findFirst({where:{storeId,status:'active',OR:[{id:seg[1]},{slug:seg[1]}]},select:{id:true}}));
+    if(seg[0]==='policies'&&seg[1])return true; // policy routes always resolve (defaults)
+  }catch{/* DB hiccup: don't block the save on the guard */}
+  return false;
+}
+
+export async function validateRedirectForStore(storeId:string,fromRaw:unknown,toRaw:unknown,statusCode:unknown,storeSlug?:string,exceptId?:string){
+  const shape=validateRedirectShape(fromRaw,toRaw,statusCode,storeSlug);
+  if(!shape.ok)return shape;
+  const rows=await prisma.urlRedirect.findMany({where:{storeId},select:{id:true,fromPath:true,toPath:true}});
+  if(createsLoop(rows,shape.fromPath,shape.toPath,exceptId,rows.map(r=>r.id)))
+    return{ok:false as const,error:'That redirect would loop back on itself.'};
+  if(await isLivePath(storeId,shape.fromPath))
+    return{ok:false as const,error:`"${shape.fromPath}" is a live page in your store — unpublish or rename it first.`};
+  return shape;
+}
+
+/** Auto-redirect on slug change + chain collapse, inside the caller's tx.
+ * Any redirect that pointed at the old path now points at the new one, and
+ * a stale redirect FROM the new path is removed (it is live again). */
+export async function autoRedirect(tx:any,storeId:string,fromPath:string,toPath:string){
+  if(!fromPath||!toPath||fromPath===toPath)return;
+  await tx.urlRedirect.updateMany({where:{storeId,toPath:fromPath},data:{toPath}});
+  await tx.urlRedirect.deleteMany({where:{storeId,fromPath:toPath}});
+  await tx.urlRedirect.upsert({
+    where:{storeId_fromPath:{storeId,fromPath}},
+    update:{toPath,statusCode:301},
+    create:{storeId,fromPath,toPath,statusCode:301},
+  });
+}
+export const contentPath=(resource:string,slug:string)=>
+  resource==='pages'?`/pages/${slug}`:resource==='posts'?`/blog/${slug}`:
+  resource==='collections'?`/collections/${slug}`:`/${slug}`;
+
+// ---- CSV (Shopify-compatible columns; 2-column files accepted) ----
+const csvCell=(v:string)=>/[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v;
+export function redirectsToCsv(rows:{fromPath:string;toPath:string;statusCode:number}[]):string{
+  return ['Redirect from,Redirect to,Status',
+    ...rows.map(r=>[r.fromPath,r.toPath,String(r.statusCode)].map(csvCell).join(','))].join('\n')+'\n';
+}
+export function parseRedirectCsv(text:string):{rows:{from:string;to:string;statusCode:number}[];errors:string[]}{
+  const rows:{from:string;to:string;statusCode:number}[]=[];const errors:string[]=[];
+  const lines=String(text||'').replace(/^\uFEFF/,'').split(/\r?\n/).filter(l=>l.trim());
+  lines.forEach((line,i)=>{
+    const cells:string[]=[];let cur='';let quoted=false;
+    for(let j=0;j<line.length;j++){
+      const ch=line[j];
+      if(quoted){if(ch==='"'&&line[j+1]==='"'){cur+='"';j++}else if(ch==='"')quoted=false;else cur+=ch}
+      else if(ch==='"')quoted=true;
+      else if(ch===','){cells.push(cur.trim());cur=''}
+      else cur+=ch;
+    }
+    cells.push(cur.trim());
+    if(i===0&&/redirect from|^from$/i.test(cells[0]||''))return; // header
+    if(cells.length<2||!cells[0]||!cells[1]){errors.push(`Row ${i+1}: needs old and new address.`);return}
+    const code=cells[2]?Number(cells[2]):301;
+    if(!REDIRECT_CODES.includes(code as any)){errors.push(`Row ${i+1}: status must be 301 or 302.`);return}
+    rows.push({from:cells[0],to:cells[1],statusCode:code});
+  });
+  return{rows:rows.slice(0,5000),errors};
+}

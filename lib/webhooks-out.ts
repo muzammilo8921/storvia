@@ -1,0 +1,101 @@
+// Outbound webhooks: signed POSTs with a delivery log + exponential retry.
+// Signature header: X-Storvia-Signature: t=<unix>,v1=<hmac_sha256(secret, "t.body")>
+// Verify: recompute with your secret, compare in constant time, reject t older than 5 min.
+import {createHmac,randomBytes} from 'node:crypto';
+import {prisma} from './prisma';
+import {lookup} from 'node:dns/promises';
+
+export const WEBHOOK_EVENTS=['order.created','order.updated','order.refunded','return.requested','return.updated','refund.created','refund.paid','product.created','product.updated','product.deleted','customer.created','webhook.test'] as const;
+export const generateWebhookSecret=()=>'whsec_'+randomBytes(24).toString('base64url');
+export function signWebhook(secret:string,body:string,ts=Math.floor(Date.now()/1000)){
+ return{t:ts,header:`t=${ts},v1=${createHmac('sha256',secret).update(`${ts}.${body}`).digest('hex')}`};
+}
+export function parseEvents(v:unknown):string[]{
+ let a:any=v; if(typeof v==='string'){try{a=JSON.parse(v)}catch{a=[]}}
+ return Array.isArray(a)?a.filter((e:any)=>e==='*'||WEBHOOK_EVENTS.includes(e)):[];
+}
+/** SSRF guard: public https only (http allowed for localhost in development). */
+export function webhookUrlError(raw:unknown):string{
+ let u:URL; try{u=new URL(String(raw||'').trim())}catch{return 'Enter a valid webhook URL.'}
+ const host=u.hostname.toLowerCase().replace(/^\[|\]$/g,'');
+ const local=host==='localhost'||host==='127.0.0.1'||host==='::1';
+ if(local&&process.env.NODE_ENV==='production')return 'Webhook URL must be a public address.';
+ if(u.protocol==='http:'&&!(local&&process.env.NODE_ENV!=='production'))return 'Webhook URL must use https://.';
+ if(u.protocol!=='https:'&&u.protocol!=='http:')return 'Webhook URL must use https://.';
+ if(u.username||u.password)return 'Webhook URL must not contain a username/password.';
+ if(!local&&(!host.includes('.')||host.endsWith('.local')||host.endsWith('.internal')))return 'Webhook URL must be a public host.';
+ const m=host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+ if(m){const[a,b]=[+m[1],+m[2]];
+  if(a===10||a===127||a===0||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===169&&b===254))
+   return 'Webhook URL must be a public address (private IPs are blocked).';}
+ if(host.includes(':')&&!local)return 'Webhook URL must be a public address.';
+ return '';
+}
+const MAX_ATTEMPTS=6;
+const backoffMs=(attempt:number)=>Math.min(6*3600_000,60_000*2**Math.max(0,attempt-1)); // 1m,2m,4m…6h
+
+const isPrivateIp=(ip:string)=>{const m=ip.match(/^(\d+)\.(\d+)\./);
+ if(m){const[a,b]=[+m[1],+m[2]];return a===10||a===127||a===0||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===169&&b===254)}
+ return ip==='::1'||/^f[cd]/i.test(ip)||/^fe[89ab]/i.test(ip)};
+async function attempt(delivery:any,sub:any):Promise<boolean>{
+ const body=delivery.payload; const sig=signWebhook(sub.secret,body);
+ let code:number|null=null,error='';
+ try{
+  // DNS-rebinding guard: hostname must not resolve to a private address
+  // (re-checked at delivery time, not only when the seller saved the URL).
+  if(process.env.NODE_ENV==='production'){
+   const host=new URL(sub.url).hostname;
+   const addrs=await lookup(host,{all:true}).catch(()=>[] as any[]);
+   if(!addrs.length||addrs.some((a:any)=>isPrivateIp(a.address)))throw new Error('PRIVATE_HOST');
+  }
+  const ctrl=new AbortController();const t=setTimeout(()=>ctrl.abort(),6000);
+  const r=await fetch(sub.url,{method:'POST',redirect:'manual',signal:ctrl.signal,
+   headers:{'Content-Type':'application/json','X-Storvia-Event':delivery.event,
+    'X-Storvia-Delivery':delivery.id,'X-Storvia-Signature':sig.header},body})
+   .finally(()=>clearTimeout(t));
+  code=r.status; if(r.status<200||r.status>=300)error=`HTTP ${r.status}`;
+ }catch(e:any){error=e?.message==='PRIVATE_HOST'?'Webhook host resolves to a private address (blocked)':e?.name==='AbortError'?'Timed out after 6s':'Could not reach webhook URL'}
+ const attempts=delivery.attempts+1, ok=!error;
+ await (prisma as any).webhookDelivery.update({where:{id:delivery.id},data:{
+  attempts,lastStatusCode:code,lastError:error.slice(0,300),
+  status:ok?'delivered':attempts>=MAX_ATTEMPTS?'dead':'failed',
+  deliveredAt:ok?new Date():null,nextAttemptAt:ok||attempts>=MAX_ATTEMPTS?null:new Date(Date.now()+backoffMs(attempts))}}).catch(()=>{});
+ await (prisma as any).webhookSubscription.update({where:{id:sub.id},data:ok
+  ?{failureCount:0,lastDeliveredAt:new Date()}
+  :{failureCount:{increment:1},lastFailedAt:new Date(),
+    // Stop hammering a dead endpoint; seller re-enables in Settings → Developer.
+    ...(sub.failureCount+1>=25?{active:false}:{})}}).catch(()=>{});
+ return ok;
+}
+/** Queue + immediately try delivery to every active matching subscription.
+ *  Never throws into checkout/dashboard paths. Payload must not carry secrets. */
+export async function emitWebhook(storeId:string,event:string,data:any){
+ try{
+  const subs=await (prisma as any).webhookSubscription.findMany({where:{storeId,active:true}});
+  const matching=subs.filter((s:any)=>{const e=parseEvents(s.events);return e.includes('*')||e.includes(event)});
+  let sent=0;
+  for(const sub of matching){
+   const payload=JSON.stringify({id:'evt_'+randomBytes(12).toString('base64url'),type:event,
+    createdAt:new Date().toISOString(),storeId,data});
+   const d=await (prisma as any).webhookDelivery.create({data:{storeId,subscriptionId:sub.id,event,payload}});
+   if(await attempt(d,sub))sent++;
+  }
+  return{queued:matching.length,sent};
+ }catch{return{queued:0,sent:0}}
+}
+/** Retry due deliveries (cron). Bounded batch. */
+export async function retryDueWebhooks(limit=50){
+ const due=await (prisma as any).webhookDelivery.findMany({
+  where:{status:'failed',nextAttemptAt:{lte:new Date()}},include:{subscription:true},
+  orderBy:{nextAttemptAt:'asc'},take:limit}).catch(()=>[]);
+ let delivered=0;
+ for(const d of due){if(!d.subscription.active)continue;if(await attempt(d,d.subscription))delivered++}
+ return{retried:due.length,delivered};
+}
+export const orderWebhookData=(o:any)=>({id:o.id,number:o.number,status:o.status,paymentStatus:o.paymentStatus,
+ paymentMethod:o.paymentMethod,currency:o.currency,subtotal:o.subtotal,discount:o.discount,shipping:o.shipping,
+ tax:o.tax,total:o.total,refundedMinor:o.refundedMinor||0,email:o.email,name:o.name,city:o.city,
+ items:(o.items||[]).map((i:any)=>({productId:i.productId,title:i.title,variant:i.variant,price:i.price,quantity:i.quantity})),
+ createdAt:o.createdAt,updatedAt:o.updatedAt});
+export const productWebhookData=(p:any)=>({id:p.id,title:p.title,slug:p.slug,price:p.price,compareAt:p.compareAt,
+ stock:p.stock,sku:p.sku,status:p.status,featured:p.featured,createdAt:p.createdAt,updatedAt:p.updatedAt});

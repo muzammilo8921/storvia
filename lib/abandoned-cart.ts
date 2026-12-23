@@ -3,6 +3,8 @@ import { prisma } from './prisma';
 import { hasApp } from './apps';
 import { sendMail, smtpConfigured } from './mailer';
 import { escapeHtml, parseJSON, defaultSettings } from './utils';
+import { makeConsentToken } from './marketing-core';
+import { siteUrl } from './site-url';
 
 /**
  * Abandoned Cart Email app (key: 'abandoned').
@@ -81,16 +83,19 @@ export function abandonedStats(carts: { total: number; recovered: boolean; email
 
 export function buildRecoveryEmail(opts: {
   storeName: string; slug: string; currency: string; items: CartItem[]; total: number;
-  cartId?: string; storeId?: string;
+  cartId?: string; storeId?: string; email?: string; step?: number;
 }) {
-  const base = (process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || '').replace(/\/$/, '');
+  const base = siteUrl();
+  const unsub = opts.email && opts.storeId
+    ? `${base}/s/${opts.slug}/unsubscribe?t=${makeConsentToken('unsubscribe', opts.storeId, opts.email)}` : '';
   const url = opts.cartId && opts.storeId
     ? `${base}/s/${opts.slug}/recover?t=${makeRecoveryToken(opts.cartId, opts.storeId)}`
     : `${base}/s/${opts.slug}/cart`;
   const rows = opts.items.map((i) =>
     `<tr><td style="padding:6px 0">${escapeHtml(i.title)} × ${i.quantity}</td>` +
     `<td style="padding:6px 0;text-align:right">${escapeHtml(opts.currency)} ${(i.price * i.quantity).toLocaleString()}</td></tr>`).join('');
-  const subject = `You left something at ${opts.storeName}`;
+  const subject = opts.step && opts.step > 1
+    ? `Still waiting for you at ${opts.storeName}` : `You left something at ${opts.storeName}`;
   const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto">
     <h2>Still thinking it over?</h2>
     <p>Hi! Your cart at <b>${escapeHtml(opts.storeName)}</b> is waiting for you:</p>
@@ -98,11 +103,12 @@ export function buildRecoveryEmail(opts: {
     <tr><td style="padding:8px 0;border-top:1px solid #ddd"><b>Total</b></td>
     <td style="padding:8px 0;border-top:1px solid #ddd;text-align:right"><b>${escapeHtml(opts.currency)} ${Number(opts.total).toLocaleString()}</b></td></tr></table>
     <p style="margin:22px 0"><a href="${url}" style="background:#111;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none">Return to your cart</a></p>
-    <p style="color:#666;font-size:13px">If you already placed your order, please ignore this email.</p></div>`;
+    <p style="color:#666;font-size:13px">If you already placed your order, please ignore this email.${unsub ? ` <a href="${unsub}" style="color:#666">Unsubscribe</a>` : ''}</p></div>`;
   const text = `Your cart at ${opts.storeName} is waiting: ` +
     opts.items.map((i) => `${i.title} x${i.quantity}`).join(', ') +
-    `. Total ${opts.currency} ${Number(opts.total).toLocaleString()}. Complete your order: ${url}`;
-  return { subject, html, text, url };
+    `. Total ${opts.currency} ${Number(opts.total).toLocaleString()}. Complete your order: ${url}` +
+    (unsub ? `\nUnsubscribe: ${unsub}` : '');
+  return { subject, html, text, url, unsub };
 }
 
 export type SendResult =
@@ -113,11 +119,18 @@ export type SendResult =
  *  (SMTP configured); in dev/no-SMTP it reports dev:true honestly instead of
  *  claiming delivery. Resends are cooled down for 1h unless force. */
 export async function sendRecoveryEmail(
-  cartId: string, storeId: string, opts: { force?: boolean } = {},
+  cartId: string, storeId: string, opts: { force?: boolean; step?: number } = {},
 ): Promise<SendResult> {
   const cart = await prisma.abandonedCart.findFirst({ where: { id: cartId, storeId } });
   if (!cart) return { ok: false, error: 'Not found.', status: 404 };
   if (cart.recovered) return { ok: false, error: 'This cart already recovered (order placed).', status: 409 };
+  // Suppression honoured in automations too: unsubscribed = never emailed.
+  const suppressed = await prisma.subscriber.findFirst({
+    where: { storeId, email: cart.email.toLowerCase(), status: 'unsubscribed' }, select: { id: true } }).catch(() => null);
+  if (suppressed) return { ok: false, error: 'This address unsubscribed from marketing email.', status: 409 };
+  const { blockedBySuppression } = await import('./notifications-center');
+  if (await blockedBySuppression(storeId, cart.email, 'abandoned_cart'))
+    return { ok: false, error: 'This address is on the suppression list.', status: 409 };
   if (!opts.force && cart.emailedAt && Date.now() - new Date(cart.emailedAt).getTime() < 3600_000)
     return { ok: false, error: 'Recovery email already sent within the last hour.', status: 429 };
   const store = await prisma.store.findUnique({ where: { id: storeId } });
@@ -125,8 +138,16 @@ export async function sendRecoveryEmail(
   const mail = buildRecoveryEmail({
     storeName: store.name, slug: store.slug, currency: storeCurrency(store as any),
     items: parseCartItems(cart.cart), total: cart.total, cartId: cart.id, storeId: cart.storeId,
+    email: cart.email, step: opts.step,
   });
-  const r: any = await sendMail(cart.email, mail.subject, mail.html, mail.text,{storeId});
+  const headers = mail.unsub ? {
+    'List-Unsubscribe': `<${siteUrl()}/api/s/${store.slug}/unsubscribe?t=${makeConsentToken('unsubscribe', storeId, cart.email)}>`,
+    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+  } : undefined;
+  const r: any = await sendMail(cart.email, mail.subject, mail.html, mail.text, { storeId, headers });
+  const { logEmail } = await import('./store-mail');
+  await logEmail(storeId, `marketing_abandoned:${cart.id}:${opts.step || 1}`, cart.email.toLowerCase(),
+    mail.subject, r?.dev ? 'dev' : 'sent');
   if (!r?.dev) await prisma.abandonedCart.update({ where: { id: cart.id }, data: { emailedAt: new Date() } });
   return { ok: true, sent: true, dev: !!r?.dev };
 }

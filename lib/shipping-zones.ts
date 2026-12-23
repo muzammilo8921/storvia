@@ -1,24 +1,57 @@
-// Agent 79 — Shipping zones & rates. Stored in Store.settings JSON as
-// `shippingZones` (no schema change; normalizeStoreSettings preserves unknown
-// keys, and the zones API merges instead of replacing the settings blob).
-// A zone matches by city and/or country (case-insensitive; empty = matches
-// all, "*" = rest-of-world catch-all). Each zone has rates: flat price,
-// optional per-kg surcharge, optional free-over threshold, order-value
-// window (min/max) and delivery estimate. No matching zone/rate falls back
-// to the store's flat shippingFee + freeShippingOver, so existing stores
-// keep working unchanged until zones are configured.
+// Shipping zones, rates, pickup & local delivery (parity 10).
+// Stored in Store.settings JSON: `shippingZones`, `pickupLocations`,
+// `shippingUncovered` ('flat'|'block'), `shippingHidePaidWhenFree`.
+// No plan gating — every shipping feature is free on all plans.
+//
+// A zone matches by postal code > city > province > country > catch-all
+// ("*" country). Each zone has rates the CUSTOMER chooses between at
+// checkout (Standard vs Express): flat price + per-kg + per-item, optional
+// weight window (weight tiers = several rates with min/max kg), order-value
+// window, free-over threshold (measured on the discounted subtotal), kind
+// 'ship' | 'local' (local delivery), estimate + info text.
+// Pickup locations are store-level and offered regardless of zone.
+// No matching zone/rate falls back to the flat shippingFee + freeShippingOver
+// unless the seller set uncovered='block' ("we don't deliver there").
+// Server always re-prices the chosen option id — client fees are ignored.
+export type ShippingRateKind = 'ship' | 'local';
 export type ShippingRate = {
-  id: string; name: string; price: number; perKg: number;
+  id: string; name: string; kind: ShippingRateKind;
+  price: number; perKg: number; perItem: number;
   freeOver: number; minOrder: number; maxOrder: number; // 0 = no bound / off
-  estimate: string; active: boolean;
+  minWeightKg: number; maxWeightKg: number; // 0 = no bound (weight tiers)
+  estimate: string; info: string; active: boolean;
 };
 export type ShippingZone = {
-  id: string; name: string; cities: string[]; countries: string[];
+  id: string; name: string; cities: string[]; provinces: string[];
+  postals: string[]; countries: string[];
   rates: ShippingRate[]; active: boolean;
+};
+export type PickupLocation = {
+  id: string; name: string; address: string; instructions: string;
+  processingTime: string; fee: number; freeOver: number; active: boolean;
+};
+export type ShippingOption = {
+  /** Stable id the client sends back; server re-prices by id. */
+  id: string; kind: 'ship' | 'local' | 'pickup';
+  fee: number; free: boolean;
+  zoneName: string | null; rateName: string | null;
+  estimate: string; info: string;
+  /** Effective free-over threshold for this option (0 = none), base currency. */
+  freeOver: number;
+  source: 'zone' | 'flat' | 'pickup' | 'market' | 'none';
+  pickupLocation?: string;
 };
 export type ShippingQuote = {
   fee: number; free: boolean; zoneName: string | null; rateName: string | null;
   estimate: string; source: 'zone' | 'flat';
+};
+export type QuoteOpts = {
+  city?: string; province?: string; postalCode?: string; country?: string;
+  subtotal: number; weightKg?: number; itemCount?: number;
+  /** false = nothing in the cart needs shipping (digital-only): fee 0. */
+  requiresShipping?: boolean;
+  /** Extra free-over threshold (e.g. market free-over, base currency). */
+  freeOverOverride?: number;
 };
 const num = (v: any, max = 1_000_000) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(0, n)) : 0 };
 const str = (v: any, max: number) => typeof v === 'string' ? v.trim().slice(0, max) : '';
@@ -26,21 +59,26 @@ const list = (v: any) => Array.isArray(v)
   ? [...new Set(v.map((x: any) => str(x, 100)).filter(Boolean))].slice(0, 100)
   : typeof v === 'string' ? [...new Set(v.split(',').map(s => s.trim()).filter(Boolean))].slice(0, 100) : [];
 const uid = (v: any, fb: string) => /^[a-zA-Z0-9_-]{1,60}$/.test(String(v || '')) ? String(v) : fb;
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export function normalizeRate(raw: any, i = 0): ShippingRate {
   const o = raw && typeof raw === 'object' ? raw : {};
   return {
     id: uid(o.id, `rate-${i + 1}`), name: str(o.name, 80) || 'Standard',
-    price: num(o.price), perKg: num(o.perKg, 100_000), freeOver: num(o.freeOver, 100_000_000),
+    kind: o.kind === 'local' ? 'local' : 'ship',
+    price: num(o.price), perKg: num(o.perKg, 100_000), perItem: num(o.perItem, 100_000),
+    freeOver: num(o.freeOver, 100_000_000),
     minOrder: num(o.minOrder, 100_000_000), maxOrder: num(o.maxOrder, 100_000_000),
-    estimate: str(o.estimate, 80), active: o.active !== false,
+    minWeightKg: num(o.minWeightKg, 1000), maxWeightKg: num(o.maxWeightKg, 1000),
+    estimate: str(o.estimate, 80), info: str(o.info, 300), active: o.active !== false,
   };
 }
 export function normalizeZone(raw: any, i = 0): ShippingZone {
   const o = raw && typeof raw === 'object' ? raw : {};
   return {
     id: uid(o.id, `zone-${i + 1}`), name: str(o.name, 80) || `Zone ${i + 1}`,
-    cities: list(o.cities), countries: list(o.countries),
+    cities: list(o.cities), provinces: list(o.provinces),
+    postals: list(o.postals), countries: list(o.countries),
     rates: (Array.isArray(o.rates) ? o.rates : []).slice(0, 20).map(normalizeRate),
     active: o.active !== false,
   };
@@ -48,68 +86,175 @@ export function normalizeZone(raw: any, i = 0): ShippingZone {
 export function normalizeZones(raw: unknown): ShippingZone[] {
   return (Array.isArray(raw) ? raw : []).slice(0, 30).map(normalizeZone);
 }
-export function validateZones(zones: ShippingZone[]): string | null {
+export function normalizePickupLocations(raw: unknown): PickupLocation[] {
+  return (Array.isArray(raw) ? raw : []).slice(0, 20).map((r: any, i: number) => {
+    const o = r && typeof r === 'object' ? r : {};
+    return {
+      id: uid(o.id, `pickup-${i + 1}`), name: str(o.name, 80) || 'Store pickup',
+      address: str(o.address, 300), instructions: str(o.instructions, 500),
+      processingTime: str(o.processingTime, 80),
+      fee: num(o.fee), freeOver: num(o.freeOver, 100_000_000), active: o.active !== false,
+    };
+  });
+}
+export function validateZones(zones: ShippingZone[], pickup: PickupLocation[] = []): string | null {
   const names = new Set<string>();
   for (const z of zones) {
     const k = z.name.toLowerCase();
     if (names.has(k)) return `Duplicate zone name "${z.name}".`;
     names.add(k);
     if (z.active && !z.rates.some(r => r.active)) return `Zone "${z.name}" needs at least one active rate.`;
-    for (const r of z.rates)
+    const rateIds = new Set<string>();
+    for (const r of z.rates) {
+      if (rateIds.has(r.id)) return `Duplicate rate in "${z.name}" — delete one and add it again.`;
+      rateIds.add(r.id);
       if (r.maxOrder > 0 && r.minOrder > r.maxOrder)
         return `Rate "${r.name}" in "${z.name}": minimum order is above maximum order.`;
+      if (r.maxWeightKg > 0 && r.minWeightKg > r.maxWeightKg)
+        return `Rate "${r.name}" in "${z.name}": minimum weight is above maximum weight.`;
+    }
+  }
+  const pNames = new Set<string>();
+  for (const p of pickup) {
+    const k = p.name.toLowerCase();
+    if (pNames.has(k)) return `Duplicate pickup location "${p.name}".`;
+    pNames.add(k);
+    if (p.active && !p.address) return `Pickup location "${p.name}" needs an address.`;
   }
   return null;
 }
 const norm = (s: string) => s.trim().toLowerCase();
-/** Specificity: city match (2) beats country match (1) beats catch-all (0); -1 = no match. */
-export function zoneScore(z: ShippingZone, city: string, country: string): number {
-  if (!z.active) return -1;
-  const c = norm(city || ''), co = norm(country || '');
-  const cities = z.cities.map(norm), countries = z.countries.map(norm);
-  const cityHit = cities.length > 0 && c !== '' && cities.includes(c);
-  const countryHit = countries.length > 0 && co !== '' && countries.includes(co);
-  if (cities.length && !cityHit) return -1;
-  if (countries.length && !countries.includes('*') && !countryHit) return -1;
-  return (cityHit ? 2 : 0) + (countryHit ? 1 : 0);
+/** Postal match: exact, or prefix wildcard "SW1*" / "54*". */
+export function postalMatches(patterns: string[], postal: string): boolean {
+  const p = norm(postal || '').replace(/\s+/g, '');
+  if (!p) return false;
+  return patterns.some(raw => {
+    const pat = norm(raw).replace(/\s+/g, '');
+    return pat.endsWith('*') ? p.startsWith(pat.slice(0, -1)) : p === pat;
+  });
 }
-export function matchZone(zones: ShippingZone[], city: string, country: string): ShippingZone | null {
+/** Specificity: postal 8 > city 4 > province 2 > country 1 > catch-all 0; -1 = no match.
+ *  A zone listing a dimension the address doesn't satisfy never matches. */
+export function zoneScore(z: ShippingZone, dest: { city?: string; province?: string; postalCode?: string; country?: string }): number {
+  if (!z.active) return -1;
+  const city = norm(dest.city || ''), province = norm(dest.province || ''), country = norm(dest.country || '');
+  const postalHit = z.postals.length > 0 && postalMatches(z.postals, dest.postalCode || '');
+  const cityHit = z.cities.length > 0 && city !== '' && z.cities.map(norm).includes(city);
+  const provinceHit = z.provinces.length > 0 && province !== '' && z.provinces.map(norm).includes(province);
+  const countries = z.countries.map(norm);
+  const countryHit = countries.length > 0 && country !== '' && countries.includes(country);
+  if (z.postals.length && !postalHit) return -1;
+  if (z.cities.length && !cityHit) return -1;
+  if (z.provinces.length && !provinceHit) return -1;
+  if (countries.length && !countries.includes('*') && !countryHit) return -1;
+  return (postalHit ? 8 : 0) + (cityHit ? 4 : 0) + (provinceHit ? 2 : 0) + (countryHit ? 1 : 0);
+}
+export function matchZone(zones: ShippingZone[], city: string, country: string,
+  extra: { province?: string; postalCode?: string } = {}): ShippingZone | null {
   let best: ShippingZone | null = null, bestScore = -1;
-  for (const z of zones) { const s = zoneScore(z, city, country); if (s > bestScore) { best = z; bestScore = s } }
+  for (const z of zones) {
+    const s = zoneScore(z, { city, country, ...extra });
+    if (s > bestScore) { best = z; bestScore = s }
+  }
   return best;
 }
+/** Lowest positive threshold wins; 0 = off. */
+const effectiveFreeOver = (...vals: number[]) => {
+  const on = vals.filter(v => v > 0);
+  return on.length ? Math.min(...on) : 0;
+};
 /**
- * Quote shipping. `settings` is the parsed Store.settings blob (needs
- * shippingFee / freeShippingOver / shippingZones / deliveryEstimate).
- * Cheapest applicable rate in the best-matching zone wins; a rate's
- * freeOver (or the store-wide threshold) makes it free.
+ * All shipping options the customer can choose, cheapest first, pickup last.
+ * Amounts are base currency; callers convert for markets. `settings` is the
+ * parsed Store.settings blob. Empty array = we don't deliver there
+ * (uncovered='block' and no pickup) — checkout must block, never charge flat.
  */
-export function quoteShipping(settings: any, opts: { city?: string; country?: string; subtotal: number; weightKg?: number }): ShippingQuote {
+export function quoteOptions(settings: any, opts: QuoteOpts): ShippingOption[] {
   const s = settings && typeof settings === 'object' ? settings : {};
+  if (opts.requiresShipping === false)
+    return [{ id: 'none', kind: 'ship', fee: 0, free: true, zoneName: null, rateName: null, estimate: '', info: '', freeOver: 0, source: 'none' }];
   const subtotal = Math.max(0, Number(opts.subtotal) || 0);
   const weight = Math.max(0, Number(opts.weightKg) || 0);
-  const storeFreeOver = num(s.freeShippingOver, 100_000_000);
-  const zone = matchZone(normalizeZones(s.shippingZones), opts.city || '', opts.country || s.country || '');
+  const items = Math.max(0, Math.floor(Number(opts.itemCount) || 0));
+  const storeFreeOver = effectiveFreeOver(num(s.freeShippingOver, 100_000_000), num(opts.freeOverOverride, 100_000_000));
+  const zones = normalizeZones(s.shippingZones);
+  const zone = matchZone(zones, opts.city || '', opts.country || s.country || '',
+    { province: opts.province, postalCode: opts.postalCode });
+  const out: ShippingOption[] = [];
   if (zone) {
-    const applicable = zone.rates.filter(r => r.active
-      && (r.minOrder === 0 || subtotal >= r.minOrder)
-      && (r.maxOrder === 0 || subtotal <= r.maxOrder));
-    if (applicable.length) {
-      const priced = applicable.map(r => {
-        const free = (r.freeOver > 0 && subtotal >= r.freeOver) || (storeFreeOver > 0 && subtotal >= storeFreeOver);
-        return { r, fee: free ? 0 : Math.round((r.price + r.perKg * weight) * 100) / 100, free };
-      }).sort((a, b) => a.fee - b.fee);
-      const { r, fee, free } = priced[0];
-      return { fee, free, zoneName: zone.name, rateName: r.name, estimate: r.estimate || str(s.deliveryEstimate, 120), source: 'zone' };
+    for (const r of zone.rates) {
+      if (!r.active) continue;
+      if (r.minOrder > 0 && subtotal < r.minOrder) continue;
+      if (r.maxOrder > 0 && subtotal > r.maxOrder) continue;
+      if (r.minWeightKg > 0 && weight < r.minWeightKg) continue;
+      if (r.maxWeightKg > 0 && weight > r.maxWeightKg) continue;
+      // Per-rate free-over only here; the store-wide threshold is applied
+      // below to the cheapest delivery rate, so "free over Rs 5,000" never
+      // silently makes Express free too.
+      const freeOver = effectiveFreeOver(r.freeOver);
+      const free = freeOver > 0 && subtotal >= freeOver;
+      out.push({
+        id: `zone:${zone.id}:${r.id}`, kind: r.kind,
+        fee: free ? 0 : round2(r.price + r.perKg * weight + r.perItem * items),
+        free, zoneName: zone.name, rateName: r.name,
+        estimate: r.estimate || str(s.deliveryEstimate, 120), info: r.info,
+        freeOver, source: 'zone',
+      });
     }
   }
-  const free = storeFreeOver > 0 && subtotal >= storeFreeOver;
-  return { fee: free ? 0 : num(s.shippingFee), free, zoneName: null, rateName: null, estimate: str(s.deliveryEstimate, 120), source: 'flat' };
+  if (!out.length && s.shippingUncovered !== 'block') {
+    const free = storeFreeOver > 0 && subtotal >= storeFreeOver;
+    out.push({
+      id: 'flat', kind: 'ship', fee: free ? 0 : num(s.shippingFee), free,
+      zoneName: null, rateName: null, estimate: str(s.deliveryEstimate, 120),
+      info: '', freeOver: storeFreeOver, source: 'flat',
+    });
+  }
+  out.sort((a, b) => a.fee - b.fee);
+  if (out.length && storeFreeOver > 0) {
+    // Store/market free-over promise: cheapest delivery option goes free,
+    // and carries the threshold for the free-shipping bar.
+    out[0].freeOver = effectiveFreeOver(out[0].freeOver, storeFreeOver);
+    if (subtotal >= storeFreeOver) { out[0].fee = 0; out[0].free = true; }
+    out.sort((a, b) => a.fee - b.fee);
+  }
+  const hidePaid = s.shippingHidePaidWhenFree !== false;
+  const delivery = hidePaid && out.some(o => o.free && o.fee === 0)
+    ? out.filter(o => o.fee === 0) : out;
+  for (const p of normalizePickupLocations(s.pickupLocations)) {
+    if (!p.active) continue;
+    const freeOver = effectiveFreeOver(p.freeOver);
+    const free = p.fee === 0 || (freeOver > 0 && subtotal >= freeOver);
+    delivery.push({
+      id: `pickup:${p.id}`, kind: 'pickup', fee: free ? 0 : round2(p.fee), free,
+      zoneName: null, rateName: p.name,
+      estimate: p.processingTime, info: [p.address, p.instructions].filter(Boolean).join(' — '),
+      freeOver, source: 'pickup', pickupLocation: p.name,
+    });
+  }
+  return delivery;
 }
-/** Sensible Pakistan-first starter zones a merchant can edit. */
+/** Pick the customer's chosen option by id; unknown/inapplicable id = null
+ *  (server rejects — a forged cheaper rate never prices). No id = cheapest
+ *  delivery option (legacy clients), never pickup by accident. */
+export function pickOption(options: ShippingOption[], id?: string | null): ShippingOption | null {
+  if (id) return options.find(o => o.id === id) || null;
+  return options.find(o => o.kind !== 'pickup') || options[0] || null;
+}
+/** Back-compat single quote = cheapest delivery option. */
+export function quoteShipping(settings: any, opts: QuoteOpts): ShippingQuote {
+  const opt = pickOption(quoteOptions(settings, opts));
+  if (!opt) return { fee: 0, free: false, zoneName: null, rateName: null, estimate: '', source: 'flat' };
+  return {
+    fee: opt.fee, free: opt.free, zoneName: opt.zoneName, rateName: opt.rateName,
+    estimate: opt.estimate, source: opt.source === 'zone' ? 'zone' : 'flat',
+  };
+}
+/** Sensible Pakistan-first starter zones. Same-city ships inactive until the
+ *  seller adds their city (it would otherwise match all Pakistan). */
 export function starterZones(): ShippingZone[] {
   return normalizeZones([
-    { id: 'same-city', name: 'Same city', cities: [], countries: ['Pakistan'], rates: [{ id: 'local', name: 'Local delivery', price: 150, freeOver: 5000, estimate: '1-2 business days' }] },
+    { id: 'same-city', name: 'Same city', cities: [], countries: ['Pakistan'], active: false, rates: [{ id: 'local', name: 'Local delivery', kind: 'local', price: 150, freeOver: 5000, estimate: '1-2 business days' }] },
     { id: 'nationwide', name: 'Nationwide', cities: [], countries: ['Pakistan'], rates: [{ id: 'standard', name: 'Standard', price: 250, freeOver: 5000, estimate: '2-4 business days' }, { id: 'express', name: 'Express', price: 450, estimate: '1-2 business days' }] },
     { id: 'international', name: 'International', cities: [], countries: ['*'], rates: [{ id: 'intl', name: 'International', price: 2500, perKg: 800, estimate: '7-14 business days' }] },
   ]);

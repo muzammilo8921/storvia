@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
+import {useLocale} from './language-toggle';
 import Link from 'next/link';
 import {getCart,setCart} from './storefront';
 import {EmptyState} from './empty-state';
@@ -11,7 +12,7 @@ export function getWishlist(slug:string):WishItem[]{try{const a=JSON.parse(local
 export function setWishlist(slug:string,items:WishItem[]){localStorage.setItem(wishKey(slug),JSON.stringify(items));window.dispatchEvent(new Event('storvia-wishlist'))}
 export function toggleWishlist(slug:string,product:any):boolean{const l=getWishlist(slug);const on=l.some(i=>i.id===product.id);setWishlist(slug,on?l.filter(i=>i.id!==product.id):[...l,{id:product.id,title:product.title,price:product.price,image:product.image||''}]);return !on}
 function useWishlist(slug:string){const [items,setItems]=useState<WishItem[]>([]);useEffect(()=>{const f=()=>setItems(getWishlist(slug));const g=(e:StorageEvent)=>{if(e.key===wishKey(slug))f()};f();window.addEventListener('storvia-wishlist',f);window.addEventListener('storage',g);return()=>{window.removeEventListener('storvia-wishlist',f);window.removeEventListener('storage',g)}},[slug]);return items}
-export function WishlistCount({slug}:{slug:string}){const items=useWishlist(slug);return <span>Wishlist{items.length?` (${items.length})`:''}</span>}
+export function WishlistCount({slug}:{slug:string}){const items=useWishlist(slug);const {t}=useLocale();return <span>{t('wishlist')}{items.length?` (${items.length})`:''}</span>}
 export function WishlistHeart({slug,product}:{slug:string;product:any}){const items=useWishlist(slug);const on=items.some(i=>i.id===product.id);
  return <><style>{`.sv-wish-heart{transition:transform .18s ease,color .18s ease,background .18s ease}.sv-wish-heart:hover{transform:scale(1.12)}.sv-wish-heart:active{transform:scale(.92)}.sv-wish-heart:focus-visible{outline:2px solid #65a30d;outline-offset:2px}@keyframes sv-wish-pop{0%{transform:scale(.6)}55%{transform:scale(1.35)}100%{transform:scale(1)}}.sv-wish-pop{display:inline-block;animation:sv-wish-pop .32s ease}@media (prefers-reduced-motion:reduce){.sv-wish-heart,.sv-wish-pop{transition:none;animation:none}}`}</style>
  <button type="button" className="sv-wish-heart" aria-label={on?'Remove from wishlist':'Add to wishlist'} aria-pressed={on} title={on?'Saved':'Save for later'}

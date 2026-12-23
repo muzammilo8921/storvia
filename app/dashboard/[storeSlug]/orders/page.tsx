@@ -3,9 +3,15 @@ import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { requireStore } from '@/lib/auth';
 import { money, parseJSON, defaultSettings } from '@/lib/utils';
-import { ORDER_STATUSES, ORDERS_PAGE_SIZE, parseOrdersListParams, ordersWhere, ordersOrderBy, ordersQuery } from '@/lib/orders-list';
-import OrderStatusSelect from '@/components/order-status-select';
+import { ORDER_LIST_STATUSES, ORDERS_PAGE_SIZE, parseOrdersListParams, ordersWhere, ordersOrderBy, ordersQuery } from '@/lib/orders-list';
+import OrdersTable from '@/components/orders-table';
+import OrderDraftCreate from '@/components/order-draft-create';
+import AbandonedActions from '@/components/abandoned-actions';
+import { parseTags } from '@/lib/customer-segments';
+import { hasApp } from '@/lib/apps';
+import { abandonedStats, parseCartItems } from '@/lib/abandoned-cart';
 import { isOwnerAdmin } from '@/lib/tenant';
+import { assessOrdersRisk, riskPill } from '@/lib/fraud';
 import { EmptyState } from '@/components/empty-state';
 import styles from './orders.module.css';
 
@@ -25,7 +31,7 @@ export default async function Page({ params, searchParams }: {
   const [total, statusGroups, revenueAgg] = await Promise.all([
     prisma.order.count({ where }),
     prisma.order.groupBy({ by: ['status'], where: { storeId: ctx.store.id }, _count: { _all: true } }),
-    prisma.order.aggregate({ where: { ...where, status: p.status || { notIn: ['cancelled','refunded','returned'] } }, _sum: { total: true }, _avg: { total: true }, _count: { _all: true } }),
+    prisma.order.aggregate({ where: { ...where, status: p.status || { notIn: ['cancelled','refunded','returned','draft'] } }, _sum: { total: true }, _avg: { total: true }, _count: { _all: true } }),
   ]);
   const counts: Record<string, number> = {};
   let allCount = 0;
@@ -37,8 +43,23 @@ export default async function Page({ params, searchParams }: {
     where, orderBy: ordersOrderBy(p.sort), include: { items: true },
     skip: (page - 1) * ORDERS_PAGE_SIZE, take: ORDERS_PAGE_SIZE,
   });
+  const risks = await assessOrdersRisk(ctx.store.id, orders).catch(() => new Map());
   const base = `/dashboard/${storeSlug}/orders`;
-  const filtered = !!(p.q || p.status);
+  const filtered = !!(p.q || p.status || p.tag);
+  const admin = isOwnerAdmin(ctx.role);
+  // Draft-create catalog + tag filter options + abandoned recovery panel.
+  const [draftProducts, tagRows, abandonedCarts] = await Promise.all([
+    admin ? prisma.product.findMany({ where: { storeId: ctx.store.id, status: 'active' },
+      select: { id: true, title: true, price: true, stock: true,
+        variants: { select: { id: true, title: true, price: true, stock: true } } },
+      orderBy: { title: 'asc' }, take: 200 }) : Promise.resolve([]),
+    prisma.order.findMany({ where: { storeId: ctx.store.id, NOT: { tags: '[]' } } as any,
+      select: { tags: true } as any, orderBy: { createdAt: 'desc' }, take: 1000 }).catch(() => []),
+    admin ? prisma.abandonedCart.findMany({ where: { storeId: ctx.store.id, recovered: false },
+      orderBy: { createdAt: 'desc' }, take: 50 }) : Promise.resolve([]),
+  ]);
+  const allTags = [...new Set((tagRows as any[]).flatMap((r) => parseTags(r.tags)))].sort();
+  const abandoned = abandonedStats(abandonedCarts as any);
 
   const tab = (label: string, status: typeof p.status, count: number) => (
     <Link key={label} href={`${base}${ordersQuery(p, { status, page: 1 })}`}
@@ -51,7 +72,7 @@ export default async function Page({ params, searchParams }: {
   const statCards = [
     { label: filtered ? 'Matching orders' : 'Total orders', value: String(total), hint: `${allCount} all-time in this store` },
     ...(p.status !== 'cancelled' ? [
-      { label: 'Revenue', value: money(revenueAgg._sum.total || 0, currency), hint: filtered ? 'For current filter' : 'Excl. cancelled/refunded' },
+      { label: 'Revenue', value: money(revenueAgg._sum.total || 0, currency), hint: filtered ? 'For current filter' : 'Excl. cancelled/refunded/draft' },
       { label: 'Average order', value: money(revenueAgg._avg.total || 0, currency), hint: revenueAgg._count._all > 0 ? `Across ${revenueAgg._count._all} order${revenueAgg._count._all === 1 ? '' : 's'}${p.status ? '' : ' (excl. cancelled)'}` : 'No orders yet' },
     ] : []),
     { label: 'Awaiting action', value: String(counts.pending || 0), hint: (counts.pending || 0) > 0 ? 'Pending orders to confirm' : 'All caught up' },
@@ -67,7 +88,10 @@ export default async function Page({ params, searchParams }: {
             {p.q && <> for “{p.q}”</>}
           </p>
         </div>
-        {isOwnerAdmin(ctx.role)&&<a className={styles.export} href={`/api/dashboard/${storeSlug}/export-orders${ordersQuery(p,{page:1})}`}>Export CSV ↓</a>}
+        <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+          {admin && <OrderDraftCreate slug={storeSlug} products={draftProducts as any} currency={currency} />}
+          {admin && <a className={styles.export} href={`/api/dashboard/${storeSlug}/export-orders${ordersQuery(p,{page:1})}`}>Export CSV ↓</a>}
+        </div>
       </div>
 
       <div className={styles.stats}>
@@ -82,7 +106,7 @@ export default async function Page({ params, searchParams }: {
 
       <div className={styles.tabs}>
         {tab('All', '', allCount)}
-        {ORDER_STATUSES.map((s) => tab(s, s, counts[s] || 0))}
+        {ORDER_LIST_STATUSES.map((s) => tab(s, s, counts[s] || 0))}
       </div>
 
       <form method="get" action={base} className={styles.toolbar}>
@@ -94,6 +118,12 @@ export default async function Page({ params, searchParams }: {
           <option value="total-desc">Total: high to low</option>
           <option value="total-asc">Total: low to high</option>
         </CustomSelect>
+        {allTags.length > 0 && (
+          <CustomSelect className={`input ${styles.sort}`} name="tag" defaultValue={p.tag} aria-label="Filter by tag">
+            <option value="">All tags</option>
+            {allTags.map((t) => <option key={t} value={t}>{t}</option>)}
+          </CustomSelect>
+        )}
         <button className="btn" type="submit">Search</button>
         {filtered && <Link className="btn secondary" href={base}>Clear</Link>}
       </form>
@@ -103,27 +133,32 @@ export default async function Page({ params, searchParams }: {
           <EmptyState compact bare kind="orders" filtered={!!filtered}
             action={filtered ? { label: 'Clear filters', href: base } : { label: 'View your store', href: `/s/${storeSlug}` }} />
         ) : (
-          <table>
-            <thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Payment</th><th>Status</th><th>Total</th><th>Date</th></tr></thead>
-            <tbody>
-              {orders.map((o, i) => (
-                <tr key={o.id} className={styles.row} style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }}>
-                  <td><Link href={`${base}/${o.id}`} className={styles.orderLink}>{o.number}</Link></td>
-                  <td><Link href={`${base}/${o.id}`} className={styles.orderLink}>{o.name}</Link><br /><span className="muted">{o.email}{o.city ? ` · ${o.city}` : ''}</span></td>
-                  <td>{o.items.reduce((a, it) => a + it.quantity, 0)}</td>
-                  <td style={{ textTransform: 'uppercase' }}>{o.paymentMethod || 'cod'}</td>
-                  <td><OrderStatusSelect slug={storeSlug} id={o.id} status={o.status} number={o.number} /></td>
-                  <td className={styles.total}>{money(o.total, currency)}</td>
-                  <td className={styles.date} title={o.createdAt.toLocaleString()}>
-                    {o.createdAt.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
-                    <br /><span className="muted">{o.createdAt.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <OrdersTable slug={storeSlug} currency={currency} canExport={admin}
+            rows={orders.map((o) => {
+              const pill = riskPill(risks.get(o.id));
+              return {
+                id: o.id, number: o.number, name: o.name, email: o.email, phone: o.phone, city: o.city,
+                status: o.status, paymentMethod: o.paymentMethod, channel: (o as any).channel || 'online',
+                tags: parseTags((o as any).tags),
+                itemsCount: o.items.reduce((a, it) => a + it.quantity, 0),
+                subtotal: o.subtotal, discount: o.discount, shipping: o.shipping, tax: o.tax,
+                total: o.total, discountCode: o.discountCode, createdAt: o.createdAt.toISOString(),
+                risk: pill ? { ...pill, title: risks.get(o.id)!.flags.map((x: any) => x.label).join('; ') } : null,
+              };
+            })} />
         )}
       </div>
+
+      {admin && (
+        <AbandonedActions slug={storeSlug} currency={currency}
+          installed={hasApp(ctx.store as any, 'abandoned')}
+          waiting={abandoned.waiting} recoverable={abandoned.recoverableValue}
+          carts={(abandonedCarts as any[]).slice(0, 5).map((c) => ({
+            id: c.id, email: c.email, total: c.total,
+            emailedAt: c.emailedAt ? c.emailedAt.toISOString() : null,
+            createdAt: c.createdAt.toISOString(), items: parseCartItems(c.cart),
+          }))} />
+      )}
 
       {pages > 1 && (
         <div className={styles.pager}>

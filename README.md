@@ -4,7 +4,18 @@ Your own store platform — like Shopify, but yours. Landing page, email OTP sig
 store onboarding, full dashboard (products, variants, collections, orders, customers,
 discounts, gift cards, newsletter + campaigns, pages/blog, reviews, theme editor with live
 preview, settings, staff), and a themed storefront (sections home, shop search/filter/sort,
-product + reviews, cart, COD checkout with discount/gift card, order tracking).
+product + reviews, cart, checkout with discount/gift card, order tracking).
+Checkout payments: COD + bank transfer live; Safepay + PayFast hosted checkout live
+when the seller connects complete keys (Pakistan; cards + JazzCash/Easypaisa/Raast on
+their hosted pages when the merchant account enables them; PayFast PKR only, Safepay
+PKR/USD); Stripe hosted checkout for supported-country sellers (not Pakistan).
+Direct JazzCash/Easypaisa/Raast adapters are keys-saved only, not live. Credentials
+are AES-256-GCM encrypted, never returned to the browser; orders/plans change only
+from signed, idempotent webhooks. Owner plan billing: same Safepay/PayFast/Stripe
+provider connect in Owner → Billing, bank/manual fallback.
+Also: markets (per-country currency/shipping/payments), custom domains, shipping zones,
+email templates, header/footer + menu editors, analytics (funnel/cohorts), customer
+accounts, support tickets. All features on all plans; free = 1-month trial, then paid.
 
 Also included: **Owner Portal** (`/owner`, super-admin for the platform owner: all users/stores,
 suspend/activate/delete, plans, announcements, platform newsletter, system settings, activity log),

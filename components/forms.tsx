@@ -1,4 +1,5 @@
 'use client';
+import {useLocale} from './language-toggle';
 import CustomSelect from './custom-select';
 import {useEffect,useState} from 'react';
 import {useRouter} from 'next/navigation';
@@ -25,13 +26,7 @@ function IntentChip({intent}:{intent:AuthIntent}){
  return <p className="success" role="status" style={{textAlign:'center'}}>{label}</p>;
 }
 
-export function NewsletterForm({storeSlug}:{storeSlug?:string}){
- const [email,setEmail]=useState('');const [msg,setMsg]=useState('');const [err,setErr]=useState('');
- return <form onSubmit={async e=>{e.preventDefault();setErr('');const url=storeSlug?`/api/s/${storeSlug}/subscribe`:'/api/newsletter';const{r,d}=await post(url,{email});if(r.ok){setMsg('Subscribed. Welcome!');setEmail('')}else setErr(d.error||'Failed')}}>
-  <div className="row"><input className="input" style={{flex:1,minWidth:220}} type="email" required autoComplete="email" aria-label="Email address for newsletter" placeholder="Your email" value={email} onChange={e=>setEmail(e.target.value)}/><button className="btn">Subscribe</button></div>
-  {msg&&<div className="success" role="status">{msg}</div>}{err&&<div className="error" role="alert">{err}</div>}
- </form>
-}
+export {NewsletterForm} from './newsletter-form';
 
 export function SignupForm({intent={}}:{intent?:AuthIntent}){
  const router=useRouter();const [step,setStep]=useState(1);
@@ -138,6 +133,6 @@ export function OnboardingForm(){
 }
 
 export function LogoutButton(){
- const router=useRouter();
- return <button className="btn secondary small" onClick={async()=>{await post('/api/auth/logout',{});router.push('/login')}}>Logout</button>
+ const router=useRouter();const {t}=useLocale();
+ return <button className="btn secondary small" onClick={async()=>{await post('/api/auth/logout',{});router.push('/login')}}>{t('logout')}</button>
 }

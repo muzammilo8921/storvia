@@ -4,6 +4,8 @@ import {usePathname,useRouter} from 'next/navigation';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Icon} from '@/components/ui';
 import {LogoutButton} from '@/components/forms';
+import LanguageToggle,{useLocale} from '@/components/language-toggle';
+import {translateChromeLabel,type Locale} from '@/lib/i18n';
 
 /**
  * Agent 89 — Glass sidebar (seller / store dashboard).
@@ -29,7 +31,10 @@ const GROUPS:Group[]=[
   {path:'collections',label:'Collections',icon:'layers'},
   {path:'inventory',label:'Inventory',icon:'box'},
   {path:'orders',label:'Orders',icon:'cart'},
+  {path:'returns',label:'Returns',icon:'cart'},
+  {path:'pos',label:'POS',icon:'cart'},
   {path:'customers',label:'Customers',icon:'users'},
+  {path:'b2b',label:'B2B',icon:'users'},
  ]},
  {title:'Marketing',items:[
   {path:'discounts',label:'Discounts',icon:'tag'},
@@ -43,6 +48,7 @@ const GROUPS:Group[]=[
   {path:'header-footer',label:'Header & Footer',icon:'layers'},
   {path:'menus',label:'Menus',icon:'layers'},
   {path:'pages',label:'Pages',icon:'file'},
+  {path:'blog',label:'Blog',icon:'file'},
   {path:'content',label:'Content',icon:'file'},
   {path:'policies',label:'Policies',icon:'shield'},
  ]},
@@ -54,16 +60,19 @@ const GROUPS:Group[]=[
   {path:'settings/payments',label:'Payments',icon:'tag'},
   {path:'settings/checkout',label:'Checkout settings',icon:'gear'},
   {path:'settings/billing',label:'Billing',icon:'tag'},
+  {path:'settings/redirects',label:'Redirects',icon:'layers'},
  ]},
 ];
 
 const fmt=(n:number)=>n>=1000?`${(n/1000).toFixed(n>=10000?0:1).replace(/\.0$/,'')}k`:String(n);
 
-export function SellerSidebar({storeSlug,storeName,role,plan,status,counts}:{
+export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,locale:initialLocale='en'}:{
  storeSlug:string;storeName:string;role:string;plan?:string;status?:string;
  // Alert badges (parity with owner sidebar r3-008): shown only when >0.
- counts?:{pendingOrders?:number;lowStock?:number};
+ counts?:{pendingOrders?:number;lowStock?:number};locale?:Locale;
 }){
+ const {locale,t}=useLocale(initialLocale);
+ const tr=(label:string)=>translateChromeLabel(label,locale);
  const badgeFor=(path:string):{n:number;label:string}|null=>{
   if(path==='orders'&&counts?.pendingOrders)return{n:counts.pendingOrders,label:'pending orders needing attention'};
   if(path==='inventory'&&counts?.lowStock)return{n:counts.lowStock,label:'items low or out of stock'};
@@ -138,7 +147,7 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts}:{
  // Plain staff never see owner/admin pages (codes, gift-card money, staff list).
  const visible=role==='staff'?GROUPS.map(g=>({...g,items:g.items.filter(i=>!['discounts','giftcards','staff'].includes(i.path))})).filter(g=>g.items.length):GROUPS;
  const groups=q
-  ?visible.map(g=>({...g,items:g.items.filter(i=>i.label.toLowerCase().includes(q))})).filter(g=>g.items.length)
+  ?visible.map(g=>({...g,items:g.items.filter(i=>i.label.toLowerCase().includes(q)||tr(i.label).toLowerCase().includes(q))})).filter(g=>g.items.length)
   :visible;
  // Enter in the filter opens the first match (outlined below while filtering).
  const firstMatch=q?groups[0]?.items[0]:undefined;
@@ -152,7 +161,7 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts}:{
      radial-gradient(820px 520px at 100% 0%,rgba(254,215,170,.42),transparent 58%),
      linear-gradient(160deg,#fffdf5,#f7fbef 55%,#fdf6ec)}
    .dash:has(.ssb-collapsed){grid-template-columns:82px 1fr}
-   .ssb{position:sticky;top:14px;height:calc(100vh - 28px);margin:14px 0 14px 14px;overflow-y:auto;overflow-x:hidden;
+   .ssb{position:sticky;top:14px;height:calc(100vh - 28px);margin:14px;margin-inline-end:0;overflow-y:auto;overflow-x:hidden;
     padding:20px 14px;color:#1c2a12;border-radius:26px;
     background:linear-gradient(165deg,rgba(255,255,255,.86),rgba(255,255,255,.62));
     backdrop-filter:blur(20px) saturate(1.25);-webkit-backdrop-filter:blur(20px) saturate(1.25);
@@ -189,12 +198,12 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts}:{
    .ssb nav a.ssb-active{background:linear-gradient(90deg,#bef264,#a3e635);border-color:#84cc16;color:#1a2e05;
     font-weight:750;box-shadow:0 10px 22px rgba(132,204,22,.34),inset 0 1px 0 rgba(255,255,255,.75)}
    .ssb nav a.ssb-active svg{color:#365314}
-   .ssb .ssb-count{margin-left:auto;background:#65a30d;color:#fff;border:1px solid #4d7c0f;
+   .ssb .ssb-count{margin-inline-start:auto;background:#65a30d;color:#fff;border:1px solid #4d7c0f;
     font-size:11.5px;font-weight:750;line-height:1;padding:3px 8px;border-radius:999px;
     animation:ssb-pulse 2.2s ease-in-out infinite}
    .ssb nav a.ssb-active .ssb-count{background:#365314;color:#ecfccb;border-color:#365314}
    @keyframes ssb-pulse{0%,100%{box-shadow:0 0 0 0 rgba(132,204,22,.45)}50%{box-shadow:0 0 0 5px rgba(132,204,22,0)}}
-   .ssb-collapsed .ssb-count{display:block;position:absolute;top:6px;right:10px;width:9px;height:9px;
+   .ssb-collapsed .ssb-count{display:block;position:absolute;top:6px;inset-inline-end:10px;width:9px;height:9px;
     padding:0;margin:0;font-size:0;border-radius:50%}
    .ssb-empty{margin:10px 12px;color:#7d8f66;font-size:13px}
    .ssb-foot{margin-top:22px;padding-top:16px;border-top:1px solid rgba(190,242,100,.75);display:grid;gap:3px}
@@ -236,15 +245,15 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts}:{
     .ssb nav a{flex:none}
     .ssb-foot{display:flex;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:10px}
     .ssb-foot button{width:auto;margin-top:0}
-    .ssb .ssb-count{margin-left:2px}
+    .ssb .ssb-count{margin-inline-start:2px}
     .ssb-collapsed .ssb-label{display:inline}
     .ssb-collapsed .ssb-count{display:inline;position:static;width:auto;height:auto;
-     padding:3px 8px;margin-left:2px;font-size:11.5px}
+     padding:3px 8px;margin-inline-start:2px;font-size:11.5px}
     .ssb-collapsed nav a,.ssb-collapsed .ssb-foot a{justify-content:flex-start;padding:10px 13px}
     .ssb-collapsed .ssb-logo{justify-content:flex-start}.ssb-collapsed .ssb-logo span{display:inline}
    }
   `}</style>
-  <Link href="/" className="ssb-logo"><img src="/logo.webp" alt="Storvia"/><span>Storvia</span></Link>
+  <Link href="/" className="ssb-logo"><img src="/logo-96.webp" alt="Storvia" width={34} height={34} decoding="async"/><span>Storvia</span></Link>
   <div className="ssb-store">
    <b>{storeName}</b>
    <span>/{storeSlug} · {role}</span>
@@ -253,38 +262,39 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts}:{
     {status&&<span className="ssb-chip ssb-chip-plain">{status}</span>}
    </div>
   </div>
-  {!collapsed&&<input ref={searchRef} className="ssb-search" type="search" value={query} placeholder="Find a page…  ( / )"
-    aria-label="Filter dashboard pages" aria-describedby={q?'ssb-search-hint':undefined}
+  {!collapsed&&<input ref={searchRef} className="ssb-search" type="search" value={query} placeholder={t('findPage')}
+    aria-label={t('filterPages')} aria-describedby={q?'ssb-search-hint':undefined}
     onChange={e=>setQuery(e.target.value)}
     onKeyDown={e=>{if(e.key==='Enter'&&firstMatch){e.preventDefault();
      router.push(firstMatch.path?`${base}/${firstMatch.path}`:base)}}}/>}
   {!collapsed&&q&&<p className="ssb-search-hint" id="ssb-search-hint" role="status">
-   {firstMatch?<><kbd>Enter</kbd> opens <b>{firstMatch.label}</b> · {matchCount} match{matchCount===1?'':'es'}</>
+   {firstMatch?<><kbd>Enter</kbd> opens <b>{tr(firstMatch.label)}</b> · {matchCount} match{matchCount===1?'':'es'}</>
     :<>No matches — <kbd>Esc</kbd> clears</>}</p>}
   {groups.length===0&&<p className="ssb-empty" role="status">No page matches “{query}”.</p>}
   {groups.map(g=><div key={g.title}>
-   <h4>{g.title}</h4>
-   <nav aria-label={g.title}>{g.items.map(i=>{
+   <h4>{tr(g.title)}</h4>
+   <nav aria-label={tr(g.title)}>{g.items.map(i=>{
     const active=activePath===i.path;
     const badge=badgeFor(i.path);
     return <Link key={i.path||'overview'} href={i.path?`${base}/${i.path}`:base}
       className={[active?'ssb-active':'',(i.path||'overview')===firstKey?'ssb-first':''].filter(Boolean).join(' ')||undefined}
       aria-current={active?'page':undefined}
-      aria-label={badge?`${i.label}, ${badge.n} ${badge.label}`:i.label}
-      title={collapsed?(badge?`${i.label} (${badge.n})`:i.label):undefined}>
-     <Icon name={i.icon} size={18}/><span className="ssb-label">{i.label}</span>
+      aria-label={badge?`${tr(i.label)}, ${badge.n} ${badge.label}`:tr(i.label)}
+      title={collapsed?(badge?`${tr(i.label)} (${badge.n})`:tr(i.label)):undefined}>
+     <Icon name={i.icon} size={18}/><span className="ssb-label">{tr(i.label)}</span>
      {badge&&<span className="ssb-count" aria-hidden="true">{fmt(badge.n)}</span>}
     </Link>})}
    </nav>
   </div>)}
   <div className="ssb-foot">
-   <Link href={`/s/${storeSlug}`} target="_blank" rel="noopener" className="ssb-view" aria-label="View store (opens in a new tab)" title={collapsed?'View store':undefined}>
-    <Icon name="globe" size={18}/><span className="ssb-label">View store</span></Link>
-   <Link href="/dashboard" aria-label="All stores" title={collapsed?'All stores':undefined}><Icon name="layers" size={18}/><span className="ssb-label">All stores</span></Link>
-   <Link href="/docs" aria-label="Developer docs" title={collapsed?'Developer docs':undefined}><Icon name="file" size={18}/><span className="ssb-label">Developer docs</span></Link>
+   <Link href={`/s/${storeSlug}`} target="_blank" rel="noopener" className="ssb-view" aria-label={`${t('viewStore')} (opens in a new tab)`} title={collapsed?t('viewStore'):undefined}>
+    <Icon name="globe" size={18}/><span className="ssb-label">{t('viewStore')}</span></Link>
+   <Link href="/dashboard" aria-label={t('allStores')} title={collapsed?t('allStores'):undefined}><Icon name="layers" size={18}/><span className="ssb-label">{t('allStores')}</span></Link>
+   <Link href="/docs" aria-label={t('developerDocs')} title={collapsed?t('developerDocs'):undefined}><Icon name="file" size={18}/><span className="ssb-label">{t('developerDocs')}</span></Link>
+   <LanguageToggle initialLocale={initialLocale}/>
    <LogoutButton/>
    <button type="button" className="ssb-toggle" onClick={toggle} aria-expanded={!collapsed}
-     aria-label={collapsed?'Expand sidebar':'Collapse sidebar'}>{collapsed?'›':'‹ Collapse'}</button>
+     aria-label={collapsed?t('expandSidebar'):t('collapseSidebar')}>{collapsed?'›':'‹ Collapse'}</button>
   </div>
  </aside>;
 }

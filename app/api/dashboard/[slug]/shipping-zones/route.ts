@@ -2,7 +2,7 @@ import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {requireStore} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';
-import {normalizeZones,validateZones,starterZones} from '@/lib/shipping-zones';
+import {normalizeZones,normalizePickupLocations,validateZones,starterZones} from '@/lib/shipping-zones';
 
 // GET: current zones (+ starter template when none configured yet).
 export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
@@ -11,6 +11,9 @@ export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>})
  const settings=parseJSON<any>(ctx.store.settings,{});
  const zones=normalizeZones(settings.shippingZones);
  return NextResponse.json({zones,starter:zones.length?null:starterZones(),
+  pickupLocations:normalizePickupLocations(settings.pickupLocations),
+  shippingUncovered:settings.shippingUncovered==='block'?'block':'flat',
+  shippingHidePaidWhenFree:settings.shippingHidePaidWhenFree!==false,
   flatFee:Number(settings.shippingFee??250),freeShippingOver:Number(settings.freeShippingOver??0)});
 }
 // POST {zones:[...]} — owner/admin only. Merges into settings JSON so other
@@ -22,9 +25,13 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  const body=await req.json().catch(()=>null);
  if(!body||!Array.isArray(body.zones))return NextResponse.json({error:'Send {zones:[...]}.'},{status:400});
  const zones=normalizeZones(body.zones);
- const err=validateZones(zones);
+ const pickupLocations=normalizePickupLocations(body.pickupLocations);
+ const err=validateZones(zones,pickupLocations);
  if(err)return NextResponse.json({error:err},{status:400});
- const settings={...parseJSON<any>(ctx.store.settings,{}),shippingZones:zones};
+ const shippingUncovered=body.shippingUncovered==='block'?'block':'flat';
+ const shippingHidePaidWhenFree=body.shippingHidePaidWhenFree!==false;
+ const settings={...parseJSON<any>(ctx.store.settings,{}),shippingZones:zones,
+  pickupLocations,shippingUncovered,shippingHidePaidWhenFree};
  await prisma.store.update({where:{id:ctx.store.id},data:{settings:JSON.stringify(settings)}});
- return NextResponse.json({ok:true,zones});
+ return NextResponse.json({ok:true,zones,pickupLocations,shippingUncovered,shippingHidePaidWhenFree});
 }

@@ -1,10 +1,12 @@
-// Sales reports CSV export (agent 73): aggregated reports over real orders.
-// Revenue excludes cancelled orders (matches Analytics/Overview). Pure builders
-// take plain order rows so they are unit-testable without the DB.
+// Sales reports CSV export: aggregated reports over real orders.
+// Revenue = counted orders only (not cancelled/refunded/returned/refused —
+// the one definition in lib/analytics-insights, shared with Analytics and
+// the funnel). Pure builders take plain order rows, unit-testable w/o DB.
 import {prisma} from '@/lib/prisma';
-import {dayKey,type AnalyticsOrder} from '@/lib/store-analytics';
+import {dayKey,promoGiven,giftRedeemed,type AnalyticsOrder} from '@/lib/store-analytics';
+import {isCountedOrder,codSplit,refusalStats,topProductsDetailed} from '@/lib/analytics-insights';
 
-export const REPORT_TYPES=['summary','daily','products','customers','orders'] as const;
+export const REPORT_TYPES=['summary','daily','products','customers','orders','payments','refusals'] as const;
 export type ReportType=typeof REPORT_TYPES[number];
 export const parseReportType=(v:string|null|undefined):ReportType=>
  (REPORT_TYPES as readonly string[]).includes(v||'')?v as ReportType:'summary';
@@ -15,12 +17,12 @@ export {csvCell} from '@/lib/sanitize';
 import {csvCell} from '@/lib/sanitize';
 const row=(cells:unknown[])=>cells.map(csvCell).join(',');
 const money2=(n:number)=>Math.round(n*100)/100;
-const live=(o:AnalyticsOrder)=>o.status!=='cancelled';
+const live=isCountedOrder;
 const sum=(a:number[])=>a.reduce((x,y)=>x+y,0);
 
 export function buildSalesReport(type:ReportType,orders:AnalyticsOrder[],
  meta:{store:string;from:string;to:string;currency:string}):string{
- const ok=orders.filter(live),cancelled=orders.length-ok.length;
+ const ok=orders.filter(live),cancelled=orders.filter(o=>o.status==='cancelled').length;
  const revenue=sum(ok.map(o=>o.total));
  const head=[row(['Store',meta.store]),row(['Report',type]),
   row(['Period',`${meta.from} to ${meta.to}`]),row(['Currency',meta.currency]),
@@ -33,23 +35,49 @@ export function buildSalesReport(type:ReportType,orders:AnalyticsOrder[],
   for(const d of [...byDay.keys()].sort()){const os=byDay.get(d)!;
    const rev=sum(os.map(o=>o.total));
    lines.push(row([d,os.length,sum(os.flatMap(o=>o.items.map(i=>i.quantity))),
-    money2(sum(os.map(o=>o.subtotal))),money2(sum(os.map(o=>o.discount))),
+    money2(sum(os.map(o=>o.subtotal))),money2(sum(os.map(promoGiven))),
     money2(sum(os.map(o=>o.shipping))),money2(sum(os.map(o=>o.tax))),
     money2(rev),money2(os.length?rev/os.length:0)]));}
   lines.push(row(['TOTAL',ok.length,sum(ok.flatMap(o=>o.items.map(i=>i.quantity))),
-   money2(sum(ok.map(o=>o.subtotal))),money2(sum(ok.map(o=>o.discount))),
+   money2(sum(ok.map(o=>o.subtotal))),money2(sum(ok.map(promoGiven))),
    money2(sum(ok.map(o=>o.shipping))),money2(sum(ok.map(o=>o.tax))),
    money2(revenue),money2(ok.length?revenue/ok.length:0)]));
   return [...head,...lines].join('\r\n');}
  if(type==='products'){
-  const m=new Map<string,{title:string;variant:string;qty:number;revenue:number;orders:Set<string>}>();
-  for(const o of ok)for(const i of o.items){const k=`${i.title}\u0000${i.variant}`;
-   const e=m.get(k)||{title:i.title,variant:i.variant,qty:0,revenue:0,orders:new Set<string>()};
-   e.qty+=i.quantity;e.revenue+=i.price*i.quantity;e.orders.add(o.id);m.set(k,e);}
-  const lines=[row(['Product','Variant','Units sold','Orders','Revenue','Share of revenue %'])];
-  for(const e of [...m.values()].sort((a,b)=>b.revenue-a.revenue))
-   lines.push(row([e.title,e.variant,e.qty,e.orders.size,money2(e.revenue),
-    revenue?money2(e.revenue/revenue*100):0]));
+  const lines=[row(['Product','Variant','Units sold','Orders','Revenue','Share of product revenue %','Avg price','Returned units (all variants)'])];
+  for(const p of topProductsDetailed(orders,[],{limit:Number.MAX_SAFE_INTEGER}))
+   for(const v of (p.variants.length?p.variants:[{variant:'',qty:p.qty,revenue:p.revenue}]))
+    lines.push(row([p.title,v.variant,v.qty,p.orders,money2(v.revenue),
+     money2(p.sharePct*(p.revenue?v.revenue/p.revenue:0)),
+     money2(v.qty?v.revenue/v.qty:0),p.returnedQty]));
+  return [...head,...lines].join('\r\n');}
+ if(type==='payments'){
+  const split=codSplit(orders);
+  const lines=[row(['Payment','Orders (counted)','All orders','Revenue (booked)','Share %','Avg order value','Pending','Confirmed revenue','Collected revenue','Delivered','Returned/refused','Cancelled','Refusal rate % (of resolved)']),
+   ...[split.cod,split.prepaid].map(x=>row([x.label,x.orders,x.allOrders,money2(x.revenue),
+    money2(x.sharePct),money2(x.aov),x.pending,money2(x.confirmedRevenue),
+    money2(x.collectedRevenue),x.delivered,x.returned,x.cancelled,
+    x.refusalRate===null?'':money2(x.refusalRate)])),'',
+   row(['By method','Orders','Revenue','Share %']),
+   ...split.byMethod.map(m=>row([m.method,m.orders,money2(m.revenue),money2(m.sharePct)])),'',
+   row(['Booked revenue (counted, incl. pending COD)',money2(split.bookedRevenue)]),
+   row(['Confirmed revenue (confirmed/shipped/delivered)',money2(split.confirmedRevenue)]),
+   row(['Collected revenue (paid or delivered)',money2(split.collectedRevenue)])];
+  return [...head,...lines].join('\r\n');}
+ if(type==='refusals'){
+  const r=refusalStats(orders);
+  const lines=[row(['Metric','Value']),
+   row(['Returned/refused orders',r.returned]),row(['Delivered orders',r.delivered]),
+   row(['In transit (shipped)',r.inTransit]),
+   row(['Refusal rate % (returned / delivered+returned)',r.refusalRate===null?'':money2(r.refusalRate)]),
+   row(['Return rate % (returned / all orders)',r.returnRate===null?'':money2(r.returnRate)]),
+   row(['COD refusal rate %',r.codRefusalRate===null?'':money2(r.codRefusalRate)]),
+   row(['Prepaid refusal rate %',r.prepaidRefusalRate===null?'':money2(r.prepaidRefusalRate)]),
+   row(['Lost revenue (returned order totals)',money2(r.lostRevenue)]),'',
+   row(['City','Delivered','Returned/refused','Refusal rate %']),
+   ...r.byCity.map(c=>row([c.city,c.delivered,c.returned,c.refusalRate===null?'':money2(c.refusalRate)])),'',
+   row(['Most returned product','Returned units','Orders','Value']),
+   ...r.topProducts.map(p=>row([p.title,p.qty,p.orders,money2(p.value)]))];
   return [...head,...lines].join('\r\n');}
  if(type==='customers'){
   const m=new Map<string,{name:string;email:string;city:string;orders:number;spent:number;first:Date;last:Date}>();
@@ -63,10 +91,10 @@ export function buildSalesReport(type:ReportType,orders:AnalyticsOrder[],
     money2(e.spent/e.orders),dayKey(e.first),dayKey(e.last)]));
   return [...head,...lines].join('\r\n');}
  if(type==='orders'){
-  const lines=[row(['Order','Date','Customer','Email','City','Status','Payment','Subtotal','Discount','Shipping','Tax','Total','Discount code','Items'])];
+  const lines=[row(['Order','Date','Customer','Email','City','Status','Payment','Payment status','Subtotal','Discount','Shipping','Tax','Total','Discount code','Items'])];
   for(const o of [...orders].sort((a,b)=>b.createdAt.getTime()-a.createdAt.getTime()))
    lines.push(row([o.number,o.createdAt.toISOString(),o.name,o.email,o.city,o.status,
-    o.paymentMethod,money2(o.subtotal),money2(o.discount),money2(o.shipping),
+    o.paymentMethod,o.paymentStatus||'',money2(o.subtotal),money2(o.discount),money2(o.shipping),
     money2(o.tax),money2(o.total),o.discountCode,
     o.items.map(i=>`${i.title}${i.variant?` (${i.variant})`:''} x${i.quantity}`).join('; ')]));
   return [...head,...lines].join('\r\n');}
@@ -76,16 +104,24 @@ export function buildSalesReport(type:ReportType,orders:AnalyticsOrder[],
   for(const o of ok){const k=key(o)||'Unknown';
    const e=m.get(k)||{orders:0,revenue:0};e.orders++;e.revenue+=o.total;m.set(k,e);}
   return [...m.entries()].sort((a,b)=>b[1].revenue-a[1].revenue);};
+ const split=codSplit(orders),refusal=refusalStats(orders);
  const lines=[
   row(['Metric','Value']),
-  row(['Revenue (excl. cancelled)',money2(revenue)]),
+  row(['Revenue (counted: excl. cancelled/refunded/returned)',money2(revenue)]),
+  row(['Confirmed revenue',money2(split.confirmedRevenue)]),
+  row(['Collected revenue (paid or delivered)',money2(split.collectedRevenue)]),
+  row(['COD revenue',money2(split.cod.revenue)]),
+  row(['COD share %',money2(split.cod.sharePct)]),
+  row(['Prepaid revenue',money2(split.prepaid.revenue)]),
+  row(['Refusal rate % (returned / delivered+returned)',refusal.refusalRate===null?'':money2(refusal.refusalRate!)]),
   row(['Orders',ok.length]),row(['Cancelled orders',cancelled]),
   row(['Cancellation rate %',orders.length?money2(cancelled/orders.length*100):0]),
   row(['Avg order value',money2(ok.length?revenue/ok.length:0)]),
   row(['Units sold',sum(ok.flatMap(o=>o.items.map(i=>i.quantity)))]),
   row(['Buying customers',new Set(ok.map(o=>o.email.toLowerCase())).size]),
   row(['Subtotal',money2(sum(ok.map(o=>o.subtotal)))]),
-  row(['Discounts given',money2(sum(ok.map(o=>o.discount)))]),
+  row(['Discounts given',money2(sum(ok.map(promoGiven)))]),
+  row(['Gift cards redeemed',money2(sum(ok.map(giftRedeemed)))]),
   row(['Shipping collected',money2(sum(ok.map(o=>o.shipping)))]),
   row(['Tax collected',money2(sum(ok.map(o=>o.tax)))]),'',
   row(['By status','Orders','Revenue']),

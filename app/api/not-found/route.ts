@@ -1,0 +1,36 @@
+import {NextResponse} from 'next/server';
+import {prisma} from '@/lib/prisma';
+import {normalizePath} from '@/lib/redirects';
+import {slugForHost} from '@/lib/store-domains';
+export const runtime='nodejs';
+export const dynamic='force-dynamic';
+/** 404 monitor beacon: {slug?, path, referrer}. Slug from /s/<slug> URLs;
+ * on a custom domain the Host header resolves the store instead. */
+export async function POST(req:Request){
+ const body=await req.json().catch(()=>null);
+ let slug=String(body?.slug||'').slice(0,80);
+ if(!/^[a-z0-9-]+$/.test(slug)){
+  const host=(req.headers.get('x-forwarded-host')||req.headers.get('host')||'').split(':')[0];
+  slug=(await slugForHost(host).catch(()=>null))||'';
+ }
+ if(!slug)return NextResponse.json({ok:false},{status:400});
+ const path=normalizePath(body?.path||'',slug);
+ if(!path||path==='/'||path.length>500)return NextResponse.json({ok:false},{status:400});
+ const referrer=String(body?.referrer||'').slice(0,300);
+ if(referrer&&!/^https?:\/\//i.test(referrer))return NextResponse.json({ok:false},{status:400});
+ try{
+  const store=await prisma.store.findUnique({where:{slug},select:{id:true,status:true}});
+  if(!store||store.status!=='active')return NextResponse.json({ok:false},{status:404});
+  await prisma.notFoundHit.upsert({
+   where:{storeId_path:{storeId:store.id,path}},
+   update:{hits:{increment:1},lastHitAt:new Date(),...(referrer?{referrer}:{})},
+   create:{storeId:store.id,path,referrer}});
+  const count=await prisma.notFoundHit.count({where:{storeId:store.id}});
+  if(count>500){
+   const old=await prisma.notFoundHit.findMany({where:{storeId:store.id},
+    orderBy:{lastHitAt:'asc'},take:count-500,select:{id:true}});
+   await prisma.notFoundHit.deleteMany({where:{id:{in:old.map(o=>o.id)}}});
+  }
+  return NextResponse.json({ok:true});
+ }catch{return NextResponse.json({ok:false},{status:500})}
+}

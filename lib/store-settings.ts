@@ -5,6 +5,7 @@ import {defaultSettings,parseJSON} from './utils';
 import {pixelIdError,PIXEL_FIELDS} from './pixel-ids';
 import {normalizeCodSettings,validateCodSettings,type CodSettings} from './cod-settings';
 import {normalizeTaxSettings,validateTaxSettings,type TaxRegionRate} from './tax-settings';
+import {normalizeReturnSettings,type ReturnSettings} from './returns';
 
 export const STORE_CATEGORIES=['General','Fashion','Electronics','Beauty','Home & Living','Food & Grocery','Sports','Kids','Health','Digital Products','Other'] as const;
 export const STORE_CURRENCIES=['Rs','PKR','USD','$','EUR','€','GBP','£','AED','SAR','INR','BDT'] as const;
@@ -15,11 +16,12 @@ export type StoreSettings={
  timezone:string;currency:string;
  shippingFee:number;freeShippingOver:number;taxPercent:number;minOrderAmount:number;
  taxEnabled:boolean;taxLabel:string;taxInclusive:boolean;taxOnShipping:boolean;taxId:string;taxRegionRates:TaxRegionRate[];
- deliveryEstimate:string;returnPolicy:string;
+ deliveryEstimate:string;returnPolicy:string;lowStockThreshold:number;
  codEnabled:boolean;bankTransferEnabled:boolean;bankDetails:string;
  codFee:number;codMinOrder:number;codMaxOrder:number;codInstructions:string;
  storeOpen:boolean;pausedMessage:string;
- seoTitle:string;seoDescription:string;
+ seoTitle:string;seoDescription:string;ogImage:string;googleVerification:string;bingVerification:string;
+ returns:ReturnSettings;
  instagramUrl:string;facebookUrl:string;tiktokUrl:string;
  metaPixelId:string;tiktokPixelId:string;gaId:string;gtmId:string;
  [key:string]:unknown;
@@ -27,10 +29,11 @@ export type StoreSettings={
 export const defaultStoreSettings:StoreSettings={
  ...(defaultSettings as any),
  whatsapp:'',city:'',country:'Pakistan',timezone:'Asia/Karachi',
- minOrderAmount:0,deliveryEstimate:'2-4 business days',returnPolicy:'',
+ minOrderAmount:0,deliveryEstimate:'2-4 business days',returnPolicy:'',lowStockThreshold:5,
  bankTransferEnabled:false,bankDetails:'',codFee:0,codMinOrder:0,codMaxOrder:0,codInstructions:'',
  storeOpen:true,pausedMessage:'We are temporarily closed. Please check back soon.',
- seoTitle:'',seoDescription:'',instagramUrl:'',facebookUrl:'',tiktokUrl:'',
+ seoTitle:'',seoDescription:'',ogImage:'',googleVerification:'',bingVerification:'',instagramUrl:'',facebookUrl:'',tiktokUrl:'',
+ returns:normalizeReturnSettings(undefined),
 };
 const num=(v:any,fallback:number,min:number,max:number)=>{const n=Number(v);return Number.isFinite(n)?Math.min(max,Math.max(min,n)):fallback};
 const str=(v:any,max:number)=>typeof v==='string'?v.slice(0,max):'';
@@ -50,13 +53,18 @@ export function normalizeStoreSettings(raw:unknown):StoreSettings{
   freeShippingOver:num(o.freeShippingOver,5000,0,100_000_000),
   ...normalizeTaxSettings(o),minOrderAmount:num(o.minOrderAmount,0,0,100_000_000),
   deliveryEstimate:str(o.deliveryEstimate,120),returnPolicy:str(o.returnPolicy,5000),
+  lowStockThreshold:Math.floor(num(o.lowStockThreshold,5,0,100000)),
   codEnabled:bool(o.codEnabled,true),bankTransferEnabled:bool(o.bankTransferEnabled,false),
   bankDetails:str(o.bankDetails,2000),...normalizeCodSettings(o),storeOpen:bool(o.storeOpen,true),
   pausedMessage:str(o.pausedMessage,300)||defaultStoreSettings.pausedMessage,
   seoTitle:str(o.seoTitle,120),seoDescription:str(o.seoDescription,300),
+  ogImage:str(o.ogImage,2000).trim(),
+  googleVerification:str(o.googleVerification,200).trim().replace(/[^A-Za-z0-9_\-]/g,''),
+  bingVerification:str(o.bingVerification,200).trim().replace(/[^A-Za-z0-9_\-]/g,''),
   instagramUrl:str(o.instagramUrl,300).trim(),facebookUrl:str(o.facebookUrl,300).trim(),tiktokUrl:str(o.tiktokUrl,300).trim(),
   metaPixelId:str(o.metaPixelId,40).trim(),tiktokPixelId:str(o.tiktokPixelId,40).trim(),
   gaId:str(o.gaId,40).trim(),gtmId:str(o.gtmId,40).trim(),
+  returns:normalizeReturnSettings(o.returns),
  };
 }
 export function parseStoreSettings(json:string|null|undefined):StoreSettings{

@@ -5,7 +5,7 @@ type T = { key: string; label: string; description: string; subject: string; bod
 
 export function EmailTemplatesEditor({ slug }: { slug: string }) {
   const [templates, setTemplates] = useState<T[]>([]);
-  const [accent, setAccent] = useState('#6d28d9');
+  const [accent, setAccent] = useState('#4d7c0f');
   const [fromName, setFromName] = useState('');
   const [active, setActive] = useState('');
   const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
@@ -122,7 +122,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
       <div className="card" style={{ padding: 10, display: 'grid', gap: 4 }}>
         {templates.map(t => <button key={t.key} onClick={() => setActive(t.key)}
           style={{ textAlign: 'left', padding: '10px 12px', borderRadius: 10, border: 0, cursor: 'pointer',
-            background: t.key === active ? 'rgba(109,40,217,.12)' : 'transparent', color: 'inherit', opacity: t.enabled ? 1 : .55 }}>
+            background: t.key === active ? 'rgba(163,230,53,.18)' : 'transparent', color: 'inherit', opacity: t.enabled ? 1 : .55 }}>
           <b>{t.label}</b>{!t.enabled && ' (off)'}<br /><small className="muted">{t.description}</small>
         </button>)}
         <hr style={{ width: '100%', opacity: .2 }} />
@@ -156,7 +156,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
           <button className="btn" disabled={busy} onClick={() => doPreview()}>Refresh preview</button><button className="btn" disabled={busy} onClick={async()=>{const r=await fetch(api);const d=await r.json();setTemplates(d.templates);setMsg('Reset to saved templates.');}}>Reset</button>
           <button className="btn" disabled={busy} onClick={async () => {
             const d = await call({ action: 'test', key: cur.key, draft: draft(cur), accent, fromName });
-            if (d) setMsg(d.dev || !d.smtpConfigured ? `Test rendered for ${d.to}, but SMTP is not configured so it was not delivered.` : `✅ Test email sent to ${d.to}.`);
+            if (d) setMsg(d.dev ? `Test rendered for ${d.to}, but no mail is connected so it was not delivered.` : `✅ Test email sent to ${d.to}${d.via === 'store' ? ' from your store mail' : ''}. See Settings → Notifications for the send log.`);
           }}>Send test to me</button>
         </div>
         {msg && <p>{msg}</p>}

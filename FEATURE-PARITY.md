@@ -2,6 +2,13 @@
 
 Status key: integrated / partial / missing / spec-only. All features free on all plans; free first month.
 
+## QA audit (Dec 24) — read this first
+
+- 24 sections, ~1,760 feature rows. Canonical-status rows: **integrated 237 · partial 503 · missing 783 · spec-only 124**; ~110 further rows use non-canonical labels (`missing (spec-only)`, `**broken** (spec-only)`, `partial→broken`, `partial — bug risk`, …) — treat those as partial/missing as labelled, and normalise labels before counting progress. Rows overlap between sections (e.g. variant identity in 01+02, tags in 01+03+06), so totals overstate distinct features.
+- **Integrated means code present, not live/phone-verified.** Real-mail OTP delivery and the owner's phone verdicts (dropdowns, logo) remain unconfirmed; nothing here proves the live site.
+- Biggest honest gaps (P0 clusters): option/attribute + multi-image media models; many-to-many collections/smart collections; fulfilment objects, partial fulfilment, labels/packing slips, tracking per shipment; partial/cumulative refunds + returns lifecycle + provider refunds; customer segments/tags/consent/address book; online payments: Safepay/PayFast hosted checkout code-live 2026-12-24 (needs merchant keys + webhook setup per seller/owner; direct JazzCash/Easypaisa/Raast adapters still keys-only); subscriptions/digital/POS/B2B (mostly spec-only/missing); notifications/translations; backups/restore, 2FA/passkeys, Web-Vitals/error monitoring, image resizing.
+- Dead-route check (static, 86 pages / 88 API routes): no dead in-app links, no `href="#"`, no empty `onClick`. One real dead path: bare `/shop` (no such route) is taught by the AI theme prompt (`lib/custom-theme.ts:50,73`) and passes `safeSectionLink`/`safeHref` unchanged → hero/custom buttons linking `/shop` 404. Fix prompt + rewrite `/shop`→`/s/<slug>/shop` in the link sanitisers (docs example fixed Dec 24). "Live checkout coming soon" (`lib/markets.ts:297`, markets-payments settings) is an honest disabled state, not a dead button.
+
 # 01 — Products, Variants & Media parity (Shopify + WooCommerce vs Storvia)
 
 Date: 2026-12-24. Area owner: parity24/01. Audit only — no code edited.
@@ -86,18 +93,18 @@ Priority: **P0** blocks selling/migration/trust · **P1** expected parity, selle
 
 | # | Feature | Status | Evidence | Pri | Exact minimal implementation |
 |---|---|---|---|---|---|
-| B1 | Option axes (Size, Colour…) with values; variant = combination (S ≤3 options, W unlimited attributes) | missing | Variant is one title string; "Red / Large" is convention in a comment (`lib/variants.ts:4`) | **P0** | New `ProductOption{id,productId,name,position,visible}` + `Variant.optionValues String` JSON `{"Size":"M","Colour":"Red"}` (JSON matches codebase blob style, avoids 2 more join tables); variant title derived `M / Red`; backfill: existing title → single option `Variant` (or split on ` / ` when consistent). Editor: option name + comma values rows. Cap 3 options (S parity, keeps picker sane), values uncapped. |
-| B2 | Generate all combinations + add/remove single variant (W generate; S auto-matrix) | missing | Manual textarea lines only | P0 | Client generates cartesian product from B1 values into variant grid; server validates ≤ cap, dedupes by optionValues; keep textarea as advanced paste-import that parses into grid. |
+| B1 | Dedicated collection URL `/collections/<slug>` (Shopify) / category archive (Woo), shareable + indexable | integrated | — | `app/s/[storeSlug]/collections/[collectionSlug]/page.tsx` (404 unknown slug, SEO/noindex, canonical); legacy `/shop?collection=` 308-redirects preserving filters; menus/categories/featured/search/sitemaps link canonical URL |
+| B2 | Collections index page (all collections grid) | integrated | — | `app/s/[storeSlug]/collections/page.tsx`: cover (collection or first product image), description, live count, ItemList JSON-LD; noindex collections excluded |
 | B3 | Variant cap 2,048 (S) / no hard cap (W) | partial | `MAX_VARIANTS=50` in `lib/variants.ts` + `lib/products.ts` | P1 | Raise to 500 (payload/perf sane for COD stores; state cap honestly, not 2,048) once grid is paginated/virtualized-lite (render 100 rows + "show more"); server cap same constant. No plan difference. |
 | B4 | Global/reusable attributes across products (W) + archives/filtering | missing | Options don't exist yet | P2 | `StoreOption{id,storeId,name,values}` templates; product option can copy from template; shop filters by option name/value from B1 JSON (index via generated column or app-side for ≤1000 products — measure first). |
-| B5 | Per-variant price + compare-at (S/W) | partial | Variant price yes; compare-at is product-level only, shown against min variant price (wrong when variants differ) | P1 | `Variant.compareAt Float?`; product page/card show selected variant's compare-at + % off; migrate product compareAt onto Default variant. |
+| B5 | Breadcrumbs (Home / Collection / Product) | integrated | — | `components/breadcrumbs.tsx` visible trail + BreadcrumbList JSON-LD on shop, collections index/detail, product (Home/Collections/Collection/Product); search shows trail (no JSON-LD, noindex page) |
 | B6 | Sale price + schedule per variant/product (W; S via compare-at) | missing | Compare-at is permanent | P2 | `saleStartsAt, saleEndsAt DateTime?` on Variant; effective price helper used by cart/checkout (server recomputes — never trust client); editor date fields optional. |
 | B7 | Per-variant SKU, unique per store (S/W) | partial | SKU stored, no uniqueness, no auto-generate; CSV match-by-SKU can collide | P1 | Validate uniqueness in API (product+variant SKUs, case-insensitive, store scope) with plain error; optional auto-SKU button `TITLE-OPTIONVALUES`; DB index `Variant(sku)` + app check (partial unique needs raw SQL — app check + transaction is enough at this scale). |
 | B8 | Barcode GTIN/UPC/EAN/ISBN, multiple (S ≤20, W global_unique_id + MPN) | missing | No field; JSON-LD has no gtin | P2 | `Variant.barcode String` single (multi-barcode P3); validate digits/length loosely; emit `gtin` in JSON-LD + CSV column. MPN skip. |
-| B9 | Cost per item + margin (S; W via plugin) | missing | Inventory value uses price only (`lib/inventory.ts`) | P2 | `Variant.costMinor Int?`; editor field; inventory page margin column + total; never sent to storefront payloads. |
+| B9 | Pagination / load-more / infinite scroll / per-page selector | partial | P0 | Numbered pagination + 12/24/48 per-page (`components/pagination.tsx`, `lib/catalog.ts paginate`) on shop/collection/search, filters preserved, page resets on filter change, out-of-range clamps. Still partial: `lib/search.ts` loads max 500 rows before paging, so catalogs >500 truncate |
 | B10 | Charge tax per variant / tax class (S charge-tax, W tax class) | missing | Store-wide tax % only (`lib/tax-settings.ts`) | P2 | `Variant.taxable Boolean @default(true)`; checkout tax base excludes non-taxable lines. Tax classes/rates per class = taxes area, not here. |
 | B11 | Requires shipping / physical vs digital per variant (S/W virtual) | missing | Every product assumed physical; shipping fee store-wide | P1 | `Variant.requiresShipping Boolean @default(true)`; mixed cart: shipping charged once if any physical line (jan digital spec); all-digital cart = no shipping, no address required. |
-| B12 | Weight + dimensions per variant; packed dims (S/W) | missing | Shipping zones quote by manual weightKg input, never from cart (`lib/shipping-zones.ts:87`) | P1 | `Variant.weightGrams Int @default(0)`, `lengthMm,widthMm,heightMm Int?`; cart weight = Σ variant weight × qty fed to existing zone quote; show weight in spec table. |
+| B12 | Quick view / quick add from collection grid | integrated | — | `components/quick-view.tsx` native dialog from every `ProductCard` (image, rating, price, description, real `AddToCart` with variant/qty/stock, full-details link); Esc/backdrop close, visible on touch |
 | B13 | Inventory tracking on/off per variant (S tracker, W manage-stock) | missing | Stock always tracked; 0 = sold out, so services/unlimited can't sell | P1 | `Variant.trackStock Boolean @default(true)`; untracked = always purchasable, stock ignored, checkout doesn't decrement. |
 | B14 | Continue selling when out of stock / backorders: allow, allow+notify, deny (S continue, W backorder modes) | partial | Back-in-stock notify exists (app, product-level); selling past 0 impossible | P1 | `Variant.backorder String @default("deny")` enum `deny\|allow\|allow_notify`; picker shows "Available on backorder"; checkout allows negative stock only for allow modes; back-in-stock form per variant (see B20). |
 | B15 | Low-stock threshold per variant/product + alerts (W; S via Flow) | partial | Global `LOW_STOCK=5` constant | P2 | `Variant.lowStockThreshold Int @default(5)`; inventory/dashboard use it; optional email to seller when crossing (reuse mailer, once per crossing). |
@@ -123,17 +130,17 @@ Priority: **P0** blocks selling/migration/trust · **P1** expected parity, selle
 | C2 | Gallery UX: thumbnails, swipe, zoom, lightbox, keyboard (S/W themes) | partial | Hover zoom + lightbox for the one image (`product-gallery.tsx`); no thumbs/swipe | P1 | Extend component to media array: thumb strip, arrows + swipe (pointer events), keep zoom/lightbox, `Esc`/arrows, focus trap already present. |
 | C3 | Alt text per image (S/W) + decorative flag | missing | `alt={title}` everywhere | P1 | `ProductMedia.alt`; editor field per image, default = product title on upload; use in gallery/card/OG/JSON-LD; empty alt allowed = decorative. |
 | C4 | Image editor: crop, resize, focal point, background removal (S media editor) | missing | Upload as-is | P3 | Focal point only: `focalX,focalY Float?` + `object-position` in cards; crop via canvas before upload (client, no server image lib). Background removal skip. |
-| C5 | Variant image: selecting variant shows its image (S 1 media/variant, W variation image) | missing | Cart/gallery always product image | P1 | `ProductMedia.variantId?` (or `Variant.mediaId?`); editor assign from gallery in variant grid; picker selection jumps gallery to that media; cart line image = variant media else featured. |
+| C5 | Price range filter (slider + min/max inputs, dynamic bounds) | partial | P1 | Min/max inputs on shop/collection/search (`parsePriceFilter`, swapped/invalid corrected); no slider or dynamic bounds |
 | C6 | Variation gallery: multiple images per variant (W 11.1+) | missing | — | P2 | Falls out of C1+C5: multiple media rows share variantId; gallery filters to variant media + unassigned when variant selected (toggle in Settings). |
-| C7 | Hosted video upload + poster, autoplay/loop settings (S/W) | missing | Upload rejects non-images (`sniffImageType`) | P2 | `kind=video`, MP4/WebM magic-byte sniff, cap 50 MB (Blob direct upload C13), poster = first-frame canvas capture or seller image; `<video controls preload=metadata poster>`; no transcoding (state limit). |
-| C8 | External video embed YouTube/Vimeo (S/W) | missing | — | P1 | `kind=external`, store provider+id parsed from URL (allowlist youtube/vimeo only), render lazy facade (thumbnail → iframe on click) so no third-party scripts on load. Cheap, high seller demand. |
+| C7 | Rating filter (4★ & up etc.) | integrated | — | `?rating=4|3|2|1` select + chip on shop/collection/search; approved-review average, unrated excluded (`lib/catalog.ts`, also `searchProducts({minRating})`) |
+| C8 | Tag / vendor / product-type / category-taxonomy filters | integrated | — | `?tag=&vendor=&type=` facet selects + chips on shop/collection/search, values from result set, junk params ignored; single-select per facet (multi-select = C9) |
 | C9 | 3D model GLB/USDZ + AR view (S) | missing | — | P3 | `kind=model`, GLB upload ≤50 MB, `<model-viewer>` via CDN script lazy-loaded only on pages with a model; AR button where supported. Last. |
 | C10 | Media library: reuse uploads across products, search, delete, usage (S Files, W Media Library) | partial | Uploads stored (`UploadedImage`/Blob) but no library UI, no reuse except paste URL, no delete | P1 | `GET .../media` list store uploads (need `url,originalName,width,height` columns on UploadedImage + Blob listing record row even when Blob-backed); picker modal in image field; delete blocked/warned if referenced by product media. |
 | C11 | Upload safety: magic-byte, SVG reject, size cap, quota, rate limit (both, platform duty) | integrated | `lib/product-images.ts`, `lib/uploads.ts` 500 files/200 MB, upload route rate limit 60/10min | — | Keep; extend sniff table for video/model in C7/C9; quota identical all plans. |
 | C12 | EXIF strip, dimension/pixel cap, auto-resize/compress (S optimizes; jan spec) | spec-only | Jan `uploads-object-storage.md` lists EXIF/dimensions; code stores bytes as-is | P2 | Client-side canvas re-encode to WebP max 2048px before upload (strips EXIF, shrinks) with original fallback on failure; server reads dimensions from header bytes for C1 width/height. No server image dependency. |
 | C13 | Direct-to-storage upload for large files (jan spec; S/W chunked) | spec-only | Jan spec: signed direct upload; code posts through API route (Vercel ~4.5 MB body limit vs 5 MB cap = large images can fail) | P1 | Signed Blob client-upload token route (store-scoped key prefix verified server-side before recording URL) per jan spec; keep Postgres fallback for ≤4 MB when no Blob token. Verify deployed upload >4.5 MB. |
 | C14 | Deletion/orphan cleanup of replaced/removed images (jan spec) | spec-only | Removing image only clears the string; bytes/objects leak, quota never frees | P2 | On media/product delete: delete UploadedImage row / Blob object if unreferenced; monthly orphan sweep script; quota counts live rows. |
-| C15 | Responsive images: srcset/sizes, modern formats, CDN transforms (S image_url, W srcset) | partial | Plain `<img>`, lazy in cards, no srcset; Blob/DB serve original | P2 | If Blob: use its image transform params if available else generate 400/800/1200 WebP variants client-side at upload (C12) stored as extra rows; `srcset` in SafeImage/gallery. Measure before building. |
+| C15 | Filters also on search-results page (same facet set) | integrated | — | Search page: collection, sort, price, tag, vendor, type, rating, sale, stock, per-page + pagination + chips, same `lib/catalog.ts` helpers as shop/collection |
 | C16 | Hover second image on product card (S/W themes) | missing | Card shows featured only | P3 | Card receives media[0..1], CSS opacity swap on hover (fine pointers only). Falls out of C1. |
 | C17 | Image SEO: filename, alt in sitemap/JSON-LD image array | partial | OG/JSON-LD single image, alt=title | P2 | JSON-LD `image: [all media urls]`, OG = featured; keep original filename slug in Blob key. |
 | C18 | Downloadable files as product media (W downloads; S Digital Downloads app) | spec-only | Jan `digital-bundles-fraud.md`; no file delivery | P2 | See D1. Private storage (never public Blob), signed expiring links. |
@@ -565,7 +572,7 @@ Status key: **integrated** = live in code end-to-end · **partial** = exists but
 | B7 | Featured-collection homepage section: sort, columns, grid/carousel, hide sold-out, view-all, bound-collection hides when empty | integrated | — | `lib/featured-collection.ts`, `components/featured-collection.tsx`, `app/s/[storeSlug]/page.tsx:39-43` |
 | B8 | Collection-list section in theme editor; collection in menus (typed link survives slug change) | integrated | — | `lib/sections.ts:25-26`; `lib/menus.ts:13,76` `MENU_LINK_TYPES` includes `collection` |
 | B9 | Pagination / load-more / infinite scroll / per-page selector | spec-only | P0 | jan `settings-search-discounts.md:15` "results paginated"; code renders **all** results, hard cap 500 in `lib/search.ts` `searchProducts` (`take:500`) — catalogs >500 silently truncate |
-| B10 | Grid/list view toggle, products-per-row control for visitor | missing | P2 | Fixed `grid grid4` in shop/search |
+| B10 | Grid/list view toggle, products-per-row control for visitor | integrated | — | `components/catalog-view.tsx` ViewToggle (server links, `?view=list`, filters preserved, 44px) on shop + search (+popular); list = horizontal cards, beats mobile 2-col rule. Per-row count control still absent |
 | B11 | Theme template per collection (alternate template) | missing | P2 | One shop template for all |
 | B12 | Quick view / quick add from collection grid | partial | P2 | `ProductCard` exists (wishlist-aware); no quick-view found in shop page — verify in `components/product-card.tsx` before claiming |
 
@@ -595,11 +602,11 @@ Status key: **integrated** = live in code end-to-end · **partial** = exists but
 |---|---|---|---|---|
 | D1 | Relevance (best match) on search; newest default on shop | integrated | — | `lib/search.ts` scoring; `shop/page.tsx` sort whitelist |
 | D2 | Price low→high, high→low; title A–Z | integrated | — | `lib/search.ts` `price-low/price-high/title` |
-| D3 | Title Z–A; oldest first | missing | P2 | Not in sort whitelist (shop or search page); featured-section sort has oldest/title but storefront doesn't (`lib/featured-collection.ts`) |
-| D4 | Best-selling sort | spec-only | P1 | jan `settings-search-discounts.md:19`; data exists (`OrderItem.productId/quantity`, schema:180-190) but never aggregated for sort |
-| D5 | Rating sort (highest rated) | missing | P1 | See C7 |
-| D6 | Featured/manual sort on shop page | partial | P2 | `featured` only a +2 relevance tie-break (`lib/search.ts` `scoreProduct`); no explicit sort |
-| D7 | Discount-% sort, recently-updated sort | missing | P2 | — |
+| D3 | Title Z–A; oldest first | integrated | — | `CATALOG_SORTS` in `lib/search.ts`, rendered by both shop + search selects |
+| D4 | Best-selling sort | integrated | — | `lib/search.ts` groupBy OrderItem quantity (cancelled/refunded excluded), one query, only when chosen |
+| D5 | Rating sort (highest rated) | integrated | — | `ratingOf` avg→count→relevance; rating also a relevance tie-break |
+| D6 | Featured/manual sort on shop page | partial | P2 | Explicit Featured sort shipped; manual position still absent (A14) |
+| D7 | Discount-% sort, recently-updated sort | partial | P2 | Discount-% shipped; recently-updated not offered |
 
 ## E. Search
 
@@ -610,18 +617,18 @@ Status key: **integrated** = live in code end-to-end · **partial** = exists but
 | E3 | Full search page: relevance-ranked products + matching collections/pages/blog posts | integrated | — | `app/s/[storeSlug]/search/page.tsx`; `lib/search.ts` `searchExtras` (5 each) |
 | E4 | Multi-term AND matching across title, description, SKU, slug, collection, variant title/SKU; relevance weights (exact title > prefix > term > SKU > collection > description), featured/stock tie-breaks | integrated | — | `lib/search.ts` `termWhere`/`scoreProduct` |
 | E5 | Did-you-mean on zero results (edit distance) + popular-products fallback + "search all collections" escape | integrated | — | `lib/search.ts` `suggestQuery`; `search/page.tsx` popular (featured+newest, 8) |
-| E6 | True typo tolerance in matching (misspelling still returns products, Shopify core) | partial | P1 | Only a suggestion link after 0 results; `contains` matching itself is exact-substring. jan asked "typo-tolerant prefix" (`settings-search-discounts.md:15`) — prefix works via substring, typo does not |
-| E7 | Stemming / singular-plural, stopwords, synonyms (seller-defined) | missing | P1 | No synonym store, no stemming in `lib/search.ts` |
+| E6 | True typo tolerance in matching (misspelling still returns products, Shopify core) | integrated | — | Zero-result query retries once typo-corrected (`searchProductsDetailed`), labelled "showing results for X" on shop/search/header; transpositions = 1 edit, vocab incl. tags/vendor/type/collection/variants. Also fixed Postgres case-sensitive `contains` (mode:'insensitive' everywhere) |
+| E7 | Stemming / singular-plural, stopwords, synonyms (seller-defined) | partial | P1 | Singular/plural variants + stopwords + diacritic folding in `lib/search.ts`; seller synonyms still absent (Phase 3) |
 | E8 | Semantic/natural-language search (Shopify AI) | missing | P2 | Explicit non-goal for minimal plan; synonyms (E7) cover most value free |
 | E9 | Search syntax (field queries, quotes, AND/OR/NOT, wildcards) | missing | P2 | Terms are plain AND substrings, max 8 terms/100 chars (`SEARCH_MAX_Q`) |
 | E10 | Product boosts / pinning / burying per search term; search preview in admin | missing | P1 | No boost config; `featured` flag is the only lever |
 | E11 | Seller settings: result types shown, out-of-stock hide/demote, popular searches shown when empty | missing | P1 | Hard-coded; out-of-stock only +1 score demotion for in-stock |
 | E12 | Hide from search: unlisted status / `seo.hidden` (in collection, not in search; or fully hidden) | partial | P1 | Only `status='active'` gate (`lib/search.ts`) — draft hides everywhere; no search-only hiding |
-| E13 | Searchable fields parity: tags, vendor, product type, barcode | missing | P1 | Fields don't exist (A8–A10); barcode not in schema |
+| E13 | Searchable fields parity: tags, vendor, product type, barcode | partial | P2 | Tags/vendor/type now searched + scored (fields landed); barcode not in schema |
 | E14 | Search analytics: top searches, zero-result searches, clicks/sales attribution (Shopify Search preview, 90-day top 50) | missing | P1 | No search-query logging; `lib/store-analytics.ts`/`analytics-funnel.ts` have no search terms |
 | E15 | Popular/trending searches suggestions before typing | partial | P2 | Recent searches (E2) only; no store-wide popular terms (needs E14) |
 | E16 | Suspended store excluded from search API; unknown collection/sort params ignored safely | integrated | — | `app/api/s/[slug]/search/route.ts` 404 on suspended; shop/search validate params against real collections |
-| E17 | Rate limiting / abuse protection on public search API | missing | P1 | No rate-limit call in search route (lib exists: `lib/rate-limit.ts`, unused here) |
+| E17 | Rate limiting / abuse protection on public search API | integrated | Shared DB limiter 120/min per IP+store (`app/api/s/[slug]/search/route.ts`, `lib/auth-guard.ts sharedRateLimited`) | — | Keep; middleware per-IP baseline also applies. |
 | E18 | Search performance at scale: indexed/FTS search instead of `contains` scans + in-JS scoring of up to 500 rows | partial | P1 | `lib/search.ts` fetches ≤500 (or take×4) then scores/sorts in JS; fine for small catalogs, wrong results beyond cap (B9) |
 | E19 | Voice/image search | missing | P2 | Neither Shopify core nor Woo core; skip |
 
@@ -1213,7 +1220,7 @@ Priority: P0 = parity blocker / trust · P1 = expected by sellers switching from
 | A17 | Bulk actions (tag, delete, export, email selected) | missing | one-by-one only | P1 |
 | A18 | Saved views / column choice on list | missing | fixed columns | P2 |
 | A19 | Customer reports: new vs returning, one-time, cohort, RFM, predicted spend | partial | cohorts page exists; no new/returning, RFM, or predicted tier | P1 |
-| A20 | Block/ban customer + revoke sessions; fraud/risk flag | missing | no status field; session can't be revoked (stateless JWT) | P1 |
+| A20 | Block/ban customer + revoke sessions; fraud/risk flag | integrated | `Customer.status active|blocked` + `tokenVersion`; block/revoke in customer detail (owner/admin), enforced at checkout + account sign-in, sessions die on bump (`lib/fraud.ts`, `lib/customer-account.ts`) | — | Allow-list/trust action + rules engine remain fraud Phase 2. |
 | A21 | Send email/message to one customer from profile (templated) | partial | mailto/WhatsApp links only, nothing logged | P2 |
 | A22 | Create draft order / invoice for customer from profile | missing | — | P2 |
 | A23 | Loyalty points view/adjust with history | partial | points shown; adjust API exists (`lib/loyalty.ts`, loyalty route) but no history/ledger, not on profile UI | P1 |
@@ -1697,6 +1704,42 @@ payment ledger (the `Payment` Prisma model is plan billing only), no
 no PayPal/BNPL/subscriptions/payment-links/draft orders, and COD
 confirmation/refusal tracking exists only as jan batch 17 spec.
 
+### Implemented 2026-12-24 (payments/markets round) — updates rows below
+
+- **Safepay hosted checkout live in code** (seller + owner plan billing):
+  `createSafepayCheckout` in `lib/payment-connections.ts` — tracker via
+  `POST /order/payments/v3/` (`X-SFPY-MERCHANT-SECRET`, server minor-unit
+  total, metadata order/store/plan), tbt via `/client/passport/v1/token`,
+  redirect to hosted page (sandbox host in test mode). Webhook:
+  `X-SFPY-SIGNATURE` HMAC-SHA512 verified, order by tracker/metadata,
+  amount/currency exact-match when sent. `liveCheckout:true`, PKR/USD only.
+- **PayFast (Pakistan) hosted checkout live in code** (seller + owner):
+  server access-token (`GetAccessToken`, UAT `ipguat` / live `ipg1`
+  apps.net.pk) bound to basket+amount, browser form-post to
+  `PostTransaction` (md5 signature), IPN `validation_hash` =
+  sha256(basket|securedKey|merchantId|err_code) verified, err 000/00 = paid.
+  PKR only; new required `merchantName` credential. Cards +
+  JazzCash/Easypaisa/Raast appear on Safepay/PayFast hosted pages when the
+  merchant account enables them — direct wallet adapters (B6/B7/B8) remain
+  keys-saved only and their webhook route now returns honest 501 instead of
+  the invented generic HMAC shape.
+- **Honest connect status:** complete credentials required everywhere
+  (`REQUIRED_FIELDS`/`credentialsComplete`: webhook secret included for
+  Safepay/Stripe) before a provider counts as connected/available; seller
+  status = keys saved → connected only after a verified webhook; owner
+  billing pill = "Keys saved — hosted checkout on", never fake "Connected";
+  test/live mode selectable per connection; webhook URL shown in Settings →
+  Payments and Owner → Billing. Owner billing tries Safepay → PayFast →
+  Stripe; bank/manual fallback unchanged.
+- **Webhook strand fixed (D15/P0-5):** order/amount/signature validated
+  before the idempotency claim; failed processing marks the event failed so
+  provider retries reprocess; processed = duplicate no-op.
+- **Still needs merchant accounts to prove live:** no Safepay/PayFast/Stripe
+  merchant credentials exist in this repo, so sandbox/live transactions are
+  unverified until a seller/owner connects real keys and completes a test
+  payment. Provider refunds for Safepay/PayFast remain manual-payout
+  (`lib/payment-refunds.ts`).
+
 ## Web research basis (Shopify / WooCommerce feature universe)
 
 - Shopify payments hub: Shopify Payments (cards), Shop Pay, Apple Pay,
@@ -1816,8 +1859,8 @@ confirmation/refusal tracking exists only as jan batch 17 spec.
 |---|---|---|---|---|---|
 | B1 | Cards via own gateway (Visa/MC/Amex/UnionPay/PayPak) | partial | P0 | Stripe hosted checkout only, and Stripe unavailable to PK businesses (lib/markets.ts PROVIDERS_BY_BUSINESS_COUNTRY); PK cards need Safepay/PayFast | B3 aggregator integration gives PK cards; keep Stripe for supported countries. |
 | B2 | Shopify-Payments/WooPayments-style built-in processing + payouts in admin | missing | P3 | No platform processing; sellers bring own provider (by design, provider-agnostic) | Do not build; seller-connect model is the plan. Show provider payout status link-out only. |
-| B3 | Safepay hosted checkout (cards+JazzCash+Easypaisa+Raast, PK) | spec-only/partial | P0 | Credential fields + encryption exist (lib/payment-connections.ts CREDENTIAL_FIELDS); `liveCheckout:false`; generic webhook shape won't match Safepay | Implement adapter `lib/payments/safepay.ts`: create tracker/session server-side with order total minor units → redirect; webhook verify per Safepay docs + amount match → paid; flip liveCheckout. One integration covers B1/B6/B7/B8 for PK. |
-| B4 | PayFast (PK) hosted checkout (cards/wallets/bank/Raast) | spec-only/partial | P0 | Same keys-saved-only state as B3 | Same adapter pattern `lib/payments/payfast.ts` (form-post + ITN/hash verify per docs). Ship after Safepay; sellers pick either. |
+| B3 | Safepay hosted checkout (cards+JazzCash+Easypaisa+Raast, PK) | integrated (code; merchant keys unverified) | P0 | Credential fields + encryption exist (lib/payment-connections.ts CREDENTIAL_FIELDS); `liveCheckout:false`; generic webhook shape won't match Safepay | Implement adapter `lib/payments/safepay.ts`: create tracker/session server-side with order total minor units → redirect; webhook verify per Safepay docs + amount match → paid; flip liveCheckout. One integration covers B1/B6/B7/B8 for PK. |
+| B4 | PayFast (PK) hosted checkout (cards/wallets/bank/Raast) | integrated (code; merchant keys unverified) | P0 | Same keys-saved-only state as B3 | Same adapter pattern `lib/payments/payfast.ts` (form-post + ITN/hash verify per docs). Ship after Safepay; sellers pick either. |
 | B5 | Stripe for supported-country sellers | integrated | — | createStripeCheckoutSession (idempotency key, metadata), webhook signature+amount verify, awaiting_payment status | Fix lifecycle gaps D5; enable wallet/BNPL methods in session (B9/B12). |
 | B6 | JazzCash wallet direct (mobile-number approve, voucher/OTC) | spec-only/partial | P1 | Credential fields only; unavailable at checkout | Covered via B3/B4 aggregator first; direct adapter only if sellers demand lower fees. |
 | B7 | Easypaisa wallet direct (+ OTC token) | spec-only/partial | P1 | Same as B6 | Same as B6. |
@@ -2558,6 +2601,9 @@ Unit: path normalisation, loop/chain collapse, reserved/live-route rejection, CS
 - **P2:** comments, multiple blogs, author archives, mega menu/3rd level/custom menu placement, SEO scoring, hreflang, llms.txt, regex redirects, WP/Shopify content import.
 
 Explicitly not building: plan gating (all free, 1-month free period), demo store, regex/wildcard redirects in v1 (exact paths + chain collapse cover migration), comment system in v1, Gutenberg-style block builder (markdown-lite + image/table/internal-link closes the real gap).
+
+**Implemented 24 Dec 2026 (this round):** UrlRedirect + NotFoundHit models; redirects manager (Settings → Redirects: CRUD, 301/302, CSV import/export, hits, 404 monitor with one-click redirect), middleware serving on `/s/<slug>` + custom domains, slug safety (title rename never reslugs; explicit slug + auto-301 + chain collapse for pages/posts, reserved/live/loop guards), per-item SEO (slug/title/description/OG/noindex) for page/post/collection + store OG image + Google/Bing verification, draft/scheduled/live via `publishAt` everywhere public, blog tags/author/image-alt + dedicated editor (toolbar/preview/duplicate/bulk), internal links/images/tables in page+post bodies (50k cap), 3-level menus + post/policy/search/account/collections link types + ID targets with dead-target hiding + mobile-only menu, per-store sitemap/robots (canonical custom-domain origin, image entries) + platform sitemap canonical/policy/updatedAt fixes, structured data (WebPage, FAQPage from Q&A headings, CollectionPage, BlogPosting author/tags/dateModified, canonical breadcrumbs), storefront 404 with search + beacon. Remaining §12 gaps: multiple blogs, comments, revisions/autosave, author archives, mega menu/custom menu placement, SEO scoring, hreflang, llms.txt, regex redirects, content import, `/s/<slug>` → custom-domain host 301 (canonical tags/sitemap already point at the domain).
+
 # 13 — Marketing, Email, SMS & Automations: Shopify + WooCommerce parity audit
 
 Date: 2026-12-24. Scope: research + audit only, no code edits, no demo store.
@@ -2679,7 +2725,20 @@ Priority: P0 = broken promise/compliance/revenue now · P1 = core parity · P2 =
 **Phase 3 — depth (P2/P3)**: browse/cart abandonment (first-party event table + identity stitching on subscribe/checkout), price-drop/wishlist email, birthday (collect DOB optionally at signup), referral emails (spec 088), A/B tests, product blocks in composer, Flow-style custom trigger→condition→action builder on top of Phase-1 engine, web push, two-way SMS/WhatsApp inbox, RFM/CLV segments.
 
 **Explicitly not doing**: plan-gating any of the above; demo store; storing provider secrets in client/settings JSON plaintext; marketing mail without unsubscribe; claiming delivery without a received-mail test.
+
+### Implemented 2026-12-24 (marketing round) — updates rows above
+
+Shipped in code (no schema migration; `Subscriber.status` string + `Store.settings.marketing` + `EmailLog` dedupe keys), all plans, needs `CRON_SECRET` + real-mail delivery test before claiming live:
+
+- **Double opt-in (#4, finding 5)**: store + platform subscribe → `pending` + confirm mail only (signed 48h token, POST confirm so scanners can't prefetch-confirm); welcome + owner alert fire only after confirm. Capture forms say "Check your email to confirm". Checkout marketing opt-in now writes a confirmed `Subscriber` (finding 2); dashboard manual-add stays single-step (seller-asserted) and clears unsubscribe suppression.
+- **Unsubscribe/suppression (#6/#7)**: signed per-recipient footer link + `List-Unsubscribe`/`List-Unsubscribe-Post` one-click headers on store campaigns, owner campaigns, owner quick-send/announcement, abandoned + flow mail (mailer/store-mail headers support). Platform unsubscribe creates a suppression row honoured by **all** owner audiences. Store suppression table (notifications round) honoured in campaigns/flows/abandoned; confirmed re-opt-in clears unsubscribe suppression only, never bounce/complaint.
+- **Segments (#12/#51 partial)**: preset segments all/new/repeat/VIP/no-orders/at-risk/recent-buyers, one definition (`lib/marketing-core.ts`, paid = not cancelled/refunded/returned), counts in Newsletter page, campaign audience = confirmed subscribers ∩ segment. Saved rule-builder segments still missing.
+- **Campaign caps/compliance (#10/#13 partial, finding 4)**: store campaign refuses over 1,000 recipients (no silent truncation) and over 3/day (DB activity-log count), per-recipient try/catch with sent/failed/suppressed counts, preheader + CTA button, test-send to seller (5/day). Owner campaigns: 5,000 cap (existing) + 3/day cap. Store draft/schedule still missing (owner has it).
+- **Abandoned recovery (#28, finding 1)**: `/api/cron/marketing` (GET+POST, fail-closed `CRON_SECRET`) in `vercel.json` daily 07:00 UTC (Hobby-safe; external scheduler may POST every 15 min), also drains due owner campaigns (no longer lazy-only) and `/api/cron/abandoned-cart` gained GET. Series 1h → +24h → +72h, exit on recovery, suppression + frequency cap, abandoned app default-on for new stores.
+- **Automations/flow basics (#27/#32/#40/#42 partial)**: Newsletter-page panel — welcome (on confirm), abandoned series, win-back (default off, 60d, ≤1/90d/person), post-purchase thank-you (default off, 24h, once/order); editable subject/body/delay for win-back/thank-you, Run-now sweep, idempotent `EmailLog` dedupe, ≤1 marketing email/person/20h across flows+campaigns. Still missing: welcome series/discount, review request, browse abandonment, SMS/WhatsApp, open/click analytics, unique coupons, custom Flow builder.
 # 14 — Analytics, Reports & Dashboards parity (Shopify + WooCommerce vs Storvia)
+
+> **Implemented 2026-12-24 (analytics/reports/export round):** one counted-order definition (`lib/analytics-insights.ts`: not cancelled/refunded/returned/refused) now shared by store analytics, sales reports and funnel; booked→confirmed→collected + COD-vs-prepaid split card/report; refusal rate (returned ÷ delivered+returned, by city/payment/product, `refusals` CSV); custom from/to period + compare previous/last-year/none with deltas on KPIs, repeat/cancel/refusal/COD-share; top products with share/variant/returns/vs-compare + sort by revenue/units; funnel previous-period deltas, per-product view→cart→buy join (add_to_cart now carries productId), landing/top pages, funnel CSV; full export `?format=zip` (CSV per resource incl. variants/order-items/reviews + store.json + manifest.json with cap/truncation reporting, gift-card codes/secrets excluded). Still open in this section: attribution (C1/C2/C4), cohorts/owner/home money alignment, remittedAt, report library/custom/scheduled, profit/COGS.
 
 Date: 2026-12-24. Area owner: parity24/14. Audit only — no code edited.
 Rules applied throughout: **every feature free on all plans; free period = 1 month, then seller must buy a plan** (no analytics/report/export gates by plan — only the trial/paid state and abuse rate-limits, identical for all plans); **no demo store / no seeded demo numbers** (every figure from real DB rows or real first-party events, honest empty states); minimal-text UI, settings in Settings, everything server-enforced.
@@ -2726,8 +2785,8 @@ Priority: **P0** blocks trust/selling/migration · **P1** expected parity, selle
 | A1 | Overview dashboard, headline KPIs (S/W) | integrated | Seller home + Analytics KPIs (above) | — | Keep; unify definitions (B1) and add sessions/conversion cards once C1 lands. |
 | A2 | Customisable dashboard: add/remove/reorder/resize cards, saved per user (S/W Overview sections) | missing | Fixed JSX in `store-analytics.tsx`, home `page.tsx`; no layout state | P2 | `Store.settings.dashboardCards` JSON array of card keys (or per-user row later); "Customise" toggle with up/down + show/hide, server-saved; render cards from registry. No drag library needed. |
 | A3 | Leaderboards: top products/categories/coupons/customers (W; S cards) | partial | Top products/customers + discount codes exist; no categories leaderboard | P1 | Add top-collections card from D5 aggregation; same `Bars` component. |
-| A4 | Date ranges: today/yesterday/7/30/90/MTD/QTD/YTD/all + custom from–to (S/W) | partial | Analytics 7/30/90/all only (`RANGES` `store-analytics.ts`); custom from/to exists only in sales-report API (`parsePeriod`), no UI | P1 | Extend `RangeKey` + `parsePeriod` shared by analytics/funnel/reports; two `<input type=date>` in analytics header; presets as links. |
-| A5 | Comparison period: previous period, previous year, custom compare (S/W) | partial | Previous equal-length period deltas for 5 KPIs only; no YoY/custom; repeat rate has no delta | P2 | `compare=prev\|year\|none` param in `computeAnalytics`; delta on every KPI incl. repeat/cancel rate. |
+| A4 | Date ranges: today/yesterday/7/30/90/MTD/QTD/YTD/all + custom from–to (S/W) | **integrated** (custom from/to UI+API; presets 7/30/90/all) | Analytics 7/30/90/all only (`RANGES` `store-analytics.ts`); custom from/to exists only in sales-report API (`parsePeriod`), no UI | P1 | Extend `RangeKey` + `parsePeriod` shared by analytics/funnel/reports; two `<input type=date>` in analytics header; presets as links. |
+| A5 | Comparison period: previous period, previous year, custom compare (S/W) | **integrated** (prev/year/none, deltas incl. repeat/cancel/refusal/COD-share) | Previous equal-length period deltas for 5 KPIs only; no YoY/custom; repeat rate has no delta | P2 | `compare=prev\|year\|none` param in `computeAnalytics`; delta on every KPI incl. repeat/cancel rate. |
 | A6 | Live View: visitors/orders right now, real-time map/list (S) | missing | No realtime surface; funnel events exist but only aggregated by day | P2 | `/analytics/live`: sessions active last 30 min + orders today + last 20 funnel events from `ActivityLog`, 30s poll; skip world map (no geo data), list top pages/products. Honest "active in last 30 min". |
 | A7 | Fulfilment/operations cards: orders to fulfil, pending, low stock (S dashboard, W Home) | partial | Pending banner on home; low-stock in store-health; no unfulfilled/overdue card | P2 | Add cards: pending, confirmed-not-shipped, low/out stock counts linking to filtered lists. Pure counts. |
 | A8 | Insights / anomaly notes ("sales up 40% driven by X"), annotations, metric targets (S Spring '26) | missing | One hardcoded peak-hour sentence in `store-analytics.tsx` | P3 | Rule-based notes only (top mover product/city vs prev period, zero-sales day streak); annotation = dated note stored in settings, drawn on chart. No AI dependency. |
@@ -2738,15 +2797,15 @@ Priority: **P0** blocks trust/selling/migration · **P1** expected parity, selle
 
 | # | Feature | Status | Evidence | Pri | Exact minimal implementation |
 |---|---|---|---|---|---|
-| B1 | One revenue definition everywhere (S total/net sales, W net sales) | partial | **Inconsistent:** `store-analytics.ts:20` excludes cancelled/refunded/returned; `sales-report.ts:18`, `analytics-funnel.ts:72`, `analytics-cohorts.ts:85,97`, `owner-analytics.ts:45`, `owner-kpis.ts:5`, seller home exclude cancelled only. Same store, different "revenue" per screen | P0 | Single `lib/money-defs.ts`: `isCountedOrder(status)`, `grossSales/netSales/totalSales(order)`; replace every local `live`/`notCancelled`; unit tests reconciling analytics = sales-report = home = owner for a fixture set. |
-| B2 | Pending/unpaid excluded or separated (W excludes pending/failed; COD reality) | partial | Pending COD orders count in revenue/AOV/top products everywhere; `paymentStatus` never read by analytics | P0 | Show two lines: "Booked sales" (all non-cancelled) and "Confirmed/collected" (confirmed+delivered or paymentStatus paid); default headline = booked but labelled honestly, COD vs prepaid split (jan spec) beside it. Never silently mix. |
+| B1 | One revenue definition everywhere (S total/net sales, W net sales) | **partial** (analytics+sales-report+funnel aligned via `lib/analytics-insights.ts`; cohorts/owner/home still to align) | **Inconsistent:** `store-analytics.ts:20` excludes cancelled/refunded/returned; `sales-report.ts:18`, `analytics-funnel.ts:72`, `analytics-cohorts.ts:85,97`, `owner-analytics.ts:45`, `owner-kpis.ts:5`, seller home exclude cancelled only. Same store, different "revenue" per screen | P0 | Single `lib/money-defs.ts`: `isCountedOrder(status)`, `grossSales/netSales/totalSales(order)`; replace every local `live`/`notCancelled`; unit tests reconciling analytics = sales-report = home = owner for a fixture set. |
+| B2 | Pending/unpaid excluded or separated (W excludes pending/failed; COD reality) | **integrated** (booked/confirmed/collected + COD split card & `payments` report) | Pending COD orders count in revenue/AOV/top products everywhere; `paymentStatus` never read by analytics | P0 | Show two lines: "Booked sales" (all non-cancelled) and "Confirmed/collected" (confirmed+delivered or paymentStatus paid); default headline = booked but labelled honestly, COD vs prepaid split (jan spec) beside it. Never silently mix. |
 | B3 | Finance summary waterfall: gross − discounts − returns = net + shipping + tax = total (S Finance, W Revenue) | partial | Summary CSV has subtotal/discounts/shipping/tax/revenue lines (`sales-report.ts`) but no gross/returns/net labels and no on-screen finance view | P1 | Finance card + report type `finance` using B1 defs; returns line from B4. Reconcile: lines sum to total, test it. |
 | B4 | Returns/refunds report: amount, count, rate, by product, reasons (S Orders, W Revenue returns) | missing | Refund route exists (`app/api/dashboard/[slug]/orders/[id]/refund/route.ts`) but no refund amount/reason fields on Order, no report | P1 | `Order.refundAmount Float @default(0)`, `refundReason String`, `refundedAt`; refund flow writes them; report type `returns` + rate KPI. Depends on orders-area refund model — coordinate, don't fork. |
 | B5 | Taxes collected by rate/region (S Finances, W Taxes) | partial | Single `Order.tax` total; summary shows tax collected total only | P2 | Report `taxes`: group by marketCountry/city + effective rate bucket; per-rate split needs tax-line snapshot at checkout (coordinate with taxes area) — until then label "by destination". |
 | B6 | Shipping collected vs courier cost / shipping profit (jan spec; S shipping report) | spec-only | `Order.shipping` collected shown; no courier-cost field anywhere | P1 | `Order.shippingCost Float?` set at fulfilment/courier booking; finance line collected − cost. Manual entry first, courier integration later. |
 | B7 | Payments by gateway/method + payout reconciliation (S Finances) | partial | By paymentMethod revenue bars + summary breakdown; no gateway fees, payouts, settlement status | P2 | Keep method split; add `Payment` (schema 378) aggregation by provider/status in finance report when billing area exposes fees. No invented payout data. |
 | B8 | Gift-card sales, redemptions, outstanding liability (S Finances; jan spec) | spec-only | `GiftCard.balance/initial` + `Order.giftCardCode` exist; analytics never reads them | P1 | Finance lines: issued (sum initial), redeemed (initial−balance), liability (sum active balance); report type `giftcards`. Pure aggregation, no schema change. |
-| B9 | COD remittance pending / refusal rate (jan spec; PK-specific, beyond S/W) | spec-only | No remittance/refusal fields; cancelled rate is the only proxy | P1 | Derive from order status flow: delivered-COD not yet remitted (needs `remittedAt` on Order, coordinate orders area); refusal = returned/refused ÷ shipped. Show in finance card. |
+| B9 | COD remittance pending / refusal rate (jan spec; PK-specific, beyond S/W) | **partial** (refusal rate/by-city/by-payment/report shipped; remittance needs `remittedAt`) | No remittance/refusal fields; cancelled rate is the only proxy | P1 | Derive from order status flow: delivered-COD not yet remitted (needs `remittedAt` on Order, coordinate orders area); refusal = returned/refused ÷ shipped. Show in finance card. |
 | B10 | Profit margin: cost per item, gross profit by product/order (S Profit, W via extensions) | missing | No cost field on Product/Variant/OrderItem (grep cost/margin/profit = ∅) | P1 | `Product.cost Float?`, `Variant.cost Float?`, snapshot `OrderItem.cost` at checkout; profit report = revenue − Σ cost×qty (label "before shipping/ads"); missing cost = "—", never 0-profit lie. |
 | B11 | Multi-currency reporting: sales by currency/market, converted totals (S Markets, W multi-currency ext) | partial | `Order.currency` + `marketCountry` stored; analytics sums all totals into one number in store currency — mixed-currency stores get wrong totals | P1 | Group finance/sales by currency; headline per-currency lines; conversion only with a stored rate snapshot on order (coordinate markets area), else no blended total. |
 | B12 | Store timezone for day boundaries (S/W store timezone) | missing | Server-local `dayKey`/`setHours`; no timezone field | P1 | `Store.settings.timezone` (default `Asia/Karachi`), Settings picker; all bucketing via `Intl.DateTimeFormat` with that zone in `money-defs`/analytics libs. |
@@ -2761,10 +2820,10 @@ Priority: **P0** blocks trust/selling/migration · **P1** expected parity, selle
 | C3 | Sessions & visitors over time, unique visitors (S Acquisition) | partial | Funnel counts sessions per step/day (per-tab id, so "sessions" ≈ tabs); no visitors-over-time report, no returning-visitor id | P1 | Persist first-party visitor id (localStorage, anonymous) alongside session id; sessions/visitors daily series on funnel page. Consent note one line (jan spec). |
 | C4 | Sessions/conversion by device, browser (S Behavior, W attribution device) | missing | No UA/device capture | P1 | Derive device class (mobile/tablet/desktop) client-side from UA + width, send with first event + on order; breakdown cards. Store class only, not raw UA. |
 | C5 | Sessions/sales by location country/region/city (S Acquisition) | partial | Sales by order city (top 8) exists; visitor geography none | P2 | Visitor geo needs IP lookup (privacy/cost) — do sales-by-city full report first (D8); visitor country only if a free header (e.g. Vercel geo) is available, country-level only. |
-| C6 | Landing page / exit page / top pages report (S Behavior) | partial | `path` stored in funnel detail but never aggregated; top viewed products only | P1 | Aggregate page_view paths: top landing (first path per session), top pages; funnel page table. No schema change. |
+| C6 | Landing page / exit page / top pages report (S Behavior) | **integrated** (landing + top pages on funnel page/CSV) | `path` stored in funnel detail but never aggregated; top viewed products only | P1 | Aggregate page_view paths: top landing (first path per session), top pages; funnel page table. No schema change. |
 | C7 | Conversion funnel breakdown + rate over time (S Behavior) | integrated | 5-step funnel with drop-off, daily visits/purchases, overall % | — | Add conversion % trend line + by-device/source split once C1/C4 land. |
 | C8 | Storefront search terms + no-result searches (S Behavior) | missing | `lib/search.ts` searches, nothing logged | P2 | Log `funnel.search` event {q, results} via existing ingest; report top terms + zero-result terms. Cap query length, no PII. |
-| C9 | Product views → add-to-cart → purchase per product; view-to-buy rate (S Behavior/product) | partial | Top viewed (views only) + top products (sales only), never joined | P1 | Join viewed counts with units/orders per productId in funnel lib; table with conversion %. Needs productId on add_to_cart/purchase events — tracker extension. |
+| C9 | Product views → add-to-cart → purchase per product; view-to-buy rate (S Behavior/product) | **integrated** (product funnel views/cart-sessions/units/orders/revenue/view-to-buy) | Top viewed (views only) + top products (sales only), never joined | P1 | Join viewed counts with units/orders per productId in funnel lib; table with conversion %. Needs productId on add_to_cart/purchase events — tracker extension. |
 | C10 | Abandoned checkout/cart report + recovery rate (S Orders, jan spec) | partial | Abandoned count/value + recovered count in store-health; recovery emails exist (`lib/abandoned-cart.ts`); no rate/trend/list in analytics | P1 | Analytics card: abandonment rate (abandoned ÷ checkout starts from funnel), recovered %, value recovered; link to abandoned list. |
 | C11 | Marketing attribution: sales by channel/campaign, ROAS with ad spend (S Marketing) | missing | Pixels fire out; no spend import, no channel sales | P2 | Channel sales from C2 (free); ROAS only with manual spend entry per campaign (Settings) — no ad-platform OAuth in minimal scope. Label last-touch. |
 | C12 | Email/WhatsApp campaign performance: sent/delivered/open/click, attributed orders (S Marketing/Email) | partial | Newsletter campaigns track recipients/sent/failed (`lib/newsletter-campaigns.ts`); no opens/clicks; WhatsApp sends unreported | P2 | UTM-tag campaign links (C2 gives attributed orders free); open/click tracking pixel+redirect only if email area builds it — do not fake opens. |
@@ -2808,13 +2867,13 @@ Priority: **P0** blocks trust/selling/migration · **P1** expected parity, selle
 
 | # | Feature | Status | Evidence | Pri | Exact minimal implementation |
 |---|---|---|---|---|---|
-| F1 | CSV export per report, formula-safe (S/W) | partial | 5 sales CSVs + orders/cohorts/owner CSV + products/customers/orders resource CSV; funnel, inventory, finance, attribution have no export; caps silent (10k) | P1 | Every report view gets CSV via same `csvDownloadResponse`+`csvCell`; state row cap in filename/UI when hit; audit-log each export (already pattern). |
+| F1 | CSV export per report, formula-safe (S/W) | **partial** (funnel CSV added; finance/attribution reports still missing) | 5 sales CSVs + orders/cohorts/owner CSV + products/customers/orders resource CSV; funnel, inventory, finance, attribution have no export; caps silent (10k) | P1 | Every report view gets CSV via same `csvDownloadResponse`+`csvCell`; state row cap in filename/UI when hit; audit-log each export (already pattern). |
 | F2 | Reports library page: all reports listed, searchable, chart+table per report (S Reports, W Analytics menu) | missing | Reports = 5 CSV buttons on analytics page; no on-screen report tables beyond cards | P1 | `/dashboard/[slug]/analytics/reports` index + `/reports/[type]` rendering table+chart from same builders as CSV (one aggregation, two renderers). Minimal text, grouped Sales/Finance/Customers/Inventory/Traffic. |
 | F3 | Custom report builder: pick metric/dimensions/filters, save (S exploration, W filters/segments) | missing | Fixed reports only; no filters (product/status/payment/city) on analytics | P2 | Constrained builder, not ShopifyQL: dataset (orders/products/customers) × group-by (day/product/variant/collection/city/payment/status/discount/source) × metric (revenue/orders/units/AOV) × date range; save definition JSON in settings; render via F2. Server-validated allowlists only — no raw query language. |
 | F4 | ShopifyQL-style query language / AI report generation (S) | missing | — | P3 | Skip. F3 covers seller need without a query engine or AI cost. |
 | F5 | Scheduled report email (daily/weekly summary to seller) (S via Flow/app, W extensions) | missing | Cron routes exist for other jobs; no report digest | P1 | Weekly (Mon) + optional daily digest: revenue/orders/AOV/top product/low stock vs prev period, via existing mailer + cron pattern; opt-in in Settings; honest SMTP failure reporting like newsletter campaigns. |
 | F6 | Export formats beyond CSV: JSON/XML/Parquet, PDF/print (S) | partial | JSON only for export-all; CSV elsewhere; no print view | P3 | Print stylesheet for report pages (browser PDF); JSON for F3 reports. Skip XML/Parquet. |
-| F7 | Full data export zip, async, expiring link (jan spec; S/W portability) | partial | Synchronous JSON export-all, secrets stripped, paused-store OK; no zip/async/expiry; 10k caps silent | P1 | Keep sync JSON for small stores; add zip of CSVs+JSON (no new dep: store-only zip writer or existing lib check), warn at caps; async+24h link only when size forces it. Staff 403 already enforced. |
+| F7 | Full data export zip, async, expiring link (jan spec; S/W portability) | **integrated** sync (zip of CSVs+JSON+manifest, caps reported; async/expiring link only if size forces) | Synchronous JSON export-all, secrets stripped, paused-store OK; no zip/async/expiry; 10k caps silent | P1 | Keep sync JSON for small stores; add zip of CSVs+JSON (no new dep: store-only zip writer or existing lib check), warn at caps; async+24h link only when size forces it. Staff 403 already enforced. |
 | F8 | GA4 / Meta / TikTok / GTM pixel installation + events (S/W integrations) | integrated | Validated IDs, commerce events, double-count warning | — | Add consent note + test-event status in Settings (jan spec one-liner); keep IDs seller-owned. |
 | F9 | Google Search Console / SEO traffic report (W via Site Kit) | missing | No GSC integration | P3 | Link-out card only (open GSC) until OAuth justified; do not embed fake SEO data. |
 | F10 | Analytics API / webhooks for report data (S/W REST) | partial | Analytics/funnel JSON APIs exist for dashboard; no documented seller API keys | P3 | Document existing JSON endpoints in developer docs; API-key access coordinated with platform/API area. |
@@ -4021,7 +4080,7 @@ Rules applied throughout: **every feature free on all plans; free period = 1 mon
 
 ## Verdict in one paragraph
 
-Storvia has **no fraud/risk/chargeback layer at all**: no risk score or indicators on an order, no block/allow lists, no fraud rules, no dispute/chargeback model, no evidence flow, and the payment webhook explicitly *ignores* every event that is not paid/failed — so a Stripe `charge.dispute.created` is dropped on the floor and the seller finds out from their provider dashboard, if at all. What exists is generic abuse plumbing that happens to help: per-email + per-IP checkout rate limits, a 120-second duplicate-order guard, server-recomputed totals, signed/idempotent webhooks with exact amount match, COD min/max bounds, and rate-limited discount/gift-card guessing. Two structural facts shape the whole plan: **(1) Storvia is not the payment processor** — sellers connect their own Stripe/Safepay/PayFast/JazzCash/Easypaisa/Raast or take COD/bank transfer (`app/api/s/[slug]/checkout/route.ts:5`), so AVS/CVV/3DS/Radar live at the provider and Storvia's job is to *surface, store, and act on* their signals, never to fake its own card screening; and **(2) COD is the primary fraud surface** for its sellers (fake orders, refusal at door, phone churn), which neither Shopify nor WooCommerce solves well — jan's spec already points the right way (plain flags, seller decides). Chargeback *reimbursement* (Shopify Protect) is the one feature Storvia honestly cannot copy without holding seller funds/reserves; everything else in this file is buildable with three new tables and one pure scoring lib.
+Storvia now has a **Phase-1 fraud layer** (`lib/fraud.ts`: explainable same-store risk flags — repeat refusal, velocity, identity churn, duplicate total, high-value first order, COD-after-refusal — pill on orders list, reasons on detail, seller-email/ActivityLog alert, warning-only; seller blocklist via `Customer.status` enforced at checkout/sign-in with session revoke). Still missing: allow lists, fraud rules engine, CheckoutAttempt/CAPTCHA velocity, provider risk signals, dispute/chargeback model, evidence flow, and the payment webhook explicitly *ignores* every event that is not paid/failed — so a Stripe `charge.dispute.created` is dropped on the floor and the seller finds out from their provider dashboard, if at all. What exists is generic abuse plumbing that happens to help: per-email + per-IP checkout rate limits, a 120-second duplicate-order guard, server-recomputed totals, signed/idempotent webhooks with exact amount match, COD min/max bounds, and rate-limited discount/gift-card guessing. Two structural facts shape the whole plan: **(1) Storvia is not the payment processor** — sellers connect their own Stripe/Safepay/PayFast/JazzCash/Easypaisa/Raast or take COD/bank transfer (`app/api/s/[slug]/checkout/route.ts:5`), so AVS/CVV/3DS/Radar live at the provider and Storvia's job is to *surface, store, and act on* their signals, never to fake its own card screening; and **(2) COD is the primary fraud surface** for its sellers (fake orders, refusal at door, phone churn), which neither Shopify nor WooCommerce solves well — jan's spec already points the right way (plain flags, seller decides). Chargeback *reimbursement* (Shopify Protect) is the one feature Storvia honestly cannot copy without holding seller funds/reserves; everything else in this file is buildable with three new tables and one pure scoring lib.
 
 ## Sources (web research, Dec 2026)
 
@@ -4750,14 +4809,14 @@ Date: 2026-12-24. Scope: Shopify + WooCommerce/WordPress parity for mobile UX/ap
 | # | Feature (Shopify / Woo) | Status | Evidence | Pri | Exact minimal plan |
 |---|---|---|---|---|---|
 | D1 | HTTPS/TLS everywhere, HSTS, secure cookies | integrated | HSTS 2yr+subdomains, upgrade-insecure prod `next.config.mjs`; session cookie httpOnly/secure-prod/SameSite=Lax `lib/session-security.ts`; custom domains verified-only `middleware.ts`, `lib/store-domains.ts` | P0 | Verify custom-domain TLS issuance/renewal runbook; add preload only after subdomain audit. Never claim cert for unverified domain. |
-| D2 | Security headers + CSP (XSS defence) | integrated | CSP allowlist (pixels/fonts only), nosniff, frame DENY/ancestors none, COOP, referrer, permissions-policy `next.config.mjs`; sanitizer `lib/sanitize.ts` scoped custom HTML/CSS, JS stripped | P0 | Keep; add CSP report-only endpoint logging violations to AuditLog; tighten `unsafe-inline` script via nonce when Next setup allows (test pixels). |
+| D2 | Security headers + CSP (XSS defence) | integrated | CSP allowlist (pixels/fonts only) + `report-uri /api/csp-report` (shared-limited, directive+origin logged), nosniff, frame DENY/ancestors none, COOP, referrer, permissions-policy, X-Permitted-Cross-Domain-Policies, Origin-Agent-Cluster `next.config.mjs`; sanitizer `lib/sanitize.ts` | P0 | Tighten `unsafe-inline` script via nonce when Next setup allows (test pixels). CORP deliberately omitted: would block platform images on custom domains. |
 | D3 | Password hashing, strength, reset | partial | bcryptjs dep, password strength UI `components/signup-password-strength.tsx`, forgot/reset OTP routes; breached-password check not found | P1 | Enforce min length server-side (zod schemas), check HaveIBeenPwned k-anonymity on signup/reset (free, no password sent), generic reset responses (no account oracle). |
 | D4 | Two-step auth: TOTP / passkey / recovery codes (Shopify 2-step, Woo 2FA plugins) | missing | Email OTP login exists (`app/api/auth/otp-login`) but that is passwordless login, not second factor on password login; no totp/webauthn/passkey code | P0 | Add TOTP (RFC6238, no dep or small lib) + recovery codes hashed, optional per user, required option for owner/admin in Settings; passkey (WebAuthn) phase 2 reusing same step-up gate for payout/billing/settings changes. Free all plans. |
-| D5 | Email OTP hardening | integrated | `lib/auth.ts`: 6-digit randomInt, SHA256+secret hash, 10min expiry, 5 attempts atomic, 5/hour + 60s cooldown shared all callers, fail-closed prod without SMTP, dev code only in development; jan otp-hardening spec largely wired | P0 | Keep; ensure real-mail delivery verified end-to-end (known open item) before claiming OTP works; alert owner on SMTP failure (B17). |
-| D6 | Session management: expiry, revoke, device list | partial | JWT HS256 pinned iss/aud/exp 7d, tokenVersion revocation, jti, claim validation `lib/session-security.ts`, `lib/auth.ts getUser`; no session/device list, no "log out everywhere" UI, no idle timeout | P1 | Settings → Security: active sessions table (new Session model or jti registry: device/UA/IP/last seen), revoke one/all (tokenVersion bump), owner/seller idle re-auth for sensitive actions (D4 step-up). |
+| D5 | Email OTP hardening | integrated | `lib/auth.ts`: 6-digit randomInt, HMAC-SHA256(secret, email:purpose:code), 10min expiry, 5 attempts atomic + code burned on 5th failure, malformed codes rejected pre-DB, 5/hour + 60s cooldown shared all callers under per-email advisory lock (parallel issuance cannot bypass), fail-closed prod without SMTP, dev code only in development | P0 | Ensure real-mail delivery verified end-to-end (known open item) before claiming OTP works. Note: HMAC change invalidates codes issued before deploy (10-min window). |
+| D6 | Session management: expiry, revoke, device list | partial | Merchant JWT HS256 pinned iss/aud/exp 7d + tokenVersion (logout/reset/suspend revoke all); customer JWT now carries `tv` vs `Customer.tokenVersion` — logout, seller revoke-sessions and block all kill live sessions (`lib/customer-account.ts`, customer detail UI) | P1 | Remaining: session/device list, idle timeout, per-device revoke (needs Session registry). |
 | D7 | RBAC least privilege: owner/seller/staff/customer | partial | Owner role DB-only `lib/owner-role.ts`, staff admin/staff `app/dashboard/[storeSlug]/staff/page.tsx:24,62`, `lib/tenant.ts isOwnerAdmin`, requireStore tenant check; only 2 staff roles vs Shopify granular permissions / Woo roles+capabilities | P0 | Add granular permission flags on Staff (orders/products/customers/settings/billing/export) enforced server-side in dashboard APIs; default staff = orders+products only; export PII owner/admin only + audit (jan p1-quick-fixes #1-2 verify wired). |
 | D8 | Tenant isolation / IDOR protection | partial | requireStore/tenant helpers, store-scoped queries pattern, domain resolve verified-only; no automated cross-tenant test suite found | P0 | Add integration tests: staff of store A cannot read/write store B resources/exports/uploads/settings (every dashboard `[resource]` route); DTO selects so list APIs never return bank/token/payment config (jan spec). |
-| D9 | Rate limiting / brute-force / credential stuffing | partial | Middleware per-IP buckets all APIs `middleware.ts`+`lib/rate-limit.ts` (bounded, IP-normalized, Retry-After); per-email OTP caps DB; **in-memory per-instance** caveat in code; jan rate-limit-shared spec (shared store, hashed keys, fail-closed auth) | P0 | Move auth/checkout/code limits to DB `RateLimitBucket` (model exists) atomic increment shared across instances; hashed email/IP keys; keep in-memory as first layer. Limits per jan LIMITS table. |
+| D9 | Rate limiting / brute-force / credential stuffing | partial | Shared DB `RateLimitBucket` sliding-window limiter (`lib/auth-guard.ts sharedRateLimited`, hashed keys, identity+IP buckets) now covers auth/OTP, checkout, discount/gift-card guessing, tracking, search, customer-account OTP, CSP reports; middleware per-IP in-memory baseline on all APIs; IP trust explicit via `TRUST_PROXY` (default: Vercel headers on Vercel, else last XFF only — cf/x-real-ip ignored, `trustedHost` for CSRF/domain) | P0 | Remaining: middleware layer is per-instance (edge, no Prisma); other low-risk routes still in-memory; DB-error fallback is in-memory (logged), not fail-closed. |
 | D10 | Bot/CAPTCHA (Shopify bot protection, Woo plugins) | partial | Honeypot newsletter `components/newsletter-section.tsx:26,47`; rate limits; no Turnstile/hCaptcha/reCAPTCHA | P1 | Add Cloudflare Turnstile (free) invisible/managed on signup, OTP request, checkout, subscribe, support — only after risk threshold (failed attempts) to keep friction/accessibility (C7); server verify + fail closed on auth. |
 | D11 | CSRF protection | integrated | SameSite=Lax + same-origin Origin/Sec-Fetch-Site check for cookie mutations, webhook/cron exempt `middleware.ts crossSiteMutation` | P0 | Keep; add tests for cross-site POST to dashboard/auth/checkout = 403. |
 | D12 | Input validation, SQLi, XSS, CSV injection | integrated | Zod dep + `lib/validation*.ts`, Prisma parameterized, `lib/sanitize.ts` HTML/CSS/header/CSV cell, mail header CRLF guard `lib/mailer.ts:19` | P0 | Keep; fuzz custom-section CSS scope escape + sibling exfiltration tests (jan p1 #7); ensure every API route uses shared validation (grep routes without zod/validation). |
@@ -4768,7 +4827,7 @@ Date: 2026-12-24. Scope: Shopify + WooCommerce/WordPress parity for mobile UX/ap
 | D17 | Malware/WAF/DDoS (Wordfence/Sucuri/Cloudflare; Shopify platform) | partial | Vercel platform + rate limits + CSP/sanitize; no WAF rules, malware scan, vulnerability scan in repo | P1 | Enable platform WAF/bot rules if available free; dependency audit (`npm audit`) + Dependabot-style update PRs in CI; upload AV scan only if non-image files ever allowed (currently images only). |
 | D18 | Dependency / platform patching, staging | partial | Next 15.1/React 19/Prisma 6 pinned in package.json; no staging/update workflow evidenced | P1 | Monthly dependency update + staging deploy + smoke tests (login/checkout/upload) before prod; pin + lockfile already present. |
 | D19 | PCI DSS: never touch card data, hosted/tokenized checkout, 3DS | partial | COD/bank-first, hosted providers listed `lib/checkout-payment.ts` (Safepay/PayFast/JazzCash/Easypaisa/Raast/Stripe), signed idempotent webhooks `app/api/webhooks/*`; no card fields found (good); no PCI attestation/SAQ docs, Stripe PK availability constraint known | P0 | Keep card data off Storvia entirely (hosted checkout/fields from provider only); document SAQ-A eligibility + script inventory on payment pages (PCI DSS 4.0 6.4.3/11.6.1) via CSP D2; require 3DS where provider supports; never add raw card form. |
-| D20 | Fraud/risk signals (Shopify fraud analysis, Woo anti-fraud) | missing | No fraud/risk/chargeback code; COD refusal risk unaddressed | P1 | Minimal COD risk: velocity checks (phone/email/IP orders), blocklist per store, order risk badge in dashboard (repeat refusal, mismatched phone, high value first order), manual confirm step; provider fraud tools when card payments live. |
+| D20 | Fraud/risk signals (Shopify fraud analysis, Woo anti-fraud) | partial | `lib/fraud.ts` explainable scorer (repeat refusal/cancel, velocity 24h/7d, phone/email churn, duplicate total, high-value first order, COD-after-refusal, weak phone, disposable email) from same-store history; pill on orders list, reasons card on detail, seller email + ActivityLog at checkout, warning-only never auto-block; seller blocklist enforced (`Customer.status`) | P1 | Remaining fraud phases: CheckoutAttempt velocity/CAPTCHA, rules engine, provider signals, disputes/evidence (see fraud section). |
 | D21 | Privacy: consent, data export/delete, retention (GDPR/CCPA-ish) | partial | Policies pages, unsubscribe, export-all, subscriber double opt-in per jan spec (verify), trial data kept 90d `lib/plan-state.ts`; cookie consent + customer data request/delete not evidenced | P1 | Cookie/pixel consent banner per store (pixels off until consent where required), customer export/delete request flow in Settings, retention jobs for OTP/logs/abandoned carts; privacy policy template updated. |
 | D22 | Email security: SPF/DKIM/DMARC, unsubscribe, anti-spam | partial | Nodemailer SMTP, header sanitization, unsubscribe route, newsletter campaigns; DNS auth + double opt-in verify | P1 | Document/verify SPF/DKIM/DMARC for sending domain; double opt-in before campaigns, per-subscriber unsubscribe token, bounce/complaint handling; rate-limit subscribe (D9/D10). |
 | D23 | Webhook security: signature, idempotency, replay | integrated | Billing/payment webhooks signed+idempotent+server price/total comments `app/api/webhooks/billing/[provider]/route.ts`, `payments/[provider]/route.ts`, WebhookEvent model | P0 | Add replay window + event-id dedupe tests per provider; alert owner on repeated signature failures (B17). |
@@ -4796,3 +4855,179 @@ Date: 2026-12-24. Scope: Shopify + WooCommerce/WordPress parity for mobile UX/ap
 6. **P2/P3:** A13 native app (only if PWA insufficient), A15 POS, D27 certifications — explicitly deferred, not promised.
 
 **Acceptance for every row:** shipped = code + test on phone (360px) + desktop + keyboard, seller/owner role check, and (performance rows) B3 p75 before/after. Spec, screenshot, or desktop-only check does not close a row.
+
+## POS / B2B basics (implemented 2026-12-24, code — not yet live-verified)
+
+Free on all plans (no plan gating added). Additive Prisma only: `Company`, `PriceList`, `PriceListItem`; `Order.channel` (`online`|`pos`), `Order.companyId?`, `Order.posRef? @unique` (POS idempotency), `Customer.companyId?`. Deploy applies via existing build `prisma generate` + `db push`.
+
+| # | Feature (Shopify POS / B2B) | Status | Evidence | Remaining |
+|---|---|---|---|---|
+| POS1 | POS screen: search/SKU, product+variant tap-to-add, qty steppers, stock shown, out-of-stock disabled | integrated (code) | `app/dashboard/[storeSlug]/pos/page.tsx`, `components/pos-screen.tsx`; sidebar Sell → POS | Phone/desktop visual check; barcode-camera scan, receipt print/email, offline mode, register/shift + cash drawer, multi-location — not built |
+| POS2 | POS create order: server-recomputed prices, conditional stock decrement (no oversell vs checkout), merged duplicate lines, sellable-store gate | integrated (code) | `app/api/dashboard/[slug]/pos/route.ts` POST; order `channel:'pos'`, `status:'delivered'`, number `POS-…`, items snapshot | Live order + stock test on deployed DB |
+| POS3 | Tender: cash (+tendered/change, short-cash rejected), card, bank; manual % till discount; optional customer name/email/phone (upserts Customer) | integrated (code) | `lib/pos-b2b.ts` (`posTotals`,`cashChange`), POS route/screen; `paymentStatus:'paid'` | Card = recorded only (no terminal/reader integration); split tender, gift-card/discount-code at till — not built |
+| POS4 | Staff can run till; double-tap/retry = one order | integrated (code) | `requireStore` any member for POS; `posRef=storeId:idempotencyKey` unique + dup return; `logActivity pos.sale` | Granular staff permissions still D7 |
+| B2B1 | Company accounts: name/email/phone/tax ID, payment terms days, assigned price list; CRUD owner/admin only | integrated (code) | `app/dashboard/[storeSlug]/b2b/page.tsx`, `components/b2b-manager.tsx`, `app/api/dashboard/[slug]/b2b/route.ts`; sidebar Sell → B2B | Company contacts/locations, buyer login/catalog visibility, approval flow, credit limit — not built |
+| B2B2 | Price lists: % off everything + fixed per-product prices (fixed wins), store-scoped validation, edit replaces items in tx | integrated (code) | `PriceList`/`PriceListItem`, `lib/pos-b2b.ts resolveUnitPrice` (shared till preview + API recompute) | Variant-level and quantity-break pricing, catalogs per market/currency — not built; storefront B2B pricing not applied (POS only) |
+| B2B3 | Sell to company at POS with list prices; net terms invoice (`b2b_net`, paymentStatus pending, due date in note), unpaid net-terms list + total on B2B page | integrated (code) | POS company picker + `paymentMethodError`/`netTermsDueDate`; B2B page open-net-orders section; mark paid via Orders | Draft orders/quotes, partial payments, overdue reminders, statements — not built |
+| B2B4 | Delete company/list keeps orders (SetNull FKs); cross-store refs rejected | integrated (code) | Schema FKs; B2B route `ownList`/`validItems` store checks | — |
+
+**Verification owed before claiming live:** `prisma validate/generate` + `tsc`/build (local `npx prisma` engine fetch hit ECONNRESET 2026-12-24; use local `node_modules/.bin/prisma`), deploy (db push adds tables), then on live: create price list + company, POS cash sale (stock decrements, order in Orders), net-terms sale (pending + due date), staff-role till access, 360px check.
+
+## Homepage performance / honesty round (24 Dec 2026, this agent)
+
+Already wired before this round (verified in code, not re-claimed as new):
+home ISR `revalidate=3600` + first-paint-visible overrides (`app/page.tsx`),
+honest pricing (Growth Rs 1,499 / Pro Rs 3,499 on cards, everything
+included, free 1 month then request-in-Support, no fake checkout —
+`components/pricing-glass.tsx`), no store showcase on homepage, hero
+"Demo data" tags, blog/faq ISR 3600.
+
+Shipped this round:
+- **LCP/logo:** `public/logo.webp` is 1420x1420 / 102 KB but displays at
+  30-52px everywhere. Added `public/logo-96.webp` (1.8 KB) +
+  `public/logo-192.webp` (4.3 KB); all small display sites swapped
+  (home nav + hero dash, `components/ui.tsx` Logo, footer, owner/seller
+  sidebars, loading, owner-login). Full-size kept for manifest/OG/favicon.
+  Nav logo gets `fetchPriority="high"` + dimensions.
+- **CLS:** intrinsic `width`/`height` + `decoding="async"` on every
+  homepage image (hero order thumbs, theme preview/grid, gallery, cards,
+  why/newsletter) and theme showcase images in `home-client.tsx`.
+- **Bundle:** `PricingGlass` had `'use client'` with zero hooks — now a
+  server component, out of the JS bundle. `NewsletterForm` extracted from
+  14.8 KB `components/forms.tsx` (auth/validation/router) into
+  `components/newsletter-form.tsx` (re-exported from forms for compat);
+  homepage loads it and `FaqSection` via `next/dynamic` (SSR HTML kept,
+  JS code-split below the fold).
+- **Showcase honesty:** `components/featured-stores.tsx` (still NOT on
+  homepage) now only qualifies stores with >=3 active products AND a
+  seller-written description (>=20 chars), renders nothing unless >=3
+  such stores exist, copy changed from "Real stores, live right now" to
+  "Stores selling on Storvia" — test stores can never pass as proof if
+  re-added.
+- **Static:** `/docs` and `/terms` pinned `force-static` (were static by
+  default; pin prevents silent dynamic regression).
+
+Still open (not claimed): Lighthouse/Web-Vitals p75 proof on a real phone,
+per-surface CSS split (layout ships 12 global CSS files to every page),
+srcset/image variants for `home-*.webp` gallery images, bundle budget CI.
+Verify: transpile syntax check passed on all touched files; full
+`tsc --noEmit` timed out under parallel-agent load — rerun before deploy.
+
+---
+
+## Apps / API / webhooks / pixels round (2026-12-24)
+
+Shipped in code (needs `prisma db push` on deploy — build already runs it;
+not yet live-verified against production DB):
+
+| Area | Status | Evidence |
+|---|---|---|
+| Developer API keys | done | `ApiKey` model (sha256 hash only, shown once, prefix, scopes `read:products/orders/customers`, `write:orders/products`, expiry, revoke, last-used); Settings → Developer UI; owner/admin only; 20/store cap |
+| Public REST API v1 | done | `GET /api/v1/:slug/products\|orders\|customers[/:id]`, `PATCH orders/:id {status}`, `PATCH products/:id {price,stock,status}`; key bound to one store (slug mismatch = 403), scope-checked, 600/hr/key; API cancel/reactivate refused (dashboard restores stock/money transactionally) |
+| Outbound webhooks, signed | done | `WebhookSubscription`+`WebhookDelivery`; events `order.created/updated/refunded`, `product.created/updated/deleted`, `customer.created`, `webhook.test`; `X-Storvia-Signature: t=…,v1=HMAC-SHA256(secret,"t.body")`; delivery log, 6 attempts exponential backoff, auto-disable after 25 failures, test-send, enable/disable/delete in Settings → Developer |
+| Webhook SSRF guard | done | https-only, private/loopback/link-local IPs + `.local/.internal` blocked at save, DNS re-resolution private-IP check at delivery, no redirects, 6s timeout |
+| Webhook retry cron | partial | `/api/cron/webhooks` (CRON_SECRET, fail-closed) + daily Vercel cron (Hobby-safe); sub-daily retries need external pinger or Pro cron — first attempt is immediate, retries may wait for daily cron |
+| Pixels (Meta/TikTok/GA4/GTM) | done (verified) | Validated IDs only (`lib/pixel-ids.ts`), public-settings allowlist (CAPI token never to storefront), PageView+SPA, ViewContent, AddToCart, InitiateCheckout, Purchase/CompletePayment deduped per order |
+| Meta CAPI Purchase | done | Server event at checkout with `eventId=purchase-<number>` matching browser `eventID` (Meta dedupes); hashed email/phone. TikTok/GA server events: not done (no token field) |
+| App install effects | verified all 10 | reviews (section+API 403 when off), wishlist (buttons/nav/page 404), loyalty (badge+points at checkout), abandoned (capture+recovery, API skip), freeshipping (header/cart/checkout bar + misconfig warning), recently (row+API gate), countdown (banner+settings gate), whatsapp (button+settings gate), backinstock (form+403), quickbuy (sticky bar). Install/uninstall owner/admin, owner-disabled apps blocked (`isAppEnabled`) |
+
+Still open: GraphQL API, OAuth app marketplace/third-party app install,
+webhook secret rotation UI (delete+recreate today), per-key IP allowlist,
+TikTok Events API / GA4 Measurement Protocol server events, sub-daily
+webhook retry schedule on Hobby. Docs: `/docs/api` updated.
+Verify: pure-logic test (HMAC, SSRF matrix, key hash/scopes) passed;
+`tsc --noEmit` clean for touched files (pre-existing errors in
+`app/s/[storeSlug]/search/page.tsx`, `components/store-analytics.tsx` from
+parallel work); `prisma validate/generate` blocked by engine-download
+network reset in this VM — rerun on deploy.
+
+## Notifications/email implementation (Dec 24, this round)
+- Templates editor verified + fixed: test send now uses the store's connected
+  mail (was platform-only), is logged, and returns an honest 502 instead of a
+  500 when sending fails; accent default aligned to lime (#4d7c0f); templates
+  with no automatic trigger (welcome, order_placed, trial_reminder, billing,
+  otp) now say so in their description instead of implying they send.
+  Newly wired to editable templates: order_refund (refund route),
+  staff_invite, back_in_stock. Already wired: order_confirmation/shipped/
+  delivered/cancelled, newsletter_welcome/alert, abandoned recovery.
+- Send log: `EmailLog` now surfaced in Settings → Notifications (counts +
+  status filter, last 100): sent/failed/dev/skipped/suppressed. Template
+  sends log skipped (disabled) and suppressed too; campaign, test, seller
+  new-order alert and abandoned sends log per recipient.
+- Suppression: new `EmailSuppression` model (unsubscribe|bounce|complaint|
+  manual), enforced in `sendStoreTemplate`, store campaigns and abandoned
+  recovery. Marketing blocked by all reasons; transactional blocked only by
+  bounce/complaint. Unsubscribe page adds a row; re-subscribe clears only
+  unsubscribe rows. Dashboard add/remove in Settings → Notifications.
+  Still open: bounce/complaint webhook ingestion (rows are manual today).
+- SMS/WhatsApp honest settings: preferences saved in Settings →
+  Notifications with explicit "not connected — needs your own provider
+  account, saving sends nothing" copy. No fake automation. Working today:
+  WhatsApp chat button + one-tap wa.me order update/COD links.
+- Courier booking basics: new `CourierBooking` model + order-page card
+  (TCS/Leopards/PostEx/Trax/M&P/CallCourier/self/other), manual booking
+  record with tracking/AWB, fee, COD amount, status lifecycle
+  (booked→…→delivered/returned), optional mark-shipped + shipped email with
+  real tracking_info, WhatsApp update link; delivered mirrors to order.
+  Honest limit: no courier API booking/labels/status-sync yet — seller books
+  in their own courier account. Schema ships via build `prisma db push`.
+
+## 07 implementation update — discounts/gift-cards depth (24 Dec 2026)
+
+Shipped in code (free on all plans; schema additive via build `prisma db push`;
+local `prisma generate` blocked by engine-download ECONNRESET, so live/phone
+verification still owed — do not announce live until a real order checks out):
+
+- **Engine** `lib/discounts.ts`: `evaluateDiscountV2` + `resolveDiscounts` —
+  kinds order/products/BXGY(BOGO)/shipping × method code/automatic; scoped
+  product/collection, per-item fixed, exclude-sale/exclude-products, minQty,
+  maxOrder, maxDiscount cap, startsAt, eligible emails (incl. `*@domain`),
+  first-order-only, countries. BXGY same-pool sets consume buy+get units,
+  different-pool per buy set, cheapest get-items, get %/fixed.
+- **Combine rules**: per-discount `combine{product,order,shipping}`; pair stacks
+  only if both opt in to each other's class; max 1 shipping discount; otherwise
+  best saving wins, dropped codes reported. Product/BXGY first, order % on
+  remaining subtotal, shipping last (no double-discount).
+- **Per-customer limits**: `perCustomerLimit` + `DiscountRedemption` rows;
+  counted by email OR phone in preview + checkout, rechecked inside checkout
+  tx under a Postgres advisory lock; cancel deletes redemption (use returned),
+  reactivate recreates it.
+- **Free shipping discount**: kind=shipping, %/fixed off quoted fee (100% =
+  free), combines per rules, not consumed when shipping already free.
+- **Multi-code**: checkout/preview accept `discountCodes[]` (≤5) + legacy
+  singular; invalid entered code = 400, valid-but-outcombined proceeds with
+  better saving + `droppedDiscounts` in response.
+- **Money split (Phase 0 P0)**: `Order.promoDiscount/shippingDiscount/
+  giftCardAmount` + `OrderDiscount` rows; legacy `discount = promo + gift`
+  (shipping discount excluded, `Order.shipping` is net). Analytics/sales
+  report/discounts dashboard sum promo+shipping, gift redeemed separate.
+  Cancel restores discount uses AND gift balance independently (else-if bug
+  fixed), incl. legacy fallback.
+- **Gift balance**: multi-card checkout/preview (`giftCardCodes[]` ≤10),
+  `OrderGiftCard{amount,baseAmount}`, `GiftCardLedger`
+  (issue/redeem/adjust/cancel_restore/reactivate) with balanceAfter chain,
+  dashboard balance adjust incl. zero + history table, masked code in list,
+  recipient name/email/message fields, customer balance page
+  `/s/[slug]/gift-card`. Remaining balance returned per card at checkout.
+- **Dashboard**: discounts form gains method/kind/BXGY buy-get/scope IDs/
+  combine/per-customer/eligibility (+ product/collection ID reference);
+  automatic discounts need title, code=null. Storefront checkout probes
+  automatics, shows each applied discount, net shipping after shipping
+  discount, comma-separated multi code/gift entry.
+- **Tests**: `node scripts/check-discounts.mjs` — 13 assertions PASS
+  (scoped/per-item/BOGO/BXGY-diff/free-shipping/per-customer/combine/
+  no-combine-best/ship+order/multi-gift/ledger/form encoding); fuller 21-case
+  run during development also PASS. Targeted tsc clean except CSS-module
+  types (next-env); full tsc + prisma generate not completable on this VM.
+- Still missing from §07: sellable gift-card product/denominations + delivery
+  email (D2/D5), bundles (E*), bulk codes/shareable QR (share link exists via
+  `?discount=`), quantity-break tiers, refund-to-gift-card.
+
+## Cart/checkout exact-total / notes / gift / tip / idempotency / stale round (24 Dec 2026, retry)
+- **Idempotency (08 A4 done):** checkout client sends `idempotencyKey` (uuid bound to cart+email+method+total+extras signature; stable across retries of the same payload, fresh when it changes). `Order.checkoutKey` + `@@unique([storeId,checkoutKey])`; replay returns the original order (`duplicate/idempotentReplay`) before rate-limit/sellable checks, unique-race (P2002) also replays. The 120s heuristic duplicate guard now applies only to keyless clients, so a genuine repeat order with a new key is never swallowed. Known limit: Stripe replay returns the order without a fresh `redirectUrl` (session URL is not stored) — pay-now retry is still D5.
+- **Tip (08 A17 done):** Settings → Checkout: enable, label, up to 5 preset % (default 5/10/15), custom amount toggle. Preset = % of discounted merchandise subtotal in market minor units (`tipMinorFor`, `lib/checkout-settings.ts`); custom capped at that subtotal. Stored `Order.tip/tipMinor`, shown in checkout summary, confirmation, order detail.
+- **Gift:** gift message + gift wrap (fee in base currency, 0 = free) settings, checkout UI, `Order.giftMessage/giftWrap/giftWrapFee`; wrap fee joins the exact total before gift cards so a gift card can pay it. Gift-card redemption itself was already integrated (A7).
+- **Notes:** cart-page note (`showCartNote` setting, localStorage per store) carried into checkout, merged into `Order.note` deduped (`Cart note: …` when different from the checkout note); cleared on order/clear-cart.
+- **Exact total:** `Order.codFee` column (no longer buried as `[COD fee: …]` in the note); server asserts minor-unit invariant subtotal−discount+shipping+taxAdded+codFee+tip+giftWrap−gift = total before creating the order; `paidMinor/giftCardMinor` now use exact gift minor sum. `orderTotalsMismatch` includes codFee/tip/giftWrapFee and parses the legacy note fee, ending false mismatch warnings on COD-fee orders.
+- **Stale:** checkout revalidates price/stock/availability against `/api/s/[slug]/cart` again at submit (not only on entry/cross-tab sync) and aborts with a review-the-new-total message if anything changed; server rejects tip/gift/cart-note extras if the seller disabled them after the page loaded (stale settings), with a refresh message. Defaults keep existing stores unchanged (tip/gift off, cart note on).
+- Verified: prisma generate OK (local engines), 17-assertion unit run over settings/tip/total helpers pass; full `tsc` clean for touched files (1 pre-existing in-progress error in `app/dashboard/[storeSlug]/layout.tsx` from a concurrent round). Not live/phone-verified; DB needs `prisma db push` on deploy (build script already does it).

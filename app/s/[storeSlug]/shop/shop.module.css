@@ -51,3 +51,15 @@
 
 /* r4-034 sale/stock toggles reuse pill styles; current ring marks the active pill/toggle */
 .pill[aria-current='true']{box-shadow:0 8px 22px rgba(17,24,39,.20),inset 0 0 0 2px rgba(255,255,255,.55)}
+
+/* Mobile first-tap: every pill/chip is a full 44px target (was ~34/28px),
+   no tap delay/highlight flash, press feedback instead of hover-only. */
+.pill{min-height:44px;padding:9px 16px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.pill:active{transform:scale(.97)}
+.chip{min-height:44px;padding:8px 8px 8px 14px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.chip span{width:24px;height:24px}
+.clearAll{display:inline-flex;align-items:center;min-height:44px;padding:0 6px;touch-action:manipulation}
+.corrected{margin:0 0 14px;padding:10px 14px;border-radius:14px;font-size:14px;color:#374151;
+ background:rgba(255,255,255,.72);border:1px solid rgba(17,24,39,.09);
+ animation:rise .5s cubic-bezier(.22,1,.36,1) both}
+@media(prefers-reduced-motion:reduce){.corrected{animation:none}.pill:active{transform:none}}

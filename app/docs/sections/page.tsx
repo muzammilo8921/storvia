@@ -37,6 +37,7 @@ export default function Page(){
     ['testimonials','Review-style cards, one “Name — quote” per line','title, text lines'],
     ['faq','Accordion, one “Question — answer” per line','title, text lines'],
     ['countdown','Sale banner','title, text'],
+    ['logo-list','Brand/partner logo row, one “Name | image URL” per line','title, text lines'],
     ['newsletter','Email subscribe form (saved to subscribers)','title, text'],
     ['custom','Your own HTML + scoped CSS','html, css'],
    ].map(([a,b,c])=><tr key={a}><td><code>{a}</code></td><td>{b}</td><td>{c}</td></tr>)}
@@ -74,6 +75,6 @@ CSS:   .promo{background:#111827;color:#fff;padding:48px;border-radius:20px;text
    <li>Custom sections are re-sanitized on save <i>and</i> on render.</li>
   </ul>
   <p style={{lineHeight:1.7}}>Link to products/collections with normal URLs: <code>/s/&lt;slug&gt;/shop</code>,
-  <code>/s/&lt;slug&gt;/shop?collection=shoes</code>, <code>/s/&lt;slug&gt;/product/&lt;id&gt;</code>.</p>
+  <code>/s/&lt;slug&gt;/collections/shoes</code>, <code>/s/&lt;slug&gt;/product/&lt;id&gt;</code>.</p>
  </DocsShell>
 }

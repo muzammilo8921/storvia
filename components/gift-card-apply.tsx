@@ -15,6 +15,7 @@ import s from './gift-card-apply.module.css';
 export type AppliedGiftCard = {
   code: string; balance: number; applied: number;
   remainingBalance: number; expiresAt: string | null; message: string;
+  cards?: { code: string; balance: number; applied: number; remainingBalance: number }[];
 };
 
 export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApplied }: {
@@ -37,21 +38,22 @@ export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApp
   };
 
   async function apply(codeRaw: string) {
-    const code = normalizeGiftCode(codeRaw);
+    const codes = [...new Set(String(codeRaw || '').split(',').map(normalizeGiftCode).filter(Boolean))].slice(0, 10);
+    const code = codes[0] || '';
     if (code.length < 3) { setState('error'); setMsg('Enter a gift card code.'); return; }
     const my = ++seq.current;
     setState('checking'); setMsg('');
     try {
       const r = await fetch(`/api/s/${slug}/gift-card`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(totalDue == null ? { code } : { code, total: Math.max(0, totalDue) }),
+        body: JSON.stringify(totalDue == null ? { code, codes } : { code, codes, total: Math.max(0, totalDue) }),
       });
       const d = await r.json().catch(() => ({}));
       if (my !== seq.current) return; // a newer check/clear superseded this one
       if (r.ok && d.ok) {
         const a: AppliedGiftCard = { code: d.code, balance: d.balance, applied: d.applied,
-          remainingBalance: d.remainingBalance, expiresAt: d.expiresAt ?? null, message: d.message };
-        setApplied(a); setState('applied'); onChange(d.code); onApplied?.(a);
+          remainingBalance: d.remainingBalance, expiresAt: d.expiresAt ?? null, message: d.message, cards: d.cards || [] };
+        setApplied(a); setState('applied'); onChange(codes.join(',')); onApplied?.(a);
       } else {
         setApplied(null); setState('error'); onApplied?.(null);
         setMsg(d.error || 'Gift card is not valid.');
@@ -80,11 +82,11 @@ export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApp
     <div className={s.wrap}>
       <label htmlFor={`giftcard-${slug}`}>Gift card</label>
       <div className={s.row}>
-        <input id={`giftcard-${slug}`} className={s.input} placeholder="GIFT-XXXX-XXXX-XXXX" autoComplete="off"
-          spellCheck={false} maxLength={50} value={value}
+        <input id={`giftcard-${slug}`} className={s.input} placeholder="GIFT-XXXX-XXXX-XXXX (comma for more)" autoComplete="off"
+          spellCheck={false} maxLength={520} value={value}
           aria-invalid={state === 'error'} aria-describedby={`giftcard-msg-${slug}`}
           onChange={e => { const v = e.target.value.toUpperCase(); onChange(v);
-            if (applied && normalizeGiftCode(v) !== applied.code) clear(v); else if (state === 'error') { setState('idle'); setMsg(''); } }}
+            if (applied && v.split(',').map(normalizeGiftCode).filter(Boolean).join(',') !== (applied.cards?.map(c => c.code).join(',') || applied.code)) clear(v); else if (state === 'error') { setState('idle'); setMsg(''); } }}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void apply(value); } }} />
         <button type="button" className={s.apply} disabled={state === 'checking' || normalizeGiftCode(value).length < 3}
           onClick={() => void apply(value)}>
@@ -102,7 +104,7 @@ export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApp
             </div>
             <div className={s.bar} aria-hidden="true"><span style={{ width: `${usedPct}%` }} /></div>
             <p className={s.detail}>
-              Balance {fmt(applied.balance)} · {fmt(applied.remainingBalance)} left after this order
+              Balance {fmt(applied.balance)} · {fmt(applied.remainingBalance)} left after this order{(applied.cards?.length || 0) > 1 ? ` · ${applied.cards!.length} cards` : ''}
               {applied.expiresAt ? ` · expires ${new Date(applied.expiresAt).toLocaleDateString()}` : ''}
             </p>
           </div>

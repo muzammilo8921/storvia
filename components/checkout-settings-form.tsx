@@ -42,7 +42,8 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
    <CustomSelect className="input" style={{maxWidth:320}} value={s.companyField} onChange={e=>set('companyField',e.target.value)}>
     <option value="hidden">Hidden</option><option value="optional">Optional</option><option value="required">Required</option>
    </CustomSelect>
-   {toggle('showOrderNote','Show order note','Lets customers add delivery instructions or a message.')}
+   {toggle('showCartNote','Show cart note','Note field on the cart page; carried into checkout and saved on the order.')}
+   {toggle('showOrderNote','Show order note','Lets customers add delivery instructions or a message at checkout.')}
    {s.showOrderNote&&<>
     {toggle('orderNoteRequired','Order note is required','Customers cannot place an order without writing a note.')}
     <label>Order note label</label>
@@ -53,6 +54,23 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
   {section('Discounts & gift cards','Turn a field off to hide it at checkout and reject its codes on the server.',<>
    {toggle('allowDiscountCodes','Accept discount codes','Shows the discount-code field at checkout.')}
    {toggle('allowGiftCards','Accept gift cards','Shows the gift-card field at checkout.')}
+  </>)}
+
+  {section('Tip & gift options','Optional extras customers can add at checkout. Amounts are added to the exact total on the server and shown as their own lines on the order.',<>
+   {toggle('tipEnabled','Accept tips','Shows tip percentage buttons at checkout. Percentage is of the discounted items subtotal.')}
+   {s.tipEnabled&&<>
+    <label>Tip label</label>
+    <input className="input" maxLength={60} value={s.tipLabel} onChange={e=>set('tipLabel',e.target.value)}/>
+    <label>Tip percentages (comma separated, up to 5)</label>
+    <input className="input" value={(s.tipPresets||[]).join(', ')} placeholder="5, 10, 15"
+     onChange={e=>set('tipPresets',[...new Set(e.target.value.split(',').map(n=>Math.floor(Number(n.trim()))).filter(n=>n>=1&&n<=100))].sort((a,b)=>a-b).slice(0,5))}/>
+    {toggle('allowCustomTip','Allow custom tip amount','Customers can type their own amount instead of a percentage.')}
+   </>}
+   {toggle('giftMessageEnabled','Gift message','Lets customers add a gift message, saved on the order for packing.')}
+   {toggle('giftWrapEnabled','Gift wrap','Adds a gift-wrap checkbox at checkout.')}
+   {s.giftWrapEnabled&&<><label>Gift wrap fee (0 = free)</label>
+    <input className="input" type="number" min={0} step="0.01" style={{maxWidth:220}} value={s.giftWrapFee}
+     onChange={e=>set('giftWrapFee',Math.max(0,Number(e.target.value)||0))}/></>}
   </>)}
 
   {section('Consent','Checkboxes customers see before placing an order.',<>

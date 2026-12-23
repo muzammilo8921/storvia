@@ -15,7 +15,7 @@ export function FooterSubscribe({slug,title}:{slug:string;title:string}){
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({email:email.trim()})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setMsg('Subscribed — welcome!');setEmail('');}
+   if(r.ok){setMsg(d.alreadySubscribed?'You are already subscribed.':'Check your email to confirm your subscription.');setEmail('');}
    else setErr(d.error||'Enter a valid email.');
   }catch{setErr('Network error. Please try again.');}
   setBusy(false);

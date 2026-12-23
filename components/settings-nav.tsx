@@ -6,7 +6,7 @@ import Link from 'next/link';
 import {usePathname} from 'next/navigation';
 
 const ITEMS:{path:string;label:string;keywords:string}[]=[
-  {path:'settings',label:'General',keywords:'name email phone address currency timezone seo pixel'},
+  {path:'settings',label:'General',keywords:'name email phone address currency timezone seo sitemap robots google pixel'},
   {path:'settings/markets',label:'Markets',keywords:'country currency shipping cod international business'},
   {path:'settings/payments',label:'Payments',keywords:'safepay payfast jazzcash easypaisa raast stripe cod bank card'},
   {path:'settings/checkout',label:'Checkout',keywords:'fields discount gift card terms note'},
@@ -15,6 +15,8 @@ const ITEMS:{path:string;label:string;keywords:string}[]=[
   {path:'settings/domains',label:'Domains',keywords:'domain slug address dns custom'},
   {path:'settings/notifications',label:'Notifications',keywords:'email alerts order confirmation'},
   {path:'staff',label:'Staff',keywords:'team roles invite admin'},
+  {path:'settings/developer',label:'Developer',keywords:'api key webhook developer integration'},
+  {path:'settings/languages',label:'Languages',keywords:'urdu english rtl language accessibility contrast translate'},
   {path:'settings/billing',label:'Billing',keywords:'plan trial growth pro subscription'},
 ];
 export function SettingsNav({slug}:{slug:string}){

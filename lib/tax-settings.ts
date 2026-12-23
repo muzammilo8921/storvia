@@ -50,11 +50,11 @@ export type TaxQuote={tax:number;rate:number;label:string;inclusive:boolean;
  addedToTotal:number;region:string|null};
 /** Tax for a discounted subtotal. Region rate (city, then country) wins. */
 export function computeTax(raw:Record<string,any>,
- opts:{taxable:number;shipping?:number;city?:string;country?:string}):TaxQuote{
+ opts:{taxable:number;shipping?:number;city?:string;province?:string;country?:string}):TaxQuote{
  const t=normalizeTaxSettings(raw||{});
  const base=Math.max(0,Number(opts.taxable)||0)+(t.taxOnShipping?Math.max(0,Number(opts.shipping)||0):0);
  let rate=t.taxPercent,region:string|null=null;
- for(const place of[opts.city,opts.country]){
+ for(const place of[opts.city,opts.province,opts.country]){
   const hit=place&&t.taxRegionRates.find(r=>r.region.toLowerCase()===String(place).trim().toLowerCase());
   if(hit){rate=hit.rate;region=hit.region;break;}
  }
@@ -65,4 +65,18 @@ export function computeTax(raw:Record<string,any>,
  const tax=round(t.taxInclusive?base-base/(1+rate/100):base*rate/100);
  return{tax,rate,label:t.taxLabel,inclusive:t.taxInclusive,
   addedToTotal:t.taxInclusive?0:tax,region};
+}
+
+/** Per-market tax override (parity 09 C2): a market may set its own rate
+ *  and/or inclusive-vs-exclusive display (EU prices include VAT, US adds
+ *  sales tax) independently of the store setting. null = inherit store.
+ *  Market rate override clears region rates (market country is the region);
+ *  inclusive-only override keeps store rate + region rates. */
+export function taxSettingsForMarket(settings:Record<string,any>,
+ market:{taxPercent?:number|null;taxInclusive?:boolean|null}|null|undefined):Record<string,any>{
+ if(!market||(market.taxPercent==null&&market.taxInclusive==null))return settings;
+ const out={...settings};
+ if(market.taxPercent!=null){out.taxEnabled=market.taxPercent>0;out.taxPercent=market.taxPercent;out.taxRegionRates=[];}
+ if(market.taxInclusive!=null)out.taxInclusive=market.taxInclusive;
+ return out;
 }

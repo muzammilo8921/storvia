@@ -7,6 +7,7 @@ export const isOwnerAdmin = (role: unknown) => role === 'owner' || role === 'adm
 export const STORE_CAMPAIGN_MAX_RECIPIENTS = 1000;
 export const STORE_CAMPAIGN_MAX_PER_DAY = 3;
 export const OWNER_CAMPAIGN_MAX_RECIPIENTS = 5000;
+export const OWNER_CAMPAIGN_MAX_PER_DAY = 3;
 
 import {getPlanAccess,planRecordFromStore} from './plan-state';
 type StoreLike = { status?: string | null; settings?: string | null; plan?: string|null; planStatus?: string|null; trialStartedAt?: Date|string|null; currentPeriodEndsAt?: Date|string|null; paymentPending?: boolean|null; paymentPendingSince?: Date|string|null; pausedAt?: Date|string|null; createdAt?: Date|string|null };

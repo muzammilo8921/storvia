@@ -1,14 +1,35 @@
 // Product variants — shared parsing/derivation helpers (agent 030).
-// Dashboard form format, one variant per line:  Title | Price | Stock | SKU
+// Dashboard form format, one variant per line:
+//   Title | Price | Stock | SKU | Weight kg | Compare-at | Image URL | Flags
 // e.g.  "Small | 1499 | 20 | SKU-S"  /  "Red / Large | 1999 | 5 | SKU-RL"
-// Price/stock fall back to the product's own price/stock when omitted/invalid,
-// so a merchant can type just titles ("Small\nMedium\nLarge") and still get
-// working, purchasable variants. No schema change: Variant{title,price,stock,sku}.
+// Flags (comma list, optional): notrack, backorder, backorder-notify,
+// default, inactive, noship. Price/stock fall back to the product's own
+// price/stock when omitted/invalid, so a merchant can type just titles
+// ("Small\nMedium\nLarge") and still get working, purchasable variants.
+// Option axes/swatches/media live in lib/product-options.ts; the API derives
+// Variant.optionValues from the title + Product.options on save.
+import { isPurchasable } from './product-options';
 
-export type VariantInput = { title: string; price: number; stock: number; sku: string };
-export type VariantLike = { id?: string; title: string; price: number; stock: number; sku?: string };
+export type VariantInput = {
+  title: string; price: number; stock: number; sku: string; weightKg: number;
+  compareAt: number | null; image: string; trackStock: boolean;
+  backorder: string; requiresShipping: boolean; active: boolean;
+  isDefault: boolean; position: number;
+};
+export type VariantLike = {
+  id?: string; title: string; price: number; stock: number; sku?: string;
+  weightKg?: number; compareAt?: number | null; image?: string;
+  trackStock?: boolean; backorder?: string; requiresShipping?: boolean;
+  active?: boolean; isDefault?: boolean; position?: number;
+  optionValues?: string;
+};
 
-export const MAX_VARIANTS = 50;
+// B3: raised 50 -> 200 (honest cap, same on every plan; Shopify is 2,048).
+export const MAX_VARIANTS = 200;
+const variantDefaults = {
+  compareAt: null, image: '', trackStock: true, backorder: 'deny',
+  requiresShipping: true, active: true, isDefault: false, position: 0,
+} as const;
 
 const clampPrice = (n: number, fallback: number) =>
   Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : Math.max(0, fallback || 0);
@@ -25,12 +46,13 @@ export function parseVariants(
 ): VariantInput[] {
   const lines = (text || '').split('\n').map((s) => s.trim()).filter(Boolean);
   if (!lines.length)
-    return [{ title: 'Default', price: clampPrice(fallbackPrice, 0), stock: clampStock(fallbackStock), sku: '' }];
+    return [{ title: 'Default', price: clampPrice(fallbackPrice, 0), stock: clampStock(fallbackStock), sku: '', weightKg: 0, ...variantDefaults }];
   const seen = new Set<string>();
   const out: VariantInput[] = [];
   for (const line of lines) {
     if (out.length >= MAX_VARIANTS) break;
-    const [a, b, c, d] = line.split('|').map((s) => s.trim());
+    const [a, b, c, d, e, f, g, h] = line.split('|').map((s) => s.trim());
+    const flags = new Set((h || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean));
     const title = (a || 'Default').slice(0, 100);
     const key = title.toLowerCase();
     if (seen.has(key)) continue;
@@ -40,38 +62,70 @@ export function parseVariants(
       price: b === undefined || b === '' ? clampPrice(fallbackPrice, 0) : clampPrice(Number(b), fallbackPrice),
       stock: c === undefined || c === '' ? clampStock(fallbackStock) : clampStock(parseInt(c, 10)),
       sku: (d || '').slice(0, 100),
+      weightKg: Number.isFinite(Number(e)) ? Math.min(1000, Math.max(0, Number(e) || 0)) : 0,
+      compareAt: f && Number.isFinite(Number(f)) && Number(f) > 0 ? clampPrice(Number(f), 0) : null,
+      image: (g || '').slice(0, 1000),
+      trackStock: !flags.has('notrack'),
+      backorder: flags.has('backorder-notify') ? 'allow_notify' : flags.has('backorder') ? 'allow' : 'deny',
+      requiresShipping: !flags.has('noship'),
+      active: !flags.has('inactive'),
+      isDefault: flags.has('default'),
+      position: out.length,
     });
   }
-  return out.length ? out : [{ title: 'Default', price: clampPrice(fallbackPrice, 0), stock: clampStock(fallbackStock), sku: '' }];
+  return out.length ? out : [{ title: 'Default', price: clampPrice(fallbackPrice, 0), stock: clampStock(fallbackStock), sku: '', weightKg: 0, ...variantDefaults }];
 }
 
 /** Serialize variants back into the dashboard textarea format. A lone
  *  "Default" variant serializes to '' so simple products stay simple. */
+export function variantFlags(v: VariantLike): string {
+  const flags: string[] = [];
+  if (v.trackStock === false) flags.push('notrack');
+  if (v.backorder === 'allow') flags.push('backorder');
+  if (v.backorder === 'allow_notify') flags.push('backorder-notify');
+  if (v.isDefault) flags.push('default');
+  if (v.active === false) flags.push('inactive');
+  if (v.requiresShipping === false) flags.push('noship');
+  return flags.join(',');
+}
 export function formatVariants(variants: VariantLike[] | undefined | null): string {
   if (!variants?.length) return '';
   if (variants.length === 1 && variants[0].title === 'Default') return '';
-  return variants.map((v) => `${v.title} | ${v.price} | ${v.stock} | ${v.sku || ''}`).join('\n');
+  const shown = variants.filter((v) => !(v.title === 'Default' && v.active === false));
+  return [...shown].sort((a, b) => (a.position || 0) - (b.position || 0)).map((v) => {
+    const base = `${v.title} | ${v.price} | ${v.stock} | ${v.sku || ''}`;
+    const extra = [v.weightKg || '', v.compareAt || '', v.image || '', variantFlags(v)];
+    while (extra.length && extra[extra.length - 1] === '') extra.pop();
+    return extra.length ? `${base} | ${extra.join(' | ')}` : base;
+  }).join('\n');
 }
 
 /** True when the product has real, customer-facing choices. */
 export const hasRealVariants = (variants: VariantLike[] | undefined | null): boolean =>
-  !!variants && variants.length > 1;
+  !!variants && variants.filter((v) => v.active !== false).length > 1;
+export const activeVariants = <T extends VariantLike>(variants: T[] | undefined | null): T[] =>
+  (variants || []).filter((v) => v.active !== false)
+    .sort((a, b) => (a.position || 0) - (b.position || 0));
 
 export function variantPriceRange(
   variants: VariantLike[] | undefined | null,
   fallbackPrice: number,
 ): { min: number; max: number } {
-  if (!variants?.length) return { min: fallbackPrice, max: fallbackPrice };
-  const prices = variants.map((v) => v.price);
+  const active = activeVariants(variants);
+  if (!active.length) return { min: fallbackPrice, max: fallbackPrice };
+  const prices = active.map((v) => v.price);
   return { min: Math.min(...prices), max: Math.max(...prices) };
 }
 
 export const totalVariantStock = (variants: VariantLike[] | undefined | null): number =>
-  (variants || []).reduce((sum, v) => sum + Math.max(0, v.stock || 0), 0);
+  (variants || []).filter((v) => v.active !== false && v.trackStock !== false)
+    .reduce((sum, v) => sum + Math.max(0, v.stock || 0), 0);
 
 /** First in-stock variant, else the first variant (so the picker still
  *  shows a selection and a truthful "Sold out" state). */
 export function pickDefaultVariant<T extends VariantLike>(variants: T[] | undefined | null): T | undefined {
   if (!variants?.length) return undefined;
-  return variants.find((v) => v.stock > 0) || variants[0];
+  const active = activeVariants(variants);
+  return active.find((v) => v.isDefault && isPurchasable(v))
+    || active.find((v) => isPurchasable(v)) || active[0] || variants[0];
 }

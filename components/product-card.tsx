@@ -3,21 +3,46 @@ import Link from 'next/link';
 import {money} from '@/lib/utils';
 import {WishlistHeart} from './wishlist';
 import {SafeImage} from './safe-image';
-export function ProductCard({slug,product,currency,accent,wishlist}:{slug:string;product:any;currency:string;accent?:string;wishlist?:boolean}){
- return <Link href={`/s/${slug}/product/${product.id}`} className="product-card" style={{position:'relative'}}>
+import {QuickView} from './quick-view';
+import {isProductListed} from '@/lib/products';
+import {productRating} from '@/lib/catalog';
+import {isPurchasable,featuredImage,parseMedia} from '@/lib/product-options';
+export function ProductCard({slug,product,currency,accent,wishlist,quickView=true}:{slug:string;product:any;currency:string;accent?:string;wishlist?:boolean;quickView?:boolean}){
+ // Listing surfaces only: unlisted/hidden/scheduled/archived never render as cards.
+ if(product.status&&!isProductListed(product))return null;
+ const {avg,count}=productRating(product);
+ // Plain subset for the client quick-view (no Dates/relations leak across).
+ const qv={id:product.id,slug:product.slug,title:product.title,price:product.price,
+  compareAt:product.compareAt??null,image:featuredImage(product),stock:product.stock??0,
+  options:product.options||'[]',media:product.media||'[]',requiresShipping:product.requiresShipping!==false,weightKg:product.weightKg||0,
+  sku:product.sku||'',vendor:product.vendor||'',productType:product.productType||'',
+  shortDescription:product.shortDescription||'',description:product.description||'',
+  ratingAvg:avg,ratingCount:count,
+  variants:Array.isArray(product.variants)?product.variants
+   .filter((v:any)=>v&&v.id&&typeof v.price==='number')
+   .map((v:any)=>({id:v.id,title:v.title||'',price:v.price,stock:v.stock??0,
+    sku:v.sku||'',weightKg:v.weightKg||0,compareAt:v.compareAt??null,image:v.image||'',
+    optionValues:v.optionValues||'{}',trackStock:v.trackStock!==false,backorder:v.backorder||'deny',
+    requiresShipping:v.requiresShipping!==false,active:v.active!==false,isDefault:!!v.isDefault,
+    position:v.position||0})):[]};
+ const buyable=qv.variants.length?qv.variants.some((v:any)=>isPurchasable(v)):product.stock>0;
+ const cardAlt=parseMedia(product.media).find((m:any)=>m.kind==='image')?.alt||product.title;
+ return <div className="product-card" style={{position:'relative'}}>
   {wishlist&&<span style={{position:'absolute',top:10,right:10,zIndex:2}}><WishlistHeart slug={slug} product={product}/></span>}
-  <SafeImage src={product.image} alt={product.title} width={800} height={600} loading="lazy" decoding="async" fetchPriority="low"/>
+  {quickView&&<QuickView slug={slug} product={qv} currency={currency} accent={accent}/>}
+  <Link href={`/s/${slug}/product/${product.slug||product.id}`}
+   style={{display:'block',color:'inherit',textDecoration:'none',height:'100%'}}>
+  <SafeImage src={featuredImage(product)} alt={cardAlt} width={800} height={600} loading="lazy" decoding="async" fetchPriority="low"/>
   <div className="product-body">
    <b>{product.title}</b>
-   {(()=>{const revs=Array.isArray(product.reviews)?product.reviews.filter((r:any)=>!r.status||r.status==='approved'):[];
-     const count=product.reviewCount??revs.length;
-     const avg=product.ratingAverage??(revs.length?revs.reduce((a:number,r:any)=>a+r.rating,0)/revs.length:0);
-     return count>0?<div className="muted" style={{marginTop:4}}><span className="stars">{'★'.repeat(Math.round(avg))}{'☆'.repeat(5-Math.round(avg))}</span> {Number(avg).toFixed(1)} ({count})</div>:null})()}
+   {product.shortDescription&&<div className="muted" style={{marginTop:4,fontSize:13}}>{product.shortDescription}</div>}
+   {count>0&&<div className="muted" style={{marginTop:4}}><span className="stars">{'★'.repeat(Math.round(avg))}{'☆'.repeat(5-Math.round(avg))}</span> {Number(avg).toFixed(1)} ({count})</div>}
    <div className="row" style={{marginTop:8}}>
     <b style={{color:accent||'#6d28d9'}}>{money(product.price,currency)}</b>
     {product.compareAt&&product.compareAt>product.price&&<s className="muted">{money(product.compareAt,currency)}</s>}
-    {product.stock<=0&&<span className="pill">Sold out</span>}
+    {!buyable&&<span className="pill">Sold out</span>}
    </div>
   </div>
- </Link>
+  </Link>
+ </div>
 }

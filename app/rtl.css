@@ -1,0 +1,55 @@
+/* ===== Storvia Urdu / RTL layer (jan batch 19, parity 09-D6 / 22-E) =====
+   Imported after accessibility.css in app/layout.tsx. Active only under
+   [dir="rtl"] (Urdu). Flex/grid rows mirror automatically with dir;
+   this file fixes what does not: physical left/right positioning,
+   text alignment, bidi-sensitive fields (email/phone/price/order no.),
+   and the Urdu font stack. The Nastaliq webfont itself is loaded only
+   when Urdu is active (storefront/dashboard layouts), never for
+   English shoppers. */
+
+[dir="rtl"] body{
+  font-family:"Noto Nastaliq Urdu","Noto Naskh Arabic","Segoe UI",system-ui,sans-serif;
+  line-height:1.9; /* Nastaliq ascenders/descenders clip at Latin leading */
+  text-align:start;
+}
+[dir="rtl"] h1,[dir="rtl"] h2,[dir="rtl"] h3,[dir="rtl"] h4{line-height:1.7}
+[dir="rtl"] .btn,[dir="rtl"] .pill,[dir="rtl"] nav a{line-height:1.8}
+
+/* Latin-script fields stay LTR inside an RTL page so emails, phone
+   numbers, order numbers and codes read and edit correctly. */
+[dir="rtl"] input[type="email"],[dir="rtl"] input[type="tel"],
+[dir="rtl"] input[type="url"],[dir="rtl"] input[type="password"],
+[dir="rtl"] input[type="number"],[dir="rtl"] .sv-ltr{
+  direction:ltr;text-align:start;unicode-bidi:isolate;
+}
+/* Prices/totals: isolate the number+currency run from surrounding Urdu
+   so "Rs 1,299" never reorders (jan: numbers/prices stay readable). */
+.sv-money,bdi{unicode-bidi:isolate}
+
+/* Skip link hugs the inline-start edge (right in RTL). */
+[dir="rtl"] .sv-skip-link{left:auto;right:16px}
+
+/* Dashboard grid mirrors via dir; sidebar border/shadow are physical. */
+[dir="rtl"] .sidebar{border-left:0;border-right:1px solid rgba(255,255,255,.92)}
+[dir="rtl"] .ssb-count{margin-left:0;margin-right:2px}
+
+/* Storefront chrome: nav separator dots sit on the inline-start side. */
+[dir="rtl"] .theme-elegant .nav a+a::before,
+[dir="rtl"] .theme-rose .nav a+a::before{left:auto;right:-4px}
+[dir="rtl"] .theme-rose .nav a+a::before{right:-5px}
+
+/* Tables and lists read right-to-left; numeric columns stay isolated. */
+[dir="rtl"] th,[dir="rtl"] td{text-align:start}
+[dir="rtl"] ul,[dir="rtl"] ol{padding-left:0;padding-right:1.4em}
+
+/* Directional glyphs (arrows/chevrons marked .sv-flip-rtl) mirror;
+   logos, product images and media never do. */
+[dir="rtl"] .sv-flip-rtl{transform:scaleX(-1)}
+
+/* Drawer/modal close buttons pinned with physical right in module CSS
+   keep working; ensure dialogs themselves inherit RTL text flow. */
+[dir="rtl"] [role="dialog"],[dir="rtl"] [role="alertdialog"]{text-align:start}
+
+/* Seller sidebar hover nudge points toward reading direction. */
+[dir="rtl"] .ssb nav a:hover,[dir="rtl"] .ssb .ssb-foot a:hover{transform:translateX(-2px)}
+[dir="rtl"] .ssb h4{letter-spacing:0} /* Urdu script must not be letterspaced */

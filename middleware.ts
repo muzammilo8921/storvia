@@ -2,7 +2,7 @@ import {NextResponse} from 'next/server';
 import type {NextRequest} from 'next/server';
 import {jwtVerify} from 'jose';
 import {SESSION_COOKIE,sessionSecretOrNull,sessionVerifyOptions,validSessionClaims} from './lib/session-security';
-import {checkRateLimit,classifyApiRateLimit,clientIp,rateLimitHeaders} from './lib/rate-limit';
+import {checkRateLimit,classifyApiRateLimit,clientIp,rateLimitHeaders,trustedHost} from './lib/rate-limit';
 
 // CSRF: cookie-authenticated mutations must be same-origin (defense in depth
 // on top of SameSite=Lax). Webhooks (signed) and cron (secret-gated) are
@@ -16,35 +16,93 @@ function crossSiteMutation(req:NextRequest):boolean{
  if(req.headers.get('sec-fetch-site')==='cross-site')return true;
  const origin=req.headers.get('origin');
  if(!origin)return false;
- const host=req.headers.get('x-forwarded-host')||req.headers.get('host');
+ const host=trustedHost(req.headers);
  if(!host)return true;
  try{return new URL(origin).host!==host}catch{return true}
 }
 
-// Custom-domain / store-subdomain serving: a verified domain (or
-// <slug>.<platform domain>) rewrites to /s/<slug>[/...]. Resolution goes
-// through /api/domains/resolve (Node runtime + Prisma; middleware is edge)
-// and is cached per instance for 5 minutes. Only verified domains resolve —
-// an unverified claim can never hijack traffic (lib/store-domains.ts).
-const domainCache=new Map<string,{slug:string|null,at:number}>();
+// Custom-domain / store-subdomain serving (jan batch 11, parity 17 B13-B15):
+// a verified domain (or <slug>.<platform domain>) rewrites to /s/<slug>[/...].
+// Resolution goes through /api/domains/resolve (Node runtime + Prisma;
+// middleware is edge), cached 5 min positive / 60 s negative. Only verified
+// domains resolve — an unverified claim can never hijack traffic, and an
+// UNKNOWN host gets a plain 404, never the platform homepage or another
+// store. A lookup failure is 503 (retry), distinct from unknown.
+const domainCache=new Map<string,{slug:string|null,expires:number}>();
+const liveDomainCache=new Map<string,{domain:string|null,expires:number}>();
+function platformOrigin():string{
+ const raw=process.env.NEXT_PUBLIC_APP_URL||process.env.APP_URL||process.env.NEXT_PUBLIC_URL||'';
+ try{if(raw)return new URL(raw).origin}catch{}
+ // Only trust the platform domain as origin when explicitly configured;
+ // the storvia.app default may not be a real host yet.
+ return process.env.NEXT_PUBLIC_PLATFORM_DOMAIN?`https://${process.env.NEXT_PUBLIC_PLATFORM_DOMAIN.toLowerCase()}`:'';
+}
 function isPlatformHost(host:string):boolean{
  const platform=(process.env.NEXT_PUBLIC_PLATFORM_DOMAIN||'storvia.app').toLowerCase();
+ const origin=platformOrigin();
+ let appHost='';try{appHost=origin?new URL(origin).hostname:''}catch{}
  return host==='localhost'||host.endsWith('.localhost')||host.endsWith('.vercel.app')
-  ||host===platform||host===`www.${platform}`||/^\d+\.\d+\.\d+\.\d+$/.test(host);
+  ||host===platform||host===`www.${platform}`||(appHost!==''&&host===appHost)
+  ||/^\d+\.\d+\.\d+\.\d+$/.test(host);
 }
-async function slugForRequestHost(req:NextRequest,host:string):Promise<string|null>{
- const hit=domainCache.get(host);
- if(hit&&Date.now()-hit.at<300_000)return hit.slug;
- let slug:string|null=null;
+async function resolveViaApi(req:NextRequest,params:Record<string,string>):Promise<{data:any,failed:boolean}>{
  try{
   const url=new URL('/api/domains/resolve',req.url);
-  url.searchParams.set('host',host);
+  for(const[k,v]of Object.entries(params))url.searchParams.set(k,v);
   const r=await fetch(url,{headers:{'x-storvia-resolve':'1'}});
-  if(r.ok){const d=await r.json().catch(()=>null);slug=typeof d?.slug==='string'?d.slug:null;}
- }catch{/* fail open to platform site, never to another store */}
+  if(!r.ok)return{data:null,failed:true};
+  return{data:await r.json().catch(()=>null),failed:false};
+ }catch{return{data:null,failed:true}}
+}
+async function slugForRequestHost(req:NextRequest,host:string):Promise<{slug:string|null,failed:boolean}>{
+ const hit=domainCache.get(host);
+ if(hit&&Date.now()<hit.expires)return{slug:hit.slug,failed:false};
+ const{data,failed}=await resolveViaApi(req,{host});
+ if(failed)return{slug:null,failed:true}; // never cache failures
+ const slug=typeof data?.slug==='string'?data.slug:null;
  if(domainCache.size>500)domainCache.clear();
- domainCache.set(host,{slug,at:Date.now()});
- return slug;
+ domainCache.set(host,{slug,expires:Date.now()+(slug?300_000:60_000)});
+ return{slug,failed:false};
+}
+async function liveDomainForRequestSlug(req:NextRequest,slug:string):Promise<string|null>{
+ const hit=liveDomainCache.get(slug);
+ if(hit&&Date.now()<hit.expires)return hit.domain;
+ const{data,failed}=await resolveViaApi(req,{slug});
+ if(failed)return null; // canonical redirect is best-effort, serving is not
+ const domain=typeof data?.domain==='string'?data.domain:null;
+ if(liveDomainCache.size>500)liveDomainCache.clear();
+ liveDomainCache.set(slug,{domain,expires:Date.now()+(domain?300_000:60_000)});
+ return domain;
+}
+const plain=(status:number,text:string)=>new NextResponse(text,{status,headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'}});
+
+// URL redirects (FEATURE-PARITY §12): exact store-relative paths, resolved
+// via /api/redirects/resolve (Node+Prisma), cached 60s per instance
+// (positive and negative), fail-open. Live-route guard at save time means a
+// redirect can never shadow a live page, so serving is unconditional.
+const redirectCache=new Map<string,{to:string|null,code:number,at:number}>();
+async function redirectFor(req:NextRequest,slug:string,relPath:string){
+ const key=slug+'\n'+relPath;
+ const hit=redirectCache.get(key);
+ if(hit&&Date.now()-hit.at<60_000)return hit.to?{to:hit.to,code:hit.code}:null;
+ let out:{to:string,code:number}|null=null;
+ try{
+  const url=new URL('/api/redirects/resolve',req.url);
+  url.searchParams.set('store',slug);url.searchParams.set('path',relPath);
+  const r=await fetch(url,{headers:{'x-storvia-resolve':'1'}});
+  if(r.ok){const d=await r.json().catch(()=>null);
+   if(d?.redirect?.toPath)out={to:String(d.redirect.toPath),code:d.redirect.statusCode===302?302:301};}
+ }catch{/* fail open: serve the page (or its 404), never block */}
+ if(redirectCache.size>2000)redirectCache.clear();
+ redirectCache.set(key,{to:out?.to||null,code:out?.code||301,at:Date.now()});
+ return out;
+}
+function redirectResponse(req:NextRequest,prefix:string,r:{to:string,code:number}){
+ const dest=/^https:\/\//i.test(r.to)?r.to:(prefix+(r.to==='/'?'':r.to)||'/');
+ const url=new URL(dest,req.url);
+ // Preserve query string (utm etc.) unless the target already carries one.
+ if(!url.search&&req.nextUrl.search)url.search=req.nextUrl.search;
+ return NextResponse.redirect(url,r.code);
 }
 
 export async function middleware(req:NextRequest){
@@ -61,6 +119,17 @@ export async function middleware(req:NextRequest){
   for(const[k,v]of Object.entries(rateLimitHeaders(r)))res.headers.set(k,v);
   return res;
  }
+ // Platform pages on a custom domain redirect to the platform host
+ // BEFORE auth handling, so login/session cookies never land on the
+ // seller's domain (parity 17 B15).
+ {
+  const h=(trustedHost(req.headers)||'').split(':')[0].toLowerCase();
+  if(h&&!isPlatformHost(h)&&/^\/(login|signup|owner-login|owner|dashboard|onboarding|blog|docs|faq|features|pricing|support|terms|forgot-password)(\/|$)/.test(path)){
+   const origin=platformOrigin();
+   if(origin)return NextResponse.redirect(new URL(path+req.nextUrl.search,origin),301);
+   return plain(404,'Not found. Sign in on the Storvia platform address.');
+  }
+ }
  if(path==='/dashboard'||path.startsWith('/dashboard/')||path==='/onboarding'||path.startsWith('/onboarding/')||path==='/owner'||path.startsWith('/owner/')){
   const token=req.cookies.get(SESSION_COOKIE)?.value;
   let ok=false;
@@ -69,20 +138,59 @@ export async function middleware(req:NextRequest){
   if(!ok){const isOwnerPath=path==='/owner'||path.startsWith('/owner/');const url=new URL(isOwnerPath?'/owner-login':'/login',req.url);if(!isOwnerPath)url.searchParams.set('next',path);return NextResponse.redirect(url)}
   return NextResponse.next();
  }
- // Storefront on its own host. Skip paths that already address a store so
- // internal /s/<slug> links keep working on that host.
+ const getHead=req.method==='GET'||req.method==='HEAD';
+ const host=(trustedHost(req.headers)||'').split(':')[0].toLowerCase();
+ const customHost=Boolean(host)&&!isPlatformHost(host)&&!path.startsWith('/_next/');
  const platformPath=/^\/(login|signup|owner-login|owner|dashboard|onboarding|blog|docs|faq|features|pricing|support|terms|forgot-password)(\/|$)/.test(path);
- if((req.method==='GET'||req.method==='HEAD')&&!platformPath&&!path.startsWith('/s/')&&!path.startsWith('/_next/')){
-  const host=(req.headers.get('x-forwarded-host')||req.headers.get('host')||'').split(':')[0].toLowerCase();
-  if(host&&!isPlatformHost(host)){
-   const slug=await slugForRequestHost(req,host);
-   if(slug&&/^[a-z0-9-]+$/.test(slug)){
-    const url=req.nextUrl.clone();
-    url.pathname=`/s/${slug}${path==='/'?'':path}`;
-    return NextResponse.rewrite(url);
-   }
+ // Dashboard/auth/platform pages live on the platform host only: on a
+ // custom domain they redirect there instead of setting session cookies
+ // on the seller's domain (parity 17 B15).
+ if(customHost&&platformPath){
+  const origin=platformOrigin();
+  if(origin)return NextResponse.redirect(new URL(path+req.nextUrl.search,origin),301);
+  return plain(404,'Not found. Sign in on the Storvia platform address.');
+ }
+ // Canonical: /s/<slug> on the platform host 301s to the store's live
+ // custom domain (no duplicate-content split). A session cookie means the
+ // seller is previewing — keep them on the platform address.
+ const storeMatch=getHead?path.match(/^\/s\/([a-z0-9-]+)(\/.*)?$/):null;
+ if(storeMatch&&!customHost&&!req.cookies.get(SESSION_COOKIE)?.value){
+  const domain=await liveDomainForRequestSlug(req,storeMatch[1]);
+  if(domain&&/^[a-z0-9.-]+$/.test(domain)){
+   const rest=storeMatch[2]&&storeMatch[2]!=='/'?storeMatch[2]:'/';
+   return NextResponse.redirect(new URL(rest+req.nextUrl.search,`https://${domain}`),301);
   }
+ }
+ // Redirects on the platform storefront address: /s/<slug>/<old-path>.
+ if(storeMatch&&storeMatch[2]&&storeMatch[2]!=='/'&&!customHost){
+  const r=await redirectFor(req,storeMatch[1],storeMatch[2]);
+  if(r)return redirectResponse(req,`/s/${storeMatch[1]}`,r);
+ }
+ // Storefront on its own host (all methods: server actions POST to the
+ // page path on the custom domain too).
+ if(customHost&&!platformPath){
+  const{slug,failed}=await slugForRequestHost(req,host);
+  if(failed)return plain(503,'Store lookup unavailable. Try again in a moment.');
+  if(!slug||!/^[a-z0-9-]+$/.test(slug))return plain(404,'This domain is not connected to a Storvia store.');
+  // /s/<slug> paths on the custom host: own slug -> clean canonical path,
+  // another store's slug -> 404 (never serve store B on store A's domain).
+  const ownMatch=path.match(/^\/s\/([a-z0-9-]+)(\/.*)?$/);
+  if(ownMatch){
+   if(ownMatch[1]!==slug)return plain(404,'Not found.');
+   if(getHead)return NextResponse.redirect(new URL((ownMatch[2]||'/')+req.nextUrl.search,req.url),301);
+  }
+  if(path==='/sitemap.xml'||path==='/robots.txt'){
+   const url=req.nextUrl.clone();url.pathname=`/s/${slug}${path}`;
+   return NextResponse.rewrite(url);
+  }
+  if(getHead&&path!=='/'&&!ownMatch){
+   const r=await redirectFor(req,slug,path);
+   if(r)return redirectResponse(req,'',r);
+  }
+  const url=req.nextUrl.clone();
+  url.pathname=ownMatch?path:`/s/${slug}${path==='/'?'':path}`;
+  return NextResponse.rewrite(url);
  }
  return NextResponse.next();
 }
-export const config={matcher:['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:webp|png|jpg|jpeg|gif|svg|ico|css|js|map|txt|xml|json|woff2?)$).*)']};
+export const config={matcher:['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:webp|png|jpg|jpeg|gif|svg|ico|css|js|map|txt|xml|json|woff2?)$).*)','/sitemap.xml','/robots.txt']};

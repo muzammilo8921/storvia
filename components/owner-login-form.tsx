@@ -49,7 +49,7 @@ export function OwnerLoginForm(){
   <div className="ol-orb ol-orb-a" aria-hidden="true"/><div className="ol-orb ol-orb-b" aria-hidden="true"/>
   <form className="ol-card" onSubmit={submit}>
    {/* eslint-disable-next-line @next/next/no-img-element */}
-   <img className="ol-logo" src="/logo.webp" alt="Storvia" width={52} height={52}/>
+   <img className="ol-logo" src="/logo-192.webp" alt="Storvia" width={52} height={52}/>
    <p className="ol-kicker">Storvia · Owner</p>
    <h1>{mode==='setup'?'Set up owner':mode==='verify'?'Verify email':'Owner login'}</h1>
    {err&&<div className="ol-err" role="alert">{err}</div>}

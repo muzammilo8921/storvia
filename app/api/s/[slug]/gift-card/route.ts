@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'; import { z } from 'zod';
-import { prisma } from '@/lib/prisma'; import { rateLimit } from '@/lib/auth';
-import { evaluateGiftCard, normalizeGiftCode } from '@/lib/gift-cards';
+import { prisma } from '@/lib/prisma';
+import { clientIp } from '@/lib/rate-limit';
+import { sharedRateLimited } from '@/lib/auth-guard';
+import { evaluateGiftCard, evaluateGiftCards, normalizeGiftCode } from '@/lib/gift-cards';
 import { parseJSON, defaultSettings } from '@/lib/utils';
 import { assertStoreSellable } from '@/lib/tenant';
 
@@ -11,7 +13,8 @@ import { assertStoreSellable } from '@/lib/tenant';
 // revealed to whoever presents a valid code; guessing is rate-limited per
 // store + client IP, tighter than the discount preview.
 const S = z.object({
-  code: z.string().min(3).max(50),
+  code: z.string().max(50).optional().default(''),
+  codes: z.array(z.string().max(50)).max(10).optional().default([]),
   // Optional amount due: response then shows what would be applied and the
   // balance left after this order. Preview-only, never trusted at order time.
   total: z.number().min(0).max(100_000_000).optional(),
@@ -24,22 +27,31 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   if (!sellable.ok) return NextResponse.json({ error: sellable.error }, { status: sellable.status });
   const p = S.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: 'Enter a gift card code.' }, { status: 400 });
-  const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
-  if (!rateLimit('giftcard:' + slug + ':' + ip, 10, 3600_000))
+  if (await sharedRateLimited(null, 'giftcard:' + slug, clientIp(req.headers), 10, 3600_000))
     return NextResponse.json({ error: 'Too many tries. Try later.' }, { status: 429 });
 
-  const code = normalizeGiftCode(p.data.code);
-  const card = await prisma.giftCard.findFirst({ where: { storeId: store.id, code } });
-  const ev = evaluateGiftCard(card, p.data.total);
+  const codes = [...new Set([p.data.code, ...(p.data.codes || [])].map(normalizeGiftCode).filter(c => c.length >= 3))].slice(0, 10);
+  if (!codes.length) return NextResponse.json({ error: 'Enter a gift card code.' }, { status: 400 });
   const settings = { ...defaultSettings, ...parseJSON<any>(store.settings, {}) };
-  if (!ev.ok)
-    return NextResponse.json(
-      { ok: false, code, status: ev.status, balance: 0, applied: 0, currency: settings.currency, error: ev.message },
-      { status: 400 },
-    );
+  const cards: any[] = [];
+  for (const code of codes) {
+    const card = await prisma.giftCard.findFirst({ where: { storeId: store.id, code } });
+    const ev = evaluateGiftCard(card, p.data.total);
+    if (!ev.ok)
+      return NextResponse.json(
+        { ok: false, code, status: ev.status, balance: 0, applied: 0, currency: settings.currency, error: ev.message },
+        { status: 400 },
+      );
+    cards.push(card);
+  }
+  const multi = evaluateGiftCards(cards, p.data.total ?? cards.reduce((a, c) => a + c.balance, 0));
+  const first = multi.applied[0];
   return NextResponse.json({
-    ok: true, code, status: ev.status, balance: ev.balance, applied: ev.applied,
-    remainingBalance: ev.remainingBalance, currency: settings.currency,
-    expiresAt: card!.expiresAt, message: ev.message,
+    ok: true, code: codes[0], codes, status: 'active',
+    balance: Math.round(cards.reduce((a, c) => a + c.balance, 0) * 100) / 100,
+    applied: multi.totalApplied, remainingBalance: Math.round(multi.applied.reduce((a, x) => a + x.remainingBalance, 0) * 100) / 100,
+    cards: multi.applied.map((x, i) => ({ code: codes[i], balance: x.balance, applied: x.applied, remainingBalance: x.remainingBalance, expiresAt: cards[i].expiresAt })),
+    currency: settings.currency, expiresAt: cards[0].expiresAt,
+    message: `Gift card${codes.length > 1 ? 's' : ''} applied: ${multi.totalApplied}.`,
   });
 }

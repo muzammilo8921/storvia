@@ -1,0 +1,135 @@
+'use client';
+// Orders table + bulk actions (parity): select rows, bulk status (loops the
+// existing order PATCH so stock restock / emails / webhooks / timeline stay
+// in exactly one place), export selected CSV. Draft rows are selectable for
+// export only — bulk status skips them (convert on the order page).
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import CustomSelect from './custom-select';
+import OrderStatusSelect from './order-status-select';
+import { useConfirm } from './modal-drawer';
+import { toast } from './toast';
+import { money } from '@/lib/utils';
+import { ORDER_STATUSES, ordersCsv } from '@/lib/orders-list';
+import styles from '../app/dashboard/[storeSlug]/orders/orders.module.css';
+
+export type OrderRow = {
+  id: string; number: string; name: string; email: string; phone: string; city: string;
+  status: string; paymentMethod: string; channel: string; tags: string[];
+  itemsCount: number; subtotal: number; discount: number; shipping: number; tax: number;
+  total: number; discountCode: string; createdAt: string;
+  risk?: { label: string; bg: string; fg: string; title: string } | null;
+};
+const BULK_STATUSES = ORDER_STATUSES.filter((s) => s !== 'refunded' && s !== 'returned');
+
+export default function OrdersTable({ slug, rows, currency, canExport }: {
+  slug: string; rows: OrderRow[]; currency: string; canExport: boolean;
+}) {
+  const router = useRouter();
+  const confirm = useConfirm();
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkStatus, setBulkStatus] = useState<string>('confirmed');
+  const [busy, setBusy] = useState(false);
+  const base = `/dashboard/${slug}/orders`;
+  const sel = useMemo(() => rows.filter((r) => selected.has(r.id)), [rows, selected]);
+  const allChecked = rows.length > 0 && sel.length === rows.length;
+
+  const toggle = (id: string) => setSelected((s) => {
+    const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n;
+  });
+
+  async function applyBulk() {
+    const targets = sel.filter((r) => r.status !== 'draft' && r.status !== bulkStatus
+      && !['refunded', 'returned'].includes(r.status));
+    const skipped = sel.length - targets.length;
+    if (!targets.length) { toast.error('No selected order can move to that status.'); return; }
+    if (bulkStatus === 'cancelled' && !(await confirm({
+      title: `Cancel ${targets.length} order(s)?`, danger: true,
+      description: 'Stock is restocked and customers see them as cancelled. You can change a status back afterwards.',
+      confirmLabel: 'Cancel orders', cancelLabel: 'Keep orders',
+    }))) return;
+    setBusy(true);
+    let ok = 0; const failed: string[] = [];
+    for (const r of targets) {
+      try {
+        const res = await fetch(`/api/dashboard/${slug}/orders/${r.id}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: bulkStatus }),
+        });
+        if (res.ok) ok++; else failed.push(r.number);
+      } catch { failed.push(r.number); }
+    }
+    setBusy(false);
+    if (ok) toast.success(`${ok} order(s) marked ${bulkStatus}${skipped ? ` · ${skipped} skipped` : ''}.`);
+    if (failed.length) toast.error(`Could not update: ${failed.join(', ')}`);
+    setSelected(new Set());
+    router.refresh();
+  }
+
+  function exportSelected() {
+    const blob = new Blob([ordersCsv(sel)], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = `orders-${slug}-selected.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  return (
+    <div>
+      {sel.length > 0 && (
+        <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' }}
+          aria-live="polite">
+          <b>{sel.length} selected</b>
+          <CustomSelect className="input" style={{ width: 160 }} value={bulkStatus} disabled={busy}
+            aria-label="Bulk status" onChange={(e: any) => setBulkStatus(e.target.value)}>
+            {BULK_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+          </CustomSelect>
+          <button className="btn small" disabled={busy} onClick={applyBulk}>
+            {busy ? 'Updating…' : 'Apply status'}
+          </button>
+          {canExport && <button className="btn secondary small" disabled={busy} onClick={exportSelected}>
+            Export selected CSV
+          </button>}
+          <button className="btn secondary small" disabled={busy} onClick={() => setSelected(new Set())}>
+            Clear
+          </button>
+        </div>
+      )}
+      <table>
+        <thead><tr>
+          <th><input type="checkbox" aria-label="Select all orders on this page" checked={allChecked}
+            onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></th>
+          <th>Order</th><th>Customer</th><th>Items</th><th>Payment</th><th>Status</th><th>Total</th><th>Date</th>
+        </tr></thead>
+        <tbody>
+          {rows.map((o, i) => {
+            const d = new Date(o.createdAt);
+            return (
+              <tr key={o.id} className={styles.row} style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }}>
+                <td><input type="checkbox" aria-label={`Select order ${o.number}`}
+                  checked={selected.has(o.id)} onChange={() => toggle(o.id)} /></td>
+                <td><Link href={`${base}/${o.id}`} className={styles.orderLink}>{o.number}</Link>
+                  {o.risk && <><br /><span className="pill" title={o.risk.title} style={{ background: o.risk.bg, color: o.risk.fg }}>{o.risk.label}</span></>}
+                  {o.tags.length > 0 && <div style={{ marginTop: 4 }}>
+                    {o.tags.map((t) => <span key={t} className="pill" style={{ marginRight: 4 }}>{t}</span>)}
+                  </div>}</td>
+                <td><Link href={`${base}/${o.id}`} className={styles.orderLink}>{o.name}</Link>
+                  <br /><span className="muted">{o.email}{o.city ? ` · ${o.city}` : ''}</span></td>
+                <td>{o.itemsCount}</td>
+                <td style={{ textTransform: 'uppercase' }}>{o.paymentMethod || 'cod'}</td>
+                <td>{o.status === 'draft'
+                  ? <span className="pill" style={{ background: '#e5e7eb', color: '#374151' }}>Draft</span>
+                  : <OrderStatusSelect slug={slug} id={o.id} status={o.status} number={o.number} />}</td>
+                <td className={styles.total}>{money(o.total, currency)}</td>
+                <td className={styles.date} title={d.toLocaleString()}>
+                  {d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
+                  <br /><span className="muted">{d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

@@ -1,0 +1,285 @@
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { prisma } from '@/lib/prisma';
+import { requireStore, logActivity } from '@/lib/auth';
+import { isOwnerAdmin, assertStoreWritable } from '@/lib/tenant';
+import {
+  parseSegmentDef, evaluateSegment, segmentStats, normalizeTags, parseTags, SEGMENT_TEMPLATES,
+} from '@/lib/customer-segments';
+import { parseCustomerCsv, customersExportCsv, CUSTOMER_CSV_TEMPLATE } from '@/lib/customer-csv';
+import { loadCrmCustomers, toExportRow, logCustomerEvent, listAddresses, syncDefaultAddress } from '@/lib/customer-crm';
+import { csvDownloadResponse } from '@/lib/csv-export';
+
+// Customers CRM (FEATURE-PARITY §06): saved segments, tags, notes/timeline,
+// CSV import/export, address book (seller side). Free on all plans — no plan
+// condition anywhere here. Reads: any store member. Writes/export/import:
+// owner/admin (same bar as existing customer create/edit/delete + export).
+export const dynamic = 'force-dynamic';
+const err = (m: string, s = 400) => NextResponse.json({ error: m }, { status: s });
+
+async function segmentRows(storeId: string) {
+  const [segments, customers] = await Promise.all([
+    prisma.customerSegment.findMany({ where: { storeId }, orderBy: { createdAt: 'asc' } }),
+    loadCrmCustomers(storeId),
+  ]);
+  return {
+    customers,
+    segments: segments.map((s) => {
+      const parsed = parseSegmentDef(s.rules);
+      const def = parsed.ok ? parsed.def : { match: 'all' as const, rules: [] };
+      const members = customers.filter((c) => evaluateSegment(def, c));
+      return { id: s.id, name: s.name, def, ...segmentStats(members),
+        share: customers.length ? Math.round((members.length / customers.length) * 100) : 0 };
+    }),
+  };
+}
+
+export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const ctx = await requireStore(slug);
+  if (!ctx) return err('Not allowed', 403);
+  const sid = ctx.store.id;
+  const q = new URL(req.url).searchParams;
+
+  if (q.get('template') === 'csv') return csvDownloadResponse(CUSTOMER_CSV_TEMPLATE, 'customers-template.csv');
+
+  // Export: all / one saved segment / one tag / selected ids. Owner/admin.
+  if (q.get('export') === 'csv') {
+    if (!isOwnerAdmin(ctx.role)) return err('Owner/admin only.', 403);
+    const { customers, segments } = await segmentRows(sid);
+    let rows = customers; let label = 'all';
+    const segmentId = q.get('segmentId'), tag = q.get('tag'), ids = q.get('ids');
+    if (segmentId) {
+      const seg = segments.find((s) => s.id === segmentId);
+      if (!seg) return err('Segment not found.', 404);
+      rows = customers.filter((c) => evaluateSegment(seg.def, c)); label = seg.name;
+    } else if (tag) {
+      rows = customers.filter((c) => c.tags.some((t) => t.toLowerCase() === tag.toLowerCase())); label = `tag-${tag}`;
+    } else if (ids) {
+      const wanted = new Set(ids.split(',').filter(Boolean).slice(0, 2000));
+      rows = customers.filter((c) => wanted.has(c.id)); label = 'selected';
+    }
+    await logActivity(ctx.user.email, 'store.export', `${slug} customers-crm ${label} rows=${rows.length}`);
+    return csvDownloadResponse(customersExportCsv(rows.map(toExportRow)), `${slug}-customers-${label}.csv`);
+  }
+
+  // One customer: timeline (events + orders + reviews merged), addresses, tags.
+  const customerId = q.get('customerId');
+  if (customerId) {
+    const customer = await prisma.customer.findFirst({ where: { id: customerId, storeId: sid } });
+    if (!customer) return err('Customer not found.', 404);
+    const [events, orders, reviews, addresses] = await Promise.all([
+      prisma.customerEvent.findMany({ where: { storeId: sid, customerId }, orderBy: { createdAt: 'desc' }, take: 100 }),
+      prisma.order.findMany({ where: { storeId: sid, OR: [{ customerId }, { email: customer.email }] },
+        select: { id: true, number: true, status: true, total: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 50 }),
+      prisma.review.findMany({ where: { storeId: sid, authorEmail: customer.email },
+        select: { id: true, rating: true, title: true, status: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 20 }),
+      listAddresses(customer),
+    ]);
+    const timeline = [
+      ...events.map((e) => ({ id: e.id, kind: e.type, body: e.body, actor: e.actor, at: e.createdAt.toISOString() })),
+      ...orders.map((o) => ({ id: `order-${o.id}`, kind: 'order', body: `Order ${o.number} · ${o.status} · ${o.total}`, actor: '', at: o.createdAt.toISOString() })),
+      ...reviews.map((r) => ({ id: `review-${r.id}`, kind: 'review', body: `${r.rating}★ ${r.title || 'Review'} (${r.status})`, actor: '', at: r.createdAt.toISOString() })),
+      { id: 'joined', kind: 'created', body: 'Customer added', actor: '', at: customer.createdAt.toISOString() },
+    ].sort((a, b) => b.at.localeCompare(a.at));
+    return NextResponse.json({ data: {
+      tags: parseTags((customer as any).tags), note: (customer as any).note ?? '',
+      addresses, timeline,
+    } });
+  }
+
+  const { customers, segments } = await segmentRows(sid);
+  const tagCounts = new Map<string, number>();
+  for (const c of customers) for (const t of c.tags) tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
+  return NextResponse.json({ data: {
+    segments, templates: SEGMENT_TEMPLATES,
+    tags: [...tagCounts.entries()].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count),
+  } });
+}
+
+const Address = z.object({
+  label: z.string().trim().max(40).optional().default('Home'),
+  name: z.string().trim().max(120).optional().default(''),
+  phone: z.string().trim().max(40).optional().default(''),
+  line: z.string().trim().min(1, 'Address line is required.').max(500),
+  city: z.string().trim().max(120).optional().default(''),
+  country: z.string().trim().max(80).optional().default(''),
+  isDefault: z.boolean().optional().default(false),
+});
+const Body = z.object({ action: z.string().max(40) }).passthrough();
+
+export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const ctx = await requireStore(slug);
+  if (!ctx) return err('Not allowed', 403);
+  if (!isOwnerAdmin(ctx.role)) return err('Owner/admin only.', 403);
+  const writable = assertStoreWritable(ctx.store as any);
+  if (!writable.ok) return err(writable.error, writable.status);
+  const sid = ctx.store.id; const actor = ctx.user.email;
+  const p = Body.safeParse(await req.json().catch(() => null));
+  if (!p.success) return err('Invalid request.');
+  const d: any = p.data;
+
+  const ownCustomer = async (id: unknown) =>
+    typeof id === 'string' ? prisma.customer.findFirst({ where: { id, storeId: sid } }) : null;
+
+  try {
+    switch (d.action) {
+      case 'segment-preview': {
+        const parsed = parseSegmentDef(d.def ?? d);
+        if (!parsed.ok) return err(parsed.error);
+        const customers = await loadCrmCustomers(sid);
+        const members = customers.filter((c) => evaluateSegment(parsed.def, c));
+        return NextResponse.json({ ok: true, ...segmentStats(members),
+          sample: members.slice(0, 5).map((m) => ({ id: m.id, name: m.name, email: m.email })) });
+      }
+      case 'segment-create': case 'segment-update': {
+        const name = String(d.name || '').trim().slice(0, 80);
+        if (!name) return err('Segment name is required.');
+        const parsed = parseSegmentDef(d.def ?? d);
+        if (!parsed.ok) return err(parsed.error);
+        const rules = JSON.stringify(parsed.def);
+        if (d.action === 'segment-create') {
+          const seg = await prisma.customerSegment.create({ data: { storeId: sid, name, rules } });
+          await logActivity(actor, 'segment.create', `${slug} ${name}`);
+          return NextResponse.json({ ok: true, data: { id: seg.id, name } });
+        }
+        const r = await prisma.customerSegment.updateMany({ where: { id: String(d.id || ''), storeId: sid }, data: { name, rules } });
+        if (!r.count) return err('Segment not found.', 404);
+        return NextResponse.json({ ok: true });
+      }
+      case 'segment-duplicate': {
+        const src = await prisma.customerSegment.findFirst({ where: { id: String(d.id || ''), storeId: sid } });
+        if (!src) return err('Segment not found.', 404);
+        let name = `${src.name} copy`.slice(0, 80), i = 2;
+        while (await prisma.customerSegment.findFirst({ where: { storeId: sid, name } }))
+          name = `${src.name} copy ${i++}`.slice(0, 80);
+        const seg = await prisma.customerSegment.create({ data: { storeId: sid, name, rules: src.rules } });
+        return NextResponse.json({ ok: true, data: { id: seg.id, name } });
+      }
+      case 'segment-delete': {
+        const r = await prisma.customerSegment.deleteMany({ where: { id: String(d.id || ''), storeId: sid } });
+        if (!r.count) return err('Segment not found.', 404);
+        await logActivity(actor, 'segment.delete', `${slug} ${d.id}`);
+        return NextResponse.json({ ok: true });
+      }
+      case 'tags-set': {
+        const customer = await ownCustomer(d.customerId);
+        if (!customer) return err('Customer not found.', 404);
+        const tags = normalizeTags(d.tags);
+        await prisma.customer.update({ where: { id: customer.id }, data: { tags: JSON.stringify(tags) } as any });
+        await logCustomerEvent(sid, customer.id, 'tag', tags.length ? `Tags: ${tags.join(', ')}` : 'Tags cleared', actor);
+        return NextResponse.json({ ok: true, tags });
+      }
+      case 'bulk-tag': {
+        const ids = Array.isArray(d.ids) ? d.ids.filter((x: any) => typeof x === 'string').slice(0, 500) : [];
+        const tags = normalizeTags(d.tags);
+        if (!ids.length || !tags.length) return err('Select customers and enter at least one tag.');
+        const mode = ['add', 'remove', 'replace'].includes(d.mode) ? d.mode : 'add';
+        const rows = await prisma.customer.findMany({ where: { storeId: sid, id: { in: ids } } });
+        for (const c of rows) {
+          const cur = parseTags((c as any).tags);
+          const next = mode === 'replace' ? tags
+            : mode === 'remove' ? cur.filter((t) => !tags.some((x) => x.toLowerCase() === t.toLowerCase()))
+            : normalizeTags([...cur, ...tags]);
+          await prisma.customer.update({ where: { id: c.id }, data: { tags: JSON.stringify(next) } as any });
+          await logCustomerEvent(sid, c.id, 'tag', `Bulk ${mode}: ${tags.join(', ')}`, actor);
+        }
+        await logActivity(actor, 'customers.bulk-tag', `${slug} ${mode} ${tags.join(',')} n=${rows.length}`);
+        return NextResponse.json({ ok: true, updated: rows.length });
+      }
+      case 'note-set': { // pinned note on the profile
+        const customer = await ownCustomer(d.customerId);
+        if (!customer) return err('Customer not found.', 404);
+        const note = String(d.note || '').slice(0, 2000);
+        await prisma.customer.update({ where: { id: customer.id }, data: { note } as any });
+        return NextResponse.json({ ok: true, note });
+      }
+      case 'note-add': { // dated timeline note
+        const customer = await ownCustomer(d.customerId);
+        if (!customer) return err('Customer not found.', 404);
+        const body = String(d.body || '').trim().slice(0, 2000);
+        if (!body) return err('Write a note first.');
+        const ev = await prisma.customerEvent.create({ data: { storeId: sid, customerId: customer.id, type: 'note', body, actor } });
+        return NextResponse.json({ ok: true, data: { id: ev.id, kind: 'note', body, actor, at: ev.createdAt.toISOString() } });
+      }
+      case 'note-delete': {
+        const r = await prisma.customerEvent.deleteMany({
+          where: { id: String(d.id || ''), storeId: sid, type: 'note' } });
+        if (!r.count) return err('Note not found.', 404);
+        return NextResponse.json({ ok: true });
+      }
+      case 'address-add': case 'address-update': {
+        const customer = await ownCustomer(d.customerId);
+        if (!customer) return err('Customer not found.', 404);
+        const a = Address.safeParse(d.address ?? d);
+        if (!a.success) return err(a.error.issues[0]?.message || 'Check the address.');
+        const count = await prisma.customerAddress.count({ where: { customerId: customer.id } });
+        if (d.action === 'address-add' && count >= 20) return err('Maximum 20 addresses per customer.');
+        const data = { ...a.data, isDefault: a.data.isDefault || count === 0 };
+        let row;
+        if (d.action === 'address-add') {
+          row = await prisma.customerAddress.create({ data: { customerId: customer.id, ...data } });
+        } else {
+          const existing = await prisma.customerAddress.findFirst({ where: { id: String(d.addressId || ''), customerId: customer.id } });
+          if (!existing) return err('Address not found.', 404);
+          row = await prisma.customerAddress.update({ where: { id: existing.id }, data });
+        }
+        if (data.isDefault)
+          await prisma.customerAddress.updateMany({ where: { customerId: customer.id, NOT: { id: row.id } }, data: { isDefault: false } });
+        await syncDefaultAddress(customer.id);
+        await logCustomerEvent(sid, customer.id, 'address', `Address ${d.action === 'address-add' ? 'added' : 'updated'}: ${row.label}, ${row.city}`, actor);
+        return NextResponse.json({ ok: true, data: row, addresses: await listAddresses(customer) });
+      }
+      case 'address-delete': case 'address-default': {
+        const customer = await ownCustomer(d.customerId);
+        if (!customer) return err('Customer not found.', 404);
+        const existing = await prisma.customerAddress.findFirst({ where: { id: String(d.addressId || ''), customerId: customer.id } });
+        if (!existing) return err('Address not found.', 404);
+        if (d.action === 'address-delete') {
+          await prisma.customerAddress.delete({ where: { id: existing.id } });
+          // Promote the oldest remaining address so a default always exists.
+          const next = await prisma.customerAddress.findFirst({ where: { customerId: customer.id }, orderBy: { createdAt: 'asc' } });
+          if (next && existing.isDefault)
+            await prisma.customerAddress.update({ where: { id: next.id }, data: { isDefault: true } });
+        } else {
+          await prisma.customerAddress.updateMany({ where: { customerId: customer.id }, data: { isDefault: false } });
+          await prisma.customerAddress.update({ where: { id: existing.id }, data: { isDefault: true } });
+        }
+        await syncDefaultAddress(customer.id);
+        return NextResponse.json({ ok: true, addresses: await listAddresses(customer) });
+      }
+      case 'import': {
+        const parsed = parseCustomerCsv(String(d.csv || ''));
+        if (!parsed.ok) return err(parsed.error);
+        let created = 0, updated = 0;
+        for (const row of parsed.rows) {
+          const existing = await prisma.customer.findUnique({
+            where: { storeId_email: { storeId: sid, email: row.email } } });
+          // Import never blanks existing data with empty cells, and tags merge.
+          const data: any = {
+            name: row.name,
+            ...(row.phone ? { phone: row.phone } : {}),
+            ...(row.address ? { address: row.address } : {}),
+            ...(row.city ? { city: row.city } : {}),
+            ...(row.note ? { note: row.note } : {}),
+            tags: JSON.stringify(normalizeTags([...parseTags((existing as any)?.tags), ...row.tags])),
+          };
+          const saved = await prisma.customer.upsert({
+            where: { storeId_email: { storeId: sid, email: row.email } },
+            update: data, create: { storeId: sid, email: row.email, ...data },
+          });
+          if (existing) updated++; else created++;
+          await logCustomerEvent(sid, saved.id, 'import', existing ? 'Updated by CSV import' : 'Created by CSV import', actor);
+        }
+        await logActivity(actor, 'customers.import', `${slug} created=${created} updated=${updated} errors=${parsed.errors.length}`);
+        return NextResponse.json({ ok: true, created, updated, duplicates: parsed.duplicates, errors: parsed.errors.slice(0, 50) });
+      }
+      default:
+        return err('Unknown action.', 404);
+    }
+  } catch (e: any) {
+    if (e?.code === 'P2002') return err('A segment with that name already exists.');
+    return err('Could not save. Please try again.');
+  }
+}

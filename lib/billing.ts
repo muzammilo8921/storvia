@@ -31,9 +31,11 @@ export const PLAN_PRICES: Record<PlanId, { amountMinor: number; currency: string
 };
 
 export interface CheckoutSession {
-  /** Provider-hosted checkout URL to redirect the seller to. */
+  /** Provider-hosted checkout URL to redirect the seller to ('' if form). */
   url: string;
   providerRef: string;
+  /** PayFast-style hosted checkout: browser form-posts these fields. */
+  form?: { action: string; fields: Record<string, string> };
 }
 
 export interface ProviderAdapter {
@@ -46,6 +48,8 @@ export interface ProviderAdapter {
     currency: string;
     successUrl: string;
     cancelUrl: string;
+    email?: string;
+    phone?: string;
   }): Promise<CheckoutSession>;
   /**
    * Verify webhook signature and normalize the event.
@@ -128,6 +132,8 @@ export async function startPlanCheckout(args: {
   planId: PlanId;
   /** From server config only. Never raw client input (open redirects). */
   appBaseUrl: string;
+  email?: string;
+  phone?: string;
 }): Promise<CheckoutSession> {
   const price = PLAN_PRICES[args.planId];
   if (!price) throw new Error("Unknown plan");
@@ -143,8 +149,10 @@ export async function startPlanCheckout(args: {
     currency: price.currency,
     successUrl: new URL(`/dashboard/${args.storeSlug}/settings/billing?paid=confirming`, base).toString(),
     cancelUrl: new URL(`/dashboard/${args.storeSlug}/settings/billing?paid=cancelled`, base).toString(),
+    email: args.email,
+    phone: args.phone,
   });
-  if (!session.providerRef || !session.url) throw new Error("Provider returned no checkout session");
+  if (!session.providerRef || (!session.url && !session.form)) throw new Error("Provider returned no checkout session");
   await args.deps.saveCheckoutSession({
     provider: args.adapter.id,
     providerRef: session.providerRef,

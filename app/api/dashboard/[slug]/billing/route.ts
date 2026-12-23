@@ -13,9 +13,9 @@ const Body=z.object({
 });
 
 /** Seller plan billing. Client sends planId only; price is server-owned.
- *  Hosted checkout is an honest stub until a provider adapter + webhook
- *  are activated — it never fakes a payment. Manual = pending until the
- *  owner verifies; plan state never changes from a browser claim alone. */
+ *  Hosted checkout via owner-connected Safepay/PayFast/Stripe; plan state
+ *  changes only from signed webhooks. Manual = pending until the owner
+ *  verifies; never from a browser claim alone. */
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
@@ -26,17 +26,22 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  const planId=p.data.planId as PlanId;const price=PLAN_PRICES[planId];
 
  if(p.data.action==='hosted'){
-  // Hosted checkout only when a provider with real hosted flow is
-  // connected (Stripe). Safepay/PayFast: ready-to-connect, honest 501.
-  const adapter=await billingAdapter('stripe').catch(()=>null);
-  if(!adapter)return NextResponse.json({error:'Online payment is not connected yet. Use bank transfer below.'},{status:501});
+  // Pakistan owner first: Safepay, then PayFast, then Stripe (supported
+  // countries only). Only complete credentials count as connected.
   if(!rateLimit('billing-hosted:'+ctx.store.id,10,3600_000))
    return NextResponse.json({error:'Too many checkout attempts. Try again later.'},{status:429});
-  try{
-   const session=await startPlanCheckout({adapter,deps:billingDeps,storeId:ctx.store.id,
-    storeSlug:slug,planId,appBaseUrl:siteUrl()});
-   return NextResponse.json({ok:true,url:session.url});
-  }catch(e:any){return NextResponse.json({error:String(e?.message||'Card payment could not start.')},{status:502});}
+  let lastError='';
+  for(const provider of ['safepay','payfast','stripe'] as const){
+   const adapter=await billingAdapter(provider).catch(()=>null);
+   if(!adapter)continue;
+   try{
+    const session=await startPlanCheckout({adapter,deps:billingDeps,storeId:ctx.store.id,
+     storeSlug:slug,planId,appBaseUrl:siteUrl(),email:ctx.user.email});
+    return NextResponse.json({ok:true,url:session.url||undefined,form:session.form||undefined,provider});
+   }catch(e:any){lastError=String(e?.message||'Online payment could not start.');}
+  }
+  if(lastError)return NextResponse.json({error:lastError},{status:502});
+  return NextResponse.json({error:'Online payment is not connected yet. Use bank transfer below.'},{status:501});
  }
  if(!rateLimit('billing-manual:'+ctx.store.id,3,24*3600_000))
   return NextResponse.json({error:'Too many payment claims today.'},{status:429});

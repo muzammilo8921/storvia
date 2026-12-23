@@ -7,7 +7,7 @@ import {prisma} from '@/lib/prisma';
 import {requireStore,logActivity} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';
 import {ALL_PROVIDERS,PROVIDER_META,marketsFromSettings,providerUnavailableReason,type ProviderId} from '@/lib/markets';
-import {CREDENTIAL_FIELDS,connectionStatuses,encryptCredentials} from '@/lib/payment-connections';
+import {CREDENTIAL_FIELDS,REQUIRED_FIELDS,connectionStatuses,encryptCredentials} from '@/lib/payment-connections';
 
 async function ctx(slug:string){
   const c=await requireStore(slug);
@@ -61,9 +61,14 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
     const v=String(body?.credentials?.[f.key]||'').trim().slice(0,500);
     if(v)creds[f.key]=v;
   }
-  const required=fields.filter(f=>f.key!=='webhookSecret');
-  if(required.some(f=>!creds[f.key]))
-    return NextResponse.json({error:`Add your ${PROVIDER_META[provider].label} ${required.find(f=>!creds[f.key])!.label.toLowerCase()}.`},{status:400});
+  // All required fields, webhook secret included where the provider signs
+  // webhooks — a half-saved connection must never reach checkout.
+  const requiredKeys=REQUIRED_FIELDS[provider]||fields.map(f=>f.key);
+  const missing=requiredKeys.find(k=>!creds[k]);
+  if(missing){
+    const label=fields.find(f=>f.key===missing)?.label||missing;
+    return NextResponse.json({error:`Add your ${PROVIDER_META[provider].label} ${label.toLowerCase()}.`},{status:400});
+  }
   if(provider==='stripe'&&!/^(sk|rk)_(live|test)_/.test(creds.secretKey||''))
     return NextResponse.json({error:'That does not look like a Stripe secret key.'},{status:400});
   const mode=body?.mode==='test'||/^(sk|rk)_test_/.test(creds.secretKey||'')?'test':'live';

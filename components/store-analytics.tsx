@@ -80,42 +80,98 @@ const hourLabel=(h:number)=>{const f=(n:number)=>`${n%12||12} ${n<12?'am':'pm'}`
 
 export function StoreAnalytics({a,storeSlug,storeName,currency}:{a:A;storeSlug:string;storeName:string;currency:string}){
  const t=a.totals,m=(n:number)=>money(n,currency);
- // undefined delta = no comparison exists (Repeat rate); null = genuinely new vs an empty previous period.
+ const qs=(extra:Record<string,string>)=>{const q=new URLSearchParams(
+  {range:a.range,compare:a.compare,...(a.custom&&a.period.from?{from:a.period.from,to:a.period.to}:{}),...extra});
+  return `/dashboard/${storeSlug}/analytics?${q}`;};
+ const reportQs=a.custom&&a.period.from?`from=${a.period.from}&to=${a.period.to}`:`range=${a.range}`;
+ // null delta = no comparison period (or genuinely new vs an empty one).
  const kpis:[string,string,(number|null|undefined)][]=[
-  ['Revenue',m(t.revenue),a.change.revenue],['Orders',String(t.orders),a.change.orders],
+  ['Revenue (booked)',m(t.revenue),a.change.revenue],['Orders',String(t.orders),a.change.orders],
   ['Avg. order value',m(t.aov),a.change.aov],['Units sold',String(t.units),a.change.units],
   ['Buying customers',String(t.customers),a.change.customers],
-  ['Repeat rate',`${a.repeatRate.toFixed(1)}%`,undefined]];
+  ['Collected',m(t.collectedRevenue),a.change.collectedRevenue]];
  return <div className="sa-root"><style>{saStyles}</style>
   <div style={{display:'flex',justifyContent:'space-between',flexWrap:'wrap',gap:12,alignItems:'center'}}>
    <div><h1 style={{marginBottom:4}}>Analytics</h1>
-    <p className="muted" style={{margin:0}}>{storeName} · revenue excludes cancelled orders
-     {a.days?` · vs previous ${a.days} days`:''}</p></div>
-   <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-    {RANGES.map(r=><Link key={r.key} href={`/dashboard/${storeSlug}/analytics?range=${r.key}`}
-      aria-current={a.range===r.key?'page':undefined}
-      className="btn small" style={a.range===r.key?{}:{background:'#fff',color:'#111827',border:'1px solid #e5e7eb'}}>{r.label}</Link>)}
-    <a className="btn small secondary" href={`/api/dashboard/${storeSlug}/analytics?range=${a.range}&format=csv`}>Export CSV</a>
+    <p className="muted" style={{margin:0}}>{storeName} · {a.period.from??'beginning'} → {a.period.to}
+     {' '}· revenue excludes cancelled/refunded/returned
+     {a.compareLabel?` · vs ${a.compareLabel} (${a.comparePeriod?.from} → ${a.comparePeriod?.to})`:''}</p></div>
+   <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+    {RANGES.map(r=><Link key={r.key} href={`/dashboard/${storeSlug}/analytics?range=${r.key}&compare=${a.compare}`}
+      aria-current={!a.custom&&a.range===r.key?'page':undefined}
+      className="btn small" style={!a.custom&&a.range===r.key?{}:{background:'#fff',color:'#111827',border:'1px solid #e5e7eb'}}>{r.label}</Link>)}
+    <a className="btn small secondary" href={`/api/dashboard/${storeSlug}/analytics?${reportQs}&format=csv`}>Orders CSV</a>
+    <a className="btn small secondary" href={`/api/dashboard/${storeSlug}/export-all?format=zip`}>All data ZIP</a>
    </div>
+  </div>
+  <div className="card" style={{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center',marginBottom:12}}>
+   <b style={{fontSize:14}}>Compare:</b>
+   {([['prev','Previous period'],['year','Last year'],['none','No compare']] as const).map(([mode,label])=>
+    <Link key={mode} href={qs({compare:mode})} aria-current={a.compare===mode?'page':undefined}
+     className="btn small" style={a.compare===mode?{}:{background:'#fff',color:'#111827',border:'1px solid #e5e7eb'}}>{label}</Link>)}
+   <form method="get" action={`/dashboard/${storeSlug}/analytics`}
+    style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap',marginLeft:'auto'}}>
+    <input type="hidden" name="compare" value={a.compare}/>
+    <label style={{fontSize:13}}>From <input className="input" type="date" name="from" defaultValue={a.period.from??''} required style={{width:'auto'}}/></label>
+    <label style={{fontSize:13}}>To <input className="input" type="date" name="to" defaultValue={a.period.to} required style={{width:'auto'}}/></label>
+    <button className="btn small secondary" type="submit">Custom period</button>
+   </form>
   </div>
   <div className="card" style={{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center',marginBottom:20}}>
    <b style={{fontSize:14}}>Sales reports (CSV):</b>
-   {([['summary','Summary'],['daily','Daily sales'],['products','By product'],['customers','By customer'],['orders','All orders']] as const).map(([type,label])=>
+   {([['summary','Summary'],['daily','Daily sales'],['products','By product'],['customers','By customer'],['orders','All orders'],['payments','COD vs prepaid'],['refusals','Refusals']] as const).map(([type,label])=>
     <a key={type} className="btn small secondary"
-     href={`/api/dashboard/${storeSlug}/sales-report?type=${type}&range=${a.range}`}>{label}</a>)}
-   <span className="muted" style={{fontSize:13}}>For the selected period above; revenue excludes cancelled orders.</span>
+     href={`/api/dashboard/${storeSlug}/sales-report?type=${type}&${reportQs}`}>{label}</a>)}
+   <Link className="btn small secondary" href={`/dashboard/${storeSlug}/analytics/funnel`}>Funnel</Link>
+   <span className="muted" style={{fontSize:13}}>Selected period; booked {m(t.bookedRevenue)} · confirmed {m(t.confirmedRevenue)} · collected {m(t.collectedRevenue)} ({t.pending} pending).</span>
   </div>
   <div className="kpis">{kpis.map(([label,val,d])=>
    <div className="card kpi" key={label}><span className="muted">{label}</span><b>{val}</b>
-    {a.days&&d!==undefined?<Delta v={d}/>:null}</div>)}</div>
+    {a.compareLabel&&d!==undefined?<Delta v={d}/>:null}</div>)}</div>
+  <p className="muted" style={{fontSize:13,marginTop:-8}}>Repeat rate {a.repeatRate.toFixed(1)}%
+   {a.change.repeatRatePp!==null?` (${a.change.repeatRatePp>=0?'+':''}${a.change.repeatRatePp.toFixed(1)} pts vs compare)`:''}
+   {' '}· cancellation {a.cancelRate.toFixed(1)}%
+   {a.change.cancelRatePp!==null?` (${a.change.cancelRatePp>=0?'+':''}${a.change.cancelRatePp.toFixed(1)} pts)`:''}</p>
 
   <div className="card"><h3 style={{marginTop:0}}>Revenue over time</h3>
    {t.orders===0?<p className="muted">No orders in this period yet. Share your store link to get your first sale.</p>
    :<Chart series={a.series} currency={currency}/>}</div>
 
   <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(320px,1fr))',marginTop:20}}>
-   <div className="card"><h3 style={{marginTop:0}}>Top products</h3>
-    <Bars fmt={m} rows={a.topProducts.map(p=>({label:p.title,value:p.revenue,sub:`${p.qty} sold · ${p.orders} orders`}))}/></div>
+   <div className="card"><h3 style={{marginTop:0}}>Top products
+     <span style={{float:'right',display:'flex',gap:6}}>
+      <Link className="btn small secondary" href={qs({sort:'revenue'})}>By revenue</Link>
+      <Link className="btn small secondary" href={qs({sort:'units'})}>By units</Link></span></h3>
+    {a.topProducts.length===0?<p className="muted">No product sales in this period.</p>
+    :<div style={{overflowX:'auto'}}><table><thead><tr><th>Product</th><th>Units</th><th>Orders</th><th>Revenue</th><th>Share</th><th>vs compare</th></tr></thead>
+     <tbody>{a.topProducts.map(p=><tr key={p.title}><td>{p.title}
+       {p.topVariant?<span className="muted"> · {p.topVariant}</span>:null}
+       {p.returnedQty?<span className="muted"> · {p.returnedQty} returned</span>:null}</td>
+      <td>{p.qty}</td><td>{p.orders}</td><td><b>{m(p.revenue)}</b></td>
+      <td>{p.sharePct.toFixed(1)}%</td>
+      <td>{a.compareLabel?<Delta v={p.changePct}/>:'—'}</td></tr>)}</tbody></table></div>}</div>
+   <div className="card"><h3 style={{marginTop:0}}>COD vs prepaid</h3>
+    <Bars fmt={m} rows={[a.codSplit.cod,a.codSplit.prepaid].map(x=>({label:`${x.label} (${x.sharePct.toFixed(1)}%)`,value:x.revenue,
+     sub:`${x.orders} orders · AOV ${m(x.aov)} · ${x.pending} pending`}))}/>
+    <table style={{marginTop:10}}><tbody>
+     <tr><td>COD collected (delivered)</td><td><b>{m(a.codSplit.cod.collectedRevenue)}</b></td></tr>
+     <tr><td>Prepaid collected (paid/delivered)</td><td><b>{m(a.codSplit.prepaid.collectedRevenue)}</b></td></tr>
+     <tr><td>COD share change</td><td><b>{a.change.codSharePp===null?'—':`${a.change.codSharePp>=0?'+':''}${a.change.codSharePp.toFixed(1)} pts`}</b></td></tr>
+    </tbody></table></div>
+   <div className="card"><h3 style={{marginTop:0}}>Refusals / returns</h3>
+    <p style={{margin:'0 0 8px'}}><b style={{fontSize:22}}>{a.refusal.refusalRate===null?'—':`${a.refusal.refusalRate.toFixed(1)}%`}</b>
+     <span className="muted"> refusal rate ({a.refusal.returned} returned of {a.refusal.attempted} resolved parcels
+     {a.change.refusalRatePp!==null?`, ${a.change.refusalRatePp>=0?'+':''}${a.change.refusalRatePp.toFixed(1)} pts vs compare`:''})</span></p>
+    <table><tbody>
+     <tr><td>Delivered / returned / in transit</td><td><b>{a.refusal.delivered} / {a.refusal.returned} / {a.refusal.inTransit}</b></td></tr>
+     <tr><td>COD refusal</td><td><b>{a.refusal.codRefusalRate===null?'—':`${a.refusal.codRefusalRate.toFixed(1)}%`}</b></td></tr>
+     <tr><td>Prepaid refusal</td><td><b>{a.refusal.prepaidRefusalRate===null?'—':`${a.refusal.prepaidRefusalRate.toFixed(1)}%`}</b></td></tr>
+     <tr><td>Lost revenue (returned totals)</td><td><b>{m(a.refusal.lostRevenue)}</b></td></tr>
+    </tbody></table>
+    {a.refusal.byCity.some(c=>c.returned>0)?<><h4>Refusals by city</h4>
+     <Bars fmt={n=>`${n}`} rows={a.refusal.byCity.filter(c=>c.returned>0).map(c=>({label:c.city,value:c.returned,
+      sub:`${c.refusalRate===null?'—':c.refusalRate.toFixed(1)+'%'} of resolved`}))}/></>:null}
+    <p className="muted" style={{fontSize:13}}>Returned parcels count as refusals until a separate refused status exists.</p></div>
    <div className="card"><h3 style={{marginTop:0}}>Top customers</h3>
     <Bars fmt={m} rows={a.topCustomers.map(c=>({label:c.name||c.email,value:c.spent,sub:`${c.orders} orders`}))}/></div>
    <div className="card"><h3 style={{marginTop:0}}>Orders by status</h3>

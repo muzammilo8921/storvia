@@ -6,8 +6,11 @@ import './home-mobile.css';
 import './tilt-cards.css';
 import './scroll-spy.css';
 import {Icon} from '@/components/ui';
-import {NewsletterForm} from '@/components/forms';
-import {FaqSection} from '@/components/faq-section';
+import dynamic from 'next/dynamic';
+// Below-fold islands: code-split out of the first-load bundle; SSR HTML
+// still renders, so no layout shift or SEO loss.
+const NewsletterForm=dynamic(()=>import('@/components/newsletter-form').then(m=>m.NewsletterForm));
+const FaqSection=dynamic(()=>import('@/components/faq-section').then(m=>m.FaqSection));
 import {HomeFx,HomeNav,ThemeShowcase} from '@/components/home-client';
 import {PricingGlass} from '@/components/pricing-glass';
 import {HomeFooter} from '@/components/home-footer';
@@ -72,7 +75,7 @@ export default async function Home(){
       <span className="url">storvia-tawny.vercel.app/s/your-store</span><span className="sv-demo-tag">Demo data</span></div>
      <div className="sv-dash-body">
       <aside className="sv-side" aria-hidden="true">
-       <span className="sv-logo"><img src="/logo.webp" alt=""/>Storvia</span>
+       <span className="sv-logo"><img src="/logo-96.webp" alt="" width={34} height={34} decoding="async"/>Storvia</span>
        {[['chart','Home',1],['box','Products',0],['cart','Orders',0],['users','Customers',0],
          ['palette','Themes',0],['layers','Apps',0],['tag','Discounts',0],['gear','Settings',0]]
         .map(([icon,label,on]:any)=><span key={label} className={on?'on':''}><Icon name={icon} size={18}/>{label}</span>)}
@@ -100,7 +103,7 @@ export default async function Home(){
        </div>
        <div className="sv-orders" aria-hidden="true">
         {[['/themes/elegant.webp','New order · Lahore','Rs 4,999'],['/themes/fresh.webp','New order · Karachi','Rs 2,450']]
-         .map(([img,label,amt])=><div className="sv-order" key={label}><img src={img} alt=""/>
+         .map(([img,label,amt])=><div className="sv-order" key={label}><img src={img} alt="" width={1280} height={720} loading="lazy" decoding="async"/>
           <span><b>{label}</b><small>Cash on delivery</small></span><span className="tag">COD</span><span className="amt">{amt}</span></div>)}
        </div>
       </div>
@@ -163,7 +166,7 @@ export default async function Home(){
     </ul>
     <Link className="sv-btn" href={cta}>{user?'Open dashboard':'Start free month'} <span aria-hidden="true">→</span></Link>
    </div>
-   <img className="ph" src="/home-17.webp" alt="Storvia analytics preview in frosted glass" loading="lazy" data-reveal data-tilt/>
+   <img className="ph" src="/home-17.webp" alt="Storvia analytics preview in frosted glass" width={1600} height={900} loading="lazy" decoding="async" data-reveal data-tilt/>
   </div></section>
 
   {/* SELL / TRUST GALLERY */}
@@ -174,19 +177,19 @@ export default async function Home(){
     <p className="sv-sub">Cash on delivery, doorstep trust, and a storefront that feels like yours.</p>
    </div>
    <div className="sv-gallery">
-    {[['/home-47.webp','Beautiful products','Cards that make every item shine.'],
-      ['/home-49.webp','Cash on delivery','Customers pay at their door.'],
-      ['/home-50.webp','Easy shipping','Zones, fees and fulfilment built in.']]
-     .map(([img,title,text],i)=><figure key={title} data-reveal data-tilt style={d(i*130)}>
-      <img src={img} alt="" loading="lazy"/>
+    {[['/home-47.webp',1600,914,'Beautiful products','Cards that make every item shine.'],
+      ['/home-49.webp',1200,900,'Cash on delivery','Customers pay at their door.'],
+      ['/home-50.webp',1280,800,'Easy shipping','Zones, fees and fulfilment built in.']]
+     .map(([img,w,h,title,text]:any,i)=><figure key={title} data-reveal data-tilt style={d(i*130)}>
+      <img src={img} alt="" width={w} height={h} loading="lazy" decoding="async"/>
       <figcaption><b>{title}</b><span>{text}</span></figcaption></figure>)}
    </div>
    <div className="sv-grid sv-g3">
-    {[['/home-51.webp','Secure by design','Safe login with email code.'],
-      ['/home-46.webp','Every category','Clothing to handmade — sections for how you sell.'],
-      ['/home-45.webp','Your own link','storvia-tawny.vercel.app/s/your-store — yours to share everywhere.']]
-     .map(([img,title,text],i)=><article className="sv-card" key={title} data-reveal data-tilt style={d(i*110)}>
-      <img src={img} alt="" loading="lazy" style={{width:'100%',height:170,objectFit:'cover',borderRadius:20,marginBottom:20}}/>
+    {[['/home-51.webp',880,880,'Secure by design','Safe login with email code.'],
+      ['/home-46.webp',1440,960,'Every category','Clothing to handmade — sections for how you sell.'],
+      ['/home-45.webp',1600,686,'Your own link','storvia-tawny.vercel.app/s/your-store — yours to share everywhere.']]
+     .map(([img,w,h,title,text]:any,i)=><article className="sv-card" key={title} data-reveal data-tilt style={d(i*110)}>
+      <img src={img} alt="" width={w} height={h} loading="lazy" decoding="async" style={{width:'100%',height:170,objectFit:'cover',borderRadius:20,marginBottom:20}}/>
       <h3>{title}</h3><p>{text}</p></article>)}
    </div>
   </div></section>
@@ -207,7 +210,7 @@ export default async function Home(){
   {/* WHY SELLERS SWITCH (no invented testimonials) */}
   <section id="stories"><div className="sv-wrap">
    <div className="sv-why" data-reveal>
-    <img src="/home-23.webp" alt="" loading="lazy"/>
+    <img src="/home-23.webp" alt="" width={1280} height={720} loading="lazy" decoding="async"/>
     <div className="sv-why-in">
      <div className="sv-center">
       <span className="sv-eyebrow"><i aria-hidden="true"/>Why Storvia</span>
@@ -248,7 +251,7 @@ export default async function Home(){
   {/* NEWSLETTER */}
   <section id="newsletter" style={{paddingTop:0}}><div className="sv-wrap">
    <div className="sv-news" data-reveal>
-    <img src="/home-25.webp" alt="" loading="lazy"/>
+    <img src="/home-25.webp" alt="" width={1280} height={720} loading="lazy" decoding="async"/>
     <div className="sv-news-in">
      <span className="sv-eyebrow"><i aria-hidden="true"/>Newsletter</span>
      <h2>The Storvia letter</h2>

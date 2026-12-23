@@ -51,6 +51,8 @@ export interface Market {
   exchangeRate?: number;
   /** Tax % override for this market; null/undefined = store tax settings. */
   taxPercent?: number | null;
+  /** Prices include tax in this market; null/undefined = store setting. */
+  taxInclusive?: boolean | null;
   active?: boolean;
 }
 
@@ -174,8 +176,11 @@ export function validateMarket(m: Market, connectedProviders: ProviderId[]): str
 
 // --- Settings integration (seller markets + payments) ---------------------
 export const PROVIDER_META: Record<ProviderId, {label:string; kind:'online'|'manual'; oauth:boolean; liveCheckout:boolean}> = {
-  safepay:{label:'Safepay',kind:'online',oauth:false,liveCheckout:false},
-  payfast:{label:'PayFast',kind:'online',oauth:false,liveCheckout:false},
+  // Safepay/PayFast hosted checkout is wired (lib/payment-connections.ts);
+  // their hosted pages also offer JazzCash/Easypaisa/Raast when the
+  // merchant account has them enabled. Direct wallet adapters stay off.
+  safepay:{label:'Safepay (cards + wallets)',kind:'online',oauth:false,liveCheckout:true},
+  payfast:{label:'PayFast (cards + wallets)',kind:'online',oauth:false,liveCheckout:true},
   jazzcash:{label:'JazzCash',kind:'online',oauth:false,liveCheckout:false},
   easypaisa:{label:'Easypaisa',kind:'online',oauth:false,liveCheckout:false},
   raast:{label:'Raast',kind:'online',oauth:false,liveCheckout:false},
@@ -231,6 +236,7 @@ export function normalizeMarket(raw:any):Market|null{
     isDefault:raw.isDefault===true,
     exchangeRate:Number.isFinite(rate)&&rate>0?Math.min(rate,1_000_000):1,
     taxPercent:raw.taxPercent==null?null:Math.min(100,Math.max(0,Number(raw.taxPercent)||0)),
+    taxInclusive:typeof raw.taxInclusive==='boolean'?raw.taxInclusive:null,
     active:raw.active!==false};
 }
 
@@ -263,7 +269,7 @@ export function marketsFromSettings(settings:any):MarketsConfig{
     freeShippingOverMinor:freeOver>0?Math.round(freeOver*10**currencyExponent(currency)):null,
     codEnabled:methods.includes('cod'),
     deliveryEstimate:String(s.deliveryEstimate||'2-4 business days').slice(0,80),
-    paymentMethods:methods,isDefault:true,exchangeRate:1,taxPercent:null,active:true}]};
+    paymentMethods:methods,isDefault:true,exchangeRate:1,taxPercent:null,taxInclusive:null,active:true}]};
 }
 export function marketForCountry(cfg:MarketsConfig,country?:string):Market{
   const active=cfg.markets.filter(m=>m.active!==false);
@@ -294,7 +300,9 @@ export function methodAvailability(args:{businessCountry:string;market:Market;co
     else if(provider==='cod'&&!args.market.codEnabled)reason='COD is off in this market.';
     else if(provider==='bank_transfer'&&!args.bankReady)reason='Bank details not added yet.';
     else if(meta.kind==='online'&&!args.connected.includes(provider))reason='Not connected yet.';
-    else if(meta.kind==='online'&&!meta.liveCheckout)reason='Keys saved. Live checkout coming soon.';
+    else if(provider==='payfast'&&args.market.currency!=='PKR')reason='PayFast takes PKR only.';
+    else if(provider==='safepay'&&!['PKR','USD'].includes(args.market.currency))reason='Safepay takes PKR or USD only.';
+    else if(meta.kind==='online'&&!meta.liveCheckout)reason='Direct checkout not live — use Safepay/PayFast for wallets.';
     return{provider,label:meta.label,available:!reason,reason};
   });
 }

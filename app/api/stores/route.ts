@@ -46,7 +46,8 @@ export async function POST(req:Request){
    store=await prisma.$transaction(async tx=>{
     const s=await tx.store.create({data:{ownerId:user.id,name:d.name,slug,category,description:d.description,plan:'trial',
       planStatus:'trialing',trialStartedAt:new Date(),
-      theme:JSON.stringify(theme),sections:JSON.stringify(defaultSections),settings:JSON.stringify(settings)} as any});
+      theme:JSON.stringify(theme),sections:JSON.stringify(defaultSections),settings:JSON.stringify(settings),
+      apps:JSON.stringify(['abandoned'])} as any}); // recovery on by default; seller can switch off in Apps
     const col=await tx.collection.create({data:{storeId:s.id,title:cat.collection,slug:slugify(cat.collection),
       description:`${cat.label} picks from ${d.name}`,image:cat.products[0]?.image||''}});
     if(d.seedProducts){

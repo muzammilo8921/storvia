@@ -1,16 +1,20 @@
 import {createHash} from 'node:crypto';
 import {prisma} from './prisma';
-import {clientIp,rateLimit} from './rate-limit';
+import {clientIp,rateLimit,trustedHost} from './rate-limit';
 
 /**
- * Shared (DB-backed) rate limiting + same-origin CSRF check for auth routes.
+ * Shared (DB-backed) rate limiting + same-origin CSRF check.
  *
- * In-memory counters reset per serverless instance, so auth/OTP limits were
- * soft on Vercel. Counts now live in the RateLimitBucket table (created by
- * `prisma db push` in the build) with one atomic upsert per bucket, keyed by
- * a SHA-256 hash — raw emails/IPs are never stored in the limiter. Two
- * buckets per call: per-identity (email) and per-IP (3x, min 20), so neither
- * account-targeted guessing nor IP-wide rotation slips through.
+ * In-memory counters reset per serverless instance, so limits were soft on
+ * Vercel. Counts live in the RateLimitBucket table (created by `prisma db
+ * push` in the build) with one atomic upsert per bucket, keyed by a SHA-256
+ * hash — raw emails/IPs are never stored in the limiter. Sliding-window
+ * estimate (previous fixed window weighted by elapsed fraction) so a burst
+ * straddling a window boundary cannot double the limit. Two buckets per
+ * call: per-identity and per-IP (3x, min 20), so neither account-targeted
+ * guessing nor IP-wide rotation slips through. Used by auth/OTP routes and
+ * the public abuse surfaces: checkout, discount/gift-card guessing, order
+ * tracking, storefront search, customer-account OTP.
  *
  * If the DB/table is unavailable the limiter falls back to the in-memory
  * store and logs loudly instead of locking every user out; the OTP issuance
@@ -28,17 +32,27 @@ async function hitBucket(action:string,identity:string,limit:number,windowMs:num
    ON CONFLICT ("keyHash","windowStart")
    DO UPDATE SET "count"="RateLimitBucket"."count"+1
    RETURNING "count"`;
+  const prev=await prisma.$queryRaw<{count:number}[]>`
+   SELECT "count" FROM "RateLimitBucket" WHERE "keyHash"=${keyHash} AND "windowStart"=${windowStart-1}`
+   .catch(()=>[] as {count:number}[]);
   if(Math.random()<0.02)
    prisma.$executeRaw`DELETE FROM "RateLimitBucket" WHERE "expiresAt" < ${new Date(now)}`.catch(()=>{});
-  return (rows[0]?.count??1)<=limit;
+  const frac=(now-windowStart*windowMs)/windowMs;
+  const estimate=(rows[0]?.count??1)+(prev[0]?.count??0)*(1-frac);
+  return estimate<=limit;
  }catch(e){
-  console.error('[auth-rate-limit] DB limiter unavailable, in-memory fallback:',e instanceof Error?e.message:e);
-  return rateLimit(`auth:${action}:${keyHash}`,limit,windowMs);
+  console.error('[shared-rate-limit] DB limiter unavailable, in-memory fallback:',e instanceof Error?e.message:e);
+  return rateLimit(`shared:${action}:${keyHash}`,limit,windowMs);
  }
 }
 
-/** True when the request must be rejected (429). */
-export async function authRateLimited(req:Request,action:string,identity:string,limit:number,windowMs:number):Promise<boolean>{
+/**
+ * True when the request must be rejected (429). `identity` is the per-account
+ * key (email/user/store+email); pass req=null to skip the per-IP bucket
+ * (identity already is an IP).
+ */
+export async function sharedRateLimited(req:Request|null,action:string,identity:string,limit:number,windowMs:number):Promise<boolean>{
+ if(!req)return !(await hitBucket(action,identity,limit,windowMs));
  const ip=clientIp(req.headers);
  const [byIdentity,byIp]=await Promise.all([
   hitBucket(action,identity,limit,windowMs),
@@ -47,18 +61,25 @@ export async function authRateLimited(req:Request,action:string,identity:string,
  return !byIdentity||!byIp;
 }
 
+/** True when the auth request must be rejected (429). */
+export async function authRateLimited(req:Request,action:string,identity:string,limit:number,windowMs:number):Promise<boolean>{
+ return sharedRateLimited(req,action,identity,limit,windowMs);
+}
+
 /**
  * Same-origin check for cookie-authenticated / credential POSTs (defense in
  * depth on top of SameSite=Lax session cookies). Browsers always send Origin
  * on fetch POSTs; a present-but-foreign Origin or Sec-Fetch-Site: cross-site
  * is rejected. Header-less non-browser clients are allowed (no ambient
  * cookie authority to abuse — they must present credentials explicitly).
+ * Host comes from trustedHost(): x-forwarded-host is only believed behind a
+ * declared trusted proxy / Vercel (lib/rate-limit.ts).
  */
 export function sameOriginOk(req:Request):boolean{
  if(req.headers.get('sec-fetch-site')==='cross-site')return false;
  const origin=req.headers.get('origin');
  if(!origin)return true;
- const host=req.headers.get('x-forwarded-host')||req.headers.get('host');
+ const host=trustedHost(req.headers);
  if(!host)return false;
  try{return new URL(origin).host===host}catch{return false}
 }

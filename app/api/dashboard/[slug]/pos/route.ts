@@ -1,0 +1,139 @@
+import {NextResponse} from 'next/server';import {z} from 'zod';import {randomBytes} from 'node:crypto';
+import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
+import {assertStoreSellable} from '@/lib/tenant';import {parseJSON,defaultSettings} from '@/lib/utils';
+import {resolveUnitPrice,posTotals,cashChange,netTermsDueDate,paymentMethodError,posPaymentLabel} from '@/lib/pos-b2b';
+export const dynamic='force-dynamic';
+// POS (in-person) selling. Any store member (owner/admin/staff) can run the
+// till — that is the point of POS — but prices/stock/totals are recomputed
+// server-side, stock decrements are conditional (no oversell vs checkout),
+// and posRef makes a double-tap / retry create exactly one order.
+// GET  -> catalog + companies + price lists for the till screen.
+// POST {items:[{productId,variantId?,quantity}], companyId?, customerName?,
+//       customerEmail?, customerPhone?, discountPercent?, paymentMethod,
+//       tendered?, note?, idempotencyKey} -> creates a delivered order,
+//       channel 'pos', paymentStatus paid (net terms: pending + due date).
+
+export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+ const {slug}=await params;const ctx=await requireStore(slug);
+ if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
+ const sid=ctx.store.id;
+ const [products,companies,priceLists]=await Promise.all([
+  prisma.product.findMany({where:{storeId:sid,status:'active'},include:{variants:true},orderBy:{title:'asc'},take:500}),
+  (prisma as any).company.findMany({where:{storeId:sid},orderBy:{name:'asc'}}),
+  (prisma as any).priceList.findMany({where:{storeId:sid},include:{items:true},orderBy:{name:'asc'}}),
+ ]);
+ const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};
+ return NextResponse.json({data:{currency:settings.currency||'Rs',products,companies,priceLists}});
+}
+
+const Body=z.object({
+ items:z.array(z.object({productId:z.string().min(1).max(100),variantId:z.string().max(100).optional().nullable(),
+  quantity:z.number().int().min(1).max(999)})).min(1).max(100),
+ companyId:z.string().max(100).optional().nullable(),
+ customerName:z.string().max(100).optional().default(''),
+ customerEmail:z.string().max(254).optional().default(''),
+ customerPhone:z.string().max(30).optional().default(''),
+ discountPercent:z.number().min(0).max(100).optional().default(0),
+ paymentMethod:z.enum(['pos_cash','pos_card','pos_bank','b2b_net']),
+ tendered:z.number().min(0).max(100000000).optional(),
+ note:z.string().max(500).optional().default(''),
+ idempotencyKey:z.string().min(8).max(100),
+});
+
+export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+ const {slug}=await params;const ctx=await requireStore(slug);
+ if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
+ const p=Body.safeParse(await req.json().catch(()=>null));
+ if(!p.success)return NextResponse.json({error:'Check the sale details.'},{status:400});
+ const d=p.data,sid=ctx.store.id;
+ const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};
+ const sellable=assertStoreSellable(ctx.store as any,settings);
+ if(!sellable.ok)return NextResponse.json({error:sellable.error},{status:sellable.status});
+ const posRef=`${sid}:${d.idempotencyKey}`;
+ const dup=await prisma.order.findUnique({where:{posRef} as any});
+ if(dup)return NextResponse.json({ok:true,number:dup.number,total:dup.total,duplicate:true});
+
+ let company:any=null,priceList:any=null;
+ if(d.companyId){
+  company=await (prisma as any).company.findFirst({where:{id:d.companyId,storeId:sid},include:{priceList:{include:{items:true}}}});
+  if(!company)return NextResponse.json({error:'Company not found in this store.'},{status:404});
+  priceList=company.priceList||null;
+ }
+ const pmErr=paymentMethodError(d.paymentMethod,!!company);
+ if(pmErr)return NextResponse.json({error:pmErr},{status:400});
+ if(d.customerEmail&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.customerEmail))
+  return NextResponse.json({error:'Customer email looks invalid.'},{status:400});
+
+ // Merge duplicate lines so split quantities cannot bypass the stock check.
+ const merged=new Map<string,any>();
+ for(const i of d.items){const k=i.productId+':'+(i.variantId||'');const m=merged.get(k);
+  if(m)m.quantity+=i.quantity;else merged.set(k,{...i});}
+ const lines:any[]=[];
+ for(const item of merged.values()){
+  const prod=await prisma.product.findFirst({where:{id:item.productId,storeId:sid,status:'active'},include:{variants:true}});
+  if(!prod)return NextResponse.json({error:'A product is unavailable.'},{status:400});
+  if(!item.variantId&&prod.variants.length>1)
+   return NextResponse.json({error:`Choose a variant for ${prod.title}.`},{status:400});
+  const variant=item.variantId?prod.variants.find((v:any)=>v.id===item.variantId):prod.variants[0];
+  if(item.variantId&&!variant)return NextResponse.json({error:'A product variant is unavailable.'},{status:400});
+  const stock=variant?variant.stock:prod.stock;
+  if(stock<item.quantity)return NextResponse.json({error:`Not enough stock for ${prod.title} (${stock} left).`},{status:400});
+  const base=variant?variant.price:prod.price;
+  lines.push({productId:prod.id,variantId:variant?.id||null,title:prod.title,
+   variant:prod.variants.length>1?(variant?.title||''):'',
+   unitPrice:resolveUnitPrice(base,prod.id,priceList),quantity:item.quantity});
+ }
+ const {subtotal,discount,total}=posTotals(lines,d.discountPercent);
+ let change:number|null=null;
+ if(d.paymentMethod==='pos_cash'&&d.tendered!=null){
+  change=cashChange(total,d.tendered);
+  if(change===null)return NextResponse.json({error:'Cash tendered is less than the total.'},{status:400});
+ }
+ const due=company&&d.paymentMethod==='b2b_net'?netTermsDueDate(new Date(),company.paymentTermsDays):null;
+ const name=(d.customerName||company?.name||'Walk-in customer').slice(0,100);
+ const email=(d.customerEmail||company?.email||'').toLowerCase();
+ const number='POS-'+Date.now().toString(36).toUpperCase()+randomBytes(3).toString('hex').toUpperCase();
+ let order:any;
+ try{
+  order=await prisma.$transaction(async(tx:any)=>{
+   for(const l of lines){
+    if(l.variantId){
+     const r=await tx.variant.updateMany({where:{id:l.variantId,stock:{gte:l.quantity}},data:{stock:{decrement:l.quantity}}});
+     if(r.count===0)throw new Error('STOCK:'+l.title);
+     const vars=await tx.variant.findMany({where:{productId:l.productId},select:{stock:true}});
+     await tx.product.update({where:{id:l.productId},data:{stock:vars.reduce((s:number,v:any)=>s+Math.max(0,v.stock),0)}});
+    }else{
+     const r=await tx.product.updateMany({where:{id:l.productId,stock:{gte:l.quantity}},data:{stock:{decrement:l.quantity}}});
+     if(r.count===0)throw new Error('STOCK:'+l.title);
+    }
+   }
+   let customerId:string|null=null;
+   if(email){
+    const customer=await tx.customer.upsert({
+     where:{storeId_email:{storeId:sid,email}},
+     update:{name,phone:d.customerPhone||company?.phone||'',...(company?{companyId:company.id}:{})},
+     create:{storeId:sid,name,email,phone:d.customerPhone||company?.phone||'',companyId:company?.id||null}});
+    customerId=customer.id;
+   }
+   return tx.order.create({data:{storeId:sid,customerId,companyId:company?.id||null,channel:'pos',posRef,number,
+    email,name,phone:d.customerPhone||company?.phone||'',status:'delivered',
+    paymentMethod:d.paymentMethod,paymentStatus:d.paymentMethod==='b2b_net'?'pending':'paid',
+    currency:settings.currency||'Rs',subtotal,discount,shipping:0,tax:0,total,
+    note:[`POS sale by ${ctx.user.email}`,company?`Company: ${company.name}`:'',
+     priceList?`Price list: ${priceList.name}`:'',due?`Net terms due ${due.toISOString().slice(0,10)}`:'',
+     d.note].filter(Boolean).join(' · '),
+    items:{create:lines.map(l=>({productId:l.productId,title:l.title,variant:l.variant,price:l.unitPrice,quantity:l.quantity}))}}});
+  });
+ }catch(e:any){
+  if(String(e?.message||'').startsWith('STOCK:'))
+   return NextResponse.json({error:`Not enough stock for ${String(e.message).slice(6)}.`},{status:400});
+  // Lost an idempotency race: the first request's order is the sale.
+  const again=await prisma.order.findUnique({where:{posRef} as any}).catch(()=>null);
+  if(again)return NextResponse.json({ok:true,number:again.number,total:again.total,duplicate:true});
+  return NextResponse.json({error:'Could not complete the sale.'},{status:500});
+ }
+ await logActivity(ctx.user.email,'pos.sale',`${slug} ${number} total=${total} ${posPaymentLabel(d.paymentMethod)}`);
+ return NextResponse.json({ok:true,number:order.number,total,subtotal,discount,change,
+  paymentMethod:d.paymentMethod,paymentStatus:order.paymentStatus,
+  dueDate:due?due.toISOString().slice(0,10):null,company:company?.name||null});
+}

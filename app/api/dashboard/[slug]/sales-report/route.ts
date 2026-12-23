@@ -4,9 +4,9 @@ import {parseJSON,defaultSettings} from '@/lib/utils';
 import {parseReportType,parsePeriod,salesReportCsv} from '@/lib/sales-report';
 import {csvDownloadResponse} from '@/lib/csv-export';
 export const dynamic='force-dynamic';
-// GET /api/dashboard/:slug/sales-report?type=summary|daily|products|customers|orders
+// GET /api/dashboard/:slug/sales-report?type=summary|daily|products|customers|orders|payments|refusals
 //   &range=7|30|90|all   OR   &from=YYYY-MM-DD&to=YYYY-MM-DD
-// Downloads an aggregated sales-report CSV (revenue excludes cancelled orders).
+// Downloads an aggregated sales-report CSV (counted orders: excl. cancelled/refunded/returned).
 export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});

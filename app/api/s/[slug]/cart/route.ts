@@ -1,5 +1,6 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';
+import {isPurchasable,purchasableCap,featuredImage} from '@/lib/product-options';
 // Cart revalidation: the browser cart (localStorage) can hold stale prices/titles
 // or products that were deleted, deactivated or sold out since they were added.
 // POST the cart lines, get back server-truth price/stock/availability per line
@@ -18,9 +19,14 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   const variant=item.variantId?prod.variants.find(v=>v.id===item.variantId):prod.variants[0];
   if(item.variantId&&!variant)return{productId:item.productId,variantId:item.variantId,available:false,reason:'unavailable',quantity:item.quantity};
   const stock=variant?variant.stock:prod.stock;
-  return{productId:prod.id,variantId:variant?.id||null,available:stock>0,reason:stock>0?null:'out_of_stock',
-   title:prod.title,variant:prod.variants.length>1?(variant?.title||''):'',image:prod.image,
-   price:variant?variant.price:prod.price,stock,quantity:Math.min(item.quantity,Math.max(1,Math.min(99,stock)))};
+  const cap=variant?purchasableCap(variant as any):Math.min(99,Math.max(0,stock));
+  const available=variant?isPurchasable(variant as any):stock>0;
+  return{productId:prod.id,variantId:variant?.id||null,available,reason:available?null:'out_of_stock',
+   title:prod.title,variant:prod.variants.length>1?(variant?.title||''):'',
+   image:(variant as any)?.image||featuredImage(prod as any),
+   price:variant?variant.price:prod.price,stock,quantity:Math.min(item.quantity,Math.max(1,cap||1)),
+   weightKg:(variant as any)?.weightKg>0?(variant as any).weightKg:((prod as any).weightKg||0),
+   requiresShipping:(variant as any)?.requiresShipping!==false&&(prod as any).requiresShipping!==false};
  });
  return NextResponse.json({lines});
 }

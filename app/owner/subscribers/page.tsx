@@ -7,7 +7,7 @@ const PAGE_SIZE=25;
 export default async function Page({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
  const sp=await searchParams;
  const q=String(sp.q||'').trim().slice(0,120);
- const status=['subscribed','unsubscribed'].includes(String(sp.status))?String(sp.status):'';
+ const status=['subscribed','pending','unsubscribed'].includes(String(sp.status))?String(sp.status):'';
  const page=Math.max(1,parseInt(String(sp.page||'1'))||1);
  const where:any={storeId:null};
  if(q)where.email={contains:q};
@@ -59,7 +59,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
     <input className="input" id="os-q" name="q" type="search" defaultValue={q} placeholder="e.g. ahmed@example.com"/></div>
    <div><label htmlFor="os-status">Status</label>
     <CustomSelect className="input" id="os-status" name="status" defaultValue={status}>
-     <option value="">All statuses</option><option value="subscribed">Subscribed</option><option value="unsubscribed">Unsubscribed</option>
+     <option value="">All statuses</option><option value="subscribed">Subscribed</option><option value="pending">Pending confirm</option><option value="unsubscribed">Unsubscribed</option>
     </CustomSelect></div>
    <button className="btn" type="submit">Filter</button>
    {(q||status)&&<Link className="btn secondary" href="/owner/subscribers">Clear</Link>}

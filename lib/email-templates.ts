@@ -11,9 +11,10 @@ import { escapeHtml, parseJSON } from './utils';
  * so template text and variable values can never inject HTML.
  */
 export type EmailTemplateKey =
-  | 'order_confirmation' | 'order_shipped' | 'order_delivered' | 'order_cancelled'
+  | 'order_confirmation' | 'order_shipped' | 'order_delivered' | 'order_cancelled' | 'order_ready_pickup'
   | 'welcome' | 'newsletter_welcome' | 'staff_invite' | 'back_in_stock'
-  | 'order_placed' | 'order_refund' | 'abandoned_cart' | 'trial_reminder' | 'billing' | 'newsletter_alert' | 'otp';
+  | 'order_placed' | 'order_refund' | 'abandoned_cart' | 'trial_reminder' | 'billing' | 'newsletter_alert' | 'otp'
+  | 'return_requested' | 'return_approved' | 'return_declined' | 'return_received' | 'refund_issued' | 'store_credit_issued';
 
 export interface EmailTemplate {
   key: EmailTemplateKey; label: string; description: string;
@@ -31,12 +32,16 @@ const V = {
 export const DEFAULT_TEMPLATES: EmailTemplate[] = [
   { key: 'order_confirmation', label: 'Order confirmation', description: 'Sent automatically when a customer places an order at checkout.',
     subject: 'Order {{order_number}} confirmed - {{store_name}}',
-    body: 'Thank you {{customer_name}}!\n\nYour order {{order_number}} at {{store_name}} is confirmed. Total: {{order_total}} ({{payment_method}}).\n\n{{payment_instructions}}\n\nWe will email you again when your order ships.',
-    enabled: true, ctaLabel: 'Visit store', ctaUrl: '{{store_url}}', variables: [...V.order, 'payment_instructions'] },
+    body: 'Thank you {{customer_name}}!\n\nYour order {{order_number}} at {{store_name}} is confirmed. Total: {{order_total}} ({{payment_method}}).\n\n{{delivery_instructions}}\n\n{{payment_instructions}}\n\nWe will email you again when your order ships or is ready for pickup.',
+    enabled: true, ctaLabel: 'Visit store', ctaUrl: '{{store_url}}', variables: [...V.order, 'payment_instructions', 'delivery_instructions'] },
   { key: 'order_shipped', label: 'Order shipped', description: 'Send when an order leaves for delivery.',
     subject: 'Your order {{order_number}} is on its way - {{store_name}}',
     body: 'Hi {{customer_name}},\n\nGood news - order {{order_number}} from {{store_name}} has shipped and is on its way to you.\n\n{{tracking_info}}',
     enabled: true, ctaLabel: 'Visit store', ctaUrl: '{{store_url}}', variables: [...V.order, 'tracking_info'] },
+  { key: 'order_ready_pickup', label: 'Ready for pickup', description: 'Sent when a pickup order is marked ready.',
+    subject: 'Order {{order_number}} is ready for pickup - {{store_name}}',
+    body: 'Hi {{customer_name}},\n\nYour order {{order_number}} from {{store_name}} is ready for pickup.\n\n{{delivery_instructions}}\n\nPlease bring your order number.',
+    enabled: true, ctaLabel: 'Visit store', ctaUrl: '{{store_url}}', variables: [...V.order, 'delivery_instructions'] },
   { key: 'order_delivered', label: 'Order delivered', description: 'Send when an order is marked delivered.',
     subject: 'Order {{order_number}} delivered - {{store_name}}',
     body: 'Hi {{customer_name}},\n\nOrder {{order_number}} from {{store_name}} has been delivered. We hope you love it!\n\nThank you for shopping with us.',
@@ -45,7 +50,7 @@ export const DEFAULT_TEMPLATES: EmailTemplate[] = [
     subject: 'Order {{order_number}} cancelled - {{store_name}}',
     body: 'Hi {{customer_name}},\n\nYour order {{order_number}} at {{store_name}} has been cancelled. If this was a mistake, please contact us and we will help.',
     enabled: true, ctaLabel: 'Visit store', ctaUrl: '{{store_url}}', variables: V.order },
-  { key: 'welcome', label: 'Customer welcome', description: 'Welcome a new customer account.',
+  { key: 'welcome', label: 'Customer welcome', description: 'Not sent automatically yet (no customer-account signup email). Wording is saved for when it launches.',
     subject: 'Welcome to {{store_name}}',
     body: 'Hi {{customer_name}},\n\nWelcome to {{store_name}}! Thanks for joining us - browse our latest products and offers anytime.',
     enabled: true, ctaLabel: 'Start shopping', ctaUrl: '{{store_url}}', variables: ['customer_name', 'store_name', 'store_url'] },
@@ -61,13 +66,19 @@ export const DEFAULT_TEMPLATES: EmailTemplate[] = [
     subject: '{{product_title}} is back in stock at {{store_name}}',
     body: 'Hi {{customer_name}},\n\n{{product_title}} is back in stock at {{store_name}}. Grab yours before it sells out again!',
     enabled: true, ctaLabel: 'Shop now', ctaUrl: '{{store_url}}', variables: ['customer_name', 'product_title', 'store_name', 'store_url'] },
-  { key: 'order_placed', label: 'Order placed', description: 'Sent when an order is placed, before confirmation.', subject: 'Order {{order_number}} received - {{store_name}}', body: 'Hi {{customer_name}},\n\nWe received order {{order_number}} at {{store_name}}. Total: {{order_total}}. We will confirm it shortly.', enabled: true, ctaLabel: 'Visit store', ctaUrl: '{{store_url}}', variables: V.order },
+  { key: 'order_placed', label: 'Order placed', description: 'Not sent automatically yet — order confirmation covers checkout. Wording saved for later.', subject: 'Order {{order_number}} received - {{store_name}}', body: 'Hi {{customer_name}},\n\nWe received order {{order_number}} at {{store_name}}. Total: {{order_total}}. We will confirm it shortly.', enabled: true, ctaLabel: 'Visit store', ctaUrl: '{{store_url}}', variables: V.order },
   { key: 'order_refund', label: 'Refund', description: 'Sent when a refund is issued.', subject: 'Refund for order {{order_number}} - {{store_name}}', body: 'Hi {{customer_name}},\n\nA refund of {{refund_amount}} for order {{order_number}} at {{store_name}} has been issued.', enabled: true, ctaLabel: 'Visit store', ctaUrl: '{{store_url}}', variables: [...V.order,'refund_amount'] },
   { key: 'abandoned_cart', label: 'Abandoned cart', description: 'Reminder to finish checkout.', subject: 'You left something at {{store_name}}', body: 'Hi {{customer_name}},\n\nYour cart at {{store_name}} is waiting. Complete your order before items sell out.', enabled: true, ctaLabel: 'Complete order', ctaUrl: '{{store_url}}', variables: ['customer_name','store_name','store_url'] },
-  { key: 'trial_reminder', label: 'Trial reminder', description: 'Free month ending reminder for the store owner.', subject: 'Your Storvia free month ends soon', body: 'Hi {{customer_name}},\n\nYour free month for {{store_name}} ends in {{days_left}} days. Choose a plan to keep selling without a break.', enabled: true, ctaLabel: 'Choose plan', ctaUrl: '{{store_url}}', variables: ['customer_name','days_left','store_name','store_url'] },
-  { key: 'billing', label: 'Billing / invoice', description: 'Plan payment and invoice email.', subject: 'Storvia billing - {{store_name}}', body: 'Hi {{customer_name}},\n\n{{billing_message}}\n\nAmount: {{order_total}}', enabled: true, ctaLabel: 'Open billing', ctaUrl: '{{store_url}}', variables: ['customer_name','billing_message','order_total','store_name','store_url'] },
+  { key: 'trial_reminder', label: 'Trial reminder', description: 'Platform reminder wording reference — Storvia sends trial reminders itself; editing this does not change them.', subject: 'Your Storvia free month ends soon', body: 'Hi {{customer_name}},\n\nYour free month for {{store_name}} ends in {{days_left}} days. Choose a plan to keep selling without a break.', enabled: true, ctaLabel: 'Choose plan', ctaUrl: '{{store_url}}', variables: ['customer_name','days_left','store_name','store_url'] },
+  { key: 'billing', label: 'Billing / invoice', description: 'Platform billing wording reference — Storvia sends billing mail itself; editing this does not change it.', subject: 'Storvia billing - {{store_name}}', body: 'Hi {{customer_name}},\n\n{{billing_message}}\n\nAmount: {{order_total}}', enabled: true, ctaLabel: 'Open billing', ctaUrl: '{{store_url}}', variables: ['customer_name','billing_message','order_total','store_name','store_url'] },
   { key: 'newsletter_alert', label: 'Newsletter alert (owner)', description: 'Alert to owner on a new subscriber.', subject: 'New subscriber - {{store_name}}', body: 'New newsletter subscriber for {{store_name}}: {{customer_name}}', enabled: true, ctaLabel: 'Open dashboard', ctaUrl: '{{store_url}}', variables: ['customer_name','store_name','store_url'] },
-  { key: 'otp', label: 'OTP code', description: 'Platform verification code design reference.', subject: 'Your Storvia code', body: 'Your code is {{code}}. Valid for 10 minutes. Do not share it.', enabled: true, ctaLabel: '', ctaUrl: '', variables: ['code','store_name','store_url'] },
+  { key: 'return_requested', label: 'Return requested', description: 'Sent when a customer requests a return.', subject: 'Return {{return_number}} received - {{store_name}}', body: 'Hi {{customer_name}},\n\nWe received your return request {{return_number}} for order {{order_number}}. We will email you once it is reviewed.', enabled: true, ctaLabel: 'Track order', ctaUrl: '{{store_url}}', variables: [...V.order,'return_number'] },
+  { key: 'return_approved', label: 'Return approved', description: 'Sent when a return is approved, with instructions.', subject: 'Return {{return_number}} approved - {{store_name}}', body: 'Hi {{customer_name}},\n\nYour return {{return_number}} for order {{order_number}} is approved.\n\n{{return_instructions}}', enabled: true, ctaLabel: 'Track order', ctaUrl: '{{store_url}}', variables: [...V.order,'return_number','return_instructions'] },
+  { key: 'return_declined', label: 'Return declined', description: 'Sent when a return request is declined.', subject: 'Return {{return_number}} update - {{store_name}}', body: 'Hi {{customer_name}},\n\nWe could not approve return {{return_number}} for order {{order_number}}.\n\n{{return_instructions}}', enabled: true, ctaLabel: 'Visit store', ctaUrl: '{{store_url}}', variables: [...V.order,'return_number','return_instructions'] },
+  { key: 'return_received', label: 'Return received', description: 'Sent when returned items arrive.', subject: 'Return {{return_number}} received - {{store_name}}', body: 'Hi {{customer_name}},\n\nWe received your returned items for order {{order_number}}.\n\n{{return_instructions}}', enabled: true, ctaLabel: 'Track order', ctaUrl: '{{store_url}}', variables: [...V.order,'return_number','return_instructions'] },
+  { key: 'refund_issued', label: 'Refund issued', description: 'Sent when refund money is paid out.', subject: 'Refund issued for order {{order_number}} - {{store_name}}', body: 'Hi {{customer_name}},\n\nA refund of {{refund_amount}} for order {{order_number}} has been issued.', enabled: true, ctaLabel: 'Visit store', ctaUrl: '{{store_url}}', variables: [...V.order,'refund_amount'] },
+  { key: 'store_credit_issued', label: 'Store credit issued', description: 'Sent with the store-credit code.', subject: 'Your store credit - {{store_name}}', body: 'Hi {{customer_name}},\n\nStore credit of {{refund_amount}} for order {{order_number}} is ready. Use code {{store_credit_code}} at checkout.', enabled: true, ctaLabel: 'Shop now', ctaUrl: '{{store_url}}', variables: [...V.order,'refund_amount','store_credit_code'] },
+  { key: 'otp', label: 'OTP code', description: 'Platform code email — wording is fixed for security and is not sent from your store. Editing this changes nothing.', subject: 'Your Storvia code', body: 'Your code is {{code}}. Valid for 10 minutes. Do not share it.', enabled: true, ctaLabel: '', ctaUrl: '', variables: ['code','store_name','store_url'] },
 ];
 export const TEMPLATE_KEYS = DEFAULT_TEMPLATES.map(t => t.key);
 
@@ -92,7 +103,7 @@ export function sampleVars(store: { name: string; slug: string }): Record<string
   const base = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/$/, '');
   return { customer_name: 'Ayesha Khan', order_number: 'ST-1001', order_total: 'Rs 4,500',
     payment_method: 'Cash on Delivery', payment_instructions: '', tracking_info: 'Courier: TCS · Tracking: 1234567890',
-    product_title: 'Classic Cotton Kurta', role: 'admin', refund_amount:'Rs 1,000', days_left:'3', billing_message:'Your plan payment was received.', code:'123456', store_name: store.name, store_url: `${base}/s/${store.slug}` };
+    product_title: 'Classic Cotton Kurta', role: 'admin', refund_amount:'Rs 1,000', return_number:'R-ABC123', return_instructions:'Send items to our store address.', store_credit_code:'GIFT-XXXX-XXXX-XXXX', days_left:'3', billing_message:'Your plan payment was received.', code:'123456', store_name: store.name, store_url: `${base}/s/${store.slug}` };
 }
 
 const fill = (s: string, vars: Record<string, string>, escape: boolean) =>
@@ -149,10 +160,14 @@ export async function sendStoreTemplate(
 ) {
   const cfg = parseTemplateSettings(store.settings);
   const t = cfg.templates.find(x => x.key === key);
+  const { logEmail } = await import('./store-mail');
   if (!t) return { ok: false as const, skipped: true, error: 'Unknown template' };
-  if (!t.enabled) return { ok: false as const, skipped: true, error: 'Template disabled' };
+  if (!t.enabled) { await logEmail(store.id, key, to, t.subject, 'skipped', 'Template disabled'); return { ok: false as const, skipped: true, error: 'Template disabled' }; }
+  const { blockedBySuppression } = await import('./notifications-center');
+  const blocked = await blockedBySuppression(store.id, to, key);
+  if (blocked) { await logEmail(store.id, key, to, t.subject, 'suppressed', `Suppressed (${blocked.reason})`); return { ok: false as const, skipped: true, suppressed: true, error: `Suppressed (${blocked.reason})` }; }
   const base = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/$/, '');
   const rendered = renderTemplate(t, { store_name: store.name, store_url: `${base}/s/${store.slug}`, ...vars },
     { accent: cfg.accent, fromName: cfg.fromName, storeName: store.name });
-  try{const r:any=await sendMail(to,rendered.subject,rendered.html,rendered.text,{storeId:store.id});const {logEmail}=await import('./store-mail');await logEmail(store.id,key,to,rendered.subject,r?.dev?'dev':'sent');return{ok:true as const,skipped:false,dev:!!r?.dev,subject:rendered.subject};}catch(e:any){const {logEmail}=await import('./store-mail');await logEmail(store.id,key,to,rendered.subject,'failed',e?.message||'');throw e;}
+  try{const r:any=await sendMail(to,rendered.subject,rendered.html,rendered.text,{storeId:store.id});await logEmail(store.id,key,to,rendered.subject,r?.dev?'dev':'sent');return{ok:true as const,skipped:false,dev:!!r?.dev,subject:rendered.subject};}catch(e:any){await logEmail(store.id,key,to,rendered.subject,'failed',e?.message||'');throw e;}
 }

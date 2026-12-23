@@ -6,10 +6,10 @@
 // across many accounts/emails, and gives every /api/* route a baseline cap —
 // including dashboard/owner routes that had no limit at all.
 //
-// Store is in-memory per instance (same caveat as lib/auth.ts): a soft per-instance
-// flood cap on Vercel. The strict auth/OTP limits are DB-backed and shared
-// across instances (lib/auth-guard.ts RateLimitBucket); this layer only
-// needs to blunt per-IP floods, so per-instance counting is acceptable.
+// Store is in-memory per instance: a soft per-instance flood cap on Vercel
+// (edge middleware cannot reach Prisma). The strict limits — auth, OTP,
+// checkout, code guessing, tracking, search — are DB-backed and shared
+// across instances (lib/auth-guard.ts sharedRateLimited / RateLimitBucket).
 
 export interface RateLimitResult {
   allowed: boolean;
@@ -69,10 +69,19 @@ export function rateLimitHeaders(r: RateLimitResult): Record<string, string> {
 }
 
 /**
- * Client IP from proxy headers. Behind Vercel/Cloudflare/nginx these are set
- * (and overwritten) by the proxy. If the app is ever exposed directly with no
- * proxy, set TRUST_PROXY=0 so clients cannot spoof X-Forwarded-For to rotate
- * buckets — per-email limits in lib/auth.ts still protect auth either way.
+ * Client IP + host trust. Proxy headers are client-spoofable unless the
+ * platform in front overwrites them, so trust is explicit:
+ *   TRUST_PROXY=0          direct exposure: no header trusted ('direct')
+ *   TRUST_PROXY=cloudflare CF-Connecting-IP (only valid behind Cloudflare)
+ *   TRUST_PROXY=vercel     x-vercel-forwarded-for / x-real-ip (Vercel sets both)
+ *   TRUST_PROXY=1          generic single trusted proxy: x-real-ip, else the
+ *                          LAST x-forwarded-for entry (appended by that proxy;
+ *                          earlier entries are client-supplied and forgeable)
+ *   unset                  same as =1 when VERCEL env is present, else last-XFF
+ *                          only — cf-connecting-ip/x-real-ip are ignored, so a
+ *                          direct client cannot mint fresh buckets by rotating
+ *                          them. Only real IPs become bucket keys; invalid
+ *                          values fall through to the shared 'local' bucket.
  */
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 // IPv6: hex groups with at most one '::' compression, optional embedded IPv4 tail.
@@ -93,18 +102,38 @@ function normalizeIp(raw: string | null | undefined): string | null {
   return null;
 }
 
+function lastForwardedFor(headers: Headers): string | null {
+  const parts = (headers.get('x-forwarded-for') || '').split(',');
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const ip = normalizeIp(parts[i]);
+    if (ip) return ip;
+  }
+  return null;
+}
+
 export function clientIp(headers: Headers): string {
-  if (process.env.TRUST_PROXY === '0') return 'direct';
-  // Only real IPs become bucket keys: previously any ≤64-char header value did,
-  // so rotating garbage X-Forwarded-For strings minted a fresh bucket per
-  // request and evaded the per-IP limit entirely. Invalid values now fall
-  // through to the next header, then to the shared 'local' bucket.
-  return (
-    normalizeIp(headers.get('cf-connecting-ip')) ||
-    normalizeIp(headers.get('x-real-ip')) ||
-    normalizeIp(headers.get('x-forwarded-for')?.split(',')[0]) ||
-    'local'
-  );
+  const mode = (process.env.TRUST_PROXY || '').toLowerCase();
+  if (mode === '0') return 'direct';
+  if (mode === 'cloudflare')
+    return normalizeIp(headers.get('cf-connecting-ip')) || lastForwardedFor(headers) || 'local';
+  if (mode === 'vercel' || (!mode && process.env.VERCEL))
+    return normalizeIp(headers.get('x-vercel-forwarded-for')?.split(',')[0])
+      || normalizeIp(headers.get('x-real-ip')) || lastForwardedFor(headers) || 'local';
+  if (mode === '1')
+    return normalizeIp(headers.get('x-real-ip')) || lastForwardedFor(headers) || 'local';
+  return lastForwardedFor(headers) || 'local';
+}
+
+/** Host for CSRF/domain routing: x-forwarded-host only when a trusted proxy
+ *  is declared (or on Vercel, which sets it); otherwise the real Host header,
+ *  so a direct client cannot spoof another store's domain or a same-origin. */
+export function trustedHost(headers: Headers): string | null {
+  const mode = (process.env.TRUST_PROXY || '').toLowerCase();
+  if (mode !== '0' && (mode || process.env.VERCEL)) {
+    const xf = headers.get('x-forwarded-host')?.split(',')[0]?.trim().toLowerCase();
+    if (xf && /^[a-z0-9.-]+(:\d+)?$/.test(xf)) return xf;
+  }
+  return headers.get('host')?.toLowerCase() || null;
 }
 
 export interface ApiRateRule { bucket: string; limit: number; windowMs: number }
@@ -121,6 +150,7 @@ export function classifyApiRateLimit(pathname: string, method: string): ApiRateR
   const write = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
   if (pathname.startsWith('/api/cron/')) return null; // secret-gated job endpoints
   if (!write && pathname.startsWith('/api/uploads/')) return null; // storefront images
+  if (!write && (pathname==='/api/domains/resolve'||pathname==='/api/redirects/resolve')) return null; // middleware-internal, cached
   if (pathname.startsWith('/api/auth/')) {
     return write
       ? { bucket: 'auth-write', limit: 120, windowMs: 15 * MIN } // + per-email 5–10 in routes

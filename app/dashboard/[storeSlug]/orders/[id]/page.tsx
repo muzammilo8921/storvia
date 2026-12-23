@@ -1,31 +1,72 @@
 import Link from 'next/link';import {notFound} from 'next/navigation';
-import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';import {money} from '@/lib/utils';import {OrderDetailStatus,OrderStatusPill} from '@/components/order-detail-status';import {OrderRefund} from '@/components/order-refund';import {isOwnerAdmin} from '@/lib/tenant';import {paymentMethodLabel,orderTotalsMismatch} from '@/lib/order-detail';import {TaxIdLine} from '@/components/tax-id-line';
+import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';import {money} from '@/lib/utils';import {OrderDetailStatus,OrderStatusPill} from '@/components/order-detail-status';import {OrderReturns} from '@/components/order-returns';import {isOwnerAdmin} from '@/lib/tenant';import {paymentMethodLabel,orderTotalsMismatch,parseOrderTimeline} from '@/lib/order-detail';import {OrderTimeline} from '@/components/order-timeline';import {parseTags} from '@/lib/customer-segments';import {TaxIdLine} from '@/components/tax-id-line';import {assessOrdersRisk,riskPill} from '@/lib/fraud';import {CourierBooking} from '@/components/courier-booking';import {OrderFulfilmentPanel} from '@/components/order-fulfilment-panel';import {codState,orderEditBlock} from '@/lib/order-fulfilment';
 export const dynamic='force-dynamic';
 export default async function Page({params}:{params:Promise<{storeSlug:string;id:string}>}){
  const {storeSlug,id}=await params;const ctx=await requireStore(storeSlug);if(!ctx)return null;
- const order=await prisma.order.findFirst({where:{id,storeId:ctx.store.id},include:{items:true}});
+ const order=await prisma.order.findFirst({where:{id,storeId:ctx.store.id},include:{items:true,courierBookings:{orderBy:{createdAt:'desc'}}}});
  if(!order)notFound();
+ const [refunds,returnCases]=await Promise.all([
+  prisma.refund.findMany({where:{storeId:ctx.store.id,orderId:order.id},orderBy:{createdAt:'desc'}}).catch(()=>[]),
+  prisma.returnCase.findMany({where:{storeId:ctx.store.id,orderId:order.id},orderBy:{createdAt:'desc'}}).catch(()=>[]),
+ ]);
+ // Timeline: stored events (status/note/tag/draft) + courier/refund/return
+ // derived from their own tables (never duplicated into Order.timeline).
+ const events=[
+  ...parseOrderTimeline((order as any).timeline),
+  ...(order as any).courierBookings.map((b:any)=>({id:`courier-${b.id}`,kind:'courier',
+    body:`${b.courier} ${b.status}${b.trackingNumber?` · ${b.trackingNumber}`:''}`,actor:'',at:b.createdAt.toISOString()})),
+  ...refunds.map((r:any)=>({id:`refund-${r.id}`,kind:'refund',
+    body:`Refund ${r.number||''} ${r.status} · ${(r.amountMinor/100).toLocaleString()} ${r.currency}${r.reason?` · ${r.reason}`:''}`,actor:r.actorEmail||'',at:r.createdAt.toISOString()})),
+  ...returnCases.map((r:any)=>({id:`return-${r.id}`,kind:'return',
+    body:`${r.kind} ${r.number} · ${r.status}${r.reasonCode?` · ${r.reasonCode}`:''}`,actor:'',at:r.createdAt.toISOString()})),
+  {id:'placed',kind:'created',body:order.status==='draft'?'Draft created':'Order placed',actor:'',at:order.createdAt.toISOString()},
+ ].sort((a,b)=>b.at.localeCompare(a.at));
+ const isDraft=order.status==='draft';
+ const editBlock=orderEditBlock(order as any);
+ const editProducts=isOwnerAdmin(ctx.role)&&!editBlock?await prisma.product.findMany({where:{storeId:ctx.store.id,status:'active'},select:{id:true,title:true,price:true,stock:true,variants:{select:{id:true,title:true,price:true,stock:true}}},orderBy:{title:'asc'},take:200}):[];
+ const risk=(await assessOrdersRisk(ctx.store.id,[order]).catch(()=>new Map())).get(order.id);const pill=riskPill(risk);
  return <div><Link href={`/dashboard/${storeSlug}/orders`} className="muted">← Orders</Link>
- <h1 style={{marginTop:10}}>{order.number} <OrderStatusPill status={order.status}/></h1><p className="muted">Placed {order.createdAt.toLocaleString()} · Updated {order.updatedAt.toLocaleString()} · {paymentMethodLabel(order.paymentMethod)}</p>
+ <h1 style={{marginTop:10}}>{order.number} <OrderStatusPill status={order.status}/>{pill&&<> <span className="pill" style={{background:pill.bg,color:pill.fg}}>{pill.label}</span></>}</h1><p className="muted">Placed {order.createdAt.toLocaleString()} · Updated {order.updatedAt.toLocaleString()} · {paymentMethodLabel(order.paymentMethod)}</p>
  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(300px,1fr))',marginTop:20,alignItems:'start'}}>
-  <div className="card"><h3 style={{marginTop:0}}>Items</h3>
+  <div><div className="card"><h3 style={{marginTop:0}}>Items</h3>
    <table><tbody>{order.items.map(i=><tr key={i.id}><td>{i.title}{i.variant?` (${i.variant})`:''}<br/><span className="muted">{money(i.price)} × {i.quantity}</span></td><td>{money(i.price*i.quantity)}</td></tr>)}</tbody></table>
    <table style={{marginTop:14}}><tbody>
     <tr><td>Subtotal</td><td>{money(order.subtotal)}</td></tr>
     <tr><td>Discount</td><td>-{money(order.discount)}</td></tr>
-    <tr><td>Shipping</td><td>{money(order.shipping)}</td></tr>
-    <tr><td>Tax</td><td>{money(order.tax)}</td></tr>
+    <tr><td>{(order as any).shippingMethod==='pickup'?'Pickup':(order as any).shippingMethod==='local'?'Local delivery':'Shipping'}{(order as any).shippingRate?` (${(order as any).shippingRate}${(order as any).shippingZone?` · ${(order as any).shippingZone}`:''})`:''}</td><td>{money(order.shipping)}</td></tr>
+    {(order as any).codFee>0&&<tr><td>COD fee</td><td>{money((order as any).codFee)}</td></tr>}
+    {(order as any).giftWrap&&<tr><td>Gift wrap</td><td>{money((order as any).giftWrapFee||0)}</td></tr>}
+    {(order as any).tip>0&&<tr><td>Tip</td><td>{money((order as any).tip)}</td></tr>}
+    <tr><td>{(order as any).taxLabel||'Tax'}{(order as any).taxRate?` (${(order as any).taxRate}%)`:''}{(order as any).taxInclusive?' included':''}</td><td>{money(order.tax)}</td></tr>
     <tr><td><b>Total</b></td><td><b>{money(order.total)}</b></td></tr>
    </tbody></table>
    <TaxIdLine settings={ctx.store.settings} variant="note"/>
    {order.discountCode&&<p className="muted">Discount code: {order.discountCode}</p>}
    {order.giftCardCode&&<p className="muted">Gift card: {order.giftCardCode}</p>}
-   {order.note&&<p className="muted">Note: {order.note}</p>}{orderTotalsMismatch(order)&&<p style={{color:'#92400e',fontWeight:600,fontSize:13}}>Totals check: subtotal − discount + shipping + tax does not equal the stored total.</p>}
+   {(order as any).pickupLocation&&<p className="muted">Pickup: {(order as any).pickupLocation}{(order as any).deliveryEstimate?` — ${(order as any).deliveryEstimate}`:''}</p>}
+   {!(order as any).pickupLocation&&(order as any).deliveryEstimate&&<p className="muted">Delivery estimate: {(order as any).deliveryEstimate}</p>}
+   {order.note&&<p className="muted">Note: {order.note}</p>}
+   {(order as any).giftMessage&&<p className="muted">Gift message: {(order as any).giftMessage}</p>}
+   {orderTotalsMismatch(order)&&<p style={{color:'#92400e',fontWeight:600,fontSize:13}}>Totals check: subtotal − discount + shipping + tax does not equal the stored total.</p>}
+  </div>
+   <OrderFulfilmentPanel slug={storeSlug} storeName={ctx.store.name}
+     order={{id:order.id,number:order.number,status:order.status,paymentMethod:order.paymentMethod,
+       name:order.name,email:order.email,phone:order.phone,address:order.address,city:order.city,
+       province:(order as any).province||'',postalCode:(order as any).postalCode||'',note:order.note,
+       discount:order.discount,shipping:order.shipping,taxRate:(order as any).taxRate||0,
+       taxInclusive:!!(order as any).taxInclusive,total:order.total,currency:(order as any).currency||'Rs',
+       items:order.items.map(i=>({id:i.id,productId:i.productId,title:i.title,variant:i.variant,price:i.price,quantity:i.quantity}))}}
+     cod={codState(parseOrderTimeline((order as any).timeline))}
+     canEdit={isOwnerAdmin(ctx.role)} editBlock={editBlock} products={editProducts as any}/>
+   <OrderTimeline slug={storeSlug} orderId={order.id} status={order.status}
+     tags={parseTags((order as any).tags)} events={events} canManageDraft={isOwnerAdmin(ctx.role)}/>
   </div>
   <div>
-   <div className="card"><h3 style={{marginTop:0}}>Customer</h3><p>{order.name}<br/><a href={`mailto:${order.email}`}>{order.email}</a>{order.phone&&<><br/><a href={`tel:${order.phone}`}>{order.phone}</a></>}{(order.address||order.city)&&<><br/>{[order.address,order.city].filter(Boolean).join(', ')}</>}</p></div>
-   <div className="card" style={{marginTop:18}}><h3 style={{marginTop:0}}>Status</h3><OrderDetailStatus slug={storeSlug} id={order.id} status={order.status}/></div>
-   {isOwnerAdmin(ctx.role)&&<OrderRefund slug={storeSlug} id={order.id} status={order.status} total={order.total}/> }
+   {risk&&risk.flags.length>0&&<div className="card" style={{marginBottom:18,borderColor:pill?.fg}}><h3 style={{marginTop:0}}>Risk check</h3><ul style={{margin:0,paddingLeft:18}}>{risk.flags.map((f:any)=><li key={f.code} style={{fontSize:14}}>{f.label}</li>)}</ul><p className="muted" style={{fontSize:13}}>From this store's order history only. Warning, not a block — confirm with the customer before dispatch.</p></div>}
+   <div className="card"><h3 style={{marginTop:0}}>Customer</h3><p>{order.customerId?<Link href={`/dashboard/${storeSlug}/customers/${order.customerId}`}>{order.name}</Link>:order.name}<br/><a href={`mailto:${order.email}`}>{order.email}</a>{order.phone&&<><br/><a href={`tel:${order.phone}`}>{order.phone}</a></>}{(order.address||order.city)&&<><br/>{[order.address,order.city,(order as any).province,(order as any).postalCode].filter(Boolean).join(', ')}</>}</p></div>
+   {!isDraft&&<><div className="card" style={{marginTop:18}}><h3 style={{marginTop:0}}>Status</h3><OrderDetailStatus slug={storeSlug} id={order.id} status={order.status}/></div>
+   {isOwnerAdmin(ctx.role)&&<OrderReturns slug={storeSlug} order={{id:order.id,status:order.status,total:order.total,currency:(order as any).currency,paymentMethod:order.paymentMethod,paymentStatus:(order as any).paymentStatus,refundedMinor:(order as any).refundedMinor||0,paidMinor:(order as any).paidMinor||0,shipping:order.shipping,tax:order.tax}} products={await prisma.product.findMany({where:{storeId:ctx.store.id,status:'active'},select:{id:true,title:true,price:true,variants:{select:{title:true,price:true}}},take:200,orderBy:{title:'asc'}})}/>}
+   <CourierBooking slug={storeSlug} orderId={order.id}/></>}
   </div>
  </div></div>
 }

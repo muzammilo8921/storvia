@@ -30,7 +30,7 @@ export function NewsletterSection({storeSlug,title,text,settings,accent}:{
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({email:email.trim()})});
       const d=await r.json().catch(()=>({}));
-      if(r.ok){setMsg(unsub?'You have been unsubscribed.':(s.successText||'Subscribed. Welcome!'));setEmail('');}
+      if(r.ok){setMsg(unsub?'You have been unsubscribed.':d.alreadySubscribed?'You are already subscribed.':(s.successText||'Check your email to confirm your subscription.'));setEmail('');}
       else setErr(d.error||'Something went wrong. Please try again.');
     }catch{setErr('Network error. Please try again.');}
     setBusy(false);

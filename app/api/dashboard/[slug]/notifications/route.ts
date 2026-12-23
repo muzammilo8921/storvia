@@ -1,0 +1,81 @@
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { prisma } from '@/lib/prisma';
+import { requireStore, logActivity } from '@/lib/auth';
+import { parseJSON } from '@/lib/utils';
+import {
+  addSuppression, removeSuppression, messagingFromSettings,
+  MESSAGING_STATUS, SUPPRESSION_REASONS,
+} from '@/lib/notifications-center';
+
+export const dynamic = 'force-dynamic';
+
+// Notifications centre API: email send log, suppression list, SMS/WhatsApp
+// preferences. Owner/admin only (log contains customer emails).
+async function ctx(slug: string) {
+  const c = await requireStore(slug);
+  if (!c) return { error: NextResponse.json({ error: 'Not allowed' }, { status: 403 }) };
+  if (!['owner', 'admin'].includes(c.role))
+    return { error: NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 }) };
+  return { c };
+}
+
+export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const { error, c } = await ctx(slug); if (error) return error;
+  const status = new URL(req.url).searchParams.get('status') || '';
+  const where: any = { storeId: c!.store.id };
+  if (['sent', 'failed', 'dev', 'skipped', 'suppressed'].includes(status)) where.status = status;
+  const [log, suppressions, counts] = await Promise.all([
+    (prisma as any).emailLog.findMany({ where, orderBy: { createdAt: 'desc' }, take: 100 }),
+    (prisma as any).emailSuppression.findMany({ where: { storeId: c!.store.id }, orderBy: { createdAt: 'desc' }, take: 200 }),
+    (prisma as any).emailLog.groupBy({ by: ['status'], where: { storeId: c!.store.id }, _count: true }).catch(() => []),
+  ]);
+  return NextResponse.json({
+    ok: true, log, suppressions,
+    counts: Object.fromEntries(counts.map((r: any) => [r.status, r._count])),
+    messaging: messagingFromSettings(parseJSON<any>(c!.store.settings, {})),
+    messagingStatus: MESSAGING_STATUS,
+  });
+}
+
+const Body = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('suppress'), email: z.string().email().max(200),
+    reason: z.enum(SUPPRESSION_REASONS).default('manual') }),
+  z.object({ action: z.literal('unsuppress'), email: z.string().email().max(200) }),
+  z.object({ action: z.literal('messaging'),
+    smsOrderUpdates: z.boolean(), whatsappOrderUpdates: z.boolean(),
+    whatsappCodConfirm: z.boolean(), senderId: z.string().max(20).default('') }),
+]);
+
+export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const { error, c } = await ctx(slug); if (error) return error;
+  const p = Body.safeParse(await req.json().catch(() => null));
+  if (!p.success) return NextResponse.json({ error: 'Invalid input.' }, { status: 400 });
+  const d = p.data;
+  try {
+    if (d.action === 'suppress') {
+      const row = await addSuppression(c!.store.id, d.email, d.reason, 'dashboard');
+      // Keep the newsletter list in step: suppressed = unsubscribed there too.
+      await prisma.subscriber.updateMany({ where: { storeId: c!.store.id, email: row.email }, data: { status: 'unsubscribed' } });
+      await logActivity(c!.user.email, 'email.suppress', `${slug} ${row.email} ${d.reason}`);
+      return NextResponse.json({ ok: true, suppression: row });
+    }
+    if (d.action === 'unsuppress') {
+      await removeSuppression(c!.store.id, d.email);
+      await logActivity(c!.user.email, 'email.unsuppress', `${slug} ${d.email.toLowerCase()}`);
+      return NextResponse.json({ ok: true });
+    }
+    // Messaging preferences only — no provider is connected, nothing sends.
+    const stored = parseJSON<any>(c!.store.settings, {});
+    const settings = { ...(stored && typeof stored === 'object' ? stored : {}),
+      messaging: { smsOrderUpdates: d.smsOrderUpdates, whatsappOrderUpdates: d.whatsappOrderUpdates,
+        whatsappCodConfirm: d.whatsappCodConfirm, senderId: d.senderId.trim() } };
+    await prisma.store.update({ where: { id: c!.store.id }, data: { settings: JSON.stringify(settings) } });
+    await logActivity(c!.user.email, 'messaging.preferences', slug);
+    return NextResponse.json({ ok: true, messaging: messagingFromSettings(settings), messagingStatus: MESSAGING_STATUS });
+  } catch (e: any) {
+    return NextResponse.json({ error: e?.message || 'Could not save.' }, { status: 400 });
+  }
+}

@@ -20,7 +20,9 @@ export type TrackedOrder = {
   total: number;
   createdAt: string;
   updatedAt: string;
-  items: { title: string; variant: string; price: number; quantity: number; lineTotal: number }[];
+  items: { id: string; title: string; variant: string; price: number; quantity: number; lineTotal: number }[];
+  refundedMinor: number; paymentStatus: string;
+  shippingMethod: string; shippingRate: string; deliveryEstimate: string; pickupLocation: string;
 };
 
 /** Accept "sv-abc123", " SV-ABC123 " or just "ABC123" (prefix optional). */
@@ -34,6 +36,7 @@ export function toTrackedOrder(order: any, currency = 'Rs'): TrackedOrder {
   const status = String(order?.status || 'pending').toLowerCase();
   const meta = (ORDER_STATUS_META as any)[status];
   const items = (Array.isArray(order?.items) ? order.items : []).map((i: any) => ({
+    id: String(i.id || ''),
     title: String(i.title || 'Item'),
     variant: String(i.variant || ''),
     price: Number(i.price) || 0,
@@ -58,5 +61,11 @@ export function toTrackedOrder(order: any, currency = 'Rs'): TrackedOrder {
     createdAt: new Date(order.createdAt).toISOString(),
     updatedAt: new Date(order.updatedAt || order.createdAt).toISOString(),
     items,
+    refundedMinor: Math.max(0, Math.floor(Number(order.refundedMinor) || 0)),
+    paymentStatus: String(order.paymentStatus || 'pending'),
+    shippingMethod: String(order.shippingMethod || 'ship'),
+    shippingRate: String(order.shippingRate || ''),
+    deliveryEstimate: String(order.deliveryEstimate || ''),
+    pickupLocation: String(order.pickupLocation || ''),
   };
 }

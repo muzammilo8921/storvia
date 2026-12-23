@@ -49,7 +49,8 @@ export default async function Page({
       <p className="muted"><Link href={`/dashboard/${storeSlug}/analytics`}>← Analytics</Link></p>
       <h1>Analytics funnel</h1>
       <p className="muted">
-        {ctx.store.name} · last {days} days · real visitor sessions, no demo data.
+        {ctx.store.name} · last {days} days vs previous {days} days · real visitor sessions, no demo data.
+        {' '}<a className="btn small secondary" href={`/api/dashboard/${storeSlug}/analytics-funnel?days=${days}&format=csv`}>Export CSV</a>
       </p>
       <div style={{ display: 'flex', gap: 8, margin: '14px 0 20px' }}>
         {[7, 30, 90].map((d) => (
@@ -63,9 +64,12 @@ export default async function Page({
 
       <div className="kpis">
         <div className="card kpi"><span className="muted">Visitor sessions</span><b>{f.steps[0].sessions.toLocaleString()}</b></div>
-        <div className="card kpi"><span className="muted">Overall conversion</span><b>{f.overallConversionPct === null ? '—' : `${f.overallConversionPct}%`}</b></div>
-        <div className="card kpi"><span className="muted">Orders (paid truth)</span><b>{f.orders.toLocaleString()}</b></div>
-        <div className="card kpi"><span className="muted">Revenue</span><b>{money(f.revenue, currency)}</b></div>
+        <div className="card kpi"><span className="muted">Overall conversion</span><b>{f.overallConversionPct === null ? '—' : `${f.overallConversionPct}%`}</b>
+          {f.prevOverallConversionPct !== null && <span className="muted" style={{ fontSize: 13 }}>was {f.prevOverallConversionPct}%</span>}</div>
+        <div className="card kpi"><span className="muted">Orders (counted)</span><b>{f.orders.toLocaleString()}</b>
+          {f.ordersChangePct !== null && <span className="muted" style={{ fontSize: 13 }}>{f.ordersChangePct >= 0 ? '▲' : '▼'} {Math.abs(f.ordersChangePct)}% vs prev</span>}</div>
+        <div className="card kpi"><span className="muted">Revenue</span><b>{money(f.revenue, currency)}</b>
+          {f.revenueChangePct !== null && <span className="muted" style={{ fontSize: 13 }}>{f.revenueChangePct >= 0 ? '▲' : '▼'} {Math.abs(f.revenueChangePct)}% vs prev</span>}</div>
         <div className="card kpi"><span className="muted">Average order</span><b>{money(f.aov, currency)}</b></div>
         <div className="card kpi" title={f.truncated
           ? 'Hidden while showing the most recent 20,000 events — visitor sessions are under-counted in this range.'
@@ -110,6 +114,7 @@ export default async function Page({
                       {s.sessions.toLocaleString()} sessions · {s.events.toLocaleString()} events · {s.pctOfFirst}% of visits
                       {s.pctOfPrev !== null && <> · {s.pctOfPrev}% from previous step</>}
                       {s.dropOff > 0 && <> · {s.dropOff.toLocaleString()} dropped off</>}
+                      {s.changePct !== null && <> · {s.changePct >= 0 ? '▲' : '▼'} {Math.abs(s.changePct)}% vs prev period ({s.prevSessions.toLocaleString()})</>}
                     </span>
                   </div>
                   <div role="progressbar" aria-label={`${s.label}: ${s.pctOfFirst}% of visits`}
@@ -144,15 +149,31 @@ export default async function Page({
               </div>
             </div>
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Most viewed products</h3>
-              {f.topViewed.length === 0 ? <p className="muted">No product views yet.</p> : (
+              <h3 style={{ marginTop: 0 }}>Top landing pages</h3>
+              {f.landingPages.length === 0 ? <p className="muted">No landing pages yet.</p> : (
                 <table><tbody>
-                  {f.topViewed.map((p) => (
-                    <tr key={p.productId}><td>{p.title}</td><td><b>{p.views} views</b></td></tr>
+                  {f.landingPages.map((p) => (
+                    <tr key={p.path}><td style={{ overflowWrap: 'anywhere' }}>{p.path}</td><td><b>{p.sessions} sessions</b></td></tr>
                   ))}
                 </tbody></table>
               )}
             </div>
+          </div>
+          <div className="card" style={{ marginTop: 20, overflowX: 'auto' }}>
+            <h3 style={{ marginTop: 0 }}>Product funnel (views → cart → buy)</h3>
+            {f.productFunnel.length === 0 ? <p className="muted">No product views or sales yet.</p> : (
+              <table>
+                <thead><tr><th>Product</th><th>Views</th><th>Cart sessions</th><th>Units</th><th>Orders</th><th>Revenue</th><th>View-to-buy</th></tr></thead>
+                <tbody>
+                  {f.productFunnel.map((p) => (
+                    <tr key={p.productId}><td>{p.title}</td><td>{p.views}</td><td>{p.cartSessions}</td>
+                      <td>{p.units}</td><td>{p.orders}</td><td><b>{money(p.revenue, currency)}</b></td>
+                      <td>{p.viewToBuyPct === null ? '—' : `${p.viewToBuyPct}%`}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <p className="muted" style={{ fontSize: 13 }}>View-to-buy = counted orders ÷ product-view sessions in this period (not last-touch attributed).</p>
           </div>
         </>
       )}

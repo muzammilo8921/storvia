@@ -1,0 +1,49 @@
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { prisma } from '@/lib/prisma';
+import { requireStore } from '@/lib/auth';
+import { toMajor, reasonLabel } from '@/lib/returns';
+export const dynamic = 'force-dynamic';
+// Printable credit note (browser print -> PDF, no PDF lib).
+export default async function Page({ params }: { params: Promise<{ storeSlug: string; id: string; refundId: string }> }) {
+  const { storeSlug, id, refundId } = await params;
+  const ctx = await requireStore(storeSlug);
+  if (!ctx) return null;
+  const refund: any = await (prisma as any).refund.findFirst({
+    where: { id: refundId, storeId: ctx.store.id, orderId: id },
+    include: { order: { include: { items: true } }, returnCase: { include: { lines: true } } },
+  });
+  if (!refund) notFound();
+  const cur = refund.currency || 'PKR';
+  const fmt = (minor: number) => `${cur} ${toMajor(minor, cur).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  const taxId = (() => { try { return JSON.parse(ctx.store.settings || '{}').taxId || ''; } catch { return ''; } })();
+  return <div style={{ maxWidth: 720 }}>
+    <p className="no-print"><Link href={`/dashboard/${storeSlug}/orders/${id}`}>← Order {refund.order.number}</Link>
+      {' '}<button className="btn small" onClick={undefined} formAction={undefined}>Print / save PDF</button></p>
+    <div className="card">
+      <h1 style={{ marginTop: 0 }}>Credit note {refund.number}</h1>
+      <p className="muted">{ctx.store.name}{taxId ? ` · Tax ID ${taxId}` : ''}<br />
+        Order {refund.order.number} · {new Date(refund.createdAt).toLocaleString()}<br />
+        Customer {refund.order.name} ({refund.order.email})</p>
+      {!!refund.returnCase?.lines?.length && <table><tbody>
+        {refund.returnCase.lines.map((l: any) => <tr key={l.id}>
+          <td>{l.title}{l.variant ? ` (${l.variant})` : ''} × {l.qtyReceived || l.qtyRequested}</td>
+          <td>{fmt(l.unitPaidMinor * (l.qtyReceived || l.qtyRequested))}</td></tr>)}
+      </tbody></table>}
+      <table style={{ marginTop: 14 }}><tbody>
+        <tr><td>Items</td><td>{fmt(refund.itemsMinor)}</td></tr>
+        {refund.shippingMinor > 0 && <tr><td>Shipping refunded</td><td>{fmt(refund.shippingMinor)}</td></tr>}
+        {refund.taxMinor > 0 && <tr><td>Tax reversed</td><td>{fmt(refund.taxMinor)}</td></tr>}
+        {refund.restockingFeeMinor > 0 && <tr><td>Restocking fee</td><td>-{fmt(refund.restockingFeeMinor)}</td></tr>}
+        {refund.returnShippingFeeMinor > 0 && <tr><td>Return shipping fee</td><td>-{fmt(refund.returnShippingFeeMinor)}</td></tr>}
+        <tr><td><b>Refund total</b></td><td><b>{fmt(refund.amountMinor)}</b></td></tr>
+      </tbody></table>
+      <p className="muted">Method: {refund.method.replace('_', ' ')} · Status: {refund.status}
+        {refund.providerRef ? ` · Provider ref ${refund.providerRef}` : ''}
+        {refund.storeCreditCode ? ` · Store credit ${refund.storeCreditCode}` : ''}<br />
+        Reason: {reasonLabel(refund.reasonCode)}{refund.reason ? ` — ${refund.reason}` : ''}</p>
+    </div>
+    <style>{`@media print{.no-print{display:none}}`}</style>
+    <script dangerouslySetInnerHTML={{ __html: `document.querySelector('.no-print button')?.addEventListener('click',()=>window.print())` }} />
+  </div>;
+}

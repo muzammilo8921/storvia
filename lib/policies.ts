@@ -49,6 +49,6 @@ export type PolicyStatus={def:PolicyDef;page:StorePage|null;live:boolean;url:str
 export function policyStatuses(storeSlug:string,pages:StorePage[]):PolicyStatus[]{
  return POLICY_DEFS.map(def=>{
   const page=findPolicyPage(pages,def);
-  return {def,page,live:page?page.published:true,url:`/s/${storeSlug}/policies/${def.slug}`};
+  return {def,page,live:page?!!page.published&&(!page.publishAt||new Date(page.publishAt).getTime()<=Date.now()):true,url:`/s/${storeSlug}/policies/${def.slug}`};
  });
 }

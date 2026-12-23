@@ -8,6 +8,7 @@ import CustomSelect from './custom-select';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ProductImageField } from '@/components/product-image-field';
+import { ProductOptionsMediaEditor } from '@/components/product-options-media-editor';
 import './products-page.css'; // r1-023 light white-glass products polish
 import { EmptyState } from '@/components/empty-state';
 import { useConfirm } from '@/components/modal-drawer';
@@ -16,6 +17,7 @@ import {
   ProductLike, ProductForm, emptyProductForm, productToForm, validateProductForm,
   productPayload, productStats, filterProducts, formatVariants, LOW_STOCK,
 } from '@/lib/products';
+import { sanitizeHtml } from '@/lib/sanitize';
 
 type Collection = { id: string; title: string };
 const money = (n: number) => `Rs ${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
@@ -29,6 +31,8 @@ export function ProductsCrud({ slug, items, collections }: { slug: string; items
   const [err, setErr] = useState(''); const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState('');
   const [filter, setFilter] = useState({ q: '', status: 'all', collectionId: 'all', stock: 'all', sort: 'newest' });
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkTag, setBulkTag] = useState(''); const [bulkCollection, setBulkCollection] = useState('');
   const stats = useMemo(() => productStats(items), [items]);
   const visible = useMemo(() => filterProducts(items, filter), [items, filter]);
   const set = (k: keyof ProductForm, v: any) => setForm((f) => ({ ...f, [k]: v }));
@@ -100,13 +104,42 @@ export function ProductsCrud({ slug, items, collections }: { slug: string; items
   const duplicate = (p: ProductLike) => act(`dup-${p.id}`, async () => {
     const f = productToForm(p);
     await call(`/api/dashboard/${slug}/products`, 'POST', productPayload({
-      ...f, title: `${p.title} copy`.slice(0, 200), status: 'draft',
-      sku: p.sku ? `${p.sku}-COPY` : '', variants: formatVariants(p.variants),
+      ...f, title: `${p.title} copy`.slice(0, 200), status: 'draft', slug: '', publishAt: '',
+      sku: p.sku ? `${p.sku}-COPY` : '',
+      variants: formatVariants((p.variants || []).map((v) => ({ ...v, sku: v.sku ? `${v.sku}-COPY` : '' }))),
     }));
   }, `“${p.title}” duplicated as a draft.`);
   const toggle = (p: ProductLike) => act(`tog-${p.id}`, async () => {
     await call(`/api/dashboard/${slug}/products/${p.id}`, 'PATCH', { status: p.status === 'active' ? 'draft' : 'active' });
   }, `“${p.title}” is now ${p.status === 'active' ? 'a draft (hidden from storefront)' : 'active'}.`);
+  const archive = (p: ProductLike) => act(`arc-${p.id}`, async () => {
+    await call(`/api/dashboard/${slug}/products/${p.id}`, 'PATCH', { status: p.status === 'archived' ? 'draft' : 'archived' });
+  }, p.status === 'archived' ? `“${p.title}” unarchived as a draft.` : `“${p.title}” archived (hidden everywhere).`);
+  // Rich description toolbar: wrap the textarea selection, no editor dependency.
+  const descRef = useRef<HTMLTextAreaElement | null>(null);
+  const wrapDesc = (before: string, after: string, placeholder = 'text') => {
+    const el = descRef.current; const v = form.descriptionHtml;
+    const a = el?.selectionStart ?? v.length, b = el?.selectionEnd ?? v.length;
+    const sel = v.slice(a, b) || placeholder;
+    set('descriptionHtml', v.slice(0, a) + before + sel + after + v.slice(b));
+    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(a + before.length, a + before.length + sel.length); });
+  };
+  const vendors = useMemo(() => [...new Set(items.map((i) => i.vendor).filter(Boolean))], [items]);
+  const types = useMemo(() => [...new Set(items.map((i) => i.productType).filter(Boolean))], [items]);
+  async function bulk(action: string, value = '') {
+    const ids = [...selected]; if (!ids.length) return;
+    if (action === 'delete' && !(await confirmDialog({
+      title: `Delete ${ids.length} product${ids.length > 1 ? 's' : ''}?`,
+      description: 'Variants and reviews are removed too. Past orders keep their line items. This cannot be undone.',
+      confirmLabel: 'Delete products', danger: true }))) return;
+    await act('bulk', async () => {
+      const d = await call(`/api/dashboard/${slug}/products-bulk`, 'POST', { ids, action, value });
+      setSelected(new Set()); setBulkTag('');
+      if (d.count !== ids.length) throw new Error(`Only ${d.count} of ${ids.length} products were updated.`);
+    }, `${ids.length} product${ids.length > 1 ? 's' : ''} updated.`);
+  }
+  const togglePick = (k: 'upsellIds' | 'crossSellIds', id: string) =>
+    set(k, form[k].includes(id) ? form[k].filter((x) => x !== id) : [...form[k], id].slice(0, 12));
   const del = async (p: ProductLike) => {
     // Glass confirm (ModalProvider in app/layout.tsx) instead of native
     // window.confirm; busy locks row buttons so a double-click can't queue
@@ -124,7 +157,7 @@ export function ProductsCrud({ slug, items, collections }: { slug: string; items
   const filtered = filter.q || filter.status!=='all' || filter.collectionId!=='all' || filter.stock!=='all';
   return <div className="sv-products">
     <div className="row sv-stats" style={{ margin: '14px 0' }}>
-      {[`${stats.total} products`, `${stats.active} active`, `${stats.draft} draft`, `${stats.featured} featured`,
+      {[`${stats.total} products`, `${stats.active} active`, `${stats.draft} draft`, `${stats.archived} archived`, `${stats.featured} featured`,
         `${stats.lowStock} low stock (≤${LOW_STOCK})`, `${stats.outOfStock} out of stock`,
         `Inventory value ${money(stats.inventoryValue)}`].map((s) => <span key={s} className="pill">{s}</span>)}
     </div>
@@ -133,10 +166,10 @@ export function ProductsCrud({ slug, items, collections }: { slug: string; items
 
     <div className="card" style={{ padding: 16, marginBottom: 16 }}>
       <div className="form-grid">
-        <div><label>Search title / SKU / slug / collection</label>
+        <div><label>Search title / SKU / slug / tags / vendor / type</label>
           <input className="input" placeholder="Search products…" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} /></div>
         <div><label>Status</label><CustomSelect className="input" value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>
-          <option value="all">All statuses</option><option value="active">Active</option><option value="draft">Draft</option></CustomSelect></div>
+          <option value="all">All statuses</option><option value="active">Active</option><option value="draft">Draft</option><option value="archived">Archived</option></CustomSelect></div>
         <div><label>Collection</label><CustomSelect className="input" value={filter.collectionId} onChange={(e) => setFilter({ ...filter, collectionId: e.target.value })}>
           <option value="all">All collections</option><option value="none">No collection</option>
           {collections.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</CustomSelect></div>
@@ -154,6 +187,19 @@ export function ProductsCrud({ slug, items, collections }: { slug: string; items
       <button className="btn" onClick={() => open()}>Add product</button>
     </div>
 
+    {selected.size > 0 && <div className="card row" style={{ padding: 12, marginBottom: 16, flexWrap: 'wrap', gap: 8 }} role="region" aria-label="Bulk actions">
+      <b>{selected.size} selected</b>
+      {[['active','Activate'],['draft','Draft'],['archived','Archive'],['feature','Feature'],['unfeature','Unfeature']].map(([a,l]) =>
+        <button key={a} type="button" className="btn secondary small" disabled={!!busy} onClick={() => bulk(a)}>{l}</button>)}
+      <input className="input" style={{ width: 160 }} placeholder="Add tags, comma…" value={bulkTag} onChange={(e) => setBulkTag(e.target.value)} aria-label="Tags to add" />
+      <button type="button" className="btn secondary small" disabled={!!busy || !bulkTag.trim()} onClick={() => bulk('add-tags', bulkTag)}>Add tags</button>
+      <CustomSelect className="input" style={{ width: 180 }} value={bulkCollection} onChange={(e) => setBulkCollection(e.target.value)} aria-label="Move to collection">
+        <option value="">No collection</option>{collections.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</CustomSelect>
+      <button type="button" className="btn secondary small" disabled={!!busy} onClick={() => bulk('set-collection', bulkCollection)}>Move</button>
+      <button type="button" className="btn danger small" disabled={!!busy} onClick={() => bulk('delete')}>Delete</button>
+      <button type="button" className="btn secondary small" onClick={() => setSelected(new Set())}>Clear</button>
+    </div>}
+
     {show && <form ref={formRef} className="card" onSubmit={save} style={{ marginBottom: 20 }}>
       <h3 style={{ marginTop: 0 }}>{editing ? `Edit “${editing.title}”` : 'New product'}
         {dirty && <span className="pill" style={{ marginLeft: 10, background: '#fef3c7', color: '#92400e', verticalAlign: 'middle' }}>Unsaved changes</span>}</h3>
@@ -168,12 +214,55 @@ export function ProductsCrud({ slug, items, collections }: { slug: string; items
         <div><label>Stock *</label><input className="input" type="number" min="0" step="1" required value={form.stock} onChange={(e) => set('stock', e.target.value)} /></div>
         <div><label>SKU</label><input className="input" value={form.sku} onChange={(e) => set('sku', e.target.value)} placeholder="e.g. HOODIE-BLK-M" /></div>
         <div><label>Status</label><CustomSelect className="input" value={form.status} onChange={(e) => set('status', e.target.value)}>
-          <option value="active">Active (visible in store)</option><option value="draft">Draft (hidden)</option></CustomSelect></div>
+          <option value="active">Active</option><option value="draft">Draft (hidden)</option><option value="archived">Archived (hidden)</option></CustomSelect></div>
+        <div><label>Visibility</label><CustomSelect className="input" value={form.visibility} onChange={(e) => set('visibility', e.target.value)}>
+          <option value="visible">Visible (shop + search)</option><option value="unlisted">Unlisted (link only)</option><option value="hidden">Hidden</option></CustomSelect></div>
+        <div><label>Publish at (optional)</label><input className="input" type="datetime-local" value={form.publishAt} onChange={(e) => set('publishAt', e.target.value)} /></div>
+        <div><label>URL slug</label><input className="input" value={form.slug} onChange={(e) => set('slug', e.target.value)} placeholder="auto from title" />
+          {editing?.slug && form.slug !== editing.slug && <p className="muted" style={{ fontSize: 12 }}>Old URL will redirect to the new one.</p>}</div>
+        <div><label>Vendor / brand</label><input className="input" list="sv-vendors" value={form.vendor} onChange={(e) => set('vendor', e.target.value)} />
+          <datalist id="sv-vendors">{vendors.map((v) => <option key={v} value={v} />)}</datalist></div>
+        <div><label>Product type</label><input className="input" list="sv-types" value={form.productType} onChange={(e) => set('productType', e.target.value)} />
+          <datalist id="sv-types">{types.map((v) => <option key={v} value={v} />)}</datalist></div>
+        <div><label>Tags (comma separated)</label><input className="input" value={form.tags} onChange={(e) => set('tags', e.target.value)} placeholder="summer, sale, cotton" /></div>
         <div><label>Featured</label><input type="checkbox" checked={form.featured} onChange={(e) => set('featured', e.target.checked)} style={{ width: 20, height: 20 }} /></div>
+        <div><label>Final sale (no returns)</label><input type="checkbox" checked={form.finalSale} onChange={(e) => set('finalSale', e.target.checked)} style={{ width: 20, height: 20 }} /></div>
+        <div><label>Weight (kg, for per-kg shipping)</label><input className="input" type="number" min="0" max="1000" step="0.01" value={form.weightKg} onChange={(e) => set('weightKg', e.target.value)} placeholder="0.5" /></div>
+        <div><label>Requires shipping</label><input type="checkbox" checked={form.requiresShipping} onChange={(e) => set('requiresShipping', e.target.checked)} style={{ width: 20, height: 20 }} /></div>
+        <div style={{ gridColumn: '1/-1' }}><label>Short description (shown on cards + product page)</label>
+          <input className="input" maxLength={300} value={form.shortDescription} onChange={(e) => set('shortDescription', e.target.value)} /></div>
         <div style={{ gridColumn: '1/-1' }}><ProductImageField slug={slug} value={form.image} onChange={(v) => set('image', v)} /></div>
-        <div style={{ gridColumn: '1/-1' }}><label>Description</label><textarea className="input" rows={4} value={form.description} onChange={(e) => set('description', e.target.value)} /></div>
-        <div style={{ gridColumn: '1/-1' }}><label>Variants (Title | Price | Stock | SKU, one per line — leave empty for a single default variant)</label>
+        <div style={{ gridColumn: '1/-1' }}><label>Description</label>
+          <div className="row" style={{ gap: 6, marginBottom: 6 }}>
+            <button type="button" className="btn secondary small" onClick={() => wrapDesc('<strong>', '</strong>')}><b>B</b></button>
+            <button type="button" className="btn secondary small" onClick={() => wrapDesc('<em>', '</em>')}><i>I</i></button>
+            <button type="button" className="btn secondary small" onClick={() => wrapDesc('<h3>', '</h3>', 'Heading')}>Heading</button>
+            <button type="button" className="btn secondary small" onClick={() => wrapDesc('<ul>\n<li>', '</li>\n</ul>', 'Item')}>List</button>
+            <button type="button" className="btn secondary small" onClick={() => wrapDesc('<a href="https://">', '</a>', 'link text')}>Link</button>
+            <button type="button" className="btn secondary small" onClick={() => wrapDesc('<p>', '</p>', 'Paragraph')}>Paragraph</button>
+          </div>
+          <textarea ref={descRef} className="input" rows={5} value={form.descriptionHtml} onChange={(e) => set('descriptionHtml', e.target.value)} placeholder="Write the product description…" />
+          {form.descriptionHtml.trim() && <div className="card" style={{ padding: 12, marginTop: 8, lineHeight: 1.6 }}
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(form.descriptionHtml) }} />}</div>
+        <div><label>SEO title</label><input className="input" maxLength={120} value={form.seoTitle} onChange={(e) => set('seoTitle', e.target.value)} placeholder="Defaults to product title" /></div>
+        <div><label>SEO description</label><input className="input" maxLength={300} value={form.seoDescription} onChange={(e) => set('seoDescription', e.target.value)} placeholder="Defaults to description" /></div>
+        {(['upsellIds','crossSellIds'] as const).map((k) => <div key={k}>
+          <label>{k === 'upsellIds' ? 'Upsells (upgrade picks)' : 'Cross-sells (pairs well with)'}</label>
+          <div style={{ maxHeight: 132, overflowY: 'auto', display: 'grid', gap: 4 }}>
+            {items.filter((x) => x.id !== editing?.id).length === 0
+              ? <span className="muted" style={{ fontSize: 12 }}>Add another product first.</span>
+              : items.filter((x) => x.id !== editing?.id).map((x) => <label key={x.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 400 }}>
+                  <input type="checkbox" checked={form[k].includes(x.id)} onChange={() => togglePick(k, x.id)} />{x.title}
+                  <span className="muted" style={{ fontSize: 12 }}>{x.status}</span></label>)}
+          </div></div>)}
+        <div style={{ gridColumn: '1/-1' }}><label>Variants (Title | Price | Stock | SKU | Weight kg | Compare-at | Image URL | Flags: notrack, backorder, default, inactive, noship — one per line, leave empty for a single default variant)</label>
           <textarea className="input" rows={4} value={form.variants} onChange={(e) => set('variants', e.target.value)} placeholder={'Small | 1499 | 20 | SKU-S\nLarge | 1699 | 12 | SKU-L'} /></div>
+        <div style={{ gridColumn: '1/-1' }}>
+          <ProductOptionsMediaEditor slug={slug} options={form.options} media={form.media}
+            variantsText={form.variants} price={form.price} stock={form.stock}
+            onOptions={(v) => set('options', v)} onMedia={(v) => set('media', v)}
+            onVariants={(v) => set('variants', v)} onFeaturedImage={(v) => set('image', v)} />
+        </div>
       </div>
       <div className="row" style={{ marginTop: 18 }}>
         <button className="btn" disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : editing ? 'Save changes' : 'Add product'}</button>
@@ -183,8 +272,12 @@ export function ProductsCrud({ slug, items, collections }: { slug: string; items
 
     <div className="card sv-table-wrap" style={{ padding: 8 }}>
       {visible.length === 0 ? <EmptyState compact bare kind="products" filtered={items.length > 0} action={items.length ? undefined : { label: 'Add product', onClick: () => open() }} /> :
-      <table><thead><tr><th>Image</th><th>Title</th><th>Collection</th><th>Price</th><th>Stock</th><th>Variants</th><th>Status</th><th>Actions</th></tr></thead>
+      <table><thead><tr><th><input type="checkbox" aria-label="Select all shown products"
+          checked={visible.length > 0 && visible.every((p) => selected.has(p.id))}
+          onChange={(e) => setSelected(e.target.checked ? new Set(visible.map((p) => p.id)) : new Set())} /></th><th>Image</th><th>Title</th><th>Collection</th><th>Price</th><th>Stock</th><th>Variants</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody>{visible.map((p, i) => <tr key={p.id} style={{ ['--sv-i' as any]: i }}>
+          <td><input type="checkbox" aria-label={`Select ${p.title}`} checked={selected.has(p.id)}
+            onChange={(e) => setSelected((s) => { const n = new Set(s); if (e.target.checked) n.add(p.id); else n.delete(p.id); return n; })} /></td>
           <td>{p.image ? <img src={p.image} alt="" loading="lazy" decoding="async" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 10 }} /> : '—'}</td>
           <td><b>{p.title}</b>{p.featured ? ' ★' : ''}<br /><span className="muted" style={{ fontSize: 12 }}>{p.sku || p.slug || ''}</span></td>
           <td>{p.collection?.title || '—'}</td>
@@ -192,10 +285,13 @@ export function ProductsCrud({ slug, items, collections }: { slug: string; items
           <td>{p.stock <= 0 ? <span className="pill" style={{ background: '#fee2e2', color: '#b91c1c' }}>Out of stock</span>
             : p.stock <= LOW_STOCK ? <span className="pill" style={{ background: '#fef3c7', color: '#92400e' }}>{p.stock} low</span> : p.stock}</td>
           <td>{p.variants?.length || 0}</td>
-          <td><span className="pill" data-status={p.status}>{p.status}</span></td>
+          <td><span className="pill" data-status={p.status}>{p.status}</span>
+            {p.visibility && p.visibility !== 'visible' && <><br /><span className="muted" style={{ fontSize: 12 }}>{p.visibility}</span></>}
+            {p.publishAt && new Date(p.publishAt) > new Date() && <><br /><span className="muted" style={{ fontSize: 12 }}>publishes {new Date(p.publishAt).toLocaleString()}</span></>}</td>
           <td><div className="row">
             <button className="btn secondary small" onClick={() => open(p)}>Edit</button>
-            <button className="btn secondary small" disabled={!!busy} onClick={() => toggle(p)}>{p.status === 'active' ? 'Draft' : 'Activate'}</button>
+            {p.status !== 'archived' && <button className="btn secondary small" disabled={!!busy} onClick={() => toggle(p)}>{p.status === 'active' ? 'Draft' : 'Activate'}</button>}
+            <button className="btn secondary small" disabled={!!busy} onClick={() => archive(p)}>{p.status === 'archived' ? 'Unarchive' : 'Archive'}</button>
             <button className="btn secondary small" disabled={!!busy} onClick={() => duplicate(p)}>Duplicate</button>
             <button className="btn danger small" disabled={!!busy} onClick={() => del(p)}>Delete</button>
           </div></td></tr>)}</tbody></table>}

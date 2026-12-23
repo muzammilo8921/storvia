@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { UPLOAD_MIME_BY_EXT } from '@/lib/product-images';
+import { verifyImage } from '@/lib/image-verify';
 import { prisma } from '@/lib/prisma';
 
 export const runtime = 'nodejs';
@@ -25,16 +26,24 @@ export async function GET(_req: Request, { params }: { params: Promise<{ path: s
     const m = /^([A-Za-z0-9_-]+)\.(png|jpg|gif|webp|avif)$/.exec(parts[0] || '');
     if (!m) return new Response('Not found', { status: 404 });
     const row = await (prisma as any).uploadedImage.findUnique({ where: { id: m[1] } }).catch(() => null);
-    if (!row || row.ext !== m[2]) return new Response('Not found', { status: 404 });
+    // Only verified, ready, DB-backed rows serve. Quarantined/pending rows
+    // and Blob rows (empty data, CDN url) are never served from here.
+    if (!row || row.ext !== m[2] || (row.status && row.status !== 'ready') || (row.storage && row.storage !== 'db'))
+      return new Response('Not found', { status: 404 });
     const data = new Uint8Array(row.data);
-    return new Response(data, { headers: headers(UPLOAD_MIME_BY_EXT[row.ext] || row.mime, data.length) });
+    if (!data.length) return new Response('Not found', { status: 404 });
+    return new Response(data as any, { headers: headers(UPLOAD_MIME_BY_EXT[row.ext] || row.mime, data.length) });
   }
   if (parts.length !== 2) return new Response('Not found', { status: 404 });
   const [storeId, name] = parts;
   const m = /^[a-z0-9]+-[a-f0-9]+\.(png|jpg|gif|webp|avif)$/.exec(name || '');
   if (!/^[A-Za-z0-9_-]+$/.test(storeId || '') || !m) return new Response('Not found', { status: 404 });
   try {
-    const data = await readFile(path.join(process.cwd(), 'uploads', storeId, name));
-    return new Response(new Uint8Array(data), { headers: headers(UPLOAD_MIME_BY_EXT[m[1]], data.length) });
+    // Legacy local files predate verification: serve only if they still
+    // pass structural verification, and serve the metadata-stripped bytes.
+    const raw = new Uint8Array(await readFile(path.join(process.cwd(), 'uploads', storeId, name)));
+    const verified = verifyImage(raw);
+    if (!verified.ok || verified.sniffed.ext !== m[1]) return new Response('Not found', { status: 404 });
+    return new Response(verified.bytes as any, { headers: headers(UPLOAD_MIME_BY_EXT[m[1]], verified.bytes.length) });
   } catch { return new Response('Not found', { status: 404 }); }
 }

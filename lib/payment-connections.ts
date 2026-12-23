@@ -9,7 +9,7 @@ import type {ProviderId} from './markets';
 
 export const CREDENTIAL_FIELDS:Partial<Record<ProviderId,{key:string;label:string;secret:boolean}[]>>={
   safepay:[{key:'apiKey',label:'API key',secret:true},{key:'secretKey',label:'Secret key',secret:true},{key:'webhookSecret',label:'Webhook secret',secret:true}],
-  payfast:[{key:'merchantId',label:'Merchant ID',secret:false},{key:'securedKey',label:'Secured key',secret:true},{key:'webhookSecret',label:'Webhook secret',secret:true}],
+  payfast:[{key:'merchantId',label:'Merchant ID',secret:false},{key:'merchantName',label:'Merchant name (as registered with PayFast)',secret:false},{key:'securedKey',label:'Secured key',secret:true}],
   jazzcash:[{key:'merchantId',label:'Merchant ID',secret:false},{key:'password',label:'Password',secret:true},{key:'integritySalt',label:'Integrity salt',secret:true}],
   easypaisa:[{key:'storeId',label:'Store ID',secret:false},{key:'hashKey',label:'Hash key',secret:true}],
   raast:[{key:'merchantId',label:'Merchant ID / IBAN alias',secret:false},{key:'apiKey',label:'API key',secret:true}],
@@ -48,11 +48,37 @@ export async function connectionStatuses(storeId:string):Promise<ConnectionStatu
     publicLabel:r.publicLabel||'',hasCredentials:!!r.encryptedCredentials,
     updatedAt:r.updatedAt?new Date(r.updatedAt).toISOString():null}));
 }
-/** Provider ids with saved credentials (for market method availability). */
+/** Fields that must all be present before a provider may take money.
+ *  A half-saved connection (e.g. Stripe secret without webhook secret)
+ *  must never show as available at checkout. */
+export const REQUIRED_FIELDS:Partial<Record<ProviderId,string[]>>={
+  safepay:['apiKey','secretKey','webhookSecret'],
+  payfast:['merchantId','merchantName','securedKey'],
+  stripe:['secretKey','webhookSecret'],
+  jazzcash:['merchantId','password','integritySalt'],
+  easypaisa:['storeId','hashKey'],
+  raast:['merchantId','apiKey'],
+};
+export function credentialsComplete(provider:string,creds:Record<string,string>|null):boolean{
+  const req=REQUIRED_FIELDS[provider as ProviderId];
+  if(!req||!creds)return false;
+  return req.every(k=>!!String(creds[k]||'').trim());
+}
+/** Provider ids with COMPLETE saved credentials (market availability). */
 export async function connectedProviderIds(storeId:string):Promise<ProviderId[]>{
   const rows=await (prisma as any).storePaymentConnection.findMany({
     where:{storeId,status:{in:['keys_saved','connected']}},select:{provider:true,encryptedCredentials:true}});
-  return rows.filter((r:any)=>r.encryptedCredentials).map((r:any)=>r.provider);
+  return rows.filter((r:any)=>r.encryptedCredentials&&credentialsComplete(r.provider,decryptCredentials(r.encryptedCredentials)))
+    .map((r:any)=>r.provider);
+}
+export interface Connection{creds:Record<string,string>;mode:'test'|'live';status:string}
+export async function getConnection(storeId:string,provider:string):Promise<Connection|null>{
+  const row=await (prisma as any).storePaymentConnection.findUnique({
+    where:{storeId_provider:{storeId,provider}}});
+  if(!row?.encryptedCredentials||row.status==='disabled')return null;
+  const creds=decryptCredentials(row.encryptedCredentials);
+  if(!creds||!credentialsComplete(provider,creds))return null;
+  return{creds,mode:row.mode==='test'?'test':'live',status:row.status};
 }
 export async function getCredentials(storeId:string,provider:string):Promise<Record<string,string>|null>{
   const row=await (prisma as any).storePaymentConnection.findUnique({
@@ -108,4 +134,90 @@ export function verifyHmacSignature(rawBody:string,header:string,secret:string):
   if(!header||!secret)return false;
   const expected=createHmac('sha256',secret).update(rawBody).digest('hex');
   return safeEq(expected,header.replace(/^sha256=/,'').trim());
+}
+
+/** Verify a Safepay webhook: X-SFPY-SIGNATURE = hex HMAC-SHA512(secret, rawBody). */
+export function verifySafepaySignature(rawBody:string,header:string,secret:string):boolean{
+  if(!header||!secret)return false;
+  const expected=createHmac('sha512',secret).update(rawBody).digest('hex');
+  return safeEq(expected,header.trim().toLowerCase());
+}
+
+/**
+ * Safepay hosted checkout (Express Checkout flow, Safepay docs):
+ * POST /order/payments/v3/ (X-SFPY-MERCHANT-SECRET) creates a tracker for
+ * the server total in minor units; POST /client/passport/v1/token mints the
+ * short-lived tbt; shopper redirects to the hosted page. Payment is only
+ * confirmed by the signed webhook — never by the redirect.
+ */
+export async function createSafepayCheckout(args:{
+  apiKey:string;secretKey:string;mode:'test'|'live';
+  amountMinor:number;currency:string;orderId:string;
+  metadata?:Record<string,string>;successUrl:string;cancelUrl:string;
+}):Promise<{url:string;tracker:string}|{error:string}>{
+  const host=args.mode==='test'?'https://sandbox.api.getsafepay.com':'https://api.getsafepay.com';
+  const headers={'X-SFPY-MERCHANT-SECRET':args.secretKey,'Content-Type':'application/json'};
+  try{
+    const r=await fetch(`${host}/order/payments/v3/`,{method:'POST',headers,body:JSON.stringify({
+      merchant_api_key:args.apiKey,intent:'CYBERSOURCE',mode:'payment',entry_mode:'raw',
+      currency:args.currency,amount:args.amountMinor,
+      metadata:{source:'hosted',order_id:args.orderId,...(args.metadata||{})}})});
+    const d:any=await r.json().catch(()=>({}));
+    const tracker=String(d?.data?.tracker?.token||d?.tracker?.token||'');
+    if(!r.ok||!tracker)return{error:'Safepay payment could not start. Try another method.'};
+    const t=await fetch(`${host}/client/passport/v1/token`,{method:'POST',headers,body:'{}'});
+    const td:any=await t.json().catch(()=>({}));
+    const tbt=typeof td?.data==='string'?td.data:String(td?.data?.token||'');
+    if(!t.ok||!tbt)return{error:'Safepay payment could not start. Try another method.'};
+    const base=args.mode==='test'?'https://sandbox.api.getsafepay.com/checkout/pay':'https://getsafepay.com/checkout/pay';
+    const q=new URLSearchParams({tracker,tbt,source:'hosted',
+      environment:args.mode==='test'?'sandbox':'production',
+      redirect_url:args.successUrl,cancel_url:args.cancelUrl});
+    return{url:`${base}?${q.toString()}`,tracker};
+  }catch{return{error:'Safepay payment could not start. Try another method.'}}
+}
+
+const payfastHost=(mode:'test'|'live')=>mode==='test'
+  ?'https://ipguat.apps.net.pk/Ecommerce/api/Transaction'
+  :'https://ipg1.apps.net.pk/Ecommerce/api/Transaction';
+export const payfastAmount=(amountMinor:number)=>(amountMinor/100).toFixed(2);
+
+/**
+ * PayFast (Pakistan) hosted checkout: server requests a one-time access
+ * token bound to basket+amount, then the browser form-posts to
+ * PostTransaction. Result arrives at CHECKOUT_URL (IPN) and SUCCESS_URL;
+ * both carry validation_hash = sha256(basket|securedKey|merchantId|err_code).
+ * PKR only. Cards + JazzCash/Easypaisa/Raast on PayFast's hosted page when
+ * the merchant account has them enabled.
+ */
+export async function createPayFastCheckout(args:{
+  merchantId:string;merchantName:string;securedKey:string;mode:'test'|'live';
+  amountMinor:number;basketId:string;email:string;phone:string;
+  successUrl:string;failureUrl:string;ipnUrl:string;description:string;
+}):Promise<{action:string;fields:Record<string,string>}|{error:string}>{
+  const amount=payfastAmount(args.amountMinor);
+  try{
+    const body=new URLSearchParams({merchant_id:args.merchantId,secured_key:args.securedKey,
+      grant_type:'client_credentials',basket_id:args.basketId,txnamt:amount,currency_code:'PKR'});
+    const r=await fetch(`${payfastHost(args.mode)}/GetAccessToken`,{method:'POST',
+      headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body.toString()});
+    const d:any=await r.json().catch(()=>({}));
+    const token=String(d?.token||d?.access_token||d?.Token||'');
+    if(!r.ok||!token)return{error:'PayFast payment could not start. Try another method.'};
+    const signature=createHash('md5')
+      .update(`${args.merchantId}:${args.merchantName}:${amount}:${args.basketId}`).digest('hex');
+    return{action:`${payfastHost(args.mode)}/PostTransaction`,fields:{
+      MERCHANT_ID:args.merchantId,MERCHANT_NAME:args.merchantName,TOKEN:token,PROCCODE:'00',
+      TXNAMT:amount,CUSTOMER_MOBILE_NO:args.phone||'',CUSTOMER_EMAIL_ADDRESS:args.email,
+      SIGNATURE:signature,VERSION:'STORVIA-PAYMENT-1.0',TXNDESC:args.description.slice(0,200),
+      SUCCESS_URL:args.successUrl,FAILURE_URL:args.failureUrl,BASKET_ID:args.basketId,
+      ORDER_DATE:new Date().toISOString().slice(0,19).replace('T',' '),CHECKOUT_URL:args.ipnUrl}};
+  }catch{return{error:'PayFast payment could not start. Try another method.'}}
+}
+/** PayFast IPN/return validation hash (constant-time compare). */
+export function verifyPayFastHash(args:{basketId:string;securedKey:string;merchantId:string;errCode:string;hash:string}):boolean{
+  if(!args.hash||!args.securedKey)return false;
+  const expected=createHash('sha256')
+    .update(`${args.basketId}|${args.securedKey}|${args.merchantId}|${args.errCode}`).digest('hex');
+  return safeEq(expected,args.hash.trim().toLowerCase());
 }

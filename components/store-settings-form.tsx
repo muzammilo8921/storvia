@@ -21,6 +21,7 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
  const [busy,setBusy]=useState(false);const [confirmSlug,setConfirmSlug]=useState('');
  const [query,setQuery]=useState('');
  const set=(k:string,v:any)=>setS((p:any)=>({...p,[k]:v}));
+ const ret=s.returns||{}; const setRet=(k:string,v:any)=>setS((p:any)=>({...p,returns:{...(p.returns||{}),[k]:v}}));
  const snapshot=useMemo(()=>JSON.stringify({name,category,description,initial}),[]); // eslint-disable-line
  const dirty=JSON.stringify({name:storeName,category:cat,description:desc,initial:s})!==snapshot;
  const num=(k:string,label:string,hint?:string)=>(
@@ -42,7 +43,7 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
    freeShippingOver:Math.max(0,Number(s.freeShippingOver)||0),
    taxPercent:Math.min(100,Math.max(0,Number(s.taxPercent)||0)),
    taxRegionRates:parseRegionRatesText(s.taxRegionRatesText??regionRatesToText(s.taxRegionRates)),
-   minOrderAmount:Math.max(0,Number(s.minOrderAmount)||0),
+   minOrderAmount:Math.max(0,Number(s.minOrderAmount)||0),lowStockThreshold:Math.min(100000,Math.max(0,Math.floor(Number(s.lowStockThreshold??5)||0))),
    codFee:Math.max(0,Number(s.codFee)||0),codMinOrder:Math.max(0,Number(s.codMinOrder)||0),codMaxOrder:Math.max(0,Number(s.codMaxOrder)||0)};
   try{
    const r=await fetch(`/api/dashboard/${slug}/store-settings`,{method:'POST',
@@ -73,7 +74,7 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
   ['Shipping, tax & orders','shipping fee free delivery tax gst vat minimum order return exchange policy'],
   ['Payments','cod cash on delivery bank transfer iban account'],
   ['Store availability','open pause closed paused message'],
-  ['SEO & social links','seo google instagram facebook tiktok'],
+  ['SEO & social links','seo google search console sitemap robots instagram facebook tiktok'],
   ['Pixels & analytics','meta facebook tiktok pixel ga4 google analytics gtm tag manager']];
  const visibleSections=SECTIONS.filter(([t,k])=>!q||(t+' '+k).toLowerCase().includes(q));
 
@@ -119,6 +120,7 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
     {num('shippingFee','Shipping fee')}
     {num('freeShippingOver','Free shipping over','Set 0 to turn the free-shipping threshold off.')}
     {num('minOrderAmount','Minimum order amount','Set 0 for no minimum.')}
+    {num('lowStockThreshold','Low-stock threshold','Items at or below this show as low stock. Per-item override in Inventory.')}
     {text('deliveryEstimate','Delivery estimate','2-4 business days')}
    </div>
    {toggle('taxEnabled','Charge tax','When off, no tax is added at checkout (rate below is kept).')}
@@ -134,6 +136,36 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
     <textarea className="input" rows={3} placeholder={'Lahore: 5\nKarachi: 13'} value={s.taxRegionRatesText??regionRatesToText(s.taxRegionRates)} onChange={e=>set('taxRegionRatesText',e.target.value)}/>
     <TaxPreview s={s}/>
    </>}
+   <h4 style={{margin:'18px 0 4px'}}>Return rules</h4>
+   <label style={{display:'flex',gap:12,alignItems:'flex-start',cursor:'pointer',margin:'10px 0'}}>
+    <input type="checkbox" checked={ret.enabled!==false} onChange={e=>setRet('enabled',e.target.checked)} style={{width:22,height:22}}/>
+    <span><b>Accept returns</b></span></label>
+   <label style={{display:'flex',gap:12,alignItems:'flex-start',cursor:'pointer',margin:'10px 0'}}>
+    <input type="checkbox" checked={ret.selfServe!==false} onChange={e=>setRet('selfServe',e.target.checked)} style={{width:22,height:22}}/>
+    <span><b>Customers can request returns</b><span className="muted" style={{display:'block',fontSize:13}}>From the order tracking page, with order number + email/phone.</span></span></label>
+   <div className="form-grid">
+    <div><label>Return window (days, 0 = unlimited)</label>
+     <input className="input" type="number" min={0} value={ret.windowDays??7} onChange={e=>setRet('windowDays',Number(e.target.value))}/></div>
+    <div><label>Restocking fee %</label>
+     <input className="input" type="number" min={0} max={100} step="0.1" value={ret.restockingFeePercent??0} onChange={e=>setRet('restockingFeePercent',Number(e.target.value))}/></div>
+    <div><label>Return shipping</label>
+     <CustomSelect className="input" value={ret.returnShippingPayer||'customer'} onChange={e=>setRet('returnShippingPayer',e.target.value)}>
+      <option value="customer">Customer pays</option><option value="seller">Free (seller pays)</option>
+      <option value="flat">Flat fee deducted</option></CustomSelect></div>
+    <div><label>Flat return fee (minor units)</label>
+     <input className="input" type="number" min={0} value={ret.returnShippingFeeMinor??0} onChange={e=>setRet('returnShippingFeeMinor',Number(e.target.value))}/></div>
+    <div><label>Store credit expiry (days, 0 = never)</label>
+     <input className="input" type="number" min={0} value={ret.storeCreditExpiryDays??0} onChange={e=>setRet('storeCreditExpiryDays',Number(e.target.value))}/></div>
+   </div>
+   <label style={{display:'flex',gap:12,alignItems:'flex-start',cursor:'pointer',margin:'10px 0'}}>
+    <input type="checkbox" checked={ret.storeCreditEnabled!==false} onChange={e=>setRet('storeCreditEnabled',e.target.checked)} style={{width:22,height:22}}/>
+    <span><b>Offer store credit</b></span></label>
+   <label style={{display:'flex',gap:12,alignItems:'flex-start',cursor:'pointer',margin:'10px 0'}}>
+    <input type="checkbox" checked={ret.exchangeEnabled!==false} onChange={e=>setRet('exchangeEnabled',e.target.checked)} style={{width:22,height:22}}/>
+    <span><b>Offer exchanges</b></span></label>
+   <label>Return instructions (sent on approval)</label>
+   <textarea className="input" rows={2} maxLength={1000} placeholder="Send items to… with your order number inside."
+    value={ret.instructions||''} onChange={e=>setRet('instructions',e.target.value)}/>
    <label>Return / exchange policy</label>
    <textarea className="input" rows={3} maxLength={5000} placeholder="e.g. 7-day exchange for damaged items…" value={s.returnPolicy||''} onChange={e=>set('returnPolicy',e.target.value)}/>
   </>,'shipping fee free delivery tax gst vat minimum order return exchange policy')}
@@ -161,13 +193,20 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
   {section('SEO & social links','Used for search results and your storefront footer.',<>
    <div className="form-grid">
     {text('seoTitle','SEO title','Defaults to your store name')}
+    {text('ogImage','Social image URL','https://… shown when your store is shared')}
+    {text('googleVerification','Google Search Console code','From the HTML tag verification method')}
+    {text('bingVerification','Bing Webmaster code','msvalidate.01 content value')}
     {text('instagramUrl','Instagram URL','https://instagram.com/yourstore')}
     {text('facebookUrl','Facebook URL','https://facebook.com/yourstore')}
     {text('tiktokUrl','TikTok URL','https://tiktok.com/@yourstore')}
    </div>
    <label>SEO description</label>
    <textarea className="input" rows={2} maxLength={300} value={s.seoDescription||''} onChange={e=>set('seoDescription',e.target.value)}/>
-  </>,'seo google instagram facebook tiktok')}
+   <p className="muted" style={{fontSize:13,marginTop:12}}>Your store files:{' '}
+    <a href={`/s/${slug}/sitemap.xml`} target="_blank" rel="noreferrer">sitemap.xml</a>{' · '}
+    <a href={`/s/${slug}/robots.txt`} target="_blank" rel="noreferrer">robots.txt</a>
+    {' '}— submit the sitemap in Google Search Console.</p>
+  </>,'seo google search console sitemap robots instagram facebook tiktok')}
 
   {section('Pixels & analytics','They load only on your storefront; a Purchase event fires on order confirmation.',<>
    <div className="form-grid">

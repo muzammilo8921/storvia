@@ -1,4 +1,3 @@
-'use client';
 import Link from 'next/link';
 import styles from './pricing-glass.module.css';
 import type {HomePlan} from './home-client';

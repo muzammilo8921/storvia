@@ -17,7 +17,7 @@ export function FeaturedCollectionSection({section,storeSlug,currency,accent,bou
  const genericTitle=!section.title||['Featured-collection','Featured collection','Featured','Collection'].includes(section.title);
  const title=genericTitle&&collection?.title?collection.title:(section.title||collection?.title||'Featured collection');
  const text=section.text||collection?.description||'';
- const viewAllHref=bound?`/s/${storeSlug}/shop?collection=${encodeURIComponent(slug)}`:`/s/${storeSlug}/shop`;
+ const viewAllHref=bound?`/s/${storeSlug}/collections/${encodeURIComponent(slug)}`:`/s/${storeSlug}/shop`;
  const gridStyle=settings.layout==='grid'
   ?{gridTemplateColumns:`repeat(auto-fit,minmax(min(100%,${Math.round(880/settings.columns)}px),1fr))`}
   :undefined;

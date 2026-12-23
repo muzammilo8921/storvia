@@ -16,7 +16,9 @@ export default async function Page({params,searchParams}:
  const rec=planRecordFromStore(ctx.store as any);
  const access=getPlanAccess(rec);
  const deletion=dataDeletionDate(rec);
- const [stripe,bank,invoices]=await Promise.all([
+ const [safepay,payfast,stripe,bank,invoices]=await Promise.all([
+  ownerProviderCredentials('safepay').catch(()=>null),
+  ownerProviderCredentials('payfast').catch(()=>null),
   ownerProviderCredentials('stripe').catch(()=>null),
   ownerProviderCredentials('bank_transfer').catch(()=>null),
   (prisma as any).invoice.findMany({where:{storeId:ctx.store.id},orderBy:{issuedAt:'desc'},take:24}).catch(()=>[]),
@@ -34,7 +36,7 @@ export default async function Page({params,searchParams}:
      <h2 style={{marginTop:0,textTransform:'capitalize'}}>{planId}</h2>
      <div className="price">{fmt(PLAN_PRICES[planId].amountMinor)}<span className="muted" style={{fontSize:15}}>/month</span></div>
      <p className="muted">{planId==='growth'?'Everything included. For growing stores.':'Everything included. More scale. Priority support.'}</p>
-     <BillingActions slug={storeSlug} planId={planId} hosted={!!stripe?.secretKey}
+     <BillingActions slug={storeSlug} planId={planId} hosted={!!(safepay||payfast||stripe)}
       bankInstructions={bank?.instructions||undefined}
       priceLabel={`${fmt(PLAN_PRICES[planId].amountMinor)}/month`}/>
     </div>))}
@@ -44,6 +46,7 @@ export default async function Page({params,searchParams}:
    <a className="btn secondary small" href={`/api/dashboard/${storeSlug}/export-products`}>Products CSV</a>
    <a className="btn secondary small" href={`/api/dashboard/${storeSlug}/export-orders`}>Orders CSV</a>
    <a className="btn secondary small" href={`/api/dashboard/${storeSlug}/export-customers`}>Customers CSV</a>
+   <a className="btn secondary small" href={`/api/dashboard/${storeSlug}/export-all?format=zip`}>All data ZIP (CSVs + JSON)</a>
    <a className="btn secondary small" href={`/api/dashboard/${storeSlug}/export-all`}>All data JSON</a>
   </p>
   <h2 style={{marginTop:28}}>Invoices</h2>

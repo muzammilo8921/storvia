@@ -11,8 +11,8 @@
 .full{max-width:none;height:calc(100dvh - 32px)}
 .drawerWrap{padding:0}
 .drawer{height:100dvh;max-height:100dvh;width:min(420px,92vw)}
-.right{margin-left:auto;border-radius:20px 0 0 20px;animation:svSlideR .3s cubic-bezier(.22,1,.36,1) both}
-.left{margin-right:auto;border-radius:0 20px 20px 0;animation:svSlideL .3s cubic-bezier(.22,1,.36,1) both}
+.right{margin-inline-start:auto;border-start-start-radius:20px;border-end-start-radius:20px;animation:svSlideR .3s cubic-bezier(.22,1,.36,1) both}
+.left{margin-inline-end:auto;border-start-end-radius:20px;border-end-end-radius:20px;animation:svSlideL .3s cubic-bezier(.22,1,.36,1) both}
 .bottom{align-self:flex-end;width:100%;height:auto;max-height:88dvh;border-radius:20px 20px 0 0;animation:svSlideB .3s cubic-bezier(.22,1,.36,1) both}
 .drawer[data-closing="true"]{animation:svFadeOut .18s ease both}
 .right[data-closing="true"]{animation:svSlideROut .18s ease both}
@@ -66,3 +66,10 @@
   .title{font-size:17px}
 }
 @media(prefers-reduced-motion:reduce){.backdrop,.panel,.close{animation:none!important;transition:none!important}}
+
+/* RTL (Urdu): drawers mirror — inline-end drawer slides from the left. */
+:global([dir="rtl"]) .right{animation-name:svSlideL}
+:global([dir="rtl"]) .left{animation-name:svSlideR}
+:global([dir="rtl"]) .right[data-closing="true"]{animation-name:svSlideLOut}
+:global([dir="rtl"]) .left[data-closing="true"]{animation-name:svSlideROut}
+:global([dir="rtl"]) .title{letter-spacing:0}

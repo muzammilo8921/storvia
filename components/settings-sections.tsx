@@ -52,7 +52,7 @@ export function TaxesSettings({slug,initial}:{slug:string;initial:TaxSettings}){
         <label style={{display:'block',marginTop:14}}>Region rates (one per line)</label>
         <textarea className="input" rows={3} placeholder={'Lahore: 5\nKarachi: 13'}
           value={t.regionText} onChange={e=>set('regionText',e.target.value)}/>
-        <p className="muted">Per-market tax can override this in Markets.</p>
+        <p className="muted">Region = city, province or country. Per-market rate and included/added tax can override this in Markets.</p>
       </>}
       <button type="button" className="btn" style={{marginTop:18}} disabled={busy}
         onClick={()=>save({section:'taxes',taxes:{...t,taxPercent:Number(t.taxPercent)||0,

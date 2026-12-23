@@ -6,7 +6,7 @@ const COLS:{title:string;links:[string,string][]}[]=[
  // #stories/#guides are real homepage sections (app/page.tsx) that the
  // footer previously left undiscoverable; adding them also balances the
  // columns at four links each instead of 4/3/3.
- {title:'Company',links:[['Blog','/blog'],['Support','/support'],['FAQ','/faq'],['Why Storvia','#stories']]},
+ {title:'Company',links:[['Blog','/blog'],['Support','/support'],['FAQ','/faq'],['Accessibility','/accessibility'],['Why Storvia','#stories']]},
  // "Dashboard preview" (the #dashboard section), not "Dashboard": the real
  // dashboard lives in the Account column, and two same-named links pointing
  // to different places are confusing in a screen-reader link list.
@@ -33,7 +33,7 @@ export function HomeFooter({user}:{user:boolean}){
     <div className={s.brand}>
      <Link href="/" className={s.logo} aria-label="Storvia home">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/logo.webp" alt="" width={34} height={34} loading="lazy" decoding="async"/><span>Storvia</span>
+      <img src="/logo-96.webp" alt="" width={34} height={34} loading="lazy" decoding="async"/><span>Storvia</span>
      </Link>
      <p className={s.tag}>Build your store. Own your future.</p>
      <div className={s.news}>

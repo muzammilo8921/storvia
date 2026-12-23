@@ -14,11 +14,13 @@
  * Styles live in app/accessibility.css (.sr-only, .sv-skip-link, …).
  */
 import React, { useEffect, useId, useState } from 'react';
+import { useLocale } from './language-toggle';
 
 /** Bypass-blocks link (WCAG 2.4.1). Target is the wrapper in app/layout.tsx. */
-export function SkipLink({ href = '#main-content', children = 'Skip to main content' }:
+export function SkipLink({ href = '#main-content', children }:
   { href?: string; children?: React.ReactNode }) {
-  return <a className="sv-skip-link" href={href}>{children}</a>;
+  const { t } = useLocale();
+  return <a className="sv-skip-link" href={href}>{children ?? t('skipToContent')}</a>;
 }
 
 export function VisuallyHidden({ children, as: Tag = 'span' }:

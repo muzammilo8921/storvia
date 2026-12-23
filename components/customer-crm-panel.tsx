@@ -1,0 +1,176 @@
+'use client';
+// Customer profile CRM (FEATURE-PARITY §06 A7/A8/A10): tags editor, pinned
+// note, dated notes + timeline (orders/reviews/events merged), address book.
+import { useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { toast } from './toast';
+import { normalizeTags } from '@/lib/customer-segments';
+
+export type CrmAddress = { id: string; label: string; name: string; phone: string; line: string; city: string; country: string; isDefault: boolean };
+export type TimelineItem = { id: string; kind: string; body: string; actor: string; at: string };
+
+async function crm(slug: string, body: any) {
+  const r = await fetch(`/api/dashboard/${slug}/crm`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || 'Something went wrong.');
+  return d;
+}
+const KIND_LABEL: Record<string, string> = {
+  note: 'Note', tag: 'Tags', address: 'Address', import: 'Import',
+  order: 'Order', review: 'Review', created: 'Joined', updated: 'Updated',
+};
+const emptyAddr = { label: 'Home', name: '', phone: '', line: '', city: '', country: '', isDefault: false };
+
+export function CustomerCrmPanel({ slug, customerId, canManage, initialTags, initialNote, initialAddresses, initialTimeline }: {
+  slug: string; customerId: string; canManage: boolean;
+  initialTags: string[]; initialNote: string; initialAddresses: CrmAddress[]; initialTimeline: TimelineItem[];
+}) {
+  const router = useRouter();
+  const [tags, setTags] = useState(initialTags);
+  const [tagInput, setTagInput] = useState('');
+  const [note, setNote] = useState(initialNote);
+  const [newNote, setNewNote] = useState('');
+  const [addresses, setAddresses] = useState(initialAddresses);
+  const [timeline, setTimeline] = useState(initialTimeline);
+  const [addrForm, setAddrForm] = useState<any>(null); // null=closed, {...,id?}=editing
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  async function run(fn: () => Promise<void>) {
+    if (busy) return; setBusy(true); setErr('');
+    try { await fn(); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+  }
+  const saveTags = (next: string[]) => run(async () => {
+    const d = await crm(slug, { action: 'tags-set', customerId, tags: next });
+    setTags(d.tags); toast.success('Tags saved.'); router.refresh();
+  });
+  const addTag = () => {
+    const next = normalizeTags([...tags, tagInput]);
+    if (next.length === tags.length) { setTagInput(''); return; }
+    setTagInput(''); saveTags(next);
+  };
+
+  return (
+    <div style={{ display: 'grid', gap: 18 }}>
+      {err && <div className="error" role="alert">{err}</div>}
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>Tags</h3>
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          {tags.length === 0 && <span className="muted">No tags yet.</span>}
+          {tags.map((t) => (
+            <span key={t} className="pill">{t}
+              {canManage && <button aria-label={`Remove tag ${t}`} disabled={busy}
+                style={{ marginLeft: 6, background: 'none', border: 0, cursor: 'pointer', color: 'inherit' }}
+                onClick={() => saveTags(tags.filter((x) => x !== t))}>×</button>}
+            </span>
+          ))}
+        </div>
+        {canManage && <div className="row" style={{ gap: 8, marginTop: 12 }}>
+          <input className="input" placeholder="Add tag (e.g. vip, wholesale)" value={tagInput} maxLength={40}
+            onChange={(e) => setTagInput(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addTag(); } }} />
+          <button className="btn secondary" disabled={busy || !tagInput.trim()} onClick={addTag}>Add</button>
+        </div>}
+        <h3>Pinned note</h3>
+        {canManage ? <>
+          <textarea className="input" rows={2} value={note} maxLength={2000}
+            placeholder="Private staff note — never shown to the customer"
+            onChange={(e) => setNote(e.target.value)} />
+          <button className="btn secondary" style={{ marginTop: 8 }} disabled={busy}
+            onClick={() => run(async () => {
+              await crm(slug, { action: 'note-set', customerId, note });
+              toast.success('Note saved.'); router.refresh();
+            })}>Save note</button>
+        </> : <p className="muted">{note || 'No note.'}</p>}
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>Address book ({addresses.length})</h3>
+        {addresses.length === 0 && <p className="muted">No saved addresses.</p>}
+        {addresses.map((a) => (
+          <div key={a.id} className="row between" style={{ gap: 10, flexWrap: 'wrap', padding: '8px 0', borderTop: '1px solid rgba(0,0,0,.06)' }}>
+            <span><b>{a.label}</b>{a.isDefault && <span className="pill" style={{ marginLeft: 8 }}>Default</span>}<br />
+              <span className="muted">{[a.name, a.line, a.city, a.country, a.phone].filter(Boolean).join(' · ')}</span></span>
+            {canManage && <span className="row" style={{ gap: 6 }}>
+              {!a.isDefault && <button className="btn secondary small" disabled={busy} onClick={() => run(async () => {
+                const d = await crm(slug, { action: 'address-default', customerId, addressId: a.id });
+                setAddresses(d.addresses); toast.success('Default address set.'); router.refresh();
+              })}>Make default</button>}
+              <button className="btn secondary small" onClick={() => setAddrForm({ ...a })}>Edit</button>
+              <button className="btn danger small" disabled={busy} onClick={() => run(async () => {
+                const d = await crm(slug, { action: 'address-delete', customerId, addressId: a.id });
+                setAddresses(d.addresses); toast.success('Address deleted.'); router.refresh();
+              })}>Delete</button>
+            </span>}
+          </div>
+        ))}
+        {canManage && !addrForm && <button className="btn secondary" style={{ marginTop: 10 }}
+          onClick={() => setAddrForm({ ...emptyAddr })}>+ Add address</button>}
+        {canManage && addrForm && (
+          <form style={{ marginTop: 12 }} onSubmit={(e) => {
+            e.preventDefault();
+            run(async () => {
+              const { id, ...address } = addrForm;
+              const d = await crm(slug, { action: id ? 'address-update' : 'address-add', customerId, addressId: id, address });
+              setAddresses(d.addresses); setAddrForm(null);
+              toast.success('Address saved.'); router.refresh();
+            });
+          }}>
+            <div className="form-grid">
+              {(['label', 'name', 'phone', 'city', 'country'] as const).map((k) => (
+                <div key={k}><label style={{ textTransform: 'capitalize' }}>{k}</label>
+                  <input className="input" value={addrForm[k] || ''} onChange={(e) => setAddrForm({ ...addrForm, [k]: e.target.value })} /></div>
+              ))}
+              <div style={{ gridColumn: '1/-1' }}><label>Address line</label>
+                <input className="input" required value={addrForm.line || ''} onChange={(e) => setAddrForm({ ...addrForm, line: e.target.value })} /></div>
+            </div>
+            <label className="row" style={{ gap: 8, marginTop: 10 }}>
+              <input type="checkbox" checked={!!addrForm.isDefault}
+                onChange={(e) => setAddrForm({ ...addrForm, isDefault: e.target.checked })} /> Default address
+            </label>
+            <div className="row" style={{ gap: 8, marginTop: 12 }}>
+              <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save address'}</button>
+              <button type="button" className="btn secondary" onClick={() => setAddrForm(null)}>Cancel</button>
+            </div>
+          </form>
+        )}
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>Timeline</h3>
+        {canManage && <div className="row" style={{ gap: 8, marginBottom: 14 }}>
+          <input className="input" placeholder="Add a timeline note…" value={newNote} maxLength={2000}
+            onChange={(e) => setNewNote(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} />
+          <button className="btn secondary" disabled={busy || !newNote.trim()} onClick={() => run(async () => {
+            const d = await crm(slug, { action: 'note-add', customerId, body: newNote });
+            setTimeline([d.data, ...timeline]); setNewNote(''); toast.success('Note added.');
+          })}>Add note</button>
+        </div>}
+        <div style={{ display: 'grid', gap: 0 }}>
+          {timeline.map((t) => (
+            <div key={t.id} className="row between" style={{ gap: 10, padding: '8px 0', borderTop: '1px solid rgba(0,0,0,.06)', alignItems: 'flex-start' }}>
+              <span><span className="pill">{KIND_LABEL[t.kind] || t.kind}</span>{' '}
+                {t.kind === 'order'
+                  ? <Link href={`/dashboard/${slug}/orders/${t.id.replace('order-', '')}`}>{t.body}</Link>
+                  : t.body}
+                {t.actor && <span className="muted"> · {t.actor}</span>}</span>
+              <span className="row" style={{ gap: 6, whiteSpace: 'nowrap' }}>
+                <span className="muted" style={{ fontSize: 12 }}>{new Date(t.at).toLocaleDateString()}</span>
+                {canManage && t.kind === 'note' && <button className="btn danger small" aria-label="Delete note" disabled={busy}
+                  onClick={() => run(async () => {
+                    await crm(slug, { action: 'note-delete', id: t.id });
+                    setTimeline(timeline.filter((x) => x.id !== t.id)); toast.success('Note deleted.');
+                  })}>×</button>}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -67,6 +67,6 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
       </div>{btnText&&<div style={{marginTop:20}}><Link className="btn" href={btnLink} style={{background:t.accent}}>{btnText}</Link></div>}</section>;}
    return <section key={s.id} className="card" style={wrap}><h2>{s.title}</h2><p className="muted">{s.text}</p></section>;
   })}
-  {hasApp(store as any,'recently')&&<RecentlyViewed slug={storeSlug} currency={currency} accent={t.accent}/>}
+  {hasApp(store as any,'recently')&&<RecentlyViewed slug={storeSlug} currency={currency} accent={t.accent} wishlist={hasApp(store as any,'wishlist')}/>}
  </div>
 }

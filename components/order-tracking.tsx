@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { TrackedOrder } from '@/lib/order-tracking';
+import { CustomerReturn } from './customer-return';
 
 const glass: React.CSSProperties = {
   background: 'rgba(255,255,255,.72)', backdropFilter: 'blur(18px) saturate(1.4)',
@@ -220,6 +221,8 @@ export default function OrderTracking({ slug, storeName, initialNumber = '' }: {
               <button type="button" className="btn secondary small" disabled={busy} onClick={trackAnother}>Track another order</button>
               <Link className="btn secondary small" href={`/s/${slug}/shop`}>Continue shopping</Link>
             </div>
+            <CustomerReturn slug={slug} number={order.number} email={creds.current?.email || form.email}
+              items={order.items} status={order.status} />
           </div>
         )}
       </div>

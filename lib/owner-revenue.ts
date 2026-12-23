@@ -5,6 +5,7 @@ export type RevenueOrder = {
   id: string; number: string; storeId: string; status: string;
   paymentMethod: string; subtotal: number; discount: number;
   shipping: number; tax: number; total: number; createdAt: Date;
+  refundedMinor?: number; currency?: string;
   store?: { name: string; slug: string; plan?: string } | null;
   items?: { title: string; price: number; quantity: number }[];
 };
@@ -16,8 +17,14 @@ export type RevenueRange = (typeof REVENUE_RANGES)[number] | 'all';
 export const parseRange = (v: string | null | undefined): RevenueRange =>
   v === 'all' ? 'all' : (REVENUE_RANGES as readonly number[]).includes(Number(v)) ? (Number(v) as RevenueRange) : 30;
 
-const EXCLUDED = new Set(['cancelled', 'refunded', 'returned']);
-export const isRevenueOrder = (o: { status: string }) => !EXCLUDED.has(o.status.toLowerCase());
+export const netRevenue = (o: { total: number; refundedMinor?: number; currency?: string }) =>
+  Math.max(0, (Number(o.total) || 0) - Math.max(0, Number(o.refundedMinor) || 0) / 100);
+export const isRevenueOrder = (o: { status: string; total?: number; refundedMinor?: number }) => {
+  const st = o.status.toLowerCase();
+  if (['cancelled', 'refused', 'draft'].includes(st)) return false;
+  if (['refunded', 'returned'].includes(st)) return (o.refundedMinor || 0) > 0 && netRevenue(o as any) > 0.005;
+  return true;
+};
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const dayKey = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -30,13 +37,13 @@ export function buildRevenueReport(orders: RevenueOrder[], stores: RevenueStore[
   const valid = inRange.filter(isRevenueOrder);
   const sum = (rows: RevenueOrder[], k: 'total'|'subtotal'|'discount'|'shipping'|'tax') =>
     r2(rows.reduce((a, o) => a + (Number(o[k]) || 0), 0));
-  const gmv = sum(valid, 'total'), prevGmv = sum(prev.filter(isRevenueOrder), 'total');
+  const gmv = r2(valid.reduce((a,o)=>a+netRevenue(o),0)), prevGmv = r2(prev.filter(isRevenueOrder).reduce((a,o)=>a+netRevenue(o),0));
   const deltaPct = prevGmv > 0 ? r2(((gmv - prevGmv) / prevGmv) * 100) : null;
 
   const group = <K extends string>(rows: RevenueOrder[], key: (o: RevenueOrder) => K) => {
     const m = new Map<K, { key: K; orders: number; revenue: number }>();
     for (const o of rows) { const k = key(o); const e = m.get(k) || { key: k, orders: 0, revenue: 0 };
-      e.orders++; e.revenue = r2(e.revenue + o.total); m.set(k, e); }
+      e.orders++; e.revenue = r2(e.revenue + netRevenue(o)); m.set(k, e); }
     return [...m.values()].sort((a, b) => b.revenue - a.revenue);
   };
 
@@ -47,7 +54,7 @@ export function buildRevenueReport(orders: RevenueOrder[], stores: RevenueStore[
   }
   for (const o of valid) { const k = dayKey(o.createdAt);
     const e = dailyMap.get(k) || { date: k, orders: 0, revenue: 0 };
-    e.orders++; e.revenue = r2(e.revenue + o.total); dailyMap.set(k, e); }
+    e.orders++; e.revenue = r2(e.revenue + netRevenue(o)); dailyMap.set(k, e); }
   const daily = [...dailyMap.values()].sort((a, b) => a.date.localeCompare(b.date));
 
   const monthlyMap = new Map<string, { month: string; orders: number; revenue: number }>();
@@ -66,7 +73,7 @@ export function buildRevenueReport(orders: RevenueOrder[], stores: RevenueStore[
   }
   for (const o of valid) { const k = dayKey(o.createdAt).slice(0, 7);
     const e = monthlyMap.get(k) || { month: k, orders: 0, revenue: 0 };
-    e.orders++; e.revenue = r2(e.revenue + o.total); monthlyMap.set(k, e); }
+    e.orders++; e.revenue = r2(e.revenue + netRevenue(o)); monthlyMap.set(k, e); }
 
   const storeRows = group(valid, o => o.storeId).map(g => {
     const s = stores.find(x => x.id === g.key);
@@ -91,7 +98,7 @@ export function buildRevenueReport(orders: RevenueOrder[], stores: RevenueStore[
     return { plan: name, price: priceOf(name), stores: onPlan.length, activeStores: active,
       mrr: r2(active * priceOf(name)),
       gmv: r2(valid.filter(o => (stores.find(s => s.id === o.storeId)?.plan || 'free') === name)
-        .reduce((a, o) => a + o.total, 0)) };
+        .reduce((a, o) => a + netRevenue(o), 0)) };
   }).sort((a, b) => b.mrr - a.mrr || b.gmv - a.gmv);
 
   return {

@@ -1,0 +1,159 @@
+'use client';
+import {useMemo,useState} from 'react';import {useRouter} from 'next/navigation';
+// Bulk grid + locations + transfers + history for the Inventory page.
+// Stock edits are pending until "Save changes": one bulk POST with
+// expectedStock per row, so a sale during editing yields a 409, not overwrite.
+const REASONS=['count','correction','received','damaged','quality_control','safety_stock','promotion','theft_loss','return_restock','other'];
+export function InventoryManager({slug,rows,locations,transfers,canEdit,threshold}:
+ {slug:string;rows:any[];locations:any[];transfers:any[];canEdit:boolean;threshold:number}){
+ const router=useRouter();
+ const activeLocs=locations.filter((l:any)=>l.active);
+ const[locId,setLocId]=useState(''); // '' = sellable total
+ const[edits,setEdits]=useState<Record<string,{setTo:string;threshold:string}>>({});
+ const[reason,setReason]=useState('count');const[busy,setBusy]=useState(false);
+ const[msg,setMsg]=useState('');const[err,setErr]=useState('');
+ const[history,setHistory]=useState<any>(null);
+ const[locName,setLocName]=useState('');const[locCity,setLocCity]=useState('');
+ const[tr,setTr]=useState({origin:'',dest:'',variantId:'',qty:'1'});
+ const key=(r:any)=>r.productId+':'+(r.variantId||'');
+ const stockAt=(r:any)=>locId?(r.levels?.find((l:any)=>l.locationId===locId)?.available??0):r.stock;
+ const changed=useMemo(()=>rows.filter(r=>{const e=edits[key(r)];if(!e)return false;
+  return (e.setTo!==''&&Number(e.setTo)!==stockAt(r))||(e.threshold!==''&&Number(e.threshold)!==r.threshold);}),
+  [rows,edits,locId]); // eslint-disable-line react-hooks/exhaustive-deps
+ async function call(url:string,method:string,body?:any){
+  const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},
+   body:body?JSON.stringify(body):undefined});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.conflicts?d.error+' '+d.conflicts.map((c:any)=>
+   `${c.title}: expected ${c.expectedStock}, now ${c.currentStock}`).join('; '):(d.error||'Failed'));
+  return d;}
+ async function run(fn:()=>Promise<string>){setBusy(true);setErr('');setMsg('');
+  try{setMsg(await fn());router.refresh();}catch(e:any){setErr(e.message);}setBusy(false);}
+ const saveBulk=()=>run(async()=>{
+  const items=changed.map(r=>{const e=edits[key(r)];
+   return{productId:r.productId,variantId:r.variantId,locationId:locId||null,
+    setTo:e.setTo===''?stockAt(r):Number(e.setTo),expectedStock:stockAt(r),
+    ...(e.threshold!==''?{lowStockThreshold:Number(e.threshold)}:{})};});
+  const d=await call(`/api/dashboard/${slug}/inventory/bulk`,'POST',{items,reason});
+  setEdits({});return`Updated ${d.updated} item${d.updated===1?'':'s'}.`;});
+ const showHistory=(r:any)=>run(async()=>{
+  const q=r.variantId?`variantId=${r.variantId}`:`productId=${r.productId}`;
+  const d=await call(`/api/dashboard/${slug}/inventory/history?${q}&limit=50`,'GET');
+  setHistory({title:r.title+(r.variantTitle?` — ${r.variantTitle}`:''),data:d.data});
+  return'';});
+ const badge=(st:string)=>st==='out'?['Out','#dc2626']:st==='low'?['Low','#d97706']:['In stock','#16a34a'];
+ const locNameOf=(id:string)=>locations.find((l:any)=>l.id===id)?.name||'—';
+ return <div>
+  {msg&&<p role="status" style={{color:'#16a34a'}}>{msg}</p>}
+  {err&&<p role="alert" style={{color:'#dc2626'}}>{err}</p>}
+  <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',margin:'0 0 12px'}}>
+   {activeLocs.length>1&&<label>Location <select className="input" value={locId}
+     onChange={e=>{setLocId(e.target.value);setEdits({});}} style={{width:'auto'}}>
+     <option value="">All locations (sellable total)</option>
+     {activeLocs.map((l:any)=><option key={l.id} value={l.id}>{l.name}{l.isDefault?' (default)':''}</option>)}
+    </select></label>}
+   {canEdit&&<><label>Reason <select className="input" value={reason}
+     onChange={e=>setReason(e.target.value)} style={{width:'auto'}}>
+     {REASONS.map(r=><option key={r} value={r}>{r.replace(/_/g,' ')}</option>)}</select></label>
+    <button className="btn small" disabled={busy||!changed.length} onClick={saveBulk}>
+     Save changes{changed.length?` (${changed.length})`:''}</button>
+    {!!changed.length&&<button className="btn small" disabled={busy} onClick={()=>setEdits({})}>Discard</button>}</>}
+  </div>
+  <div className="card" style={{overflowX:'auto'}}>
+   {rows.length===0?<p className="muted">No inventory rows match.</p>:
+   <table><thead><tr><th>Product</th><th>SKU</th><th>Price</th>
+    <th>{locId?'Stock here':'Stock'}</th><th>Status</th><th>Incoming</th>
+    <th>Low ≤</th><th>Value</th><th>History</th></tr></thead>
+   <tbody>{rows.map(r=>{const[label,color]=badge(r.status);const e=edits[key(r)]||{setTo:'',threshold:''};
+    const set=(patch:any)=>setEdits(prev=>({...prev,[key(r)]:{...e,...patch}}));
+    return <tr key={key(r)}>
+     <td><b>{r.title}</b>{r.variantTitle?` — ${r.variantTitle}`:''}{r.productStatus!=='active'?' (draft)':''}
+      {activeLocs.length>1&&!locId&&r.levels?.length>0&&<span className="muted" style={{display:'block',fontSize:12}}>
+       {r.levels.map((l:any)=>`${locNameOf(l.locationId)}: ${l.available}`).join(' · ')}</span>}</td>
+     <td>{r.sku||'—'}</td><td>{r.price.toLocaleString()}</td>
+     <td>{canEdit?<input inputMode="numeric" aria-label={`Stock for ${r.title}`}
+       value={e.setTo} placeholder={String(stockAt(r))}
+       onChange={ev=>set({setTo:ev.target.value.replace(/[^0-9]/g,'')})}
+       style={{width:72,padding:'6px 8px',borderRadius:8,border:'1px solid #d1d5db'}}/>:<b>{stockAt(r)}</b>}</td>
+     <td><span className="pill" style={{color}}>{label}</span></td>
+     <td>{r.incoming||'—'}</td>
+     <td>{canEdit?<input inputMode="numeric" aria-label={`Low-stock threshold for ${r.title}`}
+       value={e.threshold} placeholder={String(r.threshold)}
+       onChange={ev=>set({threshold:ev.target.value.replace(/[^0-9]/g,'')})}
+       style={{width:56,padding:'6px 8px',borderRadius:8,border:'1px solid #d1d5db'}}/>:r.threshold}</td>
+     <td>{r.value.toLocaleString()}</td>
+     <td><button className="btn small" disabled={busy} onClick={()=>showHistory(r)}>History</button></td>
+    </tr>;})}</tbody></table>}
+  </div>
+  <p className="muted">Low = at or below the item threshold (store default {threshold}, Settings).
+   Edit stock / threshold, then Save changes.</p>
+  {history&&<div className="card" style={{marginTop:14}}>
+   <h3>Stock history — {history.title}</h3>
+   {history.data.length===0?<p className="muted">No movements yet.</p>:
+   <table><thead><tr><th>When</th><th>Change</th><th>Total</th><th>Reason</th><th>Location</th><th>By</th></tr></thead>
+   <tbody>{history.data.map((m:any)=><tr key={m.id}>
+    <td>{new Date(m.createdAt).toLocaleString()}</td>
+    <td>{m.deltaAvailable>0?'+':''}{m.deltaAvailable}{m.deltaUnavailable?` (${m.deltaUnavailable>0?'+':''}${m.deltaUnavailable} unavailable)`:''}</td>
+    <td>{m.beforeQty} → {m.afterQty}</td><td>{m.reason.replace(/_/g,' ')}{m.note?` · ${m.note}`:''}</td>
+    <td>{locNameOf(m.locationId)}</td><td>{m.actor||'—'}</td></tr>)}</tbody></table>}
+   <button className="btn small" onClick={()=>setHistory(null)}>Close</button></div>}
+  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(300px,1fr))',gap:14,marginTop:14}}>
+   <div className="card"><h3>Locations</h3>
+    {locations.map((l:any)=><div key={l.id} style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',padding:'6px 0'}}>
+     <b>{l.name}</b>{l.isDefault&&<span className="pill">Default</span>}
+     {!l.active&&<span className="pill">Inactive</span>}
+     <span className="muted">{l.city||''}{l.fulfillOnline?' · fulfils online':' · not online'}{l.pickupEnabled?' · pickup':''}</span>
+     {canEdit&&l.active&&!l.isDefault&&<button className="btn small" disabled={busy}
+       onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/locations/${l.id}`,'PATCH',{isDefault:true});return'Default location updated.';})}>Make default</button>}
+     {canEdit&&l.active&&<button className="btn small" disabled={busy}
+       onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/locations/${l.id}`,'PATCH',{fulfillOnline:!l.fulfillOnline});return'Location updated.';})}>
+       {l.fulfillOnline?'Stop online fulfilment':'Fulfil online'}</button>}
+     {canEdit&&l.active&&!l.isDefault&&<button className="btn small" disabled={busy}
+       onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/locations/${l.id}`,'DELETE');return'Location deactivated.';})}>Deactivate</button>}
+    </div>)}
+    {canEdit&&<div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:10}}>
+     <input className="input" placeholder="New location name" value={locName} style={{width:180}}
+      onChange={e=>setLocName(e.target.value)}/>
+     <input className="input" placeholder="City" value={locCity} style={{width:120}}
+      onChange={e=>setLocCity(e.target.value)}/>
+     <button className="btn small" disabled={busy||!locName.trim()}
+      onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/locations`,'POST',
+       {name:locName.trim(),city:locCity.trim()});setLocName('');setLocCity('');return'Location added.';})}>Add location</button>
+    </div>}
+   </div>
+   <div className="card"><h3>Transfers</h3>
+    {canEdit&&activeLocs.length>1&&<div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:10}}>
+     <select className="input" style={{width:'auto'}} value={tr.origin} aria-label="From location"
+      onChange={e=>setTr({...tr,origin:e.target.value})}><option value="">From…</option>
+      {activeLocs.map((l:any)=><option key={l.id} value={l.id}>{l.name}</option>)}</select>
+     <select className="input" style={{width:'auto'}} value={tr.dest} aria-label="To location"
+      onChange={e=>setTr({...tr,dest:e.target.value})}><option value="">To…</option>
+      {activeLocs.map((l:any)=><option key={l.id} value={l.id}>{l.name}</option>)}</select>
+     <select className="input" style={{width:'auto',maxWidth:220}} value={tr.variantId} aria-label="Item"
+      onChange={e=>setTr({...tr,variantId:e.target.value})}><option value="">Item…</option>
+      {rows.filter(r=>r.variantId).map(r=><option key={key(r)} value={r.variantId}>
+       {r.title}{r.variantTitle?` — ${r.variantTitle}`:''} ({r.stock})</option>)}</select>
+     <input className="input" style={{width:70}} inputMode="numeric" aria-label="Quantity" value={tr.qty}
+      onChange={e=>setTr({...tr,qty:e.target.value.replace(/[^0-9]/g,'')})}/>
+     <button className="btn small" disabled={busy||!tr.origin||!tr.dest||!tr.variantId||!Number(tr.qty)}
+      onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers`,'POST',
+       {originLocationId:tr.origin,destinationLocationId:tr.dest,
+        items:[{variantId:tr.variantId,qty:Number(tr.qty)}]});return'Transfer created (draft).';})}>Create</button>
+    </div>}
+    {canEdit&&activeLocs.length<2&&<p className="muted">Add a second location to transfer stock.</p>}
+    {transfers.length===0?<p className="muted">No transfers yet.</p>:
+     transfers.map((t:any)=><div key={t.id} style={{padding:'6px 0',borderTop:'1px solid rgba(0,0,0,.06)'}}>
+      <b>{t.number}</b> <span className="pill">{t.status.replace(/_/g,' ')}</span>{' '}
+      <span className="muted">{locNameOf(t.originLocationId)} → {locNameOf(t.destinationLocationId)} ·{' '}
+       {t.items.map((i:any)=>`${i.title} × ${i.qty}${i.receivedQty?` (received ${i.receivedQty})`:''}`).join(', ')}</span>{' '}
+      {canEdit&&t.status==='draft'&&<button className="btn small" disabled={busy}
+        onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'ship'});return'Transfer shipped.';})}>Ship</button>}
+      {canEdit&&['in_transit','partially_received'].includes(t.status)&&<button className="btn small" disabled={busy}
+        onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'receive'});return'Transfer received.';})}>Receive all</button>}
+      {canEdit&&['draft','in_transit','partially_received'].includes(t.status)&&<button className="btn small" disabled={busy}
+        onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'cancel'});return'Transfer cancelled.';})}>Cancel</button>}
+     </div>)}
+   </div>
+  </div>
+ </div>;
+}

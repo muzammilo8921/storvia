@@ -45,6 +45,7 @@ export async function FeaturedStores(){
     _count:{select:{products:{where:{status:'active'}}}}},
   });
   stores=rows
+   .filter(r=>r._count.products>=3&&(r.description||'').trim().length>=20)
    .sort((a,b)=>b._count.products-a._count.products
      ||a.createdAt.getTime()-b.createdAt.getTime())
    .slice(0,6)
@@ -60,13 +61,13 @@ export async function FeaturedStores(){
      products:r._count.products};
    });
  }catch{return null}
- if(!stores.length)return null;
+ if(stores.length<3)return null; // never showcase 1-2 (test) stores as proof
 
  return <section id="stores" aria-labelledby="sv-stores-title"><div className="sv-wrap">
   <div className="sv-center" data-reveal>
    <span className="sv-eyebrow"><i aria-hidden="true"/>Stores</span>
    <h2 id="sv-stores-title">Selling on <em>Storvia</em></h2>
-   <p className="sv-sub">Real stores, live right now. Tap one to see what a Storvia storefront feels like.</p>
+   <p className="sv-sub">Stores selling on Storvia. Tap one to see a live storefront.</p>
   </div>
   <ul className={styles.grid}>
    {stores.map((s,i)=><li key={s.slug} data-reveal

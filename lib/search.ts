@@ -1,57 +1,171 @@
 import {prisma} from '@/lib/prisma';
+import {liveWhere} from './content';import {listedProductWhere} from '@/lib/products';
 /** Storefront search (complete100/085): tokenized multi-term matching across
  * title, description, SKU, slug, collection and variant title/SKU, ranked by
  * relevance (exact title > title prefix > title term > sku > collection >
- * description), featured as tie-break. SQLite `contains` is ASCII
- * case-insensitive; scoring lowercases in JS so ranking is case-insensitive. */
+ * description), featured/stock/rating tie-breaks, plural variants,
+ * stopwords and one typo-corrected retry on zero results. */
 export const SEARCH_MAX_Q=100;
-export function searchTerms(q:string){return q.toLowerCase().trim().slice(0,SEARCH_MAX_Q).split(/\s+/).filter(Boolean).slice(0,8)}
-function termWhere(t:string){return {OR:[{title:{contains:t}},{description:{contains:t}},{sku:{contains:t}},{slug:{contains:t}},
- {collection:{title:{contains:t}}},{variants:{some:{OR:[{title:{contains:t}},{sku:{contains:t}}]}}}]}}
+/** Every storefront sort (D3-D7): shop + search selects render from this
+ * list so the two pages can never drift apart again. */
+export const CATALOG_SORTS=[
+ {value:'relevance',label:'Best match'},{value:'new',label:'Newest'},
+ {value:'best-selling',label:'Best selling'},{value:'rating',label:'Highest rated'},
+ {value:'price-low',label:'Price: low to high'},{value:'price-high',label:'Price: high to low'},
+ {value:'title',label:'Title A-Z'},{value:'title-desc',label:'Title Z-A'},
+ {value:'discount',label:'Biggest discount'},{value:'featured',label:'Featured'},
+ {value:'oldest',label:'Oldest'}] as const;
+export const isCatalogSort=(v:string)=>CATALOG_SORTS.some(x=>x.value===v);
+const STOP=new Set(['the','a','an','for','with','and','of','in','on','to','by']);
+export function searchTerms(q:string){
+ const raw=q.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
+  .slice(0,SEARCH_MAX_Q).split(/[^a-z0-9-]+/)
+  .map(t=>t.replace(/^-+|-+$/g,'')).filter(Boolean).slice(0,8);
+ const kept=raw.filter(t=>!STOP.has(t));
+ return kept.length?kept:raw;
+}
+/** Singular/plural variants so "shoes" finds "Shoe" and vice versa (E7-lite;
+ * no stemming library, no seller synonyms yet). Short terms stay exact. */
+export function termVariants(t:string):string[]{
+ const out=new Set([t]);
+ if(t.length>=4){
+  if(t.endsWith('ies'))out.add(t.slice(0,-3)+'y');
+  else if(/(ses|xes|zes|ches|shes)$/.test(t))out.add(t.slice(0,-2));
+  else if(t.endsWith('s')&&!t.endsWith('ss'))out.add(t.slice(0,-1));
+  out.add(t+'s'); if(/(s|x|z|ch|sh)$/.test(t))out.add(t+'es');
+  if(t.endsWith('y'))out.add(t.slice(0,-1)+'ies');
+ }
+ if(t.includes('-')){out.add(t.replace(/-/g,''));out.add(t.replace(/-/g,' '));}
+ return [...out].filter(v=>v.length>=2);
+}
+/* Postgres `contains` is case-SENSITIVE unless mode:'insensitive' (the old
+ * SQLite comment was wrong for the live DB): terms are lowercased while
+ * catalog titles are not, so "shirt" missed "Shirt" without this. */
+const ci=(v:string)=>({contains:v,mode:'insensitive' as const});
+function termWhere(t:string){
+ const vs=termVariants(t);
+ const any=(f:string)=>({OR:vs.map(v=>({[f]:ci(v)}))});
+ return {OR:[any('title'),any('description'),any('shortDescription'),any('tags'),
+  any('vendor'),any('productType'),any('sku'),any('slug'),
+  {collection:{OR:vs.map(v=>({title:ci(v)}))}},
+  {variants:{some:{OR:vs.flatMap(v=>[{title:ci(v)},{sku:ci(v)}])}}}]};
+}
+export function ratingOf(p:any){const r=p.reviews||[];
+ return {avg:r.length?r.reduce((a:number,x:any)=>a+x.rating,0)/r.length:0,count:r.length};}
 export function scoreProduct(p:any,terms:string[],q:string){
  const title=(p.title||'').toLowerCase(),desc=(p.description||'').toLowerCase(),sku=(p.sku||'').toLowerCase(),
-  coll=(p.collection?.title||'').toLowerCase();let s=0;
- if(title===q)s+=100; else if(title.startsWith(q))s+=60; else if(title.includes(q))s+=40;
- for(const t of terms){ if(title.split(/[^a-z0-9]+/).includes(t))s+=15; else if(title.includes(t))s+=10;
-  if(sku===t)s+=25; else if(sku.includes(t))s+=8;
-  if(coll.includes(t))s+=6; if(desc.includes(t))s+=3;
-  if((p.variants||[]).some((v:any)=>(v.title||'').toLowerCase().includes(t)||(v.sku||'').toLowerCase()===t))s+=5; }
- if(p.featured)s+=2; if(p.stock>0)s+=1; return s;
+  coll=(p.collection?.title||'').toLowerCase(),words=title.split(/[^a-z0-9]+/),
+  meta=[p.tags,p.vendor,p.productType,p.shortDescription].filter(Boolean).join(' ').toLowerCase();let s=0;
+ if(q&&title===q)s+=100; else if(q&&title.startsWith(q))s+=60; else if(q&&title.includes(q))s+=40;
+ for(const t of terms){const vs=termVariants(t);
+  if(vs.some(v=>words.includes(v)))s+=15; else if(vs.some(v=>title.includes(v)))s+=10;
+  if(sku===t)s+=25; else if(sku&&sku.includes(t))s+=8;
+  if(vs.some(v=>meta.split(/[^a-z0-9]+/).includes(v)))s+=7; else if(vs.some(v=>meta.includes(v)))s+=4;
+  if(vs.some(v=>coll.includes(v)))s+=6; if(vs.some(v=>desc.includes(v)))s+=3;
+  if((p.variants||[]).some((v:any)=>vs.some(x=>(v.title||'').toLowerCase().includes(x)||(v.sku||'').toLowerCase()===x)))s+=5; }
+ if(p.featured)s+=2; if(p.stock>0)s+=1;
+ const r=ratingOf(p); if(r.count)s+=Math.max(-2,Math.min(3,(r.avg-3)*r.count/10));
+ return s;
 }
-export async function searchProducts(storeId:string,q:string,opts:{collectionSlug?:string;sort?:string;take?:number}={}){
+/** Price bounds from ?min=&max= (shared by shop + search): invalid/negative
+ * values ignored, swapped bounds corrected, capped to sane money values. */
+export function parsePriceFilter(sp:any):{min?:number;max?:number}{
+ const num=(v:any)=>{const n=Number(String(v??'').replace(/[^0-9.]/g,''));return Number.isFinite(n)&&n>0?Math.min(n,1e9):undefined};
+ let min=num(sp?.min),max=num(sp?.max);
+ if(min!==undefined&&max!==undefined&&min>max)[min,max]=[max,min];
+ return {min,max};}
+export type SearchFilters={collectionSlug?:string;sort?:string;take?:number;
+ minPrice?:number;maxPrice?:number;sale?:boolean;stockOnly?:boolean;
+ tag?:string;vendor?:string;type?:string;minRating?:number};
+async function queryProducts(storeId:string,q:string,opts:SearchFilters={}){
  const terms=searchTerms(q);
- const rows=await prisma.product.findMany({where:{storeId,status:'active',
+ const rows=await prisma.product.findMany({where:{storeId,...listedProductWhere(),
    ...(terms.length?{AND:terms.map(termWhere)}:{}),
    ...(opts.collectionSlug?{collection:{slug:opts.collectionSlug}}:{})},
-  include:{collection:{select:{title:true,slug:true}},variants:{select:{title:true,sku:true}},
+  include:{collection:{select:{title:true,slug:true}},variants:{select:{id:true,title:true,price:true,stock:true,sku:true,weightKg:true}},
    reviews:{where:{status:'approved'},select:{rating:true}}},
   orderBy:{createdAt:'desc'},take:opts.take?Math.max(opts.take*4,opts.take):500});
- const scored=rows.map(p=>({p,score:scoreProduct(p,terms,q.toLowerCase().trim())}));
+ const scored=rows.filter(p=>
+   (opts.minPrice===undefined||p.price>=opts.minPrice)&&
+   (opts.maxPrice===undefined||p.price<=opts.maxPrice)&&
+   (!opts.sale||(!!p.compareAt&&p.compareAt>p.price))&&
+   (!opts.stockOnly||p.stock>0)&&
+   (!opts.tag||String(p.tags||'').toLowerCase().split(',').map(t=>t.trim()).includes(opts.tag.toLowerCase()))&&
+   (!opts.vendor||String(p.vendor||'').trim().toLowerCase()===opts.vendor.trim().toLowerCase())&&
+   (!opts.type||String(p.productType||'').trim().toLowerCase()===opts.type.trim().toLowerCase())&&
+   (opts.minRating===undefined||(ratingOf(p).count>0&&ratingOf(p).avg>=opts.minRating)))
+  .map(p=>({p,score:scoreProduct(p,terms,terms.join(' '))}));
  const sort=opts.sort||(terms.length?'relevance':'new');
- if(sort==='price-low')scored.sort((a,b)=>a.p.price-b.p.price);
- else if(sort==='price-high')scored.sort((a,b)=>b.p.price-a.p.price);
- else if(sort==='title')scored.sort((a,b)=>a.p.title.localeCompare(b.p.title));
- else if(sort==='relevance')scored.sort((a,b)=>b.score-a.score||b.p.createdAt.getTime()-a.p.createdAt.getTime());
+ const byNew=(a:any,b:any)=>b.p.createdAt.getTime()-a.p.createdAt.getTime();
+ const byTitle=(a:any,b:any)=>a.p.title.localeCompare(b.p.title);
+ if(sort==='best-selling'&&scored.length){
+  // Real units sold (cancelled/refunded excluded), one grouped query.
+  const sold=await prisma.orderItem.groupBy({by:['productId'],
+   where:{productId:{in:scored.map(x=>x.p.id)},
+    order:{storeId,status:{notIn:['cancelled','refunded']}}},
+   _sum:{quantity:true}}).catch(()=>[] as any[]);
+  const qty=new Map(sold.map((r:any)=>[r.productId,r._sum.quantity||0]));
+  scored.sort((a,b)=>(qty.get(b.p.id)||0)-(qty.get(a.p.id)||0)||b.score-a.score||byNew(a,b));
+ }else if(sort==='price-low')scored.sort((a,b)=>a.p.price-b.p.price||b.score-a.score||byTitle(a,b));
+ else if(sort==='price-high')scored.sort((a,b)=>b.p.price-a.p.price||b.score-a.score||byTitle(a,b));
+ else if(sort==='title')scored.sort(byTitle);
+ else if(sort==='title-desc')scored.sort((a,b)=>byTitle(b,a));
+ else if(sort==='oldest')scored.sort((a,b)=>-byNew(a,b)||byTitle(a,b));
+ else if(sort==='rating')scored.sort((a,b)=>{const ra=ratingOf(a.p),rb=ratingOf(b.p);
+   return rb.avg-ra.avg||rb.count-ra.count||b.score-a.score||byNew(a,b);});
+ else if(sort==='discount')scored.sort((a,b)=>{
+   const d=(x:any)=>x.compareAt&&x.compareAt>x.price?(x.compareAt-x.price)/x.compareAt:0;
+   return d(b.p)-d(a.p)||b.score-a.score||byNew(a,b);});
+ else if(sort==='featured')scored.sort((a,b)=>Number(!!b.p.featured)-Number(!!a.p.featured)||b.score-a.score||byNew(a,b));
+ else if(sort==='relevance')scored.sort((a,b)=>b.score-a.score||byNew(a,b));
+ /* 'new' keeps DB order (createdAt desc). Unknown sorts fall through to it. */
  const out=scored.map(x=>x.p);
  return opts.take?out.slice(0,opts.take):out;
+}
+/** Typo-tolerant matching (E6): a zero-result query retries once with the
+ * closest catalog spelling and reports the correction, so pages label
+ * "Showing results for X" instead of silently swapping the query. Filters
+ * (price/sale/stock/collection) still apply to the retry. */
+export async function searchProductsDetailed(storeId:string,q:string,opts:SearchFilters={}){
+ const products=await queryProducts(storeId,q,opts);
+ if(products.length||!searchTerms(q).length)return {products,correctedQuery:null as string|null};
+ const fixed=await suggestQuery(storeId,q);
+ if(!fixed)return {products,correctedQuery:null as string|null};
+ const retry=await queryProducts(storeId,fixed,opts);
+ return retry.length?{products:retry,correctedQuery:fixed}
+  :{products,correctedQuery:null as string|null};
+}
+export async function searchProducts(storeId:string,q:string,opts:SearchFilters={}){
+ return (await searchProductsDetailed(storeId,q,opts)).products;
 }
 /** Did-you-mean: closest catalog title word by edit distance, for 0 results. */
 function dist(a:string,b:string){const d=Array.from({length:b.length+1},(_,i)=>i);
  for(let i=1;i<=a.length;i++){let prev=d[0];d[0]=i;for(let j=1;j<=b.length;j++){const t=d[j];
-  d[j]=Math.min(d[j]+1,d[j-1]+1,prev+(a[i-1]===b[j-1]?0:1));prev=t}}return d[b.length]}
+  d[j]=Math.min(d[j]+1,d[j-1]+1,prev+(a[i-1]===b[j-1]?0:1));
+  if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])d[j]=Math.min(d[j],prev); // transposition = 1
+  prev=t}}return d[b.length]}
 export async function suggestQuery(storeId:string,q:string):Promise<string|null>{
  const terms=searchTerms(q);if(!terms.length)return null;
- const rows=await prisma.product.findMany({where:{storeId,status:'active'},select:{title:true},take:500});
- const words=[...new Set(rows.flatMap(r=>r.title.toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>2)))];
+ const rows:any[]=await prisma.product.findMany({where:{storeId,...listedProductWhere()},
+  select:{title:true,tags:true,vendor:true,productType:true,
+   collection:{select:{title:true}},variants:{select:{title:true}}} as any,take:500});
+ const words=[...new Set(rows.flatMap(r=>[r.title,r.tags,r.vendor,r.productType,
+   r.collection?.title||'',...(r.variants||[]).map((v:any)=>v.title)]
+  .join(' ').toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>2)))];
  const fixed=terms.map(t=>{if(words.includes(t)||t.length<3)return t;
-  let best=t,bd=3;for(const w of words){const d=dist(t,w);if(d<bd){bd=d;best=w}}return best});
+  const maxD=t.length<=4?1:2;let best=t,bd=maxD+1;
+  for(const w of words){if(Math.abs(w.length-t.length)>maxD)continue;
+   const d=dist(t,w);if(d<bd){bd=d;best=w;if(d===1)break;}}
+  return best});
  const s=fixed.join(' ');return s!==terms.join(' ')?s:null;
 }
 export async function searchExtras(storeId:string,q:string){
  const terms=searchTerms(q);if(!terms.length)return {collections:[],pages:[],posts:[]};
+ const termOr=(fields:string[])=>terms.map(t=>({OR:termVariants(t).flatMap(v=>
+  fields.map(f=>({[f]:ci(v)})))}));
  const [collections,pages,posts]=await Promise.all([
-  prisma.collection.findMany({where:{storeId,AND:terms.map(t=>({title:{contains:t}}))},take:5}),
-  prisma.page.findMany({where:{storeId,published:true,AND:terms.map(t=>({OR:[{title:{contains:t}},{body:{contains:t}}]}))},take:5}),
-  prisma.blogPost.findMany({where:{storeId,published:true,AND:terms.map(t=>({OR:[{title:{contains:t}},{excerpt:{contains:t}},{body:{contains:t}}]}))},take:5})]);
+  prisma.collection.findMany({where:{storeId,noindex:false,AND:termOr(['title'])} as any,take:5}),
+  prisma.page.findMany({where:{storeId,noindex:false,...liveWhere(),AND:termOr(['title','body'])} as any,take:5}),
+  prisma.blogPost.findMany({where:{storeId,noindex:false,...liveWhere(),AND:termOr(['title','excerpt','body'])} as any,take:5})]);
  return {collections,pages,posts};
 }

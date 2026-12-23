@@ -1,6 +1,8 @@
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
-import {searchProducts,searchExtras,suggestQuery,SEARCH_MAX_Q} from '@/lib/search';
+import {searchProductsDetailed,searchExtras,suggestQuery,SEARCH_MAX_Q} from '@/lib/search';
+import {clientIp} from '@/lib/rate-limit';
+import {sharedRateLimited} from '@/lib/auth-guard';
 export const dynamic='force-dynamic';
 /** Predictive storefront search: GET /api/s/<slug>/search?q=term
  * Returns top products (relevance-ranked), matching collections/pages/posts,
@@ -11,9 +13,11 @@ export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
  const store=await prisma.store.findUnique({where:{slug},select:{id:true,status:true}});
  if(!store||store.status==='suspended')return NextResponse.json({error:'Store not found'},{status:404});
  if(q.length<2)return NextResponse.json({q,products:[],collections:[],pages:[],posts:[],suggestion:null});
- const [products,extras]=await Promise.all([searchProducts(store.id,q,{take:8}),searchExtras(store.id,q)]);
+ if(await sharedRateLimited(null,'search:'+slug,clientIp(req.headers),120,60_000))return NextResponse.json({error:'Too many searches. Try again in a minute.'},{status:429,headers:{'Retry-After':'60'}});
+ const [found,extras]=await Promise.all([searchProductsDetailed(store.id,q,{take:8}),searchExtras(store.id,q)]);
+ const products=found.products;
  const suggestion=products.length===0?await suggestQuery(store.id,q):null;
- return NextResponse.json({q,suggestion,
+ return NextResponse.json({q,suggestion,correctedQuery:found.correctedQuery,
   products:products.map(p=>({id:p.id,title:p.title,price:p.price,compareAt:p.compareAt,image:p.image,stock:p.stock,collection:p.collection?.title||null})),
   collections:extras.collections.map(c=>({slug:c.slug,title:c.title})),
   pages:extras.pages.map(p=>({slug:p.slug,title:p.title})),

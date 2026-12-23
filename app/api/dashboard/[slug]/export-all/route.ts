@@ -1,64 +1,101 @@
 import { NextResponse } from 'next/server';
+import AdmZip from 'adm-zip';
 import { prisma } from '@/lib/prisma';
 import { requireStore, logActivity } from '@/lib/auth';
 import { isOwnerAdmin } from '@/lib/tenant';
 import { parseJSON } from '@/lib/utils';
+import { buildExportFiles, stripSecrets } from '@/lib/export-all';
 
 export const dynamic = 'force-dynamic';
 
 // Full seller data export (portability). Owner/admin only, audit-logged.
 // Works when the store is paused/trial-expired — data is never held hostage.
-// Secrets (tokens/keys/passwords) are stripped wherever they appear.
-const SECRET_KEY = /(token|secret|password|api[_-]?key|private)/i;
-function stripSecrets(v: any): any {
-  if (Array.isArray(v)) return v.map(stripSecrets);
-  if (v && typeof v === 'object') {
-    const out: Record<string, any> = {};
-    for (const [k, val] of Object.entries(v)) {
-      if (SECRET_KEY.test(k)) continue;
-      out[k] = stripSecrets(val);
-    }
-    return out;
-  }
-  return v;
-}
+// Secrets (tokens/keys/passwords) and gift-card codes are never exported.
+//   ?format=json (default, back-compatible) — one JSON document
+//   ?format=zip  — CSV per resource + store.json + manifest.json + README
+// Row caps are detected (fetch cap+1) and reported in manifest.json and the
+// X-Export-Truncated header instead of silently truncating.
+const CAPS: Record<string, number> = {
+  products: 10000, collections: 1000, orders: 10000, customers: 10000,
+  discounts: 1000, pages: 1000, posts: 1000, subscribers: 10000, reviews: 10000,
+};
 
-export async function GET(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
   if (!isOwnerAdmin(ctx.role))
     return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
+  const format = new URL(req.url).searchParams.get('format') === 'zip' ? 'zip' : 'json';
   const sid = ctx.store.id;
-  const [products, collections, orders, customers, discounts, pages, posts, subscribers] =
+  const fetchCapped = async (name: string, rows: Promise<any[]>) => {
+    const all = await rows;
+    return { rows: all.slice(0, CAPS[name]), truncated: all.length > CAPS[name] };
+  };
+  const [products, collections, orders, customers, discounts, pages, posts, subscribers, reviews] =
     await Promise.all([
-      prisma.product.findMany({ where: { storeId: sid }, include: { variants: true }, take: 10000 }),
-      prisma.collection.findMany({ where: { storeId: sid }, take: 1000 }),
-      prisma.order.findMany({ where: { storeId: sid }, include: { items: true }, orderBy: { createdAt: 'desc' }, take: 10000 }),
-      prisma.customer.findMany({ where: { storeId: sid }, take: 10000 }),
-      prisma.discount.findMany({ where: { storeId: sid }, take: 1000 }),
-      prisma.page.findMany({ where: { storeId: sid }, take: 1000 }),
-      prisma.blogPost.findMany({ where: { storeId: sid }, take: 1000 }),
-      prisma.subscriber.findMany({ where: { storeId: sid }, take: 10000 }),
+      fetchCapped('products', prisma.product.findMany({ where: { storeId: sid }, include: { variants: true }, orderBy: { createdAt: 'desc' }, take: CAPS.products + 1 })),
+      fetchCapped('collections', prisma.collection.findMany({ where: { storeId: sid }, take: CAPS.collections + 1 })),
+      fetchCapped('orders', prisma.order.findMany({ where: { storeId: sid }, include: { items: true }, orderBy: { createdAt: 'desc' }, take: CAPS.orders + 1 })),
+      fetchCapped('customers', prisma.customer.findMany({ where: { storeId: sid }, orderBy: { createdAt: 'desc' }, take: CAPS.customers + 1 })),
+      fetchCapped('discounts', prisma.discount.findMany({ where: { storeId: sid }, take: CAPS.discounts + 1 })),
+      fetchCapped('pages', prisma.page.findMany({ where: { storeId: sid }, take: CAPS.pages + 1 })),
+      fetchCapped('posts', prisma.blogPost.findMany({ where: { storeId: sid }, take: CAPS.posts + 1 })),
+      fetchCapped('subscribers', prisma.subscriber.findMany({ where: { storeId: sid }, orderBy: { createdAt: 'desc' }, take: CAPS.subscribers + 1 })),
+      fetchCapped('reviews', prisma.review.findMany({ where: { storeId: sid }, orderBy: { createdAt: 'desc' }, take: CAPS.reviews + 1 }).catch(() => [])),
     ]);
-  const data = stripSecrets({
-    exportedAt: new Date().toISOString(),
-    store: {
-      name: ctx.store.name, slug: ctx.store.slug, description: ctx.store.description,
-      theme: parseJSON<any>(ctx.store.theme, {}),
-      sections: parseJSON<any>((ctx.store as any).sections, []),
-      settings: parseJSON<any>(ctx.store.settings, {}),
-      apps: parseJSON<any>((ctx.store as any).apps, []),
-    },
-    products, collections, orders, customers, discounts, pages, posts, subscribers,
-  });
+  const sets = { products, collections, orders, customers, discounts, pages, posts, subscribers, reviews };
+  const truncated = Object.fromEntries(
+    Object.entries(sets).map(([k, v]) => [k, v.truncated]));
+  const truncatedNames = Object.entries(truncated).filter(([, v]) => v).map(([k]) => k);
+  const store = {
+    name: ctx.store.name, slug: ctx.store.slug, description: ctx.store.description,
+    theme: parseJSON<any>(ctx.store.theme, {}),
+    sections: parseJSON<any>((ctx.store as any).sections, []),
+    settings: parseJSON<any>(ctx.store.settings, {}),
+    apps: parseJSON<any>((ctx.store as any).apps, []),
+  };
   await logActivity(ctx.user.email, 'store.export-all',
-    `${slug} products=${products.length} orders=${orders.length} role=${ctx.role}`);
+    `${slug} format=${format} products=${products.rows.length} orders=${orders.rows.length}` +
+    `${truncatedNames.length ? ` truncated=${truncatedNames.join(',')}` : ''} role=${ctx.role}`);
+  const headers: Record<string, string> = {
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    ...(truncatedNames.length ? { 'X-Export-Truncated': truncatedNames.join(',') } : {}),
+  };
+  const safeSlug = slug.replace(/[^a-z0-9-]/gi, '-');
+
+  if (format === 'zip') {
+    const files = buildExportFiles({
+      store,
+      products: products.rows, collections: collections.rows, orders: orders.rows,
+      customers: customers.rows, discounts: discounts.rows, pages: pages.rows,
+      posts: posts.rows, subscribers: subscribers.rows, reviews: reviews.rows,
+      truncated, caps: CAPS,
+    });
+    const zip = new AdmZip();
+    for (const f of files) zip.addFile(f.name, Buffer.from(f.content, 'utf8'));
+    return new NextResponse(new Uint8Array(zip.toBuffer()), {
+      headers: {
+        ...headers,
+        'Content-Type': 'application/zip',
+        'Content-Disposition': `attachment; filename="${safeSlug}-export.zip"`,
+      },
+    });
+  }
+
+  const data = stripSecrets({
+    exportedAt: new Date().toISOString(), store,
+    products: products.rows, collections: collections.rows, orders: orders.rows,
+    customers: customers.rows, discounts: discounts.rows, pages: pages.rows,
+    posts: posts.rows, subscribers: subscribers.rows, reviews: reviews.rows,
+    truncated,
+  });
   return new NextResponse(JSON.stringify(data, null, 2), {
     headers: {
+      ...headers,
       'Content-Type': 'application/json',
-      'Content-Disposition': `attachment; filename="${slug}-export.json"`,
-      'Cache-Control': 'no-store',
+      'Content-Disposition': `attachment; filename="${safeSlug}-export.json"`,
     },
   });
 }

@@ -13,6 +13,7 @@
  *   <CartDrawer slug={slug} currency={currency} freeOver={freeOver} accent={accent}/>
  * Controlled use is also possible: pass open + onOpenChange and hideTrigger.
  */
+import {useLocale} from './language-toggle';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
 import {Drawer,useConfirm} from './modal-drawer';
@@ -29,6 +30,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
   codEnabled?:boolean;bankTransferEnabled?:boolean;
   open?:boolean;onOpenChange?:(open:boolean)=>void;hideTrigger?:boolean;label?:string;
 }){
+  const {t}=useLocale();
   const [openState,setOpenState]=useState(false);
   const open=openProp!==undefined?openProp:openState;
   const setOpen=useCallback((v:boolean)=>{setOpenState(v);onOpenChange?.(v);},[onOpenChange]);
@@ -149,15 +151,15 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
       title={count?`Your cart (${count})`:'Your cart'}
       description={count?'Review items, adjust quantities, then check out.':undefined}
       footer={count>0?<div className={styles.foot}>
-        <div className={styles.totalRow}><span>Subtotal</span><b key={total} className={styles.total}>{fmt(total)}</b></div>
+        <div className={styles.totalRow}><span>{t('subtotal')}</span><b key={total} className={styles.total}>{fmt(total)}</b></div>
         <p className={styles.note}>Shipping, discounts and gift cards at checkout.</p>
-        <Link className={styles.checkout} href={`/s/${slug}/checkout`} onClick={()=>setOpen(false)}>Checkout</Link>
+        <Link className={styles.checkout} href={`/s/${slug}/checkout`} onClick={()=>setOpen(false)}>{t('checkout')}</Link>
         {/* Trust pills at the pay decision (r4-095, compact reuse of r3-095).
             No trackHref here: a link badge would navigate without closing
             the drawer; checkout page already carries the track badge. */}
         <TrustBadges compact codEnabled={codEnabled} bankTransferEnabled={bankTransferEnabled}/>
         <div className={styles.footRow}>
-          <Link className={styles.viewCart} href={`/s/${slug}/cart`} onClick={()=>setOpen(false)}>View full cart</Link>
+          <Link className={styles.viewCart} href={`/s/${slug}/cart`} onClick={()=>setOpen(false)}>{t('viewFullCart')}</Link>
           {items.length>1&&<button type="button" className={styles.clear} disabled={clearing} onClick={clearCart}>{clearing?'Clearing…':'Clear cart'}</button>}
         </div>
       </div>:undefined}>
@@ -168,14 +170,14 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
       </div>}
       {removed&&<div className={styles.undo} role="status">
         <span>Removed “{removed.item.title}”.</span>
-        <button type="button" onClick={undo}>Undo</button>
+        <button type="button" onClick={undo}>{t('undo')}</button>
       </div>}
       {items.length===0?(
         <div className={styles.empty}>
           <div className={styles.emptyIcon} aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" focusable="false"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg></div>
-          <b>Your cart is empty</b>
+          <b>{t('cartEmpty')}</b>
           <p>Add something you love and it will show up here.</p>
-          <Link className={styles.checkout} href={`/s/${slug}/shop`} onClick={()=>setOpen(false)}>Shop now</Link>
+          <Link className={styles.checkout} href={`/s/${slug}/shop`} onClick={()=>setOpen(false)}>{t('shopNow')}</Link>
         </div>
       ):(
         <ul className={styles.list}>
@@ -194,7 +196,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
                     <span aria-live="polite" aria-label={`Quantity of ${i.title}: ${i.quantity}`}>{i.quantity}</span>
                     <button type="button" aria-label={`Increase quantity of ${i.title}`} disabled={i.quantity>=99} onClick={()=>setQty(idx,i.quantity+1)}>+</button>
                   </div>
-                  <button type="button" className={styles.remove} onClick={()=>remove(idx)}>Remove</button>
+                  <button type="button" className={styles.remove} onClick={()=>remove(idx)}>{t('remove')}</button>
                 </div>
               </div>
               <b key={i.quantity} className={styles.lineTotal}>{fmt(i.price*i.quantity)}</b>

@@ -63,7 +63,7 @@ export default function OrderStatusSelect({ slug, id, status, number }: { slug: 
     <span>
       <CustomSelect aria-label={`Status for order${number ? ` ${number}` : ''}`} className="input" style={{ width: 140, padding: '8px 10px', textTransform: 'capitalize' }}
         value={v} disabled={busy} onChange={(e) => { void apply(e.target.value); }}>
-        {ORDER_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+        {ORDER_STATUSES.filter((s) => s !== 'refunded' && s !== 'returned').map((s) => <option key={s} value={s}>{s}</option>)}
         {!(ORDER_STATUSES as readonly string[]).includes(v) && <option value={v}>{v}</option>}
       </CustomSelect>
       {err && <span className="error" role="alert" style={{ display: 'block', marginTop: 6, padding: '6px 10px' }}>{err}</span>}

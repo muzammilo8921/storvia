@@ -31,3 +31,9 @@ export function refundNoteLine(kind: RefundKind, amount: number, reason: string,
   const label = kind === 'return' ? 'Return' : 'Refund';
   return `[${label} ${amount} on ${new Date().toISOString().slice(0, 10)} by ${actor}${restocked ? ', items restocked' : ''}: ${reason}]`;
 }
+
+// Depth build: per-item partial/multiple refunds, RMA cases, exchanges and
+// store credit live in lib/returns.ts (pure) + lib/returns-server.ts. The
+// legacy validateRefund above stays for the old whole-order endpoint shape,
+// which now delegates to the ledger instead of flipping status in one shot.
+export * from './returns';

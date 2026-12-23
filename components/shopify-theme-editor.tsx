@@ -508,7 +508,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     {s.text&&<p className="muted">{s.text}</p>}</div>
     <span className="btn secondary">View all</span></div>
     {list.length?<div className="grid grid4">{list.map(p=>
-     <ProductCard key={p.id} slug={slug} product={p} currency={currency} accent={theme.accent}/>)}
+     <ProductCard key={p.id} slug={slug} product={p} currency={currency} accent={theme.accent} quickView={false}/>)}
      </div>:<>{sampleCards('PRODUCT')}<p className="muted" style={{fontSize:12.5,marginTop:10}}>
       Preview placeholders — add products and they appear here automatically.</p></>}
    </section>;

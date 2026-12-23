@@ -2,6 +2,7 @@ import Link from 'next/link';
 import {DocsShell} from '@/components/docs';
 import {buildMetadata} from '@/lib/seo';
 // Title omits "Storvia": root template appends "· Storvia" (was duplicated).
+export const dynamic='force-static';
 export const metadata=buildMetadata({title:'Developer Docs',description:'Build themes and sections for Storvia stores: theme settings, section types, storefront and dashboard APIs, apps and pixels.',path:'/docs'});
 export default function Page(){
  return <DocsShell>
@@ -40,6 +41,24 @@ export default function Page(){
    <li>A <code>featured-collection</code> section binds to one collection by <code>collectionSlug</code> — every product the seller puts in that collection appears automatically.</li>
    <li>Draft products never appear. Stock changes at checkout are reflected immediately (sold-out state, variant stock).</li>
   </ol>
+
+  <h2>Platform features (all plans)</h2>
+  <p style={{lineHeight:1.7}}>Every feature is included on every plan. The free plan is a <b>1-month trial</b> —
+  after that a paid plan is required to keep selling; no feature is locked behind a higher plan.</p>
+  <ul style={{lineHeight:2}}>
+   <li><b>Selling:</b> products with variants, collections, discounts, gift cards, inventory, orders + refunds, customers, CSV import/export.</li>
+   <li><b>Checkout &amp; payments:</b> Cash on Delivery and bank transfer work today. Safepay and PayFast hosted checkout work when the seller connects complete merchant keys (Pakistan; cards plus JazzCash/Easypaisa/Raast on their hosted pages when the merchant account enables them). Stripe hosted checkout works for supported-country sellers (not Pakistan). Direct JazzCash/Easypaisa/Raast connections are keys-saved only — shoppers are never offered a method that cannot take payment, and orders are marked paid only by signed provider webhooks.</li>
+   <li><b>Markets:</b> per-country currency, shipping and payment options (Dashboard → Settings → Markets / Payments / Shipping / Taxes), plus custom domains (Settings → Domains).</li>
+   <li><b>Storefront:</b> themes + section editor, header/footer and menu editors, pages, blog, policies, search, wishlist, customer accounts, order tracking, newsletter + campaigns, email templates.</li>
+   <li><b>Growth:</b> analytics (sales, funnel, cohorts), apps marketplace, Meta/TikTok/GA4/GTM pixels, staff roles, support tickets.</li>
+  </ul>
+  <h2>Honest limits</h2>
+  <ul style={{lineHeight:2}}>
+   <li>Shopify themes are <b>converted</b>, not run — Liquid and theme JavaScript never execute; custom sections are sanitized HTML/CSS only.</li>
+   <li>Draft themes and the saved-custom-sections library live in the seller&apos;s browser (localStorage, per store); only the published theme is in the database.</li>
+   <li>Shopify product CSV import keeps the first variant/image row per product handle — extra variant and image rows are skipped for now, so check imported products before selling.</li>
+   <li>No POS, subscriptions, digital downloads, or multi-location inventory yet.</li>
+  </ul>
 
   <h2>Start here</h2>
   <div className="grid grid3">

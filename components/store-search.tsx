@@ -53,7 +53,7 @@ export function StoreSearch({slug,currency='Rs',accent,fg}:{slug:string;currency
   else if(e.key==='Enter'){e.preventDefault();if(hi>=0&&items[hi]){remember(q.trim());setOpen(false);router.push(`/s/${slug}/product/${items[hi].id}`)}else go(q)}
   else if(e.key==='Escape')setOpen(false)};
  if(!open)return <button type="button" className={styles.toggle} aria-label="Search products" aria-expanded={false} onClick={()=>setOpen(true)}
-  style={{background:'none',border:'none',cursor:'pointer',color:fg||'inherit',fontSize:17,padding:6}}>⌕</button>;
+  style={{background:'none',border:'none',cursor:'pointer',color:fg||'inherit',fontSize:19,width:44,height:44,display:'grid',placeItems:'center',touchAction:'manipulation',WebkitTapHighlightColor:'transparent'}}>⌕</button>;
  return <div ref={box} className={styles.wrap}>
   <form role="search" className={styles.inputWrap} onSubmit={e=>{e.preventDefault();go(q)}}>
    <input autoFocus className={`input ${styles.input}`} type="search" value={q} aria-label="Search products"
@@ -71,37 +71,38 @@ export function StoreSearch({slug,currency='Rs',accent,fg}:{slug:string;currency
       {recent.map((r,i)=><div key={r} className={styles.item}
         style={{display:'flex',alignItems:'center',gap:2,animationDelay:`${i*45}ms`}}>
         <button type="button" className={styles.recent} onClick={()=>go(r)}
-         style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',textAlign:'left',background:'none',border:'none',cursor:'pointer',padding:'7px 8px',borderRadius:8,color:'inherit'}}>{r}</button>
+         style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',textAlign:'left',background:'none',border:'none',cursor:'pointer',minHeight:44,padding:'10px 8px',borderRadius:8,color:'inherit',touchAction:'manipulation'}}>{r}</button>
         <button type="button" aria-label={`Remove “${r}” from recent searches`} title="Remove"
          onClick={()=>removeRecent(r)}
-         style={{flexShrink:0,width:24,height:24,border:'none',borderRadius:999,background:'none',cursor:'pointer',color:'#64748b',fontSize:14,lineHeight:1}}>×</button></div>)}
+         style={{flexShrink:0,width:44,height:44,border:'none',borderRadius:999,background:'none',cursor:'pointer',color:'#64748b',fontSize:14,lineHeight:1}}>×</button></div>)}
       <button type="button" onClick={()=>{setRecent([]);try{localStorage.removeItem(key)}catch{}}}
         style={{textAlign:'left',background:'none',border:'none',cursor:'pointer',padding:'7px 8px',color:accent||'#6d28d9',fontWeight:700}}>Clear recent searches</button></>
      :<div className="muted" style={{padding:8}}>Type at least 2 characters…</div>)
    :err?<div role="alert" style={{padding:8}}>Suggestions are unavailable right now. Press Enter to see full results for “{q.trim()}”.</div>
    :!data?<div aria-label="Searching" aria-busy="true">{[0,1,2].map(i=><div key={i} className={styles.skel}><span className={styles.skelBox}/><span className={styles.skelLine} style={{maxWidth:`${78-i*16}%`}}/></div>)}</div>
-   :<>{items.map((p,i)=><Link key={p.id} id={`sv-search-opt-${i}`} role="option" aria-selected={i===hi} className={styles.item}
+   :<>{data.correctedQuery&&<div className="muted" role="status" style={{padding:'6px 8px',fontSize:13}}>Showing results for <b>{data.correctedQuery}</b></div>}
+     {items.map((p,i)=><Link key={p.id} id={`sv-search-opt-${i}`} role="option" aria-selected={i===hi} className={styles.item}
        href={`/s/${slug}/product/${p.id}`} onClick={()=>{remember(q.trim());setOpen(false)}} onMouseEnter={()=>setHi(i)}
-       style={{display:'flex',gap:10,alignItems:'center',padding:'7px 8px',borderRadius:10,textDecoration:'none',color:'inherit',
+       style={{display:'flex',gap:10,alignItems:'center',minHeight:56,padding:'8px',borderRadius:10,touchAction:'manipulation',textDecoration:'none',color:'inherit',
         animationDelay:`${i*45}ms`,background:i===hi?'rgba(109,40,217,.09)':'transparent'}}>
        {p.image?<img src={p.image} alt="" loading="lazy" className={styles.thumb} style={{width:40,height:40,objectFit:'cover',borderRadius:8}}/>
         :<span className={styles.thumb} style={{width:40,height:40,borderRadius:8,background:'#f3f4f6',flexShrink:0}}/>}
-       <span style={{flex:1,minWidth:0}}><b style={{display:'block',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}><Hl text={p.title} q={q}/></b>
+       <span style={{flex:1,minWidth:0}}><b style={{display:'block',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}><Hl text={p.title} q={data.correctedQuery||q}/></b>
         {p.collection&&<small className="muted">{p.collection}</small>}</span>
        <span style={{textAlign:'right',flexShrink:0}}><b style={{color:accent||'#6d28d9'}}>{money(p.price,currency)}</b>
         {p.compareAt>p.price&&<s className="muted" style={{display:'block',fontSize:12}}>{money(p.compareAt,currency)}</s>}
         {p.stock<=0&&<small style={{display:'block',color:'#b91c1c',fontWeight:700}}>Sold out</small>}</span></Link>)}
-     {(data.collections||[]).map((c:any)=><Link key={c.slug} href={`/s/${slug}/shop?collection=${c.slug}`} onClick={()=>setOpen(false)}
-       style={{padding:'7px 8px',color:'inherit'}}>Collection: <b>{c.title}</b></Link>)}
+     {(data.collections||[]).map((c:any)=><Link key={c.slug} href={`/s/${slug}/collections/${c.slug}`} onClick={()=>setOpen(false)}
+       style={{display:'flex',alignItems:'center',minHeight:44,padding:'8px',color:'inherit'}}>Collection: <b>{c.title}</b></Link>)}
      {(data.pages||[]).map((p:any)=><Link key={p.slug} href={`/s/${slug}/pages/${p.slug}`} onClick={()=>setOpen(false)}
-       style={{padding:'7px 8px',color:'inherit'}}>Page: <b>{p.title}</b></Link>)}
+       style={{display:'flex',alignItems:'center',minHeight:44,padding:'8px',color:'inherit'}}>Page: <b>{p.title}</b></Link>)}
      {(data.posts||[]).map((p:any)=><Link key={p.slug} href={`/s/${slug}/blog/${p.slug}`} onClick={()=>setOpen(false)}
-       style={{padding:'7px 8px',color:'inherit'}}>Blog: <b>{p.title}</b></Link>)}
+       style={{display:'flex',alignItems:'center',minHeight:44,padding:'8px',color:'inherit'}}>Blog: <b>{p.title}</b></Link>)}
      {items.length===0&&<div style={{padding:8}}>No matches for “{q.trim()}”.
        {data.suggestion&&<> Did you mean <button type="button" onClick={()=>go(data.suggestion)}
          style={{background:'none',border:'none',cursor:'pointer',color:accent||'#6d28d9',fontWeight:700,padding:0}}>{data.suggestion}</button>?</>}</div>}
      <button type="button" className={styles.seeAll} onClick={()=>go(q)} style={{background:'none',border:'none',borderTop:'1px solid rgba(0,0,0,.08)',borderRadius:'0 0 10px 10px',
-       cursor:'pointer',padding:'9px 8px',textAlign:'left',color:accent||'#6d28d9',fontWeight:700}}>
+       cursor:'pointer',minHeight:44,padding:'10px 8px',textAlign:'left',color:accent||'#6d28d9',fontWeight:700}}>
        See all results for “{q.trim()}” →</button></>}
   </div>
  </div>;

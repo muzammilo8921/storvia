@@ -1,29 +1,69 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import styles from './product-gallery.module.css';
+import {mediaForProduct,externalEmbedUrl,externalThumbUrl,type ProductMedia} from '@/lib/product-options';
 
-/* Product image with hover zoom (fine pointers), a click/tap lightbox, and
-   an honest light-glass placeholder when the product has no photo — or its
-   photo URL is broken (previously a plain grey box / broken image). */
-export function ProductGallery({image,title}:{image?:string|null;title:string}){
+/* Product gallery (FEATURE-PARITY C1/C2/C3/C5/C8): ordered media with
+   thumbnails, arrows, swipe, keyboard, hover zoom (fine pointers) and a
+   lightbox. External YouTube/Vimeo items render a lazy facade (thumbnail,
+   iframe only after click). Selecting a variant dispatches
+   `storvia-variant-image`; the gallery jumps to that variant's media.
+   Legacy single `image` still works. */
+export function ProductGallery({image,title,media}:{
+  image?:string|null;title:string;media?:ProductMedia[]|string|null;
+}){
+ const items=mediaForProduct({media:media as any,image,title});
+ const [index,setIndex]=useState(0);
+ const [variantImage,setVariantImage]=useState('');
  const [open,setOpen]=useState(false);
- const [broken,setBroken]=useState(false);
+ const [playing,setPlaying]=useState(false);
+ const [broken,setBroken]=useState<Set<string>>(new Set());
  const [zoom,setZoom]=useState(false);
  const [origin,setOrigin]=useState('50% 50%');
  const triggerRef=useRef<HTMLButtonElement>(null);
  const closeRef=useRef<HTMLButtonElement>(null);
+ const touchX=useRef<number|null>(null);
+
+ const visible=items.filter(m=>!broken.has(m.url));
+ const current=variantImage
+   ? {kind:'image' as const,url:variantImage,alt:title,variantTitle:undefined}
+   : visible[Math.min(index,Math.max(0,visible.length-1))];
+
+ const go=useCallback((dir:1|-1)=>{
+   setVariantImage('');setPlaying(false);setZoom(false);
+   setIndex(i=>visible.length?(i+dir+visible.length)%visible.length:0);
+ },[visible.length]);
+
+ useEffect(()=>{
+   const onVariant=(e:Event)=>{
+     const url=(e as CustomEvent).detail?.image as string|undefined;
+     const variantTitle=(e as CustomEvent).detail?.variantTitle as string|undefined;
+     setPlaying(false);
+     const tagged=variantTitle?visible.findIndex(m=>m.variantTitle===variantTitle):-1;
+     if(tagged>=0){setVariantImage('');setIndex(tagged);return;}
+     if(url&&visible.some(m=>m.url===url)){setVariantImage('');setIndex(visible.findIndex(m=>m.url===url));return;}
+     setVariantImage(url||'');
+   };
+   window.addEventListener('storvia-variant-image',onVariant);
+   return()=>window.removeEventListener('storvia-variant-image',onVariant);
+   // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[items.length]);
 
  useEffect(()=>{
   if(!open)return;
   closeRef.current?.focus();
   const prev=document.body.style.overflow;
   document.body.style.overflow='hidden';
-  const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false);};
+  const onKey=(e:KeyboardEvent)=>{
+    if(e.key==='Escape')setOpen(false);
+    if(e.key==='ArrowRight')go(1);
+    if(e.key==='ArrowLeft')go(-1);
+  };
   document.addEventListener('keydown',onKey);
   return()=>{document.body.style.overflow=prev;document.removeEventListener('keydown',onKey);triggerRef.current?.focus();};
- },[open]);
+ },[open,go]);
 
- if(!image||broken){
+ if(!current){
   return <div className={styles.placeholder} role="img" aria-label={`No photo yet for ${title}`}>
    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L6 21"/></svg>
    <strong>{title}</strong>
@@ -37,30 +77,69 @@ export function ProductGallery({image,title}:{image?:string|null;title:string}){
   setOrigin(`${((e.clientX-r.left)/r.width)*100}% ${((e.clientY-r.top)/r.height)*100}%`);
   setZoom(true);
  };
+ const markBroken=(url:string)=>setBroken(prev=>new Set(prev).add(url));
+ const embed=current.kind==='external'?externalEmbedUrl(current.url):null;
+ const thumb=current.kind==='external'?externalThumbUrl(current.url):null;
 
- return <>
-  <button ref={triggerRef} type="button" className={styles.frame} onClick={()=>setOpen(true)}
-   onMouseMove={onMove} onMouseLeave={()=>setZoom(false)}
-   aria-label={`Enlarge photo of ${title}`} aria-haspopup="dialog">
-   {/* eslint-disable-next-line @next/next/no-img-element */}
-   <img src={image} alt={title} onError={()=>setBroken(true)}
-    className={zoom?`${styles.img} ${styles.zoomed}`:styles.img}
-    style={{transformOrigin:origin}}/>
-   <span className={styles.hint} aria-hidden="true">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/></svg>
-    Click to enlarge
-   </span>
-  </button>
-  {open&&<div className={styles.backdrop} onClick={()=>setOpen(false)}>
+ return <div>
+  <div className={styles.stage}
+   onTouchStart={e=>{touchX.current=e.touches[0].clientX}}
+   onTouchEnd={e=>{
+     if(touchX.current==null)return;
+     const dx=e.changedTouches[0].clientX-touchX.current;touchX.current=null;
+     if(Math.abs(dx)>40)go(dx<0?1:-1);
+   }}>
+  {current.kind==='external'&&playing&&embed
+   ? <div className={styles.videoWrap}><iframe src={`${embed}${embed.includes('?')?'&':'?'}autoplay=1`}
+       title={current.alt||`Video of ${title}`} allow="autoplay; encrypted-media; picture-in-picture"
+       allowFullScreen loading="lazy"/></div>
+   : <button ref={triggerRef} type="button" className={styles.frame}
+      onClick={()=>current.kind==='external'?setPlaying(true):setOpen(true)}
+      onMouseMove={current.kind==='image'?onMove:undefined} onMouseLeave={()=>setZoom(false)}
+      aria-label={current.kind==='external'?`Play video of ${title}`:`Enlarge photo of ${title}`}
+      aria-haspopup={current.kind==='image'?'dialog':undefined}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={current.kind==='external'?(thumb||image||''):current.url}
+       alt={current.alt} onError={()=>markBroken(current.url)}
+       className={zoom?`${styles.img} ${styles.zoomed}`:styles.img}
+       style={{transformOrigin:origin}}/>
+      <span className={styles.hint} aria-hidden="true">
+       {current.kind==='external'
+        ? <><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Play video</>
+        : <><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/></svg>Click to enlarge</>}
+      </span>
+     </button>}
+  {visible.length>1&&<>
+   <button type="button" className={`${styles.arrow} ${styles.prev}`} aria-label="Previous photo" onClick={()=>go(-1)}>‹</button>
+   <button type="button" className={`${styles.arrow} ${styles.next}`} aria-label="Next photo" onClick={()=>go(1)}>›</button>
+  </>}
+  </div>
+  {visible.length>1&&<div className={styles.thumbs} role="tablist" aria-label="Product photos">
+   {visible.map((m,i)=>(
+    <button key={m.url} type="button" role="tab" aria-selected={!variantImage&&i===index}
+     aria-label={m.alt||`Photo ${i+1} of ${title}`}
+     className={!variantImage&&i===index?`${styles.thumb} ${styles.thumbActive}`:styles.thumb}
+     onClick={()=>{setVariantImage('');setPlaying(false);setIndex(i)}}>
+     {/* eslint-disable-next-line @next/next/no-img-element */}
+     <img src={m.kind==='external'?(externalThumbUrl(m.url)||image||''):m.url} alt="" loading="lazy"
+      onError={()=>markBroken(m.url)}/>
+     {m.kind==='external'&&<span className={styles.thumbPlay} aria-hidden="true">▶</span>}
+    </button>))}
+  </div>}
+  {open&&current.kind==='image'&&<div className={styles.backdrop} onClick={()=>setOpen(false)}>
    <figure className={styles.lightbox} role="dialog" aria-modal="true" aria-label={`Photo of ${title}`}
     onClick={e=>e.stopPropagation()}>
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src={image} alt={title} onError={()=>{setBroken(true);setOpen(false);}}/>
-    <figcaption>{title}</figcaption>
+    <img src={current.url} alt={current.alt} onError={()=>{markBroken(current.url);setOpen(false);}}/>
+    <figcaption>{current.alt||title}{visible.length>1?` · ${Math.min(index+1,visible.length)} / ${visible.length}`:''}</figcaption>
+    {visible.length>1&&<>
+     <button type="button" className={`${styles.arrow} ${styles.prev}`} aria-label="Previous photo" onClick={()=>go(-1)}>‹</button>
+     <button type="button" className={`${styles.arrow} ${styles.next}`} aria-label="Next photo" onClick={()=>go(1)}>›</button>
+    </>}
     <button ref={closeRef} type="button" className={styles.close} onClick={()=>setOpen(false)} aria-label="Close enlarged photo">
      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
     </button>
    </figure>
   </div>}
- </>;
+ </div>;
 }

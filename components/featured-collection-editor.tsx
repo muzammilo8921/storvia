@@ -38,7 +38,7 @@ export function FeaturedCollectionEditor({storeSlug,section,onChange}:{
   {collections!==null&&collections.length===0&&
    <p className="muted" style={{margin:0}}>No collections yet. <Link href={`/dashboard/${storeSlug}/collections`} style={{fontWeight:700}}>Create a collection</Link>, add products to it, then bind it here.</p>}
   {orphan&&<p className="error" style={{margin:0}}>Collection “{slug}” no longer exists — this section is hidden on your store until you pick another collection.</p>}
-  {bound&&<p className="muted" style={{margin:0}}>Showing products from <b>{bound.title}</b> ({bound._count?.products??0} products), live-synced. “View all” opens <code>/shop?collection={bound.slug}</code>.</p>}
+  {bound&&<p className="muted" style={{margin:0}}>Showing products from <b>{bound.title}</b> ({bound._count?.products??0} products), live-synced. “View all” opens <code>/collections/{bound.slug}</code>.</p>}
   {!slug&&collections!==null&&collections.length>0&&
    <p className="muted" style={{margin:0}}>No collection bound yet — your featured/latest products show until you choose one.</p>}
   <div className="form-grid">

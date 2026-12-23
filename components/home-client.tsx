@@ -79,7 +79,7 @@ export function HomeNav({user}:{user:boolean}){
  },[open]);
  const links:[string,string][]=[['Features','#features'],['Themes','#themes'],['Apps','#apps'],['How','#how'],['Pricing','#pricing'],['FAQ','#faq']];
  return <header className="sv-navwrap" ref={navRef}><div className="sv-nav">
-  <Link href="/" className="sv-logo" aria-label="Storvia home"><img src="/logo.webp" alt=""/><span>Storvia</span></Link>
+  <Link href="/" className="sv-logo" aria-label="Storvia home"><img src="/logo-96.webp" alt="" width={34} height={34} fetchPriority="high" decoding="async"/><span>Storvia</span></Link>
   <nav className="sv-links" aria-label="Main">{links.map(([l,h])=><a key={h} href={h}>{l}</a>)}
    <Link href="/docs">Developers</Link><Link href="/blog">Blog</Link></nav>
   <div className="sv-navcta">
@@ -110,7 +110,7 @@ export function ThemeShowcase({themes,user}:{themes:HomeTheme[];user:boolean}){
     <span className="sv-dot" style={{background:x.accent}} aria-hidden="true"/>{x.name}</button>)}
   </div>
   <div className="sv-theme-preview" data-tilt>
-   <img key={t.img} src={t.img} alt={`${t.name} theme storefront preview`} loading="lazy"/>
+   <img key={t.img} src={t.img} alt={`${t.name} theme storefront preview`} width={1280} height={900} loading="lazy" decoding="async"/>
    <div className="sv-theme-cap"><div><b>{t.name}</b><p>{t.desc}</p></div>
     <Link className="sv-btn small" href={user?'/dashboard':`/signup?theme=${encodeURIComponent(t.key)}`}>Use {t.name}</Link></div>
   </div>
@@ -119,7 +119,7 @@ export function ThemeShowcase({themes,user}:{themes:HomeTheme[];user:boolean}){
   {themes.map((x,j)=><button key={x.key} type="button"
    className={`sv-theme-card${j===i?' on':''}`} aria-pressed={j===i}
    aria-label={`Preview the ${x.name} theme`} onClick={()=>setI(j)}>
-   <img src={x.img} alt="" loading="lazy" decoding="async"/>
+   <img src={x.img} alt="" width={1280} height={900} loading="lazy" decoding="async"/>
    <span>{x.name}</span></button>)}
  </div></>;
 }

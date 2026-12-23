@@ -156,7 +156,7 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
    }
    @media(prefers-reduced-motion:reduce){.osb *,.dash:has(.osb){animation:none!important;transition:none!important}}
   `}</style>
-  <Link href="/" className="osb-logo"><img src="/logo.webp" alt="Storvia"/><span>Storvia</span></Link>
+  <Link href="/" className="osb-logo"><img src="/logo-96.webp" alt="Storvia" width={34} height={34} decoding="async"/><span>Storvia</span></Link>
   <div className="osb-badge-owner"><b>OWNER PORTAL</b><span>{email}</span></div>
   {!collapsed&&<input ref={searchRef} className="osb-search" type="search" value={query} placeholder="Find a page…  ( / )"
     aria-label="Filter owner pages" aria-describedby={q?'osb-search-hint':undefined}
