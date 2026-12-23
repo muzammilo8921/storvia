@@ -6,7 +6,7 @@ import { SITE_DESCRIPTION, SITE_NAME } from '@/lib/seo';
  *  app name, description and icon. Values mirror lib/seo.ts (single
  *  source of truth) and the root viewport themeColor in app/layout.tsx;
  *  background stays white to match the light white-glass UI. The icon
- *  is the real generated logo (public/logo.webp, 1600x1600). */
+ *  is the real generated logo (public/logo.webp, 1420x1420). */
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: `${SITE_NAME} — Build your store`,
@@ -24,7 +24,7 @@ export default function manifest(): MetadataRoute.Manifest {
     icons: [
       {
         src: '/logo.webp',
-        sizes: '1600x1600',
+        sizes: '1420x1420',
         type: 'image/webp',
         purpose: 'any',
       },
