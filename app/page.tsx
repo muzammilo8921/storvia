@@ -48,10 +48,8 @@ export default async function Home(){
   img:`/themes/preview-${t.key}.webp`,accent:t.theme.accent}));
  const cta=user?'/dashboard':'/signup';
  return <div className="sv-home" id="top">
-  {/* First paint visible: reveal/hero animations must never hide or blur
-      content before JS runs (jan batch 12). Overrides home.css opacity-0. */}
-  <style>{`.sv-home [data-reveal],.sv-home .sv-hero h1 .w{opacity:1!important;transform:none!important;filter:none!important;animation:none!important}
-   .sv-home .sv-hero-sub,.sv-home .sv-ctas,.sv-home .sv-chips,.sv-home .sv-dash,.sv-home .sv-navwrap{animation:none!important;opacity:1!important}`}</style>
+  {/* Scroll reveal is progressive enhancement: content is visible by
+      default; HomeFx adds .sv-anim only when JS + motion are available. */}
   <JsonLd data={platformJsonLd(plans.map(p=>({name:p.name,price:p.price})))}/>
   <HomeFx/><HomeNav user={!!user}/>
 

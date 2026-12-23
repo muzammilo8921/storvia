@@ -7,12 +7,14 @@ import {ScrollSpy} from './scroll-spy';
 export function HomeFx(){
  useEffect(()=>{
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const root=document.querySelector<HTMLElement>('.sv-home');
   const els=[...document.querySelectorAll<HTMLElement>('.sv-home [data-reveal]')];
   let io:IntersectionObserver|null=null;
   if('IntersectionObserver' in window&&!reduced){
+   root?.classList.add('sv-anim');
    io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){
      (e.target as HTMLElement).classList.add('in');
-     io?.unobserve(e.target);}}),{threshold:.12,rootMargin:'0px 0px -6% 0px'});
+     io?.unobserve(e.target);}}),{threshold:.08,rootMargin:'0px 0px 10% 0px'});
    els.forEach(el=>io?.observe(el));
   }else{els.forEach(el=>el.classList.add('in'));}
   const bar=document.querySelector<HTMLElement>('.sv-progress');
@@ -53,7 +55,7 @@ export function HomeFx(){
   document.documentElement.addEventListener('mouseleave',reset);
   window.addEventListener('blur',reset);
   window.addEventListener('scroll',reset,{passive:true});
-  return ()=>{io?.disconnect();ro?.disconnect();cancelAnimationFrame(raf);cancelAnimationFrame(barRaf);window.removeEventListener('scroll',onScroll);window.removeEventListener('resize',onResize);window.removeEventListener('mousemove',onMove);document.documentElement.removeEventListener('mouseleave',reset);window.removeEventListener('blur',reset);window.removeEventListener('scroll',reset);};
+  return ()=>{root?.classList.remove('sv-anim');io?.disconnect();ro?.disconnect();cancelAnimationFrame(raf);cancelAnimationFrame(barRaf);window.removeEventListener('scroll',onScroll);window.removeEventListener('resize',onResize);window.removeEventListener('mousemove',onMove);document.documentElement.removeEventListener('mouseleave',reset);window.removeEventListener('blur',reset);window.removeEventListener('scroll',reset);};
  },[]);
  return <><div className="sv-progress" aria-hidden="true"/>
   <ScrollSpy/></>;
