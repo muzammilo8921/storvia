@@ -1,3 +1,4 @@
+import {assertStoreWritable} from '@/lib/tenant';
 // Agent 82 — Checkout settings API. Owner/admin only. Merges into
 // Store.settings.checkout, preserving every other feature's keys.
 import {NextResponse} from 'next/server';
@@ -18,7 +19,7 @@ export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>})
  return NextResponse.json({ok:true,checkout:parseCheckoutSettings(c!.store.settings)});
 }
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
- const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;
+ const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  const body=await req.json().catch(()=>null);
  if(!body||typeof body!=='object')return NextResponse.json({error:'Invalid input'},{status:400});
  const checkout=normalizeCheckoutSettings((body as any).checkout??body);
@@ -28,6 +29,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  const settings={...(stored&&typeof stored==='object'&&!Array.isArray(stored)?stored:{}),checkout};
  await prisma.store.update({where:{id:c!.store.id},data:{settings:JSON.stringify(settings)}});
  await logActivity(c!.user.email,'store.checkout-settings',
-  `${slug} phone=${checkout.requirePhone} discounts=${checkout.allowDiscountCodes} giftCards=${checkout.allowGiftCards} terms=${checkout.termsRequired}`);
+  `${slug} phone=${checkout.requirePhone} discounts=${checkout.allowDiscountCodes} giftCards=${checkout.allowGiftCards} terms=${checkout.termsRequired}`,c!.store.id);
  return NextResponse.json({ok:true,checkout});
 }

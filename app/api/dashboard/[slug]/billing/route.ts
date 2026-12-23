@@ -57,7 +57,10 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
     ...(alreadyPending?{}:{paymentPendingSince:new Date()}),
    } as any});
    const db:any=tx;
-   if(db.payment)await db.payment.create({data:{
+   // Same reference claimed twice = one queue row, not two.
+   const dupe=db.payment?await db.payment.findFirst({where:{storeId:ctx.store.id,
+    status:'pending',manualReference:p.data.reference}}):null;
+   if(db.payment&&!dupe)await db.payment.create({data:{
     storeId:ctx.store.id,planId,provider:'bank_transfer',
     manualReference:p.data.reference,amountMinor:price.amountMinor,
     currency:price.currency,status:'pending'}});

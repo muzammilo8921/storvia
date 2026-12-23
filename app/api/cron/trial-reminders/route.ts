@@ -20,10 +20,20 @@ export async function GET(req:Request){
  let sent=0,paused=0;
  for(const store of stores as any[]){
   // Legacy rows without trial dates: backfill from launch, never instant-pause.
+  // Paid-plan legacy rows stay paid (+30d) — never downgrade to trialing.
   if(!store.trialStartedAt&&!store.currentPeriodEndsAt&&store.planStatus!=='paused'){
+   const paidPlan=store.plan==='growth'||store.plan==='pro';
    await prisma.store.update({where:{id:store.id},
-    data:{trialStartedAt:new Date(),planStatus:'trialing'} as any}).catch(()=>{});
+    data:(paidPlan
+     ?{planStatus:'active',currentPeriodEndsAt:new Date(Date.now()+30*86400_000),pausedAt:null}
+     :{trialStartedAt:new Date(),planStatus:'trialing'}) as any}).catch(()=>{});
    continue;
+  }
+  // Pending protection needs its start stamp (plan-state fails secure without it).
+  if(store.paymentPending&&!store.paymentPendingSince){
+   await prisma.store.update({where:{id:store.id},
+    data:{paymentPendingSince:new Date()} as any}).catch(()=>{});
+   store.paymentPendingSince=new Date();
   }
   const rec=planRecordFromStore(store);const access=getPlanAccess(rec);
   const stamp=stampPausedIfNeeded(rec,access);

@@ -7,11 +7,11 @@ import { csvDownloadResponse } from '@/lib/csv-export';
 
 export const dynamic = 'force-dynamic';
 
-/** Store-owner/staff funnel JSON (?days=7|30|90); ?format=csv is owner/admin. */
+/** Funnel JSON/CSV (?days=7|30|90): owner/admin only (analytics parity). */
 export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
-  if (!ctx) return NextResponse.json({ error: 'Not allowed.' }, { status: 403 });
+  if (!ctx || !isOwnerAdmin(ctx.role)) return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
   const u = new URL(req.url);
   const f = await getStoreFunnel(ctx.store.id, u.searchParams.get('days') ?? 30);
   if (u.searchParams.get('format') === 'csv') {

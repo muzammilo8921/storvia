@@ -1,3 +1,4 @@
+import {assertStoreWritable} from '@/lib/tenant';
 // Agent 60 — Announcement Countdown app settings (dedicated route; does not
 // touch the shared [resource] route). Owner/admin only. Merges countdown*
 // keys into Store.settings JSON, preserving every other key.
@@ -20,7 +21,7 @@ const Body=z.object({
  evergreen:z.boolean().optional().default(true),
 });
 export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
- const {slug}=await params;const ctx=await requireStore(slug);
+ const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!['owner','admin'].includes(ctx.role))
   return NextResponse.json({error:'Owner/admin only.'},{status:403});

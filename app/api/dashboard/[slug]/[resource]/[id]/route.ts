@@ -1,17 +1,21 @@
 import {NextResponse} from 'next/server';
 import {sendStoreTemplate} from '@/lib/email-templates';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';import {slugify} from '@/lib/utils';import {parseVariants,variantPriceRange,totalVariantStock} from '@/lib/variants';import {isValidProductImageUrl} from '@/lib/product-images';import {notifyBackInStockSafe} from '@/lib/back-in-stock';
+import {reverseOrderLoyalty,reapplyOrderLoyalty} from '@/lib/loyalty';
 import {normalizeCode,withDiscountScope,discountFromForm,discountToForm} from '@/lib/discounts';import {normalizeGiftCode} from '@/lib/gift-cards';import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
+import {canManageStaff,inviteExpiry} from '@/lib/staff-roles';
 import {emitWebhook,orderWebhookData,productWebhookData} from '@/lib/webhooks-out';import {sanitizeHtml} from '@/lib/sanitize';import {normalizeTags,htmlToText,parseIdList,normalizeIdList} from '@/lib/products';
 import {normalizeTags as normalizeCustomerTags} from '@/lib/customer-segments';
 import {appendOrderTimeline} from '@/lib/order-detail';
 import {normalizeTags as normalizePostTags} from '@/lib/content';
-import {prepareOptionsMedia,syncVariants,skuConflict,parseOptions} from '@/lib/product-variants-server';import {autoRedirect,contentPath,RESERVED_SLUGS_CONTENT} from '@/lib/redirects';
+import {prepareOptionsMedia,syncVariants,skuConflict,parseOptions} from '@/lib/product-variants-server';
+import {activatePurchases,revokePurchases,bundleComponents} from '@/lib/product-types-server';
+import {normalizeKind,isPreorder} from '@/lib/product-types';import {autoRedirect,contentPath,RESERVED_SLUGS_CONTENT} from '@/lib/redirects';
 const models:any={products:'product',collections:'collection',orders:'order',customers:'customer',discounts:'discount',giftcards:'giftCard',pages:'page',posts:'blogPost',reviews:'review',staff:'staff',subscribers:'subscriber'};
 // Per-resource field allowlist: a PATCH can never write another resource's
 // fields (e.g. balance on a product, price on an order) or money totals.
 const FIELDS:any={
- products:['title','slug','description','descriptionHtml','shortDescription','tags','vendor','productType','seoTitle','seoDescription','upsellIds','crossSellIds','visibility','publishAt','price','compareAt','image','stock','sku','status','featured','finalSale','weightKg','requiresShipping','collectionId','options','media'],
+ products:['title','slug','description','descriptionHtml','shortDescription','tags','vendor','productType','seoTitle','seoDescription','upsellIds','crossSellIds','visibility','publishAt','price','compareAt','image','stock','sku','status','featured','finalSale','reviewsEnabled','weightKg','requiresShipping','collectionId','options','media','kind','memberOnly','membershipPlanId','digitalDelivery','preorderReleaseAt','preorderDepositPercent'],
  collections:['title','slug','description','image','seoTitle','seoDescription','ogImage','noindex'],
  orders:['status','note','paymentMethod','name','email','phone','address','city'],
  customers:['name','email','phone','address','city','status','tags','note'], // status=blocklist, owner/admin only (gate above)
@@ -19,8 +23,8 @@ const FIELDS:any={
  giftcards:['code','balance','expiresAt','active','recipientEmail','recipientName','message','currency'],
  pages:['title','slug','body','published','publishAt','seoTitle','seoDescription','ogImage','noindex'],
  posts:['title','slug','excerpt','body','image','imageAlt','authorName','tags','published','publishAt','seoTitle','seoDescription','ogImage','noindex'],
- reviews:['status'],
- staff:['role'],
+ reviews:['status','reply'],
+ staff:['role','status'],
  subscribers:['status'],
 };
 // Plain staff: fulfilment + draft content only. Price/stock/publish, customer
@@ -31,7 +35,7 @@ const STAFF_FIELDS:any={
  orders:['status','note'],
  pages:['title','body'],
  posts:['title','excerpt','body','image','imageAlt','authorName','tags'],
- reviews:['status'],
+ reviews:['status','reply'],
 };
 const err=(m:string,s=400)=>NextResponse.json({error:m},{status:s});
 
@@ -44,6 +48,20 @@ async function moveOrderStock(tx:any,storeId:string,order:any,dir:1|-1){
   if(!item.productId)continue;
   const prod=await tx.product.findFirst({where:{id:item.productId,storeId},include:{variants:true}});
   if(!prod)continue;
+  const pkind=normalizeKind((prod as any).kind);
+  if(pkind==='digital'||pkind==='membership'||isPreorder(prod as any))continue;
+  if(pkind==='bundle'){
+   for(const c of await bundleComponents(storeId,prod.id)){
+    if(!c.trackStock)continue;const need=c.qty*item.quantity;
+    if(c.variantId){if(dir===1)await tx.variant.update({where:{id:c.variantId},data:{stock:{increment:need}}});
+     else{const r=await tx.variant.updateMany({where:{id:c.variantId,stock:{gte:need}},data:{stock:{decrement:need}}});
+      if(r.count===0)throw new Error('STOCK:'+item.title);}}
+    else if(dir===1)await tx.product.update({where:{id:c.componentProductId},data:{stock:{increment:need}}});
+    else{const r=await tx.product.updateMany({where:{id:c.componentProductId,stock:{gte:need}},data:{stock:{decrement:need}}});
+     if(r.count===0)throw new Error('STOCK:'+item.title);}
+   }
+   continue;
+  }
   const variant=prod.variants.find((v:any)=>v.title===item.variant)||(prod.variants.length===1?prod.variants[0]:null);
   if(dir===1){
    if(variant)await tx.variant.update({where:{id:variant.id},data:{stock:{increment:item.quantity}}});
@@ -66,7 +84,7 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string,re
  const writable=assertStoreWritable(ctx.store as any,{fulfil:resource==='orders'});
  if(!writable.ok)return err(writable.error,writable.status);
  if(['giftcards','discounts','customers','subscribers'].includes(resource)&&!admin)return err('Owner/admin only.',403);
- if(resource==='staff'&&ctx.role!=='owner')return err('Only the store owner can change staff roles.',403);
+ if(resource==='staff'&&!isOwnerAdmin(ctx.role))return err('Owner/admin only.',403);
  const model=models[resource];if(!model)return err('Unknown',404);
  const body=await req.json().catch(()=>({}));
  const allowed=admin?FIELDS[resource]:(STAFF_FIELDS[resource]||[]);
@@ -87,7 +105,7 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string,re
  if('maxDiscount' in data&&data.maxDiscount!=null&&(!Number.isFinite(data.maxDiscount)||data.maxDiscount<=0))return err('Max discount must be more than 0, or blank.');
  if(data.method&&!['code','automatic'].includes(data.method))return err('Bad method');
  if(data.kind&&!['order','products','bxgy','shipping'].includes(data.kind))return err('Bad kind');
- for(const k of ['featured','finalSale','active','published','firstOrderOnly','excludeSale','excludeSaleItems','perItem','combineProduct','combineOrder','combineShipping','requiresShipping','noindex'])if(k in data)data[k]=!!data[k];
+ for(const k of ['featured','finalSale','reviewsEnabled','active','published','firstOrderOnly','excludeSale','excludeSaleItems','perItem','combineProduct','combineOrder','combineShipping','requiresShipping','noindex','memberOnly'])if(k in data)data[k]=!!data[k];
  if(resource==='orders'&&data.status&&!['pending','confirmed','ready_for_pickup','shipped','delivered','cancelled'].includes(data.status))
    return err(['refunded','returned','partially_refunded'].includes(data.status)?'Use the refund/return action on the order page (owner/admin, with amount and reason).':'Bad status');
  if(resource==='products'&&data.status&&!['active','draft','archived'].includes(data.status))return err('Bad status');
@@ -115,6 +133,8 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string,re
    }
  }
  if(resource==='reviews'&&data.status&&!['approved','pending','hidden'].includes(data.status))return err('Bad status');
+ if(resource==='reviews'&&'reply' in data){data.reply=String(data.reply||'').trim().slice(0,1000);
+   data.replyAt=data.reply?new Date():null;}
  if(resource==='customers'&&data.status&&!['active','blocked'].includes(data.status))return err('Bad status');
  if(resource==='customers'&&'tags' in data)data.tags=JSON.stringify(normalizeCustomerTags(data.tags));
  if(resource==='subscribers'&&data.status&&!['subscribed','unsubscribed'].includes(data.status))return err('Bad status');
@@ -139,6 +159,21 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string,re
  try{
    const existing=await (prisma as any)[model].findFirst({where:{id,storeId:ctx.store.id},...(resource==='orders'?{include:{items:true,orderDiscounts:true,orderGiftCards:true}}:{})});
    if(!existing)return err('Not found',404);
+   if(resource==='staff'){
+     if(existing.email===ctx.user.email.toLowerCase())return err('You cannot change your own role or status.',403);
+     if(!canManageStaff(ctx.role,existing.role,data.role??existing.role))
+       return err('Only the store owner can change admins or promote to admin.',403);
+     if(data.status&&!['invited','active','suspended'].includes(data.status))return err('Bad status');
+     // Last-admin guard for admin actors (owner always remains, so owner may remove admins).
+     const losingAdmin=existing.role==='admin'&&(data.role==='staff'||data.status==='suspended');
+     if(losingAdmin&&ctx.role!=='owner'){
+       const admins=await prisma.staff.count({where:{storeId:ctx.store.id,role:'admin',status:{in:['active','invited']}}});
+       if(admins<=1)return err('Cannot demote or suspend the last admin.',409);
+     }
+     if(data.status==='suspended')data.suspendedAt=new Date();
+     if(data.status==='active'){data.suspendedAt=null;data.inviteExpiresAt=null}
+     if(data.status==='invited'){data.suspendedAt=null;data.inviteExpiresAt=inviteExpiry()} // resend
+   }
    if('title' in data&&resource!=='discounts'){data.title=data.title.trim();if(!data.title)return err('Title is required.')} // slug changes only via explicit slug field
    if('name' in data&&resource==='customers'){data.name=data.name.trim();if(!data.name)return err('Name is required.')}
    if(!admin&&['pages','posts'].includes(resource)&&existing.published)
@@ -191,6 +226,7 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string,re
            if(existing.giftCardCode&&giftBack>0){const card=await tx.giftCard.findFirst({where:{storeId:ctx.store.id,code:existing.giftCardCode}});
              if(card){await tx.giftCard.update({where:{id:card.id},data:{balance:{increment:giftBack}}});
                await tx.giftCardLedger.create({data:{storeId:ctx.store.id,giftCardId:card.id,orderId:id,delta:giftBack,balanceAfter:Math.round((card.balance+giftBack)*100)/100,reason:'cancel_restore',note:existing.number}});}}}
+         await reverseOrderLoyalty(existing,tx);
        }
        if(from==='cancelled'){
          await moveOrderStock(tx,ctx.store.id,existing,-1);
@@ -219,14 +255,26 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string,re
              if(r2.count===0)throw new Error('GIFT_SPENT');
              if(card)await tx.giftCardLedger.create({data:{storeId:ctx.store.id,giftCardId:card.id,orderId:id,delta:-giftAgain,balanceAfter:Math.round((card.balance-giftAgain)*100)/100,reason:'reactivate',note:existing.number}});
            }}
+         await reapplyOrderLoyalty(tx,existing);
        }
        return tx.order.findUnique({where:{id}});
      }).catch((e:any)=>{
        if(e.message==='CONFLICT')return null;
+       if(e.message==='LOYALTY')return 'LOYALTY';
+       if(e.message==='GIFT_SPENT')return 'GIFT_SPENT';
+       if(e.message==='DISCOUNT_USED_UP')return 'DISCOUNT_USED_UP';
        throw e;
      });
+     if(updated==='LOYALTY')return err('Customer no longer has the loyalty points this order redeemed.',409);
+     if(updated==='GIFT_SPENT')return err('Gift card balance was already spent.',409);
+     if(updated==='DISCOUNT_USED_UP')return err('Discount usage limit reached.',409);
      if(!updated)return err('Order status changed just now. Refresh and try again.',409);
      await logActivity(ctx.user.email,'order.status',`${slug} ${existing.number} ${from}->${to}`);
+     // COD/bank digital+membership+subscription activation on confirm/deliver;
+     // cancellation revokes grants/memberships/subscriptions/preorders.
+     if(['confirmed','ready_for_pickup','shipped','delivered'].includes(to))
+       await activatePurchases(id,{paid:true,origin:new URL(req.url).origin}).catch(()=>{});
+     if(to==='cancelled')await revokePurchases(id).catch(()=>{});
      const key:any=({confirmed:'order_confirmation',ready_for_pickup:'order_ready_pickup',shipped:'order_shipped',delivered:'order_delivered',cancelled:'order_cancelled'} as any)[to];
      emitWebhook(ctx.store.id,'order.updated',orderWebhookData({...updated,items:existing.items})).catch(()=>{});
      if(key&&existing.email){const {latestBooking,trackingInfoText}=await import('@/lib/notifications-center');const booking=to==='shipped'?await latestBooking(existing.id):null;sendStoreTemplate(ctx.store,key,existing.email,{customer_name:existing.name,order_number:existing.number,order_total:`${existing.currency||'Rs'} ${existing.total}`,payment_method:existing.paymentMethod,tracking_info:trackingInfoText(booking)}).catch(()=>{});}
@@ -275,7 +323,11 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string,re
      await prisma.product.update({where:{id},data:{price:variantPriceRange(parsedVariants,Number(data.price??existing.price)).min,stock:totalVariantStock(parsedVariants)}});
    }
    if(resource==='products'){await notifyBackInStockSafe(id);emitWebhook(ctx.store.id,'product.updated',productWebhookData(updated)).catch(()=>{})}
-   if(['discounts','giftcards','staff','pages','posts','collections'].includes(resource)||(resource==='customers'&&(data.status||body.revokeSessions)))await logActivity(ctx.user.email,`${resource}.update`,`${slug} ${id} ${Object.keys(data).join(',')}${body.revokeSessions?' revokeSessions':''}`);
+   if(['discounts','giftcards','staff','pages','posts','collections','customers','products'].includes(resource)){
+     const diff=Object.keys(data).filter(k=>String((existing as any)[k]??'')!==String(data[k]??''))
+       .map(k=>resource==='staff'||k==='price'||k==='stock'?`${k}: ${(existing as any)[k]??''}->${data[k]}`:k).join(', ');
+     if(diff)await logActivity(ctx.user.email,`${resource}.update`,`${slug} ${id} ${diff}${body.revokeSessions?' revokeSessions':''}`,{storeId:ctx.store.id,resource,resourceId:id});
+   }
    return NextResponse.json({ok:true,data:updated});
  }catch(e:any){
    if(String(e.message||'').startsWith('STOCK:'))return err(`Not enough stock to reactivate: ${e.message.slice(6)}.`,409);
@@ -288,17 +340,20 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string,re
 export async function DELETE(req:Request,{params}:{params:Promise<{slug:string,resource:string,id:string}>}){
  const {slug,resource,id}=await params;const ctx=await requireStore(slug);
  if(!ctx)return err('Not allowed',403);
- // Deletes are owner/admin for every resource; staff record removal is owner-only.
- if(resource==='staff'&&ctx.role!=='owner')return err('Only the store owner can remove staff.',403);
+ // Deletes are owner/admin; staff removal follows owner > admin > staff.
  if(!isOwnerAdmin(ctx.role))return err('Owner/admin only.',403);
  const writable=assertStoreWritable(ctx.store as any);
  if(!writable.ok)return err(writable.error,writable.status);
  const model=models[resource];if(!model)return err('Unknown',404);
  const existing=await (prisma as any)[model].findFirst({where:{id,storeId:ctx.store.id}});
  if(!existing)return err('Not found',404);
+ if(resource==='staff'){
+   if(existing.email===ctx.user.email.toLowerCase())return err('You cannot remove yourself.',403);
+   if(!canManageStaff(ctx.role,existing.role))return err('Only the store owner can remove admins.',403);
+ }
  const dr=await (prisma as any)[model].deleteMany({where:{id,storeId:ctx.store.id}});
  if(dr.count===0)return err('Not found',404);
- await logActivity(ctx.user.email,`${resource}.delete`,`${slug} ${id}`);
+ await logActivity(ctx.user.email,`${resource}.delete`,`${slug} ${id}${resource==='staff'?` ${existing.email} role=${existing.role}`:''}`,{storeId:ctx.store.id,resource,resourceId:id});
  if(resource==='products')emitWebhook(ctx.store.id,'product.deleted',productWebhookData(existing)).catch(()=>{});
  return NextResponse.json({ok:true});
 }
