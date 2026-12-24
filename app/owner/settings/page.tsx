@@ -19,7 +19,7 @@ export default async function Page() {
   const owner = await requireOwner();
   const [settings, mail, providers, ownerRows] = await Promise.all([
     getPlatformSettings(), platformMailStatus(),
-    ownerProviderStatuses().catch(() => []),
+    ownerProviderStatuses().then((ps:any[])=>ps.filter((x:any)=>x.id==='stripe')).catch(() => []),
     prisma.user.findMany({where: {role: 'OWNER'} as any,
       select: {id: true, name: true, email: true, status: true, emailVerifiedAt: true} as any,
       orderBy: {createdAt: 'asc'}}).catch(() => [] as any[]),
@@ -29,7 +29,7 @@ export default async function Page() {
     verified: !!u.emailVerifiedAt, primary: isOwnerEmail(u.email)}));
   const connected = providers.filter((p: any) => p.connected).length;
   return (
-    <div style={{maxWidth: 980}}>
+    <div style={{width: '100%', minWidth: 0}}>
       <h1>Settings</h1>
       <p className="muted">Everything for the platform, in one place.</p>
       <div style={{display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14}}>
@@ -38,7 +38,7 @@ export default async function Page() {
         <span style={chip(settings.signupOpen === 'on')}>
           {settings.signupOpen === 'on' ? 'Signups open' : 'Signups closed'}</span>
         <span style={chip(!!mail.configured)}>Email {mail.configured ? 'on' : 'off'}</span>
-        <span style={chip(connected > 0)}>Payments {connected}/{providers.length}</span>
+        <span style={chip(connected > 0)}>Stripe {connected? 'connected':'not connected'}</span>
         <span style={chip(true)}>{owners.length} owner{owners.length === 1 ? '' : 's'}</span>
       </div>
 

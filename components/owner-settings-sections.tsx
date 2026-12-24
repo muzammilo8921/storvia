@@ -39,11 +39,11 @@ export function OwnerPaymentsSection({initial}: {initial: any[]}) {
   }
   return (
     <section className="card" style={{marginTop: 18}}>
-      <h2 style={{marginTop: 0}}>Payments</h2>
-      <p className="muted" style={{marginTop: 0}}>Plan billing — free 1 month, then Growth Rs 1,499 / Pro Rs 3,499.</p>
-      <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(250px,1fr))', gap: 14}}>
-        {providers.map((p: any) => (
-          <div key={p.id} style={{border: '1px solid rgba(190,242,100,.8)', borderRadius: 16, padding: 16,
+      <h2 style={{marginTop: 0}}>Stripe — subscription billing</h2>
+      <p className="muted" style={{marginTop: 0}}>Only Stripe here: users pay their Storvia subscription. Store payment methods are set by each seller in their own panel.</p>
+      <div className="owner-payments-grid">
+        {providers.filter((p:any)=>p.id==='stripe').map((p: any) => (
+          <div key={p.id} className="owner-payment-card" style={{border: '1px solid rgba(190,242,100,.8)', borderRadius: 16, padding: 16,
             background: 'rgba(255,255,255,.65)'}}>
             <div style={{...row, justifyContent: 'space-between'}}>
               <b>{p.label}</b>
