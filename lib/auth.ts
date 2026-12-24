@@ -161,6 +161,7 @@ export async function issueOtp(email:string,purpose:string):Promise<IssueOtpResu
 export async function verifyOtp(email:string,purpose:string,code:string){
  if(!/^\d{6}$/.test(String(code||'')))return false; // malformed never touches DB/attempts
  email=email.toLowerCase().trim();
+ await ensureOtpColumns(); // Prisma selects codeEnc/lastSentAt; live DB may lag schema
  const rec=await prisma.otpCode.findFirst({where:{email,purpose,usedAt:null},orderBy:{createdAt:'desc'}});
  if(!rec||rec.expiresAt<new Date())return false;
  // Atomically claim one verify attempt (cap per 10-min code prevents guessing;
