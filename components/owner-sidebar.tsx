@@ -138,6 +138,43 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
    .osb-collapsed .osb-label,.osb-collapsed h4,.osb-collapsed .osb-badge-owner,.osb-collapsed .osb-count,.osb-collapsed .osb-search,.osb-collapsed .osb-search-hint{display:none}
    .osb-collapsed nav a,.osb-collapsed .osb-foot a{justify-content:center;padding:11px 0}
    .osb-collapsed .osb-logo{justify-content:center}.osb-collapsed .osb-logo span{display:none}
+   
+   /* Collapsed glass rail: slim icon tiles, hover/focus expands as floating glass */
+   .dash:has(.osb){transition:grid-template-columns .38s cubic-bezier(.22,1,.36,1)}
+   .dash:has(.osb-collapsed){grid-template-columns:88px 1fr}
+   .osb{transition:width .38s cubic-bezier(.22,1,.36,1),padding .38s cubic-bezier(.22,1,.36,1),box-shadow .3s}
+   .osb .osb-label{overflow:hidden;white-space:nowrap;transition:opacity .25s,max-width .38s cubic-bezier(.22,1,.36,1)}
+   .osb-collapsed{padding:16px 12px;justify-self:start;width:64px}
+   .osb-collapsed .osb-logo{justify-content:center;padding:0}
+   .osb-collapsed .osb-logo img{width:42px;height:42px;border-radius:14px;box-shadow:0 10px 22px rgba(101,163,13,.28)}
+   .osb-collapsed .osb-logo span{display:none}
+   .osb-collapsed h4{font-size:0;height:1px;margin:14px 8px 10px;background:linear-gradient(90deg,transparent,rgba(132,204,22,.55),transparent)}
+   .osb-collapsed nav{gap:6px}
+   .osb-collapsed nav a,.osb-collapsed .osb-foot a{justify-content:center;gap:0;height:48px;padding:0;border-radius:16px;
+    background:rgba(255,255,255,.5);border-color:rgba(217,249,157,.8);box-shadow:inset 0 1px 0 #fff}
+   .osb-collapsed nav a svg,.osb-collapsed .osb-foot a svg{width:20px;height:20px}
+   .osb-collapsed nav a:hover,.osb-collapsed .osb-foot a:hover{background:#fff;transform:translateY(-1px);box-shadow:0 10px 20px rgba(101,163,13,.18)}
+   .osb-collapsed .osb-label{display:inline-block;opacity:0;max-width:0}
+   .osb-collapsed .osb-foot{gap:6px}
+   .osb-collapsed .osb-toggle{height:44px;padding:0;border-radius:16px;font-size:20px;line-height:1;background:linear-gradient(135deg,#ecfccb,#d9f99d)}
+   @media(hover:hover) and (min-width:821px){
+    .osb-collapsed:hover,.osb-collapsed:focus-within{width:236px;padding:20px 14px;z-index:40;
+     box-shadow:0 34px 70px rgba(101,163,13,.3),inset 0 1px 0 #fff}
+    .osb-collapsed:hover .osb-label,.osb-collapsed:focus-within .osb-label{opacity:1;max-width:180px}
+    .osb-collapsed:hover nav a,.osb-collapsed:focus-within nav a,
+    .osb-collapsed:hover .osb-foot a,.osb-collapsed:focus-within .osb-foot a{justify-content:flex-start;gap:11px;height:auto;padding:10px 13px;border-radius:999px}
+    .osb-collapsed:hover h4,.osb-collapsed:focus-within h4{font-size:10.5px;height:auto;margin:17px 12px 6px;background:none}
+    .osb-collapsed:hover .osb-logo,.osb-collapsed:focus-within .osb-logo{justify-content:flex-start;padding:2px 8px}
+    .osb-collapsed:hover .osb-logo span,.osb-collapsed:focus-within .osb-logo span{display:inline}
+    .osb-collapsed:hover .osb-logo img,.osb-collapsed:focus-within .osb-logo img{width:34px;height:34px;border-radius:10px}
+   }
+   .osb-collapsed .osb-foot>button:not(.osb-toggle){height:44px;padding:0 4px;border-radius:16px;font-size:11px;justify-content:center}
+   @media(hover:hover) and (min-width:821px){
+    .osb-collapsed:hover .osb-badge-owner,.osb-collapsed:focus-within .osb-badge-owner{display:block}
+    .osb-collapsed:hover .osb-count,.osb-collapsed:focus-within .osb-count{display:inline-block}
+    .osb-collapsed:hover .osb-foot>button:not(.osb-toggle),.osb-collapsed:focus-within .osb-foot>button:not(.osb-toggle){height:auto;padding:10px 13px;border-radius:999px;font-size:14.5px;justify-content:flex-start}
+    .osb-collapsed:hover .osb-toggle,.osb-collapsed:focus-within .osb-toggle{height:auto;padding:9px;font-size:14px}
+   }
    @media(max-width:820px){
     .dash:has(.osb),.dash:has(.osb-collapsed){grid-template-columns:1fr}
     .osb{position:sticky;top:8px;height:auto;margin:8px;padding:12px;border-radius:22px}
@@ -151,7 +188,7 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
     .osb .osb-foot>button:not(.osb-toggle):hover,.osb .osb-foot>button:not(.osb-toggle):active{transform:none}
     .osb-collapsed .osb-label,.osb-collapsed .osb-count{display:inline}
     .osb.osb-collapsed .osb-count-alert{display:inline;position:static;width:auto;height:auto;padding:1px 8px;margin-left:2px;font-size:11.5px;border-radius:999px}
-    .osb-collapsed nav a,.osb-collapsed .osb-foot a{justify-content:flex-start;padding:10px 12px}
+    .osb-collapsed{width:auto}.osb-collapsed nav a,.osb-collapsed .osb-foot a{justify-content:flex-start;padding:10px 12px;height:auto;border-radius:999px}
     .osb-collapsed .osb-logo{justify-content:flex-start}.osb-collapsed .osb-logo span{display:inline}
    }
    @media(prefers-reduced-motion:reduce){.osb *,.dash:has(.osb){animation:none!important;transition:none!important}}

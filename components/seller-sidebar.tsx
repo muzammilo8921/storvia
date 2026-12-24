@@ -242,6 +242,43 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
     .ssb nav a,.ssb .ssb-foot a,.ssb nav a svg,.ssb .ssb-foot a svg{transition:none}
     .ssb .ssb-count{animation:none}
    }
+   
+   /* Collapsed glass rail: slim icon tiles, hover/focus expands as floating glass */
+   .dash:has(.ssb){transition:grid-template-columns .38s cubic-bezier(.22,1,.36,1)}
+   .dash:has(.ssb-collapsed){grid-template-columns:88px 1fr}
+   .ssb{transition:width .38s cubic-bezier(.22,1,.36,1),padding .38s cubic-bezier(.22,1,.36,1),box-shadow .3s}
+   .ssb .ssb-label{overflow:hidden;white-space:nowrap;transition:opacity .25s,max-width .38s cubic-bezier(.22,1,.36,1)}
+   .ssb-collapsed{padding:16px 12px;justify-self:start;width:64px}
+   .ssb-collapsed .ssb-logo{justify-content:center;padding:0}
+   .ssb-collapsed .ssb-logo img{width:42px;height:42px;border-radius:14px;box-shadow:0 10px 22px rgba(101,163,13,.28)}
+   .ssb-collapsed .ssb-logo span{display:none}
+   .ssb-collapsed h4{font-size:0;height:1px;margin:14px 8px 10px;background:linear-gradient(90deg,transparent,rgba(132,204,22,.55),transparent)}
+   .ssb-collapsed nav{gap:6px}
+   .ssb-collapsed nav a,.ssb-collapsed .ssb-foot a{justify-content:center;gap:0;height:48px;padding:0;border-radius:16px;
+    background:rgba(255,255,255,.5);border-color:rgba(217,249,157,.8);box-shadow:inset 0 1px 0 #fff}
+   .ssb-collapsed nav a svg,.ssb-collapsed .ssb-foot a svg{width:20px;height:20px}
+   .ssb-collapsed nav a:hover,.ssb-collapsed .ssb-foot a:hover{background:#fff;transform:translateY(-1px);box-shadow:0 10px 20px rgba(101,163,13,.18)}
+   .ssb-collapsed .ssb-label{display:inline-block;opacity:0;max-width:0}
+   .ssb-collapsed .ssb-foot{gap:6px}
+   .ssb-collapsed .ssb-toggle{height:44px;padding:0;border-radius:16px;font-size:20px;line-height:1;background:linear-gradient(135deg,#ecfccb,#d9f99d)}
+   @media(hover:hover) and (min-width:821px){
+    .ssb-collapsed:hover,.ssb-collapsed:focus-within{width:236px;padding:20px 14px;z-index:40;
+     box-shadow:0 34px 70px rgba(101,163,13,.3),inset 0 1px 0 #fff}
+    .ssb-collapsed:hover .ssb-label,.ssb-collapsed:focus-within .ssb-label{opacity:1;max-width:180px}
+    .ssb-collapsed:hover nav a,.ssb-collapsed:focus-within nav a,
+    .ssb-collapsed:hover .ssb-foot a,.ssb-collapsed:focus-within .ssb-foot a{justify-content:flex-start;gap:11px;height:auto;padding:10px 13px;border-radius:999px}
+    .ssb-collapsed:hover h4,.ssb-collapsed:focus-within h4{font-size:10.5px;height:auto;margin:17px 12px 6px;background:none}
+    .ssb-collapsed:hover .ssb-logo,.ssb-collapsed:focus-within .ssb-logo{justify-content:flex-start;padding:2px 8px}
+    .ssb-collapsed:hover .ssb-logo span,.ssb-collapsed:focus-within .ssb-logo span{display:inline}
+    .ssb-collapsed:hover .ssb-logo img,.ssb-collapsed:focus-within .ssb-logo img{width:34px;height:34px;border-radius:10px}
+   }
+   .ssb-collapsed .ssb-foot button:not(.ssb-toggle){height:44px;padding:0 4px;border-radius:16px;font-size:11px;white-space:nowrap;overflow:hidden}
+   @media(hover:hover) and (min-width:821px){
+    .ssb-collapsed:hover .ssb-count,.ssb-collapsed:focus-within .ssb-count{position:static;width:auto;height:auto;padding:3px 8px;margin-inline-start:auto;font-size:11.5px;border-radius:999px}
+    .ssb-collapsed:hover .ssb-store,.ssb-collapsed:focus-within .ssb-store{display:block}
+    .ssb-collapsed:hover .ssb-foot button:not(.ssb-toggle),.ssb-collapsed:focus-within .ssb-foot button:not(.ssb-toggle){height:auto;padding:8px 14px;border-radius:999px;font-size:13.5px}
+    .ssb-collapsed:hover .ssb-toggle,.ssb-collapsed:focus-within .ssb-toggle{height:auto;padding:9px;font-size:13.5px}
+   }
    @media(max-width:820px){
     .dash:has(.ssb),.dash:has(.ssb-collapsed){grid-template-columns:1fr}
     .ssb{position:sticky;top:10px;height:auto;margin:10px 10px 0;padding:14px;border-radius:22px}
@@ -251,10 +288,10 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
     .ssb-foot{display:flex;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:10px}
     .ssb-foot button{width:auto;margin-top:0}
     .ssb .ssb-count{margin-inline-start:2px}
-    .ssb-collapsed .ssb-label{display:inline}
+    .ssb-collapsed .ssb-label{display:inline;opacity:1;max-width:none}
     .ssb-collapsed .ssb-count{display:inline;position:static;width:auto;height:auto;
      padding:3px 8px;margin-inline-start:2px;font-size:11.5px}
-    .ssb-collapsed nav a,.ssb-collapsed .ssb-foot a{justify-content:flex-start;padding:10px 13px}
+    .ssb-collapsed{width:auto}.ssb-collapsed nav a,.ssb-collapsed .ssb-foot a{justify-content:flex-start;padding:10px 13px;height:auto;border-radius:999px}
     .ssb-collapsed .ssb-logo{justify-content:flex-start}.ssb-collapsed .ssb-logo span{display:inline}
    }
   `}</style>
