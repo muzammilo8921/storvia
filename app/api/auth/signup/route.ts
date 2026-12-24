@@ -2,6 +2,7 @@ import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z
 import {prisma} from '@/lib/prisma';import {issueOtp,logActivity} from '@/lib/auth';
 import {authRateLimited,sameOriginOk} from '@/lib/auth-guard';
 import {isSignupOpen} from '@/lib/owner-settings';import {mailErrorCode} from '@/lib/mailer';
+import {isDeletedAccountBlocked,SUPPORT_MSG} from '@/lib/abuse-guard';
 // bcrypt only uses the first 72 BYTES of a password; reject longer ones instead
 // of silently truncating (two different passwords could otherwise collide).
 const S=z.object({
@@ -16,6 +17,7 @@ export async function POST(req:Request){
  if(!p.success)return NextResponse.json({error:p.error.issues[0]?.message||'Check name, email and password (8+ chars).'},{status:400});
  const {name,email,password}=p.data;
  if(await authRateLimited(req,'signup',email,5,3600_000))return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
+ if(await isDeletedAccountBlocked(email))return NextResponse.json({error:SUPPORT_MSG,contactSupport:true},{status:403});
  const existing=await prisma.user.findUnique({where:{email}});
  if(existing&&(existing as any).status==='suspended')
   return NextResponse.json({error:'This account is suspended. Contact support to restore access.',suspended:true},{status:403});

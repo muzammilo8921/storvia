@@ -21,6 +21,20 @@ model User {
   stores Store[]
   staff Staff[]
 }
+
+// Anti-abuse guards (hashes only, no raw email/IP): owner-deleted accounts
+// cannot re-signup with the same email; one free-trial store per email + IP.
+model DeletedAccountBlock {
+  id String @id @default(cuid())
+  emailHash String @unique
+  createdAt DateTime @default(now())
+}
+model TrialClaim {
+  id String @id @default(cuid())
+  emailHash String @unique
+  ipHash String? @unique
+  createdAt DateTime @default(now())
+}
 model OtpCode {
   id String @id @default(cuid())
   email String

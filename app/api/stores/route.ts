@@ -4,6 +4,7 @@ import {slugify,defaultSections,defaultSettings} from '@/lib/utils';
 import {categoryByKey,isValidCategory,onboardingSlug,themeForStore,CURRENCIES} from '@/lib/onboarding';
 import {demoProductsForTheme} from '@/lib/theme-demo-products';
 import {storeDto} from '@/lib/tenant';
+import {emailGuardHash,ipGuardHash,TRIAL_MSG} from '@/lib/abuse-guard';
 
 const S=z.object({
  name:z.string().trim().min(2).max(80),
@@ -30,6 +31,19 @@ export async function POST(req:Request){
  if(!p.success)return NextResponse.json({error:'Enter a store name (2-80 characters).'},{status:400});
  if(!rateLimit('create-store:'+user.id,10,3600_000))return NextResponse.json({error:'Too many stores created. Try later.'},{status:429});
  const d=p.data;
+ // One store + one free month per Gmail and per IP (owner exempt).
+ const isOwner=(user as any).role==='OWNER';
+ const eHash=emailGuardHash(user.email),iHash=ipGuardHash(req);
+ if(!isOwner){
+  if(await prisma.store.count({where:{ownerId:user.id}})>0)
+   return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
+  const claim=await (prisma as any).trialClaim.findFirst({where:{OR:[{emailHash:eHash},...(iHash?[{ipHash:iHash}]:[])]},select:{id:true}}).catch(()=>null);
+  if(claim)return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
+  // Legacy accounts that already created a store before claims existed
+  // (store since deleted) don't get a second free month.
+  const prior=await (prisma as any).activityLog.findFirst({where:{actor:user.email,action:'store.create'},select:{id:true}}).catch(()=>null);
+  if(prior)return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
+ }
  const category=isValidCategory(d.category)?d.category:'General';
  const cat=categoryByKey(category);
  const currency=CURRENCIES.includes(d.currency)?d.currency:'Rs';
@@ -44,6 +58,7 @@ export async function POST(req:Request){
   while(await prisma.store.findUnique({where:{slug},select:{id:true}}))slug=`${base}-${i++}`;
   try{
    store=await prisma.$transaction(async tx=>{
+    if(!isOwner)await (tx as any).trialClaim.create({data:{emailHash:eHash,ipHash:iHash}});
     const s=await tx.store.create({data:{ownerId:user.id,name:d.name,slug,category,description:d.description,plan:'trial',
       planStatus:'trialing',trialStartedAt:new Date(),
       theme:JSON.stringify(theme),sections:JSON.stringify(defaultSections),settings:JSON.stringify(settings),
@@ -68,6 +83,7 @@ export async function POST(req:Request){
     return s;
    });
   }catch(e:any){
+   if(e?.code==='P2002'&&String(e?.meta?.target||'').match(/emailHash|ipHash/))return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
    if(!String(e?.message||e).includes('Unique'))throw e;
    slug=`${base}-${i++}`;
   }
