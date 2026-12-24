@@ -6,6 +6,7 @@ import {formatVariants} from '@/lib/variants';
 import {EmptyState} from '@/components/empty-state';
 import {emptyKindForResource} from '@/lib/empty-states';
 import {useAlert,useConfirm} from '@/components/modal-drawer';
+import {EmailBuilder} from '@/components/email-builder';
 export type Field={key:string;label:string;type?:string;options?:string[];placeholder?:string};
 export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly=false}:{slug:string;resource:string;items:any[];fields:Field[];columns:{key:string;label:string}[];addLabel?:string;readOnly?:boolean}){
  const router=useRouter();const confirm=useConfirm();const alertDialog=useAlert();
@@ -82,7 +83,7 @@ export function OrderStatus({slug,id,status}:{slug:string;id:string;status:strin
   {msg&&<span className="pill">{msg}</span>}</div>
 }
 export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;label:string;count:number}[]}){
- const [form,setForm]=useState({subject:'',preheader:'',body:'',ctaLabel:'',ctaUrl:'',segment:'all'});
+ const [form,setForm]=useState({subject:'',preheader:'',body:'',html:'',ctaLabel:'',ctaUrl:'',segment:'all'});
  const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState('');
  const opts=segments?.length?segments:[{id:'all',label:'All subscribed',count:0}];
  async function send(mode:'send'|'test'){
@@ -106,7 +107,7 @@ export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;l
   </CustomSelect>
   <label htmlFor="campaign-subject">Subject</label><input id="campaign-subject" className="input" required value={form.subject} onChange={e=>setForm({...form,subject:e.target.value})}/>
   <label htmlFor="campaign-preheader">Preview text (optional)</label><input id="campaign-preheader" className="input" value={form.preheader} onChange={e=>setForm({...form,preheader:e.target.value})}/>
-  <label htmlFor="campaign-body">Message</label><textarea id="campaign-body" className="input" rows={6} required value={form.body} onChange={e=>setForm({...form,body:e.target.value})}/>
+  <EmailBuilder body={form.body} setBody={v=>setForm({...form,body:v})} html={form.html} setHtml={v=>setForm({...form,html:v})} subject={form.subject} setSubject={v=>setForm({...form,subject:v})} storeName={slug}/>
   <div className="row" style={{gap:12,flexWrap:'wrap'}}>
    <div style={{flex:'1 1 180px'}}><label htmlFor="campaign-cta-label">Button text (optional)</label><input id="campaign-cta-label" className="input" value={form.ctaLabel} onChange={e=>setForm({...form,ctaLabel:e.target.value})}/></div>
    <div style={{flex:'2 1 240px'}}><label htmlFor="campaign-cta-url">Button link</label><input id="campaign-cta-url" className="input" type="url" placeholder="https://…" value={form.ctaUrl} onChange={e=>setForm({...form,ctaUrl:e.target.value})}/></div>

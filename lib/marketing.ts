@@ -11,6 +11,7 @@ import {
 } from './marketing-core';
 
 export * from './marketing-core';
+import { sanitizeEmailHtml, htmlToText, fillEmailVars } from './email-html';
 
 /**
  * Marketing server engine (parity §13): double opt-in, signed unsubscribe +
@@ -188,7 +189,7 @@ export async function segmentCounts(storeId: string): Promise<Record<SegmentId, 
 
 // ---------- store campaigns (caps, footer, per-recipient errors) ------------
 export interface CampaignInput {
-  subject: string; preheader?: string; body: string;
+  subject: string; preheader?: string; body: string; html?: string;
   ctaLabel?: string; ctaUrl?: string; segment: SegmentId; mode?: 'send' | 'test';
 }
 const startOfUtcDay = () => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); return d; };
@@ -201,6 +202,7 @@ export async function campaignsSentToday(slug: string): Promise<number> {
 
 export async function sendStoreCampaign(store: StoreLike, actorEmail: string, input: CampaignInput) {
   const subject = input.subject.trim().slice(0, 200);
+  if (!subject || (!input.body?.trim() && !input.html?.trim())) return { ok: false as const, status: 400, error: 'Subject and message (or HTML design) are required.' };
   const safeUrl = /^https?:\/\//i.test(input.ctaUrl || '') ? input.ctaUrl! : '';
   const render = (email: string) => {
     const foot = marketingFooter(store.name, store.slug, store.id, email);
@@ -209,6 +211,12 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
     const cta = input.ctaLabel && safeUrl
       ? `<p style="margin:22px 0"><a href="${escapeHtml(safeUrl)}" style="background:#365314;color:#fff;padding:12px 24px;border-radius:999px;text-decoration:none;font-weight:700">${escapeHtml(input.ctaLabel)}</a></p>` : '';
     const pre = input.preheader ? `<span style="display:none;max-height:0;overflow:hidden">${escapeHtml(input.preheader)}</span>` : '';
+    if (input.html?.trim()) {
+      const designed = fillEmailVars(sanitizeEmailHtml(input.html),
+        { name: '', store: store.name, subject, store_url: `${siteUrl()}/s/${store.slug}`, unsubscribe_url: unsubscribePageUrl(store.slug, makeConsentToken('unsubscribe', store.id, email)) });
+      return { html: `${pre}${designed}${foot.html}`,
+        text: `${htmlToText(designed)}${foot.text}`, headers: foot.headers };
+    }
     return {
       html: `<div style="font-family:sans-serif;max-width:600px;margin:auto;padding:24px">${pre}${paras}${cta}${foot.html}</div>`,
       text: `${input.body}${input.ctaLabel && safeUrl ? `\n\n${input.ctaLabel}: ${safeUrl}` : ''}${foot.text}`,

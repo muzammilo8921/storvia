@@ -1,0 +1,83 @@
+'use client';
+import { useMemo, useRef, useState } from 'react';
+import { EMAIL_TEMPLATES, EMAIL_BLOCKS, sanitizeEmailHtml, fillEmailVars } from '@/lib/email-html';
+
+/**
+ * Newsletter design studio: Simple text OR full HTML editor with a live
+ * side-by-side preview (sandboxed iframe), starter templates, insert blocks
+ * and variables. Used by the owner campaigns page and seller newsletter.
+ */
+export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject, storeName, brand }:
+  { body: string; setBody: (v: string) => void; html: string; setHtml: (v: string) => void;
+    subject: string; setSubject?: (v: string) => void; storeName?: string; brand?: string }) {
+  const [mode, setMode] = useState<'simple' | 'html'>(html ? 'html' : 'simple');
+  const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
+  const ta = useRef<HTMLTextAreaElement>(null);
+
+  const preview = useMemo(() => {
+    const vars = { name: 'Ahmed', store: storeName || brand || 'Storvia', subject: subject || 'Your subject',
+      store_url: '#', unsubscribe_url: '#' };
+    if (mode === 'html' && html.trim())
+      return `<!doctype html><html><body style="margin:0">${fillEmailVars(sanitizeEmailHtml(html), vars)}</body></html>`;
+    const paras = (body || 'Your message will appear here…').split(/\n{2,}/)
+      .map(p => `<p style="margin:0 0 16px;line-height:1.65;color:#374151;font-size:16px">${p.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g,'<br>')}</p>`).join('');
+    return `<!doctype html><html><body style="margin:0;background:#f4f7ec;padding:24px 12px;font-family:Arial,sans-serif"><div style="max-width:600px;margin:auto;background:#fff;border-radius:24px;padding:32px 30px"><p style="margin:0 0 4px;color:#4d7c0f;font-weight:800;letter-spacing:2px;font-size:12px">${(brand || storeName || 'STORVIA').toUpperCase()}</p><h1 style="margin:0 0 16px;font-size:25px;color:#111827">${(subject || 'Your subject line').replace(/</g,'&lt;')}</h1>${paras}</div></body></html>`;
+  }, [mode, html, body, subject, storeName, brand]);
+
+  function insert(snippet: string) {
+    const el = ta.current;
+    if (!el) { setHtml(html + '\n' + snippet); return; }
+    const s = el.selectionStart ?? html.length, e = el.selectionEnd ?? html.length;
+    const next = html.slice(0, s) + snippet + html.slice(e);
+    setHtml(next);
+    requestAnimationFrame(() => { el.focus(); el.selectionStart = el.selectionEnd = s + snippet.length; });
+  }
+  const tab = (m: 'simple' | 'html', label: string) =>
+    <button type="button" className={mode === m ? 'btn small' : 'btn secondary small'} aria-pressed={mode === m}
+      onClick={() => { setMode(m); if (m === 'simple') setHtml(''); else if (!html.trim()) setHtml(EMAIL_TEMPLATES[0].html); }}>{label}</button>;
+
+  return <div>
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '14px 0 10px' }}>
+      <b>Design</b>{tab('simple', 'Simple text')}{tab('html', 'HTML editor')}
+      <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+        <button type="button" className={device === 'desktop' ? 'btn small' : 'btn secondary small'} onClick={() => setDevice('desktop')}>Desktop</button>
+        <button type="button" className={device === 'mobile' ? 'btn small' : 'btn secondary small'} onClick={() => setDevice('mobile')}>Mobile</button>
+      </span>
+    </div>
+
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', gap: 16, alignItems: 'start' }}>
+      <div>
+        {mode === 'simple' ? <>
+          <label>Message</label>
+          <textarea className="input" rows={10} value={body} onChange={e => setBody(e.target.value)}
+            placeholder={'Assalam o Alaikum,\n\nWrite your update here. Blank lines make new paragraphs.'} />
+        </> : <>
+          <label>Start from a template</label>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '6px 0 12px' }}>
+            {EMAIL_TEMPLATES.map(t => <button key={t.id} type="button" className="btn secondary small"
+              onClick={() => { setHtml(t.html); if (t.subject && setSubject && !subject.trim()) setSubject(t.subject); }}>{t.name}</button>)}
+          </div>
+          <label>Insert block</label>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '6px 0 12px' }}>
+            {EMAIL_BLOCKS.map(b => <button key={b.label} type="button" className="btn secondary small" onClick={() => insert(b.html)}>{b.label}</button>)}
+            {['{{name}}', '{{store}}', '{{store_url}}'].map(v =>
+              <button key={v} type="button" className="btn secondary small" onClick={() => insert(v)}>{v}</button>)}
+          </div>
+          <label>HTML</label>
+          <textarea ref={ta} className="input" rows={16} value={html} onChange={e => setHtml(e.target.value)} spellCheck={false}
+            style={{ fontFamily: 'ui-monospace,Menlo,Consolas,monospace', fontSize: 13, lineHeight: 1.5 }}
+            placeholder="<div style=&quot;...&quot;>Your email HTML</div>" />
+          <p className="muted" style={{ fontSize: 13 }}>Scripts, forms and unsafe links are removed automatically before sending. An unsubscribe footer is always added. Plain-text version is made from your HTML.</p>
+        </>}
+      </div>
+
+      <div>
+        <label>Live preview</label>
+        <div style={{ marginTop: 6, background: '#e8eedd', borderRadius: 18, padding: 12, display: 'flex', justifyContent: 'center' }}>
+          <iframe title="Email preview" sandbox="" srcDoc={preview}
+            style={{ width: device === 'mobile' ? 375 : '100%', maxWidth: '100%', height: 560, border: 0, borderRadius: 14, background: '#fff', transition: 'width .25s ease' }} />
+        </div>
+      </div>
+    </div>
+  </div>;
+}

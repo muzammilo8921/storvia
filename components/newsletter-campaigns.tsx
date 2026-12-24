@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { EmptyState } from '@/components/empty-state';
 import { useConfirm } from './modal-drawer';
+import { EmailBuilder } from './email-builder';
 
 type Campaign = any;
 const glass: React.CSSProperties = {
@@ -21,7 +22,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
   const confirmDialog = useConfirm();
   const [list, setList] = useState<Campaign[]>(initial);
   const [editing, setEditing] = useState<Campaign | null>(null);
-  const [form, setForm] = useState<any>({ name: '', subject: '', preheader: '', body: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' });
+  const [form, setForm] = useState<any>({ name: '', subject: '', preheader: '', body: '', html: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' });
   const [msg, setMsg] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState('');
   const stats = useMemo(() => ({
     total: list.length,
@@ -53,12 +54,12 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
   }
   function edit(c: Campaign) {
     setEditing(c);
-    setForm({ name: c.name, subject: c.subject, preheader: c.preheader || '', body: c.body, ctaLabel: c.ctaLabel || '', ctaUrl: c.ctaUrl || '', audience: c.audience, scheduledAt: '' });
+    setForm({ name: c.name, subject: c.subject, preheader: c.preheader || '', body: c.body, html: c.html || '', ctaLabel: c.ctaLabel || '', ctaUrl: c.ctaUrl || '', audience: c.audience, scheduledAt: '' });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   function reset() {
     setEditing(null);
-    setForm({ name: '', subject: '', preheader: '', body: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' });
+    setForm({ name: '', subject: '', preheader: '', body: '', html: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' });
   }
   const set = (k: string) => (e: any) => setForm({ ...form, [k]: e.target.value });
 
@@ -77,7 +78,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
         .map(([label, v]) => <div key={label as string} style={glass}><div style={{ fontSize: 28, fontWeight: 800 }}>{v}</div><div className="muted">{label}</div></div>)}
     </div>
 
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', gap: 18, alignItems: 'start' }}>
+    <div>
       <form style={glass} onSubmit={e => e.preventDefault()}>
         <h2 style={{ marginTop: 0 }}>{editing ? `Edit: ${editing.name}` : 'New campaign'}</h2>
         <label>Campaign name (only you see this)</label>
@@ -91,9 +92,9 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
           {audiences.map(a => <option key={a.id} value={a.id}>{a.label} — {counts[a.id] ?? 0} people</option>)}
         </CustomSelect>
         <p className="muted" style={{ fontSize: 13 }}>{audiences.find(a => a.id === form.audience)?.hint}. This campaign will go to <b>{counts[form.audience] ?? 0}</b> recipient(s).</p>
-        <label style={{ display: 'block', marginTop: 8 }}>Message</label>
-        <textarea className="input" rows={9} value={form.body} onChange={set('body')}
-          placeholder={'Assalam o Alaikum,\n\nWrite your update here. Blank lines make new paragraphs.'} />
+        <EmailBuilder body={form.body} setBody={v => setForm({ ...form, body: v })}
+          html={form.html} setHtml={v => setForm({ ...form, html: v })}
+          subject={form.subject} setSubject={v => setForm({ ...form, subject: v })} brand="Storvia" />
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 14 }}>
           <div><label>Button label (optional)</label><input className="input" value={form.ctaLabel} onChange={set('ctaLabel')} placeholder="Open Storvia" /></div>
           <div><label>Button link</label><input className="input" value={form.ctaUrl} onChange={set('ctaUrl')} placeholder="https://…" /></div>
@@ -124,19 +125,6 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
         </div>
         {!editing && <p className="muted" style={{ fontSize: 13 }}>Save the draft first, then Schedule or Send now unlocks.</p>}
       </form>
-
-      <div style={glass}>
-        <h2 style={{ marginTop: 0 }}>Live preview</h2>
-        <div style={{ background: '#0b1020', borderRadius: 18, padding: 18 }}>
-          <div style={{ background: 'rgba(255,255,255,.97)', borderRadius: 18, padding: 24 }}>
-            <p style={{ margin: '0 0 4px', color: '#7c3aed', fontWeight: 800, letterSpacing: 2, fontSize: 12 }}>STORVIA</p>
-            <h3 style={{ margin: '0 0 14px' }}>{form.subject || 'Your subject line'}</h3>
-            {(form.body || 'Your message will appear here…').split(/\n{2,}/).map((p: string, i: number) =>
-              <p key={i} style={{ lineHeight: 1.65, color: '#374151', whiteSpace: 'pre-line' }}>{p}</p>)}
-            {form.ctaLabel && <span style={{ display: 'inline-block', marginTop: 12, background: 'linear-gradient(135deg,#7c3aed,#db2777)', color: '#fff', fontWeight: 700, padding: '12px 24px', borderRadius: 999 }}>{form.ctaLabel}</span>}
-          </div>
-        </div>
-      </div>
     </div>
 
     <div className="card" style={{ overflowX: 'auto', marginTop: 20 }}>
