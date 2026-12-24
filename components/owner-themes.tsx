@@ -15,7 +15,7 @@ const blank={name:'',desc:'',theme:{primary:'#111827',accent:'#6d28d9',backgroun
 
 function Preview({t}:{t:OwnerTheme['theme']}){
   const preset=(t as any).preset;
-  if(preset&&['minimal','bold','elegant','fresh','luxe','rose'].includes(preset))
+  if(preset&&['minimal','bold','elegant','fresh','luxe','rose','zero','market','studio'].includes(preset))
    return <img src={`/themes/preview-${preset}.webp`} alt={`${preset} theme homepage preview`} loading="lazy"
     style={{width:'100%',aspectRatio:'16/10',objectFit:'cover',objectPosition:'top',borderRadius:14,display:'block',border:'1px solid rgba(15,23,42,.12)'}}/>;
   const dark=t.headerStyle==='dark';

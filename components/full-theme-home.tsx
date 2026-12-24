@@ -25,7 +25,7 @@ export function FullThemeHome({storeSlug,storeName,theme,products,collections,cu
  storeSlug:string;storeName:string;theme:any;products:any[];collections:any[];
  currency:string;wishlist?:boolean;preview?:boolean;
 }){
- const preset=['minimal','bold','elegant','fresh','luxe','rose'].includes(theme?.preset)?theme.preset:'minimal';
+ const preset=['minimal','bold','elegant','fresh','luxe','rose','zero','market','studio'].includes(theme?.preset)?theme.preset:'minimal';
  const heroImg=theme?.heroImage&&String(theme.heroImage).startsWith('/')?theme.heroImage:`/themes/${preset}.webp`;
  const featured=(products.filter((p:any)=>p.featured).length?products.filter((p:any)=>p.featured):products).slice(0,8);
  const cats=collections.length?collections.slice(0,4).map((c:any,i:number)=>({

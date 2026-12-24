@@ -29,7 +29,7 @@ export async function POST(_req:Request,{params}:{params:Promise<{slug:string}>}
  if(!['owner','admin'].includes(s.ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  if(!s.def||!s.def.enabled)return NextResponse.json({error:'Theme not available.'},{status:400});
  if(!s.updateAvailable)return NextResponse.json({ok:true,message:'Already up to date.',version:s.storeVersion});
- const BUILTIN=['minimal','bold','elegant','fresh','luxe','rose'];
+ const BUILTIN=['minimal','bold','elegant','fresh','luxe','rose','zero','market','studio'];
  const heroImage=s.theme.heroImage&&!String(s.theme.heroImage).startsWith('/themes/')
   ?s.theme.heroImage:`/themes/${BUILTIN.includes(s.preset)?s.preset:'minimal'}.webp`;
  const merged={...s.theme,...s.def.theme,preset:s.preset,themeVersion:s.defaultVersion,
