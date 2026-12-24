@@ -39,7 +39,7 @@ export default async function Page({params}:{params:Promise<{id:string}>}){
     <Link className="btn secondary small" href={`/s/${store.slug}`} target="_blank" rel="noopener noreferrer" aria-label={`View storefront ${store.name} in a new tab`}>View storefront</Link>
     <Link className="btn secondary small" href={`/dashboard/${store.slug}`}>Open dashboard</Link>
     {(store as any).status==='suspended'
-      ?<OwnerStoreAction action="store.activate" storeId={store.id} storeName={store.name} label="Activate store"/>
+      ?<OwnerStoreAction action="store.activate" storeId={store.id} storeName={store.name} label="Unsuspend store"/>
       :<OwnerStoreAction action="store.suspend" storeId={store.id} storeName={store.name} label="Suspend store"/>}
     <OwnerStoreAction action="store.delete" storeId={store.id} storeName={store.name} label="Delete store" redirectTo="/owner/stores"/>
    </div></div>

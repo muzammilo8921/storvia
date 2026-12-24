@@ -10,13 +10,14 @@ import {toast} from './toast';
  * instead of native confirm()/alert(), and never leaves a button stuck
  * busy on a network failure (the shared OwnerAction had no try/catch).
  */
-type Action='user.suspend'|'user.activate'|'user.makeOwner'|'user.removeOwner';
+type Action='user.suspend'|'user.activate'|'user.makeOwner'|'user.removeOwner'|'user.delete';
 
 const DONE:Record<Action,string>={
  'user.suspend':'suspended',
  'user.activate':'activated',
  'user.makeOwner':'given owner access',
  'user.removeOwner':'removed from owners',
+ 'user.delete':'deleted — this email can sign up again',
 };
 
 export function OwnerUserActions({userId,email,status,role,isSelf}:{
@@ -25,6 +26,8 @@ export function OwnerUserActions({userId,email,status,role,isSelf}:{
  const router=useRouter();
  const confirm=useConfirm();
  const [busy,setBusy]=useState<Action|null>(null);
+ const [curStatus,setCurStatus]=useState(status);
+ const [gone,setGone]=useState(false);
 
  async function run(action:Action,opts?:{title:string;description?:string;confirmLabel:string;danger?:boolean}){
   if(busy)return;
@@ -36,6 +39,9 @@ export function OwnerUserActions({userId,email,status,role,isSelf}:{
    const d=await r.json().catch(()=>({}));
    if(!r.ok){toast.error(d.error||'That action failed. Please try again.');return;}
    toast.success(`${email} ${DONE[action]}.`);
+   if(action==='user.suspend')setCurStatus('suspended');
+   if(action==='user.activate')setCurStatus('active');
+   if(action==='user.delete')setGone(true);
    router.refresh();
   }catch{
    toast.error('Network error — nothing was changed. Please try again.');
@@ -51,9 +57,10 @@ export function OwnerUserActions({userId,email,status,role,isSelf}:{
   </button>
  );
 
- return <div className="row">
-  {status==='suspended'
-   ?btn('user.activate','Activate','btn secondary small')
+ if(gone)return <span className="muted">Deleted</span>;
+ return <div className="row" style={{flexWrap:'wrap'}}>
+  {curStatus==='suspended'
+   ?btn('user.activate','Unsuspend','btn secondary small')
    :!isSelf&&btn('user.suspend','Suspend','btn danger small',{
      title:`Suspend ${email}?`,
      description:'They will be logged out and cannot sign in until reactivated.',
@@ -67,5 +74,9 @@ export function OwnerUserActions({userId,email,status,role,isSelf}:{
      title:`Give ${email} full owner access?`,
      description:'Owners can manage every user, store, plan and platform setting.',
      confirmLabel:'Make owner'})}
+  {!isSelf&&btn('user.delete','Delete account','btn danger small',{
+    title:`Delete account ${email}?`,
+    description:'This deletes the account and all its stores permanently. The same email can then create a fresh account.',
+    confirmLabel:'Delete permanently',danger:true})}
  </div>;
 }

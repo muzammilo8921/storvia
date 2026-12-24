@@ -56,15 +56,36 @@ export async function POST(req:Request){
      if(status==='suspended')await prisma.otpCode.updateMany({where:{email:target.email,usedAt:null},data:{usedAt:new Date()}});
      await logActivity(actor,d.action,`${target.email} -> ${status}`);
      return NextResponse.json({ok:true,user:{id:updated.id,email:updated.email,status:(updated as any).status}});}
+   case 'user.delete':{
+     if(!d.id)return NextResponse.json({error:'User id required.'},{status:400});
+     if(d.id===owner.id)return NextResponse.json({error:'You cannot delete your own account.'},{status:400});
+     const target=await prisma.user.findUnique({where:{id:d.id}});
+     if(!target)return NextResponse.json({error:'User not found — it may already be deleted.'},{status:404});
+     if(isPlatformOwner(target as any)||isOwnerEmail(target.email))
+       return NextResponse.json({error:'The platform owner cannot be deleted.'},{status:400});
+     // Deleting the account frees the email for a fresh signup: remove OTPs
+     // and staff invites tied to that email (otherwise a re-created account
+     // would silently inherit old store access), then the user row itself
+     // (their stores cascade-delete with it).
+     await prisma.$transaction(async tx=>{
+       await tx.otpCode.deleteMany({where:{email:target.email}});
+       await tx.staff.deleteMany({where:{email:target.email}});
+       await tx.user.delete({where:{id:target.id}});
+     });
+     await logActivity(actor,d.action,`${target.email} deleted — email freed for re-signup`);
+     return NextResponse.json({ok:true,deleted:target.email});}
    case 'user.makeOwner':{const t=await prisma.user.findUnique({where:{id:d.id}});if(!t)return NextResponse.json({error:'User not found.'},{status:404});
      await prisma.user.update({where:{id:d.id},data:{role:'OWNER'} as any});await logActivity(actor,d.action,t.email);break}
    case 'user.removeOwner':{if(d.id===owner.id)return NextResponse.json({error:'Cannot remove yourself.'},{status:400});
      const t=await prisma.user.findUnique({where:{id:d.id}});if(!t)return NextResponse.json({error:'User not found.'},{status:404});
      if(isOwnerEmail(t.email))return NextResponse.json({error:'The platform owner cannot be demoted.'},{status:400});
      await prisma.user.update({where:{id:d.id},data:{role:'USER'} as any});await logActivity(actor,d.action,t.email);break}
-   case 'store.suspend':await prisma.store.update({where:{id:d.id},data:{status:'suspended'} as any});break;
-   case 'store.activate':await prisma.store.update({where:{id:d.id},data:{status:'active'} as any});break;
-   case 'store.delete':await prisma.store.delete({where:{id:d.id}});break;
+   case 'store.suspend':case 'store.activate':case 'store.delete':{
+     const st=await prisma.store.findUnique({where:{id:d.id}});
+     if(!st)return NextResponse.json({error:'Store not found — it may already be deleted.'},{status:404});
+     if(d.action==='store.delete')await prisma.store.delete({where:{id:d.id}});
+     else await prisma.store.update({where:{id:d.id},data:{status:d.action==='store.suspend'?'suspended':'active'} as any});
+     break}
    case 'store.plan':{const name=normalizePlanName(d.plan);if(!name)return NextResponse.json({error:'Choose a plan.'},{status:400});await ensureDefaultPlans();
      const pl=await prisma.plan.findUnique({where:{name}});
      if(!pl||!pl.active)return NextResponse.json({error:`Plan "${name}" does not exist or is inactive.`},{status:400});
@@ -125,7 +146,7 @@ export async function POST(req:Request){
      await logActivity(actor,d.action,`sent=${r.sent} failed=${r.failed}`);
      return NextResponse.json({ok:true,...r});
    }
-   case 'subscriber.delete':await prisma.subscriber.delete({where:{id:d.id}});break;
+   case 'subscriber.delete':{const sub=await prisma.subscriber.findUnique({where:{id:d.id}});if(!sub)return NextResponse.json({error:'Subscriber not found.'},{status:404});await prisma.subscriber.delete({where:{id:d.id}});break}
    default:return NextResponse.json({error:'Unknown action.'},{status:400});
   }
  }catch(e:any){return NextResponse.json({error:'Could not complete action.'},{status:400})}

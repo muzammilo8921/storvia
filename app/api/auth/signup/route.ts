@@ -17,6 +17,8 @@ export async function POST(req:Request){
  const {name,email,password}=p.data;
  if(await authRateLimited(req,'signup',email,5,3600_000))return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
  const existing=await prisma.user.findUnique({where:{email}});
+ if(existing&&(existing as any).status==='suspended')
+  return NextResponse.json({error:'This account is suspended. Contact support to restore access.',suspended:true},{status:403});
  if(existing&&existing.emailVerifiedAt)
   return NextResponse.json({error:'Account already exists. Please login.'},{status:409});
  // Owner-panel toggle (Settings > New signups) must actually close signup.

@@ -58,7 +58,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
     <Link className="btn secondary small" href={`/owner/stores/${s.id}`}>Details</Link>
     <Link className="btn secondary small" href={`/s/${s.slug}`} target="_blank" rel="noopener noreferrer" aria-label={`View store ${s.name} in a new tab`}>View store</Link>
     {(s as any).status==='suspended'
-      ?<OwnerStoreAction action="store.activate" storeId={s.id} storeName={s.name} label="Activate"/>
+      ?<OwnerStoreAction action="store.activate" storeId={s.id} storeName={s.name} label="Unsuspend"/>
       :<OwnerStoreAction action="store.suspend" storeId={s.id} storeName={s.name} label="Suspend"/>}
     <OwnerStoreAction action="store.delete" storeId={s.id} storeName={s.name} label="Delete"/>
    </div></td></tr>})}
