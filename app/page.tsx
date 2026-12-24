@@ -131,7 +131,7 @@ export default async function Home(){
    <div data-reveal>
     <span className="sv-eyebrow"><i aria-hidden="true"/>Themes</span>
     <h2>A look for <em>every brand</em></h2>
-    <p className="sv-sub">All six themes, included. Tap one to preview it.</p>
+    <p className="sv-sub">All {THEME_PRESETS.length} themes, included. Tap one to preview it.</p>
    </div>
    <div data-reveal><ThemeShowcase themes={themes} user={!!user}/></div>
   </div></section>

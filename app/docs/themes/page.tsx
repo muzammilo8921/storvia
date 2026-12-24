@@ -12,7 +12,7 @@ export default function Page(){
 
   <h2>Theme settings schema</h2>
   <pre>{`{
-  "preset": "minimal | bold | elegant | fresh | luxe | rose | custom",
+  "preset": "zero | minimal | bold | elegant | fresh | luxe | rose | market | studio | custom",
   "primary": "#111827",        // header/footer/announcement
   "accent": "#65a30d",         // buttons, prices, links
   "background": "#ffffff",

@@ -14,6 +14,9 @@ export const THEME_IMAGES:Record<string,{src:string;alt:string;width:number;heig
   fresh:{src:'/themes/preview-fresh.webp',alt:'Fresh theme — organic market crate of vegetables, citrus and honey',width:1280,height:900},
   luxe:{src:'/themes/preview-luxe.webp',alt:'Dark Luxe theme — noir and champagne-gold boutique',width:1280,height:900},
   rose:{src:'/themes/preview-rose.webp',alt:'Rose theme — blush romantic beauty boutique',width:1280,height:900},
+  zero:{src:'/themes/preview-zero.webp',alt:'Zero theme — dark tech-lifestyle storefront',width:1280,height:900},
+  market:{src:'/themes/preview-market.webp',alt:'Market theme — marketplace deals storefront',width:1280,height:900},
+  studio:{src:'/themes/preview-studio.webp',alt:'Studio theme — clean home storefront',width:1280,height:900},
 };
 export const themeImage=(key?:string|null)=>THEME_IMAGES[key||'']||THEME_IMAGES.minimal;
 export const isThemeImage=(url?:string|null)=>!!url&&url.startsWith('/themes/');

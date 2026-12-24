@@ -57,5 +57,29 @@ export const THEME_DEMO_PRODUCTS:Record<string,DemoProduct[]> = {
   d('Scented Candle',1199,'scented-candle','Rose soy candle.'),
   d('Cotton Throw',2499,'cotton-throw-blanket','Blush woven throw.',3199),
  ],
+ zero:[
+  d('Wireless Headphones',7999,'wireless-headphones','Deep bass, long battery.',9999),
+  d('Smart Watch',6499,'smart-watch','Fitness, calls, notifications.',8999),
+  d('Bluetooth Speaker',3999,'bluetooth-speaker','Room-filling portable sound.',4999),
+  d('USB-C Fast Charger',1299,'usb-c-charger','65W fast charging.',1799),
+  d('Running Shoes',5999,'running-shoes','Light and comfortable.',7499),
+  d('Leather Wallet',2499,'leather-wallet','Premium finish, many pockets.'),
+ ],
+ market:[
+  d('Wireless Headphones',4999,'wireless-headphones','Deal of the day.',7999),
+  d('Classic T-Shirt',999,'classic-t-shirt','Soft cotton, everyday fit.',1499),
+  d('Organic Honey 500g',899,'organic-honey','Raw, unfiltered honey.',1199),
+  d('Running Shoes',3999,'running-shoes','Light and comfortable.',5999),
+  d('Smart Watch',4499,'smart-watch','Fitness, calls, notifications.',6499),
+  d('Ceramic Vase Set',1999,'ceramic-vase-set','Hand-finished matte ceramic.',2799),
+ ],
+ studio:[
+  d('Ceramic Vase Set',2799,'ceramic-vase-set','Hand-finished matte ceramic.',3599),
+  d('LED Table Lamp',3299,'led-table-lamp','Warm-to-cool dimmable light.',3999),
+  d('Cotton Throw',2299,'cotton-throw-blanket','Soft woven cotton.',2999),
+  d('Scented Candle',899,'scented-candle','Soy wax, 40-hour burn.',1199),
+  d('Leather Wallet',2499,'leather-wallet','Premium finish, many pockets.'),
+  d('Classic T-Shirt',1499,'classic-t-shirt','Soft cotton, everyday fit.',1999),
+ ],
 };
 export const demoProductsForTheme=(key?:string|null)=>THEME_DEMO_PRODUCTS[key||'']||THEME_DEMO_PRODUCTS.minimal;
