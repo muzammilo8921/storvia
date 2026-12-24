@@ -1,5 +1,5 @@
 'use client';
-import CustomSelect from './custom-select';
+import {PhoneInput,CurrencySelect} from './country-select';
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
@@ -9,6 +9,8 @@ import {demoProductsForTheme} from '@/lib/theme-demo-products';
 import {STORE_CATEGORIES,categoryByKey,onboardingSlug,onboardingChecklist,CURRENCIES} from '@/lib/onboarding';
 import {toast} from './toast';
 import {intentLabel,planName,type AuthIntent} from '@/lib/auth-intent';
+import {StoreLogoPicker} from './store-logo-picker';
+import CustomSelect from './custom-select';
 
 /** Multi-step create-store wizard: 1) name/link/category (live slug check)
  *  2) theme + details  3) review & create  -> success checklist.
@@ -17,7 +19,7 @@ import {intentLabel,planName,type AuthIntent} from '@/lib/auth-intent';
 type SlugState={status:'idle'|'checking'|'available'|'taken'|'error';slug:string;suggestion?:string};
 
 const DRAFT_KEY='storvia-onboarding-draft';
-const DEFAULT_FORM={name:'',slug:'',category:'Clothing',themeKey:'minimal',description:'',phone:'',currency:'Rs',seedProducts:true};
+const DEFAULT_FORM={name:'',slug:'',category:'Clothing',themeKey:'minimal',description:'',phone:'',currency:'PKR',seedProducts:true};
 
 export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:number;intent?:AuthIntent}){
  const router=useRouter();
@@ -27,6 +29,7 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
  const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
  const [created,setCreated]=useState<any>(null);
  const [restored,setRestored]=useState(false);
+ const [logo,setLogo]=useState<File|null>(null);const [logoPreview,setLogoPreview]=useState('');
  const timer=useRef<any>(null);
  const slugReq=useRef(0);const stepBox=useRef<HTMLDivElement>(null);const firstStep=useRef(true);
  const skipFirstSave=useRef(true);
@@ -61,7 +64,7 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
  },[form,step]);
  function startFresh(){
   try{sessionStorage.removeItem(DRAFT_KEY)}catch{}
-  setForm({...DEFAULT_FORM});setStep(1);setRestored(false);setErr('');
+  setForm({...DEFAULT_FORM});setStep(1);setRestored(false);setErr('');setLogo(null);
  }
 
  // Live slug availability (debounced) against the real database.
@@ -85,6 +88,7 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
   return ()=>clearTimeout(timer.current);
  },[form.name,form.slug,router]);
 
+ useEffect(()=>{if(!logo){setLogoPreview('');return}const u=URL.createObjectURL(logo);setLogoPreview(u);return ()=>URL.revokeObjectURL(u)},[logo]);
  useEffect(()=>{
   if(firstStep.current){firstStep.current=false;return}
   stepBox.current?.focus();
@@ -99,10 +103,11 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
   if(busy||created)return; // double-tap / Enter re-entry must not create two stores
   setBusy(true);setErr('');
   try{
-   const r=await fetch('/api/stores',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});
+   const fd=new FormData();fd.set('data',JSON.stringify(form));if(logo)fd.set('logo',logo);
+   const r=await fetch('/api/stores',{method:'POST',body:fd});
    const d=await r.json().catch(()=>({}));
    if(r.status===401){setBusy(false);router.push('/login?next=/onboarding');return}
-   if(r.ok&&d.store){setCreated(d.store);setRestored(false);
+   if(r.ok&&d.store){setCreated({...d.store,logoUrl:d.logoUrl||'',logoWarning:d.logoWarning||''});setRestored(false);
     try{sessionStorage.removeItem(DRAFT_KEY)}catch{}
     toast.success(`“${d.store.name}” is live at /s/${d.store.slug}`,{action:{label:'Open dashboard',href:`/dashboard/${d.store.slug}`}});}
    else{const m=d.error||'Could not create store. Please try again.';setErr(m);toast.error(m);}
@@ -111,7 +116,10 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
  }
 
  if(created)return <div className="ob-success">
-  <div className="ob-tick" aria-hidden="true">✓</div>
+  {created.logoUrl
+   ?<div style={{margin:'0 auto 16px',width:120,height:84,borderRadius:20,display:'grid',placeItems:'center',background:'rgba(255,255,255,.95)',border:'1px solid #e9f3d2',padding:10,boxSizing:'border-box'}}><img src={created.logoUrl} alt={created.name+' logo'} style={{maxWidth:'100%',maxHeight:'100%',objectFit:'contain'}}/></div>
+   :<div className="ob-tick" aria-hidden="true">✓</div>}
+  {created.logoWarning&&<p className="ob-hint" role="alert" style={{color:'#b45309',fontWeight:700}}>{created.logoWarning}</p>}
   <h2>{created.name} is live</h2>
   <p className="ob-hint"><Link href={`/s/${created.slug}`} target="_blank">/s/{created.slug}</Link></p>
   <div className="ob-next">
@@ -149,12 +157,14 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
     {slugState.status==='taken'&&<span className="ob-warn">Taken — we’ll use /s/{slugState.suggestion}</span>}
     {slugState.status==='error'&&`/s/${slugState.slug}`}
    </p>}
-   <label id="ob-cat-label">What will you sell?</label>
-   <div className="ob-grid" role="group" aria-labelledby="ob-cat-label">
-    {STORE_CATEGORIES.map((c,i)=><button type="button" key={c.key} className="ob-pick" style={{animationDelay:`${i*50}ms`}}
-      aria-pressed={form.category===c.key} onClick={()=>pickCategory(c.key)}>
-      <b>{c.label}</b><span>{c.blurb}</span></button>)}
-   </div>
+   <StoreLogoPicker file={logo} onChange={setLogo} storeName={form.name}/>
+   <label id="ob-cat-label" htmlFor="ob-category">What will you sell?</label>
+   <CustomSelect id="ob-category" className="ob-input" value={form.category} searchable menuWidth={340}
+    searchPlaceholder="Search category…" aria-labelledby="ob-cat-label"
+    onChange={(e:any)=>pickCategory(e.target.value)}>
+    {STORE_CATEGORIES.map(c=><option key={c.key} value={c.key} data-short={`${c.icon} ${c.label}`}>{c.icon} {c.label} — {c.blurb}</option>)}
+   </CustomSelect>
+   <p className="ob-hint">{categoryByKey(form.category).icon} {categoryByKey(form.category).blurb}</p>
    <div className="ob-actions"><button className="ob-btn" disabled={!step1Ok} onClick={()=>setStep(2)}>Continue →</button></div>
   </div>}
 
@@ -169,11 +179,10 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
    <label htmlFor="ob-desc">Short description</label>
    <textarea id="ob-desc" className="ob-input" rows={2} maxLength={300} placeholder="Quality products, honest prices." value={form.description} onChange={e=>set({description:e.target.value})}/>
    <div className="ob-row">
-    <div><label htmlFor="ob-phone">Phone / WhatsApp</label>
-     <input id="ob-phone" className="ob-input" maxLength={30} type="tel" inputMode="tel" autoComplete="tel" placeholder="03xx-xxxxxxx" value={form.phone} onChange={e=>set({phone:e.target.value})}/></div>
+    <div style={{flex:'1.5 1 220px'}}><label htmlFor="ob-phone">Phone / WhatsApp</label>
+     <PhoneInput id="ob-phone" className="ob-input" value={form.phone} onChange={phone=>set({phone})}/></div>
     <div><label htmlFor="ob-currency">Currency</label>
-     <CustomSelect id="ob-currency" className="ob-input" value={form.currency} onChange={e=>set({currency:e.target.value})}>
-      {CURRENCIES.map(c=><option key={c}>{c}</option>)}</CustomSelect></div>
+     <CurrencySelect id="ob-currency" className="ob-input" value={form.currency} onChange={currency=>set({currency})}/></div>
    </div>
    <label className="ob-check"><input type="checkbox" checked={form.seedProducts} onChange={e=>set({seedProducts:e.target.checked})}/>
     Add {themeName} demo products</label>
@@ -185,11 +194,32 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
 
   {step===3&&<div className="ob-step" key="s3">
    <div className="ob-review">
-    <p><strong>{form.name}</strong> · {form.category}</p>
-    <p className="muted">/s/{slugState.status==='taken'&&slugState.suggestion?slugState.suggestion:slugState.slug||onboardingSlug(form.name,form.slug)}</p>
-    <p className="muted">{themeName} theme · {form.currency}{form.phone?` · ${form.phone}`:''}</p>
-    {form.description&&<p className="muted">{form.description}</p>}
-    <p className="muted">{form.seedProducts?`${demoProductsForTheme(form.themeKey).length} ${themeName} demo products included.`:'Starts empty.'} Free for 1 month.{intent.plan&&intent.plan!=='free'?` ${planName(intent.plan)} requested after trial.`:''}</p>
+    <div className="ob-review-hero">
+     <img className="ob-review-theme" src={themeImage(form.themeKey).src} alt={themeName+' theme preview'}/>
+     <div className="ob-review-shade" aria-hidden="true"/>
+     <div className="ob-review-id">
+      {logoPreview
+       ?<img className="ob-review-logo" src={logoPreview} alt="Store logo preview"/>
+       :<span className="ob-review-logo ob-review-initial" aria-hidden="true">{(form.name.trim()[0]||'S').toUpperCase()}</span>}
+      <div className="ob-review-name">
+       <strong>{form.name}</strong>
+       <span className="ob-review-link">storvia · /s/{slugState.status==='taken'&&slugState.suggestion?slugState.suggestion:slugState.slug||onboardingSlug(form.name,form.slug)}</span>
+      </div>
+      <span className="ob-review-chip">{categoryByKey(form.category).icon} {categoryByKey(form.category).label}</span>
+     </div>
+    </div>
+    {form.description&&<p className="ob-review-desc">“{form.description}”</p>}
+    <div className="ob-review-grid">
+     <div className="ob-tile" style={{animationDelay:'60ms'}}><span>Theme</span><b>{themeName}</b></div>
+     <div className="ob-tile" style={{animationDelay:'120ms'}}><span>Currency</span><b>{form.currency}</b></div>
+     <div className="ob-tile" style={{animationDelay:'180ms'}}><span>Phone / WhatsApp</span><b>{form.phone||'Add later'}</b></div>
+     <div className="ob-tile" style={{animationDelay:'240ms'}}><span>Products</span><b>{form.seedProducts?`${demoProductsForTheme(form.themeKey).length} demo included`:'Starts empty'}</b></div>
+    </div>
+    <div className="ob-review-plan">
+     <span className="ob-review-plan-badge">Free</span>
+     <div><b>1 month free</b><span>Everything included.{intent.plan&&intent.plan!=='free'?` ${planName(intent.plan)} requested after trial.`:''}</span></div>
+     <span className="ob-review-plan-check" aria-hidden="true">✓</span>
+    </div>
    </div>
    <div className="ob-actions">
     <button className="ob-ghost" disabled={busy} onClick={()=>setStep(2)}>Back</button>

@@ -4,6 +4,8 @@
 import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import CustomSelect from './custom-select';
+import {CountrySelect,CurrencySelect} from './country-select';
+import {flagEmoji} from '@/lib/countries';
 import {COUNTRIES,PROVIDER_META,ALL_PROVIDERS,countryName,currencyExponent,
   providersForBusinessCountry,providerUnavailableReason,type Market,type ProviderId} from '@/lib/markets';
 
@@ -23,7 +25,7 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
 
   function addMarket(){
     const used=new Set(markets.map(m=>m.country));
-    const next=COUNTRIES.find(c=>!used.has(c.code))||COUNTRIES[0];
+    const next=['AE','SA','GB','US','PK'].map(code=>COUNTRIES.find(c=>c.code===code)).find(c=>c&&!used.has(c.code))||COUNTRIES.find(c=>!used.has(c.code))||COUNTRIES[0];
     setMarkets(ms=>[...ms,{country:next.code,currency:next.currency,shippingFeeMinor:0,
       freeShippingOverMinor:null,codEnabled:false,deliveryEstimate:'7-14 business days',
       paymentMethods:['bank_transfer'],isDefault:false,exchangeRate:1,taxPercent:null,taxInclusive:null,active:true}]);
@@ -45,16 +47,13 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
     <section className="card" style={card}>
       <h3 style={{marginTop:0}}>Business country</h3>
       <div style={{maxWidth:360}}>
-        <CustomSelect className="input" value={biz} aria-label="Business country"
-          onChange={(e:any)=>setBiz(e.target.value)}>
-          {COUNTRIES.map(c=><option key={c.code} value={c.code}>{c.name}</option>)}
-        </CustomSelect>
+        <CountrySelect value={biz} ariaLabel="Business country" onChange={setBiz}/>
       </div>
       {biz==='PK'&&<p className="muted" style={{marginBottom:0}}>Stripe isn't available for businesses in Pakistan. Safepay, PayFast and wallets are.</p>}
     </section>
     {markets.map((m,i)=><section className="card" style={card} key={i}>
       <div className="row between" style={{flexWrap:'wrap',gap:10}}>
-        <h3 style={{margin:0}}>{countryName(m.country)} · {m.currency}{m.isDefault?' · Default':''}</h3>
+        <h3 style={{margin:0}}>{flagEmoji(m.country)} {countryName(m.country)} · {m.currency}{m.isDefault?' · Default':''}</h3>
         <div className="row" style={{gap:8}}>
           {!m.isDefault&&<button type="button" className="btn secondary small"
             onClick={()=>setMarkets(ms=>ms.map((x,k)=>({...x,isDefault:k===i})))}>Make default</button>}
@@ -64,15 +63,12 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
       </div>
       <div className="form-grid" style={{marginTop:14}}>
         <div><label>Country</label>
-          <CustomSelect className="input" value={m.country} aria-label="Market country"
-            onChange={(e:any)=>{const c=COUNTRIES.find(x=>x.code===e.target.value);
-              patch(i,{country:e.target.value,currency:c?.currency||m.currency});}}>
-            {COUNTRIES.map(c=><option key={c.code} value={c.code}
-              disabled={c.code!==m.country&&markets.some(x=>x.country===c.code)}>{c.name}</option>)}
-          </CustomSelect></div>
+          <CountrySelect value={m.country} ariaLabel="Market country"
+            disabledValues={markets.filter(x=>x.country!==m.country).map(x=>x.country)}
+            onChange={v=>{const c=COUNTRIES.find(x=>x.code===v);
+              patch(i,{country:v,currency:c?.currency||m.currency});}}/></div>
         <div><label>Currency</label>
-          <input className="input" maxLength={3} value={m.currency}
-            onChange={e=>patch(i,{currency:e.target.value.toUpperCase().replace(/[^A-Z]/g,'')})}/></div>
+          <CurrencySelect value={m.currency} onChange={v=>patch(i,{currency:v})}/></div>
         <div><label>Shipping fee ({m.currency})</label>
           <input className="input" type="number" min={0} value={major(m,m.shippingFeeMinor)}
             onChange={e=>patch(i,{shippingFeeMinor:toMinor(m,e.target.value)??0})}/></div>

@@ -4,7 +4,12 @@ import {slugify,defaultSections,defaultSettings} from '@/lib/utils';
 import {categoryByKey,isValidCategory,onboardingSlug,themeForStore,CURRENCIES} from '@/lib/onboarding';
 import {demoProductsForTheme} from '@/lib/theme-demo-products';
 import {storeDto} from '@/lib/tenant';
-import {emailGuardHash,ipGuardHash,TRIAL_MSG} from '@/lib/abuse-guard';
+import {emailGuardHash,ipGuardHash,TRIAL_MSG,ensureGuardTables} from '@/lib/abuse-guard';
+import {verifyImage} from '@/lib/image-verify';
+import {storeVerifiedImage} from '@/lib/uploads';
+import {MAX_PRODUCT_IMAGE_BYTES} from '@/lib/product-images';
+
+export const runtime='nodejs';
 
 const S=z.object({
  name:z.string().trim().min(2).max(80),
@@ -27,14 +32,39 @@ export async function GET(){
 
 export async function POST(req:Request){
  const user=await getUser();if(!user)return NextResponse.json({error:'Login required'},{status:401});
- const p=S.safeParse(await req.json().catch(()=>null));
+ // JSON (no logo) or multipart {data: JSON string, logo: File} from the
+ // signup/create-store wizard's store-logo picker.
+ let raw:any=null;let logoFile:File|null=null;
+ if((req.headers.get('content-type')||'').includes('multipart/form-data')){
+  const fd=await req.formData().catch(()=>null);
+  try{raw=JSON.parse(String(fd?.get('data')||'null'))}catch{raw=null}
+  const f=fd?.get('logo');if(f instanceof File&&f.size>0)logoFile=f;
+ }else raw=await req.json().catch(()=>null);
+ const p=S.safeParse(raw);
  if(!p.success)return NextResponse.json({error:'Enter a store name (2-80 characters).'},{status:400});
+ // Verify the logo BEFORE creating anything: a bad file must not burn the
+ // one-store/one-trial claim. Same structural check as product uploads.
+ let logo:any=null;
+ if(logoFile){
+  if(logoFile.size>MAX_PRODUCT_IMAGE_BYTES)
+   return NextResponse.json({error:`Logo is too large (max ${MAX_PRODUCT_IMAGE_BYTES/1024/1024} MB).`},{status:413});
+  const verified=verifyImage(new Uint8Array(await logoFile.arrayBuffer()));
+  if(!verified.ok)return NextResponse.json({error:`Logo: ${verified.reason}`},{status:verified.sniffed?422:415});
+  logo=verified;
+ }
  if(!rateLimit('create-store:'+user.id,10,3600_000))return NextResponse.json({error:'Too many stores created. Try later.'},{status:429});
  const d=p.data;
  // One store + one free month per Gmail and per IP (owner exempt).
  const isOwner=(user as any).role==='OWNER';
  const eHash=emailGuardHash(user.email),iHash=ipGuardHash(req);
  if(!isOwner){
+  // Guard tables may not exist yet if the deploy's db push was skipped/
+  // failed (non-fatal in build): create them before checking/claiming,
+  // otherwise the claim insert 500s and onboarding shows a generic error.
+  try{await ensureGuardTables()}catch(e){
+   console.error('[create-store] guard tables unavailable:',e instanceof Error?e.message:e);
+   return NextResponse.json({error:'Store creation is temporarily unavailable. Please try again in a minute, or contact support.',code:'GUARD_TABLES'},{status:503});
+  }
   if(await prisma.store.count({where:{ownerId:user.id}})>0)
    return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
   const claim=await (prisma as any).trialClaim.findFirst({where:{OR:[{emailHash:eHash},...(iHash?[{ipHash:iHash}]:[])]},select:{id:true}}).catch(()=>null);
@@ -55,7 +85,9 @@ export async function POST(req:Request){
  // never leave a half-seeded store behind. Slug races retry with -2, -3, …
  let slug=base;let i=2;let store:any=null;
  for(let attempt=0;attempt<10&&!store;attempt++){
-  while(await prisma.store.findUnique({where:{slug},select:{id:true}}))slug=`${base}-${i++}`;
+  try{while(await prisma.store.findUnique({where:{slug},select:{id:true}}))slug=`${base}-${i++}`}
+  catch(e){console.error('[create-store] slug check failed:',e instanceof Error?e.message:e);
+   return NextResponse.json({error:'Your store could not be created — nothing was saved. Please try again in a minute. If it keeps failing, contact support.',code:'DB_UNAVAILABLE'},{status:503})}
   try{
    store=await prisma.$transaction(async tx=>{
     if(!isOwner)await (tx as any).trialClaim.create({data:{emailHash:eHash,ipHash:iHash}});
@@ -84,11 +116,31 @@ export async function POST(req:Request){
    });
   }catch(e:any){
    if(e?.code==='P2002'&&String(e?.meta?.target||'').match(/emailHash|ipHash/))return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
-   if(!String(e?.message||e).includes('Unique'))throw e;
-   slug=`${base}-${i++}`;
+   if(String(e?.message||e).includes('Unique')||e?.code==='P2002'){slug=`${base}-${i++}`;continue}
+   // Never bubble a bare 500 (onboarding could only show a generic
+   // "Could not create store"): log the real cause server-side and tell
+   // the seller plainly that nothing was created and what to do next.
+   console.error('[create-store] transaction failed:',e?.code||'',e instanceof Error?e.message:e);
+   return NextResponse.json({error:'Your store could not be created — nothing was saved. Please try again in a minute. If it keeps failing, contact support.',code:e?.code||'CREATE_FAILED'},{status:503});
   }
  }
  if(!store)return NextResponse.json({error:'Could not create store. Try another name.'},{status:400});
- await logActivity(user.email,'store.create',`${store.slug} (${category}, theme=${theme.preset}, plan=${store.plan})`).catch(()=>{});
- return NextResponse.json({ok:true,store:storeDto(store,'owner')});
+ // Save the signup logo durably (Blob/Postgres, same as product uploads)
+ // and set it as the storefront header logo (theme.header.logoImage, the
+ // field store-chrome renders and the header editor can later change).
+ // A storage failure never un-creates the store: report it as a warning.
+ let logoUrl='';let logoWarning='';
+ if(logo){
+  try{
+   const stored=await storeVerifiedImage(store.id,logo.bytes,logo.sniffed,logo.width,logo.height,logo.stripped);
+   logoUrl=stored.url;
+   const nextTheme={...theme,header:{...((theme as any).header||{}),logoImage:logoUrl,logoText:'',logoWidth:140}};
+   await prisma.store.update({where:{id:store.id},data:{theme:JSON.stringify(nextTheme)}});
+  }catch(e){
+   logoWarning='Your store is live, but the logo could not be saved. Add it again in Dashboard → Theme → Header.';
+   console.error('[create-store] logo save failed:',e instanceof Error?e.message:e);
+  }
+ }
+ await logActivity(user.email,'store.create',`${store.slug} (${category}, theme=${theme.preset}, plan=${store.plan}${logoUrl?', logo set':''})`).catch(()=>{});
+ return NextResponse.json({ok:true,store:storeDto(store,'owner'),...(logoUrl?{logoUrl}:{}),...(logoWarning?{logoWarning}:{})});
 }

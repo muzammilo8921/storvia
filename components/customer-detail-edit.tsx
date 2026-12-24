@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useConfirm } from './modal-drawer';
 import { toast } from './toast';
+import { PhoneInput } from './country-select';
 
 type Customer = { id: string; name: string; email: string; phone: string; address: string; city: string; status?: string };
 
@@ -65,7 +66,7 @@ export function CustomerDetailEdit({ slug, customer, canDelete }: { slug: string
     <div className="form-grid">
       <div><label>Name</label><input className="input" required value={form.name} onChange={set('name')} /></div>
       <div><label>Email</label><input className="input" type="email" required value={form.email} onChange={set('email')} /></div>
-      <div><label>Phone</label><input className="input" value={form.phone} onChange={set('phone')} /></div>
+      <div><label>Phone</label><PhoneInput value={form.phone} onChange={(v) => setForm((f: any) => ({ ...f, phone: v }))} /></div>
       <div><label>City</label><input className="input" value={form.city} onChange={set('city')} /></div>
       <div style={{ gridColumn: '1/-1' }}><label>Address</label><input className="input" value={form.address} onChange={set('address')} /></div>
     </div>

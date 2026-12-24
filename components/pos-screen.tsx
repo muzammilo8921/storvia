@@ -2,6 +2,7 @@
 import {useMemo,useState} from 'react';
 import {resolveUnitPrice,posTotals,cashChange} from '@/lib/pos-b2b';
 import {money} from '@/lib/utils';
+import {PhoneInput} from './country-select';
 
 type Variant={id:string;title:string;price:number;stock:number;sku?:string};
 type Product={id:string;title:string;price:number;stock:number;sku?:string;image?:string;variants:Variant[]};
@@ -116,8 +117,8 @@ export function PosScreen({slug,currency,products,companies,priceLists}:
      <input className="input" value={custName} onChange={e=>setCustName(e.target.value)}/></label>
     <label>Customer email (optional)
      <input className="input" type="email" value={custEmail} onChange={e=>setCustEmail(e.target.value)}/></label>
-    <label>Customer phone (optional)
-     <input className="input" value={custPhone} onChange={e=>setCustPhone(e.target.value)}/></label>
+    <div><label>Customer phone (optional)</label>
+     <PhoneInput value={custPhone} onChange={setCustPhone}/></div>
    </div>
 
    <dl style={{margin:'16px 0',display:'grid',gap:4}}>

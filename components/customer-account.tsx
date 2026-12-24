@@ -5,6 +5,7 @@ import {mergeWishlistWithAccount,setWishlist,getWishlist,wishSyncedKey} from './
 import {CustomerReturn} from './customer-return';
 import Link from 'next/link';
 import styles from './customer-account.module.css';
+import {PhoneInput,CountrySelect} from './country-select';
 /** Storefront customer account (complete100/087): email-OTP sign-in/register,
  * order history with items/status, loyalty points, editable profile/address. */
 type Item={id:string;productId?:string|null;title:string;variant:string;price:number;quantity:number};
@@ -248,8 +249,10 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
      const {id,...address}=addrForm;
      addressAction(id?{action:'address-update',addressId:id,address}:{action:'address-add',address});}}>
     <div className="form-grid">
-     {(['label','name','phone','city','country'] as const).map(k=><label key={k} style={{textTransform:'capitalize'}}>{k}
+     {(['label','name','city'] as const).map(k=><label key={k} style={{textTransform:'capitalize'}}>{k}
       <input className="input" value={addrForm[k]||''} onChange={e=>setAddrForm({...addrForm,[k]:e.target.value})}/></label>)}
+     <div><label>Phone</label><PhoneInput value={addrForm.phone||''} onChange={v=>setAddrForm({...addrForm,phone:v})}/></div>
+     <div><label>Country</label><CountrySelect valueMode="name" value={addrForm.country||'Pakistan'} onChange={v=>setAddrForm({...addrForm,country:v})}/></div>
     </div>
     <label>Address line<input className="input" required value={addrForm.line||''} onChange={e=>setAddrForm({...addrForm,line:e.target.value})} autoComplete="street-address"/></label>
     <label className="row" style={{gap:8}}><input type="checkbox" checked={!!addrForm.isDefault}
@@ -264,7 +267,7 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
    <h2 style={{marginTop:0}}>Profile &amp; delivery address</h2>
    <form onSubmit={saveProfile} className="form-grid" style={{display:'grid',gap:12}}>
     <label>Name<input className="input" required value={form.name} onChange={e=>setForm({...form,name:e.target.value})} autoComplete="name"/></label>
-    <label>Phone<input className="input" value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})} autoComplete="tel"/></label>
+    <div><label>Phone</label><PhoneInput value={form.phone} onChange={v=>setForm({...form,phone:v})}/></div>
     <label>Address<input className="input" value={form.address} onChange={e=>setForm({...form,address:e.target.value})} autoComplete="street-address"/></label>
     <label>City<input className="input" value={form.city} onChange={e=>setForm({...form,city:e.target.value})} autoComplete="address-level2"/></label>
     <div><button className="btn" disabled={busy||!dirty}>{busy?'Saving…':'Save profile'}</button>{dirty&&<span className={styles.dirty}><span className={styles.dot}/>Unsaved changes</span>}</div>

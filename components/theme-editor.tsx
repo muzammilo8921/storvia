@@ -1,5 +1,6 @@
 'use client';
 import CustomSelect from './custom-select';
+import {PhoneInput,CurrencySelect} from './country-select';
 import {useEffect,useState} from 'react';
 import {useConfirm} from '@/components/modal-drawer';
 import {toast} from '@/components/toast';
@@ -70,7 +71,7 @@ export function ThemeEditor({slug,initialTheme,initialSections,storeName}:{slug:
    <label>Hero title</label><input className="input" value={theme.heroTitle||''} onChange={e=>set('heroTitle',e.target.value)}/>
    <label>Hero text</label><textarea className="input" rows={3} value={theme.heroText||''} onChange={e=>set('heroText',e.target.value)}/>
    <label>Hero image URL</label><input className="input" value={theme.heroImage||''} onChange={e=>set('heroImage',e.target.value)}/>
-   <label>Currency</label><input className="input" value={theme.currency||'Rs'} onChange={e=>set('currency',e.target.value)}/>
+   <label>Currency</label><CurrencySelect value={theme.currency||'PKR'} onChange={v=>set('currency',v)}/>
    <SectionsBuilder value={sections} onChange={setSections} storeSlug={slug}/>
    <div className="sv-te-savebar"><div className="row" style={{gap:8}}><button className="btn" style={{flex:1,justifyContent:'center'}} onClick={save} disabled={busy||!dirty} title="Save theme (Ctrl+S)">{busy?'Saving…':dirty?<><span className="sv-te-dirty-dot"/> Unsaved changes — Save theme</>:'✓ Saved'}</button>{dirty&&!busy&&<button type="button" className="btn secondary" onClick={discard} title="Throw away unsaved changes and go back to the last saved theme">Discard</button>}</div></div>
   </div>
@@ -102,9 +103,9 @@ export function SettingsForm({slug,name,description,initial}:{slug:string;name:s
   <label>Description</label><textarea className="input" rows={3} value={desc} onChange={e=>setDesc(e.target.value)}/>
   <div className="form-grid">
    <div><label>Email</label><input className="input" value={s.email||''} onChange={e=>set('email',e.target.value)}/></div>
-   <div><label>Phone</label><input className="input" value={s.phone||''} onChange={e=>set('phone',e.target.value)}/></div>
+   <div><label>Phone</label><PhoneInput value={s.phone||''} onChange={v=>set('phone',v)}/></div>
    <div><label>Address</label><input className="input" value={s.address||''} onChange={e=>set('address',e.target.value)}/></div>
-   <div><label>Currency</label><input className="input" value={s.currency||'Rs'} onChange={e=>set('currency',e.target.value)}/></div>
+   <div><label>Currency</label><CurrencySelect value={s.currency||'PKR'} onChange={v=>set('currency',v)}/></div>
    <div><label>Shipping fee</label><input className="input" type="number" value={s.shippingFee??250} onChange={e=>set('shippingFee',e.target.value)}/></div>
    <div><label>Free shipping over</label><input className="input" type="number" value={s.freeShippingOver??5000} onChange={e=>set('freeShippingOver',e.target.value)}/></div>
    <div><label>Tax %</label><input className="input" type="number" value={s.taxPercent??0} onChange={e=>set('taxPercent',e.target.value)}/></div>

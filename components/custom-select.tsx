@@ -3,11 +3,12 @@ import React,{useEffect,useId,useMemo,useRef,useState} from 'react';
 // @types/react-dom not installed; typed require (same as modal-drawer)
 const {createPortal}=require('react-dom') as {createPortal:(c:React.ReactNode,t:Element)=>React.ReactPortal};
 
-type Opt={value:string;label:string;disabled?:boolean};
+type Opt={value:string;label:string;short?:string;disabled?:boolean};
 type Props={
  value?:string|number;defaultValue?:string|number;name?:string;id?:string;
  className?:string;style?:React.CSSProperties;disabled?:boolean;required?:boolean;
  'aria-label'?:string;'aria-labelledby'?:string;title?:string;children?:React.ReactNode;
+ searchable?:boolean;searchPlaceholder?:string;menuWidth?:number;
  onChange?:(e:any)=>void;onBlur?:(e:any)=>void;onFocus?:(e:any)=>void;
 };
 function textOf(node:React.ReactNode):string{
@@ -24,7 +25,7 @@ function optionsOf(children:React.ReactNode):Opt[]{
   const p:any=child.props;
   if(child.type==='option'||p?.value!==undefined&&p?.children!==undefined&&child.type!=='optgroup'){
    const label=textOf(p.children).trim();
-   out.push({value:String(p.value??label),label:label||String(p.value??''),disabled:!!p.disabled});
+   out.push({value:String(p.value??label),label:label||String(p.value??''),short:p['data-short']?String(p['data-short']):undefined,disabled:!!p.disabled});
   }else if(p?.children){out.push(...optionsOf(p.children));}
  });
  return out;
@@ -43,6 +44,12 @@ export default function CustomSelect(props:Props){
  const value=controlled?String(props.value):inner;
  useEffect(()=>{if(!controlled&&props.defaultValue!==undefined)setInner(String(props.defaultValue));},[props.defaultValue]); // eslint-disable-line
  const [open,setOpen]=useState(false);
+ const [query,setQuery]=useState('');
+ const searchable=props.searchable??options.length>12;
+ const shown=useMemo(()=>{
+  const q=query.trim().toLowerCase();if(!q)return options;
+  return options.filter(o=>o.label.toLowerCase().includes(q)||o.value.toLowerCase().includes(q));
+ },[options,query]);
  const [hi,setHi]=useState(0);
  const [pos,setPos]=useState<{left:number;top?:number;bottom?:number;width:number;maxHeight:number}|null>(null);
  const btnRef=useRef<HTMLButtonElement>(null);
@@ -51,14 +58,14 @@ export default function CustomSelect(props:Props){
  const selected=options.find(o=>o.value===value)||options[0];
  const place=()=>{
   const r=btnRef.current?.getBoundingClientRect();if(!r)return;
-  const width=Math.max(r.width,180);
+  const width=Math.min(window.innerWidth-16,Math.max(r.width,props.menuWidth||(searchable?260:180)));
   const left=Math.max(8,Math.min(r.left,window.innerWidth-width-8));
   // Anchored BELOW the trigger always (user rule): near the viewport bottom
   // the menu shrinks and scrolls internally instead of flipping above.
   const below=Math.max(96,window.innerHeight-r.bottom-12);
   setPos({left,top:r.bottom+6,width,maxHeight:Math.min(320,below)});
  };
- const openMenu=()=>{if(props.disabled)return;place();setHi(Math.max(0,options.findIndex(o=>o.value===value)));setOpen(true);};
+ const openMenu=()=>{if(props.disabled)return;place();setQuery('');setHi(Math.max(0,options.findIndex(o=>o.value===value)));setOpen(true);};
  const choose=(o:Opt)=>{
   if(o.disabled)return;
   if(!controlled)setInner(o.value);
@@ -79,15 +86,15 @@ export default function CustomSelect(props:Props){
   if(!open&&(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Enter'||e.key===' ')){e.preventDefault();openMenu();return;}
   if(!open)return;
   if(e.key==='Escape'){e.preventDefault();setOpen(false);}
-  else if(e.key==='ArrowDown'){e.preventDefault();setHi(h=>{let n=h;do{n=Math.min(options.length-1,n+1)}while(options[n]?.disabled&&n<options.length-1);return n;});}
-  else if(e.key==='ArrowUp'){e.preventDefault();setHi(h=>{let n=h;do{n=Math.max(0,n-1)}while(options[n]?.disabled&&n>0);return n;});}
-  else if(e.key==='Home'){e.preventDefault();const i=options.findIndex(o=>!o.disabled);if(i>=0)setHi(i);}
-  else if(e.key==='End'){e.preventDefault();for(let i=options.length-1;i>=0;i--)if(!options[i].disabled){setHi(i);break;}}
+  else if(e.key==='ArrowDown'){e.preventDefault();setHi(h=>{let n=h;do{n=Math.min(shown.length-1,n+1)}while(shown[n]?.disabled&&n<shown.length-1);return n;});}
+  else if(e.key==='ArrowUp'){e.preventDefault();setHi(h=>{let n=h;do{n=Math.max(0,n-1)}while(shown[n]?.disabled&&n>0);return n;});}
+  else if(e.key==='Home'){e.preventDefault();const i=shown.findIndex(o=>!o.disabled);if(i>=0)setHi(i);}
+  else if(e.key==='End'){e.preventDefault();for(let i=shown.length-1;i>=0;i--)if(!shown[i].disabled){setHi(i);break;}}
   else if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey){ // typeahead
-   const q=e.key.toLowerCase();const order=[...options.keys()].map(i=>(hi+1+i)%options.length);
-   const hit=order.find(i=>!options[i].disabled&&options[i].label.toLowerCase().startsWith(q));
+   const q=e.key.toLowerCase();const order=[...shown.keys()].map(i=>(hi+1+i)%shown.length);
+   const hit=order.find(i=>!shown[i].disabled&&shown[i].label.toLowerCase().startsWith(q));
    if(hit!==undefined)setHi(hit);}
-  else if(e.key==='Enter'||e.key===' '){e.preventDefault();if(options[hi])choose(options[hi]);}
+  else if(e.key==='Enter'||(e.key===' '&&!searchable)){e.preventDefault();if(shown[hi])choose(shown[hi]);}
   else if(e.key==='Tab'){setOpen(false);}
  };
  return <span className="sv-select-wrap" style={props.style}>
@@ -96,21 +103,25 @@ export default function CustomSelect(props:Props){
    className={`sv-select-btn ${props.className||''}`} disabled={props.disabled}
    aria-haspopup="listbox" aria-expanded={open} aria-controls={`sv-menu-${uid}`}
    aria-label={props['aria-label']} aria-labelledby={props['aria-labelledby']} aria-required={props.required||undefined}
-   aria-activedescendant={open&&options[hi]?`sv-opt-${uid}-${hi}`:undefined}
+   aria-activedescendant={open&&shown[hi]?`sv-opt-${uid}-${hi}`:undefined}
    onClick={()=>open?setOpen(false):openMenu()} onKeyDown={onKey}
    onBlur={props.onBlur} onFocus={props.onFocus}>
-   <span className="sv-select-label">{selected?.label??''}</span>
+   <span className="sv-select-label">{selected?.short??selected?.label??''}</span>
    <svg className={`sv-select-chev${open?' open':''}`} width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
   </button>
   {open&&pos&&createPortal(<div ref={menuRef} id={`sv-menu-${uid}`} role="listbox" className="sv-select-menu"
    style={{left:pos.left,top:pos.top,bottom:pos.bottom,width:pos.width,maxHeight:pos.maxHeight}}>
-   {options.map((o,i)=><button type="button" key={`${o.value}-${i}`} id={`sv-opt-${uid}-${i}`} data-i={i} role="option"
+   {searchable&&<div className="sv-select-search"><input autoFocus value={query}
+     placeholder={props.searchPlaceholder||'Search…'} aria-label={props.searchPlaceholder||'Search options'}
+     onChange={e=>{setQuery(e.target.value);setHi(0);}}
+     onKeyDown={e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Enter'||e.key==='Escape')onKey(e);}}/></div>}
+   {shown.map((o,i)=><button type="button" key={`${o.value}-${i}`} id={`sv-opt-${uid}-${i}`} data-i={i} role="option"
      aria-selected={o.value===value} disabled={o.disabled}
      className={`sv-select-opt${o.value===value?' selected':''}${i===hi?' hi':''}`}
      onMouseEnter={()=>setHi(i)} onClick={()=>choose(o)}>
      <span>{o.label}</span>{o.value===value&&<svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 13 4 4L19 7" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"/></svg>}
     </button>)}
-   {options.length===0&&<div className="sv-select-empty">No options</div>}
+   {shown.length===0&&<div className="sv-select-empty">No match</div>}
   </div>,document.body)}
  </span>;
 }

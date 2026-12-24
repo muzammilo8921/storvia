@@ -5,7 +5,9 @@ import CustomSelect from './custom-select';
 import {useMemo,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
-import {STORE_CATEGORIES,STORE_CURRENCIES,STORE_TIMEZONES} from '@/lib/store-settings';
+import {STORE_TIMEZONES} from '@/lib/store-settings';
+import {STORE_CATEGORY_OPTIONS} from '@/lib/store-categories';
+import {PhoneInput,CurrencySelect,CountrySelect} from './country-select';
 import {parseRegionRatesText,regionRatesToText} from '@/lib/tax-settings';
 import {TaxPreview} from '@/components/tax-preview';
 import {PixelStatus} from '@/components/pixel-status';
@@ -97,8 +99,11 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
   {section('General','How your store appears and how customers reach you.',<>
    <div className="form-grid">
     <div><label>Store name</label><input className="input" required minLength={2} maxLength={80} value={storeName} onChange={e=>setStoreName(e.target.value)}/></div>
-    <div><label>Category</label><CustomSelect className="input" value={cat} onChange={e=>setCat(e.target.value)}>
-     {STORE_CATEGORIES.map(c=><option key={c} value={c}>{c}</option>)}</CustomSelect></div>
+    <div><label>Category</label><CustomSelect className="input" value={cat} searchable menuWidth={320}
+     searchPlaceholder="Search category…" aria-label="Category" onChange={e=>setCat(e.target.value)}>
+     {STORE_CATEGORY_OPTIONS.map(c=><option key={c.key} value={c.key} data-short={`${c.icon} ${c.label}`}>{c.icon} {c.label} — {c.blurb}</option>)}
+     {!STORE_CATEGORY_OPTIONS.some(c=>c.key===cat)&&<option value={cat}>{cat}</option>}
+    </CustomSelect></div>
     <div><label>Store URL</label><input className="input" value={`/s/${slug}`} readOnly disabled/>
      <p className="muted" style={{fontSize:12,marginTop:4}}>Slug cannot change (existing links keep working). <Link href={`/s/${slug}`} target="_blank">Open storefront</Link></p></div>
     <div><label>Plan</label><input className="input" value={plan||'trial'} readOnly disabled/>
@@ -107,11 +112,11 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
    <label>Description</label><textarea className="input" rows={3} maxLength={5000} value={desc} onChange={e=>setDesc(e.target.value)}/>
    <div className="form-grid">
     {text('email','Store email','orders@yourstore.com')}
-    {text('phone','Phone','0300 1234567')}
-    {text('whatsapp','WhatsApp (with country code)','923001234567')}
-    {text('address','Address')}{text('city','City')}{text('country','Country')}
-    <div><label>Currency</label><CustomSelect className="input" value={s.currency||'Rs'} onChange={e=>set('currency',e.target.value)}>
-     {STORE_CURRENCIES.map(c=><option key={c} value={c}>{c}</option>)}</CustomSelect></div>
+    <div><label>Phone</label><PhoneInput value={s.phone||''} onChange={v=>set('phone',v)}/></div>
+    <div><label>WhatsApp</label><PhoneInput format="digits" value={s.whatsapp||''} onChange={v=>set('whatsapp',v)}/></div>
+    {text('address','Address')}{text('city','City')}
+    <div><label>Country</label><CountrySelect valueMode="name" value={s.country||'Pakistan'} onChange={v=>set('country',v)}/></div>
+    <div><label>Currency</label><CurrencySelect value={s.currency||'PKR'} onChange={v=>set('currency',v)}/></div>
     <div><label>Timezone</label><CustomSelect className="input" value={s.timezone||'Asia/Karachi'} onChange={e=>set('timezone',e.target.value)}>
      {STORE_TIMEZONES.map(t=><option key={t} value={t}>{t}</option>)}</CustomSelect></div>
    </div></>,'name category email phone whatsapp address city country currency timezone')}

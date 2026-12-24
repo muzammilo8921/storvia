@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import CustomSelect from './custom-select';
 import { toast } from './toast';
 import { money } from '@/lib/utils';
+import { PhoneInput } from './country-select';
 
 export type DraftProduct = {
   id: string; title: string; price: number; stock: number;
@@ -66,7 +67,7 @@ export default function OrderDraftCreate({ slug, products, currency }: {
       <div className="form-grid">
         <div><label>Customer name</label><input className="input" required value={form.name} onChange={set('name')} /></div>
         <div><label>Email (optional)</label><input className="input" type="email" value={form.email} onChange={set('email')} /></div>
-        <div><label>Phone</label><input className="input" value={form.phone} onChange={set('phone')} /></div>
+        <div><label>Phone</label><PhoneInput value={form.phone} onChange={(v) => setForm((f: any) => ({ ...f, phone: v }))} /></div>
         <div><label>City</label><input className="input" value={form.city} onChange={set('city')} /></div>
         <div style={{ gridColumn: '1/-1' }}><label>Address</label><input className="input" value={form.address} onChange={set('address')} /></div>
       </div>

@@ -17,8 +17,31 @@ export function canonicalEmail(email:string){
 }
 export const emailGuardHash=(email:string)=>hashGuard('email',canonicalEmail(email));
 export const ipGuardHash=(req:Request)=>{const ip=clientIp(req.headers);return ip&&ip!=='local'&&ip!=='direct'?hashGuard('ip',ip):null};
+// Self-healing DDL (same pattern as lib/support-tickets.ts): the Vercel
+// build's `prisma db push` is non-fatal, so a deploy can go live before
+// these tables exist in Postgres. Without this, trialClaim.create inside
+// the create-store transaction threw P2021 (table missing) -> HTTP 500
+// HTML -> onboarding showed only "Could not create store. Please try
+// again." Creating the tables idempotently on first use fixes that class
+// of failure permanently; schema.prisma models match this DDL.
+let guardReady:Promise<void>|null=null;
+export function ensureGuardTables():Promise<void>{
+ if(!guardReady)guardReady=(async()=>{
+  await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "DeletedAccountBlock" (
+   "id" TEXT NOT NULL PRIMARY KEY, "emailHash" TEXT NOT NULL,
+   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
+  await prisma.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "DeletedAccountBlock_emailHash_key" ON "DeletedAccountBlock"("emailHash")`);
+  await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "TrialClaim" (
+   "id" TEXT NOT NULL PRIMARY KEY, "emailHash" TEXT NOT NULL, "ipHash" TEXT,
+   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
+  await prisma.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "TrialClaim_emailHash_key" ON "TrialClaim"("emailHash")`);
+  await prisma.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "TrialClaim_ipHash_key" ON "TrialClaim"("ipHash")`);
+ })().catch(e=>{guardReady=null;throw e});
+ return guardReady;
+}
 export async function isDeletedAccountBlocked(email:string){
- try{return !!(await (prisma as any).deletedAccountBlock.findUnique({where:{emailHash:emailGuardHash(email)},select:{id:true}}))}catch{return false}
+ try{await ensureGuardTables();
+  return !!(await (prisma as any).deletedAccountBlock.findUnique({where:{emailHash:emailGuardHash(email)},select:{id:true}}))}catch{return false}
 }
 export const SUPPORT_MSG='This email cannot create a new account. Please contact support.';
 export const TRIAL_MSG='One store and one free month per account/connection. Please contact support if you need help.';

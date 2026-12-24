@@ -3,6 +3,7 @@ import {useEffect,useState} from 'react';
 import {normalizeZones,normalizePickupLocations,validateZones} from '@/lib/shipping-zones';
 import type {ShippingZone,ShippingRate,PickupLocation} from '@/lib/shipping-zones';
 import CustomSelect from './custom-select';
+import {CountrySelect} from './country-select';
 
 const uid=(p:string)=>p+'-'+Math.random().toString(36).slice(2,9);
 const newRate=():ShippingRate=>({id:uid('rate'),name:'Standard',kind:'ship',price:250,perKg:0,perItem:0,freeOver:0,minOrder:0,maxOrder:0,minWeightKg:0,maxWeightKg:0,estimate:'2-4 business days',info:'',active:true});
@@ -146,7 +147,7 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
     <label style={lbl}>City<input style={inp} value={test.city} onChange={e=>setTest({...test,city:e.target.value})} placeholder="Lahore"/></label>
     <label style={lbl}>Province<input style={inp} value={test.province} onChange={e=>setTest({...test,province:e.target.value})} placeholder="Punjab"/></label>
     <label style={lbl}>Postal code<input style={inp} value={test.postalCode} onChange={e=>setTest({...test,postalCode:e.target.value})} placeholder="54000"/></label>
-    <label style={lbl}>Country<input style={inp} value={test.country} onChange={e=>setTest({...test,country:e.target.value})}/></label>
+    <div style={lbl}>Country<CountrySelect valueMode="name" value={test.country||'Pakistan'} onChange={v=>setTest({...test,country:v})}/></div>
     <label style={lbl}>Order subtotal<input style={inp} type="number" min={0} value={test.subtotal} onChange={e=>setTest({...test,subtotal:Number(e.target.value)||0})}/></label>
     <label style={lbl}>Parcel weight (kg)<input style={inp} type="number" min={0} max={1000} step={0.1} value={test.weightKg}
       onChange={e=>setTest({...test,weightKg:Math.min(1000,Math.max(0,Number(e.target.value)||0))})}/></label>

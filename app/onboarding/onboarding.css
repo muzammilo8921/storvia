@@ -45,8 +45,43 @@
 .ob-btn:disabled{opacity:.55;cursor:wait;transform:none}
 .ob-ghost{padding:16px 26px;border-radius:999px;cursor:pointer;font-weight:800;background:rgba(255,255,255,.75);
  border:1.5px solid #e3efc8;color:#3f6212;text-decoration:none;text-align:center}
-.ob-review{background:rgba(255,255,255,.75);border:1px solid #e9f3d2;border-radius:22px;padding:22px;display:grid;gap:8px}
-.ob-review p{margin:0;color:#365314}.ob-review .muted{color:#6b7a52}
+.ob-review{display:grid;gap:14px}
+.ob-review-hero{position:relative;border-radius:26px;overflow:hidden;min-height:190px;display:flex;align-items:flex-end;
+ border:1px solid rgba(255,255,255,.9);box-shadow:0 24px 48px rgba(90,120,20,.22),inset 0 1px 0 rgba(255,255,255,.8);
+ animation:ob-pop .6s cubic-bezier(.2,1.2,.4,1) both}
+.ob-review-theme{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ob-review-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(26,46,5,0) 30%,rgba(26,46,5,.55))}
+.ob-review-id{position:relative;display:flex;align-items:center;gap:14px;width:100%;box-sizing:border-box;padding:18px;
+ background:rgba(255,255,255,.55);backdrop-filter:blur(16px) saturate(1.4);border-top:1px solid rgba(255,255,255,.85)}
+.ob-review-logo{width:62px;height:62px;flex:none;object-fit:contain;background:rgba(255,255,255,.95);border:1px solid rgba(255,255,255,.95);
+ border-radius:18px;padding:7px;box-sizing:border-box;box-shadow:0 12px 26px rgba(90,120,20,.25)}
+.ob-review-initial{display:grid;place-items:center;font-size:28px;font-weight:900;color:#213a02;
+ background:linear-gradient(135deg,#d8f79a,#8fd10f)}
+.ob-review-name{display:grid;gap:2px;min-width:0;flex:1}
+.ob-review-name strong{font-size:clamp(21px,3.4vw,28px);letter-spacing:-.02em;color:#1a2e05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ob-review-link{font-size:13.5px;font-weight:700;color:#4d7c0f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ob-review-chip{flex:none;padding:8px 14px;border-radius:999px;font-size:13px;font-weight:800;color:#365314;
+ background:rgba(255,255,255,.8);border:1px solid rgba(255,255,255,.95);box-shadow:0 8px 18px rgba(90,120,20,.18)}
+.ob-review-desc{margin:0;text-align:center;font-size:15.5px;font-style:italic;color:#4d5f33;padding:2px 12px}
+.ob-review-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.ob-tile{padding:16px 18px;border-radius:20px;background:rgba(255,255,255,.72);backdrop-filter:blur(14px);
+ border:1px solid rgba(255,255,255,.95);box-shadow:0 14px 30px rgba(90,120,20,.12),inset 0 1px 0 #fff;
+ display:grid;gap:3px;animation:ob-step .55s cubic-bezier(.2,.8,.2,1) both;transition:transform .2s,box-shadow .2s}
+.ob-tile:hover{transform:translateY(-3px);box-shadow:0 20px 36px rgba(90,120,20,.18),inset 0 1px 0 #fff}
+.ob-tile span{font-size:11.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#93a873}
+.ob-tile b{font-size:16.5px;color:#1a2e05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ob-review-plan{display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:20px;
+ background:linear-gradient(135deg,rgba(216,247,154,.85),rgba(184,230,46,.55));backdrop-filter:blur(14px);
+ border:1px solid rgba(255,255,255,.95);box-shadow:0 16px 34px rgba(109,179,0,.28),inset 0 1px 0 #fff;
+ animation:ob-step .55s .3s cubic-bezier(.2,.8,.2,1) both}
+.ob-review-plan-badge{flex:none;padding:7px 14px;border-radius:999px;background:#3f6212;color:#ecfccb;
+ font-size:12.5px;font-weight:900;letter-spacing:.06em;text-transform:uppercase}
+.ob-review-plan div{display:grid;gap:1px;flex:1;min-width:0}
+.ob-review-plan b{font-size:16.5px;color:#1a2e05}
+.ob-review-plan div span{font-size:13.5px;color:#4d5f33}
+.ob-review-plan-check{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;
+ background:rgba(255,255,255,.9);color:#4d7c0f;font-weight:900;box-shadow:0 8px 18px rgba(90,120,20,.2)}
+@media (max-width:560px){.ob-review-chip{display:none}.ob-review-hero{min-height:165px}.ob-tile{padding:14px 15px}}
 .ob-err{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:14px;padding:12px 14px;margin-bottom:12px}
 .ob-success{text-align:center;animation:ob-step .6s both}
 .ob-success .ob-tick{width:76px;height:76px;margin:0 auto 16px;border-radius:50%;display:grid;place-items:center;
@@ -59,4 +94,4 @@
  border:1px solid #e9f3d2;color:#365314;font-weight:700;text-decoration:none;transition:transform .2s,box-shadow .2s}
 .ob-next a:hover{transform:translateY(-2px);box-shadow:0 14px 28px rgba(90,120,20,.14)}
 @media (max-width:560px){.ob-grid{grid-template-columns:repeat(2,1fr)}.ob-actions{flex-direction:column-reverse}}
-@media (prefers-reduced-motion:reduce){.ob-orb,.ob-card,.ob-step,.ob-pick,.ob-success .ob-tick{animation:none}}
+@media (prefers-reduced-motion:reduce){.ob-orb,.ob-card,.ob-step,.ob-pick,.ob-success .ob-tick,.ob-review-hero,.ob-tile,.ob-review-plan{animation:none}}

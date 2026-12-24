@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from './toast';
 import { normalizeTags } from '@/lib/customer-segments';
+import { PhoneInput, CountrySelect } from './country-select';
 
 export type CrmAddress = { id: string; label: string; name: string; phone: string; line: string; city: string; country: string; isDefault: boolean };
 export type TimelineItem = { id: string; kind: string; body: string; actor: string; at: string };
@@ -121,10 +122,12 @@ export function CustomerCrmPanel({ slug, customerId, canManage, initialTags, ini
             });
           }}>
             <div className="form-grid">
-              {(['label', 'name', 'phone', 'city', 'country'] as const).map((k) => (
+              {(['label', 'name', 'city'] as const).map((k) => (
                 <div key={k}><label style={{ textTransform: 'capitalize' }}>{k}</label>
                   <input className="input" value={addrForm[k] || ''} onChange={(e) => setAddrForm({ ...addrForm, [k]: e.target.value })} /></div>
               ))}
+              <div><label>Phone</label><PhoneInput value={addrForm.phone || ''} onChange={(v) => setAddrForm({ ...addrForm, phone: v })} /></div>
+              <div><label>Country</label><CountrySelect valueMode="name" value={addrForm.country || 'Pakistan'} onChange={(v) => setAddrForm({ ...addrForm, country: v })} /></div>
               <div style={{ gridColumn: '1/-1' }}><label>Address line</label>
                 <input className="input" required value={addrForm.line || ''} onChange={(e) => setAddrForm({ ...addrForm, line: e.target.value })} /></div>
             </div>

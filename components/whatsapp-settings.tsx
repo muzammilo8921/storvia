@@ -1,5 +1,6 @@
 'use client';
 import CustomSelect from './custom-select';
+import {PhoneInput} from './country-select';
 // Agent 64 — merchant settings for the WhatsApp Chat app, shown on the
 // dashboard Apps page while installed. Saves via
 // POST /api/dashboard/[slug]/whatsapp (merges into Store.settings).
@@ -38,9 +39,8 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
    <Link href={`/dashboard/${slug}/settings`} style={{fontWeight:700}}>Settings</Link>.</div>}
   {msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}
   <div className="form-grid">
-   <div><label>WhatsApp number (with country code)</label>
-    <input className="input" maxLength={30} value={number} onChange={e=>setNumber(e.target.value)}
-     placeholder="923001234567" inputMode="tel"/>
+   <div><label>WhatsApp number</label>
+    <PhoneInput format="digits" value={number} onChange={setNumber}/>
     <p className="muted" style={{margin:'4px 0 0'}}>{number?(valid?`Chats will open to +${valid}`:'That number does not look valid yet.'):'Local 03xx numbers are converted automatically.'}</p></div>
    <div><label>Button label</label>
     <input className="input" maxLength={40} value={label} onChange={e=>setLabel(e.target.value)} placeholder="WhatsApp us"/></div>

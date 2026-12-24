@@ -13,6 +13,8 @@
  * quantities, and market — client-sent prices are ignored.
  */
 
+import {ALL_COUNTRIES} from './countries';
+
 export type ProviderId = "safepay" | "payfast" | "stripe" | "jazzcash" | "easypaisa" | "raast" | "cod" | "bank_transfer";
 
 /** Providers a seller can connect, by business country. Extend as needed. */
@@ -128,8 +130,8 @@ export function computeTotals(args: {
 
 /** Minor-unit exponent per currency. JPY/KRW have none; KWD/BHD/OMR have 3. */
 export const CURRENCY_EXPONENT: Record<string, number> = {
-  JPY: 0, KRW: 0, VND: 0,
-  KWD: 3, BHD: 3, OMR: 3, JOD: 3, TND: 3,
+  BIF:0,CLP:0,DJF:0,GNF:0,ISK:0,JPY:0,KMF:0,KRW:0,PYG:0,RWF:0,UGX:0,VND:0,VUV:0,XAF:0,XOF:0,XPF:0,
+  BHD:3,IQD:3,JOD:3,KWD:3,LYD:3,OMR:3,TND:3,
 };
 export function currencyExponent(currency: string): number {
   return CURRENCY_EXPONENT[currency] ?? 2;
@@ -190,24 +192,11 @@ export const PROVIDER_META: Record<ProviderId, {label:string; kind:'online'|'man
 };
 export const ALL_PROVIDERS = Object.keys(PROVIDER_META) as ProviderId[];
 
-export const COUNTRIES: {code:string;name:string;currency:string}[] = [
-  {code:'PK',name:'Pakistan',currency:'PKR'},{code:'AE',name:'United Arab Emirates',currency:'AED'},
-  {code:'SA',name:'Saudi Arabia',currency:'SAR'},{code:'GB',name:'United Kingdom',currency:'GBP'},
-  {code:'US',name:'United States',currency:'USD'},{code:'CA',name:'Canada',currency:'CAD'},
-  {code:'AU',name:'Australia',currency:'AUD'},{code:'IN',name:'India',currency:'INR'},
-  {code:'BD',name:'Bangladesh',currency:'BDT'},{code:'LK',name:'Sri Lanka',currency:'LKR'},
-  {code:'NP',name:'Nepal',currency:'NPR'},{code:'QA',name:'Qatar',currency:'QAR'},
-  {code:'KW',name:'Kuwait',currency:'KWD'},{code:'OM',name:'Oman',currency:'OMR'},
-  {code:'BH',name:'Bahrain',currency:'BHD'},{code:'MY',name:'Malaysia',currency:'MYR'},
-  {code:'SG',name:'Singapore',currency:'SGD'},{code:'DE',name:'Germany',currency:'EUR'},
-  {code:'FR',name:'France',currency:'EUR'},{code:'NL',name:'Netherlands',currency:'EUR'},
-  {code:'JP',name:'Japan',currency:'JPY'},{code:'CN',name:'China',currency:'CNY'},
-  {code:'TR',name:'Türkiye',currency:'TRY'},{code:'ZA',name:'South Africa',currency:'ZAR'},
-  {code:'NG',name:'Nigeria',currency:'NGN'},{code:'KE',name:'Kenya',currency:'KES'},
-];
+export const COUNTRIES: {code:string;name:string;currency:string}[] =
+ ALL_COUNTRIES.map(c=>({code:c.code,name:c.name,currency:c.currency}));
 export const countryName=(code:string)=>COUNTRIES.find(c=>c.code===code)?.name||code;
 /** Stripe-supported business countries (subset offered in COUNTRIES). */
-export const STRIPE_COUNTRIES=['AE','GB','US','CA','AU','SG','DE','FR','NL','JP'];
+export const STRIPE_COUNTRIES=['AE','GB','US','CA','AU','SG','DE','FR','NL','JP','AT','BE','BG','HR','CY','CZ','DK','EE','FI','GR','HU','IE','IT','LV','LT','LU','MT','PL','PT','RO','SK','SI','ES','SE','CH','NO','NZ','MX','HK','MY','TH'];
 // Extend provider map for listed countries.
 for(const c of COUNTRIES){
   if(PROVIDERS_BY_BUSINESS_COUNTRY[c.code])continue;

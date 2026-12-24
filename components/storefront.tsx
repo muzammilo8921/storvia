@@ -1,5 +1,7 @@
 'use client';
 import CustomSelect from './custom-select';
+import {PhoneInput} from './country-select';
+import {flagEmoji,currencySymbol} from '@/lib/countries';
 import {useEffect,useRef,useState} from 'react';
 import {EmptyState} from './empty-state';
 import Link from 'next/link';
@@ -222,7 +224,7 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
  useEffect(()=>{if(availability&&!availability.find(a=>a.provider===pay&&a.available)){
    const first=availability.find(a=>a.available);if(first)setPay(first.provider)}},[marketCountry]); // eslint-disable-line
  const checkoutOpen=availability?availability.some(a=>a.available):(codEnabled||bankTransferEnabled);
- const displayCurrency=market?(market.currency==='PKR'?'Rs':market.currency):currency;
+ const displayCurrency=currencySymbol(market?market.currency:currency);
  const conv=(base:number)=>market?minorToMajor(toMarketMinor(base,market),market.currency):base;
  const router=useRouter();const {locale,t}=useLocale();const [items,setItems]=useState<CartItem[]|null>(null);
  const [form,setForm]=useState({name:prefill?.name||'',email:prefill?.email||'',phone:prefill?.phone||'',company:'',address:prefill?.address||'',city:prefill?.city||'',province:'',postalCode:'',note:'',discountCode:'',giftCardCode:''});const [shipOptionId,setShipOptionId]=useState('');const [terms,setTerms]=useState(false);const [mkt,setMkt]=useState(!!co.marketingOptInDefaultChecked);
@@ -324,7 +326,7 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
     <div><label htmlFor="co-name">{t('name')}</label><input id="co-name" className="input" required autoComplete="name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></div>
     <div><label htmlFor="co-email">{t('email')}</label><input id="co-email" className="input" type="email" required autoComplete="email" inputMode="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}
      onBlur={e=>{if(abandonedApp)captureAbandoned(slug,e.target.value,items)}}/></div>
-    <div><label htmlFor="co-phone">{t('phone')}{co.requirePhone?'':` (${t('optional')})`}</label><input id="co-phone" className="input" required={co.requirePhone} type="tel" autoComplete="tel" inputMode="tel" value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})}/></div>
+    <div><label htmlFor="co-phone">{t('phone')}{co.requirePhone?'':` (${t('optional')})`}</label><PhoneInput id="co-phone" required={co.requirePhone} defaultCountry={market?.country||'PK'} value={form.phone} onChange={phone=>setForm({...form,phone})}/></div>
     <div><label htmlFor="co-city">{t('city')}</label><input id="co-city" className="input" required={shipOpt?.kind!=='pickup'&&shipOpt?.source!=='none'} autoComplete="address-level2" value={form.city} onChange={e=>setForm({...form,city:e.target.value})}/></div>
     <div><label htmlFor="co-province">Province / State (optional)</label><input id="co-province" className="input" autoComplete="address-level1" value={form.province} onChange={e=>setForm({...form,province:e.target.value})}/></div>
     <div><label htmlFor="co-postal">Postal code (optional)</label><input id="co-postal" className="input" autoComplete="postal-code" value={form.postalCode} onChange={e=>setForm({...form,postalCode:e.target.value})}/></div>
@@ -342,7 +344,7 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
      <CustomSelect id="co-country" className="input" value={marketCountry} aria-label={t('country')}
        onChange={(e:any)=>{setMarketCountry(e.target.value);try{localStorage.setItem(`storvia-market-${slug}`,e.target.value)}catch{}}}>
        {markets.markets.filter((m:any)=>m.active!==false).map((m:any)=>
-         <option key={m.country} value={m.country}>{countryName(m.country)} · {m.currency}</option>)}
+         <option key={m.country} value={m.country}>{flagEmoji(m.country)} {countryName(m.country)} · {m.currency}</option>)}
      </CustomSelect></div>}
    {shipOptions.length>0&&shipOpt?.source!=='none'&&<div style={{marginTop:18}} role="radiogroup" aria-label="Delivery method">
      <span style={{display:'block',fontWeight:600,marginBottom:6}}>Delivery</span>

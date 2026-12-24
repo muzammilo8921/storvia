@@ -1,3 +1,5 @@
+import {allCurrencies} from './countries';
+import {STORE_CATEGORY_OPTIONS} from './store-categories';
 import {THEME_PRESETS} from './themes';
 import {defaultTheme,slugify,type Theme} from './utils';
 
@@ -7,13 +9,13 @@ import {defaultTheme,slugify,type Theme} from './utils';
 export const RESERVED_SLUGS=['admin','api','dashboard','login','signup','s','onboarding','storvia','owner','docs','blog','support','cart','checkout'];
 
 export interface StarterProduct{title:string;price:number;compareAt?:number;stock:number;featured:boolean;image:string;description:string}
-export interface StoreCategory{key:string;label:string;blurb:string;suggestedTheme:string;collection:string;products:StarterProduct[]}
+export interface StoreCategory{key:string;label:string;blurb:string;icon:string;suggestedTheme:string;collection:string;products:StarterProduct[]}
 
 /* Starter product photos are LOCAL files in public/products/ (downloaded
  * once, 2026-12-22). Hotlinking Unsplash broke storefront cards whenever
  * the external host was unreachable, and one seed URL had died (404). */
 const img=(name:string)=>`/products/${name}.webp`;
-export const STORE_CATEGORIES:StoreCategory[]=[
+const BASE_CATEGORIES:Omit<StoreCategory,'icon'>[]=[
  {key:'Clothing',label:'Clothing',blurb:'Fashion, apparel & accessories',suggestedTheme:'minimal',collection:'New Arrivals',products:[
   {title:'Classic T-Shirt',price:1499,compareAt:1999,stock:50,featured:true,image:img('classic-t-shirt'),description:'Soft cotton, everyday fit.'},
   {title:'Denim Jacket',price:4499,compareAt:5999,stock:25,featured:true,image:img('denim-jacket'),description:'Timeless denim, all-season layer.'},
@@ -51,7 +53,13 @@ export const STORE_CATEGORIES:StoreCategory[]=[
   {title:'Scented Candle',price:899,stock:90,featured:false,image:img('scented-candle'),description:'Soy wax, 40-hour burn.'}]},
 ];
 
-export const categoryByKey=(key?:string|null)=>STORE_CATEGORIES.find(c=>c.key===key)||STORE_CATEGORIES[STORE_CATEGORIES.length-1];
+// Full category catalogue for the "What will you sell?" dropdown: every
+// option from lib/store-categories, seeded with its base starter products.
+export const STORE_CATEGORIES:StoreCategory[]=STORE_CATEGORY_OPTIONS.map(o=>{
+ const base=BASE_CATEGORIES.find(c=>c.key===o.base)||BASE_CATEGORIES[BASE_CATEGORIES.length-1];
+ return {key:o.key,label:o.label,blurb:o.blurb,icon:o.icon,suggestedTheme:o.suggestedTheme,collection:o.collection,products:base.products};
+});
+export const categoryByKey=(key?:string|null)=>STORE_CATEGORIES.find(c=>c.key===key)||STORE_CATEGORIES.find(c=>c.key==='General')!;
 export const isValidCategory=(key?:string|null)=>STORE_CATEGORIES.some(c=>c.key===key);
 
 /** Normalised, non-reserved slug candidate for a name/requested slug. */
@@ -70,7 +78,7 @@ export function themeForStore(themeKey:string|undefined,storeName:string,descrip
   currency:currency||defaultTheme.currency};
 }
 
-export const CURRENCIES=['Rs','PKR','$','€','£','AED','SAR'];
+export const CURRENCIES=[...allCurrencies().map(c=>c.code),'Rs','$','€','£'];
 
 /** Post-create checklist shown on the success screen / dashboard. */
 export function onboardingChecklist(slug:string){

@@ -1,6 +1,7 @@
 'use client';
 import {useState} from 'react';import {useRouter} from 'next/navigation';
 import {money} from '@/lib/utils';
+import {PhoneInput} from './country-select';
 
 type Company={id:string;name:string;email:string;phone:string;taxId:string;paymentTermsDays:number;
  priceListId?:string|null;priceList?:{id:string;name:string}|null;_count?:{orders:number;customers:number}};
@@ -67,7 +68,7 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
     <label>Company name<input className="input" value={cName} onChange={e=>setCName(e.target.value)}/></label>
     <label>Email<input className="input" type="email" value={cEmail} onChange={e=>setCEmail(e.target.value)}/></label>
-    <label>Phone<input className="input" value={cPhone} onChange={e=>setCPhone(e.target.value)}/></label>
+    <div><label>Phone</label><PhoneInput value={cPhone} onChange={setCPhone}/></div>
     <label>Tax ID (optional)<input className="input" value={cTax} onChange={e=>setCTax(e.target.value)}/></label>
     <label>Payment terms (days, 0 = pay now)<input className="input" type="number" min={0} max={365}
      value={cTerms||''} onChange={e=>setCTerms(Math.max(0,Number(e.target.value)||0))}/></label>

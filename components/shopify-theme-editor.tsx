@@ -1,5 +1,6 @@
 'use client';
 import CustomSelect from './custom-select';
+import {CurrencySelect} from './country-select';
 /**
  * Shopify-like theme editor (fullscreen takeover of the dashboard theme page).
  * Left rail: Header group, Template sections (drag / up-down / eye / duplicate /
@@ -772,8 +773,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     options={[['soft','Soft'],['sharp','Sharp'],['round','Round'],['flat','Flat']]}
     onChange={v=>setTheme('cardStyle',v,false)}/>
    <div className={styles.grid2}>
-    <F label="Currency"><input className={styles.input} maxLength={10}
-     value={theme.currency||'Rs'} onChange={e=>setTheme('currency',e.target.value)}/></F>
+    <F label="Currency"><CurrencySelect className={styles.input}
+     value={theme.currency||'PKR'} onChange={v=>setTheme('currency',v)}/></F>
    </div>
    <F label="Store hero title" hint="Used by a Hero section whose own heading is left as “Hero”.">
     <input className={styles.input} maxLength={200} value={theme.heroTitle||''}

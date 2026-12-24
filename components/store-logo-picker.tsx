@@ -1,0 +1,55 @@
+'use client';
+import {useEffect,useRef,useState} from 'react';
+
+/** Store logo picker for signup/create-store (step 1): choose or drop an
+ *  image, see it previewed exactly as the storefront header will show it,
+ *  change/remove it. The File itself is held by the wizard and sent with
+ *  POST /api/stores, which verifies + stores it durably and sets it as the
+ *  store header logo. Optional — no logo = store name as text logo. */
+export const LOGO_MAX_BYTES=5*1024*1024;
+export const LOGO_ACCEPT='image/png,image/jpeg,image/webp,image/gif,image/avif';
+
+export function StoreLogoPicker({file,onChange,storeName}:{file:File|null;onChange:(f:File|null)=>void;storeName:string}){
+ const [preview,setPreview]=useState('');const [drag,setDrag]=useState(false);const [err,setErr]=useState('');
+ const input=useRef<HTMLInputElement>(null);
+ useEffect(()=>{
+  if(!file){setPreview('');return}
+  const url=URL.createObjectURL(file);setPreview(url);
+  return ()=>URL.revokeObjectURL(url);
+ },[file]);
+ function pick(f:File|undefined){
+  if(!f)return;
+  if(!LOGO_ACCEPT.split(',').includes(f.type)){setErr('Logo must be a PNG, JPG, WebP, GIF or AVIF image.');return}
+  if(f.size>LOGO_MAX_BYTES){setErr('Logo is too large (max 5 MB).');return}
+  setErr('');onChange(f);
+ }
+ return <div>
+  <label id="ob-logo-label">Store logo <span style={{fontWeight:600,color:'#6b7a52'}}>(optional)</span></label>
+  <div role="group" aria-labelledby="ob-logo-label"
+   onDragOver={e=>{e.preventDefault();setDrag(true)}} onDragLeave={()=>setDrag(false)}
+   onDrop={e=>{e.preventDefault();setDrag(false);pick(e.dataTransfer.files?.[0])}}
+   style={{display:'flex',alignItems:'center',gap:16,flexWrap:'wrap',padding:16,borderRadius:20,
+    background:'rgba(255,255,255,.72)',border:`1.5px ${drag?'solid #84cc16':'dashed #cfe3a3'}`,
+    boxShadow:drag?'0 0 0 4px rgba(163,214,53,.3)':'none',transition:'border-color .2s,box-shadow .2s'}}>
+   <div aria-hidden="true" style={{width:84,height:84,flex:'none',borderRadius:18,display:'grid',placeItems:'center',
+     background:'rgba(255,255,255,.95)',border:'1px solid #e9f3d2',overflow:'hidden',padding:8,boxSizing:'border-box'}}>
+    {preview
+     ?<img src={preview} alt="" style={{maxWidth:'100%',maxHeight:'100%',objectFit:'contain',display:'block'}}/>
+     :<span style={{fontSize:26,fontWeight:800,color:'#65a30d'}}>{(storeName.trim()[0]||'S').toUpperCase()}</span>}
+   </div>
+   <div style={{flex:1,minWidth:180}}>
+    <b style={{display:'block',color:'#1a2e05'}}>{file?file.name:'Add your store logo'}</b>
+    <span style={{fontSize:13,color:'#6b7a52'}}>{file?'Shown in your store header.':'PNG, JPG, WebP, GIF or AVIF, up to 5 MB. Or skip — your store name shows instead.'}</span>
+    <div style={{display:'flex',gap:8,marginTop:10,flexWrap:'wrap'}}>
+     <button type="button" className="ob-ghost" style={{padding:'10px 18px'}} onClick={()=>input.current?.click()}>
+      {file?'Change logo':'Upload logo'}</button>
+     {file&&<button type="button" className="ob-ghost" style={{padding:'10px 18px'}}
+      onClick={()=>{onChange(null);setErr('');if(input.current)input.current.value=''}}>Remove</button>}
+    </div>
+   </div>
+   <input ref={input} type="file" accept={LOGO_ACCEPT} hidden aria-label="Upload store logo"
+    onChange={e=>pick(e.target.files?.[0])}/>
+  </div>
+  {err&&<p className="ob-hint" role="alert" style={{color:'#b91c1c',fontWeight:700}}>{err}</p>}
+ </div>;
+}
