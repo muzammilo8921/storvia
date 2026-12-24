@@ -107,7 +107,7 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
    const r=await fetch('/api/stores',{method:'POST',body:fd});
    const d=await r.json().catch(()=>({}));
    if(r.status===401){setBusy(false);router.push('/login?next=/onboarding');return}
-   if(r.ok&&d.store){setCreated({...d.store,logoUrl:d.logoUrl||'',logoWarning:d.logoWarning||''});setRestored(false);
+   if(r.ok&&d.store){setCreated({...d.store,logoUrl:d.logoUrl||'',logoWarning:d.logoWarning||'',trial:d.trial||null});setRestored(false);
     try{sessionStorage.removeItem(DRAFT_KEY)}catch{}
     toast.success(`“${d.store.name}” is live at /s/${d.store.slug}`,{action:{label:'Open dashboard',href:`/dashboard/${d.store.slug}`}});}
    else{const m=d.error||'Could not create store. Please try again.';setErr(m);toast.error(m);}
@@ -122,15 +122,18 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
   {created.logoWarning&&<p className="ob-hint" role="alert" style={{color:'#b45309',fontWeight:700}}>{created.logoWarning}</p>}
   <h2>{created.name} is live</h2>
   <p className="ob-hint"><Link href={`/s/${created.slug}`} target="_blank">/s/{created.slug}</Link></p>
+  {created.trial?.resumed&&<p className="ob-hint">{created.trial.daysLeft>0
+    ?`Free month resumed — ${created.trial.daysLeft} ${created.trial.daysLeft===1?'day':'days'} left.`
+    :'Your free month has ended — choose a plan in Settings → Billing.'}</p>}
   <div className="ob-next">
    {onboardingChecklist(created.slug).map((c,i)=>
     <Link key={i} href={c.href} target={c.href.startsWith('/s/')?'_blank':undefined}><span>{c.label}</span><span>→</span></Link>)}
   </div>
-  {intent.plan&&intent.plan!=='free'&&<p className="ob-hint">{planName(intent.plan)} plan: 1 month free first, then request activation.</p>}
+  {intent.plan&&intent.plan!=='free'&&<p className="ob-hint">{planName(intent.plan)} plan: 1 month free first, then buy it in Settings → Billing.</p>}
   <div className="ob-actions">
    <Link className="ob-ghost" href={`/s/${created.slug}`} target="_blank">View store</Link>
    {intent.plan&&intent.plan!=='free'
-    ?<Link className="ob-ghost" href="/support">Request {planName(intent.plan)}</Link>:null}
+    ?<Link className="ob-ghost" href={`/dashboard/${created.slug}/settings/billing`}>Buy {planName(intent.plan)}</Link>:null}
    <Link className="ob-btn" href={`/dashboard/${created.slug}`}>Open dashboard</Link>
   </div>
  </div>;
@@ -142,7 +145,7 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
   <div className="ob-steps">{['Store','Theme','Launch'].map((l,i)=>
    <span key={l} className={step===i+1?'on':''} aria-current={step===i+1?'step':undefined}>{i+1} · {l}</span>)}</div>
   {intentLabel(intent)&&<p className="ob-hint" role="status">{intentLabel(intent)}</p>}
-  {existingStores>0&&step===1&&<p className="ob-hint">You have {existingStores} store{existingStores>1?'s':''} — this adds another.</p>}
+  {existingStores>0&&step===1&&<p className="ob-hint">You already own a store — each account can own one store.</p>}
   {restored&&<p className="ob-hint" role="status">Draft restored. <button type="button" onClick={startFresh} style={{background:'none',border:'none',padding:0,cursor:'pointer',color:'#65a30d',fontWeight:800,textDecoration:'underline'}}>Start fresh</button></p>}
   {err&&<div className="ob-err" role="alert">{err}</div>}
 
@@ -217,7 +220,7 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
     </div>
     <div className="ob-review-plan">
      <span className="ob-review-plan-badge">Free</span>
-     <div><b>1 month free</b><span>Everything included.{intent.plan&&intent.plan!=='free'?` ${planName(intent.plan)} requested after trial.`:''}</span></div>
+     <div><b>1 month free</b><span>Everything included.{intent.plan&&intent.plan!=='free'?` Buy ${planName(intent.plan)} in Settings → Billing after your trial.`:''}</span></div>
      <span className="ob-review-plan-check" aria-hidden="true">✓</span>
     </div>
    </div>

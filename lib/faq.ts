@@ -1,7 +1,8 @@
 /** Platform FAQ content (agent 55). Single source of truth for the homepage
  * section, the /faq page and its FAQPage JSON-LD. Answers describe only what
- * Storvia actually does today: real DB signup, COD checkout, owner-assigned
- * trial + paid plans (everything included), Shopify section conversion (Liquid does
+ * Storvia actually does today: real DB signup, one owned store per account,
+ * seller-connected checkout payments, trial + paid plans bought in
+ * Settings → Billing (everything included), Shopify section conversion (Liquid does
  * not run). Edit here and every surface updates. */
 export type FaqCategory = 'Getting started' | 'Plans & billing' | 'Store & themes' | 'Orders & customers' | 'Account & support';
 export interface FaqItem { q: string; a: string; category: FaqCategory }
@@ -12,13 +13,17 @@ export const FAQS: FaqItem[] = [
   { category: 'Getting started', q: 'Do I need coding skills to run a store?',
     a: 'No. Products, collections, discounts, themes and page sections are all managed from the dashboard with forms and a live theme preview. Developers who want more control can use the developer docs to build custom sections and sync products.' },
   { category: 'Getting started', q: 'Can I run more than one store from one account?',
-    a: 'Yes. One account can own multiple stores, each with its own products, theme, orders and settings. Switch between them from your stores list in the dashboard.' },
+    a: 'No. Each account can own one store. You can still be invited as staff to help manage another store without owning it.' },
   { category: 'Plans & billing', q: 'Is Storvia free?',
     a: 'Free for 1 month, everything included. Then Rs 1,499/month (Growth) or Rs 3,499/month (Pro). No card needed to start.' },
   { category: 'Plans & billing', q: 'What happens after the free month?',
     a: 'Choose a plan to keep selling. 7-day grace. Your data stays safe for 90 days.' },
+  { category: 'Plans & billing', q: 'If I delete my account and sign up again, does my free month restart?',
+    a: 'No. One free month per email. If you delete and recreate, the trial resumes from its original start date — the days in between still count, so the end date does not move.' },
+  { category: 'Account & support', q: 'My account is suspended. What do I do?',
+    a: 'Contact support to restore access. A suspended account cannot sign up again with the same email.' },
   { category: 'Plans & billing', q: 'How do I pay?',
-    a: 'From Settings → Billing in your store dashboard. Manual payment is confirmed by Storvia; your store stays live while confirming.' },
+    a: 'Open your store dashboard, go to Settings → Billing, and choose Growth or Pro. Pay online when that option is shown, or pay by bank transfer and enter the payment reference there. Manual payments are confirmed by Storvia; your store stays live while confirming.' },
   { category: 'Store & themes', q: 'Can I change how my store looks?',
     a: 'Yes. Pick a theme preset, change colors and fonts, and arrange homepage sections — hero, featured products, collections, testimonials, FAQ, countdown, newsletter and more — with a live preview before you save. Each preset has its own distinct look.' },
   { category: 'Store & themes', q: 'Can I add an FAQ section to my own store?',
@@ -28,7 +33,7 @@ export const FAQS: FaqItem[] = [
   { category: 'Store & themes', q: 'Can I use my own domain?',
     a: 'Yes, on every plan. Add the domain in your store settings and follow the DNS instructions shown there.' },
   { category: 'Orders & customers', q: 'How do customers pay?',
-    a: 'Checkout is cash on delivery (COD): customers place the order on your storefront, you see it instantly in your dashboard, confirm it, and collect payment when the order is delivered. Order tracking is built in for your customers.' },
+    a: 'You choose the methods offered in each market: cash on delivery (COD) and/or bank transfer, plus online payment through your own connected provider — Safepay or PayFast for Pakistan sellers, or Stripe where your business country is supported (Stripe is not available to Pakistan-registered businesses). Connect your provider in Settings → Payments; online payments go through your provider account. Order tracking is built in for your customers.' },
   { category: 'Orders & customers', q: 'Can I offer discounts and gift cards?',
     a: 'Yes, on every plan. Create discount codes with percentage or fixed amounts, expiry dates and usage limits, and sell or issue gift cards customers can redeem at checkout.' },
   { category: 'Orders & customers', q: 'Can my team help manage the store?',
