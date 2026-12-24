@@ -3,7 +3,7 @@ import {prisma} from '@/lib/prisma';import {requireOwner,logActivity} from '@/li
 import {sendMail} from '@/lib/mailer';import {escapeHtml} from '@/lib/utils';
 import {normalizeMeta,serializeBody,parseAnnouncement} from '@/lib/announcements';
 import {normalizePlanName,ensureDefaultPlans} from '@/lib/plans';import {isPlatformOwner} from '@/lib/suspension';import {isOwnerEmail} from '@/lib/owner-role';
-import {emailGuardHash} from '@/lib/abuse-guard';
+import {clearDeletedAccountBlocks} from '@/lib/abuse-guard';
 
 // Owner blast with marketing compliance: suppression honoured, hard recipient
 // cap (refuse, never truncate), signed unsubscribe footer + one-click headers.
@@ -64,16 +64,16 @@ export async function POST(req:Request){
      if(!target)return NextResponse.json({error:'User not found — it may already be deleted.'},{status:404});
      if(isPlatformOwner(target as any)||isOwnerEmail(target.email))
        return NextResponse.json({error:'The platform owner cannot be deleted.'},{status:400});
-     // Owner-deleted: block re-signup with this email (hashed only) — they
-     // must contact support. Remove OTPs/staff invites, then the user row
-     // (their stores cascade-delete with it).
+     // Owner-deleted emails CAN sign up again (Muzammil, Dec 24 reversal):
+     // no blocklist row is written, and any legacy blocks are cleared.
+     // Remove OTPs/staff invites, then the user row (stores cascade-delete).
      await prisma.$transaction(async tx=>{
-       await (tx as any).deletedAccountBlock.upsert({where:{emailHash:emailGuardHash(target.email)},create:{emailHash:emailGuardHash(target.email)},update:{}});
        await tx.otpCode.deleteMany({where:{email:target.email}});
        await tx.staff.deleteMany({where:{email:target.email}});
        await tx.user.delete({where:{id:target.id}});
      });
-     await logActivity(actor,d.action,`${target.email} deleted — re-signup blocked, contact support`);
+     await clearDeletedAccountBlocks().catch(()=>{});
+     await logActivity(actor,d.action,`${target.email} deleted — email can sign up again, trial resumes (no reset)`);
      return NextResponse.json({ok:true,deleted:target.email});}
    case 'user.makeOwner':{const t=await prisma.user.findUnique({where:{id:d.id}});if(!t)return NextResponse.json({error:'User not found.'},{status:404});
      await prisma.user.update({where:{id:d.id},data:{role:'OWNER'} as any});await logActivity(actor,d.action,t.email);break}

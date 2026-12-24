@@ -4,7 +4,7 @@ import {slugify,defaultSections,defaultSettings} from '@/lib/utils';
 import {categoryByKey,isValidCategory,onboardingSlug,themeForStore,CURRENCIES} from '@/lib/onboarding';
 import {demoProductsForTheme} from '@/lib/theme-demo-products';
 import {storeDto} from '@/lib/tenant';
-import {emailGuardHash,ipGuardHash,TRIAL_MSG,ensureGuardTables} from '@/lib/abuse-guard';
+import {emailGuardHash,ipGuardHash,TRIAL_MSG,ensureGuardTables,trialWindow} from '@/lib/abuse-guard';
 import {verifyImage} from '@/lib/image-verify';
 import {storeVerifiedImage} from '@/lib/uploads';
 import {MAX_PRODUCT_IMAGE_BYTES} from '@/lib/product-images';
@@ -56,8 +56,13 @@ export async function POST(req:Request){
  if(!rateLimit('create-store:'+user.id,10,3600_000))return NextResponse.json({error:'Too many stores created. Try later.'},{status:429});
  const d=p.data;
  // One store + one free month per Gmail and per IP (owner exempt).
+ // Trial resume (Muzammil, Dec 24): deleting the account/store and
+ // recreating with the SAME email is allowed any number of times, but the
+ // free month never resets — it continues from the original start, and
+ // days spent deleted still count toward the original end date.
  const isOwner=(user as any).role==='OWNER';
  const eHash=emailGuardHash(user.email),iHash=ipGuardHash(req);
+ let trialStart=new Date(),trialResumed=false,claimExists=false;
  if(!isOwner){
   // Guard tables may not exist yet if the deploy's db push was skipped/
   // failed (non-fatal in build): create them before checking/claiming,
@@ -68,12 +73,21 @@ export async function POST(req:Request){
   }
   if(await prisma.store.count({where:{ownerId:user.id}})>0)
    return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
-  const claim=await (prisma as any).trialClaim.findFirst({where:{OR:[{emailHash:eHash},...(iHash?[{ipHash:iHash}]:[])]},select:{id:true}}).catch(()=>null);
-  if(claim)return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
-  // Legacy accounts that already created a store before claims existed
-  // (store since deleted) don't get a second free month.
-  const prior=await (prisma as any).activityLog.findFirst({where:{actor:user.email,action:'store.create'},select:{id:true}}).catch(()=>null);
-  if(prior)return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
+  const emailClaim=await (prisma as any).trialClaim.findUnique({where:{emailHash:eHash}}).catch(()=>null);
+  const ipClaim=iHash?await (prisma as any).trialClaim.findUnique({where:{ipHash:iHash}}).catch(()=>null):null;
+  // A DIFFERENT email on a connection that already claimed its free month
+  // is still blocked; the same email resumes its own original trial.
+  if(ipClaim&&ipClaim.emailHash!==eHash)
+   return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
+  if(emailClaim){
+   trialStart=new Date(emailClaim.trialStartedAt||emailClaim.createdAt);
+   trialResumed=true;claimExists=true;
+  }else{
+   // Legacy accounts that created a store before claims existed (store/
+   // account since deleted): resume from that first store's creation.
+   const prior=await (prisma as any).activityLog.findFirst({where:{actor:user.email,action:'store.create'},orderBy:{createdAt:'asc'},select:{createdAt:true}}).catch(()=>null);
+   if(prior){trialStart=new Date(prior.createdAt);trialResumed=true}
+  }
  }
  // Live DB can lag schema (non-fatal db-push): heal missing columns first.
  try{await ensureStoreCreateSchema()}catch(e){console.error('[create-store] schema ensure failed:',e instanceof Error?e.message:e)}
@@ -93,9 +107,11 @@ export async function POST(req:Request){
    return NextResponse.json({error:'Your store could not be created — nothing was saved. Please try again in a minute. If it keeps failing, contact support.',code:'DB_UNAVAILABLE'},{status:503})}
   try{
    store=await prisma.$transaction(async tx=>{
-    if(!isOwner)await (tx as any).trialClaim.create({data:{emailHash:eHash,ipHash:iHash}});
+    if(!isOwner&&!claimExists)await (tx as any).trialClaim.create({data:{emailHash:eHash,ipHash:iHash,trialStartedAt:trialStart}});
+    const win=trialWindow(trialStart);
     const s=await tx.store.create({data:{ownerId:user.id,name:d.name,slug,category,description:d.description,plan:'trial',
-      planStatus:'trialing',trialStartedAt:new Date(),
+      planStatus:isOwner?'trialing':win.status,trialStartedAt:trialStart,
+      pausedAt:!isOwner&&win.status==='paused'?win.graceEndsAt:null,
       theme:JSON.stringify(theme),sections:JSON.stringify(defaultSections),settings:JSON.stringify(settings),
       apps:JSON.stringify(['abandoned'])} as any}); // recovery on by default; seller can switch off in Apps
     const col=await tx.collection.create({data:{storeId:s.id,title:cat.collection,slug:slugify(cat.collection),
@@ -144,6 +160,9 @@ export async function POST(req:Request){
    console.error('[create-store] logo save failed:',e instanceof Error?e.message:e);
   }
  }
- await logActivity(user.email,'store.create',`${store.slug} (${category}, theme=${theme.preset}, plan=${store.plan}${logoUrl?', logo set':''})`).catch(()=>{});
- return NextResponse.json({ok:true,store:storeDto(store,'owner'),...(logoUrl?{logoUrl}:{}),...(logoWarning?{logoWarning}:{})});
+ const win=trialWindow(trialStart);
+ await logActivity(user.email,'store.create',`${store.slug} (${category}, theme=${theme.preset}, plan=${store.plan}${trialResumed?', trial resumed, ends '+win.endsAt.toISOString():''}${logoUrl?', logo set':''})`).catch(()=>{});
+ return NextResponse.json({ok:true,store:storeDto(store,'owner'),
+  trial:{resumed:trialResumed,startedAt:trialStart.toISOString(),endsAt:win.endsAt.toISOString(),daysLeft:win.daysLeft,status:isOwner?'trialing':win.status},
+  ...(logoUrl?{logoUrl}:{}),...(logoWarning?{logoWarning}:{})});
 }

@@ -2,7 +2,7 @@ import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {issueOtp} from '@/lib/auth';
 import {sameOriginOk} from '@/lib/auth-guard';
 import {isSignupOpen} from '@/lib/owner-settings';import {mailErrorCode,mailErrorDetail} from '@/lib/mailer';
-import {isDeletedAccountBlocked,SUPPORT_MSG} from '@/lib/abuse-guard';
+import {clearDeletedAccountBlocks} from '@/lib/abuse-guard';
 import {isOwnerEmail} from '@/lib/owner-role';
 // Verify-before-save (Muzammil, Dec 24): a new user's name/password/account
 // are NOT saved on the server until they enter the emailed code. This step
@@ -26,7 +26,10 @@ export async function POST(req:Request){
  if(isOwnerEmail(email))
   return NextResponse.json({error:'Account already exists. Please login.'},{status:409});
  // No too-many-attempts block: repeat signup re-sends the same valid code (lib/auth).
- if(await isDeletedAccountBlocked(email))return NextResponse.json({error:SUPPORT_MSG,contactSupport:true},{status:403});
+ // Owner-deleted emails CAN sign up again (Muzammil, Dec 24 reversal):
+ // clear any legacy blocklist rows so existing blocks are gone for good.
+ // Best-effort — a cleanup failure must never block a signup.
+ await clearDeletedAccountBlocks().catch(()=>{});
  const existing=await prisma.user.findUnique({where:{email}});
  if(existing&&(existing as any).status==='suspended')
   return NextResponse.json({error:'This account is suspended. Contact support to restore access.',suspended:true},{status:403});

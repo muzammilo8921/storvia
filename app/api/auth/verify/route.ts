@@ -3,7 +3,6 @@ import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z
 import {prisma} from '@/lib/prisma';import {verifyOtp,createSession,logActivity} from '@/lib/auth';
 import {sameOriginOk} from '@/lib/auth-guard';import {isSuspended,SUSPENDED_MESSAGE} from '@/lib/suspension';
 import {isSignupOpen} from '@/lib/owner-settings';
-import {isDeletedAccountBlocked,SUPPORT_MSG} from '@/lib/abuse-guard';
 import {isOwnerEmail} from '@/lib/owner-role';
 // The account is created HERE, only after the emailed code checks out.
 // Name/password arrive with the code (the browser held them; the server
@@ -27,7 +26,7 @@ export async function POST(req:Request){
  if(isOwnerEmail(email))
   return NextResponse.json({error:'Account already exists. Please login.'},{status:409});
  // No too-many-attempts block; per-code guess cap lives in verifyOtp.
- if(await isDeletedAccountBlocked(email))return NextResponse.json({error:SUPPORT_MSG,contactSupport:true},{status:403});
+ // Owner-deleted emails can sign up again — no deleted-email block here.
  const existing=await prisma.user.findUnique({where:{email}});
  if(existing&&isSuspended(existing as any))return NextResponse.json({error:SUSPENDED_MESSAGE,suspended:true},{status:403});
  if(existing&&existing.emailVerifiedAt)

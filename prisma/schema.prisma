@@ -22,17 +22,17 @@ model User {
   staff Staff[]
 }
 
-// Anti-abuse guards (hashes only, no raw email/IP): owner-deleted accounts
-// cannot re-signup with the same email; one free-trial store per email + IP.
-model DeletedAccountBlock {
-  id String @id @default(cuid())
-  emailHash String @unique
-  createdAt DateTime @default(now())
-}
+// Anti-abuse guard (hashes only, no raw email/IP): one free-trial store
+// per email + IP. Owner-deleted emails CAN sign up again (Dec 24 reversal);
+// the old DeletedAccountBlock table is dropped by clearDeletedAccountBlocks.
 model TrialClaim {
   id String @id @default(cuid())
   emailHash String @unique
   ipHash String? @unique
+  // Original free-month start for this email. Survives account/store
+  // deletion: recreating with the same email resumes this same trial
+  // window (trialStartedAt + 30 days), never a fresh month.
+  trialStartedAt DateTime?
   createdAt DateTime @default(now())
 }
 model OtpCode {

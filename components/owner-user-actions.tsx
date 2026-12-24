@@ -76,7 +76,7 @@ export function OwnerUserActions({userId,email,status,role,isSelf}:{
      confirmLabel:'Make owner'})}
   {!isSelf&&btn('user.delete','Delete account','btn danger small',{
     title:`Delete account ${email}?`,
-    description:'This deletes the account and all its stores permanently. The same email can then create a fresh account.',
+    description:'This deletes the account and all its stores permanently. This email can sign up again, but its free month resumes from the original start — it does not reset.',
     confirmLabel:'Delete permanently',danger:true})}
  </div>;
 }

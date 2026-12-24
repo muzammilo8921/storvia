@@ -3,7 +3,6 @@ import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {issueOtp,smtpConfigured} from '@/lib/auth';
 import {sameOriginOk} from '@/lib/auth-guard';import {mailErrorCode,mailErrorDetail} from '@/lib/mailer';
 import {isSignupOpen} from '@/lib/owner-settings';
-import {isDeletedAccountBlocked} from '@/lib/abuse-guard';
 import {isOwnerEmail} from '@/lib/owner-role';
 const S=z.object({email:z.string().email(),purpose:z.enum(['verify','login'])});
 export async function POST(req:Request){
@@ -23,7 +22,7 @@ export async function POST(req:Request){
  const user=await prisma.user.findUnique({where:{email}});
  // Verify-before-save: a pending signup has NO user row yet, so a 'verify'
  // resend is appropriate when there is no verified account, signup is open
- // and the email is not owner-deleted-blocked. A legacy unverified row is
+ // (owner-deleted emails may sign up again). A legacy unverified row is
  // NEVER deleted here (unauthenticated request — anyone knowing the email
  // could destroy the account); it is replaced only in /api/auth/verify
  // after the emailed code proves inbox control.
@@ -31,7 +30,7 @@ export async function POST(req:Request){
  // issueOtp re-sends the same code while valid; new code only after expiry.
  let pendingSignup=false;
  if(p.data.purpose==='verify'&&(!user||!user.emailVerifiedAt)&&(user?.role!=='OWNER')){
-   pendingSignup=(await isSignupOpen())&&!(await isDeletedAccountBlocked(email))&&(user as any)?.status!=='suspended';
+   pendingSignup=(await isSignupOpen())&&(user as any)?.status!=='suspended';
  }
  if(pendingSignup||(user&&(p.data.purpose==='verify'? !user.emailVerifiedAt : !!user.emailVerifiedAt))){
    try{
