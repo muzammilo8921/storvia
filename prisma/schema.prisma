@@ -39,6 +39,8 @@ model OtpCode {
   id String @id @default(cuid())
   email String
   codeHash String
+  codeEnc String? // AES-256-GCM copy for same-code resend within validity; never plaintext
+  lastSentAt DateTime?
   purpose String
   expiresAt DateTime
   attempts Int @default(0)

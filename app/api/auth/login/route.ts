@@ -2,6 +2,7 @@
 import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {createSession,issueOtp} from '@/lib/auth';
 import {authRateLimited,sameOriginOk} from '@/lib/auth-guard';import {isSuspended,SUSPENDED_MESSAGE} from '@/lib/suspension';
+import {isOwnerEmail} from '@/lib/owner-role';
 const S=z.object({email:z.string().email(),password:z.string().min(1)});
 export async function POST(req:Request){
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
@@ -12,11 +13,18 @@ export async function POST(req:Request){
  // Always run bcrypt (dummy hash for unknown email) to avoid timing-based account enumeration
  const ok=await bcrypt.compare(p.data.password,user?.passwordHash||'$2b$12$5OLy3C1rcLZv0k/L3LeqNOEePm2RkRCKAVDQwypVnQ2OgMnYzFDJC');
  if(!user||!ok)return NextResponse.json({error:'Invalid email or password.'},{status:401});
- if(!user.emailVerifiedAt&&user.role!=='OWNER'){
-  // Verify-before-save: no account exists until the code is entered, so a
-  // legacy unverified row is purged and the user completes signup instead.
-  await prisma.user.delete({where:{id:user.id}}).catch(()=>{});
+ if(!user.emailVerifiedAt&&user.role!=='OWNER'&&!isOwnerEmail(email)){
+  // Verify-before-save: no new account exists until the code is entered,
+  // so the user completes signup instead. The legacy unverified row is
+  // NEVER deleted here — it is replaced only in /api/auth/verify after
+  // the emailed code proves inbox control.
   return NextResponse.json({error:'Please complete signup and verify your email first.',needsSignup:true,email},{status:403});
+ }
+ if(!user.emailVerifiedAt&&isOwnerEmail(email)&&user.role!=='OWNER'){
+  // Pending owner-bootstrap row (role USER until verified): exempt from
+  // the public flow — never deleted, no public code issued. Verification
+  // happens only through /owner-login.
+  return NextResponse.json({error:'Verify your email first via owner login.',needsVerify:true,email},{status:403});
  }
  if(!user.emailVerifiedAt){
   try{const r=await issueOtp(email,'verify');

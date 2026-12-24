@@ -4,6 +4,7 @@ import {prisma} from '@/lib/prisma';import {verifyOtp,createSession,logActivity}
 import {sameOriginOk} from '@/lib/auth-guard';import {isSuspended,SUSPENDED_MESSAGE} from '@/lib/suspension';
 import {isSignupOpen} from '@/lib/owner-settings';
 import {isDeletedAccountBlocked,SUPPORT_MSG} from '@/lib/abuse-guard';
+import {isOwnerEmail} from '@/lib/owner-role';
 // The account is created HERE, only after the emailed code checks out.
 // Name/password arrive with the code (the browser held them; the server
 // stored nothing but the temporary hashed OTP).
@@ -19,6 +20,12 @@ export async function POST(req:Request){
  const p=S.safeParse(await req.json().catch(()=>null));
  if(!p.success)return NextResponse.json({error:'Enter the 6-digit code.'},{status:400});
  const {email,code,name,password}=p.data;
+ // OWNER_EMAIL is exempt from public verify: the pending bootstrap row
+ // must never be deleted/replaced by a public signup, and owner
+ // verification belongs to /owner-login. Checked before consuming the
+ // code so an owner code stays usable there.
+ if(isOwnerEmail(email))
+  return NextResponse.json({error:'Account already exists. Please login.'},{status:409});
  // No too-many-attempts block; per-code guess cap lives in verifyOtp.
  if(await isDeletedAccountBlocked(email))return NextResponse.json({error:SUPPORT_MSG,contactSupport:true},{status:403});
  const existing=await prisma.user.findUnique({where:{email}});
@@ -42,7 +49,10 @@ export async function POST(req:Request){
   if(!user)return NextResponse.json({error:'Account not found.'},{status:404});
   await createSession(user);return NextResponse.json({ok:true,redirect:'/owner'});
  }
- // Purge any legacy unverified row, then create the verified account.
+ // Only now — emailed code proven, i.e. inbox control established — may
+ // a legacy unverified row be replaced by the verified account. This is
+ // the sole legacy-row deletion in the auth flow; signup/otp/login never
+ // delete. (OWNER_EMAIL returned above, so it can never reach this.)
  if(existing)await prisma.user.delete({where:{id:existing.id}}).catch(()=>{});
  const passwordHash=await bcrypt.hash(password!,12);
  let user;
@@ -50,7 +60,8 @@ export async function POST(req:Request){
   user=await prisma.user.create({data:{name:name!,email,passwordHash,role:'USER',emailVerifiedAt:new Date()}});
  }catch(e:any){
   if(e?.code==='P2002')return NextResponse.json({error:'Account already exists. Please login.'},{status:409});
-  throw e;
+  console.error('[auth/verify] account creation failed:',e instanceof Error?e.message:e);
+  return NextResponse.json({error:'Could not create your account. Please try again.'},{status:500});
  }
  await logActivity(email,'user.signup','Account created after email verification');
  await createSession(user);return NextResponse.json({ok:true,redirect:'/onboarding'});

@@ -1,9 +1,9 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {issueOtp,smtpConfigured} from '@/lib/auth';
-import {authRateLimited,sameOriginOk} from '@/lib/auth-guard';
+import {sameOriginOk} from '@/lib/auth-guard';
 const S=z.object({email:z.string().trim().toLowerCase().email().max(254)});
 // Password reset step 1: email a 6-digit code (OtpCode purpose 'reset',
-// 10-min expiry, 60s resend cooldown, max 5 verify attempts — see lib/auth).
+// 10-min expiry, same code on resend, 30s anti-bomb gap — see lib/auth).
 // No account enumeration: identical response whether or not the account
 // exists; a code is only actually sent to a verified account.
 export async function POST(req:Request){
@@ -14,7 +14,6 @@ export async function POST(req:Request){
  if(process.env.NODE_ENV==='production'&&!smtpConfigured())
   return NextResponse.json({error:'Email is not configured, so a reset code cannot be sent. Try again later.'},{status:502});
  const generic={ok:true,message:'If an account exists for that email, a reset code will be sent.'};
- if(await authRateLimited(req,'forgot',email,5,3600_000))return NextResponse.json(generic);
  const user=await prisma.user.findUnique({where:{email}});
  if(!user||!user.emailVerifiedAt)return NextResponse.json(generic);
  try{

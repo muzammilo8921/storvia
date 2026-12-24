@@ -1,6 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {issueOtp,verifyOtp,smtpConfigured} from '@/lib/auth';
-import {sharedRateLimited} from '@/lib/auth-guard';
 import {customerOtpPurpose,setCustomerSession,clearCustomerSession,getCustomerSession,publicCustomer} from '@/lib/customer-account';
 import {listAddresses,syncDefaultAddress,logCustomerEvent} from '@/lib/customer-crm';
 import {PAID_EXCLUDED} from '@/lib/customer-segments';
@@ -256,8 +255,7 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  if(p.data.action==='request-otp'){
   if(process.env.NODE_ENV==='production'&&!smtpConfigured())
    return NextResponse.json({error:'Email is not configured, so a code cannot be sent. Try again later.'},{status:502});
-  if(await sharedRateLimited(req,`cust-otp:${store.id}`,email,5,3600_000))
-   return NextResponse.json({ok:true,message:'If the email is valid, a code will be sent.'});
+  // No too-many block: same code re-sent while valid (lib/auth anti-bomb gap).
   try{
    const r=await issueOtp(email,customerOtpPurpose(store.id));
    return NextResponse.json({ok:true,message:'If the email is valid, a code will be sent.',
@@ -265,8 +263,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   }catch{return NextResponse.json({error:'The code email could not be sent. Try again later.'},{status:502})}
  }
  // verify
- if(await sharedRateLimited(req,`cust-verify:${store.id}`,email,10,15*60_000))
-  return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
  if(!await verifyOtp(email,customerOtpPurpose(store.id),(p.data as any).code))
   return NextResponse.json({error:'Wrong or expired code.'},{status:400});
  const customer=await prisma.customer.upsert({

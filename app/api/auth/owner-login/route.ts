@@ -37,7 +37,6 @@ const mailFailed=()=>NextResponse.json({error:'The verification email could not 
 async function sendCode(owner:string){
  try{
   const r=await issueOtp(owner,'verify');
-  if(r.limited)return NextResponse.json({error:'Too many codes requested. Try again later.',needsVerify:true,cooldown:true,retryAfterSeconds:r.retryAfterSeconds},{status:429});
   return NextResponse.json({ok:true,needsVerify:true,cooldown:r.cooldown,retryAfterSeconds:r.retryAfterSeconds,...(r.devOtp?{devOtp:r.devOtp}:{})});
  }catch{return mailFailed()}
 }
@@ -109,8 +108,7 @@ export async function POST(req:Request){
   // Bootstrap-created account that has not verified yet (password proven).
   try{
    const r=await issueOtp(owner,'verify');
-   if(r.limited)return NextResponse.json({error:'Too many codes requested. Try again later.',needsVerify:true,retryAfterSeconds:r.retryAfterSeconds},{status:429});
-   return NextResponse.json({error:r.cooldown?'Verify your email first. Wait a minute before a new code.':'Verify your email first. Code sent.',needsVerify:true,cooldown:r.cooldown,retryAfterSeconds:r.retryAfterSeconds,...(r.devOtp?{devOtp:r.devOtp}:{})},{status:403});
+   return NextResponse.json({error:r.cooldown?'Verify your email first. Your code was already sent and is still valid.':'Verify your email first. Code sent.',needsVerify:true,cooldown:r.cooldown,retryAfterSeconds:r.retryAfterSeconds,...(r.devOtp?{devOtp:r.devOtp}:{})},{status:403});
   }catch{return mailFailed()}
  }
  if(user.role!=='OWNER'||(user as any).status==='suspended')return invalid();

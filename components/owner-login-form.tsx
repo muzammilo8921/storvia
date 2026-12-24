@@ -33,7 +33,7 @@ export function OwnerLoginForm(){
   if(r.ok&&(mode==='login'||mode==='verify'))return done(d);
   if(d.needsVerify&&(r.ok||r.status===403)){
    setMode('verify');setCode('');startCd(d);
-   setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'A code was already sent — wait a minute before resending.':'Code sent to your owner email.'));
+   setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'Your code was already sent and is still valid.':'Code sent to your owner email.'));
    return;
   }
   setErr(d.error||'Failed. Try again.');
@@ -42,7 +42,7 @@ export function OwnerLoginForm(){
   if(busy||cooldown>0)return;setBusy(true);setErr('');
   const {r,d}=await post({action:'resend',email,password,bootstrapToken});
   setBusy(false);startCd(d);
-  if(!r.ok){setErr(d.error||'Could not send a new code.');return;}
+  if(!r.ok){setErr(d.error||'Could not send the code.');return;}
   setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'Wait a minute before resending.':'New code sent.'));
  }
  return <div className="ol-wrap">

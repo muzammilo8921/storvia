@@ -3,6 +3,7 @@ import {prisma} from '@/lib/prisma';import {issueOtp} from '@/lib/auth';
 import {sameOriginOk} from '@/lib/auth-guard';
 import {isSignupOpen} from '@/lib/owner-settings';import {mailErrorCode,mailErrorDetail} from '@/lib/mailer';
 import {isDeletedAccountBlocked,SUPPORT_MSG} from '@/lib/abuse-guard';
+import {isOwnerEmail} from '@/lib/owner-role';
 // Verify-before-save (Muzammil, Dec 24): a new user's name/password/account
 // are NOT saved on the server until they enter the emailed code. This step
 // only validates the input and emails a code; the pending signup exists
@@ -20,6 +21,10 @@ export async function POST(req:Request){
  const body=await req.json().catch(()=>null);const p=S.safeParse(body);
  if(!p.success)return NextResponse.json({error:p.error.issues[0]?.message||'Check name, email and password (8+ chars).'},{status:400});
  const {email}=p.data; // name/password deliberately discarded here, never persisted
+ // OWNER_EMAIL never goes through public signup (separate /owner-login
+ // bootstrap); answer like an existing account, touch nothing.
+ if(isOwnerEmail(email))
+  return NextResponse.json({error:'Account already exists. Please login.'},{status:409});
  // No too-many-attempts block: repeat signup re-sends the same valid code (lib/auth).
  if(await isDeletedAccountBlocked(email))return NextResponse.json({error:SUPPORT_MSG,contactSupport:true},{status:403});
  const existing=await prisma.user.findUnique({where:{email}});
@@ -29,11 +34,12 @@ export async function POST(req:Request){
   return NextResponse.json({error:'Account already exists. Please login.'},{status:409});
  if(!(await isSignupOpen()))
   return NextResponse.json({error:'Signups are currently closed.'},{status:403});
- // Legacy pre-verification rows (created by the old save-first flow) hold
- // user data before verification: purge them. The owner bootstrap row is
- // not a public signup and is left to /owner-login.
- if(existing&&existing.role!=='OWNER')
-  await prisma.user.delete({where:{id:existing.id}}).catch(()=>{});
+ // NEVER delete a legacy unverified row here: this request is
+ // unauthenticated, so anyone who knows an email could destroy that
+ // account (and its cascaded data). The row is only replaced in
+ // /api/auth/verify AFTER the emailed code proves inbox control —
+ // verify-before-save is unchanged for new accounts (nothing is saved
+ // here), and a legacy row simply waits untouched until then.
  try{
   const r=await issueOtp(email,'verify');
   return NextResponse.json({ok:true,email,pendingVerification:true,cooldown:r.cooldown,retryAfterSeconds:r.retryAfterSeconds,...(r.devOtp?{devOtp:r.devOtp}:{})});

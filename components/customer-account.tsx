@@ -6,12 +6,13 @@ import {CustomerReturn} from './customer-return';
 import Link from 'next/link';
 import styles from './customer-account.module.css';
 import {PhoneInput,CountrySelect} from './country-select';
+import {currencySymbol} from '@/lib/countries';
 /** Storefront customer account (complete100/087): email-OTP sign-in/register,
  * order history with items/status, loyalty points, editable profile/address. */
 type Item={id:string;productId?:string|null;title:string;variant:string;price:number;quantity:number};
 type Wish={productId:string;title:string;price:number;savedPrice:number;image:string;stock:number};
 type Download={orderItemId:string;orderNumber:string;title:string;fileName:string;downloadsUsed:number;downloadLimit:number;remaining:number|null;expiresAt:string|null;expired:boolean;canDownload:boolean};
-type Order={id:string;number:string;status:string;paymentMethod:string;total:number;discount:number;shipping:number;tax?:number;discountCode?:string|null;createdAt:string;items:Item[]};
+type Order={id:string;number:string;status:string;paymentMethod:string;paymentStatus?:string;currency?:string;total:number;discount:number;shipping:number;tax?:number;discountCode?:string|null;createdAt:string;items:Item[]};
 type Customer={name:string;email:string;phone:string;address:string;city:string;points:number};
 type Address={id:string;label:string;name:string;phone:string;line:string;city:string;country:string;isDefault:boolean};
 const STATUS:Record<string,string>={pending:'Pending',confirmed:'Confirmed',processing:'Processing',shipped:'Shipped',delivered:'Delivered',cancelled:'Cancelled',refunded:'Refunded',partially_refunded:'Partially refunded',returned:'Returned'};
@@ -38,7 +39,10 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
  const mergedFor=useRef('');const searchReady=useRef(false);
  const [addrForm,setAddrForm]=useState<any>(null);
  const visibleOrders=orders;
- const money=(n:number)=>`${currency} ${Number(n||0).toLocaleString()}`;
+ // Per-order currency: an order keeps the market currency it was placed in
+ // (o.currency from the API), even if the store default later differs.
+ // Store-currency money() remains for wishlist/stats (current catalog).
+ const money=(n:number,cur?:string)=>`${cur?currencySymbol(cur):currency} ${Number(n||0).toLocaleString()}`;
  const apply=(d:any)=>{setCustomer(d.customer);setAddresses(d.addresses||[]);setOrders(d.orders||[]);setStats(d.stats||{orders:0,spent:0,points:d.customer?.points||0});
   setWishlistState(d.wishlist||[]);setDownloads(d.downloads||[]);setReturns(d.returns||[]);
   if(d.ordersPage)setOrdersPage(d.ordersPage);if(d.statusCounts)setStatusCounts(d.statusCounts);
@@ -68,10 +72,9 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
  }
  async function requestOtp(e:{preventDefault():void}){e.preventDefault();
   const d=await post({action:'request-otp',email});if(!d)return;
-  // Server cooldown is 60s (issueOtp in lib/auth); match it so Resend does not
-  // unlock early and claim a new code was sent when the old one is still valid.
-  setStep('code');setCooldown(60);if(!d.cooldown)setCode('');
-  setMsg(d.devOtp?`Dev code: ${d.devOtp}`:(d.cooldown?'A code was already sent — it is still valid. Wait a minute before resending.':'We emailed you a 6-digit code. It expires in 10 minutes.'));}
+  // Resend re-sends the same code while valid; 30s anti-bomb gap (lib/auth).
+  setStep('code');setCooldown(Math.max(1,Math.ceil(d.retryAfterSeconds||30)));
+  setMsg(d.devOtp?`Dev code: ${d.devOtp}`:(d.cooldown?'Your code was already sent and is still valid.':'We emailed you a 6-digit code. It expires in 10 minutes.'));}
  async function verify(e:React.FormEvent){e.preventDefault();
   const d=await post({action:'verify',email,code,name:name||undefined});if(d)apply(d);}
  async function addressAction(body:any){const d=await post(body);if(d){apply(d);setAddrForm(null);setMsg('Address saved.');}}
@@ -167,13 +170,13 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
      <div className="row between" style={{flexWrap:'wrap',gap:8}}>
       <b>#{o.number}</b><span className={`pill ${styles.pill}`} data-status={o.status}>{STATUS[o.status]||o.status}</span>
       <span className="muted">{new Date(o.createdAt).toLocaleDateString()}</span>
-      <b>{money(o.total)}</b>
+      <b>{money(o.total,o.currency)}</b>
      </div>
      <ul style={{margin:'10px 0',paddingLeft:18}}>
-      {o.items.map(i=><li key={i.id}>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity} — {money(i.price*i.quantity)}</li>)}
+      {o.items.map(i=><li key={i.id}>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity} — {money(i.price*i.quantity,o.currency)}</li>)}
      </ul>
      <p className="muted" style={{margin:0}}>
-      Payment: {o.paymentMethod.toUpperCase()}{o.shipping?` · Shipping ${money(o.shipping)}`:''}{o.tax?` · Tax ${money(o.tax)}`:''}{o.discount?` · Discount${o.discountCode?` (${o.discountCode})`:''} −${money(o.discount)}`:''}
+      Payment: {o.paymentMethod.toUpperCase()}{o.shipping?` · Shipping ${money(o.shipping,o.currency)}`:''}{o.tax?` · Tax ${money(o.tax,o.currency)}`:''}{o.discount?` · Discount${o.discountCode?` (${o.discountCode})`:''} −${money(o.discount,o.currency)}`:''}
       {' · '}<Link href={`/s/${slug}/track?order=${encodeURIComponent(o.number)}`} aria-label={`Track order ${o.number}`}>Track</Link>
      </p>
      <div className="row" style={{gap:8,marginTop:10,flexWrap:'wrap'}}>

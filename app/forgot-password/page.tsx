@@ -18,7 +18,7 @@ export default function Page(){
  useEffect(()=>{if(cooldown<=0)return;const t=setTimeout(()=>setCooldown(c=>c-1),1000);return ()=>clearTimeout(t)},[cooldown]);
  async function request(e:any){e.preventDefault();setBusy(true);setErr('');
   const{r,d}=await post('/api/auth/forgot-password',{email});setBusy(false);
-  if(r.ok){setStep(2);setCooldown(Math.max(1,Math.min(3600,d.retryAfterSeconds||60)));if(!d.cooldown)setCode('');setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'A code was already sent — wait a minute before resending.':'If an account exists for that email, a reset code was sent. It expires in 10 minutes.'))}
+  if(r.ok){setStep(2);setCooldown(Math.max(1,Math.min(3600,d.retryAfterSeconds||60)));setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'Your code was already sent and is still valid.':'If an account exists for that email, a reset code was sent. It expires in 10 minutes.'))}
   else setErr(d.error||'Failed')}
  async function reset(e:any){e.preventDefault();setErr('');
   if(password!==confirm){setErr('Passwords do not match.');return}
