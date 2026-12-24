@@ -23,8 +23,8 @@ export function DeveloperSettings({slug}:{slug:string}){
   setBusy('');
  }
  const toggle=(list:string[],set:(v:string[])=>void,v:string)=>set(list.includes(v)?list.filter(x=>x!==v):[...list,v]);
- if(!d)return <div className="card" style={{marginTop:20,maxWidth:860}}>{err?<div className="error" role="alert">{err}</div>:'Loading…'}</div>;
- return <div style={{maxWidth:860}}>
+ if(!d)return <div className="card" style={{marginTop:20}}>{err?<div className="error" role="alert">{err}</div>:'Loading…'}</div>;
+ return <div style={{}}>
   {err&&<div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
   {once&&<div className="card" style={{marginTop:16}}><pre style={{whiteSpace:'pre-wrap',wordBreak:'break-all',margin:0}}>{once}</pre>
    <button className="btn secondary" style={{marginTop:10}} onClick={()=>{navigator.clipboard?.writeText(once.split('\n')[1]||'');toast.success('Copied.')}}>Copy</button></div>}

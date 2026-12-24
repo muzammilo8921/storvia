@@ -35,7 +35,7 @@ export function NotificationsCenter({ slug }: { slug: string }) {
   const m = data.messaging;
   const setM = (patch: any) => setData({ ...data, messaging: { ...m, ...patch } });
 
-  return <div style={{ display: 'grid', gap: 18, marginTop: 18, maxWidth: 860 }}>
+  return <div style={{ display: 'grid', gap: 18, marginTop: 18 }}>
     {msg && <p role="status">{msg}</p>}
 
     <section className="card" style={{ padding: 18 }}>

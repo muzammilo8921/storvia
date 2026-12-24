@@ -84,7 +84,7 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
  const section=(title:string,sub:string,children:React.ReactNode,keywords='')=>{
   if(q&&!matchesSettingsQuery(title+' '+sub+' '+keywords,q))return null;
   const id='settings-'+title.toLowerCase().replace(/[^a-z0-9]+/g,'-');
-  return <section id={id} className="card" style={{marginTop:20,maxWidth:860,scrollMarginTop:90}}>
+  return <section id={id} className="card" style={{marginTop:20,scrollMarginTop:90}}>
    <h3 style={{marginTop:0}}>{title}</h3><p className="muted" style={{marginTop:-8}}>{sub}</p>{children}</section>;};
  const SECTIONS:[string,string][]=[['General','name category email phone whatsapp address city country currency timezone'],
   ['Shipping, tax & orders','shipping fee free delivery tax gst vat minimum order return exchange policy'],
@@ -95,11 +95,11 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
  const visibleSections=SECTIONS.filter(([t,k])=>matchesSettingsQuery(t+' '+k,q));
 
  return <form onSubmit={save}>
-  {msg&&<div className="success" style={{maxWidth:860}}>{msg}</div>}
-  {err&&<div className="error" style={{maxWidth:860}}>{err}</div>}
-  {status==='suspended'&&<div className="error" style={{maxWidth:860}}>
+  {msg&&<div className="success" style={{}}>{msg}</div>}
+  {err&&<div className="error" style={{}}>{err}</div>}
+  {status==='suspended'&&<div className="error" style={{}}>
    This store is suspended by the platform owner. Settings can be edited, but the storefront stays unavailable until it is reactivated.</div>}
-  <div style={{maxWidth:860,marginTop:16}}>
+  <div style={{marginTop:16}}>
    <input className="input" type="search" aria-label="Search settings" placeholder="Search settings — e.g. bank, tax, pixel, shipping…"
     value={query} onChange={e=>setQuery(e.target.value)}/>
    <nav className="row" style={{gap:8,flexWrap:'wrap',marginTop:10}} aria-label="Settings sections">
@@ -241,7 +241,7 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
    {dirty&&<span className="muted">You have unsaved changes.</span>}
   </div>
 
-  {role==='owner'&&<section className="card" style={{marginTop:28,maxWidth:860,borderColor:'#fecaca'}}>
+  {role==='owner'&&<section className="card" style={{marginTop:28,borderColor:'#fecaca'}}>
    <h3 style={{marginTop:0,color:'#b91c1c'}}>Danger zone</h3>
    <p className="muted">Deleting this store permanently removes its products, orders, customers and pages. Only the store owner can do this. Type <b>{slug}</b> to confirm.</p>
    <div className="row" style={{gap:12}}>

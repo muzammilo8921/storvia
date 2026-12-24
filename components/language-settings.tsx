@@ -34,7 +34,7 @@ export function LanguageSettings({ slug, initial }:
     } catch { setErr('Network error — not saved.'); }
     setBusy(false);
   }
-  return <section className="card" style={{ marginTop: 20, maxWidth: 860 }}>
+  return <section className="card" style={{ marginTop: 20 }}>
     {msg && <div className="success" role="status">{msg}</div>}
     {err && <div className="error" role="alert">{err}</div>}
     {LOCALES.map(l => (

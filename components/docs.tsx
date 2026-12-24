@@ -158,7 +158,7 @@ export function DocsShell({children}: {children: React.ReactNode}) {
           <Link className="btn small" href="/signup">Start free month</Link>
         </div>
       </header>
-      <main ref={mainRef} id="docs-content" className="container docs sv-docs-main" style={{maxWidth: 860, paddingTop: 36, paddingBottom: 70}}>
+      <main ref={mainRef} id="docs-content" className="container docs sv-docs-main" style={{maxWidth: 1280, paddingTop: 36, paddingBottom: 70}}>
         {children}
         {(prev || next) && (
           <nav className="sv-docs-pager" aria-label="More docs">

@@ -35,7 +35,7 @@ export function MetaPixelConnect({slug}:{slug:string}){
   setBusy('');
  }
  const valid=/^\d{10,20}$/.test(pixelId.trim());
- return <section className="card" style={{marginTop:20,maxWidth:860}}>
+ return <section className="card" style={{marginTop:20}}>
   <h3 style={{marginTop:0}}>Meta (Facebook) Pixel {loading
    ?<span className="muted" style={{fontSize:12}}>Checking…</span>
    :st?.connected

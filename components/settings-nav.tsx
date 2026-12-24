@@ -28,7 +28,7 @@ export function SettingsNav({slug}:{slug:string}){
   const base=`/dashboard/${slug}`;
   const query=q.trim().toLowerCase();
   const visible=ITEMS.filter(i=>matchesSettingsQuery(i.label+' '+i.keywords,query));
-  return <div style={{maxWidth:860,marginTop:14}}>
+  return <div style={{marginTop:14}}>
     <input className="input" type="search" aria-label="Search settings" placeholder="Search settings…"
       value={q} onChange={e=>setQ(e.target.value)}/>
     <nav className="row" style={{gap:8,flexWrap:'wrap',marginTop:10}} aria-label="Settings">

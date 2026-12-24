@@ -67,7 +67,7 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
   }catch{ setQuote({error:'Could not get a quote. Check your connection and try again.'}); }
   finally{ setQuoting(false); }
  }
- return <div style={{display:'grid',gap:16,maxWidth:860}}>
+ return <div style={{display:'grid',gap:16}}>
   <p className="muted">Zones match postal code, then city, province, country (<b>*</b> = everywhere else).
    Customers choose between rates (Standard / Express / Local delivery) or pickup at checkout.
    No matching zone → {uncovered==='block'?'checkout blocked for that address':`flat fee ${currency} ${flatFee}${freeShippingOver>0?` (free over ${currency} ${freeShippingOver})`:''}`}.</p>

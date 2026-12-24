@@ -44,7 +44,7 @@ export function OwnerForm({action,fields,button,initial,extra}:{action:string;fi
 export function SettingForm({initial}:{initial:Record<string,string>}){
  const router=useRouter();const [v,setV]=useState(initial);const [msg,setMsg]=useState('');
  const keys=[['siteName','Site name'],['supportEmail','Support email'],['maintenance','Maintenance mode (on/off)'],['signupOpen','Signups open (on/off)'],['announcementBar','Platform announcement bar']];
- return <form className="card" style={{marginTop:18,maxWidth:640}} onSubmit={async e=>{e.preventDefault();
+ return <form className="card" style={{marginTop:18}} onSubmit={async e=>{e.preventDefault();
   for(const [k] of keys)await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'setting.save',key:k,value:v[k]||''})});
   setMsg('Settings saved.');router.refresh()}}>
   {msg&&<div className="success">{msg}</div>}

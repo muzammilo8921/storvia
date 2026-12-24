@@ -1,0 +1,93 @@
+/* Whole-platform layout audit (24 Dec 2026, Muzammil: "side par jagah
+   nazar aa rahi hai, ek row mein kyun nahi" + "sab kuch theek karo").
+   Imported LAST so it wins. Rules:
+   - No empty side space: panel content and public container use the
+     full available width; cards/grids/tables stretch edge to edge.
+   - Rows stay in ONE row on desktop (filters, toolbars, chips, tabs,
+     payment cards); they only wrap on small screens.
+   - Minimal, even spacing everywhere. Storefront themes keep their
+     own look (only shared width safety applies there). */
+
+/* ---------- panels (owner + seller): content uses every pixel ---------- */
+.dash{grid-template-columns:264px minmax(0,1fr);width:100%}
+.dash:has(.osb-collapsed),.dash:has(.ssb-collapsed){grid-template-columns:88px minmax(0,1fr)}
+.dash .main{width:100%;max-width:none;min-width:0;padding:24px 28px 48px}
+.dash .main>*{max-width:none}
+.dash .main .card{width:100%;max-width:none}
+.dash .main form.card,.dash .main section.card{width:100%}
+.dash .main table{width:100%}
+.dash .main .grid,.dash .main .grid3,.dash .main .grid4{width:100%}
+.dash .main .grid3{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.dash .main .grid4{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.dash .main .kpis{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));width:100%}
+.dash .main .form-grid{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));width:100%}
+/* inline-styled grids in panels: fill the row, never leave a dead column */
+.dash .main [style*="grid-template-columns"]{width:100%}
+
+/* ---------- rows: one row on desktop ---------- */
+.dash .main .row{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;width:100%}
+.dash .main .row>*{min-width:0}
+.dash .main .row>input.input,.dash .main .row>.sv-select-wrap{flex:1 1 auto;width:auto}
+.dash .main .row>.btn,.dash .main .row>button{flex:none}
+/* page-head action rows: title left, actions right, same line */
+.dash .main .row:has(>h1){justify-content:space-between}
+.dash .main .row:has(>h1)>h1{flex:1 1 auto}
+/* chips / pills / status rows */
+.dash .main .chips,.dash .main .pill-row{display:flex;gap:8px;flex-wrap:wrap;width:100%}
+
+/* ---------- owner Settings: every section full width, payments one row ---------- */
+.owner-payments-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;width:100%}
+.owner-payment-card{display:flex;flex-direction:column;min-width:0;height:100%}
+.owner-payment-card .input{width:100%;min-width:0}
+.owner-payment-card>div:last-child{margin-top:auto;padding-top:12px}
+
+/* ---------- public pages: wide container, no dead sides ---------- */
+.container{max-width:1440px;width:100%;margin:0 auto;padding:0 28px}
+.section{padding:56px 0}
+.footer .container{max-width:1440px}
+/* homepage grids fill the wider container evenly */
+.sv-home .sv-g4,.sv-home .sv-bento{grid-template-columns:repeat(4,minmax(0,1fr))}
+.sv-home .sv-g3,.sv-home .sv-gallery,.sv-home .sv-theme-grid,.sv-home .sv-plans{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+/* ---------- even, minimal spacing ---------- */
+.dash .main h1{margin:0 0 4px}
+.dash .main h2{margin:22px 0 10px}
+.dash .main .card+.card,.dash .main section+section{margin-top:16px}
+.dash .main .card{padding:20px}
+.dash .main .card>:first-child{margin-top:0}
+.dash .main .card>:last-child{margin-bottom:0}
+
+/* ---------- tablet ---------- */
+@media(max-width:1180px){
+ .owner-payments-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .sv-home .sv-g4,.sv-home .sv-bento{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(min-width:821px) and (max-width:1024px){
+ .dash{grid-template-columns:228px minmax(0,1fr)}
+ .dash:has(.osb-collapsed),.dash:has(.ssb-collapsed){grid-template-columns:88px minmax(0,1fr)}
+ .dash .main{padding:20px 18px 40px}
+}
+
+/* ---------- mobile: stack cleanly, full width, nothing squeezed ---------- */
+@media(max-width:820px){
+ .dash,.dash:has(.osb-collapsed),.dash:has(.ssb-collapsed){grid-template-columns:minmax(0,1fr)}
+ .dash .main{padding:16px 14px 44px}
+ .dash .main .row{flex-wrap:wrap}
+ .dash .main .row>input.input,.dash .main .row>.sv-select-wrap{flex:1 1 100%}
+ .container{padding:0 16px}
+ .section{padding:40px 0}
+ .sv-home .sv-g3,.sv-home .sv-gallery,.sv-home .sv-theme-grid,.sv-home .sv-plans{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:640px){
+ .owner-payments-grid{grid-template-columns:minmax(0,1fr)}
+ .dash .main .card{padding:16px}
+ .dash .main .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .dash .main .grid3,.dash .main .grid4,.dash .main .form-grid{grid-template-columns:minmax(0,1fr)}
+}
+
+/* panel inline card grids: smaller minimum = more cards per row, no dead space */
+@media(min-width:1025px){
+ .dash .main [style*="minmax(300px"],.dash .main [style*="minmax(320px"],
+ .dash .main [style*="minmax(330px"],.dash .main [style*="minmax(340px"]{
+  grid-template-columns:repeat(auto-fit,minmax(260px,1fr))!important}
+}

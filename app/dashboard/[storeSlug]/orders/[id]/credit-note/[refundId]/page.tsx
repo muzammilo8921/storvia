@@ -17,7 +17,7 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
   const cur = refund.currency || 'PKR';
   const fmt = (minor: number) => `${cur} ${toMajor(minor, cur).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
   const taxId = (() => { try { return JSON.parse(ctx.store.settings || '{}').taxId || ''; } catch { return ''; } })();
-  return <div style={{ maxWidth: 720 }}>
+  return <div style={{}}>
     <p className="no-print"><Link href={`/dashboard/${storeSlug}/orders/${id}`}>← Order {refund.order.number}</Link>
       {' '}<button className="btn small" onClick={undefined} formAction={undefined}>Print / save PDF</button></p>
     <div className="card">

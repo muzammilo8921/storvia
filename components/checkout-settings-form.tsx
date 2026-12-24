@@ -18,7 +18,7 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
    <input type="checkbox" checked={!!s[k]} onChange={e=>set(k,e.target.checked)} style={{width:22,height:22,marginTop:2}}/>
    <span><b>{label}</b><span className="muted" style={{display:'block',fontSize:13}}>{hint}</span></span></label>);
  const section=(title:string,sub:string,children:React.ReactNode)=>(
-  <section className="card" style={{marginTop:20,maxWidth:860}}>
+  <section className="card" style={{marginTop:20}}>
    <h3 style={{marginTop:0}}>{title}</h3><p className="muted" style={{marginTop:-8}}>{sub}</p>{children}</section>);
 
  async function save(e:React.FormEvent){
@@ -33,8 +33,8 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
   setBusy(false);
  }
  return <form onSubmit={save}>
-  {msg&&<div className="success" style={{maxWidth:860}}>{msg}</div>}
-  {err&&<div className="error" style={{maxWidth:860}}>{err}</div>}
+  {msg&&<div className="success" style={{}}>{msg}</div>}
+  {err&&<div className="error" style={{}}>{err}</div>}
 
   {section('Customer information','What customers must fill in to place an order. Email is always required — orders and tracking are tied to it.',<>
    {toggle('requirePhone','Require phone number','Turn off to make phone optional (Cash on Delivery stores usually keep this on).')}

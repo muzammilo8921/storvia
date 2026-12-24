@@ -8,7 +8,7 @@ import {CountrySelect,CurrencySelect} from './country-select';
 import {COUNTRIES,PROVIDER_META,ALL_PROVIDERS,countryName,currencyExponent,
   providersForBusinessCountry,providerUnavailableReason,type Market,type ProviderId} from '@/lib/markets';
 
-const card:React.CSSProperties={marginTop:20,maxWidth:860,transition:'box-shadow .2s'};
+const card:React.CSSProperties={marginTop:20,transition:'box-shadow .2s'};
 const greyed:React.CSSProperties={opacity:.5};
 
 export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,connected,bankReady}:{
@@ -41,8 +41,8 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
     setBusy(false);
   }
   return <div>
-    {msg&&<div className="success" style={{maxWidth:860}}>{msg}</div>}
-    {err&&<div className="error" style={{maxWidth:860}} role="alert">{err}</div>}
+    {msg&&<div className="success" style={{}}>{msg}</div>}
+    {err&&<div className="error" style={{}} role="alert">{err}</div>}
     <section className="card" style={card}>
       <h3 style={{marginTop:0}}>Business country</h3>
       <div style={{maxWidth:360}}>
@@ -137,7 +137,9 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
   codEnabled:boolean;bankTransferEnabled:boolean;bankReady:boolean}){
   const router=useRouter();
   const [providers,setProviders]=useState(initial);
-  const [open,setOpen]=useState<string|null>(null);
+  const [box,setBox]=useState(false);
+  const [q,setQ]=useState('');const [showAll,setShowAll]=useState(false);
+  const [sel,setSel]=useState<ProviderRow|null>(null);
   const [creds,setCreds]=useState<Record<string,string>>({});const [mode,setMode]=useState<'test'|'live'>('live');
   const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState('');
   async function act(provider:ProviderId,action:'save'|'disconnect'){
@@ -150,62 +152,90 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
       if(r.ok){
         setProviders(ps=>ps.map(p=>p.provider===provider
           ?{...p,status:d.status,mode:d.mode||p.mode,publicLabel:d.publicLabel||'',hasCredentials:action==='save'}:p));
-        setCreds({});setOpen(null);
-        setMsg(action==='save'?`${PROVIDER_META[provider].label} keys saved securely.`:`${PROVIDER_META[provider].label} disconnected.`);
+        setCreds({});setSel(null);setBox(false);
+        setMsg(action==='save'?`${PROVIDER_META[provider].label} integrated — keys saved securely.`:`${PROVIDER_META[provider].label} disconnected.`);
         router.refresh();
       }else setErr(d.error||'Failed.');
     }catch{setErr('Network error — not saved.')}
     setBusy('');
   }
-  const statusLabel=(p:ProviderRow)=>p.unavailableReason?'Unavailable'
-    :p.status==='connected'?'Connected — verified by webhook'
-    :p.status==='keys_saved'?(p.liveCheckout?'Keys saved — live at checkout':'Keys saved — direct checkout not live; wallets via Safepay/PayFast')
-    :'Ready to connect';
+  const connected=providers.filter(p=>p.hasCredentials);
+  const list=providers.filter(p=>(showAll||!p.unavailableReason)&&p.label.toLowerCase().includes(q.trim().toLowerCase()));
   return <div>
-    {msg&&<div className="success" style={{maxWidth:860}}>{msg}</div>}
-    {err&&<div className="error" style={{maxWidth:860}} role="alert">{err}</div>}
+    {msg&&<div className="success">{msg}</div>}
+    {err&&<div className="error" role="alert">{err}</div>}
     <section className="card" style={card}>
-      <h3 style={{marginTop:0}}>Manual</h3>
-      <p style={{margin:'6px 0'}}>Cash on Delivery — <b>{codEnabled?'On':'Off'}</b></p>
-      <p style={{margin:'6px 0'}}>Bank transfer — <b>{bankTransferEnabled?(bankReady?'On':'On, bank details missing'):'Off'}</b></p>
-      <a className="btn secondary small" href={`/dashboard/${slug}/settings`}>Edit in General</a>
-    </section>
-    {providers.map(p=><section className="card" style={{...card,...(p.unavailableReason?greyed:{})}} key={p.provider}>
       <div className="row between" style={{flexWrap:'wrap',gap:10}}>
-        <h3 style={{margin:0}}>{p.label}</h3>
-        <span className="pill">{statusLabel(p)}{p.hasCredentials?` · ${p.mode}`:''}{p.publicLabel?` · ${p.publicLabel}`:''}</span>
+        <h3 style={{margin:0}}>Payment methods · {countryName(businessCountry)}</h3>
+        <button type="button" className="btn" onClick={()=>{setBox(true);setSel(null);setQ('');}}>＋ Add payment method</button>
       </div>
-      {p.unavailableReason
-        ?<p className="muted" style={{marginBottom:0}}>{p.unavailableReason} Business country: {countryName(businessCountry)}.</p>
-        :<>
-          {open===p.provider
-            ?<div style={{marginTop:14}}>
-              {p.fields.map(f=><div key={f.key} style={{marginTop:10}}>
-                <label>{f.label}</label>
-                <input className="input" type={f.secret?'password':'text'} autoComplete="off"
-                  value={creds[f.key]||''} onChange={e=>setCreds(c=>({...c,[f.key]:e.target.value}))}/>
-              </div>)}
-              <div style={{marginTop:10}}><label>Mode</label>
-                <CustomSelect className="input" value={mode} aria-label="Provider mode"
-                  onChange={(e:any)=>setMode(e.target.value)}>
-                  <option value="live">Live</option><option value="test">Test / sandbox</option>
-                </CustomSelect></div>
-              <p className="muted">Keys are encrypted on the server and never shown again.
-                {p.liveCheckout&&<> Webhook URL for {p.label}: <span style={{wordBreak:'break-all'}}>
-                {typeof window!=='undefined'?window.location.origin:''}/api/webhooks/payments/{p.provider}</span></>}</p>
-              <div className="row" style={{gap:10}}>
-                <button type="button" className="btn" disabled={busy===p.provider}
-                  onClick={()=>act(p.provider,'save')}>{busy===p.provider?'Saving…':'Save keys'}</button>
-                <button type="button" className="btn secondary" onClick={()=>{setOpen(null);setCreds({})}}>Cancel</button>
-              </div>
-            </div>
-            :<div className="row" style={{gap:10,marginTop:14}}>
-              <button type="button" className="btn small" onClick={()=>{setOpen(p.provider);setCreds({})}}>
-                {p.hasCredentials?'Update keys':'Connect'}</button>
-              {p.hasCredentials&&<button type="button" className="btn danger small"
-                disabled={busy===p.provider} onClick={()=>act(p.provider,'disconnect')}>Disconnect</button>}
-            </div>}
+      <p className="muted">Methods for your store country. Add one, paste its keys, done.</p>
+      <div style={{display:'grid',gap:8}}>
+        <div className="row between"><span>Cash on Delivery</span><span className="pill">{codEnabled?'On':'Off'}</span></div>
+        <div className="row between"><span>Bank transfer</span><span className="pill">{bankTransferEnabled?(bankReady?'On':'Details missing'):'Off'}</span></div>
+        {connected.map(p=><div key={p.provider} className="row between" style={{flexWrap:'wrap',gap:8}}>
+          <span><b>{p.label}</b> <span className="muted">{p.mode}{p.liveCheckout?' · live at checkout':' · keys saved'}</span></span>
+          <span className="row" style={{gap:8}}>
+            <button type="button" className="btn secondary small" onClick={()=>{setSel(p);setBox(true);setCreds({});}}>Update keys</button>
+            <button type="button" className="btn danger small" disabled={busy===p.provider} onClick={()=>act(p.provider,'disconnect')}>Disconnect</button>
+          </span></div>)}
+        {!connected.length&&<p className="muted" style={{margin:0}}>No online method yet.</p>}
+      </div>
+      <a className="btn secondary small" style={{marginTop:12}} href={`/dashboard/${slug}/settings`}>COD / bank in General</a>
+    </section>
+
+    {box&&<div role="dialog" aria-modal="true" aria-label="Add payment method"
+      style={{position:'fixed',inset:0,zIndex:80,background:'rgba(20,30,20,.45)',backdropFilter:'blur(6px)',
+        display:'flex',alignItems:'center',justifyContent:'center',padding:16}}
+      onClick={()=>setBox(false)}>
+      <div className="card" style={{width:'min(860px,100%)',maxHeight:'88vh',overflow:'auto',margin:0}}
+        onClick={e=>e.stopPropagation()}>
+        {!sel?<>
+          <div className="row between" style={{flexWrap:'wrap',gap:10}}>
+            <h3 style={{margin:0}}>Add payment method</h3>
+            <button type="button" className="btn secondary small" onClick={()=>setBox(false)}>Close</button>
+          </div>
+          <div className="row" style={{gap:8,flexWrap:'wrap',marginTop:12}}>
+            <input className="input" style={{flex:'1 1 240px'}} placeholder="Search payment methods…"
+              value={q} onChange={e=>setQ(e.target.value)} aria-label="Search payment methods"/>
+            <button type="button" className={showAll?'btn small':'btn secondary small'}
+              onClick={()=>setShowAll(v=>!v)}>{showAll?'All countries':countryName(businessCountry)+' only'}</button>
+          </div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(190px,1fr))',gap:10,marginTop:14}}>
+            {list.map(p=><button key={p.provider} type="button" disabled={!!p.unavailableReason}
+              onClick={()=>{setSel(p);setCreds({});}}
+              style={{textAlign:'left',padding:'14px 16px',borderRadius:16,cursor:p.unavailableReason?'not-allowed':'pointer',
+                border:'1px solid rgba(163,230,53,.9)',background:'rgba(255,255,255,.75)',opacity:p.unavailableReason?.45:1}}>
+              <b>{p.label}</b><br/>
+              <span className="muted" style={{fontSize:12}}>{p.hasCredentials?'Connected · update keys':p.unavailableReason?'Not in '+countryName(businessCountry):p.liveCheckout?'Live at checkout':'Connect with keys'}</span>
+            </button>)}
+          </div>
+          {!list.length&&<p className="muted">No method matches.</p>}
+        </>:<>
+          <div className="row between" style={{flexWrap:'wrap',gap:10}}>
+            <h3 style={{margin:0}}>Connect {sel.label}</h3>
+            <button type="button" className="btn secondary small" onClick={()=>setSel(null)}>← All methods</button>
+          </div>
+          {sel.fields.map(f=><div key={f.key} style={{marginTop:10}}>
+            <label>{f.label}</label>
+            <input className="input" type={f.secret?'password':'text'} autoComplete="off"
+              value={creds[f.key]||''} onChange={e=>setCreds(c=>({...c,[f.key]:e.target.value}))}/>
+          </div>)}
+          <div style={{marginTop:10}}><label>Mode</label>
+            <CustomSelect className="input" value={mode} aria-label="Provider mode"
+              onChange={(e:any)=>setMode(e.target.value)}>
+              <option value="live">Live</option><option value="test">Test / sandbox</option>
+            </CustomSelect></div>
+          <p className="muted">Keys encrypted, never shown again.
+            {sel.liveCheckout?<> Webhook: <span style={{wordBreak:'break-all'}}>{typeof window!=='undefined'?window.location.origin:''}/api/webhooks/payments/{sel.provider}</span></>
+            :' Checkout goes live for this provider once its adapter is enabled; keys are saved ready.'}</p>
+          <div className="row" style={{gap:10}}>
+            <button type="button" className="btn" disabled={busy===sel.provider}
+              onClick={()=>act(sel.provider,'save')}>{busy===sel.provider?'Saving…':'Integrate'}</button>
+            <button type="button" className="btn secondary" onClick={()=>setBox(false)}>Cancel</button>
+          </div>
         </>}
-    </section>)}
+      </div>
+    </div>}
   </div>;
 }

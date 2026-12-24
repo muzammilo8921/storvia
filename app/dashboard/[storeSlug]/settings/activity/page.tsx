@@ -34,7 +34,7 @@ export default async function Page({ params, searchParams }:
       <p className="muted">{isOwnerAdmin(ctx.role)
         ? 'Every staff, settings, export and money action in this store.'
         : 'Your actions in this store.'}</p>
-      <form method="get" className="row" style={{ gap: 8, maxWidth: 640 }}>
+      <form method="get" className="row" style={{ gap: 8 }}>
         <input className="input" type="search" name="q" defaultValue={query}
           aria-label="Search activity" placeholder="Search actor, action…" />
         <button className="btn small" type="submit">Search</button>
@@ -43,7 +43,7 @@ export default async function Page({ params, searchParams }:
       </form>
       {logs.length === 0
         ? <p className="muted" role="status">No activity{query ? ` matches “${query}”` : ' yet'}.</p>
-        : <div style={{ overflowX: 'auto', maxWidth: 960 }}><table>
+        : <div style={{ overflowX: 'auto' }}><table>
             <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead>
             <tbody>{logs.map((l: any) => (
               <tr key={l.id}>

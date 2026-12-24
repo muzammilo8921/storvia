@@ -31,7 +31,7 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
   return <div><h1>Languages</h1><SettingsNav slug={storeSlug} />
     <LanguageSettings slug={storeSlug}
       initial={storeLanguageSettings(parseJSON<any>(ctx.store.settings, {}))} />
-    <section className="card" style={{ marginTop: 20, maxWidth: 860 }} aria-labelledby="a11y-check">
+    <section className="card" style={{ marginTop: 20 }} aria-labelledby="a11y-check">
       <h2 id="a11y-check" style={{ marginTop: 0 }}>Accessibility check</h2>
       <p className="muted" role="status">
         {failing === 0

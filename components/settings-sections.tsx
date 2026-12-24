@@ -4,7 +4,7 @@ import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {parseRegionRatesText,regionRatesToText,type TaxSettings} from '@/lib/tax-settings';
 
-const card:React.CSSProperties={marginTop:20,maxWidth:860};
+const card:React.CSSProperties={marginTop:20};
 function useSave(slug:string){
   const router=useRouter();
   const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
@@ -31,8 +31,8 @@ export function TaxesSettings({slug,initial}:{slug:string;initial:TaxSettings}){
   const {msg,err,busy,save}=useSave(slug);
   const set=(k:string,v:any)=>setT((p:any)=>({...p,[k]:v}));
   return <div>
-    {msg&&<div className="success" style={{maxWidth:860}}>{msg}</div>}
-    {err&&<div className="error" style={{maxWidth:860}} role="alert">{err}</div>}
+    {msg&&<div className="success" style={{}}>{msg}</div>}
+    {err&&<div className="error" style={{}} role="alert">{err}</div>}
     <section className="card" style={card}>
       {toggle('Charge tax',!!t.taxEnabled,v=>set('taxEnabled',v))}
       {!!t.taxEnabled&&<>
@@ -66,8 +66,8 @@ export function NotificationsSettings({slug,initial}:{
   const [n,setN]=useState(initial);
   const {msg,err,busy,save}=useSave(slug);
   return <div>
-    {msg&&<div className="success" style={{maxWidth:860}}>{msg}</div>}
-    {err&&<div className="error" style={{maxWidth:860}} role="alert">{err}</div>}
+    {msg&&<div className="success" style={{}}>{msg}</div>}
+    {err&&<div className="error" style={{}} role="alert">{err}</div>}
     <section className="card" style={card}>
       {toggle('Order confirmation email to customer',n.orderConfirmation,
         v=>setN(p=>({...p,orderConfirmation:v})))}
