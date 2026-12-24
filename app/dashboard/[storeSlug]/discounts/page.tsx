@@ -9,7 +9,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  const now=new Date();
  const live=items.filter(d=>d.active&&!isScheduled(d,now)&&!isExpired(d,now)&&!isExhausted(d)).length;
  const totalUses=items.reduce((a,d)=>a+d.usedCount,0);
- const revenue=await prisma.order.aggregate({where:{storeId:sid,status:{notIn:['cancelled','refunded','returned']},OR:[{discountCode:{not:''}},{promoDiscount:{gt:0}}]},_sum:{promoDiscount:true,shippingDiscount:true},_count:true});
+ const revenue=await prisma.order.aggregate({where:{storeId:sid,status:{notIn:['cancelled','refunded','returned']},OR:[{discountCode:{not:''}},{promoDiscount:{gt:0}}]},_sum:{promoDiscount:true,shippingDiscount:true},_count:true}).catch(()=>null);
  const [products,collections]=await Promise.all([prisma.product.findMany({where:{storeId:sid},select:{id:true,title:true},take:200}),prisma.collection.findMany({where:{storeId:sid},select:{id:true,title:true},take:200})]);
  const plain=items.map(d=>{const scope=discountScope(d);const rules=[
    d.method==='automatic'?'Automatic':null,
@@ -36,8 +36,8 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  <div className="row" style={{gap:12,flexWrap:'wrap',margin:'16px 0'}}>
   <div className="card" style={{flex:'1 1 160px'}}><p className="muted">Live discounts</p><h2>{live} / {items.length}</h2></div>
   <div className="card" style={{flex:'1 1 160px'}}><p className="muted">Total uses</p><h2>{totalUses}</h2></div>
-  <div className="card" style={{flex:'1 1 160px'}}><p className="muted">Orders with a discount</p><h2>{revenue._count}</h2></div>
-  <div className="card" style={{flex:'1 1 160px'}}><p className="muted">Discount given</p><h2>{money(((revenue._sum as any).promoDiscount||0)+(revenue._sum.shippingDiscount||0),currency)}</h2></div>
+  <div className="card" style={{flex:'1 1 160px'}}><p className="muted">Orders with a discount</p><h2>{revenue?revenue._count:'—'}</h2></div>
+  <div className="card" style={{flex:'1 1 160px'}}><p className="muted">Discount given</p><h2>{revenue?money(((revenue._sum as any).promoDiscount||0)+(revenue._sum.shippingDiscount||0),currency):'—'}</h2></div>
  </div>
  {(products.length>0||collections.length>0)&&<details className="card" style={{marginBottom:16}}><summary>Product / collection IDs</summary><p className="muted">{products.map(x=>`${x.title}: ${x.id}`).join(' · ')}</p>{collections.length>0&&<p className="muted">{collections.map(x=>`${x.title}: ${x.id}`).join(' · ')}</p>}</details>}
  <DiscountTools slug={storeSlug} codes={items.filter(d=>d.code&&d.method!=='automatic').map(d=>d.code!)}/>

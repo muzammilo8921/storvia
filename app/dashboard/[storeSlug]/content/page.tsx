@@ -5,7 +5,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  const [pages,posts,reviews]=await Promise.all([
   prisma.page.findMany({where:{storeId:sid}}),
   prisma.blogPost.findMany({where:{storeId:sid},orderBy:{createdAt:'desc'}}),
-  prisma.review.findMany({where:{storeId:sid},include:{product:true},orderBy:{createdAt:'desc'}}),
+  prisma.review.findMany({where:{storeId:sid},include:{product:{select:{id:true,title:true}}},orderBy:{createdAt:'desc'}}).catch(()=>[]),
  ]);
  const reviewRows=reviews.map(r=>({...r,productTitle:r.product.title}));
  return <div><h1>Content</h1><p className="muted">Pages, blog posts and reviews.</p>

@@ -1,24 +1,25 @@
 
 import Link from 'next/link';
 import './seller-overview.css';
-import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';import {money,parseJSON,defaultSettings} from '@/lib/utils';
+import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';import {ensureDashboardSchemaSafe} from '@/lib/dashboard-schema';import {money,parseJSON,defaultSettings} from '@/lib/utils';
 export const dynamic='force-dynamic';
 export default async function Page({params}:{params:Promise<{storeSlug:string}>}){
  const {storeSlug}=await params;const ctx=await requireStore(storeSlug);if(!ctx)return null;
  const sid=ctx.store.id;const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};
  // Aggregate in the DB instead of loading every order + item into memory:
  // revenue/count/recent-8/last-7-days/top-5 only, same values as before.
+ await ensureDashboardSchemaSafe('dashboard-home');
  const days=[...Array(7)].map((_,i)=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(6-i));return d});
  const [revenueAgg,orderCount,pendingCount,recentOrders,weekOrders,topItems,products,customers,subs]=await Promise.all([
-  prisma.order.aggregate({where:{storeId:sid,status:{not:'cancelled'}},_sum:{total:true}}),
-  prisma.order.count({where:{storeId:sid}}),
-  prisma.order.count({where:{storeId:sid,status:'pending'}}),
-  prisma.order.findMany({where:{storeId:sid},orderBy:{createdAt:'desc'},take:8,select:{id:true,number:true,name:true,status:true,total:true,createdAt:true}}),
-  prisma.order.findMany({where:{storeId:sid,status:{not:'cancelled'},createdAt:{gte:days[0]}},select:{total:true,createdAt:true}}),
-  prisma.orderItem.groupBy({by:['title'],where:{order:{storeId:sid,status:{not:'cancelled'}}},_sum:{quantity:true},orderBy:{_sum:{quantity:'desc'}},take:5}),
-  prisma.product.count({where:{storeId:sid}}),
-  prisma.customer.count({where:{storeId:sid}}),
-  prisma.subscriber.count({where:{storeId:sid}}),
+  prisma.order.aggregate({where:{storeId:sid,status:{not:'cancelled'}},_sum:{total:true}}).catch(()=>({_sum:{total:null}})),
+  prisma.order.count({where:{storeId:sid}}).catch(()=>0),
+  prisma.order.count({where:{storeId:sid,status:'pending'}}).catch(()=>0),
+  prisma.order.findMany({where:{storeId:sid},orderBy:{createdAt:'desc'},take:8,select:{id:true,number:true,name:true,status:true,total:true,createdAt:true}}).catch(()=>[]),
+  prisma.order.findMany({where:{storeId:sid,status:{not:'cancelled'},createdAt:{gte:days[0]}},select:{total:true,createdAt:true}}).catch(()=>[]),
+  prisma.orderItem.groupBy({by:['title'],where:{order:{storeId:sid,status:{not:'cancelled'}}},_sum:{quantity:true},orderBy:{_sum:{quantity:'desc'}},take:5}).catch(()=>[]),
+  prisma.product.count({where:{storeId:sid}}).catch(()=>0),
+  prisma.customer.count({where:{storeId:sid}}).catch(()=>0),
+  prisma.subscriber.count({where:{storeId:sid}}).catch(()=>0),
  ]);
  const revenue=revenueAgg._sum.total??0;
  const dayTotals=days.map(d=>weekOrders.filter(o=>o.createdAt.toDateString()===d.toDateString()).reduce((a,o)=>a+o.total,0));

@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma';
+import { ensureDashboardSchemaSafe } from './dashboard-schema';
 import { csvCell } from './sanitize';
 import { EXCLUDED_STATUSES } from './analytics-insights';
 
@@ -128,25 +129,26 @@ export async function getStoreFunnel(storeId: string, daysInput: unknown = 30): 
   const prevStart = new Date(start.getTime() - days * DAY);
   const CAP = 20000;
   const counted = { status: { notIn: [...EXCLUDED_STATUSES] } };
+  await ensureDashboardSchemaSafe('store-funnel');
   const [events, prevEvents, orderAgg, prevOrderAgg, items] = await Promise.all([
     prisma.activityLog.findMany({
       where: { actor: storeId, action: { startsWith: 'funnel.' }, createdAt: { gte: start } },
       select: { action: true, detail: true, createdAt: true },
       orderBy: { createdAt: 'desc' }, take: CAP + 1,
-    }),
+    }).catch(() => []),
     prisma.activityLog.findMany({
       where: { actor: storeId, action: { startsWith: 'funnel.' }, createdAt: { gte: prevStart, lt: start } },
       select: { action: true, detail: true, createdAt: true },
       orderBy: { createdAt: 'desc' }, take: CAP,
-    }),
+    }).catch(() => []),
     prisma.order.aggregate({
       where: { storeId, ...counted, createdAt: { gte: start } },
       _sum: { total: true }, _count: { _all: true },
-    }),
+    }).catch(() => ({ _sum: { total: null }, _count: { _all: 0 } })),
     prisma.order.aggregate({
       where: { storeId, ...counted, createdAt: { gte: prevStart, lt: start } },
       _sum: { total: true }, _count: { _all: true },
-    }),
+    }).catch(() => ({ _sum: { total: null }, _count: { _all: 0 } })),
     prisma.orderItem.findMany({
       where: { order: { storeId, ...counted, createdAt: { gte: start } }, productId: { not: null } },
       select: { productId: true, title: true, quantity: true, price: true, orderId: true },
@@ -188,7 +190,7 @@ export async function getStoreFunnel(storeId: string, daysInput: unknown = 30): 
     ? await prisma.product.findMany({
         where: { storeId, id: { in: productIds.slice(0, 200) } },
         select: { id: true, title: true },
-      })
+      }).catch(() => [])
     : [];
   const titleById = new Map(products.map((p) => [p.id, p.title]));
   const productFunnel: ProductFunnelRow[] = productIds

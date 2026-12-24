@@ -11,7 +11,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  const installed=installedApps(ctx.store as any);
  const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};
  const carts=hasApp(ctx.store as any,'abandoned')
-  ?await prisma.abandonedCart.findMany({where:{storeId:ctx.store.id},orderBy:{createdAt:'desc'},take:50}):[];
+  ?await prisma.abandonedCart.findMany({where:{storeId:ctx.store.id},orderBy:{createdAt:'desc'},take:50}).catch(()=>[]):[];
  return <div><h1>Apps</h1><p className="muted">Free on every plan.</p>
  <AppsGrid slug={storeSlug} catalog={await visibleCatalog()} installed={installed}/>
  {hasApp(ctx.store as any,'freeshipping')&&<div id="app-freeshipping" className="card" style={{marginTop:24,scrollMarginTop:90}}>

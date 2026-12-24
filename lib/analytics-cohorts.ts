@@ -6,6 +6,7 @@
 //   that month (created a store or received a non-cancelled order), value =
 //   revenue earned by their stores that month.
 import {prisma} from '@/lib/prisma';
+import {ensureDashboardSchemaSafe} from './dashboard-schema';
 import {csvCell} from './sanitize';
 
 export type CohortEvent={actor:string;at:Date;value:number};
@@ -82,8 +83,9 @@ export function computeCohorts(events:CohortEvent[],months=12,now=new Date(),
  *  defines cohort, so no date filter — window applied in computeCohorts). */
 export async function getStoreCustomerCohorts(storeId:string,monthsInput:unknown=12){
  const months=clampMonths(monthsInput);
+ await ensureDashboardSchemaSafe('store-cohorts');
  const orders=await prisma.order.findMany({where:{storeId,status:{not:'cancelled'}},
-  select:{email:true,total:true,createdAt:true},orderBy:{createdAt:'asc'}});
+  select:{email:true,total:true,createdAt:true},orderBy:{createdAt:'asc'}}).catch(()=>[]);
  return computeCohorts(orders.map(o=>({actor:o.email.toLowerCase().trim(),at:o.createdAt,value:o.total})),months);
 }
 
@@ -91,11 +93,12 @@ export async function getStoreCustomerCohorts(storeId:string,monthsInput:unknown
  *  order received in one of their stores; value = that order's total. */
 export async function getPlatformSellerCohorts(monthsInput:unknown=12){
  const months=clampMonths(monthsInput);
+ await ensureDashboardSchemaSafe('platform-cohorts');
  const [users,stores,orders]=await Promise.all([
-  prisma.user.findMany({select:{id:true,createdAt:true}}),
-  prisma.store.findMany({select:{id:true,ownerId:true,createdAt:true}}),
+  prisma.user.findMany({select:{id:true,createdAt:true}}).catch(()=>[]),
+  prisma.store.findMany({select:{id:true,ownerId:true,createdAt:true}}).catch(()=>[]),
   prisma.order.findMany({where:{status:{not:'cancelled'}},
-   select:{storeId:true,total:true,createdAt:true}}),
+   select:{storeId:true,total:true,createdAt:true}}).catch(()=>[]),
  ]);
  const ownerOf=new Map(stores.map(s=>[s.id,s.ownerId]));
  const events:CohortEvent[]=[

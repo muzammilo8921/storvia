@@ -91,6 +91,7 @@ export function StoreAnalytics({a,storeSlug,storeName,currency}:{a:A;storeSlug:s
   ['Buying customers',String(t.customers),a.change.customers],
   ['Collected',m(t.collectedRevenue),a.change.collectedRevenue]];
  return <div className="sa-root"><style>{saStyles}</style>
+  {a.extra.degraded&&<p className="card" role="status" style={{margin:'0 0 14px'}}>Some analytics data could not be loaded — figures below may be incomplete. Try again in a minute.</p>}
   <div style={{display:'flex',justifyContent:'space-between',flexWrap:'wrap',gap:12,alignItems:'center'}}>
    <div><h1 style={{marginBottom:4}}>Analytics</h1>
     <p className="muted" style={{margin:0}}>{storeName} · {a.period.from??'beginning'} → {a.period.to}

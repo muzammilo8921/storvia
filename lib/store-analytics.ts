@@ -4,6 +4,7 @@
 // Periods: preset range or custom from/to; comparison: previous equal-length
 // period, same period last year, or none (parity 14 A4/A5).
 import {prisma} from '@/lib/prisma';
+import {ensureDashboardSchemaSafe} from './dashboard-schema';
 import {csvCell} from './sanitize';
 import {isCountedOrder,netOrderRevenue,codSplit,refusalStats,topProductsDetailed,compareWindow,
  type CompareMode} from './analytics-insights';
@@ -159,18 +160,46 @@ export async function getStoreAnalytics(storeId:string,range:RangeKey,opts:Analy
  const win=analyticsWindow(range,opts,now);
  const cmp=compareWindow(win.start,win.end,win.start?(opts.compare??'prev'):'none');
  const since=cmp?cmp.start:win.start??undefined; // current + comparison period
- const [orders,products,customers,subscribers,reviews,abandoned,lowStock]=await Promise.all([
-  prisma.order.findMany({where:{storeId,...(since?{createdAt:{gte:since,lte:win.end}}:{})},
-   orderBy:{createdAt:'desc'},include:{items:true}}),
-  prisma.product.count({where:{storeId}}),
-  prisma.customer.count({where:{storeId,...(win.start?{createdAt:{gte:win.start,lte:win.end}}:{})}}),
-  prisma.subscriber.count({where:{storeId}}),
-  prisma.review.aggregate({where:{storeId},_avg:{rating:true},_count:true}).catch(()=>null),
-  prisma.abandonedCart.findMany({where:{storeId},select:{total:true,recovered:true}}).catch(()=>[]),
-  prisma.product.count({where:{storeId,status:'active',stock:{lte:5}}}).catch(()=>0),
+ // Live DB can lag the Prisma schema (non-fatal db-push on Vercel): heal
+ // missing columns first, then read with a NARROW select (never full-row
+ // include) so one lagging column cannot 500 the whole analytics page.
+ await ensureDashboardSchemaSafe('store-analytics');
+ const where={storeId,...(since?{createdAt:{gte:since,lte:win.end}}:{})};
+ const itemSelect={select:{title:true,variant:true,price:true,quantity:true,productId:true}};
+ let degraded=false;
+ const orders:AnalyticsOrder[]=await prisma.order.findMany({where,
+   orderBy:{createdAt:'desc'},
+   select:{id:true,number:true,name:true,email:true,city:true,status:true,
+    paymentMethod:true,paymentStatus:true,subtotal:true,discount:true,
+    shipping:true,tax:true,total:true,discountCode:true,giftCardCode:true,
+    promoDiscount:true,shippingDiscount:true,giftCardAmount:true,
+    refundedMinor:true,currency:true,createdAt:true,items:itemSelect}})
+  .catch(async(e)=>{
+   // Newer split/refund columns still missing (DDL blocked): fall back to
+   // the legacy core columns and default the rest — degraded, not dead.
+   console.error('[store-analytics] narrow order select failed, legacy fallback:',
+    e instanceof Error?e.message:e);
+   degraded=true;
+   const rows=await prisma.order.findMany({where,orderBy:{createdAt:'desc'},
+    select:{id:true,number:true,name:true,email:true,city:true,status:true,
+     paymentMethod:true,subtotal:true,discount:true,shipping:true,tax:true,
+     total:true,discountCode:true,createdAt:true,items:itemSelect}})
+    .catch((e2)=>{console.error('[store-analytics] legacy order select failed:',
+     e2 instanceof Error?e2.message:e2);return[] as any[]});
+   return rows.map((o:any)=>({paymentStatus:'',giftCardCode:'',promoDiscount:0,
+    shippingDiscount:0,giftCardAmount:0,refundedMinor:0,currency:'',...o}));
+  }) as AnalyticsOrder[];
+ const [products,customers,subscribers,reviews,abandoned,lowStock]=await Promise.all([
+  prisma.product.count({where:{storeId}}).catch(()=>{degraded=true;return 0}),
+  prisma.customer.count({where:{storeId,...(win.start?{createdAt:{gte:win.start,lte:win.end}}:{})}})
+   .catch(()=>{degraded=true;return 0}),
+  prisma.subscriber.count({where:{storeId}}).catch(()=>{degraded=true;return 0}),
+  prisma.review.aggregate({where:{storeId},_avg:{rating:true},_count:true}).catch(()=>{degraded=true;return null}),
+  prisma.abandonedCart.findMany({where:{storeId},select:{total:true,recovered:true}}).catch(()=>{degraded=true;return[]}),
+  prisma.product.count({where:{storeId,status:'active',stock:{lte:5}}}).catch(()=>{degraded=true;return 0}),
  ]);
- const a=computeAnalytics(orders as AnalyticsOrder[],range,now,opts);
- return {...a,extra:{products,newCustomers:customers,subscribers,
+ const a=computeAnalytics(orders,range,now,opts);
+ return {...a,extra:{products,newCustomers:customers,subscribers,degraded,
   reviewAvg:reviews?._avg?.rating??null,reviewCount:reviews?._count??0,lowStock,
   abandonedCount:abandoned.length,abandonedValue:sum(abandoned.filter(x=>!x.recovered).map(x=>x.total)),
   recoveredCount:abandoned.filter(x=>x.recovered).length}};

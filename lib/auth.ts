@@ -2,10 +2,11 @@ import {SignJWT,jwtVerify} from 'jose';
 import {cookies} from 'next/headers';
 import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
 import {prisma} from './prisma';
+import {ensureDashboardSchemaSafe} from './dashboard-schema';
 import {OWNER_EMAIL,ownerEmail,isOwnerEmail,isOwnerUserLike,ensureOwnerRole,verifyBootstrapToken} from './owner-role';
 export {OWNER_EMAIL,ownerEmail,isOwnerEmail,ensureOwnerRole,verifyBootstrapToken};
-import {sendOtpMail,smtpConfigured,MailNotConfiguredError} from './mailer';
-export {smtpConfigured,MailNotConfiguredError};
+import {sendOtpMail,smtpConfigured,mailReady,MailNotConfiguredError} from './mailer';
+export {smtpConfigured,mailReady,MailNotConfiguredError};
 import {randomUUID} from 'node:crypto';
 import {normalizeRole,isInviteExpired} from './staff-roles';
 import {SESSION_COOKIE,SESSION_ISSUER,SESSION_AUDIENCE,SESSION_MAX_AGE_SECONDS,authSecret,sessionSecret,sessionVerifyOptions,sessionCookieOptions,validSessionClaims} from './session-security';
@@ -21,7 +22,14 @@ export async function getUser(){
   const c=await cookies();const token=c.get(SESSION_COOKIE)?.value;if(!token||token.length>4096)return null;
   const {payload}=await jwtVerify(token,secret(),sessionVerifyOptions);
   if(!validSessionClaims(payload as any))return null;
-  const user=await prisma.user.findUnique({where:{id:String(payload.sub)}});
+  await ensureDashboardSchemaSafe('getUser');
+  const user=await prisma.user.findUnique({where:{id:String(payload.sub)}})
+   .catch(async(e)=>{ // lagging live schema: legacy narrow select + defaults
+    console.error('[auth] user select failed, legacy fallback:',e instanceof Error?e.message:e);
+    const rows=await prisma.user.findUnique({where:{id:String(payload.sub)},
+     select:{id:true,email:true,name:true,emailVerifiedAt:true,role:true,createdAt:true} as any})
+     .catch(()=>null) as any;
+    return rows?{status:'active',tokenVersion:0,updatedAt:rows.createdAt,...rows}:null;});
   if(!user||!user.emailVerifiedAt||user.tokenVersion!==payload.tv||user.email.toLowerCase()!==String(payload.email).toLowerCase())return null;
   if((user as any).status==='suspended')return null;
   return user; // no email-match promotion / self-heal: role in DB is the truth
@@ -29,10 +37,26 @@ export async function getUser(){
 }
 export async function requireStore(slug:string){
  const user=await getUser();if(!user)return null;
- const store=await prisma.store.findUnique({where:{slug}});
+ await ensureDashboardSchemaSafe('requireStore');
+ const store=await prisma.store.findUnique({where:{slug}})
+  .catch(async(e)=>{ // lagging live schema: legacy narrow select + defaults
+   console.error('[auth] store select failed, legacy fallback:',e instanceof Error?e.message:e);
+   const row=await prisma.store.findUnique({where:{slug},
+    select:{id:true,ownerId:true,name:true,slug:true,category:true,description:true,
+     theme:true,sections:true,settings:true,status:true,plan:true,createdAt:true} as any})
+    .catch(()=>null) as any;
+   return row?{planStatus:'trialing',planId:null,trialStartedAt:row.createdAt,
+    currentPeriodEndsAt:null,paymentPending:false,paymentPendingSince:null,
+    pausedAt:null,apps:'[]',updatedAt:row.createdAt,...row}:null;});
  if(!store)return null;
  if(store.ownerId===user.id)return{user,store,role:'owner' as const,staffId:null as string|null};
- const staff=await prisma.staff.findFirst({where:{storeId:store.id,email:user.email,status:{in:['invited','active']}}});
+ const staff=await prisma.staff.findFirst({where:{storeId:store.id,email:user.email,status:{in:['invited','active']}}})
+  .catch(async(e)=>{
+   console.error('[auth] staff select failed, legacy fallback:',e instanceof Error?e.message:e);
+   const row=await prisma.staff.findFirst({where:{storeId:store.id,email:user.email,status:{in:['invited','active']}},
+    select:{id:true,storeId:true,userId:true,email:true,role:true,status:true,createdAt:true} as any})
+    .catch(()=>null) as any;
+   return row?{invitedById:null,inviteExpiresAt:null,lastActiveAt:null,suspendedAt:null,...row}:null;});
  if(!staff)return null; // suspended/expired/removed: no access, re-checked every request
  // Invite expiry (7 days): an expired pending invite grants nothing until
  // owner/admin re-invites (which resets expiry). Mark it so the staff page
@@ -103,7 +127,7 @@ export type IssueOtpResult={cooldown:boolean;limited:boolean;retryAfterSeconds:n
 export async function issueOtp(email:string,purpose:string):Promise<IssueOtpResult>{
  email=email.toLowerCase().trim();
  authSecret(); // fail before creating anything if AUTH_SECRET is weak/missing
- if(process.env.NODE_ENV==='production'&&!smtpConfigured())throw new MailNotConfiguredError();
+ if(process.env.NODE_ENV==='production'&&!(await mailReady()))throw new MailNotConfiguredError();
  await ensureOtpColumns();
  const now=Date.now();
  // Per-email advisory lock: parallel requests cannot mint two codes or
@@ -141,9 +165,9 @@ export async function issueOtp(email:string,purpose:string):Promise<IssueOtpResu
  const {rec,code,resend,prevLastSentAt}=plan as any;
  try{
   const r=await sendOtpMail(email,code,purpose);
-  const devOtp=(!r.sent&&process.env.NODE_ENV==='development')?code:undefined;
+  const devOtp=(!r?.sent&&process.env.NODE_ENV==='development')?code:undefined;
   if(devOtp)console.log(`[Storvia OTP] ${email} ${purpose}: ${code}`);
-  return{cooldown:false,limited:false,retryAfterSeconds:OTP_RESEND_COOLDOWN_MS/1000,sent:r.sent,devOtp};
+  return{cooldown:false,limited:false,retryAfterSeconds:OTP_RESEND_COOLDOWN_MS/1000,sent:!!r?.sent,devOtp};
  }catch(e){
   if(resend){
    // Keep the same valid code; restore lastSentAt so the user can retry

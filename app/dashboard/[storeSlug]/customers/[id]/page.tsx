@@ -33,14 +33,14 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
       where: { storeId: sid, authorEmail: customer.email },
       include: { product: { select: { title: true, slug: true } } },
       orderBy: { createdAt: 'desc' }, take: 10,
-    }),
-    prisma.subscriber.findFirst({ where: { storeId: sid, email: customer.email } }),
-    prisma.abandonedCart.findFirst({ where: { storeId: sid, email: customer.email, recovered: false } }),
+    }).catch(() => []),
+    prisma.subscriber.findFirst({ where: { storeId: sid, email: customer.email } }).catch(() => null),
+    prisma.abandonedCart.findFirst({ where: { storeId: sid, email: customer.email, recovered: false } }).catch(() => null),
   ]);
 
   const [events, addresses] = await Promise.all([
-    prisma.customerEvent.findMany({ where: { storeId: sid, customerId: customer.id }, orderBy: { createdAt: 'desc' }, take: 100 }),
-    listAddresses(customer),
+    prisma.customerEvent.findMany({ where: { storeId: sid, customerId: customer.id }, orderBy: { createdAt: 'desc' }, take: 100 }).catch(() => []),
+    listAddresses(customer).catch(() => []),
   ]);
   const timeline = [
     ...events.map((e) => ({ id: e.id, kind: e.type, body: e.body, actor: e.actor, at: e.createdAt.toISOString() })),

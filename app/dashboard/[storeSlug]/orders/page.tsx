@@ -53,11 +53,11 @@ export default async function Page({ params, searchParams }: {
     admin ? prisma.product.findMany({ where: { storeId: ctx.store.id, status: 'active' },
       select: { id: true, title: true, price: true, stock: true,
         variants: { select: { id: true, title: true, price: true, stock: true } } },
-      orderBy: { title: 'asc' }, take: 200 }) : Promise.resolve([]),
+      orderBy: { title: 'asc' }, take: 200 }).catch(() => []) : Promise.resolve([]),
     prisma.order.findMany({ where: { storeId: ctx.store.id, NOT: { tags: '[]' } } as any,
       select: { tags: true } as any, orderBy: { createdAt: 'desc' }, take: 1000 }).catch(() => []),
     admin ? prisma.abandonedCart.findMany({ where: { storeId: ctx.store.id, recovered: false },
-      orderBy: { createdAt: 'desc' }, take: 50 }) : Promise.resolve([]),
+      orderBy: { createdAt: 'desc' }, take: 50 }).catch(() => []) : Promise.resolve([]),
   ]);
   const allTags = [...new Set((tagRows as any[]).flatMap((r) => parseTags(r.tags)))].sort();
   const abandoned = abandonedStats(abandonedCarts as any);

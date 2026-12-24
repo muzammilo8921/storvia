@@ -73,6 +73,12 @@ export function mailFromEmail():string{
  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.user)?c.user:'';
 }
 export function mailConfigured(){return smtpConfigured()}
+/** Env OR owner-saved (Owner → Settings) mail config. Async: DB read. */
+export async function mailReady():Promise<boolean>{
+ if(smtpConfigured())return true;
+ try{const {getPlatformMailConfig}=await import('./platform-mail');
+  return !!(await getPlatformMailConfig());}catch{return false}
+}
 /** Owner-only diagnostics: where mail will try to go, never any secret. */
 export function smtpDiagnostics(){
  const c=smtpConfig();
@@ -108,22 +114,23 @@ export class MailNotConfiguredError extends Error{
  constructor(){super('SMTP is not configured (SMTP_HOST/SMTP_USER/SMTP_PASS), so email cannot be sent.')}
 }
 
-async function sendViaHttpProvider(to:string,subject:string,html:string,text:string,headers?:Record<string,string>){
- const provider=httpProvider();if(!provider)return null;
- const fromEmail=mailFromEmail();
- const fromName=sanitizeHeaderValue(cleanEnv(process.env.MAIL_FROM_NAME),80)||'Storvia';
+async function sendViaHttpProvider(to:string,subject:string,html:string,text:string,headers?:Record<string,string>,
+ saved?:{provider:'brevo'|'resend';apiKey:string;fromEmail:string;fromName:string}){
+ const provider=saved?.provider||httpProvider();if(!provider)return null;
+ const fromEmail=saved?.fromEmail||mailFromEmail();
+ const fromName=sanitizeHeaderValue(saved?.fromName||cleanEnv(process.env.MAIL_FROM_NAME),80)||'Storvia';
  if(!fromEmail)throw Object.assign(new Error(`${provider}: set MAIL_FROM_EMAIL to the verified sender address.`),{code:'MAIL_FROM_MISSING'});
  const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),15000);
  try{
   if(provider==='brevo'){
    const r=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',signal:ctrl.signal,
-    headers:{'api-key':cleanEnv(process.env.BREVO_API_KEY),'Content-Type':'application/json',Accept:'application/json'},
+    headers:{'api-key':saved?.apiKey||cleanEnv(process.env.BREVO_API_KEY),'Content-Type':'application/json',Accept:'application/json'},
     body:JSON.stringify({sender:{name:fromName,email:fromEmail},to:[{email:to}],subject,htmlContent:html,textContent:text,headers})});
    if(!r.ok){const b=await r.text().catch(()=> '');throw Object.assign(new Error(`Brevo ${r.status}: ${b.slice(0,180)}`),{code:r.status===401?'EAUTH':'PROVIDER_ERROR'});}
    return{dev:false,sent:true,via:'brevo'};
   }
   const r=await fetch('https://api.resend.com/emails',{method:'POST',signal:ctrl.signal,
-   headers:{Authorization:`Bearer ${cleanEnv(process.env.RESEND_API_KEY)}`,'Content-Type':'application/json'},
+   headers:{Authorization:`Bearer ${saved?.apiKey||cleanEnv(process.env.RESEND_API_KEY)}`,'Content-Type':'application/json'},
    body:JSON.stringify({from:`${fromName} <${fromEmail}>`,to:[to],subject,html,text,headers})});
   if(!r.ok){const b=await r.text().catch(()=> '');throw Object.assign(new Error(`Resend ${r.status}: ${b.slice(0,180)}`),{code:r.status===401?'EAUTH':'PROVIDER_ERROR'});}
   return{dev:false,sent:true,via:'resend'};
@@ -152,6 +159,30 @@ export async function sendMail(to:string,rawSubject:string,html:string,text?:str
  const headers=opts.headers?Object.fromEntries(Object.entries(opts.headers).map(([k,v])=>[k,sanitizeHeaderValue(String(v),500)])):undefined;
  if(opts.storeId){const {sendViaStoreMail}=await import('./store-mail');const r=await sendViaStoreMail(opts.storeId,to,rawSubject,html,text,headers);if(r)return{dev:false,sent:true,via:'store'};}
  const subject=sanitizeHeaderValue(rawSubject,300); // CRLF/header-injection guard for every caller
+ // Owner-saved config (Owner → Settings) wins over env: changing the OTP
+ // mail/app password there takes effect immediately, no redeploy.
+ const saved=await import('./platform-mail').then(m=>m.getPlatformMailConfig()).catch(()=>null);
+ if(saved){
+  const body=text||html.replace(/<[^>]+>/g,' ');
+  if(saved.provider!=='smtp'){
+   const r=await sendViaHttpProvider(to,subject,html,body,headers,
+    {provider:saved.provider,apiKey:saved.apiKey,fromEmail:saved.fromEmail,fromName:saved.fromName});
+   if(r)return r;throw new Error('Email provider is not configured.');
+  }
+  const from=`"${sanitizeHeaderValue(saved.fromName,80)||'Storvia'}" <${saved.user}>`;
+  const ports=[saved.port,...((saved.port===587||saved.port===465)?[saved.port===587?465:587]:[])];
+  let lastError:any=null;
+  for(const port of ports){
+   try{
+    await transportFor({host:saved.host,port,user:saved.user,pass:saved.pass,from},port)
+     .sendMail({from,to,subject,html,text:body,headers});
+    return{dev:false,sent:true,via:'platform-saved',port};
+   }catch(e:any){lastError=e;
+    console.error('[Storvia mail] saved-config send failed',{code:mailErrorCode(e),host:saved.host,port});
+    if(!CONNECTION_ERRORS.has(String(e?.code||'').toUpperCase()))break;}
+  }
+  throw lastError;
+ }
  const c=smtpConfig();
  if(httpProvider()){
   try{const r=await sendViaHttpProvider(to,subject,html,text||html.replace(/<[^>]+>/g,' '),headers);if(r)return r;}
