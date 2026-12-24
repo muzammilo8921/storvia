@@ -4,7 +4,6 @@ import {PLAN_PRICES} from '@/lib/billing';
 import {getPlanAccess,planRecordFromStore,dataDeletionDate} from '@/lib/plan-state';
 import {ownerProviderCredentials} from '@/lib/billing-server';
 import {BillingActions} from '@/components/billing-actions';
-import {SettingsNav} from '@/components/settings-nav';
 export const dynamic='force-dynamic';
 const fmt=(minor:number)=>`Rs ${(minor/100).toLocaleString('en-PK')}`;
 const day=(d:Date)=>d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
@@ -26,7 +25,7 @@ export default async function Page({params,searchParams}:
    orderBy:{createdAt:'asc'}}).catch(()=>null),
  ]);
  return <div>
-  <h1>Billing</h1><SettingsNav slug={storeSlug}/>
+  <h1>Billing</h1>
   <p className="muted">Everything included. Free for 1 month, then paid.</p>
   {access.banner&&<p className="card" role="status">{access.banner}
    {access.level==='paused'&&deletion?` Data kept until ${day(deletion)}.`:' Data kept 90 days after pause.'}</p>}

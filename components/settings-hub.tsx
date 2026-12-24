@@ -16,13 +16,13 @@ const input: React.CSSProperties = {
   border: '1px solid rgba(120,140,120,.4)', background: 'rgba(255,255,255,.7)', color: 'inherit',
 };
 
-export function SettingsHub() {
+export function SettingsHub({initialCat='all'}:{initialCat?:string}={}) {
   const [values, setValues] = useState<Record<string, Val>>({});
   const [saved, setSaved] = useState<Record<string, Val>>({});
   const [secretsSet, setSecretsSet] = useState<Set<string>>(new Set());
   const [configured, setConfigured] = useState(0);
   const [q, setQ] = useState('');
-  const [cat, setCat] = useState('all');
+  const [cat, setCat] = useState(initialCat);
   const [onlySet, setOnlySet] = useState(false);
   const [shown, setShown] = useState(PAGE);
   const [busy, setBusy] = useState(false);
@@ -119,16 +119,13 @@ export function SettingsHub() {
       <div style={{display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap'}}>
         <input style={{...input, maxWidth: 360, flex: '1 1 220px'}} placeholder="Search 1000 settings…"
           value={q} onChange={e => { setQ(e.target.value); setShown(PAGE); }} aria-label="Search settings" />
+        <select aria-label="Category" value={cat} onChange={e=>{setCat(e.target.value);setShown(PAGE);}} style={{...input,maxWidth:230,width:'auto'}}>
+          <option value="all">All categories · {SETTINGS_TOTAL}</option>
+          {SETTING_CATEGORIES.map(c=><option key={c.id} value={c.id}>{c.label} · 40</option>)}
+        </select>
         <button type="button" style={chip(onlySet)} onClick={() => setOnlySet(o => !o)}>Configured only</button>
       </div>
 
-      <div style={{display: 'flex', gap: 6, marginTop: 10, overflowX: 'auto', paddingBottom: 6}}>
-        <button type="button" style={chip(cat === 'all')} onClick={() => { setCat('all'); setShown(PAGE); }}>All · {SETTINGS_TOTAL}</button>
-        {SETTING_CATEGORIES.map(c => (
-          <button key={c.id} type="button" style={chip(cat === c.id)}
-            onClick={() => { setCat(c.id); setShown(PAGE); }}>{c.label} · 40</button>
-        ))}
-      </div>
 
       {!loaded ? <p className="muted">Loading…</p> : filtered.length === 0
         ? <p className="muted">No setting matches.</p>

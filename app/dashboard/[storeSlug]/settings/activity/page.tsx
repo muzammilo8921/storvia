@@ -1,7 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { requireStore } from '@/lib/auth';
 import { isOwnerAdmin } from '@/lib/tenant';
-import { SettingsNav } from '@/components/settings-nav';
 import { redirect } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
@@ -30,7 +29,7 @@ export default async function Page({ params, searchParams }:
   return (
     <div>
       <h1>Activity</h1>
-      <SettingsNav slug={storeSlug} />
+      
       <p className="muted">{isOwnerAdmin(ctx.role)
         ? 'Every staff, settings, export and money action in this store.'
         : 'Your actions in this store.'}</p>

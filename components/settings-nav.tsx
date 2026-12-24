@@ -28,17 +28,19 @@ export function SettingsNav({slug}:{slug:string}){
   const base=`/dashboard/${slug}`;
   const query=q.trim().toLowerCase();
   const visible=ITEMS.filter(i=>matchesSettingsQuery(i.label+' '+i.keywords,query));
-  return <div style={{marginTop:14}}>
-    <input className="input" type="search" aria-label="Search settings" placeholder="Search settings…"
+  return <aside className="set-side">
+    <h2>Settings</h2>
+    <p className="set-sub">Store ki har setting, tab wise.</p>
+    <input className="input set-search" type="search" aria-label="Search settings" placeholder="Search settings…"
       value={q} onChange={e=>setQ(e.target.value)}/>
-    <nav className="row" style={{gap:8,flexWrap:'wrap',marginTop:10}} aria-label="Settings">
+    <nav className="set-nav" aria-label="Settings">
       {visible.map(i=>{
         const href=`${base}/${i.path}`;
-        const active=pathname===href;
-        return <Link key={i.path} href={href} className="pill" aria-current={active?'page':undefined}
-          style={active?{background:'linear-gradient(90deg,#bef264,#a3e635)',borderColor:'#84cc16',color:'#1a2e05',fontWeight:750,transition:'all .18s'}:{transition:'all .18s'}}>{i.label}</Link>;
+        const active=pathname===href||(i.path!=='settings'&&pathname.startsWith(href+'/'));
+        return <Link key={i.path} href={href} className={`set-link${active?' on':''}`}
+          aria-current={active?'page':undefined}>{i.label}</Link>;
       })}
       {visible.length===0&&<span className="muted" role="status">No settings match.</span>}
     </nav>
-  </div>;
+  </aside>;
 }

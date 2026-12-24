@@ -2,7 +2,6 @@ import {requireStore} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';
 import {ALL_PROVIDERS,PROVIDER_META,marketsFromSettings,providerUnavailableReason} from '@/lib/markets';
 import {CREDENTIAL_FIELDS,connectionStatuses} from '@/lib/payment-connections';
-import {SettingsNav} from '@/components/settings-nav';
 import {PaymentsSettings} from '@/components/markets-payments-settings';
 export const dynamic='force-dynamic';
 export default async function Page({params}:{params:Promise<{storeSlug:string}>}){
@@ -19,7 +18,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
   fields:(CREDENTIAL_FIELDS[p]||[]).map(f=>({key:f.key,label:f.label,secret:f.secret})),
   status:byProvider[p]?.status||'ready',mode:byProvider[p]?.mode||'live',
   publicLabel:byProvider[p]?.publicLabel||'',hasCredentials:!!byProvider[p]?.hasCredentials}));
- return <div><h1>Payments</h1><SettingsNav slug={storeSlug}/>
+ return <div><h1>Payments</h1>
   <PaymentsSettings slug={storeSlug} businessCountry={businessCountry} providers={providers}
    codEnabled={settings.codEnabled!==false}
    bankTransferEnabled={!!settings.bankTransferEnabled}

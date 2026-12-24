@@ -4,7 +4,6 @@ import { parseJSON, defaultTheme } from '@/lib/utils';
 import { storeLanguageSettings } from '@/lib/i18n';
 import { contrastRatio, meetsAA } from '@/lib/accessibility';
 import { sanitizeColorsFonts } from '@/lib/theme-editor';
-import { SettingsNav } from '@/components/settings-nav';
 import { LanguageSettings } from '@/components/language-settings';
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +27,7 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
     label, ratio: contrastRatio(fg, bg), pass: meetsAA(fg, bg),
   }));
   const failing = checks.filter(c => !c.pass).length;
-  return <div><h1>Languages</h1><SettingsNav slug={storeSlug} />
+  return <div><h1>Languages</h1>
     <LanguageSettings slug={storeSlug}
       initial={storeLanguageSettings(parseJSON<any>(ctx.store.settings, {}))} />
     <section className="card" style={{ marginTop: 20 }} aria-labelledby="a11y-check">

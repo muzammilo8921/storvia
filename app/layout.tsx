@@ -14,6 +14,7 @@ import './optimize.css';
 import './ui-fix.css';
 import './ui-arrange.css';
 import './layout-audit.css';
+import './settings-shell.css';
 import CursorGlow from '../components/cursor-glow';
 import {ModalProvider} from '../components/modal-drawer';
 import ToastProvider from '../components/toast';
