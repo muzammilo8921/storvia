@@ -94,3 +94,16 @@ html{scroll-behavior:smooth}
 .sv-phone .sv-select-wrap{flex:none}
 .sv-phone .sv-select-btn{width:auto;min-width:106px;padding-left:11px;padding-right:9px}
 .sv-phone>input{flex:1;min-width:0}
+
+/* ---------- filter bars: one simple row, minimal text ---------- */
+.sv-filter-row{display:flex;align-items:center;gap:10px;flex-wrap:nowrap}
+.sv-filter-row>*{min-width:0}
+.sv-filter-row>input.input,.sv-filter-row>div:first-child{flex:2 1 220px}
+.sv-filter-row>.sv-select-wrap,.sv-filter-row>select.input,.sv-filter-row>div:not(:first-child){flex:1 1 140px}
+.sv-filter-row .sv-select-wrap{width:100%}
+.sv-filter-row>.btn{flex:none}
+@media(max-width:760px){
+ .sv-filter-row{flex-wrap:wrap}
+ .sv-filter-row>input.input,.sv-filter-row>div:first-child{flex:1 1 100%}
+ .sv-filter-row>.sv-select-wrap,.sv-filter-row>select.input,.sv-filter-row>div:not(:first-child){flex:1 1 calc(50% - 5px)}
+}

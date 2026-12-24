@@ -142,8 +142,8 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
       </div>
     </div>}
 
-    {owner && <div className="card" style={{padding: 14, marginBottom: 16, display: 'flex', gap: 10, flexWrap: 'wrap'}}>
-      <input className="input" placeholder="Search subject, email, store…" value={q} onChange={e => filter(setQ)(e.target.value)} style={{flex: '1 1 220px'}} aria-label="Search tickets"/>
+    {owner && <div className="card sv-filter-row" style={{padding: 14, marginBottom: 16}}>
+      <input className="input" placeholder="Search…" value={q} onChange={e => filter(setQ)(e.target.value)} aria-label="Search tickets"/>
       {[['Status', status, setStatus, STATUSES], ['Priority', priority, setPriority, PRIORITIES], ['Category', category, setCategory, CATEGORIES]]
         .map(([label, v, set, opts]: any) => <CustomSelect key={label} className="input" value={v} onChange={e => filter(set)(e.target.value)} aria-label={label}>
           <option value="">All {label.toLowerCase()}</option>

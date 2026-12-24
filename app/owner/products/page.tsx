@@ -47,12 +47,12 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
    <div className="card kpi"><span className="muted">Units sold</span><b>{unitsSold.toLocaleString()}</b><span className="muted">{money(productRevenue)} product revenue</span></div>
    <div className="card kpi"><span className="muted">Needs attention</span><b>{stats.outOfStock+stats.lowStock}</b><span className="muted">{stats.outOfStock} out of stock · {stats.lowStock} low (≤{LOW_STOCK})</span></div>
   </div>
-  <form method="get" className="card" style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'end',marginTop:18}}>
-   <div style={{flex:'1 1 220px'}}><label htmlFor="op-q">Search</label><input id="op-q" className="input" name="q" defaultValue={f.q} placeholder="Title, SKU, store, owner email"/></div>
-   <div><label htmlFor="op-status">Status</label><CustomSelect id="op-status" className="input" name="status" defaultValue={f.status}><option value="">All statuses</option><option value="active">active</option><option value="draft">draft</option><option value="archived">archived</option></CustomSelect></div>
-   <div><label htmlFor="op-store">Store</label><CustomSelect id="op-store" className="input" name="store" defaultValue={f.store}><option value="">All stores</option>{stores.map(s=><option key={s.slug} value={s.slug}>{s.name}</option>)}</CustomSelect></div>
-   <div><label htmlFor="op-stock">Stock</label><CustomSelect id="op-stock" className="input" name="stock" defaultValue={f.stock}><option value="">Any stock</option><option value="out">Out of stock</option><option value="low">Low (1–{LOW_STOCK})</option><option value="in">In stock</option><option value="featured">Featured</option></CustomSelect></div>
-   <div><label htmlFor="op-sort">Sort</label><CustomSelect id="op-sort" className="input" name="sort" defaultValue={f.sort}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="price-high">Price high → low</option><option value="price-low">Price low → high</option><option value="stock-low">Stock low → high</option><option value="title">Title A–Z</option></CustomSelect></div>
+  <form method="get" className="card sv-filter-row" style={{marginTop:18}}>
+   <input id="op-q" className="input" name="q" defaultValue={f.q} placeholder="Search…" aria-label="Search products"/>
+   <CustomSelect aria-label="Status" id="op-status" className="input" name="status" defaultValue={f.status}><option value="">All statuses</option><option value="active">active</option><option value="draft">draft</option><option value="archived">archived</option></CustomSelect>
+   <CustomSelect aria-label="Store" id="op-store" className="input" name="store" defaultValue={f.store}><option value="">All stores</option>{stores.map(s=><option key={s.slug} value={s.slug}>{s.name}</option>)}</CustomSelect>
+   <CustomSelect aria-label="Stock" id="op-stock" className="input" name="stock" defaultValue={f.stock}><option value="">Any stock</option><option value="out">Out of stock</option><option value="low">Low (1–{LOW_STOCK})</option><option value="in">In stock</option><option value="featured">Featured</option></CustomSelect>
+   <CustomSelect aria-label="Sort" id="op-sort" className="input" name="sort" defaultValue={f.sort}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="price-high">Price high → low</option><option value="price-low">Price low → high</option><option value="stock-low">Stock low → high</option><option value="title">Title A–Z</option></CustomSelect>
    <button className="btn" type="submit">Filter</button>
    {filtered?<Link href="/owner/products" className="btn secondary">Clear</Link>:null}
   </form>

@@ -33,8 +33,8 @@ export function MyStoresList({stores}:{stores:MyStore[]}){
     <div style={{fontSize:22,fontWeight:800,marginTop:4}}>{v}</div></div>)}
   </div>
 
-  <div className="card" style={{...glass,padding:16,marginTop:20,display:'grid',gap:12,gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))'}}>
-   <input className="input" aria-label="Search stores" placeholder="Search name, slug, category…" value={q} onChange={e=>setQ(e.target.value)}/>
+  <div className="card sv-filter-row" style={{...glass,padding:16,marginTop:20}}>
+   <input className="input" aria-label="Search stores" placeholder="Search…" value={q} onChange={e=>setQ(e.target.value)}/>
    <CustomSelect className="input" aria-label="Role" value={role} onChange={e=>setRole(e.target.value)}>
     <option value="all">All roles</option><option value="owner">Owned by me</option><option value="staff">Staff access</option></CustomSelect>
    <CustomSelect className="input" aria-label="Status" value={status} onChange={e=>setStatus(e.target.value)}>

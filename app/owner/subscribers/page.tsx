@@ -54,13 +54,11 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
     {name:'body',label:'Message',type:'textarea'},
    ]}/>
   </div>
-  <form method="get" className="card" style={{marginTop:18,display:'flex',gap:10,flexWrap:'wrap',alignItems:'end'}}>
-   <div style={{flex:'1 1 220px'}}><label htmlFor="os-q">Search email</label>
-    <input className="input" id="os-q" name="q" type="search" defaultValue={q} placeholder="e.g. ahmed@example.com"/></div>
-   <div><label htmlFor="os-status">Status</label>
-    <CustomSelect className="input" id="os-status" name="status" defaultValue={status}>
+  <form method="get" className="card sv-filter-row" style={{marginTop:18}}>
+   <input className="input" id="os-q" name="q" type="search" defaultValue={q} placeholder="Search…" aria-label="Search email"/>
+   <CustomSelect aria-label="Status" className="input" id="os-status" name="status" defaultValue={status}>
      <option value="">All statuses</option><option value="subscribed">Subscribed</option><option value="pending">Pending confirm</option><option value="unsubscribed">Unsubscribed</option>
-    </CustomSelect></div>
+    </CustomSelect>
    <button className="btn" type="submit">Filter</button>
    {(q||status)&&<Link className="btn secondary" href="/owner/subscribers">Clear</Link>}
   </form>

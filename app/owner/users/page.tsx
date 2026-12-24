@@ -46,11 +46,11 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:14,marginTop:18}}>
    {stats.map(([label,n],i)=><div key={label} className="card ou-stat" style={{padding:16,animationDelay:`${i*70}ms`}}><div style={{fontSize:26,fontWeight:800}}>{n}</div><div className="muted">{label}</div></div>)}
   </div>
-  <form method="get" className="card" style={{marginTop:18,display:'flex',gap:10,flexWrap:'wrap',alignItems:'end'}}>
-   <div style={{flex:'1 1 220px'}}><label>Search name, email or store</label><input className="input" name="q" defaultValue={q} placeholder="e.g. ahmed@example.com"/></div>
-   <div><label>Role</label><CustomSelect className="input" name="role" defaultValue={role}><option value="">All roles</option><option value="OWNER">Owner</option><option value="USER">User</option></CustomSelect></div>
-   <div><label>Status</label><CustomSelect className="input" name="status" defaultValue={status}><option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option></CustomSelect></div>
-   <div><label>Email verified</label><CustomSelect className="input" name="verified" defaultValue={verified}><option value="">All</option><option value="yes">Verified</option><option value="no">Unverified</option></CustomSelect></div>
+  <form method="get" className="card sv-filter-row" style={{marginTop:18}}>
+   <input className="input" name="q" defaultValue={q} placeholder="Search…" aria-label="Search name, email or store"/>
+   <CustomSelect className="input" name="role" aria-label="Role" defaultValue={role}><option value="">All roles</option><option value="OWNER">Owner</option><option value="USER">User</option></CustomSelect>
+   <CustomSelect className="input" name="status" aria-label="Status" defaultValue={status}><option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option></CustomSelect>
+   <CustomSelect className="input" name="verified" aria-label="Email verified" defaultValue={verified}><option value="">All</option><option value="yes">Verified</option><option value="no">Unverified</option></CustomSelect>
    <button className="btn" type="submit">Filter</button>
    {(q||role||status||verified)&&<Link className="btn secondary" href="/owner/users">Clear</Link>}
    <a className="btn secondary" download aria-label="Export filtered users as CSV"

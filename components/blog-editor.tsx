@@ -109,9 +109,9 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   <div className="row between" style={{margin:'18px 0',flexWrap:'wrap',gap:10}}>
    <span className="muted">{posts.length} post{posts.length===1?'':'s'} · {posts.filter(p=>statusOf(p)==='Live').length} live
     {posts.some(p=>statusOf(p)==='Scheduled')?` · ${posts.filter(p=>statusOf(p)==='Scheduled').length} scheduled`:''}</span>
-   <div className="row" style={{gap:8,flexWrap:'wrap'}}>
-    <input className="input" style={{width:200}} placeholder="Search posts…" value={query} onChange={e=>setQuery(e.target.value)}/>
-    <select className="input" style={{width:150}} value={filter} onChange={e=>setFilter(e.target.value)} aria-label="Filter by status">
+   <div className="sv-filter-row" style={{gap:8}}>
+    <input className="input" placeholder="Search…" aria-label="Search posts" value={query} onChange={e=>setQuery(e.target.value)}/>
+    <select className="input" value={filter} onChange={e=>setFilter(e.target.value)} aria-label="Filter by status">
      <option value="all">All statuses</option><option value="live">Live</option>
      <option value="draft">Draft</option><option value="scheduled">Scheduled</option>
     </select>

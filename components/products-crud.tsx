@@ -19,10 +19,14 @@ import {
 } from '@/lib/products';
 import { sanitizeHtml } from '@/lib/sanitize';
 
-type Collection = { id: string; title: string };
-const money = (n: number) => `Rs ${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+import { money as moneyFmt } from '@/lib/utils';
+import { currencySymbol } from '@/lib/countries';
 
-export function ProductsCrud({ slug, items, collections }: { slug: string; items: ProductLike[]; collections: Collection[] }) {
+type Collection = { id: string; title: string };
+
+export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { slug: string; items: ProductLike[]; collections: Collection[]; currency?: string }) {
+  const money = (n: number) => moneyFmt(n, currency);
+  const cur = currencySymbol(currency);
   const router = useRouter();
   const confirmDialog = useConfirm();
   const [form, setForm] = useState<ProductForm>(emptyProductForm());
@@ -172,22 +176,19 @@ export function ProductsCrud({ slug, items, collections }: { slug: string; items
     {msg && <div className="success" role="status" aria-live="polite">{msg}</div>}
     {err && !show && <div className="error">{err}</div>}
 
-    <div className="card" style={{ padding: 16, marginBottom: 16 }}>
-      <div className="form-grid">
-        <div><label>Search title / SKU / slug / tags / vendor / type</label>
-          <input className="input" placeholder="Search products…" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} /></div>
-        <div><label>Status</label><CustomSelect className="input" value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>
-          <option value="all">All statuses</option><option value="active">Active</option><option value="draft">Draft</option><option value="archived">Archived</option></CustomSelect></div>
-        <div><label>Collection</label><CustomSelect className="input" value={filter.collectionId} onChange={(e) => setFilter({ ...filter, collectionId: e.target.value })}>
+    <div className="card sv-filter-row" style={{ padding: 16, marginBottom: 16 }}>
+        <input className="input" placeholder="Search…" aria-label="Search products" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
+        <CustomSelect className="input" aria-label="Status" value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>
+          <option value="all">All statuses</option><option value="active">Active</option><option value="draft">Draft</option><option value="archived">Archived</option></CustomSelect>
+        <CustomSelect className="input" aria-label="Collection" value={filter.collectionId} onChange={(e) => setFilter({ ...filter, collectionId: e.target.value })}>
           <option value="all">All collections</option><option value="none">No collection</option>
-          {collections.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</CustomSelect></div>
-        <div><label>Stock</label><CustomSelect className="input" value={filter.stock} onChange={(e) => setFilter({ ...filter, stock: e.target.value })}>
-          <option value="all">Any stock</option><option value="in">In stock</option><option value="low">Low stock</option><option value="out">Out of stock</option></CustomSelect></div>
-        <div><label>Sort</label><CustomSelect className="input" value={filter.sort} onChange={(e) => setFilter({ ...filter, sort: e.target.value })}>
+          {collections.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</CustomSelect>
+        <CustomSelect className="input" aria-label="Stock" value={filter.stock} onChange={(e) => setFilter({ ...filter, stock: e.target.value })}>
+          <option value="all">Any stock</option><option value="in">In stock</option><option value="low">Low stock</option><option value="out">Out of stock</option></CustomSelect>
+        <CustomSelect className="input" aria-label="Sort" value={filter.sort} onChange={(e) => setFilter({ ...filter, sort: e.target.value })}>
           <option value="newest">Newest first</option><option value="title">Title A–Z</option>
           <option value="price-asc">Price low → high</option><option value="price-desc">Price high → low</option>
-          <option value="stock-asc">Stock low → high</option><option value="stock-desc">Stock high → low</option></CustomSelect></div>
-      </div>
+          <option value="stock-asc">Stock low → high</option><option value="stock-desc">Stock high → low</option></CustomSelect>
     </div>
 
     <div className="row between" style={{ margin: '18px 0' }}>
@@ -217,8 +218,8 @@ export function ProductsCrud({ slug, items, collections }: { slug: string; items
         <div><label>Collection</label><CustomSelect className="input" value={form.collectionId} onChange={(e) => set('collectionId', e.target.value)}>
           <option value="">No collection</option>{collections.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</CustomSelect>
           {collections.length === 0 && <p className="muted" style={{ fontSize: 12 }}>No collections yet — create one under Collections first.</p>}</div>
-        <div><label>Price (Rs) *</label><input className="input" type="number" min="0" step="0.01" required value={form.price} onChange={(e) => set('price', e.target.value)} /></div>
-        <div><label>Compare-at price (Rs, optional)</label><input className="input" type="number" min="0" step="0.01" value={form.compareAt} onChange={(e) => set('compareAt', e.target.value)} placeholder="Higher original price" /></div>
+        <div><label>Price ({cur}) *</label><input className="input" type="number" min="0" step="0.01" required value={form.price} onChange={(e) => set('price', e.target.value)} /></div>
+        <div><label>Compare-at price ({cur}, optional)</label><input className="input" type="number" min="0" step="0.01" value={form.compareAt} onChange={(e) => set('compareAt', e.target.value)} placeholder="Higher original price" /></div>
         <div><label>Stock *</label><input className="input" type="number" min="0" step="1" required value={form.stock} onChange={(e) => set('stock', e.target.value)} /></div>
         <div><label>SKU</label><input className="input" value={form.sku} onChange={(e) => set('sku', e.target.value)} placeholder="e.g. HOODIE-BLK-M" /></div>
         <div><label>Status</label><CustomSelect className="input" value={form.status} onChange={(e) => set('status', e.target.value)}>

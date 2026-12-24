@@ -60,11 +60,11 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
    <div className="card kpi"><span className="muted">Pending fulfilment</span><b>{statusCount('pending')+statusCount('confirmed')}</b></div>
    <div className="card kpi"><span className="muted">Cancelled</span><b>{statusCount('cancelled')}</b></div>
   </div>
-  <form method="get" className="card" style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'end',marginTop:18}}>
-   <div style={{flex:'1 1 220px'}}><label>Search</label><input className="input" name="q" defaultValue={q} placeholder="Order no, customer, email, phone, city"/></div>
-   <div><label>Status</label><CustomSelect className="input" name="status" defaultValue={status}><option value="">All statuses</option>{ORDER_STATUSES.map(s=><option key={s} value={s}>{s}</option>)}</CustomSelect></div>
-   <div><label>Store</label><CustomSelect className="input" name="store" defaultValue={storeSlug}><option value="">All stores</option>{stores.map(s=><option key={s.slug} value={s.slug}>{s.name}</option>)}</CustomSelect></div>
-   <div><label>Range</label><CustomSelect className="input" name="days" defaultValue={days?String(days):''}><option value="">All time</option><option value="1">Last 24h</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></CustomSelect></div>
+  <form method="get" className="card sv-filter-row" style={{marginTop:18}}>
+   <input className="input" name="q" defaultValue={q} placeholder="Search…" aria-label="Search orders"/>
+   <CustomSelect className="input" name="status" aria-label="Status" defaultValue={status}><option value="">All statuses</option>{ORDER_STATUSES.map(s=><option key={s} value={s}>{s}</option>)}</CustomSelect>
+   <CustomSelect className="input" name="store" aria-label="Store" defaultValue={storeSlug}><option value="">All stores</option>{stores.map(s=><option key={s.slug} value={s.slug}>{s.name}</option>)}</CustomSelect>
+   <CustomSelect className="input" name="days" aria-label="Range" defaultValue={days?String(days):''}><option value="">All time</option><option value="1">Last 24h</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></CustomSelect>
    <button className="btn" type="submit">Filter</button>
    {(status||storeSlug||q||days)?<Link href="/owner/orders" className="btn secondary">Clear</Link>:null}
   </form>
