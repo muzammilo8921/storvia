@@ -19,17 +19,19 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
   const mailApi = `/api/dashboard/${slug}/email-connection`;
   const [mail,setMail]=useState<any>(null); const [presets,setPresets]=useState<any>({});
   const [form,setForm]=useState<any>({provider:'gmail',host:'smtp.gmail.com',port:587,username:'',fromEmail:'',fromName:'',replyTo:'',appPassword:'',alerts:{newSubscriber:true,newOrder:true}});
-  useEffect(()=>{(async()=>{const r=await fetch(mailApi);const d=await r.json().catch(()=>null);if(d){setPresets(d.presets||{});if(d.connection){setMail(d.connection);setForm((f:any)=>({...f,...d.connection,appPassword:''}));}}})()},[mailApi]);
-  const saveMail=async()=>{setBusy(true);const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(form)});const d=await r.json().catch(()=>null);setBusy(false);if(!r.ok){setMsg(d?.error||'Could not connect mail');return}setMail(d.connection);setForm((f:any)=>({...f,appPassword:''}));setMsg('✅ Store mail connected. Password saved encrypted, never shown.');};
-  const testMail=async()=>{setBusy(true);const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'test'})});const d=await r.json().catch(()=>null);setBusy(false);setMsg(r.ok?`✅ Test email sent to ${d.to}`:(d?.error||'Test failed'));};
+  useEffect(()=>{(async()=>{try{const r=await fetch(mailApi);const d=await r.json().catch(()=>null);if(r.ok&&d){setPresets(d.presets||{});if(d.connection){setMail(d.connection);setForm((f:any)=>({...f,...d.connection,appPassword:''}));}}}catch{/* mail card stays usable; templates load reports its own error */}})()},[mailApi]);
+  const saveMail=async()=>{setBusy(true);try{const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(form)});const d=await r.json().catch(()=>null);if(!r.ok){setMsg(d?.error||'Could not connect mail');return}setMail(d.connection);setForm((f:any)=>({...f,appPassword:''}));setMsg('✅ Store mail connected. Password saved encrypted, never shown.');}catch{setMsg('Network error — mail was not connected.');}finally{setBusy(false);}};
+  const testMail=async()=>{setBusy(true);try{const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'test'})});const d=await r.json().catch(()=>null);setMsg(r.ok?`✅ Test email sent to ${d?.to}`:(d?.error||'Test failed'));}catch{setMsg('Network error — test email was not sent.');}finally{setBusy(false);}};
 
   const cur = templates.find(t => t.key === active);
 
   useEffect(() => { (async () => {
-    const r = await fetch(api); const d = await r.json().catch(() => null);
-    if (!r.ok || !d) { setMsg(d?.error || 'Could not load templates.'); return; }
-    setTemplates(d.templates); setAccent(d.accent); setFromName(d.fromName || '');
-    setSmtp(!!d.smtpConfigured); setActive(d.templates[0]?.key || '');
+    try {
+      const r = await fetch(api); const d = await r.json().catch(() => null);
+      if (!r.ok || !d || !Array.isArray(d.templates)) { setMsg(d?.error || 'Could not load templates.'); return; }
+      setTemplates(d.templates); setAccent(d.accent); setFromName(d.fromName || '');
+      setSmtp(!!d.smtpConfigured); setActive(d.templates[0]?.key || '');
+    } catch { setMsg('Could not load templates. Check your connection.'); }
   })(); }, [api]);
 
   const patch = (p: Partial<T>) => setTemplates(ts => ts.map(t => t.key === active ? { ...t, ...p } : t));
@@ -42,7 +44,8 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
       const d = await r.json().catch(() => null);
       if (!r.ok) { setMsg(d?.error || 'Something went wrong.'); return null; }
       return d;
-    } finally { setBusy(false); }
+    } catch { setMsg('Network error — nothing was saved or sent.'); return null; }
+    finally { setBusy(false); }
   }
   // Live preview: debounced on every edit (subject/body/CTA/brand colour/sender),
   // fetched without touching `busy` so Save/Test stay clickable while typing.
@@ -115,7 +118,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
       <label><input type="checkbox" checked={!!form.alerts?.newOrder} onChange={e=>setForm({...form,alerts:{...form.alerts,newOrder:e.target.checked}})}/> New order alerts</label>
       <div style={{display:'flex',gap:10,flexWrap:'wrap'}}><button className="btn primary" disabled={busy} onClick={saveMail}>Connect mail</button>
       <button className="btn" disabled={busy||!mail} onClick={testMail}>Send test</button>
-      {mail&&<button className="btn" disabled={busy} onClick={async()=>{await fetch(mailApi,{method:'DELETE'});setMail(null);setMsg('Store mail disconnected.');}}>Disconnect</button>}</div>
+      {mail&&<button className="btn" disabled={busy} onClick={async()=>{setBusy(true);try{const r=await fetch(mailApi,{method:'DELETE'});const d=await r.json().catch(()=>null);if(!r.ok){setMsg(d?.error||'Could not disconnect store mail.');return;}setMail(null);setForm((f:any)=>({...f,appPassword:''}));setMsg('Store mail disconnected.');}catch{setMsg('Network error — store mail is still connected.');}finally{setBusy(false);}}}>Disconnect</button>}</div>
     </div>
     {smtp === false && !mail && <p className="card" style={{ padding: 14 }}>⚠️ Email sending (SMTP) is not configured on the server yet, so test emails and order emails will not actually be delivered until the owner adds SMTP settings. Templates still save and preview normally.</p>}
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(200px,260px) 1fr', gap: 18, alignItems: 'start' }}>
@@ -153,7 +156,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
             const d = await call({ accent, fromName, templates: all }, 'PUT');
             if (d) { setMsg('✅ Templates saved.'); doPreview(); }
           }}>Save templates</button>
-          <button className="btn" disabled={busy} onClick={() => doPreview()}>Refresh preview</button><button className="btn" disabled={busy} onClick={async()=>{const r=await fetch(api);const d=await r.json();setTemplates(d.templates);setMsg('Reset to saved templates.');}}>Reset</button>
+          <button className="btn" disabled={busy} onClick={() => doPreview()}>Refresh preview</button><button className="btn" disabled={busy} onClick={async()=>{setBusy(true);try{const r=await fetch(api);const d=await r.json().catch(()=>null);if(!r.ok||!d||!Array.isArray(d.templates)){setMsg(d?.error||'Could not reset — your edits are unchanged.');return;}setTemplates(d.templates);setAccent(d.accent);setFromName(d.fromName||'');setSmtp(!!d.smtpConfigured);if(!d.templates.some((x:T)=>x.key===active))setActive(d.templates[0]?.key||'');setMsg('Reset to saved templates.');}catch{setMsg('Network error — your edits are unchanged.');}finally{setBusy(false);}}}>Reset</button>
           <button className="btn" disabled={busy} onClick={async () => {
             const d = await call({ action: 'test', key: cur.key, draft: draft(cur), accent, fromName });
             if (d) setMsg(d.dev ? `Test rendered for ${d.to}, but no mail is connected so it was not delivered.` : `✅ Test email sent to ${d.to}${d.via === 'store' ? ' from your store mail' : ''}. See Settings → Notifications for the send log.`);

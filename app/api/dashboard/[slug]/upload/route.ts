@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import {assertStoreWritable} from '@/lib/tenant';
+import {assertStoreWritable, isOwnerAdmin} from '@/lib/tenant';
 import { requireStore, rateLimit } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { MAX_PRODUCT_IMAGE_BYTES, isValidProductImageUrl, productImageError } from '@/lib/product-images';
@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic';
 //    go to Vercel Blob or Postgres — never ephemeral local disk.
 //  POST JSON {url} -> validates a remote image URL without fetching it.
 //  DELETE ?id= -> delete own upload (+ Blob object); blocked while a
-//    product still uses it. Store members only (requireStore).
+//    product still uses it. Owner/admin only (plain staff cannot delete).
 export async function GET(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
@@ -85,8 +85,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 
 export async function DELETE(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const ctx = await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
+  const ctx = await requireStore(slug);
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
+  // Deleting store media is destructive — plain staff may upload, not delete.
+  if (!isOwnerAdmin(ctx.role)) return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
+  const __pw=assertStoreWritable(ctx.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   const id = new URL(req.url).searchParams.get('id') || '';
   if (!/^[A-Za-z0-9_-]+$/.test(id)) return NextResponse.json({ error: 'Upload id required.' }, { status: 400 });
   const row = await (prisma as any).uploadedImage.findFirst({ where: { id, storeId: ctx.store.id } }).catch(() => null);

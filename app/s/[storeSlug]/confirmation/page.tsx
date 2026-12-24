@@ -2,7 +2,7 @@
 import Link from 'next/link';import {getStore} from '@/lib/store';import {PurchaseEvent} from '@/components/pixels';import {prisma} from '@/lib/prisma';import {parseCheckoutSettings} from '@/lib/checkout-settings';import {TaxIdLine} from '@/components/tax-id-line';
 import {cookies} from 'next/headers';
 import {LOCALE_COOKIE,resolveStoreLocale,t} from '@/lib/i18n';
-export const metadata={title:'Order placed',robots:{index:false,follow:false}};
+export const metadata={title:'Order confirmation',robots:{index:false,follow:false}};
 const fmt=(n:number)=> (Math.round(n*100)/100).toLocaleString('en-US',{maximumFractionDigits:2});
 export default async function Page({params,searchParams}:{params:Promise<{storeSlug:string}>;searchParams:Promise<any>}){
  const {storeSlug}=await params;const sp=await searchParams;const store=await getStore(storeSlug);const ord=sp.order&&store?await prisma.order.findFirst({where:{number:String(sp.order),storeId:store.id},include:{items:true}}).catch(()=>null):null;
@@ -19,14 +19,41 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
   </div>
  </div>;
  const bank=ord.paymentMethod==='bank_transfer';const bankDetails=String((store?.settingsObj as any)?.bankDetails||'');
+ // Status-aware heading: a cancelled/failed/awaiting-payment order must
+ // never read "Order placed" (nor fire a Purchase pixel). COD/bank orders
+ // are paymentStatus 'pending' yet genuinely placed; online orders sit at
+ // 'awaiting_payment' until the provider webhook confirms.
+ const payStatus=String((ord as any).paymentStatus||'pending');
+ const state=ord.status==='cancelled'||payStatus==='cancelled'?'cancelled'
+  :ord.status==='failed'||payStatus==='failed'?'failed'
+  :payStatus==='awaiting_payment'||ord.status==='awaiting_payment'?'awaiting'
+  :ord.status==='draft'?'draft'
+  :ord.status==='refunded'||payStatus==='refunded'?'refunded'
+  :payStatus==='partially_refunded'?'partially_refunded'
+  :ord.status==='returned'?'returned':'placed';
+ const heading=state==='placed'?`${t('orderPlaced',locale)}!`
+  :state==='cancelled'?'Order cancelled'
+  :state==='failed'?'Payment failed'
+  :state==='awaiting'?'Awaiting payment'
+  :state==='draft'?'Order not confirmed'
+  :state==='refunded'?'Order refunded'
+  :state==='partially_refunded'?'Order partially refunded':'Order returned';
+ const stateNote=state==='cancelled'?'This order was cancelled and will not be fulfilled. No payment is due — if you already paid, the store will refund you.'
+  :state==='failed'?'Your payment did not go through, so this order is not confirmed. Please try placing your order again, or contact the store.'
+  :state==='awaiting'?'We have your order, but payment has not been confirmed yet. If you just paid, give it a few minutes — we will email you once it clears. Please do not pay twice.'
+  :state==='draft'?'This order has not been placed yet. Please contact the store if you were expecting a confirmation.'
+  :state==='refunded'?'This order was refunded.'
+  :state==='partially_refunded'?'Part of this order was refunded.'
+  :state==='returned'?'This order was returned.':'';
  // Seller's thank-you message (dashboard checkout settings). The checkout API
  // already returns it, but CheckoutForm discards it on redirect, so read it
  // from store settings here — also correct on refresh / direct link.
  const thankYou=store?parseCheckoutSettings(store.settings).thankYouMessage.trim():'';
  return <div className="card" style={{textAlign:'center',padding:56,maxWidth:640,margin:'30px auto'}}>
-  <div className="icon" style={{margin:'0 auto 16px',width:64,height:64,borderRadius:20,fontSize:28}}>✓</div>
-  <PurchaseEvent order={ord.number} total={ord.total} currency={currency} items={ord.items.map(i=>({item_id:i.productId||i.id,item_name:i.title,price:i.price,quantity:i.quantity}))}/><h1>{t('orderPlaced',locale)}!</h1>
-  {thankYou&&<p className="muted" style={{whiteSpace:'pre-line',maxWidth:440,margin:'0 auto'}}>{thankYou}</p>}
+  <div className="icon" style={{margin:'0 auto 16px',width:64,height:64,borderRadius:20,fontSize:28}}>{state==='placed'?'✓':state==='awaiting'?'…':'!'}</div>
+  {state==='placed'&&<PurchaseEvent order={ord.number} total={ord.total} currency={currency} items={ord.items.map(i=>({item_id:i.productId||i.id,item_name:i.title,price:i.price,quantity:i.quantity}))}/>}<h1>{heading}</h1>
+  {stateNote&&<p className="muted" style={{maxWidth:440,margin:'0 auto'}}>{stateNote}</p>}
+  {state==='placed'&&thankYou&&<p className="muted" style={{whiteSpace:'pre-line',maxWidth:440,margin:'0 auto'}}>{thankYou}</p>}
   <p>{t('orderNumber',locale)}: <bdi><b>{ord.number}</b></bdi></p>
   <div style={{textAlign:'start',margin:'20px auto',maxWidth:440}}>
    {ord.items.map(i=><div key={i.id} className="row" style={{justifyContent:'space-between',gap:12}}><span>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity}</span><b>{currency} {fmt(i.price*i.quantity)}</b></div>)}
@@ -43,10 +70,11 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    <TaxIdLine settings={store?.settings}/>
    <div className="row" style={{justifyContent:'space-between'}}><span>{t('total',locale)} ({ord.paymentMethod==='bank_transfer'?t('bankTransfer',locale):ord.paymentMethod==='cod'?t('cashOnDelivery',locale):ord.paymentMethod})</span><b>{currency} {fmt(ord.total)}</b></div>
   </div>
-  {bank
+  {state!=='placed'?null:bank
    ?<>{bankDetails&&<div className="success" style={{textAlign:'start',whiteSpace:'pre-line',maxWidth:440,margin:'0 auto'}}><b>Please transfer {currency} {fmt(ord.total)} to:</b>{'\n'}{bankDetails}{'\n'}Use order number {ord.number} as the payment reference.</div>}<p className="muted">Your order is confirmed once we receive the transfer.</p></>
    :ord.paymentMethod==='cod'?<><p className="muted">Pay {currency} {fmt(ord.total)} in cash when your order arrives.</p>{(store?.settingsObj as any)?.codInstructions&&<p className="muted" style={{whiteSpace:'pre-line'}}>{String((store!.settingsObj as any).codInstructions)}</p>}</>:<p className="muted">{(ord as any).paymentStatus==='paid'?'Payment received. Thank you!':'Payment is being confirmed. We will email you once it clears.'}</p>}
-  <p className="muted">We will contact you to confirm. Track your order anytime with your order number and email.</p>
+  {state==='placed'&&<p className="muted">We will contact you to confirm. Track your order anytime with your order number and email.</p>}
+  {state==='awaiting'&&<p className="muted">Track your order anytime with your order number and email.</p>}
   <div className="row" style={{justifyContent:'center',marginTop:20}}>
    <Link className="btn" href={`/s/${storeSlug}/track`}>{t('trackOrder',locale)}</Link>
    <Link className="btn secondary" href={`/s/${storeSlug}/shop`}>{t('continueShopping',locale)}</Link>

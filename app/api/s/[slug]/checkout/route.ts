@@ -308,7 +308,8 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
    if(e.message==='DISCOUNT')return NextResponse.json({error:'Discount code is not valid.'},{status:400});
    if(e.message==='GIFT')return NextResponse.json({error:'Gift card is not valid.'},{status:400});
    if(e.message==='LOYALTY')return NextResponse.json({error:'Not enough loyalty points. Refresh and try again.'},{status:400});
-   throw e;
+   console.error('[checkout] order transaction failed:',e instanceof Error?e.message:e);
+   return NextResponse.json({error:'Checkout failed. Please try again.'},{status:500});
  }
  // Digital grants / subscriptions / memberships / preorders. Paid online
  // activates now; COD/bank activates when seller confirms/delivers (order

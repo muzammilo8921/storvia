@@ -1,5 +1,5 @@
 import {redirect} from 'next/navigation';
-import {requireStore} from '@/lib/auth';
+import {requireStore} from '@/lib/auth';import {isOwnerAdmin} from '@/lib/tenant';
 import {parseJSON,defaultSettings} from '@/lib/utils';
 import {getStoreAnalytics,parseRange,parseCompare} from '@/lib/store-analytics';
 import {StoreAnalytics} from '@/components/store-analytics';
@@ -8,7 +8,7 @@ export default async function Page({params,searchParams}:
  {params:Promise<{storeSlug:string}>;
   searchParams:Promise<{range?:string;compare?:string;from?:string;to?:string;sort?:string}>}){
  const {storeSlug}=await params;const ctx=await requireStore(storeSlug);
- if(!ctx)redirect('/dashboard');
+ if(!ctx||!isOwnerAdmin(ctx.role))redirect(`/dashboard/${storeSlug}`);
  const sp=await searchParams;
  const range=parseRange(sp.range);
  const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};

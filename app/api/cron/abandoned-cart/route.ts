@@ -1,6 +1,6 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { sendDueRecoveryEmails } from '@/lib/abandoned-cart';
+import { cronAuthError } from '@/lib/cron-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,28 +16,9 @@ export const dynamic = 'force-dynamic';
  * "send recovery emails" trigger open to anyone. Local/dev without a secret
  * stays open for testing, matching the session-secret fail-closed pattern.
  */
-const MIN_CRON_SECRET_LENGTH = 16;
-
-function bearerMatches(header: string | null, secret: string): boolean {
-  // Hash both sides so timingSafeEqual always compares equal-length buffers
-  // (no length leak, no early-exit string compare).
-  const given = createHash('sha256').update(header ?? '').digest();
-  const expected = createHash('sha256').update(`Bearer ${secret}`).digest();
-  return timingSafeEqual(given, expected);
-}
-
 async function handle(req: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || secret.length < MIN_CRON_SECRET_LENGTH) {
-    if (process.env.NODE_ENV === 'production')
-      return NextResponse.json(
-        { error: 'Cron endpoint disabled: set a strong CRON_SECRET (16+ characters).' },
-        { status: 503 },
-      );
-    // dev only: fall through unauthenticated
-  } else if (!bearerMatches(req.headers.get('authorization'), secret)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const authError = cronAuthError(req);
+  if (authError) return authError;
   const body: any = await req.json().catch(() => ({}));
   const result = await sendDueRecoveryEmails({
     olderThanMinutes: Number(body?.olderThanMinutes) || undefined,

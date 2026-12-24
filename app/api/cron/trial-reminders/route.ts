@@ -1,18 +1,15 @@
 // Daily trial/billing job: reminders at 7/3/1 days, grace reminders,
 // paused stamp (90-day data clock), 90-day final warning. Deduped per
 // store+day via AuditLog. Vercel Cron sends Authorization: Bearer
-// CRON_SECRET; fail closed in production when CRON_SECRET is unset.
+// CRON_SECRET via lib/cron-auth (strong, constant-time, fail closed).
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';import {sendMail} from '@/lib/mailer';import {escapeHtml} from '@/lib/utils';
 import {getPlanAccess,planRecordFromStore,stampPausedIfNeeded,dataDeletionDate} from '@/lib/plan-state';
 import {siteUrl} from '@/lib/site-url';
+import {cronAuthError} from '@/lib/cron-auth';
 export const dynamic='force-dynamic';
 export async function GET(req:Request){
- const secret=process.env.CRON_SECRET||'';
- if(process.env.NODE_ENV==='production'&&!secret)
-  return NextResponse.json({error:'Cron not configured'},{status:503});
- if(secret&&req.headers.get('authorization')!==`Bearer ${secret}`)
-  return NextResponse.json({error:'Unauthorized'},{status:401});
+ const authError=cronAuthError(req);if(authError)return authError;
  const today=new Date().toISOString().slice(0,10);
  const stores=await prisma.store.findMany({
   where:{status:{not:'suspended'}},

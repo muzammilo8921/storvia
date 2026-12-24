@@ -23,25 +23,33 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
  const testLink=whatsappChatLink(number,message.replaceAll('{store}',storeName).replaceAll('{page}',''));
  async function save(){
   setBusy(true);setMsg('');setErr('');
-  const r=await fetch(`/api/dashboard/${slug}/whatsapp`,{method:'POST',
-   headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({number,label,greeting,message,agentName,position,showLabel,delaySeconds,hideOnCheckout})});
-  const d=await r.json().catch(()=>({}));setBusy(false);
-  if(r.ok){setMsg('WhatsApp button saved — it is live on your storefront.');router.refresh()}
-  else setErr(d.error||'Could not save WhatsApp settings.');
+  try{
+   const r=await fetch(`/api/dashboard/${slug}/whatsapp`,{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({number,label,greeting,message,agentName,position,showLabel,delaySeconds,hideOnCheckout})});
+   const d=await r.json().catch(()=>({}));
+   if(r.ok){setMsg(number.trim()
+     ?'WhatsApp button saved — it is live on your storefront.'
+     :'WhatsApp button turned off — it no longer shows on your storefront.');router.refresh()}
+   else setErr(d.error||'Could not save WhatsApp settings.');
+  }catch{setErr('Network error — WhatsApp settings were not saved.');}
+  finally{setBusy(false);}
  }
- return <div className="card" style={{marginTop:24}}>
-  <h3 style={{marginTop:0}}>WhatsApp Chat settings</h3>
+ return <details className="card" style={{marginTop:24}} open={!initial.number}>
+  <summary style={{cursor:'pointer'}}>
+   <h3 style={{margin:0,display:'inline'}}>WhatsApp Chat settings</h3>{' '}
+   <span className="muted">{initial.number?`· +${initial.number}`:'· off / no number'}</span>
+  </summary>
   <p className="muted">A floating WhatsApp button on every storefront page. Customers tap it,
    see your greeting, and start a chat with a ready-made message.</p>
-  {!initial.number&&<div className="error">Installed, but not showing: no WhatsApp number yet.
-   Add it below (with country code) and the button appears instantly. You can also set it in{' '}
+  {!initial.number&&<div className="error">Installed, but not showing: no WhatsApp number set (button is off).
+   Add one below (with country code) and the button appears instantly. You can also set it in{' '}
    <Link href={`/dashboard/${slug}/settings`} style={{fontWeight:700}}>Settings</Link>.</div>}
   {msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}
   <div className="form-grid">
    <div><label>WhatsApp number</label>
     <PhoneInput format="digits" value={number} onChange={setNumber}/>
-    <p className="muted" style={{margin:'4px 0 0'}}>{number?(valid?`Chats will open to +${valid}`:'That number does not look valid yet.'):'Local 03xx numbers are converted automatically.'}</p></div>
+    <p className="muted" style={{margin:'4px 0 0'}}>{number?(valid?`Chats will open to +${valid}. Clear the number and save to turn the button off.`:'That number does not look valid yet.'):'Empty = button off. Local 03xx numbers are converted automatically.'}</p></div>
    <div><label>Button label</label>
     <input className="input" maxLength={40} value={label} onChange={e=>setLabel(e.target.value)} placeholder="WhatsApp us"/></div>
    <div><label>Agent / team name</label>
@@ -66,11 +74,11 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
   <input className="input" maxLength={500} value={message} onChange={e=>setMessage(e.target.value)}
    placeholder="Assalam-o-Alaikum! I have a question about {store}."/>
   <div className="row" style={{marginTop:16,gap:16,alignItems:'center',flexWrap:'wrap'}}>
-   <button className="btn small" disabled={busy} onClick={save}>{busy?'Saving…':'Save WhatsApp button'}</button>
+   <button className="btn small" disabled={busy||(!!number.trim()&&!valid)} onClick={save}>{busy?'Saving…':number.trim()?'Save WhatsApp button':'Save — keep button off'}</button>
    {testLink&&<a href={testLink} target="_blank" rel="noreferrer"
      style={{background:'#25d366',color:'#fff',fontWeight:700,padding:'10px 16px',borderRadius:999,textDecoration:'none'}}>
      {showLabel?(label||'WhatsApp us'):'💬'} · test chat</a>}
    <Link href={`/s/${slug}`} target="_blank" style={{fontWeight:700}}>View storefront</Link>
   </div>
- </div>;
+ </details>;
 }

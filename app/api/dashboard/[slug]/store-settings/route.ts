@@ -36,6 +36,11 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  // Merge over stored blob first (preserves other features' keys), then normalize.
  const stored=parseJSON<any>(c!.store.settings,{});
  const settings=normalizeStoreSettings({...stored,...p.data.settings});
+ // WhatsApp number set here turns the button back on; explicitly clearing a
+ // previously-set number turns it off (whatsappOff beats the phone fallback).
+ // An always-empty field leaves the flag untouched.
+ if(settings.whatsapp)settings.whatsappOff=false;
+ else if(stored.whatsapp)settings.whatsappOff=true;
  const invalid=validateStoreSettings(settings);
  if(invalid)return NextResponse.json({error:invalid},{status:400});
  // Currency lives in settings AND theme; storefront/cart/checkout read theme.currency.

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import {redirect} from 'next/navigation';
-import {requireStore} from '@/lib/auth';
+import {requireStore} from '@/lib/auth';import {isOwnerAdmin} from '@/lib/tenant';
 import {parseJSON,defaultSettings} from '@/lib/utils';
 import {getStoreCustomerCohorts} from '@/lib/analytics-cohorts';
 import {CohortHeatmap} from '@/components/analytics-cohorts';
@@ -8,7 +8,7 @@ export const dynamic='force-dynamic';
 export default async function Page({params,searchParams}:
  {params:Promise<{storeSlug:string}>;searchParams:Promise<{months?:string}>}){
  const {storeSlug}=await params;const ctx=await requireStore(storeSlug);
- if(!ctx)redirect('/dashboard');
+ if(!ctx||!isOwnerAdmin(ctx.role))redirect(`/dashboard/${storeSlug}`);
  const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};
  const report=await getStoreCustomerCohorts(ctx.store.id,(await searchParams).months);
  return <div>

@@ -34,14 +34,21 @@ async function provisionHosting(domain:string):Promise<Record<string,unknown>>{
     return{domainStatus:'failed',sslStatus:'failed',domainDetail:primary.detail};
   return{domainStatus:'verified',sslStatus:'provisioning',domainDetail:primary.detail};
 }
-function domainPayload(store:any,settings:any){
+function domainPayload(store:any,settings:any,includeToken=false){
   const d=domainOf({settings:JSON.stringify(settings)});
+  // The TXT verification token is an ownership proof: only the store owner
+  // (who alone may change/verify the domain) receives it. Admin/staff reads
+  // get the public CNAME rows with the TXT/token row stripped entirely.
+  const instructions=d.customDomain
+    ?dnsInstructions(d.customDomain,includeToken?d.domainToken||'':'')
+      .filter(r=>includeToken||r.type!=='TXT')
+    :[];
   return{slug:store.slug,path:`/s/${store.slug}`,subdomain:storeSubdomain(store.slug),plan:store.plan,
     customDomain:d.customDomain||'',domainStatus:d.domainStatus||'none',
     sslStatus:d.sslStatus||'',statusLine:domainStatusLine(d),detail:d.domainDetail||'',
     live:d.domainStatus==='live',hostingConfigured:vercelDomainsConfigured(),
     domainVerifiedAt:d.domainVerifiedAt||'',domainLiveAt:d.domainLiveAt||'',
-    instructions:d.customDomain?dnsInstructions(d.customDomain,d.domainToken||''):[]};
+    instructions};
 }
 
 /** GET ?slug=foo            -> public availability check (signup / rename UI)
@@ -63,7 +70,7 @@ export async function GET(req:Request){
     const patch=await provisionHosting(d.customDomain);
     settings=await saveDomain(ctx.store.id,settings,patch);
   }
-  return NextResponse.json(domainPayload(ctx.store,settings));
+  return NextResponse.json(domainPayload(ctx.store,settings,ctx.role==='owner'));
 }
 
 const Body=z.object({store:z.string().min(1),action:z.enum(['rename-slug','set-domain','verify-domain','remove-domain']),
@@ -84,7 +91,9 @@ export async function POST(req:Request){
     try{const updated=await prisma.store.update({where:{id:store.id},data:{slug:v.slug}});
       return NextResponse.json({ok:true,slug:updated.slug,path:`/s/${updated.slug}`,subdomain:storeSubdomain(updated.slug),
         note:'Old /s/'+store.slug+' links stop working — share the new address.'});}
-    catch(e:any){if(String(e.message).includes('Unique'))return err('That address was just taken. Pick another.',409);throw e}
+    catch(e:any){if(String(e?.message||e).includes('Unique'))return err('That address was just taken. Pick another.',409);
+      console.error('[domains] slug rename failed:',e instanceof Error?e.message:e);
+      return err('Could not change the store address. Please try again.',500)}
   }
   if(p.data.action==='set-domain'){
     const v=validateDomain(p.data.domain||'');if(!v.ok)return err(v.error);
@@ -96,7 +105,7 @@ export async function POST(req:Request){
     const next=await saveDomain(store.id,settings,{customDomain:v.domain,domainStatus:'pending',domainToken:token,
       domainVerifiedAt:'',domainLiveAt:'',sslStatus:'',domainDetail:'',
       domainClaimedAt:same&&settings.domainClaimedAt?settings.domainClaimedAt:new Date().toISOString()});
-    return NextResponse.json({ok:true,cnameTarget:CNAME_TARGET,...domainPayload(store,next)});
+    return NextResponse.json({ok:true,cnameTarget:CNAME_TARGET,...domainPayload(store,next,true)});
   }
   if(p.data.action==='verify-domain'){
     const d=domainOf(store);if(!d.customDomain)return err('Add a custom domain first.');
@@ -107,12 +116,12 @@ export async function POST(req:Request){
     if(!r.verified){
       const next=await saveDomain(store.id,settings,{
         domainStatus:r.ownership?'ownership-verified':'pending',domainDetail:r.detail});
-      return NextResponse.json({ok:false,ownership:r.ownership,routing:r.routing,...domainPayload(store,next)},{status:422});
+      return NextResponse.json({ok:false,ownership:r.ownership,routing:r.routing,...domainPayload(store,next,true)},{status:422});
     }
     const hosting=await provisionHosting(d.customDomain);
     const next=await saveDomain(store.id,settings,{
       domainVerifiedAt:new Date().toISOString(),...hosting});
-    const payload=domainPayload(store,next);
+    const payload=domainPayload(store,next,true);
     return NextResponse.json({ok:payload.domainStatus!=='failed',ownership:true,routing:true,...payload},
       {status:payload.domainStatus==='failed'?502:200});
   }
@@ -123,6 +132,6 @@ export async function POST(req:Request){
   }
   const next=await saveDomain(store.id,settings,{customDomain:'',domainStatus:'',domainToken:'',
     domainVerifiedAt:'',domainClaimedAt:'',domainLiveAt:'',sslStatus:'',domainDetail:''});
-  return NextResponse.json({ok:true,...domainPayload(store,next),
+  return NextResponse.json({ok:true,...domainPayload(store,next,true),
     ...(notes.length?{warning:notes.join(' ')}:{})});
 }

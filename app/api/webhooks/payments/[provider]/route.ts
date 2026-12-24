@@ -175,7 +175,10 @@ export async function POST(req:Request,{params}:{params:Promise<{provider:string
     await (prisma as any).webhookEvent.updateMany({
       where:{provider:`seller:${provider}`,providerEventId:eventId},
       data:{status:'failed'}}).catch(()=>{});
-    throw e;
+    // 500 (not a bare throw) so the provider retries; the event row is
+    // 'failed', so the retry is reprocessed instead of deduped away.
+    console.error('[webhooks/payments] processing failed:',e instanceof Error?e.message:e);
+    return NextResponse.json({error:'Webhook processing failed'},{status:500});
   }
   await (prisma as any).webhookEvent.updateMany({
     where:{provider:`seller:${provider}`,providerEventId:eventId},

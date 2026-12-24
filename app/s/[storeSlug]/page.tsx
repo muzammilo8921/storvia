@@ -5,6 +5,7 @@ import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';
 import {hasApp} from '@/lib/apps';import {RecentlyViewed} from '@/components/recently-viewed';
 import {SectionRenderer} from '@/components/section-renderer';
 import {normalizeSections} from '@/lib/sections';
+import {listedProductWhere} from '@/lib/products';
 export const dynamic='force-dynamic';
 /**
  * Home page = the seller's sections, in stored order, through the shared
@@ -21,16 +22,16 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  const t=store.themeObj;const currency=t.currency||store.settingsObj.currency||'Rs';
  const sections=normalizeSections(store.sectionsArr);
  const [products,collections]=await Promise.all([
-  prisma.product.findMany({where:{storeId:store.id,status:'active'},
+  prisma.product.findMany({where:{storeId:store.id,...listedProductWhere()},
    orderBy:{createdAt:'desc'},take:48,include:{collection:{select:{slug:true}}}}),
   prisma.collection.findMany({where:{storeId:store.id},orderBy:{createdAt:'asc'},
-   include:{_count:{select:{products:{where:{status:'active'}}}}}}),
+   include:{_count:{select:{products:{where:listedProductWhere()}}}}}),
  ]);
  const boundSlugs=[...new Set(sections
   .filter(s=>s.type==='featured-collection'&&s.collectionSlug)
   .map(s=>s.collectionSlug as string))];
  const boundProducts=boundSlugs.length?await prisma.product.findMany({
-  where:{storeId:store.id,status:'active',collection:{slug:{in:boundSlugs}}},
+  where:{storeId:store.id,...listedProductWhere(),collection:{slug:{in:boundSlugs}}},
   orderBy:{createdAt:'desc'},include:{collection:true}}):[];
  const productList=products.map(p=>({...p,collectionSlug:p.collection?.slug||''}));
  const collectionList=collections.map(c=>({id:c.id,title:c.title,slug:c.slug,

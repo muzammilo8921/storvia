@@ -45,11 +45,22 @@ function isPlatformHost(host:string):boolean{
   ||host===platform||host===`www.${platform}`||(appHost!==''&&host===appHost)
   ||/^\d+\.\d+\.\d+\.\d+$/.test(host);
 }
+// Every resolve lookup is time-boxed: a hung DB/API must never hang the
+// page behind middleware. Callers fail open where that is safe (canonical
+// redirect, URL redirects — serve the page); custom-host slug resolution
+// alone stays 503 on failure, because failing open there would serve the
+// platform homepage (and its cookies) on a seller's domain.
+async function fetchResolve(url:URL):Promise<Response>{
+ const ctrl=new AbortController();
+ const timer=setTimeout(()=>ctrl.abort(),2000);
+ try{return await fetch(url,{headers:{'x-storvia-resolve':'1'},signal:ctrl.signal});}
+ finally{clearTimeout(timer);}
+}
 async function resolveViaApi(req:NextRequest,params:Record<string,string>):Promise<{data:any,failed:boolean}>{
  try{
   const url=new URL('/api/domains/resolve',req.url);
   for(const[k,v]of Object.entries(params))url.searchParams.set(k,v);
-  const r=await fetch(url,{headers:{'x-storvia-resolve':'1'}});
+  const r=await fetchResolve(url);
   if(!r.ok)return{data:null,failed:true};
   return{data:await r.json().catch(()=>null),failed:false};
  }catch{return{data:null,failed:true}}
@@ -89,10 +100,11 @@ async function redirectFor(req:NextRequest,slug:string,relPath:string){
  try{
   const url=new URL('/api/redirects/resolve',req.url);
   url.searchParams.set('store',slug);url.searchParams.set('path',relPath);
-  const r=await fetch(url,{headers:{'x-storvia-resolve':'1'}});
-  if(r.ok){const d=await r.json().catch(()=>null);
-   if(d?.redirect?.toPath)out={to:String(d.redirect.toPath),code:d.redirect.statusCode===302?302:301};}
- }catch{/* fail open: serve the page (or its 404), never block */}
+  const r=await fetchResolve(url);
+  if(!r.ok)return null; // fail open, and never cache a failure as "no redirect"
+  const d=await r.json().catch(()=>null);
+  if(d?.redirect?.toPath)out={to:String(d.redirect.toPath),code:d.redirect.statusCode===302?302:301};
+ }catch{return null;/* fail open (incl. timeout): serve the page (or its 404), never block */}
  if(redirectCache.size>2000)redirectCache.clear();
  redirectCache.set(key,{to:out?.to||null,code:out?.code||301,at:Date.now()});
  return out;

@@ -2,7 +2,7 @@
 import CustomSelect from './custom-select';
 // Agent 27 — full store settings form (replaces the minimal SettingsForm in
 // theme-editor.tsx for the settings page; that export stays for compatibility).
-import {useMemo,useState} from 'react';
+import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import {STORE_TIMEZONES} from '@/lib/store-settings';
@@ -13,8 +13,13 @@ import {TaxPreview} from '@/components/tax-preview';
 import {PixelStatus} from '@/components/pixel-status';
 import {matchesSettingsQuery} from '@/lib/settings-search';
 
-type Props={slug:string;name:string;category:string;description:string;plan:string;status:string;initial:any};
-export function StoreSettingsForm({slug,name,category,description,plan,status,initial}:Props){
+type Props={slug:string;role?:string;name:string;category:string;description:string;plan:string;status:string;initial:any};
+// Meta Pixel is owned by the MetaPixelConnect card below this form (connect /
+// CAPI token / disconnect). Never send metaPixelId/metaCapiToken from here:
+// a stale copy would resurrect a disconnected pixel on the next settings save,
+// and the server merge preserves the stored value when the key is absent.
+const stripMeta=(o:any)=>{const{metaPixelId:_,metaCapiToken:__, ...rest}=o||{};return rest;};
+export function StoreSettingsForm({slug,role,name,category,description,plan,status,initial}:Props){
  const router=useRouter();
  const [storeName,setStoreName]=useState(name);
  const [cat,setCat]=useState(category||'General');
@@ -25,8 +30,11 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
  const [query,setQuery]=useState('');
  const set=(k:string,v:any)=>setS((p:any)=>({...p,[k]:v}));
  const ret=s.returns||{}; const setRet=(k:string,v:any)=>setS((p:any)=>({...p,returns:{...(p.returns||{}),[k]:v}}));
- const snapshot=useMemo(()=>JSON.stringify({name,category,description,initial}),[]); // eslint-disable-line
- const dirty=JSON.stringify({name:storeName,category:cat,description:desc,initial:s})!==snapshot;
+ // Snapshot the state as the form actually initialised it (category/description
+ // defaults applied) and refresh it after a successful save with the server's
+ // normalised settings — otherwise the form stays "dirty" forever after saving.
+ const [snapshot,setSnapshot]=useState(()=>JSON.stringify({name,category:category||'General',description:description||'',initial:stripMeta(initial)}));
+ const dirty=JSON.stringify({name:storeName,category:cat,description:desc,initial:stripMeta(s)})!==snapshot;
  const num=(k:string,label:string,hint?:string)=>(
   <div><label>{label}</label>
    <input className="input" type="number" min={0} value={s[k]??0} onChange={e=>set(k,e.target.value)}/>
@@ -41,7 +49,7 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
  async function save(e:React.FormEvent){
   e.preventDefault();if(busy)return;
   setBusy(true);setMsg('');setErr('');
-  const settings={...s,
+  const settings={...stripMeta(s),
    shippingFee:Math.max(0,Number(s.shippingFee)||0),
    freeShippingOver:Math.max(0,Number(s.freeShippingOver)||0),
    taxPercent:Math.min(100,Math.max(0,Number(s.taxPercent)||0)),
@@ -53,7 +61,9 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({name:storeName,category:cat,description:desc,settings})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setS(d.settings);setMsg('Settings saved. Your storefront now uses these values.');router.refresh();}
+   if(r.ok){const saved=d.settings||settings;setS(saved);
+    setSnapshot(JSON.stringify({name:storeName,category:cat,description:desc,initial:stripMeta(saved)}));
+    setMsg('Settings saved. Your storefront now uses these values.');router.refresh();}
    else setErr(d.error||'Failed to save.');
   }catch{setErr('Network error — settings were not saved.');}
   setBusy(false);
@@ -61,11 +71,14 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
  async function deleteStore(){
   if(busy||confirmSlug!==slug)return;
   setBusy(true);setErr('');
-  const r=await fetch(`/api/dashboard/${slug}/store-settings`,{method:'DELETE',
-   headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmSlug})});
-  const d=await r.json().catch(()=>({}));
-  if(r.ok){router.push('/dashboard');router.refresh();}
-  else{setErr(d.error||'Could not delete store.');setBusy(false);}
+  try{
+   const r=await fetch(`/api/dashboard/${slug}/store-settings`,{method:'DELETE',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmSlug})});
+   const d=await r.json().catch(()=>({}));
+   if(r.ok){router.push('/dashboard');router.refresh();return;}
+   setErr(d.error||'Could not delete store.');
+  }catch{setErr('Network error — store was not deleted.');}
+  setBusy(false);
  }
  const q=query.trim().toLowerCase();
  const section=(title:string,sub:string,children:React.ReactNode,keywords='')=>{
@@ -215,26 +228,26 @@ export function StoreSettingsForm({slug,name,category,description,plan,status,in
   </>,'seo google search console sitemap robots instagram facebook tiktok')}
 
   {section('Pixels & analytics','They load only on your storefront; a Purchase event fires on order confirmation.',<>
+   <p className="muted" style={{fontSize:13,marginTop:0}}>Meta (Facebook) Pixel is connected in the Meta Pixel card below — one place only, so disconnecting there really turns it off.</p>
    <div className="form-grid">
-    {text('metaPixelId','Meta (Facebook) Pixel ID','123456789012345')}
     {text('tiktokPixelId','TikTok Pixel ID','CXXXXXXXXXXXXXXXXXXX')}
     {text('gaId','Google Analytics ID (GA4)','G-XXXXXXXXXX')}
     {text('gtmId','Google Tag Manager ID','GTM-XXXXXXX')}
    </div>
-   <PixelStatus metaPixelId={s.metaPixelId} tiktokPixelId={s.tiktokPixelId} gaId={s.gaId} gtmId={s.gtmId}/></>,'meta facebook tiktok pixel ga4 google analytics gtm tag manager')}
+   <PixelStatus tiktokPixelId={s.tiktokPixelId} gaId={s.gaId} gtmId={s.gtmId}/></>,'meta facebook tiktok pixel ga4 google analytics gtm tag manager')}
 
   <div className="row" style={{marginTop:20,gap:12,alignItems:'center'}}>
    <button className="btn" disabled={busy||!dirty}>{busy?'Saving…':dirty?'Save settings':'Saved'}</button>
    {dirty&&<span className="muted">You have unsaved changes.</span>}
   </div>
 
-  <section className="card" style={{marginTop:28,maxWidth:860,borderColor:'#fecaca'}}>
+  {role==='owner'&&<section className="card" style={{marginTop:28,maxWidth:860,borderColor:'#fecaca'}}>
    <h3 style={{marginTop:0,color:'#b91c1c'}}>Danger zone</h3>
    <p className="muted">Deleting this store permanently removes its products, orders, customers and pages. Only the store owner can do this. Type <b>{slug}</b> to confirm.</p>
    <div className="row" style={{gap:12}}>
     <input className="input" style={{maxWidth:320}} placeholder={slug} value={confirmSlug} onChange={e=>setConfirmSlug(e.target.value)}/>
     <button type="button" className="btn danger" disabled={busy||confirmSlug!==slug} onClick={deleteStore}>Delete store</button>
    </div>
-  </section>
+  </section>}
  </form>;
 }

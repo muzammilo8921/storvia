@@ -6,8 +6,9 @@ import type {HomePlan} from './home-client';
  * Homepage pricing: big price on every card, everything included on
  * every plan (free = 1-month trial, then paid; only scale/support
  * differ). No fake checkout: signed-out visitors start the free month
- * (plan intent carried in ?plan=), signed-in sellers request a plan in
- * Support and the owner activates it. Prices are static text — never
+ * (plan intent carried in ?plan=), signed-in sellers buy in
+ * Settings → Billing (their store slug is unknown here, so the CTA goes
+ * to /dashboard to pick their store). Prices are static text — never
  * count up through wrong amounts.
  */
 const fmt=(n:number)=>`Rs ${Math.round(n).toLocaleString('en-PK')}`;
@@ -34,7 +35,7 @@ export function PricingGlass({plans,user}:{plans:HomePlan[];user:boolean}){
  const has=(i:number,f:string)=>items[i]
   .some(x=>x.toLowerCase()===f.toLowerCase());
  const cta=(p:HomePlan)=>user
-  ?{href:'/support',label:`Request ${displayName(p)}`}
+  ?{href:'/dashboard',label:p.price===0?'Open dashboard':`Buy ${displayName(p)}`}
   :{href:`/signup?plan=${encodeURIComponent((p.slug||p.name).toLowerCase())}`,
     label:'Start free month'};
  return <>
@@ -53,7 +54,7 @@ export function PricingGlass({plans,user}:{plans:HomePlan[];user:boolean}){
     <ul>{items[i].map(x=><li key={x}>
      <span className={styles.check} aria-hidden="true">✓</span>{x}</li>)}</ul>
     <Link className={`${styles.cta}${p.hot?'':` ${styles.ctaGhost}`}`}
-     aria-label={user?`Request ${displayName(p)}, ${fmt(p.price)} per month`
+     aria-label={user?(p.price===0?'Open your dashboard':`Buy ${displayName(p)}, ${fmt(p.price)} per month, in Settings, Billing`)
       :`Start free month, then ${displayName(p)} ${fmt(p.price)} per month`}
      href={c.href}>
      {c.label}<span className={styles.arrow} aria-hidden="true">→</span></Link>
@@ -80,7 +81,7 @@ export function PricingGlass({plans,user}:{plans:HomePlan[];user:boolean}){
       {plans.map(p=><td key={p.slug||p.name} className={p.hot?styles.hotCol:undefined}>
        <span className={styles.footPrice}>{fmt(p.price)}/month</span>
       </td>)}</tr>
-     <tr><th scope="row"><span className="sr-only">Start or request a plan</span></th>
+     <tr><th scope="row"><span className="sr-only">Start or buy a plan</span></th>
       {plans.map(p=>{const c=cta(p);return <td key={p.slug||p.name}
        className={p.hot?styles.hotCol:undefined}>
        <Link className={`${styles.footCta}${p.hot?'':` ${styles.footCtaGhost}`}`}
@@ -90,7 +91,7 @@ export function PricingGlass({plans,user}:{plans:HomePlan[];user:boolean}){
    </table>
    </div>}
   <p className={styles.micro}>No card needed to start. After your free month,{' '}
-   <Link href={user?'/support':'/login?next=/support'}>request a plan in Support</Link>
-   {' '}— we activate it for you.</p>
+   <Link href={user?'/dashboard':'/login?next=/dashboard'}>buy a plan in Settings → Billing</Link>
+   {' '}in your store dashboard.</p>
  </>;
 }

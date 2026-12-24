@@ -7,7 +7,7 @@ import {MAIL_PRESETS,getStoreMail,saveStoreMail,sendViaStoreMail} from '@/lib/st
 export const dynamic='force-dynamic';
 async function ctx(slug:string,admin=false){const c=await requireStore(slug);if(!c)return null;if(admin&&!['owner','admin'].includes(c.role))return null;return c}
 export async function GET(_:Request,{params}:{params:Promise<{slug:string}>}){
- const {slug}=await params;const c=await ctx(slug);if(!c)return NextResponse.json({error:'Not allowed'},{status:403});
+ const {slug}=await params;const c=await ctx(slug,true);if(!c)return NextResponse.json({error:'Owner/admin only'},{status:403});
  return NextResponse.json({connection:await getStoreMail(c.store.id),presets:MAIL_PRESETS});
 }
 const Body=z.object({provider:z.string().max(30),host:z.string().max(200).optional(),port:z.number().int().optional(),

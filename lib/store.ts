@@ -1,4 +1,5 @@
 
+import {cache} from 'react';
 import {prisma} from './prisma';
 import {parseJSON,defaultTheme,defaultSections,defaultSettings} from './utils';
 const asObj=(v:any)=>v&&typeof v==='object'&&!Array.isArray(v)?v:{};
@@ -9,11 +10,11 @@ const asObj=(v:any)=>v&&typeof v==='object'&&!Array.isArray(v)?v:{};
  * included) and `previewTheme` names it. APIs/checkout never pass this,
  * so a preview link can never change prices, orders or the live store.
  */
-export async function getStore(slug:string,opts?:{preview?:boolean}){
+async function loadStore(slug:string,preview:boolean){
  const store=await prisma.store.findUnique({where:{slug}});
  if(!store)return null;
  let themeRaw=store.theme,sectionsRaw=store.sections,previewTheme:any=null;
- if(opts?.preview){
+ if(preview){
   try{
    const {cookies}=await import('next/headers');
    const token=(await cookies()).get('storvia_theme_preview')?.value;
@@ -38,4 +39,14 @@ export async function getStore(slug:string,opts?:{preview?:boolean}){
   settingsObj:{...defaultSettings,...asObj(parseJSON<any>(store.settings,{}))},
   previewTheme,
  };
+}
+
+// Per-request dedupe (React cache): layout + page + generateMetadata in one
+// render share a single store query instead of 2-3 identical ones. The opts
+// object is normalised to a boolean first — a fresh {preview:true} literal
+// per caller would otherwise never hit the cache (Object.is keying). Cache
+// lifetime is one request, so theme/settings edits are never served stale.
+const cachedStore=cache(loadStore);
+export function getStore(slug:string,opts?:{preview?:boolean}){
+ return cachedStore(slug,!!opts?.preview);
 }

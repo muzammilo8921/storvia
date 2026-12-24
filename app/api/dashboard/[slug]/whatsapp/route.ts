@@ -37,15 +37,19 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  const d=parsed.data;
  const stored=parseJSON<any>(ctx.store.settings,{});
  const base=(stored&&typeof stored==='object')?stored:{};
- // Empty number field = keep existing whatsapp/phone fallback, don't wipe it.
- const number=d.number.trim()?normalizeWhatsAppNumber(d.number):'';
- const settings={...base,
-  ...(number?{whatsapp:number}:{}),
+ // Clearing the number disables the button: whatsappOff stops the phone
+ // fallback in whatsappConfig from resurrecting it. A non-empty but invalid
+ // number is still an error, never a silent off.
+ const rawNumber=d.number.trim();
+ const number=rawNumber?normalizeWhatsAppNumber(d.number):'';
+ if(rawNumber&&!number)
+  return NextResponse.json({error:'Enter a valid WhatsApp number with country code (e.g. 923001234567), or clear it to turn the button off.'},{status:400});
+ const settings={...base,whatsapp:number,whatsappOff:!number,
   whatsappLabel:d.label.trim(),whatsappGreeting:d.greeting.trim(),
   whatsappMessage:d.message.trim(),whatsappAgentName:d.agentName.trim(),
   whatsappPosition:d.position,whatsappShowLabel:d.showLabel,
   whatsappDelaySeconds:d.delaySeconds,whatsappHideOnCheckout:d.hideOnCheckout};
- const invalid=validateWhatsApp(whatsappConfig(settings),d.number);
+ const invalid=number?validateWhatsApp(whatsappConfig(settings),d.number):null;
  if(invalid)return NextResponse.json({error:invalid},{status:400});
  await prisma.store.update({where:{id:ctx.store.id},
   data:{settings:JSON.stringify(settings)}});

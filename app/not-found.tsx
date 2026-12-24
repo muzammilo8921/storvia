@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import ErrorPage from '../components/error-page';
 
 export const metadata: Metadata = {
-  title: 'Page not found — Storvia',
+  // No "Storvia" suffix: the root layout template appends "· Storvia".
+  title: 'Page not found',
   description: 'The page you are looking for does not exist on Storvia.',
   robots: { index: false, follow: false },
 };

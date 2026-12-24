@@ -6,7 +6,7 @@ import { PIXEL_FIELDS } from '@/lib/pixel-ids';
 export function PixelStatus(props: {
   metaPixelId?: string; tiktokPixelId?: string; gaId?: string; gtmId?: string;
 }) {
-  const rows = PIXEL_FIELDS.map(f => {
+  const rows = PIXEL_FIELDS.filter(f => (props as any)[f.key] !== undefined).map(f => {
     const value = String((props as any)[f.key] || '').trim();
     return { ...f, value, ok: !!value && f.valid(value) };
   });

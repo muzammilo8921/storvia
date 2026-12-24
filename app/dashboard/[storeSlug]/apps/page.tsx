@@ -4,10 +4,10 @@ import {AppsGrid,AbandonedList} from '@/components/apps';
 import {parseJSON,defaultSettings} from '@/lib/utils';
 import {CountdownSettings} from '@/components/countdown-settings';import {countdownConfig} from '@/lib/countdown';
 import {WhatsAppSettings} from '@/components/whatsapp-settings';import {whatsappConfig} from '@/lib/whatsapp';
-import Link from 'next/link';import {FreeShippingBar} from '@/components/free-shipping-bar';import {freeShippingMisconfigured,money} from '@/lib/free-shipping';
+import Link from 'next/link';import {redirect} from 'next/navigation';import {isOwnerAdmin} from '@/lib/tenant';import {FreeShippingBar} from '@/components/free-shipping-bar';import {freeShippingMisconfigured,money} from '@/lib/free-shipping';
 export const dynamic='force-dynamic';
 export default async function Page({params}:{params:Promise<{storeSlug:string}>}){
- const {storeSlug}=await params;const ctx=await requireStore(storeSlug);if(!ctx)return null;
+ const {storeSlug}=await params;const ctx=await requireStore(storeSlug);if(!ctx||!isOwnerAdmin(ctx.role))redirect(`/dashboard/${storeSlug}`);
  const installed=installedApps(ctx.store as any);
  const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};
  const carts=hasApp(ctx.store as any,'abandoned')

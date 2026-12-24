@@ -16,7 +16,10 @@ export async function GET(req:Request){
   const row=await prisma.urlRedirect.findFirst({
    where:{store:{slug:store},fromPath:path},
    select:{id:true,toPath:true,statusCode:true}});
-  if(!row)return NextResponse.json({redirect:null});
+  // Legacy rows saved before backslash validation must not become an
+  // open redirect ('/\\evil.com' resolves protocol-relative in URL).
+  if(!row||row.toPath.includes('\\')||/%5c/i.test(row.toPath))
+    return NextResponse.json({redirect:null});
   prisma.urlRedirect.update({where:{id:row.id},
    data:{hits:{increment:1},lastHitAt:new Date()}}).catch(()=>{});
   return NextResponse.json({redirect:{toPath:row.toPath,statusCode:row.statusCode}});

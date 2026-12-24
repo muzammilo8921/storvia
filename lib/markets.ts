@@ -249,7 +249,8 @@ export function marketsFromSettings(settings:any):MarketsConfig{
   const methods:ProviderId[]=[];
   if(s.codEnabled!==false)methods.push('cod');
   if(s.bankTransferEnabled)methods.push('bank_transfer');
-  if(!methods.length)methods.push('cod');
+  // Legacy COD-off + bank-off stays off: no method is offered (checkout
+  // closed) until the seller enables one — never silently re-enable COD.
   const fee=Math.max(0,Number(s.shippingFee??250)||0);
   const freeOver=Math.max(0,Number(s.freeShippingOver)||0);
   return{businessCountry:biz,configured:false,markets:[{

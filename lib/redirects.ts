@@ -36,10 +36,14 @@ export const isExternalTo=(to:string)=>/^https:\/\//i.test(to);
 
 /** Pure validation (no DB): shape, reserved, self-loop. Loop-across-rows and
  * live-route checks need the store's rows — see validateRedirectForStore. */
+const hasBackslash=(raw:unknown,normalized:string)=>
+  /\\|%5c/i.test(String(raw||''))||normalized.includes('\\');
 export function validateRedirectShape(fromRaw:unknown,toRaw:unknown,statusCode:unknown,storeSlug?:string):
   {ok:true;fromPath:string;toPath:string;statusCode:number}|{ok:false;error:string}{
   const fromPath=normalizePath(fromRaw,storeSlug);
   const toPath=normalizeToPath(toRaw,storeSlug);
+  if(hasBackslash(fromRaw,fromPath)||hasBackslash(toRaw,toPath))
+    return{ok:false,error:'Addresses cannot contain backslashes (\\). Use forward slashes (/).'};
   const code=Number(statusCode)||301;
   if(!fromPath||fromPath==='/')return{ok:false,error:'Old address is required (e.g. /old-page).'};
   if(!toPath)return{ok:false,error:'New address is required (e.g. /shop or https://…).'};

@@ -3,6 +3,7 @@ import {prisma} from '@/lib/prisma';
 import {isPurchasable,purchasableCap,featuredImage} from '@/lib/product-options';
 import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,intervalLabel} from '@/lib/product-types';
 import {bundleStock} from '@/lib/product-types-server';
+import {liveProductWhere} from '@/lib/products';
 // Cart revalidation: the browser cart (localStorage) can hold stale prices/titles
 // or products that were deleted, deactivated or sold out since they were added.
 // POST the cart lines, get back server-truth price/stock/availability per line
@@ -15,12 +16,16 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  const store=await prisma.store.findUnique({where:{slug},select:{id:true}});if(!store)return NextResponse.json({error:'Store not found'},{status:404});
  const p=S.safeParse(await req.json().catch(()=>null));if(!p.success)return NextResponse.json({error:'Invalid cart.'},{status:400});
  const ids=[...new Set(p.data.items.map(i=>i.productId))];
- const products=ids.length?await prisma.product.findMany({where:{id:{in:ids},storeId:store.id},include:{variants:true}}):[];
+ const products=ids.length?await prisma.product.findMany({where:{id:{in:ids},storeId:store.id,...liveProductWhere()},include:{variants:true}}):[];
  const byId=new Map(products.map(pr=>[pr.id,pr]));
  const lines:any[]=[];
  for(const item of p.data.items){
   const prod:any=byId.get(item.productId);
-  if(!prod||prod.status!=='active'){lines.push({productId:item.productId,variantId:item.variantId||null,sellingPlanId:item.sellingPlanId||null,available:false,reason:'unavailable',quantity:item.quantity});continue}
+  if(!prod){lines.push({productId:item.productId,variantId:item.variantId||null,sellingPlanId:item.sellingPlanId||null,available:false,reason:'unavailable',quantity:item.quantity});continue}
+  // No invented variant (mirrors checkout): a multi-variant product with no
+  // chosen variant is unavailable, never silently priced as variants[0].
+  // A single-variant product resolves to that sole variant; none = base row.
+  if(!item.variantId&&prod.variants.length>1){lines.push({productId:item.productId,variantId:null,sellingPlanId:item.sellingPlanId||null,available:false,reason:'unavailable',quantity:item.quantity});continue}
   const variant=item.variantId?prod.variants.find((v:any)=>v.id===item.variantId):prod.variants[0];
   if(item.variantId&&!variant){lines.push({productId:item.productId,variantId:item.variantId,sellingPlanId:item.sellingPlanId||null,available:false,reason:'unavailable',quantity:item.quantity});continue}
   const kind=normalizeKind(prod.kind);const virtual=isVirtualKind(kind);

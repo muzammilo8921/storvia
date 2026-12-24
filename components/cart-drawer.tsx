@@ -73,7 +73,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
     if(wasOpen.current)return;wasOpen.current=true;
     const cur=getCart(slug);if(!cur.length)return;
     let live=true;
-    fetch(`/api/s/${slug}/cart`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:cur.map(i=>({productId:i.productId,variantId:i.variantId,quantity:i.quantity}))})})
+    fetch(`/api/s/${slug}/cart`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:cur.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))})})
       .then(r=>r.ok?r.json():null).then(d=>{
         if(!live||!d?.lines)return;
         if(JSON.stringify(getCart(slug))!==JSON.stringify(cur))return;
@@ -82,7 +82,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
           if(!l.available){notes.push(`"${old.title||'An item'}" was removed (${l.reason==='out_of_stock'?'out of stock':'no longer available'}).`);return;}
           if(l.price!==old.price)notes.push(`Price of "${l.title}" updated to ${currency} ${l.price.toLocaleString()}.`);
           if(l.quantity<old.quantity)notes.push(`Only ${l.stock} of "${l.title}" in stock, quantity adjusted.`);
-          next.push({productId:l.productId,variantId:l.variantId||undefined,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity});});
+          next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false});});
         if(JSON.stringify(next)!==JSON.stringify(cur)){setItems(next);setCart(slug,next);}
         if(notes.length)setNotice(notes.join(' '));
       }).catch(()=>{});
@@ -129,7 +129,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
       toast.success('Cart cleared',{duration:8000,action:{label:'Undo',onClick:()=>{
         const merged=[...getCart(slug)];
         for(const s of snapshot){
-          const k=merged.findIndex(i=>i.productId===s.productId&&(i.variantId||'')===(s.variantId||''));
+          const k=merged.findIndex(i=>i.productId===s.productId&&(i.variantId||'')===(s.variantId||'')&&(i.sellingPlanId||'')===(s.sellingPlanId||''));
           if(k>=0)merged[k]={...merged[k],quantity:Math.min(99,merged[k].quantity+s.quantity)};
           else merged.push(s);
         }
@@ -182,13 +182,14 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
       ):(
         <ul className={styles.list}>
           {items.map((i,idx)=>(
-            <li key={i.productId+':'+(i.variantId||'')} className={styles.item} style={{animationDelay:`${Math.min(idx,8)*45}ms`}}>
+            <li key={i.productId+':'+(i.variantId||'')+':'+(i.sellingPlanId||'')} className={styles.item} style={{animationDelay:`${Math.min(idx,8)*45}ms`}}>
               {i.image
                 ?<img className={styles.thumb} src={i.image} alt="" loading="lazy"/>
                 :<div className={`${styles.thumb} ${styles.thumbFallback}`} aria-hidden="true">{(i.title||'?').slice(0,1).toUpperCase()}</div>}
               <div className={styles.meta}>
                 <b className={styles.title}>{i.title}</b>
                 {i.variant&&<span className={styles.variant}>{i.variant}</span>}
+                {i.planLabel&&<span className={styles.variant}>{i.planLabel}</span>}
                 <span className={styles.unit}>{fmt(i.price)} each</span>
                 <div className={styles.controls}>
                   <div className={styles.stepper} role="group" aria-label={`Quantity for ${i.title}`}>

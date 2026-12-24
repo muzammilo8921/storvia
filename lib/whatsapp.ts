@@ -4,7 +4,9 @@
 //   whatsapp (number, also editable in Settings), whatsappLabel,
 //   whatsappGreeting, whatsappMessage, whatsappAgentName,
 //   whatsappPosition ('right'|'left'), whatsappShowLabel (bool),
-//   whatsappDelaySeconds (0-30), whatsappHideOnCheckout (bool)
+//   whatsappDelaySeconds (0-30), whatsappHideOnCheckout (bool),
+//   whatsappOff (bool — explicit off when the number is cleared, so the
+//   phone fallback below cannot resurrect a button the merchant turned off)
 // Bug fixed vs. the original inline button: it used settings.phone and
 // ignored the dedicated settings.whatsapp number, and sent no prefilled
 // message. Now whatsapp wins, phone is only a fallback.
@@ -36,7 +38,7 @@ export function whatsappConfig(settings:any):WhatsAppConfig{
  const s=(settings&&typeof settings==='object')?settings:{};
  const delay=Number(s.whatsappDelaySeconds);
  return{
-  number:normalizeWhatsAppNumber(s.whatsapp)||normalizeWhatsAppNumber(s.phone),
+  number:s.whatsappOff?'':normalizeWhatsAppNumber(s.whatsapp)||normalizeWhatsAppNumber(s.phone),
   label:str(s.whatsappLabel,40).trim()||defaultWhatsApp.label,
   greeting:str(s.whatsappGreeting,300).trim()||defaultWhatsApp.greeting,
   message:str(s.whatsappMessage,500).trim()||defaultWhatsApp.message,

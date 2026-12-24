@@ -24,9 +24,12 @@ const nextConfig={
    "img-src 'self' data: blob: https:",
    "font-src 'self' data: https://fonts.gstatic.com",
    "connect-src 'self' https://www.facebook.com https://connect.facebook.net https://analytics.tiktok.com https://www.google-analytics.com https://www.googletagmanager.com",
-   "frame-src https://www.googletagmanager.com",
+   "frame-src https://www.googletagmanager.com https://www.youtube-nocookie.com https://player.vimeo.com",
    "media-src 'self' https: blob:",
-   "object-src 'none'","base-uri 'self'","form-action 'self'","frame-ancestors 'none'",
+   "object-src 'none'","base-uri 'self'",
+   // PayFast hosted checkout is a browser form POST to its IPG hosts
+   // (live ipg1 / sandbox ipguat, lib/payment-connections.ts).
+   "form-action 'self' https://ipg1.apps.net.pk https://ipguat.apps.net.pk","frame-ancestors 'none'",
    "worker-src 'self' blob:","manifest-src 'self'","child-src 'self' blob:",
    // Violations land in ActivityLog via /api/csp-report (directive+origin only)
    "report-uri /api/csp-report",

@@ -8,7 +8,8 @@ export const dynamic='force-dynamic';
  * no-shipping; removing it leaves shipping as the seller set it. */
 export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
- if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
+ // File rows carry the secret download URLs — plain staff must not list them.
+ if(!ctx||!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const files=await (prisma as any).digitalFile.findMany({where:{storeId:ctx.store.id}});
  return NextResponse.json({files});
 }
