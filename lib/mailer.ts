@@ -55,7 +55,10 @@ export function smtpDiagnostics(){
  const c=smtpConfig();
  const domain=(a:string)=>{const m=a.match(/@([^>\s]+)/);return m?m[1].replace(/>$/,''):''};
  return{configured:!!(c.host&&c.user&&c.pass),host:c.host||null,port:c.port,
-  secure:c.port===465,userDomain:domain(c.user)||null,fromDomain:domain(c.from)||null};
+  secure:c.port===465,userDomain:domain(c.user)||null,fromDomain:domain(c.from)||null,
+  // Secret-free shape check: a Gmail App Password is exactly 16 chars
+  // (spaces stripped). Anything else in SMTP_PASS will get EAUTH.
+  passLength:c.pass.length,passLooksLikeAppPassword:c.pass.length===16};
 }
 /** Safe, secret-free error label for logs / API responses (e.g. EAUTH). */
 export function mailErrorCode(e:any):string{

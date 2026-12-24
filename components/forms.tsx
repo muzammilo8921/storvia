@@ -15,6 +15,7 @@ async function post(url:string,body:any){const r=await fetch(url,{method:'POST',
 
 // Resend countdown: starts from the server's retryAfterSeconds (60s cooldown,
 // longer when the hourly cap is hit) so the button tells the truth.
+export function fmtCountdown(s:number){return s>60?`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`:`${s}s`}
 function useCooldown(){
  const [left,setLeft]=useState(0);
  useEffect(()=>{if(left<=0)return;const t=setTimeout(()=>setLeft(c=>c-1),1000);return ()=>clearTimeout(t)},[left]);
@@ -64,7 +65,7 @@ export function SignupForm({intent={}}:{intent?:AuthIntent}){
    <label htmlFor="signup-code">Verification code</label><input id="signup-code" className="input otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" title="Enter the 6-digit code from your email" autoFocus required value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,''))} placeholder="000000"/>
    <button className="btn" style={{width:'100%',justifyContent:'center',marginTop:22}} disabled={busy}>{busy?'Verifying...':'Verify & continue'}</button>
    <p className="field-hint" style={{textAlign:'center'}}>{CODE_HINT}</p>
-   <button type="button" className="btn secondary" style={{width:'100%',justifyContent:'center',marginTop:10}} disabled={busy||cd.left>0} onClick={resend}>{cd.left>0?`Resend code in ${cd.left}s`:'Resend code'}</button>
+   <button type="button" className="btn secondary" style={{width:'100%',justifyContent:'center',marginTop:10}} disabled={busy||cd.left>0} onClick={resend}>{cd.left>0?`Resend code in ${fmtCountdown(cd.left)}`:'Resend code'}</button>
    <p className="muted" style={{textAlign:'center',marginTop:14}}>Wrong email? <button type="button" onClick={()=>{setStep(1);setCode('');setErr('');setMsg('')}} style={{background:'none',border:0,padding:0,font:'inherit',color:'#4d7c0f',fontWeight:700,cursor:'pointer',textDecoration:'underline',textUnderlineOffset:3}}>Use a different email</button></p>
   </form>}
   <p className="muted" style={{textAlign:'center'}}>Already have an account? <Link href={`/login${intentQuery(intent)}`} style={{color:'#4d7c0f',fontWeight:700}}>Login</Link></p>
@@ -110,7 +111,7 @@ export function LoginForm({intent={}}:{intent?:AuthIntent}){
    <label htmlFor="login-code">Login code</label><input id="login-code" className="input otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" title="Enter the 6-digit code" autoFocus required value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,''))} placeholder="000000"/>
    <p className="field-hint">{CODE_HINT}</p>
    <button className="btn" style={{width:'100%',justifyContent:'center',marginTop:22}} disabled={busy}>{busy?'Verifying...':'Login'}</button>
-   <button type="button" className="btn secondary" style={{width:'100%',justifyContent:'center',marginTop:10}} disabled={busy||cd.left>0} onClick={resend}>{cd.left>0?`Resend code in ${cd.left}s`:'Resend code'}</button>
+   <button type="button" className="btn secondary" style={{width:'100%',justifyContent:'center',marginTop:10}} disabled={busy||cd.left>0} onClick={resend}>{cd.left>0?`Resend code in ${fmtCountdown(cd.left)}`:'Resend code'}</button>
    <button type="button" className="btn secondary" style={{width:'100%',justifyContent:'center',marginTop:10}} disabled={busy} onClick={()=>{setStep(1);setCode('');setErr('');setMsg('')}}>Use a different email</button>
   </form>}
   <p className="muted" style={{textAlign:'center'}}><Link href="/forgot-password" style={{color:'#4d7c0f',fontWeight:700}}>Forgot password?</Link></p>

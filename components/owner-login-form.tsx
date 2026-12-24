@@ -85,7 +85,7 @@ export function OwnerLoginForm(){
    <button className="ol-btn" disabled={busy}>
     {busy?'Please wait…':mode==='setup'?'Create owner account':mode==='verify'?'Verify & open dashboard':'Open owner dashboard'}
    </button>
-   {mode==='verify'&&<button type="button" className="ol-ghost" disabled={busy||cooldown>0} onClick={resend}>{cooldown>0?`Resend code in ${cooldown}s`:'Resend code'}</button>}
+   {mode==='verify'&&<button type="button" className="ol-ghost" disabled={busy||cooldown>0} onClick={resend}>{cooldown>0?`Resend code in ${cooldown>60?`${Math.floor(cooldown/60)}:${String(cooldown%60).padStart(2,'0')}`:`${cooldown}s`}`:'Resend code'}</button>}
    {mode==='login'&&<p className="ol-alt"><Link href="/forgot-password?from=owner">Forgot password?</Link></p>}
    {mode==='login'&&<p className="ol-alt">First time? <button type="button" style={{background:'none',border:'none',padding:0,cursor:'pointer',font:'inherit',textDecoration:'underline',color:'inherit'}} onClick={()=>switchMode('setup')}>Set up owner</button></p>}
    {mode==='setup'&&<p className="ol-alt"><button type="button" style={{background:'none',border:'none',padding:0,cursor:'pointer',font:'inherit',textDecoration:'underline',color:'inherit'}} onClick={()=>switchMode('login')}>Back to owner login</button></p>}

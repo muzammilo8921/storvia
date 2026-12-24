@@ -46,7 +46,7 @@ export default function Page(){
    <p className="field-hint" id="forgot-password-hint">At least 8 characters.</p>
    <label htmlFor="forgot-confirm">Confirm new password</label><input id="forgot-confirm" className="input" type={show?'text':'password'} required minLength={8} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={confirm} onChange={e=>setConfirm(e.target.value)}/>
    <button className="btn" style={{width:'100%',justifyContent:'center',marginTop:22}} disabled={busy}>{busy?'Updating...':'Set new password'}</button>
-   <button type="button" className="btn secondary forgot-resend" style={{width:'100%',justifyContent:'center',marginTop:10}} disabled={busy||cooldown>0} onClick={request}>{cooldown>0?`Resend code in ${cooldown}s`:'Resend code'}</button>
+   <button type="button" className="btn secondary forgot-resend" style={{width:'100%',justifyContent:'center',marginTop:10}} disabled={busy||cooldown>0} onClick={request}>{cooldown>0?`Resend code in ${cooldown>60?`${Math.floor(cooldown/60)}:${String(cooldown%60).padStart(2,'0')}`:`${cooldown}s`}`:'Resend code'}</button>
    <p className="muted" style={{textAlign:'center',marginTop:14}}>Wrong email? <button type="button" onClick={()=>{setStep(1);setCode('');setErr('');setMsg('');setCooldown(0)}} style={{background:'none',border:0,padding:0,font:'inherit',color:'#4d7c0f',fontWeight:700,cursor:'pointer',textDecoration:'underline',textUnderlineOffset:3}}>Use a different email</button></p>
   </form>:<div className="success" role="status">Password updated. All other sessions were signed out.</div>}
   <p className="muted" style={{textAlign:'center'}}>{step===3

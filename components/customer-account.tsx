@@ -123,7 +123,7 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
       <input className="input" placeholder="Your name (new customers)" value={name} onChange={e=>setName(e.target.value)} autoComplete="name"/>
       <button className="btn" disabled={busy||code.length!==6}>{busy?'Checking…':'Sign in'}</button>
       <button type="button" className={`btn ${styles.ghost}`} onClick={()=>{setStep('email');setCode('');setCooldown(0);}}>Use a different email</button>
-      <button type="button" className={`btn ${styles.ghost}`} disabled={busy||cooldown>0} onClick={requestOtp}>{cooldown>0?`Resend code in ${cooldown}s`:'Resend code'}</button>
+      <button type="button" className={`btn ${styles.ghost}`} disabled={busy||cooldown>0} onClick={requestOtp}>{cooldown>0?`Resend code in ${cooldown>60?`${Math.floor(cooldown/60)}:${String(cooldown%60).padStart(2,'0')}`:`${cooldown}s`}`:'Resend code'}</button>
      </form>}
   {msg&&<p role="status" aria-live="polite" style={{marginBottom:0}}>{msg}</p>}
   <p className="muted" style={{marginBottom:0}}>Just checking one order? <Link href={`/s/${slug}/track`}>Track it here</Link>.</p>

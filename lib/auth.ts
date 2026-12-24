@@ -93,10 +93,14 @@ export async function issueOtp(email:string,purpose:string):Promise<IssueOtpResu
   const r=await sendOtpMail(email,code,purpose);
   const devOtp=(!r.sent&&process.env.NODE_ENV==='development')?code:undefined;
   if(devOtp)console.log(`[Storvia OTP] ${email} ${purpose}: ${code}`);
-  return{cooldown:false,limited:false,retryAfterSeconds:0,sent:r.sent,devOtp};
+  return{cooldown:false,limited:false,retryAfterSeconds:60,sent:r.sent,devOtp};
  }catch(e){
-  // A code that was not delivered must not stay valid/guessable.
-  await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null},data:{usedAt:new Date()}}).catch(()=>{});
+  // A code that was not delivered must not stay valid/guessable, and a
+  // failed send (e.g. EAUTH) must not count toward the 5/hour cap or the
+  // 60s cooldown — delete the row instead of burning it. Burning it
+  // locked users out for ~35 minutes (the 2149s resend timer) after a
+  // few SMTP failures they did not cause.
+  await prisma.otpCode.deleteMany({where:{id:rec.id,usedAt:null}}).catch(()=>{});
   throw e;
  }
 }
