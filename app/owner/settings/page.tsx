@@ -19,7 +19,7 @@ export default async function Page() {
   return (
     <div>
       <h1>System settings</h1>
-      <p className="muted">Platform-wide settings, saved in the database. Maintenance mode, signup toggle and the announcement bar take effect immediately.</p>
+      <p className="muted">Platform settings.</p>
 
       <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 14, maxWidth: 680, marginTop: 18}}>
         <div className="card"><span className="muted" style={{fontSize: 13}}>Platform owner</span>

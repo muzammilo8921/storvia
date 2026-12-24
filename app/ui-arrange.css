@@ -1,0 +1,118 @@
+/* Whole-platform arrangement (24 Dec 2026): every page simple, minimal
+   text, well arranged. Filters/search in ONE row (never stacked columns
+   on desktop), compact stats/cards, short helper text. Light white glass
+   + lime. Imported last so it wins. Storefront themes keep their own
+   look: rules below target platform chrome (.dash/.main/owner) and
+   shared controls only. */
+
+/* ---------- page head: title + one short line ---------- */
+.main{padding:26px 28px}
+.main h1{font-size:27px;margin:0 0 2px}
+.main h1+p,.main h1+div>p:first-child{margin:0 0 4px;font-size:14px;line-height:1.45;max-width:720px}
+.main h2{font-size:19px;margin:22px 0 8px}
+.main h3{font-size:16px;margin:16px 0 6px}
+.main p{line-height:1.5}
+.main .muted{font-size:14px}
+.main .card>p.muted,.main .card>div>p.muted{margin:4px 0 10px}
+/* no explanation paragraphs under buttons */
+.main .btn+p.muted,.main button+p.muted{font-size:13px;margin:6px 0 0;max-width:560px}
+
+/* ---------- cards / sections: compact, no empty areas ---------- */
+.main .card{padding:18px;border-radius:18px}
+.main .card+.card{margin-top:14px}
+.main .grid{gap:14px}
+.section{padding:52px 0}
+.section h2{margin-bottom:8px}
+.sub{margin-bottom:28px}
+
+/* ---------- stats / KPIs: one compact row ---------- */
+.kpis{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
+.kpi{padding:14px 16px!important}
+.kpi b{font-size:24px}
+.kpi .muted,.kpi span{font-size:13px}
+
+/* ---------- filter / search bars: ONE row ---------- */
+/* any card/form whose job is filtering (search + selects, no labels,
+   no textarea, no heading) becomes a single row on desktop */
+.main form.card:has(>input.input):not(:has(label,textarea,h2,h3)),
+.main form.card:has(>.sv-select-wrap):not(:has(label,textarea,h2,h3)),
+.main div.card:has(>input.input):has(>.sv-select-wrap,>select.input):not(:has(label,textarea,h2,h3,table)),
+.main .sv-filter-row{
+ display:flex!important;align-items:center;gap:10px;flex-wrap:nowrap!important;
+ padding:14px!important}
+.main form.card:has(>input.input):not(:has(label,textarea,h2,h3))>*,
+.main form.card:has(>.sv-select-wrap):not(:has(label,textarea,h2,h3))>*,
+.main div.card:has(>input.input):has(>.sv-select-wrap,>select.input):not(:has(label,textarea,h2,h3,table))>*,
+.main .sv-filter-row>*{min-width:0;margin:0!important}
+.main form.card:has(>input.input):not(:has(label,textarea,h2,h3))>input.input,
+.main .sv-filter-row>input.input{flex:2 1 200px;width:auto}
+.main form.card:has(>input.input):not(:has(label,textarea,h2,h3))>.sv-select-wrap,
+.main form.card:has(>input.input):not(:has(label,textarea,h2,h3))>select.input,
+.main .sv-filter-row>.sv-select-wrap,
+.main .sv-filter-row>select.input{flex:1 1 140px;width:auto}
+.main form.card:has(>input.input):not(:has(label,textarea,h2,h3))>.btn,
+.main .sv-filter-row>.btn{flex:none}
+.main .sv-filter-row>label{flex:1 1 130px;min-width:0}
+.main .sv-filter-row>label:first-child{flex:2 1 190px}
+.main .sv-filter-row>label .input,.main .sv-filter-row>label .sv-select-wrap{width:100%;margin-top:4px}
+/* generic toolbar rows holding controls stay in one row */
+.main .row:has(>.sv-select-wrap),.main .row:has(>select.input),
+.main form.row:has(>input.input){flex-wrap:nowrap}
+.main .row:has(>.sv-select-wrap)>input.input,
+.main form.row:has(>input.input)>input.input{flex:1 1 auto;min-width:0;width:auto}
+.main .row:has(>.sv-select-wrap)>.sv-select-wrap{flex:0 1 200px;min-width:0}
+/* labelled filter grids (search + labelled selects) in one row too */
+.main .card>.form-grid:has(input[type="search"]){
+ display:flex;align-items:flex-end;gap:10px;flex-wrap:nowrap}
+.main .card>.form-grid:has(input[type="search"])>div{flex:1 1 140px;min-width:0}
+.main .card>.form-grid:has(input[type="search"])>div:first-child{flex:2 1 200px}
+.main .card>.form-grid label{font-size:12px;font-weight:650;color:#5b6b4a;margin-bottom:4px;display:block}
+
+/* ---------- forms: tidy two-column, short labels ---------- */
+.main .form-grid{gap:0 14px}
+.main label{font-size:13.5px;font-weight:600}
+.main .input,.main textarea.input{border-radius:13px}
+.main form .btn{margin-top:6px}
+
+/* ---------- sidebar: compact, one line each ---------- */
+.sidebar{padding:18px 12px}
+.sidebar a{padding:8px 11px;font-size:14.5px;border-radius:11px}
+.sidebar h2,.sidebar h3,.sidebar .muted{font-size:12px}
+
+/* ---------- tables / lists: aligned, compact ---------- */
+.main th{font-size:12.5px;text-transform:uppercase;letter-spacing:.04em;color:#5b6b4a}
+.main td{font-size:14.5px}
+.main th,.main td{padding:10px 12px}
+
+/* ---------- tabs / chips / pagination: one row, scroll if needed ---------- */
+.main [role="tablist"],.main .tabs{display:flex;gap:8px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.main [role="tablist"]::-webkit-scrollbar,.main .tabs::-webkit-scrollbar{display:none}
+
+/* ---------- public pages: simple heads, short subs ---------- */
+.container>h1{margin-bottom:6px}
+.container>h1+p,.container>.sub{max-width:680px}
+
+/* ---------- mobile: search full width, selects two per row ---------- */
+@media(max-width:760px){
+ .main{padding:18px 14px}
+ .main h1{font-size:24px}
+ .main form.card:has(>input.input):not(:has(label,textarea,h2,h3)),
+ .main form.card:has(>.sv-select-wrap):not(:has(label,textarea,h2,h3)),
+ .main div.card:has(>input.input):has(>.sv-select-wrap,>select.input):not(:has(label,textarea,h2,h3,table)),
+ .main .sv-filter-row,
+ .main .card>.form-grid:has(input[type="search"]){flex-wrap:wrap!important}
+ .main form.card:has(>input.input):not(:has(label,textarea,h2,h3))>input.input,
+ .main .sv-filter-row>input.input,
+ .main .card>.form-grid:has(input[type="search"])>div:first-child{flex:1 1 100%}
+ .main form.card:has(>input.input):not(:has(label,textarea,h2,h3))>.sv-select-wrap,
+ .main form.card:has(>input.input):not(:has(label,textarea,h2,h3))>select.input,
+ .main .sv-filter-row>.sv-select-wrap,
+ .main .sv-filter-row>select.input,
+ .main .card>.form-grid:has(input[type="search"])>div{flex:1 1 calc(50% - 5px)}
+ .main .sv-filter-row>label{flex:1 1 calc(50% - 5px)}
+ .main .sv-filter-row>label:first-child{flex:1 1 100%}
+ .main .row:has(>.sv-select-wrap),.main .row:has(>select.input),
+ .main form.row:has(>input.input){flex-wrap:wrap}
+ .kpis{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
+ .section{padding:40px 0}
+}

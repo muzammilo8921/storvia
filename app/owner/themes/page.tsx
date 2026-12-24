@@ -10,7 +10,7 @@ export default async function Page(){
   ]);
   return <div>
     <h1>Themes catalogue</h1>
-    <p className="muted">Edit <b>default</b> themes only. Active stores keep their snapshot — sellers get “Update available” and update themselves.</p>
+    <p className="muted">Default themes only.</p>
     <OwnerThemes initialThemes={catalog.themes} totalStores={catalog.totalStores} customised={catalog.customised}
       stores={stores.map(s=>({id:s.id,name:s.name,slug:s.slug,plan:s.plan,status:s.status,ownerEmail:s.owner.email,preset:parseJSON<any>(s.theme,{})?.preset||'custom'}))}/>
   </div>;

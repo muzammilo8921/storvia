@@ -10,7 +10,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  const menus=normalizeMenus(theme);
  normalizeMenuTargets(menus as any,targets); // legacy slug targets -> IDs
  return <div><h1>Menus &amp; Navigation</h1>
-  <p className="muted">Header, footer and mobile menus — up to 3 levels deep. Link to collections, products, pages, blog posts, policies or any URL.</p>
+  <p className="muted">Header, footer and mobile menus.</p>
   <MenusEditor slug={storeSlug} initial={menus as any} targets={targets}/>
  </div>;
 }

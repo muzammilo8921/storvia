@@ -19,7 +19,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
 
   return <div>
     <h1>Activity log</h1>
-    <p className="muted">Owner actions and platform events (orders, theme imports, plan changes…), newest first. Only the owner can see this.</p>
+    <p className="muted">Newest first.</p>
 
     <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 14, marginTop: 18}}>
       {statCards.map(([label, value]) => <div key={label} className="card" style={{padding: 16}}>
@@ -28,7 +28,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
       </div>)}
     </div>
 
-    <form method="get" className="card" style={{marginTop: 18, display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 12, alignItems: 'end'}}>
+    <form method="get" className="card sv-filter-row" style={{marginTop: 18, alignItems: 'end'}}>
       <label>Search<input className="input" name="q" defaultValue={filter.q || ''} placeholder="Actor, action or detail"/></label>
       <label>Category<CustomSelect className="input" name="category" defaultValue={filter.category || ''}>
         <option value="">All categories</option>

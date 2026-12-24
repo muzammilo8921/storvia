@@ -43,7 +43,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
  const hrefFor=(v:string)=>{const u=new URLSearchParams();if(v)u.set('status',v);if(q)u.set('q',q);
   const qs=u.toString();return `/dashboard/${storeSlug}/inventory${qs?`?${qs}`:''}`;};
  return <div><h1>Inventory</h1>
-  <p className="muted">Stock for every product and variant, by location. Checkout cannot oversell; every change is in stock history.</p>
+  <p className="muted">Stock by product and location.</p>
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:14,margin:'16px 0'}}>
    <div className="card kpi"><span className="muted">Units in stock</span><b>{s.units.toLocaleString()}</b><span className="muted">{s.skus} SKUs</span></div>
    <div className="card kpi"><span className="muted">Inventory value</span><b>{s.value.toLocaleString()}</b></div>
