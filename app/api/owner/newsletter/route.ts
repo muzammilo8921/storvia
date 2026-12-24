@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireOwner, logActivity } from '@/lib/auth';
-import { sendMail, smtpConfigured } from '@/lib/mailer';
+import { sendMail, mailReady } from '@/lib/mailer';
 import {
   AUDIENCES, audienceCounts, loadCampaigns, saveCampaigns, newCampaign,
   resolveAudience, renderCampaignHtml, renderCampaignText, sendCampaign, processDueCampaigns, type Campaign,
@@ -12,6 +12,7 @@ const S = z.object({
   action: z.string().max(40), id: z.string().max(80).optional().default(''),
   name: z.string().max(140).optional().default(''), subject: z.string().max(200).optional().default(''),
   preheader: z.string().max(200).optional().default(''), body: z.string().max(20000).optional().default(''),
+  html: z.string().max(120000).optional().default(''),
   ctaLabel: z.string().max(80).optional().default(''), ctaUrl: z.string().max(500).optional().default(''),
   audience: z.enum(['platform', 'users', 'storeOwners', 'freePlan', 'paidPlan', 'all']).optional().default('platform'),
   scheduledAt: z.string().max(40).optional().default(''),
@@ -22,7 +23,7 @@ export async function GET() {
   if (!owner) return NextResponse.json({ error: 'Owner only.' }, { status: 403 });
   await processDueCampaigns(owner.email).catch(() => 0);
   const [campaigns, counts] = await Promise.all([loadCampaigns(), audienceCounts()]);
-  return NextResponse.json({ campaigns, counts, audiences: AUDIENCES, smtpConfigured: smtpConfigured(), ownerEmail: owner.email });
+  return NextResponse.json({ campaigns, counts, audiences: AUDIENCES, smtpConfigured: await mailReady(), ownerEmail: owner.email });
 }
 
 export async function POST(req: Request) {
@@ -36,7 +37,7 @@ export async function POST(req: Request) {
     const find = () => list.find(c => c.id === d.id);
     const apply = (c: Campaign) => {
       c.name = d.name.trim() || c.name; c.subject = d.subject; c.preheader = d.preheader;
-      c.body = d.body; c.ctaLabel = d.ctaLabel; c.ctaUrl = d.ctaUrl; c.audience = d.audience;
+      c.body = d.body; c.html = d.html; c.ctaLabel = d.ctaLabel; c.ctaUrl = d.ctaUrl; c.audience = d.audience;
       c.updatedAt = new Date().toISOString();
     };
     switch (d.action) {
@@ -77,8 +78,8 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true });
       }
       case 'test': {
-        if (!d.subject.trim() || !d.body.trim()) return NextResponse.json({ error: 'Add a subject and message first.' }, { status: 400 });
-        if (!smtpConfigured()) return NextResponse.json({ error: 'SMTP is not configured, so a test email cannot be sent. Set SMTP_HOST, SMTP_USER and SMTP_PASS.' }, { status: 400 });
+        if (!d.subject.trim() || (!d.body.trim() && !d.html.trim())) return NextResponse.json({ error: 'Add a subject and message (or HTML design) first.' }, { status: 400 });
+        if (!(await mailReady())) return NextResponse.json({ error: 'Email is not configured. Set it in Owner → Settings → Email / OTP.' }, { status: 400 });
         const draft = newCampaign(d, owner.email);
         await sendMail(owner.email, `[Test] ${d.subject}`, renderCampaignHtml(draft), renderCampaignText(draft));
         return NextResponse.json({ ok: true, sentTo: owner.email });
@@ -86,7 +87,7 @@ export async function POST(req: Request) {
       case 'send': {
         // Persist latest edits first when the client sends them with the send.
         const c = find();
-        if (c && (d.subject || d.body)) { if (c.status !== 'sent' && c.status !== 'sending') { apply(c); await saveCampaigns(list); } }
+        if (c && (d.subject || d.body || d.html)) { if (c.status !== 'sent' && c.status !== 'sending') { apply(c); await saveCampaigns(list); } }
         const r = await sendCampaign(d.id, owner.email);
         if ('error' in r && r.error) return NextResponse.json({ error: r.error, smtpConfigured: (r as any).smtpConfigured, recipients: (r as any).recipients }, { status: 400 });
         return NextResponse.json(r);

@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { prisma } from './prisma';
-import { sendMail, smtpConfigured } from './mailer';
+import { sendMail, mailReady } from './mailer';
 import { escapeHtml } from './utils';
 import { logActivity } from './auth';
 import { OWNER_CAMPAIGN_MAX_RECIPIENTS, OWNER_CAMPAIGN_MAX_PER_DAY } from './tenant';
 import { makeConsentToken } from './marketing-core';
 import { siteUrl } from './site-url';
+import { sanitizeEmailHtml, htmlToText, fillEmailVars } from './email-html';
 
 /**
  * Owner newsletter campaigns (Agent 12).
@@ -18,7 +19,7 @@ export type Audience = 'platform' | 'users' | 'storeOwners' | 'freePlan' | 'paid
 export type CampaignStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'failed';
 export interface Campaign {
   id: string; name: string; subject: string; preheader: string; body: string;
-  ctaLabel: string; ctaUrl: string; audience: Audience; status: CampaignStatus;
+  ctaLabel: string; ctaUrl: string; html?: string; audience: Audience; status: CampaignStatus;
   scheduledAt: string | null; sentAt: string | null; createdAt: string; updatedAt: string;
   recipients: number; sent: number; failed: number; lastError: string; createdBy: string;
 }
@@ -46,7 +47,7 @@ export function newCampaign(input: Partial<Campaign>, createdBy: string): Campai
   return {
     id: randomUUID(), name: input.name?.trim() || 'Untitled campaign',
     subject: input.subject?.trim() || 'Storvia news', preheader: input.preheader?.trim() || '',
-    body: input.body || '', ctaLabel: input.ctaLabel?.trim() || '', ctaUrl: input.ctaUrl?.trim() || '',
+    body: input.body || '', html: sanitizeEmailHtml(input.html || ''), ctaLabel: input.ctaLabel?.trim() || '', ctaUrl: input.ctaUrl?.trim() || '',
     audience: (AUDIENCES.some(a => a.id === input.audience) ? input.audience : 'platform') as Audience,
     status: 'draft', scheduledAt: null, sentAt: null, createdAt: now, updatedAt: now,
     recipients: 0, sent: 0, failed: 0, lastError: '', createdBy,
@@ -84,7 +85,13 @@ export async function audienceCounts(): Promise<Record<Audience, number>> {
   return out;
 }
 
-export function renderCampaignHtml(c: Pick<Campaign, 'subject' | 'preheader' | 'body' | 'ctaLabel' | 'ctaUrl'>, unsubscribeUrl = '') {
+export function renderCampaignHtml(c: Pick<Campaign, 'subject' | 'preheader' | 'body' | 'ctaLabel' | 'ctaUrl' | 'html'>, unsubscribeUrl = '', vars: Record<string,string> = {}) {
+  if (c.html?.trim()) {
+    const designed = fillEmailVars(sanitizeEmailHtml(c.html), { name: '', store: 'Storvia', subject: c.subject, store_url: siteUrl(), unsubscribe_url: unsubscribeUrl, ...vars });
+    const pre = c.preheader ? `<span style="display:none;max-height:0;overflow:hidden">${escapeHtml(c.preheader)}</span>` : '';
+    const foot = `<div style="font-family:Arial,sans-serif;text-align:center;padding:18px 16px;color:#8a937b;font-size:12px">You are receiving this because you subscribed to Storvia or created a Storvia account.${unsubscribeUrl ? ` <a href="${escapeHtml(unsubscribeUrl)}" style="color:#8a937b">Unsubscribe</a>` : ''}</div>`;
+    return pre + designed + foot;
+  }
   const paras = escapeHtml(c.body).split(/\n{2,}/).map(p =>
     `<p style="margin:0 0 16px;line-height:1.65;color:#374151;font-size:16px">${p.replace(/\n/g, '<br>')}</p>`).join('');
   const safeUrl = /^https?:\/\//i.test(c.ctaUrl) ? c.ctaUrl : '';
@@ -104,7 +111,8 @@ export function renderCampaignHtml(c: Pick<Campaign, 'subject' | 'preheader' | '
 
 /** Plain-text twin of renderCampaignHtml: same http(s)-only CTA guard (the old
  *  inline text version printed ctaUrl unchecked) plus the unsubscribe line. */
-export function renderCampaignText(c: Pick<Campaign, 'subject' | 'body' | 'ctaLabel' | 'ctaUrl'>, unsubscribeUrl = '') {
+export function renderCampaignText(c: Pick<Campaign, 'subject' | 'body' | 'ctaLabel' | 'ctaUrl' | 'html'>, unsubscribeUrl = '') {
+  if (c.html?.trim()) return `${c.subject}\n\n${htmlToText(fillEmailVars(c.html, { name: '', store: 'Storvia', subject: c.subject, store_url: siteUrl(), unsubscribe_url: unsubscribeUrl }))}\n\n—\nYou are receiving this because you subscribed to Storvia or created a Storvia account.${unsubscribeUrl ? ` Unsubscribe: ${unsubscribeUrl}` : ''}`;
   const safeUrl = /^https?:\/\//i.test(c.ctaUrl) ? c.ctaUrl : '';
   const cta = c.ctaLabel && safeUrl ? `\n\n${c.ctaLabel}: ${safeUrl}` : '';
   return `${c.subject}\n\n${c.body}${cta}\n\n—\nYou are receiving this because you subscribed to Storvia or created a Storvia account.${unsubscribeUrl ? ` Unsubscribe: ${unsubscribeUrl}` : ''}`;
@@ -120,7 +128,7 @@ export async function sendCampaign(id: string, actor: string) {
   const c = list.find(x => x.id === id);
   if (!c) return { error: 'Campaign not found.' as const };
   if (c.status === 'sent' || c.status === 'sending') return { error: `Campaign already ${c.status}. Duplicate it to send again.` as const };
-  if (!c.subject.trim() || !c.body.trim()) return { error: 'Subject and message are required before sending.' as const };
+  if (!c.subject.trim() || (!c.body.trim() && !c.html?.trim())) return { error: 'Subject and message (or HTML design) are required before sending.' as const };
   const startOfDay = new Date(); startOfDay.setUTCHours(0, 0, 0, 0);
   const sentToday = await prisma.activityLog.count({
     where: { action: 'newsletter.campaign.send', createdAt: { gte: startOfDay } } }).catch(() => 0);
@@ -130,7 +138,7 @@ export async function sendCampaign(id: string, actor: string) {
   if (!recipients.length) return { error: 'This audience has no recipients yet.' as const };
   if (recipients.length > OWNER_CAMPAIGN_MAX_RECIPIENTS)
     return { error: `Audience has ${recipients.length} recipients — over the ${OWNER_CAMPAIGN_MAX_RECIPIENTS} per-campaign cap. Split the audience instead of sending a partial blast.` as const, recipients: recipients.length };
-  if (!smtpConfigured()) {
+  if (!(await mailReady())) {
     c.lastError = 'SMTP is not configured (SMTP_HOST/SMTP_USER/SMTP_PASS), so nothing was sent.';
     c.updatedAt = new Date().toISOString(); await saveCampaigns(list);
     return { error: c.lastError, smtpConfigured: false, recipients: recipients.length };

@@ -1,5 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
-import {prisma} from '@/lib/prisma';import {issueOtp,verifyOtp,smtpConfigured} from '@/lib/auth';
+import {prisma} from '@/lib/prisma';import {issueOtp,verifyOtp,mailReady} from '@/lib/auth';
 import {customerOtpPurpose,setCustomerSession,clearCustomerSession,getCustomerSession,publicCustomer} from '@/lib/customer-account';
 import {listAddresses,syncDefaultAddress,logCustomerEvent} from '@/lib/customer-crm';
 import {PAID_EXCLUDED} from '@/lib/customer-segments';
@@ -253,7 +253,7 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  }
  const email=(p.data as any).email.toLowerCase().trim();
  if(p.data.action==='request-otp'){
-  if(process.env.NODE_ENV==='production'&&!smtpConfigured())
+  if(process.env.NODE_ENV==='production'&&!(await mailReady()))
    return NextResponse.json({error:'Email is not configured, so a code cannot be sent. Try again later.'},{status:502});
   // No too-many block: same code re-sent while valid (lib/auth anti-bomb gap).
   try{

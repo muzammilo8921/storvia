@@ -1,42 +1,127 @@
 import {NextResponse} from 'next/server';
-import {requireOwner, logActivity} from '@/lib/auth';
-import {smtpConfigured,smtpDiagnostics,sendMail,mailErrorCode,mailErrorDetail} from '@/lib/mailer';
+import bcrypt from 'bcryptjs';
+import {prisma} from '@/lib/prisma';
+import {requireOwner, logActivity, rateLimit} from '@/lib/auth';
+import {sendMail, mailErrorCode, mailErrorDetail} from '@/lib/mailer';
 import {getPlatformSettings, savePlatformSettings, PLATFORM_OWNER_EMAIL} from '@/lib/owner-settings';
+import {platformMailStatus, savePlatformMailConfig, clearPlatformMailConfig} from '@/lib/platform-mail';
+import {ownerProviderStatuses} from '@/lib/billing-server';
+import {isOwnerEmail} from '@/lib/owner-role';
 
 export const dynamic = 'force-dynamic';
 
-/** Owner-only platform settings. Secrets are never returned — only whether
- *  SMTP is configured. */
+/** Owner-only platform settings. Secrets are never returned — only masked
+ *  status (configured/source/user), never passwords or keys. */
+async function ownersList() {
+  const rows = await prisma.user.findMany({
+    where: {role: 'OWNER'} as any,
+    select: {id: true, name: true, email: true, status: true, emailVerifiedAt: true, createdAt: true} as any,
+    orderBy: {createdAt: 'asc'},
+  }).catch(() => [] as any[]);
+  return (rows as any[]).map(u => ({
+    id: u.id, name: u.name || '', email: u.email, status: u.status,
+    verified: !!u.emailVerifiedAt, primary: isOwnerEmail(u.email),
+  }));
+}
+
 export async function GET() {
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({error: 'Owner only.'}, {status: 403});
+  const [settings, mail, providers, owners] = await Promise.all([
+    getPlatformSettings(), platformMailStatus(),
+    ownerProviderStatuses().catch(() => []), ownersList(),
+  ]);
   return NextResponse.json({
-    ok: true,
-    settings: await getPlatformSettings(),
-    ownerEmail: PLATFORM_OWNER_EMAIL||owner.email,
-    smtpConfigured: smtpConfigured(),
-    smtp: smtpDiagnostics(),
+    ok: true, settings, mail, providers, owners,
+    ownerEmail: PLATFORM_OWNER_EMAIL || owner.email,
+    smtpConfigured: mail.configured, smtp: mail,
   });
 }
 
-/** Body: {settings: {siteName?, supportEmail?, maintenance?, ...}}
- *  Saved as one validated transaction (replaces 5 sequential setting.save calls). */
+async function reauth(owner: any, password: unknown) {
+  if (!rateLimit('owner-settings:' + owner.id, 20, 3600_000))
+    return 'Too many attempts. Try again later.';
+  const ok = await bcrypt.compare(String(password || ''), owner.passwordHash || '');
+  return ok ? '' : 'Enter your password to continue.';
+}
+
+/** Actions: settings save (default), testEmail, mail.save, mail.clear,
+ *  owner.add, owner.remove. Sensitive actions need owner password reauth. */
 export async function POST(req: Request) {
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({error: 'Owner only.'}, {status: 403});
   const body = await req.json().catch(() => null);
-  if (body?.action === 'testEmail') {
-    const to = String(body.to || owner.email).toLowerCase().trim();
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return NextResponse.json({error:'Enter a valid email.'},{status:400});
-    try {
-      const r:any = await sendMail(to,'Storvia test email','<p>Storvia email is working. OTP codes will arrive like this.</p>','Storvia email is working.');
-      return NextResponse.json({ok:true,sent:!!r.sent,via:r.via||'smtp',to,smtp:smtpDiagnostics()});
-    } catch(e:any) {
-      return NextResponse.json({ok:false,error:'Test email could not be sent.',mailError:mailErrorCode(e),mailDetail:mailErrorDetail(e),smtp:smtpDiagnostics()},{status:502});
+  try {
+    if (body?.action === 'testEmail') {
+      const to = String(body.to || owner.email).toLowerCase().trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to))
+        return NextResponse.json({error: 'Enter a valid email.'}, {status: 400});
+      try {
+        const r: any = await sendMail(to, 'Storvia test email',
+          '<p>Storvia email is working. OTP codes will arrive like this.</p>',
+          'Storvia email is working.');
+        return NextResponse.json({ok: true, sent: !!r.sent, via: r.via || 'smtp', to,
+          mail: await platformMailStatus(), smtp: await platformMailStatus()});
+      } catch (e: any) {
+        return NextResponse.json({ok: false, error: 'Test email could not be sent.',
+          mailError: mailErrorCode(e), mailDetail: mailErrorDetail(e),
+          mail: await platformMailStatus(), smtp: await platformMailStatus()}, {status: 502});
+      }
     }
+    if (body?.action === 'mail.save' || body?.action === 'mail.clear') {
+      const err = await reauth(owner, body.password);
+      if (err) return NextResponse.json({error: err}, {status: 401});
+      const mail = body.action === 'mail.save'
+        ? await savePlatformMailConfig(body.mail || {})
+        : await clearPlatformMailConfig();
+      await logActivity(owner.email, body.action,
+        body.action === 'mail.save' ? `${mail.provider} ${mail.user || mail.fromEmail || ''}` : 'cleared');
+      return NextResponse.json({ok: true, mail,
+        message: body.action === 'mail.save' ? 'Email saved. OTP codes will use it now.' : 'Saved email removed.'});
+    }
+    if (body?.action === 'owner.add') {
+      const err = await reauth(owner, body.password);
+      if (err) return NextResponse.json({error: err}, {status: 401});
+      const email = String(body.email || '').toLowerCase().trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+        return NextResponse.json({error: 'Enter a valid email.'}, {status: 400});
+      const target: any = await prisma.user.findUnique({where: {email}});
+      if (!target)
+        return NextResponse.json({error: 'No account with that email. Ask them to sign up first, then add them here.'}, {status: 404});
+      if (!target.emailVerifiedAt)
+        return NextResponse.json({error: 'That account is not verified yet. They must verify their email first.'}, {status: 400});
+      if (target.status === 'suspended')
+        return NextResponse.json({error: 'That account is suspended. Unsuspend it first.'}, {status: 400});
+      if (target.role !== 'OWNER')
+        await prisma.user.update({where: {id: target.id}, data: {role: 'OWNER'} as any});
+      await logActivity(owner.email, 'owner.add', email);
+      return NextResponse.json({ok: true, owners: await ownersList(), message: `${email} is now an owner.`});
+    }
+    if (body?.action === 'owner.remove') {
+      const err = await reauth(owner, body.password);
+      if (err) return NextResponse.json({error: err}, {status: 401});
+      const id = String(body.id || '');
+      if (!id || id === owner.id)
+        return NextResponse.json({error: 'You cannot remove yourself.'}, {status: 400});
+      const target: any = await prisma.user.findUnique({where: {id}});
+      if (!target || target.role !== 'OWNER')
+        return NextResponse.json({error: 'Owner not found.'}, {status: 404});
+      if (isOwnerEmail(target.email))
+        return NextResponse.json({error: 'The primary owner cannot be removed.'}, {status: 400});
+      const count = await prisma.user.count({where: {role: 'OWNER'} as any});
+      if (count <= 1)
+        return NextResponse.json({error: 'At least one owner must remain.'}, {status: 400});
+      await prisma.user.update({where: {id},
+        data: {role: 'USER', tokenVersion: {increment: 1}} as any});
+      await logActivity(owner.email, 'owner.remove', target.email);
+      return NextResponse.json({ok: true, owners: await ownersList(),
+        message: `${target.email} is no longer an owner.`});
+    }
+    const result = await savePlatformSettings(body?.settings ?? body);
+    if (!result.ok) return NextResponse.json({error: result.error}, {status: 400});
+    await logActivity(owner.email, 'setting.save.batch', result.changed.join(','));
+    return NextResponse.json({ok: true, settings: result.settings, changed: result.changed});
+  } catch (e: any) {
+    return NextResponse.json({error: String(e?.message || 'Could not save.')}, {status: 400});
   }
-  const result = await savePlatformSettings(body?.settings ?? body);
-  if (!result.ok) return NextResponse.json({error: result.error}, {status: 400});
-  await logActivity(owner.email, 'setting.save.batch', result.changed.join(','));
-  return NextResponse.json({ok: true, settings: result.settings, changed: result.changed});
 }

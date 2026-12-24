@@ -1,5 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
-import {prisma} from '@/lib/prisma';import {issueOtp,smtpConfigured} from '@/lib/auth';
+import {prisma} from '@/lib/prisma';import {issueOtp,mailReady} from '@/lib/auth';
 import {sameOriginOk} from '@/lib/auth-guard';
 const S=z.object({email:z.string().trim().toLowerCase().email().max(254)});
 // Password reset step 1: email a 6-digit code (OtpCode purpose 'reset',
@@ -11,7 +11,7 @@ export async function POST(req:Request){
  const p=S.safeParse(await req.json().catch(()=>null));
  if(!p.success)return NextResponse.json({error:'Invalid email.'},{status:400});
  const email=p.data.email;
- if(process.env.NODE_ENV==='production'&&!smtpConfigured())
+ if(process.env.NODE_ENV==='production'&&!(await mailReady()))
   return NextResponse.json({error:'Email is not configured, so a reset code cannot be sent. Try again later.'},{status:502});
  const generic={ok:true,message:'If an account exists for that email, a reset code will be sent.'};
  const user=await prisma.user.findUnique({where:{email}});

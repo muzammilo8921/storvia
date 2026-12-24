@@ -1,6 +1,6 @@
 
 import {NextResponse} from 'next/server';import {z} from 'zod';
-import {prisma} from '@/lib/prisma';import {issueOtp,smtpConfigured} from '@/lib/auth';
+import {prisma} from '@/lib/prisma';import {issueOtp,mailReady} from '@/lib/auth';
 import {sameOriginOk} from '@/lib/auth-guard';import {mailErrorCode,mailErrorDetail} from '@/lib/mailer';
 import {isSignupOpen} from '@/lib/owner-settings';
 import {isOwnerEmail} from '@/lib/owner-role';
@@ -11,7 +11,7 @@ export async function POST(req:Request){
  const email=p.data.email.toLowerCase().trim();
  // Fail loud for everyone alike when mail cannot be sent in production,
  // instead of claiming a code was sent (and without leaking existence).
- if(process.env.NODE_ENV==='production'&&!smtpConfigured())
+ if(process.env.NODE_ENV==='production'&&!(await mailReady()))
   return NextResponse.json({error:'Email is not configured, so a code cannot be sent. Try again later.'},{status:502});
  const generic={ok:true,message:'If an account exists, a code will be sent.'};
  // OWNER_EMAIL is exempt from public OTP entirely: owner codes are issued
