@@ -8,6 +8,7 @@ import {emailGuardHash,ipGuardHash,TRIAL_MSG,ensureGuardTables} from '@/lib/abus
 import {verifyImage} from '@/lib/image-verify';
 import {storeVerifiedImage} from '@/lib/uploads';
 import {MAX_PRODUCT_IMAGE_BYTES} from '@/lib/product-images';
+import {ensureStoreCreateSchema} from '@/lib/store-create-schema';
 
 export const runtime='nodejs';
 
@@ -74,6 +75,8 @@ export async function POST(req:Request){
   const prior=await (prisma as any).activityLog.findFirst({where:{actor:user.email,action:'store.create'},select:{id:true}}).catch(()=>null);
   if(prior)return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
  }
+ // Live DB can lag schema (non-fatal db-push): heal missing columns first.
+ try{await ensureStoreCreateSchema()}catch(e){console.error('[create-store] schema ensure failed:',e instanceof Error?e.message:e)}
  const category=isValidCategory(d.category)?d.category:'General';
  const cat=categoryByKey(category);
  const currency=CURRENCIES.includes(d.currency)?d.currency:'Rs';
@@ -113,7 +116,7 @@ export async function POST(req:Request){
       body:'Thank you for visiting. New products arrive every week.',image:cat.products[0]?.image||''}});
     await tx.discount.create({data:{storeId:s.id,code:'WELCOME10',type:'percent',value:10}});
     return s;
-   });
+   },{maxWait:15000,timeout:60000});
   }catch(e:any){
    if(e?.code==='P2002'&&String(e?.meta?.target||'').match(/emailHash|ipHash/))return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
    if(String(e?.message||e).includes('Unique')||e?.code==='P2002'){slug=`${base}-${i++}`;continue}
