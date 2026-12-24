@@ -21,6 +21,7 @@ const ITEMS:{path:string;label:string;keywords:string}[]=[
   {path:'settings/redirects',label:'Redirects',keywords:'redirect url slug 301 old link'},
   {path:'settings/activity',label:'Activity',keywords:'audit log history staff actions security'},
   {path:'settings/billing',label:'Billing',keywords:'plan trial growth pro subscription'},
+  {path:'settings/features',label:'Features · 800',keywords:'features all tools products orders customers marketing analytics'},
 ];
 export function SettingsNav({slug}:{slug:string}){
   const pathname=usePathname()||'';

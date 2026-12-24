@@ -5,10 +5,10 @@ import {getPlatformSettings} from '@/lib/owner-settings';
 import {platformMailStatus} from '@/lib/platform-mail';
 import {ownerProviderStatuses} from '@/lib/billing-server';
 import {isOwnerEmail} from '@/lib/owner-role';
-import {SETTING_CATEGORIES} from '@/lib/settings-catalog';
+import {FEATURE_CATEGORIES} from '@/lib/features-catalog';
 import {OwnerSettingsForm} from '@/components/owner-settings-form';
 import {OwnerPaymentsSection, OwnerMailSection, OwnerOwnersSection} from '@/components/owner-settings-sections';
-import {SettingsHub} from '@/components/settings-hub';
+import {FeatureCenter} from '@/components/feature-center';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,14 +22,14 @@ const TABS = [
   {id: 'payments', label: 'Payments · Stripe', icon: '💳'},
   {id: 'email', label: 'Email / OTP', icon: '✉'},
   {id: 'owners', label: 'Owners', icon: '👤'},
-  {id: 'integrations', label: 'All integrations', icon: '🧩'},
+  {id: 'features', label: 'Features · 1000', icon: '✨'},
 ];
 
 export default async function Page({searchParams}: {searchParams: Promise<{tab?: string; cat?: string}>}) {
   const owner = await requireOwner();
   const sp = await searchParams;
   const tab = TABS.some(t => t.id === sp.tab) ? sp.tab! : 'general';
-  const cat = SETTING_CATEGORIES.some(c => c.id === sp.cat) ? sp.cat! : 'all';
+  const cat = FEATURE_CATEGORIES.some(c => c.id === sp.cat) ? sp.cat! : 'all';
   const [settings, mail, providers, ownerRows] = await Promise.all([
     getPlatformSettings(), platformMailStatus(),
     ownerProviderStatuses().then((ps: any[]) => ps.filter((x: any) => x.id === 'stripe')).catch(() => []),
@@ -54,12 +54,12 @@ export default async function Page({searchParams}: {searchParams: Promise<{tab?:
             </Link>
           ))}
         </nav>
-        <div className="set-group">Integrations · 1000</div>
-        <nav className="set-nav" aria-label="Integration categories">
-          {SETTING_CATEGORIES.map(c => (
-            <Link key={c.id} href={`/owner/settings?tab=integrations&cat=${c.id}`}
-              className={`set-link${tab === 'integrations' && cat === c.id ? ' on' : ''}`}>
-              {c.label}<span className="n">40</span>
+        <div className="set-group">Features · 1000</div>
+        <nav className="set-nav" aria-label="Feature categories">
+          {FEATURE_CATEGORIES.map(c => (
+            <Link key={c.id} href={`/owner/settings?tab=features&cat=${c.id}`}
+              className={`set-link${tab === 'features' && cat === c.id ? ' on' : ''}`}>
+              <span aria-hidden>{c.icon}</span>{c.label}<span className="n">40</span>
             </Link>
           ))}
         </nav>
@@ -79,7 +79,7 @@ export default async function Page({searchParams}: {searchParams: Promise<{tab?:
         {tab === 'payments' && <><h1>Payments</h1><OwnerPaymentsSection initial={providers} /></>}
         {tab === 'email' && <><h1>Email / OTP</h1><OwnerMailSection initial={mail} /></>}
         {tab === 'owners' && <><h1>Owners</h1><OwnerOwnersSection initial={owners} meEmail={owner?.email || ''} /></>}
-        {tab === 'integrations' && <><h1>All integrations</h1><SettingsHub key={cat} initialCat={cat} /></>}
+        {tab === 'features' && <><h1>Features</h1><FeatureCenter key={cat} audience="all" initialCat={cat} /></>}
       </div>
     </div>
   );

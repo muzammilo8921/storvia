@@ -1,2 +1,3 @@
 import {redirect} from 'next/navigation';
-export default function Page(){redirect('/owner/settings?tab=integrations');}
+// Old integrations hub removed: features live in Settings > Features.
+export default function Page(){redirect('/owner/settings?tab=features');}
