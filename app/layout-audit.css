@@ -91,3 +91,7 @@
  .dash .main [style*="minmax(330px"],.dash .main [style*="minmax(340px"]{
   grid-template-columns:repeat(auto-fit,minmax(260px,1fr))!important}
 }
+
+/* homepage chrome uses the same wide width as the rest */
+.sv-wrap,.sv-nav,.sv-footer-in{max-width:1440px}
+.sv-dash,.sv-hero-visual{max-width:1280px}
