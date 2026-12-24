@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {issueOtp,logActivity} from '@/lib/auth';
 import {authRateLimited,sameOriginOk} from '@/lib/auth-guard';
-import {isSignupOpen} from '@/lib/owner-settings';
+import {isSignupOpen} from '@/lib/owner-settings';import {mailErrorCode} from '@/lib/mailer';
 // bcrypt only uses the first 72 BYTES of a password; reject longer ones instead
 // of silently truncating (two different passwords could otherwise collide).
 const S=z.object({
@@ -43,9 +43,10 @@ export async function POST(req:Request){
   const r=await issueOtp(email,'verify');
   if(r.limited)return NextResponse.json({error:'Too many codes requested. Try again later.',cooldown:true,retryAfterSeconds:r.retryAfterSeconds},{status:429});
   return NextResponse.json({ok:true,email,cooldown:r.cooldown,retryAfterSeconds:r.retryAfterSeconds,...(r.devOtp?{devOtp:r.devOtp}:{})});
- }catch{
+ }catch(e:any){
   // Account row is saved; only the code email failed. Say so plainly so the
   // user retries (resend/login) instead of thinking signup itself failed.
-  return NextResponse.json({error:'Account saved, but the verification email could not be sent. Try again in a minute.'},{status:502});
+  // mailError is a secret-free code (EAUTH, ECONNECTION, ...) for diagnosis.
+  return NextResponse.json({error:'Account saved, but the verification email could not be sent. Try again in a minute.',mailError:mailErrorCode(e)},{status:502});
  }
 }

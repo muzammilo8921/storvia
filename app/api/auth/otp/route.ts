@@ -1,7 +1,7 @@
 
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {issueOtp,smtpConfigured} from '@/lib/auth';
-import {authRateLimited,sameOriginOk} from '@/lib/auth-guard';
+import {authRateLimited,sameOriginOk} from '@/lib/auth-guard';import {mailErrorCode} from '@/lib/mailer';
 const S=z.object({email:z.string().email(),purpose:z.enum(['verify','login'])});
 export async function POST(req:Request){
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
@@ -20,7 +20,7 @@ export async function POST(req:Request){
    try{
      const r=await issueOtp(email,p.data.purpose);
      return NextResponse.json({...generic,cooldown:r.cooldown,limited:r.limited,retryAfterSeconds:r.retryAfterSeconds,...(r.devOtp?{devOtp:r.devOtp}:{})});
-   }catch{return NextResponse.json({error:'The code email could not be sent. Try again later.'},{status:502})}
+   }catch(e:any){return NextResponse.json({error:'The code email could not be sent. Try again later.',mailError:mailErrorCode(e)},{status:502})}
  }
  return NextResponse.json(generic);
 }

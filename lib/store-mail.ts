@@ -50,9 +50,11 @@ export async function sendViaStoreMail(storeId:string,to:string,subject:string,h
   if(!row?.encryptedPassword||row.status!=='connected') return null;
   const cred=decryptCredentials(row.encryptedPassword);
   if(!cred?.password) throw new Error('Saved mail password could not be read. Reconnect your mail.');
-  const t=nodemailer.createTransport({host:row.host,port:row.port,secure:row.port===465,
-    auth:{user:row.username,pass:cred.password},connectionTimeout:10000,greetingTimeout:10000,socketTimeout:15000});
-  await t.sendMail({from:row.fromName?`"${sanitizeHeaderValue(row.fromName,80)}" <${row.fromEmail}>`:row.fromEmail,
+  const t=nodemailer.createTransport({host:row.host,port:row.port,secure:row.port===465,requireTLS:row.port===587,
+    auth:{user:row.username,pass:cred.password},connectionTimeout:10000,greetingTimeout:10000,socketTimeout:20000,
+    tls:{servername:row.host,minVersion:'TLSv1.2'}});
+  const fromAddr=(row.host==='smtp.gmail.com'&&row.fromEmail.toLowerCase()!==row.username.toLowerCase())?row.username:row.fromEmail;
+  await t.sendMail({from:row.fromName?`"${sanitizeHeaderValue(row.fromName,80)}" <${fromAddr}>`:fromAddr,
     replyTo:row.replyTo||undefined,to,subject:sanitizeHeaderValue(subject,300),html,text,headers});
   await (prisma as any).storeEmailConnection.update({where:{storeId},data:{lastVerifiedAt:new Date()}}).catch(()=>{});
   return {sent:true,via:'store'};

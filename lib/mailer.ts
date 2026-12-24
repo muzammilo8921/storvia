@@ -1,12 +1,84 @@
 import nodemailer from 'nodemailer';
 import {sanitizeHeaderValue} from './sanitize';
 
+/**
+ * Platform SMTP config, normalized the way people actually paste values
+ * into a hosting dashboard (Vercel env UI):
+ * - surrounding quotes / whitespace / trailing newlines are stripped
+ * - a Gmail app password pasted as "xxxx xxxx xxxx xxxx" has its spaces
+ *   removed (Google shows it grouped; SMTP auth needs it ungrouped —
+ *   this was a real cause of "verification email could not be sent")
+ * - a host pasted as "smtp.gmail.com:587" or "https://smtp.gmail.com"
+ *   is reduced to the bare hostname
+ * Secrets are only ever read here; nothing below returns the password.
+ */
+function cleanEnv(v:string|undefined):string{
+ let s=String(v??'').trim();
+ for(let i=0;i<3;i++){
+  if(s.length>=2&&((s[0]==='"'&&s.endsWith('"'))||(s[0]==="'"&&s.endsWith("'"))))s=s.slice(1,-1).trim();
+  else break;
+ }
+ return s;
+}
+export interface SmtpConfig{host:string;port:number;user:string;pass:string;from:string}
+export function normalizeSmtpEnv(env:Record<string,string|undefined>=process.env):SmtpConfig{
+ let host=cleanEnv(env.SMTP_HOST).toLowerCase()
+  .replace(/^[a-z][a-z0-9+.-]*:\/\//,'').split('/')[0].split(':')[0].trim();
+ const rawUser=cleanEnv(env.SMTP_USER);
+ const user=/^[^@\s]+@[^@\s]+$/.test(rawUser)?rawUser.toLowerCase():rawUser;
+ const pass=cleanEnv(env.SMTP_PASS).replace(/\s+/g,'');
+ let port=Number(cleanEnv(env.SMTP_PORT));
+ if(!Number.isInteger(port)||port<1||port>65535)port=host==='smtp.gmail.com'?587:587;
+ // From: keep a display name, but the address must be one the SMTP
+ // account is allowed to send as. Gmail (and most providers) reject or
+ // silently rewrite a From that is not the authenticated user, and a
+ // placeholder like no-reply@example.com always fails — fall back to
+ // the authenticated user in those cases.
+ const rawFrom=cleanEnv(env.SMTP_FROM);
+ const fromMatch=rawFrom.match(/^(.*?)\s*<\s*([^<>\s]+@[^<>\s]+)\s*>$/);
+ const fromAddr=(fromMatch?fromMatch[2]:rawFrom).toLowerCase();
+ const fromName=sanitizeHeaderValue((fromMatch?fromMatch[1]:'').replace(/^"|"$/g,''),80)||'Storvia';
+ const userIsEmail=/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(user);
+ let from:string;
+ if(userIsEmail&&(!fromAddr||fromAddr!==user.toLowerCase()||/@example\.(com|org|net)$/.test(fromAddr)))
+  from=`"${fromName}" <${user.toLowerCase()}>`;
+ else if(fromAddr&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fromAddr))
+  from=`"${fromName}" <${fromAddr}>`;
+ else from=user;
+ return{host,port,user,pass,from};
+}
+export function smtpConfig():SmtpConfig{return normalizeSmtpEnv()}
 /** True only when mail can actually be sent (SMTP_FROM defaults to SMTP_USER). */
-export function smtpConfigured(){return !!(process.env.SMTP_HOST&&process.env.SMTP_USER&&process.env.SMTP_PASS)}
+export function smtpConfigured(){const c=smtpConfig();return !!(c.host&&c.user&&c.pass)}
+/** Owner-only diagnostics: where mail will try to go, never any secret. */
+export function smtpDiagnostics(){
+ const c=smtpConfig();
+ const domain=(a:string)=>{const m=a.match(/@([^>\s]+)/);return m?m[1].replace(/>$/,''):''};
+ return{configured:!!(c.host&&c.user&&c.pass),host:c.host||null,port:c.port,
+  secure:c.port===465,userDomain:domain(c.user)||null,fromDomain:domain(c.from)||null};
+}
+/** Safe, secret-free error label for logs / API responses (e.g. EAUTH). */
+export function mailErrorCode(e:any):string{
+ const code=String(e?.code||'').toUpperCase();
+ if(/^[A-Z][A-Z0-9_]{2,30}$/.test(code))return code;
+ const rc=Number(e?.responseCode);
+ if(Number.isInteger(rc)&&rc>=400&&rc<600)return`SMTP_${rc}`;
+ return'SMTP_SEND_FAILED';
+}
 
 export class MailNotConfiguredError extends Error{
  code='SMTP_NOT_CONFIGURED';
  constructor(){super('SMTP is not configured (SMTP_HOST/SMTP_USER/SMTP_PASS), so email cannot be sent.')}
+}
+
+const CONNECTION_ERRORS=new Set(['ECONNECTION','ETIMEDOUT','ESOCKET','ECONNRESET','ECONNREFUSED','EAI_AGAIN','ENOTFOUND','EGREETING','ETLS']);
+function transportFor(c:SmtpConfig,port:number){
+ return nodemailer.createTransport({
+  host:c.host,port,secure:port===465,requireTLS:port===587,
+  auth:{user:c.user,pass:c.pass},
+  connectionTimeout:10000,greetingTimeout:10000,socketTimeout:20000,
+  tls:{servername:c.host,minVersion:'TLSv1.2'},
+ });
 }
 
 /**
@@ -14,20 +86,38 @@ export class MailNotConfiguredError extends Error{
  * MailNotConfiguredError and transport errors propagate — callers must
  * never report "sent" for mail that did not go out. Only in development
  * is unconfigured mail logged to the terminal instead ({dev:true,sent:false}).
+ * On a connection-level failure on 587/465 the other standard port is
+ * tried once (some networks/hosts block one of them); auth/envelope
+ * errors are not retried, they would fail identically.
  */
 export async function sendMail(to:string,rawSubject:string,html:string,text?:string,opts:{storeId?:string;headers?:Record<string,string>}={}){
  const headers=opts.headers?Object.fromEntries(Object.entries(opts.headers).map(([k,v])=>[k,sanitizeHeaderValue(String(v),500)])):undefined;
  if(opts.storeId){const {sendViaStoreMail}=await import('./store-mail');const r=await sendViaStoreMail(opts.storeId,to,rawSubject,html,text,headers);if(r)return{dev:false,sent:true,via:'store'};}
  const subject=sanitizeHeaderValue(rawSubject,300); // CRLF/header-injection guard for every caller
- if(!smtpConfigured()){
+ const c=smtpConfig();
+ if(!(c.host&&c.user&&c.pass)){
   if(process.env.NODE_ENV==='production')throw new MailNotConfiguredError();
-  console.log(`[Storvia mail - SMTP not configured, dev only] To:${to} Subject:${subject}\n${text||html}`);
+  // Never log an OTP: redact digit runs (the code sits in the subject).
+  console.log(`[Storvia mail - SMTP not configured, dev only] To:${to} Subject:${subject.replace(/\d{4,}/g,'•••')}`);
   return{dev:true,sent:false};
  }
- const port=Number(process.env.SMTP_PORT||587);
- const t=nodemailer.createTransport({host:process.env.SMTP_HOST,port,secure:port===465,auth:{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}});
- await t.sendMail({from:process.env.SMTP_FROM||process.env.SMTP_USER,to,subject,html,text:text||html.replace(/<[^>]+>/g,' '),headers});
- return{dev:false,sent:true};
+ const ports=[c.port,...((c.port===587||c.port===465)?[c.port===587?465:587]:[])];
+ let lastError:any=null;
+ for(const port of ports){
+  try{
+   await transportFor(c,port).sendMail({from:c.from,to,subject,html,
+    text:text||html.replace(/<[^>]+>/g,' '),headers});
+   return{dev:false,sent:true,via:'platform',port};
+  }catch(e:any){
+   lastError=e;
+   // Secret-free server log so Vercel logs show the real cause
+   // (EAUTH = wrong/app password, ECONNECTION = host/port, ...).
+   console.error('[Storvia mail] send failed',{code:mailErrorCode(e),
+    responseCode:Number(e?.responseCode)||undefined,host:c.host,port});
+   if(!CONNECTION_ERRORS.has(String(e?.code||'').toUpperCase()))break;
+  }
+ }
+ throw lastError;
 }
 export function otpHtml(code:string,label:string){
  return `<div style="font-family:Inter,system-ui,sans-serif;background:#f4f7ec;padding:32px 12px"><div style="max-width:520px;margin:auto;background:#fff;border:1px solid #d9f99d;border-radius:22px;overflow:hidden;box-shadow:0 18px 45px rgba(77,124,15,.14)"><div style="background:linear-gradient(135deg,#ecfccb,#bef264);padding:26px;text-align:center"><div style="font-size:28px;font-weight:800;color:#365314">Storvia</div><div style="color:#4d7c0f;margin-top:4px">Your ${label} code</div></div><div style="padding:30px;text-align:center;color:#1f2937"><p style="margin:0 0 18px">Enter this code to continue. It expires in 10 minutes.</p><div style="display:inline-block;background:#f7fee7;border:1px dashed #84cc16;border-radius:16px;padding:16px 28px;font-size:36px;letter-spacing:10px;font-weight:800;color:#365314">${code}</div><p style="color:#6b7280;font-size:13px;margin:22px 0 0">Never share this code. Storvia will never ask for it.</p></div></div></div>`;

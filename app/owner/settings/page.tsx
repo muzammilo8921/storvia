@@ -1,5 +1,5 @@
 import {requireOwner} from '@/lib/auth';
-import {smtpConfigured} from '@/lib/mailer';
+import {smtpConfigured,smtpDiagnostics} from '@/lib/mailer';
 import {getPlatformSettings, PLATFORM_OWNER_EMAIL} from '@/lib/owner-settings';
 import {OwnerSettingsForm} from '@/components/owner-settings-form';
 
@@ -14,6 +14,7 @@ export default async function Page() {
   const owner = await requireOwner(); // layout already redirects non-owners
   const settings = await getPlatformSettings();
   const smtp = smtpConfigured();
+  const smtpDiag = smtpDiagnostics();
   return (
     <div>
       <h1>System settings</h1>
@@ -25,7 +26,7 @@ export default async function Page() {
           <span style={chip(!!owner)}>{owner ? 'You are OWNER' : 'Not owner'}</span></div>
         <div className="card"><span className="muted" style={{fontSize: 13}}>Email / OTP (SMTP)</span>
           <p style={{margin: '6px 0'}}><span style={chip(smtp)}>{smtp ? 'Configured' : 'Not configured'}</span></p>
-          <span className="muted" style={{fontSize: 13}}>{smtp ? 'OTP + newsletter mail will send.' : 'Set SMTP_* in .env.local — mail is only logged until then.'}</span></div>
+          <span className="muted" style={{fontSize: 13}}>{smtp ? `Sending via ${smtpDiag.host}:${smtpDiag.port} as @${smtpDiag.fromDomain||smtpDiag.userDomain||''} — OTP + newsletter mail will send.` : 'Set SMTP_HOST, SMTP_USER and SMTP_PASS in Vercel env (Gmail: smtp.gmail.com, port 587, 16-character App Password) and redeploy.'}</span></div>
         <div className="card"><span className="muted" style={{fontSize: 13}}>Site status</span>
           <p style={{margin: '6px 0'}}><span style={chip(settings.maintenance === 'off')}>{settings.maintenance === 'on' ? 'Maintenance' : 'Live'}</span>{' '}
           <span style={chip(settings.signupOpen === 'on')}>{settings.signupOpen === 'on' ? 'Signups open' : 'Signups closed'}</span></p></div>

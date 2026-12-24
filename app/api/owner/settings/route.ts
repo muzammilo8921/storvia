@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server';
 import {requireOwner, logActivity} from '@/lib/auth';
-import {smtpConfigured} from '@/lib/mailer';
+import {smtpConfigured,smtpDiagnostics} from '@/lib/mailer';
 import {getPlatformSettings, savePlatformSettings, PLATFORM_OWNER_EMAIL} from '@/lib/owner-settings';
 
 export const dynamic = 'force-dynamic';
@@ -15,6 +15,7 @@ export async function GET() {
     settings: await getPlatformSettings(),
     ownerEmail: PLATFORM_OWNER_EMAIL||owner.email,
     smtpConfigured: smtpConfigured(),
+    smtp: smtpDiagnostics(),
   });
 }
 
