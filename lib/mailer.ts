@@ -49,12 +49,36 @@ export function normalizeSmtpEnv(env:Record<string,string|undefined>=process.env
 }
 export function smtpConfig():SmtpConfig{return normalizeSmtpEnv()}
 /** True only when mail can actually be sent (SMTP_FROM defaults to SMTP_USER). */
-export function smtpConfigured(){const c=smtpConfig();return !!(c.host&&c.user&&c.pass)}
+export function smtpConfigured(){const c=smtpConfig();return !!(c.host&&c.user&&c.pass)||!!httpProvider()}
+/**
+ * Free HTTP email providers — the escape hatch when Gmail SMTP keeps
+ * rejecting the App Password (EAUTH). Set ONE of these in Vercel
+ * Production env and redeploy; it is tried before SMTP:
+ * - BREVO_API_KEY (brevo.com free: 300/day; verify ONE sender email in
+ *   Brevo, no domain needed) + MAIL_FROM_EMAIL = that verified sender.
+ * - RESEND_API_KEY (resend.com free: 100/day; needs a verified domain
+ *   to send to anyone) + MAIL_FROM_EMAIL on that domain.
+ * MAIL_FROM_NAME optional (default Storvia). Keys are server-only env,
+ * never returned by diagnostics.
+ */
+export function httpProvider():'brevo'|'resend'|null{
+ if(cleanEnv(process.env.BREVO_API_KEY))return'brevo';
+ if(cleanEnv(process.env.RESEND_API_KEY))return'resend';
+ return null;
+}
+export function mailFromEmail():string{
+ const c=smtpConfig();
+ const raw=cleanEnv(process.env.MAIL_FROM_EMAIL).toLowerCase();
+ if(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(raw))return raw;
+ return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.user)?c.user:'';
+}
+export function mailConfigured(){return smtpConfigured()}
 /** Owner-only diagnostics: where mail will try to go, never any secret. */
 export function smtpDiagnostics(){
  const c=smtpConfig();
  const domain=(a:string)=>{const m=a.match(/@([^>\s]+)/);return m?m[1].replace(/>$/,''):''};
- return{configured:!!(c.host&&c.user&&c.pass),host:c.host||null,port:c.port,
+ return{configured:!!(c.host&&c.user&&c.pass)||!!httpProvider(),provider:httpProvider(),
+  smtpUser:c.user||null,mailFromEmail:mailFromEmail()||null,host:c.host||null,port:c.port,
   secure:c.port===465,userDomain:domain(c.user)||null,fromDomain:domain(c.from)||null,
   // Secret-free shape check: a Gmail App Password is exactly 16 chars
   // (spaces stripped). Anything else in SMTP_PASS will get EAUTH.
@@ -69,11 +93,42 @@ export function mailErrorCode(e:any):string{
  return'SMTP_SEND_FAILED';
 }
 
+/** Safe EAUTH sub-diagnosis from the provider response (no secrets):
+ *  tells the owner exactly which credential problem Gmail reported. */
+export function mailErrorDetail(e:any):string{
+ const t=String(e?.response||e?.message||'').toLowerCase();
+ if(t.includes('application-specific password')||t.includes('application specific password'))return'APP_PASSWORD_REQUIRED: Gmail wants a 16-character App Password, not the normal password. Enable 2-Step Verification on that Gmail, create an App Password, paste it as SMTP_PASS in Vercel Production.';
+ if(t.includes('username and password not accepted'))return'USERNAME_PASSWORD_NOT_ACCEPTED: SMTP_PASS is not a valid App Password for the Gmail in SMTP_USER (wrong account, revoked, or normal password). Create a fresh App Password while signed in as SMTP_USER.';
+ if(t.includes('log in with your web browser')||t.includes('please log in via your web browser'))return'GOOGLE_WEB_LOGIN_REQUIRED: Google blocked the sign-in. Open that Gmail in a browser, confirm the security alert, then create a fresh App Password.';
+ if(t.includes('brevo')||t.includes('resend'))return String(e?.message||'').slice(0,220);
+ return'';
+}
 export class MailNotConfiguredError extends Error{
  code='SMTP_NOT_CONFIGURED';
  constructor(){super('SMTP is not configured (SMTP_HOST/SMTP_USER/SMTP_PASS), so email cannot be sent.')}
 }
 
+async function sendViaHttpProvider(to:string,subject:string,html:string,text:string,headers?:Record<string,string>){
+ const provider=httpProvider();if(!provider)return null;
+ const fromEmail=mailFromEmail();
+ const fromName=sanitizeHeaderValue(cleanEnv(process.env.MAIL_FROM_NAME),80)||'Storvia';
+ if(!fromEmail)throw Object.assign(new Error(`${provider}: set MAIL_FROM_EMAIL to the verified sender address.`),{code:'MAIL_FROM_MISSING'});
+ const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),15000);
+ try{
+  if(provider==='brevo'){
+   const r=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',signal:ctrl.signal,
+    headers:{'api-key':cleanEnv(process.env.BREVO_API_KEY),'Content-Type':'application/json',Accept:'application/json'},
+    body:JSON.stringify({sender:{name:fromName,email:fromEmail},to:[{email:to}],subject,htmlContent:html,textContent:text,headers})});
+   if(!r.ok){const b=await r.text().catch(()=> '');throw Object.assign(new Error(`Brevo ${r.status}: ${b.slice(0,180)}`),{code:r.status===401?'EAUTH':'PROVIDER_ERROR'});}
+   return{dev:false,sent:true,via:'brevo'};
+  }
+  const r=await fetch('https://api.resend.com/emails',{method:'POST',signal:ctrl.signal,
+   headers:{Authorization:`Bearer ${cleanEnv(process.env.RESEND_API_KEY)}`,'Content-Type':'application/json'},
+   body:JSON.stringify({from:`${fromName} <${fromEmail}>`,to:[to],subject,html,text,headers})});
+  if(!r.ok){const b=await r.text().catch(()=> '');throw Object.assign(new Error(`Resend ${r.status}: ${b.slice(0,180)}`),{code:r.status===401?'EAUTH':'PROVIDER_ERROR'});}
+  return{dev:false,sent:true,via:'resend'};
+ }finally{clearTimeout(timer)}
+}
 const CONNECTION_ERRORS=new Set(['ECONNECTION','ETIMEDOUT','ESOCKET','ECONNRESET','ECONNREFUSED','EAI_AGAIN','ENOTFOUND','EGREETING','ETLS']);
 function transportFor(c:SmtpConfig,port:number){
  return nodemailer.createTransport({
@@ -98,6 +153,11 @@ export async function sendMail(to:string,rawSubject:string,html:string,text?:str
  if(opts.storeId){const {sendViaStoreMail}=await import('./store-mail');const r=await sendViaStoreMail(opts.storeId,to,rawSubject,html,text,headers);if(r)return{dev:false,sent:true,via:'store'};}
  const subject=sanitizeHeaderValue(rawSubject,300); // CRLF/header-injection guard for every caller
  const c=smtpConfig();
+ if(httpProvider()){
+  try{const r=await sendViaHttpProvider(to,subject,html,text||html.replace(/<[^>]+>/g,' '),headers);if(r)return r;}
+  catch(e:any){console.error('[Storvia mail] provider send failed',{code:mailErrorCode(e),provider:httpProvider()});
+   if(!(c.host&&c.user&&c.pass))throw e;}
+ }
  if(!(c.host&&c.user&&c.pass)){
   if(process.env.NODE_ENV==='production')throw new MailNotConfiguredError();
   // Never log an OTP: redact digit runs (the code sits in the subject).

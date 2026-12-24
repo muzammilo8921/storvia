@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {issueOtp,logActivity} from '@/lib/auth';
 import {authRateLimited,sameOriginOk} from '@/lib/auth-guard';
-import {isSignupOpen} from '@/lib/owner-settings';import {mailErrorCode} from '@/lib/mailer';
+import {isSignupOpen} from '@/lib/owner-settings';import {mailErrorCode,mailErrorDetail} from '@/lib/mailer';
 import {isDeletedAccountBlocked,SUPPORT_MSG} from '@/lib/abuse-guard';
 // bcrypt only uses the first 72 BYTES of a password; reject longer ones instead
 // of silently truncating (two different passwords could otherwise collide).
@@ -51,6 +51,6 @@ export async function POST(req:Request){
   // Account row is saved; only the code email failed. Say so plainly so the
   // user retries (resend/login) instead of thinking signup itself failed.
   // mailError is a secret-free code (EAUTH, ECONNECTION, ...) for diagnosis.
-  return NextResponse.json({error:'Account saved, but the verification email could not be sent. Try again in a minute.',mailError:mailErrorCode(e)},{status:502});
+  return NextResponse.json({error:'Account saved, but the verification email could not be sent. Try again in a minute.',mailError:mailErrorCode(e),mailDetail:mailErrorDetail(e)},{status:502});
  }
 }

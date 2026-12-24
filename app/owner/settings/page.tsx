@@ -2,6 +2,7 @@ import {requireOwner} from '@/lib/auth';
 import {smtpConfigured,smtpDiagnostics} from '@/lib/mailer';
 import {getPlatformSettings, PLATFORM_OWNER_EMAIL} from '@/lib/owner-settings';
 import {OwnerSettingsForm} from '@/components/owner-settings-form';
+import {MailTestButton} from '@/components/mail-test-button';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,7 +27,7 @@ export default async function Page() {
           <span style={chip(!!owner)}>{owner ? 'You are OWNER' : 'Not owner'}</span></div>
         <div className="card"><span className="muted" style={{fontSize: 13}}>Email / OTP (SMTP)</span>
           <p style={{margin: '6px 0'}}><span style={chip(smtp)}>{smtp ? 'Configured' : 'Not configured'}</span></p>
-          <span className="muted" style={{fontSize: 13}}>{smtp ? `Sending via ${smtpDiag.host}:${smtpDiag.port} as @${smtpDiag.fromDomain||smtpDiag.userDomain||''} — OTP + newsletter mail will send.${smtpDiag.passLooksLikeAppPassword?'':' Warning: SMTP_PASS is not 16 characters, so it is not a Gmail App Password — mail will be rejected (EAUTH) until a fresh App Password is pasted in Vercel Production env and redeployed.'}` : 'Set SMTP_HOST, SMTP_USER and SMTP_PASS in Vercel env (Gmail: smtp.gmail.com, port 587, 16-character App Password) and redeploy.'}</span></div>
+          <span className="muted" style={{fontSize: 13}}>{smtpDiag.provider ? `Sending via ${smtpDiag.provider} as ${smtpDiag.mailFromEmail||''} — OTP mail bypasses Gmail SMTP.` : smtp ? `Sending via ${smtpDiag.host}:${smtpDiag.port} as ${smtpDiag.smtpUser||''} (pass length ${smtpDiag.passLength}).${smtpDiag.passLooksLikeAppPassword?'':' Warning: SMTP_PASS is not 16 characters, so it is not a Gmail App Password — EAUTH until fixed.'} If Gmail keeps rejecting (EAUTH), set BREVO_API_KEY + MAIL_FROM_EMAIL in Vercel Production (Brevo free 300/day, verify one sender email, no domain needed) and redeploy.` : 'Set BREVO_API_KEY + MAIL_FROM_EMAIL (free, recommended) or SMTP_HOST/SMTP_USER/SMTP_PASS in Vercel Production env and redeploy.'}</span><MailTestButton/></div>
         <div className="card"><span className="muted" style={{fontSize: 13}}>Site status</span>
           <p style={{margin: '6px 0'}}><span style={chip(settings.maintenance === 'off')}>{settings.maintenance === 'on' ? 'Maintenance' : 'Live'}</span>{' '}
           <span style={chip(settings.signupOpen === 'on')}>{settings.signupOpen === 'on' ? 'Signups open' : 'Signups closed'}</span></p></div>
