@@ -23,8 +23,8 @@ export function CountrySelect({value,onChange,valueMode='code',showDial=false,cl
   searchPlaceholder="Search country…" aria-label={ariaLabel||'Country'}
   onChange={(e:any)=>onChange(e.target.value)}>
   {countries.map(c=>{const v=valueMode==='name'?c.name:c.code;
-   return <option key={c.code} value={v} disabled={disabledValues?.includes(v)}>
-    {c.flag} {c.name}{showDial?` +${c.dial}`:''}</option>;})}
+   return <option key={c.code} value={v} data-flag={c.code} disabled={disabledValues?.includes(v)}>
+    {c.name}{showDial?` +${c.dial}`:''}</option>;})}
  </CustomSelect>;
 }
 
@@ -72,7 +72,7 @@ export function PhoneInput({value,onChange,defaultCountry='PK',format='intl',cla
   <CustomSelect className={className} value={active.code} searchable menuWidth={300}
    searchPlaceholder="Search country or code…" aria-label="Country code"
    onChange={(e:any)=>{setCode(e.target.value);const c=countryByCode(e.target.value);if(c)emit(c,parsed.number);}}>
-   {countries.map(c=><option key={c.code} value={c.code} data-short={`${c.flag} +${c.dial}`}>{c.flag} +{c.dial} {c.name}</option>)}
+   {countries.map(c=><option key={c.code} value={c.code} data-flag={c.code} data-short={`+${c.dial}`}>+{c.dial} {c.name}</option>)}
   </CustomSelect>
   <input id={id} className={className} type="tel" inputMode="tel" autoComplete="tel-national"
    required={required} aria-label={ariaLabel} placeholder={placeholder||'300 1234567'}

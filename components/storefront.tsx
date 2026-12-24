@@ -1,7 +1,7 @@
 'use client';
 import CustomSelect from './custom-select';
 import {PhoneInput} from './country-select';
-import {flagEmoji,currencySymbol} from '@/lib/countries';
+import {currencySymbol} from '@/lib/countries';
 import {useEffect,useRef,useState} from 'react';
 import {EmptyState} from './empty-state';
 import Link from 'next/link';
@@ -216,8 +216,16 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
 export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabled=false,bankDetails='',codFee=0,codMinOrder=0,codMaxOrder=0,codInstructions='',abandonedApp,loyaltyApp,freeOver,accent,checkout,shippingSettings,markets}:{slug:string;currency:string;codEnabled:boolean;bankTransferEnabled?:boolean;bankDetails?:string;codFee?:number;codMinOrder?:number;codMaxOrder?:number;codInstructions?:string;abandonedApp?:boolean;loyaltyApp?:boolean;freeOver?:number;accent?:string;checkout?:any;shippingSettings?:any;markets?:any;prefill?:{name:string;email:string;phone:string;address:string;city:string}}){
  const co={requirePhone:true,companyField:'hidden',showOrderNote:true,orderNoteRequired:false,orderNoteLabel:'Order note (optional)',allowDiscountCodes:true,allowGiftCards:true,termsRequired:false,termsText:'',marketingOptInEnabled:false,marketingOptInLabel:'',marketingOptInDefaultChecked:false,checkoutNotice:'',showCartNote:true,tipEnabled:false,tipLabel:'Add a tip',tipPresets:[5,10,15],allowCustomTip:true,giftMessageEnabled:false,giftWrapEnabled:false,giftWrapFee:0,...(checkout||{})};
  const [marketCountry,setMarketCountry]=useState<string>(markets?.markets?.find((m:any)=>m.isDefault)?.country||markets?.markets?.[0]?.country||'');
- useEffect(()=>{try{const saved=localStorage.getItem(`storvia-market-${slug}`);
-  if(saved&&markets?.markets?.some((m:any)=>m.country===saved&&m.active!==false))setMarketCountry(saved)}catch{}},[slug]); // eslint-disable-line
+ // Header market selector (components/market-selector) writes localStorage
+ // and dispatches 'storvia-market'; checkout must follow it live, not only
+ // on mount, or totals/shipping/payment methods stay on the old market.
+ useEffect(()=>{const read=()=>{try{const saved=localStorage.getItem(`storvia-market-${slug}`);
+   if(saved&&markets?.markets?.some((m:any)=>m.country===saved&&m.active!==false))setMarketCountry(saved)}catch{}};
+  read();
+  const g=(e:StorageEvent)=>{if(e.key===`storvia-market-${slug}`)read()};
+  window.addEventListener('storvia-market',read);
+  window.addEventListener('storage',g);
+  return()=>{window.removeEventListener('storvia-market',read);window.removeEventListener('storage',g)}},[slug]); // eslint-disable-line
  const market=markets?marketForCountry(markets,marketCountry||undefined):null;
  const availability=markets&&market?methodAvailability({businessCountry:markets.businessCountry,market,connected:markets.connected||[],bankReady:!!bankDetails}):null;
  const [pay,setPay]=useState<string>(codEnabled?'cod':'bank_transfer');
@@ -342,9 +350,9 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
    {markets&&markets.markets.filter((m:any)=>m.active!==false).length>1&&<div style={{marginTop:18}}>
      <label htmlFor="co-country">{t('country')}</label>
      <CustomSelect id="co-country" className="input" value={marketCountry} aria-label={t('country')}
-       onChange={(e:any)=>{setMarketCountry(e.target.value);try{localStorage.setItem(`storvia-market-${slug}`,e.target.value)}catch{}}}>
+       onChange={(e:any)=>{setMarketCountry(e.target.value);try{localStorage.setItem(`storvia-market-${slug}`,e.target.value)}catch{}window.dispatchEvent(new Event('storvia-market'))}}>
        {markets.markets.filter((m:any)=>m.active!==false).map((m:any)=>
-         <option key={m.country} value={m.country}>{flagEmoji(m.country)} {countryName(m.country)} · {m.currency}</option>)}
+         <option key={m.country} value={m.country} data-flag={m.country}>{countryName(m.country)} · {m.currency}</option>)}
      </CustomSelect></div>}
    {shipOptions.length>0&&shipOpt?.source!=='none'&&<div style={{marginTop:18}} role="radiogroup" aria-label="Delivery method">
      <span style={{display:'block',fontWeight:600,marginBottom:6}}>Delivery</span>

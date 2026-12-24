@@ -5,13 +5,18 @@
 // country, so single-market stores see no extra UI.
 import {useEffect,useState} from 'react';
 import CustomSelect from './custom-select';
-import {flagEmoji,currencySymbol} from '@/lib/countries';
+import {currencySymbol} from '@/lib/countries';
 export const marketKey=(slug:string)=>`storvia-market-${slug}`;
 export function MarketSelector({slug,markets,fg}:{slug:string;markets:{country:string;currency:string;label:string;isDefault?:boolean}[];fg?:string}){
  const def=markets.find(m=>m.isDefault)?.country||markets[0]?.country||'';
  const [country,setCountry]=useState(def);
- useEffect(()=>{try{const saved=localStorage.getItem(marketKey(slug));
-  if(saved&&markets.some(m=>m.country===saved))setCountry(saved)}catch{}},[slug]); // eslint-disable-line
+ useEffect(()=>{const read=()=>{try{const saved=localStorage.getItem(marketKey(slug));
+   if(saved&&markets.some(m=>m.country===saved))setCountry(saved)}catch{}};
+  read();
+  const g=(e:StorageEvent)=>{if(e.key===marketKey(slug))read()};
+  window.addEventListener('storvia-market',read);
+  window.addEventListener('storage',g);
+  return()=>{window.removeEventListener('storvia-market',read);window.removeEventListener('storage',g)}},[slug]); // eslint-disable-line
  if(markets.length<2)return null;
  return <label style={{display:'flex',alignItems:'center',gap:6,color:fg,fontWeight:600,fontSize:14,margin:0}}>
   <span className="sr-only">Country / currency</span>
@@ -20,6 +25,6 @@ export function MarketSelector({slug,markets,fg}:{slug:string;markets:{country:s
     try{localStorage.setItem(marketKey(slug),e.target.value)}catch{}
     window.dispatchEvent(new Event('storvia-market'))}}
    style={{minHeight:40,maxWidth:190}}>
-   {markets.map(m=><option key={m.country} value={m.country} data-short={`${flagEmoji(m.country)} ${currencySymbol(m.currency)}`}>{flagEmoji(m.country)} {m.label} · {m.currency}</option>)}
+   {markets.map(m=><option key={m.country} value={m.country} data-flag={m.country} data-short={currencySymbol(m.currency)}>{m.label} · {m.currency}</option>)}
   </CustomSelect></label>;
 }

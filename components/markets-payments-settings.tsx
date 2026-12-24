@@ -5,7 +5,6 @@ import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import CustomSelect from './custom-select';
 import {CountrySelect,CurrencySelect} from './country-select';
-import {flagEmoji} from '@/lib/countries';
 import {COUNTRIES,PROVIDER_META,ALL_PROVIDERS,countryName,currencyExponent,
   providersForBusinessCountry,providerUnavailableReason,type Market,type ProviderId} from '@/lib/markets';
 
@@ -53,7 +52,7 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
     </section>
     {markets.map((m,i)=><section className="card" style={card} key={i}>
       <div className="row between" style={{flexWrap:'wrap',gap:10}}>
-        <h3 style={{margin:0}}>{flagEmoji(m.country)} {countryName(m.country)} · {m.currency}{m.isDefault?' · Default':''}</h3>
+        <h3 style={{margin:0,display:'flex',alignItems:'center',gap:8}}><img src={`https://flagcdn.com/w40/${m.country.toLowerCase()}.png`} alt="" width={22} height={16} style={{borderRadius:3,objectFit:'cover'}}/> {countryName(m.country)} · {m.currency}{m.isDefault?' · Default':''}</h3>
         <div className="row" style={{gap:8}}>
           {!m.isDefault&&<button type="button" className="btn secondary small"
             onClick={()=>setMarkets(ms=>ms.map((x,k)=>({...x,isDefault:k===i})))}>Make default</button>}

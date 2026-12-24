@@ -3,7 +3,7 @@ import React,{useEffect,useId,useMemo,useRef,useState} from 'react';
 // @types/react-dom not installed; typed require (same as modal-drawer)
 const {createPortal}=require('react-dom') as {createPortal:(c:React.ReactNode,t:Element)=>React.ReactPortal};
 
-type Opt={value:string;label:string;short?:string;disabled?:boolean};
+type Opt={value:string;label:string;short?:string;flag?:string;disabled?:boolean};
 type Props={
  value?:string|number;defaultValue?:string|number;name?:string;id?:string;
  className?:string;style?:React.CSSProperties;disabled?:boolean;required?:boolean;
@@ -25,7 +25,7 @@ function optionsOf(children:React.ReactNode):Opt[]{
   const p:any=child.props;
   if(child.type==='option'||p?.value!==undefined&&p?.children!==undefined&&child.type!=='optgroup'){
    const label=textOf(p.children).trim();
-   out.push({value:String(p.value??label),label:label||String(p.value??''),short:p['data-short']?String(p['data-short']):undefined,disabled:!!p.disabled});
+   out.push({value:String(p.value??label),label:label||String(p.value??''),short:p['data-short']?String(p['data-short']):undefined,flag:p['data-flag']?String(p['data-flag']).toLowerCase():undefined,disabled:!!p.disabled});
   }else if(p?.children){out.push(...optionsOf(p.children));}
  });
  return out;
@@ -37,6 +37,9 @@ function optionsOf(children:React.ReactNode):Opt[]{
 // Menu is PORTALLED to document.body: glass ancestors use backdrop-filter/
 // transform, which make position:fixed relative to that ancestor and made
 // menus open far from their trigger (user bug 22 Dec 2026).
+const Flag=({code}:{code?:string})=>code
+ ?<img src={`https://flagcdn.com/w40/${code}.png`} alt="" width={20} height={15} loading="lazy"
+   style={{borderRadius:3,flex:'none',objectFit:'cover',boxShadow:'0 0 0 1px rgba(0,0,0,.08)'}}/>:null;
 export default function CustomSelect(props:Props){
  const options=useMemo(()=>optionsOf(props.children),[props.children]);
  const controlled=props.value!==undefined;
@@ -106,7 +109,7 @@ export default function CustomSelect(props:Props){
    aria-activedescendant={open&&shown[hi]?`sv-opt-${uid}-${hi}`:undefined}
    onClick={()=>open?setOpen(false):openMenu()} onKeyDown={onKey}
    onBlur={props.onBlur} onFocus={props.onFocus}>
-   <span className="sv-select-label">{selected?.short??selected?.label??''}</span>
+   <Flag code={selected?.flag}/><span className="sv-select-label">{selected?.short??selected?.label??''}</span>
    <svg className={`sv-select-chev${open?' open':''}`} width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
   </button>
   {open&&pos&&createPortal(<div ref={menuRef} id={`sv-menu-${uid}`} role="listbox" className="sv-select-menu"
@@ -119,7 +122,7 @@ export default function CustomSelect(props:Props){
      aria-selected={o.value===value} disabled={o.disabled}
      className={`sv-select-opt${o.value===value?' selected':''}${i===hi?' hi':''}`}
      onMouseEnter={()=>setHi(i)} onClick={()=>choose(o)}>
-     <span>{o.label}</span>{o.value===value&&<svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 13 4 4L19 7" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"/></svg>}
+     <span style={{display:'flex',alignItems:'center',gap:9,minWidth:0}}><Flag code={o.flag}/><span>{o.label}</span></span>{o.value===value&&<svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 13 4 4L19 7" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"/></svg>}
     </button>)}
    {shown.length===0&&<div className="sv-select-empty">No match</div>}
   </div>,document.body)}
