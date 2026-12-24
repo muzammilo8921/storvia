@@ -12,9 +12,14 @@ export async function POST(req:Request){
  // Always run bcrypt (dummy hash for unknown email) to avoid timing-based account enumeration
  const ok=await bcrypt.compare(p.data.password,user?.passwordHash||'$2b$12$5OLy3C1rcLZv0k/L3LeqNOEePm2RkRCKAVDQwypVnQ2OgMnYzFDJC');
  if(!user||!ok)return NextResponse.json({error:'Invalid email or password.'},{status:401});
+ if(!user.emailVerifiedAt&&user.role!=='OWNER'){
+  // Verify-before-save: no account exists until the code is entered, so a
+  // legacy unverified row is purged and the user completes signup instead.
+  await prisma.user.delete({where:{id:user.id}}).catch(()=>{});
+  return NextResponse.json({error:'Please complete signup and verify your email first.',needsSignup:true,email},{status:403});
+ }
  if(!user.emailVerifiedAt){
   try{const r=await issueOtp(email,'verify');
-   if(r.limited)return NextResponse.json({error:'Too many codes requested. Try again later.',needsVerify:true,email,retryAfterSeconds:r.retryAfterSeconds},{status:429});
    return NextResponse.json({error:r.cooldown?'Verify your email first. Wait a minute before a new code.':'Verify your email first. Code sent.',needsVerify:true,email,cooldown:r.cooldown,retryAfterSeconds:r.retryAfterSeconds,...(r.devOtp?{devOtp:r.devOtp}:{})},{status:403});
   }catch{return NextResponse.json({error:'Verify your email first, but the code email could not be sent. Try again later.',needsVerify:true,email},{status:502})}
  }

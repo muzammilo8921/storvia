@@ -1,7 +1,9 @@
 
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {issueOtp,smtpConfigured} from '@/lib/auth';
-import {authRateLimited,sameOriginOk} from '@/lib/auth-guard';import {mailErrorCode,mailErrorDetail} from '@/lib/mailer';
+import {sameOriginOk} from '@/lib/auth-guard';import {mailErrorCode,mailErrorDetail} from '@/lib/mailer';
+import {isSignupOpen} from '@/lib/owner-settings';
+import {isDeletedAccountBlocked} from '@/lib/abuse-guard';
 const S=z.object({email:z.string().email(),purpose:z.enum(['verify','login'])});
 export async function POST(req:Request){
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
@@ -12,11 +14,20 @@ export async function POST(req:Request){
  if(process.env.NODE_ENV==='production'&&!smtpConfigured())
   return NextResponse.json({error:'Email is not configured, so a code cannot be sent. Try again later.'},{status:502});
  const generic={ok:true,message:'If an account exists, a code will be sent.'};
- if(await authRateLimited(req,'otp:'+p.data.purpose,email,5,3600_000))return NextResponse.json(generic);
+ // No issuance cap/block: same code re-sent while valid, 30s anti-bomb gap in lib/auth.
  const user=await prisma.user.findUnique({where:{email}});
+ // Verify-before-save: a pending signup has NO user row yet, so a 'verify'
+ // resend is appropriate when there is no verified account, signup is open
+ // and the email is not owner-deleted-blocked. Legacy unverified rows are
+ // purged (user data must not sit on the server before verification).
  // No enumeration: always same message; only actually send when appropriate.
- // The 5/hour + 60s issuance cap inside issueOtp is the shared budget.
- if(user&&(p.data.purpose==='verify'? !user.emailVerifiedAt : !!user.emailVerifiedAt)){
+ // issueOtp re-sends the same code while valid; new code only after expiry.
+ let pendingSignup=false;
+ if(p.data.purpose==='verify'&&(!user||!user.emailVerifiedAt)&&(user?.role!=='OWNER')){
+   pendingSignup=(await isSignupOpen())&&!(await isDeletedAccountBlocked(email))&&(user as any)?.status!=='suspended';
+   if(pendingSignup&&user)await prisma.user.delete({where:{id:user.id}}).catch(()=>{});
+ }
+ if(pendingSignup||(user&&(p.data.purpose==='verify'? !user.emailVerifiedAt : !!user.emailVerifiedAt))){
    try{
      const r=await issueOtp(email,p.data.purpose);
      return NextResponse.json({...generic,cooldown:r.cooldown,limited:r.limited,retryAfterSeconds:r.retryAfterSeconds,...(r.devOtp?{devOtp:r.devOtp}:{})});

@@ -13,8 +13,8 @@ import {intentLabel,intentQuery,onboardingPath,type AuthIntent} from '@/lib/auth
 
 async function post(url:string,body:any){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));return{r,d}}
 
-// Resend countdown: starts from the server's retryAfterSeconds (60s cooldown,
-// longer when the hourly cap is hit) so the button tells the truth.
+// Resend countdown: server retryAfterSeconds (30s anti-bomb gap). Resend
+// re-sends the SAME code while it is valid; a new one comes after expiry.
 export function fmtCountdown(s:number){return s>60?`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`:`${s}s`}
 function useCooldown(){
  const [left,setLeft]=useState(0);
@@ -37,13 +37,13 @@ export function SignupForm({intent={}}:{intent?:AuthIntent}){
  const cd=useCooldown();
  const signup=f.onSubmit(async data=>{if(!terms){setTermsErr('Please accept the Terms to continue.');return}
   f.setValues(data);setBusy(true);setErr('');const{r,d}=await post('/api/auth/signup',{...data,termsAccepted:true});setBusy(false);
-  if(r.ok){setStep(2);cd.start(d.retryAfterSeconds);setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'A code was already sent.':'Code sent to your email.'))}
+  if(r.ok){setStep(2);cd.start(d.retryAfterSeconds);setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'Your code was already sent and is still valid.':'Code sent to your email.'))}
   else{if(d.retryAfterSeconds)cd.start(d.retryAfterSeconds);f.applyServerErrors(d)}});
- async function verify(e:any){e.preventDefault();setBusy(true);setErr('');const{r,d}=await post('/api/auth/verify',{email:f.values.email,code});setBusy(false);
+ async function verify(e:any){e.preventDefault();setBusy(true);setErr('');const{r,d}=await post('/api/auth/verify',{email:f.values.email,code,name:f.values.name,password:f.values.password,termsAccepted:true});setBusy(false);
   if(r.ok)router.push(d.redirect==='/owner'?'/owner':onboardingPath(intent));else setErr(d.error||'Invalid code')}
  async function resend(){if(busy||cd.left>0)return;setBusy(true);setErr('');const{r,d}=await post('/api/auth/otp',{email:f.values.email,purpose:'verify'});setBusy(false);
-  cd.start(d.retryAfterSeconds);if(!r.ok){setErr(d.error||'Could not send a new code.');return}
-  if(!d.cooldown)setCode('');setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.limited?'Too many codes requested. Try again later.':d.cooldown?'A code was already sent.':'New code sent.'))}
+  cd.start(d.retryAfterSeconds);if(!r.ok){setErr(d.error||'Could not send the code.');return}
+  setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'Your code was already sent and is still valid.':'Same code sent again.'))}
  return <div className="auth-wrap"><div className="card auth-card">
   <Logo/><h1>Create account</h1><p className="muted">Start selling in minutes.</p><IntentChip intent={intent}/>
   {(err||f.formError)&&<div className="error" role="alert">{err||f.formError}</div>}{msg&&<div className="success" role="status">{msg}</div>}
@@ -80,13 +80,13 @@ export function LoginForm({intent={}}:{intent?:AuthIntent}){
   if(hasIntent){router.push(onboardingPath(intent));return}
   const next=new URLSearchParams(location.search).get('next');router.push(next&&next.startsWith('/')&&!next.startsWith('//')&&!next.startsWith('/\\')?next:(d?.redirect||'/dashboard'))}
  async function login(e:any){e.preventDefault();setBusy(true);setErr('');const{r,d}=await post('/api/auth/login',form);setBusy(false);
-  if(r.ok)go(d);else if(d.needsVerify){setOtpPurpose('verify');setCode('');setMode('otp');setStep(2);cd.start(d.retryAfterSeconds);setMsg(d.devOtp?`Verify first. Dev OTP: ${d.devOtp}`:(d.cooldown?'Verify your email first. A code was already sent.':'Verify your email first. Code sent.'))}else setErr(d.error||'Failed')}
+  if(r.ok)go(d);else if(d.needsVerify){setOtpPurpose('verify');setCode('');setMode('otp');setStep(2);cd.start(d.retryAfterSeconds);setMsg(d.devOtp?`Verify first. Dev OTP: ${d.devOtp}`:(d.cooldown?'Verify your email first. Your code was already sent and is still valid.':'Verify your email first. Code sent.'))}else setErr(d.error||'Failed')}
  async function requestOtp(e:any){e.preventDefault();setBusy(true);setErr('');setOtpPurpose('login');setCode('');const{r,d}=await post('/api/auth/otp',{email:form.email,purpose:'login'});setBusy(false);
   if(!r.ok){setErr(d.error||'Could not send a code. Try again later.');return}
   setStep(2);cd.start(d.retryAfterSeconds);setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:'If an account exists, a code was sent.')}
  async function resend(){if(busy||cd.left>0)return;setBusy(true);setErr('');const{r,d}=await post('/api/auth/otp',{email:form.email,purpose:otpPurpose});setBusy(false);
-  cd.start(d.retryAfterSeconds);if(!r.ok){setErr(d.error||'Could not send a new code.');return}
-  if(!d.cooldown)setCode('');setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.limited?'Too many codes requested. Try again later.':d.cooldown?'A code was already sent.':'If an account exists, a new code was sent.'))}
+  cd.start(d.retryAfterSeconds);if(!r.ok){setErr(d.error||'Could not send the code.');return}
+  setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'Your code was already sent and is still valid.':'If an account exists, the same code was sent again.'))}
  async function verifyOtp(e:any){e.preventDefault();setBusy(true);setErr('');
   // try login OTP, fall back to verify OTP (new accounts)
   let res=await post('/api/auth/otp-login',{email:form.email,code});

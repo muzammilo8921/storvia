@@ -1,6 +1,6 @@
 import {SignJWT,jwtVerify} from 'jose';
 import {cookies} from 'next/headers';
-import {createHmac,randomInt,timingSafeEqual} from 'node:crypto';
+import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
 import {prisma} from './prisma';
 import {OWNER_EMAIL,ownerEmail,isOwnerEmail,isOwnerUserLike,ensureOwnerRole,verifyBootstrapToken} from './owner-role';
 export {OWNER_EMAIL,ownerEmail,isOwnerEmail,ensureOwnerRole,verifyBootstrapToken};
@@ -53,54 +53,108 @@ export async function requireStore(slug:string){
 // cannot be brute-forced offline without the secret, and a code minted for
 // one purpose/email never verifies for another.
 const hashCode=(email:string,purpose:string,code:string)=>createHmac('sha256',authSecret()).update(`${email}:${purpose}:${code}`).digest('hex');
+// Same-code resend (Muzammil, Dec 24): while a code is valid (10 min) a
+// repeat request for the same email+purpose re-sends the SAME code, never
+// a new one; a fresh code is generated only after expiry/use. To re-send
+// it we keep an AES-256-GCM encrypted copy (key derived from AUTH_SECRET,
+// AAD bound to email+purpose) alongside the hash — never plaintext, and a
+// leaked table alone reveals nothing without the secret.
+const otpEncKey=()=>createHash('sha256').update(authSecret()+':otp-code-enc:v1').digest();
+function encryptCode(email:string,purpose:string,code:string){
+ const iv=randomBytes(12);const c=createCipheriv('aes-256-gcm',otpEncKey(),iv);
+ c.setAAD(Buffer.from(`${email}:${purpose}`));
+ const ct=Buffer.concat([c.update(code,'utf8'),c.final()]);
+ return ['v1',iv.toString('base64url'),c.getAuthTag().toString('base64url'),ct.toString('base64url')].join(':');
+}
+function decryptCode(email:string,purpose:string,enc:string):string|null{
+ try{const [v,iv,tag,ct]=enc.split(':');if(v!=='v1')return null;
+  const d=createDecipheriv('aes-256-gcm',otpEncKey(),Buffer.from(iv,'base64url'));
+  d.setAAD(Buffer.from(`${email}:${purpose}`));d.setAuthTag(Buffer.from(tag,'base64url'));
+  const code=Buffer.concat([d.update(Buffer.from(ct,'base64url')),d.final()]).toString('utf8');
+  return /^\d{6}$/.test(code)?code:null;
+ }catch{return null}
+}
+// Self-healing columns (Vercel `prisma db push` is non-fatal, so live DB
+// can lag the schema): add codeEnc/lastSentAt if missing, once per process.
+let otpColsReady:Promise<void>|null=null;
+function ensureOtpColumns(){
+ if(!otpColsReady)otpColsReady=(async()=>{
+  await prisma.$executeRawUnsafe('ALTER TABLE "OtpCode" ADD COLUMN IF NOT EXISTS "codeEnc" TEXT');
+  await prisma.$executeRawUnsafe('ALTER TABLE "OtpCode" ADD COLUMN IF NOT EXISTS "lastSentAt" TIMESTAMP(3)');
+ })().catch(e=>{otpColsReady=null;throw e});
+ return otpColsReady;
+}
+export const OTP_TTL_MS=10*60_000;
+export const OTP_RESEND_COOLDOWN_MS=30_000; // anti email-bombing only; same code, no attempt cap
+export const OTP_MAX_VERIFY_ATTEMPTS=20; // per 10-min code; guessing stays negligible
 // Per-account rate limit, backed by the bounded sliding-window store in
 // lib/rate-limit.ts (same store the middleware per-IP limiter uses).
 export {rateLimit} from './rate-limit';
 export type IssueOtpResult={cooldown:boolean;limited:boolean;retryAfterSeconds:number;sent:boolean;devOtp?:string};
 /**
- * Issue + email an OTP. The issuance cap lives here so every caller
- * (signup, login, resend, forgot-password, owner, customer) shares one
- * budget per email across all purposes: max 5 codes/hour, 60s cooldown
- * between codes. Throws when the code cannot be sent (SMTP missing in
- * production, transport error, weak AUTH_SECRET) — callers must surface
- * that failure, never claim a code was sent. The code itself is only
- * ever returned as devOtp in development with SMTP unconfigured.
+ * Issue + email an OTP. Same code per email+purpose for its whole
+ * 10-minute life: repeat requests re-send that same code (30s minimum
+ * between emails, anti-bombing only), a new code is generated only
+ * after expiry/use, and there is no too-many-attempts/codes block.
+ * Throws when the code cannot be sent — callers must surface that
+ * failure, never claim a code was sent. The code itself is only ever
+ * returned as devOtp in development with SMTP unconfigured.
  */
 export async function issueOtp(email:string,purpose:string):Promise<IssueOtpResult>{
  email=email.toLowerCase().trim();
  authSecret(); // fail before creating anything if AUTH_SECRET is weak/missing
  if(process.env.NODE_ENV==='production'&&!smtpConfigured())throw new MailNotConfiguredError();
+ await ensureOtpColumns();
  const now=Date.now();
- // Count-check-create under a per-email advisory lock: parallel requests
- // previously all passed the cooldown/cap check before any row existed.
- const issuedOrRec=await prisma.$transaction(async(tx)=>{
+ // Per-email advisory lock: parallel requests cannot mint two codes or
+ // double-send. There is NO "too many attempts/codes" block anymore:
+ // repeat requests inside the 10-minute validity window re-send the same
+ // code for that email+purpose (30s minimum between emails so nobody can
+ // bomb an inbox), and a new code is generated only after expiry/use.
+ const plan=await prisma.$transaction(async(tx)=>{
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'otp:'+email},0))`;
-  const issued=await tx.otpCode.findMany({where:{email,createdAt:{gt:new Date(now-3600_000)}},
-   orderBy:{createdAt:'asc'},select:{createdAt:true}});
-  const last=issued[issued.length-1];
-  if(last&&now-last.createdAt.getTime()<60_000)
-   return{cooldown:true,limited:false,retryAfterSeconds:Math.ceil((60_000-(now-last.createdAt.getTime()))/1000),sent:false} as IssueOtpResult;
-  if(issued.length>=5)
-   return{cooldown:true,limited:true,retryAfterSeconds:Math.max(1,Math.ceil((issued[0].createdAt.getTime()+3600_000-now)/1000)),sent:false} as IssueOtpResult;
+  // Temp-only storage: purge expired/old rows for this email.
+  await tx.otpCode.deleteMany({where:{email,OR:[{expiresAt:{lt:new Date(now)}},{createdAt:{lt:new Date(now-3600_000)}}]}});
+  const active=await tx.otpCode.findFirst({where:{email,purpose,usedAt:null,expiresAt:{gt:new Date(now)}},
+   orderBy:{createdAt:'desc'}}) as any;
+  if(active?.codeEnc){
+   const code=decryptCode(email,purpose,active.codeEnc);
+   if(code){
+    const lastSent=active.lastSentAt?new Date(active.lastSentAt).getTime():active.createdAt.getTime();
+    const wait=OTP_RESEND_COOLDOWN_MS-(now-lastSent);
+    if(wait>0)return{cooldown:true,limited:false,retryAfterSeconds:Math.ceil(wait/1000),sent:false} as IssueOtpResult;
+    // Claim this send slot atomically (still under the advisory lock).
+    await tx.otpCode.update({where:{id:active.id},data:{lastSentAt:new Date(now)} as any});
+    return{rec:active,code,resend:true,prevLastSentAt:active.lastSentAt??null};
+   }
+  }
+  // No valid reusable code (expired/used/legacy hash-only row): mint fresh.
+  // A legacy active row is superseded once; from then on resends are same-code.
   await tx.otpCode.updateMany({where:{email,purpose,usedAt:null},data:{usedAt:new Date()}});
   const code=String(randomInt(0,1000000)).padStart(6,'0');
-  const rec=await tx.otpCode.create({data:{email,purpose,codeHash:hashCode(email,purpose,code),expiresAt:new Date(now+10*60_000)}});
-  return{rec,code};
+  const rec=await tx.otpCode.create({data:{email,purpose,codeHash:hashCode(email,purpose,code),
+   codeEnc:encryptCode(email,purpose,code),lastSentAt:new Date(now),
+   expiresAt:new Date(now+OTP_TTL_MS)} as any});
+  return{rec,code,resend:false,prevLastSentAt:null};
  });
- if(!('rec' in issuedOrRec))return issuedOrRec;
- const {rec,code}=issuedOrRec;
+ if(!('rec' in plan))return plan;
+ const {rec,code,resend,prevLastSentAt}=plan as any;
  try{
   const r=await sendOtpMail(email,code,purpose);
   const devOtp=(!r.sent&&process.env.NODE_ENV==='development')?code:undefined;
   if(devOtp)console.log(`[Storvia OTP] ${email} ${purpose}: ${code}`);
-  return{cooldown:false,limited:false,retryAfterSeconds:60,sent:r.sent,devOtp};
+  return{cooldown:false,limited:false,retryAfterSeconds:OTP_RESEND_COOLDOWN_MS/1000,sent:r.sent,devOtp};
  }catch(e){
-  // A code that was not delivered must not stay valid/guessable, and a
-  // failed send (e.g. EAUTH) must not count toward the 5/hour cap or the
-  // 60s cooldown — delete the row instead of burning it. Burning it
-  // locked users out for ~35 minutes (the 2149s resend timer) after a
-  // few SMTP failures they did not cause.
-  await prisma.otpCode.deleteMany({where:{id:rec.id,usedAt:null}}).catch(()=>{});
+  if(resend){
+   // Keep the same valid code; restore lastSentAt so the user can retry
+   // immediately instead of being told to wait for an email that failed.
+   await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null},
+    data:{lastSentAt:prevLastSentAt} as any}).catch(()=>{});
+  }else{
+   // A fresh code that was not delivered must not stay valid/guessable,
+   // and a failed send must not lock the user out — delete the row.
+   await prisma.otpCode.deleteMany({where:{id:rec.id,usedAt:null}}).catch(()=>{});
+  }
   throw e;
  }
 }
@@ -109,14 +163,16 @@ export async function verifyOtp(email:string,purpose:string,code:string){
  email=email.toLowerCase().trim();
  const rec=await prisma.otpCode.findFirst({where:{email,purpose,usedAt:null},orderBy:{createdAt:'desc'}});
  if(!rec||rec.expiresAt<new Date())return false;
- // Atomically claim one of max 5 attempts (prevents parallel guessing past the cap)
- const claimed=await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null,attempts:{lt:5}},data:{attempts:{increment:1}}});
+ // Atomically claim one verify attempt (cap per 10-min code prevents guessing;
+ // generous so a real user is never locked out by typos)
+ const claimed=await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null,attempts:{lt:OTP_MAX_VERIFY_ATTEMPTS}},data:{attempts:{increment:1}}});
  if(claimed.count===0)return false;
  const expected=Buffer.from(rec.codeHash);const actual=Buffer.from(hashCode(email,purpose,code));
  const ok=expected.length===actual.length&&timingSafeEqual(expected,actual);
  if(!ok){
-  // Burn the code on the 5th failure so it cannot sit live until expiry.
-  if(rec.attempts+1>=5)await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null},data:{usedAt:new Date()}}).catch(()=>{});
+  // Burn the code at the attempt cap so it cannot sit live until expiry;
+  // the next request then mints a fresh code (no lockout message).
+  if(rec.attempts+1>=OTP_MAX_VERIFY_ATTEMPTS)await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null},data:{usedAt:new Date()}}).catch(()=>{});
   return false;
  }
  const used=await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null},data:{usedAt:new Date()}});

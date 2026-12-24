@@ -1,16 +1,57 @@
 
-import {NextResponse} from 'next/server';import {z} from 'zod';
-import {prisma} from '@/lib/prisma';import {verifyOtp,createSession} from '@/lib/auth';
-import {authRateLimited,sameOriginOk} from '@/lib/auth-guard';import {isSuspended,SUSPENDED_MESSAGE} from '@/lib/suspension';
-const S=z.object({email:z.string().email(),code:z.string().regex(/^\d{6}$/)});
+import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z} from 'zod';
+import {prisma} from '@/lib/prisma';import {verifyOtp,createSession,logActivity} from '@/lib/auth';
+import {sameOriginOk} from '@/lib/auth-guard';import {isSuspended,SUSPENDED_MESSAGE} from '@/lib/suspension';
+import {isSignupOpen} from '@/lib/owner-settings';
+import {isDeletedAccountBlocked,SUPPORT_MSG} from '@/lib/abuse-guard';
+// The account is created HERE, only after the emailed code checks out.
+// Name/password arrive with the code (the browser held them; the server
+// stored nothing but the temporary hashed OTP).
+const S=z.object({
+ email:z.string().trim().toLowerCase().email().max(254),
+ code:z.string().regex(/^\d{6}$/),
+ name:z.string().trim().min(2).max(80).optional(),
+ password:z.string().min(8).refine(v=>new TextEncoder().encode(v).length<=72,'Password is too long (max 72 bytes).').optional(),
+ termsAccepted:z.literal(true).optional(),
+});
 export async function POST(req:Request){
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
- const p=S.safeParse(await req.json().catch(()=>null));if(!p.success)return NextResponse.json({error:'Enter the 6-digit code.'},{status:400});
- const email=p.data.email.toLowerCase().trim();
- if(await authRateLimited(req,'verify',email,10,15*60_000))return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
- if(!(await verifyOtp(email,'verify',p.data.code)))return NextResponse.json({error:'Invalid or expired code.'},{status:400});
- const user=await prisma.user.update({where:{email},data:{emailVerifiedAt:new Date()}}).catch(()=>null);
- if(!user)return NextResponse.json({error:'Account not found.'},{status:404});
- if(isSuspended(user as any))return NextResponse.json({error:SUSPENDED_MESSAGE,suspended:true},{status:403});
- await createSession(user);return NextResponse.json({ok:true,redirect:user.role==='OWNER'?'/owner':'/onboarding'});
+ const p=S.safeParse(await req.json().catch(()=>null));
+ if(!p.success)return NextResponse.json({error:'Enter the 6-digit code.'},{status:400});
+ const {email,code,name,password}=p.data;
+ // No too-many-attempts block; per-code guess cap lives in verifyOtp.
+ if(await isDeletedAccountBlocked(email))return NextResponse.json({error:SUPPORT_MSG,contactSupport:true},{status:403});
+ const existing=await prisma.user.findUnique({where:{email}});
+ if(existing&&isSuspended(existing as any))return NextResponse.json({error:SUSPENDED_MESSAGE,suspended:true},{status:403});
+ if(existing&&existing.emailVerifiedAt)
+  return NextResponse.json({error:'Account already exists. Please login.'},{status:409});
+ const legacyOwner=!!existing&&existing.role==='OWNER';
+ if(!legacyOwner){
+  // No account exists yet: signup details must accompany the code, and
+  // signup must still be open. Checked BEFORE consuming the code so a
+  // missing field never burns it.
+  if(!name||!password||p.data.termsAccepted!==true)
+   return NextResponse.json({error:'Complete signup first, then enter the code.',needsSignup:true},{status:400});
+  if(!(await isSignupOpen()))
+   return NextResponse.json({error:'Signups are currently closed.'},{status:403});
+ }
+ if(!(await verifyOtp(email,'verify',code)))return NextResponse.json({error:'Invalid or expired code.'},{status:400});
+ // Code proven: now, and only now, user data is saved.
+ if(legacyOwner){
+  const user=await prisma.user.update({where:{email},data:{emailVerifiedAt:new Date()}}).catch(()=>null);
+  if(!user)return NextResponse.json({error:'Account not found.'},{status:404});
+  await createSession(user);return NextResponse.json({ok:true,redirect:'/owner'});
+ }
+ // Purge any legacy unverified row, then create the verified account.
+ if(existing)await prisma.user.delete({where:{id:existing.id}}).catch(()=>{});
+ const passwordHash=await bcrypt.hash(password!,12);
+ let user;
+ try{
+  user=await prisma.user.create({data:{name:name!,email,passwordHash,role:'USER',emailVerifiedAt:new Date()}});
+ }catch(e:any){
+  if(e?.code==='P2002')return NextResponse.json({error:'Account already exists. Please login.'},{status:409});
+  throw e;
+ }
+ await logActivity(email,'user.signup','Account created after email verification');
+ await createSession(user);return NextResponse.json({ok:true,redirect:'/onboarding'});
 }
