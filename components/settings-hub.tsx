@@ -7,7 +7,7 @@ const PAGE = 80;
 
 const chip = (on: boolean): React.CSSProperties => ({
   padding: '6px 12px', borderRadius: 999, fontSize: 13, fontWeight: 600, cursor: 'pointer',
-  border: '1px solid rgba(120,140,120,.35)', whiteSpace: 'nowrap',
+  border: '1px solid rgba(120,140,120,.35)', whiteSpace: 'nowrap', flex: '0 0 auto', width: 'auto', minWidth: 'max-content',
   background: on ? '#16a34a' : 'rgba(255,255,255,.55)', color: on ? '#fff' : 'inherit',
   backdropFilter: 'blur(8px)',
 });

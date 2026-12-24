@@ -16,6 +16,9 @@ export const CREDENTIAL_FIELDS:Partial<Record<ProviderId,{key:string;label:strin
   stripe:[{key:'secretKey',label:'Secret key',secret:true},{key:'webhookSecret',label:'Webhook signing secret',secret:true}],
 };
 
+const GENERIC_FIELDS=[{key:'merchantId',label:'Merchant / Client ID',secret:false},{key:'apiKey',label:'API key',secret:true},{key:'secretKey',label:'Secret key',secret:true},{key:'webhookSecret',label:'Webhook secret (if any)',secret:true}];
+import {ALL_PROVIDERS} from './markets';
+for(const p of ALL_PROVIDERS){ if(!CREDENTIAL_FIELDS[p]&&p!=='cod'&&p!=='bank_transfer') CREDENTIAL_FIELDS[p]=GENERIC_FIELDS; }
 function encKey():Buffer{
   const raw=process.env.PAYMENT_ENCRYPTION_KEY||'';
   if(raw.length>=32)return createHash('sha256').update(raw).digest();
@@ -59,6 +62,7 @@ export const REQUIRED_FIELDS:Partial<Record<ProviderId,string[]>>={
   easypaisa:['storeId','hashKey'],
   raast:['merchantId','apiKey'],
 };
+for(const p of ALL_PROVIDERS){ if(!REQUIRED_FIELDS[p]&&p!=='cod'&&p!=='bank_transfer') REQUIRED_FIELDS[p]=['merchantId','secretKey']; }
 export function credentialsComplete(provider:string,creds:Record<string,string>|null):boolean{
   const req=REQUIRED_FIELDS[provider as ProviderId];
   if(!req||!creds)return false;
