@@ -57,16 +57,16 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
    {filtered?<Link href="/owner/products" className="btn secondary">Clear</Link>:null}
   </form>
   <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(320px,1fr))',marginTop:20}}>
-   <div className="card" style={{overflowX:'auto'}}><h3 style={{marginTop:0}}>Top sellers by revenue</h3>
+   <div className="card" style={{overflowX:'visible'}}><h3 style={{marginTop:0}}>Top sellers by revenue</h3>
     {topSellers.length===0?<p className="muted">No product sales yet.</p>:<table><tbody>{topSellers.map(({p,s})=><tr key={p!.id}>
      <td><Link href={`/s/${p!.store.slug}/product/${p!.id}`} target="_blank" rel="noopener noreferrer" className="op-link">{p!.title}</Link><div className="muted">{p!.store.name}</div></td>
      <td>{s.units} sold</td><td>{money(s.revenue)}</td></tr>)}</tbody></table>}</div>
-   <div className="card" style={{overflowX:'auto'}}><h3 style={{marginTop:0}}>Stores by catalogue size</h3>
+   <div className="card" style={{overflowX:'visible'}}><h3 style={{marginTop:0}}>Stores by catalogue size</h3>
     {stats.topStores.length===0?<p className="muted">No products yet.</p>:<table><tbody>{stats.topStores.map(t=><tr key={t.slug}>
      <td><Link href={`/owner/products${qs({store:t.slug})}`} className="op-link">{t.name}</Link><div className="muted">/s/{t.slug}</div></td>
      <td>{t.products} products<div className="muted">{t.active} active</div></td><td>{money(t.value)}</td></tr>)}</tbody></table>}</div>
   </div>
-  <div className="card" style={{overflowX:'auto',marginTop:20}}>
+  <div className="card" style={{overflowX:'visible',marginTop:20}}>
    <h3 style={{marginTop:0}}>{total} product{total===1?'':'s'}{filtered?' (filtered)':''} · page {page} of {pages}</h3>
    {products.length===0?<p className="muted">No products match. Products appear here the moment any store owner adds one.</p>:
    <table><thead><tr><th scope="col">Product</th><th scope="col">Store</th><th scope="col">Price</th><th scope="col">Stock</th><th scope="col">Sold</th><th scope="col">Status</th><th scope="col">Added</th></tr></thead>

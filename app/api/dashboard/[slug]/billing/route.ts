@@ -30,7 +30,7 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  if(await stripeTestBlocked())return NextResponse.json({error:'Card payment is in test mode and cannot buy a real plan.'},{status:501});
  try{
   if(p.data.action==='cancel'){await cancelBillingSub(ctx.store.id);return NextResponse.json({ok:true,message:'Subscription will end at period end. Store stays live until then.'});}
-  const active=await activeBillingSubs(ctx.store.id).catch(()=>[]);
+  const active=await activeBillingSubs(ctx.store.id);
   if(active.length&&p.data.action==='switch'){await switchBillingPlan(ctx.store.id,p.data.planId as PlanId);return NextResponse.json({ok:true,message:`Switched to ${p.data.planId}. Proration applies on next invoice.`});}
   if(active.length)return NextResponse.json({error:`Already subscribed to ${active[0].planId}. Use Switch or Cancel instead of buying again.`,planId:active[0].planId},{status:409});
  }catch(e:any){return NextResponse.json({error:String(e?.message||'Billing action failed.')},{status:502});}

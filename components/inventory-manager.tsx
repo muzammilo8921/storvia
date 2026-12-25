@@ -47,7 +47,7 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
  return <div>
   {msg&&<p role="status" style={{color:'#16a34a'}}>{msg}</p>}
   {err&&<p role="alert" style={{color:'#dc2626'}}>{err}</p>}
-  <div style={{display:'flex',gap:8,flexWrap:'nowrap',overflowX:'auto',width:'100%',alignItems:'center',margin:'0 0 12px',paddingBottom:2}}>
+  <div style={{display:'flex',gap:8,flexWrap:'wrap',overflowX:'visible',width:'100%',alignItems:'center',margin:'0 0 12px',paddingBottom:2}}>
    {activeLocs.length>1&&<label>Location <CustomSelect className="input" aria-label="Location" value={locId}
      onChange={e=>{setLocId(e.target.value);setEdits({});}} style={{width:220}}>
      <option value="">All locations (sellable total)</option>
@@ -60,7 +60,7 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
      Save changes{changed.length?` (${changed.length})`:''}</button>
     {!!changed.length&&<button className="btn small" disabled={busy} onClick={()=>setEdits({})}>Discard</button>}</>}
   </div>
-  <div className="card" style={{overflowX:'auto'}}>
+  <div className="card" style={{overflowX:'visible'}}>
    {rows.length===0?<p className="muted">No inventory rows match.</p>:
    <table><thead><tr><th>Product</th><th>SKU / Barcode</th><th>Weight</th><th>Price</th>
     <th>{locId?'Stock here':'Stock'}</th><th>Status</th><th>Incoming</th>
@@ -123,7 +123,7 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
     </div>}
    </div>
    <div className="card"><h3>Transfers</h3>
-    {canEdit&&activeLocs.length>1&&<div style={{display:'flex',gap:6,flexWrap:'nowrap',overflowX:'auto',width:'100%',marginBottom:10,paddingBottom:2}}>
+    {canEdit&&activeLocs.length>1&&<div style={{display:'flex',gap:6,flexWrap:'wrap',overflowX:'visible',width:'100%',marginBottom:10,paddingBottom:2}}>
      <CustomSelect className="input" style={{flex:'1 1 140px',minWidth:0}} value={tr.origin} aria-label="From location"
       onChange={e=>setTr({...tr,origin:e.target.value})}><option value="">From…</option>
       {activeLocs.map((l:any)=><option key={l.id} value={l.id}>{l.name}</option>)}</CustomSelect>

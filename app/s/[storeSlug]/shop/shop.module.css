@@ -79,7 +79,7 @@
  .pill,.chip{max-width:100%;overflow-wrap:anywhere}
 }
 @media(min-width:1280px){
- .bar :global(.row){flex-wrap:nowrap}
+ .bar :global(.row){flex-wrap:wrap}
  .bar :global(.row)>*{flex:1 1 0!important;min-width:0!important}
  .bar :global(.row)>:first-child{flex:2 1 0!important}
  .bar :global(.btn){flex:none!important}

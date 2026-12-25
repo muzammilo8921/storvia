@@ -219,7 +219,7 @@ export function CollectionsCrud({ slug, items, products }: {
       </div>
     </form>}
 
-    <div className="card" style={{ padding: 8, overflowX: 'auto' }}>
+    <div className="card" style={{ padding: 8, overflowX:'visible' }}>
       {visible.length === 0
         ? <EmptyState compact bare kind="collections" filtered={items.length > 0} action={items.length ? undefined : { label: 'Add collection', onClick: () => open() }} />
         : <table><thead><tr><th>Image</th><th>Title</th><th>Products</th><th>Storefront</th><th>Actions</th></tr></thead>

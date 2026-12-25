@@ -12,13 +12,14 @@ let ready: Promise<void> | null = null;
 export function ensureSupportTables(): Promise<void> {
   if (!ready) ready = (async () => {
     await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "SupportTicket" (
-      "id" TEXT NOT NULL PRIMARY KEY, "userId" TEXT NOT NULL, "userEmail" TEXT NOT NULL,
+      "id" TEXT NOT NULL PRIMARY KEY, "userId" TEXT, "userEmail" TEXT NOT NULL,
       "userName" TEXT NOT NULL DEFAULT '', "storeId" TEXT, "storeSlug" TEXT NOT NULL DEFAULT '',
       "subject" TEXT NOT NULL, "category" TEXT NOT NULL DEFAULT 'other',
       "priority" TEXT NOT NULL DEFAULT 'normal', "status" TEXT NOT NULL DEFAULT 'open',
       "assignedTo" TEXT NOT NULL DEFAULT '', "internalNote" TEXT NOT NULL DEFAULT '',
       "lastReplyAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
       "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" TIMESTAMP(3) NOT NULL)`);
+    await prisma.$executeRawUnsafe(`ALTER TABLE "SupportTicket" ALTER COLUMN "userId" DROP NOT NULL`).catch(()=>{});
     await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "SupportMessage" (
       "id" TEXT NOT NULL PRIMARY KEY, "ticketId" TEXT NOT NULL REFERENCES "SupportTicket"("id") ON DELETE CASCADE,
       "authorId" TEXT NOT NULL DEFAULT '', "authorEmail" TEXT NOT NULL DEFAULT '',

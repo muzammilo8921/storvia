@@ -72,13 +72,13 @@ export default async function Page({params}:{params:Promise<{id:string}>}){
     {row('Staff list',store.staff.length?store.staff.map(s=>`${s.email} (${s.role}, ${s.status})`).join('; '):'No staff invited')}
    </tbody></table></div>
   </div>
-  <div className="card osd-card" style={{overflowX:'auto',marginTop:16,padding:8,animationDelay:'300ms'}}><h3 style={{padding:'8px 12px'}}>Recent orders</h3><table>
+  <div className="card osd-card" style={{overflowX:'visible',marginTop:16,padding:8,animationDelay:'300ms'}}><h3 style={{padding:'8px 12px'}}>Recent orders</h3><table>
    <thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Payment</th><th>Total</th><th>Date</th></tr></thead>
    <tbody>{store.orders.map(o=><tr key={o.id}><td>{o.number}</td><td>{o.name}<div className="muted">{o.email}</div></td>
     <td><span className="pill">{o.status}</span></td><td>{o.paymentMethod}</td><td>{money(o.total)}</td><td>{fmtDate(o.createdAt)}</td></tr>)}
     {store.orders.length===0&&<tr><td colSpan={6} className="muted" style={{padding:20}}>No orders placed in this store yet.</td></tr>}
    </tbody></table></div>
-  <div className="card osd-card" style={{overflowX:'auto',marginTop:16,padding:8,animationDelay:'370ms'}}><h3 style={{padding:'8px 12px'}}>Latest products</h3><table>
+  <div className="card osd-card" style={{overflowX:'visible',marginTop:16,padding:8,animationDelay:'370ms'}}><h3 style={{padding:'8px 12px'}}>Latest products</h3><table>
    <thead><tr><th>Product</th><th>Price</th><th>Stock</th><th>Status</th></tr></thead>
    <tbody>{store.products.map(p=><tr key={p.id}><td>{p.title}</td><td>{money(p.price)}</td><td>{p.stock}</td><td><span className="pill">{p.status}</span></td></tr>)}
     {store.products.length===0&&<tr><td colSpan={4} className="muted" style={{padding:20}}>No products yet.</td></tr>}

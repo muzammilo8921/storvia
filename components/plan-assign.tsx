@@ -128,7 +128,7 @@ export function PlanAssignPanel(){
    <button type="button" className="muted" disabled={busy||confirming} onClick={()=>setPicked([])}
     style={{background:'none',border:0,cursor:'pointer',fontSize:13,textDecoration:'underline'}}>Clear selection</button>
   </div>}
-  <div style={{overflowX:'auto',marginTop:14}}><table>
+  <div style={{overflowX:'visible',marginTop:14}}><table>
    <thead><tr><th><input type="checkbox" aria-label="Select all shown stores"
      checked={shown.length>0&&shown.every(s=>picked.includes(s.id))}
      ref={el=>{if(el)el.indeterminate=shown.some(s=>picked.includes(s.id))&&!shown.every(s=>picked.includes(s.id))}}

@@ -47,12 +47,12 @@ img{max-width:100%}
  .footer{margin-top:36px;padding:32px 0 calc(22px + env(safe-area-inset-bottom,0px))}
  .footer a{display:inline-flex;align-items:center;min-height:44px;padding:4px 0}
  .section{padding:44px 0}
- .docs pre{max-width:100%;overflow-x:auto}
+ .docs pre{max-width:100%;overflow-x:visible}
  .docs code{overflow-wrap:anywhere}
  /* Seller/owner: ONE sticky scroll row (was 5/3 stacked group rows
     eating ~half the phone). All links remain, horizontally scrollable. */
  .dash .ssb,.dash .osb{position:sticky;top:8px;z-index:60;display:flex;align-items:center;gap:6px;
-  height:auto;max-height:68px;margin:8px;padding:10px;overflow-x:auto;overflow-y:hidden;
+  height:auto;max-height:68px;margin:8px;padding:10px;overflow-x:visible;overflow-y:hidden;
   scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;
   background:rgba(255,255,255,.97)}
  .dash .ssb::-webkit-scrollbar,.dash .osb::-webkit-scrollbar{display:none}
@@ -93,7 +93,7 @@ img{max-width:100%}
   padding-right:max(28px,env(safe-area-inset-right,0px))}
  /* Tables scroll in-card; long emails/SKUs wrap, actions stay reachable */
  table{display:block;width:max-content;min-width:100%;max-width:100%;
-  overflow-x:auto;-webkit-overflow-scrolling:touch}
+  overflow-x:visible;-webkit-overflow-scrolling:touch}
  th{white-space:nowrap}
  td{white-space:normal;overflow-wrap:anywhere;max-width:240px}
  td .btn,td button{white-space:nowrap;min-height:44px}

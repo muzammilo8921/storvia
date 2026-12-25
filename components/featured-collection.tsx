@@ -30,7 +30,7 @@ export function FeaturedCollectionSection({section,storeSlug,currency,accent,bou
    {settings.showViewAll&&<Link className="btn secondary" href={viewAllHref}>{settings.viewAllText}</Link>}
   </div>
   {settings.layout==='carousel'
-   ?<div style={{display:'flex',gap:20,overflowX:'auto',scrollSnapType:'x mandatory',paddingBottom:10,WebkitOverflowScrolling:'touch'}}>
+   ?<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(240px,100%),1fr))',gap:20,paddingBottom:10,WebkitOverflowScrolling:'touch'}}>
      {products.map(p=><div key={p.id} style={{flex:`0 0 min(78vw,${Math.round(880/settings.columns)}px)`,scrollSnapAlign:'start'}}>
       <ProductCard slug={storeSlug} product={p} currency={currency} accent={accent} wishlist={wishlist} reviews={reviews}/></div>)}
     </div>

@@ -74,7 +74,7 @@ export function RedirectsManager({slug,initial,notFound,canEdit}:
    </div>
    <p className="muted" style={{fontSize:13}}>Addresses are store-relative (no /s/{slug} prefix). Renaming a page or post slug creates its redirect automatically. CSV columns: Redirect from, Redirect to, Status.</p>
   </div>}
-  <div className="card" style={{padding:8,overflowX:'auto',marginBottom:24}}>
+  <div className="card" style={{padding:8,overflowX:'visible',marginBottom:24}}>
    {rows.length===0?<p className="muted" style={{padding:16}}>No redirects yet. Add one when you move a page, or import your old Shopify/WordPress URLs.</p>:
    <table><thead><tr><th>Old address</th><th>New address</th><th>Type</th><th>Hits</th><th>Actions</th></tr></thead>
    <tbody>{rows.map(r=><tr key={r.id}>
@@ -86,7 +86,7 @@ export function RedirectsManager({slug,initial,notFound,canEdit}:
     </div>}</td></tr>)}</tbody></table>}
   </div>
   <h2>404s — missing addresses visitors tried</h2>
-  <div className="card" style={{padding:8,overflowX:'auto'}}>
+  <div className="card" style={{padding:8,overflowX:'visible'}}>
    {notFound.length===0?<p className="muted" style={{padding:16}}>No missing addresses recorded. When a visitor lands on a dead link in your store, it appears here.</p>:
    <table><thead><tr><th>Missing address</th><th>Hits</th><th>Last seen</th><th></th></tr></thead>
    <tbody>{notFound.map(n=><tr key={n.id}>

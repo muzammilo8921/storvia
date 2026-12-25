@@ -49,7 +49,7 @@ export function NotificationsCenter({ slug }: { slug: string }) {
             onClick={() => { setFilter(s); load(s); }}>{s ? STATUS_LABEL[s] : 'All'}</button>)}
       </div>
       {data.log.length === 0 ? <p className="muted">No emails yet. Order and newsletter emails will appear here.</p> :
-        <div style={{ overflowX: 'auto' }}><table>
+        <div style={{ overflowX:'visible' }}><table>
           <thead><tr><th>When</th><th>Email</th><th>To</th><th>Status</th></tr></thead>
           <tbody>{data.log.map((l: any) => <tr key={l.id}>
             <td>{new Date(l.createdAt).toLocaleString()}</td>

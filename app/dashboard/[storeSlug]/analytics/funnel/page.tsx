@@ -136,7 +136,7 @@ export default async function Page({
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', marginTop: 20 }}>
             <div className="card">
               <h3 style={{ marginTop: 0 }}>Visits by day</h3>
-              <div style={{ overflowX: 'auto', paddingBottom: 4 }}>
+              <div style={{ overflowX:'visible', paddingBottom: 4 }}>
               <div className="bars" role="img"
                 aria-label={`Visits by day, last ${days} days. Peak ${Math.max(0, ...f.daily.map((d) => d.visits))} visits in a day.`}>
                 {f.daily.map((d) => (
@@ -160,7 +160,7 @@ export default async function Page({
               )}
             </div>
           </div>
-          <div className="card" style={{ marginTop: 20, overflowX: 'auto' }}>
+          <div className="card" style={{ marginTop: 20, overflowX:'visible' }}>
             <h3 style={{ marginTop: 0 }}>Product funnel (views → cart → buy)</h3>
             {f.productFunnel.length === 0 ? <p className="muted">No product views or sales yet.</p> : (
               <table>

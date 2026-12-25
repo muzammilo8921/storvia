@@ -235,5 +235,5 @@ export function otpHtml(code:string,label:string){
 }
 export async function sendOtpMail(email:string,code:string,purpose:string){
  const label=purpose==='login'?'login':purpose==='reset'?'password reset':'verification';
- return sendMail(email,`Your Storvia ${label} code: ${code}`,otpHtml(code,label),`Your Storvia ${label} code is ${code}. Valid for 10 minutes. Do not share it.`);
+ return sendMail(email,`Your Storvia ${label} code`,otpHtml(code,label),`Your Storvia ${label} code is ${code}. Valid for 10 minutes. Do not share it.`);
 }

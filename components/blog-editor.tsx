@@ -107,7 +107,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
  const toggleSel=(id:string)=>setSelected(prev=>{const n=new Set(prev);
   if(n.has(id))n.delete(id);else n.add(id);return n});
  return <div>
-  <div className="row between" style={{margin:'18px 0',flexWrap:'nowrap',gap:10,width:'100%'}}>
+  <div className="row between" style={{margin:'18px 0',flexWrap:'wrap',gap:10,width:'100%'}}>
    <span className="muted">{posts.length} post{posts.length===1?'':'s'} · {posts.filter(p=>statusOf(p)==='Live').length} live
     {posts.some(p=>statusOf(p)==='Scheduled')?` · ${posts.filter(p=>statusOf(p)==='Scheduled').length} scheduled`:''}</span>
    <div className="sv-filter-row" style={{gap:8}}>
@@ -175,7 +175,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
     <button className="btn secondary" onClick={()=>{setOpen(false);setEditing(null)}}>Cancel</button>
    </div>
   </div>}
-  <div className="card" style={{padding:8,overflowX:'auto'}}>
+  <div className="card" style={{padding:8,overflowX:'visible'}}>
    {filtered.length===0?<p className="muted" style={{padding:16}}>{posts.length?'No posts match.':'No posts yet — write your first story, guide or announcement.'}</p>:
    <table><thead><tr><th></th><th>Title</th><th>Status</th><th>Tags</th><th>Date</th><th>Actions</th></tr></thead>
    <tbody>{filtered.map(p=><tr key={p.id}>

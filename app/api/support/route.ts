@@ -2,7 +2,7 @@ import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {getUser, logActivity, rateLimit} from '@/lib/auth';
 import {clean, ensureSupportTables, oneOf, publicTicket, TICKET_CATEGORIES, TICKET_PRIORITIES, ticketMessages, tickets} from '@/lib/support-tickets';
-import {jsonRoute} from '@/lib/api-error';
+import {jsonRoute} from '@/lib/api-error';import {clientIp} from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +21,20 @@ async function GETHandler() {
 // POST /api/support {subject, body, category?, priority?, storeSlug?}
 async function POSTHandler(req: Request) {
   const user = await getUser();
-  if (!user) return NextResponse.json({error: 'Sign in first.'}, {status: 401});
+  const b0 = await req.clone().json().catch(() => ({}));
+  if (!user) {
+    const email = clean(b0.email, 200).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({error:'Add a valid email.'},{status:400});
+    if (b0.website) return NextResponse.json({ok:true},{status:201});
+    if (!rateLimit(`support-guest:${clientIp(req.headers)}:${email}`, 5, 3600_000))
+      return NextResponse.json({error:'Too many tickets this hour. Please wait.'},{status:429});
+    const subject=clean(b0.subject,160), body=clean(b0.body,5000);
+    if (subject.length<3||body.length<5) return NextResponse.json({error:'Add a subject and describe the issue.'},{status:400});
+    await ensureSupportTables();
+    const ticket=await tickets().create({data:{userId:null,userEmail:email,userName:clean(b0.name,80),storeId:null,storeSlug:clean(b0.storeSlug,80).toLowerCase(),subject,category:oneOf(b0.category,TICKET_CATEGORIES,'other'),priority:'normal'}});
+    await ticketMessages().create({data:{ticketId:ticket.id,authorId:'',authorEmail:email,authorRole:'GUEST',body}});
+    return NextResponse.json({ok:true,ticket:{id:ticket.id,subject:ticket.subject,status:ticket.status}},{status:201});
+  }
   if (!rateLimit(`support:${user.id}`, 10, 3600_000))
     return NextResponse.json({error: 'Too many tickets this hour. Please wait.'}, {status: 429});
   const b = await req.json().catch(() => ({}));

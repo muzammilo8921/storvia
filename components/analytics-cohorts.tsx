@@ -47,7 +47,7 @@ export function CohortHeatmap({report,actorLabel,currency='Rs',basePath,csvPath}
   return base?{active,base,retention:active/base*100}:null;});
  return <div>
   <style>{cohortStyles}</style>
-  <div style={{display:'flex',gap:8,flexWrap:'nowrap',overflowX:'auto',width:'100%',margin:'12px 0',paddingBottom:2}}>
+  <div style={{display:'flex',gap:8,flexWrap:'wrap',overflowX:'visible',width:'100%',margin:'12px 0',paddingBottom:2}}>
    {[6,12,18,24].map(n=><Link key={n} href={`${basePath}?months=${n}`} className="btn small"
      aria-current={report.months===n?'page':undefined}
      style={report.months===n?{}:{background:'#fff',color:'#111827',border:'1px solid #e5e7eb'}}>
@@ -57,7 +57,7 @@ export function CohortHeatmap({report,actorLabel,currency='Rs',basePath,csvPath}
   </div>
   <div className="kpis">{kpis.map(([label,val],i)=>
    <div className="card kpi sv-cohort-kpi" key={label} style={{animationDelay:`${i*70}ms`}}><span className="muted">{label}</span><b>{val}</b></div>)}</div>
-  <div className="card" style={{overflowX:'auto'}}>
+  <div className="card" style={{overflowX:'visible'}}>
    <h3 style={{marginTop:0}}>Retention by cohort month</h3>
    <p className="muted" style={{fontSize:13}}>Each row is a cohort; M0 is their first month.
     A cell shows the % of the cohort active again that many months later (hover for counts &amp; revenue).

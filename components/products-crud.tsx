@@ -173,7 +173,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
 
   const filtered = filter.q || filter.status!=='all' || filter.collectionId!=='all' || filter.stock!=='all';
   return <div className="sv-products">
-    <div className="row sv-stats" style={{ margin: '14px 0', flexWrap: 'nowrap', overflowX: 'auto', width: '100%', paddingBottom: 2 }}>
+    <div className="row sv-stats" style={{ margin: '14px 0', flexWrap:'wrap', overflowX:'visible', width: '100%', paddingBottom: 2 }}>
       {[`${stats.total} products`, `${stats.active} active`, `${stats.draft} draft`, `${stats.archived} archived`, `${stats.featured} featured`,
         `${stats.lowStock} low stock (≤${LOW_STOCK})`, `${stats.outOfStock} out of stock`,
         `Inventory value ${money(stats.inventoryValue)}`].map((s) => <span key={s} className="pill">{s}</span>)}
@@ -201,7 +201,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
       <button className="btn" onClick={() => open()}>Add product</button>
     </div>
 
-    {selected.size > 0 && <div className="card row" style={{ padding: 12, marginBottom: 16, flexWrap: 'nowrap', overflowX: 'auto', width: '100%', gap: 8 }} role="region" aria-label="Bulk actions">
+    {selected.size > 0 && <div className="card row" style={{ padding: 12, marginBottom: 16, flexWrap:'wrap', overflowX:'visible', width: '100%', gap: 8 }} role="region" aria-label="Bulk actions">
       <b>{selected.size} selected</b>
       {[['active','Activate'],['draft','Draft'],['archived','Archive'],['feature','Feature'],['unfeature','Unfeature']].map(([a,l]) =>
         <button key={a} type="button" className="btn secondary small" disabled={!!busy} onClick={() => bulk(a)}>{l}</button>)}

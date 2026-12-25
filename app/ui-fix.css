@@ -45,8 +45,8 @@ td{vertical-align:middle;overflow-wrap:anywhere}
 td .muted{overflow-wrap:anywhere}
 tbody tr{transition:background .15s}
 .dash table{min-width:780px}
-.dash .card:has(table){overflow-x:auto;scrollbar-width:thin;scrollbar-color:#bef264 transparent}
-.dash td .row{flex-wrap:nowrap!important;gap:8px}
+.dash .card:has(table){overflow-x:visible;scrollbar-width:thin;scrollbar-color:#bef264 transparent}
+.dash td .row{flex-wrap:wrap!important;gap:8px}
 .dash td .btn.small{min-height:38px}
 @media(max-width:1100px){.dash table{min-width:720px}}
 @media(max-width:640px){.dash table{min-width:680px}th,td{padding:10px 8px;font-size:13px}}
@@ -66,7 +66,7 @@ label{line-height:1.3}
 .card{min-width:0}
 h1,h2,h3{overflow-wrap:break-word}
 img,video,iframe{max-width:100%}
-pre{overflow-x:auto;max-width:100%}
+pre{overflow-x:visible;max-width:100%}
 
 /* ---------- modals / toasts / drawers ---------- */
 [role="dialog"]{max-width:calc(100vw - 24px)}
@@ -99,7 +99,7 @@ html{scroll-behavior:smooth}
 .sv-phone>input{flex:1;min-width:0}
 
 /* ---------- filter bars: one simple row, minimal text ---------- */
-.sv-filter-row{display:flex;align-items:center;gap:10px;flex-wrap:nowrap}
+.sv-filter-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .sv-filter-row>*{min-width:0}
 .sv-filter-row>input.input,.sv-filter-row>div:first-child{flex:2 1 220px}
 .sv-filter-row>.sv-select-wrap,.sv-filter-row>select.input,.sv-filter-row>div:not(:first-child){flex:1 1 140px}

@@ -69,14 +69,14 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
    {(status||storeSlug||q||days)?<Link href="/owner/orders" className="btn secondary">Clear</Link>:null}
   </form>
   <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(320px,1fr))',marginTop:20}}>
-   <div className="card" style={{overflowX:'auto'}}><h3 style={{marginTop:0}}>By status</h3>
+   <div className="card" style={{overflowX:'visible'}}><h3 style={{marginTop:0}}>By status</h3>
     <table><tbody>{byStatus.map(r=><tr key={r.s}><td><Link href={`/owner/orders${qs({status:r.s})}`} style={{color:'#6d28d9',fontWeight:700}}>{r.s}</Link></td><td>{r.n} orders</td><td>{money(r.sum)}</td></tr>)}</tbody></table></div>
-   <div className="card" style={{overflowX:'auto'}}><h3 style={{marginTop:0}}>Top stores by revenue</h3>
+   <div className="card" style={{overflowX:'visible'}}><h3 style={{marginTop:0}}>Top stores by revenue</h3>
     {topStores.length===0?<p className="muted">No orders yet.</p>:<table><tbody>{topStores.map(t=><tr key={t.slug}>
      <td><Link href={`/owner/orders${qs({store:t.slug})}`} style={{color:'#6d28d9',fontWeight:700}}>{t.name}</Link><div className="muted">/s/{t.slug}</div></td>
      <td>{t.n} orders</td><td>{money(t.sum)}</td></tr>)}</tbody></table>}</div>
   </div>
-  <div className="card" style={{overflowX:'auto',marginTop:20}}>
+  <div className="card" style={{overflowX:'visible',marginTop:20}}>
    <h3 style={{marginTop:0}}>{total} order{total===1?'':'s'}{status||storeSlug||q||days?' (filtered)':''} · page {page} of {pages}{total?` · showing ${(page-1)*PAGE+1}–${Math.min(page*PAGE,total)}`:''}</h3>
    {orders.length===0?<p className="muted">No orders match. Orders appear here the moment a customer checks out on any store.</p>:
    <table><thead><tr><th>Order</th><th>Store</th><th>Customer</th><th>Items</th><th>Status</th><th>Total</th><th>Date</th></tr></thead>

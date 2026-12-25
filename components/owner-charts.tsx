@@ -42,7 +42,7 @@ export function OwnerAnalyticsStyles() {
     .oa-donut-seg{transition:opacity .25s ease,stroke-width .25s ease;cursor:pointer}
     .oa-donut-seg:hover{opacity:.78;stroke-width:29}
     .oa-rank-fill{transform-origin:0 50%;animation:oa-grow-x 1s cubic-bezier(.22,1,.36,1) both}
-    .oa-scroll{overflow-x:auto;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+    .oa-scroll{overflow-x:visible;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
     .oa-scroll>svg{min-width:560px}
     .oa-chart:focus-visible{outline:3px solid rgba(124,58,237,.45);outline-offset:3px;border-radius:12px}
     @media (prefers-reduced-motion:reduce){

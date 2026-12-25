@@ -121,7 +121,7 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
         </div>}
       </div>
 
-      <div className="card" style={{ overflowX: 'auto' }}>
+      <div className="card" style={{ overflowX:'visible' }}>
         <h3 style={{ marginTop: 0 }}>Order history ({s.orderCount})</h3>
         {orders.length === 0
           ? <p className="muted">No orders yet. Orders from checkout with this email will appear here automatically.</p>

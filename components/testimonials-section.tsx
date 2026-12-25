@@ -53,7 +53,7 @@ export function TestimonialsSection({section,accent='#6d28d9'}:
    </div></div>}
   {layout==='carousel'
    ?<div style={{display:'grid',gridAutoFlow:'column',gridAutoColumns:'minmax(280px,340px)',
-      gap:20,overflowX:'auto',scrollSnapType:'x mandatory',padding:'4px 4px 16px',
+      gap:20,overflowX:'visible',scrollSnapType:'x mandatory',padding:'4px 4px 16px',
       scrollbarWidth:'thin'}}>
      {list.map((t,i)=><Card key={i} t={t} accent={safeAccent}/>)}
     </div>

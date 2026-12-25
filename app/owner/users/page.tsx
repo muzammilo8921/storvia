@@ -56,7 +56,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
    <a className="btn secondary" download aria-label="Export filtered users as CSV"
     href={`/api/owner/users?${new URLSearchParams({...(q?{q}:{}),...(role?{role}:{}),...(status?{status}:{}),...(verified?{verified}:{}),format:'csv'})}`}>↓ Export CSV</a>
   </form>
-  <div className="card ou-table" style={{overflowX:'auto',marginTop:18}}><table>
+  <div className="card ou-table" style={{overflowX:'visible',marginTop:18}}><table>
    <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Stores</th><th>Joined</th><th>Actions</th></tr></thead>
    <tbody>{users.length===0?<tr><td colSpan={6} className="muted">No users match. <Link href="/owner/users">Clear filters</Link></td></tr>
    :users.map(u=>{const isPrimary=!!PRIMARY_OWNER&&u.email.toLowerCase()===PRIMARY_OWNER;const isSelf=me?.id===u.id;return <tr key={u.id} className="ou-row">

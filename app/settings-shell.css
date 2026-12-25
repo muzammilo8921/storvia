@@ -12,7 +12,7 @@
 .set-main{min-width:0}
 .set-main>div>h1:first-child,.set-main>h1:first-child{margin-top:2px}
 .set-search{width:100%;margin:2px 0 6px}
-@media(max-width:860px){.set-shell{grid-template-columns:1fr}.set-side{position:static;max-height:none}.set-nav{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}.set-link{white-space:nowrap;flex:none}.set-group{display:none}}
+@media(max-width:860px){.set-shell{grid-template-columns:1fr}.set-side{position:static;max-height:none}.set-nav{display:flex;gap:6px;overflow-x:visible;padding-bottom:4px}.set-link{white-space:nowrap;flex:none}.set-group{display:none}}
 
 /* ===== Slice N: settings tabs on tablet/mobile =====
    At 861–1180px the panel sidebar (228–264px) + settings rail (248px)
@@ -24,7 +24,7 @@
 @media(max-width:1180px){
  .set-shell{grid-template-columns:minmax(0,1fr)}
  .set-side{position:static;max-height:none}
- .set-nav{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;
+ .set-nav{display:flex;gap:6px;overflow-x:visible;padding-bottom:4px;
   scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
  .set-nav::-webkit-scrollbar{display:none}
  .set-link{flex:none;white-space:nowrap;min-height:44px}

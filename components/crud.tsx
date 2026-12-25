@@ -67,7 +67,7 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
    </div>)}</div>
    <div className="row" style={{marginTop:18}}><button className="btn">Save</button><button type="button" className="btn secondary" onClick={()=>setShow(false)}>Cancel</button></div>
   </form>}
-  <div className="card" style={{padding:8,overflowX:'auto'}}>
+  <div className="card" style={{padding:8,overflowX:'visible'}}>
    {items.length===0?<EmptyState compact bare kind={emptyKindForResource(resource)} action={fields.length>0&&!show?{label:addLabel,onClick:()=>open()}:undefined}/>:
    <table><thead><tr>{columns.map(c=><th key={c.key}>{c.label}</th>)}<th>Actions</th></tr></thead>
    <tbody>{items.map(item=><tr key={item.id}>{columns.map(c=><td key={c.key}>{c.key==='image'&&item[c.key]?<img src={item[c.key]} alt="" loading="lazy" decoding="async" width={52} height={52} style={{width:52,height:52,objectFit:'cover',borderRadius:10}}/>:c.key==='status'||c.key==='role'?<span className="pill">{fmt(item[c.key])}</span>:fmt(item[c.key])}</td>)}
@@ -101,11 +101,11 @@ export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;l
   <label htmlFor="campaign-subject">Subject</label><input id="campaign-subject" className="input" required value={form.subject} onChange={e=>setForm({...form,subject:e.target.value})}/>
   <label htmlFor="campaign-preheader">Preview text (optional)</label><input id="campaign-preheader" className="input" value={form.preheader} onChange={e=>setForm({...form,preheader:e.target.value})}/>
   <EmailBuilder body={form.body} setBody={v=>setForm({...form,body:v})} html={form.html} setHtml={v=>setForm({...form,html:v})} subject={form.subject} setSubject={v=>setForm({...form,subject:v})} storeName={slug}/>
-  <div className="row" style={{gap:12,flexWrap:'nowrap',width:'100%'}}>
+  <div className="row" style={{gap:12,flexWrap:'wrap',width:'100%'}}>
    <div style={{flex:'1 1 180px'}}><label htmlFor="campaign-cta-label">Button text (optional)</label><input id="campaign-cta-label" className="input" value={form.ctaLabel} onChange={e=>setForm({...form,ctaLabel:e.target.value})}/></div>
    <div style={{flex:'2 1 240px'}}><label htmlFor="campaign-cta-url">Button link</label><input id="campaign-cta-url" className="input" type="url" placeholder="https://…" value={form.ctaUrl} onChange={e=>setForm({...form,ctaUrl:e.target.value})}/></div>
   </div>
-  <div className="row" style={{gap:12,marginTop:16,flexWrap:'nowrap',width:'100%'}}>
+  <div className="row" style={{gap:12,marginTop:16,flexWrap:'wrap',width:'100%'}}>
    <button className="btn" disabled={!!busy}>{busy==='send'?'Sending...':'Send campaign'}</button>
    <button className="btn secondary" type="button" disabled={!!busy} onClick={()=>send('test')}>{busy==='test'?'Sending test...':'Send test to me'}</button>
   </div>

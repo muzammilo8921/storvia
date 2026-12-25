@@ -125,7 +125,7 @@ export function DocsShell({children}: {children: React.ReactNode}) {
     <div>
       <style>{`
         .sv-docs-header{background:rgba(255,255,255,.72);backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);border-bottom:1px solid rgba(17,24,39,.08)}
-        .sv-docs-nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+        .sv-docs-nav{display:flex;gap:4px;overflow-x:visible;scrollbar-width:none;-webkit-overflow-scrolling:touch}
         .sv-docs-nav::-webkit-scrollbar{display:none}
         .sv-docs-link{white-space:nowrap;padding:7px 13px;border-radius:999px;color:#374151;transition:background .18s ease,color .18s ease,transform .18s ease}
         .sv-docs-link:hover{background:rgba(132,204,22,.14);color:#1a2e05;transform:translateY(-1px)}
@@ -143,7 +143,7 @@ export function DocsShell({children}: {children: React.ReactNode}) {
         .sv-docs-pager .next{text-align:right}
         @media (max-width:640px){
           .docs h1{font-size:32px!important;line-height:1.15}
-          .docs table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+          .docs table{display:block;overflow-x:visible;-webkit-overflow-scrolling:touch}
           .sv-docs-pager{grid-template-columns:1fr}
           .sv-docs-pager .next{text-align:left}
         }

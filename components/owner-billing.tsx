@@ -19,7 +19,7 @@ export function OwnerBilling(){
  return <div>
   {msg&&<p className="card" role="status">{msg}</p>}
   <h2>Pending plan payments ({d.pending.length})</h2>
-  {d.pending.length===0?<p className="muted">None.</p>:<div className="card" style={{overflowX:'auto'}}>
+  {d.pending.length===0?<p className="muted">None.</p>:<div className="card" style={{overflowX:'visible'}}>
    <table className="table"><thead><tr><th>Store</th><th>Plan</th><th>Amount</th><th>Reference</th><th>Since</th><th>Live while pending until</th><th></th></tr></thead>
    <tbody>{d.pending.map((p:any)=><tr key={p.id}>
     <td><b>{p.store?.name}</b><br/><span className="muted">/s/{p.store?.slug} · {p.store?.owner?.email}</span></td>
@@ -37,20 +37,20 @@ export function OwnerBilling(){
    <a className="btn small" href="/owner/settings?tab=payments">{s?.connected?'Stripe settings':'Stripe connect karein'}</a>
   </div>})()}
   <h2 style={{marginTop:28}}>Stores — trial &amp; plan</h2>
-  <div className="card" style={{overflowX:'auto'}}><table className="table">
+  <div className="card" style={{overflowX:'visible'}}><table className="table">
    <thead><tr><th>Store</th><th>Plan</th><th>Status</th><th>Days left</th></tr></thead>
    <tbody>{d.trial.map((s:any)=><tr key={s.id}><td><b>{s.name}</b> <span className="muted">/s/{s.slug}</span></td>
     <td style={{textTransform:'capitalize'}}>{s.plan}</td>
     <td><span className="pill">{s.level==='full'?'Live':s.level==='grace'?'Grace':'Paused'}</span></td>
     <td>{s.level==='grace'?`${s.graceDaysLeft} grace`:s.daysLeft??'—'}</td></tr>)}</tbody></table></div>
   <h2 style={{marginTop:28}}>Invoices</h2>
-  {d.invoices.length===0?<p className="muted">None yet.</p>:<div className="card" style={{overflowX:'auto'}}>
+  {d.invoices.length===0?<p className="muted">None yet.</p>:<div className="card" style={{overflowX:'visible'}}>
    <table className="table"><thead><tr><th>Number</th><th>Store</th><th>Plan</th><th>Amount</th><th>Period</th></tr></thead>
    <tbody>{d.invoices.map((i:any)=><tr key={i.id}><td><a href={`/owner/billing/invoice/${i.id}`}>{i.number}</a></td><td>{i.store?.name}</td>
     <td style={{textTransform:'capitalize'}}>{i.planId}</td><td>{fmt(i.amountMinor,i.currency)}</td>
     <td>{day(i.periodStartsAt)} – {day(i.periodEndsAt)}</td></tr>)}</tbody></table></div>}
   <h2 style={{marginTop:28}}>Payments</h2>
-  {!d.payments?.length?<p className="muted">None yet.</p>:<div className="card" style={{overflowX:'auto'}}>
+  {!d.payments?.length?<p className="muted">None yet.</p>:<div className="card" style={{overflowX:'visible'}}>
    <table className="table"><thead><tr><th>When</th><th>Store</th><th>Plan</th><th>Amount</th><th>Provider</th><th>Status</th></tr></thead>
    <tbody>{d.payments.map((p:any)=><tr key={p.id}><td>{day(p.createdAt)}</td><td>{p.store?.name}</td>
     <td style={{textTransform:'capitalize'}}>{p.planId}</td>
@@ -58,7 +58,7 @@ export function OwnerBilling(){
     <td style={{textTransform:'capitalize'}}>{String(p.provider).replace('_',' ')}</td>
     <td><span className="pill">{String(p.status).replace('_',' ')}</span></td></tr>)}</tbody></table></div>}
   <h2 style={{marginTop:28}}>Audit</h2>
-  {d.audit.length===0?<p className="muted">None yet.</p>:<div className="card" style={{overflowX:'auto'}}>
+  {d.audit.length===0?<p className="muted">None yet.</p>:<div className="card" style={{overflowX:'visible'}}>
    <table className="table"><thead><tr><th>When</th><th>Action</th><th>By</th></tr></thead>
    <tbody>{d.audit.map((a:any)=><tr key={a.id}><td>{day(a.createdAt)}</td><td>{a.action}</td><td>{a.actorType}</td></tr>)}</tbody></table></div>}
  </div>;

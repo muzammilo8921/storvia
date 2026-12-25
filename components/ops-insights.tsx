@@ -49,7 +49,7 @@ export function ReorderInsights({ rows, currency = 'Rs' }: { rows: ForecastRow[]
       {reorder.length === 0 ? (
         <p style={{ margin: 0, fontSize: 13, opacity: 0.7 }}>Nothing needs reordering.</p>
       ) : (
-        <div style={{ overflowX: 'auto' }}>
+        <div style={{ overflowX:'visible' }}>
           <table style={table}>
             <thead><tr>
               <th style={th}>Product</th><th style={th}>Status</th><th style={th}>Stock</th>
@@ -86,7 +86,7 @@ export function PickListView({ pickList }: { pickList: PickList }) {
       {pickList.lines.length === 0 ? (
         <p style={{ margin: 0, fontSize: 13, opacity: 0.7 }}>Nothing to pick.</p>
       ) : (
-        <div style={{ overflowX: 'auto' }}>
+        <div style={{ overflowX:'visible' }}>
           <table style={table}>
             <thead><tr>
               <th style={th}>☐</th><th style={th}>Bin</th><th style={th}>Item</th>

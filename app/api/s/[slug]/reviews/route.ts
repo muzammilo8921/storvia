@@ -2,7 +2,7 @@ import {NextResponse} from 'next/server';import {z} from 'zod';import {prisma} f
 import {rateLimit} from '@/lib/auth';import {clientIp} from '@/lib/rate-limit';
 import {loyaltyEnabled,loyaltyConfig,awardReviewPoints} from '@/lib/loyalty';import {hasApp} from '@/lib/apps';
 import {reviewSummary,verifiedBuyerEmails,isVerifiedBuyer,publicReview,looksLikeSpam} from '@/lib/reviews';
-import {jsonRoute} from '@/lib/api-error';
+import {jsonRoute} from '@/lib/api-error';import {getCustomerSession} from '@/lib/customer-account';
 const S=z.object({productId:z.string().min(1),authorName:z.string().trim().min(2).max(80),
  authorEmail:z.string().trim().email(),
  rating:z.number().int().min(1).max(5),title:z.string().trim().max(120).optional().default(''),
@@ -67,6 +67,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(!prod)return NextResponse.json({error:'Product not found'},{status:404});
  if((prod as any).reviewsEnabled===false)return NextResponse.json({error:'Reviews are off for this product.'},{status:403});
  const email=(p.data.authorEmail||'').trim().toLowerCase();
+ const session=await getCustomerSession(store!.id).catch(()=>null);
+ const authenticated=!!session&&String((session as any).email||'').toLowerCase()===email;
  // One review per buyer email per product: resubmitting updates it instead of duplicating.
  const existing=email?await prisma.review.findFirst({where:{storeId:store!.id,productId:p.data.productId,
   authorEmail:{equals:email}}}) : null;
@@ -74,8 +76,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // Anti-spam/impersonation: only a verified buyer publishes instantly.
  // Everyone else (incl. edits claiming someone else's email) goes to the
  // seller's moderation queue as 'pending' — never auto-approved.
- const verified=await isVerifiedBuyer(store!.id,p.data.productId,email);
+ const verified=authenticated&&await isVerifiedBuyer(store!.id,p.data.productId,email);
  const status=verified&&!looksLikeSpam(p.data.title,p.data.body)?'approved':'pending';
+ if(existing&&!authenticated)return NextResponse.json({ok:true,updated:false,verified:false,status:'pending',pointsAwarded:0});
  const review=existing
   ?await prisma.review.update({where:{id:existing.id},data:{...data,status}})
   :await prisma.review.create({data:{storeId:store!.id,productId:p.data.productId,...data,status}});

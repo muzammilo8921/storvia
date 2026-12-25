@@ -26,7 +26,7 @@ export default async function Layout({children}:{children:React.ReactNode}){
   counts={users,stores,subscribers,openTickets,pendingPayments};
  }catch{/* badges are decorative; never block the owner portal on them */}
  return <div className="dash">
-  <style>{`.main .sv-filter-row{width:100%;box-sizing:border-box;flex-wrap:nowrap}
+  <style>{`.main .sv-filter-row{width:100%;box-sizing:border-box;flex-wrap:wrap}
    .main .sv-filter-row>*{min-width:0}
    @media(max-width:860px){.main .sv-filter-row{flex-wrap:wrap}}`}</style>
   <OwnerSidebar email={owner.email} counts={counts}/>

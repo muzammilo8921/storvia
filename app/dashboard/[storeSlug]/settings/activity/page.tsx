@@ -42,7 +42,7 @@ export default async function Page({ params, searchParams }:
       </form>
       {logs.length === 0
         ? <p className="muted" role="status">No activity{query ? ` matches “${query}”` : ' yet'}.</p>
-        : <div style={{ overflowX: 'auto' }}><table>
+        : <div style={{ overflowX:'visible' }}><table>
             <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead>
             <tbody>{logs.map((l: any) => (
               <tr key={l.id}>

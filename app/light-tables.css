@@ -86,7 +86,7 @@
    lost its column labels once you scrolled past the first screenful.
    Scoped to >1024px: at/below that responsive.css turns tables into
    display:block sideways scrollers, where sticky th is unreliable.
-   Tables inside overflow-x:auto card wrappers are unaffected visually —
+   Tables inside overflow-x:visible card wrappers are unaffected visually —
    the wrapper is their scroll container and is exactly as tall as the
    table, so the header simply stays where it already was; unwrapped
    tables stick to the viewport top, constrained to their card.

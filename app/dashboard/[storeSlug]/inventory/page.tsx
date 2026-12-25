@@ -53,7 +53,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    <div className="card kpi"><span className="muted">Out of stock</span><b style={{color:'#dc2626'}}>{s.out}</b></div>
    <div className="card kpi"><span className="muted">Low stock</span><b style={{color:'#d97706'}}>{s.low}</b></div>
   </div>
-  <div style={{display:'flex',gap:8,flexWrap:'nowrap',overflowX:'auto',alignItems:'center',margin:'0 0 14px',width:'100%',paddingBottom:2}}>
+  <div style={{display:'flex',gap:8,flexWrap:'wrap',overflowX:'visible',alignItems:'center',margin:'0 0 14px',width:'100%',paddingBottom:2}}>
    {[['','All',s.skus],['out','Out of stock',s.out],['low','Low stock',s.low],['in','In stock',s.inStock]].map(([v,l,c])=>
     <Link key={l as string} className="pill" href={hrefFor(v as string)} aria-current={status===v?'page':undefined}
      style={status===v?{background:'linear-gradient(90deg,#bef264,#a3e635)',color:'#1a2e05',borderColor:'#84cc16'}:undefined}>{l} ({c})</Link>)}

@@ -1,0 +1,22 @@
+/* No horizontal scroll anywhere: wrap/stack instead of cut content. */
+html,body{overflow-x:clip!important;max-width:100%}
+*,*::before,*::after{min-width:0}
+img,video,canvas,svg{max-width:100%}
+.card,.main,.set-main,.grid>*,.kpis>*{overflow-x:visible!important;max-width:100%}
+.grid{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))!important}
+.kpis{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))!important;gap:14px}
+.row,.tabs,[role="tablist"],.set-nav,.header .nav,.nav,.ft-cats,.ft-quotes,.bars,.rev-bars,.oa-scroll,.sv-side,.osb nav{
+ flex-wrap:wrap!important;overflow-x:visible!important;overflow-y:visible!important;max-width:100%}
+.ft-cats,.ft-quotes{display:grid!important;grid-auto-flow:row!important;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))!important}
+table{display:table!important;width:100%!important;max-width:100%!important;table-layout:auto}
+th,td{white-space:normal!important;word-break:break-word;overflow-wrap:anywhere}
+pre{white-space:pre-wrap!important;overflow-x:visible!important;word-break:break-word}
+input,select,textarea{max-width:100%}
+.bars{display:flex;flex-wrap:wrap}
+.bar-wrap{flex:1 1 90px}
+@media(max-width:700px){
+ table,thead,tbody,tr,td,th{display:block!important;width:100%!important}
+ thead{display:none!important}
+ tr{padding:10px 0;border-bottom:1px solid rgba(0,0,0,.08)}
+ td{border:0!important;padding:4px 8px!important}
+}

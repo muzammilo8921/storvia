@@ -47,7 +47,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
     </div>
 
     <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', marginTop: 20 }}>
-      <div className="card" style={{ overflowX: 'auto' }}><h3 style={{ marginTop: 0 }}>Top stores by revenue</h3>
+      <div className="card" style={{ overflowX:'visible' }}><h3 style={{ marginTop: 0 }}>Top stores by revenue</h3>
         {report.topStores.length === 0 ? <p className="muted">No store sales yet.</p> :
         <table><thead><tr><th>Store</th><th>Plan</th><th>Orders</th><th>Revenue</th><th>Share</th></tr></thead>
         <tbody>{report.topStores.map(s => <tr key={s.storeId}>
@@ -55,7 +55,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
           <td><span className="pill">{s.plan}</span></td><td>{s.orders}</td><td>{money(s.revenue)}</td><td><span className="rev-share"><i style={{ '--w': `${Math.min(100, Math.max(0, s.sharePct))}%` } as React.CSSProperties} />{s.sharePct}%</span></td></tr>)}</tbody></table>}
       </div>
 
-      <div className="card" style={{ overflowX: 'auto' }}><h3 style={{ marginTop: 0 }}>Plans — MRR &amp; store GMV</h3>
+      <div className="card" style={{ overflowX:'visible' }}><h3 style={{ marginTop: 0 }}>Plans — MRR &amp; store GMV</h3>
         {report.plans.length === 0 ? <p className="muted">No stores yet.</p> :
         <table><thead><tr><th>Plan</th><th>Price/mo</th><th>Stores</th><th>MRR est.</th><th>GMV</th></tr></thead>
         <tbody>{report.plans.map(p => <tr key={p.plan}><td><span className="pill">{p.plan}</span></td>
@@ -63,7 +63,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
         <p className="muted">Assign plans from <Link href="/owner/stores">Stores</Link>; set prices in <Link href="/owner/plans">Plans</Link>.</p>
       </div>
 
-      <div className="card" style={{ overflowX: 'auto' }}><h3 style={{ marginTop: 0 }}>By order status</h3>
+      <div className="card" style={{ overflowX:'visible' }}><h3 style={{ marginTop: 0 }}>By order status</h3>
         {report.byStatus.length === 0 ? <p className="muted">No orders yet.</p> :
         <table><tbody>{report.byStatus.map(s => <tr key={s.key}><td><span className="pill">{s.key}</span></td>
           <td>{s.orders} orders</td><td>{money(s.revenue)}</td></tr>)}</tbody></table>}
@@ -73,7 +73,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
           <td>{s.orders} orders</td><td>{money(s.revenue)}</td></tr>)}</tbody></table>}
       </div>
 
-      <div className="card" style={{ overflowX: 'auto' }}><h3 style={{ marginTop: 0 }}>Top products (all stores)</h3>
+      <div className="card" style={{ overflowX:'visible' }}><h3 style={{ marginTop: 0 }}>Top products (all stores)</h3>
         {report.topProducts.length === 0 ? <p className="muted">No items sold yet.</p> :
         <table><tbody>{report.topProducts.map(p => <tr key={p.title}><td>{p.title}</td>
           <td>{p.units} sold</td><td>{money(p.revenue)}</td></tr>)}</tbody></table>}

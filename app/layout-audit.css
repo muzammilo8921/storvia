@@ -25,7 +25,7 @@
 .dash .main [style*="grid-template-columns"]{width:100%}
 
 /* ---------- rows: one row on desktop ---------- */
-.dash .main .row{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;width:100%}
+.dash .main .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%}
 .dash .main .row>*{min-width:0}
 .dash .main .row .row{width:auto;flex-wrap:wrap}
 .dash .main .row>input.input,.dash .main .row>.sv-select-wrap{flex:1 1 auto;width:auto}
@@ -152,7 +152,7 @@
 /* 6. Tab/chip strips (feature centre categories etc.): inline
    flex-wrap:wrap stacked 4+ rows of tabs on phones. One scrollable row,
    matching the platform rule; chips never overlap or clip. */
-.main [role="tablist"]{flex-wrap:nowrap!important;overflow-x:auto;
+.main [role="tablist"]{flex-wrap:wrap!important;overflow-x:visible;
  scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
 .main [role="tablist"]::-webkit-scrollbar{display:none}
 .main [role="tablist"]>*{flex:none}

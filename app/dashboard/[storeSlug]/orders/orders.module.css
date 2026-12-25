@@ -1,7 +1,7 @@
 /* Orders page — light white glass (scoped module, no global impact) */
 .page{animation:orders-in .5s cubic-bezier(.22,1,.36,1) both}
 @keyframes orders-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-.head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:nowrap;width:100%}
+.head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;width:100%}
 .export{color:#4d7c0f;font-weight:700;text-decoration:none;padding:8px 16px;border-radius:999px;
  background:linear-gradient(135deg,rgba(255,255,255,.92),rgba(255,255,255,.6));
  border:1px solid rgba(255,255,255,.95);box-shadow:0 4px 16px rgba(101,163,13,.14),inset 0 1px 0 #fff;
@@ -20,7 +20,7 @@
 .statLabel{font-size:11px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#7c6aa8}
 .statValue{margin-top:5px;font-size:24px;font-weight:800;line-height:1.1;letter-spacing:-.02em}
 .statHint{margin-top:4px;font-size:12px;color:#6b7280}
-.tabs{display:flex;gap:8px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-top:20px;width:100%;padding-bottom:2px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;overflow-x:visible;scrollbar-width:none;margin-top:20px;width:100%;padding-bottom:2px}
 .tabs::-webkit-scrollbar{display:none}
 .tab{flex:none;white-space:nowrap}
 .tab{padding:8px 15px;border-radius:999px;text-decoration:none;text-transform:capitalize;
@@ -36,7 +36,7 @@
 .export:focus-visible,.tab:focus-visible{outline:3px solid #65a30d;outline-offset:2px}
 .export:active,.tab:active{transform:translateY(0) scale(.98)}
 .tabCount{opacity:.75;font-weight:600}
-.toolbar{display:flex;gap:10px;flex-wrap:nowrap;width:100%;margin-top:16px;padding:12px;border-radius:20px;
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;width:100%;margin-top:16px;padding:12px;border-radius:20px;
  background:linear-gradient(160deg,rgba(255,255,255,.82),rgba(255,255,255,.52));
  border:1px solid rgba(255,255,255,.95);box-shadow:0 12px 30px rgba(17,24,39,.06),inset 0 1px 0 #fff;
  backdrop-filter:blur(16px) saturate(1.35);-webkit-backdrop-filter:blur(16px) saturate(1.35)}
@@ -44,7 +44,7 @@
 .sort{flex:0 1 190px;width:190px;min-width:0}
 .toolbar>*{min-width:0}
 .toolbar .btn{flex:none;white-space:nowrap}
-.tableWrap{overflow-x:auto;margin-top:18px;padding:6px 10px;scrollbar-width:thin}
+.tableWrap{overflow-x:visible;margin-top:18px;padding:6px 10px;scrollbar-width:thin}
 .tableWrap thead th{position:sticky;top:0;background:rgba(255,255,255,.88);
  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);z-index:1}
 .row{animation:orders-in .45s cubic-bezier(.22,1,.36,1) both;transition:background .18s ease}

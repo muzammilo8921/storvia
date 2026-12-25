@@ -127,6 +127,8 @@ export const billingDeps:BillingDeps={
   await prisma.$transaction(async tx=>{
    const db:any=tx;
    const existing=await db.payment.findUnique({where:{provider_providerRef:{provider:a.provider,providerRef:a.providerRef}}});
+   if(existing&&['rejected','superseded','failed','cancelled'].includes(existing.status))throw new Error('Payment not pending');
+   if(existing&&(existing.storeId!==a.storeId||existing.planId!==a.planId||existing.amountMinor!==a.amountMinor||existing.currency!==a.currency))throw new Error('Payment reference mismatch');
    // Replay of an already-verified payment (webhook redelivery after the
    // mark-done write failed, owner re-verify): never extend the period a
    // second time. Only backfill a missing invoice from the ORIGINAL period.
@@ -170,10 +172,9 @@ export const billingDeps:BillingDeps={
  async saveCheckoutSession(a){
   // Binding ref = Stripe subscription id; it must stay valid for every
   // monthly renewal invoice, so no expiry is stamped on it.
-  await (prisma as any).checkoutSession.upsert({
-   where:{provider_providerRef:{provider:a.provider,providerRef:a.providerRef}},
-   create:{storeId:a.storeId,planId:a.planId,provider:a.provider,providerRef:a.providerRef,status:'created',expiresAt:null},
-   update:{storeId:a.storeId,planId:a.planId,status:'created',expiresAt:null}});
+  const prev=await (prisma as any).checkoutSession.findUnique({where:{provider_providerRef:{provider:a.provider,providerRef:a.providerRef}}}).catch(()=>null);
+  if(prev){if(prev.storeId!==a.storeId||prev.planId!==a.planId)throw new Error('Binding mismatch');return;}
+  await (prisma as any).checkoutSession.create({data:{storeId:a.storeId,planId:a.planId,provider:a.provider,providerRef:a.providerRef,status:'created',expiresAt:null}});
  },
  async findCheckoutSession(provider,providerRef){
   const row=await (prisma as any).checkoutSession.findUnique({where:{provider_providerRef:{provider,providerRef}}}).catch(()=>null);
@@ -233,7 +234,7 @@ export async function billingAdapter(provider:BillingProviderId):Promise<Provide
   async parseWebhook({rawBody,headers}){
    if(!creds.webhookSecret||!verifyStripeSignature(rawBody,headers['stripe-signature']||'',creds.webhookSecret))
     throw new Error('Bad signature');
-   const body=JSON.parse(rawBody);if(typeof body?.livemode==='boolean'&&body.livemode!==(stripeMode(creds.secretKey)==='live'))throw new Error('Stripe livemode mismatch');const obj=body?.data?.object||{};
+   const body=JSON.parse(rawBody);if(process.env.NODE_ENV==='production'&&process.env.STRIPE_BILLING_ALLOW_TEST!=='1'&&(body?.livemode===false||stripeMode(creds.secretKey)==='test'))throw new Error('Stripe test mode rejected in production');if(typeof body?.livemode==='boolean'&&body.livemode!==(stripeMode(creds.secretKey)==='live'))throw new Error('Stripe livemode mismatch');const obj=body?.data?.object||{};
    const meta=obj?.parent?.subscription_details?.metadata
     ||obj?.subscription_details?.metadata
     ||obj?.lines?.data?.[0]?.metadata

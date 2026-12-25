@@ -38,7 +38,7 @@
 .main form.card:has(>.sv-select-wrap):not(:has(label,textarea,h2,h3)),
 .main div.card:has(>input.input):has(>.sv-select-wrap,>select.input):not(:has(label,textarea,h2,h3,table)),
 .main .sv-filter-row{
- display:flex!important;align-items:center;gap:10px;flex-wrap:nowrap!important;
+ display:flex!important;align-items:center;gap:10px;flex-wrap:wrap!important;
  padding:14px!important}
 .main form.card:has(>input.input):not(:has(label,textarea,h2,h3))>*,
 .main form.card:has(>.sv-select-wrap):not(:has(label,textarea,h2,h3))>*,
@@ -57,13 +57,13 @@
 .main .sv-filter-row>label .input,.main .sv-filter-row>label .sv-select-wrap{width:100%;margin-top:4px}
 /* generic toolbar rows holding controls stay in one row */
 .main .row:has(>.sv-select-wrap),.main .row:has(>select.input),
-.main form.row:has(>input.input){flex-wrap:nowrap}
+.main form.row:has(>input.input){flex-wrap:wrap}
 .main .row:has(>.sv-select-wrap)>input.input,
 .main form.row:has(>input.input)>input.input{flex:1 1 auto;min-width:0;width:auto}
 .main .row:has(>.sv-select-wrap)>.sv-select-wrap{flex:0 1 200px;min-width:0}
 /* labelled filter grids (search + labelled selects) in one row too */
 .main .card>.form-grid:has(input[type="search"]){
- display:flex;align-items:flex-end;gap:10px;flex-wrap:nowrap}
+ display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
 .main .card>.form-grid:has(input[type="search"])>div{flex:1 1 140px;min-width:0}
 .main .card>.form-grid:has(input[type="search"])>div:first-child{flex:2 1 200px}
 .main .card>.form-grid label{font-size:12px;font-weight:650;color:#5b6b4a;margin-bottom:4px;display:block}
@@ -85,7 +85,7 @@
 .main th,.main td{padding:10px 12px}
 
 /* ---------- tabs / chips / pagination: one row, scroll if needed ---------- */
-.main [role="tablist"],.main .tabs{display:flex;gap:8px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.main [role="tablist"],.main .tabs{display:flex;gap:8px;flex-wrap:wrap;overflow-x:visible;scrollbar-width:none;padding-bottom:2px}
 .main [role="tablist"]::-webkit-scrollbar,.main .tabs::-webkit-scrollbar{display:none}
 
 /* ---------- public pages: simple heads, short subs ---------- */

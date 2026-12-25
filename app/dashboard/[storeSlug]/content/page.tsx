@@ -9,7 +9,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  const sum=reviewSummary(reviews.filter(r=>r.status==='approved'));
  const pending=reviews.filter(r=>r.status==='pending').length;
  return <div><h1>Content</h1>
- <div className="row" style={{gap:8,flexWrap:'nowrap',overflowX:'auto',width:'100%',margin:'12px 0'}}>
+ <div className="row" style={{gap:8,flexWrap:'wrap',overflowX:'visible',width:'100%',margin:'12px 0'}}>
   <Link className="btn secondary small" href={`/dashboard/${storeSlug}/pages`}>Pages</Link>
   <Link className="btn secondary small" href={`/dashboard/${storeSlug}/blog`}>Blog</Link>
   <Link className="btn secondary small" href={`/dashboard/${storeSlug}/policies`}>Policies</Link>

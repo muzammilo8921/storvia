@@ -178,7 +178,7 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
     .dash:has(.osb),.dash:has(.osb-collapsed){grid-template-columns:1fr}
     .osb{position:sticky;top:8px;height:auto;margin:8px;padding:12px;border-radius:22px}
     .osb-badge-owner{display:none}.osb h4{display:none}.osb-toggle{display:none}.osb-search,.osb-search-hint{display:none}
-    .osb nav{display:flex;overflow-x:auto;padding-bottom:4px;scrollbar-width:none;
+    .osb nav{display:flex;overflow-x:visible;padding-bottom:4px;scrollbar-width:none;
      -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
     .osb nav::-webkit-scrollbar{display:none}
     .osb nav a{flex:none}.osb .osb-count{margin-left:2px}

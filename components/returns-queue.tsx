@@ -34,7 +34,7 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
     <div>
       {msg && <div className="success">{msg}</div>}
       {err && <div className="error" role="alert">{err}</div>}
-      <div className="row" style={{ gap: 10, flexWrap: 'nowrap', overflowX: 'auto', width: '100%', margin: '14px 0', paddingBottom: 2 }}>
+      <div className="row" style={{ gap: 10, flexWrap:'wrap', overflowX:'visible', width: '100%', margin: '14px 0', paddingBottom: 2 }}>
         {['', 'requested', 'approved', 'inspected', 'completed', 'declined'].map(s => (
           <button key={s || 'all'} type="button" className={`btn small ${filter === s ? '' : 'secondary'}`}
             onClick={() => setFilter(s)}>{s || 'All'}</button>

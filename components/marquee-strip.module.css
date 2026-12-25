@@ -40,7 +40,7 @@
 @media(prefers-reduced-motion:reduce){
  .track{animation:none!important;will-change:auto}
  .group[aria-hidden="true"]{display:none}
- .marquee{overflow-x:auto;-webkit-mask-image:none;mask-image:none;
+ .marquee{overflow-x:visible;-webkit-mask-image:none;mask-image:none;
   scrollbar-width:none}
  .marquee::-webkit-scrollbar{display:none}
  .pill{transition:none}}

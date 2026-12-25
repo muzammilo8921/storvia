@@ -783,7 +783,7 @@ model AbandonedCart {
 }
 model SupportTicket {
   id String @id @default(cuid())
-  userId String
+  userId String?
   userEmail String
   userName String @default("")
   storeId String?

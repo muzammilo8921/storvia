@@ -52,7 +52,7 @@ export default async function Page({params,searchParams}:
   </p>
   <h2 style={{marginTop:28}}>Invoices</h2>
   {invoices.length===0?<p className="muted">None yet.</p>:
-   <div className="card" style={{overflowX:'auto'}}><table className="table">
+   <div className="card" style={{overflowX:'visible'}}><table className="table">
     <thead><tr><th>Number</th><th>Plan</th><th>Amount</th><th>Period</th></tr></thead>
     <tbody>{invoices.map((i:any)=><tr key={i.id}><td><a href={`/dashboard/${storeSlug}/settings/billing/invoice/${i.id}`}>{i.number}</a></td>
      <td style={{textTransform:'capitalize'}}>{i.planId}</td><td>{fmt(i.amountMinor,i.currency)}</td>

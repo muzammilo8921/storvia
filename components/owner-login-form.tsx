@@ -12,7 +12,7 @@ async function post(body:any){
  *  First-time setup is a manual choice (no status probe): it needs the
  *  one-time bootstrap token from the server env. Success lands directly
  *  on the sidebar owner dashboard /owner. */
-export function OwnerLoginForm(){
+export function OwnerLoginForm({showSetup=false}:{showSetup?:boolean}){
  const router=useRouter();
  const [mode,setMode]=useState<'login'|'setup'|'verify'>('login');
  const [email,setEmail]=useState('');
@@ -70,7 +70,7 @@ export function OwnerLoginForm(){
     </div>
    </>}
    {mode==='setup'&&<>
-    <label htmlFor="ol-token">Bootstrap token</label>
+    <label htmlFor="ol-token">Setup code</label>
     <input id="ol-token" className="ol-input" type="password" required autoComplete="off"
      placeholder="Paste your one-time setup code"
      value={bootstrapToken} onChange={e=>setBootstrapToken(e.target.value)}/>
@@ -87,9 +87,9 @@ export function OwnerLoginForm(){
    </button>
    {mode==='verify'&&<button type="button" className="ol-ghost" disabled={busy||cooldown>0} onClick={resend}>{cooldown>0?`Resend code in ${cooldown>60?`${Math.floor(cooldown/60)}:${String(cooldown%60).padStart(2,'0')}`:`${cooldown}s`}`:'Resend code'}</button>}
    {mode==='login'&&<p className="ol-alt"><Link href="/forgot-password?from=owner">Forgot password?</Link></p>}
-   {mode==='login'&&<p className="ol-alt">First time? <button type="button" style={{background:'none',border:'none',padding:0,cursor:'pointer',font:'inherit',textDecoration:'underline',color:'inherit'}} onClick={()=>switchMode('setup')}>Set up owner</button></p>}
+   {mode==='login'&&showSetup&&<p className="ol-alt">First time? <button type="button" style={{background:'none',border:'none',padding:0,cursor:'pointer',font:'inherit',textDecoration:'underline',color:'inherit'}} onClick={()=>switchMode('setup')}>Set up owner</button></p>}
    {mode==='setup'&&<p className="ol-alt"><button type="button" style={{background:'none',border:'none',padding:0,cursor:'pointer',font:'inherit',textDecoration:'underline',color:'inherit'}} onClick={()=>switchMode('login')}>Back to owner login</button></p>}
-   <p className="ol-alt">Seller? <Link href="/login">Normal login</Link></p>
+   <p className="ol-alt">Seller? <Link href="/login">Seller login</Link></p>
   </form>
  </div>;
 }

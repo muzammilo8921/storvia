@@ -61,7 +61,7 @@ export function SectionRenderer({section:s,storeSlug,storeName,theme,currency,
   if(!slides.length)return <HeroSection section={s} theme={theme} storeSlug={storeSlug}/>;
   return <section style={{...wrap,marginBottom:44}} aria-label={s.title||'Slideshow'}>
    <div style={{display:'grid',gridAutoFlow:'column',gridAutoColumns:'minmax(min(86vw,720px),1fr)',
-     gap:16,overflowX:'auto',scrollSnapType:'x mandatory',paddingBottom:8}}>
+     gap:16,overflowX:'visible',scrollSnapType:'x mandatory',paddingBottom:8}}>
     {slides.map((b,i)=><div key={i} style={{scrollSnapAlign:'start',position:'relative',
       borderRadius:18,overflow:'hidden',minHeight:300,background:theme.primary}}>
      {b.image&&<img src={b.image} alt={b.title||''} loading={i?'lazy':'eager'}

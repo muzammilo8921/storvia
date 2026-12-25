@@ -1,7 +1,6 @@
 import Link from 'next/link';
 import {notFound} from 'next/navigation';
 import './storefront-home.css';
-import './full-themes.css';
 import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';
 import {hasApp} from '@/lib/apps';import {RecentlyViewed} from '@/components/recently-viewed';
 import {SectionRenderer} from '@/components/section-renderer';

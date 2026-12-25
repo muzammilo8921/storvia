@@ -43,7 +43,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   {(f.q||f.status||f.plan)&&<Link className="btn secondary" href="/owner/stores">Clear</Link>}
  </form>
  <p className="muted" style={{marginTop:14}}>{total} store{total===1?'':'s'} match · page {page} of {pages}</p>
- <div className="card owner-store-table" style={{overflowX:'auto',marginTop:8,padding:8,animationDelay:'180ms'}}><table>
+ <div className="card owner-store-table" style={{overflowX:'visible',marginTop:8,padding:8,animationDelay:'180ms'}}><table>
   <thead><tr><th>Store</th><th>Owner</th><th>Plan (assign)</th><th>Status</th><th>Products</th><th>Customers</th><th>Orders</th><th>Revenue / AOV</th><th>Created</th><th>Actions</th></tr></thead>
   <tbody>{stores.map((s,i)=>{const r=rev.get(s.id)||{revenue:0,paidOrders:0};return <tr key={s.id} style={{animationDelay:`${Math.min(i,12)*45}ms`}}>
    <td><Link href={`/owner/stores/${s.id}`} style={{color:'#6d28d9',fontWeight:700}}>{s.name}</Link>

@@ -43,7 +43,7 @@ export function OwnerBlog(){
     {form.id&&<button className="btn secondary" disabled={busy} onClick={()=>setForm(blank)}>Cancel edit</button>}
    </div>
   </div>
-  <div className="card" style={{marginTop:16,overflowX:'auto'}}>
+  <div className="card" style={{marginTop:16,overflowX:'visible'}}>
    <h2 style={{marginTop:0}}>Posts {posts.length?`(${posts.length})`:''}</h2>
    {loading?<p className="muted">Loading…</p>:posts.length===0?<p className="muted">No posts yet. Pehli post upar se publish karo.</p>
    :<table><thead><tr><th>Title</th><th>Status</th><th>Tags</th><th>Updated</th><th>Actions</th></tr></thead>
@@ -52,7 +52,7 @@ export function OwnerBlog(){
      <td><span className="pill" style={p.published?undefined:{background:'#fef3c7',color:'#92400e',borderColor:'#fcd34d'}}>{p.published?'Published':'Draft'}</span></td>
      <td>{p.tags||'—'}</td>
      <td>{p.updatedAt?new Date(p.updatedAt).toLocaleDateString():'—'}</td>
-     <td><div className="row" style={{flexWrap:'nowrap'}}>
+     <td><div className="row" style={{flexWrap:'wrap'}}>
       <button className="btn secondary small" onClick={()=>{setForm(p);window.scrollTo({top:0,behavior:'smooth'});}}>Edit</button>
       {p.published&&<a className="btn secondary small" href={`/blog/${p.slug}`} target="_blank" rel="noopener noreferrer">View</a>}
       <button className="btn danger small" onClick={async()=>{

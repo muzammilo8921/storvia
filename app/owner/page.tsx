@@ -71,12 +71,12 @@ export default async function Page() {
         <div className="bar" style={{ height: `${Math.max(4, k.dayTotals[i] / max * 140)}px`, animationDelay: `${620 + i * 70}ms` }} />
         {d.toLocaleDateString(undefined, { weekday: 'short' })}<br />{money(k.dayTotals[i])}</div>)}</div></div>
     <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', marginTop: 20 }}>
-      <div className="card ov-rise" style={{ overflowX: 'auto', animationDelay: '640ms' }}><div className="ov-cardhead"><h3>Top stores by revenue</h3><Link href="/owner/stores" className="ov-link ov-viewall">View all stores →</Link></div>
+      <div className="card ov-rise" style={{ overflowX:'visible', animationDelay: '640ms' }}><div className="ov-cardhead"><h3>Top stores by revenue</h3><Link href="/owner/stores" className="ov-link ov-viewall">View all stores →</Link></div>
         {k.topStores.length === 0 ? <p className="muted">No sales yet.</p> : <table><tbody>{k.topStores.map(r => <tr key={r.store!.id}>
           <td><Link href={`/s/${r.store!.slug}`} target="_blank" rel="noopener noreferrer" className="ov-link">{r.store!.name}</Link>
             <div className="muted">{r.orders} orders</div></td>
           <td><span className="pill">{r.store!.plan}</span></td><td>{money(r.revenue)}</td></tr>)}</tbody></table>}</div>
-      <div className="card ov-rise" style={{ overflowX: 'auto', animationDelay: '700ms' }}><div className="ov-cardhead"><h3>Plans &amp; orders by status</h3><Link href="/owner/plans" className="ov-link ov-viewall">Manage plans →</Link></div>
+      <div className="card ov-rise" style={{ overflowX:'visible', animationDelay: '700ms' }}><div className="ov-cardhead"><h3>Plans &amp; orders by status</h3><Link href="/owner/plans" className="ov-link ov-viewall">Manage plans →</Link></div>
         {k.planRows.length === 0 ? <p className="muted">No stores yet.</p> : <table><tbody>
           {k.planRows.map(r => <tr key={r.plan}><td><span className="pill">{r.plan}</span></td>
             <td>{r.stores} stores</td><td>{r.price > 0 ? `${money(r.price)}/mo · MRR ${money(r.mrr)}` : 'Free'}</td></tr>)}
@@ -84,7 +84,7 @@ export default async function Page() {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
           {k.statusRows.map(s => <span className="pill" key={s.status}>{s.status}: {s.count} · {money(s.total)}</span>)}
         </div></div>
-      <div className="card ov-rise" style={{ overflowX: 'auto', animationDelay: '760ms' }}><div className="ov-cardhead"><h3>Newest stores</h3><Link href="/owner/stores" className="ov-link ov-viewall">View all stores →</Link></div>
+      <div className="card ov-rise" style={{ overflowX:'visible', animationDelay: '760ms' }}><div className="ov-cardhead"><h3>Newest stores</h3><Link href="/owner/stores" className="ov-link ov-viewall">View all stores →</Link></div>
         {k.recentStores.length === 0 ? <p className="muted">No stores yet.</p> : <table><tbody>{k.recentStores.map(s => <tr key={s.id}>
           <td><Link href={`/s/${s.slug}`} target="_blank" rel="noopener noreferrer" className="ov-link">{s.name}</Link><div className="muted">{s.owner.email}</div></td>
           <td><span className="pill">{s.plan}</span></td><td>{s._count.products} products<br />{s._count.orders} orders</td></tr>)}</tbody></table>}</div>

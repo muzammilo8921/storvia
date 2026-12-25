@@ -46,7 +46,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
     {topList.length===0?<p className="muted">No sales yet.</p>:<table><tbody>{topList.map(([t,q])=><tr key={t}><td>{t}</td><td><b>{q} sold</b></td></tr>)}</tbody></table>}
    </div>
   </div>
-  <div className="card" style={{marginTop:20,overflowX:'auto'}}><h3 style={{marginTop:0}}>Recent orders</h3>
+  <div className="card" style={{marginTop:20,overflowX:'visible'}}><h3 style={{marginTop:0}}>Recent orders</h3>
    {orderCount===0?<p className="muted">No orders yet. Share your store link!</p>:
    <table><thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Total</th><th>Date</th></tr></thead>
    <tbody>{recentOrders.map(o=><tr key={o.id}><td><Link href={`/dashboard/${storeSlug}/orders/${o.id}`} className="so-link" style={{fontWeight:700}}>{o.number}</Link></td><td>{o.name}</td><td><span className="pill" data-status={o.status}>{o.status}</span></td><td>{money(o.total,settings.currency)}</td><td>{o.createdAt.toLocaleDateString()}</td></tr>)}</tbody></table>}

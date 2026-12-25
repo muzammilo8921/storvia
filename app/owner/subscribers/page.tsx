@@ -62,7 +62,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
    <button className="btn" type="submit">Filter</button>
    {(q||status)&&<Link className="btn secondary" href="/owner/subscribers">Clear</Link>}
   </form>
-  <div className="card os-table" style={{overflowX:'auto',marginTop:18}}><table>
+  <div className="card os-table" style={{overflowX:'visible',marginTop:18}}><table>
    <caption className="muted" style={{textAlign:'left',paddingBottom:8}}>
     {filtered===total?`${total} subscriber${total===1?'':'s'}`:`${filtered} of ${total} subscribers match your filters`}
    </caption>

@@ -47,7 +47,7 @@ function Chart({series,currency}:{series:A['series'];currency:string}){
  const pts=series.map((s,i)=>`${x(i)},${y(s.revenue)}`).join(' ');
  const area=`${P},${H-24} ${pts} ${x(series.length-1)},${H-24}`;
  const total=series.reduce((s,p)=>s+p.revenue,0),orders=series.reduce((s,p)=>s+p.orders,0);
- return <div style={{overflowX:'auto',WebkitOverflowScrolling:'touch'}}>
+ return <div style={{overflowX:'visible',WebkitOverflowScrolling:'touch'}}>
  <svg viewBox={`0 0 ${W} ${H}`} style={{width:'100%',minWidth:520,height:'auto',display:'block'}} role="img"
   aria-label={`Revenue over time: ${money(total,currency)} from ${orders} orders, peak day ${money(max,currency)}`}>
   <defs><linearGradient id="sa-fill" x1="0" y1="0" x2="0" y2="1">
@@ -92,12 +92,12 @@ export function StoreAnalytics({a,storeSlug,storeName,currency}:{a:A;storeSlug:s
   ['Collected',m(t.collectedRevenue),a.change.collectedRevenue]];
  return <div className="sa-root"><style>{saStyles}</style>
   {a.extra.degraded&&<p className="card" role="status" style={{margin:'0 0 14px'}}>Some analytics data could not be loaded — figures below may be incomplete. Try again in a minute.</p>}
-  <div style={{display:'flex',justifyContent:'space-between',flexWrap:'nowrap',gap:12,alignItems:'center',width:'100%'}}>
+  <div style={{display:'flex',justifyContent:'space-between',flexWrap:'wrap',gap:12,alignItems:'center',width:'100%'}}>
    <div><h1 style={{marginBottom:4}}>Analytics</h1>
     <p className="muted" style={{margin:0}}>{storeName} · {a.period.from??'beginning'} → {a.period.to}
      {' '}· revenue excludes cancelled/refunded/returned
      {a.compareLabel?` · vs ${a.compareLabel} (${a.comparePeriod?.from} → ${a.comparePeriod?.to})`:''}</p></div>
-   <div style={{display:'flex',gap:8,flexWrap:'nowrap',overflowX:'auto',alignItems:'center',paddingBottom:2}}>
+   <div style={{display:'flex',gap:8,flexWrap:'wrap',overflowX:'visible',alignItems:'center',paddingBottom:2}}>
     {RANGES.map(r=><Link key={r.key} href={`/dashboard/${storeSlug}/analytics?range=${r.key}&compare=${a.compare}`}
       aria-current={!a.custom&&a.range===r.key?'page':undefined}
       className="btn small" style={!a.custom&&a.range===r.key?{}:{background:'#fff',color:'#111827',border:'1px solid #e5e7eb'}}>{r.label}</Link>)}
@@ -105,20 +105,20 @@ export function StoreAnalytics({a,storeSlug,storeName,currency}:{a:A;storeSlug:s
     <a className="btn small secondary" href={`/api/dashboard/${storeSlug}/export-all?format=zip`}>All data ZIP</a>
    </div>
   </div>
-  <div className="card" style={{display:'flex',flexWrap:'nowrap',overflowX:'auto',gap:8,alignItems:'center',marginBottom:12,width:'100%'}}>
+  <div className="card" style={{display:'flex',flexWrap:'wrap',overflowX:'visible',gap:8,alignItems:'center',marginBottom:12,width:'100%'}}>
    <b style={{fontSize:14}}>Compare:</b>
    {([['prev','Previous period'],['year','Last year'],['none','No compare']] as const).map(([mode,label])=>
     <Link key={mode} href={qs({compare:mode})} aria-current={a.compare===mode?'page':undefined}
      className="btn small" style={a.compare===mode?{}:{background:'#fff',color:'#111827',border:'1px solid #e5e7eb'}}>{label}</Link>)}
    <form method="get" action={`/dashboard/${storeSlug}/analytics`}
-    style={{display:'flex',gap:6,alignItems:'center',flexWrap:'nowrap',marginLeft:'auto'}}>
+    style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap',marginLeft:'auto'}}>
     <input type="hidden" name="compare" value={a.compare}/>
     <label style={{fontSize:13}}>From <input className="input" type="date" name="from" defaultValue={a.period.from??''} required style={{width:'auto'}}/></label>
     <label style={{fontSize:13}}>To <input className="input" type="date" name="to" defaultValue={a.period.to} required style={{width:'auto'}}/></label>
     <button className="btn small secondary" type="submit">Custom period</button>
    </form>
   </div>
-  <div className="card" style={{display:'flex',flexWrap:'nowrap',overflowX:'auto',gap:8,alignItems:'center',marginBottom:20,width:'100%'}}>
+  <div className="card" style={{display:'flex',flexWrap:'wrap',overflowX:'visible',gap:8,alignItems:'center',marginBottom:20,width:'100%'}}>
    <b style={{fontSize:14}}>Sales reports (CSV):</b>
    {([['summary','Summary'],['daily','Daily sales'],['products','By product'],['customers','By customer'],['orders','All orders'],['payments','COD vs prepaid'],['refusals','Refusals']] as const).map(([type,label])=>
     <a key={type} className="btn small secondary"
@@ -144,7 +144,7 @@ export function StoreAnalytics({a,storeSlug,storeName,currency}:{a:A;storeSlug:s
       <Link className="btn small secondary" href={qs({sort:'revenue'})}>By revenue</Link>
       <Link className="btn small secondary" href={qs({sort:'units'})}>By units</Link></span></h3>
     {a.topProducts.length===0?<p className="muted">No product sales in this period.</p>
-    :<div style={{overflowX:'auto'}}><table><thead><tr><th>Product</th><th>Units</th><th>Orders</th><th>Revenue</th><th>Share</th><th>vs compare</th></tr></thead>
+    :<div style={{overflowX:'visible'}}><table><thead><tr><th>Product</th><th>Units</th><th>Orders</th><th>Revenue</th><th>Share</th><th>vs compare</th></tr></thead>
      <tbody>{a.topProducts.map(p=><tr key={p.title}><td>{p.title}
        {p.topVariant?<span className="muted"> · {p.topVariant}</span>:null}
        {p.returnedQty?<span className="muted"> · {p.returnedQty} returned</span>:null}</td>

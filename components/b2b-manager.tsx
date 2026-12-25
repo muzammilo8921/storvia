@@ -52,7 +52,7 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
 
   <section className="card" style={{padding:16}} aria-label="Companies">
    <h2 style={{marginTop:0}}>Companies</h2>
-   {companies.length?<div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr>
+   {companies.length?<div style={{overflowX:'visible'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr>
      <th style={{textAlign:'left'}}>Company</th><th style={{textAlign:'left'}}>Price list</th>
      <th style={{textAlign:'left'}}>Terms</th><th style={{textAlign:'left'}}>Orders</th><th/></tr></thead><tbody>
      {companies.map(c=><tr key={c.id}>
@@ -108,7 +108,7 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
      value={lPct||''} onChange={e=>setLPct(Math.min(100,Math.max(0,Number(e.target.value)||0)))}/></label>
    </div>
    <p className="muted" style={{marginBottom:6}}>Fixed prices (optional — these win over the percent off):</p>
-   {lItems.map((row,i)=><div key={i} className="row" style={{gap:10,marginBottom:8,flexWrap:'nowrap',width:'100%'}}>
+   {lItems.map((row,i)=><div key={i} className="row" style={{gap:10,marginBottom:8,flexWrap:'wrap',width:'100%'}}>
      <CustomSelect className="input" style={{flex:'2 1 200px',minWidth:0}} value={row.productId} aria-label="Product"
       onChange={e=>setLItems(rows=>rows.map((r,j)=>j===i?{...r,productId:e.target.value}:r))}>
       <option value="">Choose product…</option>

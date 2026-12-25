@@ -151,7 +151,7 @@ export function ProductOptionsMediaEditor({ slug, options, media, variantsText, 
     </div>
 
     {variantRows.length > 0 && (
-      <div style={{ overflowX: 'auto' }}>
+      <div style={{ overflowX:'visible' }}>
         <label>Variant details — SKU, barcode, weight, photo</label>
         <table>
           <thead><tr>

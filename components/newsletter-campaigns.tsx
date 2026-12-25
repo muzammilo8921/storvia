@@ -127,7 +127,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
       </form>
     </div>
 
-    <div className="card" style={{ overflowX: 'auto', marginTop: 20 }}>
+    <div className="card" style={{ overflowX:'visible', marginTop: 20 }}>
       <h2 style={{ marginTop: 0 }}>All campaigns</h2>
       {list.length === 0 ? <EmptyState compact bare kind="campaigns" /> :
         <table><thead><tr><th>Campaign</th><th>Audience</th><th>Status</th><th>Recipients</th><th>Sent / Failed</th><th>When</th><th></th></tr></thead>

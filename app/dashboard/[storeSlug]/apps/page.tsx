@@ -23,7 +23,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  </div>}
  {hasApp(ctx.store as any,'countdown')&&<div id="app-countdown" style={{scrollMarginTop:90}}><CountdownSettings slug={storeSlug} initial={countdownConfig(settings)}/></div>}
  {hasApp(ctx.store as any,'whatsapp')&&<div id="app-whatsapp" style={{scrollMarginTop:90}}><WhatsAppSettings slug={storeSlug} initial={whatsappConfig(settings)} storeName={ctx.store.name}/></div>}
- {hasApp(ctx.store as any,'abandoned')&&<div id="app-abandoned" className="card" style={{marginTop:24,overflowX:'auto',scrollMarginTop:90}}>
+ {hasApp(ctx.store as any,'abandoned')&&<div id="app-abandoned" className="card" style={{marginTop:24,overflowX:'visible',scrollMarginTop:90}}>
   <h3 style={{marginTop:0}}>Abandoned carts</h3>
   <AbandonedList slug={storeSlug} carts={JSON.parse(JSON.stringify(carts))} currency={settings.currency}/>
  </div>}

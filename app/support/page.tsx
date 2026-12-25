@@ -3,7 +3,7 @@ import {prisma} from '@/lib/prisma';
 import {getUser} from '@/lib/auth';
 import {Logo} from '@/components/ui';
 import {LogoutButton} from '@/components/forms';
-import {SupportTickets} from '@/components/support-tickets';
+import {SupportTickets} from '@/components/support-tickets';import {GuestSupportForm} from '@/components/guest-support-form';
 import {buildMetadata} from '@/lib/seo';
 import {getPlatformSettings} from '@/lib/owner-settings';
 export const metadata=buildMetadata({
@@ -34,7 +34,7 @@ export default async function Page() {
         <Link className="card" href="/docs"><b>Guides</b>
           <p className="muted" style={{margin:'8px 0 0'}}>Themes, sections and developer docs.</p></Link>
       </div>
-      <p className="muted">Already selling? <Link href="/login?next=%2Fsupport" style={{color:'#65a30d',fontWeight:700}}>Log in to open a ticket</Link> — replies stay in your ticket thread.</p>
+      <GuestSupportForm/><p className="muted">Already selling? <Link href="/login?next=%2Fsupport" style={{color:'#65a30d',fontWeight:700}}>Log in to open a ticket</Link> — replies stay in your ticket thread.</p>
       <div className="card" style={{marginTop:24}}>
         <b>Suspended or can’t log in?</b>
         <p className="muted" style={{margin:'8px 0 0'}}>A suspended account can’t log in or sign up again with the same email. {supportEmail

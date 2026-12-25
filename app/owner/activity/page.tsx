@@ -46,7 +46,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
       <a className="btn secondary" href={csvHref}>↓ CSV</a>
     </form>
 
-    <div className="card" style={{overflowX: 'auto', marginTop: 18}}>
+    <div className="card" style={{overflowX:'visible', marginTop: 18}}>
       <table>
         <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Category</th><th>Detail</th></tr></thead>
         <tbody>{logs.map(l => <tr key={l.id}>
