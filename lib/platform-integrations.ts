@@ -1,0 +1,123 @@
+// Owner-panel integrations: Vercel domains, Blob storage, site/domain config.
+// Saved by the owner in Owner -> Settings -> Integrations; secrets AES-256-GCM
+// encrypted, never returned to the browser. Saved values win over env, so no
+// code/env edit or redeploy is needed. Env stays only as a fallback.
+import {prisma} from './prisma';
+import {encryptCredentials,decryptCredentials} from './payment-connections';
+
+const KEY='integrations:platform';
+export interface PlatformIntegrations{
+ vercelToken:string;vercelProjectId:string;vercelTeamId:string;
+ blobToken:string;siteUrl:string;platformDomain:string;cnameTarget:string;
+ subdomainsLive:string;
+}
+const EMPTY:PlatformIntegrations={vercelToken:'',vercelProjectId:'',vercelTeamId:'',
+ blobToken:'',siteUrl:'',platformDomain:'',cnameTarget:'',subdomainsLive:''};
+const DOMAIN=/^(?=.{4,253}$)([a-z0-9-]+\.)+[a-z]{2,}$/;
+
+async function saved():Promise<PlatformIntegrations>{
+ try{
+  const row=await prisma.platformSetting.findUnique({where:{key:KEY}});
+  if(!row?.value)return{...EMPTY};
+  const c=decryptCredentials(row.value)||{};
+  return{...EMPTY,...Object.fromEntries(Object.keys(EMPTY).map(k=>[k,String((c as any)[k]||'')]))} as PlatformIntegrations;
+ }catch{return{...EMPTY}}
+}
+/** Effective config: panel-saved first, env fallback. Server-only. */
+export async function platformIntegrations():Promise<PlatformIntegrations>{
+ const s=await saved();
+ return{
+  vercelToken:s.vercelToken||(process.env.VERCEL_API_TOKEN||'').trim(),
+  vercelProjectId:s.vercelProjectId||(process.env.VERCEL_PROJECT_ID||'').trim(),
+  vercelTeamId:s.vercelTeamId||(process.env.VERCEL_TEAM_ID||'').trim(),
+  blobToken:s.blobToken||(process.env.BLOB_READ_WRITE_TOKEN||'').trim(),
+  siteUrl:s.siteUrl||process.env.NEXT_PUBLIC_APP_URL||process.env.APP_URL||process.env.NEXT_PUBLIC_SITE_URL||'',
+  platformDomain:(s.platformDomain||process.env.NEXT_PUBLIC_PLATFORM_DOMAIN||'storvia.app').toLowerCase(),
+  cnameTarget:(s.cnameTarget||process.env.STORVIA_CNAME_TARGET||'').toLowerCase(),
+  subdomainsLive:s.subdomainsLive||(process.env.NEXT_PUBLIC_PLATFORM_SUBDOMAINS_LIVE==='1'?'1':''),
+ };
+}
+export async function platformIntegrationsStatus(){
+ const s=await saved();const e=await platformIntegrations();
+ const src=(savedVal:string,envVal:string)=>savedVal?'saved':envVal?'env':'none';
+ return{
+  vercel:{configured:!!(e.vercelToken&&e.vercelProjectId),
+   source:src(s.vercelToken,process.env.VERCEL_API_TOKEN||''),
+   projectId:e.vercelProjectId||null,teamId:e.vercelTeamId||null,hasToken:!!e.vercelToken},
+  blob:{configured:e.blobToken.startsWith('vercel_blob_rw_'),
+   source:src(s.blobToken,process.env.BLOB_READ_WRITE_TOKEN||''),hasToken:!!e.blobToken,
+   backend:e.blobToken?'blob':'db'},
+  site:{siteUrl:e.siteUrl||null,platformDomain:e.platformDomain,
+   cnameTarget:e.cnameTarget||`stores.${e.platformDomain}`,
+   subdomainsLive:e.subdomainsLive==='1',
+   source:s.siteUrl||s.platformDomain?'saved':'env'},
+ };
+}
+/** Save one group. Blank secret keeps the saved secret. Owner reauth in API. */
+export async function savePlatformIntegration(group:string,input:any){
+ const prev=await saved();const next={...prev};
+ if(group==='vercel'){
+  next.vercelToken=String(input?.token||'').trim()||prev.vercelToken;
+  next.vercelProjectId=String(input?.projectId||'').trim();
+  next.vercelTeamId=String(input?.teamId||'').trim();
+  if(!next.vercelToken||!next.vercelProjectId)
+   throw new Error('Vercel token aur project ID dono chahiye.');
+ }else if(group==='blob'){
+  next.blobToken=String(input?.token||'').trim()||prev.blobToken;
+  if(!next.blobToken.startsWith('vercel_blob_rw_'))
+   throw new Error('Ye Vercel Blob token nahi lagta (vercel_blob_rw_ se start hota hai).');
+ }else if(group==='site'){
+  const siteUrl=String(input?.siteUrl||'').trim().replace(/\/$/,'');
+  if(siteUrl&&!/^https:\/\/[^\s/]+$/.test(siteUrl))
+   throw new Error('Site URL https:// se start ho, maslan https://storvia.example.com');
+  const platformDomain=String(input?.platformDomain||'').trim().toLowerCase();
+  if(platformDomain&&!DOMAIN.test(platformDomain))throw new Error('Platform domain sahi likhein, maslan storvia.app');
+  const cnameTarget=String(input?.cnameTarget||'').trim().toLowerCase();
+  if(cnameTarget&&!DOMAIN.test(cnameTarget))throw new Error('CNAME target sahi likhein.');
+  next.siteUrl=siteUrl;next.platformDomain=platformDomain;next.cnameTarget=cnameTarget;
+  next.subdomainsLive=input?.subdomainsLive?'1':'';
+ }else throw new Error('Unknown integration.');
+ await prisma.platformSetting.upsert({where:{key:KEY},
+  create:{key:KEY,value:encryptCredentials({...next})},
+  update:{value:encryptCredentials({...next})}});
+ return platformIntegrationsStatus();
+}
+export async function clearPlatformIntegration(group:string){
+ const prev=await saved();const next={...prev};
+ if(group==='vercel'){next.vercelToken='';next.vercelProjectId='';next.vercelTeamId='';}
+ else if(group==='blob')next.blobToken='';
+ else if(group==='site'){next.siteUrl='';next.platformDomain='';next.cnameTarget='';next.subdomainsLive='';}
+ else throw new Error('Unknown integration.');
+ await prisma.platformSetting.upsert({where:{key:KEY},
+  create:{key:KEY,value:encryptCredentials({...next})},
+  update:{value:encryptCredentials({...next})}});
+ return platformIntegrationsStatus();
+}
+export async function testPlatformIntegration(group:string){
+ const e=await platformIntegrations();
+ if(group==='vercel'){
+  if(!e.vercelToken||!e.vercelProjectId)return{ok:false,message:'Pehle Vercel token aur project ID save karein.'};
+  const team=e.vercelTeamId?`?teamId=${encodeURIComponent(e.vercelTeamId)}`:'';
+  const r=await fetch(`https://api.vercel.com/v9/projects/${encodeURIComponent(e.vercelProjectId)}${team}`,
+   {headers:{authorization:`Bearer ${e.vercelToken}`}}).catch(()=>null);
+  if(!r)return{ok:false,message:'Vercel tak nahi pahuncha. Dobara try karein.'};
+  if(r.ok){const d:any=await r.json().catch(()=>({}));
+   return{ok:true,message:`Vercel connected — project "${d.name||e.vercelProjectId}" mil gaya. Domains/SSL ab panel se hoga.`};}
+  return{ok:false,message:`Vercel ne mana kiya (${r.status}). Token/project ID check karein.`};
+ }
+ if(group==='blob'){
+  if(!e.blobToken)return{ok:false,message:'Pehle Blob token save karein. Baghair token images database mein save hoti hain.'};
+  const r=await fetch('https://blob.vercel-storage.com/?limit=1',
+   {headers:{authorization:`Bearer ${e.blobToken}`,'x-api-version':'10'}}).catch(()=>null);
+  if(!r)return{ok:false,message:'Blob storage tak nahi pahuncha. Dobara try karein.'};
+  return r.ok?{ok:true,message:'Blob storage connected — nayi images wahan save hongi.'}
+   :{ok:false,message:`Blob storage ne mana kiya (${r.status}). Token check karein.`};
+ }
+ if(group==='site'){
+  if(!e.siteUrl)return{ok:false,message:'Site URL save karein, phir test karein.'};
+  const r=await fetch(e.siteUrl,{method:'HEAD',redirect:'manual'}).catch(()=>null);
+  return r?{ok:r.status<500,message:`${e.siteUrl} jawab de raha hai (${r.status}).`}
+   :{ok:false,message:`${e.siteUrl} tak nahi pahuncha.`};
+ }
+ return{ok:false,message:'Unknown integration.'};
+}

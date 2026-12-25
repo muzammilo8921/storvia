@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { MAX_PRODUCT_IMAGE_BYTES, isValidProductImageUrl, productImageError } from '@/lib/product-images';
 import { verifyImage } from '@/lib/image-verify';
 import { storeVerifiedImage, quarantineUpload, deleteUpload, storageConfig, uploadUsage } from '@/lib/uploads';
+import {jsonRoute} from '@/lib/api-error';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,7 +19,7 @@ export const dynamic = 'force-dynamic';
 //  POST JSON {url} -> validates a remote image URL without fetching it.
 //  DELETE ?id= -> delete own upload (+ Blob object); blocked while a
 //    product still uses it. Owner/admin only (plain staff cannot delete).
-export async function GET(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function GETHandler(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
@@ -30,12 +31,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
     }).catch(() => []),
   ]);
   return NextResponse.json({
-    ok: true, storage: storageConfig(), usage,
+    ok: true, storage: await storageConfig(), usage,
     uploads: uploads.map((u: any) => ({ ...u, url: u.url || (u.status === 'ready' && u.storage === 'db' ? `/api/uploads/${u.id}.${u.ext}` : '') })),
   });
 }
 
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
@@ -79,11 +80,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     const message = e instanceof Error ? e.message : 'Upload failed. Try again, or paste an image URL.';
     const quota = /limit reached/i.test(message);
     if (!quota) console.error('[upload] durable storage failed:', message);
-    return NextResponse.json({ error: message }, { status: quota ? 413 : 502 });
+    return NextResponse.json({ error: quota ? message : 'Upload failed. Try again, or paste an image URL.' }, { status: quota ? 413 : 502 });
   }
 }
 
-export async function DELETE(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function DELETEHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
@@ -101,3 +102,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ slug:
   const { blobDeleted } = await deleteUpload(row);
   return NextResponse.json({ ok: true, ...(blobDeleted === false ? { warning: 'Removed from Storvia, but the object-storage copy could not be deleted — check BLOB_READ_WRITE_TOKEN.' } : {}) });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);
+export const DELETE=jsonRoute(DELETEHandler);

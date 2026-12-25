@@ -5,8 +5,10 @@ import {requireOwner, logActivity, rateLimit} from '@/lib/auth';
 import {sendMail, mailErrorCode, mailErrorDetail} from '@/lib/mailer';
 import {getPlatformSettings, savePlatformSettings, PLATFORM_OWNER_EMAIL} from '@/lib/owner-settings';
 import {platformMailStatus, savePlatformMailConfig, clearPlatformMailConfig} from '@/lib/platform-mail';
+import {platformIntegrationsStatus, savePlatformIntegration, clearPlatformIntegration, testPlatformIntegration} from '@/lib/platform-integrations';
 import {ownerProviderStatuses} from '@/lib/billing-server';
 import {isOwnerEmail} from '@/lib/owner-role';
+import {jsonRoute,safeErrorMessage} from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,15 +26,16 @@ async function ownersList() {
   }));
 }
 
-export async function GET() {
+async function GETHandler() {
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({error: 'Owner only.'}, {status: 403});
-  const [settings, mail, providers, owners] = await Promise.all([
+  const [settings, mail, providers, owners, integrations] = await Promise.all([
     getPlatformSettings(), platformMailStatus(),
     ownerProviderStatuses().catch(() => []), ownersList(),
+    platformIntegrationsStatus().catch(() => null),
   ]);
   return NextResponse.json({
-    ok: true, settings, mail, providers, owners,
+    ok: true, settings, mail, providers, owners, integrations,
     ownerEmail: PLATFORM_OWNER_EMAIL || owner.email,
     smtpConfigured: mail.configured, smtp: mail,
   });
@@ -47,7 +50,7 @@ async function reauth(owner: any, password: unknown) {
 
 /** Actions: settings save (default), testEmail, mail.save, mail.clear,
  *  owner.add, owner.remove. Sensitive actions need owner password reauth. */
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({error: 'Owner only.'}, {status: 403});
   const body = await req.json().catch(() => null);
@@ -117,11 +120,30 @@ export async function POST(req: Request) {
       return NextResponse.json({ok: true, owners: await ownersList(),
         message: `${target.email} is no longer an owner.`});
     }
+    if (body?.action === 'integration.save' || body?.action === 'integration.clear' || body?.action === 'integration.test') {
+      const group = String(body.group || '');
+      if (body.action === 'integration.test') {
+        const t = await testPlatformIntegration(group);
+        return NextResponse.json({ok: t.ok, message: t.message,
+          integrations: await platformIntegrationsStatus()}, {status: t.ok ? 200 : 502});
+      }
+      const err = await reauth(owner, body.password);
+      if (err) return NextResponse.json({error: err}, {status: 401});
+      const integrations = body.action === 'integration.save'
+        ? await savePlatformIntegration(group, body.values || {})
+        : await clearPlatformIntegration(group);
+      await logActivity(owner.email, body.action, group);
+      return NextResponse.json({ok: true, integrations,
+        message: body.action === 'integration.save' ? 'Saved. Ab ye panel se chalega — redeploy nahi chahiye.' : 'Removed.'});
+    }
     const result = await savePlatformSettings(body?.settings ?? body);
     if (!result.ok) return NextResponse.json({error: result.error}, {status: 400});
     await logActivity(owner.email, 'setting.save.batch', result.changed.join(','));
     return NextResponse.json({ok: true, settings: result.settings, changed: result.changed});
   } catch (e: any) {
-    return NextResponse.json({error: String(e?.message || 'Could not save.')}, {status: 400});
+    return NextResponse.json({error: safeErrorMessage(e, 'Could not save.')}, {status: 400});
   }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

@@ -5,11 +5,12 @@ import {onPaymentVerified,planRecordFromStore,getPlanAccess} from '@/lib/plan-st
 import {billingDeps,nextPeriod,ownerProviderStatuses,saveOwnerProviderCredentials,
  clearOwnerProviderCredentials,auditBilling,testOwnerProvider} from '@/lib/billing-server';
 import {sendMail} from '@/lib/mailer';import {escapeHtml} from '@/lib/utils';import {siteUrl} from '@/lib/site-url';
+import {jsonRoute,safeErrorMessage} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 
 // Owner billing: pending upgrade queue, payments, invoices, provider
 // connect (reauth + encrypted), audit. Platform options only.
-export async function GET(){
+async function GETHandler(){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
  const db:any=prisma;
@@ -39,7 +40,7 @@ const Body=z.object({
  values:z.record(z.string().max(500)).optional().default({}),
  password:z.string().max(200).optional().default(''),
 });
-export async function POST(req:Request){
+async function POSTHandler(req:Request){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
  const p=Body.safeParse(await req.json().catch(()=>null));
@@ -66,7 +67,7 @@ export async function POST(req:Request){
     return NextResponse.json({ok:true,message:'Rejected.'});
    }
    const planId=payment.planId as PlanId;const price=PLAN_PRICES[planId];
-   if(!price||payment.amountMinor!==price.amountMinor)
+   if(!price||payment.amountMinor!==price.amountMinor||payment.currency!==price.currency)
     return NextResponse.json({error:'Amount does not match plan price.'},{status:400});
    if(!payment.providerRef){payment.providerRef=`manual:${payment.id}`;
     await db.payment.update({where:{id:payment.id},data:{providerRef:payment.providerRef}});}
@@ -81,6 +82,10 @@ export async function POST(req:Request){
    return NextResponse.json({ok:true,message:'Verified. Plan active.'});
   }
   if(!p.data.provider)return NextResponse.json({error:'Choose a provider.'},{status:400});
+  // Owner billing is Stripe only. Disconnect stays allowed for legacy
+  // providers so stored legacy keys can be cleaned up.
+  if(p.data.provider!=='stripe'&&p.data.action!=='disconnect')
+   return NextResponse.json({error:'Owner billing is Stripe only.'},{status:400});
   if(!rateLimit('owner-billing:'+owner.id,20,3600_000))
    return NextResponse.json({error:'Too many billing actions. Try again later.'},{status:429});
   // Test uses saved keys server-side only; nothing is revealed.
@@ -101,6 +106,9 @@ export async function POST(req:Request){
   await auditBilling('owner',owner.id,null,'billing.provider_disconnected',{provider:p.data.provider});
   return NextResponse.json({ok:true,message:'Disconnected.'});
  }catch(e:any){
-  return NextResponse.json({error:String(e?.message||'Could not complete action.')},{status:400});
+  return NextResponse.json({error:safeErrorMessage(e,'Could not complete action.')},{status:400});
  }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

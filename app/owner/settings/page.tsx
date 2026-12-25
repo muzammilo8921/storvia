@@ -7,7 +7,8 @@ import {ownerProviderStatuses} from '@/lib/billing-server';
 import {isOwnerEmail} from '@/lib/owner-role';
 import {FEATURE_CATEGORIES} from '@/lib/features-catalog';
 import {OwnerSettingsForm} from '@/components/owner-settings-form';
-import {OwnerPaymentsSection, OwnerMailSection, OwnerOwnersSection} from '@/components/owner-settings-sections';
+import {OwnerPaymentsSection, OwnerMailSection, OwnerOwnersSection, OwnerPasswordSection, OwnerIntegrationsSection} from '@/components/owner-settings-sections';
+import {platformIntegrationsStatus} from '@/lib/platform-integrations';
 import {FeatureCenter} from '@/components/feature-center';
 
 export const dynamic = 'force-dynamic';
@@ -17,12 +18,16 @@ const chip = (ok: boolean): React.CSSProperties => ({
   background: ok ? 'rgba(34,197,94,.14)' : 'rgba(239,68,68,.14)', color: ok ? '#15803d' : '#b91c1c',
 });
 
+/* Left tabs, plain words: what it is + its live status on the right,
+   so the owner sees what needs attention without opening each tab. */
 const TABS = [
-  {id: 'general', label: 'General', icon: '⚙'},
-  {id: 'payments', label: 'Payments · Stripe', icon: '💳'},
-  {id: 'email', label: 'Email / OTP', icon: '✉'},
-  {id: 'owners', label: 'Owners', icon: '👤'},
-  {id: 'features', label: 'Features · 1000', icon: '✨'},
+  {id: 'general', label: 'General', icon: '⚙', hint: 'Site name, signups, maintenance'},
+  {id: 'payments', label: 'Payments · Stripe', icon: '💳', hint: 'Subscription money — Stripe only'},
+  {id: 'email', label: 'Email / OTP', icon: '✉', hint: 'OTP codes bhejnay wali email'},
+  {id: 'owners', label: 'Owners', icon: '👤', hint: 'Who can open this panel'},
+  {id: 'password', label: 'My password', icon: '🔐', hint: 'Change your owner password'},
+  {id: 'integrations', label: 'Integrations', icon: '🔌', hint: 'Vercel, storage, site — panel se'},
+  {id: 'features', label: 'Features', icon: '✨', hint: 'Har feature, tab wise'},
 ];
 
 export default async function Page({searchParams}: {searchParams: Promise<{tab?: string; cat?: string}>}) {
@@ -30,39 +35,52 @@ export default async function Page({searchParams}: {searchParams: Promise<{tab?:
   const sp = await searchParams;
   const tab = TABS.some(t => t.id === sp.tab) ? sp.tab! : 'general';
   const cat = FEATURE_CATEGORIES.some(c => c.id === sp.cat) ? sp.cat! : 'all';
-  const [settings, mail, providers, ownerRows] = await Promise.all([
+  const [settings, mail, providers, ownerRows, integrations] = await Promise.all([
     getPlatformSettings(), platformMailStatus(),
     ownerProviderStatuses().then((ps: any[]) => ps.filter((x: any) => x.id === 'stripe')).catch(() => []),
     prisma.user.findMany({where: {role: 'OWNER'} as any,
       select: {id: true, name: true, email: true, status: true, emailVerifiedAt: true} as any,
       orderBy: {createdAt: 'asc'}}).catch(() => [] as any[]),
+    platformIntegrationsStatus().catch(() => null),
   ]);
   const owners = (ownerRows as any[]).map(u => ({
     id: u.id, name: u.name || '', email: u.email, status: u.status,
     verified: !!u.emailVerifiedAt, primary: isOwnerEmail(u.email)}));
   const connected = providers.filter((p: any) => p.connected).length;
+  const status: Record<string, string> = {
+    general: settings.maintenance === 'on' ? 'Paused' : 'Live',
+    payments: connected ? 'Connected' : 'Not set',
+    email: mail.configured ? 'On' : 'Off',
+    owners: String(owners.length),
+    password: '',
+    integrations: [integrations?.vercel?.configured, integrations?.blob?.configured, integrations?.site?.siteUrl].filter(Boolean).length + '/3',
+    features: '1000',
+  };
   return (
     <div className="set-shell">
       <aside className="set-side">
         <h2>Settings</h2>
-        <p className="set-sub">Platform ki har setting, tab wise.</p>
+        <p className="set-sub">Ek tab chunein — har setting apni jagah.</p>
         <nav className="set-nav" aria-label="Settings">
           {TABS.map(t => (
             <Link key={t.id} href={`/owner/settings?tab=${t.id}`}
               className={`set-link${tab === t.id ? ' on' : ''}`} aria-current={tab === t.id ? 'page' : undefined}>
-              <span aria-hidden>{t.icon}</span>{t.label}
+              <span aria-hidden>{t.icon}</span>
+              <span>{t.label}<small style={{display: 'block', fontWeight: 500, opacity: .65, fontSize: 11.5}}>{t.hint}</small></span>
+              {status[t.id] && <span className="n">{status[t.id]}</span>}
             </Link>
           ))}
         </nav>
-        <div className="set-group">Features · 1000</div>
+        {tab === 'features' && <>
+        <div className="set-group">Feature categories</div>
         <nav className="set-nav" aria-label="Feature categories">
           {FEATURE_CATEGORIES.map(c => (
             <Link key={c.id} href={`/owner/settings?tab=features&cat=${c.id}`}
               className={`set-link${tab === 'features' && cat === c.id ? ' on' : ''}`}>
-              <span aria-hidden>{c.icon}</span>{c.label}<span className="n">40</span>
+              <span aria-hidden>{c.icon}</span>{c.label}
             </Link>
           ))}
-        </nav>
+        </nav></>}
       </aside>
       <div className="set-main">
         {tab === 'general' && <>
@@ -76,10 +94,12 @@ export default async function Page({searchParams}: {searchParams: Promise<{tab?:
           </div>
           <OwnerSettingsForm initial={settings} />
         </>}
-        {tab === 'payments' && <><h1>Payments</h1><OwnerPaymentsSection initial={providers} /></>}
-        {tab === 'email' && <><h1>Email / OTP</h1><OwnerMailSection initial={mail} /></>}
-        {tab === 'owners' && <><h1>Owners</h1><OwnerOwnersSection initial={owners} meEmail={owner?.email || ''} /></>}
-        {tab === 'features' && <><h1>Features</h1><FeatureCenter key={cat} audience="all" initialCat={cat} /></>}
+        {tab === 'payments' && <><h1>Payments · Stripe</h1><p className="muted">Sirf Stripe — users apni Storvia subscription yahan se dete hain. Seller ke apne payment methods unke panel mein hain.</p><OwnerPaymentsSection initial={providers} /></>}
+        {tab === 'email' && <><h1>Email / OTP</h1><p className="muted">OTP codes is email se jate hain. Email ya app password yahin badlein — redeploy nahi chahiye.</p><OwnerMailSection initial={mail} /></>}
+        {tab === 'owners' && <><h1>Owners</h1><p className="muted">Jo owner hai, wo ye panel khol sakta hai.</p><OwnerOwnersSection initial={owners} meEmail={owner?.email || ''} /></>}
+        {tab === 'password' && <><h1>My password</h1><p className="muted">Email par code aayega, phir naya password set hoga. Sab sessions logout ho jayenge.</p><OwnerPasswordSection meEmail={owner?.email || ''} /></>}
+        {tab === 'integrations' && <><h1>Integrations</h1><p className="muted">Sab kuch yahin panel se — coding ya server setting nahi chahiye, redeploy bhi nahi.</p><OwnerIntegrationsSection initial={integrations} /></>}
+        {tab === 'features' && <><h1>Features</h1><p className="muted">Left se category chunein, feature kholein — seedha usi page par.</p><FeatureCenter key={cat} audience="all" initialCat={cat} /></>}
       </div>
     </div>
   );

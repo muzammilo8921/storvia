@@ -1,38 +1,39 @@
-// Owner plan-billing server wiring: Prisma deps for lib/billing.ts core,
-// provider adapters, owner credential storage (encrypted, never browser).
-// Providers: Safepay + PayFast hosted checkout (Pakistan owner; wallets on
-// their hosted pages), Stripe hosted checkout (eligible-country owner
-// account only — not Pakistan), bank/manual fallback. Plan state changes
-// only from signed webhooks or owner manual verification.
+// Owner plan-billing server wiring: Prisma deps for lib/billing.ts core and
+// the Stripe subscription adapter. Owner billing is Stripe ONLY: sellers
+// pay their Storvia plan by Stripe subscription on the owner's Stripe
+// account. Stripe does not onboard Pakistan-registered businesses, so the
+// owner needs a supported-country Stripe account — this is stated in the
+// provider label and must never be sold as "works from Pakistan".
+// Legacy safepay/payfast/bank_transfer credentials/payments are ignored
+// for new checkouts (historical pending rows can still be verified or
+// rejected by the owner); no new connection/checkout/webhook accepts them.
+// Plan state changes only from signed webhooks or owner manual
+// verification of a legacy pending row — never from a browser redirect.
 import {prisma} from './prisma';
-import {encryptCredentials,decryptCredentials,verifyStripeSignature,verifySafepaySignature,verifyPayFastHash,createSafepayCheckout,createPayFastCheckout,credentialsComplete} from './payment-connections';
+import {encryptCredentials,decryptCredentials,verifyStripeSignature,expireStripeCheckoutSession,credentialsComplete} from './payment-connections';
 import {planRecordFromStore,trialEndsAt,type PlanRecord} from './plan-state';
-import {sendMail} from './mailer';import {escapeHtml} from './utils';import {siteUrl} from './site-url';
+import {claimWebhookEvent,markWebhookEvent} from './payment-webhook-claim';
+import {sendMail} from './mailer';import {formatMoney} from './markets';import {escapeHtml} from './utils';import {siteUrl} from './site-url';
 import type {BillingDeps,BillingProviderId,NormalizedPaymentEvent,PlanId,ProviderAdapter} from './billing';
 
 export const BILLING_PROVIDERS:{id:BillingProviderId;label:string;fields:{key:string;label:string}[];hosted:boolean}[]=[
- {id:'safepay',label:'Safepay (Pakistan)',hosted:true,fields:[{key:'apiKey',label:'API key'},{key:'secretKey',label:'Secret key'},{key:'webhookSecret',label:'Webhook secret'},{key:'mode',label:'Mode: test or live'}]},
- {id:'payfast',label:'PayFast (Pakistan)',hosted:true,fields:[{key:'merchantId',label:'Merchant ID'},{key:'merchantName',label:'Merchant name'},{key:'securedKey',label:'Secured key'},{key:'mode',label:'Mode: test or live'}]},
- {id:'stripe',label:'Stripe (supported countries)',hosted:true,fields:[{key:'secretKey',label:'Secret key'},{key:'webhookSecret',label:'Webhook signing secret'}]},
- {id:'bank_transfer',label:'Bank transfer (manual)',hosted:false,fields:[{key:'instructions',label:'Payment instructions shown to sellers'}]},
+ {id:'stripe',label:'Stripe subscription (supported-country account only — not Pakistan)',hosted:true,fields:[{key:'secretKey',label:'Secret key'},{key:'webhookSecret',label:'Webhook signing secret'}]},
 ];
 const ENV_KEYS:Partial<Record<BillingProviderId,Record<string,string>>>={
  stripe:{secretKey:'STRIPE_SECRET_KEY',webhookSecret:'STRIPE_WEBHOOK_SECRET'},
- safepay:{apiKey:'SAFEPAY_API_KEY',secretKey:'SAFEPAY_SECRET_KEY',webhookSecret:'SAFEPAY_WEBHOOK_SECRET',mode:'SAFEPAY_MODE'},
- payfast:{merchantId:'PAYFAST_MERCHANT_ID',merchantName:'PAYFAST_MERCHANT_NAME',securedKey:'PAYFAST_SECURED_KEY',mode:'PAYFAST_MODE'},
 };
 const settingKey=(p:string)=>`billing:provider:${p}`;
 
-const complete=(provider:BillingProviderId,c:Record<string,string>|null)=>
- provider==='bank_transfer'?!!c?.instructions?.trim():credentialsComplete(provider,c);
-/** Complete credentials only — a partial save never counts as connected. */
+/** Complete Stripe credentials only. Any other provider returns null:
+ *  owner billing is Stripe-only even if legacy keys are still stored. */
 export async function ownerProviderCredentials(provider:BillingProviderId):Promise<Record<string,string>|null>{
+ if(provider!=='stripe')return null;
  const row=await prisma.platformSetting.findUnique({where:{key:settingKey(provider)}}).catch(()=>null);
- if(row?.value){const c=decryptCredentials(row.value);if(complete(provider,c))return c;}
+ if(row?.value){const c=decryptCredentials(row.value);if(credentialsComplete(provider,c))return c;}
  const env=ENV_KEYS[provider];if(!env)return null;
  const out:Record<string,string>={};
  for(const [k,name] of Object.entries(env))if(process.env[name])out[k]=process.env[name] as string;
- return complete(provider,out)?out:null;
+ return credentialsComplete(provider,out)?out:null;
 }
 /** Masked status only — safe for the owner browser. Never returns values. */
 export async function ownerProviderStatuses(){
@@ -42,53 +43,44 @@ export async function ownerProviderStatuses(){
   return{id:p.id,label:p.label,hosted:p.hosted,fields:p.fields.map(f=>f.label),
    fieldKeys:p.fields.map(f=>f.key),
    // Honest status: keys saved != verified live. Only a signed webhook
-   // proves a provider; hosted checkout is code-live once keys are complete.
-   connected:!!creds,keysSaved:!!creds,mode:creds?.mode==='test'?'test':'live',
-   source:row?.value?'saved':creds?'env':'none',
-   instructions:p.id==='bank_transfer'?(creds?.instructions||''):undefined};
+   // proves the provider; hosted checkout is code-live once keys complete.
+   connected:!!creds,keysSaved:!!creds,mode:creds?.secretKey?.includes('_test_')?'test':'live',
+   source:row?.value?'saved':creds?'env':'none'};
  }));
 }
 export async function saveOwnerProviderCredentials(provider:BillingProviderId,values:Record<string,string>){
- const spec=BILLING_PROVIDERS.find(p=>p.id===provider);if(!spec)throw new Error('Unknown provider');
+ if(provider!=='stripe')throw new Error('Owner billing is Stripe only. Other providers cannot be connected.');
+ const spec=BILLING_PROVIDERS[0];
  const clean:Record<string,string>={};
  for(const f of spec.fields){const v=String(values[f.key]||'').trim().slice(0,500);if(v)clean[f.key]=v;}
- if(clean.mode)clean.mode=clean.mode.toLowerCase()==='test'?'test':'live';
- if(!complete(provider,clean)){
-  const missing=spec.fields.filter(f=>f.key!=='mode'&&!clean[f.key]).map(f=>f.label);
+ if(!credentialsComplete(provider,clean)){
+  const missing=spec.fields.filter(f=>!clean[f.key]).map(f=>f.label);
   throw new Error(`Add: ${missing.join(', ')}.`);
  }
- // Obvious-format checks so a pasted wrong key fails here, not at checkout.
- if(provider==='stripe'){
-  if(!/^(sk|rk)_(test|live)_/.test(clean.secretKey||''))
-   throw new Error('Stripe secret key must start with sk_test_, sk_live_ or rk_.');
-  if(clean.webhookSecret&&!/^whsec_/.test(clean.webhookSecret))
-   throw new Error('Stripe webhook secret must start with whsec_.');
- }
- if(provider==='bank_transfer'&&(clean.instructions||'').length<10)
-  throw new Error('Add full payment instructions (bank, account title, IBAN/account number).');
+ if(!/^(sk|rk)_(test|live)_/.test(clean.secretKey||''))
+  throw new Error('Stripe secret key must start with sk_test_, sk_live_ or rk_.');
+ if(clean.webhookSecret&&!/^whsec_/.test(clean.webhookSecret))
+  throw new Error('Stripe webhook secret must start with whsec_.');
  await prisma.platformSetting.upsert({where:{key:settingKey(provider)},
   create:{key:settingKey(provider),value:encryptCredentials(clean)},
   update:{value:encryptCredentials(clean)}});
 }
 export async function clearOwnerProviderCredentials(provider:BillingProviderId){
+ // Allowed for legacy providers too: disconnecting is how stored legacy
+ // keys get cleaned up. It never enables a non-Stripe checkout.
  await prisma.platformSetting.deleteMany({where:{key:settingKey(provider)}});
 }
-/** Honest connection test. Stripe has a safe read-only ping; Safepay/
- * PayFast have no credential-ping we can rely on, so we say keys are saved
- * and only a signed webhook proves them — never fake "verified". */
+/** Honest connection test: Stripe read-only balance ping. */
 export async function testOwnerProvider(provider:BillingProviderId):Promise<{ok:boolean;message:string}>{
+ if(provider!=='stripe')return{ok:false,message:'Owner billing is Stripe only.'};
  const creds=await ownerProviderCredentials(provider).catch(()=>null);
- if(!creds)return{ok:false,message:'Not connected. Add keys first.'};
- if(provider==='bank_transfer')return{ok:true,message:'Instructions saved. Sellers see them on Billing.'};
- if(provider==='stripe'){
-  try{
-   const r=await fetch('https://api.stripe.com/v1/balance',
-    {headers:{Authorization:`Bearer ${creds.secretKey}`}});
-   if(r.ok)return{ok:true,message:`Stripe keys verified (${(creds.secretKey||'').includes('_test_')?'test':'live'} mode).`};
-   return{ok:false,message:'Stripe rejected these keys. Check and save again.'};
-  }catch{return{ok:false,message:'Could not reach Stripe. Try again.'};}
- }
- return{ok:true,message:'Keys saved. This provider is proven by its first signed webhook — run a test payment to confirm.'};
+ if(!creds)return{ok:false,message:'Not connected. Add Stripe keys first.'};
+ try{
+  const r=await fetch('https://api.stripe.com/v1/balance',
+   {headers:{Authorization:`Bearer ${creds.secretKey}`}});
+  if(r.ok)return{ok:true,message:`Stripe keys verified (${(creds.secretKey||'').includes('_test_')?'test':'live'} mode). Webhook events needed: invoice.paid, invoice.payment_failed, customer.subscription.deleted, charge.refunded.`};
+  return{ok:false,message:'Stripe rejected these keys. Check and save again.'};
+ }catch{return{ok:false,message:'Could not reach Stripe. Try again.'};}
 }
 export async function auditBilling(actorType:string,actorId:string|null,storeId:string|null,action:string,detail:Record<string,unknown>){
  try{await (prisma as any).auditLog.create({data:{actorType,actorId,storeId,action,detail:JSON.stringify(detail).slice(0,1000)}})}catch{}
@@ -103,7 +95,7 @@ export async function sendInvoiceEmail(storeId:string,invoice:any){
  const store=await prisma.store.findUnique({where:{id:storeId},
   include:{owner:{select:{email:true,name:true}}}}).catch(()=>null) as any;
  if(!store?.owner?.email)return;
- const amount=`${invoice.currency==='PKR'?'Rs':invoice.currency} ${(invoice.amountMinor/100).toLocaleString('en-PK')}`;
+ const amount=formatMoney(invoice.amountMinor,invoice.currency); // exponent-aware, not /100
  const day=(d:any)=>new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
  const link=`${siteUrl()}/dashboard/${store.slug}/settings/billing/invoice/${invoice.id}`;
  const text=`Payment received for ${store.name}. Invoice ${invoice.number}: Storvia ${invoice.planId} plan, ${amount}, ${day(invoice.periodStartsAt)} to ${day(invoice.periodEndsAt)}. View invoice: ${link}`;
@@ -112,18 +104,10 @@ export async function sendInvoiceEmail(storeId:string,invoice:any){
 }
 export const billingDeps:BillingDeps={
  async recordWebhookEvent(provider,event){
-  try{await (prisma as any).webhookEvent.create({data:{provider:`billing:${provider}`,
-   providerEventId:event.providerEventId,type:event.type,status:'processing',attempts:1}});return'new';}
-  catch{
-   const row=await (prisma as any).webhookEvent.findUnique({where:{provider_providerEventId:{provider:`billing:${provider}`,providerEventId:event.providerEventId}}}).catch(()=>null);
-   if(!row)return'new';
-   if(row.status==='processed')return'duplicate';
-   await (prisma as any).webhookEvent.update({where:{id:row.id},data:{status:'processing',attempts:{increment:1}}}).catch(()=>{});
-   return'retry';
-  }
+  return claimWebhookEvent(`billing:${provider}`,event.providerEventId,event.type);
  },
- async markWebhookDone(provider,id){await (prisma as any).webhookEvent.updateMany({where:{provider:`billing:${provider}`,providerEventId:id},data:{status:'processed',processedAt:new Date()}});},
- async markWebhookFailed(provider,id){await (prisma as any).webhookEvent.updateMany({where:{provider:`billing:${provider}`,providerEventId:id},data:{status:'failed'}});},
+ async markWebhookDone(provider,id){await markWebhookEvent(`billing:${provider}`,id,'processed');},
+ async markWebhookFailed(provider,id){await markWebhookEvent(`billing:${provider}`,id,'failed');},
  async getPlanRecord(storeId){
   const store=await prisma.store.findUnique({where:{id:storeId}});
   if(!store)throw new Error('Store not found');
@@ -137,6 +121,17 @@ export const billingDeps:BillingDeps={
   await prisma.$transaction(async tx=>{
    const db:any=tx;
    const existing=await db.payment.findUnique({where:{provider_providerRef:{provider:a.provider,providerRef:a.providerRef}}});
+   // Replay of an already-verified payment (webhook redelivery after the
+   // mark-done write failed, owner re-verify): never extend the period a
+   // second time. Only backfill a missing invoice from the ORIGINAL period.
+   if(existing&&['verified','refunded','partially_refunded'].includes(existing.status)&&existing.periodEndsAt){
+    const inv=await db.invoice.findUnique({where:{paymentId:existing.id}});
+    if(!inv)invoiceCreated=await db.invoice.create({data:{storeId:a.storeId,paymentId:existing.id,
+     number:`SV-${existing.id.slice(-10).toUpperCase()}`,planId:existing.planId,
+     amountMinor:existing.amountMinor,currency:existing.currency,
+     periodStartsAt:existing.periodStartsAt||a.periodStartsAt,periodEndsAt:existing.periodEndsAt}});
+    return;
+   }
    const payment=existing
     ?await db.payment.update({where:{id:existing.id},data:{status:'verified',verifiedAt:new Date(),periodStartsAt:a.periodStartsAt,periodEndsAt:a.periodEndsAt,...(a.altRef?{providerAltRef:a.altRef}:{})}})
     :await db.payment.create({data:{storeId:a.storeId,planId:a.planId,provider:a.provider,providerRef:a.providerRef,
@@ -167,10 +162,12 @@ export const billingDeps:BillingDeps={
    status:refundedMinor>=row.amountMinor?'refunded':'partially_refunded'}});
  },
  async saveCheckoutSession(a){
+  // Binding ref = Stripe subscription id; it must stay valid for every
+  // monthly renewal invoice, so no expiry is stamped on it.
   await (prisma as any).checkoutSession.upsert({
    where:{provider_providerRef:{provider:a.provider,providerRef:a.providerRef}},
-   create:{storeId:a.storeId,planId:a.planId,provider:a.provider,providerRef:a.providerRef,status:'created',expiresAt:new Date(Date.now()+24*3600_000)},
-   update:{status:'created'}});
+   create:{storeId:a.storeId,planId:a.planId,provider:a.provider,providerRef:a.providerRef,status:'created',expiresAt:null},
+   update:{storeId:a.storeId,planId:a.planId,status:'created',expiresAt:null}});
  },
  async findCheckoutSession(provider,providerRef){
   const row=await (prisma as any).checkoutSession.findUnique({where:{provider_providerRef:{provider,providerRef}}}).catch(()=>null);
@@ -191,117 +188,85 @@ export function nextPeriod(rec:PlanRecord,periodDays:number,now=new Date()){
  return{periodStartsAt:startsAt,periodEndsAt:new Date(startsAt.getTime()+periodDays*86400_000)};
 }
 
+/** Stripe subscription adapter — the only owner billing adapter.
+ *  Checkout mode=subscription with a monthly recurring price built from
+ *  the catalogue amount. The plan is granted ONLY by invoice.paid (first
+ *  cycle and every renewal; each invoice id is the payment ref, the
+ *  subscription id is the binding ref). checkout.session.completed is
+ *  deliberately ignored so session+invoice can never double-grant. */
 export async function billingAdapter(provider:BillingProviderId):Promise<ProviderAdapter|null>{
- const creds=await ownerProviderCredentials(provider).catch(()=>null);
- if(!creds)return null;
- if(provider==='stripe'){
-  if(!creds.secretKey)return null;
-  return{id:'stripe',
-   async createCheckout(a){
-    const body=new URLSearchParams({mode:'payment',success_url:a.successUrl,cancel_url:a.cancelUrl,
-     'line_items[0][quantity]':'1','line_items[0][price_data][currency]':a.currency.toLowerCase(),
-     'line_items[0][price_data][unit_amount]':String(a.amountMinor),
-     'line_items[0][price_data][product_data][name]':`Storvia ${a.planId} plan — 1 month`,
-     'metadata[storeId]':a.storeId,'metadata[planId]':a.planId,
-     'payment_intent_data[metadata][storeId]':a.storeId,'payment_intent_data[metadata][planId]':a.planId});
-    const r=await fetch('https://api.stripe.com/v1/checkout/sessions',{method:'POST',
-     headers:{Authorization:`Bearer ${creds.secretKey}`,'Content-Type':'application/x-www-form-urlencoded'},
-     body:body.toString()});
-    const d:any=await r.json().catch(()=>({}));
-    if(!r.ok||!d.url||!d.id)throw new Error('Card payment could not start. Try bank transfer.');
-    return{url:d.url,providerRef:d.id};
-   },
-   async parseWebhook({rawBody,headers}){
-    if(!creds.webhookSecret||!verifyStripeSignature(rawBody,headers['stripe-signature']||'',creds.webhookSecret))
-     throw new Error('Bad signature');
-    const body=JSON.parse(rawBody);const obj=body?.data?.object||{};
-    const storeId=String(obj?.metadata?.storeId||'');const planId=String(obj?.metadata?.planId||'') as PlanId;
-    if(body?.type==='checkout.session.completed'&&obj?.payment_status==='paid')
-     return{providerEventId:String(body.id||''),type:'payment.verified',storeId,planId,
-      providerRef:String(obj.id||''),altRef:String(obj.payment_intent||'')||undefined,
-      amountMinor:Number(obj.amount_total),currency:String(obj.currency||'').toUpperCase()};
-    if(body?.type==='charge.refunded')
-     // obj = charge; amount_refunded is the cumulative total. Metadata was
-     // copied from payment_intent_data at checkout creation.
-     return{providerEventId:String(body.id||''),type:'payment.refunded',storeId,planId,
-      providerRef:String(obj.payment_intent||''),amountMinor:Number(obj.amount_refunded||0),
-      currency:String(obj.currency||'').toUpperCase(),
-      refundCumulative:true,refundFull:Number(obj.amount_refunded||0)>=Number(obj.amount||0)};
-    if(body?.type==='checkout.session.async_payment_failed'||body?.type==='checkout.session.expired')
-     return{providerEventId:String(body.id||''),type:'payment.failed',storeId,planId,
-      providerRef:String(obj.id||''),amountMinor:Number(obj.amount_total||0),currency:String(obj.currency||'PKR').toUpperCase()};
-    return null;
-   }};
- }
- if(provider==='safepay'){
-  const mode=creds.mode==='test'?'test':'live' as const;
-  return{id:'safepay',
-   async createCheckout(a){
-    const r=await createSafepayCheckout({apiKey:creds.apiKey,secretKey:creds.secretKey,mode,
-     amountMinor:a.amountMinor,currency:a.currency,orderId:`bill-${a.planId}-${a.storeId}`,
-     metadata:{store_id:a.storeId,plan_id:a.planId},
-     successUrl:a.successUrl,cancelUrl:a.cancelUrl});
-    if('error' in r)throw new Error(r.error);
-    return{url:r.url,providerRef:r.tracker};
-   },
-   async parseWebhook({rawBody,headers}){
-    if(!verifySafepaySignature(rawBody,headers['x-sfpy-signature']||'',creds.webhookSecret||''))
-     throw new Error('Bad signature');
-    const b=JSON.parse(rawBody);
-    const type=String(b?.type||b?.event||'');
-    const meta=b?.data?.metadata||b?.metadata||{};
-    const storeId=String(meta.store_id||'');const planId=String(meta.plan_id||'') as PlanId;
-    let tracker=b?.data?.tracker||b?.tracker||'';
-    if(tracker&&typeof tracker==='object')tracker=tracker.token||'';
-    const amt=b?.data?.amount??b?.amount;
-    // Tracker was created server-side for the exact plan price and is bound
-    // to store+plan via CheckoutSession; signed webhook + binding is proof
-    // even when Safepay omits amount from the event.
-    const {PLAN_PRICES}=await import('./billing');
-    const amountMinor=amt==null?(PLAN_PRICES[planId]?.amountMinor??0):Number(amt);
-    const currency=String(b?.data?.currency||b?.currency||'PKR').toUpperCase();
-    if(type==='payment.succeeded'||b?.data?.success===true)
-     return{providerEventId:String(b.id||`${tracker}:paid`),type:'payment.verified',storeId,planId,
-      providerRef:String(tracker),amountMinor,currency} as NormalizedPaymentEvent;
-    if(type==='payment.failed')
-     return{providerEventId:String(b.id||`${tracker}:failed`),type:'payment.failed',storeId,planId,
-      providerRef:String(tracker),amountMinor,currency} as NormalizedPaymentEvent;
-    return null;
-   }};
- }
- if(provider==='payfast'){
-  const mode=creds.mode==='test'?'test':'live' as const;
-  return{id:'payfast',
-   async createCheckout(a){
-    const basketId=`bill-${a.planId}-${a.storeId}`;
-    const origin=new URL(a.successUrl).origin;
-    const r=await createPayFastCheckout({merchantId:creds.merchantId,merchantName:creds.merchantName,
-     securedKey:creds.securedKey,mode,amountMinor:a.amountMinor,basketId,
-     email:a.email||'',phone:a.phone||'',successUrl:a.successUrl,failureUrl:a.cancelUrl,
-     ipnUrl:`${origin}/api/webhooks/billing/payfast`,description:`Storvia ${a.planId} plan`});
-    if('error' in r)throw new Error(r.error);
-    return{url:'',providerRef:basketId,form:r};
-   },
-   async parseWebhook({rawBody}){
-    let b:any;try{b=JSON.parse(rawBody)}catch{b=Object.fromEntries(new URLSearchParams(rawBody).entries())}
-    const basketId=String(b.basket_id||b.BASKET_ID||'');
-    const errCode=String(b.err_code||b.ERR_CODE||'');
-    const hash=String(b.validation_hash||b.VALIDATION_HASH||'');
-    if(!verifyPayFastHash({basketId,securedKey:creds.securedKey||'',merchantId:creds.merchantId||'',errCode,hash}))
-     throw new Error('Bad signature');
-    const m=basketId.match(/^bill-(growth|pro)-(.+)$/);
-    if(!m)return null;
-    const planId=m[1] as PlanId;const storeId=m[2];
-    const amt=b.transaction_amount??b.TXNAMT??b.amount;
-    const {PLAN_PRICES}=await import('./billing');
-    const amountMinor=amt==null?(PLAN_PRICES[planId]?.amountMinor??0):Math.round(Number(amt)*100);
-    const txn=String(b.transaction_id||b.TRANSACTION_ID||basketId);
-    if(errCode==='000'||errCode==='00')
-     return{providerEventId:`${basketId}:${txn}:paid`,type:'payment.verified',storeId,planId,
-      providerRef:basketId,amountMinor,currency:'PKR'} as NormalizedPaymentEvent;
-    return{providerEventId:`${basketId}:${txn}:failed`,type:'payment.failed',storeId,planId,
-     providerRef:basketId,amountMinor,currency:'PKR'} as NormalizedPaymentEvent;
-   }};
- }
- return null;
+ if(provider!=='stripe')return null;
+ const creds=await ownerProviderCredentials('stripe').catch(()=>null);
+ if(!creds?.secretKey)return null;
+ return{id:'stripe',
+  async createCheckout(a){
+   const body=new URLSearchParams({mode:'subscription',success_url:a.successUrl,cancel_url:a.cancelUrl,
+    'line_items[0][quantity]':'1','line_items[0][price_data][currency]':a.currency.toLowerCase(),
+    'line_items[0][price_data][unit_amount]':String(a.amountMinor),
+    'line_items[0][price_data][recurring][interval]':'month',
+    'line_items[0][price_data][recurring][interval_count]':'1',
+    'line_items[0][price_data][product_data][name]':`Storvia ${a.planId} plan — monthly`,
+    'metadata[storeId]':a.storeId,'metadata[planId]':a.planId,
+    'subscription_data[metadata][storeId]':a.storeId,
+    'subscription_data[metadata][planId]':a.planId});
+   if(a.email)body.set('customer_email',a.email);
+   const r=await fetch('https://api.stripe.com/v1/checkout/sessions',{method:'POST',
+    headers:{Authorization:`Bearer ${creds.secretKey}`,'Content-Type':'application/x-www-form-urlencoded',
+     'Idempotency-Key':`storvia-plan-${a.storeId}-${a.planId}-${Math.floor(Date.now()/60000)}`},
+    body:body.toString()});
+   const d:any=await r.json().catch(()=>({}));
+   if(!r.ok||!d.url||!d.id)throw new Error('Card payment could not start. Try again.');
+   // Subscription id usually does not exist until checkout completes;
+   // bind the session id now, subscription binding lands via the
+   // checkout.session.completed webhook (payment.bound).
+   return{url:d.url,providerRef:String(d.id),bindingRef:String(d.id)};
+  },
+  async expireCheckout(session){
+   await expireStripeCheckoutSession(creds.secretKey,session.providerRef);
+  },
+  async parseWebhook({rawBody,headers}){
+   if(!creds.webhookSecret||!verifyStripeSignature(rawBody,headers['stripe-signature']||'',creds.webhookSecret))
+    throw new Error('Bad signature');
+   const body=JSON.parse(rawBody);const obj=body?.data?.object||{};
+   const meta=obj?.parent?.subscription_details?.metadata
+    ||obj?.subscription_details?.metadata
+    ||obj?.lines?.data?.[0]?.metadata
+    ||obj?.metadata||{};
+   const storeId=String(meta.storeId||'');const planId=String(meta.planId||'') as PlanId;
+   const subscriptionId=String(
+    obj?.parent?.subscription_details?.subscription
+    ||obj?.subscription
+    ||obj?.lines?.data?.[0]?.parent?.subscription_item_details?.subscription
+    ||'');
+   const paymentIntent=String(
+    obj?.payment_intent
+    ||obj?.payments?.data?.[0]?.payment?.payment_intent
+    ||'');
+   if(body?.type==='checkout.session.completed'&&obj?.subscription)
+    return{providerEventId:String(body.id||''),type:'payment.bound',storeId,planId,
+     providerRef:String(obj.id||''),bindingRef:String(obj.subscription),
+     amountMinor:Number(obj.amount_total||0),currency:String(obj.currency||'').toUpperCase()};
+   if(body?.type==='invoice.paid')
+    return{providerEventId:String(body.id||''),type:'payment.verified',storeId,planId,
+     providerRef:String(obj.id||''),bindingRef:subscriptionId||undefined,
+     altRef:paymentIntent||undefined,
+     amountMinor:Number(obj.amount_paid),currency:String(obj.currency||'').toUpperCase()};
+   if(body?.type==='invoice.payment_failed')
+    return{providerEventId:String(body.id||''),type:'payment.failed',storeId,planId,
+     providerRef:String(obj.id||''),bindingRef:subscriptionId||undefined,
+     amountMinor:Number(obj.amount_due||0),currency:String(obj.currency||'').toUpperCase()};
+   if(body?.type==='customer.subscription.deleted')
+    return{providerEventId:String(body.id||''),type:'payment.cancelled',storeId,planId,
+     providerRef:String(obj.id||''),bindingRef:String(obj.id||''),
+     amountMinor:0,currency:String(obj.currency||'').toUpperCase()};
+   if(body?.type==='charge.refunded')
+    // obj = charge; amount_refunded is cumulative. Metadata is usually
+    // absent: core adopts store/plan from the original payment matched
+    // by payment_intent (providerAltRef).
+    return{providerEventId:String(body.id||''),type:'payment.refunded',storeId,planId,
+     providerRef:String(obj.payment_intent||''),amountMinor:Number(obj.amount_refunded||0),
+     currency:String(obj.currency||'').toUpperCase(),
+     refundCumulative:true,refundFull:Number(obj.amount_refunded||0)>=Number(obj.amount||0)};
+   return null;
+  }};
 }

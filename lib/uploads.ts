@@ -1,5 +1,6 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {prisma} from './prisma';
+import {platformIntegrations} from './platform-integrations';
 import type {SniffedImage} from './product-images';
 
 /**
@@ -25,13 +26,13 @@ export type StorageConfig={
  /** Honest one-liner for seller/owner UI; never includes the token. */
  detail:string;
 };
-export function storageConfig():StorageConfig{
- const token=(process.env.BLOB_READ_WRITE_TOKEN||'').trim();
+export async function storageConfig():Promise<StorageConfig>{
+ const token=(await platformIntegrations()).blobToken;
  if(!token)return{backend:'db',blobConfigured:false,
-  detail:'Images are stored in the Storvia database. Set BLOB_READ_WRITE_TOKEN to move new uploads to Vercel Blob object storage.'};
+  detail:'Images database mein save hoti hain. Owner panel > Settings > Integrations mein Blob token lagayein to nayi images object storage par jayengi.'};
  if(!token.startsWith('vercel_blob_rw_'))return{backend:'blob',blobConfigured:false,
-  detail:'BLOB_READ_WRITE_TOKEN is set but does not look like a Vercel Blob token (expected vercel_blob_rw_…). Uploads are paused until it is fixed — they are not silently stored elsewhere.'};
- return{backend:'blob',blobConfigured:true,detail:'Images are stored in Vercel Blob object storage.'};
+  detail:'Blob token sahi nahi lagta (vercel_blob_rw_ se start hota hai). Uploads ruke hain jab tak Owner panel > Settings > Integrations mein theek na ho.'};
+ return{backend:'blob',blobConfigured:true,detail:'Images Vercel Blob object storage mein save hoti hain.'};
 }
 
 export async function uploadUsage(storeId:string){
@@ -66,7 +67,7 @@ export type StoredUpload={url:string;storage:'blob'|'db';id:string;width:number;
  *  seller-safe message on config/storage failure; the reserved row is
  *  removed again so a failed upload never eats quota. */
 export async function storeVerifiedImage(storeId:string,bytes:Uint8Array,sniffed:SniffedImage,width:number,height:number,stripped:string[]):Promise<StoredUpload>{
- const cfg=storageConfig();
+ const cfg=await storageConfig();
  if(cfg.backend==='blob'&&!cfg.blobConfigured)throw new Error(cfg.detail);
  const sha256=createHash('sha256').update(bytes).digest('hex');
  const reserved=await reserveUploadRow(storeId,{
@@ -78,7 +79,7 @@ export async function storeVerifiedImage(storeId:string,bytes:Uint8Array,sniffed
  const id=reserved.id;
  if(cfg.backend==='db')return{url:`/api/uploads/${id}.${sniffed.ext}`,storage:'db',id,width,height,stripped};
  try{
-  const token=(process.env.BLOB_READ_WRITE_TOKEN||'').trim();
+  const token=(await platformIntegrations()).blobToken;
   const pathname=`stores/${storeId}/${id}-${randomBytes(8).toString('hex')}.${sniffed.ext}`;
   const r=await fetch(`https://blob.vercel-storage.com/?pathname=${encodeURIComponent(pathname)}`,{
    method:'PUT',
@@ -91,7 +92,7 @@ export async function storeVerifiedImage(storeId:string,bytes:Uint8Array,sniffed
   const url=typeof d?.url==='string'?d.url:'';
   let host='';try{host=new URL(url).hostname}catch{/* rejected below */}
   if(!r.ok||!host.endsWith('.public.blob.vercel-storage.com'))
-   throw new Error('Object storage upload failed. Check BLOB_READ_WRITE_TOKEN, or remove it to store images in the database.');
+   throw new Error('Object storage upload fail hua. Owner panel > Settings > Integrations mein Blob token check karein, ya hata dein to images database mein save hongi.');
   await (prisma as any).uploadedImage.update({where:{id},data:{status:'ready',url}});
   return{url,storage:'blob',id,width,height,stripped};
  }catch(e){
@@ -118,7 +119,7 @@ export async function quarantineUpload(storeId:string,bytes:Uint8Array,sniffed:S
 export async function deleteUpload(row:{id:string;storage:string;url:string}):Promise<{blobDeleted:boolean|null}>{
  let blobDeleted:boolean|null=null;
  if(row.storage==='blob'&&row.url){
-  const token=(process.env.BLOB_READ_WRITE_TOKEN||'').trim();
+  const token=(await platformIntegrations()).blobToken;
   if(token.startsWith('vercel_blob_rw_')){
    try{
     const r=await fetch('https://blob.vercel-storage.com/delete',{

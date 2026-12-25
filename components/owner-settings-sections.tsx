@@ -32,15 +32,15 @@ export function OwnerPaymentsSection({initial}: {initial: any[]}) {
       const d = await post('/api/owner/billing', body);
       toast.success(d.message || 'Saved.'); setPw(''); setVals({});
       const fresh = await fetch('/api/owner/settings').then(r => r.json()).catch(() => null);
-      if (fresh?.providers) setProviders(fresh.providers);
+      if (fresh?.providers) setProviders(fresh.providers.filter((x: any) => x.id === 'stripe'));
       router.refresh();
     } catch (e: any) { toast.error(e.message); }
     setBusy('');
   }
   return (
     <section className="card" style={{marginTop: 18}}>
-      <h2 style={{marginTop: 0}}>Stripe — subscription billing</h2>
-      <p className="muted" style={{marginTop: 0}}>Only Stripe here: users pay their Storvia subscription. Store payment methods are set by each seller in their own panel.</p>
+      {providers.filter((p: any) => p.id === 'stripe').length === 0 &&
+        <p className="muted" style={{margin: 0}}>Stripe abhi set nahi. Keys yahin paste karein.</p>}
       <div className="owner-payments-grid">
         {providers.filter((p:any)=>p.id==='stripe').map((p: any) => (
           <div key={p.id} className="owner-payment-card" style={{border: '1px solid rgba(190,242,100,.8)', borderRadius: 16, padding: 16,
@@ -51,9 +51,8 @@ export function OwnerPaymentsSection({initial}: {initial: any[]}) {
             </div>
             {p.connected && <p className="muted" style={{fontSize: 12, margin: '6px 0'}}>
               {p.source === 'saved' ? 'Saved here' : 'From server env'}{p.mode === 'test' ? ' · test mode' : ''}</p>}
-            {p.id !== 'bank_transfer' && (
-              <p className="muted" style={{fontSize: 12, wordBreak: 'break-all', margin: '6px 0'}}>
-                Webhook: {typeof window !== 'undefined' ? window.location.origin : ''}/api/webhooks/billing/{p.id}</p>)}
+            <p className="muted" style={{fontSize: 12, wordBreak: 'break-all', margin: '6px 0'}}>
+              Webhook: {typeof window !== 'undefined' ? window.location.origin : ''}/api/webhooks/billing/stripe</p>
             <div style={{display: 'grid', gap: 8, marginTop: 10}}>
               {p.fields.map((label: string, i: number) => {
                 const key = p.id + ':' + i; const fk = (p.fieldKeys || [])[i];
@@ -63,11 +62,6 @@ export function OwnerPaymentsSection({initial}: {initial: any[]}) {
                     onChange={e => setVals(v => ({...v, [key]: e.target.value}))}>
                     <option value="live">Live</option><option value="test">Test</option>
                   </select>);
-                if (p.id === 'bank_transfer') return (
-                  <textarea key={key} className="input" rows={3} aria-label={label}
-                    placeholder="Bank, account title, IBAN / account number"
-                    value={vals[key] ?? p.instructions ?? ''}
-                    onChange={e => setVals(v => ({...v, [key]: e.target.value}))} />);
                 return (
                   <input key={key} className="input" type="password" autoComplete="off"
                     placeholder={p.connected ? `${label} (saved — paste to change)` : label}
@@ -77,26 +71,26 @@ export function OwnerPaymentsSection({initial}: {initial: any[]}) {
               })}
             </div>
             <div style={{...row, marginTop: 12}}>
-              <button type="button" className="btn small" disabled={!!busy} onClick={() => {
+              <input className="input" style={{flex: '1 1 220px'}} type="password"
+                autoComplete="current-password" placeholder="Your password (to save)"
+                aria-label="Your password" value={pw} onChange={e => setPw(e.target.value)} />
+              <button type="button" className="btn small" disabled={!!busy || !pw} onClick={() => {
                 const values: Record<string, string> = {};
                 (p.fieldKeys || []).forEach((k: string, i: number) => {
                   values[k] = vals[p.id + ':' + i] ??
-                    (k === 'mode' ? (p.mode || 'live') : k === 'instructions' ? (p.instructions || '') : '');
+                    (k === 'mode' ? (p.mode || 'live') : '');
                 });
                 act({action: 'connect', provider: p.id, values, password: pw}, p.id);
               }}>{p.connected ? 'Update' : 'Connect'}</button>
               {p.connected && <button type="button" className="btn small secondary" disabled={!!busy}
                 onClick={() => act({action: 'test', provider: p.id}, p.id)}>Test</button>}
               {p.connected && p.source === 'saved' &&
-                <button type="button" className="btn small secondary" disabled={!!busy}
+                <button type="button" className="btn small secondary" disabled={!!busy || !pw}
                   onClick={() => act({action: 'disconnect', provider: p.id, password: pw}, p.id)}>Disconnect</button>}
             </div>
           </div>
         ))}
       </div>
-      <input className="input" style={{maxWidth: 320, marginTop: 14}} type="password"
-        autoComplete="current-password" placeholder="Your password (to save payments)"
-        aria-label="Your password" value={pw} onChange={e => setPw(e.target.value)} />
     </section>
   );
 }
@@ -126,12 +120,12 @@ export function OwnerMailSection({initial}: {initial: any}) {
   return (
     <section className="card" style={{marginTop: 18}}>
       <div style={{...row, justifyContent: 'space-between'}}>
-        <h2 style={{margin: 0}}>Email / OTP</h2>
+        <b>{mail?.user || mail?.fromEmail || 'Koi email set nahi'}</b>
         <span style={chip(!!mail?.configured)}>
           {mail?.configured ? `On · ${mail.provider}${mail.source === 'saved' ? ' · saved here' : ' · server env'}` : 'Not set up'}
         </span>
       </div>
-      <p className="muted">OTP codes are sent from this email. Change it here anytime — no redeploy.</p>
+
       <div style={grid2}>
         <label>Send with
           <select className="input" value={provider} onChange={e => setProvider(e.target.value)}>
@@ -171,7 +165,7 @@ export function OwnerMailSection({initial}: {initial: any}) {
         <input className="input" style={{maxWidth: 280}} type="password" autoComplete="current-password"
           placeholder="Your password (to save)" aria-label="Your password"
           value={pw} onChange={e => setPw(e.target.value)} />
-        <button type="button" className="btn small" disabled={busy} onClick={() => run({
+        <button type="button" className="btn small" disabled={busy || !pw} onClick={() => run({
           action: 'mail.save', password: pw,
           mail: provider === 'smtp'
             ? {provider, host, port: Number(port), user, pass: secret, fromName}
@@ -187,7 +181,7 @@ export function OwnerMailSection({initial}: {initial: any}) {
           setBusy(false);
         }}>Send test email</button>
         {mail?.source === 'saved' &&
-          <button type="button" className="btn small secondary" disabled={busy}
+          <button type="button" className="btn small secondary" disabled={busy || !pw}
             onClick={() => run({action: 'mail.clear', password: pw})}>Remove saved</button>}
       </div>
       {msg && <p role="status" style={{fontSize: 13}}>{msg}</p>}
@@ -211,8 +205,7 @@ export function OwnerOwnersSection({initial, meEmail}: {initial: any[]; meEmail:
   }
   return (
     <section className="card" style={{marginTop: 18}}>
-      <h2 style={{marginTop: 0}}>Owners</h2>
-      <p className="muted" style={{marginTop: 0}}>Owners can open this panel. Add by email — they sign up and verify first.</p>
+      <p className="muted" style={{marginTop: 0}}>Add by email — pehle wo sign up + email verify karein, phir yahan add karein.</p>
       <div style={{display: 'grid', gap: 8}}>
         {owners.map((o: any) => (
           <div key={o.id} style={{...row, justifyContent: 'space-between',
@@ -220,22 +213,170 @@ export function OwnerOwnersSection({initial, meEmail}: {initial: any[]; meEmail:
             background: 'rgba(255,255,255,.65)'}}>
             <span><b>{o.name || o.email}</b>{o.primary ? ' · primary' : ''}
               {o.email === meEmail ? ' · you' : ''}
-              <br /><span className="muted" style={{fontSize: 13}}>{o.email}</span></span>
+              <br /><span className="muted" style={{fontSize: 13}}>{o.email}</span>{' '}
+              <span style={chip(o.verified && o.status !== 'suspended')}>
+                {o.status === 'suspended' ? 'Suspended' : o.verified ? 'Verified' : 'Unverified'}</span></span>
             {!o.primary && o.email !== meEmail &&
-              <button type="button" className="btn small secondary" disabled={busy}
+              <button type="button" className="btn small secondary" disabled={busy || !pw}
+                title={pw ? undefined : 'Pehle neeche apna password likhein'}
                 onClick={() => run({action: 'owner.remove', id: o.id, password: pw})}>Remove</button>}
           </div>
         ))}
       </div>
       <div style={{...row, marginTop: 14}}>
-        <input className="input" style={{maxWidth: 300}} type="email" placeholder="Owner email"
+        <input className="input" style={{flex: '2 1 220px'}} type="email" placeholder="Owner email"
           aria-label="Owner email" value={email} onChange={e => setEmail(e.target.value)} />
-        <input className="input" style={{maxWidth: 280}} type="password" autoComplete="current-password"
+        <input className="input" style={{flex: '1 1 200px'}} type="password" autoComplete="current-password"
           placeholder="Your password (to save)" aria-label="Your password"
           value={pw} onChange={e => setPw(e.target.value)} />
-        <button type="button" className="btn small" disabled={busy || !email}
+        <button type="button" className="btn small" disabled={busy || !email || !pw}
           onClick={() => run({action: 'owner.add', email, password: pw})}>Add owner</button>
       </div>
     </section>
   );
+}
+
+/* My password: OTP code to the owner's own email, then new password.
+   Uses the existing forgot/reset endpoints — on success every session
+   is revoked server-side, so send the owner back to owner login. */
+export function OwnerPasswordSection({meEmail}: {meEmail: string}) {
+  const router = useRouter();
+  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState(''); const [pw1, setPw1] = useState(''); const [pw2, setPw2] = useState('');
+  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState('');
+  async function sendCode() {
+    setBusy(true); setMsg('');
+    try {
+      await post('/api/auth/forgot-password', {email: meEmail});
+      setSent(true); setMsg(`Code ${meEmail} par bhej diya — inbox/spam check karein.`);
+      toast.success('Code sent');
+    } catch (e: any) { setMsg(e.message); toast.error(e.message); }
+    setBusy(false);
+  }
+  async function change() {
+    if (pw1.length < 8) { setMsg('Password kam az kam 8 characters ho.'); return; }
+    if (pw1 !== pw2) { setMsg('Dono passwords same nahi hain.'); return; }
+    setBusy(true); setMsg('');
+    try {
+      await post('/api/auth/reset-password', {email: meEmail, code, password: pw1});
+      toast.success('Password badal gaya — dobara login karein');
+      router.push('/owner-login'); router.refresh();
+    } catch (e: any) { setMsg(e.message); toast.error(e.message); setBusy(false); }
+  }
+  return (
+    <section className="card" style={{marginTop: 18}}>
+      <p style={{marginTop: 0}}><b>{meEmail}</b></p>
+      {!sent ? (
+        <button type="button" className="btn small" disabled={busy || !meEmail} onClick={sendCode}>
+          {busy ? 'Bhej raha hai…' : 'Email par code bhejein'}</button>
+      ) : (<>
+        <div style={{...row, width: '100%'}}>
+          <input className="input" style={{flex: '1 1 140px'}} inputMode="numeric" autoComplete="one-time-code"
+            placeholder="6-digit code" aria-label="6-digit code" value={code}
+            onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+          <input className="input" style={{flex: '2 1 200px'}} type="password" autoComplete="new-password"
+            placeholder="New password (8+)" aria-label="New password" value={pw1}
+            onChange={e => setPw1(e.target.value)} />
+          <input className="input" style={{flex: '2 1 200px'}} type="password" autoComplete="new-password"
+            placeholder="New password again" aria-label="Confirm new password" value={pw2}
+            onChange={e => setPw2(e.target.value)} />
+          <button type="button" className="btn small" disabled={busy || code.length !== 6 || !pw1 || !pw2}
+            onClick={change}>{busy ? 'Saving…' : 'Password badlein'}</button>
+        </div>
+        <button type="button" className="btn small secondary" style={{marginTop: 10}}
+          disabled={busy} onClick={sendCode}>Code dobara bhejein</button>
+      </>)}
+      {msg && <p role="status" style={{fontSize: 13}}>{msg}</p>}
+    </section>
+  );
+}
+
+/* Owner integrations: Vercel domains/SSL, Blob image storage, site/domain.
+   All from this panel — no code, no env, no redeploy. Secrets write-only. */
+export function OwnerIntegrationsSection({initial}: {initial: any}) {
+  const router = useRouter();
+  const [st, setSt] = useState<any>(initial || {});
+  const [vals, setVals] = useState<Record<string, string>>({});
+  const [live, setLive] = useState(!!initial?.site?.subdomainsLive);
+  const [pw, setPw] = useState(''); const [busy, setBusy] = useState('');
+  const v = (k: string, fb = '') => vals[k] ?? fb;
+  const set = (k: string, val: string) => setVals(x => ({...x, [k]: val}));
+  async function act(body: any, key: string) {
+    setBusy(key);
+    try {
+      const d = await post('/api/owner/settings', body);
+      if (d.integrations) setSt(d.integrations);
+      toast.success(d.message || 'Saved.'); setPw(''); router.refresh();
+    } catch (e: any) { toast.error(e.message); }
+    setBusy('');
+  }
+  const card = (title: string, ok: boolean, source: string, children: any, group: string, values: any) => (
+    <section className="card" style={{marginTop: 14}}>
+      <div style={{...row, justifyContent: 'space-between'}}>
+        <b>{title}</b>
+        <span style={chip(ok)}>{ok ? 'Connected' : 'Not set'}{source === 'env' ? ' · server se' : source === 'saved' ? ' · panel se' : ''}</span>
+      </div>
+      <div style={{display: 'grid', gap: 8, marginTop: 10}}>{children}</div>
+      <div style={{...row, marginTop: 12}}>
+        <button type="button" className="btn small" disabled={!!busy || !pw}
+          onClick={() => act({action: 'integration.save', group, values, password: pw}, group + 'save')}>
+          {busy === group + 'save' ? 'Saving…' : 'Save'}</button>
+        <button type="button" className="btn small ghost" disabled={!!busy}
+          onClick={() => act({action: 'integration.test', group}, group + 'test')}>
+          {busy === group + 'test' ? 'Testing…' : 'Test'}</button>
+        {source === 'saved' && <button type="button" className="btn small ghost" disabled={!!busy || !pw}
+          onClick={() => act({action: 'integration.clear', group, password: pw}, group + 'clear')}>Remove</button>}
+      </div>
+    </section>
+  );
+  return (<>
+    <section className="card" style={{marginTop: 18}}>
+      <b>Apna password</b>
+      <p className="muted" style={{fontSize: 12.5, margin: '6px 0 10px'}}>
+        Har integration yahin se lagegi — coding ya server setting nahi chahiye. Save ke liye password likhein.</p>
+      <input className="input" type="password" autoComplete="current-password"
+        placeholder="Your password (to save)" aria-label="Your password"
+        value={pw} onChange={e => setPw(e.target.value)} />
+    </section>
+    {card('Vercel — domains & SSL', !!st.vercel?.configured, st.vercel?.source || 'none', <>
+      <input className="input" type="password" autoComplete="off" aria-label="Vercel token"
+        placeholder={st.vercel?.hasToken ? 'Vercel token (saved — paste to change)' : 'Vercel token'}
+        value={v('vToken')} onChange={e => set('vToken', e.target.value)} />
+      <div style={grid2}>
+        <input className="input" aria-label="Vercel project ID" placeholder="Project ID"
+          value={v('vProject', st.vercel?.projectId || '')} onChange={e => set('vProject', e.target.value)} />
+        <input className="input" aria-label="Vercel team ID" placeholder="Team ID (agar team hai)"
+          value={v('vTeam', st.vercel?.teamId || '')} onChange={e => set('vTeam', e.target.value)} />
+      </div>
+      <p className="muted" style={{fontSize: 12.5, margin: 0}}>Seller ka custom domain verify hote hi SSL khud lag jayega.</p>
+    </>, 'vercel', {token: v('vToken'), projectId: v('vProject', st.vercel?.projectId || ''), teamId: v('vTeam', st.vercel?.teamId || '')})}
+    {card('Image storage — Vercel Blob', !!st.blob?.configured, st.blob?.source || 'none', <>
+      <input className="input" type="password" autoComplete="off" aria-label="Blob token"
+        placeholder={st.blob?.hasToken ? 'Blob token (saved — paste to change)' : 'Blob token (vercel_blob_rw_…)'}
+        value={v('bToken')} onChange={e => set('bToken', e.target.value)} />
+      <p className="muted" style={{fontSize: 12.5, margin: 0}}>
+        {st.blob?.backend === 'blob' ? 'Nayi images Blob storage par jati hain.' : 'Abhi images database mein save hoti hain — token lagayein to Blob par jayengi.'}</p>
+    </>, 'blob', {token: v('bToken')})}
+    {card('Site & domain', !!st.site?.siteUrl, st.site?.source || 'none', <>
+      <input className="input" aria-label="Site URL" placeholder="Site URL — https://storvia.example.com"
+        value={v('sUrl', st.site?.siteUrl || '')} onChange={e => set('sUrl', e.target.value)} />
+      <div style={grid2}>
+        <input className="input" aria-label="Platform domain" placeholder="Platform domain — storvia.app"
+          value={v('sDomain', st.site?.platformDomain || '')} onChange={e => set('sDomain', e.target.value)} />
+        <input className="input" aria-label="CNAME target" placeholder="CNAME target"
+          value={v('sCname', st.site?.cnameTarget || '')} onChange={e => set('sCname', e.target.value)} />
+      </div>
+      <label style={{...row, fontSize: 13.5}}>
+        <input type="checkbox" checked={live} onChange={e => setLive(e.target.checked)} />
+        Store subdomain live hai (slug.domain)
+      </label>
+    </>, 'site', {siteUrl: v('sUrl', st.site?.siteUrl || ''), platformDomain: v('sDomain', st.site?.platformDomain || ''),
+      cnameTarget: v('sCname', st.site?.cnameTarget || ''), subdomainsLive: live})}
+    <section className="card" style={{marginTop: 14}}>
+      <b>Baaki owner integrations</b>
+      <p className="muted" style={{fontSize: 12.5, margin: '6px 0 0'}}>
+        Stripe subscription ke liye Payments tab, OTP email ke liye Email / OTP tab — wo bhi yahin panel se lagte hain.
+        Seller ki integrations (payment methods, store email, pixels, WhatsApp, API) unke apne panel mein hain.</p>
+    </section>
+  </>);
 }
