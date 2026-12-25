@@ -21,9 +21,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  const statuses=policyStatuses(storeSlug,pages as any);
  const policyPages=statuses.map(s=>s.page).filter(Boolean);
  return <div><h1>Policies</h1>
-  <p className="muted">Your store&apos;s refund, privacy, terms, shipping and contact policies.
-   Customers reach them at <code>/s/{storeSlug}/policies</code> and from your store footer.
-   Edit any policy below — changes go live on save. Unpublish one to hide it.</p>
+  <p className="muted">Live at <code>/s/{storeSlug}/policies</code> · edits go live on save.</p>
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))',gap:12,margin:'18px 0'}}>
    {statuses.map(({def,page,live,url})=><div key={def.key} className="card" style={{padding:16}}>
     <strong>{def.title}</strong>

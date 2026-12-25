@@ -2,6 +2,7 @@ import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireOwner,logActivity} from '@/lib/auth';
 import {slugify} from '@/lib/utils';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 // Owner blog manager: platform posts shown on public /blog.
 const Input=z.object({
@@ -14,13 +15,13 @@ const Input=z.object({
  tags:z.string().trim().max(200).default(''),
  published:z.boolean().default(false),
 });
-export async function GET(){
+async function GETHandler(){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
  const posts=await (prisma as any).platformPost.findMany({orderBy:{updatedAt:'desc'}});
  return NextResponse.json({posts});
 }
-export async function POST(req:Request){
+async function POSTHandler(req:Request){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
  const body=await req.json().catch(()=>null);
@@ -42,3 +43,6 @@ export async function POST(req:Request){
  await logActivity(owner.email,d.id?'blog.update':'blog.create',post.slug);
  return NextResponse.json({ok:true,message:d.published?'Published ✓':'Saved as draft.',post});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

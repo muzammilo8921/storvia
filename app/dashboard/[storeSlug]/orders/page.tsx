@@ -89,7 +89,7 @@ export default async function Page({ params, searchParams }: {
             {p.q && <> for “{p.q}”</>}
           </p>
         </div>
-        <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div className="row" style={{ flexWrap: 'nowrap', overflowX: 'auto', gap: 8, width: 'auto' }}>
           {admin && <OrderDraftCreate slug={storeSlug} products={draftProducts as any} currency={currency} />}
           {admin && <a className={styles.export} href={`/api/dashboard/${storeSlug}/export-orders${ordersQuery(p,{page:1})}`}>Export CSV ↓</a>}
           {admin && <OrderImport slug={storeSlug} />}

@@ -3,7 +3,8 @@ import {prisma} from '@/lib/prisma';
 import {requireStore,logActivity} from '@/lib/auth';
 import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 import {validateRedirectForStore} from '@/lib/redirects';
-export async function PATCH(req:Request,{params}:{params:Promise<{slug:string;id:string}>}){
+import {jsonRoute} from '@/lib/api-error';
+async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string;id:string}>}){
  const {slug,id}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
@@ -23,7 +24,7 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string;id
   return NextResponse.json({ok:true,data});
  }catch{return NextResponse.json({error:'A redirect for that old address already exists.'},{status:400})}
 }
-export async function DELETE(_req:Request,{params}:{params:Promise<{slug:string;id:string}>}){
+async function DELETEHandler(_req:Request,{params}:{params:Promise<{slug:string;id:string}>}){
  const {slug,id}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
@@ -34,3 +35,6 @@ export async function DELETE(_req:Request,{params}:{params:Promise<{slug:string;
  await logActivity(ctx.user.email,'redirects.delete',`${slug} ${id}`);
  return NextResponse.json({ok:true});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const PATCH=jsonRoute(PATCHHandler);
+export const DELETE=jsonRoute(DELETEHandler);

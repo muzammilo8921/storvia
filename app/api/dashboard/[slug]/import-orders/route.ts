@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { requireStore, logActivity, rateLimit } from '@/lib/auth';
 import { isOwnerAdmin, assertStoreWritable } from '@/lib/tenant';
 import { parseOrderCsv, ORDER_IMPORT_MAX_BYTES, type OrderCsvRow } from '@/lib/order-csv';
+import {jsonRoute} from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,7 @@ export const dynamic = 'force-dynamic';
 // Dedupe by order number within the store; Order.number is globally
 // unique, so a number owned by another store gets a -<storeslug> suffix
 // (reported in warnings) instead of failing the whole import.
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
@@ -125,6 +126,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
             data: items.map(i => ({ ...i, orderId: existing.id })) })] : []),
         ]);
         updated++;
+        if (decrementStock) warnings.push(`Order ${row.number}: already existed — stock was not decremented again on update.`);
       } else {
         let number = row.number;
         if (takenElsewhere.has(number.toLowerCase())) number = `${row.number}-${slug}`.slice(0, 80);
@@ -147,15 +149,23 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
           for (const i of row.items) {
             const hit = i.sku ? bySku.get(i.sku.toLowerCase()) : undefined;
             if (!hit) { warnings.push(`Order ${row.number}: no product with SKU "${i.sku || i.title}" — stock not decremented for that item.`); continue; }
-            if (hit.variantId)
-              await prisma.variant.updateMany({
+            let decremented = true;
+            if (hit.variantId) {
+              const r = await prisma.variant.updateMany({
                 where: { id: hit.variantId, stock: { gte: i.quantity } },
                 data: { stock: { decrement: i.quantity } },
               });
-            await prisma.product.updateMany({
-              where: { id: hit.productId, stock: { gte: i.quantity } },
-              data: { stock: { decrement: i.quantity } },
-            });
+              decremented = r.count > 0;
+            }
+            if (decremented) {
+              const r = await prisma.product.updateMany({
+                where: { id: hit.productId, stock: { gte: i.quantity } },
+                data: { stock: { decrement: i.quantity } },
+              });
+              decremented = r.count > 0;
+            }
+            if (!decremented)
+              warnings.push(`Order ${row.number}: not enough stock for SKU "${i.sku || i.title}" — stock not decremented for that item.`);
           }
         }
       }
@@ -165,9 +175,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     }
   }
   await logActivity(ctx.user.email, 'store.import-orders',
-    `${slug} source=${parsed.source} created=${created} updated=${updated} skipped=${skipped} errors=${errors.length}`);
+    `${slug} source=${parsed.source} created=${created} updated=${updated} skipped=${skipped} errors=${errors.length}`, sid);
   return NextResponse.json({
     ok: true, source: parsed.source, created, updated, skipped,
     items: parsed.itemCount, errors: errors.slice(0, 50), warnings: warnings.slice(0, 30),
   });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

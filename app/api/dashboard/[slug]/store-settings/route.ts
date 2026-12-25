@@ -8,7 +8,8 @@ import {z} from 'zod';
 import {prisma} from '@/lib/prisma';
 import {requireStore,logActivity} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';
-import {STORE_CATEGORIES,normalizeStoreSettings,parseStoreSettings,validateStoreSettings} from '@/lib/store-settings';
+import {STORE_CATEGORIES,normalizeStoreSettings,parseStoreSettings,validateStoreSettings,redactStoreSettings,SECRET_SETTINGS_KEYS} from '@/lib/store-settings';
+import {jsonRoute} from '@/lib/api-error';
 
 const Body=z.object({
  name:z.string().trim().min(2).max(80),
@@ -23,19 +24,20 @@ async function ctx(slug:string){
   return{error:NextResponse.json({error:'Owner/admin only.'},{status:403})};
  return{c};
 }
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;
  return NextResponse.json({ok:true,name:c!.store.name,category:c!.store.category,
   description:c!.store.description,slug:c!.store.slug,plan:(c!.store as any).plan,
-  status:(c!.store as any).status,settings:parseStoreSettings(c!.store.settings)});
+  status:(c!.store as any).status,settings:redactStoreSettings(parseStoreSettings(c!.store.settings))});
 }
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  const p=Body.safeParse(await req.json().catch(()=>null));
  if(!p.success)return NextResponse.json({error:p.error.issues[0]?.message||'Invalid input'},{status:400});
  // Merge over stored blob first (preserves other features' keys), then normalize.
  const stored=parseJSON<any>(c!.store.settings,{});
- const settings=normalizeStoreSettings({...stored,...p.data.settings});
+ const incoming={...(p.data.settings as any)};for(const k of SECRET_SETTINGS_KEYS)delete incoming[k];delete incoming.metaPixelId;
+ const settings=normalizeStoreSettings({...stored,...incoming});
  // WhatsApp number set here turns the button back on; explicitly clearing a
  // previously-set number turns it off (whatsappOff beats the phone fallback).
  // An always-empty field leaves the flag untouched.
@@ -52,11 +54,11 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   theme:JSON.stringify({...themeObj,currency:settings.currency}),
  }});
  await logActivity(c!.user.email,'store.settings',`${slug} open=${settings.storeOpen} currency=${settings.currency}`,c!.store.id);
- return NextResponse.json({ok:true,settings});
+ return NextResponse.json({ok:true,settings:redactStoreSettings(settings)});
 }
 // Danger zone: only the store owner (not admin/staff, not platform owner via
 // another store) may delete, and only by typing the exact slug. Cascades in schema.
-export async function DELETE(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const c=await requireStore(slug);
  if(!c||c.role!=='owner')return NextResponse.json({error:'Only the store owner can delete this store.'},{status:403});
  const body=await req.json().catch(()=>({}));
@@ -65,3 +67,7 @@ export async function DELETE(req:Request,{params}:{params:Promise<{slug:string}>
  await logActivity(c.user.email,'store.deleted',slug);
  return NextResponse.json({ok:true});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);
+export const DELETE=jsonRoute(DELETEHandler);

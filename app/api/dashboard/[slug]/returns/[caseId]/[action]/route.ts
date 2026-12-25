@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { sellerCtx, returnErrorResponse, caseDto } from '@/lib/returns-http';
 import { decideCase, receiveCase, settleCase } from '@/lib/returns-server';
 import { toMinor } from '@/lib/returns';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic = 'force-dynamic';
 const Body = z.object({
   instructions: z.string().max(1000).optional().default(''),
@@ -21,7 +22,7 @@ const Body = z.object({
   idempotencyKey: z.string().max(120).optional(),
   note: z.string().max(500).optional().default(''),
 });
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string; caseId: string; action: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string; caseId: string; action: string }> }) {
   const { slug, caseId, action } = await params;
   const { ctx, error } = await sellerCtx(slug, true);
   if (error) return error;
@@ -57,3 +58,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     return NextResponse.json({ error: 'Unknown action.' }, { status: 404 });
   } catch (e) { return returnErrorResponse(e); }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

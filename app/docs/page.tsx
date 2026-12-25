@@ -12,8 +12,6 @@ export default function Page(){
   Products, collections, prices and stock always come live from the store dashboard — your theme only decides how they look. That is how products “sync” into a theme:
   there is nothing to copy, the storefront reads the same database the dashboard writes.</p>
 
-  <h2>Stack</h2>
-  <p style={{lineHeight:1.8}}>Next.js + TypeScript + Prisma + <b>PostgreSQL</b> (live on Vercel). Local development uses the same Postgres schema via <code>DATABASE_URL</code>.</p>
 
   <h2>How a storefront is assembled</h2>
   <pre>{`Store (dashboard)
@@ -43,8 +41,10 @@ export default function Page(){
   </ol>
 
   <h2>Platform features (all plans)</h2>
-  <p style={{lineHeight:1.7}}>Every feature is included on every plan. The free plan is a <b>1-month trial</b> —
-  after that a paid plan is required to keep selling; no feature is locked behind a higher plan.</p>
+  <p style={{lineHeight:1.7}}>Every feature is included on every plan. Your <b>first month is free</b> —
+  after that, Growth is <b>Rs 1,499/month</b> or Pro is <b>Rs 3,499/month</b>, bought in
+  <b> Settings → Billing</b> (the only billing route); no feature is locked behind a higher plan.
+  Each account owns <b>one store</b>.</p>
   <ul style={{lineHeight:2}}>
    <li><b>Selling:</b> products with variants, collections, discounts, gift cards, inventory, orders + refunds, customers, CSV import/export.</li>
    <li><b>Checkout &amp; payments:</b> Cash on Delivery and bank transfer work today. Safepay and PayFast hosted checkout work when the seller connects complete merchant keys (Pakistan; cards plus JazzCash/Easypaisa/Raast on their hosted pages when the merchant account enables them). Stripe hosted checkout works for supported-country sellers (not Pakistan). Direct JazzCash/Easypaisa/Raast connections are keys-saved only — shoppers are never offered a method that cannot take payment, and orders are marked paid only by signed provider webhooks.</li>
@@ -55,8 +55,8 @@ export default function Page(){
   <h2>Honest limits</h2>
   <ul style={{lineHeight:2}}>
    <li>Shopify themes are <b>converted</b>, not run — Liquid and theme JavaScript never execute; custom sections are sanitized HTML/CSS only.</li>
-   <li>Draft themes and the saved-custom-sections library live in the seller&apos;s browser (localStorage, per store); only the published theme is in the database.</li>
-   <li>Shopify product CSV import keeps the first variant/image row per product handle — extra variant and image rows are skipped for now, so check imported products before selling.</li>
+   <li>Draft themes and the saved-custom-sections library live in the store database (per store, any device); only publishing changes the live storefront.</li>
+   <li>Shopify/WooCommerce CSV imports group variant and image rows by handle/SKU and preview create/update/skip counts, per-row errors and warnings for fields Storvia has no equivalent for (e.g. cost, HS code) before anything is written — check the preview, then the imported products, before selling.</li>
    <li>Digital downloads, bundles, subscriptions (manual renewal — buyer pays each cycle, no automatic card charge), pre-orders and memberships are in Dashboard → Digital &amp; subscriptions.</li>
   </ul>
 

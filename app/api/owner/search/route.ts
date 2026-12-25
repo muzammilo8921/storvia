@@ -1,8 +1,9 @@
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';import {requireOwner} from '@/lib/auth';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 // Cmd-K platform search: stores, users, orders, products (owner only).
-export async function GET(req:Request){
+async function GETHandler(req:Request){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
  const q=(new URL(req.url).searchParams.get('q')||'').trim().slice(0,80);
@@ -21,3 +22,5 @@ export async function GET(req:Request){
  ];
  return NextResponse.json({results});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

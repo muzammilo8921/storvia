@@ -57,7 +57,7 @@ CSS:   .promo{background:#111827;color:#fff;padding:48px;border-radius:20px;text
   returns (or upload an <b>.html</b> file). It previews live, can be named, dragged, hidden,
   duplicated and deleted like any section, and renders on the storefront after Save/Publish.
   <b> Save to My custom sections</b> keeps it in a reusable library in the Add-section picker
-  (stored in that browser, per store).</p>
+  (stored in your store database, available on any device).</p>
   <ul style={{lineHeight:2}}>
    <li>Ask the AI for ONE self-contained HTML block with inline <code>style="…"</code> attributes —
     no JavaScript, no external files. A pasted <code>&lt;style&gt;</code> block is moved into the

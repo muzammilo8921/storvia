@@ -9,6 +9,7 @@ import {
 import { parseCustomerCsv, customersExportCsv, CUSTOMER_CSV_TEMPLATE } from '@/lib/customer-csv';
 import { loadCrmCustomers, toExportRow, logCustomerEvent, listAddresses, syncDefaultAddress } from '@/lib/customer-crm';
 import { csvDownloadResponse } from '@/lib/csv-export';
+import {jsonRoute} from '@/lib/api-error';
 
 // Customers CRM (FEATURE-PARITY §06): saved segments, tags, notes/timeline,
 // CSV import/export, address book (seller side). Free on all plans — no plan
@@ -34,7 +35,7 @@ async function segmentRows(storeId: string) {
   };
 }
 
-export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function GETHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
   if (!ctx) return err('Not allowed', 403);
@@ -108,7 +109,7 @@ const Address = z.object({
 });
 const Body = z.object({ action: z.string().max(40) }).passthrough();
 
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
   if (!ctx) return err('Not allowed', 403);
@@ -187,6 +188,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
         }
         await logActivity(actor, 'customers.bulk-tag', `${slug} ${mode} ${tags.join(',')} n=${rows.length}`);
         return NextResponse.json({ ok: true, updated: rows.length });
+      }
+      case 'bulk-status': {
+        const ids = Array.isArray(d.ids) ? d.ids.filter((x: any) => typeof x === 'string').slice(0, 500) : [];
+        const status = d.status === 'blocked' ? 'blocked' : d.status === 'active' ? 'active' : '';
+        if (!ids.length || !status) return err('Select customers and choose block or unblock.');
+        const rows = await prisma.customer.findMany({ where: { storeId: sid, id: { in: ids } },
+          select: { id: true, status: true } });
+        const changing = rows.filter((c: any) => c.status !== status);
+        await prisma.$transaction(changing.map((c: any) => prisma.customer.update({
+          where: { id: c.id },
+          data: { status, ...(status === 'blocked' ? { tokenVersion: { increment: 1 } } : {}) } as any })));
+        for (const c of changing)
+          await logCustomerEvent(sid, c.id, 'status',
+            status === 'blocked' ? 'Blocked (sessions revoked)' : 'Unblocked', actor);
+        await logActivity(actor, 'customers.bulk-status', `${slug} ${status} n=${changing.length}`);
+        return NextResponse.json({ ok: true, updated: changing.length });
       }
       case 'note-set': { // pinned note on the profile
         const customer = await ownCustomer(d.customerId);
@@ -302,3 +319,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     return err('Could not save. Please try again.');
   }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { sendDueRecoveryEmails } from '@/lib/abandoned-cart';
 import { cronAuthError } from '@/lib/cron-auth';
+import {jsonRoute} from '@/lib/api-error';
+import {recordCron} from '@/lib/cron-jobs';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,8 +26,8 @@ async function handle(req: Request) {
     olderThanMinutes: Number(body?.olderThanMinutes) || undefined,
     limit: Number(body?.limit) || undefined,
   });
-  return NextResponse.json({ ok: true, ...result });
+  await recordCron('abandoned-cart','ok',result);return NextResponse.json({ ok: true, ...result });
 }
 
-export const GET = handle;
-export const POST = handle;
+export const GET=jsonRoute(handle);
+export const POST=jsonRoute(handle);

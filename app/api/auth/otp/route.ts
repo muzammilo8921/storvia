@@ -1,11 +1,13 @@
 
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {issueOtp,mailReady} from '@/lib/auth';
-import {sameOriginOk} from '@/lib/auth-guard';import {mailErrorCode,mailErrorDetail} from '@/lib/mailer';
+import {sameOriginOk} from '@/lib/auth-guard';import {mailErrorCode} from '@/lib/mailer';
 import {isSignupOpen} from '@/lib/owner-settings';
 import {isOwnerEmail} from '@/lib/owner-role';
+import {isSuspended} from '@/lib/suspension';
+import {jsonRoute} from '@/lib/api-error';
 const S=z.object({email:z.string().email(),purpose:z.enum(['verify','login'])});
-export async function POST(req:Request){
+async function POSTHandler(req:Request){
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
  const p=S.safeParse(await req.json().catch(()=>null));if(!p.success)return NextResponse.json({error:'Invalid email.'},{status:400});
  const email=p.data.email.toLowerCase().trim();
@@ -30,13 +32,15 @@ export async function POST(req:Request){
  // issueOtp re-sends the same code while valid; new code only after expiry.
  let pendingSignup=false;
  if(p.data.purpose==='verify'&&(!user||!user.emailVerifiedAt)&&(user?.role!=='OWNER')){
-   pendingSignup=(await isSignupOpen())&&(user as any)?.status!=='suspended';
+   pendingSignup=(await isSignupOpen())&&!isSuspended(user as any);
  }
- if(pendingSignup||(user&&(p.data.purpose==='verify'? !user.emailVerifiedAt : !!user.emailVerifiedAt))){
+ if(!isSuspended(user as any)&&(pendingSignup||(user&&(p.data.purpose==='verify'? !user.emailVerifiedAt : !!user.emailVerifiedAt)))){
    try{
      const r=await issueOtp(email,p.data.purpose);
      return NextResponse.json({...generic,cooldown:r.cooldown,limited:r.limited,retryAfterSeconds:r.retryAfterSeconds,...(r.devOtp?{devOtp:r.devOtp}:{})});
-   }catch(e:any){return NextResponse.json({error:'The code email could not be sent. Try again later.',mailError:mailErrorCode(e),mailDetail:mailErrorDetail(e)},{status:502})}
+   }catch(e:any){return NextResponse.json({error:'The code email could not be sent. Try again later.',mailError:mailErrorCode(e)},{status:502})}
  }
  return NextResponse.json(generic);
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

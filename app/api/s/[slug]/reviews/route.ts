@@ -2,6 +2,7 @@ import {NextResponse} from 'next/server';import {z} from 'zod';import {prisma} f
 import {rateLimit} from '@/lib/auth';import {clientIp} from '@/lib/rate-limit';
 import {loyaltyEnabled,loyaltyConfig,awardReviewPoints} from '@/lib/loyalty';import {hasApp} from '@/lib/apps';
 import {reviewSummary,verifiedBuyerEmails,isVerifiedBuyer,publicReview,looksLikeSpam} from '@/lib/reviews';
+import {jsonRoute} from '@/lib/api-error';
 const S=z.object({productId:z.string().min(1),authorName:z.string().trim().min(2).max(80),
  authorEmail:z.string().trim().email(),
  rating:z.number().int().min(1).max(5),title:z.string().trim().max(120).optional().default(''),
@@ -14,7 +15,7 @@ async function gatedStore(slug:string){
   return {error:NextResponse.json({error:'Reviews are off for this store.'},{status:403})};
  return {store};
 }
-export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const {store,error}=await gatedStore(slug);if(error)return error;
  const q=new URL(req.url).searchParams;const productId=q.get('productId')||'';
  if(!productId)return NextResponse.json({error:'productId required'},{status:400});
@@ -41,7 +42,7 @@ export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
  return NextResponse.json({reviews:rows.map(r=>publicReview(r,verified)),total,page,perPage,
   hasMore:page*perPage<total,summary:reviewSummary(all)});
 }
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const {store,error}=await gatedStore(slug);if(error)return error;
  const raw=await req.json().catch(()=>null);
  // "Was this helpful?" — one vote per review per shopper enforced client-side
@@ -86,3 +87,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  return NextResponse.json({ok:true,updated:!!existing,verified,status,pointsAwarded,
   review:publicReview(review,new Set(verified&&email?[email]:[]))});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

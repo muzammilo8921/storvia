@@ -23,7 +23,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
  ].sort((a,b)=>b.at.localeCompare(a.at));
  const isDraft=order.status==='draft';
  const editBlock=orderEditBlock(order as any);
- const editProducts=isOwnerAdmin(ctx.role)&&!editBlock?await prisma.product.findMany({where:{storeId:ctx.store.id,status:'active'},select:{id:true,title:true,price:true,stock:true,variants:{select:{id:true,title:true,price:true,stock:true}}},orderBy:{title:'asc'},take:200}).catch(()=>[]):[];
+ const editProducts=isOwnerAdmin(ctx.role)?await prisma.product.findMany({where:{storeId:ctx.store.id,status:'active'},select:{id:true,title:true,price:true,stock:true,variants:{select:{id:true,title:true,price:true,stock:true}}},orderBy:{title:'asc'},take:200}).catch(()=>[]):[];
  const risk=(await assessOrdersRisk(ctx.store.id,[order]).catch(()=>new Map())).get(order.id);const pill=riskPill(risk);
  return <div><Link href={`/dashboard/${storeSlug}/orders`} className="muted">← Orders</Link>
  <h1 style={{marginTop:10}}>{order.number} <OrderStatusPill status={order.status}/>{pill&&<> <span className="pill" style={{background:pill.bg,color:pill.fg}}>{pill.label}</span></>}</h1><p className="muted">Placed {order.createdAt.toLocaleString()} · Updated {order.updatedAt.toLocaleString()} · {paymentMethodLabel(order.paymentMethod)}</p>
@@ -32,7 +32,10 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
    <table><tbody>{order.items.map(i=><tr key={i.id}><td>{i.title}{i.variant?` (${i.variant})`:''}<br/><span className="muted">{money(i.price)} × {i.quantity}</span></td><td>{money(i.price*i.quantity)}</td></tr>)}</tbody></table>
    <table style={{marginTop:14}}><tbody>
     <tr><td>Subtotal</td><td>{money(order.subtotal)}</td></tr>
-    <tr><td>Discount</td><td>-{money(order.discount)}</td></tr>
+    {(order as any).promoDiscount>0&&<tr><td>Discount</td><td>-{money((order as any).promoDiscount)}</td></tr>}
+    {(order as any).giftCardAmount>0&&<tr><td>Gift card</td><td>-{money((order as any).giftCardAmount)}</td></tr>}
+    {(order as any).loyaltyDiscount>0&&<tr><td>Loyalty points{(order as any).loyaltyPointsRedeemed?` (${(order as any).loyaltyPointsRedeemed})`:''}</td><td>-{money((order as any).loyaltyDiscount)}</td></tr>}
+    {order.discount>0&&!((order as any).promoDiscount>0)&&!((order as any).giftCardAmount>0)&&<tr><td>Discount</td><td>-{money(order.discount)}</td></tr>}
     <tr><td>{(order as any).shippingMethod==='pickup'?'Pickup':(order as any).shippingMethod==='local'?'Local delivery':'Shipping'}{(order as any).shippingRate?` (${(order as any).shippingRate}${(order as any).shippingZone?` · ${(order as any).shippingZone}`:''})`:''}</td><td>{money(order.shipping)}</td></tr>
     {(order as any).codFee>0&&<tr><td>COD fee</td><td>{money((order as any).codFee)}</td></tr>}
     {(order as any).giftWrap&&<tr><td>Gift wrap</td><td>{money((order as any).giftWrapFee||0)}</td></tr>}
@@ -65,7 +68,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
    {risk&&risk.flags.length>0&&<div className="card" style={{marginBottom:18,borderColor:pill?.fg}}><h3 style={{marginTop:0}}>Risk check</h3><ul style={{margin:0,paddingLeft:18}}>{risk.flags.map((f:any)=><li key={f.code} style={{fontSize:14}}>{f.label}</li>)}</ul><p className="muted" style={{fontSize:13}}>From this store's order history only. Warning, not a block — confirm with the customer before dispatch.</p></div>}
    <div className="card"><h3 style={{marginTop:0}}>Customer</h3><p>{order.customerId?<Link href={`/dashboard/${storeSlug}/customers/${order.customerId}`}>{order.name}</Link>:order.name}<br/><a href={`mailto:${order.email}`}>{order.email}</a>{order.phone&&<><br/><a href={`tel:${order.phone}`}>{order.phone}</a></>}{(order.address||order.city)&&<><br/>{[order.address,order.city,(order as any).province,(order as any).postalCode].filter(Boolean).join(', ')}</>}</p></div>
    {!isDraft&&<><div className="card" style={{marginTop:18}}><h3 style={{marginTop:0}}>Status</h3><OrderDetailStatus slug={storeSlug} id={order.id} status={order.status}/></div>
-   {isOwnerAdmin(ctx.role)&&<OrderReturns slug={storeSlug} order={{id:order.id,status:order.status,total:order.total,currency:(order as any).currency,paymentMethod:order.paymentMethod,paymentStatus:(order as any).paymentStatus,refundedMinor:(order as any).refundedMinor||0,paidMinor:(order as any).paidMinor||0,shipping:order.shipping,tax:order.tax}} products={await prisma.product.findMany({where:{storeId:ctx.store.id,status:'active'},select:{id:true,title:true,price:true,variants:{select:{title:true,price:true}}},take:200,orderBy:{title:'asc'}}).catch(()=>[])}/>}
+   {isOwnerAdmin(ctx.role)&&<OrderReturns slug={storeSlug} order={{id:order.id,status:order.status,total:order.total,currency:(order as any).currency,paymentMethod:order.paymentMethod,paymentStatus:(order as any).paymentStatus,refundedMinor:(order as any).refundedMinor||0,paidMinor:(order as any).paidMinor||0,shipping:order.shipping,tax:order.tax}} products={editProducts as any}/>}
    <CourierBooking slug={storeSlug} orderId={order.id}/></>}
   </div>
  </div></div>

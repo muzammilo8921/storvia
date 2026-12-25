@@ -5,6 +5,7 @@ import {parseJSON,defaultTheme,defaultSections} from '@/lib/utils';import {getOw
 import {createDraft,normalizeThemePayload} from '@/lib/theme-drafts';
 import {normalizeHeaderFooter} from '@/lib/header-footer';
 import {logActivity} from '@/lib/auth';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 // Theme versioning: owner edits DEFAULT theme (new version). Store keeps its
 // snapshot until the seller themselves clicks Update here. Content, products
@@ -18,12 +19,12 @@ async function status(slug:string){
  const defaultVersion=def?.version||1;
  return {ctx,theme,preset,def,storeVersion,defaultVersion,updateAvailable:!!def&&def.enabled&&defaultVersion>storeVersion};
 }
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const s=await status(slug);
  if(!s)return NextResponse.json({error:'Store not found.'},{status:404});
  return NextResponse.json({preset:s.preset,storeVersion:s.storeVersion,defaultVersion:s.defaultVersion,updateAvailable:s.updateAvailable});
 }
-export async function POST(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const s=await status(slug);
  if(!s)return NextResponse.json({error:'Store not found.'},{status:404});const __pw=assertStoreWritable((s.ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!['owner','admin'].includes(s.ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
@@ -52,5 +53,8 @@ export async function POST(_req:Request,{params}:{params:Promise<{slug:string}>}
   return NextResponse.json({ok:true,draftId:draft.id,
    message:`Update v${s.defaultVersion} saved as a draft — open Themes in the editor to review and Publish. Your live theme is unchanged.`,
    version:s.defaultVersion});
- }catch(e:any){return NextResponse.json({error:e?.message||'Update failed.'},{status:e?.status||400});}
+ }catch(e:any){console.error('[theme-update]',e instanceof Error?e.message:e);return NextResponse.json({error:'Update failed.'},{status:400});}
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

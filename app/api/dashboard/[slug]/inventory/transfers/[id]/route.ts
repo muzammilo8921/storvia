@@ -2,6 +2,7 @@ import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {adjustStock,InvError} from '@/lib/inventory-service';
 import {notifyBackInStockSafe} from '@/lib/back-in-stock';import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 const db=prisma as any;
 const Body=z.object({action:z.enum(['ship','receive','cancel']),
@@ -12,7 +13,7 @@ const Body=z.object({action:z.enum(['ship','receive','cancel']),
 // receive: accept qty per line (default all remaining); rejectedQty goes to
 //   unavailable (damaged) at destination; partial receipt stays open.
 // cancel: draft -> cancelled; in-transit remainder returns to origin.
-export async function POST(req:Request,{params}:{params:Promise<{slug:string;id:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string;id:string}>}){
  const {slug,id}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
@@ -73,3 +74,5 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string;id:
   return NextResponse.json({error:'Could not update transfer.'},{status:500});
  }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

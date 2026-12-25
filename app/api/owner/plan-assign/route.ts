@@ -1,11 +1,12 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireOwner} from '@/lib/auth';
 import {assignPlanToStore,assignPlanToStores,listAssignablePlans} from '@/lib/plan-assign';
+import {jsonRoute} from '@/lib/api-error';
 
 // Owner manual plan assign. POST {storeId|slug,plan,notify?} or {storeIds:[],plan}.
 // GET returns assignable plans + every store with its current plan (for the panel UI).
 async function owner(){return requireOwner()}
-export async function GET(){
+async function GETHandler(){
  if(!await owner())return NextResponse.json({error:'Owner only.'},{status:403});
  const[plans,stores]=await Promise.all([listAssignablePlans(),
   prisma.store.findMany({orderBy:{createdAt:'desc'},
@@ -18,7 +19,7 @@ const S=z.object({plan:z.string().trim().min(1).max(60),
  storeId:z.string().max(100).optional().default(''),slug:z.string().max(120).optional().default(''),
  storeIds:z.array(z.string().max(100)).max(200).optional().default([]),
  notify:z.boolean().optional().default(true)});
-export async function POST(req:Request){
+async function POSTHandler(req:Request){
  const o=await owner();
  if(!o)return NextResponse.json({error:'Owner only.'},{status:403});
  const p=S.safeParse(await req.json().catch(()=>null));
@@ -35,3 +36,6 @@ export async function POST(req:Request){
   return NextResponse.json(r);
  }catch{return NextResponse.json({error:'Could not assign plan.'},{status:500})}
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

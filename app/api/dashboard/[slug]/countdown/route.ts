@@ -6,8 +6,9 @@ import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';import {hasApp} from '@/lib/apps';
 import {countdownConfig,validateCountdown} from '@/lib/countdown';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  return NextResponse.json({ok:true,installed:hasApp(ctx.store as any,'countdown'),
@@ -20,7 +21,7 @@ const Body=z.object({
  link:z.string().max(500).optional().default(''),
  evergreen:z.boolean().optional().default(true),
 });
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!['owner','admin'].includes(ctx.role))
@@ -44,3 +45,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   data:{settings:JSON.stringify(settings)}});
  return NextResponse.json({ok:true,config:countdownConfig(settings)});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

@@ -1,3 +1,4 @@
+import {jsonRoute} from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
@@ -33,7 +34,7 @@ const DraftLine = z.object({
   quantity: z.number().int().min(1).max(999),
 });
 
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
   if (!ctx) return err('Not allowed', 403);
@@ -96,13 +97,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
           const prod = await prisma.product.findFirst({
             where: { id: item.productId, storeId: sid, status: 'active' }, include: { variants: true } });
           if (!prod) return err('A product is unavailable.');
-          if (!item.variantId && prod.variants.length > 1)
+          const activeVariants = prod.variants.filter((v: any) => v.active !== false);
+          if (!item.variantId && activeVariants.length > 1)
             return err(`Choose a variant for ${prod.title}.`);
           const variant = item.variantId
-            ? prod.variants.find((v: any) => v.id === item.variantId) : prod.variants[0];
+            ? activeVariants.find((v: any) => v.id === item.variantId) : activeVariants[0];
           if (item.variantId && !variant) return err('A product variant is unavailable.');
           lines.push({ productId: prod.id, variantId: variant?.id || null, title: prod.title,
-            variant: prod.variants.length > 1 ? (variant?.title || '') : '',
+            variant: activeVariants.length > 1 ? (variant?.title || '') : '',
             price: variant ? variant.price : prod.price, quantity: item.quantity });
         }
         const subtotal = lines.reduce((s, l) => s + l.price * l.quantity, 0);
@@ -160,9 +162,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
             if (!prod) throw new Error('GONE:' + item.title);
             const variant = prod.variants.find((v: any) => v.title === item.variant)
               || (prod.variants.length === 1 ? prod.variants[0] : null);
-            if (variant) {
+            if (variant && variant.active === false) throw new Error('GONE:' + item.title);
+            if (variant && variant.trackStock === false) {
+              // Untracked: sells without stock movement (checkout parity).
+            } else if (variant) {
+              const backorder = String(variant.backorder || '').startsWith('allow');
               const r = await tx.variant.updateMany({
-                where: { id: variant.id, stock: { gte: item.quantity } },
+                where: { id: variant.id, ...(backorder ? {} : { stock: { gte: item.quantity } }) },
                 data: { stock: { decrement: item.quantity } } });
               if (r.count === 0) throw new Error('STOCK:' + item.title);
               const vars = await tx.variant.findMany({ where: { productId: prod.id }, select: { stock: true } });
@@ -260,13 +266,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
             const prod = await prisma.product.findFirst({
               where: { id: l.productId, storeId: sid, status: 'active' }, include: { variants: true } });
             if (!prod) return err('A product is unavailable.');
-            if (!l.variantId && prod.variants.length > 1)
+            const activeVariants = prod.variants.filter((v: any) => v.active !== false);
+            if (!l.variantId && activeVariants.length > 1)
               return err(`Choose a variant for ${prod.title}.`);
             const variant = l.variantId
-              ? prod.variants.find((v: any) => v.id === l.variantId) : prod.variants[0];
+              ? activeVariants.find((v: any) => v.id === l.variantId) : activeVariants[0];
             if (l.variantId && !variant) return err('A product variant is unavailable.');
             lines.push({ productId: prod.id, title: prod.title,
-              variant: prod.variants.length > 1 ? (variant?.title || '') : '',
+              variant: activeVariants.length > 1 ? (variant?.title || '') : '',
               price: variant ? variant.price : prod.price, quantity: l.quantity });
           } else return err('Each line needs a product.');
         }
@@ -274,7 +281,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
         // Merge duplicates (same product+variant) so stock deltas stay exact.
         const merged = new Map<string, any>();
         for (const l of lines) {
-          const k = `${l.productId || l.title} ${l.variant}`;
+          const k = `${l.productId || l.title}\u0000${l.variant}`;
           const m = merged.get(k);
           if (m) m.quantity = Math.min(999, m.quantity + l.quantity); else merged.set(k, { ...l });
         }
@@ -302,15 +309,32 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
               timeline: appendOrderTimeline((order as any).timeline,
                 { kind: 'edit', body: summary, actor }) } as any });
           if (r.count === 0) throw new Error('CONFLICT');
+          if (email && email !== String(order.email || '').toLowerCase()) {
+            const customer = await tx.customer.upsert({
+              where: { storeId_email: { storeId: sid, email } },
+              update: { name },
+              create: { storeId: sid, name, email,
+                phone: String(d.phone ?? order.phone).slice(0, 40),
+                address: String(d.address ?? order.address).slice(0, 500),
+                city: String(d.city ?? order.city).slice(0, 120) },
+            });
+            await tx.order.update({ where: { id: order.id }, data: { customerId: customer.id } });
+          } else if (!email && order.customerId) {
+            await tx.order.update({ where: { id: order.id }, data: { customerId: null } });
+          }
           for (const dl of deltas) {
             const prod = await tx.product.findFirst({
               where: { id: dl.productId, storeId: sid }, include: { variants: true } });
             if (!prod) continue; // product deleted since sale: nothing to move
             const variant = prod.variants.find((v: any) => v.title === dl.variant)
               || (prod.variants.length === 1 ? prod.variants[0] : null);
-            if (dl.delta > 0) {
+            if (variant && variant.trackStock === false) {
+              // Untracked variant: no stock movement either way.
+            } else if (dl.delta > 0) {
+              const backorder = variant && String(variant.backorder || '').startsWith('allow');
               const rr = variant
-                ? await tx.variant.updateMany({ where: { id: variant.id, stock: { gte: dl.delta } },
+                ? await tx.variant.updateMany({ where: { id: variant.id,
+                      ...(backorder ? {} : { stock: { gte: dl.delta } }) },
                     data: { stock: { decrement: dl.delta } } })
                 : await tx.product.updateMany({ where: { id: prod.id, stock: { gte: dl.delta } },
                     data: { stock: { decrement: dl.delta } } });
@@ -347,3 +371,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     return err('Could not save. Please try again.', 500);
   }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

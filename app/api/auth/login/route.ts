@@ -3,8 +3,9 @@ import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z
 import {prisma} from '@/lib/prisma';import {createSession,issueOtp} from '@/lib/auth';
 import {authRateLimited,sameOriginOk} from '@/lib/auth-guard';import {isSuspended,SUSPENDED_MESSAGE} from '@/lib/suspension';
 import {isOwnerEmail} from '@/lib/owner-role';
+import {jsonRoute} from '@/lib/api-error';
 const S=z.object({email:z.string().email(),password:z.string().min(1)});
-export async function POST(req:Request){
+async function POSTHandler(req:Request){
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
  const p=S.safeParse(await req.json().catch(()=>null));if(!p.success)return NextResponse.json({error:'Invalid login.'},{status:400});
  const email=p.data.email.toLowerCase().trim();
@@ -13,6 +14,7 @@ export async function POST(req:Request){
  // Always run bcrypt (dummy hash for unknown email) to avoid timing-based account enumeration
  const ok=await bcrypt.compare(p.data.password,user?.passwordHash||'$2b$12$5OLy3C1rcLZv0k/L3LeqNOEePm2RkRCKAVDQwypVnQ2OgMnYzFDJC');
  if(!user||!ok)return NextResponse.json({error:'Invalid email or password.'},{status:401});
+ if(isSuspended(user as any))return NextResponse.json({error:SUSPENDED_MESSAGE,suspended:true,supportUrl:'/support'},{status:403});
  if(!user.emailVerifiedAt&&user.role!=='OWNER'&&!isOwnerEmail(email)){
   // Verify-before-save: no new account exists until the code is entered,
   // so the user completes signup instead. The legacy unverified row is
@@ -31,6 +33,7 @@ export async function POST(req:Request){
    return NextResponse.json({error:r.cooldown?'Verify your email first. Wait a minute before a new code.':'Verify your email first. Code sent.',needsVerify:true,email,cooldown:r.cooldown,retryAfterSeconds:r.retryAfterSeconds,...(r.devOtp?{devOtp:r.devOtp}:{})},{status:403});
   }catch{return NextResponse.json({error:'Verify your email first, but the code email could not be sent. Try again later.',needsVerify:true,email},{status:502})}
  }
- if(isSuspended(user as any))return NextResponse.json({error:SUSPENDED_MESSAGE,suspended:true},{status:403});
  await createSession(user);return NextResponse.json({ok:true,redirect:user.role==='OWNER'?'/owner':'/dashboard'});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

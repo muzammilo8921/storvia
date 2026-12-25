@@ -1,10 +1,12 @@
+import {jsonRoute,safeErrorMessage} from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireOwner, logActivity } from '@/lib/auth';
 import { sendMail, mailReady } from '@/lib/mailer';
 import {
-  AUDIENCES, audienceCounts, loadCampaigns, saveCampaigns, newCampaign,
-  resolveAudience, renderCampaignHtml, renderCampaignText, sendCampaign, processDueCampaigns, type Campaign,
+  AUDIENCES, audienceCounts, loadCampaigns, mutateCampaigns, newCampaign, publicCampaign,
+  resolveAudience, renderCampaignHtml, renderCampaignText, sendCampaign, processDueCampaigns,
+  fillCampaignSubject, type Campaign,
 } from '@/lib/newsletter-campaigns';
 
 export const dynamic = 'force-dynamic';
@@ -18,76 +20,120 @@ const S = z.object({
   scheduledAt: z.string().max(40).optional().default(''),
 });
 
-export async function GET() {
+async function GETHandler() {
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({ error: 'Owner only.' }, { status: 403 });
   await processDueCampaigns(owner.email).catch(() => 0);
   const [campaigns, counts] = await Promise.all([loadCampaigns(), audienceCounts()]);
-  return NextResponse.json({ campaigns, counts, audiences: AUDIENCES, smtpConfigured: await mailReady(), ownerEmail: owner.email });
+  return NextResponse.json({ campaigns: campaigns.map(publicCampaign), counts, audiences: AUDIENCES, smtpConfigured: await mailReady(), ownerEmail: owner.email });
 }
 
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({ error: 'Owner only.' }, { status: 403 });
   const p = S.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: 'Invalid input.' }, { status: 400 });
   const d = p.data;
   try {
-    const list = await loadCampaigns();
-    const find = () => list.find(c => c.id === d.id);
     const apply = (c: Campaign) => {
       c.name = d.name.trim() || c.name; c.subject = d.subject; c.preheader = d.preheader;
       c.body = d.body; c.html = d.html; c.ctaLabel = d.ctaLabel; c.ctaUrl = d.ctaUrl; c.audience = d.audience;
       c.updatedAt = new Date().toISOString();
     };
+    const notFound = { error: 'Campaign not found.', status: 404 } as const;
     switch (d.action) {
       case 'create': {
-        const c = newCampaign(d, owner.email); list.unshift(c); await saveCampaigns(list);
+        const c = newCampaign(d, owner.email);
+        await mutateCampaigns(list => { list.unshift(c); return { write: true, value: undefined }; });
         await logActivity(owner.email, 'newsletter.campaign.create', c.name);
-        return NextResponse.json({ ok: true, campaign: c });
+        return NextResponse.json({ ok: true, campaign: publicCampaign(c) });
       }
       case 'update': {
-        const c = find(); if (!c) return NextResponse.json({ error: 'Campaign not found.' }, { status: 404 });
-        if (c.status === 'sent' || c.status === 'sending') return NextResponse.json({ error: 'Sent campaigns cannot be edited. Duplicate it instead.' }, { status: 400 });
-        apply(c); await saveCampaigns(list);
-        return NextResponse.json({ ok: true, campaign: c });
+        const r = await mutateCampaigns(list => {
+          const c = list.find(x => x.id === d.id);
+          if (!c) return { write: false, value: notFound };
+          if (c.status === 'sent' || c.status === 'sending')
+            return { write: false, value: { error: 'Sent campaigns cannot be edited. Duplicate it instead.', status: 400 } as const };
+          apply(c); return { write: true, value: { campaign: publicCampaign(c) } };
+        });
+        if ('error' in r) return NextResponse.json({ error: r.error }, { status: r.status });
+        return NextResponse.json({ ok: true, campaign: r.campaign });
       }
       case 'schedule': {
-        const c = find(); if (!c) return NextResponse.json({ error: 'Campaign not found.' }, { status: 404 });
         const when = new Date(d.scheduledAt);
         if (!d.scheduledAt || isNaN(when.getTime()) || when.getTime() <= Date.now())
           return NextResponse.json({ error: 'Pick a future date and time to schedule.' }, { status: 400 });
-        apply(c); c.status = 'scheduled'; c.scheduledAt = when.toISOString(); await saveCampaigns(list);
-        await logActivity(owner.email, 'newsletter.campaign.schedule', `${c.name} at ${c.scheduledAt}`);
-        return NextResponse.json({ ok: true, campaign: c });
+        const r = await mutateCampaigns(list => {
+          const c = list.find(x => x.id === d.id);
+          if (!c) return { write: false, value: notFound };
+          // Scheduling a sent/sending campaign would silently re-arm it.
+          if (c.status === 'sent' || c.status === 'sending')
+            return { write: false, value: { error: 'This campaign was already sent. Duplicate it to send again.', status: 400 } as const };
+          apply(c); c.status = 'scheduled'; c.scheduledAt = when.toISOString(); c.lastError = '';
+          return { write: true, value: { campaign: publicCampaign(c), name: c.name } };
+        });
+        if ('error' in r) return NextResponse.json({ error: r.error }, { status: r.status });
+        await logActivity(owner.email, 'newsletter.campaign.schedule', `${r.name} at ${when.toISOString()}`);
+        return NextResponse.json({ ok: true, campaign: r.campaign });
       }
       case 'unschedule': {
-        const c = find(); if (!c) return NextResponse.json({ error: 'Campaign not found.' }, { status: 404 });
-        c.status = 'draft'; c.scheduledAt = null; c.updatedAt = new Date().toISOString(); await saveCampaigns(list);
-        return NextResponse.json({ ok: true, campaign: c });
+        const r = await mutateCampaigns(list => {
+          const c = list.find(x => x.id === d.id);
+          if (!c) return { write: false, value: notFound };
+          if (c.status !== 'scheduled')
+            return { write: false, value: { error: 'Only a scheduled campaign can be unscheduled.', status: 400 } as const };
+          c.status = 'draft'; c.scheduledAt = null; c.updatedAt = new Date().toISOString();
+          return { write: true, value: { campaign: publicCampaign(c) } };
+        });
+        if ('error' in r) return NextResponse.json({ error: r.error }, { status: r.status });
+        return NextResponse.json({ ok: true, campaign: r.campaign });
       }
       case 'duplicate': {
-        const c = find(); if (!c) return NextResponse.json({ error: 'Campaign not found.' }, { status: 404 });
-        const copy = newCampaign({ ...c, name: `${c.name} (copy)` }, owner.email);
-        list.unshift(copy); await saveCampaigns(list);
-        return NextResponse.json({ ok: true, campaign: copy });
+        const r = await mutateCampaigns(list => {
+          const c = list.find(x => x.id === d.id);
+          if (!c) return { write: false, value: notFound };
+          const copy = newCampaign({ ...c, name: `${c.name} (copy)` }, owner.email);
+          list.unshift(copy); return { write: true, value: { campaign: publicCampaign(copy) } };
+        });
+        if ('error' in r) return NextResponse.json({ error: r.error }, { status: r.status });
+        return NextResponse.json({ ok: true, campaign: r.campaign });
       }
       case 'delete': {
-        await saveCampaigns(list.filter(c => c.id !== d.id));
+        const r = await mutateCampaigns(list => {
+          const c = list.find(x => x.id === d.id);
+          if (c?.status === 'sending'
+            && Date.now() - new Date(c.heartbeatAt || c.updatedAt || 0).getTime() < 3 * 60_000)
+            return { write: false, value: { error: 'This campaign is sending right now — wait for it to finish before deleting.', status: 409 } as const };
+          const i = list.findIndex(x => x.id === d.id);
+          if (i >= 0) list.splice(i, 1);
+          return { write: true, value: { ok: true as const } };
+        });
+        if ('error' in r) return NextResponse.json({ error: r.error }, { status: r.status });
         await logActivity(owner.email, 'newsletter.campaign.delete', d.id);
         return NextResponse.json({ ok: true });
       }
       case 'test': {
         if (!d.subject.trim() || (!d.body.trim() && !d.html.trim())) return NextResponse.json({ error: 'Add a subject and message (or HTML design) first.' }, { status: 400 });
         if (!(await mailReady())) return NextResponse.json({ error: 'Email is not configured. Set it in Owner → Settings → Email / OTP.' }, { status: 400 });
+        const { prisma } = await import('@/lib/prisma');
+        const startOfDay = new Date(); startOfDay.setUTCHours(0, 0, 0, 0);
+        const testsToday = await prisma.activityLog.count({
+          where: { action: 'newsletter.campaign.test', createdAt: { gte: startOfDay } } }).catch(() => 0);
+        if (testsToday >= 10) return NextResponse.json({ error: 'Test limit reached (10 per day).' }, { status: 429 });
         const draft = newCampaign(d, owner.email);
-        await sendMail(owner.email, `[Test] ${d.subject}`, renderCampaignHtml(draft), renderCampaignText(draft));
+        await sendMail(owner.email, `[Test] ${fillCampaignSubject(d.subject)}`, renderCampaignHtml(draft), renderCampaignText(draft));
+        await logActivity(owner.email, 'newsletter.campaign.test', d.subject.slice(0, 120));
         return NextResponse.json({ ok: true, sentTo: owner.email });
       }
       case 'send': {
         // Persist latest edits first when the client sends them with the send.
-        const c = find();
-        if (c && (d.subject || d.body || d.html)) { if (c.status !== 'sent' && c.status !== 'sending') { apply(c); await saveCampaigns(list); } }
+        if (d.subject || d.body || d.html) {
+          await mutateCampaigns(list => {
+            const c = list.find(x => x.id === d.id);
+            if (c && c.status !== 'sent' && c.status !== 'sending') apply(c);
+            return { write: true, value: undefined };
+          });
+        }
         const r = await sendCampaign(d.id, owner.email);
         if ('error' in r && r.error) return NextResponse.json({ error: r.error, smtpConfigured: (r as any).smtpConfigured, recipients: (r as any).recipients }, { status: 400 });
         return NextResponse.json(r);
@@ -98,6 +144,9 @@ export async function POST(req: Request) {
       default: return NextResponse.json({ error: 'Unknown action.' }, { status: 400 });
     }
   } catch (e: any) {
-    return NextResponse.json({ error: String(e?.message || 'Could not complete action.').slice(0, 300) }, { status: 400 });
+    return NextResponse.json({ error: safeErrorMessage(e, 'Could not complete action.') }, { status: 400 });
   }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

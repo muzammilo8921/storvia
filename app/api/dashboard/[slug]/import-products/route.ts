@@ -7,8 +7,9 @@ import { parseProductCsv, PRODUCT_IMPORT_MAX_BYTES, type ProductCsvRow } from '@
 import { isValidProductImageUrl } from '@/lib/product-images';
 import { sanitizeHtml } from '@/lib/sanitize';
 import { normalizeTags, htmlToText } from '@/lib/products';
-import { syncVariants, skuConflict } from '@/lib/product-variants-server';
+import { syncVariants, skuConflict, barcodeConflict } from '@/lib/product-variants-server';
 import { parseOptions } from '@/lib/product-options';
+import {jsonRoute} from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +21,7 @@ export const dynamic = 'force-dynamic';
 // partial: only columns present in the file are written on updates (E7).
 // Preview writes nothing and reports source, variant/image counts,
 // would-create/update/skip, collections to create, errors + warnings.
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
@@ -75,17 +76,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 
   // Image URLs are validated up front so preview errors match confirm.
   const imageErrors: string[] = [];
-  for (const row of parsed.rows) {
+  // Keyed by row index, not title: two products may share a title and only
+  // the one with the bad image must be skipped.
+  const badRows = new Set<number>();
+  parsed.rows.forEach((row, i) => {
     const bad = [...row.media.map(m => m.url), ...row.variants.map(v => v.image)]
       .filter(u => u && !isValidProductImageUrl(u));
-    if (bad.length) imageErrors.push(`"${row.title}": image must be an uploaded file or http(s) URL (${bad[0].slice(0, 80)}) — product skipped.`);
-  }
-  const badTitles = new Set(imageErrors.map(e => e.split('"')[1]));
+    if (bad.length) { badRows.add(i); imageErrors.push(`"${row.title}": image must be an uploaded file or http(s) URL (${bad[0].slice(0, 80)}) — product skipped.`); }
+  });
 
   if (preview) {
     let wouldCreate = 0, wouldUpdate = 0, wouldSkip = 0;
-    for (const row of parsed.rows) {
-      if (badTitles.has(row.title)) { wouldSkip++; continue; }
+    for (const [i, row] of parsed.rows.entries()) {
+      if (badRows.has(i)) { wouldSkip++; continue; }
       if (matchFor(row)) { if (duplicatePolicy === 'skip') wouldSkip++; else wouldUpdate++; }
       else wouldCreate++;
     }
@@ -117,14 +120,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     return c.id;
   };
 
-  for (const row of parsed.rows) {
-    if (badTitles.has(row.title)) { skipped++; continue; }
+  for (const [i, row] of parsed.rows.entries()) {
+    if (badRows.has(i)) { skipped++; continue; }
     const match = matchFor(row);
     if (match && duplicatePolicy === 'skip') { skipped++; continue; }
     // SKU uniqueness across the store (B7), excluding the product itself.
     const conflict = await skuConflict(prisma, sid,
       row.variants.map(v => v.sku).filter(Boolean), match?.id).catch(() => null);
     if (conflict) { errors.push(`"${row.title}": SKU "${conflict}" is already used by another product — skipped.`); skipped++; continue; }
+    const bcConflict = await barcodeConflict(prisma, sid,
+      row.variants.map(v => v.barcode).filter(Boolean), match?.id).catch(() => null);
+    if (bcConflict) { errors.push(`"${row.title}": barcode "${bcConflict}" is already used by another product — skipped.`); skipped++; continue; }
 
     const descriptionHtml = row.descriptionHtml ? sanitizeHtml(row.descriptionHtml) : '';
     const full: Record<string, any> = {
@@ -141,7 +147,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     };
     if (row.collection || !partial) full.collectionId = await collectionIdFor(row.collection);
     const variantInputs = row.variants.map(v => ({
-      title: v.title, price: v.price, stock: v.stock, sku: v.sku, weightKg: v.weightKg,
+      title: v.title, price: v.price, stock: v.stock, sku: v.sku, barcode: v.barcode || '', weightKg: v.weightKg,
       compareAt: v.compareAt, image: v.image, trackStock: v.trackStock, backorder: v.backorder,
       requiresShipping: v.requiresShipping, active: v.active, isDefault: v.isDefault, position: v.position,
     }));
@@ -189,10 +195,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     }
   }
   await logActivity(ctx.user.email, 'store.import-products',
-    `${slug} source=${parsed.source} created=${created} updated=${updated} skipped=${skipped} errors=${errors.length}`);
+    `${slug} source=${parsed.source} created=${created} updated=${updated} skipped=${skipped} errors=${errors.length}`, sid);
   return NextResponse.json({
     ok: true, source: parsed.source, created, updated, skipped,
     variants: parsed.variantCount, images: parsed.imageCount,
     errors: errors.slice(0, 50), warnings: parsed.warnings.slice(0, 20),
   });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

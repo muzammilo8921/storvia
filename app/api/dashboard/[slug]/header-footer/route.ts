@@ -3,15 +3,16 @@ import {assertStoreWritable} from '@/lib/tenant';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';
 import {headerFooterSchema,normalizeHeaderFooter,resolveHref} from '@/lib/header-footer';
+import {jsonRoute} from '@/lib/api-error';
 /** Header & footer editor API (complete100/050). Merges into Store.theme JSON
  * preserving every other theme key; owner/admin only (same rule as theme). */
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  const theme=parseJSON<any>(ctx.store.theme,{});
  return NextResponse.json({data:normalizeHeaderFooter(theme),announcement:theme.announcement||'',headerStyle:theme.headerStyle||'classic'});
 }
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!['owner','admin'].includes(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
@@ -36,3 +37,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  }catch{/* drafts table not pushed yet */}
  return NextResponse.json({ok:true,data:{header,footer}});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

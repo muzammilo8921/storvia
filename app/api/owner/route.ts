@@ -4,6 +4,8 @@ import {sendMail} from '@/lib/mailer';import {escapeHtml} from '@/lib/utils';
 import {normalizeMeta,serializeBody,parseAnnouncement} from '@/lib/announcements';
 import {normalizePlanName,ensureDefaultPlans} from '@/lib/plans';import {isPlatformOwner} from '@/lib/suspension';import {isOwnerEmail} from '@/lib/owner-role';
 import {clearDeletedAccountBlocks} from '@/lib/abuse-guard';
+import {jsonRoute} from '@/lib/api-error';
+import bcrypt from 'bcryptjs';import {rateLimit} from '@/lib/auth';
 
 // Owner blast with marketing compliance: suppression honoured, hard recipient
 // cap (refuse, never truncate), signed unsubscribe footer + one-click headers.
@@ -36,17 +38,23 @@ const S=z.object({action:z.string().max(60),id:z.string().max(100).optional().de
  level:z.enum(['info','success','warning','critical']).optional().default('info'),
  audience:z.enum(['all','sellers','owner']).optional().default('all'),
  linkUrl:z.string().max(500).optional().default(''),linkLabel:z.string().max(60).optional().default(''),
- pinned:z.boolean().optional().default(false),
+ pinned:z.boolean().optional().default(false),password:z.string().max(200).optional().default(''),
  startsAt:z.string().max(40).optional().default(''),expiresAt:z.string().max(40).optional().default('')});
-export async function POST(req:Request){
+async function POSTHandler(req:Request){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
  const p=S.safeParse(await req.json().catch(()=>null));
  if(!p.success)return NextResponse.json({error:'Invalid input.'},{status:400});
  const d=p.data;const actor=owner.email;
+ const SENSITIVE=['user.delete','user.suspend','user.makeOwner','user.removeOwner','store.delete','store.suspend','plan.create','plan.update','plan.delete','announcement.email','newsletter.send'];
+ if(SENSITIVE.includes(d.action)){
+  if(!rateLimit('owner-reauth:'+owner.id,20,3600_000))return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
+  const okPw=!!(owner as any).passwordHash&&await bcrypt.compare(d.password||'',(owner as any).passwordHash);
+  if(!okPw)return NextResponse.json({error:'Enter your owner password to confirm this action.'},{status:401});
+ }
  try{
   switch(d.action){
-   case 'user.suspend':case 'user.activate':{
+   case 'user.suspend':case 'user.activate':case 'user.unblock':{ // unblock = activate (unsuspend)
      if(!d.id)return NextResponse.json({error:'User id required.'},{status:400});
      const target=await prisma.user.findUnique({where:{id:d.id}});
      if(!target)return NextResponse.json({error:'User not found.'},{status:404});
@@ -80,7 +88,7 @@ export async function POST(req:Request){
    case 'user.removeOwner':{if(d.id===owner.id)return NextResponse.json({error:'Cannot remove yourself.'},{status:400});
      const t=await prisma.user.findUnique({where:{id:d.id}});if(!t)return NextResponse.json({error:'User not found.'},{status:404});
      if(isOwnerEmail(t.email))return NextResponse.json({error:'The platform owner cannot be demoted.'},{status:400});
-     await prisma.user.update({where:{id:d.id},data:{role:'USER'} as any});await logActivity(actor,d.action,t.email);break}
+     await prisma.user.update({where:{id:d.id},data:{role:'USER',tokenVersion:{increment:1}} as any});await logActivity(actor,d.action,t.email);break}
    case 'store.suspend':case 'store.activate':case 'store.delete':{
      const st=await prisma.store.findUnique({where:{id:d.id}});
      if(!st)return NextResponse.json({error:'Store not found — it may already be deleted.'},{status:404});
@@ -154,3 +162,5 @@ export async function POST(req:Request){
  await logActivity(actor,d.action,d.id||d.name||d.key);
  return NextResponse.json({ok:true});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

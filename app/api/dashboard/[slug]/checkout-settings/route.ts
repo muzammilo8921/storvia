@@ -6,6 +6,7 @@ import {prisma} from '@/lib/prisma';
 import {requireStore,logActivity} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';
 import {normalizeCheckoutSettings,parseCheckoutSettings,validateCheckoutSettings} from '@/lib/checkout-settings';
+import {jsonRoute} from '@/lib/api-error';
 
 async function ctx(slug:string){
  const c=await requireStore(slug);
@@ -14,11 +15,11 @@ async function ctx(slug:string){
   return{error:NextResponse.json({error:'Owner/admin only.'},{status:403})};
  return{c};
 }
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;
  return NextResponse.json({ok:true,checkout:parseCheckoutSettings(c!.store.settings)});
 }
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  const body=await req.json().catch(()=>null);
  if(!body||typeof body!=='object')return NextResponse.json({error:'Invalid input'},{status:400});
@@ -32,3 +33,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   `${slug} phone=${checkout.requirePhone} discounts=${checkout.allowDiscountCodes} giftCards=${checkout.allowGiftCards} terms=${checkout.termsRequired}`,c!.store.id);
  return NextResponse.json({ok:true,checkout});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

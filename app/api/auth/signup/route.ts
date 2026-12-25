@@ -1,9 +1,11 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {issueOtp} from '@/lib/auth';
 import {sameOriginOk} from '@/lib/auth-guard';
-import {isSignupOpen} from '@/lib/owner-settings';import {mailErrorCode,mailErrorDetail} from '@/lib/mailer';
+import {isSignupOpen} from '@/lib/owner-settings';import {mailErrorCode} from '@/lib/mailer';
 import {clearDeletedAccountBlocks} from '@/lib/abuse-guard';
 import {isOwnerEmail} from '@/lib/owner-role';
+import {isSuspended,SUSPENDED_MESSAGE} from '@/lib/suspension';
+import {jsonRoute} from '@/lib/api-error';
 // Verify-before-save (Muzammil, Dec 24): a new user's name/password/account
 // are NOT saved on the server until they enter the emailed code. This step
 // only validates the input and emails a code; the pending signup exists
@@ -16,7 +18,7 @@ const S=z.object({
  password:z.string().min(8).refine(v=>new TextEncoder().encode(v).length<=72,'Password is too long (max 72 bytes).'),
  termsAccepted:z.literal(true,{errorMap:()=>({message:'Please accept the Terms to continue.'})}),
 });
-export async function POST(req:Request){
+async function POSTHandler(req:Request){
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
  const body=await req.json().catch(()=>null);const p=S.safeParse(body);
  if(!p.success)return NextResponse.json({error:p.error.issues[0]?.message||'Check name, email and password (8+ chars).'},{status:400});
@@ -31,8 +33,8 @@ export async function POST(req:Request){
  // Best-effort — a cleanup failure must never block a signup.
  await clearDeletedAccountBlocks().catch(()=>{});
  const existing=await prisma.user.findUnique({where:{email}});
- if(existing&&(existing as any).status==='suspended')
-  return NextResponse.json({error:'This account is suspended. Contact support to restore access.',suspended:true},{status:403});
+ if(existing&&isSuspended(existing as any))
+  return NextResponse.json({error:SUSPENDED_MESSAGE,suspended:true,supportUrl:'/support'},{status:403});
  if(existing&&existing.emailVerifiedAt)
   return NextResponse.json({error:'Account already exists. Please login.'},{status:409});
  if(!(await isSignupOpen()))
@@ -48,6 +50,8 @@ export async function POST(req:Request){
   return NextResponse.json({ok:true,email,pendingVerification:true,cooldown:r.cooldown,retryAfterSeconds:r.retryAfterSeconds,...(r.devOtp?{devOtp:r.devOtp}:{})});
  }catch(e:any){
   // Nothing was saved, so a mail failure leaves no half-account behind.
-  return NextResponse.json({error:'The verification email could not be sent. Try again in a minute.',mailError:mailErrorCode(e),mailDetail:mailErrorDetail(e)},{status:502});
+  return NextResponse.json({error:'The verification email could not be sent. Try again in a minute.',mailError:mailErrorCode(e)},{status:502});
  }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

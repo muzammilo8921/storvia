@@ -2,8 +2,9 @@ import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {themeCtx,themeError} from '@/lib/theme-drafts-http';
 import {ThemeDraftError} from '@/lib/theme-drafts';
+import {jsonRoute} from '@/lib/api-error';
 
-export async function DELETE(_req:Request,
+async function DELETEHandler(_req:Request,
  {params}:{params:Promise<{slug:string;id:string}>}){
  const {slug,id}=await params;
  const {ctx,error}=await themeCtx(slug,true);
@@ -15,3 +16,5 @@ export async function DELETE(_req:Request,
   return NextResponse.json({ok:true});
  }catch(e){return themeError(e);}
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const DELETE=jsonRoute(DELETEHandler);

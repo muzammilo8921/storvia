@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';
 import {getUser, isOwnerUser, logActivity, rateLimit} from '@/lib/auth';
 import {clean, ensureSupportTables, oneOf, publicTicket, TICKET_PRIORITIES, TICKET_STATUSES, ticketMessages, tickets} from '@/lib/support-tickets';
+import {jsonRoute} from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +18,7 @@ async function load(id: string) {
 }
 
 // GET /api/support/:id — thread (internal notes hidden from the customer)
-export async function GET(_req: Request, {params}: {params: Promise<{id: string}>}) {
+async function GETHandler(_req: Request, {params}: {params: Promise<{id: string}>}) {
   const r = await load((await params).id);
   if (r.error) return r.error;
   const messages = await ticketMessages().findMany({
@@ -28,7 +29,7 @@ export async function GET(_req: Request, {params}: {params: Promise<{id: string}
 }
 
 // POST /api/support/:id {body, internal?} — reply; customer reply reopens, owner reply -> pending
-export async function POST(req: Request, {params}: {params: Promise<{id: string}>}) {
+async function POSTHandler(req: Request, {params}: {params: Promise<{id: string}>}) {
   const r = await load((await params).id);
   if (r.error) return r.error;
   if (!rateLimit(`support-reply:${r.user!.id}`, 60, 3600_000))
@@ -53,7 +54,7 @@ export async function POST(req: Request, {params}: {params: Promise<{id: string}
 }
 
 // PATCH /api/support/:id — owner: status/priority/assignedTo/internalNote; customer: close/reopen own
-export async function PATCH(req: Request, {params}: {params: Promise<{id: string}>}) {
+async function PATCHHandler(req: Request, {params}: {params: Promise<{id: string}>}) {
   const r = await load((await params).id);
   if (r.error) return r.error;
   const b = await req.json().catch(() => ({}));
@@ -74,3 +75,7 @@ export async function PATCH(req: Request, {params}: {params: Promise<{id: string
   await logActivity(r.user!.email, 'support.ticket.update', `${r.ticket.id} ${JSON.stringify(data).slice(0, 200)}`);
   return NextResponse.json({ok: true, ticket: publicTicket(ticket, !!r.owner)});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);
+export const PATCH=jsonRoute(PATCHHandler);

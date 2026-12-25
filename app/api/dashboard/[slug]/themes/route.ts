@@ -5,9 +5,10 @@ import {listThemes,createDraft,normalizeThemePayload,parsePayload,
  payloadFromStore,serializeTheme,ThemeDraftError,MAX_THEME_DRAFTS} from '@/lib/theme-drafts';
 import {defaultTheme} from '@/lib/utils';
 import {newSection} from '@/lib/sections';
+import {jsonRoute} from '@/lib/api-error';
 
 /** Theme library: live + server drafts + snapshots + saved sections. */
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
  const {ctx,error}=await themeCtx(slug,false);
  if(error)return error;
@@ -26,7 +27,7 @@ export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>})
 }
 
 /** Create a draft: {name, payload} | {name, blank:true} | {name, duplicateOf:id|'live'} */
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
  const {ctx,error}=await themeCtx(slug,true);
  if(error)return error;
@@ -54,3 +55,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   return NextResponse.json({ok:true,theme:serializeTheme(row,true)});
  }catch(e){return themeError(e);}
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

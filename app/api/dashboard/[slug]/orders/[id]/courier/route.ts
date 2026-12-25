@@ -6,6 +6,7 @@ import { assertStoreWritable } from '@/lib/tenant';
 import { COURIERS, COURIER_STATUSES, trackingInfoText, courierLabel } from '@/lib/notifications-center';
 import { normalizeWhatsAppNumber, whatsappChatLink } from '@/lib/whatsapp';
 import { sendStoreTemplate } from '@/lib/email-templates';
+import {jsonRoute} from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,17 +26,26 @@ async function load(slug: string, id: string) {
 const waLink = (order: any, storeName: string, booking: any) => {
   if (!normalizeWhatsAppNumber(order.phone)) return null;
   const info = trackingInfoText(booking);
+  // Wording must match reality: no booking / delivered / returned is not
+  // "on its way". This is a seller-tapped wa.me link, never auto-sent.
+  const status = booking?.status || order.status;
+  const line = status === 'delivered' ? 'has been delivered. Shukriya for shopping with us!'
+    : status === 'returned' ? 'was returned to us — please reply here so we can help.'
+    : status === 'cancelled' ? 'booking was cancelled — please reply here so we can help.'
+    : booking ? 'is on its way.'
+    : 'update: please reply here if you need any help with it.';
   return whatsappChatLink(order.phone,
-    `Assalam-o-Alaikum ${order.name}, your order ${order.number} from ${storeName} is on its way.${info ? ` ${info}` : ''}`);
+    `Assalam-o-Alaikum ${order.name}, your order ${order.number} from ${storeName} ${line}${info && booking ? ` ${info}` : ''}`);
 };
 
-export async function GET(_req: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {
+async function GETHandler(_req: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
   const { error, c, order } = await load(slug, id); if (error) return error;
   const bookings = await (prisma as any).courierBooking.findMany({
     where: { orderId: id, storeId: c!.store.id }, orderBy: { createdAt: 'desc' },
   });
   return NextResponse.json({ ok: true, bookings, couriers: COURIERS, statuses: COURIER_STATUSES,
+    orderStatus: order.status, currency: order.currency || 'PKR', hasEmail: !!order.email,
     whatsappLink: bookings[0] ? waLink(order, c!.store.name, bookings[0]) : waLink(order, c!.store.name, null) });
 }
 
@@ -49,7 +59,7 @@ const Post = z.object({
   notifyCustomer: z.boolean().default(true),
 });
 
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
   const { error, c, order } = await load(slug, id); if (error) return error;
   const writable = assertStoreWritable(c!.store as any, { fulfil: true });
@@ -59,12 +69,23 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   const d = p.data;
   if (d.trackingUrl && !/^https:\/\//i.test(d.trackingUrl))
     return NextResponse.json({ error: 'Tracking link must start with https://' }, { status: 400 });
-  if (['cancelled', 'refunded', 'returned'].includes(order!.status))
+  if (['cancelled', 'refunded', 'returned', 'delivered'].includes(order!.status))
     return NextResponse.json({ error: `This order is ${order!.status} and cannot be booked.` }, { status: 409 });
-
+  // Idempotent retry: same courier + tracking number already saved for this
+  // order (double-tap, lost response, network retry) returns the existing
+  // booking — no duplicate row and no second tracking email to the customer.
+  const trackingNumber = d.trackingNumber.trim();
+  if (trackingNumber) {
+    const existing = await (prisma as any).courierBooking.findFirst({
+      where: { orderId: id, storeId: c!.store.id, courier: d.courier, trackingNumber, status: { not: 'cancelled' } },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (existing) return NextResponse.json({ ok: true, booking: existing, duplicate: true,
+      shipped: false, emailed: false, whatsappLink: waLink(order, c!.store.name, existing) });
+  }
   const booking = await (prisma as any).courierBooking.create({
     data: { storeId: c!.store.id, orderId: id, courier: d.courier,
-      trackingNumber: d.trackingNumber.trim(), trackingUrl: d.trackingUrl.trim(),
+      trackingNumber, trackingUrl: d.trackingUrl.trim(),
       status: 'booked', codAmount: order!.paymentMethod === 'cod' ? order!.total : 0,
       fee: d.fee, note: d.note.trim() },
   });
@@ -84,8 +105,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     emailed = !!r?.ok;
   }
   await logActivity(c!.user.email, 'courier.book',
-    `${slug} ${order!.number} ${courierLabel(d.courier)} ${booking.trackingNumber || 'no-tracking'}`);
+    `${slug} ${order!.number} ${courierLabel(d.courier)} ${booking.trackingNumber || 'no-tracking'}`,
+    { storeId: c!.store.id, resource: 'orders', resourceId: id });
   return NextResponse.json({ ok: true, booking, shipped, emailed,
+    emailSkipped: d.notifyCustomer && !emailed
+      ? (order!.email ? 'mail-not-sent' : 'no-customer-email') : '',
     whatsappLink: waLink(order, c!.store.name, booking) });
 }
 
@@ -96,13 +120,27 @@ const Patch = z.object({
   fee: z.coerce.number().min(0).max(1000000).optional(),
 });
 
-export async function PATCH(req: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {
+async function PATCHHandler(req: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
   const { error, c, order } = await load(slug, id); if (error) return error;
   const writable = assertStoreWritable(c!.store as any, { fulfil: true });
   if (!writable.ok) return NextResponse.json({ error: writable.error }, { status: writable.status });
   const p = Patch.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: 'Invalid update.' }, { status: 400 });
+  const current = await (prisma as any).courierBooking.findFirst({
+    where: { id: p.data.bookingId, orderId: id, storeId: c!.store.id } });
+  if (!current) return NextResponse.json({ error: 'Booking not found.' }, { status: 404 });
+  // No backwards moves: a delivered/cancelled/returned parcel cannot be
+  // rewound to 'booked' (it also mirrored the order to delivered).
+  const FLOW = ['booked', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered'];
+  const from = FLOW.indexOf(current.status), to = FLOW.indexOf(p.data.status);
+  const allowed = p.data.status === current.status
+    || (to >= 0 && from >= 0 && to > from)
+    || (['cancelled', 'returned'].includes(p.data.status) && current.status !== 'delivered'
+        && !['cancelled', 'returned'].includes(current.status));
+  if (!allowed) return NextResponse.json(
+    { error: `Courier status cannot go from ${current.status.replace(/_/g, ' ')} to ${p.data.status.replace(/_/g, ' ')}. Save a new booking instead.` },
+    { status: 409 });
   const r = await (prisma as any).courierBooking.updateMany({
     where: { id: p.data.bookingId, orderId: id, storeId: c!.store.id },
     data: { status: p.data.status,
@@ -110,10 +148,22 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ slug: 
       ...(p.data.fee !== undefined ? { fee: p.data.fee } : {}) },
   });
   if (r.count === 0) return NextResponse.json({ error: 'Booking not found.' }, { status: 404 });
-  // Delivered courier status mirrors onto the order (never backwards).
-  if (p.data.status === 'delivered' && order!.status === 'shipped')
-    await prisma.order.updateMany({ where: { id, storeId: c!.store.id, status: 'shipped' }, data: { status: 'delivered' } });
-  await logActivity(c!.user.email, 'courier.status', `${slug} ${order!.number} ${p.data.status}`);
+  // Courier outcome mirrors onto the order (never backwards, never over a
+  // cancelled/refunded order). Delivered also stamps deliveredAt (COD
+  // collection / returns window depend on it) even when the seller never
+  // marked the order shipped first. Returned (RTO) mirrors from shipped.
+  if (p.data.status === 'delivered' && ['pending', 'confirmed', 'ready_for_pickup', 'shipped'].includes(order!.status))
+    await prisma.order.updateMany({ where: { id, storeId: c!.store.id, status: order!.status },
+      data: { status: 'delivered', ...((order as any).deliveredAt ? {} : { deliveredAt: new Date() }) } });
+  if (p.data.status === 'returned' && order!.status === 'shipped')
+    await prisma.order.updateMany({ where: { id, storeId: c!.store.id, status: 'shipped' }, data: { status: 'returned' } });
+  await logActivity(c!.user.email, 'courier.status', `${slug} ${order!.number} ${p.data.status}`,
+    { storeId: c!.store.id, resource: 'orders', resourceId: id });
   const booking = await (prisma as any).courierBooking.findUnique({ where: { id: p.data.bookingId } });
-  return NextResponse.json({ ok: true, booking });
+  return NextResponse.json({ ok: true, booking,
+    whatsappLink: waLink(order, c!.store.name, booking) });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);
+export const PATCH=jsonRoute(PATCHHandler);

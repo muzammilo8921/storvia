@@ -1,9 +1,10 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 const db=prisma as any;
-export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  const status=new URL(req.url).searchParams.get('status');
@@ -19,7 +20,7 @@ const Body=z.object({originLocationId:z.string().min(1).max(100),
  items:z.array(z.object({variantId:z.string().min(1).max(100),
   qty:z.coerce.number().int().min(1).max(1_000_000)})).min(1).max(100)});
 // POST creates a draft transfer (stock moves on ship, see transfers/[id]).
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
@@ -50,5 +51,8 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
     items:{create:items}},include:{items:true}});
   });
   return NextResponse.json({ok:true,data:transfer});
- }catch(e:any){return NextResponse.json({error:e.message||'Could not create transfer.'},{status:e.status||500});}
+ }catch(e:any){console.error('[inventory/transfers]',e instanceof Error?e.message:e);return NextResponse.json({error:'Could not create transfer.'},{status:500});}
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

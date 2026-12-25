@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { hasApp } from '@/lib/apps';
 import { rateLimit } from '@/lib/auth';
+import {jsonRoute} from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +24,7 @@ const S = z.object({
  *  Items carrying a productId are re-priced from the database so the
  *  stored cart/total (and the later recovery link) can't be spoofed
  *  with client-supplied prices; unknown/inactive products are dropped. */
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const store = await prisma.store.findUnique({ where: { slug } });
   if (!store || !hasApp(store as any, 'abandoned')) return NextResponse.json({ ok: true, skipped: true });
@@ -71,3 +72,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   });
   return NextResponse.json({ ok: true });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

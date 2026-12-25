@@ -3,10 +3,11 @@ import {prisma} from '@/lib/prisma';
 import {requireStore,logActivity} from '@/lib/auth';
 import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 import {validateRedirectForStore,parseRedirectCsv,redirectsToCsv} from '@/lib/redirects';
+import {jsonRoute} from '@/lib/api-error';
 /** Redirects manager API (FEATURE-PARITY §12): list/create, CSV import
  * (POST ?import=1 with {csv}) and export (GET ?export=1). Owner/admin
  * write, staff read. All plans free — no gating. */
-export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  const [redirects,notFound]=await Promise.all([
@@ -19,7 +20,7 @@ export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
    'Content-Disposition':`attachment; filename="${slug}-redirects.csv"`}});
  return NextResponse.json({data:{redirects,notFound}});
 }
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
@@ -54,3 +55,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   return NextResponse.json({ok:true,data});
  }catch{return NextResponse.json({error:'A redirect for that old address already exists.'},{status:400})}
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

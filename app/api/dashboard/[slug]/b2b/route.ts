@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
 import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 // B2B basics: company (wholesale) accounts + price lists. Owner/admin only
 // (wholesale pricing is sensitive); staff use them read-only via the POS till.
@@ -15,7 +16,7 @@ async function ctxOr403(slug:string){
  return ctx;
 }
 
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await ctxOr403(slug);
  if(!ctx)return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const sid=ctx.store.id;
@@ -39,7 +40,7 @@ const PriceList=z.object({name:z.string().min(1).max(120),
 const Body=z.object({action:z.enum(['createCompany','updateCompany','deleteCompany','createPriceList','updatePriceList','deletePriceList']),
  id:z.string().max(100).optional()}).passthrough();
 
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await ctxOr403(slug);
  if(!ctx)return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const writable=assertStoreWritable(ctx.store as any);
@@ -118,3 +119,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   return NextResponse.json({ok:true});
  }catch{return bad('Could not save. Try again.',500);}
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

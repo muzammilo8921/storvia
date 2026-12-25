@@ -80,7 +80,7 @@ async function POSTHandler(req: Request) {
       await logActivity(owner.email, body.action,
         body.action === 'mail.save' ? `${mail.provider} ${mail.user || mail.fromEmail || ''}` : 'cleared');
       return NextResponse.json({ok: true, mail,
-        message: body.action === 'mail.save' ? 'Email saved. OTP codes will use it now.' : 'Saved email removed.'});
+        message: body.action === 'mail.save' ? 'Email saved. OTP codes will use it now.' : 'Panel email removed. Server env email, if set, will now be used for OTP.'});
     }
     if (body?.action === 'owner.add') {
       const err = await reauth(owner, body.password);
@@ -134,7 +134,7 @@ async function POSTHandler(req: Request) {
         : await clearPlatformIntegration(group);
       await logActivity(owner.email, body.action, group);
       return NextResponse.json({ok: true, integrations,
-        message: body.action === 'integration.save' ? 'Saved. Ab ye panel se chalega — redeploy nahi chahiye.' : 'Removed.'});
+        message: body.action === 'integration.save' ? 'Saved in panel.' : 'Panel copy removed. If a server env value exists, that one will now be used.'});
     }
     const result = await savePlatformSettings(body?.settings ?? body);
     if (!result.ok) return NextResponse.json({error: result.error}, {status: 400});

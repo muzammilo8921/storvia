@@ -6,11 +6,13 @@ import {normalizeCode,withDiscountScope,discountFromForm,discountToForm} from '@
 import {canManageStaff,inviteExpiry} from '@/lib/staff-roles';
 import {emitWebhook,orderWebhookData,productWebhookData} from '@/lib/webhooks-out';import {sanitizeHtml} from '@/lib/sanitize';import {normalizeTags,htmlToText,parseIdList,normalizeIdList} from '@/lib/products';
 import {normalizeTags as normalizeCustomerTags} from '@/lib/customer-segments';
-import {appendOrderTimeline} from '@/lib/order-detail';
+import {appendOrderTimeline,canOrderTransition} from '@/lib/order-detail';
+import {collectedMinorOf} from '@/lib/returns';
 import {normalizeTags as normalizePostTags} from '@/lib/content';
-import {prepareOptionsMedia,syncVariants,skuConflict,parseOptions} from '@/lib/product-variants-server';
+import {prepareOptionsMedia,syncVariants,skuConflict,barcodeConflict,parseOptions} from '@/lib/product-variants-server';
 import {activatePurchases,revokePurchases,bundleComponents} from '@/lib/product-types-server';
 import {normalizeKind,isPreorder} from '@/lib/product-types';import {autoRedirect,contentPath,RESERVED_SLUGS_CONTENT} from '@/lib/redirects';
+import {jsonRoute} from '@/lib/api-error';
 const models:any={products:'product',collections:'collection',orders:'order',customers:'customer',discounts:'discount',giftcards:'giftCard',pages:'page',posts:'blogPost',reviews:'review',staff:'staff',subscribers:'subscriber'};
 // Per-resource field allowlist: a PATCH can never write another resource's
 // fields (e.g. balance on a product, price on an order) or money totals.
@@ -77,7 +79,7 @@ async function moveOrderStock(tx:any,storeId:string,order:any,dir:1|-1){
  }
 }
 
-export async function PATCH(req:Request,{params}:{params:Promise<{slug:string,resource:string,id:string}>}){
+async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,resource:string,id:string}>}){
  const {slug,resource,id}=await params;const ctx=await requireStore(slug);
  if(!ctx)return err('Not allowed',403);
  const admin=isOwnerAdmin(ctx.role);
@@ -196,11 +198,20 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string,re
      if('sku' in data||typeof body.variants==='string'){
        const pv=typeof body.variants==='string'?parseVariants(body.variants,Number(data.price??existing.price),Number(data.stock??existing.stock)):[];
        const dupSku=await skuConflict(prisma,ctx.store.id,[String(data.sku??existing.sku??''),...pv.map((v:any)=>v.sku)],id);
-       if(dupSku)return err(`SKU "${dupSku}" is already used in this store. SKUs must be unique.`);}}
+       if(dupSku)return err(`SKU "${dupSku}" is already used in this store. SKUs must be unique.`);
+       const dupBarcode=await barcodeConflict(prisma,ctx.store.id,pv.map((v:any)=>v.barcode),id);
+       if(dupBarcode)return err(`Barcode "${dupBarcode}" is already used in this store. Barcodes must be unique.`);}}
 
    if(resource==='orders'&&data.status&&data.status!==existing.status){
      // Terminal money states never move via PATCH; refund/return route owns them.
-     if(['refunded','returned'].includes(existing.status))return err(`This order is ${existing.status} and cannot change status.`);
+     if(['refunded','returned','partially_refunded'].includes(existing.status))return err(`This order is ${existing.status} and cannot change status via PATCH.`);
+     if(!canOrderTransition(existing.status,data.status,admin))return err(`Cannot move order from ${existing.status} to ${data.status}.`,409);
+     const dueOnCancel=data.status==='cancelled'?Math.max(0,collectedMinorOf(existing)-(existing.refundedMinor||0)):0;
+     if(dueOnCancel>0&&!admin)return err('Owner/admin only to cancel a paid order (refund due).',403);
+     if(existing.status==='cancelled'){
+       const liveRefund=await (prisma as any).refund.findFirst({where:{orderId:id,status:{in:['pending','processing','paid']}}}).catch(()=>null);
+       if(liveRefund||['refunded','partially_refunded'].includes(existing.paymentStatus))return err('This cancelled order has a refund — it cannot be reactivated.',409);
+     }
      // Drafts hold no stock: convert/delete via orders-actions only, never
      // PATCH (cancelling a draft here would wrongly restock it).
      if(existing.status==='draft')return err('This is a draft order. Convert or delete it from the order page.',409);
@@ -227,6 +238,11 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string,re
              if(card){await tx.giftCard.update({where:{id:card.id},data:{balance:{increment:giftBack}}});
                await tx.giftCardLedger.create({data:{storeId:ctx.store.id,giftCardId:card.id,orderId:id,delta:giftBack,balanceAfter:Math.round((card.balance+giftBack)*100)/100,reason:'cancel_restore',note:existing.number}});}}}
          await reverseOrderLoyalty(existing,tx);
+         const due=Math.max(0,collectedMinorOf(existing)-(existing.refundedMinor||0));
+         if(due>0){
+           await tx.refund.create({data:{storeId:ctx.store.id,orderId:id,number:'RF-CANCEL-'+existing.number,amountMinor:due,currency:existing.currency||'PKR',method:existing.paymentMethod==='cod'?'cod_payout':'manual',status:'pending',idempotencyKey:`cancel:${id}:${existing.refundedMinor||0}`,reason:'Paid order cancelled — refund due',actorEmail:ctx.user.email}});
+           await tx.order.update({where:{id},data:{refundedMinor:{increment:due},paymentStatus:'refunded',discountRestored:true}});
+         }
        }
        if(from==='cancelled'){
          await moveOrderStock(tx,ctx.store.id,existing,-1);
@@ -306,6 +322,11 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string,re
      });
    }else{
      const wr=await (prisma as any)[model].updateMany({where:{id,storeId:ctx.store.id},data});
+   if(resource==='staff'&&(data.role==='staff'&&existing.role==='admin'||data.status==='suspended')){
+     await (prisma as any).apiKey.updateMany({where:{storeId:ctx.store.id,createdBy:existing.email,revokedAt:null},data:{revokedAt:new Date()}}).catch(()=>{});
+     await prisma.$executeRawUnsafe(`ALTER TABLE "WebhookSubscription" ADD COLUMN IF NOT EXISTS "createdBy" TEXT DEFAULT ''`).catch(()=>{});
+     await (prisma as any).webhookSubscription.deleteMany({where:{storeId:ctx.store.id,createdBy:existing.email}}).catch(()=>{});
+   }
      if(wr.count===0)return err('Not found',404);
    }
    if(resource==='products'&&data.slug&&existing.slug&&data.slug!==existing.slug){
@@ -337,7 +358,7 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string,re
    return err('Could not update. Check values / duplicates.');
  }
 }
-export async function DELETE(req:Request,{params}:{params:Promise<{slug:string,resource:string,id:string}>}){
+async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string,resource:string,id:string}>}){
  const {slug,resource,id}=await params;const ctx=await requireStore(slug);
  if(!ctx)return err('Not allowed',403);
  // Deletes are owner/admin; staff removal follows owner > admin > staff.
@@ -351,9 +372,17 @@ export async function DELETE(req:Request,{params}:{params:Promise<{slug:string,r
    if(existing.email===ctx.user.email.toLowerCase())return err('You cannot remove yourself.',403);
    if(!canManageStaff(ctx.role,existing.role))return err('Only the store owner can remove admins.',403);
  }
+ if(resource==='staff'){
+   await (prisma as any).apiKey.updateMany({where:{storeId:ctx.store.id,createdBy:existing.email,revokedAt:null},data:{revokedAt:new Date()}}).catch(()=>{});
+   await prisma.$executeRawUnsafe(`ALTER TABLE "WebhookSubscription" ADD COLUMN IF NOT EXISTS "createdBy" TEXT DEFAULT ''`).catch(()=>{});
+   await (prisma as any).webhookSubscription.deleteMany({where:{storeId:ctx.store.id,createdBy:existing.email}}).catch(()=>{});
+ }
  const dr=await (prisma as any)[model].deleteMany({where:{id,storeId:ctx.store.id}});
  if(dr.count===0)return err('Not found',404);
  await logActivity(ctx.user.email,`${resource}.delete`,`${slug} ${id}${resource==='staff'?` ${existing.email} role=${existing.role}`:''}`,{storeId:ctx.store.id,resource,resourceId:id});
  if(resource==='products')emitWebhook(ctx.store.id,'product.deleted',productWebhookData(existing)).catch(()=>{});
  return NextResponse.json({ok:true});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const PATCH=jsonRoute(PATCHHandler);
+export const DELETE=jsonRoute(DELETEHandler);

@@ -3,10 +3,11 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { rateLimit } from '@/lib/auth';
 import { confirmSubscription } from '@/lib/marketing';
+import {jsonRoute} from '@/lib/api-error';
 
 // POST (not GET) so mail-scanner link prefetch cannot confirm for the user;
 // the landing page button calls this.
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const store = await prisma.store.findUnique({ where: { slug }, select: { id: true, status: true } });
   if (!store || store.status === 'suspended') return NextResponse.json({ error: 'Store not found' }, { status: 404 });
@@ -18,3 +19,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
   return NextResponse.json({ ok: true, already: r.already });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

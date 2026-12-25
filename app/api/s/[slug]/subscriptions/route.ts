@@ -6,6 +6,7 @@ import {prisma} from '@/lib/prisma';
 import {addInterval} from '@/lib/product-types';
 import {hashToken} from '@/lib/product-types-server';
 import {sharedRateLimited} from '@/lib/auth-guard';
+import {jsonRoute} from '@/lib/api-error';
 
 const db = prisma as any;
 async function findSub(slug: string, token: string) {
@@ -24,7 +25,7 @@ const view = (x: any) => ({title: x.title, status: x.sub.status, email: x.sub.em
   minCycles: x.sub.minCycles, maxCycles: x.sub.maxCycles, nextRenewalAt: x.sub.nextRenewalAt,
   trialEndsAt: x.sub.trialEndsAt, cancelAtPeriodEnd: x.sub.cancelAtPeriodEnd});
 
-export async function GET(req: Request, {params}: {params: Promise<{slug: string}>}) {
+async function GETHandler(req: Request, {params}: {params: Promise<{slug: string}>}) {
   const {slug} = await params;
   const token = new URL(req.url).searchParams.get('token') || '';
   const x = await findSub(slug, token);
@@ -34,7 +35,7 @@ export async function GET(req: Request, {params}: {params: Promise<{slug: string
 const S = z.object({token: z.string().min(10).max(200),
   op: z.enum(['pause', 'resume', 'skip', 'cancel', 'cancel_at_period_end']),
   reason: z.string().max(200).optional().default('')});
-export async function POST(req: Request, {params}: {params: Promise<{slug: string}>}) {
+async function POSTHandler(req: Request, {params}: {params: Promise<{slug: string}>}) {
   const {slug} = await params;
   const p = S.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({error: 'Bad request'}, {status: 400});
@@ -60,3 +61,6 @@ export async function POST(req: Request, {params}: {params: Promise<{slug: strin
   const updated = await db.customerSubscription.update({where: {id: sub.id}, data});
   return NextResponse.json({ok: true, subscription: view({...x, sub: updated})});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

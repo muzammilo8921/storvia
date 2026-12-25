@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { sellerCtx, returnErrorResponse, caseDto } from '@/lib/returns-http';
 import { createReturnCase, receiveCase, settleCase, loadOrder, orderReturnables, createRefundLedger } from '@/lib/returns-server';
 import { toMinor } from '@/lib/returns';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic = 'force-dynamic';
 const Line = z.object({ orderItemId: z.string().min(1), qty: z.number().int().min(0).max(999),
   restock: z.boolean().optional(), damagedQty: z.number().int().min(0).max(999).optional(),
@@ -26,7 +27,7 @@ const Body = z.object({
   idempotencyKey: z.string().max(120).optional(),
   note: z.string().max(500).optional().default(''),
 });
-export async function GET(_req: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {
+async function GETHandler(_req: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
   const { ctx, error } = await sellerCtx(slug, false);
   if (error) return error;
@@ -40,7 +41,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
       refundedMinor: order.refundedMinor, paidMinor: order.paidMinor, currency: order.currency });
   } catch (e) { return returnErrorResponse(e); }
 }
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
   const { ctx, error } = await sellerCtx(slug, true);
   if (error) return error;
@@ -83,3 +84,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
       replacementOrder: (settled as any).replacementOrder ? { id: (settled as any).replacementOrder.id, number: (settled as any).replacementOrder.number, total: (settled as any).replacementOrder.total } : undefined });
   } catch (e) { return returnErrorResponse(e); }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

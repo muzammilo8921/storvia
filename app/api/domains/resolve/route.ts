@@ -1,5 +1,7 @@
 import {NextResponse} from 'next/server';
 import {slugForHost,liveDomainForSlug} from '@/lib/store-domains';
+import {checkRateLimit,clientIp} from '@/lib/rate-limit';
+import {jsonRoute} from '@/lib/api-error';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 // Middleware-only resolution. ?host= -> slug ONLY for a DNS-verified custom
@@ -8,7 +10,11 @@ export const dynamic='force-dynamic';
 // domain itself points here); no store data leaks. A lookup FAILURE is 503,
 // distinct from unknown host (slug:null) so middleware can 404 unknown
 // hosts without taking verified domains down on a DB hiccup.
-export async function GET(req:Request){
+async function GETHandler(req:Request){
+ // Exempt from the middleware API limit (middleware-internal), so throttle
+ // here: generous for cached middleware lookups, caps direct DB hammering.
+ if(!checkRateLimit(`resolve-domains:${clientIp(req.headers)}`,1200,60_000).allowed)
+  return NextResponse.json({error:'Too many requests.'},{status:429});
  const q=new URL(req.url).searchParams;
  const headers={'Cache-Control':'public, max-age=60, stale-while-revalidate=300'};
  try{
@@ -24,3 +30,5 @@ export async function GET(req:Request){
   return NextResponse.json({error:'Domain lookup unavailable.'},{status:503});
  }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

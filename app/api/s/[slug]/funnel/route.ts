@@ -3,12 +3,13 @@ import { prisma } from '@/lib/prisma';
 import { rateLimit } from '@/lib/auth';
 import { clientIp } from '@/lib/rate-limit';
 import { isFunnelStep, recordFunnelEvent } from '@/lib/analytics-funnel';
+import {jsonRoute} from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
 /** Public first-party funnel ingestion. Validates store/step/product,
  *  rate-limits per IP+store, stores no PII (anonymous session id only). */
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ip = clientIp(req.headers);
   if (!rateLimit(`funnel:${ip}:${slug}`, 120, 60_000))
@@ -34,3 +35,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   });
   return NextResponse.json({ ok }, { status: ok ? 202 : 400 });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

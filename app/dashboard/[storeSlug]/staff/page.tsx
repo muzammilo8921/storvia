@@ -25,31 +25,14 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
     inviteExpiresAt: s.status === 'invited' ? fmtDate(s.inviteExpiresAt) : '—',
     lastActiveAt: fmtDate(s.lastActiveAt) }));
 
-  // The staff API only lets the owner/admin invite, edit or remove staff
-  // (plain 'staff' gets 403), so don't show those controls to plain staff.
-  const canManage = ctx.role === 'owner' || ctx.role === 'admin';
-
   return (
     <div>
       <h1>Staff</h1>
       
-      <p className="muted" style={{ maxWidth: 640 }}>
-        Invite teammates by email — invites expire after 7 days; invite again
-        to resend. They join by signing up or logging in with that same email.
-        Owner &gt; <span className="pill">admin</span> &gt;{' '}
-        <span className="pill">staff</span>: admins manage staff, settings,
-        theme, gift cards and apps; only the owner manages admins; staff
-        fulfil orders and draft content.
-      </p>
+      <p className="muted">Invite by email (expires in 7 days). Owner &gt; admin &gt; staff.</p>
       {items.length > 0 && (
         <p className="muted" aria-live="polite">
           {active} active · {invited} invited{suspended ? ` · ${suspended} suspended` : ''}{expired ? ` · ${expired} expired` : ''}
-        </p>
-      )}
-      {!canManage && (
-        <p className="muted">
-          You can view the team here. Only the store owner or an admin can
-          invite, change roles, or remove staff.
         </p>
       )}
       <Crud
@@ -63,19 +46,14 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
           { key: 'inviteExpiresAt', label: 'Invite expires' },
           { key: 'lastActiveAt', label: 'Last active' },
         ]}
-        fields={
-          canManage
-            ? [
+        fields={[
                 { key: 'email', label: 'Email', type: 'email', placeholder: 'teammate@example.com' },
                 { key: 'role', label: 'Role', type: 'select',
                   options: ctx.role === 'owner' ? ['admin', 'staff'] : ['staff'] },
                 { key: 'status', label: 'Status', type: 'select',
                   options: ['invited', 'active', 'suspended'] },
-              ]
-            : []
-        }
+              ]}
         addLabel="Invite staff"
-        readOnly={!canManage}
       />
     </div>
   );

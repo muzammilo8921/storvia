@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {csvCell} from '@/lib/sanitize';import {requireOwner,logActivity} from '@/lib/auth';
 import {csvDownloadResponse} from '@/lib/csv-export';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 const STATUSES=['pending','confirmed','shipped','delivered','cancelled'];
 // Shared filter builder (also mirrored by app/owner/orders/page.tsx)
@@ -14,7 +15,7 @@ function ownerOrderWhere(sp:URLSearchParams){
  if([1,7,30,90].includes(days))where.createdAt={gte:new Date(Date.now()-days*86400_000)};
  return where;
 }
-export async function GET(req:Request){
+async function GETHandler(req:Request){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
  const sp=new URL(req.url).searchParams;const where=ownerOrderWhere(sp);
@@ -33,7 +34,7 @@ export async function GET(req:Request){
    items:o.items.reduce((a,i)=>a+i.quantity,0),total:o.total,createdAt:o.createdAt}))});
 }
 const Patch=z.object({id:z.string().min(1).max(100),status:z.enum(['pending','confirmed','shipped','delivered','cancelled'])});
-export async function PATCH(req:Request){
+async function PATCHHandler(req:Request){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
  const p=Patch.safeParse(await req.json().catch(()=>null));
@@ -44,3 +45,6 @@ export async function PATCH(req:Request){
  await logActivity(owner.email,'owner.order.status',`${order.number} @${order.store.slug}: ${order.status} -> ${p.data.status}`);
  return NextResponse.json({ok:true,number:order.number,status:p.data.status});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const PATCH=jsonRoute(PATCHHandler);

@@ -2,8 +2,9 @@ import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {csvCell} from '@/lib/sanitize';import {requireOwner,logActivity} from '@/lib/auth';
 import {parseOwnerProductFilters,ownerProductWhere,ownerProductOrderBy,productSales,ownerProductStats} from '@/lib/owner-products';
 import {csvDownloadResponse} from '@/lib/csv-export';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
-export async function GET(req:Request){
+async function GETHandler(req:Request){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
  const sp=new URL(req.url).searchParams;
@@ -28,7 +29,7 @@ export async function GET(req:Request){
  return NextResponse.json({count:rows.length,stats,products:rows});
 }
 const Patch=z.object({id:z.string().min(1).max(100),status:z.enum(['active','draft','archived'])});
-export async function PATCH(req:Request){
+async function PATCHHandler(req:Request){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
  const p=Patch.safeParse(await req.json().catch(()=>null));
@@ -41,3 +42,6 @@ export async function PATCH(req:Request){
   `${product.title} @${product.store.slug}: ${product.status} -> ${p.data.status}`);
  return NextResponse.json({ok:true,title:product.title,status:p.data.status});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const PATCH=jsonRoute(PATCHHandler);

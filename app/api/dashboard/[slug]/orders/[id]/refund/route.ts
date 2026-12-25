@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { sellerCtx, returnErrorResponse, caseDto } from '@/lib/returns-http';
 import { createReturnCase, receiveCase, settleCase, loadOrder, orderReturnables, createRefundLedger } from '@/lib/returns-server';
 import { toMinor } from '@/lib/returns';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic = 'force-dynamic';
 const Body = z.object({
   kind: z.enum(['refund', 'return']),
@@ -15,7 +16,7 @@ const Body = z.object({
 // Legacy whole-order endpoint, now a thin wrapper over the refund ledger:
 // partial amounts stay partial (partially_refunded), cumulative cap applies,
 // COD becomes a pending payout, provider orders refund via the provider.
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
   const { ctx, error } = await sellerCtx(slug, true);
   if (error) return error;
@@ -23,6 +24,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   if (!p.success) return NextResponse.json({ error: 'Choose refund/return, an amount and a reason.' }, { status: 400 });
   try {
     const order = await loadOrder(ctx!.store.id, id);
+    if (order.status === 'draft')
+      return NextResponse.json({ error: 'This is a draft order — convert or delete it instead of refunding.' }, { status: 409 });
     if (['cancelled', 'refunded', 'returned'].includes(order.status))
       return NextResponse.json({ error: `This order is already ${order.status}.` }, { status: 400 });
     const amountMinor = toMinor(p.data.amount, order.currency || 'PKR');
@@ -33,7 +36,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     if (!lines.length) {
       const refunds = await createRefundLedger({ store: ctx!.store, order, actor: ctx!.user.email,
         amountMinor, reason: p.data.reason, idempotencyKey: p.data.idempotencyKey });
-      const updated = await (prisma as any).order.findUnique({ where: { id } });
+      const updated = await (prisma as any).order.findFirst({ where: { id, storeId: ctx!.store.id } });
       return NextResponse.json({ ok: true, order: updated, refunds });
     }
     const created = await createReturnCase({ store: ctx!.store, orderId: id, createdBy: 'seller',
@@ -47,7 +50,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     const settled = await settleCase({ store: ctx!.store, caseId: created.id, actor: ctx!.user.email,
       amountOverrideMinor: amountMinor, restockingFeePercent: 0, returnShippingFeeMinor: 0,
       idempotencyKey: p.data.idempotencyKey });
-    const updated = await (prisma as any).order.findUnique({ where: { id } });
+    const updated = await (prisma as any).order.findFirst({ where: { id, storeId: ctx!.store.id } });
     return NextResponse.json({ ok: true, order: updated, case: caseDto(settled.case), refunds: settled.refunds });
   } catch (e) { return returnErrorResponse(e); }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

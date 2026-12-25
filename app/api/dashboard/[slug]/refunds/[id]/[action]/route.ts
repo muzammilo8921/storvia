@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import { sellerCtx, returnErrorResponse } from '@/lib/returns-http';
 import { markRefundPaid, releaseRefund } from '@/lib/returns-server';
 import { prisma } from '@/lib/prisma';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic = 'force-dynamic';
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string; id: string; action: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string; id: string; action: string }> }) {
   const { slug, id, action } = await params;
   const { ctx, error } = await sellerCtx(slug, true);
   if (error) return error;
@@ -25,3 +26,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     return NextResponse.json({ error: 'Unknown action.' }, { status: 404 });
   } catch (e) { return returnErrorResponse(e); }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

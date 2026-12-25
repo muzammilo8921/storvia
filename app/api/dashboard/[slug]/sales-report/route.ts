@@ -3,11 +3,12 @@ import {requireStore,logActivity} from '@/lib/auth';import {isOwnerAdmin} from '
 import {parseJSON,defaultSettings} from '@/lib/utils';
 import {parseReportType,parsePeriod,salesReportCsv} from '@/lib/sales-report';
 import {csvDownloadResponse} from '@/lib/csv-export';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 // GET /api/dashboard/:slug/sales-report?type=summary|daily|products|customers|orders|payments|refusals
 //   &range=7|30|90|all   OR   &from=YYYY-MM-DD&to=YYYY-MM-DD
 // Downloads an aggregated sales-report CSV (counted orders: excl. cancelled/refunded/returned).
-export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
@@ -21,3 +22,5 @@ export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
  await logActivity(ctx.user.email,'store.export',`${slug} sales-report type=${type} period=${period.label} role=${ctx.role}`);
  return csvDownloadResponse(csv, `${safeSlug}-sales-${type}-${period.label}.csv`);
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

@@ -3,13 +3,14 @@ import {prisma} from '@/lib/prisma';
 import {requireOwner, logActivity} from '@/lib/auth';
 import {activityWhere, activityToCsv, categoryOf, parseActivityFilter, queryActivity} from '@/lib/activity';
 import {csvDownloadResponse} from '@/lib/csv-export';
+import {jsonRoute} from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
 // GET /api/owner/activity?q=&action=&category=&actor=&from=&to=&page=&pageSize=
 // GET /api/owner/activity?format=csv&...   (same filters, max 5000 rows)
 // DELETE /api/owner/activity?days=90       (prune entries older than N days)
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({error: 'Owner only.'}, {status: 403});
   const sp = new URL(req.url).searchParams;
@@ -27,7 +28,7 @@ export async function GET(req: Request) {
   });
 }
 
-export async function DELETE(req: Request) {
+async function DELETEHandler(req: Request) {
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({error: 'Owner only.'}, {status: 403});
   const days = Math.min(3650, Math.max(1, parseInt(new URL(req.url).searchParams.get('days') || '90', 10) || 90));
@@ -36,3 +37,6 @@ export async function DELETE(req: Request) {
   await logActivity(owner.email, 'activity.prune', `deleted=${count} olderThanDays=${days}`);
   return NextResponse.json({ok: true, deleted: count, days});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const DELETE=jsonRoute(DELETEHandler);

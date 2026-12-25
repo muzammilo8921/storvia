@@ -2,9 +2,10 @@ import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {ensureDefaultLocation,listLocations} from '@/lib/inventory-service';
 import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 const db=prisma as any;
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  try{
@@ -22,7 +23,7 @@ const Body=z.object({name:z.string().trim().min(1).max(80),address:z.string().ma
  fulfillOnline:z.boolean().optional(),pickupEnabled:z.boolean().optional(),
  pickupReadyHours:z.coerce.number().int().min(0).max(720).optional(),
  pickupInstructions:z.string().max(1000).optional(),isDefault:z.boolean().optional()});
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
@@ -37,3 +38,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  });
  return NextResponse.json({ok:true,data:loc});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

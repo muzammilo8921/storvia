@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { sellerCtx, returnErrorResponse, caseDto } from '@/lib/returns-http';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic = 'force-dynamic';
 // GET queue (staff read-only) + pending payout list + reason report counts.
-export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function GETHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const { ctx, error } = await sellerCtx(slug, false);
   if (error) return error;
@@ -23,3 +24,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
     report: { byReason: byReason.map((r: any) => ({ reasonCode: r.reasonCode, count: r._count })),
       topReturned: byProduct.map((r: any) => ({ title: r.title, qty: r._sum.qtyRequested || 0 })) } });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

@@ -1,18 +1,7 @@
-import {requireStore} from '@/lib/auth';
-import {parseJSON} from '@/lib/utils';
-import {normalizeZones,normalizePickupLocations,starterZones} from '@/lib/shipping-zones';
-import {ShippingZonesEditor} from '@/components/shipping-zones-editor';
-export const dynamic='force-dynamic';
+import {redirect} from 'next/navigation';
+// Shipping lives in Settings (one editor only). This legacy path used to
+// render a second copy of the zones editor without the owner/admin gate.
 export default async function Page({params}:{params:Promise<{storeSlug:string}>}){
- const {storeSlug}=await params;const ctx=await requireStore(storeSlug);if(!ctx)return null;
- const settings=parseJSON<any>(ctx.store.settings,{});
- const zones=normalizeZones(settings.shippingZones);
- return <div><h1>Shipping zones &amp; rates</h1>
-  <p className="muted">Delivery prices by city/country.</p>
-  <ShippingZonesEditor slug={storeSlug} initial={zones} starter={zones.length?null:starterZones()}
-   flatFee={Number(settings.shippingFee??250)} freeShippingOver={Number(settings.freeShippingOver??0)}
-   pickupLocations={normalizePickupLocations(settings.pickupLocations)}
-   shippingUncovered={settings.shippingUncovered==='block'?'block':'flat'}
-   shippingHidePaidWhenFree={settings.shippingHidePaidWhenFree!==false}
-   currency={String(settings.currency||'Rs')}/></div>;
+ const {storeSlug}=await params;
+ redirect(`/dashboard/${storeSlug}/settings/shipping`);
 }

@@ -5,6 +5,10 @@ import { sharedRateLimited } from '@/lib/auth-guard';
 import { normalizeCode, discountLabel, discountOfferLabel, discountTitle, resolveDiscounts, type CartLine } from '@/lib/discounts';
 import { parseJSON, defaultSettings } from '@/lib/utils';
 import { assertStoreSellable } from '@/lib/tenant';
+import {jsonRoute} from '@/lib/api-error';
+import {parseCheckoutSettings} from '@/lib/checkout-settings';
+import {isPreorder,preorderSplit,planPrice} from '@/lib/product-types';
+import {canonicalCountryCode} from '@/lib/countries';
 
 // Storefront discount preview: "Apply" at checkout shows the saving before
 // the order is placed. Handles an entered code AND automatic discounts
@@ -19,11 +23,11 @@ const S = z.object({
   country: z.string().max(100).optional(),
   shippingFee: z.number().min(0).max(100_000_000).optional(),
   // Preferred: cart lines, subtotal recomputed from DB prices (tamper-proof).
-  items: z.array(z.object({ productId: z.string(), variantId: z.string().optional(), quantity: z.number().int().min(1).max(99) })).max(50).optional(),
+  items: z.array(z.object({ productId: z.string(), variantId: z.string().optional(), sellingPlanId: z.string().max(100).optional(), quantity: z.number().int().min(1).max(99) })).max(50).optional(),
   // Fallback for simple carts; preview-only, never trusted at order time.
   subtotal: z.number().min(0).max(100_000_000).optional(),
 });
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const store = await prisma.store.findUnique({ where: { slug } });
   if (!store) return NextResponse.json({ error: 'Store not found' }, { status: 404 });
@@ -40,7 +44,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
       if (!prod) return NextResponse.json({ error: 'A product is unavailable.' }, { status: 400 });
       const variant = item.variantId ? prod.variants.find(v => v.id === item.variantId) : prod.variants[0];
       if (item.variantId && !variant) return NextResponse.json({ error: 'A product variant is unavailable.' }, { status: 400 });
-      lines.push({ productId: prod.id, collectionId: prod.collectionId, price: variant ? variant.price : prod.price, quantity: item.quantity, compareAt: prod.compareAt });
+      // Same unit price checkout charges: preorder deposit, selling-plan
+      // price (trial = 0). Full price here overstated the saving.
+      const basePrice = variant ? variant.price : prod.price;
+      let price = isPreorder(prod as any) ? preorderSplit(basePrice, (prod as any).preorderDepositPercent).deposit : basePrice;
+      if (item.sellingPlanId) {
+        const plan = await (prisma as any).sellingPlan.findFirst({ where: { id: item.sellingPlanId, storeId: store.id, productId: prod.id, active: true } }).catch(() => null);
+        if (!plan || (plan.variantId && variant && plan.variantId !== variant.id))
+          return NextResponse.json({ error: 'That subscription plan is not available.' }, { status: 400 });
+        price = plan.trialDays > 0 ? 0 : planPrice(basePrice, plan.discountPercent);
+      }
+      lines.push({ productId: prod.id, collectionId: prod.collectionId, price, quantity: item.quantity, compareAt: (variant as any)?.compareAt ?? prod.compareAt });
     }
   } else if ((p.data.subtotal ?? 0) > 0) {
     lines.push({ productId: '', price: p.data.subtotal!, quantity: 1 });
@@ -67,7 +81,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   }
   const entered = (enteredList as any[])[0] || null;
   const candidates = [...(enteredList as any[]), ...automatics] as any[];
-  const resolved = resolveDiscounts(candidates, lines, { email, phone: p.data.phone, country: p.data.country, firstOrder, customerUses }, { shippingFee: p.data.shippingFee });
+  // Discount country scopes are ISO codes (PK,AE); accept a country name
+  // too and normalize, else a name never matches and preview != checkout.
+  const countryRaw = (p.data.country || '').trim();
+  const country = canonicalCountryCode(countryRaw) || undefined; // unknown stays undefined -> country-scoped codes fail closed in the engine
+  if (codes.length && !parseCheckoutSettings(store.settings).allowDiscountCodes)
+    return NextResponse.json({ ok: false, code: codes[0], subtotal, discount: 0, reason: 'disabled', currency: settings.currency, error: 'Discount codes are not accepted at this store.' }, { status: 400 });
+  const resolved = resolveDiscounts(candidates, lines, { email, phone: p.data.phone, country, firstOrder, customerUses }, { shippingFee: p.data.shippingFee });
   const applied = resolved.applied.map(a => ({
     code: a.discount.code || '', title: discountTitle(a.discount as any),
     label: discountOfferLabel(a.discount as any, settings.currency),
@@ -103,3 +123,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     message: applied.map(a => a.automatic ? `${a.title} applied.` : `${a.code} applied.`).join(' '),
   });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

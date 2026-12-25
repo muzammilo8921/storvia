@@ -3,9 +3,10 @@ import {prisma} from '@/lib/prisma';
 import {logActivity} from '@/lib/auth';
 import {themeCtx,themeError} from '@/lib/theme-drafts-http';
 import {makePreviewToken,ThemeDraftError} from '@/lib/theme-drafts';
+import {jsonRoute} from '@/lib/api-error';
 
 /** Shareable draft preview link (7 days; revoked by any draft save). */
-export async function POST(_req:Request,
+async function POSTHandler(_req:Request,
  {params}:{params:Promise<{slug:string;id:string}>}){
  const {slug,id}=await params;
  const {ctx,error}=await themeCtx(slug,false);
@@ -21,3 +22,5 @@ export async function POST(_req:Request,
    expiresAt:expiresAt.toISOString()});
  }catch(e){return themeError(e);}
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

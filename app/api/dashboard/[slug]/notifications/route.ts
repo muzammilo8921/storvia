@@ -1,3 +1,4 @@
+import {jsonRoute} from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import {assertStoreWritable} from '@/lib/tenant';
 import { z } from 'zod';
@@ -21,7 +22,7 @@ async function ctx(slug: string) {
   return { c };
 }
 
-export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function GETHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const { error, c } = await ctx(slug); if (error) return error;
   const status = new URL(req.url).searchParams.get('status') || '';
@@ -49,7 +50,7 @@ const Body = z.discriminatedUnion('action', [
     whatsappCodConfirm: z.boolean(), senderId: z.string().max(20).default('') }),
 ]);
 
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const { error, c } = await ctx(slug); if (error) return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   const p = Body.safeParse(await req.json().catch(() => null));
@@ -77,6 +78,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     await logActivity(c!.user.email, 'messaging.preferences', slug);
     return NextResponse.json({ ok: true, messaging: messagingFromSettings(settings), messagingStatus: MESSAGING_STATUS });
   } catch (e: any) {
-    return NextResponse.json({ error: e?.message || 'Could not save.' }, { status: 400 });
+    console.error('[notifications]', e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: 'Could not save.' }, { status: 400 });
   }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

@@ -14,7 +14,10 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
  const {storeSlug}=await params;const sp=await searchParams;
  const ctx=await requireStore(storeSlug);if(!ctx)return null;
  const threshold=parseStoreSettings(ctx.store.settings).lowStockThreshold;
- const products=await prisma.product.findMany({where:{storeId:ctx.store.id},include:{variants:true},orderBy:{title:'asc'}});
+ // See products page: Variant.barcode drift fallback, never 500 the page.
+ const products=await prisma.product.findMany({where:{storeId:ctx.store.id},include:{variants:true},orderBy:{title:'asc'}})
+  .catch(async()=>(await (prisma as any).product.findMany({where:{storeId:ctx.store.id},include:{variants:{select:{id:true,productId:true,title:true,price:true,stock:true,sku:true,weightKg:true,optionValues:true,compareAt:true,image:true,trackStock:true,backorder:true,requiresShipping:true,active:true,isDefault:true,position:true,lowStockThreshold:true}}},orderBy:{title:'asc'}}))
+   .map((p:any)=>({...p,variants:p.variants.map((v:any)=>({...v,barcode:''}))})));
  let locations:any[]=[];let transfers:any[]=[];let levels:any[]=[];let incoming=new Map<string,number>();
  try{
   await db.$transaction(async(tx:any)=>{
@@ -39,7 +42,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
  const q=(sp.q||'').trim();
  let rows=all;
  if(status)rows=rows.filter(r=>r.status===status);
- if(q){const needle=q.toLowerCase();rows=rows.filter(r=>(r.title+' '+(r.variantTitle||'')+' '+r.sku).toLowerCase().includes(needle));}
+ if(q){const needle=q.toLowerCase();rows=rows.filter(r=>(r.title+' '+(r.variantTitle||'')+' '+r.sku+' '+(r.barcode||'')).toLowerCase().includes(needle));}
  const hrefFor=(v:string)=>{const u=new URLSearchParams();if(v)u.set('status',v);if(q)u.set('q',q);
   const qs=u.toString();return `/dashboard/${storeSlug}/inventory${qs?`?${qs}`:''}`;};
  return <div><h1>Inventory</h1>
@@ -50,16 +53,15 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    <div className="card kpi"><span className="muted">Out of stock</span><b style={{color:'#dc2626'}}>{s.out}</b></div>
    <div className="card kpi"><span className="muted">Low stock</span><b style={{color:'#d97706'}}>{s.low}</b></div>
   </div>
-  <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',margin:'0 0 14px'}}>
+  <div style={{display:'flex',gap:8,flexWrap:'nowrap',overflowX:'auto',alignItems:'center',margin:'0 0 14px',width:'100%',paddingBottom:2}}>
    {[['','All',s.skus],['out','Out of stock',s.out],['low','Low stock',s.low],['in','In stock',s.inStock]].map(([v,l,c])=>
     <Link key={l as string} className="pill" href={hrefFor(v as string)} aria-current={status===v?'page':undefined}
      style={status===v?{background:'linear-gradient(90deg,#bef264,#a3e635)',color:'#1a2e05',borderColor:'#84cc16'}:undefined}>{l} ({c})</Link>)}
    {isOwnerAdmin(ctx.role)&&<Link className="pill" href={`/api/dashboard/${storeSlug}/export-products`}>Export CSV</Link>}
-   <form method="get" role="search" style={{display:'inline-flex',gap:6,alignItems:'center',marginLeft:'auto'}}>
+   <form method="get" role="search" style={{display:'flex',gap:6,alignItems:'center',flex:'1 1 240px',minWidth:0}}>
     {status&&<input type="hidden" name="status" value={status}/>}
-    <label className="muted" htmlFor="inv-q">Search</label>
-    <input id="inv-q" name="q" type="search" defaultValue={q} placeholder="Product, variant or SKU"
-     style={{padding:'7px 10px',borderRadius:999,border:'1px solid rgba(190,242,100,.9)',background:'rgba(255,255,255,.88)',minWidth:200}}/>
+    <input id="inv-q" name="q" type="search" aria-label="Search inventory" defaultValue={q} placeholder="Search product, variant, SKU or barcode"
+     style={{flex:'1 1 auto',minWidth:0,padding:'7px 12px',borderRadius:999,border:'1px solid rgba(190,242,100,.9)',background:'rgba(255,255,255,.88)'}}/>
     <button className="btn small" type="submit">Search</button>
     {q&&<Link className="pill" href={hrefFor(status)}>Clear</Link>}
    </form>

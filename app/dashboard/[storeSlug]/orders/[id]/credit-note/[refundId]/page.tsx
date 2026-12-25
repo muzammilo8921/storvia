@@ -19,7 +19,7 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
   const taxId = (() => { try { return JSON.parse(ctx.store.settings || '{}').taxId || ''; } catch { return ''; } })();
   return <div style={{}}>
     <p className="no-print"><Link href={`/dashboard/${storeSlug}/orders/${id}`}>← Order {refund.order.number}</Link>
-      {' '}<button className="btn small" onClick={undefined} formAction={undefined}>Print / save PDF</button></p>
+      {' '}<button className="btn small" type="button" id="print-doc">Print / save PDF</button></p>
     <div className="card">
       <h1 style={{ marginTop: 0 }}>Credit note {refund.number}</h1>
       <p className="muted">{ctx.store.name}{taxId ? ` · Tax ID ${taxId}` : ''}<br />
@@ -44,6 +44,6 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
         Reason: {reasonLabel(refund.reasonCode)}{refund.reason ? ` — ${refund.reason}` : ''}</p>
     </div>
     <style>{`@media print{.no-print{display:none}}`}</style>
-    <script dangerouslySetInnerHTML={{ __html: `document.querySelector('.no-print button')?.addEventListener('click',()=>window.print())` }} />
+    <script dangerouslySetInnerHTML={{ __html: `document.getElementById('print-doc')?.addEventListener('click',()=>window.print())` }} />
   </div>;
 }

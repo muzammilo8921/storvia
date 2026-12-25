@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { rateLimit } from '@/lib/auth';
 import { confirmSubscription } from '@/lib/marketing';
+import {jsonRoute} from '@/lib/api-error';
 
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const p = z.object({ token: z.string().min(10).max(2000) }).safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: 'Invalid confirmation link.' }, { status: 400 });
   if (!rateLimit('newsletter-confirm', 30, 3600_000))
@@ -12,3 +13,5 @@ export async function POST(req: Request) {
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
   return NextResponse.json({ ok: true, already: r.already });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

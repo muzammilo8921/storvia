@@ -4,6 +4,8 @@ import {customerOtpPurpose,setCustomerSession,clearCustomerSession,getCustomerSe
 import {listAddresses,syncDefaultAddress,logCustomerEvent} from '@/lib/customer-crm';
 import {PAID_EXCLUDED} from '@/lib/customer-segments';
 import {parseWishlist,mergeWishlist,serializeWishlist,downloadEligible,downloadState,reorderQty,anonymisedOrder,WISHLIST_MAX} from '@/lib/customer-account-features';
+import {jsonRoute} from '@/lib/api-error';
+import {hasApp} from '@/lib/apps';
 export const dynamic='force-dynamic';
 const PAGE_SIZE=20;
 
@@ -72,13 +74,13 @@ async function accountPayload(store:any,customer:any,opts:{page?:number;q?:strin
   prisma.order.aggregate({where:{...where,status:{notIn:[...PAID_EXCLUDED]}},_sum:{total:true}}),
   listAddresses(customer),
   prisma.order.groupBy({by:['status'],where,_count:{_all:true}}),
-  resolvedWishlist(store,customer),
+  hasApp(store,'wishlist')?resolvedWishlist(store,customer):Promise.resolve([]),
   downloadsLibrary(store,customer),
   (prisma as any).returnCase.findMany({where:{storeId:store.id,order:{OR:[{customerId:customer.id},{email:customer.email.toLowerCase()}]}},
    include:{lines:true,refunds:true},orderBy:{createdAt:'desc'},take:50})]);
  const orderNumberById=new Map<string,string>();
  if(returnCases.length){
-  const os=await prisma.order.findMany({where:{id:{in:[...new Set<string>(returnCases.map((c:any)=>c.orderId as string))]}},
+  const os=await prisma.order.findMany({where:{storeId:store.id,id:{in:[...new Set<string>(returnCases.map((c:any)=>c.orderId as string))]}},
    select:{id:true,number:true}});
   for(const o of os)orderNumberById.set(o.id,o.number);
  }
@@ -100,7 +102,7 @@ async function accountPayload(store:any,customer:any,opts:{page?:number;q?:strin
   stats:{orders:orderCount,spent:spentAgg._sum.total||0,points:customer.points}};
 }
 
-export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const store=await storeOf(slug);
  if(!store)return NextResponse.json({error:'Store not found'},{status:404});
  const customer=await getCustomerSession(store.id);
@@ -112,7 +114,10 @@ export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
   const allOrders=await prisma.order.findMany({where:ownWhere(store,customer),
    include:{items:true},orderBy:{createdAt:'desc'}});
   const body=JSON.stringify({exportedAt:new Date().toISOString(),store:store.slug,
-   customer:payload.customer,addresses:payload.addresses,wishlist:payload.wishlist,
+   customer:payload.customer,addresses:payload.addresses,
+   // Privacy export always includes the customer's own stored wishlist,
+   // even while the Wishlist app is uninstalled.
+   wishlist:await resolvedWishlist(store,customer),
    downloads:payload.downloads,returns:payload.returns,
    orders:allOrders.map(o=>({number:o.number,status:o.status,paymentMethod:o.paymentMethod,
     paymentStatus:o.paymentStatus,currency:o.currency,subtotal:o.subtotal,discount:o.discount,
@@ -141,7 +146,7 @@ const Post=z.discriminatedUnion('action',[
  z.object({action:z.literal('address-delete'),addressId:z.string().max(64)}),
  z.object({action:z.literal('address-default'),addressId:z.string().max(64)}),
 ]);
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const store=await storeOf(slug);
  if(!store)return NextResponse.json({error:'Store not found'},{status:404});
  const p=Post.safeParse(await req.json().catch(()=>null));
@@ -156,6 +161,8 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   if(!session)return NextResponse.json({error:'Sign in first.'},{status:401});
   const d:any=p.data;
   if(d.action==='wishlist-merge'||d.action==='wishlist-set'){
+   // Wishlist app uninstalled: feature is off, stored list kept untouched.
+   if(!hasApp(store,'wishlist'))return NextResponse.json({ok:true,wishlist:[],disabled:true});
    const incoming=parseWishlist(d.items);
    // Only this store's live products may enter the account wishlist.
    const valid=incoming.length?await prisma.product.findMany({where:{storeId:store.id,
@@ -278,7 +285,7 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
 
 const Patch=z.object({name:z.string().trim().min(1).max(80),phone:z.string().trim().max(30).default(''),
  address:z.string().trim().max(300).default(''),city:z.string().trim().max(80).default('')});
-export async function PATCH(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const store=await storeOf(slug);
  if(!store)return NextResponse.json({error:'Store not found'},{status:404});
  const session=await getCustomerSession(store.id);
@@ -288,3 +295,7 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string}>}
  const customer=await prisma.customer.update({where:{id:session.id},data:p.data});
  return NextResponse.json({customer:publicCustomer(customer)});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);
+export const PATCH=jsonRoute(PATCHHandler);

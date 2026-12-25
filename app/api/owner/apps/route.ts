@@ -1,11 +1,12 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {requireOwner} from '@/lib/auth';
 import {ownerAppsOverview,setAppEnabled,updateAppMeta,setStoreApp,bulkSetStoreApp} from '@/lib/owner-apps';
+import {jsonRoute} from '@/lib/api-error';
 // Owner only (requireOwner: OWNER role in DB; identity env-only, lib/owner-role.ts).
 // GET: managed catalog + adoption + every store's installed apps.
 // POST actions: {action:'toggle',key,enabled} | {action:'meta',key,name?,desc?,category?,featured?}
 //   | {action:'store',storeId,key,install} | {action:'bulk',key,install,storeIds?}
-export async function GET(){
+async function GETHandler(){
  if(!await requireOwner())return NextResponse.json({error:'Owner only.'},{status:403});
  return NextResponse.json(await ownerAppsOverview());
 }
@@ -17,7 +18,7 @@ const S=z.discriminatedUnion('action',[
  z.object({action:z.literal('bulk'),key:z.string().max(40),install:z.boolean(),
   storeIds:z.array(z.string().max(100)).max(500).optional()}),
 ]);
-export async function POST(req:Request){
+async function POSTHandler(req:Request){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
  const p=S.safeParse(await req.json().catch(()=>null));
@@ -31,3 +32,6 @@ export async function POST(req:Request){
   return NextResponse.json(r,{status:r.ok?200:(r as any).status||400});
  }catch{return NextResponse.json({error:'Could not update apps.'},{status:500})}
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

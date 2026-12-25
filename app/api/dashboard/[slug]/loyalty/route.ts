@@ -5,9 +5,10 @@ import { prisma } from '@/lib/prisma';
 import { requireStore, logActivity } from '@/lib/auth';
 import { parseJSON } from '@/lib/utils';
 import { loyaltyEnabled, loyaltyConfig, adjustPoints, tierFor } from '@/lib/loyalty';
+import {jsonRoute,safeErrorMessage} from '@/lib/api-error';
 
 /** Merchant loyalty admin: overview/liability, rule config, manual adjust. */
-export async function GET(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function GETHandler(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
@@ -37,7 +38,7 @@ const Adjust = z.object({ customerId: z.string().min(1), delta: z.number().int()
 const Config = z.object({ earnPer: z.number().min(1).max(1_000_000), pointValue: z.number().min(0.01).max(10_000),
   minRedeem: z.number().int().min(1).max(1_000_000), maxRedeemPercent: z.number().min(1).max(100),
   reviewPoints: z.number().int().min(0).max(10_000).optional().default(0) });
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   if (!ctx || !['owner', 'admin'].includes(ctx.role))
@@ -57,5 +58,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     const r = await adjustPoints(ctx.store.id, p.data.customerId, p.data.delta);
     await logActivity(ctx.user.email, 'loyalty.adjust', `${slug} ${p.data.customerId} ${r.applied} ${p.data.reason}`.trim());
     return NextResponse.json({ ok: true, ...r });
-  } catch (e: any) { return NextResponse.json({ error: e.message || 'Adjustment failed.' }, { status: 400 }); }
+  } catch (e: any) { return NextResponse.json({ error: safeErrorMessage(e, 'Adjustment failed.') }, { status: 400 }); }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

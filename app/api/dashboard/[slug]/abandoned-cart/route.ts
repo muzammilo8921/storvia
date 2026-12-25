@@ -1,3 +1,4 @@
+import {jsonRoute} from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import {assertStoreWritable} from '@/lib/tenant';
 import { z } from 'zod';
@@ -12,7 +13,7 @@ import {
 export const dynamic = 'force-dynamic';
 
 /** Abandoned Cart app dashboard API. Static segment, sits beside [resource]. */
-export async function GET(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function GETHandler(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
@@ -33,7 +34,7 @@ const Body = z.object({
   force: z.boolean().optional().default(false),
 });
 
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
@@ -71,3 +72,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   }
   return NextResponse.json({ ok: true, attempted: waiting.length, sent, dev, failed });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

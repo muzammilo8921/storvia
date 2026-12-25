@@ -14,8 +14,7 @@ export default async function Page({params,searchParams}:
  return <div>
   <p><Link href={`/dashboard/${storeSlug}/analytics`}>← Analytics</Link></p>
   <h1 style={{marginBottom:4}}>Customer cohorts</h1>
-  <p className="muted" style={{margin:0}}>{ctx.store.name} · customers grouped by month of first order —
-   see how many come back, and what each cohort is worth over time.</p>
+  <p className="muted" style={{margin:0}}>{ctx.store.name} · by month of first order</p>
   <CohortHeatmap report={report} actorLabel="Customers" currency={settings.currency}
    basePath={`/dashboard/${storeSlug}/analytics/cohorts`}
    csvPath={`/api/dashboard/${storeSlug}/analytics/cohorts`}/>

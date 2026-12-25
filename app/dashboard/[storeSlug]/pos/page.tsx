@@ -9,7 +9,10 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  if(!ctx)redirect('/dashboard');
  const sid=ctx.store.id;
  const [products,companies,priceLists]=await Promise.all([
-  prisma.product.findMany({where:{storeId:sid,status:'active'},include:{variants:true},orderBy:{title:'asc'},take:500}),
+  // See products page: Variant.barcode drift fallback, never 500 the till.
+  prisma.product.findMany({where:{storeId:sid,status:'active'},include:{variants:true},orderBy:{title:'asc'},take:500})
+   .catch(async()=>(await (prisma as any).product.findMany({where:{storeId:sid,status:'active'},include:{variants:{select:{id:true,productId:true,title:true,price:true,stock:true,sku:true,weightKg:true,optionValues:true,compareAt:true,image:true,trackStock:true,backorder:true,requiresShipping:true,active:true,isDefault:true,position:true,lowStockThreshold:true}}},orderBy:{title:'asc'},take:500}))
+    .map((p:any)=>({...p,variants:p.variants.map((v:any)=>({...v,barcode:''}))}))),
   (prisma as any).company.findMany({where:{storeId:sid},orderBy:{name:'asc'}}),
   (prisma as any).priceList.findMany({where:{storeId:sid},include:{items:true},orderBy:{name:'asc'}}),
  ]);

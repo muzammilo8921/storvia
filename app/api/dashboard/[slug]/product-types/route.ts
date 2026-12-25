@@ -8,6 +8,7 @@ import {isOwnerAdmin, assertStoreWritable} from '@/lib/tenant';
 import {sameOriginOk} from '@/lib/auth-guard';
 import {PRODUCT_KINDS, INTERVALS, clampPercent, isHttpsUrl, normalizeKind} from '@/lib/product-types';
 import {bundleStock, runProductTypeSweeps} from '@/lib/product-types-server';
+import {jsonRoute} from '@/lib/api-error';
 
 const db = prisma as any;
 const err = (m: string, s = 400) => NextResponse.json({error: m}, {status: s});
@@ -16,7 +17,7 @@ async function ctx(slug: string) {
   if (!c || !isOwnerAdmin(c.role)) return null;
   return c;
 }
-export async function GET(_req: Request, {params}: {params: Promise<{slug: string}>}) {
+async function GETHandler(_req: Request, {params}: {params: Promise<{slug: string}>}) {
   const {slug} = await params;
   const c = await ctx(slug); if (!c) return err('Not allowed', 403);
   const sid = c.store.id;
@@ -45,7 +46,7 @@ export async function GET(_req: Request, {params}: {params: Promise<{slug: strin
 }
 
 const S = z.object({action: z.string().max(40)}).passthrough();
-export async function POST(req: Request, {params}: {params: Promise<{slug: string}>}) {
+async function POSTHandler(req: Request, {params}: {params: Promise<{slug: string}>}) {
   const {slug} = await params;
   if (!sameOriginOk(req)) return err('Bad origin', 403);
   const c = await ctx(slug); if (!c) return err('Not allowed', 403);
@@ -180,6 +181,10 @@ export async function POST(req: Request, {params}: {params: Promise<{slug: strin
       default: return err('Unknown action');
     }
   } catch (e: any) {
-    return err(e?.message || 'Failed', 500);
+    console.error('[product-types]', e instanceof Error ? e.message : e);
+    return err('Could not complete that action.', 500);
   }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

@@ -4,14 +4,18 @@
 import {NextResponse} from 'next/server';
 import {handlePaymentWebhook,type BillingProviderId} from '@/lib/billing';
 import {billingAdapter,billingDeps} from '@/lib/billing-server';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
-export async function POST(req:Request,{params}:{params:Promise<{provider:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string}>}){
  const {provider}=await params;
- if(!['stripe','safepay','payfast'].includes(provider))
-  return NextResponse.json({error:'Unknown provider'},{status:404});
+ if(provider!=='stripe')
+  return NextResponse.json({error:'Owner billing is Stripe only.'},{status:410});
  const adapter=await billingAdapter(provider as BillingProviderId).catch(()=>null);
  if(!adapter)return NextResponse.json({error:'Billing provider not connected'},{status:503});
+ if(Number(req.headers.get('content-length')||0)>262_144)
+  return NextResponse.json({error:'Payload too large'},{status:413});
  const rawBody=await req.text();
+ if(rawBody.length>262_144)return NextResponse.json({error:'Payload too large'},{status:413});
  const headers:Record<string,string|undefined>={};
  req.headers.forEach((v,k)=>{headers[k.toLowerCase()]=v;});
  try{
@@ -22,3 +26,5 @@ export async function POST(req:Request,{params}:{params:Promise<{provider:string
   return NextResponse.json({error:bad?'Bad signature':'Webhook failed'},{status:bad?401:500});
  }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

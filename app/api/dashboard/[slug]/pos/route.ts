@@ -2,6 +2,7 @@ import {NextResponse} from 'next/server';import {z} from 'zod';import {randomByt
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
 import {assertStoreSellable} from '@/lib/tenant';import {parseJSON,defaultSettings} from '@/lib/utils';
 import {resolveUnitPrice,posTotals,cashChange,netTermsDueDate,paymentMethodError,posPaymentLabel} from '@/lib/pos-b2b';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 // POS (in-person) selling. Any store member (owner/admin/staff) can run the
 // till — that is the point of POS — but prices/stock/totals are recomputed
@@ -13,7 +14,7 @@ export const dynamic='force-dynamic';
 //       tendered?, note?, idempotencyKey} -> creates a delivered order,
 //       channel 'pos', paymentStatus paid (net terms: pending + due date).
 
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  const sid=ctx.store.id;
@@ -40,7 +41,7 @@ const Body=z.object({
  idempotencyKey:z.string().min(8).max(100),
 });
 
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  const p=Body.safeParse(await req.json().catch(()=>null));
@@ -137,3 +138,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   paymentMethod:d.paymentMethod,paymentStatus:order.paymentStatus,
   dueDate:due?due.toISOString().slice(0,10):null,company:company?.name||null});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

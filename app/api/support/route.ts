@@ -2,11 +2,12 @@ import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {getUser, logActivity, rateLimit} from '@/lib/auth';
 import {clean, ensureSupportTables, oneOf, publicTicket, TICKET_CATEGORIES, TICKET_PRIORITIES, ticketMessages, tickets} from '@/lib/support-tickets';
+import {jsonRoute} from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
 // GET /api/support — signed-in user's own tickets
-export async function GET() {
+async function GETHandler() {
   const user = await getUser();
   if (!user) return NextResponse.json({error: 'Sign in first.'}, {status: 401});
   await ensureSupportTables();
@@ -18,7 +19,7 @@ export async function GET() {
 }
 
 // POST /api/support {subject, body, category?, priority?, storeSlug?}
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const user = await getUser();
   if (!user) return NextResponse.json({error: 'Sign in first.'}, {status: 401});
   if (!rateLimit(`support:${user.id}`, 10, 3600_000))
@@ -52,3 +53,6 @@ export async function POST(req: Request) {
   await logActivity(user.email, 'support.ticket.create', `${ticket.id} ${subject}`);
   return NextResponse.json({ok: true, ticket: publicTicket(ticket, false)}, {status: 201});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

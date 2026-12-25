@@ -2,6 +2,7 @@ import {NextResponse} from 'next/server';
 import {logActivity} from '@/lib/auth';
 import {clientIp} from '@/lib/rate-limit';
 import {sharedRateLimited} from '@/lib/auth-guard';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 /**
  * CSP violation reports (report-uri in next.config.mjs). Public by design
@@ -10,17 +11,27 @@ export const dynamic='force-dynamic';
  * blocked URL (may carry tokens/query strings). Always 204: a report
  * endpoint must not become an oracle or break the page that sent it.
  */
-export async function POST(req:Request){
+async function POSTHandler(req:Request){
  try{
   if(await sharedRateLimited(null,'csp-report',clientIp(req.headers),60,60_000))
    return new NextResponse(null,{status:204});
-  const text=(await req.text()).slice(0,8192);
+  if(Number(req.headers.get('content-length')||0)>8192)
+   return new NextResponse(null,{status:204});
+  // Stream-cap the body: slicing after req.text() does not bound memory.
+  let text='';
+  if(req.body){const reader=req.body.getReader();const dec=new TextDecoder();
+   for(;;){const{done,value}=await reader.read();if(done)break;
+    text+=dec.decode(value,{stream:true});
+    if(text.length>8192){await reader.cancel().catch(()=>{});return new NextResponse(null,{status:204});}}}
   const body=JSON.parse(text||'{}');
   const r=body['csp-report']||body;
-  const directive=String(r['violated-directive']||r.effectiveDirective||'unknown').slice(0,80);
+  const directive=String(r['violated-directive']||r.effectiveDirective||'unknown')
+   .replace(/[^a-z0-9-]/gi,'').slice(0,80)||'unknown';
   let blocked='unknown';
-  try{blocked=new URL(String(r['blocked-uri']||r.blockedURL||'')).origin}catch{blocked=String(r['blocked-uri']||'').slice(0,40)}
+  try{blocked=new URL(String(r['blocked-uri']||r.blockedURL||'')).origin}catch{/* never log raw: may carry tokens */}
   await logActivity('csp','csp.violation',`${directive} blocked=${blocked}`);
  }catch{/* malformed report: drop silently */}
  return new NextResponse(null,{status:204});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

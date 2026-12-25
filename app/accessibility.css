@@ -64,9 +64,9 @@
 /* Focus not obscured (2.4.11): when Tab scrolls an element into view,
    keep it clear of the sticky header (top) and the fixed glowing
    bottom pill nav (bottom, ~104px reserved in its component). */
-html{scroll-padding-top:88px;scroll-padding-bottom:112px}
+html{scroll-padding-top:88px;scroll-padding-bottom:24px}
 /* Toast dismiss is ~20px as shipped; meet 2.5.8 target size. */
-.sv-toast-enter button{min-width:36px;min-height:36px}
+.sv-toast-enter button{min-width:44px;min-height:44px}
 
 /* ---- Target size (2.5.8 AA = 24px min; we aim ~40px) ---- */
 .btn{min-height:44px;justify-content:center}
@@ -78,7 +78,7 @@ select.input{min-height:44px}
 /* ---- Text contrast helpers ----
    .muted #6b7280 on #f8f7fc ≈ 4.6:1 (AA for normal text). Placeholder
    must not be the only label, but keep it readable too. */
-::placeholder{color:#6b7280;opacity:1}
+::placeholder{color:#5b6472;opacity:1}
 ::selection{background:#d9f99d;color:#111827}
 /* Links inside body copy must be identifiable without colour alone */
 p a:not(.btn),li a:not(.btn),td a:not(.btn){text-decoration:underline;text-underline-offset:2px}
@@ -192,3 +192,21 @@ summary{min-height:24px}
 @media(forced-colors:active){
   button,summary{border:1px solid ButtonText}
 }
+
+/* ---- Round 5 (Slice H): theme text contrast (WCAG 1.4.3 AA) ----
+   Elegant muted #8a7a5c on ivory #faf6ee was 3.88:1; #6f6046 = 5.67:1.
+   Fresh buttons put white text on a #84cc16->#65a30d gradient
+   (1.98-3.09:1); dark #1a2e05 text on the same gradient is
+   7.4-4.73:1 and matches the dashboard lime-button treatment.
+   Rose/Elegant full-theme hero buttons likewise: white on
+   #f472b6/#c9a24b tops fails; keep gradient, darken text only where
+   the whole gradient then clears 4.5:1 (rose #500724 on #ec4899 is
+   4.26:1, so rose keeps white and gets a deeper gradient instead). */
+.theme-elegant .muted{color:#6f6046}
+.theme-fresh .btn,.theme-fresh .ft-btn{color:#1a2e05}
+.theme-fresh .header .btn{color:#1a2e05!important}
+.sv-storefront .theme-rose .ft-btn,.theme-rose .ft-btn{
+  background:linear-gradient(135deg,#db2777,#be185d 55%,#9d174d);color:#fff}
+/* Elegant hero button: white on #c9a24b->#a67c2e was 2.4-3.79:1;
+   deeper gold #8a6524->#7c5a1e gives white 5.29-6.29:1. */
+.theme-elegant .ft-btn{background:linear-gradient(135deg,#8a6524,#7c5a1e);color:#fff}

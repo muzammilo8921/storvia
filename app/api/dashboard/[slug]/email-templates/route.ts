@@ -1,3 +1,4 @@
+import {jsonRoute} from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import {assertStoreWritable} from '@/lib/tenant';
 import { z } from 'zod';
@@ -11,7 +12,7 @@ import {
 export const dynamic = 'force-dynamic';
 
 /** Per-store email templates editor API (Agent 83). Static segment beside [resource]. */
-export async function GET(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function GETHandler(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
@@ -29,7 +30,7 @@ const Put = z.object({
   templates: z.record(z.string(), Template),
 });
 
-export async function PUT(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function PUTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
@@ -53,7 +54,7 @@ const Post = z.object({
   fromName: z.string().max(80).optional(),
 });
 
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
@@ -88,3 +89,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     return NextResponse.json({ error: 'Test email could not be sent. Connect your store mail above, or check the server SMTP settings.' }, { status: 502 });
   }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const PUT=jsonRoute(PUTHandler);
+export const POST=jsonRoute(POSTHandler);

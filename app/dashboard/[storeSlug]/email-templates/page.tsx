@@ -7,6 +7,6 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
   const { storeSlug } = await params;
   const ctx = await requireStore(storeSlug); if (!ctx || !isOwnerAdmin(ctx.role)) redirect(`/dashboard/${storeSlug}`);
   return <div><h1>Email templates</h1>
-    <p className="muted">Customise the emails {ctx.store.name} sends customers — order confirmation is sent automatically at checkout. Use {'{{variables}}'} like {'{{customer_name}}'} and {'{{order_number}}'}; they are filled in for each real order.</p>
+    <p className="muted">Emails {ctx.store.name} sends customers. {'{{variables}}'} fill in per order.</p>
     <EmailTemplatesEditor slug={storeSlug} /></div>;
 }

@@ -4,11 +4,12 @@ import {assertStoreWritable} from '@/lib/tenant';
 // (including the number itself) into Store.settings JSON, preserving
 // every other key.
 import {NextResponse} from 'next/server';import {z} from 'zod';
-import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
+import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';import {hasApp} from '@/lib/apps';
 import {normalizeWhatsAppNumber,validateWhatsApp,whatsappConfig} from '@/lib/whatsapp';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  return NextResponse.json({ok:true,installed:hasApp(ctx.store as any,'whatsapp'),
@@ -25,7 +26,7 @@ const Body=z.object({
  delaySeconds:z.number().int().min(0).max(30).optional().default(0),
  hideOnCheckout:z.boolean().optional().default(true),
 });
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!['owner','admin'].includes(ctx.role))
@@ -53,5 +54,10 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  if(invalid)return NextResponse.json({error:invalid},{status:400});
  await prisma.store.update({where:{id:ctx.store.id},
   data:{settings:JSON.stringify(settings)}});
+ await logActivity(ctx.user.email,'store.whatsapp-settings',
+  `${slug} ${number?'number-set':'button-off'} position=${d.position}`,ctx.store.id);
  return NextResponse.json({ok:true,config:whatsappConfig(settings)});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

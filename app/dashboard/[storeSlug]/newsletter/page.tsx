@@ -22,9 +22,7 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
     joined: new Date(i.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
   }));
   return <div><h1>Newsletter</h1>
-    <p className="muted">{subscribed} confirmed {subscribed === 1 ? 'person' : 'people'} will receive your campaigns.
-      New signups confirm by email first (double opt-in){pending ? ` — ${pending} waiting to confirm` : ''}.
-      Unsubscribed people stay listed for history but are never emailed.</p>
+    <p className="muted">{subscribed} confirmed{pending ? ` · ${pending} waiting to confirm` : ''}</p>
     <div className="row" style={{ gap: 12, flexWrap: 'wrap', margin: '16px 0' }} aria-label="Subscriber summary">
       <div className="card" style={{ flex: '1 1 140px' }}><p className="muted">Subscribed</p><h2>{subscribed}</h2></div>
       <div className="card" style={{ flex: '1 1 140px' }}><p className="muted">Pending confirm</p><h2>{pending}</h2></div>

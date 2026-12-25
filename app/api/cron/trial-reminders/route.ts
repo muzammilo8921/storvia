@@ -7,8 +7,10 @@ import {prisma} from '@/lib/prisma';import {sendMail} from '@/lib/mailer';import
 import {getPlanAccess,planRecordFromStore,stampPausedIfNeeded,dataDeletionDate} from '@/lib/plan-state';
 import {siteUrl} from '@/lib/site-url';
 import {cronAuthError} from '@/lib/cron-auth';
+import {jsonRoute} from '@/lib/api-error';
+import {recordCron} from '@/lib/cron-jobs';
 export const dynamic='force-dynamic';
-export async function GET(req:Request){
+async function GETHandler(req:Request){
  const authError=cronAuthError(req);if(authError)return authError;
  const today=new Date().toISOString().slice(0,10);
  const stores=await prisma.store.findMany({
@@ -26,12 +28,9 @@ export async function GET(req:Request){
      :{trialStartedAt:new Date(),planStatus:'trialing'}) as any}).catch(()=>{});
    continue;
   }
-  // Pending protection needs its start stamp (plan-state fails secure without it).
-  if(store.paymentPending&&!store.paymentPendingSince){
-   await prisma.store.update({where:{id:store.id},
-    data:{paymentPendingSince:new Date()} as any}).catch(()=>{});
-   store.paymentPendingSince=new Date();
-  }
+  // Pending without a start stamp gets NO protection (plan-state fails
+  // secure). Stamping "now" here would grant a fresh 7 days to a claim
+  // of unknown age, defeating the pending cap — leave it unstamped.
   const rec=planRecordFromStore(store);const access=getPlanAccess(rec);
   const stamp=stampPausedIfNeeded(rec,access);
   if(stamp){paused++;
@@ -59,3 +58,5 @@ export async function GET(req:Request){
  }
  return NextResponse.json({ok:true,stores:stores.length,sent,paused});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

@@ -4,9 +4,10 @@ import {prisma} from '@/lib/prisma';
 import {requireStore} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';
 import {normalizeZones,normalizePickupLocations,validateZones,starterZones} from '@/lib/shipping-zones';
+import {jsonRoute} from '@/lib/api-error';
 
 // GET: current zones (+ starter template when none configured yet).
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  const settings=parseJSON<any>(ctx.store.settings,{});
@@ -19,7 +20,7 @@ export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>})
 }
 // POST {zones:[...]} — owner/admin only. Merges into settings JSON so other
 // settings keys (pixels, payments, …) are never wiped.
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!['owner','admin'].includes(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
@@ -36,3 +37,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  await prisma.store.update({where:{id:ctx.store.id},data:{settings:JSON.stringify(settings)}});
  return NextResponse.json({ok:true,zones,pickupLocations,shippingUncovered,shippingHidePaidWhenFree});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

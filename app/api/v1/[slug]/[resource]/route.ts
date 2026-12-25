@@ -2,10 +2,11 @@
 // GET /api/v1/:slug/products|orders|customers?take=&skip=
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
-import {authenticateApiKey,hasScope,type ApiScope} from '@/lib/api-keys';
+import {authenticateApiKey,hasScope,apiResourceDto,type ApiScope} from '@/lib/api-keys';
 import {rateLimit} from '@/lib/auth';
+import {jsonRoute} from '@/lib/api-error';
 const SCOPES:Record<string,ApiScope>={products:'read:products',orders:'read:orders',customers:'read:customers'};
-export async function GET(req:Request,{params}:{params:Promise<{slug:string;resource:string}>}){
+async function GETHandler(req:Request,{params}:{params:Promise<{slug:string;resource:string}>}){
  const{slug,resource}=await params;
  const scope=SCOPES[resource];if(!scope)return NextResponse.json({error:'Unknown resource. Use products, orders or customers.'},{status:404});
  const a=await authenticateApiKey(req,slug);if('error' in a)return NextResponse.json({error:a.error},{status:a.status});
@@ -24,5 +25,7 @@ export async function GET(req:Request,{params}:{params:Promise<{slug:string;reso
  else{[data,total]=await Promise.all([
    prisma.customer.findMany({where:{storeId:sid},orderBy:{createdAt:'desc'},take,skip}),
    prisma.customer.count({where:{storeId:sid}})]);}
- return NextResponse.json({data,pagination:{take,skip,total}});
+ return NextResponse.json({data:(data as any[]).map(r=>apiResourceDto(resource,r)),pagination:{take,skip,total}});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

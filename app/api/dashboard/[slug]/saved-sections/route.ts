@@ -4,9 +4,10 @@ import {themeCtx,themeError} from '@/lib/theme-drafts-http';
 import {ThemeDraftError,MAX_SAVED_SECTIONS} from '@/lib/theme-drafts';
 import {normalizeSections} from '@/lib/sections';
 import {sanitizeHtml,scopeCss,customSectionClass} from '@/lib/sanitize';
+import {jsonRoute} from '@/lib/api-error';
 
 /** Server custom-section library (was per-browser localStorage). */
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
  const {ctx,error}=await themeCtx(slug,false);
  if(error)return error;
@@ -18,7 +19,7 @@ export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>})
    createdAt:new Date(s.createdAt).toISOString()}))});
  }catch(e){return themeError(e);}
 }
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
  const {ctx,error}=await themeCtx(slug,true);
  if(error)return error;
@@ -42,3 +43,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
    section,createdAt:new Date(row.createdAt).toISOString()}});
  }catch(e){return themeError(e);}
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

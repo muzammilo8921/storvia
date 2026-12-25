@@ -1,8 +1,9 @@
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';import {requireOwner} from '@/lib/auth';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 // Owner notifications: things needing platform-owner attention.
-export async function GET(){
+async function GETHandler(){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
  const dayAgo=new Date(Date.now()-86400_000);
@@ -26,3 +27,5 @@ export async function GET(){
  ].filter(Boolean);
  return NextResponse.json({items,total:items.length});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

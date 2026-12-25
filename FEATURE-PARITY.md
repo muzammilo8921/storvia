@@ -9,6 +9,26 @@ Status key: integrated / partial / missing / spec-only. All features free on all
 - Biggest honest gaps (P0 clusters): option/attribute + multi-image media models; many-to-many collections/smart collections; fulfilment objects, partial fulfilment, labels/packing slips, tracking per shipment; partial/cumulative refunds + returns lifecycle + provider refunds; customer segments/tags/consent/address book; online payments: Safepay/PayFast hosted checkout code-live 2026-12-24 (needs merchant keys + webhook setup per seller/owner; direct JazzCash/Easypaisa/Raast adapters still keys-only); subscriptions/digital/POS/B2B (mostly spec-only/missing); notifications/translations; backups/restore, 2FA/passkeys, Web-Vitals/error monitoring, image resizing.
 - Dead-route check (static, 86 pages / 88 API routes): no dead in-app links, no `href="#"`, no empty `onClick`. One real dead path: bare `/shop` (no such route) is taught by the AI theme prompt (`lib/custom-theme.ts:50,73`) and passes `safeSectionLink`/`safeHref` unchanged → hero/custom buttons linking `/shop` 404. Fix prompt + rewrite `/shop`→`/s/<slug>/shop` in the link sanitisers (docs example fixed Dec 24). "Live checkout coming soon" (`lib/markets.ts:297`, markets-payments settings) is an honest disabled state, not a dead button.
 
+## Ops engines addendum (Dec 25) — tested, not yet mounted
+
+New pure engines + server-safe components + 42 passing checks
+(`node scripts/test-ops-parity.mjs`), strict tsc clean, **no build/push and
+no dashboard/API/settings wiring yet** — so every row below is **partial**,
+none is integrated. Full detail + exact wiring points: `docs/operations-parity.md`.
+
+| Row | Was | Now | Shipped | Still missing |
+|---|---|---|---|---|
+| §02 F6 reorder suggestions → draft PO | missing | partial | `lib/inventory-forecast.ts` `reorderList`/`draftPurchaseOrders` (supplier-grouped, cost only when known) | Supplier/PO models, create-PO UI |
+| §02 F7 reorder point + suggested qty | partial | partial | Safety stock `z·σ·√lead`, reorder point, pack/MOQ-rounded qty, incoming/reserved aware | Persisted per-variant/location fields, inventory-page mount |
+| §02 G8 / §14 E8 sell-through, days-of-cover, ABC | partial / missing | partial | Sell-through %, days-of-cover, ABC (80/95) + XYZ, dead/overstock, turnover, `<ReorderInsights/>` | Join with live sales in inventory/analytics page |
+| §04 #34 pick list | missing | partial | `lib/fulfilment-ops.ts` `buildPickList` (SKU merge, bin-sorted walk, zones, exceptions) + `<PickListView/>`, packing-slip data (#38), dispatch SLA queue (#29) | Bulk select, print routes, bin-location field |
+| §04 #44 packages | missing | partial | `lib/packaging.ts` saved-box validation/starters, 3D cartonization (rotations + backtracking), dimensional/billable weight, delivery-date promise | Persisted packages + product dims/weight, checkout quote wiring |
+| §23 F1/F7 backup manifest + integrity | partial / missing | partial | `lib/backup-manifest.ts` v2 manifest, counts, per-collection + overall SHA-256, secret stripping/rejection, verify, diff, partial-restore dry-run plan, `<BackupStatus/>` | Export-all emitting it, owner-only restore route (F2), scheduled backup (F3), encryption |
+
+Canonical counts above predate this addendum: roughly 5 rows move
+missing→partial; integrated count is unchanged until the owning scopes
+mount these engines and a seller can use them end-to-end.
+
 # 01 — Products, Variants & Media parity (Shopify + WooCommerce vs Storvia)
 
 Date: 2026-12-24. Area owner: parity24/01. Audit only — no code edited.
@@ -343,7 +363,7 @@ P2 = completeness, P3 = deferrable/niche.
 | F3 | PO lifecycle: draft → ordered → (linked transfer) → partially/fully received → closed/cancelled; one linked transfer at a time (Shopify) | missing | — | P1 | Status enum; "Mark ordered" creates incoming; receiving only via linked transfer (E4) so one receiving UI serves both |
 | F4 | Send PO to supplier: PDF/CSV by email (Shopify/Stocky) | missing | Mailer exists (`lib/mailer.ts` usage in checkout) | P2 | Generate CSV + printable page; email via existing mailer to supplier address, logged |
 | F5 | Receiving updates cost (landed/average cost) + incoming→available (Shopify) | missing | A11 | P2 | On accept: weighted-average `Variant.cost` update, movement records unit cost |
-| F6 | PO line import by CSV; reorder suggestions / low-stock → draft PO (Shopify Sidekick/forecasting; Woo plugins) | missing | — | P3 | CSV lines into PO create; "Create PO from low stock" button grouping by default supplier with suggested qty = threshold×2 − available − incoming. No AI forecasting in minimal round |
+| F6 | PO line import by CSV; reorder suggestions / low-stock → draft PO (Shopify Sidekick/forecasting; Woo plugins) | partial (engine+tests Dec 25, not mounted — see addendum) | — | P3 | CSV lines into PO create; "Create PO from low stock" button grouping by default supplier with suggested qty = threshold×2 − available − incoming. No AI forecasting in minimal round |
 | F7 | Reorder point + suggested quantity per variant/location (Shopify apps/Stocky; not Woo core) | partial | Global low threshold 5 only (G1) | P2 | `InventoryLevel.reorderPoint Int?`, `reorderQty Int?`; low-stock list + F6 use them |
 
 ### G. Alerts, display, reports
@@ -858,7 +878,7 @@ rows = all plans, free month 1 only.
 | 31 | Cancel fulfilment (back to unfulfilled), void label first if bought (S) | missing | status can jump backwards silently | P1 | Fulfilment cancel action; restock only if never shipped; event; customer email optional. |
 | 32 | Automatic fulfilment setting (digital/auto) + fulfilment location assignment (S; W auto-fulfil digital/virtual) | missing | — | P2 | Settings toggle: auto-fulfil on paid / digital-only orders; single location default (multi-location P3, §3.7). |
 | 33 | Scheduled fulfilment date / pre-order (S) | missing | — | P3 | `Fulfilment.scheduledAt`; queue hides until date. |
-| 34 | Pick list (aggregated by product/SKU across orders) (S batch pick; W via extensions) | missing | — | P1 | Print route: selected orders → aggregate lines by SKU/title, qty, order refs; checkbox column for picking. |
+| 34 | Pick list (aggregated by product/SKU across orders) (S batch pick; W via extensions) | partial (engine+component+tests Dec 25, not mounted — see addendum) | — | P1 | Print route: selected orders → aggregate lines by SKU/title, qty, order refs; checkbox column for picking. |
 | 35 | Batch fulfilment workflow pick→print→pack, scan-to-verify barcode (S batches ≤250) | missing | — | P2 | Batch = saved selection + step checklist reusing #34/#38/#40 print routes; scan verify = input matching SKU/order number. No new model needed v1: batch id in URL/session. |
 | 36 | Barcode/QR on label & packing slip; scan order to open (S POS/scan) | missing | — | P2 | Render Code128/QR of order number server-side as inline SVG (no external service) on label/slip; dashboard search accepts scan. |
 
@@ -873,7 +893,7 @@ rows = all plans, free month 1 only.
 | 41 | Bulk buy/print labels ≤250, bulk print slips (S; W labels one-by-one) | missing | — | P1 | Bulk action → labels print route with all ids; courier bulk book loops with per-order success/failure report, never fake-booked. |
 | 42 | Void/cancel unused label + refund; reprint label (S void/reprint; W refund ≤30d unused) | missing | — | P1 | Fulfilment label state `bought/voided`; provider cancel call; reprint = same label URL/print route; event logged. |
 | 43 | Return label: create, send link to customer, pay-on-scan where courier supports (S; W return labels) | missing | — | P2 | Return flow #56 generates label via same provider interface or manual label print; email link signed. |
-| 44 | Packages: saved box sizes/weights, default package, per-product package (S; W custom/carrier packages) | missing | no package/weight anywhere | P1 | `settings.packages[] {name,l,w,h,weightKg,default}` JSON; product `weightKg` + dimensions fields; label/quote prefill total weight = items+package, editable. |
+| 44 | Packages: saved box sizes/weights, default package, per-product package (S; W custom/carrier packages) | partial (engine+tests Dec 25, not persisted/mounted — see addendum) | no package/weight anywhere | P1 | `settings.packages[] {name,l,w,h,weightKg,default}` JSON; product `weightKg` + dimensions fields; label/quote prefill total weight = items+package, editable. |
 | 45 | Product weight/dimensions, HS code, country of origin (S; W weight/dims) | missing | Product/Variant schema has none; per-kg rates therefore dead at checkout | P1 | Add `weightKg Float?`, `hsCode`, `originCountry` to Product (+variant weight); pass summed weight to `quoteShipping` in checkout; customs form uses HS. |
 | 46 | Customs forms / commercial invoice for international (S; W customs step) | missing | — | P2 | Print route from fulfilment items (description, qty, value, HS, origin); only when marketCountry ≠ origin. |
 | 47 | Shipping labels page: all labels, status, manifest/SCAN form, schedule pickup (S labels page; W SCAN/pickup) | missing | — | P2 | Dashboard Shipping page listing fulfilments with label state; manifest = print list of today's AWBs; pickup request via provider where supported, else phone/WhatsApp link. |
@@ -2881,7 +2901,7 @@ Priority: **P0** blocks trust/selling/migration · **P1** expected parity, selle
 | E5 | RFM analysis / predicted spend tier (S Customers) | missing | No segmentation | P2 | Deterministic RFM quintiles from order history (no ML): segment counts + list export. Skip "predicted" claims. |
 | E6 | One-time vs returning customer lists (S) | partial | Derivable from customers CSV; no UI filter | P2 | Filter chips on customers page: one-time / repeat / lapsed 90d. |
 | E7 | Inventory remaining per product/variant, stock status report (S Inventory, W Stock) | integrated | Inventory page: all SKUs, out/low/in, value, search/filter, restock | — | Add CSV export of stock report (F1) + days-of-cover (E8). |
-| E8 | Sell-through rate, days of inventory remaining, ABC analysis (S Inventory) | missing | Stock + sales exist, never joined | P1 | Join 30d units sold with stock: sell-through %, days cover = stock ÷ daily rate, ABC by revenue share; inventory page columns + low-cover alert list. |
+| E8 | Sell-through rate, days of inventory remaining, ABC analysis (S Inventory) | partial (engine+tests Dec 25, not mounted — see addendum) | Stock + sales exist, never joined | P1 | Join 30d units sold with stock: sell-through %, days cover = stock ÷ daily rate, ABC by revenue share; inventory page columns + low-cover alert list. |
 | E9 | Month-end inventory snapshot + value history, adjustment log (S Inventory) | missing | Current value at selling price only; no history/log | P2 | Daily snapshot cron row (units, value at price, value at cost once B10) + adjustment log written by restock/correction actions. |
 | E10 | Inventory value at cost (S/W) | missing | Value = price×stock (`lib/inventory.ts`) | P2 | With B10 cost: show retail value + cost value. |
 
@@ -4674,7 +4694,7 @@ Status: **integrated** = in code end-to-end · **partial** = exists with materia
 | F4 | Pre-import / pre-bulk-edit safety snapshot + one-click undo | missing | P1 | Import writes immediately after preview; no snapshot |
 | F5 | Point-in-time / single-item restore (product/order/page), version history | missing | P2 | No revisions model |
 | F6 | Trash/soft-delete with restore window (products/pages/posts) | missing | P1 | Hard delete; no `deletedAt` |
-| F7 | Backup integrity: manifest, counts, checksum, verify-on-restore, encryption option | missing | P1 | None |
+| F7 | Backup integrity: manifest, counts, checksum, verify-on-restore, encryption option | partial (engine+tests Dec 25, not wired to export/restore — see addendum) | P1 | `lib/backup-manifest.ts`; encryption + restore route still missing |
 | F8 | Partial restore (only products / only theme / only content), restore preserving newer orders | missing | P1 | Depends on F2 |
 | F9 | Export while paused/trial-expired (data never hostage) | integrated | — | export-all + CSV exports have no writable gate; jan plan-state promise kept. Import correctly blocked when not writable (`assertStoreWritable`) |
 | F10 | Audit log of every export/import/backup/restore (who, rows) | partial | P1 | Export/import/theme-import logged; no backup/restore events yet; owner activity CSV exists |

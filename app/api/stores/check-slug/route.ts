@@ -2,13 +2,14 @@ import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {getUser} from '@/lib/auth';
 import {onboardingSlug} from '@/lib/onboarding';
+import {jsonRoute} from '@/lib/api-error';
 
 export const dynamic='force-dynamic';
 
 /** GET /api/stores/check-slug?slug=my-store
  *  Live availability for the onboarding wizard. Auth required so the
  *  endpoint cannot be used to enumerate store slugs anonymously. */
-export async function GET(req:Request){
+async function GETHandler(req:Request){
  const user=await getUser();
  if(!user)return NextResponse.json({error:'Login required'},{status:401});
  const raw=new URL(req.url).searchParams.get('slug')||'';
@@ -17,6 +18,11 @@ export async function GET(req:Request){
  const taken=await prisma.store.findUnique({where:{slug},select:{id:true}});
  if(!taken)return NextResponse.json({slug,available:true});
  let i=2;let suggestion=`${slug}-${i}`;
- while(await prisma.store.findUnique({where:{slug:suggestion},select:{id:true}}))suggestion=`${slug}-${++i}`;
+ // Bounded: a popular name must not turn one availability check into an
+ // unbounded run of database queries.
+ while(i<=100&&await prisma.store.findUnique({where:{slug:suggestion},select:{id:true}}))suggestion=`${slug}-${++i}`;
+ if(i>100)suggestion=`${slug}-${Date.now().toString(36)}`;
  return NextResponse.json({slug,available:false,suggestion});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

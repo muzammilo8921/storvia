@@ -1,9 +1,10 @@
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 const db=prisma as any;
 // GET ?variantId=&productId=&locationId=&reason=&limit=&offset= — stock history.
-export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  const u=new URL(req.url);const where:any={storeId:ctx.store.id};
@@ -18,3 +19,5 @@ export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
   return NextResponse.json({data,total,limit,offset});
  }catch{return NextResponse.json({data:[],total:0,limit,offset});}
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

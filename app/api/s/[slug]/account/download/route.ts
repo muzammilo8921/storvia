@@ -2,11 +2,12 @@ import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {getCustomerSession} from '@/lib/customer-account';
 import {downloadEligible,downloadState,isHttpsUrl} from '@/lib/customer-account-features';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 /** Grant-checked download (C12): signed-in customer + own eligible order +
  * limit/expiry enforced with an atomic conditional increment, then redirect
  * to the seller's https file URL (never exposed in any payload). */
-export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
  const store=await prisma.store.findUnique({where:{slug}});
  if(!store||store.status==='suspended')return NextResponse.json({error:'Store not found'},{status:404});
@@ -42,3 +43,5 @@ export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
  res.headers.set('Cache-Control','no-store');
  return res;
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

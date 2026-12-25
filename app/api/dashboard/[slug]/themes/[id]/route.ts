@@ -4,6 +4,7 @@ import {logActivity,rateLimit} from '@/lib/auth';
 import {themeCtx,themeError} from '@/lib/theme-drafts-http';
 import {normalizeThemePayload,serializeTheme,ThemeDraftError} from '@/lib/theme-drafts';
 import {defaultTheme} from '@/lib/utils';
+import {jsonRoute} from '@/lib/api-error';
 
 const db=()=>(prisma as any);
 async function find(ctx:any,id:string){
@@ -11,7 +12,7 @@ async function find(ctx:any,id:string){
  if(!row)throw new ThemeDraftError('Theme not found.',404);
  return row;
 }
-export async function GET(_req:Request,
+async function GETHandler(_req:Request,
  {params}:{params:Promise<{slug:string;id:string}>}){
  const {slug,id}=await params;
  const {ctx,error}=await themeCtx(slug,false);
@@ -21,7 +22,7 @@ export async function GET(_req:Request,
 }
 /** Autosave a draft (or rename). baseVersion required for payload saves:
  *  a stale editor gets 409 instead of silently overwriting another admin. */
-export async function PATCH(req:Request,
+async function PATCHHandler(req:Request,
  {params}:{params:Promise<{slug:string;id:string}>}){
  const {slug,id}=await params;
  const {ctx,error}=await themeCtx(slug,true);
@@ -53,7 +54,7 @@ export async function PATCH(req:Request,
   return NextResponse.json({ok:true,theme:serializeTheme(updated,true)});
  }catch(e){return themeError(e);}
 }
-export async function DELETE(_req:Request,
+async function DELETEHandler(_req:Request,
  {params}:{params:Promise<{slug:string;id:string}>}){
  const {slug,id}=await params;
  const {ctx,error}=await themeCtx(slug,true);
@@ -67,3 +68,7 @@ export async function DELETE(_req:Request,
   return NextResponse.json({ok:true});
  }catch(e){return themeError(e);}
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const PATCH=jsonRoute(PATCHHandler);
+export const DELETE=jsonRoute(DELETEHandler);

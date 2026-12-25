@@ -4,9 +4,10 @@ import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {normalizeKind, planPrice} from '@/lib/product-types';
 import {bundleComponents} from '@/lib/product-types-server';
+import {jsonRoute} from '@/lib/api-error';
 
 const db = prisma as any;
-export async function GET(req: Request, {params}: {params: Promise<{slug: string}>}) {
+async function GETHandler(req: Request, {params}: {params: Promise<{slug: string}>}) {
   const {slug} = await params;
   const store = await prisma.store.findUnique({where: {slug}, select: {id: true}});
   if (!store) return NextResponse.json({error: 'Store not found'}, {status: 404});
@@ -35,3 +36,5 @@ export async function GET(req: Request, {params}: {params: Promise<{slug: string
     membershipPlans,
   });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

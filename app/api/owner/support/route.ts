@@ -1,11 +1,12 @@
 import {NextResponse} from 'next/server';
 import {requireOwner} from '@/lib/auth';
 import {clean, ensureSupportTables, oneOf, TICKET_CATEGORIES, TICKET_PRIORITIES, TICKET_STATUSES, ticketStats, tickets} from '@/lib/support-tickets';
+import {jsonRoute} from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
 // GET /api/owner/support?q=&status=&priority=&category=&page=  (owner only)
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({error: 'Owner only.'}, {status: 403});
   await ensureSupportTables();
@@ -31,3 +32,5 @@ export async function GET(req: Request) {
   ]);
   return NextResponse.json({tickets: rows, total, page, pages: Math.max(1, Math.ceil(total / pageSize)), stats});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

@@ -1,14 +1,15 @@
 
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';
-import {requireStore,logActivity,rateLimit} from '@/lib/auth';import {isOwnerAdmin,assertStoreWritable,mergeSettingsBlob,STORE_CAMPAIGN_MAX_RECIPIENTS,STORE_CAMPAIGN_MAX_PER_DAY} from '@/lib/tenant';import {productsExportCsv} from '@/lib/product-csv';import {ordersExportCsv} from '@/lib/order-csv';import {slugify,escapeHtml} from '@/lib/utils';import {sendMail} from '@/lib/mailer';import {APP_KEYS,installedApps} from '@/lib/apps';import {isAppEnabled} from '@/lib/owner-apps';import {sanitizeHtml,scopeCss,csvCell,sanitizeHeaderValue} from '@/lib/sanitize';import {parseVariants,variantPriceRange,totalVariantStock} from '@/lib/variants';import {normalizeTags,htmlToText,parseIdList,normalizeIdList} from '@/lib/products';import {isValidProductImageUrl} from '@/lib/product-images';import {isHexColor,isSafeFont,sanitizeColorsFonts} from '@/lib/theme-editor';import {normalizeGiftCode,generateGiftCode} from '@/lib/gift-cards';
+import {requireStore,logActivity,rateLimit} from '@/lib/auth';import {isOwnerAdmin,assertStoreWritable,mergeSettingsBlob,STORE_CAMPAIGN_MAX_RECIPIENTS,STORE_CAMPAIGN_MAX_PER_DAY} from '@/lib/tenant';import {productsExportCsv} from '@/lib/product-csv';import {ordersExportCsv} from '@/lib/order-csv';import {slugify,escapeHtml} from '@/lib/utils';import {sendMail} from '@/lib/mailer';import {APP_KEYS,installedApps} from '@/lib/apps';import {isAppEnabled,toggleStoreAppAtomic} from '@/lib/owner-apps';import {sanitizeHtml,scopeCss,csvCell,sanitizeHeaderValue} from '@/lib/sanitize';import {parseVariants,variantPriceRange,totalVariantStock} from '@/lib/variants';import {normalizeTags,htmlToText,parseIdList,normalizeIdList} from '@/lib/products';import {isValidProductImageUrl} from '@/lib/product-images';import {isHexColor,isSafeFont,sanitizeColorsFonts} from '@/lib/theme-editor';import {normalizeGiftCode,generateGiftCode} from '@/lib/gift-cards';
 import {normalizeCode,withDiscountScope,discountFromForm} from '@/lib/discounts';
 import {canManageStaff,inviteExpiry} from '@/lib/staff-roles';
 import {csvDownloadResponse} from '@/lib/csv-export';import {pixelIdError} from '@/lib/pixel-ids';import {parseOrdersListParams,ordersWhere,ordersOrderBy} from '@/lib/orders-list';
 import {normalizeTags as normalizePostTags} from '@/lib/content';import {RESERVED_SLUGS_CONTENT} from '@/lib/redirects';
 import {emitWebhook,productWebhookData} from '@/lib/webhooks-out';
 import {normalizeTags as normalizeCustomerTags} from '@/lib/customer-segments';
-import {prepareOptionsMedia,variantRows,skuConflict,parseOptions} from '@/lib/product-variants-server';import {customersExportCsv} from '@/lib/customer-csv';import {loadCrmCustomers,toExportRow} from '@/lib/customer-crm';
+import {prepareOptionsMedia,variantRows,skuConflict,barcodeConflict,parseOptions} from '@/lib/product-variants-server';import {customersExportCsv} from '@/lib/customer-csv';import {loadCrmCustomers,toExportRow} from '@/lib/customer-crm';
+import {jsonRoute} from '@/lib/api-error';
 const str=z.string().max(5000).optional().default('');
 const img=z.string().max(2000).optional().default('').refine(isValidProductImageUrl,{message:'Image must be an uploaded file, an http(s) image URL, or a path starting with /.'});
 const seoFields={slug:z.string().max(120).optional().default(''),
@@ -17,7 +18,7 @@ const seoFields={slug:z.string().max(120).optional().default(''),
  publishAt:z.preprocess(v=>v===''||v==null?null:v,z.coerce.date().nullable().optional())};
 const schemas:any={
  products:z.object({title:z.string().min(1).max(200),slug:z.string().max(100).optional().default(''),description:str,descriptionHtml:z.string().max(20000).optional().default(''),shortDescription:z.string().max(300).optional().default(''),tags:z.string().max(2000).optional().default(''),vendor:z.string().max(100).optional().default(''),productType:z.string().max(100).optional().default(''),seoTitle:z.string().max(120).optional().default(''),seoDescription:z.string().max(300).optional().default(''),upsellIds:z.string().max(2000).optional().default('[]'),crossSellIds:z.string().max(2000).optional().default('[]'),visibility:z.enum(['visible','unlisted','hidden']).default('visible'),publishAt:z.preprocess(v=>v===''||v==null?null:v,z.coerce.date().nullable().optional()),price:z.coerce.number().min(0),compareAt:z.coerce.number().optional().nullable(),image:img,stock:z.coerce.number().int().min(0).default(0),sku:str,status:z.enum(['active','draft','archived']).default('active'),featured:z.boolean().default(false),finalSale:z.boolean().optional().default(false),reviewsEnabled:z.boolean().optional().default(true),weightKg:z.coerce.number().min(0).max(1000).optional().default(0),requiresShipping:z.boolean().optional().default(true),collectionId:z.string().optional().nullable(),variants:z.string().optional().default(''),options:z.string().max(20000).optional().default('[]'),media:z.string().max(60000).optional().default('[]'),kind:z.enum(['physical','digital','bundle','membership']).optional().default('physical'),memberOnly:z.boolean().optional().default(false),membershipPlanId:z.string().max(100).optional().default(''),digitalDelivery:z.enum(['on_payment','immediate']).optional().default('on_payment'),preorderReleaseAt:z.preprocess(v=>v===''||v==null?null:v,z.coerce.date().nullable().optional()),preorderDepositPercent:z.preprocess(v=>v===''||v==null?null:v,z.coerce.number().int().min(0).max(100).nullable().optional())}),
- 'products-bulk':z.object({ids:z.array(z.string().min(1).max(64)).min(1).max(500),action:z.enum(['active','draft','archived','feature','unfeature','delete','add-tags','set-collection']),value:z.string().max(500).optional().default('')}),
+ 'products-bulk':z.object({ids:z.array(z.string().min(1).max(64)).min(1).max(500),action:z.enum(['active','draft','archived','feature','unfeature','delete','add-tags','set-collection','price-percent','price-set']),value:z.string().max(500).optional().default('')}),
  collections:z.object({title:z.string().min(1),description:str,image:img,...seoFields}),
  customers:z.object({name:z.string().min(1),email:z.string().email(),phone:str,address:str,city:str,tags:z.union([z.string().max(2000),z.array(z.string().max(40)).max(30)]).optional(),note:z.string().max(2000).optional()}),
  discounts:z.object({code:z.string().max(50).optional().default(''),title:z.string().max(100).optional().default(''),method:z.enum(['code','automatic']).default('code'),kind:z.enum(['order','products','bxgy','shipping']).default('order'),type:z.enum(['percent','fixed']).default('percent'),value:z.coerce.number().positive('Value must be more than 0.').max(100000000),minOrder:z.coerce.number().min(0).default(0),minQty:z.preprocess(v=>v===''||v==null?null:v,z.coerce.number().int().min(1).max(999).nullable().optional()),maxDiscount:z.preprocess(v=>v===''||v==null?null:v,z.coerce.number().positive().max(100000000).nullable().optional()),usageLimit:z.preprocess(v=>v===''||v==null?null:v,z.coerce.number().int().min(1).nullable().optional()),startsAt:z.preprocess(v=>v===''||v==null?null:v,z.coerce.date().nullable().optional()),expiresAt:z.preprocess(v=>v===''||v==null?null:v,z.coerce.date().nullable().optional()),perCustomerLimit:z.preprocess(v=>v===''||v==null?null:v,z.coerce.number().int().min(1).nullable().optional()),maxOrder:z.preprocess(v=>v===''||v==null?null:v,z.coerce.number().positive().nullable().optional()),productIds:str,collectionIds:str,excludeProductIds:str,perItem:z.boolean().default(false),eligibleEmails:str,countries:str,buyQty:z.preprocess(v=>v===''||v==null?undefined:v,z.coerce.number().min(1).max(99).optional().default(2)),getQty:z.preprocess(v=>v===''||v==null?undefined:v,z.coerce.number().min(1).max(99).optional().default(1)),buyProductIds:str,getProductIds:str,getPercent:z.preprocess(v=>v===''||v==null?undefined:v,z.coerce.number().min(1).max(100).optional().default(100)),combineProduct:z.boolean().default(false),combineOrder:z.boolean().default(false),combineShipping:z.boolean().default(false),firstOrderOnly:z.boolean().default(false),excludeSale:z.boolean().default(false),excludeSaleItems:z.boolean().optional(),active:z.boolean().default(true)}).refine(d=>d.type!=='percent'||d.value<=100,{message:'Percent discount cannot exceed 100.'}).refine(d=>!d.startsAt||!d.expiresAt||d.startsAt<=d.expiresAt,{message:'Start date must be before expiry.'}),
@@ -30,11 +31,11 @@ const schemas:any={
  marketing:z.object({action:z.enum(['save','run']).default('save'),automations:z.record(z.object({enabled:z.boolean(),delayHours:z.coerce.number().min(0).max(8760),subject:z.string().max(200).optional().default(''),body:z.string().max(5000).optional().default('')})).optional()}),
  theme:z.object({theme:z.object({primary:z.string().refine(isHexColor,'Primary must be a hex color'),accent:z.string().refine(isHexColor,'Accent must be a hex color'),background:z.string().refine(isHexColor,'Background must be a hex color'),text:z.string().refine(isHexColor,'Text must be a hex color'),buttonText:z.string().refine(isHexColor).optional(),surface:z.string().refine(isHexColor).optional(),muted:z.string().refine(isHexColor).optional(),font:z.string().max(120).refine(isSafeFont,'Invalid font'),headingFont:z.string().max(120).refine(isSafeFont).optional(),bodySize:z.coerce.number().min(12).max(20).optional(),headingSize:z.coerce.number().min(20).max(64).optional(),headingWeight:z.coerce.number().optional(),announcement:z.string().max(600),heroTitle:z.string().max(200),heroText:z.string().max(1000),heroImage:z.string().max(2000),currency:z.string().max(10),preset:z.string().max(40).optional(),headerStyle:z.enum(['classic','dark','centered','minimal']).optional(),cardStyle:z.enum(['soft','sharp','round','flat']).optional(),radius:z.coerce.number().min(0).max(40).optional(),announcementOn:z.boolean().optional(),announcementLink:z.string().max(500).optional(),announcementBg:z.string().max(50).optional(),announcementFg:z.string().max(50).optional(),published:z.boolean().optional(),publishedAt:z.string().max(40).optional(),themeName:z.string().max(80).optional()}).partial(),
   sections:z.array(z.object({id:z.string().max(50),type:z.enum(['hero','featured','collections','products','newsletter','text','custom','banner','richtext','multicolumn','slideshow','testimonials','faq','countdown','featured-collection','logo-list','video','image-with-text','gallery','collapsible','featured-product']),title:z.string().max(200),text:z.string().max(5000).optional().default(''),enabled:z.boolean(),html:z.string().max(20000).optional().default(''),css:z.string().max(10000).optional().default(''),image:z.string().max(2000).optional().default(''),collectionSlug:z.string().max(100).optional().default(''),settings:z.record(z.string().max(2000)).optional().default({}),blocks:z.array(z.object({id:z.string().max(50),title:z.string().max(200).optional().default(''),text:z.string().max(2000).optional().default(''),image:z.string().max(2000).optional().default(''),link:z.string().max(500).optional().default(''),enabled:z.boolean().optional().default(true)})).max(50).optional()})).max(40)}),
- settings:z.object({name:z.string().min(2).max(80).optional(),description:str,settings:z.object({email:z.string().max(200).optional().default(''),phone:z.string().max(50).optional().default(''),address:z.string().max(500).optional().default(''),shippingFee:z.coerce.number().min(0).max(1000000).optional().default(250),freeShippingOver:z.coerce.number().min(0).max(100000000).optional().default(5000),taxPercent:z.coerce.number().min(0).max(100).optional().default(0),codEnabled:z.boolean().optional().default(true),currency:z.string().max(10).optional().default('Rs'),metaPixelId:z.string().max(40).optional().default(''),tiktokPixelId:z.string().max(40).optional().default(''),gaId:z.string().max(40).optional().default(''),gtmId:z.string().max(40).optional().default('')})}),
+ settings:z.object({name:z.string().min(2).max(80).optional(),description:str,settings:z.object({email:z.string().max(200).optional().default(''),phone:z.string().max(50).optional().default(''),address:z.string().max(500).optional().default(''),shippingFee:z.coerce.number().min(0).max(1000000).optional().default(250),freeShippingOver:z.coerce.number().min(0).max(100000000).optional().default(5000),taxPercent:z.coerce.number().min(0).max(100).optional().default(0),codEnabled:z.boolean().optional() /* no default: omitted = keep stored, never re-enable COD the seller turned off */,currency:z.string().max(10).optional().default('Rs'),metaPixelId:z.string().max(40).optional().default(''),tiktokPixelId:z.string().max(40).optional().default(''),gaId:z.string().max(40).optional().default(''),gtmId:z.string().max(40).optional().default('')})}),
  apps:z.object({key:z.string().max(40),install:z.boolean()}),
  abandonedSend:z.object({id:z.string().max(100)}),
 };
-export async function GET(req:Request,{params}:{params:Promise<{slug:string,resource:string}>}){
+async function GETHandler(req:Request,{params}:{params:Promise<{slug:string,resource:string}>}){
  const {slug,resource}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  const sid=ctx.store.id;let data:any=[];const _u=new URL(req.url);const take=Math.min(1000,Math.max(1,parseInt(_u.searchParams.get('take')||'',10)||1000));const skip=Math.max(0,parseInt(_u.searchParams.get('skip')||'',10)||0);const page={take,skip};
@@ -44,7 +45,10 @@ export async function GET(req:Request,{params}:{params:Promise<{slug:string,reso
   return NextResponse.json({error:'Owner/admin only.'},{status:403});
  if(resource==='products')data=await prisma.product.findMany({where:{storeId:sid},include:{variants:true,collection:true},orderBy:{createdAt:'desc'},...page});
  else if(resource==='collections')data=await prisma.collection.findMany({where:{storeId:sid},include:{_count:{select:{products:true}}}});
- else if(resource==='orders')data=await prisma.order.findMany({where:{storeId:sid},include:{items:true},orderBy:{createdAt:'desc'},...page});
+ else if(resource==='orders'){data=await prisma.order.findMany({where:{storeId:sid},include:{items:true},orderBy:{createdAt:'desc'},...page});
+   // Gift-card code on an order is spendable bearer money (giftcards list is
+   // owner/admin above) — plain staff fulfil orders without seeing it.
+   if(!isOwnerAdmin(ctx.role))data=data.map((o:any)=>({...o,giftCardCode:'',checkoutKey:null,paymentRef:''}));}
  else if(resource==='customers')data=await prisma.customer.findMany({where:{storeId:sid},include:{_count:{select:{orders:true}}},orderBy:{createdAt:'desc'},...page});
  else if(resource==='discounts')data=await prisma.discount.findMany({where:{storeId:sid}});
  else if(resource==='giftcards')data=await prisma.giftCard.findMany({where:{storeId:sid}});
@@ -79,7 +83,7 @@ export async function GET(req:Request,{params}:{params:Promise<{slug:string,reso
  else return NextResponse.json({error:'Unknown resource'},{status:404});
  return NextResponse.json({data});
 }
-export async function POST(req:Request,{params}:{params:Promise<{slug:string,resource:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,resource:string}>}){
  const {slug,resource}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  // Plain 'staff' must not manage staff, store settings/theme, gift-card money, or bulk email.
@@ -94,10 +98,9 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string,res
   if(resource==='apps'){
     if(!APP_KEYS.includes(d.key))return NextResponse.json({error:'Unknown app.'},{status:400});
     if(d.install&&!(await isAppEnabled(d.key)))return NextResponse.json({error:'This app is disabled by the platform owner.'},{status:403});
-    const cur=new Set(installedApps(ctx.store as any));
-    if(d.install)cur.add(d.key);else cur.delete(d.key);
-    await prisma.store.update({where:{id:sid},data:{apps:JSON.stringify([...cur])} as any});
-    return NextResponse.json({ok:true,apps:[...cur]});
+    const apps=await toggleStoreAppAtomic(sid,d.key,!!d.install);
+    if(!apps)return NextResponse.json({error:'Store not found.'},{status:404});
+    return NextResponse.json({ok:true,apps});
   }
   if(resource==='abandonedSend'){
     const {sendRecoveryEmail}=await import('@/lib/abandoned-cart');
@@ -143,6 +146,7 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string,res
     return NextResponse.json({ok:true,draftId:draft.id,
      message:'Saved as a draft. Publish it from the theme editor to go live.'})}
   if(resource==='settings'){
+    if(d.settings.codEnabled===undefined)delete d.settings.codEnabled;
     for(const k of ['metaPixelId','tiktokPixelId','gaId','gtmId']){const v=(d.settings[k]||'').trim();const e=pixelIdError(k,v);if(e)return NextResponse.json({error:e},{status:400});d.settings[k]=v}
     await prisma.store.update({where:{id:sid},data:{...(d.name?{name:d.name}:{}),description:d.description||'',settings:JSON.stringify(mergeSettingsBlob(ctx.store.settings,d.settings))}});return NextResponse.json({ok:true})}
   if(resource==='products-bulk'){
@@ -155,6 +159,19 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string,res
       const cid=d.value||null;
       if(cid&&!(await prisma.collection.findFirst({where:{id:cid,storeId:sid}})))return NextResponse.json({error:'Collection not found in this store.'},{status:400});
       count=(await prisma.product.updateMany({where,data:{collectionId:cid}})).count;}
+    else if(d.action==='price-percent'||d.action==='price-set'){
+      const v=Number(d.value);
+      if(!Number.isFinite(v)||(d.action==='price-percent'&&(v<=-100||v>1000))||(d.action==='price-set'&&(v<0||v>100000000)))
+       return NextResponse.json({error:d.action==='price-percent'?'Enter a percent change between -99 and 1000 (e.g. -10 or 5).':'Enter a price of 0 or more.'},{status:400});
+      const rows=await prisma.product.findMany({where,include:{variants:true}});
+      const adj=(n:number)=>Math.max(0,Math.round((d.action==='price-set'?v:n*(1+v/100))*100)/100);
+      await prisma.$transaction(rows.flatMap((r:any)=>[
+        prisma.product.update({where:{id:r.id},data:{price:adj(r.price),
+          ...(r.compareAt!=null&&d.action==='price-percent'?{compareAt:adj(r.compareAt)}:{})}}),
+        ...r.variants.map((x:any)=>prisma.variant.update({where:{id:x.id},data:{price:adj(x.price),
+          ...(x.compareAt!=null&&d.action==='price-percent'?{compareAt:adj(x.compareAt)}:{})}})),
+      ]));
+      count=rows.length;}
     else if(d.action==='add-tags'){
       const add=normalizeTags(d.value);if(!add)return NextResponse.json({error:'Enter at least one tag.'},{status:400});
       const rows=await prisma.product.findMany({where,select:{id:true,tags:true}});
@@ -183,6 +200,8 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string,res
     prepareOptionsMedia(rest);
     const dupSku=await skuConflict(prisma,sid,[rest.sku||'',...parsedVariants.map(v=>v.sku)]);
     if(dupSku)return NextResponse.json({error:`SKU "${dupSku}" is already used in this store. SKUs must be unique.`},{status:400});
+    const dupBarcode=await barcodeConflict(prisma,sid,parsedVariants.map(v=>v.barcode));
+    if(dupBarcode)return NextResponse.json({error:`Barcode "${dupBarcode}" is already used in this store. Barcodes must be unique.`},{status:400});
     const prod=await prisma.product.create({data:{storeId:sid,slug:s,...rest,price:variantPriceRange(parsedVariants,d.price).min,stock:totalVariantStock(parsedVariants)}});
     await prisma.variant.createMany({data:variantRows(prod.id,parsedVariants,parseOptions(rest.options),rest.media)});
     emitWebhook(sid,'product.created',productWebhookData(prod)).catch(()=>{});
@@ -229,3 +248,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string,res
  }catch(e:any){return NextResponse.json({error:e.message?.includes('Unique')?'Already exists.':'Could not save.'},{status:400})}
  return NextResponse.json({error:'Unknown'},{status:404});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

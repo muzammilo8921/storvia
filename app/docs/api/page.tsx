@@ -64,6 +64,14 @@ PUT    /api/s/:slug/returns                     customer return status`}</pre>
 GET   /api/v1/:slug/products|orders|customers/:id
 PATCH /api/v1/:slug/orders/:id     { status }        (write:orders; cancel in dashboard)
 PATCH /api/v1/:slug/products/:id   { price, stock, status }  (write:products)`}</pre>
+  <p style={{lineHeight:1.7}}>Responses are allowlisted DTOs, never raw database rows: gift-card codes, checkout
+  idempotency keys, payment references, internal order timeline/notes/tags and customer notes/wishlist/session
+  fields are never returned. <code>read:orders</code>/<code>read:customers</code> do include customer contact and
+  delivery details — scope keys narrowly. Order status changes stamp delivery time and the order timeline;
+  cancelling, reactivating, refunded/returned and draft orders stay dashboard-only. Products with variants
+  price and stock per variant, so API price/stock writes on them are rejected (409) instead of silently doing
+  nothing — status changes still work. Product writes obey the paused-plan read-only gate; reads and order
+  fulfilment do not. Repeated failed key attempts are rate-limited per IP.</p>
   <p style={{lineHeight:1.7}}>Webhooks (same page) POST JSON for <code>order.created/updated/refunded</code>, <code>return.requested/updated</code>, <code>refund.created/paid</code>,
   <code>product.created/updated/deleted</code> and <code>customer.created</code>, signed with
   <code>X-Storvia-Signature: t=&lt;unix&gt;,v1=HMAC_SHA256(secret, &quot;t.body&quot;)</code>.
@@ -95,21 +103,22 @@ PATCH /api/v1/:slug/products/:id   { price, stock, status }  (write:products)`}<
   <code>AddToCart</code>, <code>InitiateCheckout</code>, and <code>Purchase</code> /
   <code>CompletePayment</code> / GA4 <code>purchase</code> once on the order-confirmation page with value + currency.
   Add GA4 in one place only — the GA4 field or inside GTM, not both. Apps and pixels are included on every plan
-  (the free plan is a 1-month trial).</p>
+  (first month free, then Growth Rs 1,499/month or Pro Rs 3,499/month).</p>
   <h2>Payments — what is live</h2>
   <p style={{lineHeight:1.7}}>Checkout payment methods are resolved server-side; a method the store has not
-  enabled is rejected, never silently switched. <b>Live today:</b> Cash on Delivery, bank transfer, and Stripe
-  hosted checkout when the seller connects their own Stripe account (Stripe-supported countries only).
-  <b>Connectable, not yet live at checkout:</b> Safepay, PayFast, JazzCash, Easypaisa, Raast — sellers can save
-  keys and the signed webhook receiver is ready, but shoppers are not offered these methods until live checkout
-  is switched on for them. Plan billing for sellers follows the same rule in the owner panel.</p>
+  enabled is rejected, never silently switched. <b>Live today:</b> Cash on Delivery, bank transfer, Safepay and
+  PayFast hosted checkout when the seller connects complete merchant keys (Pakistan), and Stripe hosted checkout
+  when the seller connects their own Stripe account (Stripe-supported countries only — not Pakistan-registered
+  businesses). Direct JazzCash/Easypaisa/Raast connections are keys-saved only: shoppers are never offered a
+  method that cannot take payment. Sellers buy their Storvia plan (Growth Rs 1,499/month or Pro Rs 3,499/month
+  after the free first month) in <b>Settings → Billing</b> — the only billing route. Each account owns one store.</p>
 
   <h2>CSV import / export / migration</h2>
   <p style={{lineHeight:1.7}}>Products, customers and orders each export to a CSV that re-imports
   losslessly (one row per variant / line item), and each import accepts Storvia, Shopify and
   WooCommerce files. Send <code>{`{"csv":"…","preview":true}`}</code> first: the preview reports the
   detected source, create/update/skip counts, variant/image/item counts, a sample, per-row errors and
-  warnings for source data Storvia has no field for (e.g. barcode, cost) — nothing is written until you
+  warnings for source data Storvia has no field for (e.g. cost, HS code) — nothing is written until you
   confirm without <code>preview</code>. <code>duplicatePolicy</code> is <code>update</code> or <code>skip</code>;
   product imports also accept <code>partial:true</code> (only columns present are written).
   Shopify variant/image rows are grouped by handle and WooCommerce variations by parent SKU, so no

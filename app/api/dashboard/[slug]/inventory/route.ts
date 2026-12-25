@@ -1,15 +1,16 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
-import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
+import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
 import {inventoryRows,inventorySummary,parseAdjustment} from '@/lib/inventory';
 import {adjustStock,ensureDefaultLocation,listLocations,reconcileVariant,incomingMap,InvError} from '@/lib/inventory-service';
 import {parseStoreSettings} from '@/lib/store-settings';
 import {notifyBackInStockSafe} from '@/lib/back-in-stock';import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 const db=prisma as any;
 // GET /api/dashboard/:slug/inventory?status=out|low|in&q=&threshold=
 // Rows carry per-location levels + incoming; summary/threshold back-compat.
 // POST {productId,variantId?,setTo|delta,locationId?,reason?,note?,expectedStock?,lowStockThreshold?}
-export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  const u=new URL(req.url);
@@ -45,7 +46,7 @@ const Body=z.object({productId:z.string().min(1).max(100),variantId:z.string().m
  note:z.string().max(500).optional(),expectedStock:z.coerce.number().int().min(0).optional(),
  lowStockThreshold:z.coerce.number().int().min(0).max(100000).optional().nullable(),
  setTo:z.coerce.number().int().optional(),delta:z.coerce.number().int().optional()});
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
@@ -69,6 +70,9 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
    }
    return{productId:product.id,variantId:variant?.id||null,...r};
   });
+  await logActivity(ctx.user.email,'inventory.adjust',
+   `${slug} product=${result.productId} variant=${result.variantId||'-'} delta=${result.delta} stock=${result.stock} reason=${p.data.reason||'correction'}`,
+   {storeId:ctx.store.id,resource:'products',resourceId:result.productId});
   if(result.stock>0)await notifyBackInStockSafe(result.productId);
   return NextResponse.json({ok:true,...result});
  }catch(e:any){
@@ -77,3 +81,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   return NextResponse.json({error:'Could not adjust stock.'},{status:500});
  }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

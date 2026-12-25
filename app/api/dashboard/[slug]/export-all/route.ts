@@ -5,6 +5,7 @@ import { requireStore, logActivity } from '@/lib/auth';
 import { isOwnerAdmin } from '@/lib/tenant';
 import { parseJSON } from '@/lib/utils';
 import { buildExportFiles, stripSecrets } from '@/lib/export-all';
+import {jsonRoute} from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +21,7 @@ const CAPS: Record<string, number> = {
   discounts: 1000, pages: 1000, posts: 1000, subscribers: 10000, reviews: 10000,
 };
 
-export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function GETHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
@@ -57,7 +58,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
   };
   await logActivity(ctx.user.email, 'store.export-all',
     `${slug} format=${format} products=${products.rows.length} orders=${orders.rows.length}` +
-    `${truncatedNames.length ? ` truncated=${truncatedNames.join(',')}` : ''} role=${ctx.role}`);
+    `${truncatedNames.length ? ` truncated=${truncatedNames.join(',')}` : ''} role=${ctx.role}`, sid);
   const headers: Record<string, string> = {
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
@@ -99,3 +100,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
     },
   });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

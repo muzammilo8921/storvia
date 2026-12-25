@@ -2,6 +2,7 @@ import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {resyncVariantTotals} from '@/lib/inventory-service';
 import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 const db=prisma as any;
 const Body=z.object({name:z.string().trim().min(1).max(80).optional(),address:z.string().max(500).optional(),
@@ -41,9 +42,12 @@ async function patch(req:Request,slug:string,id:string,forceDeactivate=false){
    return updated;
   });
   return NextResponse.json({ok:true,data:loc});
- }catch(e:any){return NextResponse.json({error:e.message||'Could not update location.'},{status:e.status||500});}
+ }catch(e:any){console.error('[inventory/locations]',e instanceof Error?e.message:e);return NextResponse.json({error:'Could not update location.'},{status:500});}
 }
-export async function PATCH(req:Request,{params}:{params:Promise<{slug:string;id:string}>}){
+async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string;id:string}>}){
  const{slug,id}=await params;return patch(req,slug,id);}
-export async function DELETE(req:Request,{params}:{params:Promise<{slug:string;id:string}>}){
+async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string;id:string}>}){
  const{slug,id}=await params;return patch(req,slug,id,true);}
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const PATCH=jsonRoute(PATCHHandler);
+export const DELETE=jsonRoute(DELETEHandler);

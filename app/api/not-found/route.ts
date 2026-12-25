@@ -2,11 +2,12 @@ import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {normalizePath} from '@/lib/redirects';
 import {slugForHost} from '@/lib/store-domains';
+import {jsonRoute} from '@/lib/api-error';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 /** 404 monitor beacon: {slug?, path, referrer}. Slug from /s/<slug> URLs;
  * on a custom domain the Host header resolves the store instead. */
-export async function POST(req:Request){
+async function POSTHandler(req:Request){
  const body=await req.json().catch(()=>null);
  let slug=String(body?.slug||'').slice(0,80);
  if(!/^[a-z0-9-]+$/.test(slug)){
@@ -34,3 +35,5 @@ export async function POST(req:Request){
   return NextResponse.json({ok:true});
  }catch{return NextResponse.json({ok:false},{status:500})}
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

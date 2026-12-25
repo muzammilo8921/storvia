@@ -4,6 +4,7 @@ import { requireStore, logActivity } from '@/lib/auth';
 import { isOwnerAdmin } from '@/lib/tenant';
 import { csvRow } from '@/lib/sanitize';
 import { csvDownloadResponse } from '@/lib/csv-export';
+import {jsonRoute} from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,7 @@ export const dynamic = 'force-dynamic';
  * (written before that column) match on the "<slug> " detail prefix every
  * store emitter used. ?q= searches actor/action/detail, ?format=csv exports.
  */
-export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function GETHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
   if (!ctx) return NextResponse.json({ error: 'Not allowed.' }, { status: 403 });
@@ -46,3 +47,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
   return NextResponse.json({ data: logs, scope: isOwnerAdmin(ctx.role) ? 'store' : 'own' },
     { headers: { 'Cache-Control': 'no-store' } });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

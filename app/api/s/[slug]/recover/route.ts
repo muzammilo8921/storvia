@@ -2,13 +2,14 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { rateLimit } from '@/lib/auth';
 import { parseCartItems, verifyRecoveryToken } from '@/lib/abandoned-cart';
+import {jsonRoute} from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
 /** Resolve a signed recovery-email link to live cart items.
  *  Prices/stock are re-read from the database; deleted, inactive or
  *  sold-out items are dropped and quantities clamped to stock. */
-export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function GETHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const token = new URL(req.url).searchParams.get('t') || '';
   if (!rateLimit('recover:' + slug + ':' + token.slice(0, 24), 30, 3600_000))
@@ -53,3 +54,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
     return NextResponse.json({ error: 'The items in this cart are no longer available.' }, { status: 410 });
   return NextResponse.json({ ok: true, email: cart.email, items });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

@@ -4,6 +4,7 @@ import {isPurchasable,purchasableCap,featuredImage} from '@/lib/product-options'
 import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,intervalLabel} from '@/lib/product-types';
 import {bundleStock} from '@/lib/product-types-server';
 import {liveProductWhere} from '@/lib/products';
+import {jsonRoute} from '@/lib/api-error';
 // Cart revalidation: the browser cart (localStorage) can hold stale prices/titles
 // or products that were deleted, deactivated or sold out since they were added.
 // POST the cart lines, get back server-truth price/stock/availability per line
@@ -11,7 +12,7 @@ import {liveProductWhere} from '@/lib/products';
 // digital/membership always available, bundle stock from components, preorder
 // deposit pricing, selling-plan (subscription) pricing incl. trial = 0.
 const S=z.object({items:z.array(z.object({productId:z.string().min(1).max(100),variantId:z.string().max(100).optional(),sellingPlanId:z.string().max(100).optional(),quantity:z.number().int().min(1).max(99)})).max(50)});
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
  const store=await prisma.store.findUnique({where:{slug},select:{id:true}});if(!store)return NextResponse.json({error:'Store not found'},{status:404});
  const p=S.safeParse(await req.json().catch(()=>null));if(!p.success)return NextResponse.json({error:'Invalid cart.'},{status:400});
@@ -56,3 +57,5 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  }
  return NextResponse.json({lines});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

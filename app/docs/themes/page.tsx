@@ -1,13 +1,13 @@
 import {DocsShell} from '@/components/docs';
 import {buildMetadata} from '@/lib/seo';
 // Title omits "Storvia": root template appends "· Storvia" (was duplicated).
-export const metadata=buildMetadata({title:'Themes — Developer Docs',description:'Storvia theme structure and settings: colors, fonts, header style, product-card style, corner radius and the six built-in presets.',path:'/docs/themes'});
+export const metadata=buildMetadata({title:'Themes — Developer Docs',description:'Storvia theme structure and settings: colors, fonts, header style, product-card style, corner radius and the nine built-in presets.',path:'/docs/themes'});
 export default function Page(){
  return <DocsShell>
   <span className="badge">Themes</span>
   <h1 style={{fontSize:'clamp(28px,7.5vw,40px)',lineHeight:1.12,letterSpacing:-1}}>Theme structure &amp; settings</h1>
-  <p style={{lineHeight:1.7}}>Every store has one theme settings object. Six full presets ship with Storvia
-  (Minimal, Bold, Elegant, Fresh, Dark Luxe, Rose) — each sets colors, font, header style, product-card style and corner radius together.
+  <p style={{lineHeight:1.7}}>Every store has one theme settings object. Nine full presets ship with Storvia
+  (Minimal, Bold, Elegant, Fresh, Dark Luxe, Rose, Pulse, Market, Studio) — each sets colors, font, header style, product-card style and corner radius together.
   Sellers then customize any value in <b>Dashboard → Theme</b> with a live preview.</p>
 
   <h2>Theme settings schema</h2>
@@ -55,7 +55,7 @@ export default function Page(){
   "theme": { ...theme settings schema above... },
   "sections": [
     { "type": "hero", "title": "Welcome", "text": "…", "enabled": true,
-      "image": "", "settings": { "buttonText": "Shop now", "buttonLink": "/s/your-store/shop" } },
+      "image": "", "settings": { "buttonText": "Shop now", "buttonLink": "/s/&lt;your-store-slug&gt;/shop" } },
     { "type": "custom", "title": "AI section", "enabled": true,
       "html": "<div style=\"padding:40px\">Welcome to {{store.name}}</div>", "css": "" },
     { "type": "newsletter", "title": "Newsletter", "text": "Get offers first", "enabled": true }
@@ -72,7 +72,7 @@ export default function Page(){
     zipped as <code>theme.json</code>, or handed to an AI/developer to modify.</li>
   </ul>
 
-  <p style={{lineHeight:1.7}}>Button links must be full storefront paths (<code>/s/your-store/shop</code>) or
+  <p style={{lineHeight:1.7}}>Button links must be full storefront paths (<code>/s/&lt;your-store-slug&gt;/shop</code>) or
   <code> https://</code> URLs — a bare <code>/shop</code> is not a Storvia route and will 404. Header, footer and
   menus are edited separately in Dashboard → Header &amp; footer / Menus and are not part of the theme JSON.</p>
 
@@ -81,18 +81,22 @@ export default function Page(){
   Storvia is not Shopify and cannot execute Liquid, so the importer is a <b>converter</b>:</p>
   <ol style={{lineHeight:2}}>
    <li>Reads <code>config/settings_data.json</code>, <code>config/settings_schema.json</code> and <code>templates/index.json</code> from the zip.</li>
-   <li>Maps each home section to a Storvia section (table below), carrying over headings, text, images and collection bindings.</li>
-   <li>Applies theme colors/fonts found in the settings.</li>
-   <li>Reports exactly which sections were mapped and which could not be converted.</li>
+   <li>Maps each home section to a Storvia section (table below), carrying over headings, text, URL images, collection handles and button labels/links. Other section settings (layout, spacing, per-section colours), hidden blocks, Shopify-hosted image references, other templates, and all Liquid/CSS/JS/locale files are not carried over — the import report lists the skips.</li>
+   <li>Applies theme colours and a serif/sans font guess found in the settings (reported separately).</li>
+   <li>Reports which sections were mapped, which could not be converted, and notes on everything else that was skipped or needs re-adding (images, featured product, collection slug match).</li>
   </ol>
   <table><thead><tr><th>Shopify section</th><th>Storvia section</th></tr></thead><tbody>
    {[
-    ['image-banner / slideshow','hero'],['featured-collection','featured-collection (bound by collection slug)'],
-    ['collection-list','collections'],['rich-text / image-with-text','richtext'],
-    ['multicolumn / logo-list','multicolumn'],['newsletter','newsletter'],
-    ['collapsible-content','faq'],['testimonials','testimonials'],
-    ['custom-liquid / custom-html','custom (sanitized HTML)'],
-    ['header / footer / announcement-bar','store chrome (announcement + header/footer)'],
+    ['image-banner','hero'],['slideshow','slideshow'],['banner','banner'],['video','video'],
+    ['featured-collection','featured-collection (bound by collection slug)'],
+    ['featured-product','featured-product (pick the product again — only the Shopify handle is kept)'],
+    ['main-product','products'],['collection-list','collections'],['gallery','gallery'],
+    ['rich-text','richtext'],['image-with-text','image-with-text'],
+    ['multicolumn','multicolumn'],['logo-list','logo-list'],['newsletter','newsletter'],
+    ['collapsible-content','collapsible'],['faq','faq'],['testimonials','testimonials'],
+    ['countdown','countdown'],
+    ['custom-liquid / custom-html / html','custom (sanitized HTML, Liquid stripped)'],
+    ['header / footer / announcement-bar','NOT converted — the draft keeps your current Storvia header/footer/announcement'],
    ].map(([a,b])=><tr key={a}><td><code>{a}</code></td><td>{b}</td></tr>)}
   </tbody></table>
   <p style={{lineHeight:1.7}}>Tip for theme authors: if you design a Shopify theme with these section types and keep headings/text in section

@@ -11,6 +11,8 @@ import {parseJSON} from '@/lib/utils';
 import {marketsFromSettings,normalizeMarket,validateMarket,minorToMajor,
   providersForBusinessCountry,PROVIDER_META,type Market,type ProviderId} from '@/lib/markets';
 import {connectedProviderIds} from '@/lib/payment-connections';
+import {canonicalCountryCode,countryByCode} from '@/lib/countries';
+import {jsonRoute} from '@/lib/api-error';
 
 async function ctx(slug:string){
   const c=await requireStore(slug);
@@ -19,7 +21,7 @@ async function ctx(slug:string){
     return{error:NextResponse.json({error:'Owner/admin only.'},{status:403})};
   return{c};
 }
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
   const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;
   const settings=parseJSON<any>(c!.store.settings,{});
   const cfg=marketsFromSettings(settings);
@@ -27,12 +29,14 @@ export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>})
     connected:await connectedProviderIds(c!.store.id),
     bankReady:!!String(settings.bankDetails||'').trim()});
 }
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
   const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   const body=await req.json().catch(()=>null);
   if(!body||typeof body!=='object')return NextResponse.json({error:'Invalid input'},{status:400});
-  const businessCountry=String((body as any).businessCountry||'').toUpperCase();
-  if(!/^[A-Z]{2}$/.test(businessCountry))
+  // Name/alias -> ISO canonical; unknown business country fails closed
+  // (provider eligibility must never be guessed).
+  const businessCountry=canonicalCountryCode(String((body as any).businessCountry||''));
+  if(!businessCountry)
     return NextResponse.json({error:'Pick your business country.'},{status:400});
   const raw=Array.isArray((body as any).markets)?(body as any).markets:[];
   if(!raw.length||raw.length>30)
@@ -58,13 +62,13 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
     }
     const errs=validateMarket(m,connected);
     if(errs.length)return NextResponse.json({error:`${m.country}: ${errs[0]}`},{status:400});
-    if((m.exchangeRate||1)<=0)
-      return NextResponse.json({error:`${m.country}: exchange rate must be above 0.`},{status:400});
+    // validateMarket already rejects a non-positive/huge rate (normalize
+    // preserves it for exactly this check instead of resetting to 1).
   }
   const stored=parseJSON<any>(c!.store.settings,{});
   const base=(stored&&typeof stored==='object'&&!Array.isArray(stored))?stored:{};
   const def=markets.find(m=>m.isDefault)!;
-  const settings={...base,businessCountry,markets,
+  const settings={...base,businessCountry,country:countryByCode(businessCountry)?.name||base.country,markets,
     // Legacy sync from the default market (major units).
     shippingFee:minorToMajor(def.shippingFeeMinor,def.currency),
     freeShippingOver:def.freeShippingOverMinor==null?0:minorToMajor(def.freeShippingOverMinor,def.currency),
@@ -76,3 +80,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   await logActivity(c!.user.email,'store.markets',`${slug} business=${businessCountry} markets=${markets.map(m=>m.country).join(',')}`,c!.store.id);
   return NextResponse.json({ok:true,businessCountry,markets,configured:true,connected});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

@@ -2,15 +2,16 @@ import {NextResponse} from 'next/server';import {z} from 'zod';
 import {assertStoreWritable} from '@/lib/tenant';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';import {isOwnerAdmin} from '@/lib/tenant';
 import {listStockAlerts,notifyBackInStock} from '@/lib/back-in-stock';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 // GET  /api/dashboard/:slug/back-in-stock — all notify-me requests + counts.
 // POST {productId} — manually email pending requesters (product must be in stock).
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug); // requester emails: owner/admin only
  if(!ctx||!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  return NextResponse.json(await listStockAlerts(ctx.store.id));
 }
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx||!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const p=z.object({productId:z.string().min(1).max(100)}).safeParse(await req.json().catch(()=>null));
@@ -25,7 +26,7 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  return NextResponse.json({ok:true,sent});
 }
 
-export async function DELETE(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx||!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
@@ -35,3 +36,7 @@ export async function DELETE(req:Request,{params}:{params:Promise<{slug:string}>
  await logActivity(ctx.user.email,'back-in-stock.delete',`${slug} id=${p.data.id}`,ctx.store.id);
  return NextResponse.json({ok:true,removed:r.count});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);
+export const DELETE=jsonRoute(DELETEHandler);

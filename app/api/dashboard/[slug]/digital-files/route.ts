@@ -2,11 +2,12 @@ import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
 import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 import {isHttpsUrl} from '@/lib/customer-account-features';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 /** Seller digital-download files (C12). URL stored only in DigitalFile,
  * never serialized with the product. Setting a file makes the product
  * no-shipping; removing it leaves shipping as the seller set it. */
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  // File rows carry the secret download URLs — plain staff must not list them.
  if(!ctx||!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
@@ -20,7 +21,7 @@ const Body=z.discriminatedUnion('action',[
   expiryDays:z.number().int().min(0).max(3650).default(0)}),
  z.object({action:z.literal('delete'),productId:z.string().min(1).max(64)}),
 ]);
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx||!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const writable=assertStoreWritable(ctx.store as any);
@@ -48,3 +49,6 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  await logActivity(ctx.user.email,'digital-file.set',`${slug} ${product.id}`);
  return NextResponse.json({ok:true,file});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

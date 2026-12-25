@@ -3,10 +3,11 @@ import {logActivity} from '@/lib/auth';
 import {themeCtx,themeError} from '@/lib/theme-drafts-http';
 import {publishTheme,normalizeThemePayload,serializeTheme} from '@/lib/theme-drafts';
 import {defaultTheme} from '@/lib/utils';
+import {jsonRoute} from '@/lib/api-error';
 
 /** Explicit, atomic publish. Optional {payload, baseVersion} saves the
  *  editor's current document and publishes it in the same transaction. */
-export async function POST(req:Request,
+async function POSTHandler(req:Request,
  {params}:{params:Promise<{slug:string;id:string}>}){
  const {slug,id}=await params;
  const {ctx,error}=await themeCtx(slug,true);
@@ -18,6 +19,9 @@ export async function POST(req:Request,
   const row=await publishTheme(ctx!.store,ctx!.user.email,id,payload,
    typeof body?.baseVersion==='number'?body.baseVersion:undefined);
   await logActivity(ctx!.user.email,'theme.publish',`${slug}: ${row.name} v${row.version}`);
-  return NextResponse.json({ok:true,theme:serializeTheme(row,true)});
+  return NextResponse.json({ok:true,theme:serializeTheme(row,true),
+   previousKeptAsDraft:(row as any).previousKeptAsDraft!==false});
  }catch(e){return themeError(e);}
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

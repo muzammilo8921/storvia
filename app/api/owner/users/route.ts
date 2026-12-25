@@ -3,12 +3,13 @@ import {prisma} from '@/lib/prisma';
 import {requireOwner} from '@/lib/auth';
 import {parseOwnerUserFilters,ownerUserWhere,ownerUsersCsv} from '@/lib/owner-users';
 import {csvDownloadResponse} from '@/lib/csv-export';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 
 // GET /api/owner/users?q=&role=&status=&verified=[&format=csv] (owner only)
 // Same filters as /owner/users; CSV exports the whole filtered set
 // (max 5000 rows, like owner orders), not just the visible page.
-export async function GET(req:Request){
+async function GETHandler(req:Request){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
  const sp=new URL(req.url).searchParams;
@@ -23,3 +24,5 @@ export async function GET(req:Request){
   emailVerified:!!u.emailVerifiedAt,createdAt:u.createdAt,stores:u.stores}))},
   {headers:{'Cache-Control':'no-store'}});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

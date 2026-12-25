@@ -4,6 +4,7 @@ import AdmZip from 'adm-zip';
 import {requireStore,logActivity,rateLimit} from '@/lib/auth';
 import {parseJSON,defaultTheme} from '@/lib/utils';
 import {sanitizeHtml} from '@/lib/sanitize';
+import {jsonRoute} from '@/lib/api-error';
 
 // Shopify section type -> Storvia section type
 const MAP:Record<string,string>={
@@ -39,7 +40,7 @@ function findColor(obj:any,keys:string[]):string{
  }
  return'';
 }
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx||!['owner','admin'].includes(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  if(!rateLimit('theme-import:'+ctx.store.id,10,3600_000))
@@ -72,28 +73,40 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   if(totalUncompressed>50*1024*1024)return NextResponse.json({error:'Theme zip unpacks too large (max 50 MB).'},{status:400});
  }
  const entries=all.filter(e=>!e.isDirectory);
- const read=(suffix:string)=>{
-  const e=entries.find(x=>x.entryName.replace(/\\/g,'/').endsWith(suffix));
-  if(!e||Number((e.header as any)?.size||0)>2*1024*1024)return null; // only small JSON is read
-  return e.getData().toString('utf8');
+ const readEntry=(suffix:string,maxDepth=99)=>{
+  const e=entries.find(x=>{const n=x.entryName.replace(/\\/g,'/');
+   return n.endsWith(suffix)&&n.split('/').length<=maxDepth});
+  if(!e)return{raw:null as string|null,tooLarge:false};
+  if(Number((e.header as any)?.size||0)>2*1024*1024)return{raw:null,tooLarge:true};
+  return{raw:e.getData().toString('utf8'),tooLarge:false};
  };
  // Storvia theme zip: a theme.json (exported from the editor / made by any
  // AI) is returned to the editor, which validates it and saves it as a
  // DRAFT for preview — unlike the Shopify converter below, nothing is
  // written to the live store here.
- const storviaRaw=read('theme.json')||read('storvia-theme.json');
+ // Only a root-level (or single-folder) theme.json is a Storvia theme;
+ // a theme.json buried in templates/sections must not hijack a Shopify zip.
+ const storviaEntry=readEntry('theme.json',2).raw?readEntry('theme.json',2):readEntry('storvia-theme.json',2);
+ if(storviaEntry.tooLarge)
+  return NextResponse.json({error:'theme.json inside the zip is too large (max 2 MB) — nothing imported.'},{status:400});
+ const storviaRaw=storviaEntry.raw;
  if(storviaRaw){
   let parsed:any=null;
   try{parsed=JSON.parse(storviaRaw)}catch{
    return NextResponse.json({error:'theme.json inside the zip is not valid JSON.'},{status:400});}
   if(!parsed||typeof parsed!=='object'||!Array.isArray(parsed.sections))
    return NextResponse.json({error:'theme.json must be a Storvia theme: {"name":…,"theme":{…},"sections":[…]}. See /docs/themes.'},{status:400});
-  await logActivity(ctx.user.email,'theme.import.storvia-draft',`${slug}: ${String(parsed.name||file.name).slice(0,80)}`);
+  await logActivity(ctx.user.email,'theme.import.storvia-draft',`${slug}: ${String(parsed.name||file.name).slice(0,80)}`,ctx.store.id);
   return NextResponse.json({ok:true,storviaTheme:parsed});
  }
- const settingsRaw=read('config/settings_data.json');
- const indexRaw=read('templates/index.json');
- const schemaRaw=read('config/settings_schema.json');
+ const settingsE=readEntry('config/settings_data.json');
+ const indexE=readEntry('templates/index.json');
+ const schemaE=readEntry('config/settings_schema.json');
+ for(const [e,name] of [[settingsE,'config/settings_data.json'],[indexE,'templates/index.json'],
+  [schemaE,'config/settings_schema.json']] as const)
+  if(e.tooLarge)return NextResponse.json(
+   {error:`${name} inside the zip is too large to convert (max 2 MB) — nothing imported.`},{status:400});
+ const settingsRaw=settingsE.raw,indexRaw=indexE.raw,schemaRaw=schemaE.raw;
  if(!settingsRaw&&!indexRaw)return NextResponse.json({error:'Not a Shopify theme: config/settings_data.json or templates/index.json not found in the zip.'},{status:400});
  let settingsData:any={},indexData:any={},schemaData:any=[];
  const parseNamed=(raw:string|null,name:string)=>{
@@ -116,8 +129,10 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   const order=Array.isArray(src.order)?src.order:Object.keys(secs);
   for(const id of order){const sec=secs[id];if(sec&&sec.type)rawSections.push({id,...sec})}
  };
+ const currentObj=typeof settingsData?.current==='string'
+  ?(settingsData?.presets?.[settingsData.current]||{}):(settingsData?.current||{});
  collect(indexData);
- if(rawSections.length===0)collect(settingsData?.current);
+ if(rawSections.length===0)collect(currentObj);
  const mapped:string[]=[],unmapped:string[]=[],sections:any[]=[];
  const notes:string[]=[];
  if(rawSections.length>40)
@@ -126,39 +141,74 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   .filter(n=>/templates\/(?!index\.json)[^/]+\.json$/.test(n))
   .map(n=>n.split('/').pop());
  if(otherTemplates.length)
-  notes.push(`other templates not converted: ${[...new Set(otherTemplates)].slice(0,8).join(', ')}`);
- let shopifyImageRefs=0;
+  notes.push(`only the home page (templates/index.json) was converted; other templates were not: ${[...new Set(otherTemplates)].slice(0,8).join(', ')}`);
+ const codeFiles=entries.map(e=>e.entryName.replace(/\\/g,'/'))
+  .filter(n=>/(^|\/)(assets|sections|snippets|layout|locales)\//.test(n)).length;
+ if(codeFiles)notes.push(`${codeFiles} Liquid/CSS/JS/locale file(s) were not converted — Liquid and theme JavaScript never run on Storvia`);
+ const indexSecs=indexData?.sections&&typeof indexData.sections==='object'
+  ?Object.keys(indexData.sections).length:0;
+ if(indexSecs>rawSections.length)
+  notes.push(`${indexSecs-rawSections.length} section(s) not in the home-page order were skipped`);
+ let shopifyImageRefs=0,hiddenBlocks=0,liquidStripped=0,unboundCollections=0,productHandles=0;
+ const chromeSkipped:string[]=[];
  let n=0;
  for(const sec of rawSections.slice(0,40)){
   const type=String(sec.type);
-  if(['header','footer','announcement-bar'].includes(type)){mapped.push(type+' (store chrome)');continue}
+  // Header/footer/announcement are NOT converted (the draft keeps your
+  // current Storvia header/footer) — never count them as mapped.
+  if(['header','footer','announcement-bar'].includes(type)){chromeSkipped.push(type);continue}
   const target=MAP[type];
   if(!target){unmapped.push(type);continue}
   const {title,text,image}=pickText(sec.settings);
-  const allBlocks=sec.blocks&&typeof sec.blocks==='object'?Object.values(sec.blocks):[];
+  const blockMap=sec.blocks&&typeof sec.blocks==='object'?sec.blocks:{};
+  const blockOrder=Array.isArray(sec.block_order)?sec.block_order:Object.keys(blockMap);
+  const orderedBlocks=blockOrder.map((id:string)=>blockMap[id]).filter(Boolean);
+  hiddenBlocks+=orderedBlocks.filter((b:any)=>b?.disabled===true).length;
+  const allBlocks=orderedBlocks.filter((b:any)=>b?.disabled!==true);
   if(allBlocks.length>50)notes.push(`section "${type}": blocks capped at 50`);
   const blocks=allBlocks.slice(0,50);
-  shopifyImageRefs+=JSON.stringify(sec.settings||{}).split('shopify://').length-1;
-  const blockText=blocks.map((b:any)=>pickText(b?.settings)).filter(b=>b.title||b.text)
-    .map(b=>[b.title,b.text].filter(Boolean).join(' — ')).join('\n');
+  const settingsJson=JSON.stringify({s:sec.settings||{},b:blocks.map((b:any)=>b?.settings||{})});
+  shopifyImageRefs+=settingsJson.split('shopify://').length-1;
+  // Plain image filenames / picker values that are not URLs cannot be copied.
+  for(const src of [sec.settings,...blocks.map((b:any)=>b?.settings)])
+   for(const [k,v] of Object.entries(src||{}))
+    if(typeof v==='string'&&v&&/(image|banner|logo)/i.test(k)
+     &&!/^(https?:|\/\/|shopify:\/\/)/.test(v))shopifyImageRefs++;
+  const blockText=blocks.map((b:any)=>pickText(b?.settings)).filter((b:any)=>b.title||b.text)
+    .map((b:any)=>[b.title,b.text].filter(Boolean).join(' — ')).join('\n');
+  const st:any={shopifyType:type};
+  const btnLabel=sec.settings?.button_label||sec.settings?.button_text||sec.settings?.buttonLabel;
+  const btnLink=sec.settings?.button_link||sec.settings?.button_url||sec.settings?.link;
+  if(typeof btnLabel==='string'&&btnLabel.trim())st.buttonText=stripLiquid(btnLabel).slice(0,80);
+  if(typeof btnLink==='string'&&/^(https:\/\/|\/)/.test(btnLink.trim()))st.buttonLink=btnLink.trim().slice(0,500);
+  const videoUrl=sec.settings?.video_url||sec.settings?.videoUrl;
+  if(typeof videoUrl==='string'&&/youtube|youtu\.be|vimeo/i.test(videoUrl))st.videoUrl=videoUrl.slice(0,500);
+  if(typeof sec.settings?.product==='string'&&sec.settings.product){
+   st.shopifyProductHandle=sec.settings.product.slice(0,100);productHandles++;}
+  if(sec.settings?.collection)unboundCollections++;
+  let html='';
+  if(target==='custom'){
+   const rawHtml=String(sec.settings?.custom_liquid||sec.settings?.html||'');
+   if(/\{\{|\{%/.test(rawHtml))liquidStripped++;
+   html=sanitizeHtml(rawHtml.replace(/\{\{[\s\S]*?\}\}/g,'').replace(/\{%[\s\S]*?%\}/g,''));
+  }
   sections.push({
    id:'imp-'+(++n)+'-'+type.replace(/[^a-z0-9-]/gi,'').slice(0,30),
    type:target,
    title:title||type.replace(/-/g,' ').replace(/\b\w/g,c=>c.toUpperCase()),
    text:[text,blockText].filter(Boolean).join('\n').slice(0,5000),
    enabled:sec.disabled!==true,
-   html:target==='custom'?sanitizeHtml(String(sec.settings?.custom_liquid||sec.settings?.html||'')):'',
-   css:'',image:image||'',
+   html,css:'',image:image||'',
    collectionSlug:String(sec.settings?.collection||'').slice(0,100),
-   settings:{shopifyType:type},
+   settings:st,
   });
   mapped.push(type);
  }
  // Colors/fonts from settings_data current
- const current=settingsData?.current||{};
+ const current=currentObj;
  const oldTheme={...defaultTheme,...parseJSON<any>(ctx.store.theme,{})};
  const theme={...oldTheme,preset:'custom'};
- let colorsApplied=false;
+ let colorsApplied=false,fontApplied=false;
  const primary=findColor(current,['button','primary','header_background','background_1']);
  const accent=findColor(current,['accent','link','sale','badge']);
  const background=findColor(current,['background','body_bg']);
@@ -168,8 +218,8 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  if(background){theme.background=background;colorsApplied=true}
  if(textC){theme.text=textC;colorsApplied=true}
  const fontRaw=JSON.stringify(current).match(/"[^"]*font[^"]*"\s*:\s*"([^"]+)"/i)?.[1]||'';
- if(/serif|georgia|playfair|times/i.test(fontRaw)){theme.font='Georgia, serif';colorsApplied=true}
- else if(/sans|inter|helvetica|arial/i.test(fontRaw)){theme.font='Inter, system-ui, sans-serif';colorsApplied=true}
+ if(/serif|georgia|playfair|times/i.test(fontRaw)){theme.font='Georgia, serif';fontApplied=true}
+ else if(/sans|inter|helvetica|arial/i.test(fontRaw)){theme.font='Inter, system-ui, sans-serif';fontApplied=true}
  if(!sections.length)
   return NextResponse.json({error:'No convertible sections found in this theme — nothing imported.'+
    (unmapped.length?` Not convertible: ${[...new Set(unmapped)].slice(0,10).join(', ')}.`:''),
@@ -177,10 +227,18 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  const finalSections=sections;
  // Draft only: conversion NEVER overwrites the live theme. The editor loads
  // this as a draft for preview; seller publishes explicitly.
- await logActivity(ctx.user.email,'theme.import.draft',`${slug}: ${themeName} mapped=${mapped.length} unmapped=${unmapped.length}`);
+ await logActivity(ctx.user.email,'theme.import.draft',`${slug}: ${themeName} mapped=${mapped.length} unmapped=${unmapped.length}`,ctx.store.id);
+ if(chromeSkipped.length)notes.push(`header/footer/announcement not converted (${[...new Set(chromeSkipped)].join(', ')}) — the draft keeps your current Storvia header, footer and announcement bar`);
+ if(hiddenBlocks)notes.push(`${hiddenBlocks} hidden block(s) were skipped, matching Shopify`);
+ if(liquidStripped)notes.push(`Liquid was stripped from ${liquidStripped} custom section(s) — only the remaining HTML was kept`);
+ if(unboundCollections)notes.push(`${unboundCollections} section(s) bound by Shopify collection handle — they show products only if a Storvia collection with that exact slug exists`);
+ if(productHandles)notes.push(`${productHandles} featured-product section(s) kept their Shopify product handle only — pick the product again in the editor`);
  if(shopifyImageRefs)notes.push(`${shopifyImageRefs} Shopify-hosted image reference(s) could not be copied — re-add those images in the editor`);
- return NextResponse.json({ok:true,themeName,mapped,unmapped:[...new Set(unmapped)],colorsApplied,sectionCount:finalSections.length,
-  report:{mapped:mapped.length,skipped:[...new Set(unmapped)].length,sections:finalSections.length,colorsApplied,notes,
+ notes.push('Only headings, text, URL images, collection handles and button labels/links were carried over; other section settings (layout, spacing, per-section colours) were not. Check the draft before publishing.');
+ return NextResponse.json({ok:true,themeName,mapped,unmapped:[...new Set(unmapped)],colorsApplied,fontApplied,sectionCount:finalSections.length,
+  report:{mapped:mapped.length,skipped:unmapped.length+chromeSkipped.length,sections:finalSections.length,colorsApplied,fontApplied,notes,
    liquid:'Liquid does not run — sections were converted, check the draft before publishing.'},
   storviaTheme:{name:themeName,theme,sections:finalSections}});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

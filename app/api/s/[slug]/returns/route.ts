@@ -5,6 +5,7 @@ import { rateLimit } from '@/lib/auth';
 import { getStore } from '@/lib/store';
 import { normalizeOrderNumber } from '@/lib/order-tracking';
 import { createReturnCase, ReturnError } from '@/lib/returns-server';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic = 'force-dynamic';
 // Customer self-serve returns (jan: track page, order + email/phone verify).
 // Same error whether number or contact is wrong — no enumeration.
@@ -50,7 +51,7 @@ const publicCase = (c: any) => ({ number: c.number, kind: c.kind, status: c.stat
   refunds: (c.refunds || []).map((r: any) => ({ amountMinor: r.amountMinor,
     currency: r.currency, method: r.method, status: r.status,
     storeCreditCode: r.method === 'store_credit' && r.status === 'paid' ? r.storeCreditCode : '' })) });
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const p = Body.safeParse(await req.json().catch(() => null));
   if (!p.success || (!p.data.email && !p.data.phone))
@@ -71,7 +72,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   }
 }
 // Status lookup for the customer's own cases.
-export async function PUT(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function PUTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const body = await req.json().catch(() => ({}));
   const v: any = await verifiedOrder(slug, String(body?.number || ''),
@@ -81,3 +82,6 @@ export async function PUT(req: Request, { params }: { params: Promise<{ slug: st
     items: v.order.items.map((i: any) => ({ id: i.id, title: i.title, variant: i.variant,
       price: i.price, quantity: i.quantity })) });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);
+export const PUT=jsonRoute(PUTHandler);

@@ -3,8 +3,9 @@ import {prisma} from '@/lib/prisma';
 import {logActivity} from '@/lib/auth';
 import {themeCtx,themeError} from '@/lib/theme-drafts-http';
 import {createDraft,parsePayload,serializeTheme,ThemeDraftError} from '@/lib/theme-drafts';
+import {jsonRoute} from '@/lib/api-error';
 
-export async function POST(_req:Request,
+async function POSTHandler(_req:Request,
  {params}:{params:Promise<{slug:string;id:string}>}){
  const {slug,id}=await params;
  const {ctx,error}=await themeCtx(slug,true);
@@ -19,3 +20,5 @@ export async function POST(_req:Request,
   return NextResponse.json({ok:true,theme:serializeTheme(row,true)});
  }catch(e){return themeError(e);}
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

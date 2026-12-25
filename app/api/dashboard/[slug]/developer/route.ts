@@ -4,14 +4,15 @@ import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
 import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 import {API_SCOPES,generateApiKey,validScopes,apiKeyDto} from '@/lib/api-keys';
-import {WEBHOOK_EVENTS,generateWebhookSecret,webhookUrlError,parseEvents,emitWebhook} from '@/lib/webhooks-out';
+import {WEBHOOK_EVENTS,generateWebhookSecret,encryptWebhookSecret,webhookUrlError,parseEvents,emitWebhook} from '@/lib/webhooks-out';
+import {jsonRoute} from '@/lib/api-error';
 const err=(m:string,s=400)=>NextResponse.json({error:m},{status:s});
 async function ctx(slug:string){const c=await requireStore(slug);
  if(!c||!isOwnerAdmin(c.role))return null;return c}
 const subDto=(s:any)=>({id:s.id,url:s.url,events:parseEvents(s.events),active:s.active,
  failureCount:s.failureCount,lastDeliveredAt:s.lastDeliveredAt,lastFailedAt:s.lastFailedAt,createdAt:s.createdAt});
 
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const c=await ctx(slug);if(!c)return err('Owner/admin only.',403);
  const sid=c.store.id;
  const[keys,subs,deliveries]=await Promise.all([
@@ -30,7 +31,7 @@ const S=z.discriminatedUnion('kind',[
  z.object({kind:z.literal('test'),id:z.string().max(100)}),
  z.object({kind:z.literal('toggle'),id:z.string().max(100),active:z.boolean()}),
 ]);
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const c=await ctx(slug);if(!c)return err('Owner/admin only.',403);
  const w=assertStoreWritable(c.store as any);if(!w.ok)return err(w.error,w.status);
  const p=S.safeParse(await req.json().catch(()=>null));
@@ -52,7 +53,8 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   const events=parseEvents(d.events);if(!events.length)return err('Choose at least one event.');
   if(await (prisma as any).webhookSubscription.count({where:{storeId:sid}})>=20)return err('Limit: 20 webhooks per store.');
   const secret=generateWebhookSecret();
-  const s=await (prisma as any).webhookSubscription.create({data:{storeId:sid,url:d.url,secret,events:JSON.stringify(events)}});
+  await prisma.$executeRawUnsafe('ALTER TABLE "WebhookSubscription" ADD COLUMN IF NOT EXISTS "createdBy" TEXT DEFAULT \'\'').catch(()=>{});
+  const s=await (prisma as any).webhookSubscription.create({data:{storeId:sid,url:d.url,secret:encryptWebhookSecret(secret),events:JSON.stringify(events),createdBy:c.user.email}});
   await logActivity(c.user.email,'webhook.create',`${slug} ${d.url} ${events.join(',')}`);
   return NextResponse.json({ok:true,secret,record:subDto(s),
    message:'Copy this signing secret now — it is shown only once.'});
@@ -61,14 +63,9 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   const s=await (prisma as any).webhookSubscription.findFirst({where:{id:d.id,storeId:sid}});
   if(!s)return err('Webhook not found.',404);
   if(!s.active)return err('This webhook is disabled. Enable it first.');
-  // Test goes only to this subscription even if webhook.test isn't selected:
-  // temporarily route through emit by matching on its real event list is wrong,
-  // so send via a one-off subscription-shaped delivery in emitWebhook is not
-  // possible — instead require the event be added implicitly for the test.
-  const prev=s.events;
-  if(!parseEvents(prev).includes('*')&&!parseEvents(prev).includes('webhook.test'))
-   await (prisma as any).webhookSubscription.update({where:{id:s.id},data:{events:JSON.stringify([...parseEvents(prev),'webhook.test'])}});
-  const r=await emitWebhook(sid,'webhook.test',{message:'Storvia webhook test',store:slug});
+  // Test goes only to this subscription (never every matching endpoint,
+  // never mutates its subscribed events).
+  const r=await emitWebhook(sid,'webhook.test',{message:'Storvia webhook test',store:slug},s.id);
   return NextResponse.json({ok:r.sent>0,queued:r.queued,sent:r.sent,
    message:r.sent>0?'Test delivered. Check your endpoint.':'Test queued but not delivered — see delivery log below.'});
  }
@@ -80,7 +77,7 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  }
  return err('Unknown action');
 }
-export async function DELETE(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const c=await ctx(slug);if(!c)return err('Owner/admin only.',403);
  const u=new URL(req.url),type=u.searchParams.get('type'),id=u.searchParams.get('id')||'';
  if(type==='key'){
@@ -97,3 +94,7 @@ export async function DELETE(req:Request,{params}:{params:Promise<{slug:string}>
  }
  return err('Unknown type');
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);
+export const DELETE=jsonRoute(DELETEHandler);

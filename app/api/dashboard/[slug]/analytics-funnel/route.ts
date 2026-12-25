@@ -4,11 +4,12 @@ import { isOwnerAdmin } from '@/lib/tenant';
 import { getStoreFunnel, funnelCsv } from '@/lib/analytics-funnel';
 import { parseJSON, defaultSettings } from '@/lib/utils';
 import { csvDownloadResponse } from '@/lib/csv-export';
+import {jsonRoute} from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
 /** Funnel JSON/CSV (?days=7|30|90): owner/admin only (analytics parity). */
-export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function GETHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
   if (!ctx || !isOwnerAdmin(ctx.role)) return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
@@ -26,3 +27,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
   }
   return NextResponse.json(f, { headers: { 'Cache-Control': 'no-store' } });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

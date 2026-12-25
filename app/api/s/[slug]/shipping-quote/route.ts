@@ -3,6 +3,7 @@ import {prisma} from '@/lib/prisma';
 import {parseJSON,defaultSettings} from '@/lib/utils';
 import {pickOption} from '@/lib/shipping-zones';import {shippingOptionsFor,optionFeeMinor} from '@/lib/checkout-shipping';
 import {assertStoreSellable} from '@/lib/tenant';import {marketsFromSettings,marketForCountry,minorToMajor,countryName} from '@/lib/markets';
+import {jsonRoute} from '@/lib/api-error';
 
 const S=z.object({city:z.string().max(100).optional().default(''),
  province:z.string().max(100).optional().default(''),postalCode:z.string().max(20).optional().default(''),
@@ -13,7 +14,7 @@ const S=z.object({city:z.string().max(100).optional().default(''),
 // Public storefront quote: all options the customer can choose (zones/rates/
 // pickup/local, markets merged) in the market currency. Display-only —
 // checkout re-prices the chosen option id server-side from DB weights.
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
  const store=await prisma.store.findUnique({where:{slug}});
  if(!store)return NextResponse.json({error:'Store not found'},{status:404});
@@ -28,7 +29,7 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  const market=marketForCountry(cfg,p.data.marketCountry||undefined);
  const options=shippingOptionsFor({settings,market,configured:cfg.configured,opts:{
    city:p.data.city,province:p.data.province,postalCode:p.data.postalCode,
-   country:p.data.country||countryName(market.country),
+   country:countryName(market.country),
    subtotal:p.data.subtotal,weightKg:p.data.weightKg,itemCount:p.data.itemCount}})
   .map(o=>{const feeMinor=optionFeeMinor(o,market);
    return{...o,fee:minorToMajor(feeMinor,market.currency),feeMinor,
@@ -39,3 +40,5 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
    zoneName:first?.zoneName??null,rateName:first?.rateName??null,
    estimate:first?.estimate??'',source:first?.source??'none'});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

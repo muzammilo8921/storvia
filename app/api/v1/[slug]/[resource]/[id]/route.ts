@@ -2,18 +2,21 @@
 // product price/stock/status (write:products). Money totals never writable.
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
-import {authenticateApiKey,hasScope,type ApiScope} from '@/lib/api-keys';
+import {authenticateApiKey,hasScope,apiResourceDto,apiOrderDto,apiProductDto,type ApiScope} from '@/lib/api-keys';
+import {assertStoreWritable} from '@/lib/tenant';
+import {appendOrderTimeline,canOrderTransition} from '@/lib/order-detail';
 import {rateLimit} from '@/lib/auth';
 import {emitWebhook,orderWebhookData,productWebhookData} from '@/lib/webhooks-out';
+import {jsonRoute} from '@/lib/api-error';
 const READ:Record<string,ApiScope>={products:'read:products',orders:'read:orders',customers:'read:customers'};
 const err=(m:string,s=400)=>NextResponse.json({error:m},{status:s});
-async function auth(req:Request,slug:string,resource:string,scope:ApiScope){
+async function auth(req:Request,slug:string,resource:string,scope:ApiScope):Promise<{ctx:any}|{error:NextResponse}>{
  const a=await authenticateApiKey(req,slug);if('error' in a)return{error:err(a.error,a.status)};
  if(!hasScope(a.ctx,scope))return{error:err(`This key lacks the ${scope} scope.`,403)};
  if(!rateLimit('apiv1:'+a.ctx.key.id,600,3600_000))return{error:err('Rate limit: 600 requests/hour per key.',429)};
  return{ctx:a.ctx};
 }
-export async function GET(req:Request,{params}:{params:Promise<{slug:string;resource:string;id:string}>}){
+async function GETHandler(req:Request,{params}:{params:Promise<{slug:string;resource:string;id:string}>}){
  const{slug,resource,id}=await params;const scope=READ[resource];
  if(!scope)return err('Unknown resource.',404);
  const a=await auth(req,slug,resource,scope);if('error' in a)return a.error;
@@ -22,9 +25,9 @@ export async function GET(req:Request,{params}:{params:Promise<{slug:string;reso
   :resource==='orders'?await prisma.order.findFirst({where:{id,storeId:sid},include:{items:true}})
   :await prisma.customer.findFirst({where:{id,storeId:sid}});
  if(!data)return err('Not found.',404);
- return NextResponse.json({data});
+ return NextResponse.json({data:apiResourceDto(resource,data)});
 }
-export async function PATCH(req:Request,{params}:{params:Promise<{slug:string;resource:string;id:string}>}){
+async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string;resource:string;id:string}>}){
  const{slug,resource,id}=await params;
  if(resource!=='orders'&&resource!=='products')return err('Only orders and products can be updated via API.',405);
  const a=await auth(req,slug,resource,resource==='orders'?'write:orders':'write:products');
@@ -36,25 +39,51 @@ export async function PATCH(req:Request,{params}:{params:Promise<{slug:string;re
    return err('status must be pending, confirmed, shipped, delivered or cancelled.');
   const existing=await prisma.order.findFirst({where:{id,storeId:sid},include:{items:true}});
   if(!existing)return err('Not found.',404);
-  if(['refunded','returned'].includes(existing.status))return err(`This order is ${existing.status} and cannot change status.`);
+  if(['refunded','returned','partially_refunded'].includes(existing.status))return err(`This order is ${existing.status} and cannot change status.`);
+  if(existing.status==='draft')return err('This is a draft order. Convert or delete it in the dashboard.',409);
+  if(!canOrderTransition(existing.status,status,false))return err(`Cannot move order from ${existing.status} to ${status}.`,409);
   // Cancelling via API would skip stock/discount/gift-card restoration that
   // the dashboard PATCH does transactionally — refuse rather than corrupt.
   if(status==='cancelled'&&existing.status!=='cancelled')
    return err('Cancel orders in the dashboard so stock and payments are restored correctly.');
   if(existing.status==='cancelled'&&status!=='cancelled')
    return err('Reactivate cancelled orders in the dashboard so stock is re-checked.');
-  const data=await prisma.order.update({where:{id},data:{status}});
-  emitWebhook(sid,'order.updated',orderWebhookData({...data,items:existing.items})).catch(()=>{});
-  return NextResponse.json({ok:true,data});
+  // Atomic on the status we read: a concurrent refund/cancel in the
+  // dashboard wins instead of being overwritten by this key.
+  const r=await prisma.order.updateMany({where:{id,storeId:sid,status:existing.status},
+   data:{status,...(status==='delivered'&&!existing.deliveredAt?{deliveredAt:new Date()}:{}),
+    ...(status!==existing.status?{timeline:appendOrderTimeline(existing.timeline,
+     {kind:'status',body:`Status ${existing.status} -> ${status} (API key ${a.ctx.key.prefix}…)`,
+      actor:'api:'+a.ctx.key.name})}:{})}});
+  if(!r.count)return err('Order status changed just now. Re-read and try again.',409);
+  const data=await prisma.order.findFirst({where:{id,storeId:sid},include:{items:true}});
+  emitWebhook(sid,'order.updated',orderWebhookData(data)).catch(()=>{});
+  return NextResponse.json({ok:true,data:apiOrderDto(data)});
  }
+ // Product edits obey the same paused-plan read-only gate as the dashboard
+ // (order fulfilment above stays allowed, reads stay allowed).
+ const writable=assertStoreWritable(a.ctx.store);
+ if(!writable.ok)return err(writable.error,writable.status);
  const data:any={};
- if('price' in body){data.price=Number(body.price);if(!Number.isFinite(data.price)||data.price<0)return err('Invalid price');}
- if('stock' in body){data.stock=Math.floor(Number(body.stock));if(!Number.isFinite(data.stock)||data.stock<0)return err('Invalid stock');}
- if('status' in body){if(!['active','draft'].includes(body.status))return err('status must be active or draft');data.status=body.status;}
+ if('price' in body){data.price=Number(body.price);
+  if(!Number.isFinite(data.price)||data.price<0||data.price>100_000_000)return err('Invalid price');}
+ if('stock' in body){data.stock=Math.floor(Number(body.stock));
+  if(!Number.isFinite(data.stock)||data.stock<0||data.stock>1_000_000)return err('Invalid stock');}
+ if('status' in body){if(!['active','draft','archived'].includes(body.status))return err('status must be active, draft or archived');data.status=body.status;}
  if(!Object.keys(data).length)return err('Send price, stock and/or status.');
+ const existing=await prisma.product.findFirst({where:{id,storeId:sid},
+  include:{variants:{select:{id:true}}}});
+ if(!existing)return err('Not found.',404);
+ // Variant products price/stock from their variants at checkout; writing
+ // the parent fields would silently do nothing (and desync stock totals).
+ if(existing.variants.length&&('price' in data||'stock' in data))
+  return err('This product has variants — price and stock are per-variant. Edit variants in the dashboard (status can still be changed via API).',409);
  const r=await prisma.product.updateMany({where:{id,storeId:sid},data});
  if(!r.count)return err('Not found.',404);
- const updated=await prisma.product.findFirst({where:{id,storeId:sid}});
+ const updated=await prisma.product.findFirst({where:{id,storeId:sid},include:{variants:true}});
  emitWebhook(sid,'product.updated',productWebhookData(updated)).catch(()=>{});
- return NextResponse.json({ok:true,data:updated});
+ return NextResponse.json({ok:true,data:apiProductDto(updated)});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const PATCH=jsonRoute(PATCHHandler);

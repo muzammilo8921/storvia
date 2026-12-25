@@ -8,7 +8,8 @@ import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {requireStore,logActivity} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';
-import {metaStatus,validMetaPixelId,validCapiToken,validTestEventCode,verifyMetaPixel,sendCapiEvent} from '@/lib/meta-pixel';
+import {metaStatus,validMetaPixelId,validCapiToken,validTestEventCode,verifyMetaPixel,sendCapiEvent,encryptMetaCapiToken,getMetaCapiToken} from '@/lib/meta-pixel';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 
 async function ctx(slug:string){
@@ -21,11 +22,11 @@ async function ctx(slug:string){
 async function save(storeId:string,settings:any){
  await prisma.store.update({where:{id:storeId},data:{settings:JSON.stringify(settings)}});
 }
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const{error,settings}=await ctx(slug);if(error)return error;
  return NextResponse.json({ok:true,...metaStatus(settings)});
 }
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const{error,c,settings}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  const body=await req.json().catch(()=>({}));
  if(body?.action==='test'){
@@ -54,18 +55,23 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   if(!v.ok)return NextResponse.json({error:`Meta could not verify this pixel/token: ${v.error}`},{status:400});
   pixelName=v.name||pixelName;
  }
+ let enc='';try{enc=encryptMetaCapiToken(capiToken||getMetaCapiToken(settings));}catch{if(capiToken)return NextResponse.json({error:'Encryption is not configured on the server yet.'},{status:503});}
  const next={...settings,metaPixelId:pixelId,metaPixelName:pixelName,
   metaTestEventCode:testEventCode,metaConnectedAt:new Date().toISOString(),
-  ...(capiToken?{metaCapiToken:capiToken}:{})};
+  metaCapiToken:'',...(enc&&(capiToken||getMetaCapiToken(settings))?{metaCapiTokenEnc:enc}:{})};
  await save(c!.store.id,next);
- await logActivity(c!.user.email,'store.meta_pixel.connect',`${slug} pixel=${pixelId} capi=${!!capiToken||!!settings.metaCapiToken}`);
+ await logActivity(c!.user.email,'store.meta_pixel.connect',`${slug} pixel=${pixelId} capi=${!!capiToken||!!getMetaCapiToken(settings)}`);
  return NextResponse.json({ok:true,...metaStatus(next),
   message:capiToken?'Meta Pixel connected and verified with Meta.':'Meta Pixel connected. Events now fire on your storefront.'});
 }
-export async function DELETE(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function DELETEHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const{error,c,settings}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
- const next={...settings,metaPixelId:'',metaCapiToken:'',metaTestEventCode:'',metaPixelName:'',metaConnectedAt:''};
+ const next={...settings,metaPixelId:'',metaCapiToken:'',metaCapiTokenEnc:'',metaTestEventCode:'',metaPixelName:'',metaConnectedAt:''};
  await save(c!.store.id,next);
  await logActivity(c!.user.email,'store.meta_pixel.disconnect',slug);
  return NextResponse.json({ok:true,...metaStatus(next),message:'Meta Pixel disconnected.'});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);
+export const DELETE=jsonRoute(DELETEHandler);

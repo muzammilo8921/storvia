@@ -4,6 +4,7 @@ import {prisma} from '@/lib/prisma';import {verifyOtp,createSession,logActivity}
 import {sameOriginOk} from '@/lib/auth-guard';import {isSuspended,SUSPENDED_MESSAGE} from '@/lib/suspension';
 import {isSignupOpen} from '@/lib/owner-settings';
 import {isOwnerEmail} from '@/lib/owner-role';
+import {jsonRoute} from '@/lib/api-error';
 // The account is created HERE, only after the emailed code checks out.
 // Name/password arrive with the code (the browser held them; the server
 // stored nothing but the temporary hashed OTP).
@@ -14,7 +15,7 @@ const S=z.object({
  password:z.string().min(8).refine(v=>new TextEncoder().encode(v).length<=72,'Password is too long (max 72 bytes).').optional(),
  termsAccepted:z.literal(true).optional(),
 });
-export async function POST(req:Request){
+async function POSTHandler(req:Request){
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
  const p=S.safeParse(await req.json().catch(()=>null));
  if(!p.success)return NextResponse.json({error:'Enter the 6-digit code.'},{status:400});
@@ -28,7 +29,7 @@ export async function POST(req:Request){
  // No too-many-attempts block; per-code guess cap lives in verifyOtp.
  // Owner-deleted emails can sign up again — no deleted-email block here.
  const existing=await prisma.user.findUnique({where:{email}});
- if(existing&&isSuspended(existing as any))return NextResponse.json({error:SUSPENDED_MESSAGE,suspended:true},{status:403});
+ if(existing&&isSuspended(existing as any))return NextResponse.json({error:SUSPENDED_MESSAGE,suspended:true,supportUrl:'/support'},{status:403});
  if(existing&&existing.emailVerifiedAt)
   return NextResponse.json({error:'Account already exists. Please login.'},{status:409});
  const legacyOwner=!!existing&&existing.role==='OWNER';
@@ -65,3 +66,5 @@ export async function POST(req:Request){
  await logActivity(email,'user.signup','Account created after email verification');
  await createSession(user);return NextResponse.json({ok:true,redirect:'/onboarding'});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

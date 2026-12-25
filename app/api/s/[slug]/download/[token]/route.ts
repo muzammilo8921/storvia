@@ -4,14 +4,20 @@ import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {claimDownload} from '@/lib/product-types-server';
 import {sharedRateLimited} from '@/lib/auth-guard';
+import {jsonRoute} from '@/lib/api-error';
 
-export async function GET(req: Request, {params}: {params: Promise<{slug: string; token: string}>}) {
+async function GETHandler(req: Request, {params}: {params: Promise<{slug: string; token: string}>}) {
   const {slug, token} = await params;
   if (await sharedRateLimited(req, 'download:' + slug, token.slice(0, 16), 30, 3600_000))
     return NextResponse.json({error: 'Too many attempts. Try later.'}, {status: 429});
   const store = await prisma.store.findUnique({where: {slug}, select: {id: true}});
   if (!store) return NextResponse.json({error: 'Not found'}, {status: 404});
   const hit = await claimDownload(store.id, token);
+  // Seller-set file URL: https only, never javascript:/data:/protocol-relative.
+  if (hit && !/^https:\/\/[^\s]+$/i.test(hit.url))
+    return NextResponse.json({error: 'This download link is invalid, expired or used up. Contact the store.'}, {status: 404});
   if (!hit) return NextResponse.json({error: 'This download link is invalid, expired or used up. Contact the store.'}, {status: 404});
   return NextResponse.redirect(hit.url, 302);
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

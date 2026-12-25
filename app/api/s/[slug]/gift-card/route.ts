@@ -5,6 +5,8 @@ import { sharedRateLimited } from '@/lib/auth-guard';
 import { evaluateGiftCard, evaluateGiftCards, normalizeGiftCode } from '@/lib/gift-cards';
 import { parseJSON, defaultSettings } from '@/lib/utils';
 import { assertStoreSellable } from '@/lib/tenant';
+import {jsonRoute} from '@/lib/api-error';
+import {parseCheckoutSettings} from '@/lib/checkout-settings';
 
 // Storefront gift-card balance check / checkout preview (agent 75).
 // Preview only — balance is spent in checkout's transaction, which
@@ -19,7 +21,7 @@ const S = z.object({
   // balance left after this order. Preview-only, never trusted at order time.
   total: z.number().min(0).max(100_000_000).optional(),
 });
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const store = await prisma.store.findUnique({ where: { slug } });
   if (!store) return NextResponse.json({ error: 'Store not found' }, { status: 404 });
@@ -30,6 +32,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   if (await sharedRateLimited(null, 'giftcard:' + slug, clientIp(req.headers), 10, 3600_000))
     return NextResponse.json({ error: 'Too many tries. Try later.' }, { status: 429 });
 
+  if (!parseCheckoutSettings(store.settings).allowGiftCards)
+    return NextResponse.json({ ok: false, error: 'Gift cards are not accepted at this store.' }, { status: 400 });
   const codes = [...new Set([p.data.code, ...(p.data.codes || [])].map(normalizeGiftCode).filter(c => c.length >= 3))].slice(0, 10);
   if (!codes.length) return NextResponse.json({ error: 'Enter a gift card code.' }, { status: 400 });
   const settings = { ...defaultSettings, ...parseJSON<any>(store.settings, {}) };
@@ -55,3 +59,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     message: `Gift card${codes.length > 1 ? 's' : ''} applied: ${multi.totalApplied}.`,
   });
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

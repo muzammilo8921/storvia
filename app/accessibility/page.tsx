@@ -1,11 +1,13 @@
 import Link from 'next/link';
-import type { Metadata } from 'next';
+import { buildMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = {
-  // No "· Storvia": the root layout template appends it.
+// buildMetadata adds canonical + OG/Twitter; title omits the brand —
+// the root layout template appends '· Storvia'.
+export const metadata = buildMetadata({
   title: 'Accessibility',
   description: 'How Storvia supports keyboard, screen-reader, Urdu right-to-left and reduced-motion access, and how to report a barrier.',
-};
+  path: '/accessibility',
+});
 
 /* Accessibility statement (parity 24-C14). Honest scope: platform chrome
    aims at WCAG 2.2 AA; seller-entered content (product photos, theme

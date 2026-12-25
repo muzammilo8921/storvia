@@ -9,6 +9,9 @@ import {verifyImage} from '@/lib/image-verify';
 import {storeVerifiedImage} from '@/lib/uploads';
 import {MAX_PRODUCT_IMAGE_BYTES} from '@/lib/product-images';
 import {ensureStoreCreateSchema} from '@/lib/store-create-schema';
+import {currencyCodeOf,canonicalCountryCode,countryByCode} from '@/lib/countries';
+import {jsonRoute} from '@/lib/api-error';
+import {isInviteExpired} from '@/lib/staff-roles';
 
 export const runtime='nodejs';
 
@@ -19,19 +22,22 @@ const S=z.object({
  themeKey:z.string().max(40).optional(),
  description:z.string().trim().max(300).optional().default(''),
  phone:z.string().trim().max(30).optional().default(''),
- currency:z.string().max(8).optional().default('Rs'),
- seedProducts:z.boolean().optional().default(false), // demo products only on explicit signup choice
+ country:z.string().max(100).optional().default(''),
+ currency:z.string().max(8).optional().default('PKR'),
+ seedProducts:z.boolean().optional().default(false), // starter products only on explicit signup choice (off by default; no demo store)
 });
 
-export async function GET(){
+async function GETHandler(){
  const user=await getUser();if(!user)return NextResponse.json({error:'Login required'},{status:401});
- const stores=await prisma.store.findMany({where:{OR:[{ownerId:user.id},{staff:{some:{email:user.email,status:{in:['invited','active']}}}}]},include:{staff:{where:{email:user.email},select:{role:true}}},orderBy:{createdAt:'desc'}});
+ const rows=await prisma.store.findMany({where:{OR:[{ownerId:user.id},{staff:{some:{email:user.email,status:{in:['invited','active']}}}}]},include:{staff:{where:{email:user.email},select:{role:true,status:true,inviteExpiresAt:true}}},orderBy:{createdAt:'desc'}});
+ // Expired pending invites list nothing (same rule as requireStore/my-stores).
+ const stores=rows.filter(s=>s.ownerId===user.id||(!!s.staff[0]&&!isInviteExpired(s.staff[0] as any)));
  // Allowlisted DTO only: settings/theme/sections blobs carry bankDetails,
  // domainToken and payment/pixel config — never send them from a list API.
  return NextResponse.json({stores:stores.map(s=>storeDto(s,s.ownerId===user.id?'owner':(s.staff[0]?.role||'staff')))});
 }
 
-export async function POST(req:Request){
+async function POSTHandler(req:Request){
  const user=await getUser();if(!user)return NextResponse.json({error:'Login required'},{status:401});
  // JSON (no logo) or multipart {data: JSON string, logo: File} from the
  // signup/create-store wizard's store-logo picker.
@@ -43,6 +49,10 @@ export async function POST(req:Request){
  }else raw=await req.json().catch(()=>null);
  const p=S.safeParse(raw);
  if(!p.success)return NextResponse.json({error:'Enter a store name (2-80 characters).'},{status:400});
+ const phoneDigits=p.data.phone.replace(/\D/g,'');
+ if(p.data.phone&&(phoneDigits.length<7||phoneDigits.length>15))
+  return NextResponse.json({error:'Enter the full phone number with country code, or leave it empty.'},{status:400});
+ p.data.phone=p.data.phone.replace(/\s+/g,' ').trim();
  // Verify the logo BEFORE creating anything: a bad file must not burn the
  // one-store/one-trial claim. Same structural check as product uploads.
  let logo:any=null;
@@ -62,7 +72,7 @@ export async function POST(req:Request){
  // days spent deleted still count toward the original end date.
  const isOwner=(user as any).role==='OWNER';
  const eHash=emailGuardHash(user.email),iHash=ipGuardHash(req);
- let trialStart=new Date(),trialResumed=false,claimExists=false;
+ let trialStart=new Date(),trialResumed=false;
  if(!isOwner){
   // Guard tables may not exist yet if the deploy's db push was skipped/
   // failed (non-fatal in build): create them before checking/claiming,
@@ -71,9 +81,19 @@ export async function POST(req:Request){
    console.error('[create-store] guard tables unavailable:',e instanceof Error?e.message:e);
    return NextResponse.json({error:'Store creation is temporarily unavailable. Please try again in a minute, or contact support.',code:'GUARD_TABLES'},{status:503});
   }
-  if(await prisma.store.count({where:{ownerId:user.id}})>0)
-   return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
+  const ownStore=await prisma.store.findFirst({where:{ownerId:user.id},select:{id:true}});
   const emailClaim=await (prisma as any).trialClaim.findUnique({where:{emailHash:eHash}}).catch(()=>null);
+  if(ownStore){
+   // Backfill legacy claims (created before storeId existed) so a
+   // canonical-email alias account is blocked below from now on.
+   if(emailClaim&&!emailClaim.storeId)
+    await (prisma as any).trialClaim.updateMany({where:{emailHash:eHash,storeId:null},data:{storeId:ownStore.id}}).catch(()=>{});
+   return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
+  }
+  // Same canonical Gmail (dots/+tag alias account) with a still-live store
+  // is NOT a trial resume — resume is only after that store is deleted.
+  if(emailClaim?.storeId&&await prisma.store.findUnique({where:{id:emailClaim.storeId},select:{id:true}}))
+   return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
   const ipClaim=iHash?await (prisma as any).trialClaim.findUnique({where:{ipHash:iHash}}).catch(()=>null):null;
   // A DIFFERENT email on a connection that already claimed its free month
   // is still blocked; the same email resumes its own original trial.
@@ -81,7 +101,7 @@ export async function POST(req:Request){
    return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
   if(emailClaim){
    trialStart=new Date(emailClaim.trialStartedAt||emailClaim.createdAt);
-   trialResumed=true;claimExists=true;
+   trialResumed=true;
   }else{
    // Legacy accounts that created a store before claims existed (store/
    // account since deleted): resume from that first store's creation.
@@ -93,9 +113,14 @@ export async function POST(req:Request){
  try{await ensureStoreCreateSchema()}catch(e){console.error('[create-store] schema ensure failed:',e instanceof Error?e.message:e)}
  const category=isValidCategory(d.category)?d.category:'General';
  const cat=categoryByKey(category);
- const currency=CURRENCIES.includes(d.currency)?d.currency:'Rs';
+ const currency=CURRENCIES.includes(d.currency)?currencyCodeOf(d.currency):'PKR';
+ // Store country persists as businessCountry (ISO, provider eligibility +
+ // default market) and legacy country name (settings form). Explicit but
+ // unknown country fails closed; absent (old clients) keeps PK default.
+ const businessCountry=d.country?canonicalCountryCode(d.country):'PK';
+ if(!businessCountry)return NextResponse.json({error:'Pick your store country.'},{status:400});
  const theme=themeForStore(d.themeKey||cat.suggestedTheme,d.name,d.description,currency);
- const settings={...defaultSettings,email:user.email,phone:d.phone,currency};
+ const settings={...defaultSettings,email:user.email,phone:d.phone,currency,businessCountry,country:countryByCode(businessCountry)?.name||'Pakistan'};
  const base=onboardingSlug(d.name,d.slug);
 
  // Create store + all starter content in ONE transaction: a failure can
@@ -107,13 +132,27 @@ export async function POST(req:Request){
    return NextResponse.json({error:'Your store could not be created — nothing was saved. Please try again in a minute. If it keeps failing, contact support.',code:'DB_UNAVAILABLE'},{status:503})}
   try{
    store=await prisma.$transaction(async tx=>{
-    if(!isOwner&&!claimExists)await (tx as any).trialClaim.create({data:{emailHash:eHash,ipHash:iHash,trialStartedAt:trialStart}});
+    if(!isOwner){
+     // Serialise creates per canonical email and re-check inside the tx:
+     // parallel requests (incl. alias accounts, and trial-resume creates
+     // where no new claim row is inserted) cannot mint two stores.
+     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'store-create:'+eHash},0))`;
+     const oneStore=()=>Object.assign(new Error('One store per account.'),{code:'ONE_STORE'});
+     if(await tx.store.count({where:{ownerId:user.id}})>0)throw oneStore();
+     const claim=await (tx as any).trialClaim.findUnique({where:{emailHash:eHash}});
+     if(claim?.storeId&&await tx.store.findUnique({where:{id:claim.storeId},select:{id:true}}))throw oneStore();
+     if(!claim)await (tx as any).trialClaim.create({data:{emailHash:eHash,ipHash:iHash,trialStartedAt:trialStart}});
+     // First claim had no IP (header absent): bind this connection now so
+     // the one-IP rule applies from the resumed store onward.
+     else if(!claim.ipHash&&iHash)await (tx as any).trialClaim.updateMany({where:{emailHash:eHash,ipHash:null},data:{ipHash:iHash}});
+    }
     const win=trialWindow(trialStart);
     const s=await tx.store.create({data:{ownerId:user.id,name:d.name,slug,category,description:d.description,plan:'trial',
       planStatus:isOwner?'trialing':win.status,trialStartedAt:trialStart,
       pausedAt:!isOwner&&win.status==='paused'?win.graceEndsAt:null,
       theme:JSON.stringify(theme),sections:JSON.stringify(defaultSections),settings:JSON.stringify(settings),
       apps:JSON.stringify(['abandoned'])} as any}); // recovery on by default; seller can switch off in Apps
+    if(!isOwner)await (tx as any).trialClaim.update({where:{emailHash:eHash},data:{storeId:s.id}});
     const col=await tx.collection.create({data:{storeId:s.id,title:cat.collection,slug:slugify(cat.collection),
       description:`${cat.label} picks from ${d.name}`,image:cat.products[0]?.image||''}});
     if(d.seedProducts){
@@ -134,6 +173,7 @@ export async function POST(req:Request){
     return s;
    },{maxWait:15000,timeout:60000});
   }catch(e:any){
+   if(e?.code==='ONE_STORE')return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
    if(e?.code==='P2002'&&String(e?.meta?.target||'').match(/emailHash|ipHash/))return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
    if(String(e?.message||e).includes('Unique')||e?.code==='P2002'){slug=`${base}-${i++}`;continue}
    // Never bubble a bare 500 (onboarding could only show a generic
@@ -166,3 +206,6 @@ export async function POST(req:Request){
   trial:{resumed:trialResumed,startedAt:trialStart.toISOString(),endsAt:win.endsAt.toISOString(),daysLeft:win.daysLeft,status:isOwner?'trialing':win.status},
   ...(logoUrl?{logoUrl}:{}),...(logoWarning?{logoWarning}:{})});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

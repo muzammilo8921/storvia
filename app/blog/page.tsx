@@ -15,10 +15,10 @@ export const metadata=buildMetadata({
 export default async function Page(){
  const posts=(await (prisma as any).platformPost?.findMany({where:{published:true},orderBy:{createdAt:'desc'},take:30})?.catch(()=>[]))??[];
  return <DocsShell>
-  {posts.length>0&&<><span className="badge">Blog</span><h2 style={{fontSize:'clamp(28px,7vw,40px)',letterSpacing:-1.2,margin:'14px 0 6px'}}>Latest posts</h2>
+  {posts.length>0&&<><span className="badge">Blog</span><p style={{fontSize:'clamp(28px,7vw,40px)',fontWeight:800,letterSpacing:-1.2,margin:'14px 0 6px'}}>Latest posts</p>
   <div className="grid" style={{gridTemplateColumns:'repeat(auto-fill,minmax(260px,1fr))',margin:'18px 0 36px'}}>
    {posts.map((post:any)=><Link key={post.id} href={`/blog/${post.slug}`} className="card" style={{padding:0,overflow:'hidden',display:'block'}}>
-    {post.image&&<img src={post.image} alt="" loading="lazy" style={{width:'100%',height:150,objectFit:'cover',display:'block'}}/>}
+    {post.image&&<img src={post.image} alt={post.title} loading="lazy" style={{width:'100%',height:150,objectFit:'cover',display:'block'}}/>}
     <div style={{padding:18}}><b style={{fontSize:17,lineHeight:1.35}}>{post.title}</b>
     {post.excerpt&&<p className="muted" style={{margin:'8px 0 0',lineHeight:1.6}}>{post.excerpt}</p>}
     <p className="muted" style={{fontSize:13,marginTop:10}}>{post.createdAt.toLocaleDateString()}{post.tags?` · ${post.tags}`:''}</p></div>
@@ -30,34 +30,34 @@ export default async function Page(){
 
   <h2>1. A Storvia theme is settings + sections</h2>
   <p style={{lineHeight:1.8}}>Unlike Shopify’s Liquid, a Storvia theme never runs code. It is a settings object (colors, fonts,
-  header style, card style, hero) plus an ordered list of sections. Pick one of the six built-in themes in
+  header style, card style, hero) plus an ordered list of sections. Pick one of the nine built-in themes in
   <b> Dashboard → Theme</b>, then customize every value with a live preview.</p>
 
   <h2>2. Products sync automatically</h2>
   <p style={{lineHeight:1.8}}>There is no product import into a theme. The storefront reads the same database as the dashboard:
   add a product, change a price, sell out a variant — the theme shows it instantly. Use a <b>featured-collection</b> section
   bound to a collection slug to control exactly which products appear on the home page, and tick “Featured” on products for the
-  featured row. Full details: <Link href="/docs" style={{color:'#65a30d',fontWeight:700}}>Developer Docs</Link>.</p>
+  featured row. Full details: <Link href="/docs" style={{color:'#4d7c0f',fontWeight:700}}>Developer Docs</Link>.</p>
 
   <h2>3. Build your own sections</h2>
   <p style={{lineHeight:1.8}}>Need something unique? Dashboard → Theme → “Build your own section” accepts your HTML and CSS.
   Scripts are stripped and CSS is scoped to your section, so you can design freely without breaking the store.
-  Section schema and examples: <Link href="/docs/sections" style={{color:'#65a30d',fontWeight:700}}>Sections doc</Link>.</p>
+  Section schema and examples: <Link href="/docs/sections" style={{color:'#4d7c0f',fontWeight:700}}>Sections doc</Link>.</p>
 
   <h2>4. Coming from Shopify?</h2>
   <p style={{lineHeight:1.8}}>Upload your Shopify theme .zip in Dashboard → Theme. Storvia converts its sections, headings,
-  colors and fonts into a Storvia theme and reports anything it could not convert (Liquid itself cannot run here).
-  Mapping table: <Link href="/docs/themes" style={{color:'#65a30d',fontWeight:700}}>Themes doc</Link>.</p>
+  colors and fonts into a Storvia draft and reports the sections and files it could not convert (Liquid, theme CSS/JS, header/footer and non-home templates do not convert).
+  Mapping table: <Link href="/docs/themes" style={{color:'#4d7c0f',fontWeight:700}}>Themes doc</Link>.</p>
 
   <h2>5. Apps and pixels</h2>
   <p style={{lineHeight:1.8}}>Reviews, wishlist, loyalty points, abandoned-cart emails and more are one-click apps in
   Dashboard → Apps — installing turns the feature on, uninstalling turns it off. Meta/TikTok/Google pixel IDs go in
   Dashboard → Settings and fire PageView, ViewContent and Purchase events automatically.
-  See <Link href="/docs/api" style={{color:'#65a30d',fontWeight:700}}>API &amp; data</Link>.</p>
+  See <Link href="/docs/api" style={{color:'#4d7c0f',fontWeight:700}}>API &amp; data</Link>.</p>
 
   <div className="card" style={{textAlign:'center',padding:36,marginTop:36}}>
    <h2 style={{marginTop:0}}>Ready to build?</h2>
-   <p className="muted">Start your free month and open Dashboard → Theme.</p>
+   <p className="muted">Start your free month — everything included, then Growth Rs 1,499/month or Pro Rs 3,499/month in Settings → Billing — and open Dashboard → Theme.</p>
    <Link className="btn" href="/signup">Start free month</Link>
   </div>
  </DocsShell>

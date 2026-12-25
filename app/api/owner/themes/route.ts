@@ -1,3 +1,4 @@
+import {jsonRoute} from '@/lib/api-error';
 import {NextResponse} from 'next/server';
 import {requireOwner, logActivity} from '@/lib/auth';
 import {prisma} from '@/lib/prisma';
@@ -11,7 +12,7 @@ export const dynamic = 'force-dynamic';
 
 /** Owner themes management. GET: catalog + usage + stores for assignment.
  *  POST actions: create|update|duplicate|delete|toggle|setDefault|reset|assign */
-export async function GET() {
+async function GETHandler() {
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({error: 'Owner only.'}, {status: 403});
   const [catalog, stores] = await Promise.all([
@@ -31,7 +32,7 @@ export async function GET() {
   });
 }
 
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({error: 'Owner only.'}, {status: 403});
   const body = await req.json().catch(() => null);
@@ -60,3 +61,6 @@ export async function POST(req: Request) {
   await logActivity(owner.email, `theme.${action}`, key || result.message || '');
   return NextResponse.json({ok: true, message: result.message, ...(await getOwnerThemes())});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

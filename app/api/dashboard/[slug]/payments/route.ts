@@ -7,8 +7,9 @@ import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {requireStore,logActivity} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';
-import {ALL_PROVIDERS,PROVIDER_META,marketsFromSettings,providerUnavailableReason,type ProviderId} from '@/lib/markets';
-import {CREDENTIAL_FIELDS,REQUIRED_FIELDS,connectionStatuses,encryptCredentials} from '@/lib/payment-connections';
+import {ALL_PROVIDERS,PROVIDER_META,marketsFromSettings,providerUnavailableReason,providerKeysUnavailableReason,type ProviderId} from '@/lib/markets';
+import {CREDENTIAL_FIELDS,REQUIRED_FIELDS,connectionStatuses,encryptCredentials,getCredentials} from '@/lib/payment-connections';
+import {jsonRoute} from '@/lib/api-error';
 
 async function ctx(slug:string){
   const c=await requireStore(slug);
@@ -17,7 +18,7 @@ async function ctx(slug:string){
     return{error:NextResponse.json({error:'Owner/admin only.'},{status:403})};
   return{c};
 }
-export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
   const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;
   const settings=parseJSON<any>(c!.store.settings,{});
   const {businessCountry}=marketsFromSettings(settings);
@@ -30,6 +31,7 @@ export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>})
     providers:ALL_PROVIDERS.filter(p=>PROVIDER_META[p].kind==='online').map(p=>({
       provider:p,label:PROVIDER_META[p].label,
       unavailableReason:providerUnavailableReason(p,businessCountry),
+      keysUnavailableReason:providerKeysUnavailableReason(p,businessCountry),
       liveCheckout:PROVIDER_META[p].liveCheckout,
       fields:(CREDENTIAL_FIELDS[p]||[]).map(f=>({key:f.key,label:f.label,secret:f.secret})),
       status:byProvider[p]?.status||'ready',
@@ -38,8 +40,8 @@ export async function GET(_req:Request,{params}:{params:Promise<{slug:string}>})
       hasCredentials:!!byProvider[p]?.hasCredentials,
     }))});
 }
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
-  const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
+  const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;
   const body:any=await req.json().catch(()=>null);
   const provider=String(body?.provider||'') as ProviderId;
   const action=String(body?.action||'save');
@@ -47,20 +49,37 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
     return NextResponse.json({error:'Unknown provider.'},{status:400});
   const settings=parseJSON<any>(c!.store.settings,{});
   const {businessCountry}=marketsFromSettings(settings);
-  const reason=providerUnavailableReason(provider,businessCountry);
-  if(reason)return NextResponse.json({error:reason},{status:400});
   const db=(prisma as any).storePaymentConnection;
+  // Disconnect always works, even if the provider later became
+  // unavailable in the store's country — sellers can always remove keys.
   if(action==='disconnect'){
+    const pending=await prisma.order.count({where:{storeId:c!.store.id,paymentMethod:provider,paymentStatus:{in:['awaiting_payment','failed']}}}).catch(()=>0);
+    if(pending>0&&body?.force!==true)return NextResponse.json({error:`${pending} unpaid order(s) use ${provider}. Disconnecting stops their payment confirmation. Confirm to force.`,pending},{status:409});
     await db.deleteMany({where:{storeId:c!.store.id,provider}});
     await logActivity(c!.user.email,'store.payments.disconnect',`${slug} ${provider}`);
     return NextResponse.json({ok:true,provider,status:'ready'});
   }
+  const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
+  if(action==='test'){
+    const existing=await getCredentials(c!.store.id,provider).catch(()=>null);
+    if(!existing)return NextResponse.json({error:'Save keys first, then test.'},{status:400});
+    if(provider==='stripe'){try{const r=await fetch('https://api.stripe.com/v1/balance',{headers:{Authorization:`Bearer ${existing.secretKey}`}});return NextResponse.json({ok:r.ok,message:r.ok?'Stripe keys verified.':'Stripe rejected these keys.'});}catch{return NextResponse.json({ok:false,message:'Could not reach Stripe.'});}}
+    return NextResponse.json({ok:true,message:'Keys saved and complete. Live proof comes from the first verified webhook.'});
+  }
   if(action!=='save')return NextResponse.json({error:'Unknown action.'},{status:400});
+  // Keys-ready: credentials may be saved for any provider that operates
+  // in the seller's country. Providers without a live checkout stay out
+  // of markets/checkout (lib/markets) until their adapter is enabled —
+  // saving keys never makes them chargeable.
+  const reason=providerKeysUnavailableReason(provider,businessCountry);
+  if(reason)return NextResponse.json({error:reason},{status:400});
   const fields=CREDENTIAL_FIELDS[provider]||[];
+  const prev=await getCredentials(c!.store.id,provider).catch(()=>null)||{};
   const creds:Record<string,string>={};
   for(const f of fields){
     const v=String(body?.credentials?.[f.key]||'').trim().slice(0,500);
-    if(v)creds[f.key]=v;
+    creds[f.key]=v||prev[f.key]||'';
+    if(!creds[f.key])delete creds[f.key];
   }
   // All required fields, webhook secret included where the provider signs
   // webhooks — a half-saved connection must never reach checkout.
@@ -80,8 +99,11 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   await db.upsert({
     where:{storeId_provider:{storeId:c!.store.id,provider}},
     create:{storeId:c!.store.id,provider,status:'keys_saved',mode,encryptedCredentials:encrypted,publicLabel},
-    update:{status:'keys_saved',mode,encryptedCredentials:encrypted,publicLabel},
+    update:{mode,encryptedCredentials:encrypted,publicLabel,lastVerifiedAt:null},
   });
   await logActivity(c!.user.email,'store.payments.keys',`${slug} ${provider} ${mode}`);
-  return NextResponse.json({ok:true,provider,status:'keys_saved',mode,publicLabel});
+  return NextResponse.json({ok:true,provider,status:'keys_saved',mode,publicLabel,liveCheckout:PROVIDER_META[provider].liveCheckout});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

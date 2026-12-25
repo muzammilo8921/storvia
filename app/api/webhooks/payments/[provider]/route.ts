@@ -11,18 +11,24 @@
 // an invented generic shape. Wallets run via Safepay/PayFast hosted pages.
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
-import {getCredentials,verifyStripeSignature,verifySafepaySignature,verifyPayFastHash} from '@/lib/payment-connections';
+import {getConnection,verifyStripeSignature,verifySafepaySignature,verifyPayFastHash} from '@/lib/payment-connections';
 import {currencyExponent} from '@/lib/markets';
 import {confirmProviderRefund} from '@/lib/returns-server';
 import {activatePurchases} from '@/lib/product-types-server';
+import {claimWebhookEvent,markWebhookEvent} from '@/lib/payment-webhook-claim';
+import {logActivity} from '@/lib/auth';
+import {jsonRoute} from '@/lib/api-error';
 
 const LIVE=['stripe','safepay','payfast'];
 
-export async function POST(req:Request,{params}:{params:Promise<{provider:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string}>}){
   const{provider}=await params;
   if(!LIVE.includes(provider))
     return NextResponse.json({error:'Direct wallet webhooks are not live. Use Safepay or PayFast.'},{status:501});
+  if(Number(req.headers.get('content-length')||0)>262_144)
+    return NextResponse.json({error:'Payload too large'},{status:413});
   const raw=await req.text();
+  if(raw.length>262_144)return NextResponse.json({error:'Payload too large'},{status:413});
   let body:any={};
   try{body=JSON.parse(raw)}catch{
     body=Object.fromEntries(new URLSearchParams(raw).entries());
@@ -43,18 +49,18 @@ export async function POST(req:Request,{params}:{params:Promise<{provider:string
     eventId=String(body?.id||'');
     storeSlug=String(obj?.metadata?.storeSlug||'');
     orderNumber=String(obj?.metadata?.orderNumber||'');
-    amountMinor=Number(obj?.amount_total);
+    amountMinor=obj?.amount_total==null?-1:Number(obj.amount_total);
     currency=String(obj?.currency||'').toUpperCase();
     paid=body?.type==='checkout.session.completed'&&obj?.payment_status==='paid';
     failed=body?.type==='checkout.session.expired'||body?.type==='checkout.session.async_payment_failed';
     providerTxnRef=String(obj?.payment_intent||'');
     if(['refund.updated','refund.created','charge.refund.updated'].includes(body?.type)){
-      refundRef=String(obj?.id||'');amountMinor=Number(obj?.amount);
+      refundRef=String(obj?.id||'');amountMinor=obj?.amount==null?-1:Number(obj.amount);
       currency=String(obj?.currency||'').toUpperCase();
       refundStatus=obj?.status==='succeeded'?'paid':obj?.status==='failed'||obj?.status==='canceled'?'failed':'';
     }else if(body?.type==='charge.refunded'){
       const r=(obj?.refunds?.data||[])[0]||{};
-      refundRef=String(r?.id||'');amountMinor=Number(r?.amount);
+      refundRef=String(r?.id||'');amountMinor=r?.amount==null?-1:Number(r.amount);
       currency=String(r?.currency||obj?.currency||'').toUpperCase();
       refundStatus=r?.status==='failed'?'failed':'paid';
       storeSlug=String(r?.metadata?.storeSlug||storeSlug);orderNumber=String(r?.metadata?.orderNumber||orderNumber);
@@ -85,7 +91,10 @@ export async function POST(req:Request,{params}:{params:Promise<{provider:string
     currency='PKR';
     paid=errCode==='000'||errCode==='00';
     failed=!paid&&errCode!=='';
-    eventId=`${orderNumber}:${errCode}:${providerTxnRef}`;
+    // Hash binds basket+err_code only (not amount/txn): event id must not
+    // include the attacker-controlled txn id, or one captured IPN replays
+    // forever with forged txn ids. Amount+txn presence enforced below.
+    eventId=`${orderNumber}:${errCode}`;
     body.__errCode=errCode;
     body.__hash=String(get('validation_hash','VALIDATION_HASH','validationHash')||'');
     if(!orderNumber||!errCode)return NextResponse.json({error:'Missing event fields'},{status:400});
@@ -114,8 +123,13 @@ export async function POST(req:Request,{params}:{params:Promise<{provider:string
   if(order&&order.paymentMethod!==provider)
     return NextResponse.json({error:'Provider mismatch'},{status:400});
 
-  const creds=await getCredentials(store.id,provider);
-  if(!creds)return NextResponse.json({error:'Webhook not configured'},{status:503});
+  // Complete credentials only (webhook secret included): a half-saved
+  // connection must never verify events.
+  const conn=await getConnection(store.id,provider);
+  if(!conn)return NextResponse.json({error:'Webhook not configured'},{status:503});
+  if(conn.mode==='test'){await logActivity('system','payment.test_mode_ignored',`${store.slug} ${provider} sandbox event ignored`).catch(()=>{});return NextResponse.json({ok:true,ignored:'test_mode'});}
+  if(provider==='stripe'&&body?.livemode===false)return NextResponse.json({ok:true,ignored:'test_mode'});
+  const creds=conn.creds;
   let ok=false;
   if(provider==='stripe')
     ok=verifyStripeSignature(raw,req.headers.get('stripe-signature')||'',creds.webhookSecret||'');
@@ -125,63 +139,81 @@ export async function POST(req:Request,{params}:{params:Promise<{provider:string
     ok=verifyPayFastHash({basketId:orderNumber,securedKey:creds.securedKey||'',
       merchantId:creds.merchantId||'',errCode:body.__errCode,hash:body.__hash});
   if(!ok)return NextResponse.json({error:'Bad signature'},{status:401});
+  if(provider==='payfast'&&paid&&(!providerTxnRef||amountMinor<0))
+    return NextResponse.json({error:'Missing transaction fields'},{status:400});
 
-  // Amount/currency exact-match when the provider sends them.
-  if(paid&&order&&amountMinor>=0){
+  // Amount/currency exact-match for a paid event. Stripe/PayFast always
+  // send both: missing/invalid/wrong is rejected (never treated as
+  // "not sent"). Safepay may omit them; then the server-created tracker
+  // bound to this order is the amount proof.
+  if(paid&&order){
     const expectedMinor=Math.round(order.total*10**currencyExponent(order.currency||'PKR'));
-    if(amountMinor!==expectedMinor||(currency&&currency!==String(order.currency||'PKR').toUpperCase()))
+    const expectedCurrency=String(order.currency||'PKR').toUpperCase();
+    const amountSent=Number.isInteger(amountMinor)&&amountMinor>=0;
+    if(provider!=='safepay'&&(!amountSent||!currency))
+      return NextResponse.json({error:'Amount mismatch'},{status:400});
+    if(amountSent&&(amountMinor!==expectedMinor||(currency&&currency!==expectedCurrency))){
+      await logActivity('system','payment.amount_mismatch',
+        `${store.slug} ${order.number} ${provider} sent ${amountMinor} ${currency||'?'} expected ${expectedMinor} ${expectedCurrency}`).catch(()=>{});
+      return NextResponse.json({error:'Amount mismatch'},{status:400});
+    }
+    if(!amountSent&&currency&&currency!==expectedCurrency)
       return NextResponse.json({error:'Amount mismatch'},{status:400});
   }
 
-  // Idempotency claim: processed = duplicate no-op; failed/stale = retry.
-  const claim=await (async()=>{
-    try{
-      await (prisma as any).webhookEvent.create({data:{
-        provider:`seller:${provider}`,providerEventId:eventId,
-        type:refundStatus?'refund.'+refundStatus:paid?'payment.paid':'payment.failed',status:'processing'}});
-      return 'new';
-    }catch{
-      const row=await (prisma as any).webhookEvent.findUnique({
-        where:{provider_providerEventId:{provider:`seller:${provider}`,providerEventId:eventId}}}).catch(()=>null);
-      if(row?.status==='processed')return 'duplicate';
-      if(row)await (prisma as any).webhookEvent.update({where:{id:row.id},
-        data:{status:'processing',attempts:{increment:1}}}).catch(()=>{});
-      return 'retry';
-    }
-  })();
-  if(claim==='duplicate')return NextResponse.json({ok:true,duplicate:true});
+  // Idempotency claim: processed or in-flight = duplicate no-op;
+  // failed/stale-processing = exactly one retry wins the CAS claim.
+  const claim=await claimWebhookEvent(`seller:${provider}:${store.id}`,eventId,
+    refundStatus?'refund.'+refundStatus:paid?'payment.paid':'payment.failed');
+  if(claim==='duplicate'){if(paid&&providerTxnRef&&order&&order.paymentRef&&providerTxnRef!==order.paymentRef)await logActivity('system','payment.late_or_duplicate',`${store.slug} ${order.number} ${provider} duplicate txn ${providerTxnRef} — possible double charge, refund needed`).catch(()=>{});return NextResponse.json({ok:true,duplicate:true});}
 
   try{
     if(refundStatus){
       if(!refundRef)return NextResponse.json({error:'Missing refund reference'},{status:400});
-      await confirmProviderRefund({storeId:store.id,providerRef:refundRef,
+      const refundRow:any=await confirmProviderRefund({storeId:store.id,providerRef:refundRef,
         status:refundStatus as 'paid'|'failed',
         amountMinor:Number.isFinite(amountMinor)&&amountMinor>0?amountMinor:undefined});
-    }else if(paid&&order.paymentStatus!=='paid'){
-      await prisma.order.update({where:{id:order.id},data:{
-        paymentStatus:'paid',
-        ...(providerTxnRef?{paymentRef:providerTxnRef}:{}),
-        status:order.status==='pending'||order.status==='awaiting_payment'?'processing':order.status} as any});
-      // Paid: deliver digital grants, start memberships/subscriptions.
-      await activatePurchases(order.id,{paid:true,
-        origin:process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin}).catch(()=>{});
-      await (prisma as any).storePaymentConnection.updateMany({
-        where:{storeId:store.id,provider},
-        data:{status:'connected',lastVerifiedAt:new Date()}});
-    }else if(failed&&order.paymentStatus!=='paid'){
-      await prisma.order.update({where:{id:order.id},data:{paymentStatus:'failed'} as any});
+      if(refundRow&&refundStatus==='paid'&&refundRow.status!=='paid')
+        await logActivity('system','payment.refund_amount_mismatch',
+          `${store.slug} refund ${refundRef} sent ${amountMinor} expected ${refundRow.amountMinor}`).catch(()=>{});
+    }else if(paid){
+      // CAS: only one paid event (session.completed vs async success vs
+      // retry session) transitions the order and activates purchases.
+      const won=await prisma.order.updateMany({
+        where:{id:order.id,paymentStatus:{in:['awaiting_payment','failed','pending']},
+          status:{notIn:['cancelled','refunded','returned']}},
+        data:{paymentStatus:'paid',
+          ...(providerTxnRef?{paymentRef:providerTxnRef}:{}),
+          status:order.status==='pending'||order.status==='awaiting_payment'?'processing':order.status} as any});
+      if(won.count>0){
+        await activatePurchases(order.id,{paid:true,
+          origin:process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin}).catch(()=>{});
+        await (prisma as any).storePaymentConnection.updateMany({
+          where:{storeId:store.id,provider},
+          data:{status:'connected',lastVerifiedAt:new Date()}});
+      }else{
+        // Money arrived for an order that is already paid (second
+        // session) or was released after reservation expiry. Never
+        // resurrect it silently: flag for seller refund.
+        await logActivity('system','payment.late_or_duplicate',
+          `${store.slug} ${order.number} ${provider} txn ${providerTxnRef||eventId} order paymentStatus=${order.paymentStatus} status=${order.status} — refund needed`).catch(()=>{});
+      }
+    }else if(failed){
+      // CAS: a late failure must never overwrite a paid order. The
+      // reservation stays held until expiry so the retry link can work.
+      await prisma.order.updateMany({
+        where:{id:order.id,paymentStatus:'awaiting_payment'},
+        data:{paymentStatus:'failed'} as any});
     }
   }catch(e){
-    await (prisma as any).webhookEvent.updateMany({
-      where:{provider:`seller:${provider}`,providerEventId:eventId},
-      data:{status:'failed'}}).catch(()=>{});
+    await markWebhookEvent(`seller:${provider}:${store.id}`,eventId,'failed');
     // 500 (not a bare throw) so the provider retries; the event row is
     // 'failed', so the retry is reprocessed instead of deduped away.
     console.error('[webhooks/payments] processing failed:',e instanceof Error?e.message:e);
     return NextResponse.json({error:'Webhook processing failed'},{status:500});
   }
-  await (prisma as any).webhookEvent.updateMany({
-    where:{provider:`seller:${provider}`,providerEventId:eventId},
-    data:{status:'processed',processedAt:new Date()}});
+  await markWebhookEvent(`seller:${provider}:${store.id}`,eventId,'processed');
   return NextResponse.json({ok:true,...(refundStatus?{refund:refundStatus}:{})});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

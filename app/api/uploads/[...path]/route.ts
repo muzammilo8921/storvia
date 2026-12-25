@@ -3,6 +3,7 @@ import path from 'node:path';
 import { UPLOAD_MIME_BY_EXT } from '@/lib/product-images';
 import { verifyImage } from '@/lib/image-verify';
 import { prisma } from '@/lib/prisma';
+import {jsonRoute} from '@/lib/api-error';
 
 export const runtime = 'nodejs';
 
@@ -19,7 +20,7 @@ const headers=(mime:string,len:number)=>({
 // are still read when present. Strict segment whitelists make path
 // traversal impossible; content type comes from the sniffed type recorded
 // at upload time, never the request.
-export async function GET(_req: Request, { params }: { params: Promise<{ path: string[] }> }) {
+async function GETHandler(_req: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const { path: parts } = await params;
   if (!Array.isArray(parts)) return new Response('Not found', { status: 404 });
   if (parts.length === 1) {
@@ -47,3 +48,5 @@ export async function GET(_req: Request, { params }: { params: Promise<{ path: s
     return new Response(verified.bytes as any, { headers: headers(UPLOAD_MIME_BY_EXT[m[1]], verified.bytes.length) });
   } catch { return new Response('Not found', { status: 404 }); }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);

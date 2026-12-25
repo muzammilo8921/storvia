@@ -104,7 +104,7 @@ async function POSTHandler(req:Request){
   }
   await clearOwnerProviderCredentials(p.data.provider);
   await auditBilling('owner',owner.id,null,'billing.provider_disconnected',{provider:p.data.provider});
-  return NextResponse.json({ok:true,message:'Disconnected.'});
+  const envLeft=!!(process.env.STRIPE_SECRET_KEY&&process.env.STRIPE_WEBHOOK_SECRET);return NextResponse.json({ok:true,message:envLeft?'Panel copy removed. Server env Stripe is still connected — remove it on the server to fully disconnect.':'Disconnected.'});
  }catch(e:any){
   return NextResponse.json({error:safeErrorMessage(e,'Could not complete action.')},{status:400});
  }

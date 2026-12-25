@@ -1,14 +1,15 @@
 import {NextResponse} from 'next/server';
-import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
+import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
 import {parseBulkItems,normalizeReason} from '@/lib/inventory';
 import {adjustStock,reconcileVariant,InvError} from '@/lib/inventory-service';
 import {notifyBackInStockSafe} from '@/lib/back-in-stock';import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
+import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 const db=prisma as any;
 // POST {items:[{productId,variantId?,locationId?,setTo,expectedStock,lowStockThreshold?}],reason?,note?}
 // All-or-nothing. 409 {conflicts:[{productId,variantId,expectedStock,currentStock}]}
 // when any row changed since editing started — never silently overwrite sales.
-export async function POST(req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
@@ -58,6 +59,8 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   });
   if(out.conflicts)return NextResponse.json({error:'Stock changed while editing. Review and retry.',
    conflicts:out.conflicts},{status:409});
+  await logActivity(ctx.user.email,'inventory.bulk',
+   `${slug} rows=${out.results.length} reason=${reason}`,ctx.store.id);
   for(const r of out.results)if(r.stock>0)await notifyBackInStockSafe(r.productId);
   return NextResponse.json({ok:true,updated:out.results.length,results:out.results});
  }catch(e:any){
@@ -66,3 +69,5 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   return NextResponse.json({error:'Could not update stock.'},{status:500});
  }
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);

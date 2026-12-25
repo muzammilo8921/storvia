@@ -1,6 +1,6 @@
 import {requireStore} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';
-import {ALL_PROVIDERS,PROVIDER_META,marketsFromSettings,providerUnavailableReason} from '@/lib/markets';
+import {ALL_PROVIDERS,PROVIDER_META,marketsFromSettings,providerUnavailableReason,providerKeysUnavailableReason} from '@/lib/markets';
 import {CREDENTIAL_FIELDS,connectionStatuses} from '@/lib/payment-connections';
 import {PaymentsSettings} from '@/components/markets-payments-settings';
 export const dynamic='force-dynamic';
@@ -14,6 +14,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  const providers=ALL_PROVIDERS.filter(p=>PROVIDER_META[p].kind==='online').map(p=>({
   provider:p,label:PROVIDER_META[p].label,
   unavailableReason:providerUnavailableReason(p,businessCountry),
+  keysUnavailableReason:providerKeysUnavailableReason(p,businessCountry),
   liveCheckout:PROVIDER_META[p].liveCheckout,
   fields:(CREDENTIAL_FIELDS[p]||[]).map(f=>({key:f.key,label:f.label,secret:f.secret})),
   status:byProvider[p]?.status||'ready',mode:byProvider[p]?.mode||'live',

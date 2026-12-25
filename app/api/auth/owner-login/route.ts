@@ -2,6 +2,7 @@ import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z
 import {prisma} from '@/lib/prisma';
 import {createSession,issueOtp,verifyOtp,logActivity,isOwnerEmail,ownerEmail,verifyBootstrapToken} from '@/lib/auth';
 import {authRateLimited,sameOriginOk} from '@/lib/auth-guard';
+import {jsonRoute} from '@/lib/api-error';
 
 /**
  * Dedicated owner login, separate from seller /login + /signup.
@@ -41,7 +42,7 @@ async function sendCode(owner:string){
  }catch{return mailFailed()}
 }
 
-export async function POST(req:Request){
+async function POSTHandler(req:Request){
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
  const p=S.safeParse(await req.json().catch(()=>null));
  if(!p.success)return NextResponse.json({error:'Check email and password.'},{status:400});
@@ -54,9 +55,12 @@ export async function POST(req:Request){
 
  const user=await prisma.user.findUnique({where:{email:owner}});
  const verifiedOwner=!!user&&!!user.emailVerifiedAt&&user.role==='OWNER';
+ const anyOwner=await prisma.user.findFirst({where:{role:'OWNER'},select:{id:true}}).catch(()=>null);
+ await prisma.$executeRawUnsafe('ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "ownerBootstrapPendingAt" TIMESTAMP(3)').catch(()=>{});
+ const pendingBootstrap=!!user&&user.role==='USER'&&!user.emailVerifiedAt&&(user as any).status!=='suspended'&&!!(user as any).ownerBootstrapPendingAt&&!anyOwner;
 
  if(action==='setup'){
-  if(verifiedOwner||!verifyBootstrapToken(p.data.bootstrapToken))
+  if(anyOwner||!verifyBootstrapToken(p.data.bootstrapToken))
    return NextResponse.json({error:'Owner setup is not available.'},{status:403});
   const password=p.data.password||'';
   if(password.length<8||Buffer.byteLength(password)>72)
@@ -68,10 +72,10 @@ export async function POST(req:Request){
   if(user){
    await prisma.user.update({where:{id:user.id},data:{
     name:p.data.name||user.name,passwordHash,role:'USER',status:'active',
-    emailVerifiedAt:null,tokenVersion:{increment:1}} as any});
+    emailVerifiedAt:null,ownerBootstrapPendingAt:new Date(),tokenVersion:{increment:1}} as any});
   }else{
    try{
-    await prisma.user.create({data:{name:p.data.name||'Owner',email:owner,passwordHash,role:'USER'}});
+    await prisma.user.create({data:{name:p.data.name||'Owner',email:owner,passwordHash,role:'USER',ownerBootstrapPendingAt:new Date()} as any});
    }catch(e:any){if(e?.code!=='P2002')throw e;
     return NextResponse.json({error:'Owner setup is not available.'},{status:403});}
   }
@@ -82,10 +86,10 @@ export async function POST(req:Request){
 
  if(action==='verify'){
   if(!p.data.code)return NextResponse.json({error:'Enter the 6-digit code.'},{status:400});
-  if(!user||!(await verifyOtp(owner,'verify',p.data.code)))
+  if(!pendingBootstrap||!user||!(await verifyOtp(owner,'verify',p.data.code)))
    return NextResponse.json({error:'Invalid or expired code.'},{status:400});
   const verified=await prisma.user.update({where:{id:user.id},
-   data:{emailVerifiedAt:new Date(),role:'OWNER',status:'active'}}).catch(()=>null);
+   data:{emailVerifiedAt:new Date(),role:'OWNER',status:'active',ownerBootstrapPendingAt:null} as any}).catch(()=>null);
   if(!verified)return NextResponse.json({error:'Invalid or expired code.'},{status:400});
   await logActivity(owner,'owner.verify','Owner email verified; bootstrap complete, remove OWNER_BOOTSTRAP_TOKEN from env');
   await createSession(verified);
@@ -96,8 +100,8 @@ export async function POST(req:Request){
   // Only someone who knows the password (or holds the bootstrap token
   // while setup is pending) may trigger another code.
   const okPw=!!user&&await bcrypt.compare(p.data.password||'',user.passwordHash);
-  const okToken=!verifiedOwner&&verifyBootstrapToken(p.data.bootstrapToken);
-  if(!user||user.emailVerifiedAt&&verifiedOwner||(!okPw&&!okToken))return invalid();
+  const okToken=pendingBootstrap&&verifyBootstrapToken(p.data.bootstrapToken);
+  if(!pendingBootstrap||!user||(!okPw&&!okToken))return invalid();
   return sendCode(owner);
  }
 
@@ -105,6 +109,7 @@ export async function POST(req:Request){
  const ok=await bcrypt.compare(p.data.password||'',user?.passwordHash||DUMMY_HASH);
  if(!user||!ok)return invalid();
  if(!user.emailVerifiedAt){
+  if(!pendingBootstrap)return invalid();
   // Bootstrap-created account that has not verified yet (password proven).
   try{
    const r=await issueOtp(owner,'verify');
@@ -115,3 +120,5 @@ export async function POST(req:Request){
  await createSession(user);
  return NextResponse.json({ok:true,redirect:'/owner'});
 }
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const POST=jsonRoute(POSTHandler);
