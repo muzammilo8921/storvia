@@ -155,3 +155,187 @@
  .sv-storefront .store-hero h1{font-size:clamp(38px,12vw,56px)}
  .sv-store-home .grid4,.sv-store-home .grid3{gap:12px}
 }
+
+/* ===== Distinctness pass (slice B): Bold≠Zero, Market≠Fresh =====
+   Bold = white stage, hazard yellow, square corners, hard shadows.
+   Zero = black stage, electric lime, pill/round corners, soft glow.
+   Market = dark header, orange deal prices, dense square-ish grid.
+   Fresh = pale green, leaf-round cards, pill header/buttons, dotted bg. */
+.theme-bold .sv-store-home>section:nth-of-type(even):not(.store-hero){background:#fff8d6}
+.theme-bold .product-body .row b{background:#ffd400;color:#0a0a0a!important;border:2px solid #0a0a0a;padding:2px 10px;transform:skewX(-8deg)}
+.theme-zero .sv-store-home>section:nth-of-type(even):not(.store-hero){background:#0c100a}
+.theme-zero .product-body .row b{color:#a3e635!important}
+.theme-zero .product-card{box-shadow:0 18px 44px -18px rgba(163,230,53,.35)}
+.theme-zero .announce{background:#a3e635;color:#0a1205;font-weight:900;text-transform:uppercase;letter-spacing:.08em}
+.theme-zero .pill{background:rgba(163,230,53,.16);color:#bef264;border:1px solid rgba(163,230,53,.5)}
+.theme-market .announce{background:#f26d21;color:#fff;font-weight:800}
+.theme-market .sv-store-home .grid4{grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
+.theme-market .product-card{border:1px solid #e3e6ea;box-shadow:0 2px 10px rgba(19,26,34,.06)}
+.theme-market .product-body{padding:12px}
+.theme-market .product-body .row b{color:#e85d0c!important;font-size:18px}
+.theme-market .product-body .row s{color:#b91c1c}
+.theme-market .pill{background:#fff1e6;color:#c2410c;border-radius:6px}
+.theme-market .input{border-radius:10px}
+.theme-fresh .sv-store-home>section:nth-of-type(even):not(.store-hero){background:#f0f9d8}
+.theme-fresh .product-card{border-radius:34px 34px 34px 8px;border:2px solid #d9f99d;box-shadow:0 14px 34px -16px rgba(101,163,13,.4)}
+.theme-fresh .product-card img{border-radius:32px 32px 32px 6px}
+.theme-fresh .product-body .row b{background:#ecfccb;color:#365314!important;border-radius:999px;padding:2px 12px}
+.theme-fresh .pill{background:#ecfccb;color:#365314;border:1px dashed #84cc16}
+.theme-studio .product-body .row b{color:#0058a3!important}
+@media(max-width:1100px){.theme-market .sv-store-home .grid4{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){.theme-market .sv-store-home .grid4{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}
+
+/* ===== Structural distinctness pass: 9 full-page layouts, not recolors =====
+   Geometry differs per preset: header form, hero placement, grid density,
+   card orientation/alignment. Bold != Pulse, Market != Fresh by layout:
+   Bold  = full black bar header, bottom-left poster hero, 3-up square
+           offset cards, hard shadows, left-aligned.
+   Pulse = floating pill header, centered stage hero, 4-up wide dark
+           tiles (first spans 2), round corners, centered text, soft glow.
+   Market= two-row header (nav drops to its own row), short deal hero,
+           dense 5-up compact square cards, left-aligned deal prices.
+   Fresh = floating pill header, tall leaf hero, spacious 3-up leaf
+           cards with alternating offset, centered leaf price badges.
+   Studio= white showroom: blue/yellow, hero copy in a white room card,
+           4-up flat room tiles (first spans 2 as the room set),
+           yellow price-tag labels, grey room bands. */
+.sv-storefront.theme-bold .header{border-bottom:6px solid #ffd400}
+.sv-storefront.theme-bold .store-hero{align-items:flex-end;justify-content:flex-start}
+.sv-storefront.theme-bold .store-hero .content{text-align:left;max-width:820px}
+.sv-storefront.theme-bold .sv-store-home .grid4{grid-template-columns:repeat(3,minmax(0,1fr));gap:30px}
+.sv-storefront.theme-bold .product-card{border:3px solid #0a0a0a;border-radius:0;box-shadow:8px 8px 0 #0a0a0a;text-align:left}
+.sv-storefront.theme-bold .sv-store-home .grid4>.product-card:nth-child(3n+2){transform:translateY(22px)}
+.sv-storefront.theme-bold .product-card img{aspect-ratio:1/1;border-radius:0}
+.sv-storefront.theme-bold .product-body .row{justify-content:flex-start}
+
+.sv-storefront.theme-zero .header{background:transparent;border:0;backdrop-filter:none;padding:14px clamp(12px,3vw,36px) 0}
+.sv-storefront.theme-zero .header-in{max-width:1240px;margin:0 auto;background:rgba(10,14,8,.92);border:1px solid rgba(163,230,53,.45);border-radius:999px;padding-inline:26px;box-shadow:0 18px 44px -18px rgba(163,230,53,.45)}
+.sv-storefront.theme-zero .store-hero{align-items:center;justify-content:center;text-align:center}
+.sv-storefront.theme-zero .store-hero .content{margin-inline:auto;text-align:center;max-width:900px}
+.sv-storefront.theme-zero .store-hero .content .row{justify-content:center}
+.sv-storefront.theme-zero .sv-store-home .grid4{grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.sv-storefront.theme-zero .sv-store-home .grid4>.product-card:first-child{grid-column:span 2}
+.sv-storefront.theme-zero .product-card{border-radius:28px;text-align:center}
+.sv-storefront.theme-zero .product-card img{aspect-ratio:16/10;border-radius:28px 28px 0 0}
+.sv-storefront.theme-zero .product-body .row{justify-content:center}
+
+.sv-storefront.theme-market .header-in{flex-wrap:wrap;row-gap:0;padding-bottom:0}
+.sv-storefront.theme-market .header .nav{order:10;flex:1 1 100%;display:flex;gap:4px;padding:8px 0 10px;border-top:1px solid rgba(255,255,255,.14);overflow-x:auto;scrollbar-width:none}
+.sv-storefront.theme-market .header .nav a{white-space:nowrap;padding:6px 12px;border-radius:6px;background:rgba(255,255,255,.08);font-size:13px;font-weight:700}
+.sv-storefront.theme-market .store-hero{align-items:center;min-height:min(62svh,560px)}
+.sv-storefront.theme-market .store-hero .content{max-width:640px;text-align:left}
+.sv-storefront.theme-market .sv-store-home>section:not(.store-hero){padding-block:clamp(28px,4vw,52px)}
+.sv-storefront.theme-market .sv-store-home .grid4{grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.sv-storefront.theme-market .product-card{border-radius:10px;text-align:left}
+.sv-storefront.theme-market .product-card img{aspect-ratio:1/1;border-radius:10px 10px 0 0}
+.sv-storefront.theme-market .product-body{padding:10px 12px 12px}
+.sv-storefront.theme-market .product-body .row{justify-content:flex-start}
+
+.sv-storefront.theme-fresh .store-hero{align-items:center;min-height:min(88svh,820px)}
+.sv-storefront.theme-fresh .sv-store-home .grid4{grid-template-columns:repeat(3,minmax(0,1fr));gap:34px}
+.sv-storefront.theme-fresh .sv-store-home .grid4>.product-card:nth-child(3n+2){transform:translateY(26px)}
+.sv-storefront.theme-fresh .product-card{border-radius:38px 38px 38px 8px;text-align:center}
+.sv-storefront.theme-fresh .product-card img{aspect-ratio:4/3;border-radius:36px 36px 36px 6px}
+.sv-storefront.theme-fresh .product-body{padding:20px 22px 24px}
+.sv-storefront.theme-fresh .product-body .row{justify-content:center}
+
+.sv-storefront.theme-studio{background:#fff;color:#111}
+.sv-storefront.theme-studio .header{background:#fff;border-bottom:4px solid #ffdb00;box-shadow:0 1px 0 #dfdfdf}
+.sv-storefront.theme-studio .logo{color:#0058a3;font-weight:950;letter-spacing:-.02em}
+.sv-storefront.theme-studio .header .nav a{font-weight:700;color:#111}
+.sv-storefront.theme-studio .announce{background:#0058a3;color:#fff;font-weight:800}
+.sv-storefront.theme-studio .store-hero{align-items:center;min-height:min(84svh,780px)}
+.sv-storefront.theme-studio .store-hero .shade{background:linear-gradient(90deg,rgba(255,255,255,.25),transparent 55%)}
+.sv-storefront.theme-studio .store-hero .content{background:#fff;color:#111;max-width:520px;margin-left:clamp(16px,5vw,72px);padding:clamp(26px,4vw,48px);border-radius:4px;box-shadow:0 24px 60px -24px rgba(0,0,0,.35);text-align:left}
+.sv-storefront.theme-studio .store-hero h1{color:#111}
+.sv-storefront.theme-studio .store-hero p{color:#484848}
+.sv-storefront.theme-studio .btn{background:#0058a3;color:#fff;border-radius:999px;font-weight:800}
+.sv-storefront.theme-studio .btn.secondary{background:#fff;color:#111;border:1px solid #111}
+.sv-storefront.theme-studio .sv-store-home>section:nth-of-type(even):not(.store-hero){background:#f5f5f5}
+.sv-storefront.theme-studio .sv-store-home .grid4{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.sv-storefront.theme-studio .sv-store-home .grid4>.product-card:first-child{grid-column:span 2}
+.sv-storefront.theme-studio .product-card{background:#fff;border:1px solid #e5e5e5;border-radius:4px;box-shadow:none;text-align:left}
+.sv-storefront.theme-studio .product-card:hover{box-shadow:0 14px 34px -18px rgba(0,0,0,.28)}
+.sv-storefront.theme-studio .product-card img{aspect-ratio:4/3;border-radius:0;background:#f5f5f5}
+.sv-storefront.theme-studio .product-body{padding:14px 16px 18px}
+.sv-storefront.theme-studio .product-body .row{justify-content:flex-start}
+.sv-storefront.theme-studio .product-body .row b{background:#ffdb00;color:#111!important;padding:2px 10px;border-radius:2px;font-weight:950;box-shadow:2px 2px 0 #111}
+.sv-storefront.theme-studio .pill{background:#0058a3;color:#fff;border-radius:999px}
+.sv-storefront.theme-studio .footer{background:#f5f5f5;color:#484848;border-top:4px solid #ffdb00}
+.sv-storefront.theme-studio .footer b{color:#111!important}
+
+/* Remaining presets: keep their own full-page geometry explicit. */
+.sv-storefront.theme-minimal .sv-store-home .grid4{grid-template-columns:repeat(3,minmax(0,1fr));gap:44px 30px}
+.sv-storefront.theme-minimal .product-card{text-align:left;box-shadow:none}
+.sv-storefront.theme-minimal .product-card img{aspect-ratio:4/5}
+.sv-storefront.theme-elegant .sv-store-home .grid4{grid-template-columns:repeat(3,minmax(0,1fr));gap:48px 36px}
+.sv-storefront.theme-elegant .product-card{text-align:center}
+.sv-storefront.theme-elegant .product-card img{aspect-ratio:3/4}
+.sv-storefront.theme-luxe .store-hero{align-items:center;justify-content:center;text-align:center}
+.sv-storefront.theme-luxe .sv-store-home .grid4{grid-template-columns:repeat(3,minmax(0,1fr));gap:36px 28px}
+.sv-storefront.theme-luxe .product-card{text-align:center}
+.sv-storefront.theme-luxe .product-card img{aspect-ratio:3/4}
+.sv-storefront.theme-rose .sv-store-home .grid4{grid-template-columns:repeat(4,minmax(0,1fr));gap:26px}
+.sv-storefront.theme-rose .product-card{text-align:center;border-radius:30px}
+.sv-storefront.theme-rose .product-card img{aspect-ratio:1/1;border-radius:30px 30px 0 0}
+.sv-storefront.theme-rose .product-body .row{justify-content:center}
+
+@media(max-width:1100px){
+ .sv-storefront.theme-market .sv-store-home .grid4{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .sv-storefront.theme-zero .sv-store-home .grid4,.sv-storefront.theme-studio .sv-store-home .grid4,.sv-storefront.theme-rose .sv-store-home .grid4{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:720px){
+ .sv-storefront .sv-store-home .grid4{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px}
+ .sv-storefront.theme-bold .sv-store-home .grid4>.product-card:nth-child(3n+2),
+ .sv-storefront.theme-fresh .sv-store-home .grid4>.product-card:nth-child(3n+2){transform:none}
+ .sv-storefront.theme-zero .sv-store-home .grid4>.product-card:first-child,
+ .sv-storefront.theme-studio .sv-store-home .grid4>.product-card:first-child{grid-column:span 2}
+ .sv-storefront.theme-studio .store-hero .content{margin:16px;max-width:none}
+ .sv-storefront.theme-zero .header-in{border-radius:28px;padding-inline:18px}
+}
+
+/* ===== Slice N storefront mobile fixes (26 Dec 2026, measured) =====
+   1. Nav vanished at <=900px on every theme except Market (the
+      @media(max-width:900px){.nav{display:none}} above beat
+      responsive.css's scroll-row at equal specificity, later import) —
+      shoppers had no navigation unless a mobile menu was configured.
+      Restore it as one swipeable row under logo/actions, Market-style.
+   2. Long store names overlapped Account/Cart: .logo{white-space:nowrap}
+      inside a 55% flex box painted over its neighbours. Ellipsize the
+      logo instead; actions never shrink or overlap.
+   3. Product cards at 2-up phones were ~400px tall (title + desc +
+      price/compare/pill each wrapping in a ~118px body). Clamp title
+      and description, tighten the price row; grid3 also goes 2-up. */
+@media(max-width:900px){
+ .sv-storefront .header-in{flex-wrap:wrap;row-gap:6px}
+ .sv-storefront .header .nav{display:flex;order:10;flex:1 1 100%;gap:6px;
+  overflow-x:auto;padding:2px 0 6px;scrollbar-width:none;
+  -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;white-space:nowrap}
+ .sv-storefront .header .nav::-webkit-scrollbar{display:none}
+ .sv-storefront .header .nav a{flex:none;min-height:44px;padding:8px 12px;
+  border-radius:999px;background:rgba(127,127,127,.10)}
+ .sv-storefront.theme-market .header .nav{border-radius:0}
+ .sv-storefront .header .logo{flex:1 1 auto;min-width:0;max-width:100%;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .sv-storefront .header-in>*:not(.logo):not(.nav){flex:none}
+}
+@media(max-width:640px){
+ .sv-storefront .header-in{padding-top:8px;padding-bottom:4px;min-height:0}
+ .sv-storefront .logo{font-size:clamp(15px,4.8vw,20px);letter-spacing:.02em}
+ .sv-store-home .grid3{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px}
+ .sv-storefront .product-body{padding:12px}
+ .sv-storefront .product-body>b{display:-webkit-box;-webkit-line-clamp:2;
+  -webkit-box-orient:vertical;overflow:hidden;line-height:1.3}
+ .sv-storefront .product-body .muted{display:-webkit-box;-webkit-line-clamp:2;
+  -webkit-box-orient:vertical;overflow:hidden}
+ .sv-storefront .product-body .row{gap:6px;row-gap:4px}
+ .sv-storefront .product-body .row b{font-size:15px}
+ .sv-storefront .product-body .pill{padding:3px 8px;font-size:11px;min-height:0}
+ .sv-storefront .store-hero .content{max-width:100%}
+ .sv-storefront .store-hero .content .row>.btn{flex:1 1 auto}
+}
+@media(max-width:900px){
+ /* flex-basis 0 so the logo shrinks/ellipsizes instead of pushing
+    Account/Cart onto their own row (wrap uses basis, not shrunk size) */
+ .sv-storefront .header .logo{flex:1 1 0}
+}

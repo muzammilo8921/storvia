@@ -13,7 +13,7 @@ export async function GET(_req:Request,{params}:{params:Promise<{storeSlug:strin
  const lines=closed
   ?['User-agent: *',`Disallow: ${root||'/'}`]
   :['User-agent: *',`Allow: ${root}/`,
-    ...['account','cart','checkout','confirmation','recover','search','track','unsubscribe','wishlist']
+    ...['account','cart','checkout','confirmation','recover','search','track','unsubscribe','wishlist','confirm-subscription','discount','gift-card','subscriptions']
       .map(p=>`Disallow: ${root}/${p}`),
     '',`Sitemap: ${storeCanonicalUrl(store as any,'/sitemap.xml')}`];
  return new Response(lines.join('\n')+'\n',{headers:{

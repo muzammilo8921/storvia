@@ -1,10 +1,10 @@
 import './themes-redo.css';
 
 import Link from 'next/link';import {notFound} from 'next/navigation';
-import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';import {CartCount} from '@/components/storefront';import {PixelScripts} from '@/components/pixels';import {FunnelTracker} from '@/components/funnel-tracker';import {publicPixelSettings} from '@/lib/meta-pixel';import {TikTokPixelConnect} from '@/components/tiktok-pixel';import {hasApp} from '@/lib/apps';import {googleFontsHref,sanitizeColorsFonts} from '@/lib/theme-editor';import {AnnouncementBar} from '@/components/announcement-bar';import {CountdownBar} from '@/components/countdown-timer';import {countdownConfig} from '@/lib/countdown';
+import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';import {CartCount} from '@/components/storefront';import {PixelScripts} from '@/components/pixels';import {FunnelTracker} from '@/components/funnel-tracker';import {publicPixelSettings} from '@/lib/pixel-ids';import {TikTokPixelConnect} from '@/components/tiktok-pixel';import {hasApp} from '@/lib/apps';import {googleFontsHref,sanitizeColorsFonts} from '@/lib/theme-editor';import {AnnouncementBar} from '@/components/announcement-bar';import {CountdownBar} from '@/components/countdown-timer';import {countdownConfig} from '@/lib/countdown';
 import {StoreHeader,StoreFooter} from '@/components/store-chrome';import {WhatsAppButton} from '@/components/whatsapp-button';import {whatsappConfig} from '@/lib/whatsapp';
 import {JsonLd} from '@/components/json-ld';import {storeMetadata,storeJsonLd} from '@/lib/seo';
-import {getPlanAccess,planRecordFromStore} from '@/lib/plan-state';import {marketsFromSettings,countryName} from '@/lib/markets';import {isOwnerEmail} from '@/lib/owner-role';
+import {getPlanAccess,planRecordFromStore} from '@/lib/plan-state';import {marketsFromSettings,countryName} from '@/lib/markets';import {parseCheckoutSettings} from '@/lib/checkout-settings';import {isOwnerEmail} from '@/lib/owner-role';
 import {cookies} from 'next/headers';
 import {liveWhere} from '@/lib/content';import {menuTargetLists,menuTargetMaps} from '@/lib/menu-targets';
 import {LOCALE_COOKIE,localeDir,resolveStoreLocale,storeLanguageSettings} from '@/lib/i18n';
@@ -30,15 +30,17 @@ export default async function Layout({children,params}:{children:React.ReactNode
  const settings=store.settingsObj;
  const {languages}=storeLanguageSettings(settings);
  const locale=resolveStoreLocale((await cookies()).get(LOCALE_COOKIE)?.value,settings);
- const [pages,targetLists]=await Promise.all([
+ // One parallel batch (no sequential round-trips): the storefront HTML
+ // must arrive complete — name, products, prices — not as a loading shell.
+ const [pages,targetLists,ownerRow]=await Promise.all([
   prisma.page.findMany({where:{storeId:store.id,...liveWhere()}}),
-  menuTargetLists(store.id).catch(()=>null)]);
+  menuTargetLists(store.id).catch(()=>null),
+  prisma.user.findUnique({where:{id:store.ownerId},select:{email:true}}).catch(()=>null)]);
  const menuTargets=targetLists?menuTargetMaps(targetLists):undefined;
- const ownerRow=await prisma.user.findUnique({where:{id:store.ownerId},select:{email:true}}).catch(()=>null);
  const rawEmail=String(settings.email||'').trim().toLowerCase();
  const contactEmail=rawEmail&&rawEmail!==String(ownerRow?.email||'').toLowerCase()&&!isOwnerEmail(rawEmail)?rawEmail:'';
  const marketList=marketsFromSettings(settings).markets.filter(m=>m.active!==false)
-  .map(m=>({country:m.country,currency:m.currency,label:countryName(m.country),isDefault:!!m.isDefault}));
+  .map(m=>({country:m.country,currency:m.currency,label:countryName(m.country),isDefault:!!m.isDefault,exchangeRate:m.exchangeRate||1}));
  return <div lang={locale} dir={localeDir(locale)} className={`sv-storefront cardstyle-${t.cardStyle||'soft'} theme-${t.preset||'minimal'} headerstyle-${t.headerStyle||'classic'}`} style={{background:t.background,color:t.text,fontFamily:t.font,fontSize:t.bodySize,minHeight:'100vh',['--sv-radius' as any]:`${t.radius??18}px`,['--sv-accent' as any]:t.accent,['--sv-primary' as any]:t.primary,['--sv-surface' as any]:t.surface,['--sv-muted' as any]:t.muted,['--sv-button-text' as any]:t.buttonText}}>
   {fontHref&&<link rel="stylesheet" href={fontHref}/>}
   {/* Urdu font only when Urdu is active (jan batch 19); stamp html
@@ -47,16 +49,19 @@ export default async function Layout({children,params}:{children:React.ReactNode
   <script dangerouslySetInnerHTML={{__html:`document.documentElement.lang='${locale}';document.documentElement.dir='${localeDir(locale)}'`}}/>
   <style>{`.sv-storefront [id]{scroll-margin-top:96px}.sv-storefront img{max-width:100%}.sv-storefront .header-in{flex-wrap:wrap;height:auto;min-height:68px;padding-top:8px;padding-bottom:8px;row-gap:8px}@media(max-width:480px){.sv-storefront .container{padding-left:14px;padding-right:14px}.sv-storefront .header-in{gap:10px}} .sv-storefront h1,.sv-storefront h2,.sv-storefront h3{font-family:${t.headingFont};font-weight:${t.headingWeight}}.sv-storefront h1{font-size:${t.headingSize}px}.sv-storefront .muted{color:${t.muted}}.sv-storefront .card{background:${t.surface}}`}</style>
   <JsonLd data={storeJsonLd(store as any)}/>
-  <PixelScripts settings={publicPixelSettings(settings)}/><FunnelTracker slug={storeSlug}/>
-  <TikTokPixelConnect pixelId={(settings as any).tiktokPixelId} slug={storeSlug} currency={(settings as any).currency}/>
+  {/* Draft preview: empty pixel binding (blocks events + unloads any
+      already-loaded containers) and no funnel/TikTok shopper tracking. */}
+  <PixelScripts slug={storeSlug} settings={(store as any).previewTheme?{}:publicPixelSettings(settings)}/>
+  {!(store as any).previewTheme&&<><FunnelTracker slug={storeSlug}/>
+  <TikTokPixelConnect pixelId={publicPixelSettings(settings).tiktokPixelId} slug={storeSlug} currency={(settings as any).currency}/></>}
   <AnnouncementBar slug={storeSlug} theme={t}/>
   {(store as any).previewTheme&&<div role="status" style={{background:'#1c2a12',color:'#ecfccb',textAlign:'center',padding:'9px 14px',fontSize:13.5,fontWeight:700}}>
    Draft preview — “{(store as any).previewTheme.name}” is not live. Shoppers still see your published theme.{' '}
    <a href={`/s/${storeSlug}/preview?exit=1`} style={{color:'#bef264',textDecoration:'underline'}}>Exit preview</a></div>}
   {hasApp(store as any,'countdown')&&(()=>{const c=countdownConfig(settings);return <CountdownBar message={c.message} endsAt={c.endsAt} evergreen={c.evergreen} expiredText={c.expiredText} link={c.link||`/s/${storeSlug}/shop`} background={t.accent}/>})()}
-  <StoreHeader menuTargets={menuTargets} locale={locale} languages={languages} markets={marketList} slug={storeSlug} storeName={store.name} theme={t} wishlistEnabled={hasApp(store as any,'wishlist')} freeOver={hasApp(store as any,'freeshipping')?Number(settings.freeShippingOver||0):undefined} codEnabled={!!settings.codEnabled} bankTransferEnabled={!!(settings as any).bankTransferEnabled}/>
+  <StoreHeader menuTargets={menuTargets} locale={locale} languages={languages} markets={marketList} slug={storeSlug} storeName={store.name} theme={t} wishlistEnabled={hasApp(store as any,'wishlist')} freeOver={hasApp(store as any,'freeshipping')?Number(settings.freeShippingOver||0):undefined} codEnabled={!!settings.codEnabled} bankTransferEnabled={!!(settings as any).bankTransferEnabled} showCartNote={parseCheckoutSettings(store.settings).showCartNote}/>
   <main className="container" style={{paddingTop:28,paddingBottom:20}}>{children}</main>
   {hasApp(store as any,'whatsapp')&&<WhatsAppButton config={whatsappConfig(settings)} storeName={store.name}/>}
-  <StoreFooter menuTargets={menuTargets} locale={locale} contactEmail={contactEmail} slug={storeSlug} store={store} theme={t} settings={settings} pages={pages}/>
+  <StoreFooter menuTargets={menuTargets} locale={locale} contactEmail={contactEmail} slug={storeSlug} store={store} theme={t} settings={settings} pages={pages} wishlistEnabled={hasApp(store as any,'wishlist')}/>
  </div>
 }

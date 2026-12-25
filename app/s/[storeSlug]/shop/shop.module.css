@@ -63,3 +63,28 @@
  background:rgba(255,255,255,.72);border:1px solid rgba(17,24,39,.09);
  animation:rise .5s cubic-bezier(.22,1,.36,1) both}
 @media(prefers-reduced-motion:reduce){.corrected{animation:none}.pill:active{transform:none}}
+
+/* Slice N: shop filter bar. Inline minWidths (200/160/140/110px) stacked
+   every control on its own row on phones, and position:sticky kept that
+   ~500px bar glued over the products (under the sticky header, top:12px).
+   Phones: static bar, search full width, controls two per row.
+   Wide desktop: one row, controls share the width and labels ellipsize. */
+@media(max-width:640px){
+ .bar{position:static}
+ .bar :global(.row){gap:8px}
+ .bar :global(.row)>*{flex:1 1 calc(50% - 4px)!important;min-width:0!important}
+ .bar :global(.row)>:first-child{flex:1 1 100%!important}
+ .bar :global(.btn){flex:1 1 100%!important}
+ .pills,.chips{max-width:100%}
+ .pill,.chip{max-width:100%;overflow-wrap:anywhere}
+}
+@media(min-width:1280px){
+ .bar :global(.row){flex-wrap:nowrap}
+ .bar :global(.row)>*{flex:1 1 0!important;min-width:0!important}
+ .bar :global(.row)>:first-child{flex:2 1 0!important}
+ .bar :global(.btn){flex:none!important}
+}
+@media(min-width:641px){
+ .bar{top:84px} /* clear the sticky storefront header instead of hiding under it */
+}
+@media(min-width:641px) and (max-width:900px){.bar{top:128px}}

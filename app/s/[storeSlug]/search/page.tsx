@@ -32,10 +32,11 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
  const rawCollection=(sp.collection||'').toString();
  const collection=collections.some(c=>c.slug===rawCollection)?rawCollection:'';
  const rawSort=(sp.sort||'relevance').toString();
- const sort=isCatalogSort(rawSort)?rawSort:'relevance';
+ const reviewsOn=hasApp(store as any,'reviews');
+ const sort=isCatalogSort(rawSort)&&(reviewsOn||rawSort!=='rating')?rawSort:'relevance';
  const view=parseView(sp.view);
  const sale=sp.sale==='1';const stockOnly=sp.stock==='1';const price=parsePriceFilter(sp);
- const minRating=parseRatingFilter(sp.rating);const {page,perPage}=parsePagination(sp);
+ const minRating=reviewsOn?parseRatingFilter(sp.rating):undefined;const {page,perPage}=parsePagination(sp);
  const wishlist=hasApp(store as any,'wishlist');
  let tag='',vendor='',type='';
  const href=(over:any)=>{const n=new URLSearchParams();
@@ -73,7 +74,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    <CustomSelect className="input" name="collection" defaultValue={collection} aria-label="Filter by collection" style={{flex:1,minWidth:160}}>
     <option value="">All collections</option>{collections.map(c=><option key={c.id} value={c.slug}>{c.title}</option>)}</CustomSelect>
    <CustomSelect className="input" name="sort" defaultValue={sort} aria-label="Sort results" style={{flex:1,minWidth:160}}>
-    {CATALOG_SORTS.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</CustomSelect>
+    {CATALOG_SORTS.filter(x=>reviewsOn||x.value!=='rating').map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</CustomSelect>
    <input className="input" type="number" name="min" min={0} inputMode="decimal" aria-label={`Minimum price (${currency})`} placeholder={`Min ${currency}`} defaultValue={price.min??''} style={{flex:1,minWidth:110}}/>
    <input className="input" type="number" name="max" min={0} inputMode="decimal" aria-label={`Maximum price (${currency})`} placeholder={`Max ${currency}`} defaultValue={price.max??''} style={{flex:1,minWidth:110}}/>
    {facets.tags.length>0&&<CustomSelect className="input" name="tag" aria-label="Tag" defaultValue={tag} style={{flex:1,minWidth:140}}>
@@ -82,7 +83,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
     <option value="">All vendors</option>{facets.vendors.map(v=><option key={v} value={v}>{v}</option>)}</CustomSelect>}
    {facets.types.length>0&&<CustomSelect className="input" name="type" aria-label="Product type" defaultValue={type} style={{flex:1,minWidth:140}}>
     <option value="">All types</option>{facets.types.map(v=><option key={v} value={v}>{v}</option>)}</CustomSelect>}
-   {facets.rated>0&&<CustomSelect className="input" name="rating" aria-label="Minimum rating" defaultValue={minRating?String(minRating):''} style={{flex:1,minWidth:140}}>
+   {reviewsOn&&facets.rated>0&&<CustomSelect className="input" name="rating" aria-label="Minimum rating" defaultValue={minRating?String(minRating):''} style={{flex:1,minWidth:140}}>
     {RATING_FILTERS.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</CustomSelect>}
    <CustomSelect className="input" name="per" aria-label="Products per page" defaultValue={String(perPage)} style={{flex:1,minWidth:120}}>
     {PAGE_SIZES.map(n=><option key={n} value={n}>{n} / page</option>)}</CustomSelect>
@@ -111,13 +112,13 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
     </EmptyState></div>
     {popular.length>0&&<><h2>Popular right now</h2>
      <ViewToggle view={view} accent={t.accent} hrefFor={v=>href({view:v,page:paged.page})}/>
-     <div className={`grid grid4 sv-stagger ${view==='list'?catalogViewStyles.list:''}`}>{popular.map(p=><ProductCard key={p.id} slug={storeSlug} product={p} currency={currency} accent={t.accent} wishlist={wishlist}/>)}</div></>}
+     <div className={`grid grid4 sv-stagger ${view==='list'?catalogViewStyles.list:''}`}>{popular.map(p=><ProductCard key={p.id} slug={storeSlug} product={p} currency={currency} accent={t.accent} wishlist={wishlist} reviews={reviewsOn}/>)}</div></>}
    </>
   :<><p className="muted" role="status">{filtered.length} result{filtered.length===1?'':'s'}{paged.totalPages>1?<> · page {paged.page} of {paged.totalPages}</>:null}
      {correctedQuery&&<> — no exact match for &ldquo;{q.trim()}&rdquo;, showing <b>{correctedQuery}</b></>}</p>
     <TrustBadges compact codEnabled={!!store.settingsObj.codEnabled} bankTransferEnabled={!!(store.settingsObj as any).bankTransferEnabled} trackHref={`/s/${storeSlug}/track`}/>
     <ViewToggle view={view} accent={t.accent} hrefFor={v=>href({view:v,page:paged.page})}/>
-    <div className={`grid grid4 sv-stagger ${view==='list'?catalogViewStyles.list:''}`}>{products.map(p=><ProductCard key={p.id} slug={storeSlug} product={p} currency={currency} accent={t.accent} wishlist={wishlist}/>)}</div>
+    <div className={`grid grid4 sv-stagger ${view==='list'?catalogViewStyles.list:''}`}>{products.map(p=><ProductCard key={p.id} slug={storeSlug} product={p} currency={currency} accent={t.accent} wishlist={wishlist} reviews={reviewsOn}/>)}</div>
     <Pagination page={paged.page} totalPages={paged.totalPages} accent={t.accent}
      from={paged.from} to={paged.to} total={paged.total} hrefFor={p=>href({page:p})}/></>}
   {(extras.collections.length>0||extras.pages.length>0||extras.posts.length>0)&&

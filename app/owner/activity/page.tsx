@@ -28,24 +28,22 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
       </div>)}
     </div>
 
-    <form method="get" className="card sv-filter-row" style={{marginTop: 18, alignItems: 'end'}}>
-      <label>Search<input className="input" name="q" defaultValue={filter.q || ''} placeholder="Actor, action or detail"/></label>
-      <label>Category<CustomSelect className="input" name="category" defaultValue={filter.category || ''}>
+    <form method="get" className="card sv-filter-row" style={{marginTop: 18, width: '100%', boxSizing: 'border-box'}}>
+      <input className="input" name="q" defaultValue={filter.q || ''} placeholder="Search…" aria-label="Search actor, action or detail"/>
+      <CustomSelect className="input" name="category" aria-label="Category" defaultValue={filter.category || ''}>
         <option value="">All categories</option>
         {Object.keys(ACTIVITY_CATEGORIES).map(c => <option key={c} value={c}>{actionLabel(c)}</option>)}
-      </CustomSelect></label>
-      <label>Action<CustomSelect className="input" name="action" defaultValue={filter.action || ''}>
+      </CustomSelect>
+      <CustomSelect className="input" name="action" aria-label="Action" defaultValue={filter.action || ''}>
         <option value="">All actions</option>
         {stats.actions.map(a => <option key={a.action} value={a.action}>{a.action} ({a.count})</option>)}
-      </CustomSelect></label>
-      <label>Actor<input className="input" name="actor" defaultValue={filter.actor || ''} placeholder="email contains…"/></label>
-      <label>From<input className="input" type="date" name="from" defaultValue={filter.from || ''}/></label>
-      <label>To<input className="input" type="date" name="to" defaultValue={filter.to || ''}/></label>
-      <div style={{display: 'flex', gap: 8, flexWrap: 'wrap'}}>
-        <button className="btn small" type="submit">Filter</button>
-        <Link className="btn secondary small" href="/owner/activity">Reset</Link>
-        <a className="btn secondary small" href={csvHref}>Export CSV</a>
-      </div>
+      </CustomSelect>
+      <input className="input" name="actor" defaultValue={filter.actor || ''} placeholder="Actor email…" aria-label="Actor email"/>
+      <input className="input" type="date" name="from" defaultValue={filter.from || ''} aria-label="From date"/>
+      <input className="input" type="date" name="to" defaultValue={filter.to || ''} aria-label="To date"/>
+      <button className="btn" type="submit">Filter</button>
+      <Link className="btn secondary" href="/owner/activity">Clear</Link>
+      <a className="btn secondary" href={csvHref}>↓ CSV</a>
     </form>
 
     <div className="card" style={{overflowX: 'auto', marginTop: 18}}>

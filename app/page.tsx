@@ -36,14 +36,22 @@ const d=(ms:number)=>({'--d':`${ms}ms`} as React.CSSProperties);
 // Paid plans only (free = 1-month trial). Prices: lib/billing.ts PLAN_PRICES.
 export default async function Home(){
  const user=false;const dbPlans=await getActivePlans();
- const INCLUDED=['Everything included','All themes & apps','COD checkout','Discounts & newsletter','Staff accounts'];
+ const INCLUDED=['Everything included','All themes & apps','COD + online payments','Discounts & newsletter','Staff accounts'];
  const clean=(x:string)=>x.replace(/\s*\(live\)/gi,'').replace(/^basic theme$/i,'All themes').trim();
  // Server price map wins for growth/pro so cards always show Rs 1,499 / 3,499.
- const plans=dbPlans.map((p:any)=>{const slug=String(p.name).toLowerCase();return{slug,
-  name:String(p.name).replace(/[-_]+/g,' ').replace(/\b\w/g,(c:string)=>c.toUpperCase()),
-  price:(PLAN_PRICES as any)[slug]?(PLAN_PRICES as any)[slug].amountMinor/100:(Number(p.price)||0),
-  items:['growth','pro'].includes(slug)?INCLUDED:planFeatures(p.features).map(clean).filter(Boolean),
-  hot:slug==='growth'};});
+ // Exactly two public plans, always: Growth Rs 1,499 / Pro Rs 3,499,
+ // everything included. Extra/free DB plan rows never reach the homepage,
+ // pricing cards or JSON-LD offers; a missing row falls back to PLAN_PRICES.
+ // All features on all plans: both cards list the SAME items (union of any
+ // plan-row features), so the compare table never shows a feature as
+ // missing from one plan. Catalogue taglines ("Everything included. …")
+ // are not features and never become bullets.
+ const items=[...new Set([...INCLUDED,...dbPlans.flatMap((p:any)=>
+  planFeatures(p.features).map(clean).filter(x=>x&&!/^everything included\b/i.test(x)))])];
+ const plans=(['growth','pro'] as const).map(slug=>({slug,
+   name:slug==='growth'?'Growth':'Pro',
+   price:PLAN_PRICES[slug].amountMinor/100,
+   items,hot:slug==='growth'}));
  const themes=THEME_PRESETS.map(t=>({key:t.key,name:t.name,desc:t.desc,
   img:`/themes/preview-${t.key}.webp`,accent:t.theme.accent}));
  const cta=user?'/dashboard':'/signup';
@@ -68,9 +76,9 @@ export default async function Home(){
    <div className="sv-hero-visual">
     <div className="sv-float sv-f1" aria-hidden="true">✓ Order placed<small>Cash on delivery</small></div>
     <div className="sv-float sv-f2" aria-hidden="true">↗ Sales growing<small>Live analytics</small></div>
-    <div className="sv-dash" data-tilt role="img" aria-label="A Storvia store dashboard preview with demo data">
+    <div className="sv-dash" data-tilt role="img" aria-label="Preview of a Storvia store dashboard">
      <div className="sv-dash-bar"><i style={{background:'#fca5a5'}}/><i style={{background:'#fde68a'}}/><i style={{background:'#a3e635'}}/>
-      <span className="url">storvia-tawny.vercel.app/s/your-store</span><span className="sv-demo-tag">Demo data</span></div>
+      <span className="url">storvia-tawny.vercel.app/s/your-store</span><span className="sv-demo-tag">Preview</span></div>
      <div className="sv-dash-body">
       <aside className="sv-side" aria-hidden="true">
        <span className="sv-logo"><img src="/logo-96.webp" alt="" width={34} height={34} decoding="async"/>Storvia</span>
@@ -80,7 +88,7 @@ export default async function Home(){
       </aside>
       <div className="sv-main">
        <div className="sv-main-head"><div><b>Good morning, seller</b><small>Your store at a glance</small></div>
-        <span className="sv-live"><i aria-hidden="true"/>Demo data</span></div>
+        <span className="sv-live"><i aria-hidden="true"/>Preview</span></div>
        <div className="sv-kpis">
         <div className="sv-kpi"><small>Sales</small><b>Live</b><span>↗ Sales chart</span></div>
         <div className="sv-kpi"><small>Orders</small><b>COD</b><span>↗ Ready</span></div>
@@ -185,7 +193,7 @@ export default async function Home(){
    <div className="sv-grid sv-g3">
     {[['/home-51.webp',880,880,'Secure by design','Safe login with email code.'],
       ['/home-46.webp',1440,960,'Every category','Clothing to handmade — sections for how you sell.'],
-      ['/home-45.webp',1600,686,'Your own link','storvia-tawny.vercel.app/s/your-store — yours to share everywhere.']]
+      ['/home-45.webp',1600,686,'Your own link','storvia-tawny.vercel.app/s/your-store-name — your own link to share everywhere (example).']]
      .map(([img,w,h,title,text]:any,i)=><article className="sv-card" key={title} data-reveal data-tilt style={d(i*110)}>
       <img src={img} alt="" width={w} height={h} loading="lazy" decoding="async" style={{width:'100%',height:170,objectFit:'cover',borderRadius:20,marginBottom:20}}/>
       <h3>{title}</h3><p>{text}</p></article>)}
@@ -200,7 +208,7 @@ export default async function Home(){
    <div className="sv-center" data-reveal>
     <span className="sv-eyebrow"><i aria-hidden="true"/>Pricing</span>
     <h2>Simple <em>pricing</em></h2>
-    <p className="sv-sub">Everything included. Free for 1 month.</p>
+    <p className="sv-sub">Free for 1 month, everything included — one store and one free month per account; deleting and recreating doesn’t restart it. Then Growth Rs 1,499/month or Pro Rs 3,499/month, bought in Settings → Billing. Both plans include exactly the same features and limits — Growth is recommended because it costs less; Pro unlocks nothing extra. No free-forever plan.</p>
    </div>
    <PricingGlass plans={plans} user={!!user}/>
   </div></section>
@@ -235,12 +243,12 @@ export default async function Home(){
    <div className="sv-center" data-reveal>
     <span className="sv-eyebrow"><i aria-hidden="true"/>Learn</span>
     <h2>Guides for <em>builders</em></h2>
-    <p className="sv-sub">Theme guide, developer docs and real support.</p>
+    <p className="sv-sub">Theme guide, developer docs and support.</p>
    </div>
    <div className="sv-grid sv-g3">
     {[['/blog','Build a theme','How Storvia themes work, step by step.'],
       ['/docs','Developer docs','Sections, apps and pixels for your store.'],
-      ['/support','Real support','Open a ticket and we reply there.']]
+      ['/support','Support','FAQ, plus tickets for signed-in sellers.']]
      .map(([href,title,text],i)=><Link key={href} href={href} className="sv-card" data-reveal data-tilt style={d(i*110)}>
       <h3>{title} <span aria-hidden="true">→</span></h3><p>{text}</p></Link>)}
    </div>

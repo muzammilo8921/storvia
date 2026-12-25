@@ -46,11 +46,8 @@ export default async function Page() {
     ['Revenue (all stores)', money(k.revenue), `Today: ${money(k.revenueToday)}`],
     ['Revenue — last 30 days', money(k.revenue30), delta],
     ['MRR (plans)', money(k.mrr), `${k.paidStores} paid store${k.paidStores === 1 ? '' : 's'}`],
-    ['Average order value', money(k.aov), `${k.liveOrders} live orders`],
-    ['Orders', String(k.ordersTotal), `${k.orders30} in 30 days · ${k.ordersPending} pending`],
     ['Users', String(k.users), `+${k.usersNew7} this week · ${k.usersSuspended} suspended`],
     ['Stores', String(k.stores), `${k.storesActive} active · ${k.storesSuspended} suspended · +${k.storesNew7} this week`],
-    ['Products', String(k.products), 'Across all stores'],
     ['Subscribers', String(k.subscribers), 'Newsletter list'],
   ];
   return <div className="ov"><style>{CSS}</style>
@@ -58,7 +55,6 @@ export default async function Page() {
       <div><h1>Platform overview</h1><p className="muted">Whole platform · live</p></div>
       <nav className="ov-quick" aria-label="Quick actions">
         <Link href="/owner/users">Users</Link><Link href="/owner/stores">Stores</Link>
-        <Link href="/owner/orders" aria-label={k.ordersPending > 0 ? `Orders, ${k.ordersPending} pending` : 'Orders'}>All orders{k.ordersPending > 0 && <span className="ov-badge" aria-hidden="true">{k.ordersPending}</span>}</Link>
         <Link href="/owner/plans">Plans &amp; pricing</Link><Link href="/owner/settings">Settings</Link>
       </nav>
     </div>
@@ -92,9 +88,6 @@ export default async function Page() {
         {k.recentStores.length === 0 ? <p className="muted">No stores yet.</p> : <table><tbody>{k.recentStores.map(s => <tr key={s.id}>
           <td><Link href={`/s/${s.slug}`} target="_blank" rel="noopener noreferrer" className="ov-link">{s.name}</Link><div className="muted">{s.owner.email}</div></td>
           <td><span className="pill">{s.plan}</span></td><td>{s._count.products} products<br />{s._count.orders} orders</td></tr>)}</tbody></table>}</div>
-      <div className="card ov-rise" style={{ overflowX: 'auto', animationDelay: '820ms' }}><div className="ov-cardhead"><h3>Latest orders</h3><Link href="/owner/orders" className="ov-link ov-viewall">View all orders →</Link></div>
-        {k.recentOrders.length === 0 ? <p className="muted">No orders yet.</p> : <table><tbody>{k.recentOrders.map(o => <tr key={o.id}>
-          <td><b>{o.number}</b><div className="muted">{o.store.name}</div></td><td><span className="pill">{o.status}</span></td><td>{money(o.total)}</td></tr>)}</tbody></table>}</div>
     </div>
   </div>;
 }

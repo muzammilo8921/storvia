@@ -10,6 +10,7 @@ import {OwnerSettingsForm} from '@/components/owner-settings-form';
 import {OwnerPaymentsSection, OwnerMailSection, OwnerOwnersSection, OwnerPasswordSection, OwnerIntegrationsSection} from '@/components/owner-settings-sections';
 import {platformIntegrationsStatus} from '@/lib/platform-integrations';
 import {FeatureCenter} from '@/components/feature-center';
+import {cronStatuses} from '@/lib/cron-jobs';import {OwnerCronSection} from '@/components/owner-cron';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +28,7 @@ const TABS = [
   {id: 'owners', label: 'Owners', icon: '👤', hint: 'Who can open this panel'},
   {id: 'password', label: 'My password', icon: '🔐', hint: 'Change your owner password'},
   {id: 'integrations', label: 'Integrations', icon: '🔌', hint: 'Vercel, storage, site — panel se'},
+  {id: 'cron', label: 'Scheduled jobs', icon: '⏰', hint: 'Cron status, run now'},
   {id: 'features', label: 'Features', icon: '✨', hint: 'Har feature, tab wise'},
 ];
 
@@ -35,13 +37,13 @@ export default async function Page({searchParams}: {searchParams: Promise<{tab?:
   const sp = await searchParams;
   const tab = TABS.some(t => t.id === sp.tab) ? sp.tab! : 'general';
   const cat = FEATURE_CATEGORIES.some(c => c.id === sp.cat) ? sp.cat! : 'all';
-  const [settings, mail, providers, ownerRows, integrations] = await Promise.all([
+  const [settings, mail, providers, ownerRows, integrations, cronJobs] = await Promise.all([
     getPlatformSettings(), platformMailStatus(),
     ownerProviderStatuses().then((ps: any[]) => ps.filter((x: any) => x.id === 'stripe')).catch(() => []),
     prisma.user.findMany({where: {role: 'OWNER'} as any,
       select: {id: true, name: true, email: true, status: true, emailVerifiedAt: true} as any,
       orderBy: {createdAt: 'asc'}}).catch(() => [] as any[]),
-    platformIntegrationsStatus().catch(() => null),
+    platformIntegrationsStatus().catch(() => null),cronStatuses().catch(()=>[]),
   ]);
   const owners = (ownerRows as any[]).map(u => ({
     id: u.id, name: u.name || '', email: u.email, status: u.status,
@@ -54,7 +56,7 @@ export default async function Page({searchParams}: {searchParams: Promise<{tab?:
     owners: String(owners.length),
     password: '',
     integrations: [integrations?.vercel?.configured, integrations?.blob?.configured, integrations?.site?.siteUrl].filter(Boolean).length + '/3',
-    features: '1000',
+    cron: cronJobs.some((j:any)=>!j.secretConfigured)?'Secret missing':'OK',features: '1000',
   };
   return (
     <div className="set-shell">
@@ -98,8 +100,8 @@ export default async function Page({searchParams}: {searchParams: Promise<{tab?:
         {tab === 'email' && <><h1>Email / OTP</h1><p className="muted">OTP codes is email se jate hain. Email ya app password yahin badlein — redeploy nahi chahiye.</p><OwnerMailSection initial={mail} /></>}
         {tab === 'owners' && <><h1>Owners</h1><p className="muted">Jo owner hai, wo ye panel khol sakta hai.</p><OwnerOwnersSection initial={owners} meEmail={owner?.email || ''} /></>}
         {tab === 'password' && <><h1>My password</h1><p className="muted">Email par code aayega, phir naya password set hoga. Sab sessions logout ho jayenge.</p><OwnerPasswordSection meEmail={owner?.email || ''} /></>}
-        {tab === 'integrations' && <><h1>Integrations</h1><p className="muted">Sab kuch yahin panel se — coding ya server setting nahi chahiye, redeploy bhi nahi.</p><OwnerIntegrationsSection initial={integrations} /></>}
-        {tab === 'features' && <><h1>Features</h1><p className="muted">Left se category chunein, feature kholein — seedha usi page par.</p><FeatureCenter key={cat} audience="all" initialCat={cat} /></>}
+        {tab === 'integrations' && <><h1>Integrations</h1><p className="muted">Owner integrations yahin panel se. Site/domain routing server setting se bhi bandha hai — panel value aur server value alag hon to routing server wali chalegi.</p><OwnerIntegrationsSection initial={integrations} /></>}
+        {tab === 'cron' && <><h1>Scheduled jobs</h1><p className="muted">Har job ka schedule, last run aur Run now.</p><OwnerCronSection initial={cronJobs} /></>}
       </div>
     </div>
   );

@@ -5,6 +5,7 @@ import {redirect} from 'next/navigation';
 import {SignupForm} from '@/components/forms';
 import {getUser} from '@/lib/auth';
 import {parseAuthIntent,onboardingPath} from '@/lib/auth-intent';
+import {safeInternalPath} from '@/lib/sanitize';
 
 export const metadata:Metadata={
   title:'Create your Storvia account',
@@ -12,7 +13,7 @@ export const metadata:Metadata={
 };
 
 export default async function Page({searchParams}:{searchParams:Promise<{next?:string|string[];theme?:string|string[];plan?:string|string[]}>}){
- const intent=parseAuthIntent(await searchParams);
+ const sp=await searchParams;const intent=parseAuthIntent(sp);
  // Already signed in? Skip the form and go straight where they were headed
  // (same open-redirect guard as LoginForm's go(), plus no /signup or
  // /login bounce loop). getUser() only returns verified, non-suspended
@@ -20,10 +21,8 @@ export default async function Page({searchParams}:{searchParams:Promise<{next?:s
  // and a DB hiccup never locks anyone out of it.
  const user=await getUser();
  if(user){
-  const next=(await searchParams).next;
   if(intent.theme||intent.plan)redirect(onboardingPath(intent));
-  const target=typeof next==='string'&&next.startsWith('/')&&!next.startsWith('//')&&!next.startsWith('/\\')&&next!=='/signup'&&!next.startsWith('/signup?')&&!next.startsWith('/signup/')&&next!=='/login'&&!next.startsWith('/login?')&&!next.startsWith('/login/')?next:'/dashboard';
-  redirect(target);
+  redirect(safeInternalPath(sp.next));
  }
  return <div className="auth-glass signup-white"><SignupForm intent={intent}/></div>
 }

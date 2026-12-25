@@ -95,3 +95,23 @@
 .ob-next a:hover{transform:translateY(-2px);box-shadow:0 14px 28px rgba(90,120,20,.14)}
 @media (max-width:560px){.ob-grid{grid-template-columns:repeat(2,1fr)}.ob-actions{flex-direction:column-reverse}}
 @media (prefers-reduced-motion:reduce){.ob-orb,.ob-card,.ob-step,.ob-pick,.ob-success .ob-tick,.ob-review-hero,.ob-tile,.ob-review-plan{animation:none}}
+
+/* launch summary tiles on the success screen + small-screen row safety */
+.ob-success-grid{margin:20px 0 4px;text-align:left}
+.ob-success-grid .ob-tile b{white-space:normal}
+@media (max-width:560px){
+ .ob-row>*{min-width:0}
+ .ob-review-grid{gap:10px}
+ .ob-success h2{font-size:26px}
+ .ob-review-name strong{white-space:normal}
+}
+
+/* Mobile scroll perf: 64px orb blur + 20px card backdrop blur repaint on
+   every scroll frame on phones; same white-glass look, cheaper blur. */
+@media (max-width:640px){
+ .ob-orb{filter:blur(36px)}
+ .ob-card{backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+ .ob-review-id,.ob-tile{backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+ .ob-page{padding:16px 12px calc(16px + env(safe-area-inset-bottom,0px));place-items:start center}
+ .ob-actions .ob-btn,.ob-actions .ob-ghost{min-height:52px}
+}

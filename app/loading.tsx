@@ -1,2 +1,1 @@
-import { PageLoading } from '../components/loading';
-export default function Loading() { return <PageLoading />; }
+export default function Loading(){return null}

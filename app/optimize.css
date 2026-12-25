@@ -31,7 +31,7 @@ img{max-width:100%}
  .btn,.btn.small,button,summary{min-height:44px}
  button[aria-label]{min-width:44px}
  .nav a,.sidebar a,.footer a,.header a,.docs a{min-height:44px}
- a.pill,button.pill,.pill a{min-height:36px;display:inline-flex;align-items:center}
+ a.pill,button.pill,.pill a{min-height:44px;display:inline-flex;align-items:center}
  input,select,textarea{font-size:16px!important}
  input[type=checkbox],input[type=radio]{width:24px;height:24px}
  .header .nav a{display:inline-flex;align-items:center}
@@ -139,4 +139,26 @@ img{max-width:100%}
  .header .nav{order:3}
  .header-in>*:not(.logo):not(.nav){order:2;flex:none}
  .header-in a{min-height:44px;display:inline-flex;align-items:center}
+}
+
+/* Mobile scroll perf (measured): home reveal animated filter:blur(6px)
+   for 1.05s per card + permanent will-change on every [data-tilt] card,
+   and panel cards blurred 18px — all repainted while scrolling on
+   phones. Keep the same light white-glass/lime look: reveal becomes
+   opacity/transform only (0.55s), tilt will-change only where hover
+   exists, card blur 18px->8px (bg is already .64-.88 opaque white).
+   body prefix out-specifies home.css, which bundles after globals. */
+@media(max-width:820px){
+ body .sv-home [data-reveal],body .sv-home [data-reveal][data-tilt]{
+  transition:opacity .55s cubic-bezier(.22,1,.36,1) var(--d,0ms),
+   transform .55s cubic-bezier(.22,1,.36,1) var(--d,0ms),box-shadow .4s}
+ body .sv-home.sv-anim [data-reveal]:not(.in){
+  transform:translateY(24px);filter:none}
+ body .dash .card{backdrop-filter:blur(8px) saturate(1.15);
+  -webkit-backdrop-filter:blur(8px) saturate(1.15)}
+ body .dash .sidebar{backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px)}
+}
+@media(hover:none){
+ body .sv-home [data-tilt]{will-change:auto}
 }

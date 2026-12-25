@@ -7,8 +7,34 @@
 .set-link{display:flex;align-items:center;gap:9px;padding:9px 11px;border-radius:12px;font-size:14px;font-weight:600;color:#26331c;text-decoration:none;transition:background .16s,transform .16s}
 .set-link:hover{background:rgba(190,242,100,.35)}
 .set-link.on{background:linear-gradient(90deg,#bef264,#a3e635);color:#1a2e05;font-weight:750;box-shadow:0 4px 14px rgba(132,204,22,.35)}
-.set-link .n{margin-left:auto;font-size:11px;opacity:.65;font-weight:700}
+.set-link .n{margin-left:auto;font-size:11px;opacity:.65;font-weight:700;flex:none;white-space:nowrap}
+.set-link>span{min-width:0}
 .set-main{min-width:0}
 .set-main>div>h1:first-child,.set-main>h1:first-child{margin-top:2px}
 .set-search{width:100%;margin:2px 0 6px}
-@media(max-width:860px){.set-shell{grid-template-columns:1fr}.set-side{position:static;max-height:none}.set-nav{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}.set-link{white-space:nowrap}.set-group{display:none}}
+@media(max-width:860px){.set-shell{grid-template-columns:1fr}.set-side{position:static;max-height:none}.set-nav{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}.set-link{white-space:nowrap;flex:none}.set-group{display:none}}
+
+/* ===== Slice N: settings tabs on tablet/mobile =====
+   At 861–1180px the panel sidebar (228–264px) + settings rail (248px)
+   left the settings column ~479px at 1024px — payment cards and forms
+   crushed. Collapse to the top tab row earlier; the rail returns only
+   when the column can breathe. Mobile: compact head (no sub-line),
+   one swipeable tab row with no visible scrollbar, hints hidden so
+   owner tabs stay one line tall. */
+@media(max-width:1180px){
+ .set-shell{grid-template-columns:minmax(0,1fr)}
+ .set-side{position:static;max-height:none}
+ .set-nav{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;
+  scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+ .set-nav::-webkit-scrollbar{display:none}
+ .set-link{flex:none;white-space:nowrap;min-height:44px}
+ .set-link .n{margin-left:6px}
+ .set-group{display:none}
+}
+@media(max-width:640px){
+ .set-side{padding:12px}
+ .set-side h2{font-size:17px;margin:0 2px 8px}
+ .set-side .set-sub{display:none}
+ .set-search{margin-bottom:8px}
+ .set-link small{display:none!important}
+}

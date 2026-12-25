@@ -67,8 +67,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
     <td>{u.stores.length===0?<span className="muted">No stores</span>:<div style={{display:'grid',gap:4}}>{u.stores.map(s=>
       <span key={s.id}><Link href={`/s/${s.slug}`}>{s.name}</Link> <span className="muted">/{s.slug} · {s.plan} · {s.status}</span></span>)}</div>}</td>
     <td>{u.createdAt.toLocaleDateString()}</td>
-    <td>{isPrimary?<span className="muted">Protected</span>:
-     <OwnerUserActions userId={u.id} email={u.email} status={(u as any).status} role={(u as any).role} isSelf={isSelf}/>}</td></tr>})}</tbody></table></div>
+    <td><OwnerUserActions userId={u.id} email={u.email} status={(u as any).status} role={(u as any).role} isSelf={isSelf} unblockOnly={isPrimary}/></td></tr>})}</tbody></table></div>
   {pages>1&&<nav className="row" aria-label="Users pages" style={{marginTop:16,gap:10,alignItems:'center'}}>
    {currentPage>1&&<Link className="btn secondary small" href={qs(currentPage-1)} rel="prev">← Previous</Link>}
    <span className="muted" aria-current="page">Page {currentPage} of {pages} · showing {(currentPage-1)*PAGE_SIZE+1}–{Math.min(currentPage*PAGE_SIZE,filtered)} of {filtered}</span>

@@ -27,6 +27,7 @@
 /* ---------- rows: one row on desktop ---------- */
 .dash .main .row{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;width:100%}
 .dash .main .row>*{min-width:0}
+.dash .main .row .row{width:auto;flex-wrap:wrap}
 .dash .main .row>input.input,.dash .main .row>.sv-select-wrap{flex:1 1 auto;width:auto}
 .dash .main .row>.btn,.dash .main .row>button{flex:none}
 /* page-head action rows: title left, actions right, same line */
@@ -36,7 +37,7 @@
 .dash .main .chips,.dash .main .pill-row{display:flex;gap:8px;flex-wrap:wrap;width:100%}
 
 /* ---------- owner Settings: every section full width, payments one row ---------- */
-.owner-payments-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;width:100%}
+.owner-payments-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:14px;width:100%}
 .owner-payment-card{display:flex;flex-direction:column;min-width:0;height:100%}
 .owner-payment-card .input{width:100%;min-width:0}
 .owner-payment-card>div:last-child{margin-top:auto;padding-top:12px}
@@ -59,7 +60,6 @@
 
 /* ---------- tablet ---------- */
 @media(max-width:1180px){
- .owner-payments-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .sv-home .sv-g4,.sv-home .sv-bento{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(min-width:821px) and (max-width:1024px){
@@ -95,3 +95,71 @@
 /* homepage chrome uses the same wide width as the rest */
 .sv-wrap,.sv-nav,.sv-footer-in{max-width:1440px}
 .sv-dash,.sv-hero-visual{max-width:1280px}
+
+/* ===== Slice N visual/mobile fixes (26 Dec 2026, measured in headless
+   Chromium at 360/390/768/834/1024/1280 with the real CSS cascade) ===== */
+
+/* 1. Collapsed sidebar persisted from desktop blew the mobile bar out to
+   max-content (measured .ssb 3660px / .osb 1733px at 360px): the rail's
+   justify-self:start + width:auto sized it to every nowrap link, so the
+   bar had no internal scrollport and links past the fold were clipped
+   unreachable. Pin both bars inside the viewport; they scroll internally. */
+@media(max-width:820px){
+ .dash .ssb,.dash .osb{min-width:0;max-width:calc(100vw - 16px)}
+ .dash .ssb-collapsed,.dash .osb-collapsed{justify-self:stretch;width:auto}
+}
+
+/* 2. .card+.card vertical-stack margin leaked into grids: KPI and
+   owner-payment cards 2..n sat 16px lower than card 1 (staggered tops,
+   uneven bottoms). Grid/flex children get their spacing from gap only. */
+.dash .main :is(.grid,.grid3,.grid4,.kpis,.form-grid,.owner-payments-grid)>.card,
+.dash .main :is(.grid,.grid3,.grid4)>.card+.card{margin-top:0}
+
+/* 3. KPI orphan + dead side space: auto-fit minmax(180px) left a lone
+   4th tile on its own row at tablet widths (834/1024px). Flex-wrap lets
+   the last tile stretch to fill its row instead of leaving empty space.
+   Long money values wrap instead of overflowing the tile (ui-fix nowrap
+   had overridden optimize.css's overflow-wrap). */
+@media(min-width:821px){
+ .dash .main .kpis{display:flex;flex-wrap:wrap}
+ .dash .main .kpis>.kpi,.dash .main .kpis>.card{flex:1 1 170px;min-width:0}
+}
+.kpi b{white-space:normal;overflow-wrap:anywhere}
+
+/* 4. Long pills/buttons: ui-fix forces nowrap!important, which undid the
+   mobile wrap in optimize.css — a pill wider than its card clipped its
+   text. On phones they wrap inside max-width:100% instead. */
+@media(max-width:640px){
+ .pill,.badge{white-space:normal!important;text-align:center;overflow-wrap:anywhere}
+ .btn{white-space:normal;max-width:100%}
+ .chips .pill,.pill-row .pill{flex:0 1 auto}
+}
+
+/* 5. Filter rows: one row on desktop (already), wrap on mobile (already)
+   — but the button row left dead space on the right at 360px, and at
+   821–1100px (sidebar + ~555px content) one row crushed every select
+   label to an ellipsis. Buttons share the mobile row; tablet wraps. */
+@media(max-width:760px){
+ .main .sv-filter-row>.btn,.main .sv-filter-row>button{flex:1 1 calc(50% - 5px)}
+}
+@media(min-width:821px) and (max-width:1100px){
+ .dash .main .sv-filter-row{flex-wrap:wrap!important}
+ .dash .main .sv-filter-row>input.input{flex:2 1 220px}
+ .dash .main .sv-filter-row>.sv-select-wrap,
+ .dash .main .sv-filter-row>select.input{flex:1 1 160px}
+}
+
+/* 6. Tab/chip strips (feature centre categories etc.): inline
+   flex-wrap:wrap stacked 4+ rows of tabs on phones. One scrollable row,
+   matching the platform rule; chips never overlap or clip. */
+.main [role="tablist"]{flex-wrap:nowrap!important;overflow-x:auto;
+ scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.main [role="tablist"]::-webkit-scrollbar{display:none}
+.main [role="tablist"]>*{flex:none}
+.dash .main .chips,.dash .main .pill-row{align-items:center}
+
+/* 7. Owner payment cards: minmax(320px) collapsed to one full-width
+   column inside the settings column at 1280px (637px grid), leaving
+   each card mostly empty. 260px keeps two-up there, more when wider. */
+.owner-payments-grid{grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}
+@media(max-width:640px){.owner-payments-grid{grid-template-columns:minmax(0,1fr)}}

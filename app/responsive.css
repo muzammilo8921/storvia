@@ -108,7 +108,7 @@ h1,h2,h3,p,td,th,li,a,span{overflow-wrap:break-word}
  /* Forms: 16px stops iOS focus-zoom; full-width, 44px tap targets */
  .input,select.input,textarea.input,input,select,textarea{font-size:16px!important}
  .btn{min-height:44px;justify-content:center}
- .btn.small{min-height:38px}
+ .btn.small{min-height:44px} /* Dec 26 mobile checklist: was 38/40px, under 44px tap target (FAQ chips, support header) */
  .row>.btn,.row>button{flex:1 1 auto}
  .auth-wrap{padding:16px 12px;place-items:start center}
  .auth-card{max-width:100%}
@@ -214,3 +214,6 @@ h1,h2,h3,p,td,th,li,a,span{overflow-wrap:break-word}
     full-width here, so its three tiles fit side by side again. */
  .sv-home .sv-kpis{grid-template-columns:repeat(3,1fr)}
 }
+
+/* Dec 26 mobile checklist: signup terms checkbox rendered 18px at 390px. */
+@media(max-width:640px){input[type="checkbox"],input[type="radio"]{width:22px;height:22px;flex:none}}

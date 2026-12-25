@@ -1,2 +1,1 @@
-import { StoreGridLoading } from '../../../../components/loading';
-export default function Loading() { return <StoreGridLoading label="Searching…" />; }
+export default function Loading(){return null}

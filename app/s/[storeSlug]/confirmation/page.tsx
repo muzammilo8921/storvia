@@ -59,7 +59,13 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    {ord.items.map(i=><div key={i.id} className="row" style={{justifyContent:'space-between',gap:12}}><span>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity}</span><b>{currency} {fmt(i.price*i.quantity)}</b></div>)}
    <hr/>
    <div className="row" style={{justifyContent:'space-between'}}><span className="muted">{t('subtotal',locale)}</span><span>{currency} {fmt(ord.subtotal)}</span></div>
-   {ord.discount>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">{t('discount',locale)}</span><span>−{currency} {fmt(ord.discount)}</span></div>}
+   {/* Split tenders so the lines sum to the total: ord.discount bundles
+       promo+gift, and loyalty was missing entirely. Legacy orders with
+       no split fields fall back to the single discount row. */}
+   {(ord as any).promoDiscount>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">{t('discount',locale)}{ord.discountCode?` (${ord.discountCode})`:''}</span><span>−{currency} {fmt((ord as any).promoDiscount)}</span></div>}
+   {(ord as any).giftCardAmount>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">{t('giftCard',locale)}</span><span>−{currency} {fmt((ord as any).giftCardAmount)}</span></div>}
+   {(ord as any).loyaltyDiscount>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">Loyalty points{(ord as any).loyaltyPointsRedeemed?` (${(ord as any).loyaltyPointsRedeemed})`:''}</span><span>−{currency} {fmt((ord as any).loyaltyDiscount)}</span></div>}
+   {ord.discount>0&&!((ord as any).promoDiscount>0)&&!((ord as any).giftCardAmount>0)&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">{t('discount',locale)}</span><span>−{currency} {fmt(ord.discount)}</span></div>}
    <div className="row" style={{justifyContent:'space-between'}}><span className="muted">{(ord as any).shippingMethod==='pickup'?'Pickup':(ord as any).shippingMethod==='local'?'Local delivery':t('shipping',locale)}{(ord as any).shippingRate?` (${(ord as any).shippingRate})`:''}</span><span>{ord.shipping>0?`${currency} ${fmt(ord.shipping)}`:t('free',locale)}</span></div>
    {(ord as any).pickupLocation&&<p className="muted" style={{margin:'4px 0'}}>Pickup from {(ord as any).pickupLocation}{(ord as any).deliveryEstimate?` — ${(ord as any).deliveryEstimate}`:''}</p>}
    {!(ord as any).pickupLocation&&(ord as any).deliveryEstimate&&<p className="muted" style={{margin:'4px 0'}}>{t('delivery',locale)}: {(ord as any).deliveryEstimate}</p>}
@@ -67,6 +73,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    {(ord as any).codFee>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">{t('codFee',locale)}</span><span>{currency} {fmt((ord as any).codFee)}</span></div>}
    {(ord as any).giftWrap&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">Gift wrap</span><span>{(ord as any).giftWrapFee>0?`${currency} ${fmt((ord as any).giftWrapFee)}`:t('free',locale)}</span></div>}
    {(ord as any).tip>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">Tip</span><span>{currency} {fmt((ord as any).tip)}</span></div>}
+   {(ord as any).giftMessage&&<p className="muted" style={{margin:'4px 0',whiteSpace:'pre-line'}}>Gift message: {(ord as any).giftMessage}</p>}
    <TaxIdLine settings={store?.settings}/>
    <div className="row" style={{justifyContent:'space-between'}}><span>{t('total',locale)} ({ord.paymentMethod==='bank_transfer'?t('bankTransfer',locale):ord.paymentMethod==='cod'?t('cashOnDelivery',locale):ord.paymentMethod})</span><b>{currency} {fmt(ord.total)}</b></div>
   </div>

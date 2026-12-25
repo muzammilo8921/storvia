@@ -12,9 +12,9 @@ label{font-size:13px;font-weight:600;color:#374151;display:block;margin:14px 0 6
 .hero h1{font-size:clamp(38px,6vw,64px);line-height:1.05;letter-spacing:-2px;margin:18px 0}.hero p{font-size:19px;color:#4b5563;max-width:640px;margin:0 auto 28px}
 .badge{display:inline-block;background:#ede9fe;color:#6d28d9;padding:6px 14px;border-radius:999px;font-weight:700;font-size:13px}
 .grid{display:grid;gap:20px}.grid3{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}.grid4{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
-.section{padding:70px 0}.section h2{font-size:36px;letter-spacing:-1px;text-align:center;margin:0 0 12px}.sub{text-align:center;color:#6b7280;margin-bottom:40px}
+.section{padding:70px 0}.section h2{font-size:36px;letter-spacing:-1px;text-align:center;margin:0 0 12px}.sub{text-align:center;color:#5b6472;margin-bottom:40px}
 .icon{width:46px;height:46px;border-radius:13px;background:#ede9fe;color:#6d28d9;display:grid;place-items:center;margin-bottom:14px}
-.price{font-size:42px;font-weight:800;letter-spacing:-1px}.muted{color:#6b7280}.error{background:#fef2f2;color:#b91c1c;padding:12px 14px;border-radius:12px;margin:14px 0;font-size:14px}.success{background:#f0fdf4;color:#15803d;padding:12px 14px;border-radius:12px;margin:14px 0;font-size:14px}
+.price{font-size:42px;font-weight:800;letter-spacing:-1px}.muted{color:#5b6472}.error{background:#fef2f2;color:#b91c1c;padding:12px 14px;border-radius:12px;margin:14px 0;font-size:14px}.success{background:#f0fdf4;color:#15803d;padding:12px 14px;border-radius:12px;margin:14px 0;font-size:14px}
 .auth-wrap{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(700px 400px at 50% 0,#ede9fe,transparent)}
 .auth-card{width:100%;max-width:440px}.auth-card h1{margin:8px 0 4px;font-size:30px;letter-spacing:-1px}
 .otp-input{text-align:center;font-size:28px;letter-spacing:10px;font-weight:700}
@@ -23,17 +23,17 @@ label{font-size:13px;font-weight:600;color:#374151;display:block;margin:14px 0 6
 .sidebar .logo{color:#fff;margin-bottom:8px}.sidebar a{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:10px;font-weight:500}.sidebar a:hover{background:#1f2937;color:#fff}
 .main{padding:30px;min-width:0}.main h1{margin:0 0 6px;font-size:30px;letter-spacing:-1px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:18px;margin:24px 0}.kpi b{font-size:30px;display:block;letter-spacing:-1px}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:12px 10px;border-bottom:1px solid #f0eef7;font-size:14px;vertical-align:top}th{color:#6b7280;font-size:12px;text-transform:uppercase;letter-spacing:.5px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:12px 10px;border-bottom:1px solid #f0eef7;font-size:14px;vertical-align:top}th{color:#5b6472;font-size:12px;text-transform:uppercase;letter-spacing:.5px}
 .pill{display:inline-block;padding:3px 10px;border-radius:999px;background:#ede9fe;color:#6d28d9;font-size:12px;font-weight:700;text-transform:capitalize}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}.between{justify-content:space-between}
 .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 16px}
-.bars{display:flex;align-items:flex-end;gap:10px;height:180px;padding-top:20px}.bar-wrap{flex:1;text-align:center;font-size:12px;color:#6b7280}.bar{background:linear-gradient(#8b5cf6,#6d28d9);border-radius:8px 8px 0 0;min-height:4px;margin-bottom:8px}
+.bars{display:flex;align-items:flex-end;gap:10px;height:180px;padding-top:20px}.bar-wrap{flex:1;text-align:center;font-size:12px;color:#5b6472}.bar{background:linear-gradient(#8b5cf6,#6d28d9);border-radius:8px 8px 0 0;min-height:4px;margin-bottom:8px}
 .product-card{background:#fff;border:1px solid #eceaf4;border-radius:18px;overflow:hidden;transition:.2s}.product-card:hover{transform:translateY(-3px);box-shadow:0 16px 36px rgba(17,24,39,.1)}
 .product-card img{width:100%;height:240px;object-fit:cover;background:#f3f4f6}.product-body{padding:16px}
 .store-hero{position:relative;border-radius:24px;overflow:hidden;min-height:420px;display:flex;align-items:flex-end;color:#fff}.store-hero img.bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.store-hero .shade{position:absolute;inset:0;background:linear-gradient(transparent,rgba(0,0,0,.65))}.store-hero .content{position:relative;padding:40px}.store-hero h1{font-size:clamp(34px,5vw,54px);margin:0 0 10px;letter-spacing:-1.5px}
 .announce{text-align:center;padding:9px;font-size:13px;font-weight:600;color:#fff}
 .footer{background:#111827;color:#9ca3af;padding:50px 0 30px;margin-top:70px}.footer a:hover{color:#fff}
-.stars{color:#f59e0b;letter-spacing:2px}
+.stars{color:#b45309;letter-spacing:2px}
 @media(max-width:820px){.dash{grid-template-columns:1fr}.sidebar{position:static;height:auto}.sidebar nav{display:flex;flex-wrap:wrap}.nav{display:none}.main{padding:20px}}
 .cardstyle-sharp .product-card{border-radius:4px}.cardstyle-sharp .btn{border-radius:4px}
 .cardstyle-round .product-card{border-radius:28px}.cardstyle-round .btn{border-radius:999px}
@@ -352,10 +352,10 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:12px 10p
 .dash .main{color:#1c2a12}
 .dash .card{background:linear-gradient(165deg,rgba(255,255,255,.88),rgba(255,255,255,.64));backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2);border:1px solid rgba(255,255,255,.92);border-radius:22px;box-shadow:0 18px 44px rgba(101,163,13,.12),inset 0 1px 0 rgba(255,255,255,.95);color:#1c2a12}
 .dash .muted{color:#5b6b4a}
-.dash th{color:#7d8f66}.dash th,.dash td{border-bottom:1px solid rgba(190,242,100,.45)}
+.dash th{color:#5b6b4a}.dash th,.dash td{border-bottom:1px solid rgba(190,242,100,.45)}
 .dash .pill{background:#ecfccb;color:#3f6212;border:1px solid #bef264}
 .dash .input,.dash select.input,.dash textarea.input{background:rgba(255,255,255,.88);border:1px solid rgba(190,242,100,.85);color:#1c2a12;border-radius:14px}
-.dash .input:focus{outline:2px solid rgba(163,230,53,.5);border-color:#84cc16}
+.dash .input:focus{outline:2px solid #65a30d;border-color:#84cc16}
 .dash .btn{background:linear-gradient(90deg,#bef264,#a3e635);color:#1a2e05;border:1px solid #84cc16;border-radius:999px;box-shadow:0 8px 20px rgba(132,204,22,.30)}
 .dash .btn:hover{background:linear-gradient(90deg,#d9f99d,#bef264);color:#1a2e05}
 .dash .btn.secondary{background:rgba(255,255,255,.88);color:#33431f;border:1px solid rgba(190,242,100,.9);box-shadow:none}

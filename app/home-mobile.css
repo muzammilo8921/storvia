@@ -33,3 +33,19 @@
  /* Hero CTAs already flex:1; keep long labels from touching the edges. */
  .sv-home .sv-ctas .sv-btn{padding:14px 16px;text-align:center}
 }
+
+/* Mobile checklist Dec 26 (390px shots shots-mobile-dec26/03b): the 3-col
+   theme tabs squeezed "Zero Lifestyle" past its chip edges (dot clipped),
+   the 300px cover-cropped preview cut the storefront screenshot on both
+   sides ("uiet essentials"), and the dashboard-mock nav row showed a grey
+   scrollbar. Phones: 2-col tabs, full uncropped preview, hidden scrollbar. */
+@media(max-width:820px){
+ .sv-home .sv-side{scrollbar-width:none;-webkit-overflow-scrolling:touch}
+ .sv-home .sv-side::-webkit-scrollbar{display:none}
+}
+@media(max-width:520px){
+ .sv-home .sv-theme-tabs{grid-template-columns:repeat(2,1fr)}
+ .sv-home .sv-theme-tabs button{min-height:48px;min-width:0}
+ .sv-home .sv-theme-preview>img{height:auto;aspect-ratio:1280/900;object-fit:cover}
+ .sv-home .sv-btn.small{min-height:44px}
+}
