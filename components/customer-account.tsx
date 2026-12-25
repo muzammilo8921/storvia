@@ -17,7 +17,7 @@ type Customer={name:string;email:string;phone:string;address:string;city:string;
 type Address={id:string;label:string;name:string;phone:string;line:string;city:string;country:string;isDefault:boolean};
 const STATUS:Record<string,string>={pending:'Pending',confirmed:'Confirmed',processing:'Processing',shipped:'Shipped',delivered:'Delivered',cancelled:'Cancelled',refunded:'Refunded',partially_refunded:'Partially refunded',returned:'Returned'};
 
-export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName:string;currency:string}){
+export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyaltyEnabled}:{slug:string;storeName:string;currency:string;wishlistEnabled?:boolean;loyaltyEnabled?:boolean}){
  const api=`/api/s/${slug}/account`;
  const [loading,setLoading]=useState(true);
  const [customer,setCustomer]=useState<Customer|null>(null);
@@ -48,7 +48,7 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
   if(d.ordersPage)setOrdersPage(d.ordersPage);if(d.statusCounts)setStatusCounts(d.statusCounts);
   if(d.customer)setForm({name:d.customer.name||'',phone:d.customer.phone||'',address:d.customer.address||'',city:d.customer.city||''});
   // Merge guest wishlist into the account once per sign-in (C13).
-  if(d.customer&&mergedFor.current!==d.customer.email){mergedFor.current=d.customer.email;
+  if(wishlistEnabled&&d.customer&&mergedFor.current!==d.customer.email){mergedFor.current=d.customer.email;
    mergeWishlistWithAccount(slug).then(list=>{if(list)setWishlistState(list)});}};
  useEffect(()=>{if(cooldown<=0)return;const t=setTimeout(()=>setCooldown(c=>c-1),1000);return ()=>clearTimeout(t);},[cooldown]);
  useEffect(()=>{fetch(api).then(async r=>{if(r.ok)apply(await r.json());}).catch(()=>{}).finally(()=>setLoading(false));},[api]); // eslint-disable-line
@@ -146,7 +146,7 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
    </div>
   </div>
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:16}}>
-   {[['Orders',String(stats.orders)],['Total spent',money(stats.spent)],['Loyalty points',String(stats.points)]].map(([k,v],i)=>
+   {[['Orders',String(stats.orders)],['Total spent',money(stats.spent)],...(loyaltyEnabled?[['Loyalty points',String(stats.points)]]:[])].map(([k,v],i)=>
     <div key={k} className={`${styles.card} ${styles.stat}`} style={{'--i':i+1} as React.CSSProperties}><div className="muted">{k}</div><div className={styles.statValue}>{v}</div></div>)}
   </div>
   {msg&&<p role="status" aria-live="polite" style={{margin:0}}>{msg} <Link href={`/s/${slug}/cart`}>View cart</Link></p>}
@@ -192,7 +192,7 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
      Load more orders ({orders.length} of {ordersPage.total})</button>}
    </div>
   </section>
-  <section className={styles.card} style={{'--i':5} as React.CSSProperties}>
+  {wishlistEnabled&&<section className={styles.card} style={{'--i':5} as React.CSSProperties}>
    <h2 style={{marginTop:0}}>Wishlist</h2>
    {!wishlist.length&&<p className="muted">Nothing saved yet. Tap the heart on any product — saved items stay on your account across devices. <Link href={`/s/${slug}/wishlist`}>Open wishlist</Link></p>}
    <div style={{display:'grid',gap:10}}>
@@ -205,7 +205,7 @@ export function CustomerAccount({slug,storeName,currency}:{slug:string;storeName
       <button className={`btn small ${styles.ghost}`} onClick={()=>wishRemove(w)}>Remove</button>
      </span></div>)}
    </div>
-  </section>
+  </section>}
   <section className={styles.card} style={{'--i':5} as React.CSSProperties}>
    <h2 style={{marginTop:0}}>Downloads</h2>
    {!downloads.length&&<p className="muted">No digital downloads yet. Files from digital products you buy will appear here.</p>}

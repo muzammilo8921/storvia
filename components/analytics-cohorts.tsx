@@ -47,7 +47,7 @@ export function CohortHeatmap({report,actorLabel,currency='Rs',basePath,csvPath}
   return base?{active,base,retention:active/base*100}:null;});
  return <div>
   <style>{cohortStyles}</style>
-  <div style={{display:'flex',gap:8,flexWrap:'wrap',margin:'12px 0'}}>
+  <div style={{display:'flex',gap:8,flexWrap:'nowrap',overflowX:'auto',width:'100%',margin:'12px 0',paddingBottom:2}}>
    {[6,12,18,24].map(n=><Link key={n} href={`${basePath}?months=${n}`} className="btn small"
      aria-current={report.months===n?'page':undefined}
      style={report.months===n?{}:{background:'#fff',color:'#111827',border:'1px solid #e5e7eb'}}>

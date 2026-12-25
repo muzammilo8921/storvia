@@ -47,6 +47,8 @@
 @keyframes svCartFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
 .empty p{margin:0 0 10px;color:#6b7280;font-size:14px}
 
+.noteField{display:flex;flex-direction:column;gap:6px;margin-top:14px;font-size:13.5px;font-weight:600;color:#111827}
+.noteField textarea{font:inherit;font-weight:400;padding:10px 12px;border-radius:12px;border:1px solid rgba(17,24,39,.14);background:rgba(255,255,255,.8);color:#111827;resize:vertical}
 .foot{width:100%;display:flex;flex-direction:column;gap:10px}
 .totalRow{display:flex;justify-content:space-between;align-items:baseline;font-size:15px}
 .total{font-size:19px;animation:svCartPop .3s ease both}

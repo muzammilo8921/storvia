@@ -18,13 +18,18 @@ import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
 import {Drawer,useConfirm} from './modal-drawer';
 import {toast} from './toast';
-import {getCart,setCart,cartKey,type CartItem} from './storefront';
+import {getCart,setCart,cartKey,getCartNote,setCartNote,cartNoteKey,type CartItem} from './storefront';
+import {currencySymbol} from '@/lib/countries';
 import {FreeShippingBar} from './free-shipping-bar';
 import {TrustBadges} from './trust-badges';
 import styles from './cart-drawer.module.css';
 
-export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTransferEnabled,open:openProp,onOpenChange,hideTrigger,label='Cart'}:{
+export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTransferEnabled,open:openProp,onOpenChange,hideTrigger,label='Cart',markets,showCartNote=true}:{
   slug:string;currency?:string;freeOver?:number;accent?:string;
+  /** Selected-market currency sync + cart-note field (same note the cart
+      page/checkout carry to the order). */
+  markets?:{country:string;currency:string;exchangeRate?:number;isDefault?:boolean}[];
+  showCartNote?:boolean;
   /** Real store payment settings (r4-095): payment trust pills render only
       when the store enabled that method; omitted = no payment claim. */
   codEnabled?:boolean;bankTransferEnabled?:boolean;
@@ -37,6 +42,23 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
   const [items,setItems]=useState<CartItem[]>([]);
   const [removed,setRemoved]=useState<{item:CartItem;index:number}|null>(null);
   const [notice,setNotice]=useState('');
+  const [cartNote,setCartNoteState]=useState('');
+  const [marketCountry,setMarketCountry]=useState('');
+  useEffect(()=>{
+    const read=()=>{try{setMarketCountry(localStorage.getItem(`storvia-market-${slug}`)||'')}catch{}};
+    read();setCartNoteState(getCartNote(slug));
+    const g=(e:StorageEvent)=>{
+      if(e.key===`storvia-market-${slug}`)read();
+      if(e.key===cartNoteKey(slug))setCartNoteState(getCartNote(slug));};
+    window.addEventListener('storvia-market',read);
+    window.addEventListener('storage',g);
+    return()=>{window.removeEventListener('storvia-market',read);window.removeEventListener('storage',g)};
+  },[slug]);
+  useEffect(()=>{if(open)setCartNoteState(getCartNote(slug))},[open,slug]);
+  const market=markets?.find(m=>m.country===marketCountry)||markets?.find(m=>m.isDefault)||markets?.[0];
+  const rate=market?.exchangeRate&&market.exchangeRate>0?market.exchangeRate:1;
+  const displayCurrency=market?currencySymbol(market.currency):currency;
+  const conv=(base:number)=>Math.round(base*rate*100)/100;
   const [bump,setBump]=useState(0);
   const undoTimer=useRef<number|undefined>(undefined);
   const firstSync=useRef(true);
@@ -80,7 +102,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
         const notes:string[]=[];const next:CartItem[]=[];
         d.lines.forEach((l:any,idx:number)=>{const old=cur[idx];if(!old)return;
           if(!l.available){notes.push(`"${old.title||'An item'}" was removed (${l.reason==='out_of_stock'?'out of stock':'no longer available'}).`);return;}
-          if(l.price!==old.price)notes.push(`Price of "${l.title}" updated to ${currency} ${l.price.toLocaleString()}.`);
+          if(l.price!==old.price)notes.push(`Price of "${l.title}" updated to ${fmtRef.current(l.price)}.`);
           if(l.quantity<old.quantity)notes.push(`Only ${l.stock} of "${l.title}" in stock, quantity adjusted.`);
           next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false});});
         if(JSON.stringify(next)!==JSON.stringify(cur)){setItems(next);setCart(slug,next);}
@@ -91,7 +113,8 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
 
   const count=useMemo(()=>items.reduce((a,i)=>a+i.quantity,0),[items]);
   const total=useMemo(()=>items.reduce((a,i)=>a+i.price*i.quantity,0),[items]);
-  const fmt=(n:number)=>`${currency} ${n.toLocaleString(undefined,{maximumFractionDigits:2})}`;
+  const fmt=(n:number)=>`${displayCurrency} ${conv(n).toLocaleString(undefined,{maximumFractionDigits:2})}`;
+  const fmtRef=useRef(fmt);fmtRef.current=fmt;
 
   function update(next:CartItem[]){setItems(next);setCart(slug,next);}
   function setQty(idx:number,qty:number){
@@ -123,10 +146,11 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
       const ok=await confirm({title:'Clear your cart?',danger:true,confirmLabel:'Clear cart',
         description:`All ${count} item${count===1?'':'s'} (${fmt(total)}) will be removed. You can undo right after.`});
       if(!ok)return;
-      const snapshot=items;
+      const snapshot=items;const noteSnapshot=cartNote;
       setRemoved(null);window.clearTimeout(undoTimer.current);
-      update([]);
+      update([]);setCartNote(slug,'');setCartNoteState('');
       toast.success('Cart cleared',{duration:8000,action:{label:'Undo',onClick:()=>{
+        if(noteSnapshot){setCartNote(slug,noteSnapshot);setCartNoteState(noteSnapshot);}
         const merged=[...getCart(slug)];
         for(const s of snapshot){
           const k=merged.findIndex(i=>i.productId===s.productId&&(i.variantId||'')===(s.variantId||'')&&(i.sellingPlanId||'')===(s.sellingPlanId||''));
@@ -163,7 +187,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
           {items.length>1&&<button type="button" className={styles.clear} disabled={clearing} onClick={clearCart}>{clearing?'Clearing…':'Clear cart'}</button>}
         </div>
       </div>:undefined}>
-      {freeOver!==undefined&&<FreeShippingBar total={total} over={freeOver} currency={currency} accent={accent}/>}
+      {freeOver!==undefined&&<FreeShippingBar total={conv(total)} over={conv(freeOver)} currency={displayCurrency} accent={accent}/>}
       {notice&&<div className={styles.notice} role="status">
         <span>{notice}</span>
         <button type="button" aria-label="Dismiss cart update notice" onClick={()=>setNotice('')}>×</button>
@@ -203,6 +227,11 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
               <b key={i.quantity} className={styles.lineTotal}>{fmt(i.price*i.quantity)}</b>
             </li>))}
         </ul>)}
+      {count>0&&showCartNote&&(
+        <label className={styles.noteField}>Order note (optional)
+          <textarea rows={2} maxLength={500} placeholder="Delivery instructions or a message for the store"
+            value={cartNote} onChange={e=>{setCartNoteState(e.target.value);setCartNote(slug,e.target.value)}}/>
+        </label>)}
     </Drawer>
   </>;
 }

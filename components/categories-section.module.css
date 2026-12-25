@@ -8,7 +8,7 @@
   transition:transform .35s cubic-bezier(.22,1,.36,1),box-shadow .35s ease;
   animation:catIn .6s cubic-bezier(.22,1,.36,1) both;animation-delay:var(--cat-delay,0ms)}
 .card:hover{transform:translateY(-5px);box-shadow:0 20px 44px rgba(30,41,59,.14),inset 0 1px 0 rgba(255,255,255,.95)}
-.card:focus-visible{outline:3px solid rgba(132,204,22,.65);outline-offset:3px}
+.card:focus-visible{outline:3px solid #4d7c0f;outline-offset:3px}
 .media{display:block;aspect-ratio:16/10;overflow:hidden;background:rgba(255,255,255,.5)}
 .media img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .6s cubic-bezier(.22,1,.36,1)}
 .card:hover .media img{transform:scale(1.06)}
@@ -20,7 +20,7 @@
 .meta{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px}
 .count{font-size:12.5px;font-weight:700;color:#4d7c0f;background:rgba(190,242,100,.45);
   border:1px solid rgba(163,230,53,.55);border-radius:999px;padding:3px 10px}
-.go{font-size:13.5px;font-weight:700;color:#65a30d;transition:transform .3s ease}
+.go{font-size:13.5px;font-weight:700;color:#4d7c0f;transition:transform .3s ease}
 .card:hover .go{transform:translateX(3px)}
 @keyframes catIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 @media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}}

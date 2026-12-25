@@ -71,16 +71,9 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
    {items.length===0?<EmptyState compact bare kind={emptyKindForResource(resource)} action={fields.length>0&&!show?{label:addLabel,onClick:()=>open()}:undefined}/>:
    <table><thead><tr>{columns.map(c=><th key={c.key}>{c.label}</th>)}<th>Actions</th></tr></thead>
    <tbody>{items.map(item=><tr key={item.id}>{columns.map(c=><td key={c.key}>{c.key==='image'&&item[c.key]?<img src={item[c.key]} alt="" loading="lazy" decoding="async" width={52} height={52} style={{width:52,height:52,objectFit:'cover',borderRadius:10}}/>:c.key==='status'||c.key==='role'?<span className="pill">{fmt(item[c.key])}</span>:fmt(item[c.key])}</td>)}
-    <td><div className="row">{fields.length>0&&<button className="btn secondary small" onClick={()=>open(item)}>Edit</button>}{!readOnly&&<button className="btn danger small" disabled={deleting===item.id} onClick={()=>del(item)}>{deleting===item.id?'Deleting…':'Delete'}</button>}</div></td></tr>)}</tbody></table>}
+    <td><div className="row">{fields.length>0&&!readOnly&&<button className="btn secondary small" onClick={()=>open(item)}>Edit</button>}{!readOnly&&<button className="btn danger small" disabled={deleting===item.id} onClick={()=>del(item)}>{deleting===item.id?'Deleting…':'Delete'}</button>}</div></td></tr>)}</tbody></table>}
   </div>
  </div>
-}
-export function OrderStatus({slug,id,status}:{slug:string;id:string;status:string}){
- const router=useRouter();const [v,setV]=useState(status);const [msg,setMsg]=useState('');
- return <div className="row"><CustomSelect aria-label="Order status" className="input" style={{width:200}} value={v} onChange={e=>setV(e.target.value)}>
-  {['pending','confirmed','shipped','delivered','cancelled'].map(s=><option key={s}>{s}</option>)}</CustomSelect>
-  <button className="btn" onClick={async()=>{const r=await fetch(`/api/dashboard/${slug}/orders/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:v})});if(r.ok){setMsg('Updated.');router.refresh()}}}>Update</button>
-  {msg&&<span className="pill">{msg}</span>}</div>
 }
 export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;label:string;count:number}[]}){
  const [form,setForm]=useState({subject:'',preheader:'',body:'',html:'',ctaLabel:'',ctaUrl:'',segment:'all'});
@@ -108,11 +101,11 @@ export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;l
   <label htmlFor="campaign-subject">Subject</label><input id="campaign-subject" className="input" required value={form.subject} onChange={e=>setForm({...form,subject:e.target.value})}/>
   <label htmlFor="campaign-preheader">Preview text (optional)</label><input id="campaign-preheader" className="input" value={form.preheader} onChange={e=>setForm({...form,preheader:e.target.value})}/>
   <EmailBuilder body={form.body} setBody={v=>setForm({...form,body:v})} html={form.html} setHtml={v=>setForm({...form,html:v})} subject={form.subject} setSubject={v=>setForm({...form,subject:v})} storeName={slug}/>
-  <div className="row" style={{gap:12,flexWrap:'wrap'}}>
+  <div className="row" style={{gap:12,flexWrap:'nowrap',width:'100%'}}>
    <div style={{flex:'1 1 180px'}}><label htmlFor="campaign-cta-label">Button text (optional)</label><input id="campaign-cta-label" className="input" value={form.ctaLabel} onChange={e=>setForm({...form,ctaLabel:e.target.value})}/></div>
    <div style={{flex:'2 1 240px'}}><label htmlFor="campaign-cta-url">Button link</label><input id="campaign-cta-url" className="input" type="url" placeholder="https://…" value={form.ctaUrl} onChange={e=>setForm({...form,ctaUrl:e.target.value})}/></div>
   </div>
-  <div className="row" style={{gap:12,marginTop:16,flexWrap:'wrap'}}>
+  <div className="row" style={{gap:12,marginTop:16,flexWrap:'nowrap',width:'100%'}}>
    <button className="btn" disabled={!!busy}>{busy==='send'?'Sending...':'Send campaign'}</button>
    <button className="btn secondary" type="button" disabled={!!busy} onClick={()=>send('test')}>{busy==='test'?'Sending test...':'Send test to me'}</button>
   </div>

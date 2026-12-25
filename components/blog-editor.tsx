@@ -3,6 +3,7 @@ import {useMemo,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {renderBlogBody,autoExcerpt,readingMinutes,postDate} from '@/lib/blog';
 import {SeoFields,PublishFields,emptySeo,toLocalInput,type SeoValue,type PublishValue} from './seo-fields';
+import CustomSelect from './custom-select';
 /** Seller blog editor (FEATURE-PARITY §12): toolbar + live preview (exact
  * storefront renderer), excerpt, featured image + alt, author, tags,
  * draft/scheduled/live, SEO listing, duplicate, bulk publish/unpublish/
@@ -106,15 +107,15 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
  const toggleSel=(id:string)=>setSelected(prev=>{const n=new Set(prev);
   if(n.has(id))n.delete(id);else n.add(id);return n});
  return <div>
-  <div className="row between" style={{margin:'18px 0',flexWrap:'wrap',gap:10}}>
+  <div className="row between" style={{margin:'18px 0',flexWrap:'nowrap',gap:10,width:'100%'}}>
    <span className="muted">{posts.length} post{posts.length===1?'':'s'} · {posts.filter(p=>statusOf(p)==='Live').length} live
     {posts.some(p=>statusOf(p)==='Scheduled')?` · ${posts.filter(p=>statusOf(p)==='Scheduled').length} scheduled`:''}</span>
    <div className="sv-filter-row" style={{gap:8}}>
     <input className="input" placeholder="Search…" aria-label="Search posts" value={query} onChange={e=>setQuery(e.target.value)}/>
-    <select className="input" value={filter} onChange={e=>setFilter(e.target.value)} aria-label="Filter by status">
+    <CustomSelect className="input" value={filter} onChange={e=>setFilter(e.target.value)} aria-label="Filter by status">
      <option value="all">All statuses</option><option value="live">Live</option>
      <option value="draft">Draft</option><option value="scheduled">Scheduled</option>
-    </select>
+    </CustomSelect>
     <button type="button" className="btn" onClick={()=>start()}>+ New post</button>
    </div>
   </div>

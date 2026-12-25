@@ -24,6 +24,7 @@
 .kpi:hover b { color: #3f6212; }
 
 .segment {
+  flex: none; white-space: nowrap;
   cursor: pointer;
   padding: 7px 14px;
   transition: transform .18s ease, background .2s ease, color .2s ease, box-shadow .2s ease;
@@ -40,7 +41,7 @@
   box-shadow: 0 8px 20px rgba(132, 204, 22, .30);
 }
 
-.searchWrap { position: relative; flex: 1 1 260px; max-width: 360px; }
+.searchWrap { position: relative; flex: 1 1 260px; min-width: 0; }
 .searchWrap input { width: 100%; padding-right: 38px; }
 .clearBtn {
   position: absolute; right: 6px; top: 50%; transform: translateY(-50%);

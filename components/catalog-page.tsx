@@ -21,8 +21,11 @@ export async function CatalogPage({storeSlug,sp,fixedCollectionSlug}:
  const t=store.themeObj;const currency=t.currency||'Rs';
  const q=(sp.q||'').toString().trim().slice(0,100);
  const sale=sp.sale==='1';const stockOnly=sp.stock==='1';const price=parsePriceFilter(sp);
- const sortRaw=(sp.sort||'new').toString();const sort=isCatalogSort(sortRaw)?sortRaw:'new';
- const view=parseView(sp.view);const minRating=parseRatingFilter(sp.rating);
+ const reviewsOn=hasApp(store as any,'reviews');
+ const sortRaw=(sp.sort||'new').toString();const sort=isCatalogSort(sortRaw)&&(reviewsOn||sortRaw!=='rating')?sortRaw:'new';
+ const view=parseView(sp.view);
+ // Rating filter/sort are Reviews-app surfaces: off = not offered, not applied.
+ const minRating=reviewsOn?parseRatingFilter(sp.rating):undefined;
  const {page,perPage}=parsePagination(sp);
  const [collections,totalActive]=await Promise.all([
   prisma.collection.findMany({where:{storeId:store.id},orderBy:{title:'asc'},
@@ -92,7 +95,7 @@ export async function CatalogPage({storeSlug,sp,fixedCollectionSlug}:
    {!fixedCollectionSlug&&<CustomSelect className="input" name="collection" aria-label="Collection" defaultValue={collection} style={{flex:1,minWidth:160}}>
     <option value="">All collections</option>{shownCollections.map(c=><option key={c.id} value={c.slug}>{c.title} ({c._count.products})</option>)}</CustomSelect>}
    <CustomSelect className="input" name="sort" aria-label="Sort products" defaultValue={sort==='relevance'?'new':sort} style={{flex:1,minWidth:160}}>
-    {CATALOG_SORTS.filter(x=>x.value!=='relevance').map(x=><option key={x.value} value={x.value}>{x.value==='new'&&q?'Best match':x.label}</option>)}</CustomSelect>
+    {CATALOG_SORTS.filter(x=>x.value!=='relevance'&&(reviewsOn||x.value!=='rating')).map(x=><option key={x.value} value={x.value}>{x.value==='new'&&q?'Best match':x.label}</option>)}</CustomSelect>
    <input className="input" type="number" name="min" min={0} inputMode="decimal" aria-label={`Minimum price (${currency})`} placeholder={`Min ${currency}`} defaultValue={price.min??''} style={{flex:1,minWidth:110}}/>
    <input className="input" type="number" name="max" min={0} inputMode="decimal" aria-label={`Maximum price (${currency})`} placeholder={`Max ${currency}`} defaultValue={price.max??''} style={{flex:1,minWidth:110}}/>
    {facets.tags.length>0&&<CustomSelect className="input" name="tag" aria-label="Tag" defaultValue={tag} style={{flex:1,minWidth:140}}>
@@ -101,7 +104,7 @@ export async function CatalogPage({storeSlug,sp,fixedCollectionSlug}:
     <option value="">All vendors</option>{facets.vendors.map(v=><option key={v} value={v}>{v}</option>)}</CustomSelect>}
    {facets.types.length>0&&<CustomSelect className="input" name="type" aria-label="Product type" defaultValue={type} style={{flex:1,minWidth:140}}>
     <option value="">All types</option>{facets.types.map(v=><option key={v} value={v}>{v}</option>)}</CustomSelect>}
-   {facets.rated>0&&<CustomSelect className="input" name="rating" aria-label="Minimum rating" defaultValue={minRating?String(minRating):''} style={{flex:1,minWidth:140}}>
+   {reviewsOn&&facets.rated>0&&<CustomSelect className="input" name="rating" aria-label="Minimum rating" defaultValue={minRating?String(minRating):''} style={{flex:1,minWidth:140}}>
     {RATING_FILTERS.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</CustomSelect>}
    <CustomSelect className="input" name="per" aria-label="Products per page" defaultValue={String(perPage)} style={{flex:1,minWidth:120}}>
     {PAGE_SIZES.map(n=><option key={n} value={n}>{n} / page</option>)}</CustomSelect>
@@ -141,9 +144,9 @@ export async function CatalogPage({storeSlug,sp,fixedCollectionSlug}:
    {suggestion&&<p style={{margin:0}}>Did you mean <Link href={href({q:suggestion})} style={{color:t.accent,fontWeight:700}}>{suggestion}</Link>?</p>}
   </EmptyState>
   :<><ViewToggle view={view} accent={t.accent} hrefFor={v=>href({view:v,page:paged.page})}/>
-   <div className={`grid grid4 ${view==='list'?catalogViewStyles.list:''}`}>{products.map((p:any,i:number)=><div key={p.id} className={styles.item} style={{animationDelay:`${Math.min(i,11)*55}ms`}}><ProductCard slug={storeSlug} product={p} currency={currency} accent={t.accent} wishlist={hasApp(store as any,'wishlist')}/></div>)}</div>
+   <div className={`grid grid4 ${view==='list'?catalogViewStyles.list:''}`}>{products.map((p:any,i:number)=><div key={p.id} className={styles.item} style={{animationDelay:`${Math.min(i,11)*55}ms`}}><ProductCard slug={storeSlug} product={p} currency={currency} accent={t.accent} wishlist={hasApp(store as any,'wishlist')} reviews={reviewsOn}/></div>)}</div>
    <Pagination page={paged.page} totalPages={paged.totalPages} accent={t.accent}
     from={paged.from} to={paged.to} total={paged.total} hrefFor={p=>href({page:p})}/></>}
-  {hasApp(store as any,'recently')&&<RecentlyViewed slug={storeSlug} currency={currency} accent={t.accent} wishlist={hasApp(store as any,'wishlist')}/>}
+  {hasApp(store as any,'recently')&&<RecentlyViewed slug={storeSlug} currency={currency} accent={t.accent} wishlist={hasApp(store as any,'wishlist')} reviews={reviewsOn}/>}
  </div>
 }

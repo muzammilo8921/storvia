@@ -2,6 +2,7 @@
 import {useState} from 'react';import {useRouter} from 'next/navigation';
 import {money} from '@/lib/utils';
 import {PhoneInput} from './country-select';
+import CustomSelect from './custom-select';
 
 type Company={id:string;name:string;email:string;phone:string;taxId:string;paymentTermsDays:number;
  priceListId?:string|null;priceList?:{id:string;name:string}|null;_count?:{orders:number;customers:number}};
@@ -72,9 +73,9 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
     <label>Tax ID (optional)<input className="input" value={cTax} onChange={e=>setCTax(e.target.value)}/></label>
     <label>Payment terms (days, 0 = pay now)<input className="input" type="number" min={0} max={365}
      value={cTerms||''} onChange={e=>setCTerms(Math.max(0,Number(e.target.value)||0))}/></label>
-    <label>Price list<select className="input" value={cList} onChange={e=>setCList(e.target.value)}>
+    <label>Price list<CustomSelect className="input" style={{width:'100%'}} aria-label="Price list" value={cList} onChange={e=>setCList(e.target.value)}>
      <option value="">Normal prices</option>
-     {priceLists.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+     {priceLists.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</CustomSelect></label>
    </div>
    <div className="row" style={{gap:10,marginTop:12}}>
     <button type="button" className="btn" disabled={!cName.trim()||busy==='company'}
@@ -107,12 +108,12 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
      value={lPct||''} onChange={e=>setLPct(Math.min(100,Math.max(0,Number(e.target.value)||0)))}/></label>
    </div>
    <p className="muted" style={{marginBottom:6}}>Fixed prices (optional — these win over the percent off):</p>
-   {lItems.map((row,i)=><div key={i} className="row" style={{gap:10,marginBottom:8,flexWrap:'wrap'}}>
-     <select className="input" style={{flex:'2 1 200px'}} value={row.productId} aria-label="Product"
+   {lItems.map((row,i)=><div key={i} className="row" style={{gap:10,marginBottom:8,flexWrap:'nowrap',width:'100%'}}>
+     <CustomSelect className="input" style={{flex:'2 1 200px',minWidth:0}} value={row.productId} aria-label="Product"
       onChange={e=>setLItems(rows=>rows.map((r,j)=>j===i?{...r,productId:e.target.value}:r))}>
       <option value="">Choose product…</option>
       {products.map(p=><option key={p.id} value={p.id}>{p.title} · {money(p.price,currency)}</option>)}
-     </select>
+     </CustomSelect>
      <input className="input" style={{flex:'1 1 120px'}} type="number" min={0} value={row.price} aria-label="Fixed price"
       placeholder="Fixed price" onChange={e=>setLItems(rows=>rows.map((r,j)=>j===i?{...r,price:e.target.value}:r))}/>
      <button type="button" className="btn secondary small"
