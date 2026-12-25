@@ -50,7 +50,7 @@ export default async function Page({params}: {params: Promise<{storeSlug: string
   return <div>
     <h1>Integrations</h1>
     <p className="muted">Sab kuch yahin panel se lagega — coding nahi chahiye.</p>
-    <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))', gap: 12, marginTop: 16}}>
+    <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(260px,100%),1fr))', gap: 12, marginTop: 16}}>
       {cards.map(c => (
         <section key={c.title} className="card" style={{margin: 0}}>
           <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8}}>

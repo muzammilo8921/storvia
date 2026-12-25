@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { requireStore } from '@/lib/auth';
 import { isOwnerAdmin } from '@/lib/tenant';
 import { getStoreFunnel, clampFunnelDays } from '@/lib/analytics-funnel';
-import { money, parseJSON, defaultSettings } from '@/lib/utils';
+import { money } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,8 +20,8 @@ export default async function Page({
   if (!ctx || !isOwnerAdmin(ctx.role)) redirect(`/dashboard/${storeSlug}`);
   const days = clampFunnelDays((await searchParams).days ?? 30);
   const f = await getStoreFunnel(ctx.store.id, days);
-  const settings = { ...defaultSettings, ...parseJSON<any>(ctx.store.settings, {}) };
-  const currency = (settings as any).currency || 'Rs';
+  const currency = f.currency;
+  const otherCurrencies = f.byCurrency.filter((c) => c.currency !== currency);
   const maxDaily = Math.max(1, ...f.daily.map((d) => d.visits));
   // Revenue per visitor session: real order revenue ÷ real page-view sessions
   // (both already loaded above). Null when there are no sessions to divide by,
@@ -50,7 +50,7 @@ export default async function Page({
       <p className="muted"><Link href={`/dashboard/${storeSlug}/analytics`}>← Analytics</Link></p>
       <h1>Analytics funnel</h1>
       <p className="muted">
-        {ctx.store.name} · last {days} days vs previous {days} days · real visitor sessions, no demo data.
+        {ctx.store.name} · last {days} days vs previous {days} days · {f.timezone} · amounts in {currency} unless labelled · real visitor sessions, no demo data.
         {' '}<a className="btn small secondary" href={`/api/dashboard/${storeSlug}/analytics-funnel?days=${days}&format=csv`}>Export CSV</a>
       </p>
       <div style={{ display: 'flex', gap: 8, margin: '14px 0 20px' }}>
@@ -63,19 +63,25 @@ export default async function Page({
         ))}
       </div>
 
+      {otherCurrencies.length > 0 && (
+        <p className="muted" style={{ fontSize: 13, overflowWrap: 'anywhere' }}>
+          Other currencies (not added to {currency}): {otherCurrencies.map((c) =>
+            `${c.currency} ${money(c.revenue, c.currency)} · ${c.orders} orders`).join('  ·  ')}
+        </p>
+      )}
       <div className="kpis">
         <div className="card kpi"><span className="muted">Visitor sessions</span><b>{f.steps[0].sessions.toLocaleString()}</b></div>
         <div className="card kpi"><span className="muted">Overall conversion</span><b>{f.overallConversionPct === null ? '—' : `${f.overallConversionPct}%`}</b>
           {f.prevOverallConversionPct !== null && <span className="muted" style={{ fontSize: 13 }}>was {f.prevOverallConversionPct}%</span>}</div>
         <div className="card kpi"><span className="muted">Orders (counted)</span><b>{f.orders.toLocaleString()}</b>
           {f.ordersChangePct !== null && <span className="muted" style={{ fontSize: 13 }}>{f.ordersChangePct >= 0 ? '▲' : '▼'} {Math.abs(f.ordersChangePct)}% vs prev</span>}</div>
-        <div className="card kpi"><span className="muted">Revenue</span><b>{money(f.revenue, currency)}</b>
+        <div className="card kpi"><span className="muted">Revenue · {currency}</span><b>{money(f.revenue, currency)}</b>
           {f.revenueChangePct !== null && <span className="muted" style={{ fontSize: 13 }}>{f.revenueChangePct >= 0 ? '▲' : '▼'} {Math.abs(f.revenueChangePct)}% vs prev</span>}</div>
-        <div className="card kpi"><span className="muted">Average order</span><b>{money(f.aov, currency)}</b></div>
+        <div className="card kpi"><span className="muted">Average order · {currency}</span><b>{money(f.aov, currency)}</b></div>
         <div className="card kpi" title={f.truncated
           ? 'Hidden while showing the most recent 20,000 events — visitor sessions are under-counted in this range.'
           : 'Order revenue in this range divided by visitor sessions. Raising conversion or average order lifts it.'}>
-          <span className="muted">Revenue / visitor session</span>
+          <span className="muted">Revenue ({currency}) / visitor session</span>
           <b>{revenuePerSession === null ? '—' : money(revenuePerSession, currency)}</b>
         </div>
       </div>
@@ -133,17 +139,17 @@ export default async function Page({
             {f.truncated && <p className="muted">Showing the most recent 20,000 events in this range.</p>}
           </div>
 
-          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', marginTop: 20 }}>
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(320px,100%),1fr))', marginTop: 20 }}>
             <div className="card">
               <h3 style={{ marginTop: 0 }}>Visits by day</h3>
               <div style={{ overflowX:'visible', paddingBottom: 4 }}>
-              <div className="bars" role="img"
+              <div className="bars" style={{ gap: 2 }} role="img"
                 aria-label={`Visits by day, last ${days} days. Peak ${Math.max(0, ...f.daily.map((d) => d.visits))} visits in a day.`}>
                 {f.daily.map((d) => (
-                  <div className="bar-wrap" key={d.date} style={{ minWidth: 36 }}>
+                  <div className="bar-wrap" key={d.date} style={{ minWidth: 0 }}>
                     <div className="bar" style={{ height: `${Math.max(4, (d.visits / maxDaily) * 140)}px`, background: 'linear-gradient(#a3e635,#65a30d)' }}
                       title={`${d.label}: ${d.visits} visits, ${d.purchases} purchases`} />
-                    {d.label}<br />{d.visits}
+                    {days <= 30 ? <>{d.label}<br /></> : null}{d.visits}
                   </div>
                 ))}
               </div>
@@ -163,12 +169,12 @@ export default async function Page({
           <div className="card" style={{ marginTop: 20, overflowX:'visible' }}>
             <h3 style={{ marginTop: 0 }}>Product funnel (views → cart → buy)</h3>
             {f.productFunnel.length === 0 ? <p className="muted">No product views or sales yet.</p> : (
-              <table>
+              <table style={{ fontSize: 13, overflowWrap: 'anywhere' }}>
                 <thead><tr><th>Product</th><th>Views</th><th>Cart sessions</th><th>Units</th><th>Orders</th><th>Revenue</th><th>View-to-buy</th></tr></thead>
                 <tbody>
                   {f.productFunnel.map((p) => (
                     <tr key={p.productId}><td>{p.title}</td><td>{p.views}</td><td>{p.cartSessions}</td>
-                      <td>{p.units}</td><td>{p.orders}</td><td><b>{money(p.revenue, currency)}</b></td>
+                      <td>{p.units}</td><td>{p.orders}</td><td><b>{money(p.revenue, p.currency)}</b></td>
                       <td>{p.viewToBuyPct === null ? '—' : `${p.viewToBuyPct}%`}</td></tr>
                   ))}
                 </tbody>

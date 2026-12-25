@@ -95,20 +95,22 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       where: { id, storeId: c!.store.id, status: order!.status }, data: { status: 'shipped' } });
     shipped = r.count > 0;
   }
-  let emailed = false;
+  let emailed = false; let emailQueued = false;
   if (d.notifyCustomer && order!.email) {
     const r: any = await sendStoreTemplate(c!.store as any, 'order_shipped', order!.email, {
       customer_name: order!.name, order_number: order!.number,
       order_total: `${order!.currency || 'Rs'} ${order!.total}`,
       payment_method: order!.paymentMethod, tracking_info: trackingInfoText(booking),
-    }).catch(() => null);
-    emailed = !!r?.ok;
+    }, { idempotencyKey: `order:${id}:shipped:${trackingNumber || ''}` }).catch(() => null);
+    // Outbox: 'queued' is durably stored for retry, not yet delivered —
+    // report it separately instead of claiming the customer was emailed.
+    emailed = !!r?.sent; emailQueued = !!r?.queued && !r?.sent;
   }
   await logActivity(c!.user.email, 'courier.book',
     `${slug} ${order!.number} ${courierLabel(d.courier)} ${booking.trackingNumber || 'no-tracking'}`,
     { storeId: c!.store.id, resource: 'orders', resourceId: id });
-  return NextResponse.json({ ok: true, booking, shipped, emailed,
-    emailSkipped: d.notifyCustomer && !emailed
+  return NextResponse.json({ ok: true, booking, shipped, emailed, emailQueued,
+    emailSkipped: d.notifyCustomer && !emailed && !emailQueued
       ? (order!.email ? 'mail-not-sent' : 'no-customer-email') : '',
     whatsappLink: waLink(order, c!.store.name, booking) });
 }

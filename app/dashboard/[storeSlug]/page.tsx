@@ -38,7 +38,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
    <div className="card kpi"><span className="muted">Customers</span><b>{customers}</b></div>
    <div className="card kpi"><span className="muted">Subscribers</span><b>{subs}</b></div>
   </div>
-  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(320px,1fr))'}}>
+  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))'}}>
    <div className="card"><h3 style={{marginTop:0}}>Sales — last 7 days</h3>
     <div className="bars">{days.map((d,i)=><div className="bar-wrap" key={i}><div className="bar" style={{height:`${Math.max(4,dayTotals[i]/max*140)}px`}} title={money(dayTotals[i],settings.currency)}/>{d.toLocaleDateString(undefined,{weekday:'short'})}<br/>{money(dayTotals[i],settings.currency)}</div>)}</div>
    </div>

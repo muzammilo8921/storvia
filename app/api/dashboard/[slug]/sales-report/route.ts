@@ -14,10 +14,10 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const sp=new URL(req.url).searchParams;
  const type=parseReportType(sp.get('type'));
- const period=parsePeriod(sp);
- if(!period)return NextResponse.json({error:'Invalid date range: from must be before to.'},{status:400});
  const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};
- const csv=await salesReportCsv(ctx.store,type,period,settings.currency||'Rs');
+ const period=parsePeriod(sp,new Date(),settings.timezone);
+ if(!period)return NextResponse.json({error:'Invalid date range: from must be before to.'},{status:400});
+ const csv=await salesReportCsv(ctx.store,type,period,settings.currency||'Rs',settings.timezone);
  const safeSlug=slug.replace(/[^a-z0-9-]/gi,'-');
  await logActivity(ctx.user.email,'store.export',`${slug} sales-report type=${type} period=${period.label} role=${ctx.role}`);
  return csvDownloadResponse(csv, `${safeSlug}-sales-${type}-${period.label}.csv`);

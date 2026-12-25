@@ -4,6 +4,7 @@ import {sendMail} from '@/lib/mailer';import {escapeHtml} from '@/lib/utils';
 import {normalizeMeta,serializeBody,parseAnnouncement} from '@/lib/announcements';
 import {normalizePlanName,ensureDefaultPlans} from '@/lib/plans';import {isPlatformOwner} from '@/lib/suspension';import {isOwnerEmail} from '@/lib/owner-role';
 import {clearDeletedAccountBlocks} from '@/lib/abuse-guard';
+import {validateSetting} from '@/lib/owner-settings';
 import {jsonRoute} from '@/lib/api-error';
 import bcrypt from 'bcryptjs';import {rateLimit} from '@/lib/auth';
 
@@ -146,7 +147,12 @@ async function POSTHandler(req:Request){
      await logActivity(actor,d.action,`id=${a.id} sent=${r.sent} failed=${r.failed}`);
      return NextResponse.json({ok:true,...r});
    }
-   case 'setting.save':await prisma.platformSetting.upsert({where:{key:d.key},update:{value:d.value},create:{key:d.key,value:d.value}});break;
+   case 'setting.save':{ // allowlist only: arbitrary keys could overwrite mail/integration/billing config rows
+     const v=validateSetting(d.key,d.value);
+     if(!v.ok)return NextResponse.json({error:v.error},{status:400});
+     await prisma.platformSetting.upsert({where:{key:d.key},update:{value:v.value},create:{key:d.key,value:v.value}});
+     await logActivity(actor,'setting.save',d.key); // audit key only, never the value
+     return NextResponse.json({ok:true});}
    case 'newsletter.send':{
      const subs=await prisma.subscriber.findMany({where:{storeId:null,status:'subscribed'},select:{email:true}});
      const html=`<div style="font-family:sans-serif">${escapeHtml(d.body).replace(/\n/g,'<br>')}</div>`;

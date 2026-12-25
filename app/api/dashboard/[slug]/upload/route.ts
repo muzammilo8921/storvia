@@ -6,6 +6,7 @@ import { MAX_PRODUCT_IMAGE_BYTES, isValidProductImageUrl, productImageError } fr
 import { verifyImage } from '@/lib/image-verify';
 import { storeVerifiedImage, quarantineUpload, deleteUpload, storageConfig, uploadUsage } from '@/lib/uploads';
 import {jsonRoute} from '@/lib/api-error';
+import {isUploadReferenced} from '@/lib/media-gc';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -38,8 +39,9 @@ async function GETHandler(_req: Request, { params }: { params: Promise<{ slug: s
 
 async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const ctx = await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
+  const ctx = await requireStore(slug);
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
+  const __pw=assertStoreWritable(ctx.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   if (!rateLimit(`upload:${ctx.store.id}:${(ctx.user as any).id}`, 60, 10 * 60_000))
     return NextResponse.json({ error: 'Too many uploads. Wait a few minutes and try again.' }, { status: 429 });
 
@@ -79,8 +81,15 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Upload failed. Try again, or paste an image URL.';
     const quota = /limit reached/i.test(message);
+    // Storage misconfiguration (local-disk selected, Blob token missing/
+    // malformed) must reach the seller/owner verbatim: masking it as a
+    // generic failure hides that uploads are paused and files are NOT
+    // being saved anywhere. Other storage errors stay generic.
+    const config = /UPLOAD_STORAGE|Blob token|local disk|object storage/i.test(message);
     if (!quota) console.error('[upload] durable storage failed:', message);
-    return NextResponse.json({ error: quota ? message : 'Upload failed. Try again, or paste an image URL.' }, { status: quota ? 413 : 502 });
+    return NextResponse.json(
+      { error: quota || config ? message : 'Upload failed. Try again, or paste an image URL.' },
+      { status: quota ? 413 : config ? 503 : 502 });
   }
 }
 
@@ -95,10 +104,13 @@ async function DELETEHandler(req: Request, { params }: { params: Promise<{ slug:
   if (!/^[A-Za-z0-9_-]+$/.test(id)) return NextResponse.json({ error: 'Upload id required.' }, { status: 400 });
   const row = await (prisma as any).uploadedImage.findFirst({ where: { id, storeId: ctx.store.id } }).catch(() => null);
   if (!row) return NextResponse.json({ error: 'Upload not found.' }, { status: 404 });
-  const url = row.url || `/api/uploads/${row.id}.${row.ext}`;
-  const inUse = await prisma.product.count({ where: { storeId: ctx.store.id, image: { contains: url } } }).catch(() => 0);
-  if (inUse > 0)
-    return NextResponse.json({ error: `This image is used by ${inUse} product${inUse === 1 ? '' : 's'}. Remove it from the product first.` }, { status: 409 });
+  // In use anywhere (product image/media/options, variant, collection,
+  // page/blog, theme/sections/settings, draft themes, saved sections)?
+  // Checking only Product.image let deletes break theme/gallery images.
+  // Unknown (query failure) counts as in use — never delete blind.
+  const inUse = await isUploadReferenced(row).catch(() => true);
+  if (inUse)
+    return NextResponse.json({ error: 'This image is still used somewhere in your store (product, theme, page or blog). Remove it there first, then delete it here.' }, { status: 409 });
   const { blobDeleted } = await deleteUpload(row);
   return NextResponse.json({ ok: true, ...(blobDeleted === false ? { warning: 'Removed from Storvia, but the object-storage copy could not be deleted — check BLOB_READ_WRITE_TOKEN.' } : {}) });
 }

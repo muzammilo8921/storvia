@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';import {prisma} from '@/lib/prisma';
 import {rateLimit} from '@/lib/auth';import {clientIp} from '@/lib/rate-limit';
 import {loyaltyEnabled,loyaltyConfig,awardReviewPoints} from '@/lib/loyalty';import {hasApp} from '@/lib/apps';
-import {reviewSummary,verifiedBuyerEmails,isVerifiedBuyer,publicReview,looksLikeSpam} from '@/lib/reviews';
+import {reviewSummary,isVerifiedBuyer,publicReview,looksLikeSpam} from '@/lib/reviews';
 import {jsonRoute} from '@/lib/api-error';import {getCustomerSession} from '@/lib/customer-account';
 const S=z.object({productId:z.string().min(1),authorName:z.string().trim().min(2).max(80),
  authorEmail:z.string().trim().email(),
@@ -33,13 +33,12 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const verifiedOnly=q.get('verified')==='1';
  const where:any={storeId:store!.id,productId,status:'approved',...(rating?{rating}:{}),
   ...(search?{OR:[{title:{contains:search,mode:'insensitive'}},{body:{contains:search,mode:'insensitive'}},{authorName:{contains:search,mode:'insensitive'}}]}:{})};
- const verified=await verifiedBuyerEmails(store!.id,productId);
- if(verifiedOnly)where.authorEmail={in:[...verified]};
+ if(verifiedOnly)where.verifiedBuyer=true;
  const [rows,total,all]=await Promise.all([
   prisma.review.findMany({where,orderBy,skip:(page-1)*perPage,take:perPage}),
   prisma.review.count({where}),
   prisma.review.findMany({where:{storeId:store!.id,productId,status:'approved'},select:{rating:true}})]);
- return NextResponse.json({reviews:rows.map(r=>publicReview(r,verified)),total,page,perPage,
+ return NextResponse.json({reviews:rows.map(r=>publicReview(r)),total,page,perPage,
   hasMore:page*perPage<total,summary:reviewSummary(all)});
 }
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
@@ -72,11 +71,12 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // One review per buyer email per product: resubmitting updates it instead of duplicating.
  const existing=email?await prisma.review.findFirst({where:{storeId:store!.id,productId:p.data.productId,
   authorEmail:{equals:email}}}) : null;
- const data={authorName:p.data.authorName,authorEmail:email,rating:p.data.rating,title:p.data.title,body:p.data.body};
+ const data:any={authorName:p.data.authorName,authorEmail:email,rating:p.data.rating,title:p.data.title,body:p.data.body};
  // Anti-spam/impersonation: only a verified buyer publishes instantly.
  // Everyone else (incl. edits claiming someone else's email) goes to the
  // seller's moderation queue as 'pending' — never auto-approved.
  const verified=authenticated&&await isVerifiedBuyer(store!.id,p.data.productId,email);
+ data.verifiedBuyer=verified; // badge/points/auto-approve all key off the session, never the typed email
  const status=verified&&!looksLikeSpam(p.data.title,p.data.body)?'approved':'pending';
  if(existing&&!authenticated)return NextResponse.json({ok:true,updated:false,verified:false,status:'pending',pointsAwarded:0});
  const review=existing
@@ -88,7 +88,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   if(rp>0)pointsAwarded=await awardReviewPoints(store!.id,email,review.id,rp).catch(()=>0);
  }
  return NextResponse.json({ok:true,updated:!!existing,verified,status,pointsAwarded,
-  review:publicReview(review,new Set(verified&&email?[email]:[]))});
+  review:publicReview(review)});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

@@ -63,7 +63,17 @@ PUT    /api/s/:slug/returns                     customer return status`}</pre>
   <pre>{`GET   /api/v1/:slug/products|orders|customers?take=50&skip=0   (read:* scopes)
 GET   /api/v1/:slug/products|orders|customers/:id
 PATCH /api/v1/:slug/orders/:id     { status }        (write:orders; cancel in dashboard)
-PATCH /api/v1/:slug/products/:id   { price, stock, status }  (write:products)`}</pre>
+PATCH /api/v1/:slug/products/:id   { price, stock, status }  (write:products)
+POST  /api/v1/:slug/orders         { email, name, phone?, address?, city?, items:[{productId, variantId?, quantity}] }  (write:orders)
+POST  /api/v1/:slug/products       { title, price, stock?, sku?, image?, status? }  (write:products)`}</pre>
+  <p style={{lineHeight:1.7}}>Every POST must send an <code>Idempotency-Key</code> header (a unique random
+  string per request). Retrying with the same key and same body replays the stored response
+  (<code>Idempotency-Replayed: true</code>) and never creates a duplicate order or product; the same key
+  with a different body is rejected (422), and a key still in flight returns 409 — retry with the same
+  key, never a new one for the same order. Keys expire after 24 hours. API orders are priced from the
+  catalogue (client prices are ignored), stock is decremented atomically, and the order starts
+  <code>pending</code>/<code>pending</code> payment with no shipping, tax or discount applied — collect
+  payment and fulfil from the dashboard as usual.</p>
   <p style={{lineHeight:1.7}}>Responses are allowlisted DTOs, never raw database rows: gift-card codes, checkout
   idempotency keys, payment references, internal order timeline/notes/tags and customer notes/wishlist/session
   fields are never returned. <code>read:orders</code>/<code>read:customers</code> do include customer contact and

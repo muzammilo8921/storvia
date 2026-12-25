@@ -13,6 +13,7 @@ import {prepareOptionsMedia,syncVariants,skuConflict,barcodeConflict,parseOption
 import {activatePurchases,revokePurchases,bundleComponents} from '@/lib/product-types-server';
 import {normalizeKind,isPreorder} from '@/lib/product-types';import {autoRedirect,contentPath,RESERVED_SLUGS_CONTENT} from '@/lib/redirects';
 import {jsonRoute} from '@/lib/api-error';
+import {notificationsFromSettings} from '@/lib/notifications-settings';import {parseJSON} from '@/lib/utils';
 const models:any={products:'product',collections:'collection',orders:'order',customers:'customer',discounts:'discount',giftcards:'giftCard',pages:'page',posts:'blogPost',reviews:'review',staff:'staff',subscribers:'subscriber'};
 // Per-resource field allowlist: a PATCH can never write another resource's
 // fields (e.g. balance on a product, price on an order) or money totals.
@@ -293,7 +294,8 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
      if(to==='cancelled')await revokePurchases(id).catch(()=>{});
      const key:any=({confirmed:'order_confirmation',ready_for_pickup:'order_ready_pickup',shipped:'order_shipped',delivered:'order_delivered',cancelled:'order_cancelled'} as any)[to];
      emitWebhook(ctx.store.id,'order.updated',orderWebhookData({...updated,items:existing.items})).catch(()=>{});
-     if(key&&existing.email){const {latestBooking,trackingInfoText}=await import('@/lib/notifications-center');const booking=to==='shipped'?await latestBooking(existing.id):null;sendStoreTemplate(ctx.store,key,existing.email,{customer_name:existing.name,order_number:existing.number,order_total:`${existing.currency||'Rs'} ${existing.total}`,payment_method:existing.paymentMethod,tracking_info:trackingInfoText(booking)}).catch(()=>{});}
+     const notifOff=key==='order_confirmation'&&!notificationsFromSettings(parseJSON<any>(ctx.store.settings,{})).orderConfirmation;
+     if(key&&existing.email&&!notifOff){const {latestBooking,trackingInfoText}=await import('@/lib/notifications-center');const booking=to==='shipped'?await latestBooking(existing.id):null;sendStoreTemplate(ctx.store,key,existing.email,{customer_name:existing.name,order_number:existing.number,order_total:`${existing.currency||'Rs'} ${existing.total}`,payment_method:existing.paymentMethod,tracking_info:trackingInfoText(booking)},{idempotencyKey:to==='shipped'?`order:${id}:shipped:${booking?.trackingNumber||''}`:`order:${id}:status:${to}`}).catch(()=>{});}
      return NextResponse.json({ok:true,data:updated});
    }
 

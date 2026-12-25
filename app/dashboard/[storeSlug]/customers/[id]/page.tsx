@@ -69,14 +69,14 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
       </div>
     </div>
 
-    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', marginTop: 20 }}>
+    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(160px,100%),1fr))', marginTop: 20 }}>
       {kpi('Total spent', money(s.totalSpent, currency))}
       {kpi('Orders', `${s.paidOrderCount}${s.cancelledCount ? ` (+${s.cancelledCount} cancelled)` : ''}`)}
       {kpi('Avg order', money(s.averageOrderValue, currency))}
       {kpi('Last order', s.lastOrderAt ? `${s.lastOrderAt.toLocaleDateString()}${s.daysSinceLastOrder !== null ? ` (${s.daysSinceLastOrder}d ago)` : ''}` : '—')}
     </div>
 
-    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', marginTop: 20, alignItems: 'start' }}>
+    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(300px,100%),1fr))', marginTop: 20, alignItems: 'start' }}>
       <div>
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Contact</h3>

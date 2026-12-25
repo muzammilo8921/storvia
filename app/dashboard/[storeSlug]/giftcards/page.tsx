@@ -15,7 +15,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
   expires:c.expiresAt?c.expiresAt.toISOString().slice(0,10):'Never'}));
  const stats:[string,string][]=[['Outstanding balance',String(s.outstanding)],['Active cards',`${s.active} / ${s.total}`],['Total issued',String(s.issued)],['Total redeemed',String(s.redeemed)]];
  return <div><h1>Gift cards</h1>
- <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:12,margin:'18px 0'}}>
+ <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(160px,100%),1fr))',gap:12,margin:'18px 0'}}>
   {stats.map(([label,value])=><div key={label} className="card" style={{padding:16}}><div className="muted" style={{fontSize:13}}>{label}</div><div style={{fontSize:24,fontWeight:700}}>{value}</div></div>)}
  </div>
  <Crud slug={storeSlug} resource="giftcards" items={plain}

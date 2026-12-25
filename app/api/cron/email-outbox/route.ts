@@ -1,0 +1,32 @@
+// Drain the email outbox: retry due order/status/newsletter mail with
+// backoff (lib/email-outbox.ts). CRON_SECRET-gated via lib/cron-auth
+// (strong, constant-time, fail closed in prod) like every cron route.
+// Vercel Cron (vercel.json) is the daily backstop; an external scheduler
+// POSTing every few minutes with the same bearer secret gives tight
+// retries. Optional JSON body / query: {limit?: number} (max 200).
+import {NextResponse} from 'next/server';
+import {drainEmailOutbox} from '@/lib/email-outbox';
+import {cronAuthError} from '@/lib/cron-auth';
+import {jsonRoute} from '@/lib/api-error';
+import {recordCron} from '@/lib/cron-jobs';
+export const dynamic='force-dynamic';
+async function handle(req:Request){
+ const authError=cronAuthError(req);if(authError)return authError;
+ const body:any=await req.json().catch(()=>({}));
+ const limit=Number(body?.limit)||Number(new URL(req.url).searchParams.get('limit'))||50;
+ // Drain in bounded batches while rows keep flowing, so one hit clears
+ // a backlog without an unbounded run.
+ let total={due:0,sent:0,retried:0,dead:0,dev:0,skipped:0,pruned:0,pending:0};
+ for(let i=0;i<5;i++){
+  const r=await drainEmailOutbox(limit);
+  total={due:total.due+r.due,sent:total.sent+r.sent,retried:total.retried+r.retried,
+   dead:total.dead+r.dead,dev:total.dev+r.dev,skipped:total.skipped+r.skipped,
+   pruned:total.pruned+r.pruned,pending:r.pending};
+  if(r.due<Math.min(200,Math.max(1,limit)))break;
+ }
+ await recordCron('email-outbox','ok',total);
+ return NextResponse.json({ok:true,...total});
+}
+// Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(handle);
+export const POST=jsonRoute(handle);

@@ -27,7 +27,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
  const risk=(await assessOrdersRisk(ctx.store.id,[order]).catch(()=>new Map())).get(order.id);const pill=riskPill(risk);
  return <div><Link href={`/dashboard/${storeSlug}/orders`} className="muted">← Orders</Link>
  <h1 style={{marginTop:10}}>{order.number} <OrderStatusPill status={order.status}/>{pill&&<> <span className="pill" style={{background:pill.bg,color:pill.fg}}>{pill.label}</span></>}</h1><p className="muted">Placed {order.createdAt.toLocaleString()} · Updated {order.updatedAt.toLocaleString()} · {paymentMethodLabel(order.paymentMethod)}</p>
- <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(300px,1fr))',marginTop:20,alignItems:'start'}}>
+ <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(300px,100%),1fr))',marginTop:20,alignItems:'start'}}>
   <div><div className="card"><h3 style={{marginTop:0}}>Items</h3>
    <table><tbody>{order.items.map(i=><tr key={i.id}><td>{i.title}{i.variant?` (${i.variant})`:''}<br/><span className="muted">{money(i.price)} × {i.quantity}</span></td><td>{money(i.price*i.quantity)}</td></tr>)}</tbody></table>
    <table style={{marginTop:14}}><tbody>

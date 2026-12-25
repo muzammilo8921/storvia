@@ -17,6 +17,7 @@ async function POSTHandler(req:Request){const o=await requireOwner();if(!o)retur
   else if(job==='abandoned-cart'){const {sendDueRecoveryEmails}=await import('@/lib/abandoned-cart');result=await sendDueRecoveryEmails({});}
   else if(job==='subscriptions'){const {runProductTypeSweeps}=await import('@/lib/product-types-server');const {siteUrl}=await import('@/lib/site-url');result=await runProductTypeSweeps(100,siteUrl());}
   else if(job==='payment-reservations'){const {releaseExpiredReservations}=await import('@/lib/payment-reservation');let released=0;for(let i=0;i<10;i++){const n=await releaseExpiredReservations({limit:100});released+=n;if(n<100)break;}result={released};}
+  else if(job==='email-outbox'){const {drainEmailOutbox}=await import('@/lib/email-outbox');result=await drainEmailOutbox(100);}
   else return NextResponse.json({error:'This job runs on schedule only.'},{status:400});
   await recordCron(job,'ok',result,'owner');
   return NextResponse.json({ok:true,result,jobs:await cronStatuses()});
