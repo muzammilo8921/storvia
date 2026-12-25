@@ -61,6 +61,38 @@ export async function skuConflict(
   return hit ? skus.find((s) => s.trim().toLowerCase() === hit) || hit : null;
 }
 
+/** Barcodes unique per store (case-insensitive), like SKUs. Empty never
+ *  conflicts; duplicates inside the payload conflict with themselves. */
+export async function barcodeConflict(
+  prisma: any, storeId: string, barcodes: string[], excludeProductId?: string,
+): Promise<string | null> {
+  const clean = barcodes.map((s) => String(s || '').trim()).filter(Boolean);
+  const wanted = [...new Set(clean.map((s) => s.toLowerCase()))];
+  if (!wanted.length) return null;
+  if (wanted.length !== clean.length) {
+    const seen = new Set<string>();
+    for (const s of clean) { const k = s.toLowerCase(); if (seen.has(k)) return s; seen.add(k); }
+  }
+  const rows = await prisma.variant.findMany({
+    where: { barcode: { in: clean }, product: { storeId,
+      ...(excludeProductId ? { id: { not: excludeProductId } } : {}) } },
+    select: { barcode: true },
+  }).catch(() => []);
+  // SQLite/Postgres `in` is case-sensitive: also scan when nothing matched
+  // exactly but a differently-cased barcode exists.
+  const taken = new Set(rows.map((r: any) => String(r.barcode).toLowerCase()));
+  if (!taken.size) {
+    const all = await prisma.variant.findMany({
+      where: { product: { storeId, ...(excludeProductId ? { id: { not: excludeProductId } } : {}) },
+        NOT: { barcode: '' } },
+      select: { barcode: true },
+    }).catch(() => []);
+    for (const r of all) taken.add(String(r.barcode).toLowerCase());
+  }
+  const hit = wanted.find((s) => taken.has(s));
+  return hit ? clean.find((s) => s.toLowerCase() === hit) || hit : null;
+}
+
 /** B18/B19 stable variant identity: kept variants (matched by title,
  *  case-insensitive) are updated in place so their ids — and carts /
  *  wishlists referencing them — survive an edit. Removed variants are

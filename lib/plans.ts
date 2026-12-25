@@ -1,30 +1,43 @@
 import {prisma} from '@/lib/prisma';
+import {PLAN_CATALOGUE,PLAN_IDS,cataloguePlanRows,isPlanId} from './plan-catalogue';
 
 /** Paid plans only. Everything included on every plan; free 1 month, then
- *  paid (lib/plan-state.ts). Server prices: lib/billing.ts PLAN_PRICES.
- *  productLimit kept in DB for old rows, always 0 = unlimited, never gated. */
-export const DEFAULT_PLANS=[
- {name:'growth',price:1499,productLimit:0,features:'Everything included. For growing stores.'},
- {name:'pro',price:3499,productLimit:0,features:'Everything included. More scale. Priority support.'},
-];
+ *  paid (lib/plan-state.ts). Prices/names come ONLY from
+ *  lib/plan-catalogue.ts — DB Plan rows are a mirror for ids/display and
+ *  can never override the catalogue price or add a sellable plan. */
+export const DEFAULT_PLANS=cataloguePlanRows();
 export const normalizePlanName=(s:string)=>String(s||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40);
 export const planFeatures=(s:string)=>String(s||'').split(/[\n,]/).map(x=>x.trim()).filter(Boolean);
 
-/** Seed defaults once, only when no plans exist (never overwrites owner edits). */
+/** Seed the catalogue mirror rows once; reconcile price/features of the
+ *  catalogue rows so a stale or hand-edited DB row cannot drift from the
+ *  price that billing actually charges. */
 export async function ensureDefaultPlans(){
  try{
-  if(await prisma.plan.count()===0)
-   await prisma.plan.createMany({data:DEFAULT_PLANS});
- }catch{/* DB not migrated yet: callers fall back to DEFAULT_PLANS */}
+  for(const row of DEFAULT_PLANS){
+   const existing=await prisma.plan.findUnique({where:{name:row.name}}).catch(()=>null);
+   if(!existing)await prisma.plan.create({data:row}).catch(()=>{});
+   else if(existing.price!==row.price||existing.features!==row.features||existing.productLimit!==0)
+    await prisma.plan.update({where:{name:row.name},
+     data:{price:row.price,features:row.features,productLimit:0}}).catch(()=>{});
+  }
+ }catch{/* DB not migrated yet: callers fall back to the catalogue */}
 }
+/** Sellable plans = the catalogue, in catalogue order. DB rows only supply
+ *  the row id; non-catalogue DB plans are never offered for sale. */
 export async function getActivePlans(){
  await ensureDefaultPlans();
- const plans=await prisma.plan.findMany({where:{active:true},orderBy:{price:'asc'}}).catch(()=>[] as any[]);
- const paid=plans.filter((p:any)=>Number(p.price)>0);
- return paid.length?paid:DEFAULT_PLANS.map((p,i)=>({id:`default-${i}`,active:true,...p}));
+ const rows=await prisma.plan.findMany({where:{name:{in:PLAN_IDS as unknown as string[]}}}).catch(()=>[] as any[]);
+ const byName=new Map(rows.map((r:any)=>[r.name,r]));
+ return PLAN_IDS.map(id=>{
+  const p=PLAN_CATALOGUE[id];const row=byName.get(id);
+  return{id:row?.id||`default-${id}`,name:id,price:p.amountMinor/100,
+   amountMinor:p.amountMinor,currency:p.currency,periodDays:p.periodDays,
+   productLimit:0,features:p.features,active:true};
+ });
 }
 export async function getPlanForStore(store:{plan?:string|null}){
- await ensureDefaultPlans();
- if(!store.plan||store.plan==='free'||store.plan==='trial')return null;
- return prisma.plan.findUnique({where:{name:store.plan}}).catch(()=>null);
+ if(!store.plan||!isPlanId(store.plan))return null;
+ const plans=await getActivePlans();
+ return plans.find(p=>p.name===store.plan)||null;
 }

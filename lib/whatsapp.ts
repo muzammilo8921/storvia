@@ -30,8 +30,14 @@ const str=(v:any,max:number)=>typeof v==='string'?v.slice(0,max):'';
 export function normalizeWhatsAppNumber(raw:unknown):string{
  let d=String(raw??'').replace(/[^0-9]/g,'');
  if(d.startsWith('00'))d=d.slice(2);
- if(d.length===11&&d.startsWith('0'))d='92'+d.slice(1);
- if(d.length<7||d.length>15)return '';
+ // Local PK mobile only (03xx…, 11 digits). A landline (021…) or any other
+ // 0-leading number is not a WhatsApp mobile — converting it to 92… built
+ // a dead wa.me link that looked valid in settings.
+ if(d.startsWith('0')){if(!/^03\d{9}$/.test(d))return '';d='92'+d.slice(1);}
+ // wa.me needs full international format; <10 digits cannot be one, and a
+ // 92… number that is not exactly 12 digits is a mistyped PK number.
+ if(d.length<10||d.length>15)return '';
+ if(d.startsWith('92')&&d.length!==12)return '';
  return d;
 }
 export function whatsappConfig(settings:any):WhatsAppConfig{

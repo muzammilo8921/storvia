@@ -16,6 +16,7 @@ model User {
   role String @default("USER")
   status String @default("active")
   tokenVersion Int @default(0)
+  ownerBootstrapPendingAt DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   stores Store[]
@@ -33,7 +34,19 @@ model TrialClaim {
   // deletion: recreating with the same email resumes this same trial
   // window (trialStartedAt + 30 days), never a fresh month.
   trialStartedAt DateTime?
+  // Live store created under this claim (plain id, no FK: it must dangle
+  // harmlessly after account/store deletion so re-registering resumes the
+  // trial, while a still-live store blocks a canonical-email alias —
+  // Gmail dots/+tags — from creating a second store).
+  storeId String?
   createdAt DateTime @default(now())
+}
+model OtpVerifyBudget {
+  keyHash String @id
+  fails Int @default(0)
+  lastFailAt DateTime?
+  nextAttemptAt DateTime?
+  expiresAt DateTime?
 }
 model OtpCode {
   id String @id @default(cuid())
@@ -230,6 +243,7 @@ model Variant {
   price Float
   stock Int @default(0)
   sku String @default("")
+  barcode String @default("") // GTIN/EAN/UPC or internal code; unique per store (app-enforced)
   // 0 = inherit product weightKg at checkout.
   weightKg Float @default(0)
   // Option combination {"Size":"M","Colour":"Red"}; title stays derived
@@ -246,6 +260,7 @@ model Variant {
   lowStockThreshold Int? // null = product/store default
   levels InventoryLevel[]
   @@index([productId,position])
+  @@index([barcode])
 }
 // --- Inventory parity: locations, levels, movement ledger, transfers ---
 // Variant.stock / Product.stock remain the sellable total = sum of
@@ -1124,6 +1139,7 @@ model WebhookSubscription {
   secret String
   events String @default("[]")
   active Boolean @default(true)
+  createdBy String @default("")
   failureCount Int @default(0)
   lastDeliveredAt DateTime?
   lastFailedAt DateTime?

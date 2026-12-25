@@ -27,6 +27,12 @@ export const PREVIEW_TOKEN_DAYS=7;
 export const PREVIEW_COOKIE='storvia_theme_preview';
 
 const db=()=>(prisma as any);
+/** Per-store advisory lock inside a transaction: publish/create/ensure-live
+ *  must not race into two live rows or past the draft cap. */
+async function lockStore(tx:any,storeId:string){
+ await tx.$executeRawUnsafe(
+  'SELECT pg_advisory_xact_lock(hashtext($1))',`storvia-theme:${storeId}`);
+}
 export type ThemePayload={theme:any;sections:Section[];header:any;footer:any};
 export type StoreThemeRow={id:string;storeId:string;name:string;status:string;
  payload:string;version:number;publishedAt:Date|null;createdAt:Date;updatedAt:Date};
@@ -137,15 +143,18 @@ export function serializeTheme(row:StoreThemeRow,withPayload=false){
 /** Live row, lazily created from the published cache for pre-drafts stores. */
 export async function ensureLiveTheme(store:any):Promise<StoreThemeRow|null>{
  try{
-  const live=await db().storeTheme.findFirst(
-   {where:{storeId:store.id,status:'live'},orderBy:{updatedAt:'desc'}});
-  if(live)return live;
-  const payload=payloadFromStore(store);
-  return await db().storeTheme.create({data:{storeId:store.id,
-   name:String(payload.theme.themeName||'Current theme').slice(0,80),
-   status:'live',payload:JSON.stringify(payload),
-   publishedAt:payload.theme.publishedAt?new Date(payload.theme.publishedAt):new Date(),
-   createdBy:'migration',updatedBy:'migration'}});
+  return await db().$transaction(async(tx:any)=>{
+   await lockStore(tx,store.id);
+   const live=await tx.storeTheme.findFirst(
+    {where:{storeId:store.id,status:'live'},orderBy:{updatedAt:'desc'}});
+   if(live)return live;
+   const payload=payloadFromStore(store);
+   return tx.storeTheme.create({data:{storeId:store.id,
+    name:String(payload.theme.themeName||'Current theme').slice(0,80),
+    status:'live',payload:JSON.stringify(payload),
+    publishedAt:payload.theme.publishedAt?new Date(payload.theme.publishedAt):new Date(),
+    createdBy:'migration',updatedBy:'migration'}});
+  });
  }catch{return null;} // table not pushed yet: editor still loads from cache
 }
 export async function listThemes(store:any){
@@ -160,18 +169,18 @@ export async function listThemes(store:any){
  ]);
  return{live,drafts,snapshots,saved};
 }
-async function assertDraftRoom(storeId:string){
- const count=await db().storeTheme.count({where:{storeId,status:'draft'}});
- if(count>=MAX_THEME_DRAFTS)
-  throw new ThemeDraftError(
-   `You have ${MAX_THEME_DRAFTS} draft themes — delete one before adding another.`,409);
-}
 export async function createDraft(store:any,actor:string,name:string,
  payload:ThemePayload):Promise<StoreThemeRow>{
- await assertDraftRoom(store.id);
- return db().storeTheme.create({data:{storeId:store.id,
-  name:(name||'Draft theme').slice(0,80),status:'draft',
-  payload:JSON.stringify(payload),createdBy:actor,updatedBy:actor}});
+ return db().$transaction(async(tx:any)=>{
+  await lockStore(tx,store.id);
+  const count=await tx.storeTheme.count({where:{storeId:store.id,status:'draft'}});
+  if(count>=MAX_THEME_DRAFTS)
+   throw new ThemeDraftError(
+    `You have ${MAX_THEME_DRAFTS} draft themes — delete one before adding another.`,409);
+  return tx.storeTheme.create({data:{storeId:store.id,
+   name:(name||'Draft theme').slice(0,80),status:'draft',
+   payload:JSON.stringify(payload),createdBy:actor,updatedBy:actor}});
+ });
 }
 
 /**
@@ -182,6 +191,7 @@ export async function createDraft(store:any,actor:string,name:string,
 export async function publishTheme(store:any,actor:string,themeId:string,
  payload?:ThemePayload,baseVersion?:number):Promise<StoreThemeRow>{
  return db().$transaction(async(tx:any)=>{
+  await lockStore(tx,store.id);
   const row=await tx.storeTheme.findFirst({where:{id:themeId,storeId:store.id}});
   if(!row)throw new ThemeDraftError('Theme not found.',404);
   if(baseVersion!=null&&row.version!==baseVersion)
@@ -190,13 +200,28 @@ export async function publishTheme(store:any,actor:string,themeId:string,
   const finalPayload=payload??parsePayload(row.payload);
   const oldLive=await tx.storeTheme.findFirst(
    {where:{storeId:store.id,status:'live'},orderBy:{updatedAt:'desc'}});
-  if(oldLive&&oldLive.id!==row.id){
+  let previousKeptAsDraft=true;
+  if(oldLive){
+   // Snapshot always — including re-publishing the live row with a new
+   // payload, which previously overwrote it with no backup.
    await tx.themeSnapshot.create({data:{storeId:store.id,
     storeThemeId:oldLive.id,label:'before-publish',name:oldLive.name,
     payload:oldLive.payload}});
-   await tx.storeTheme.update({where:{id:oldLive.id},
-    data:{status:'draft',name:`Previous live · ${oldLive.name}`.slice(0,80),
-     version:{increment:1},updatedBy:actor}});
+   if(oldLive.id!==row.id){
+    const draftCount=await tx.storeTheme.count(
+     {where:{storeId:store.id,status:'draft'}});
+    // Demoting would exceed the draft cap: keep the snapshot (Backups)
+    // and remove the old live row instead of silently exceeding the cap
+    // (which hid the oldest draft from the library list).
+    if(draftCount>=MAX_THEME_DRAFTS){
+     previousKeptAsDraft=false;
+     await tx.storeTheme.delete({where:{id:oldLive.id}});
+    }else{
+     await tx.storeTheme.update({where:{id:oldLive.id},
+      data:{status:'draft',name:`Previous live · ${oldLive.name}`.slice(0,80),
+       version:{increment:1},updatedBy:actor}});
+    }
+   }
   }
   const publishedAt=new Date();
   const theme={...finalPayload.theme,published:true,
@@ -214,6 +239,7 @@ export async function publishTheme(store:any,actor:string,themeId:string,
    orderBy:{createdAt:'desc'},skip:MAX_SNAPSHOTS,select:{id:true}});
   if(snaps.length)await tx.themeSnapshot.deleteMany(
    {where:{id:{in:snaps.map((s:any)=>s.id)}}});
+  (updated as any).previousKeptAsDraft=previousKeptAsDraft;
   return updated;
  });
 }

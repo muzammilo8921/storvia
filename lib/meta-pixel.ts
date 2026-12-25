@@ -7,6 +7,9 @@
 //   metaTestEventCode, metaConnectedAt, metaPixelName.
 import {createHash} from 'node:crypto';
 import {validMetaPixelId,isoCurrency,publicPixelSettings} from './pixel-ids';
+import {encryptCredentials,decryptCredentials} from './payment-connections';
+export function getMetaCapiToken(s:any):string{try{if(s?.metaCapiTokenEnc){const d=decryptCredentials(String(s.metaCapiTokenEnc));if(d?.token)return String(d.token);}}catch{} return String(s?.metaCapiToken||'');}
+export function encryptMetaCapiToken(token:string){return encryptCredentials({token});}
 export {validMetaPixelId,publicPixelSettings};
 
 export const validCapiToken=(v:unknown)=>/^[A-Za-z0-9._-]{20,512}$/.test(String(v??'').trim());
@@ -22,7 +25,7 @@ export function metaStatus(settings:any):MetaStatus{
  const s=settings&&typeof settings==='object'?settings:{};
  const pixelId=validMetaPixelId(s.metaPixelId)?String(s.metaPixelId).trim():'';
  return{connected:!!pixelId,pixelId,pixelName:String(s.metaPixelName||''),
-  capiConfigured:validCapiToken(s.metaCapiToken),capiTokenMasked:maskToken(String(s.metaCapiToken||'')),
+  capiConfigured:validCapiToken(getMetaCapiToken(s)),capiTokenMasked:maskToken(getMetaCapiToken(s)),
   testEventCode:String(s.metaTestEventCode||''),connectedAt:String(s.metaConnectedAt||'')};
 }
 
@@ -37,7 +40,7 @@ async function graph(path:string,init?:RequestInit){
 }
 /** Verify a pixel ID + CAPI token pair against Meta; returns pixel name. */
 export async function verifyMetaPixel(pixelId:string,token:string){
- const r=await graph(`${pixelId}?fields=name&access_token=${encodeURIComponent(token)}`);
+ const r=await graph(`${pixelId}?fields=name`,{headers:{Authorization:`Bearer ${token}`}});
  if(!r.ok)return{ok:false as const,error:r.error||'Meta rejected this Pixel ID / token pair.'};
  return{ok:true as const,name:String(r.data?.name||'')};
 }
@@ -45,7 +48,7 @@ export type CapiEvent={eventName:string;eventId?:string;eventSourceUrl?:string;v
  email?:string;phone?:string;contentIds?:string[];orderId?:string;testEventCode?:string};
 /** Send one server-side Conversions API event. No-op result when not configured. */
 export async function sendCapiEvent(settings:any,ev:CapiEvent){
- const st=metaStatus(settings);const token=String(settings?.metaCapiToken||'');
+ const st=metaStatus(settings);const token=getMetaCapiToken(settings);
  if(!st.connected||!st.capiConfigured)return{ok:false,skipped:true,error:'Meta CAPI not configured'};
  const user_data:Record<string,string[]>={};
  if(ev.email)user_data.em=[sha256(ev.email)];
@@ -59,7 +62,7 @@ export async function sendCapiEvent(settings:any,ev:CapiEvent){
   user_data,custom_data}]};
  const code=ev.testEventCode||st.testEventCode;
  if(code&&validTestEventCode(code))body.test_event_code=code.toUpperCase();
- const r=await graph(`${st.pixelId}/events?access_token=${encodeURIComponent(token)}`,
-  {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const r=await graph(`${st.pixelId}/events`,
+  {method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify(body)});
  return{ok:r.ok,skipped:false,error:r.ok?'':(r.error||'Meta rejected the event'),eventsReceived:r.data?.events_received};
 }

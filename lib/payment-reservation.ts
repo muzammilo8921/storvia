@@ -1,0 +1,267 @@
+// Online-payment reservations: an unpaid online order holds stock, a
+// discount use, gift-card balance and loyalty points only until the
+// reservation expires. Expiry (or a failed session creation) releases all
+// of it exactly once, in one transaction, via a CAS on paymentStatus —
+// a payment webhook racing the release either wins first (order paid,
+// release no-ops) or loses (order cancelled/expired, webhook flags a
+// late payment for seller refund instead of resurrecting the order).
+//
+// COD / bank-transfer orders are NOT reservations: the seller manages
+// those manually, so they never auto-expire here.
+import {prisma} from './prisma';
+import {currencyExponent} from './markets';
+import {parseJSON} from './utils';
+import {getConnection,createStripeCheckoutSession,createSafepayCheckout,
+  createPayFastCheckout,retrieveStripeCheckoutSession,expireStripeCheckoutSession,
+  signPaymentRetryToken} from './payment-connections';
+import {reverseOrderLoyalty} from './loyalty';
+import {bundleComponents} from './product-types-server';
+import {normalizeKind,isPreorder} from './product-types';
+import {isOnlinePaymentMethod} from './checkout-payment';
+
+export const RESERVATION_TTL_MS = 2 * 60 * 60_000; // 2 hours to pay online
+export const reservationExpiresAt = (order: {createdAt: Date | string}) =>
+  new Date(new Date(order.createdAt).getTime() + RESERVATION_TTL_MS);
+export const isReservationExpired = (order: {createdAt: Date | string}, now = new Date()) =>
+  now.getTime() >= reservationExpiresAt(order).getTime();
+
+const UNPAID = ['awaiting_payment', 'failed'];
+
+/** Release one unpaid online order's reservation. Returns true only for
+ *  the caller that won the CAS (the one that actually restored things). */
+export async function releaseOrderReservation(
+  orderId: string,
+  reason: 'expired' | 'session_failed' = 'expired',
+): Promise<boolean> {
+  return prisma.$transaction(async (tx: any) => {
+    const order = await tx.order.findUnique({
+      where: {id: orderId},
+      include: {items: true, orderDiscounts: true, orderGiftCards: true},
+    });
+    if (!order || !isOnlinePaymentMethod(order.paymentMethod)) return false;
+    if (!UNPAID.includes(order.paymentStatus)) return false;
+    if (['cancelled', 'refunded', 'returned', 'shipped', 'delivered'].includes(order.status)) return false;
+    const claimed = await tx.order.updateMany({
+      where: {id: orderId, paymentStatus: {in: UNPAID}, status: order.status},
+      data: {
+        status: 'cancelled',
+        paymentStatus: reason === 'expired' ? 'expired' : 'failed',
+        discountRestored: true,
+      },
+    });
+    if (claimed.count === 0) return false; // paid or released concurrently
+
+    // Stock: mirror what checkout took (bundle components, tracked
+    // variants, product-only lines; digital/membership/preorder took none).
+    for (const item of order.items) {
+      if (!item.productId) continue;
+      const prod = await tx.product.findFirst({
+        where: {id: item.productId, storeId: order.storeId}, include: {variants: true}});
+      if (!prod) continue;
+      const kind = normalizeKind((prod as any).kind);
+      if (kind === 'digital' || kind === 'membership' || isPreorder(prod as any)) continue;
+      if (kind === 'bundle') {
+        for (const c of await bundleComponents(order.storeId, prod.id)) {
+          if (!c.trackStock || String(c.backorder).startsWith('allow')) continue;
+          const need = c.qty * item.quantity;
+          if (c.variantId) {
+            await tx.variant.update({where: {id: c.variantId}, data: {stock: {increment: need}}});
+            const vars = await tx.variant.findMany({where: {productId: c.componentProductId}, select: {stock: true}});
+            await tx.product.update({where: {id: c.componentProductId},
+              data: {stock: vars.reduce((s: number, v: any) => s + Math.max(0, v.stock), 0)}});
+          } else {
+            await tx.product.update({where: {id: c.componentProductId}, data: {stock: {increment: need}}});
+          }
+        }
+        continue;
+      }
+      const variant = prod.variants.find((v: any) => v.title === item.variant)
+        || (prod.variants.length === 1 ? prod.variants[0] : null);
+      if (variant) {
+        if ((variant as any).trackStock === false) continue; // checkout took none
+        await tx.variant.update({where: {id: variant.id}, data: {stock: {increment: item.quantity}}});
+        const vars = await tx.variant.findMany({where: {productId: prod.id}, select: {stock: true}});
+        await tx.product.update({where: {id: prod.id},
+          data: {stock: vars.reduce((s: number, v: any) => s + Math.max(0, v.stock), 0)}});
+      } else {
+        await tx.product.update({where: {id: prod.id}, data: {stock: {increment: item.quantity}}});
+      }
+    }
+
+    // Discount uses back + redemption rows gone (per-customer cap freed).
+    if (order.orderDiscounts?.length) {
+      for (const od of order.orderDiscounts) {
+        if (od.discountId)
+          await tx.discount.updateMany({
+            where: {id: od.discountId, storeId: order.storeId, usedCount: {gt: 0}},
+            data: {usedCount: {decrement: 1}}});
+      }
+    } else if (order.discountCode) {
+      await tx.discount.updateMany({
+        where: {storeId: order.storeId, code: order.discountCode, usedCount: {gt: 0}},
+        data: {usedCount: {decrement: 1}}});
+    }
+    await tx.discountRedemption.deleteMany({where: {orderId}}).catch(() => {});
+
+    // Gift-card balance back, ledger-backed.
+    const restoreGift = async (card: any, back: number) => {
+      if (!card || !(back > 0)) return;
+      await tx.giftCard.update({where: {id: card.id}, data: {balance: {increment: back}}});
+      await tx.giftCardLedger.create({data: {
+        storeId: order.storeId, giftCardId: card.id, orderId, delta: back,
+        balanceAfter: Math.round((card.balance + back) * 100) / 100,
+        reason: 'cancel_restore', note: order.number}});
+    };
+    if (order.orderGiftCards?.length) {
+      for (const og of order.orderGiftCards) {
+        const back = og.baseAmount > 0 ? og.baseAmount : og.amount;
+        const card = og.giftCardId
+          ? await tx.giftCard.findFirst({where: {id: og.giftCardId, storeId: order.storeId}})
+          : await tx.giftCard.findFirst({where: {storeId: order.storeId, code: og.code}});
+        await restoreGift(card, back);
+      }
+    } else if (order.giftCardCode && order.giftCardAmount > 0) {
+      const card = await tx.giftCard.findFirst({
+        where: {storeId: order.storeId, code: order.giftCardCode}});
+      await restoreGift(card, order.giftCardAmount);
+    }
+
+    // Loyalty: redeemed points back, earned points clawed back (floored).
+    await reverseOrderLoyalty(order, tx);
+    return true;
+  });
+}
+
+/** Sweep expired reservations (bounded). Called lazily from checkout and
+ *  the retry route, plus the cron route — never rely on cron alone. */
+export async function releaseExpiredReservations(
+  args: {storeId?: string; limit?: number} = {},
+): Promise<number> {
+  const cutoff = new Date(Date.now() - RESERVATION_TTL_MS);
+  const rows = await prisma.order.findMany({
+    where: {
+      ...(args.storeId ? {storeId: args.storeId} : {}),
+      paymentMethod: {in: ['stripe', 'safepay', 'payfast']},
+      paymentStatus: {in: UNPAID},
+      status: {notIn: ['cancelled', 'refunded', 'returned', 'shipped', 'delivered']},
+      createdAt: {lt: cutoff},
+    },
+    select: {id: true},
+    orderBy: {createdAt: 'asc'},
+    take: Math.min(100, Math.max(1, args.limit ?? 20)),
+  }).catch(() => [] as {id: string}[]);
+  let released = 0;
+  for (const r of rows) {
+    if (await releaseOrderReservation(r.id, 'expired').catch(() => false)) released++;
+  }
+  return released;
+}
+
+export interface PaymentSessionResult {
+  redirectUrl?: string;
+  paymentForm?: {action: string; fields: Record<string, string>};
+  paymentRef: string;
+  expiresAt: Date;
+  retryUrl: string;
+}
+
+/** Create (or, for Stripe, reuse the still-open) hosted payment session
+ *  for an existing unpaid online order, and bind it as paymentRef.
+ *  Used by checkout (first session) and the retry link. Throws Error
+ *  with a customer-safe message; caller decides release vs keep. */
+export async function createPaymentSessionForOrder(args: {
+  store: any;
+  order: any;
+  origin: string;
+  /** Exact minor total when known (checkout); retry recomputes from order. */
+  amountMinor?: number;
+  retry?: boolean;
+}): Promise<PaymentSessionResult> {
+  const {store, order, origin} = args;
+  const slug = store.slug;
+  const method = order.paymentMethod;
+  if (!isOnlinePaymentMethod(method)) throw new Error('This order is not paid online.');
+  const expiresAt = reservationExpiresAt(order);
+  if (Date.now() >= expiresAt.getTime()) throw new Error('RESERVATION_EXPIRED');
+  const conn = await getConnection(store.id, method);
+  if (!conn) throw new Error('Online payment is not connected yet.');
+  if (conn.mode==='test') throw new Error('Payment method is in test mode and cannot take a real payment.');
+  const creds = conn.creds;
+  const settings = parseJSON<any>(store.settings, {});
+  const reqHost = (() => { try { return new URL(origin).hostname.toLowerCase(); } catch { return ''; } })();
+  const cd = String(settings.customDomain || '').toLowerCase();
+  const twin = cd.split('.').length === 2 ? 'www.' + cd : (cd.startsWith('www.') ? cd.slice(4) : '');
+  const onCustomDomain = Boolean(cd) && (reqHost === cd || reqHost === twin)
+    && ['verified', 'live'].includes(String(settings.domainStatus || ''));
+  const base = onCustomDomain ? origin : `${origin}/s/${slug}`;
+  const amountMinor = args.amountMinor
+    ?? Math.round(order.total * 10 ** currencyExponent(order.currency || 'PKR'));
+  if (!(amountMinor > 0)) throw new Error('Nothing to pay for this order.');
+  const successUrl = `${base}/confirmation?order=${order.number}&total=${order.total}&pay=${method}`;
+  const cancelUrl = `${base}/checkout`;
+  const retryUrl = `${origin}/api/s/${slug}/checkout/retry?order=${encodeURIComponent(order.number)}`
+    + `&token=${signPaymentRetryToken(slug, order.number, expiresAt)}`;
+
+  let redirectUrl = '';
+  let paymentForm: PaymentSessionResult['paymentForm'];
+  let paymentRef = '';
+
+  if (method === 'stripe') {
+    // Retry: reuse the open session instead of minting a second payable
+    // session for the same order (double-pay guard).
+    if (args.retry && order.paymentRef) {
+      const existing = await retrieveStripeCheckoutSession(creds.secretKey, order.paymentRef);
+      if (existing?.status === 'open' && existing.url)
+        return {redirectUrl: existing.url, paymentRef: order.paymentRef, expiresAt, retryUrl};
+      if (existing?.status === 'complete')
+        throw new Error('Payment is confirming. Check your email before paying again.');
+    }
+    const session = await createStripeCheckoutSession({
+      secretKey: creds.secretKey, amountMinor, currency: order.currency || 'PKR',
+      orderNumber: order.number, storeSlug: slug, storeName: store.name,
+      customerEmail: order.email, successUrl, cancelUrl, expiresAt,
+      idempotencyKey: args.retry
+        ? `storvia-${slug}-${order.number}-retry-${order.paymentRef || 'first'}`
+        : undefined,
+    });
+    if ('error' in session) throw new Error(session.error);
+    redirectUrl = session.url; paymentRef = session.id;
+  } else if (method === 'safepay') {
+    // No way to read back/expire a Safepay tracker: a retry while the
+    // first tracker may still be payable could double-charge. Retry is
+    // only offered after Safepay reported failure; otherwise the
+    // reservation expires and gift/discount/loyalty are restored.
+    if (args.retry && order.paymentStatus !== 'failed')
+      throw new Error('Payment is still open. Use the original payment page, or wait for it to expire and order again.');
+    const session = await createSafepayCheckout({
+      apiKey: creds.apiKey, secretKey: creds.secretKey, mode: conn.mode,
+      amountMinor, currency: order.currency || 'PKR', orderId: order.number,
+      metadata: {store_slug: slug}, successUrl, cancelUrl});
+    if ('error' in session) throw new Error(session.error);
+    redirectUrl = session.url; paymentRef = session.tracker;
+  } else {
+    if (args.retry && order.paymentStatus !== 'failed') throw new Error('Payment is still open. Use the original payment page, or wait for it to expire.');
+    // PayFast basket = order number, so a retry re-posts the same basket.
+    const form = await createPayFastCheckout({
+      merchantId: creds.merchantId, merchantName: creds.merchantName,
+      securedKey: creds.securedKey, mode: conn.mode, amountMinor,
+      basketId: order.number, email: order.email, phone: order.phone || '',
+      successUrl, failureUrl: cancelUrl,
+      ipnUrl: `${origin}/api/webhooks/payments/payfast`,
+      description: `${store.name} order ${order.number}`});
+    if ('error' in form) throw new Error(form.error);
+    paymentForm = form; paymentRef = order.number;
+  }
+
+  // Bind the session only if the order is still unpaid and unreleased.
+  const bound = await prisma.order.updateMany({
+    where: {id: order.id, paymentStatus: {in: UNPAID},
+      status: {notIn: ['cancelled', 'refunded', 'returned']}},
+    data: {paymentRef, paymentStatus: 'awaiting_payment'} as any,
+  });
+  if (bound.count === 0) {
+    if (method === 'stripe') await expireStripeCheckoutSession(creds.secretKey, paymentRef);
+    throw new Error('This order is no longer payable.');
+  }
+  return {redirectUrl: redirectUrl || undefined, paymentForm, paymentRef, expiresAt, retryUrl};
+}

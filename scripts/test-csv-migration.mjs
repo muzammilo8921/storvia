@@ -32,7 +32,8 @@ ok(shirt.options.length === 2 && shirt.tags.includes('cotton'), 'options+tags');
 ok(shirt.descriptionHtml.includes('<p>'), 'HTML kept');
 ok(sp.rows.find(r => r.slug === 'mug').status === 'draft', 'unpublished = draft');
 ok(sp.errors.some(e => e.includes('Line 6')), 'bad row line-numbered');
-ok(sp.warnings.some(w => w.includes('Barcode')), 'barcode warned, not silent');
+ok(shirt.variants[0].barcode === '123456' && shirt.variants[1].barcode === '123457', 'shopify variant barcode imported');
+ok(!sp.warnings.some(w => w.includes('Barcode')), 'barcode no longer warned as unsupported');
 
 // --- WooCommerce products: variable + variations by parent SKU ---
 const wooProducts = [
@@ -67,7 +68,7 @@ const exported = productsExportCsv([{
     { kind: 'image', url: 'https://img.example/3.jpg', alt: 'Detail' },
   ]),
   variants: [
-    { title: 'M', price: 1999, compareAt: 2499, stock: 10, sku: 'SH-M', image: '', weightKg: 0.3, trackStock: true, backorder: 'allow', requiresShipping: true, active: true, isDefault: true, position: 0, optionValues: '{"Size":"M"}' },
+    { title: 'M', price: 1999, compareAt: 2499, stock: 10, sku: 'SH-M', barcode: '5901234123457', image: '', weightKg: 0.3, trackStock: true, backorder: 'allow', requiresShipping: true, active: true, isDefault: true, position: 0, optionValues: '{"Size":"M"}' },
     { title: 'L', price: 2199, compareAt: null, stock: 5, sku: 'SH-L', image: '', weightKg: 0.32, trackStock: true, backorder: 'deny', requiresShipping: true, active: true, isDefault: false, position: 1, optionValues: '{"Size":"L"}' },
   ],
 }]);
@@ -75,6 +76,7 @@ ok(exported.includes("'=Formula Shirt") || exported.includes('"\'=Formula Shirt"
 const rt = parseProductCsv(exported);
 ok(rt.ok && rt.source === 'storvia' && rt.rows.length === 1, 'round-trip 1 product');
 ok(rt.rows[0].variants.length === 2 && rt.rows[0].variants[1].sku === 'SH-L', 'round-trip variants');
+ok(rt.rows[0].variants[0].barcode === '5901234123457', 'round-trip variant barcode');
 ok(rt.rows[0].media.length === 3 && rt.rows[0].collection === 'Clothing', 'round-trip media+collection');
 ok(rt.rows[0].stock === 15 && rt.rows[0].price === 1999, 'round-trip totals');
 // Legacy one-row file still works, variants not explicit.

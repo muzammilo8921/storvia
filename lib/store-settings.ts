@@ -71,6 +71,8 @@ export function normalizeStoreSettings(raw:unknown):StoreSettings{
   returns:normalizeReturnSettings(o.returns),
  };
 }
+export const SECRET_SETTINGS_KEYS=['metaCapiToken','metaCapiTokenEnc','domainToken'];
+export function redactStoreSettings<T extends Record<string,any>>(s:T):T{const o={...s};for(const k of SECRET_SETTINGS_KEYS)delete o[k];return o;}
 export function parseStoreSettings(json:string|null|undefined):StoreSettings{
  return normalizeStoreSettings(parseJSON<any>(json,{}));
 }

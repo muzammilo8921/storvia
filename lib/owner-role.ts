@@ -1,4 +1,5 @@
 import {createHash,timingSafeEqual} from 'node:crypto';
+import {isPlaceholderEnvValue} from './env-placeholders';
 
 /**
  * Platform-owner identity comes ONLY from the OWNER_EMAIL environment
@@ -21,7 +22,7 @@ const EMAIL_RE = /^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]+$/;
 /** Configured owner email, or '' when unset/invalid (fail closed). */
 export function ownerEmail(): string {
   const email = normalizeEmail(process.env.OWNER_EMAIL);
-  return EMAIL_RE.test(email) ? email : '';
+  return EMAIL_RE.test(email)&&!isPlaceholderEnvValue('OWNER_EMAIL',email) ? email : '';
 }
 
 /** Snapshot for existing callers; prefer ownerEmail() in new code. '' = unset. */
@@ -56,7 +57,7 @@ export async function ensureOwnerRole<T extends UserLike>(user: T): Promise<T> {
  */
 export function verifyBootstrapToken(presented?: string | null): boolean {
   const expected = process.env.OWNER_BOOTSTRAP_TOKEN || '';
-  if (expected.length < 32 || !presented) return false;
+  if (expected.length < 32 || isPlaceholderEnvValue('OWNER_BOOTSTRAP_TOKEN',expected) || !presented) return false;
   const a = createHash('sha256').update(String(presented)).digest();
   const b = createHash('sha256').update(expected).digest();
   return timingSafeEqual(a, b);
@@ -73,6 +74,7 @@ export function assertProductionConfig(env: Record<string, string | undefined> =
     if (!env[key]) problems.push(`${key} missing — email codes will not arrive`);
   if (!EMAIL_RE.test(normalizeEmail(env.OWNER_EMAIL)))
     problems.push('OWNER_EMAIL missing/invalid — owner identity must come from env, never code');
-  if (!env.DATABASE_URL) problems.push('DATABASE_URL missing');
+  if (!env.DATABASE_URL||isPlaceholderEnvValue('DATABASE_URL',env.DATABASE_URL)) problems.push('DATABASE_URL missing/placeholder');
+  for(const k of ['AUTH_SECRET','OWNER_EMAIL','OWNER_BOOTSTRAP_TOKEN','CRON_SECRET','PAYMENT_ENCRYPTION_KEY'])if(env[k]&&isPlaceholderEnvValue(k,env[k]))problems.push(`${k} is a placeholder value`);
   return problems;
 }

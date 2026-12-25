@@ -157,7 +157,22 @@ function transportFor(c:SmtpConfig,port:number){
  */
 export async function sendMail(to:string,rawSubject:string,html:string,text?:string,opts:{storeId?:string;headers?:Record<string,string>}={}){
  const headers=opts.headers?Object.fromEntries(Object.entries(opts.headers).map(([k,v])=>[k,sanitizeHeaderValue(String(v),500)])):undefined;
- if(opts.storeId){const {sendViaStoreMail}=await import('./store-mail');const r=await sendViaStoreMail(opts.storeId,to,rawSubject,html,text,headers);if(r)return{dev:false,sent:true,via:'store'};}
+ let storeMailError='';
+ if(opts.storeId){
+  const {sendViaStoreMail}=await import('./store-mail');
+  try{const r=await sendViaStoreMail(opts.storeId,to,rawSubject,html,text,headers);
+   if(r)return{dev:false,sent:true,via:'store'};}
+  catch(e:any){
+   // Recipient/envelope rejection is about the address — platform mail
+   // would fail identically and only burn platform reputation. Every
+   // other store-mail failure (bad app password, provider down, unreadable
+   // saved password) falls back to platform mail so order/newsletter mail
+   // is never lost because a seller's mailbox broke.
+   if(String(e?.code||'').toUpperCase()==='EENVELOPE')throw e;
+   storeMailError=mailErrorCode(e);
+   console.error('[Storvia mail] store mail failed, falling back to platform mail',{code:storeMailError,storeId:opts.storeId});
+  }
+ }
  const subject=sanitizeHeaderValue(rawSubject,300); // CRLF/header-injection guard for every caller
  // Owner-saved config (Owner → Settings) wins over env: changing the OTP
  // mail/app password there takes effect immediately, no redeploy.
@@ -167,7 +182,7 @@ export async function sendMail(to:string,rawSubject:string,html:string,text?:str
   if(saved.provider!=='smtp'){
    const r=await sendViaHttpProvider(to,subject,html,body,headers,
     {provider:saved.provider,apiKey:saved.apiKey,fromEmail:saved.fromEmail,fromName:saved.fromName});
-   if(r)return r;throw new Error('Email provider is not configured.');
+   if(r)return storeMailError?{...r,via:'platform-fallback',storeMailError}:r;throw new Error('Email provider is not configured.');
   }
   const from=`"${sanitizeHeaderValue(saved.fromName,80)||'Storvia'}" <${saved.user}>`;
   const ports=[saved.port,...((saved.port===587||saved.port===465)?[saved.port===587?465:587]:[])];
@@ -176,16 +191,17 @@ export async function sendMail(to:string,rawSubject:string,html:string,text?:str
    try{
     await transportFor({host:saved.host,port,user:saved.user,pass:saved.pass,from},port)
      .sendMail({from,to,subject,html,text:body,headers});
-    return{dev:false,sent:true,via:'platform-saved',port};
+    return{dev:false,sent:true,via:storeMailError?'platform-fallback':'platform-saved',port,...(storeMailError?{storeMailError}:{})};
    }catch(e:any){lastError=e;
     console.error('[Storvia mail] saved-config send failed',{code:mailErrorCode(e),host:saved.host,port});
     if(!CONNECTION_ERRORS.has(String(e?.code||'').toUpperCase()))break;}
   }
+  if(storeMailError&&lastError)lastError.storeMailError=storeMailError;
   throw lastError;
  }
  const c=smtpConfig();
  if(httpProvider()){
-  try{const r=await sendViaHttpProvider(to,subject,html,text||html.replace(/<[^>]+>/g,' '),headers);if(r)return r;}
+  try{const r=await sendViaHttpProvider(to,subject,html,text||html.replace(/<[^>]+>/g,' '),headers);if(r)return storeMailError?{...r,via:'platform-fallback',storeMailError}:r;}
   catch(e:any){console.error('[Storvia mail] provider send failed',{code:mailErrorCode(e),provider:httpProvider()});
    if(!(c.host&&c.user&&c.pass))throw e;}
  }
@@ -193,7 +209,7 @@ export async function sendMail(to:string,rawSubject:string,html:string,text?:str
   if(process.env.NODE_ENV==='production')throw new MailNotConfiguredError();
   // Never log an OTP: redact digit runs (the code sits in the subject).
   console.log(`[Storvia mail - SMTP not configured, dev only] To:${to} Subject:${subject.replace(/\d{4,}/g,'•••')}`);
-  return{dev:true,sent:false};
+  return{dev:true,sent:false,...(storeMailError?{storeMailError}:{})};
  }
  const ports=[c.port,...((c.port===587||c.port===465)?[c.port===587?465:587]:[])];
  let lastError:any=null;
@@ -201,7 +217,7 @@ export async function sendMail(to:string,rawSubject:string,html:string,text?:str
   try{
    await transportFor(c,port).sendMail({from:c.from,to,subject,html,
     text:text||html.replace(/<[^>]+>/g,' '),headers});
-   return{dev:false,sent:true,via:'platform',port};
+   return{dev:false,sent:true,via:storeMailError?'platform-fallback':'platform',port,...(storeMailError?{storeMailError}:{})};
   }catch(e:any){
    lastError=e;
    // Secret-free server log so Vercel logs show the real cause
@@ -211,6 +227,7 @@ export async function sendMail(to:string,rawSubject:string,html:string,text?:str
    if(!CONNECTION_ERRORS.has(String(e?.code||'').toUpperCase()))break;
   }
  }
+ if(storeMailError&&lastError)lastError.storeMailError=storeMailError;
  throw lastError;
 }
 export function otpHtml(code:string,label:string){

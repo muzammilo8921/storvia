@@ -3,7 +3,7 @@
 // repeat the slug) so an export re-imports losslessly. Shopify and
 // WooCommerce product exports are grouped by handle / parent SKU: every
 // variant and image row is imported, never silently skipped — anything
-// Storvia has no field for (barcode, cost, gift-card flag…) is reported
+// Storvia has no field for (cost, gift-card flag…) is reported
 // as a preview warning instead. Parser is RFC-4180-ish, no dependency.
 import { csvCell } from './sanitize';
 
@@ -12,7 +12,7 @@ export const PRODUCT_CSV_COLUMNS = [
   'shortDescription', 'tags', 'vendor', 'productType', 'visibility', 'publishAt', 'descriptionHtml',
   'seoTitle', 'seoDescription', 'collection', 'weightKg', 'requiresShipping',
   'variantTitle', 'variantPrice', 'variantCompareAt', 'variantStock', 'variantSku', 'variantImage',
-  'variantWeightKg', 'trackStock', 'backorder', 'variantActive', 'variantDefault',
+  'variantWeightKg', 'trackStock', 'backorder', 'variantActive', 'variantDefault', 'variantBarcode',
   'option1Name', 'option1Value', 'option2Name', 'option2Value', 'option3Name', 'option3Value',
   'imageAlt', 'imagePosition',
 ] as const;
@@ -49,7 +49,7 @@ export function parseCsv(text: string): string[][] {
 export type CsvSource = 'storvia' | 'shopify' | 'woocommerce';
 export type ProductCsvVariant = {
   title: string; price: number; compareAt: number | null; stock: number; sku: string;
-  image: string; weightKg: number; trackStock: boolean; backorder: string;
+  image: string; barcode: string; weightKg: number; trackStock: boolean; backorder: string;
   requiresShipping: boolean; active: boolean; isDefault: boolean; position: number;
   optionValues: Record<string, string>;
 };
@@ -68,7 +68,15 @@ export type ProductCsvRow = {
 };
 
 const truthy = (v: string) => ['true', 'yes', '1', 'y'].includes(v.trim().toLowerCase());
-const money = (v: string) => Number(String(v).replace(/[^0-9.\-]/g, ''));
+// Strict numeric cell: optional currency prefix/suffix + commas allowed,
+// anything else is NaN (callers error). The old strip-everything version
+// turned "abc" into Number('')===0 — a free product / zeroed stock — and
+// "12abc34" into 1234.
+const money = (v: string) => {
+  const cleaned = String(v).trim().replace(/,/g, '')
+    .replace(/^(?:rs\.?|pkr|usd|\$|€|£)\s*/i, '').replace(/\s*(?:rs\.?|pkr|usd)$/i, '');
+  return /^-?\d+(?:\.\d+)?$/.test(cleaned) ? Number(cleaned) : NaN;
+};
 const htmlText = (v: string) => v.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
 export function parseProductCsv(text: string):
@@ -102,7 +110,7 @@ export function parseProductCsv(text: string):
   const warnOnce = new Set<string>();
   const warn = (key: string, msg: string) => { if (!warnOnce.has(key)) { warnOnce.add(key); warnings.push(msg); } };
   const unsupported: [string, string][] = source === 'shopify'
-    ? [['variant barcode', 'Variant Barcode'], ['cost per item', 'Cost per Item'], ['gift card', 'Gift Card flag'],
+    ? [['cost per item', 'Cost per Item'], ['gift card', 'Gift Card flag'],
        ['variant tax code', 'Variant Tax Code'], ['variant hs code', 'HS Code']]
     : source === 'woocommerce'
     ? [['downloadable', 'Downloadable files'], ['download limit', 'Download limit'],
@@ -113,13 +121,13 @@ export function parseProductCsv(text: string):
     if (idx(col) !== -1 && table.slice(1).some(r => { const v = get(r, col); return v && v.toLowerCase() !== 'false' && v !== '0'; }))
       warn(col, `${label} has no Storvia field yet and will not be imported.`);
 
-  type Draft = ProductCsvRow & { _key: string; _variantTitles: Set<string>; _variantSkus: Set<string>; _variantRows: number };
+  type Draft = ProductCsvRow & { _key: string; _variantTitles: Set<string>; _variantSkus: Set<string>; _variantBarcodes: Set<string>; _variantRows: number };
   const byKey = new Map<string, Draft>();
   const order: Draft[] = [];
   const wooParents = new Map<string, Draft>();
   const newDraft = (key: string): Draft => {
     const d: Draft = {
-      _key: key, _variantTitles: new Set(), _variantSkus: new Set(), _variantRows: 0,
+      _key: key, _variantTitles: new Set(), _variantSkus: new Set(), _variantBarcodes: new Set(), _variantRows: 0,
       title: '', description: '', price: 0, compareAt: null, stock: 0, sku: '', status: 'active',
       featured: false, image: '', slug: '', shortDescription: '', tags: '', vendor: '', productType: '',
       visibility: 'visible', publishAt: null, descriptionHtml: '', seoTitle: '', seoDescription: '',
@@ -145,11 +153,15 @@ export function parseProductCsv(text: string):
     if (v.sku && d._variantSkus.has(v.sku.toLowerCase())) {
       errors.push(`Line ${line}: duplicate variant SKU "${v.sku}" for "${d.title || d.slug}" — row skipped.`); return;
     }
+    if (v.barcode && d._variantBarcodes.has(v.barcode.toLowerCase())) {
+      errors.push(`Line ${line}: duplicate variant barcode "${v.barcode}" for "${d.title || d.slug}" — row skipped.`); return;
+    }
     if (d.variants.length >= PRODUCT_IMPORT_MAX_VARIANTS) {
       errors.push(`Line ${line}: "${d.title}" exceeds ${PRODUCT_IMPORT_MAX_VARIANTS} variants — row skipped.`); return;
     }
     d._variantTitles.add(title.toLowerCase());
     if (v.sku) d._variantSkus.add(v.sku.toLowerCase());
+    if (v.barcode) d._variantBarcodes.add(v.barcode.toLowerCase());
     d.variants.push({ ...v, title, position: d.variants.length });
     for (const [name, value] of Object.entries(v.optionValues)) {
       let axis = d.options.find(o => o.name.toLowerCase() === name.toLowerCase());
@@ -164,8 +176,9 @@ export function parseProductCsv(text: string):
     if (compareAt !== null && (!Number.isFinite(compareAt) || compareAt < 0)) {
       errors.push(`Line ${line}: compare-at price must be 0 or more, or blank.`); return null;
     }
-    const stock = stockRaw === '' ? 0 : Math.floor(money(stockRaw));
-    if (!Number.isFinite(stock) || stock < 0) { errors.push(`Line ${line}: stock must be 0 or more.`); return null; }
+    const stock = stockRaw === '' ? 0 : money(stockRaw);
+    if (!Number.isInteger(stock) || stock < 0 || stock > 1_000_000) { errors.push(`Line ${line}: stock must be a whole number between 0 and 1,000,000.`); return null; }
+    if (price > 100_000_000) { errors.push(`Line ${line}: price is too large.`); return null; }
     return { price, compareAt, stock };
   };
 
@@ -208,6 +221,7 @@ export function parseProductCsv(text: string):
       d.variantsExplicit = true; d._variantRows++;
       addVariant(d, {
         title: variantTitle, ...nums, sku: get(r, 'variant sku').slice(0, 100),
+        barcode: get(r, 'variant barcode').slice(0, 64),
         image: get(r, 'variant image').slice(0, 2000),
         weightKg: Number.isFinite(grams) && grams > 0 ? grams / 1000 : 0,
         trackStock: get(r, 'variant inventory tracker') !== '',
@@ -234,7 +248,8 @@ export function parseProductCsv(text: string):
         d.variantsExplicit = true; d._variantRows++;
         addVariant(d, {
           title: Object.values(optionValues).join(' / ') || get(r, 'name').slice(0, 100) || 'Default',
-          ...nums, sku, image: (get(r, 'images').split(',')[0] || '').trim().slice(0, 2000),
+          ...nums, sku, barcode: get(r, 'gtin', 'barcode', '_barcode', 'meta: _barcode', 'meta: _gtin').slice(0, 64),
+          image: (get(r, 'images').split(',')[0] || '').trim().slice(0, 2000),
           weightKg: Math.max(0, money(get(r, 'weight')) || 0),
           trackStock: !['no', '0'].includes(get(r, 'manage stock?').toLowerCase()),
           backorder: get(r, 'backorders allowed?').toLowerCase() === 'notify' ? 'allow_notify'
@@ -286,7 +301,8 @@ export function parseProductCsv(text: string):
         const nums = variantNumbers(line, sale || regular || '0', sale ? regular : '', get(r, 'stock'));
         if (!nums) { byKey.delete(key); order.splice(order.indexOf(d), 1); continue; }
         addVariant(d, {
-          title: 'Default', ...nums, sku, image: d.media[0]?.url || '', weightKg: d.weightKg,
+          title: 'Default', ...nums, sku, barcode: get(r, 'gtin', 'barcode', '_barcode', 'meta: _barcode', 'meta: _gtin').slice(0, 64),
+          image: d.media[0]?.url || '', weightKg: d.weightKg,
           trackStock: get(r, 'manage stock?').toLowerCase() !== 'no',
           backorder: truthy(get(r, 'backorders allowed?')) ? 'allow' : 'deny',
           requiresShipping: d.requiresShipping, active: true, isDefault: true, optionValues: {},
@@ -348,8 +364,9 @@ export function parseProductCsv(text: string):
           get(r, 'varianttitle') || undefined);
       const hasVariantCols = present('varianttitle', 'variantsku', 'variantprice');
       const variantTitle = get(r, 'varianttitle');
-      if (hasVariantCols && !variantTitle && !get(r, 'variantsku') && get(r, 'variantprice') === '')
+      if (hasVariantCols && !variantTitle && !get(r, 'variantsku') && !get(r, 'variantbarcode') && get(r, 'variantprice') === '')
         continue; // image-only continuation row
+      d._variantRows++; // a failed price/stock row must skip the product, not import it at Rs 0
       const nums = variantNumbers(line,
         get(r, 'variantprice') || get(r, 'price'),
         get(r, 'variantcompareat') || (hasVariantCols ? '' : get(r, 'compareat')),
@@ -360,12 +377,13 @@ export function parseProductCsv(text: string):
         const name = get(r, `option${i}name`), value = get(r, `option${i}value`);
         if (name && value) optionValues[name.slice(0, 50)] = value.slice(0, 100);
       }
-      if (hasVariantCols) { d.variantsExplicit = true; d._variantRows++; }
+      if (hasVariantCols) d.variantsExplicit = true;
       const backorderRaw = get(r, 'backorder').toLowerCase();
       addVariant(d, {
         title: variantTitle || Object.values(optionValues).join(' / ') || 'Default',
         ...nums,
         sku: (get(r, 'variantsku') || (hasVariantCols ? '' : get(r, 'sku'))).slice(0, 100),
+        barcode: get(r, 'variantbarcode', 'barcode').slice(0, 64),
         image: get(r, 'variantimage').slice(0, 2000) || get(r, 'image').slice(0, 2000),
         weightKg: Math.max(0, money(get(r, 'variantweightkg')) || 0),
         trackStock: get(r, 'trackstock') === '' ? true : truthy(get(r, 'trackstock')),
@@ -387,7 +405,7 @@ export function parseProductCsv(text: string):
           errors.push(`"${d.title}": variable product with no variation rows — skipped.`);
         continue; // variant errors already reported per line
       }
-      d.variants.push({ title: 'Default', price: 0, compareAt: null, stock: 0, sku: '', image: '',
+      d.variants.push({ title: 'Default', price: 0, compareAt: null, stock: 0, sku: '', barcode: '', image: '',
         weightKg: 0, trackStock: true, backorder: 'deny', requiresShipping: true, active: true,
         isDefault: true, position: 0, optionValues: {} });
     }
@@ -401,7 +419,7 @@ export function parseProductCsv(text: string):
     d.sku = first.sku;
     d.image = d.media[0]?.url || first.image || '';
     if (!d.weightKg) d.weightKg = first.weightKg || 0;
-    const { _key, _variantTitles, _variantSkus, _variantRows, ...row } = d;
+    const { _key, _variantTitles, _variantSkus, _variantBarcodes, _variantRows, ...row } = d;
     rows.push(row);
   }
   if (!rows.length) return { ok: false, error: errors[0] || 'No valid product rows found.' };
@@ -442,13 +460,13 @@ export function productsExportCsv(products: any[]): string {
       for (let a = 0; a < 3; a++) optCells.push(axes[a] || '', axes[a] ? ov[axes[a]] || '' : '');
       lines.push([...base(media[i] || media[0]), v.title, v.price, v.compareAt ?? '', v.stock, v.sku || '',
         v.image || '', v.weightKg || 0, v.trackStock !== false, v.backorder || 'deny',
-        v.active !== false, !!v.isDefault, ...optCells,
+        v.active !== false, !!v.isDefault, v.barcode || '', ...optCells,
         (media[i] || media[0])?.alt || '', media[i] ? i + 1 : (media.length ? 1 : ''),
       ].map(csvCell).join(','));
     });
     for (let i = variants.length; i < media.length; i++)
       lines.push([...base(media[i]), '', '', '', '', '', '', '', '', '', '', '',
-        '', '', '', '', '', '', media[i].alt || '', i + 1].map(csvCell).join(','));
+        '', '', '', '', '', '', '', media[i].alt || '', i + 1].map(csvCell).join(','));
   }
   return '\uFEFF' + lines.join('\r\n') + '\r\n';
 }
@@ -457,5 +475,5 @@ export const PRODUCT_CSV_TEMPLATE =
   '\uFEFF' + PRODUCT_CSV_COLUMNS.join(',') + '\r\n' +
   ['Example shirt', 'Soft cotton', 1999, 2499, 10, 'SHIRT-M', 'active', false, '', 'example-shirt',
    '', 'cotton, summer', '', 'Shirts', 'visible', '', '', '', '', 'Clothing', 0.3, true,
-   'M', 1999, 2499, 10, 'SHIRT-M', '', 0.3, true, 'deny', true, true,
+   'M', 1999, 2499, 10, 'SHIRT-M', '', 0.3, true, 'deny', true, true, '5901234123457',
    'Size', 'M', '', '', '', '', 'Example shirt front', 1].map(csvCell).join(',') + '\r\n';

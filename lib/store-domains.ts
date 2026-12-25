@@ -69,12 +69,19 @@ export const domainOf=(store:{settings:string}):DomainSettings=>{const s=parseJS
  sslStatus:s.sslStatus||'',domainDetail:s.domainDetail||''}};
 export const newDomainToken=()=>`storvia-verify=${randomBytes(16).toString('hex')}`;
 
+/** Registrable apex: example.com, or example.co.uk / example.com.pk style
+ *  (second-level suffix + 2-letter ccTLD). shop.example.com is not apex. */
+const SECOND_LEVEL_SUFFIXES=new Set(['co','com','org','net','ac','gov','edu','sch','mil','ne','or','go','gob','gouv']);
+export function isApexDomain(domain:string):boolean{
+ const parts=domain.split('.');
+ if(parts.length===2)return true;
+ return parts.length===3&&parts[2].length===2&&SECOND_LEVEL_SUFFIXES.has(parts[1]);
+}
 /** Apex <-> www twin: connecting example.com also claims/serves
  *  www.example.com (and vice versa). Other subdomains have no twin. */
 export function twinDomain(domain:string):string{
- const parts=domain.split('.');
- if(parts.length===2)return`www.${domain}`;
- if(parts.length===3&&parts[0]==='www')return parts.slice(1).join('.');
+ if(isApexDomain(domain))return`www.${domain}`;
+ if(domain.startsWith('www.')&&isApexDomain(domain.slice(4)))return domain.slice(4);
  return '';
 }
 export const domainHosts=(domain:string)=>[domain,twinDomain(domain)].filter(Boolean);
@@ -166,13 +173,15 @@ export async function verifyDomainDns(domain:string,token:string):Promise<Domain
  *  and they could never verify. */
 export const dnsInstructions=(domain:string,token:string)=>{
  const twin=twinDomain(domain);
+ const apexNote='Apex domain: if your registrar rejects CNAME at the root, use its ALIAS/ANAME record with the same value.';
  const rows=[
-  {type:'CNAME',host:domain,value:CNAME_TARGET,note:domain.split('.').length>2
-    ?'Points your domain at your Storvia store.'
-    :'Apex domain: if your registrar rejects CNAME at the root, use its ALIAS/ANAME record with the same value.'},
+  {type:'CNAME',host:domain,value:CNAME_TARGET,note:isApexDomain(domain)
+    ?apexNote
+    :'Points your domain at your Storvia store.'},
   {type:'TXT',host:`_storvia-verify.${domain}`,value:token,note:'Proves you own the domain. Both records are required.'},
  ];
- if(twin)rows.push({type:'CNAME',host:twin,value:CNAME_TARGET,note:'So both the www and non-www address reach your store.'});
+ if(twin)rows.push({type:'CNAME',host:twin,value:CNAME_TARGET,
+  note:'So both the www and non-www address reach your store.'+(isApexDomain(twin)?` ${apexNote}`:'')});
  return rows;
 };
 /** One plain status line for the seller (jan batch 11): no raw enum, no
@@ -182,9 +191,12 @@ export function domainStatusLine(d:DomainSettings):string{
  switch(d.domainStatus){
   case'live':return`Live — https://${d.customDomain} serves your store.`;
   case'verified':
-   return d.sslStatus==='provisioning'
-    ?'DNS verified. Setting up hosting and SSL…'
-    :'DNS verified. Hosting/SSL is not connected yet, so the domain may not serve your store — press Verify DNS to finish setup.';
+   if(d.sslStatus==='provisioning')return'DNS verified. Setting up hosting and SSL…';
+   // Seller cannot fix this by pressing Verify again — hosting attach is
+   // a platform-owner step. Say so instead of looping them.
+   if(d.sslStatus==='not-configured')
+    return'DNS verified, but hosting/SSL is not set up on Storvia yet, so this domain does not serve your store. Your /s/ address keeps working — the platform owner must finish hosting setup.';
+   return'DNS verified. Hosting/SSL is not connected yet, so the domain may not serve your store — press Verify DNS to finish setup.';
   case'ownership-verified':return'Waiting for DNS — ownership proven, routing record still missing.';
   case'failed':return`Problem: ${d.domainDetail||'domain setup failed. Press Verify DNS to retry.'}`;
   default:return'Waiting for DNS — add both records below, then press Verify DNS.';

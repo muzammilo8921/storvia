@@ -15,7 +15,7 @@ import { emitWebhook } from './webhooks-out';
 import {
   allocatePaid, canTransition, caseNumber, computeRefund, cumulativeCheck,
   exchangeDifference, giftSplit, isReasonCode, orderStateAfterRefund,
-  paidMinorOf, refundableQty, refundNumber, returnSettingsFromStore,
+  paidMinorOf, collectedMinorOf, refundableQty, refundNumber, returnSettingsFromStore,
   toMajor, toMinor, windowCheck,
 } from './returns';
 
@@ -92,6 +92,8 @@ export async function createReturnCase(args: {
   if ((kind === 'exchange' || outcome === 'exchange') && !settings.exchangeEnabled && args.createdBy === 'customer')
     err('Exchanges are not available at this store.');
   const order = await loadOrder(store.id, args.orderId);
+  if (order.status === 'draft')
+    err('This is a draft order — convert or delete it instead of refunding.', 409);
   if (['cancelled'].includes(order.status)) err('This order is cancelled.');
   if (kind === 'cancel_request' && !['pending', 'confirmed', 'processing'].includes(order.status))
     err('This order has already shipped — request a return instead.');
@@ -112,8 +114,16 @@ export async function createReturnCase(args: {
     ? await db.product.findMany({ where: { id: { in: productIds }, storeId: store.id } }) : [];
   const prodById = new Map<string, any>(products.map((p: any) => [p.id, p]));
 
-  const linesData: any[] = [];
+  const mergedLines = new Map<string, CaseLineInput>();
   for (const l of args.lines.slice(0, 50)) {
+    const prev = mergedLines.get(l.orderItemId);
+    if (prev && !l.exchangeProductId && !prev.exchangeProductId)
+      prev.qty = Math.floor(Number(prev.qty) || 0) + Math.floor(Number(l.qty) || 0);
+    else if (prev) err('Send each order item once per return request.');
+    else mergedLines.set(l.orderItemId, { ...l });
+  }
+  const linesData: any[] = [];
+  for (const l of mergedLines.values()) {
     const r:any = byId.get(l.orderItemId);
     if (!r) err('An item on this request is not on the order.');
     const qty = Math.floor(Number(l.qty) || 0);
@@ -126,6 +136,8 @@ export async function createReturnCase(args: {
         err(`${r.item.title} is final sale and cannot be returned.`);
     }
     let ex: any = { exchangeProductId: '', exchangeVariant: '', exchangeQty: 0, exchangeUnitMinor: 0 };
+    if (l.exchangeProductId && kind !== 'exchange' && outcome !== 'exchange' && outcome !== 'replacement')
+      err('A replacement item needs an exchange request.');
     if (l.exchangeProductId) {
       const ep = await db.product.findFirst({
         where: { id: l.exchangeProductId, storeId: store.id, status: 'active' },
@@ -135,7 +147,7 @@ export async function createReturnCase(args: {
         ? ep.variants.find((v: any) => v.title === l.exchangeVariant) : ep.variants[0];
       if (l.exchangeVariant && !ev) err('Replacement variant is unavailable.');
       ex = { exchangeProductId: ep.id, exchangeVariant: ev && ep.variants.length > 1 ? ev.title : (l.exchangeVariant || ''),
-        exchangeQty: Math.max(1, Math.floor(Number(l.exchangeQty) || qty)),
+        exchangeQty: Math.min(999, Math.max(1, Math.floor(Number(l.exchangeQty) || qty))),
         exchangeUnitMinor: toMinor(ev ? ev.price : ep.price, order.currency || 'PKR') };
     }
     linesData.push({ orderItemId: r.item.id, productId: r.item.productId,
@@ -152,7 +164,7 @@ export async function createReturnCase(args: {
       status: args.createdBy === 'seller' ? 'approved' : 'requested',
       reasonCode: isReasonCode(args.reasonCode) ? args.reasonCode : 'other',
       reasonNote: String(args.reasonNote || '').slice(0, 500),
-      photoUrl: /^https?:\/\/|^\//.test(String(args.photoUrl || '')) ? String(args.photoUrl).slice(0, 500) : '',
+      photoUrl: /^https?:\/\/[^\s]+$|^\/(?!\/)[^\s]*$/.test(String(args.photoUrl || '').trim()) ? String(args.photoUrl).trim().slice(0, 500) : '',
       customerEmail: order.email, customerPhone: order.phone || '',
       instructions: settings.instructions,
       returnTracking: String(args.returnTracking || '').slice(0, 100),
@@ -204,8 +216,9 @@ export async function receiveCase(args: { store: any; caseId: string; actor: str
   if (!['approved', 'in_transit', 'received', 'inspected'].includes(c.status))
     err(`Items cannot be received while this return is ${c.status}.`, 409);
   const updated = await db.$transaction(async (tx: any) => {
+    const freshLines = await tx.returnLine.findMany({ where: { caseId: c.id } });
     for (const input of args.lines.slice(0, 50)) {
-      const line = c.lines.find((l: any) => l.id === input.lineId);
+      const line = freshLines.find((l: any) => l.id === input.lineId);
       if (!line) err('A line on this return was not found.');
       const qtyReceived = Math.min(line.qtyRequested, Math.max(0, Math.floor(Number(input.qtyReceived) || 0)));
       const qtyDamaged = Math.min(qtyReceived, Math.max(0, Math.floor(Number(input.qtyDamaged) || 0)));
@@ -232,7 +245,8 @@ export async function receiveCase(args: { store: any; caseId: string; actor: str
 
 /** Reserve refundedMinor inside tx; throws when the cumulative cap breaks. */
 async function reserveRefund(tx: any, order: any, amountMinor: number) {
-  const paid = paidMinorOf(order);
+  const paid = collectedMinorOf(order);
+  if(paid<=0)err('Payment not collected yet — cancel the order instead of refunding.',409);
   const check = cumulativeCheck(paid, order.refundedMinor || 0, amountMinor);
   if (!check.ok)
     err(amountMinor <= 0 ? 'Refund amount must be more than 0.'
@@ -442,9 +456,13 @@ export async function createRefundLedger(args: {
   returnShippingFeeMinor?: number; idempotencyKey?: string; note?: string;
 }) {
   const { store, order } = args;
+  if (order.status === 'draft')
+    err('This is a draft order — convert or delete it instead of refunding.', 409);
+  if (order.status === 'cancelled') err('This order is cancelled.', 409);
   const settings = returnSettingsFromStore(store.settings);
   const keyBase = String(args.idempotencyKey || `${order.id}:${Date.now()}:${randomBytes(4).toString('hex')}`).slice(0, 120);
-  const existing = await db.refund.findMany({ where: { idempotencyKey: { startsWith: keyBase } } });
+  const existing = await db.refund.findMany({ where: { OR: [
+    { idempotencyKey: keyBase }, { idempotencyKey: { startsWith: `${keyBase}:` } }] } });
   const live = existing.filter((r: any) => !['failed', 'cancelled'].includes(r.status));
   const liveSum = live.reduce((sum: number, r: any) => sum + r.amountMinor, 0);
   if (live.length && args.idempotencyKey && liveSum >= args.amountMinor) return live;
@@ -454,6 +472,7 @@ export async function createRefundLedger(args: {
   const key = existing.length ? `${keyBase}:retry${existing.length}` : keyBase;
 
   const fresh = await db.order.findUnique({ where: { id: order.id } });
+  if(amountMinor>collectedMinorOf(fresh)-(fresh.refundedMinor||0))err('Payment not collected yet — cancel the order instead of refunding.',409);
   const giftTotalMinor = (fresh.giftCardMinor || 0)
     || toMinor(Number(fresh.giftCardAmount) || 0, order.currency || 'PKR');
   const { giftMinor, restMinor } = giftSplit(amountMinor,
@@ -586,8 +605,11 @@ export async function releaseRefund(refundId: string, status: 'failed' | 'cancel
   return db.$transaction(async (tx: any) => {
     const row = await tx.refund.findUnique({ where: { id: refundId } });
     if (!row || ['paid', 'failed', 'cancelled'].includes(row.status)) return row;
-    const updated = await tx.refund.update({ where: { id: refundId },
+    const claimed = await tx.refund.updateMany({
+      where: { id: refundId, status: { in: ['pending', 'processing'] } },
       data: { status, note: [row.note, note].filter(Boolean).join(' ').slice(0, 500) } });
+    if (claimed.count === 0) return tx.refund.findUnique({ where: { id: refundId } });
+    const updated = await tx.refund.findUnique({ where: { id: refundId } });
     await tx.order.updateMany({ where: { id: row.orderId, refundedMinor: { gte: row.amountMinor } },
       data: { refundedMinor: { decrement: row.amountMinor } } });
     if (row.method === 'gift_card' && row.giftCardMinor > 0)
@@ -607,9 +629,12 @@ export async function markRefundPaid(args: { store: any; refundId: string;
   if (row.method === 'provider' && row.status === 'processing')
     err('Provider refunds are confirmed by the provider — they cannot be marked paid manually.', 409);
   if (row.status !== 'pending') err(`This refund is ${row.status}.`, 409);
-  const updated = await db.refund.update({ where: { id: row.id }, data: {
+  if(collectedMinorOf(row.order)<=0)err('Payment was never collected for this order — this payout cannot be paid.',409);
+  const claimed = await db.refund.updateMany({ where: { id: row.id, status: 'pending' }, data: {
     status: 'paid', paidAt: new Date(),
     note: [row.note, String(args.note || '').slice(0, 300)].filter(Boolean).join(' ') } });
+  if (claimed.count === 0) return db.refund.findUnique({ where: { id: row.id } });
+  const updated = await db.refund.findUnique({ where: { id: row.id } });
   await logActivity(args.actor, 'refund.paid', `${args.store.slug} ${row.number} ${row.amountMinor}`);
   mail(args.store, 'refund_issued', row.order,
     { refund_amount: `${row.currency} ${toMajor(row.amountMinor, row.currency)}` });

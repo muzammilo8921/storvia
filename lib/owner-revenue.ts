@@ -17,8 +17,8 @@ export type RevenueRange = (typeof REVENUE_RANGES)[number] | 'all';
 export const parseRange = (v: string | null | undefined): RevenueRange =>
   v === 'all' ? 'all' : (REVENUE_RANGES as readonly number[]).includes(Number(v)) ? (Number(v) as RevenueRange) : 30;
 
-export const netRevenue = (o: { total: number; refundedMinor?: number; currency?: string }) =>
-  Math.max(0, (Number(o.total) || 0) - Math.max(0, Number(o.refundedMinor) || 0) / 100);
+import {netOrderRevenue} from './analytics-insights';
+export const netRevenue = (o: { total: number; refundedMinor?: number; currency?: string }) => netOrderRevenue(o as any);
 export const isRevenueOrder = (o: { status: string; total?: number; refundedMinor?: number }) => {
   const st = o.status.toLowerCase();
   if (['cancelled', 'refused', 'draft'].includes(st)) return false;

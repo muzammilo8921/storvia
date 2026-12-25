@@ -201,6 +201,8 @@ export async function claimDownload(storeId: string, token: string) {
   const asset = await db.digitalAsset.findFirst({where: {id: grant.assetId, storeId, active: true}})
     || await db.digitalFile.findFirst({where: {id: grant.assetId, storeId}}).catch(() => null);
   if (!asset) return null;
+  // https only, checked before the claim consumes a download.
+  if (!/^https:\/\/[^\s]+$/i.test(String(asset.url||''))) return null;
   if (grant.downloadsLeft != null) {
     const r = await db.downloadGrant.updateMany({
       where: {id: grant.id, revokedAt: null, downloadsLeft: {gt: 0}},

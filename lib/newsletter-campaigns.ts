@@ -21,7 +21,12 @@ export interface Campaign {
   id: string; name: string; subject: string; preheader: string; body: string;
   ctaLabel: string; ctaUrl: string; html?: string; audience: Audience; status: CampaignStatus;
   scheduledAt: string | null; sentAt: string | null; createdAt: string; updatedAt: string;
-  recipients: number; sent: number; failed: number; lastError: string; createdBy: string;
+  recipients: number; sent: number; failed: number; skipped?: number; lastError: string; createdBy: string;
+  // Send claim: only the holder of claimId may send/finalize. heartbeatAt
+  // is refreshed during the loop; a 'sending' campaign whose heartbeat is
+  // stale was abandoned mid-send (deploy/timeout) and may be resumed —
+  // sentTo makes the resume skip everyone already mailed.
+  claimId?: string; heartbeatAt?: string | null; sentTo?: string[];
 }
 const KEY = 'newsletter.campaigns.v1';
 export const AUDIENCES: { id: Audience; label: string; hint: string }[] = [
@@ -33,14 +38,46 @@ export const AUDIENCES: { id: Audience; label: string; hint: string }[] = [
   { id: 'all', label: 'Everyone (deduped)', hint: 'Subscribers + all registered users, de-duplicated' },
 ];
 
-export async function loadCampaigns(): Promise<Campaign[]> {
+async function loadRaw(): Promise<{ list: Campaign[]; raw: string | null }> {
   const row = await prisma.platformSetting.findUnique({ where: { key: KEY } }).catch(() => null);
-  if (!row?.value) return [];
-  try { const v = JSON.parse(row.value); return Array.isArray(v) ? v : []; } catch { return []; }
+  if (!row?.value) return { list: [], raw: null };
+  try { const v = JSON.parse(row.value); return { list: Array.isArray(v) ? v : [], raw: row.value }; }
+  catch { return { list: [], raw: row.value }; }
+}
+export async function loadCampaigns(): Promise<Campaign[]> { return (await loadRaw()).list; }
+
+/**
+ * Atomic read-modify-write for the JSON campaign blob. The old
+ * load -> mutate -> save-whole-list pattern lost concurrent edits and let
+ * two senders both pass the status check and double-send. Here the write
+ * is a compare-and-swap on the exact previous value; on contention the
+ * mutation re-runs against the fresh list. Return write:false from fn
+ * to write nothing. fn must be pure w.r.t. the list it is given.
+ */
+export async function mutateCampaigns(
+  fn: (list: Campaign[]) => { write: boolean; value: any },
+): Promise<any> {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const { list, raw } = await loadRaw();
+    const { write, value: out } = fn(list);
+    if (!write) return out;
+    const value = JSON.stringify(list.slice(0, 200));
+    if (raw === null) {
+      try { await prisma.platformSetting.create({ data: { key: KEY, value } }); return out; }
+      catch { continue; } // someone created it first — retry as CAS
+    }
+    const r = await prisma.platformSetting.updateMany({ where: { key: KEY, value: raw }, data: { value } });
+    if (r.count === 1) return out;
+  }
+  throw new Error('Campaigns are being updated by another request. Try again in a moment.');
 }
 export async function saveCampaigns(list: Campaign[]) {
-  const value = JSON.stringify(list.slice(0, 200));
-  await prisma.platformSetting.upsert({ where: { key: KEY }, update: { value }, create: { key: KEY, value } });
+  await mutateCampaigns(current => { current.splice(0, current.length, ...list); return { write: true, value: undefined }; });
+}
+/** Strip per-recipient resume data before a campaign leaves the server. */
+export function publicCampaign(c: Campaign): Campaign {
+  const { sentTo, claimId, ...rest } = c as any;
+  return rest;
 }
 export function newCampaign(input: Partial<Campaign>, createdBy: string): Campaign {
   const now = new Date().toISOString();
@@ -50,8 +87,24 @@ export function newCampaign(input: Partial<Campaign>, createdBy: string): Campai
     body: input.body || '', html: sanitizeEmailHtml(input.html || ''), ctaLabel: input.ctaLabel?.trim() || '', ctaUrl: input.ctaUrl?.trim() || '',
     audience: (AUDIENCES.some(a => a.id === input.audience) ? input.audience : 'platform') as Audience,
     status: 'draft', scheduledAt: null, sentAt: null, createdAt: now, updatedAt: now,
-    recipients: 0, sent: 0, failed: 0, lastError: '', createdBy,
+    recipients: 0, sent: 0, failed: 0, skipped: 0, lastError: '', createdBy, claimId: '', heartbeatAt: null, sentTo: [],
   };
+}
+
+/** Platform suppression: a platform unsubscribe blocks every audience,
+ *  not just the landing-page list. Refreshed mid-send too, so someone who
+ *  unsubscribes during a long campaign is skipped, not mailed anyway. */
+export async function platformSuppressedEmails(): Promise<Set<string>> {
+  return new Set((await prisma.subscriber.findMany({
+    where: { storeId: null, status: 'unsubscribed' }, select: { email: true } }))
+    .map(x => x.email.toLowerCase().trim()));
+}
+/** Fill {{store}}/{{name}}/{{subject}} in a subject line (templates ship
+ *  subjects like 'Something new from {{store}}' — they must not go out raw). */
+export function fillCampaignSubject(subject: string, store = 'Storvia'): string {
+  const vars: Record<string, string> = { store, name: '', subject: '' };
+  return subject.replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (_m, k) => vars[k.toLowerCase()] ?? '')
+    .replace(/\s+/g, ' ').trim() || subject;
 }
 
 /** Resolve a real audience from the database; always de-duplicated + lower-cased. */
@@ -72,11 +125,7 @@ export async function resolveAudience(audience: Audience): Promise<string[]> {
     const stores = await prisma.store.findMany({ where, select: { owner: { select: { email: true } } } });
     stores.forEach(s => add(s.owner?.email));
   }
-  // Suppression honoured for every audience: a platform unsubscribe blocks
-  // user/owner audiences too, not just the landing-page list.
-  const suppressed = new Set((await prisma.subscriber.findMany({
-    where: { storeId: null, status: 'unsubscribed' }, select: { email: true } }))
-    .map(x => x.email.toLowerCase().trim()));
+  const suppressed = await platformSuppressedEmails();
   return [...emails].filter(e => !suppressed.has(e));
 }
 export async function audienceCounts(): Promise<Record<Audience, number>> {
@@ -119,60 +168,136 @@ export function renderCampaignText(c: Pick<Campaign, 'subject' | 'body' | 'ctaLa
 }
 
 /**
- * Send a campaign for real. Refuses to fake success: without SMTP configured
- * it reports smtpConfigured=false and leaves the campaign unsent (draft),
- * instead of counting console-logged mail as delivered.
+ * Send a campaign for real. Refuses to fake success: without mail
+ * configured it reports smtpConfigured=false and leaves the campaign
+ * unsent. Race/stuck safety:
+ * - the send is CLAIMED atomically (CAS) before any mail goes out, so two
+ *   concurrent sends (double-click, cron + page open) cannot both run;
+ * - progress + heartbeat persist during the loop, merging only this
+ *   campaign into the fresh list, so concurrent edits are never clobbered;
+ * - a 'sending' campaign with a stale heartbeat (process died mid-send)
+ *   is resumed, skipping sentTo, instead of being stuck forever or
+ *   re-mailing everyone.
  */
+const CLAIM_STALE_MS = 3 * 60_000;
+const isStaleSending = (c: Campaign) =>
+  c.status === 'sending' && Date.now() - new Date(c.heartbeatAt || c.updatedAt || 0).getTime() > CLAIM_STALE_MS;
+
 export async function sendCampaign(id: string, actor: string) {
-  const list = await loadCampaigns();
-  const c = list.find(x => x.id === id);
-  if (!c) return { error: 'Campaign not found.' as const };
-  if (c.status === 'sent' || c.status === 'sending') return { error: `Campaign already ${c.status}. Duplicate it to send again.` as const };
-  if (!c.subject.trim() || (!c.body.trim() && !c.html?.trim())) return { error: 'Subject and message (or HTML design) are required before sending.' as const };
-  const startOfDay = new Date(); startOfDay.setUTCHours(0, 0, 0, 0);
-  const sentToday = await prisma.activityLog.count({
-    where: { action: 'newsletter.campaign.send', createdAt: { gte: startOfDay } } }).catch(() => 0);
-  if (sentToday >= OWNER_CAMPAIGN_MAX_PER_DAY)
-    return { error: `Campaign limit reached (${OWNER_CAMPAIGN_MAX_PER_DAY} per day). Try tomorrow.` as const };
-  const recipients = await resolveAudience(c.audience);
+  const before = (await loadCampaigns()).find(x => x.id === id);
+  if (!before) return { error: 'Campaign not found.' as const };
+  if (before.status === 'sent') return { error: 'Campaign already sent. Duplicate it to send again.' as const };
+  if (before.status === 'sending' && !isStaleSending(before))
+    return { error: 'Campaign is already sending.' as const };
+  if (!before.subject.trim() || (!before.body.trim() && !before.html?.trim()))
+    return { error: 'Subject and message (or HTML design) are required before sending.' as const };
+  const recipients = await resolveAudience(before.audience);
   if (!recipients.length) return { error: 'This audience has no recipients yet.' as const };
   if (recipients.length > OWNER_CAMPAIGN_MAX_RECIPIENTS)
     return { error: `Audience has ${recipients.length} recipients — over the ${OWNER_CAMPAIGN_MAX_RECIPIENTS} per-campaign cap. Split the audience instead of sending a partial blast.` as const, recipients: recipients.length };
   if (!(await mailReady())) {
-    c.lastError = 'SMTP is not configured (SMTP_HOST/SMTP_USER/SMTP_PASS), so nothing was sent.';
-    c.updatedAt = new Date().toISOString(); await saveCampaigns(list);
-    return { error: c.lastError, smtpConfigured: false, recipients: recipients.length };
+    const lastError = 'Email is not configured (Owner → Settings → Email / OTP), so nothing was sent.';
+    await mutateCampaigns(list => {
+      const c = list.find(x => x.id === id);
+      if (c && c.status !== 'sent') { c.lastError = lastError; c.updatedAt = new Date().toISOString(); }
+      return { write: true, value: undefined };
+    }).catch(() => {});
+    return { error: lastError, smtpConfigured: false, recipients: recipients.length };
   }
-  c.status = 'sending'; c.recipients = recipients.length; c.sent = 0; c.failed = 0; c.lastError = '';
-  await saveCampaigns(list);
-  for (const to of recipients) {
-    const token = makeConsentToken('unsubscribe', '', to);
-    const page = `${siteUrl()}/newsletter/unsubscribe?t=${token}`;
-    try {
-      const r = await sendMail(to, c.subject, renderCampaignHtml(c, page), renderCampaignText(c, page), {
-        headers: {
-          'List-Unsubscribe': `<${siteUrl()}/api/newsletter/unsubscribe?t=${token}>`,
-          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-        },
-      });
-      if ((r as any)?.dev) c.failed++; else c.sent++;
+  const startOfDay = new Date(); startOfDay.setUTCHours(0, 0, 0, 0);
+  const sentTodayLog = await prisma.activityLog.count({
+    where: { action: 'newsletter.campaign.send', createdAt: { gte: startOfDay } } }).catch(() => 0);
+
+  // Atomic claim. The daily cap is re-checked inside the CAS against the
+  // blob itself (campaigns claimed/sent today), closing the race where two
+  // different campaigns both pass an activity-log count taken beforehand.
+  const claimId = randomUUID();
+  const claim = await mutateCampaigns(list => {
+    const c = list.find(x => x.id === id);
+    if (!c) return { write: false, value: { error: 'Campaign not found.' as const } };
+    if (c.status === 'sent') return { write: false, value: { error: 'Campaign already sent. Duplicate it to send again.' as const } };
+    if (c.status === 'sending' && !isStaleSending(c))
+      return { write: false, value: { error: 'Campaign is already sending.' as const } };
+    const resuming = c.status === 'sending';
+    if (!resuming) {
+      const claimedToday = list.filter(x => x.id !== id
+        && ((x.status === 'sending' && new Date(x.heartbeatAt || 0) >= startOfDay)
+          || (x.sentAt && new Date(x.sentAt) >= startOfDay))).length;
+      if (Math.max(sentTodayLog, claimedToday) >= OWNER_CAMPAIGN_MAX_PER_DAY)
+        return { write: false, value: { error: `Campaign limit reached (${OWNER_CAMPAIGN_MAX_PER_DAY} per day). Try tomorrow.` as const } };
+      c.sent = 0; c.failed = 0; c.skipped = 0; c.sentTo = [];
     }
-    catch (e: any) { c.failed++; c.lastError = String(e?.message || e).slice(0, 300); }
+    c.status = 'sending'; c.claimId = claimId;
+    c.heartbeatAt = new Date().toISOString(); c.updatedAt = c.heartbeatAt;
+    c.recipients = recipients.length; c.lastError = '';
+    return { write: true, value: { campaign: { ...c, sentTo: [...(c.sentTo || [])] } } };
+  });
+  if ('error' in claim) return claim;
+  const c = claim.campaign;
+  const alreadySent = new Set((c.sentTo || []).map((e: string) => e.toLowerCase()));
+  let sent = c.sent || 0, failed = c.failed || 0, skipped = c.skipped || 0, lastError = '';
+  let suppressed = await platformSuppressedEmails();
+  let sincePersist = 0, processed = 0, lastPersistAt = Date.now(), lostClaim = false;
+
+  const persist = async (finalStatus?: CampaignStatus) => {
+    const ok = await mutateCampaigns(list => {
+      const row = list.find(x => x.id === id);
+      if (!row || row.claimId !== claimId) return { write: false, value: false };
+      row.sent = sent; row.failed = failed; row.skipped = skipped;
+      row.sentTo = [...alreadySent] as string[]; row.lastError = lastError;
+      row.heartbeatAt = new Date().toISOString(); row.updatedAt = row.heartbeatAt;
+      if (finalStatus) { row.status = finalStatus; row.sentAt = row.updatedAt; row.claimId = ''; }
+      return { write: true, value: true };
+    }).catch(() => false);
+    if (!ok) lostClaim = true;
+    return ok;
+  };
+
+  for (const to of recipients) {
+    if (lostClaim) break;
+    if (alreadySent.has(to.toLowerCase())) continue;
+    if (processed > 0 && processed % 100 === 0) suppressed = await platformSuppressedEmails();
+    if (suppressed.has(to.toLowerCase())) { skipped++; }
+    else {
+      const token = makeConsentToken('unsubscribe', '', to);
+      const page = `${siteUrl()}/newsletter/unsubscribe?t=${token}`;
+      try {
+        const r = await sendMail(to, fillCampaignSubject(c.subject), renderCampaignHtml(c, page), renderCampaignText(c, page), {
+          headers: {
+            'List-Unsubscribe': `<${siteUrl()}/api/newsletter/unsubscribe?t=${token}>`,
+            'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+          },
+        });
+        if ((r as any)?.dev) failed++;
+        else { sent++; alreadySent.add(to.toLowerCase()); }
+      } catch (e: any) { failed++; lastError = String(e?.message || e).slice(0, 300); }
+    }
+    processed++;
+    // Heartbeat by count AND time: slow SMTP timeouts must not let the
+    // claim look stale (and get taken over) while this sender is alive.
+    if (++sincePersist >= 25 || Date.now() - lastPersistAt > 60_000) {
+      sincePersist = 0; lastPersistAt = Date.now(); await persist();
+    }
   }
-  c.status = c.sent > 0 ? 'sent' : 'failed';
-  c.sentAt = new Date().toISOString(); c.updatedAt = c.sentAt;
-  await saveCampaigns(list);
-  await logActivity(actor, 'newsletter.campaign.send', `${c.name} audience=${c.audience} sent=${c.sent} failed=${c.failed}`);
-  return { ok: true as const, campaign: c };
+  if (lostClaim)
+    return { error: 'This send was taken over by another process; progress so far was kept and nobody was mailed twice.' as const };
+  const finalStatus: CampaignStatus = sent > 0 ? 'sent' : 'failed';
+  await persist(finalStatus);
+  await logActivity(actor, 'newsletter.campaign.send', `${c.name} audience=${c.audience} sent=${sent} failed=${failed} skipped=${skipped}`);
+  const done = (await loadCampaigns()).find(x => x.id === id) || c;
+  return { ok: true as const, campaign: publicCampaign(done) };
 }
 
-/** Lazy scheduler: due scheduled campaigns send when the owner opens Campaigns / hits the API. */
+/** Lazy scheduler + stuck-send recovery: due scheduled campaigns send, and
+ *  abandoned 'sending' campaigns resume, when the owner opens Campaigns,
+ *  hits the API, or cron runs. A scheduled campaign that just failed for a
+ *  config reason is retried at most every 15 minutes, not on every page load. */
 export async function processDueCampaigns(actor: string) {
   const list = await loadCampaigns(); const now = Date.now(); let processed = 0;
   for (const c of list) {
-    if (c.status === 'scheduled' && c.scheduledAt && new Date(c.scheduledAt).getTime() <= now) {
-      await sendCampaign(c.id, actor); processed++;
-    }
+    const due = c.status === 'scheduled' && c.scheduledAt && new Date(c.scheduledAt).getTime() <= now
+      && !(c.lastError && now - new Date(c.updatedAt || 0).getTime() < 15 * 60_000);
+    if (due || isStaleSending(c)) { await sendCampaign(c.id, actor).catch(() => null); processed++; }
   }
   return processed;
 }

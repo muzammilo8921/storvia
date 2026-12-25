@@ -2,9 +2,9 @@
 // so the dashboard component and any server route can share the same rules.
 import { productImageError } from '@/lib/product-images';
 import { parseOptions, parseMedia, normalizeOptions, normalizeMedia, type ProductOption, type ProductMedia } from '@/lib/product-options';
-import { formatVariants as formatVariantLines, MAX_VARIANTS } from '@/lib/variants';
+import { formatVariants as formatVariantLines, MAX_VARIANTS, barcodeError } from '@/lib/variants';
 export type { ProductOption, ProductMedia };
-export type ProductVariant = { id?: string; title: string; price: number; stock: number; sku?: string; weightKg?: number;
+export type ProductVariant = { id?: string; title: string; price: number; stock: number; sku?: string; barcode?: string; weightKg?: number;
   compareAt?: number | null; image?: string; optionValues?: string; trackStock?: boolean;
   backorder?: string; requiresShipping?: boolean; active?: boolean; isDefault?: boolean; position?: number };
 export const PRODUCT_STATUSES = ['active', 'draft', 'archived'] as const;
@@ -134,7 +134,7 @@ export function productToForm(p: ProductLike): ProductForm {
   };
 }
 /** Variants are edited as `Title | Price | Stock | SKU | Weight | Compare-at |
- *  Image | Flags`, one per line (same wire format the API parses). */
+ *  Image | Flags | Barcode`, one per line (same wire format the API parses). */
 export function formatVariants(v?: ProductVariant[] | null): string {
   return formatVariantLines(v as any);
 }
@@ -142,8 +142,10 @@ export function parseVariantLines(text: string): { variants: ProductVariant[]; e
   const lines = (text || '').split('\n').map((s) => s.trim()).filter(Boolean);
   if (lines.length > MAX_VARIANTS) return { variants: [], error: `At most ${MAX_VARIANTS} variants per product.` };
   const variants: ProductVariant[] = [];
+  const seenTitles = new Set<string>(), seenSkus = new Set<string>(), seenBarcodes = new Set<string>();
   for (const line of lines) {
-    const [title, priceRaw, stockRaw, sku, weightRaw, compareRaw, imageRaw] = line.split('|').map((s) => s.trim());
+    const [title, priceRaw, stockRaw, sku, weightRaw, compareRaw, imageRaw, flagsRaw, barcodeRaw] =
+      line.split('|').map((s) => s.trim());
     if (!title) return { variants: [], error: `Variant line "${line}" needs a title.` };
     const price = priceRaw === '' || priceRaw == null ? NaN : Number(priceRaw);
     if (!Number.isFinite(price) || price < 0) return { variants: [], error: `Variant "${title}" needs a valid price (e.g. ${title} | 1499 | 20 | SKU-S).` };
@@ -155,7 +157,25 @@ export function parseVariantLines(text: string): { variants: ProductVariant[]; e
     if (compareAt != null && (!Number.isFinite(compareAt) || compareAt < 0)) return { variants: [], error: `Variant "${title}" compare-at must be a number ≥ 0.` };
     const imgErr = imageRaw ? productImageError(imageRaw) : null;
     if (imgErr) return { variants: [], error: `Variant "${title}" image: ${imgErr}` };
-    variants.push({ title: title.slice(0, 100), price, stock, sku: (sku || '').slice(0, 100), weightKg, compareAt, image: imageRaw || '' });
+    const barcode = (barcodeRaw || '').trim();
+    const bcErr = barcodeError(barcode);
+    if (bcErr) return { variants: [], error: `Variant "${title}": ${bcErr}` };
+    const tKey = title.toLowerCase();
+    if (seenTitles.has(tKey)) return { variants: [], error: `Duplicate variant "${title}".` };
+    seenTitles.add(tKey);
+    if (sku && seenSkus.has(sku.toLowerCase()))
+      return { variants: [], error: `Duplicate variant SKU "${sku}" on this product.` };
+    if (sku) seenSkus.add(sku.toLowerCase());
+    if (barcode && seenBarcodes.has(barcode.toLowerCase()))
+      return { variants: [], error: `Duplicate barcode "${barcode}" on this product.` };
+    if (barcode) seenBarcodes.add(barcode.toLowerCase());
+    const flags = new Set((flagsRaw || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean));
+    variants.push({ title: title.slice(0, 100), price, stock, sku: (sku || '').slice(0, 100),
+      barcode, weightKg, compareAt, image: imageRaw || '',
+      trackStock: !flags.has('notrack'),
+      backorder: flags.has('backorder-notify') ? 'allow_notify' : flags.has('backorder') ? 'allow' : 'deny',
+      requiresShipping: !flags.has('noship'), active: !flags.has('inactive'),
+      isDefault: flags.has('default') });
   }
   return { variants };
 }
@@ -233,7 +253,8 @@ export type ProductFilter = { q: string; status: string; collectionId: string; s
 export function filterProducts(items: ProductLike[], f: ProductFilter): ProductLike[] {
   const q = f.q.trim().toLowerCase();
   const out = items.filter((p) =>
-    (!q || [p.title, p.sku, p.slug, p.collection?.title, p.tags, p.vendor, p.productType, p.shortDescription].some((v) => (v || '').toLowerCase().includes(q))) &&
+    (!q || [p.title, p.sku, p.slug, p.collection?.title, p.tags, p.vendor, p.productType, p.shortDescription,
+      ...(p.variants || []).flatMap((v) => [v.title, v.sku || '', v.barcode || ''])].some((v) => (v || '').toLowerCase().includes(q))) &&
     (f.status === 'all' || p.status === f.status) &&
     (f.collectionId === 'all' || (f.collectionId === 'none' ? !p.collectionId && !p.collection : (p.collectionId || p.collection?.id) === f.collectionId)) &&
     (f.stock === 'all' || (f.stock === 'out' ? p.stock <= 0 : f.stock === 'low' ? p.stock > 0 && p.stock <= LOW_STOCK : p.stock > LOW_STOCK)));

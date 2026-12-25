@@ -68,6 +68,9 @@ function totals(orders:AnalyticsOrder[]){
   aov:ok.length?revenue/ok.length:0,
   units:sum(ok.flatMap(o=>o.items.map(i=>i.quantity))),
   discounts:sum(ok.map(promoGiven)),giftRedeemed:sum(ok.map(giftRedeemed)),shipping:sum(ok.map(o=>o.shipping)),
+  // Refunds already netted out of revenue, shown so the breakdown adds up.
+  refundedAmount:sum(orders.map(o=>Math.max(0,o.refundedMinor||0)/
+    10**(['JPY','KRW','VND'].includes((o.currency||'PKR').toUpperCase())?0:2))),
   tax:sum(ok.map(o=>o.tax)),subtotal:sum(ok.map(o=>o.subtotal)),
   customers:new Set(ok.map(o=>o.email.toLowerCase())).size};
 }
@@ -189,7 +192,7 @@ export async function getStoreAnalytics(storeId:string,range:RangeKey,opts:Analy
    return rows.map((o:any)=>({paymentStatus:'',giftCardCode:'',promoDiscount:0,
     shippingDiscount:0,giftCardAmount:0,refundedMinor:0,currency:'',...o}));
   }) as AnalyticsOrder[];
- const [products,customers,subscribers,reviews,abandoned,lowStock]=await Promise.all([
+ const [products,customers,subscribers,reviews,abandoned,lowStock,courier]=await Promise.all([
   prisma.product.count({where:{storeId}}).catch(()=>{degraded=true;return 0}),
   prisma.customer.count({where:{storeId,...(win.start?{createdAt:{gte:win.start,lte:win.end}}:{})}})
    .catch(()=>{degraded=true;return 0}),
@@ -197,18 +200,24 @@ export async function getStoreAnalytics(storeId:string,range:RangeKey,opts:Analy
   prisma.review.aggregate({where:{storeId},_avg:{rating:true},_count:true}).catch(()=>{degraded=true;return null}),
   prisma.abandonedCart.findMany({where:{storeId},select:{total:true,recovered:true}}).catch(()=>{degraded=true;return[]}),
   prisma.product.count({where:{storeId,status:'active',stock:{lte:5}}}).catch(()=>{degraded=true;return 0}),
+  // Courier fees the seller recorded on bookings in this window (cancelled
+  // bookings excluded). This is a cost, never part of revenue.
+  (prisma as any).courierBooking.aggregate({where:{storeId,status:{not:'cancelled'},
+    ...(win.start?{createdAt:{gte:win.start,lte:win.end}}:{createdAt:{lte:win.end}})},
+    _sum:{fee:true},_count:true}).catch(()=>{degraded=true;return null}),
  ]);
  const a=computeAnalytics(orders,range,now,opts);
  return {...a,extra:{products,newCustomers:customers,subscribers,degraded,
   reviewAvg:reviews?._avg?.rating??null,reviewCount:reviews?._count??0,lowStock,
   abandonedCount:abandoned.length,abandonedValue:sum(abandoned.filter(x=>!x.recovered).map(x=>x.total)),
-  recoveredCount:abandoned.filter(x=>x.recovered).length}};
+  recoveredCount:abandoned.filter(x=>x.recovered).length,
+  courierFees:courier?._sum?.fee??0,courierBookings:courier?._count??0}};
 }
 
 export function ordersCsv(orders:AnalyticsOrder[]){
  const head=['Order','Date','Customer','Email','City','Status','Payment','Payment status','Subtotal','Discount','Shipping','Tax','Total','Refunded','Net','Discount code','Items'];
  const rows=orders.map(o=>[o.number,o.createdAt.toISOString(),o.name,o.email,o.city,o.status,
-  o.paymentMethod,o.paymentStatus||'',o.subtotal,o.discount,o.shipping,o.tax,o.total,(o.refundedMinor||0)/100,netOrderRevenue(o),o.discountCode,
+  o.paymentMethod,o.paymentStatus||'',o.subtotal,o.discount,o.shipping,o.tax,o.total,(o.refundedMinor||0)/10**(['JPY','KRW','VND'].includes((o.currency||'PKR').toUpperCase())?0:2),netOrderRevenue(o),o.discountCode,
   o.items.map(i=>`${i.title}${i.variant?` (${i.variant})`:''} x${i.quantity}`).join('; ')].map(csvCell).join(','));
  return [head.map(csvCell).join(','),...rows].join('\n');
 }

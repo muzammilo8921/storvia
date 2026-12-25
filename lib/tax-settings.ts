@@ -5,6 +5,7 @@
 // extracted for reporting, not added), taxOnShipping, taxId (NTN/VAT no. shown
 // on invoices), taxRegionRates [{region,rate}] overriding the base rate when
 // the customer's city or country matches (case-insensitive).
+import {canonicalCountryCode} from './countries';
 export type TaxRegionRate={region:string;rate:number};
 export type TaxSettings={
  taxPercent:number;taxEnabled:boolean;taxLabel:string;taxInclusive:boolean;
@@ -31,7 +32,8 @@ export function validateTaxSettings(t:TaxSettings):string|null{
  if(t.taxEnabled&&t.taxPercent<=0&&!t.taxRegionRates.some(r=>r.rate>0))
   return 'Tax is on but the rate is 0%. Set a tax rate or turn tax off.';
  const seen=new Set<string>();
- for(const r of t.taxRegionRates){const k=r.region.toLowerCase();
+ // "Pakistan" and "PK" are the same region — canonical key catches both.
+ for(const r of t.taxRegionRates){const k=canonicalCountryCode(r.region)||r.region.toLowerCase();
   if(seen.has(k))return `Duplicate tax region "${r.region}".`;seen.add(k);}
  return null;
 }
@@ -54,9 +56,19 @@ export function computeTax(raw:Record<string,any>,
  const t=normalizeTaxSettings(raw||{});
  const base=Math.max(0,Number(opts.taxable)||0)+(t.taxOnShipping?Math.max(0,Number(opts.shipping)||0):0);
  let rate=t.taxPercent,region:string|null=null;
- for(const place of[opts.city,opts.province,opts.country]){
+ // City/province match as text; country matches canonical ISO, so a region
+ // saved as "Pakistan"/"UAE"/"UK" hits checkout's market country PK/AE/GB.
+ // Unknown destination country matches no country region (base rate).
+ // Country is matched only against the country field — a province named
+ // like a country (Georgia) never triggers that country's rate.
+ for(const place of[opts.city,opts.province]){
   const hit=place&&t.taxRegionRates.find(r=>r.region.toLowerCase()===String(place).trim().toLowerCase());
   if(hit){rate=hit.rate;region=hit.region;break;}
+ }
+ if(!region){
+  const dest=canonicalCountryCode(opts.country||'');
+  const hit=dest?t.taxRegionRates.find(r=>canonicalCountryCode(r.region)===dest):undefined;
+  if(hit){rate=hit.rate;region=hit.region;}
  }
  if(!t.taxEnabled||rate<=0||base<=0)
   return{tax:0,rate:t.taxEnabled?rate:0,label:t.taxLabel,inclusive:t.taxInclusive,addedToTotal:0,region};

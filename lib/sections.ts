@@ -56,7 +56,12 @@ export function newSection(type:string):Section{
 }
 export function duplicateSection(s:Section):Section{
  const c=newSection(s.type);
- return {...JSON.parse(JSON.stringify(s)),id:c.id,title:`${s.title} (copy)`};
+ const copy=JSON.parse(JSON.stringify(s));
+ // Fresh block ids too: duplicated blocks must not share identity with
+ // the source section's blocks.
+ if(Array.isArray(copy.blocks))copy.blocks=copy.blocks.map((b:any,i:number)=>
+  ({...b,id:`blk-${i}-${c.id}`}));
+ return {...copy,id:c.id,title:`${s.title} (copy)`.slice(0,200)};
 }
 /** Coerce stored/legacy JSON into safe sections (unique ids, known types). */
 export function normalizeSections(raw:any):Section[]{
@@ -113,7 +118,7 @@ export const sectionBg=(s:Section)=>{
 export function safeSectionLink(link:string,fallback:string){
  const l=(link||'').trim();
  if(/^https:\/\/[^\s]+$/i.test(l))return l;
- if(l.startsWith('/')&&!l.startsWith('//')){
+ if(l.startsWith('/')&&!l.startsWith('//')&&!l.startsWith('/\\')&&!/[\u0000-\u0020\u007f\\]/.test(l)){
   // Bare store paths taught by AI prompts (/shop, /cart…) 404 at platform
   // root — rewrite inside this store using the fallback's /s/<slug> base.
   const base=fallback.match(/^\/s\/[^/]+/)?.[0];

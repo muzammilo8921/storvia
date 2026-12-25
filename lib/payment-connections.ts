@@ -68,10 +68,13 @@ export function credentialsComplete(provider:string,creds:Record<string,string>|
   if(!req||!creds)return false;
   return req.every(k=>!!String(creds[k]||'').trim());
 }
-/** Provider ids with COMPLETE saved credentials (market availability). */
+/** Provider ids with COMPLETE saved LIVE credentials (market/checkout
+ *  availability). Test/sandbox keys are deliberately excluded: a real
+ *  shopper must never be sent to a sandbox checkout that takes no money. */
 export async function connectedProviderIds(storeId:string):Promise<ProviderId[]>{
   const rows=await (prisma as any).storePaymentConnection.findMany({
-    where:{storeId,status:{in:['keys_saved','connected']}},select:{provider:true,encryptedCredentials:true}});
+    where:{storeId,status:{in:['keys_saved','connected']},mode:{not:'test'}},
+    select:{provider:true,encryptedCredentials:true}});
   return rows.filter((r:any)=>r.encryptedCredentials&&credentialsComplete(r.provider,decryptCredentials(r.encryptedCredentials)))
     .map((r:any)=>r.provider);
 }
@@ -95,6 +98,12 @@ export async function getCredentials(storeId:string,provider:string):Promise<Rec
 export async function createStripeCheckoutSession(args:{
   secretKey:string;amountMinor:number;currency:string;orderNumber:string;
   storeSlug:string;storeName:string;successUrl:string;cancelUrl:string;customerEmail:string;
+  /** Reservation expiry: session must not stay payable after stock/gift/
+   *  loyalty are released. Stripe requires 30min..24h from creation. */
+  expiresAt?:Date;
+  /** Defaults to one session per order; retry passes a per-attempt key
+   *  only after the previous session is known expired/failed. */
+  idempotencyKey?:string;
 }):Promise<{url:string;id:string}|{error:string}>{
   const body=new URLSearchParams({
     mode:'payment',
@@ -109,16 +118,61 @@ export async function createStripeCheckoutSession(args:{
     'payment_intent_data[metadata][orderNumber]':args.orderNumber,
     'payment_intent_data[metadata][storeSlug]':args.storeSlug,
   });
+  if(args.expiresAt){
+    const exp=Math.floor(args.expiresAt.getTime()/1000);
+    const min=Math.floor(Date.now()/1000)+31*60;
+    body.set('expires_at',String(Math.max(exp,min)));
+  }
   try{
     const r=await fetch('https://api.stripe.com/v1/checkout/sessions',{
       method:'POST',
       headers:{Authorization:`Bearer ${args.secretKey}`,'Content-Type':'application/x-www-form-urlencoded',
-        'Idempotency-Key':`storvia-${args.storeSlug}-${args.orderNumber}`},
+        'Idempotency-Key':args.idempotencyKey||`storvia-${args.storeSlug}-${args.orderNumber}`},
       body:body.toString()});
     const d:any=await r.json().catch(()=>({}));
     if(!r.ok||!d.url)return{error:'Card payment could not start. Try another method.'};
     return{url:d.url,id:d.id};
   }catch{return{error:'Card payment could not start. Try another method.'}}
+}
+
+/** Read back a Stripe Checkout session (retry: reuse while still open so
+ *  a second payable session for the same order is never created). */
+export async function retrieveStripeCheckoutSession(secretKey:string,id:string):
+ Promise<{url:string;status:string;paymentStatus:string}|null>{
+  if(!secretKey||!/^cs_/.test(id))return null;
+  try{
+    const r=await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(id)}`,
+      {headers:{Authorization:`Bearer ${secretKey}`}});
+    const d:any=await r.json().catch(()=>({}));
+    if(!r.ok)return null;
+    return{url:String(d.url||''),status:String(d.status||''),paymentStatus:String(d.payment_status||'')};
+  }catch{return null}
+}
+/** Best-effort expire an open Stripe session (unbound/orphaned session). */
+export async function expireStripeCheckoutSession(secretKey:string,id:string):Promise<void>{
+  if(!secretKey||!/^cs_/.test(id))return;
+  await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(id)}/expire`,
+    {method:'POST',headers:{Authorization:`Bearer ${secretKey}`}}).catch(()=>null);
+}
+
+/** Signed payment-retry token: binds store slug + order number + the
+ *  reservation expiry. The link in the confirmation email can reopen
+ *  payment for that one unpaid order until expiry, nothing else. */
+export function signPaymentRetryToken(storeSlug:string,orderNumber:string,expiresAt:Date):string{
+  const payload=Buffer.from(JSON.stringify({s:storeSlug,o:orderNumber,e:expiresAt.getTime()})).toString('base64url');
+  const sig=createHmac('sha256',encKey()).update('retry:'+payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+export function verifyPaymentRetryToken(token:string,storeSlug:string,orderNumber:string):boolean{
+  try{
+    const [payload,sig]=String(token||'').split('.');
+    if(!payload||!sig)return false;
+    const expected=createHmac('sha256',encKey()).update('retry:'+payload).digest('base64url');
+    const a=Buffer.from(sig),b=Buffer.from(expected);
+    if(a.length!==b.length||!timingSafeEqual(a,b))return false;
+    const d=JSON.parse(Buffer.from(payload,'base64url').toString('utf8'));
+    return d.s===storeSlug&&d.o===orderNumber&&Number(d.e)>Date.now();
+  }catch{return false}
 }
 
 const safeEq=(a:string,b:string)=>{
@@ -128,10 +182,12 @@ const safeEq=(a:string,b:string)=>{
 /** Verify a Stripe webhook signature header (t=…,v1=…) over the raw body. */
 export function verifyStripeSignature(rawBody:string,header:string,secret:string):boolean{
   if(!header||!secret)return false;
-  const parts=Object.fromEntries(header.split(',').map(p=>p.split('=').map(s=>s.trim())));
-  const t=Number(parts.t);if(!t||Math.abs(Date.now()/1000-t)>300)return false;
-  const expected=createHmac('sha256',secret).update(`${parts.t}.${rawBody}`).digest('hex');
-  return safeEq(expected,String(parts.v1||''));
+  const pairs=header.split(',').map(p=>p.split('=').map(s=>s.trim()));
+  const tRaw=pairs.find(p=>p[0]==='t')?.[1]||'';
+  const t=Number(tRaw);if(!t||Math.abs(Date.now()/1000-t)>300)return false;
+  const expected=createHmac('sha256',secret).update(`${tRaw}.${rawBody}`).digest('hex');
+  // Secret rotation: Stripe may send two v1 values; any match verifies.
+  return pairs.filter(p=>p[0]==='v1').some(p=>safeEq(expected,String(p[1]||'')));
 }
 /** Generic signed webhook: header = hex HMAC-SHA256(secret, rawBody). */
 export function verifyHmacSignature(rawBody:string,header:string,secret:string):boolean{

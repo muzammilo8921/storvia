@@ -85,6 +85,14 @@ export function paidMinorOf(order: { total: number; currency?: string; paidMinor
   return Math.max(0, toMinor(order.total, order.currency || 'PKR') + gift);
 }
 
+/** Actually collected (not payable): paid/partially_refunded, or delivered COD/bank cash. Loyalty excluded (points, not cash). */
+export function collectedMinorOf(order:any):number{
+ const online=['stripe','safepay','payfast','jazzcash','easypaisa','raast','awaiting_payment'];
+ const collected=['paid','partially_refunded'].includes(order?.paymentStatus)
+  ||(order?.status==='delivered'&&order?.paymentStatus==='pending'&&!online.includes(order?.paymentMethod)&&order?.paymentMethod!=='b2b_net');
+ if(!collected)return 0;
+ return Math.max(0,paidMinorOf(order)-toMinor(Number(order.loyaltyDiscount)||0,order.currency||'PKR'));
+}
 /**
  * Allocate what was actually paid per line: line gross (price×qty) scaled
  * pro-rata so Σ allocated = subtotal − discount-code part (gift portion is

@@ -152,9 +152,17 @@ export function classifyApiRateLimit(pathname: string, method: string): ApiRateR
   if (!write && pathname.startsWith('/api/uploads/')) return null; // storefront images
   if (!write && (pathname==='/api/domains/resolve'||pathname==='/api/redirects/resolve')) return null; // middleware-internal, cached
   if (pathname.startsWith('/api/auth/')) {
-    return write
-      ? { bucket: 'auth-write', limit: 120, windowMs: 15 * MIN } // + per-email 5–10 in routes
-      : { bucket: 'auth-read', limit: 300, windowMs: MIN };
+    if (!write) return { bucket: 'auth-read', limit: 300, windowMs: MIN };
+    // OTP rule (no lockout): code issue/verify gets its OWN generous bucket,
+    // separate from password login, so login abuse (or a shared NAT: school/
+    // office/mobile carrier) can never exhaust the budget and block a user
+    // asking for / entering their same 10-minute code. Per-email anti-bomb
+    // (30s resend gap, same code) + per-code guess cap live in lib/auth;
+    // this is only a per-IP flood ceiling, set far above real use.
+    if (/^\/api\/auth\/(otp|otp-login|signup|verify|forgot-password)$/.test(pathname))
+      return { bucket: 'auth-otp-write', limit: 600, windowMs: 15 * MIN };
+    // Password login / owner login / reset: tighter (per-email limits in routes too).
+    return { bucket: 'auth-write', limit: 120, windowMs: 15 * MIN };
   }
   if (/^\/api\/s\/[^/]+\/checkout$/.test(pathname) && write) {
     return { bucket: 'checkout', limit: 60, windowMs: MIN }; // + per-email 10/hour in route

@@ -13,6 +13,8 @@ export function validateRefund(input: {
   | { ok: false; error: string } {
   const kind = input.kind === 'return' ? 'return' : input.kind === 'refund' ? 'refund' : null;
   if (!kind) return { ok: false, error: 'Choose refund or return.' };
+  if (input.orderStatus === 'draft')
+    return { ok: false, error: 'This is a draft order — convert or delete it instead of refunding.' };
   if (['cancelled', 'refunded', 'returned'].includes(input.orderStatus))
     return { ok: false, error: `This order is already ${input.orderStatus}.` };
   if (kind === 'return' && !['shipped', 'delivered'].includes(input.orderStatus))

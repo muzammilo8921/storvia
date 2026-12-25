@@ -54,12 +54,11 @@ export function trialEndsAt(rec: PlanRecord): Date | null {
 /** The moment the store stops being fully live if unpaid. */
 export function liveUntil(rec: PlanRecord): Date | null {
   if (rec.status === "trialing") return trialEndsAt(rec);
-  if (rec.status === "active" || rec.status === "cancelled") {
-    return rec.currentPeriodEndsAt;
-  }
-  if (rec.status === "past_due") {
+  if (rec.status === "active" || rec.status === "cancelled" || rec.status === "past_due") {
     // Grace runs from when the paid period (or trial) actually ended,
     // never from "now" — otherwise every check would restart grace.
+    // Legacy paid rows with no period end fall back to the trial end
+    // (store creation + 30d) so grace is still capped, never infinite.
     return rec.currentPeriodEndsAt ?? trialEndsAt(rec);
   }
   return null;
@@ -109,24 +108,53 @@ export function getPlanAccess(rec: PlanRecord, now: Date = new Date()): PlanAcce
         : null);
   }
 
-  // Trial/period ended or payment failed. Grace clock runs from `until`
-  // (or from now if we somehow have no date — fail toward the seller).
-  const graceStart = until ?? now;
-  const graceEnd = new Date(graceStart.getTime() + GRACE_DAYS * DAY_MS);
+  // Trial/period ended or payment failed. Grace clock runs from `until`.
+  // No date at all is a data error: grace must NOT restart from "now" on
+  // every check (that was infinite grace), so the store is paused until a
+  // payment/owner action stamps real dates.
+  if (until === null) {
+    return {
+      level: "paused",
+      storefrontLive: false,
+      canEdit: false,
+      canExportAndFulfil: true,
+      daysLeft: 0,
+      graceDaysLeft: 0,
+      banner: "Store paused. Choose a plan to go live again. Your data is safe.",
+      reminderDue: false,
+      dataError: true,
+    };
+  }
+  const graceEnd = new Date(until.getTime() + GRACE_DAYS * DAY_MS);
 
   // Never pause while payment verification is pending — but pending
-  // protection expires, otherwise "I've paid" is a free-forever exploit.
-  const pendingExpired =
+  // protection is capped twice: MAX_PENDING_DAYS from the claim, and never
+  // beyond graceEnd + MAX_PENDING_DAYS. A claim first filed long after
+  // grace ended therefore cannot resurrect a paused store, and repeated
+  // claims cannot stack protection.
+  const pendingProtects =
     rec.paymentPending &&
-    (rec.paymentPendingSince === null ||
-      now.getTime() > rec.paymentPendingSince.getTime() + MAX_PENDING_DAYS * DAY_MS);
+    rec.paymentPendingSince !== null &&
+    // Claim must have been filed while grace was still live; a claim
+    // first filed after pause never resurrects the store (owner
+    // verification of a real payment is what restores it).
+    rec.paymentPendingSince.getTime() < graceEnd.getTime() &&
+    now.getTime() <
+      Math.min(
+        rec.paymentPendingSince.getTime() + MAX_PENDING_DAYS * DAY_MS,
+        graceEnd.getTime() + MAX_PENDING_DAYS * DAY_MS,
+      );
   // paymentPending with null since is a data error: protection does not
-  // apply (fail secure). Backfill must stamp paymentPendingSince.
-  const pendingProtects = rec.paymentPending && !pendingExpired;
+  // apply (fail secure). Backfill must stamp the real claim time, not now.
   // Already paused: grace must not restart from `now` on every check.
   // Only a pending payment temporarily restores selling.
   if (pendingProtects || (rec.status !== "paused" && now < graceEnd)) {
-    const graceDaysLeft = Math.max(0, daysBetween(now, graceEnd));
+    const graceDaysLeft = Math.max(0, daysBetween(now,
+      pendingProtects && rec.paymentPendingSince
+        ? new Date(Math.min(
+            rec.paymentPendingSince.getTime() + MAX_PENDING_DAYS * DAY_MS,
+            graceEnd.getTime() + MAX_PENDING_DAYS * DAY_MS))
+        : graceEnd));
     return {
       level: "grace",
       storefrontLive: true,
@@ -195,7 +223,14 @@ export function onPaymentVerified(rec: PlanRecord, periodEndsAt: Date): PlanReco
   };
 }
 
-export function onPaymentFailed(rec: PlanRecord): PlanRecord {
+export function onPaymentFailed(rec: PlanRecord, now: Date = new Date()): PlanRecord {
+  // A failed/expired checkout attempt while trial or paid time remains
+  // must not downgrade the store to past_due (or restart any clock): the
+  // existing live-until date still governs, then normal grace applies.
+  const until = liveUntil(rec);
+  if (until && now < until && rec.status !== "paused") {
+    return { ...rec, paymentPending: false, paymentPendingSince: null };
+  }
   return { ...rec, status: "past_due", paymentPending: false, paymentPendingSince: null };
 }
 

@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto';
 import { prisma } from './prisma';
 import { sendMail } from './mailer';
 import { siteUrl } from './site-url';
@@ -73,8 +74,24 @@ export async function requestDoubleOptIn(opts: { store: StoreLike | null; email:
   const storeId = opts.store?.id ?? null;
   const existing = await prisma.subscriber.findFirst({ where: { storeId, email } });
   if (existing?.status === 'subscribed') return { alreadySubscribed: true as const, pending: false };
+  // A bounced/complained address must not keep receiving confirmation mail
+  // (someone re-subscribing it hourly would burn sender reputation).
+  // Answer like a normal pending signup — no address-status oracle.
+  if (storeId) {
+    const sup = await (prisma as any).emailSuppression.findUnique({
+      where: { storeId_email: { storeId, email } }, select: { reason: true } }).catch(() => null);
+    if (sup && ['bounce', 'complaint'].includes(sup.reason))
+      return { alreadySubscribed: false as const, pending: true, dev: false };
+  }
   if (existing) await prisma.subscriber.update({ where: { id: existing.id }, data: { status: 'pending' } });
-  else await prisma.subscriber.create({ data: { storeId, email, status: 'pending' } });
+  else {
+    try { await prisma.subscriber.create({ data: { storeId, email, status: 'pending' } }); }
+    catch { // concurrent subscribe won the unique race — refresh that row
+      const row = await prisma.subscriber.findFirst({ where: { storeId, email } });
+      if (row?.status === 'subscribed') return { alreadySubscribed: true as const, pending: false };
+      if (row) await prisma.subscriber.update({ where: { id: row.id }, data: { status: 'pending' } });
+    }
+  }
   const name = opts.store?.name || 'Storvia';
   const url = confirmUrl(opts.store?.slug ?? null, makeConsentToken('confirm', storeId || '', email));
   const subject = `Confirm your subscription to ${name}`;
@@ -139,7 +156,13 @@ export async function applyUnsubscribe(opts: { storeId: string | null; email?: s
   if (!email.includes('@')) return { ok: false as const };
   const existing = await prisma.subscriber.findFirst({ where: { storeId: opts.storeId, email } });
   if (existing) await prisma.subscriber.update({ where: { id: existing.id }, data: { status: 'unsubscribed' } });
-  else await prisma.subscriber.create({ data: { storeId: opts.storeId, email, status: 'unsubscribed' } });
+  else {
+    try { await prisma.subscriber.create({ data: { storeId: opts.storeId, email, status: 'unsubscribed' } }); }
+    catch { // concurrent unsubscribe/subscribe created it first
+      const row = await prisma.subscriber.findFirst({ where: { storeId: opts.storeId, email } });
+      if (row) await prisma.subscriber.update({ where: { id: row.id }, data: { status: 'unsubscribed' } });
+    }
+  }
   if (opts.storeId) {
     const { addSuppression } = await import('./notifications-center');
     await addSuppression(opts.storeId, email, 'unsubscribe', opts.token ? 'one-click' : 'unsubscribe-page').catch(() => {});
@@ -201,7 +224,11 @@ export async function campaignsSentToday(slug: string): Promise<number> {
 }
 
 export async function sendStoreCampaign(store: StoreLike, actorEmail: string, input: CampaignInput) {
-  const subject = input.subject.trim().slice(0, 200);
+  // Templates ship subjects like 'Sale at {{store}}' — fill before sending.
+  const subject = input.subject.trim().slice(0, 200)
+    .replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (_m, k) =>
+      ({ store: store.name, name: '', subject: '' } as Record<string, string>)[k.toLowerCase()] ?? '')
+    .replace(/\s+/g, ' ').trim();
   if (!subject || (!input.body?.trim() && !input.html?.trim())) return { ok: false as const, status: 400, error: 'Subject and message (or HTML design) are required.' };
   const safeUrl = /^https?:\/\//i.test(input.ctaUrl || '') ? input.ctaUrl! : '';
   const render = (email: string) => {
@@ -237,30 +264,89 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
     } catch (e: any) { return { ok: false as const, status: 502, error: `Test email failed: ${String(e?.message || e).slice(0, 200)}` }; }
   }
 
-  const suppressed = await suppressedEmails(store.id);
-  const allRecipients = await resolveSegmentRecipients(store.id, input.segment);
-  const recipients = allRecipients.filter(e => !suppressed.has(norm(e)));
-  const suppressedCount = allRecipients.length - recipients.length;
-  const cap = campaignCapCheck(recipients.length, STORE_CAMPAIGN_MAX_RECIPIENTS,
-    await campaignsSentToday(store.slug), STORE_CAMPAIGN_MAX_PER_DAY);
-  if (!cap.ok) return { ok: false as const, status: recipients.length > STORE_CAMPAIGN_MAX_RECIPIENTS ? 413 : 429, error: cap.error! };
-
-  const { logEmail } = await import('./store-mail');
-  let sent = 0, failed = 0, dev = 0; let lastError = '';
-  for (const to of recipients) {
-    const m = render(to);
-    try {
-      const r: any = await sendMail(to, subject, m.html, m.text, { storeId: store.id, headers: m.headers });
-      if (r?.dev) { dev++; failed++; await logEmail(store.id, 'marketing_campaign', to, subject, 'dev'); }
-      else { sent++; await logEmail(store.id, 'marketing_campaign', to, subject, 'sent'); }
-    } catch (e: any) {
-      failed++; lastError = String(e?.message || e).slice(0, 300);
-      await logEmail(store.id, 'marketing_campaign', to, subject, 'failed', lastError);
-    }
+  // --- send lock + idempotency -------------------------------------------
+  // Lock: one campaign send per store at a time (double-click / two tabs /
+  // retry after a timeout must not blast everyone twice). The lock row
+  // heartbeats during the loop; a stale lock (process died) can be taken
+  // over after 3 minutes. Idempotency: the same content+segment on the
+  // same UTC day is the same campaign — recipients already logged as sent
+  // for it are skipped, so a takeover/retry only mails the remainder.
+  const lockKey = `store.campaign.lock:${store.id}`;
+  const lockId = randomUUID();
+  const lockValue = () => JSON.stringify({ id: lockId, at: new Date().toISOString() });
+  let lockRaw = lockValue();
+  const existingLock = await prisma.platformSetting.findUnique({ where: { key: lockKey } }).catch(() => null);
+  if (!existingLock) {
+    try { await prisma.platformSetting.create({ data: { key: lockKey, value: lockRaw } }); }
+    catch { return { ok: false as const, status: 409, error: 'A campaign is already sending for this store. Wait for it to finish.' }; }
+  } else {
+    let at = 0; try { at = new Date(JSON.parse(existingLock.value).at).getTime() || 0; } catch {}
+    if (Date.now() - at < 3 * 60_000)
+      return { ok: false as const, status: 409, error: 'A campaign is already sending for this store. Wait for it to finish.' };
+    const taken = await prisma.platformSetting.updateMany({
+      where: { key: lockKey, value: existingLock.value }, data: { value: lockRaw } });
+    if (taken.count !== 1)
+      return { ok: false as const, status: 409, error: 'A campaign is already sending for this store. Wait for it to finish.' };
   }
-  await logActivity(actorEmail, 'store.campaign',
-    `${store.slug} segment=${input.segment} sent=${sent} failed=${failed} suppressed=${suppressedCount} recipients=${recipients.length}`);
-  return { ok: true as const, sent, failed, dev, suppressed: suppressedCount, recipients: recipients.length, segment: input.segment, lastError };
+  const heartbeat = async () => {
+    const next = lockValue();
+    const r = await prisma.platformSetting.updateMany({
+      where: { key: lockKey, value: lockRaw }, data: { value: next } }).catch(() => ({ count: 0 }));
+    if (r.count === 1) lockRaw = next;
+    return r.count === 1;
+  };
+  try {
+    // Caps are checked inside the lock so concurrent sends cannot both pass.
+    let suppressed = await suppressedEmails(store.id);
+    const allRecipients = await resolveSegmentRecipients(store.id, input.segment);
+    const recipients = allRecipients.filter(e => !suppressed.has(norm(e)));
+    const suppressedCount = allRecipients.length - recipients.length;
+    const day = new Date().toISOString().slice(0, 10);
+    const campaignKey = 'marketing_campaign:' + createHash('sha256')
+      .update([store.id, day, input.segment, subject, input.body || '', input.html || ''].join('\n'))
+      .digest('hex').slice(0, 24);
+    const alreadySent = new Set(((await (prisma as any).emailLog.findMany({
+      where: { storeId: store.id, templateKey: campaignKey, status: 'sent' },
+      select: { toEmail: true }, take: 5000 }).catch(() => [])) as any[])
+      .map((r: any) => norm(r.toEmail)));
+    const pending = recipients.filter(e => !alreadySent.has(norm(e)));
+    // Pure re-click of a finished campaign: report, don't consume a daily
+    // slot or log a second campaign.
+    if (recipients.length && !pending.length)
+      return { ok: true as const, sent: 0, failed: 0, dev: 0, suppressed: suppressedCount,
+        alreadySent: recipients.length, recipients: recipients.length, segment: input.segment, lastError: '' };
+    const cap = campaignCapCheck(recipients.length, STORE_CAMPAIGN_MAX_RECIPIENTS,
+      await campaignsSentToday(store.slug), STORE_CAMPAIGN_MAX_PER_DAY);
+    if (!cap.ok) return { ok: false as const, status: recipients.length > STORE_CAMPAIGN_MAX_RECIPIENTS ? 413 : 429, error: cap.error! };
+
+    const { logEmail } = await import('./store-mail');
+    let sent = 0, failed = 0, dev = 0, skippedAlready = 0, skippedSuppressed = 0, sinceBeat = 0, processed = 0, lastBeatAt = Date.now();
+    let lastError = '';
+    for (const to of recipients) {
+      if (alreadySent.has(norm(to))) { skippedAlready++; continue; }
+      if (processed > 0 && processed % 100 === 0) suppressed = await suppressedEmails(store.id);
+      if (suppressed.has(norm(to))) { skippedSuppressed++; continue; }
+      const m = render(to);
+      try {
+        const r: any = await sendMail(to, subject, m.html, m.text, { storeId: store.id, headers: m.headers });
+        if (r?.dev) { dev++; failed++; await logEmail(store.id, campaignKey, to, subject, 'dev'); }
+        else { sent++; await logEmail(store.id, campaignKey, to, subject, 'sent'); }
+      } catch (e: any) {
+        failed++; lastError = String(e?.message || e).slice(0, 300);
+        await logEmail(store.id, campaignKey, to, subject, 'failed', lastError);
+      }
+      processed++;
+      if (++sinceBeat >= 25 || Date.now() - lastBeatAt > 60_000) {
+        sinceBeat = 0; lastBeatAt = Date.now(); if (!(await heartbeat())) break;
+      }
+    }
+    await logActivity(actorEmail, 'store.campaign',
+      `${store.slug} segment=${input.segment} sent=${sent} failed=${failed} suppressed=${suppressedCount + skippedSuppressed} alreadySent=${skippedAlready} recipients=${recipients.length}`);
+    return { ok: true as const, sent, failed, dev, suppressed: suppressedCount + skippedSuppressed,
+      alreadySent: skippedAlready, recipients: recipients.length, segment: input.segment, lastError };
+  } finally {
+    await prisma.platformSetting.deleteMany({ where: { key: lockKey, value: lockRaw } }).catch(() => {});
+  }
 }
 
 // ---------- flows -------------------------------------------------------------

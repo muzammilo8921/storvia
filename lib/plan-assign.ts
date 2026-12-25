@@ -2,7 +2,8 @@ import {prisma} from './prisma';
 import {logActivity} from './auth';
 import {sendMail} from './mailer';
 import {escapeHtml,money} from './utils';
-import {ensureDefaultPlans,normalizePlanName} from './plans';
+import {ensureDefaultPlans,normalizePlanName,getActivePlans} from './plans';
+import {PLAN_CATALOGUE,isPlanId} from './plan-catalogue';
 import {planRecordFromStore} from './plan-state';
 import {nextPeriod,auditBilling} from './billing-server';
 
@@ -18,19 +19,17 @@ export type AssignResult={
 export type AssignError={ok:false;status:number;error:string};
 
 export async function listAssignablePlans(){
- await ensureDefaultPlans();
- const plans=await prisma.plan.findMany({where:{active:true},orderBy:{price:'asc'}});
- return plans.filter(p=>p.price>0);
+ // Single source: only catalogue plans can be assigned, at catalogue price.
+ return getActivePlans();
 }
 
 async function resolvePlan(name:string){
- await ensureDefaultPlans();
  const planName=normalizePlanName(name);
  if(!planName)return{error:'Choose a plan.'}as const;
- const row=await prisma.plan.findUnique({where:{name:planName}});
- if(!row)return{error:`Plan "${planName}" does not exist. Create it on Owner → Plans first.`}as const;
- if(!row.active)return{error:`Plan "${planName}" is inactive. Activate it on Owner → Plans first.`}as const;
- return{plan:row}as const;
+ if(!isPlanId(planName))
+  return{error:`Plan "${planName}" is not in the plan catalogue and cannot be assigned.`}as const;
+ const c=PLAN_CATALOGUE[planName];
+ return{plan:{name:c.id,price:c.amountMinor/100,productLimit:0,features:c.features,periodDays:c.periodDays}}as const;
 }
 
 export async function assignPlanToStore(opts:{
@@ -49,7 +48,7 @@ export async function assignPlanToStore(opts:{
  const changed=true; // assigning always extends 30 days, even same plan
  if(changed){
   const rec=planRecordFromStore(store as any);
-  const {periodEndsAt}=nextPeriod(rec,30);
+  const {periodEndsAt}=nextPeriod(rec,plan.periodDays);
   try{await prisma.store.update({where:{id:store.id},data:{plan:plan.name,planId:plan.name,planStatus:'active',currentPeriodEndsAt:periodEndsAt,paymentPending:false,paymentPendingSince:null,pausedAt:null}as any});}
   catch{await prisma.store.update({where:{id:store.id},data:{plan:plan.name}as any});} // pre-migration DB
   await auditBilling('owner',null,store.id,'plan.assigned',{plan:plan.name,previousPlan,periodEndsAt:periodEndsAt.toISOString()});

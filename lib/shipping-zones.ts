@@ -13,6 +13,7 @@
 // No matching zone/rate falls back to the flat shippingFee + freeShippingOver
 // unless the seller set uncovered='block' ("we don't deliver there").
 // Server always re-prices the chosen option id — client fees are ignored.
+import {canonicalCountryCode} from './countries';
 export type ShippingRateKind = 'ship' | 'local';
 export type ShippingRate = {
   id: string; name: string; kind: ShippingRateKind;
@@ -78,7 +79,12 @@ export function normalizeZone(raw: any, i = 0): ShippingZone {
   return {
     id: uid(o.id, `zone-${i + 1}`), name: str(o.name, 80) || `Zone ${i + 1}`,
     cities: list(o.cities), provinces: list(o.provinces),
-    postals: list(o.postals), countries: list(o.countries),
+    postals: list(o.postals),
+    // Country name/alias -> ISO canonical (legacy zones stored "Pakistan").
+    // Unknown tokens are KEPT, not dropped: dropping the only country would
+    // turn the zone into match-everywhere. Kept unknowns never match a
+    // canonical destination and validateZones rejects them on save.
+    countries: [...new Set(list(o.countries).map(c=>c==='*'?'*':(canonicalCountryCode(c)||c)))],
     rates: (Array.isArray(o.rates) ? o.rates : []).slice(0, 20).map(normalizeRate),
     active: o.active !== false,
   };
@@ -98,12 +104,22 @@ export function normalizePickupLocations(raw: unknown): PickupLocation[] {
   });
 }
 export function validateZones(zones: ShippingZone[], pickup: PickupLocation[] = []): string | null {
-  const names = new Set<string>();
+  const names = new Set<string>(); const zoneIds = new Set<string>();
   for (const z of zones) {
     const k = z.name.toLowerCase();
     if (names.has(k)) return `Duplicate zone name "${z.name}".`;
     names.add(k);
+    // Option ids are zone:<zoneId>:<rateId>; a duplicate zone id makes two
+    // zones share option ids, so checkout re-prices the first match.
+    if (zoneIds.has(z.id)) return `Duplicate zone "${z.name}" — delete one and add it again.`;
+    zoneIds.add(z.id);
+    // An active zone with no geography matches every address on earth.
+    if (z.active && !z.cities.length && !z.provinces.length && !z.postals.length && !z.countries.length)
+      return `Zone "${z.name}" needs at least one city, province, postal code or country (use * country for everywhere).`;
     if (z.active && !z.rates.some(r => r.active)) return `Zone "${z.name}" needs at least one active rate.`;
+    for (const c of z.countries)
+      if (c !== '*' && !canonicalCountryCode(c))
+        return `Zone "${z.name}": unknown country "${c}" — use a country name or ISO code (e.g. Pakistan or PK), or * for everywhere.`;
     const rateIds = new Set<string>();
     for (const r of z.rates) {
       if (rateIds.has(r.id)) return `Duplicate rate in "${z.name}" — delete one and add it again.`;
@@ -114,11 +130,13 @@ export function validateZones(zones: ShippingZone[], pickup: PickupLocation[] = 
         return `Rate "${r.name}" in "${z.name}": minimum weight is above maximum weight.`;
     }
   }
-  const pNames = new Set<string>();
+  const pNames = new Set<string>(); const pIds = new Set<string>();
   for (const p of pickup) {
     const k = p.name.toLowerCase();
     if (pNames.has(k)) return `Duplicate pickup location "${p.name}".`;
     pNames.add(k);
+    if (pIds.has(p.id)) return `Duplicate pickup location "${p.name}" — delete one and add it again.`;
+    pIds.add(p.id);
     if (p.active && !p.address) return `Pickup location "${p.name}" needs an address.`;
   }
   return null;
@@ -137,12 +155,15 @@ export function postalMatches(patterns: string[], postal: string): boolean {
  *  A zone listing a dimension the address doesn't satisfy never matches. */
 export function zoneScore(z: ShippingZone, dest: { city?: string; province?: string; postalCode?: string; country?: string }): number {
   if (!z.active) return -1;
-  const city = norm(dest.city || ''), province = norm(dest.province || ''), country = norm(dest.country || '');
+  const city = norm(dest.city || ''), province = norm(dest.province || '');
+  // Destination name/alias/ISO all canonicalize; unknown/empty = null and
+  // can only match a '*' catch-all, never a country zone (fail closed).
+  const country = canonicalCountryCode(dest.country || '');
   const postalHit = z.postals.length > 0 && postalMatches(z.postals, dest.postalCode || '');
   const cityHit = z.cities.length > 0 && city !== '' && z.cities.map(norm).includes(city);
   const provinceHit = z.provinces.length > 0 && province !== '' && z.provinces.map(norm).includes(province);
-  const countries = z.countries.map(norm);
-  const countryHit = countries.length > 0 && country !== '' && countries.includes(country);
+  const countries = z.countries.map(c => c === '*' ? '*' : (canonicalCountryCode(c) || norm(c)));
+  const countryHit = countries.length > 0 && !!country && countries.includes(country);
   if (z.postals.length && !postalHit) return -1;
   if (z.cities.length && !cityHit) return -1;
   if (z.provinces.length && !provinceHit) return -1;
@@ -254,8 +275,8 @@ export function quoteShipping(settings: any, opts: QuoteOpts): ShippingQuote {
  *  seller adds their city (it would otherwise match all Pakistan). */
 export function starterZones(): ShippingZone[] {
   return normalizeZones([
-    { id: 'same-city', name: 'Same city', cities: [], countries: ['Pakistan'], active: false, rates: [{ id: 'local', name: 'Local delivery', kind: 'local', price: 150, freeOver: 5000, estimate: '1-2 business days' }] },
-    { id: 'nationwide', name: 'Nationwide', cities: [], countries: ['Pakistan'], rates: [{ id: 'standard', name: 'Standard', price: 250, freeOver: 5000, estimate: '2-4 business days' }, { id: 'express', name: 'Express', price: 450, estimate: '1-2 business days' }] },
+    { id: 'same-city', name: 'Same city', cities: [], countries: ['PK'], active: false, rates: [{ id: 'local', name: 'Local delivery', kind: 'local', price: 150, freeOver: 5000, estimate: '1-2 business days' }] },
+    { id: 'nationwide', name: 'Nationwide', cities: [], countries: ['PK'], rates: [{ id: 'standard', name: 'Standard', price: 250, freeOver: 5000, estimate: '2-4 business days' }, { id: 'express', name: 'Express', price: 450, estimate: '1-2 business days' }] },
     { id: 'international', name: 'International', cities: [], countries: ['*'], rates: [{ id: 'intl', name: 'International', price: 2500, perKg: 800, estimate: '7-14 business days' }] },
   ]);
 }

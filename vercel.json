@@ -23,6 +23,10 @@
     {
       "path": "/api/cron/abandoned-cart",
       "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/cron/payment-reservations",
+      "schedule": "0 10 * * *"
     }
   ]
 }

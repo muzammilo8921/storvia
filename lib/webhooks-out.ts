@@ -4,9 +4,18 @@
 import {createHmac,randomBytes} from 'node:crypto';
 import {prisma} from './prisma';
 import {lookup} from 'node:dns/promises';
+import {encryptCredentials,decryptCredentials} from './payment-connections';
 
 export const WEBHOOK_EVENTS=['order.created','order.updated','order.refunded','return.requested','return.updated','refund.created','refund.paid','product.created','product.updated','product.deleted','customer.created','webhook.test'] as const;
 export const generateWebhookSecret=()=>'whsec_'+randomBytes(24).toString('base64url');
+/** Secrets are stored encrypted (AES-256-GCM, same envelope as payment
+ *  credentials); the plaintext is shown once at creation. Rows saved before
+ *  this are plaintext `whsec_…` and still verify until rotated. */
+export const encryptWebhookSecret=(secret:string)=>encryptCredentials({secret});
+export function webhookSecretOf(stored:string):string{
+ if(String(stored||'').startsWith('whsec_'))return stored; // legacy plaintext
+ return decryptCredentials(stored)?.secret||'';
+}
 export function signWebhook(secret:string,body:string,ts=Math.floor(Date.now()/1000)){
  return{t:ts,header:`t=${ts},v1=${createHmac('sha256',secret).update(`${ts}.${body}`).digest('hex')}`};
 }
@@ -25,20 +34,24 @@ export function webhookUrlError(raw:unknown):string{
  if(u.username||u.password)return 'Webhook URL must not contain a username/password.';
  if(!local&&(!host.includes('.')||host.endsWith('.local')||host.endsWith('.internal')))return 'Webhook URL must be a public host.';
  const m=host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
- if(m){const[a,b]=[+m[1],+m[2]];
-  if(a===10||a===127||a===0||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===169&&b===254))
-   return 'Webhook URL must be a public address (private IPs are blocked).';}
+ if(m&&isPrivateIp(host))
+   return 'Webhook URL must be a public address (private IPs are blocked).';
  if(host.includes(':')&&!local)return 'Webhook URL must be a public address.';
  return '';
 }
 const MAX_ATTEMPTS=6;
 const backoffMs=(attempt:number)=>Math.min(6*3600_000,60_000*2**Math.max(0,attempt-1)); // 1m,2m,4m…6h
 
-const isPrivateIp=(ip:string)=>{const m=ip.match(/^(\d+)\.(\d+)\./);
- if(m){const[a,b]=[+m[1],+m[2]];return a===10||a===127||a===0||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===169&&b===254)}
- return ip==='::1'||/^f[cd]/i.test(ip)||/^fe[89ab]/i.test(ip)};
+const isPrivateIp=(ip:string)=>{
+ const mapped=/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);if(mapped)ip=mapped[1];
+ const m=ip.match(/^(\d+)\.(\d+)\./);
+ if(m){const[a,b]=[+m[1],+m[2]];
+  return a===10||a===127||a===0||a>=224||(a===172&&b>=16&&b<=31)||(a===192&&b===168)
+   ||(a===169&&b===254)||(a===100&&b>=64&&b<=127)||(a===198&&b>=18&&b<=19)
+   ||(a===192&&b===0)||(a===198&&b===51)||(a===203&&b===0)}
+ return ip==='::1'||ip==='::'||/^f[cd]/i.test(ip)||/^fe[89ab]/i.test(ip)||/^ff/i.test(ip)};
 async function attempt(delivery:any,sub:any):Promise<boolean>{
- const body=delivery.payload; const sig=signWebhook(sub.secret,body);
+ const body=delivery.payload; const sig=signWebhook(webhookSecretOf(sub.secret),body);
  let code:number|null=null,error='';
  try{
   // DNS-rebinding guard: hostname must not resolve to a private address
@@ -69,10 +82,14 @@ async function attempt(delivery:any,sub:any):Promise<boolean>{
 }
 /** Queue + immediately try delivery to every active matching subscription.
  *  Never throws into checkout/dashboard paths. Payload must not carry secrets. */
-export async function emitWebhook(storeId:string,event:string,data:any){
+export async function emitWebhook(storeId:string,event:string,data:any,onlySubscriptionId?:string){
  try{
-  const subs=await (prisma as any).webhookSubscription.findMany({where:{storeId,active:true}});
-  const matching=subs.filter((s:any)=>{const e=parseEvents(s.events);return e.includes('*')||e.includes(event)});
+  const subs=await (prisma as any).webhookSubscription.findMany(
+   {where:{storeId,active:true,...(onlySubscriptionId?{id:onlySubscriptionId}:{})}});
+  // A targeted test send goes to that one subscription even if it did not
+  // subscribe to webhook.test; normal emits honour the event list.
+  const matching=onlySubscriptionId?subs
+   :subs.filter((s:any)=>{const e=parseEvents(s.events);return e.includes('*')||e.includes(event)});
   let sent=0;
   for(const sub of matching){
    const payload=JSON.stringify({id:'evt_'+randomBytes(12).toString('base64url'),type:event,

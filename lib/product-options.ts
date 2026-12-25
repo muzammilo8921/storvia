@@ -26,7 +26,7 @@ export type ProductMedia = {
 };
 export type VariantOptionLike = {
   id?: string; title: string; price: number; stock: number;
-  sku?: string; weightKg?: number; optionValues?: string | Record<string, string>;
+  sku?: string; barcode?: string; weightKg?: number; optionValues?: string | Record<string, string>;
   compareAt?: number | null; image?: string;
   trackStock?: boolean; backorder?: string; requiresShipping?: boolean;
   active?: boolean; isDefault?: boolean; position?: number;

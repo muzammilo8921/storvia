@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { lookup } from 'node:dns/promises';
 import { prisma } from './prisma';
 import { encryptCredentials, decryptCredentials } from './payment-connections';
 import { sanitizeHeaderValue } from './sanitize';
@@ -17,21 +18,80 @@ export function validateSmtpHost(host:string,port:number){
   if(![465,587,2525].includes(port)) throw new Error('Port must be 465, 587 or 2525.');
   return host;
 }
+/** A public-looking hostname can still resolve to a private address
+ *  (seller-supplied custom SMTP = SSRF surface). Resolve and refuse
+ *  private/loopback/link-local answers before we ever connect. DNS
+ *  failure is not fatal here — the SMTP verify below reports it honestly. */
+function isPrivateIp(ip:string):boolean{
+  const v4=ip.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if(v4){const[a,b]=[Number(v4[1]),Number(v4[2])];
+    return a===0||a===10||a===127||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===169&&b===254)||a>=224;}
+  const v6=ip.toLowerCase();
+  return v6==='::1'||v6.startsWith('fe8')||v6.startsWith('fe9')||v6.startsWith('fea')||v6.startsWith('feb')
+    ||v6.startsWith('fc')||v6.startsWith('fd')||v6.startsWith('::ffff:127.')||v6.startsWith('::ffff:10.')
+    ||v6.startsWith('::ffff:192.168.')||v6.startsWith('::ffff:169.254.');
+}
+async function assertPublicHost(host:string){
+  let addrs:{address:string}[]=[];
+  try{addrs=await lookup(host,{all:true});}catch{return;}
+  if(addrs.length&&addrs.every(a=>isPrivateIp(a.address)))
+    throw new Error('Enter a valid public SMTP host.');
+}
+function transport(host:string,port:number,username:string,password:string){
+  return nodemailer.createTransport({host,port,secure:port===465,requireTLS:port===587,
+    auth:{user:username,pass:password},connectionTimeout:10000,greetingTimeout:10000,socketTimeout:20000,
+    tls:{servername:host,minVersion:'TLSv1.2'}});
+}
+/** Secret-free, seller-actionable label for a store-mail failure. */
+export function storeMailError(e:any):string{
+  const code=String(e?.code||'').toUpperCase();
+  if(code==='EAUTH')return 'The mail provider rejected the sign-in. Check the email and use a fresh app password (not your normal password).';
+  if(['ECONNECTION','ETIMEDOUT','ESOCKET','ECONNRESET','ECONNREFUSED','EAI_AGAIN','ENOTFOUND','EGREETING','ETLS'].includes(code))
+    return 'Could not reach the mail server. Check the SMTP host and port, then try again.';
+  return 'Mail could not be sent. Check the email, app password and provider settings.';
+}
+// Circuit breaker: when a store's mail is broken, every send would otherwise
+// pay a full SMTP timeout before the platform fallback — fatal inside a
+// 1,000-recipient campaign loop. After a failure, skip store mail for
+// 5 minutes (per server instance); saving new settings or a manual test
+// (force) clears it immediately.
+const downUntil=new Map<string,number>();
+export function clearStoreMailBreaker(storeId:string){downUntil.delete(storeId);}
+
 export async function saveStoreMail(storeId:string,input:any){
-  const preset=MAIL_PRESETS[input.provider]||MAIL_PRESETS.custom;
-  const host=validateSmtpHost(input.host||preset.host,Number(input.port||preset.port));
+  const provider=MAIL_PRESETS[input.provider]?input.provider:'custom';
+  const preset=MAIL_PRESETS[provider];
+  const host=validateSmtpHost(String(input.host||preset.host),Number(input.port||preset.port));
   const port=Number(input.port||preset.port);
   const username=String(input.username||'').trim().toLowerCase();
   const fromEmail=String(input.fromEmail||username).trim().toLowerCase();
-  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(username)||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fromEmail)) throw new Error('Enter valid email addresses.');
+  const replyTo=String(input.replyTo||'').trim().toLowerCase();
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(username)||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fromEmail)
+    ||(replyTo&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(replyTo))) throw new Error('Enter valid email addresses.');
   const existing=await (prisma as any).storeEmailConnection.findUnique({where:{storeId}});
-  const password=String(input.appPassword||'').replace(/\s+/g,'');
-  if(!password&&!existing?.encryptedPassword) throw new Error('App password is required.');
-  const data={provider:input.provider||'custom',host,port,username,fromEmail,
-    fromName:sanitizeHeaderValue(String(input.fromName||''),80),replyTo:String(input.replyTo||'').trim().toLowerCase(),
+  const password=String(input.appPassword||'').replace(/\s+/g,'')
+    ||(existing?.encryptedPassword?String(decryptCredentials(existing.encryptedPassword)?.password||''):'');
+  if(!password) throw new Error('App password is required.');
+  if(host==='smtp.gmail.com'&&password.length!==16)
+    throw new Error('Gmail needs a 16-character App Password, not the normal password.');
+  await assertPublicHost(host);
+  // Verify BEFORE saving when the connection itself changed: a wrong app
+  // password must never replace a working connection or show as
+  // "connected" while every order email fails. Alert/name-only edits skip
+  // verification so a provider blip cannot block them.
+  const connChanged=!existing||existing.host!==host||existing.port!==port
+    ||existing.username!==username||!!String(input.appPassword||'').trim();
+  if(connChanged){
+    try{await transport(host,port,username,password).verify();}
+    catch(e:any){throw new Error(storeMailError(e));}
+  }
+  const data={provider,host,port,username,fromEmail,
+    fromName:sanitizeHeaderValue(String(input.fromName||''),80),replyTo,
     alerts:JSON.stringify(input.alerts||{}),status:'connected',
-    ...(password?{encryptedPassword:encryptCredentials({password})}:{})};
+    lastVerifiedAt:connChanged?new Date():(existing?.lastVerifiedAt??null),
+    encryptedPassword:encryptCredentials({password})};
   const row=await (prisma as any).storeEmailConnection.upsert({where:{storeId},create:{storeId,...data},update:data});
+  clearStoreMailBreaker(storeId);
   return publicStoreMail(row);
 }
 export function publicStoreMail(row:any){
@@ -45,17 +105,28 @@ export async function getStoreMail(storeId:string){
   const row=await (prisma as any).storeEmailConnection.findUnique({where:{storeId}});
   return publicStoreMail(row);
 }
-export async function sendViaStoreMail(storeId:string,to:string,subject:string,html:string,text?:string,headers?:Record<string,string>){
+/** Returns null when no usable store mail is connected (caller falls back
+ *  to platform mail); throws on a real send failure (caller decides
+ *  fallback vs. surfacing — see sendMail in lib/mailer.ts). */
+export async function sendViaStoreMail(storeId:string,to:string,subject:string,html:string,text?:string,headers?:Record<string,string>,opts:{force?:boolean}={}){
+  if(!opts.force&&(downUntil.get(storeId)||0)>Date.now()) return null;
   const row=await (prisma as any).storeEmailConnection.findUnique({where:{storeId}});
   if(!row?.encryptedPassword||row.status!=='connected') return null;
   const cred=decryptCredentials(row.encryptedPassword);
-  if(!cred?.password) throw new Error('Saved mail password could not be read. Reconnect your mail.');
-  const t=nodemailer.createTransport({host:row.host,port:row.port,secure:row.port===465,requireTLS:row.port===587,
-    auth:{user:row.username,pass:cred.password},connectionTimeout:10000,greetingTimeout:10000,socketTimeout:20000,
-    tls:{servername:row.host,minVersion:'TLSv1.2'}});
+  if(!cred?.password){downUntil.set(storeId,Date.now()+5*60_000);
+    throw Object.assign(new Error('Saved mail password could not be read. Reconnect your mail.'),{code:'STORE_MAIL_UNREADABLE'});}
+  const t=transport(row.host,row.port,row.username,cred.password);
   const fromAddr=(row.host==='smtp.gmail.com'&&row.fromEmail.toLowerCase()!==row.username.toLowerCase())?row.username:row.fromEmail;
-  await t.sendMail({from:row.fromName?`"${sanitizeHeaderValue(row.fromName,80)}" <${fromAddr}>`:fromAddr,
-    replyTo:row.replyTo||undefined,to,subject:sanitizeHeaderValue(subject,300),html,text,headers});
+  try{
+    await t.sendMail({from:row.fromName?`"${sanitizeHeaderValue(row.fromName,80)}" <${fromAddr}>`:fromAddr,
+      replyTo:row.replyTo||undefined,to,subject:sanitizeHeaderValue(subject,300),html,text,headers});
+  }catch(e:any){
+    // Recipient rejection is about the address, not the connection —
+    // don't trip the breaker for one bad mailbox.
+    if(String(e?.code||'').toUpperCase()!=='EENVELOPE')downUntil.set(storeId,Date.now()+5*60_000);
+    throw e;
+  }
+  downUntil.delete(storeId);
   await (prisma as any).storeEmailConnection.update({where:{storeId},data:{lastVerifiedAt:new Date()}}).catch(()=>{});
   return {sent:true,via:'store'};
 }

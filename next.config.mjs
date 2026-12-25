@@ -36,6 +36,10 @@ const nextConfig={
    ...(process.env.NODE_ENV==='production'?["upgrade-insecure-requests"]:[]),
   ].join('; ')}
  ]},
+  // Authenticated/sensitive APIs: never store (OTP, session, orders, settings).
+  {source:'/api/auth/:path*',headers:[{key:'Cache-Control',value:'private, no-store'}]},
+  {source:'/api/dashboard/:path*',headers:[{key:'Cache-Control',value:'private, no-store'}]},
+  {source:'/api/owner/:path*',headers:[{key:'Cache-Control',value:'private, no-store'}]},
   {source:'/:all*(webp|png|jpg|jpeg|svg|ico)',headers:[{key:'Cache-Control',value:'public, max-age=86400, stale-while-revalidate=604800'}]},
   {source:'/themes/:path*',headers:[{key:'Cache-Control',value:'public, max-age=86400, stale-while-revalidate=604800'}]},
   {source:'/app-icons/:path*',headers:[{key:'Cache-Control',value:'public, max-age=86400, stale-while-revalidate=604800'}]}

@@ -15,7 +15,7 @@ import { siteUrl as canonicalSiteUrl } from './site-url';
 
 export const SITE_NAME = 'Storvia';
 export const SITE_DESCRIPTION =
-  'Create your online store with Storvia. Products, orders, themes, discounts and newsletter in one place.';
+  'Create your online store with Storvia — free for 1 month, everything included, then Growth Rs 1,499/month or Pro Rs 3,499/month. COD checkout, themes and discounts.';
 export const DEFAULT_OG_IMAGE = '/logo.webp';
 
 /** Public origin of the deployment. Set NEXT_PUBLIC_SITE_URL in production
@@ -321,7 +321,8 @@ export interface ProductJsonLdInput {
   store: StoreLike;
   product: {
     id: string; title: string; description?: string | null; image?: string | null;
-    sku?: string | null; price: number; collection?: { title: string } | null;
+    sku?: string | null; slug?: string | null; price: number; collection?: { title: string } | null;
+    variants?: Array<{ barcode?: string | null; active?: boolean | null }> | null;
     reviews?: Array<{ authorName: string; rating: number; title?: string | null; body?: string | null; createdAt?: Date | string }>;
   };
   currency?: string | null;
@@ -331,7 +332,7 @@ export interface ProductJsonLdInput {
 }
 
 export function productJsonLd({ store, product, currency, priceMin, priceMax, offerCount, stock, reviewsEnabled }: ProductJsonLdInput): JsonLd {
-  const url = storeCanonicalUrl(store, `/product/${encodeURIComponent(product.id)}`);
+  const url = storeCanonicalUrl(store, `/product/${encodeURIComponent(product.slug || product.id)}`); // canonical is slug; id 308-redirects
   const reviews = reviewsEnabled ? product.reviews || [] : [];
   const avg = reviews.length ? reviews.reduce((a, r) => a + r.rating, 0) / reviews.length : 0;
   const availability = stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock';
@@ -354,6 +355,9 @@ export function productJsonLd({ store, product, currency, priceMin, priceMax, of
     image: absUrl(product.image),
     sku: product.sku || undefined,
     mpn: product.sku || undefined,
+    // GTIN only when a variant barcode is a real 8/12/13/14-digit GTIN.
+    gtin: (product.variants || []).map((v) => String(v.barcode || '').trim())
+      .find((b) => /^\d{8}$|^\d{12,14}$/.test(b)) || undefined,
     category: product.collection?.title || store.category || undefined,
     brand: { '@type': 'Brand', name: store.name },
     url,

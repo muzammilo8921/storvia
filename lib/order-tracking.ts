@@ -32,6 +32,19 @@ export function normalizeOrderNumber(raw: string): string {
   return n.startsWith('SV-') ? n : `SV-${n.replace(/^SV/, '')}`;
 }
 
+/** Stored numbers to try: checkout orders are SV-…, but imported
+ *  Shopify/WooCommerce orders keep their original number (e.g. "#1001",
+ *  "12345", possibly suffixed -<storeslug> on collision). Tracking must
+ *  accept the number exactly as the customer was given it. Email match
+ *  in the route is still required, so extra candidates leak nothing. */
+export function orderNumberCandidates(raw: string): string[] {
+  const exact = String(raw || '').trim().replace(/\s+/g, '');
+  if (!exact) return [];
+  const bare = exact.replace(/^#/, '');
+  return [...new Set([exact, exact.toUpperCase(), bare, bare.toUpperCase(),
+    `#${bare}`, normalizeOrderNumber(exact)].filter(Boolean))];
+}
+
 export function toTrackedOrder(order: any, currency = 'Rs'): TrackedOrder {
   const status = String(order?.status || 'pending').toLowerCase();
   const meta = (ORDER_STATUS_META as any)[status];

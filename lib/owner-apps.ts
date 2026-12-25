@@ -20,6 +20,23 @@ async function saveOverrides(o:Record<string,Override>){
  await prisma.platformSetting.upsert({where:{key:SETTING_KEY},
   create:{key:SETTING_KEY,value:JSON.stringify(o)},update:{value:JSON.stringify(o)}});
 }
+/** Atomic per-store app toggle. Store.apps is a JSON string, so a plain
+ *  read-modify-write loses concurrent toggles (install A + uninstall B in
+ *  two tabs -> one silently reverts). Lock the store row inside a
+ *  transaction and re-read under the lock. Returns the new installed list,
+ *  or null when the store does not exist. */
+export async function toggleStoreAppAtomic(storeId:string,key:string,install:boolean):Promise<string[]|null>{
+ return (prisma as any).$transaction(async(tx:any)=>{
+  const rows=await tx.$queryRawUnsafe(
+   'SELECT "apps" FROM "Store" WHERE "id" = $1 FOR UPDATE',storeId);
+  if(!rows?.length)return null;
+  const cur=new Set(installedApps({apps:rows[0].apps}));
+  install?cur.add(key):cur.delete(key);
+  const apps=[...cur];
+  await tx.store.update({where:{id:storeId},data:{apps:JSON.stringify(apps)}});
+  return apps;
+ });
+}
 export async function isAppEnabled(key:string):Promise<boolean>{
  if(!APP_KEYS.includes(key))return false;
  const o=await getOverrides();return o[key]?.enabled!==false;
@@ -56,9 +73,8 @@ export async function setAppEnabled(actor:string,key:string,enabled:boolean){
  let removedFrom=0;
  if(!enabled){ // real effect: uninstall everywhere so features turn off now
   const stores=await prisma.store.findMany({select:{id:true,apps:true}} as any);
-  for(const s of stores as any[]){const cur=installedApps(s);
-   if(cur.includes(key)){await prisma.store.update({where:{id:s.id},
-    data:{apps:JSON.stringify(cur.filter(k=>k!==key))} as any});removedFrom++;}}
+  for(const s of stores as any[]){if(installedApps(s).includes(key)){
+   await toggleStoreAppAtomic(s.id,key,false);removedFrom++;}}
  }
  await logActivity(actor,enabled?'app.enabled':'app.disabled',`${key}${removedFrom?` removed from ${removedFrom} store(s)`:''}`);
  return{ok:true as const,key,enabled,removedFrom};
@@ -79,10 +95,10 @@ export async function setStoreApp(actor:string,storeId:string,key:string,install
  if(install&&!(await isAppEnabled(key)))return{ok:false as const,error:'This app is disabled platform-wide by the owner.',status:403};
  const store=await prisma.store.findUnique({where:{id:storeId},select:{id:true,name:true,slug:true,apps:true}} as any) as any;
  if(!store)return{ok:false as const,error:'Store not found.',status:404};
- const cur=new Set(installedApps(store));install?cur.add(key):cur.delete(key);
- await prisma.store.update({where:{id:storeId},data:{apps:JSON.stringify([...cur])} as any});
+ const apps=await toggleStoreAppAtomic(storeId,key,install);
+ if(!apps)return{ok:false as const,error:'Store not found.',status:404};
  await logActivity(actor,install?'app.installed':'app.uninstalled',`${key} ${install?'on':'off'} ${store.slug}`);
- return{ok:true as const,storeId,slug:store.slug,apps:[...cur]};
+ return{ok:true as const,storeId,slug:store.slug,apps};
 }
 export async function bulkSetStoreApp(actor:string,key:string,install:boolean,storeIds?:string[]){
  if(!APP_KEYS.includes(key))return{ok:false as const,error:'Unknown app.',status:400};
@@ -90,9 +106,8 @@ export async function bulkSetStoreApp(actor:string,key:string,install:boolean,st
  const where=storeIds?.length?{id:{in:storeIds.slice(0,500)}}:{};
  const stores=await prisma.store.findMany({where,select:{id:true,apps:true}} as any) as any[];
  let changed=0;
- for(const s of stores){const cur=new Set(installedApps(s));const had=cur.has(key);
-  install?cur.add(key):cur.delete(key);
-  if(had!==install){await prisma.store.update({where:{id:s.id},data:{apps:JSON.stringify([...cur])} as any});changed++;}}
+ for(const s of stores){const had=installedApps(s).includes(key);
+  if(had!==install){await toggleStoreAppAtomic(s.id,key,install);changed++;}}
  await logActivity(actor,'app.bulk',`${key} ${install?'installed on':'removed from'} ${changed} store(s)`);
  return{ok:true as const,key,install,changed,total:stores.length};
 }

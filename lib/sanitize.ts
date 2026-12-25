@@ -437,11 +437,24 @@ export function sanitizeHeaderValue(v: unknown, max = 200): string {
   return String(v ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
-/** Only same-site absolute paths may be used as a post-login redirect target;
- *  rejects //evil.com, /\evil.com, schemes and control-char tricks. */
+/** Only same-site absolute paths may be used as a post-login redirect target
+ *  (the `next` parameter). Rejects protocol-relative //evil.com, backslash
+ *  /\evil.com, schemes, whitespace/control-char tricks, encoded separators
+ *  in the first segment (/%2f…, /%5c…), dot segments that URL-normalise
+ *  into a //host path (/..//evil.com, /%2e%2e//evil.com), over-long values
+ *  (never silently truncate into a different target) and auth pages
+ *  themselves, so a crafted next can neither leave the site nor loop
+ *  back through /login, /signup or /owner-login. */
 export function safeInternalPath(v: unknown, fallback = '/dashboard'): string {
-  const s = String(v ?? '');
-  if (!s.startsWith('/') || s.startsWith('//') || s.startsWith('/\\') ||
+  if (typeof v !== 'string' || v.length === 0 || v.length > 500) return fallback;
+  const s = v;
+  if (!s.startsWith('/') || s.startsWith('//') ||
       /[\u0000-\u0020\u007f\\]/.test(s)) return fallback;
-  return s.slice(0, 500);
+  const path = s.split(/[?#]/)[0];
+  // Encoded separator/dot opening the path, or any dot segment (raw or
+  // %-encoded): browsers/proxies may normalise these into //host.
+  if (/^\/%(2f|5c|2e)/i.test(path)) return fallback;
+  if (path.split('/').some(seg => /^(?:\.|%2e){1,2}$/i.test(seg))) return fallback;
+  if (/^\/(?:login|signup|owner-login)(?:\/|\?|#|$)/.test(s)) return fallback;
+  return s;
 }

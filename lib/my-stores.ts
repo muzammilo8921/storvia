@@ -1,5 +1,6 @@
 import {prisma} from './prisma';
 import {parseJSON} from './utils';
+import {isInviteExpired} from './staff-roles';
 
 /** "My stores" list (Agent 26): every store the signed-in user owns or is
  * staff on (invited/active), enriched for the /dashboard picker. Never
@@ -9,13 +10,17 @@ import type {MyStore} from './my-stores-shared';
 const hex=(v:any,f:string)=>/^#[0-9a-fA-F]{3,8}$/.test(String(v||''))?String(v):f;
 
 export async function getMyStores(user:{id:string;email:string}):Promise<MyStore[]>{
- const stores=await prisma.store.findMany({
+ const rows=await prisma.store.findMany({
   where:{OR:[{ownerId:user.id},{staff:{some:{email:user.email,status:{in:['invited','active']}}}}]},
   orderBy:{updatedAt:'desc'},
   select:{id:true,ownerId:true,name:true,slug:true,category:true,description:true,status:true,plan:true,theme:true,createdAt:true,updatedAt:true,
-   staff:{where:{email:user.email},select:{role:true,status:true},take:1},
+   staff:{where:{email:user.email},select:{role:true,status:true,inviteExpiresAt:true},take:1},
    _count:{select:{products:true,orders:true,customers:true}}},
  });
+ // An expired pending invite grants nothing (lib/auth requireStore marks
+ // it 'expired' on first access) — it must not even list the store here,
+ // where counts/revenue would leak to someone no longer invited.
+ const stores=rows.filter(s=>s.ownerId===user.id||(!!s.staff[0]&&!isInviteExpired(s.staff[0] as any)));
  if(!stores.length)return[];
  const ids=stores.map(s=>s.id);
  const [rev,pending]=await Promise.all([

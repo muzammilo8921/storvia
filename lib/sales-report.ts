@@ -4,7 +4,7 @@
 // the funnel). Pure builders take plain order rows, unit-testable w/o DB.
 import {prisma} from '@/lib/prisma';
 import {dayKey,promoGiven,giftRedeemed,type AnalyticsOrder} from '@/lib/store-analytics';
-import {isCountedOrder,codSplit,refusalStats,topProductsDetailed} from '@/lib/analytics-insights';
+import {isCountedOrder,codSplit,refusalStats,topProductsDetailed,netOrderRevenue} from '@/lib/analytics-insights';
 
 export const REPORT_TYPES=['summary','daily','products','customers','orders','payments','refusals'] as const;
 export type ReportType=typeof REPORT_TYPES[number];
@@ -23,7 +23,7 @@ const sum=(a:number[])=>a.reduce((x,y)=>x+y,0);
 export function buildSalesReport(type:ReportType,orders:AnalyticsOrder[],
  meta:{store:string;from:string;to:string;currency:string}):string{
  const ok=orders.filter(live),cancelled=orders.filter(o=>o.status==='cancelled').length;
- const revenue=sum(ok.map(o=>o.total));
+ const revenue=sum(ok.map(o=>netOrderRevenue(o as any)));
  const head=[row(['Store',meta.store]),row(['Report',type]),
   row(['Period',`${meta.from} to ${meta.to}`]),row(['Currency',meta.currency]),
   row(['Generated',new Date().toISOString()]),''];
@@ -33,7 +33,7 @@ export function buildSalesReport(type:ReportType,orders:AnalyticsOrder[],
    byDay.set(k,[...(byDay.get(k)||[]),o]);}
   const lines=[row(['Date','Orders','Units','Subtotal','Discounts','Shipping','Tax','Revenue','Avg order value'])];
   for(const d of [...byDay.keys()].sort()){const os=byDay.get(d)!;
-   const rev=sum(os.map(o=>o.total));
+   const rev=sum(os.map(o=>netOrderRevenue(o as any)));
    lines.push(row([d,os.length,sum(os.flatMap(o=>o.items.map(i=>i.quantity))),
     money2(sum(os.map(o=>o.subtotal))),money2(sum(os.map(promoGiven))),
     money2(sum(os.map(o=>o.shipping))),money2(sum(os.map(o=>o.tax))),
@@ -83,7 +83,7 @@ export function buildSalesReport(type:ReportType,orders:AnalyticsOrder[],
   const m=new Map<string,{name:string;email:string;city:string;orders:number;spent:number;first:Date;last:Date}>();
   for(const o of ok){const k=o.email.toLowerCase();
    const e=m.get(k)||{name:o.name,email:o.email,city:o.city,orders:0,spent:0,first:o.createdAt,last:o.createdAt};
-   e.orders++;e.spent+=o.total;if(o.city)e.city=o.city;
+   e.orders++;e.spent+=netOrderRevenue(o as any);if(o.city)e.city=o.city;
    if(o.createdAt<e.first)e.first=o.createdAt;if(o.createdAt>e.last)e.last=o.createdAt;m.set(k,e);}
   const lines=[row(['Customer','Email','City','Orders','Total spent','Avg order value','First order','Last order'])];
   for(const e of [...m.values()].sort((a,b)=>b.spent-a.spent))
@@ -102,7 +102,7 @@ export function buildSalesReport(type:ReportType,orders:AnalyticsOrder[],
  const breakdown=(key:(o:AnalyticsOrder)=>string)=>{
   const m=new Map<string,{orders:number;revenue:number}>();
   for(const o of ok){const k=key(o)||'Unknown';
-   const e=m.get(k)||{orders:0,revenue:0};e.orders++;e.revenue+=o.total;m.set(k,e);}
+   const e=m.get(k)||{orders:0,revenue:0};e.orders++;e.revenue+=netOrderRevenue(o as any);m.set(k,e);}
   return [...m.entries()].sort((a,b)=>b[1].revenue-a[1].revenue);};
  const split=codSplit(orders),refusal=refusalStats(orders);
  const lines=[

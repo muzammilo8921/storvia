@@ -53,6 +53,11 @@ export function validateRedirectShape(fromRaw:unknown,toRaw:unknown,statusCode:u
   if(fromPath===toPath)return{ok:false,error:'Old and new addresses are the same.'};
   if(/[<>"'\s]/.test(fromPath)||(!isExternalTo(toPath)&&/[<>"'\s]/.test(toPath)))
     return{ok:false,error:'Addresses cannot contain spaces or quotes.'};
+  // Control chars are stripped by URL parsing ('/\t/evil.com' -> '//evil.com')
+  // and a protocol-relative target is an open redirect on the store's domain.
+  if(/[\u0000-\u001f\u007f]/.test(String(fromRaw||''))||/[\u0000-\u001f\u007f]/.test(String(toRaw||''))
+     ||toPath.startsWith('//'))
+    return{ok:false,error:'Addresses cannot contain control characters or start with //.'};
   return{ok:true,fromPath,toPath,statusCode:code};
 }
 

@@ -17,14 +17,14 @@ export function ensureSupportTables(): Promise<void> {
       "subject" TEXT NOT NULL, "category" TEXT NOT NULL DEFAULT 'other',
       "priority" TEXT NOT NULL DEFAULT 'normal', "status" TEXT NOT NULL DEFAULT 'open',
       "assignedTo" TEXT NOT NULL DEFAULT '', "internalNote" TEXT NOT NULL DEFAULT '',
-      "lastReplyAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL)`);
+      "lastReplyAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" TIMESTAMP(3) NOT NULL)`);
     await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "SupportMessage" (
       "id" TEXT NOT NULL PRIMARY KEY, "ticketId" TEXT NOT NULL REFERENCES "SupportTicket"("id") ON DELETE CASCADE,
       "authorId" TEXT NOT NULL DEFAULT '', "authorEmail" TEXT NOT NULL DEFAULT '',
       "authorRole" TEXT NOT NULL DEFAULT 'USER', "body" TEXT NOT NULL,
       "internal" BOOLEAN NOT NULL DEFAULT false,
-      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
     await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "SupportTicket_status_priority_lastReplyAt_idx" ON "SupportTicket"("status","priority","lastReplyAt")`);
     await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "SupportMessage_ticketId_createdAt_idx" ON "SupportMessage"("ticketId","createdAt")`);
   })().catch(e => { ready = null; throw e; });

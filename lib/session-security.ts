@@ -1,5 +1,6 @@
 /** Shared session constants/options — single source of truth for lib/auth.ts + middleware.ts.
  *  Edge-safe: no Node/Prisma imports, usable from middleware. */
+import {isPlaceholderEnvValue} from './env-placeholders';
 export const SESSION_COOKIE = 'storvia_session';
 export const SESSION_ISSUER = 'storvia';
 export const SESSION_AUDIENCE = 'storvia-web';
@@ -8,7 +9,7 @@ export const SESSION_ALGORITHMS = ['HS256'] as const; // pin alg: reject none/RS
 
 export function authSecret(): string {
   const s = process.env.AUTH_SECRET;
-  if (!s || s.length < 32)
+  if (!s || s.length < 32 || isPlaceholderEnvValue('AUTH_SECRET',s))
     throw new Error('AUTH_SECRET must be set (32+ chars)');
   return s;
 }

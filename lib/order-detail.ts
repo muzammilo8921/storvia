@@ -23,6 +23,20 @@ export const ORDER_FLOW: OrderStatusValue[] = ['pending', 'confirmed', 'shipped'
 
 /** Guided next steps offered in the UI. Server PATCH stays permissive so a
  *  merchant can still correct a mistake via the full select. */
+export const ORDER_TRANSITIONS:Record<string,{to:string[];adminTo?:string[]}> = {
+ pending:{to:['confirmed','cancelled']},
+ processing:{to:['confirmed','ready_for_pickup','shipped','cancelled']},
+ confirmed:{to:['ready_for_pickup','shipped','cancelled'],adminTo:['pending']},
+ ready_for_pickup:{to:['delivered'],adminTo:['confirmed','cancelled']},
+ shipped:{to:['delivered'],adminTo:['confirmed','cancelled']},
+ delivered:{to:[],adminTo:['shipped']},
+ cancelled:{to:['pending','confirmed'],adminTo:['ready_for_pickup','shipped']},
+};
+export function canOrderTransition(from:string,to:string,admin=false):boolean{
+ if(from===to)return true;
+ const r=ORDER_TRANSITIONS[from];if(!r)return false;
+ return r.to.includes(to)||(admin&&(r.adminTo||[]).includes(to));
+}
 export function nextOrderStatuses(status: string): OrderStatusValue[] {
   switch (status) {
     case 'pending':   return ['confirmed', 'cancelled'];
@@ -102,13 +116,15 @@ export function paymentMethodLabel(method: string | null | undefined): string {
 }
 
 /** Sanity check shown on the detail page if stored totals drift from parts. */
-export function orderTotalsMismatch(o: { subtotal: number; discount: number; shipping: number; tax: number; total: number; taxInclusive?: boolean; codFee?: number; tip?: number; giftWrapFee?: number; note?: string }): boolean {
+export function orderTotalsMismatch(o: { subtotal: number; discount: number; shipping: number; tax: number; total: number; taxInclusive?: boolean; codFee?: number; tip?: number; giftWrapFee?: number; loyaltyDiscount?: number; note?: string }): boolean {
   // Inclusive tax is already inside the subtotal — never added again.
   // discount already includes gift-card amount; shipping is net of any
   // free-shipping discount. COD fee/tip/gift-wrap are their own lines
   // (legacy orders buried the COD fee in the note — parse it back).
   const legacyCod = !o.codFee && o.note ? Number(/\[COD fee: ([\d.]+)\]/.exec(o.note)?.[1] || 0) : 0;
-  const expected = o.subtotal - o.discount + o.shipping + (o.taxInclusive ? 0 : o.tax)
+  // Loyalty is a separate tender (not inside `discount`) — omitting it
+  // false-flagged every loyalty order as a totals mismatch.
+  const expected = o.subtotal - o.discount - (o.loyaltyDiscount || 0) + o.shipping + (o.taxInclusive ? 0 : o.tax)
     + (o.codFee || legacyCod) + (o.tip || 0) + (o.giftWrapFee || 0);
   return Math.abs(expected - o.total) > 0.01;
 }
