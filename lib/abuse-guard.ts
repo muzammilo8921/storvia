@@ -98,9 +98,10 @@ export function ensureGuardTables():Promise<void>{
  if(!guardReady)guardReady=(async()=>{
   await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "TrialClaim" (
    "id" TEXT NOT NULL PRIMARY KEY, "emailHash" TEXT NOT NULL, "ipHash" TEXT,
-   "trialStartedAt" TIMESTAMP(3),
+   "trialStartedAt" TIMESTAMP(3), "storeId" TEXT,
    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
   await prisma.$executeRawUnsafe(`ALTER TABLE "TrialClaim" ADD COLUMN IF NOT EXISTS "trialStartedAt" TIMESTAMP(3)`);
+  await prisma.$executeRawUnsafe(`ALTER TABLE "TrialClaim" ADD COLUMN IF NOT EXISTS "storeId" TEXT`);
   // Legacy claims: the claim row was created with the first store, so its
   // createdAt IS the original trial start.
   await prisma.$executeRawUnsafe(`UPDATE "TrialClaim" SET "trialStartedAt"="createdAt" WHERE "trialStartedAt" IS NULL`);

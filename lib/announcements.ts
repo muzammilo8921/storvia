@@ -35,7 +35,7 @@ const AUDIENCES: AnnouncementAudience[] = ['all', 'sellers', 'owner'];
 export function safeLink(url: string): string {
   const u = String(url || '').trim();
   if (!u) return '';
-  if (u.startsWith('/') && !u.startsWith('//')) return u.slice(0, 500);
+  if (u.startsWith('/') && !u.startsWith('//') && !u.startsWith('/\\') && !/[\u0000-\u0020\u007f\\]/.test(u)) return u.slice(0, 500);
   try { const p = new URL(u); return p.protocol === 'https:' ? u.slice(0, 500) : ''; }
   catch { return ''; }
 }

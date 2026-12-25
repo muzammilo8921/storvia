@@ -47,7 +47,7 @@ CV|Cape Verde|238|CVE
 KY|Cayman Islands|1345|KYD
 CF|Central African Republic|236|XAF
 TD|Chad|235|XAF
-CL|Chile|56|CLF
+CL|Chile|56|CLP
 CN|China|86|CNY
 CX|Christmas Island|61|AUD
 CC|Cocos (Keeling) Islands|61|AUD
@@ -56,8 +56,8 @@ KM|Comoros|269|KMF
 CK|Cook Islands|682|NZD
 CR|Costa Rica|506|CRC
 HR|Croatia|385|EUR
-CU|Cuba|53|CUC
-CW|Curacao|5999|ANG
+CU|Cuba|53|CUP
+CW|Curacao|5999|XCG
 CY|Cyprus|357|EUR
 CZ|Czech Republic|420|CZK
 CD|Democratic Republic of the Congo|243|CDF
@@ -68,7 +68,7 @@ DO|Dominican Republic|1809|DOP
 TL|East Timor|670|USD
 EC|Ecuador|593|USD
 EG|Egypt|20|EGP
-SV|El Salvador|503|SVC
+SV|El Salvador|503|USD
 GQ|Equatorial Guinea|240|XAF
 ER|Eritrea|291|ERN
 EE|Estonia|372|EUR
@@ -120,7 +120,7 @@ JO|Jordan|962|JOD
 KZ|Kazakhstan|7|KZT
 KE|Kenya|254|KES
 KI|Kiribati|686|AUD
-XK|Kosovo|377|EUR
+XK|Kosovo|383|EUR
 KW|Kuwait|965|KWD
 KG|Kyrgyzstan|996|KGS
 LA|Laos|856|LAK
@@ -202,9 +202,9 @@ SA|Saudi Arabia|966|SAR
 SN|Senegal|221|XOF
 RS|Serbia|381|RSD
 SC|Seychelles|248|SCR
-SL|Sierra Leone|232|SLL
+SL|Sierra Leone|232|SLE
 SG|Singapore|65|SGD
-SX|Sint Maarten|1721|ANG
+SX|Sint Maarten|1721|XCG
 SK|Slovakia|421|EUR
 SI|Slovenia|386|EUR
 SB|Solomon Islands|677|SBD
@@ -217,9 +217,9 @@ ES|Spain|34|EUR
 LK|Sri Lanka|94|LKR
 SD|Sudan|249|SDG
 SR|Suriname|597|SRD
-SJ|Svalbard and Jan Mayen|4779|NOK
+SJ|Svalbard and Jan Mayen|47|NOK
 SE|Sweden|46|SEK
-CH|Switzerland|41|CHE
+CH|Switzerland|41|CHF
 SY|Syria|963|SYP
 TW|Taiwan|886|TWD
 TJ|Tajikistan|992|TJS
@@ -241,30 +241,72 @@ UA|Ukraine|380|UAH
 AE|United Arab Emirates|971|AED
 GB|United Kingdom|44|GBP
 US|United States|1|USD
-UY|Uruguay|598|UYI
+UY|Uruguay|598|UYU
 UZ|Uzbekistan|998|UZS
 VU|Vanuatu|678|VUV
-VA|Vatican City|379|EUR
+VA|Vatican City|39|EUR
 VE|Venezuela|58|VES
 VN|Vietnam|84|VND
 WF|Wallis and Futuna|681|XPF
 EH|Western Sahara|212|MAD
 YE|Yemen|967|YER
 ZM|Zambia|260|ZMW
-ZW|Zimbabwe|263|USD`;
+ZW|Zimbabwe|263|ZWG`;
 export const flagEmoji=(code:string)=>/^[A-Za-z]{2}$/.test(code)
  ?String.fromCodePoint(...[...code.toUpperCase()].map(ch=>0x1f1e6+ch.charCodeAt(0)-65)):'🌐';
 export const ALL_COUNTRIES:Country[]=RAW.split('\n').map(line=>{
  const[code,name,dial,currency]=line.split('|');
  return{code,name,dial,currency,flag:flagEmoji(code)};
 });
-export const countryByCode=(code?:string|null)=>ALL_COUNTRIES.find(c=>c.code===String(code||'').toUpperCase());
-export const countryByName=(name?:string|null)=>ALL_COUNTRIES.find(c=>c.name.toLowerCase()===String(name||'').trim().toLowerCase());
+export const countryByCode=(code?:string|null)=>ALL_COUNTRIES.find(c=>c.code===String(code||'').trim().toUpperCase());
+
+// Canonical country resolution: ISO alpha-2, stored display name, or a
+// common alias (UK, USA, UAE, Holland, Czechia, Turkiye, alpha-3, ...)
+// all resolve to the one ISO code. Unknown input returns null — callers
+// must fail closed (reject / no match), never guess a country.
+const COUNTRY_ALIASES:Record<string,string>={
+ uk:'GB','united kingdom of great britain and northern ireland':'GB',britain:'GB','great britain':'GB',
+ england:'GB',scotland:'GB',wales:'GB','northern ireland':'GB',gbr:'GB',
+ usa:'US',america:'US','united states of america':'US',
+ uae:'AE','emirates':'AE',are:'AE',ksa:'SA',sau:'SA',pak:'PK',ind:'IN',bgd:'BD',chn:'CN',jpn:'JP',
+ kor:'KR',korea:'KR','republic of korea':'KR',prk:'KP','democratic peoples republic of korea':'KP',
+ rus:'RU',irn:'IR',syr:'SY',lao:'LA',vnm:'VN','viet nam':'VN',mda:'MD',bol:'BO',ven:'VE',tza:'TZ',
+ brn:'BN',pse:'PS',cze:'CZ',czechia:'CZ',tur:'TR',turkiye:'TR',holland:'NL','the netherlands':'NL',
+ "cote d ivoire":'CI','cabo verde':'CV','timor leste':'TL',macedonia:'MK',swaziland:'SZ',
+ burma:'MM',myanmar:'MM',macau:'MO',vatican:'VA','holy see':'VA',congo:'CG',
+ 'congo democratic republic':'CD','dr congo':'CD',drc:'CD','democratic republic of congo':'CD',
+ 'ivory coast':'CI',russia:'RU',iran:'IR',syria:'SY',laos:'LA',vietnam:'VN',moldova:'MD',
+ bolivia:'BO',venezuela:'VE',tanzania:'TZ',brunei:'BN',palestine:'PS',
+ 'hong kong sar':'HK',hkg:'HK','taiwan province of china':'TW',twn:'TW',
+ 'south sudan':'SS',eswatini:'SZ',micronesia:'FM','federated states of micronesia':'FM',
+ 'saint kitts':'KN','saint vincent':'VC','sao tome':'ST','falklands':'FK','isle of man':'IM',
+ 'faroe':'FO','aland islands':'AX','reunion island':'RE',curacao:'CW','bonaire':'BQ',
+ 'south korea':'KR','north korea':'KP','czech republic':'CZ',turkey:'TR',
+};
+const normCountryKey=(v:string)=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+ .toLowerCase().replace(/&/g,' and ').replace(/[''.]/g,' ').replace(/[^a-z0-9]+/g,' ')
+ .trim().replace(/^the /,'').replace(/\s+/g,' ');
+const COUNTRY_BY_KEY=new Map<string,string>();
+for(const c of ALL_COUNTRIES){COUNTRY_BY_KEY.set(normCountryKey(c.name),c.code);COUNTRY_BY_KEY.set(c.code.toLowerCase(),c.code);}
+for(const[k,v]of Object.entries(COUNTRY_ALIASES))COUNTRY_BY_KEY.set(normCountryKey(k),v);
+/** Any country token (ISO code / name / alias) -> ISO alpha-2, or null. */
+export function canonicalCountryCode(v?:string|null):string|null{
+ const raw=String(v||'').trim();if(!raw)return null;
+ return COUNTRY_BY_KEY.get(normCountryKey(raw))||null;
+}
+export const countryByName=(name?:string|null)=>{
+ const code=canonicalCountryCode(name);
+ return code?countryByCode(code):undefined;
+};
 
 // ---- All ISO 4217 currencies (via Intl, 160+) + legacy display tokens ----
 export interface CurrencyInfo{code:string;name:string;symbol:string}
 const LEGACY:Record<string,string>={Rs:'PKR','$':'USD','€':'EUR','£':'GBP','₹':'INR'};
-export const currencyCodeOf=(v?:string|null)=>LEGACY[String(v||'').trim()]||String(v||'').trim().toUpperCase();
+// Fund/abolished codes older data may carry -> the spendable currency, so a
+// stored CLF/CHE/UYI/CUC still displays (and validates) as CLP/CHF/UYU/CUP
+// instead of falling out of the currency dropdown entirely.
+const CODE_ALIASES:Record<string,string>={CLF:'CLP',CHE:'CHF',UYI:'UYU',CUC:'CUP',SLL:'SLE',ANG:'XCG',SVC:'USD',ZWL:'ZWG',HRK:'EUR'};
+export const currencyCodeOf=(v?:string|null)=>{const raw=String(v||'').trim();return LEGACY[raw]||CODE_ALIASES[raw.toUpperCase()]||raw.toUpperCase()};
 function symbolOf(code:string):string{
  if(code==='PKR')return 'Rs';
  try{
@@ -292,7 +334,7 @@ export function allCurrencies():CurrencyInfo[]{
 }
 export const isValidCurrency=(v?:string|null)=>{
  const raw=String(v||'').trim();
- return raw in LEGACY||allCurrencies().some(c=>c.code===raw.toUpperCase());
+ return raw in LEGACY||raw.toUpperCase() in CODE_ALIASES||allCurrencies().some(c=>c.code===raw.toUpperCase());
 };
 /** Display symbol for a stored currency token ('PKR'->'Rs', 'USD'->'$'). */
 export const currencySymbol=(v?:string|null)=>{

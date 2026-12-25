@@ -7,7 +7,7 @@
 export type FaqCategory = 'Getting started' | 'Plans & billing' | 'Store & themes' | 'Orders & customers' | 'Account & support';
 export interface FaqItem { q: string; a: string; category: FaqCategory }
 export const FAQ_CATEGORIES: FaqCategory[] = ['Getting started', 'Plans & billing', 'Store & themes', 'Orders & customers', 'Account & support'];
-export const FAQS: FaqItem[] = [
+const FAQ_ITEMS: FaqItem[] = [
   { category: 'Getting started', q: 'How do I create my store on Storvia?',
     a: 'Sign up with your email, verify the one-time code sent to your inbox, then name your store and pick its address (slug). Your account and store are saved in the Storvia database, and you land in your dashboard where you can add products, choose a theme and start selling.' },
   { category: 'Getting started', q: 'Do I need coding skills to run a store?',
@@ -15,15 +15,15 @@ export const FAQS: FaqItem[] = [
   { category: 'Getting started', q: 'Can I run more than one store from one account?',
     a: 'No. Each account can own one store. You can still be invited as staff to help manage another store without owning it.' },
   { category: 'Plans & billing', q: 'Is Storvia free?',
-    a: 'Free for 1 month, everything included. Then Rs 1,499/month (Growth) or Rs 3,499/month (Pro). No card needed to start.' },
+    a: 'Free for 1 month, everything included. Then Growth is Rs 1,499/month or Pro is Rs 3,499/month, bought in Settings → Billing. No card needed to start, and there is no free-forever plan.' },
   { category: 'Plans & billing', q: 'What happens after the free month?',
-    a: 'Choose a plan to keep selling. 7-day grace. Your data stays safe for 90 days.' },
+    a: 'Choose Growth (Rs 1,499/month) or Pro (Rs 3,499/month) in Settings → Billing to keep selling — everything stays included on both — the plans are identical in features and limits; Growth is the cheaper one. 7-day grace. Your data stays safe for 90 days.' },
   { category: 'Plans & billing', q: 'If I delete my account and sign up again, does my free month restart?',
     a: 'No. One free month per email. If you delete and recreate, the trial resumes from its original start date — the days in between still count, so the end date does not move.' },
   { category: 'Account & support', q: 'My account is suspended. What do I do?',
-    a: 'Contact support to restore access. A suspended account cannot sign up again with the same email.' },
-  { category: 'Plans & billing', q: 'How do I pay?',
-    a: 'Open your store dashboard, go to Settings → Billing, and choose Growth or Pro. Pay online when that option is shown, or pay by bank transfer and enter the payment reference there. Manual payments are confirmed by Storvia; your store stays live while confirming.' },
+    a: 'See the suspended-account contact on the Support page to restore access. A suspended account cannot sign up again with the same email.' },
+  { category: 'Plans & billing', q: 'How do I pay for my Storvia plan?',
+    a: 'By card through Stripe in Settings → Billing — that is the only way to buy a plan; bank transfer is not accepted for plans. If the card button is not shown yet, plan purchase is not open yet.' },
   { category: 'Store & themes', q: 'Can I change how my store looks?',
     a: 'Yes. Pick a theme preset, change colors and fonts, and arrange homepage sections — hero, featured products, collections, testimonials, FAQ, countdown, newsletter and more — with a live preview before you save. Each preset has its own distinct look.' },
   { category: 'Store & themes', q: 'Can I add an FAQ section to my own store?',
@@ -32,7 +32,7 @@ export const FAQS: FaqItem[] = [
     a: 'You can import Shopify sections and they are converted into Storvia sections you can then edit. Shopify Liquid code itself does not run on Storvia, so imported sections use Storvia rendering and settings.' },
   { category: 'Store & themes', q: 'Can I use my own domain?',
     a: 'Yes, on every plan. Add the domain in your store settings and follow the DNS instructions shown there.' },
-  { category: 'Orders & customers', q: 'How do customers pay?',
+  { category: 'Orders & customers', q: 'How do my customers pay me?',
     a: 'You choose the methods offered in each market: cash on delivery (COD) and/or bank transfer, plus online payment through your own connected provider — Safepay or PayFast for Pakistan sellers, or Stripe where your business country is supported (Stripe is not available to Pakistan-registered businesses). Connect your provider in Settings → Payments; online payments go through your provider account. Order tracking is built in for your customers.' },
   { category: 'Orders & customers', q: 'Can I offer discounts and gift cards?',
     a: 'Yes, on every plan. Create discount codes with percentage or fixed amounts, expiry dates and usage limits, and sell or issue gift cards customers can redeem at checkout.' },
@@ -47,6 +47,10 @@ export const FAQS: FaqItem[] = [
   { category: 'Account & support', q: 'How do I get help?',
     a: 'Sign in and open Support to create a ticket — pick your store so we can help faster. The Storvia owner replies inside the same ticket thread, and you can follow the conversation there.' },
 ];
+// Duplicate guard (jan audit): a question repeated in the list above must
+// never render twice on /faq, the homepage, or in JSON-LD — first wins.
+export const FAQS: FaqItem[] = FAQ_ITEMS.filter((f, i) =>
+  FAQ_ITEMS.findIndex(x => x.q.trim().toLowerCase() === f.q.trim().toLowerCase()) === i);
 export const faqJsonLd = () => ({
   '@context': 'https://schema.org', '@type': 'FAQPage',
   mainEntity: FAQS.map(f => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),

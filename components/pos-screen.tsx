@@ -3,6 +3,7 @@ import {useMemo,useState} from 'react';
 import {resolveUnitPrice,posTotals,cashChange} from '@/lib/pos-b2b';
 import {money} from '@/lib/utils';
 import {PhoneInput} from './country-select';
+import CustomSelect from './custom-select';
 
 type Variant={id:string;title:string;price:number;stock:number;sku?:string};
 type Product={id:string;title:string;price:number;stock:number;sku?:string;image?:string;variants:Variant[]};
@@ -79,11 +80,11 @@ export function PosScreen({slug,currency,products,companies,priceLists}:
 
   <section className="card" style={{padding:16}} aria-label="Current sale">
    <label style={{display:'block',marginBottom:10}}>Company (B2B)
-    <select className="input" value={companyId} onChange={e=>{setCompanyId(e.target.value);
+    <CustomSelect className="input" style={{width:'100%'}} aria-label="Company (B2B)" value={companyId} onChange={e=>{setCompanyId(e.target.value);
      if(!e.target.value&&method==='b2b_net')setMethod('pos_cash');}}>
      <option value="">Walk-in customer</option>
      {companies.map(c=><option key={c.id} value={c.id}>{c.name}{c.paymentTermsDays?` · Net ${c.paymentTermsDays}`:''}</option>)}
-    </select></label>
+    </CustomSelect></label>
    {list&&<p className="muted" style={{marginTop:-4}}>Price list: {list.name}{list.percentOff?` (${list.percentOff}% off)`:''}</p>}
 
    {!priced.length?<p className="muted">Tap a product to start the sale.</p>:
@@ -105,11 +106,11 @@ export function PosScreen({slug,currency,products,companies,priceLists}:
      <input className="input" type="number" min={0} max={100} value={discount||''}
       onChange={e=>setDiscount(Math.min(100,Math.max(0,Number(e.target.value)||0)))}/></label>
     <label>Payment
-     <select className="input" value={method} onChange={e=>setMethod(e.target.value)}>
+     <CustomSelect className="input" style={{width:'100%'}} aria-label="Payment" value={method} onChange={e=>setMethod(e.target.value)}>
       <option value="pos_cash">Cash</option><option value="pos_card">Card</option>
       <option value="pos_bank">Bank transfer</option>
       {company&&<option value="b2b_net">Net terms{company.paymentTermsDays?` (${company.paymentTermsDays} days)`:''}</option>}
-     </select></label>
+     </CustomSelect></label>
     {method==='pos_cash'&&<label>Cash received
      <input className="input" type="number" min={0} value={tendered} onChange={e=>setTendered(e.target.value)}
       placeholder={String(totals.total)}/></label>}

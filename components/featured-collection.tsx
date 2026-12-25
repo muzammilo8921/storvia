@@ -6,9 +6,9 @@ import {parseFeaturedSettings,resolveFeaturedList} from '@/lib/featured-collecti
 // boundProducts: active products in the bound collection (live from DB).
 // fallbackProducts: used only when no collection is bound yet.
 // collection: the bound Collection row (for title/description/image fallback).
-export function FeaturedCollectionSection({section,storeSlug,currency,accent,boundProducts,fallbackProducts,collection,style,wishlist}:{
+export function FeaturedCollectionSection({section,storeSlug,currency,accent,boundProducts,fallbackProducts,collection,style,wishlist,reviews}:{
  section:any;storeSlug:string;currency:string;accent?:string;
- boundProducts:any[];fallbackProducts:any[];collection?:any;style?:React.CSSProperties;wishlist?:boolean;
+ boundProducts:any[];fallbackProducts:any[];collection?:any;style?:React.CSSProperties;wishlist?:boolean;reviews?:boolean;
 }){
  const settings=parseFeaturedSettings(section.settings);
  const {slug,products,bound}=resolveFeaturedList({
@@ -32,10 +32,10 @@ export function FeaturedCollectionSection({section,storeSlug,currency,accent,bou
   {settings.layout==='carousel'
    ?<div style={{display:'flex',gap:20,overflowX:'auto',scrollSnapType:'x mandatory',paddingBottom:10,WebkitOverflowScrolling:'touch'}}>
      {products.map(p=><div key={p.id} style={{flex:`0 0 min(78vw,${Math.round(880/settings.columns)}px)`,scrollSnapAlign:'start'}}>
-      <ProductCard slug={storeSlug} product={p} currency={currency} accent={accent} wishlist={wishlist}/></div>)}
+      <ProductCard slug={storeSlug} product={p} currency={currency} accent={accent} wishlist={wishlist} reviews={reviews}/></div>)}
     </div>
    :<div className="grid" style={gridStyle}>
-     {products.map(p=><ProductCard key={p.id} slug={storeSlug} product={p} currency={currency} accent={accent} wishlist={wishlist}/>)}
+     {products.map(p=><ProductCard key={p.id} slug={storeSlug} product={p} currency={currency} accent={accent} wishlist={wishlist} reviews={reviews}/>)}
     </div>}
  </section>;
 }

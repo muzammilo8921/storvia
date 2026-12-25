@@ -5,11 +5,14 @@
 import { csvCell } from './sanitize';
 import { productsExportCsv } from './product-csv';
 import { ordersExportCsv } from './order-csv';
+import { sha256Hex } from './backup-manifest';
 
 export type ExportFile = { name: string; content: string };
 type Row = Record<string, any>;
 
-const SECRET_KEY = /(token|secret|password|api[_-]?key|private)/i;
+// Bearer-money / session keys are secrets too: gift-card codes are spendable,
+// checkoutKey is the idempotency key, paymentRef links a provider payment.
+const SECRET_KEY = /(token|secret|password|passwd|api[_-]?key|private|credential|authorization|giftcardcode|checkoutkey|paymentref)/i;
 export function stripSecrets(v: any): any {
   if (Array.isArray(v)) return v.map(stripSecrets);
   if (v && typeof v === 'object' && !(v instanceof Date)) {
@@ -50,7 +53,7 @@ const COLUMNS: Record<string, string[]> = {
   products: ['id', 'title', 'slug', 'description', 'price', 'compareAt', 'stock', 'sku', 'status', 'featured', 'image', 'collectionId', 'tags', 'vendor', 'productType', 'createdAt', 'updatedAt'],
   variants: ['id', 'productId', 'productTitle', 'title', 'price', 'stock', 'sku'],
   collections: ['id', 'title', 'slug', 'description', 'image', 'createdAt'],
-  orders: ['id', 'number', 'name', 'email', 'phone', 'address', 'city', 'status', 'paymentMethod', 'paymentStatus', 'currency', 'marketCountry', 'subtotal', 'discount', 'shipping', 'tax', 'total', 'discountCode', 'giftCardCode', 'note', 'createdAt', 'updatedAt'],
+  orders: ['id', 'number', 'name', 'email', 'phone', 'address', 'city', 'status', 'paymentMethod', 'paymentStatus', 'currency', 'marketCountry', 'subtotal', 'discount', 'shipping', 'tax', 'total', 'discountCode', 'note', 'createdAt', 'updatedAt'],
   'order-items': ['id', 'orderId', 'orderNumber', 'productId', 'title', 'variant', 'price', 'quantity', 'lineTotal'],
   customers: ['id', 'name', 'email', 'phone', 'address', 'city', 'tags', 'note', 'points', 'createdAt'],
   discounts: ['id', 'code', 'type', 'value', 'minOrder', 'usageLimit', 'usedCount', 'active', 'expiresAt', 'createdAt'],
@@ -87,21 +90,21 @@ export function buildExportFiles(data: ExportData, exportedAt = new Date()): Exp
   }));
   const counts = Object.fromEntries(Object.entries(sets).map(([k, v]) => [k, v.length]));
   const truncated = Object.entries(data.truncated).filter(([, v]) => v).map(([k]) => k);
-  files.push({
-    name: 'store.json',
-    content: JSON.stringify(stripSecrets({
+  const storeJson = JSON.stringify(stripSecrets({
       exportedAt: exportedAt.toISOString(), store: data.store,
       products: data.products, collections: data.collections, orders: data.orders,
       customers: data.customers, discounts: data.discounts, pages: data.pages,
       posts: data.posts, subscribers: data.subscribers, reviews: data.reviews,
-    }), null, 2),
-  });
+    }), null, 2);
+  files.push({ name: 'store.json', content: storeJson });
   files.push({
     name: 'manifest.json',
     content: JSON.stringify({
       exportedAt: exportedAt.toISOString(),
       store: { name: data.store.name, slug: data.store.slug },
       counts, caps: data.caps, truncated,
+      // SHA-256 of store.json exactly as written — verify before trusting a restore/import.
+      storeJsonSha256: sha256Hex(storeJson),
       excluded: ['gift card codes (bearer money)', 'passwords, tokens and API keys'],
       note: truncated.length
         ? `Export hit the row cap for: ${truncated.join(', ')}. Those CSVs are partial (newest rows first where dated).`

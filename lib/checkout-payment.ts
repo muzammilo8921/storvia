@@ -1,17 +1,31 @@
-// Payment-method resolution for storefront checkout (COD-first platform).
-// Single source of truth so API, form, email and confirmation agree.
+// Payment-method labels + resolution for storefront checkout.
+// Availability itself (business country, market, connected provider, live
+// integration) is decided by lib/markets methodAvailability — this file
+// must never invent availability the markets layer did not grant.
 export type PaymentMethod = 'cod'|'bank_transfer'|'safepay'|'payfast'|'jazzcash'|'easypaisa'|'raast'|'stripe';
 const LABELS:Record<string,string>={cod:'Cash on Delivery',bank_transfer:'Bank transfer (advance payment)',
- safepay:'Safepay',payfast:'PayFast',jazzcash:'JazzCash',easypaisa:'Easypaisa',raast:'Raast',stripe:'Card (Stripe)'};
-export const paymentLabel = (m: string) => LABELS[m] || 'Cash on Delivery';
+ safepay:'Safepay (card / wallet)',payfast:'PayFast (card / wallet)',jazzcash:'JazzCash',easypaisa:'Easypaisa',raast:'Raast',stripe:'Card (Stripe)'};
+export const paymentLabel = (m: string) => LABELS[m] || 'Online payment';
+export const ONLINE_PAYMENT_METHODS = ['stripe','safepay','payfast'] as const;
+export const isOnlinePaymentMethod = (m: string) =>
+  (ONLINE_PAYMENT_METHODS as readonly string[]).includes(m);
 
-/** Resolve the customer's chosen method against what the store enabled.
- *  No choice sent (older clients) -> COD if enabled, else bank transfer.
- *  Explicit choice the store disabled -> error, never silently switched. */
+/** Resolve the customer's chosen method against the available list from
+ *  methodAvailability. Explicit choice that is unavailable -> error,
+ *  never silently switched to another method. */
 export function resolvePaymentMethod(
   requested: string | undefined,
-  settings: { codEnabled?: unknown; bankTransferEnabled?: unknown },
+  settings: { codEnabled?: unknown; bankTransferEnabled?: unknown; availableMethods?: string[] },
 ): { method: PaymentMethod } | { error: string } {
+  if (settings.availableMethods) {
+    const available = settings.availableMethods;
+    if (!available.length) return { error: 'Checkout is closed right now.' };
+    if (requested)
+      return available.includes(requested)
+        ? { method: requested as PaymentMethod }
+        : { error: 'Payment method not available.' };
+    return { method: available[0] as PaymentMethod };
+  }
   const cod = !!settings.codEnabled;
   const bank = !!settings.bankTransferEnabled;
   if (!cod && !bank) return { error: 'Checkout is closed right now.' };

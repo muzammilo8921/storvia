@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
+import CustomSelect from './custom-select';
 
 /** Merchant loyalty admin: liability, tiers, rules, manual adjust, ledger.
  *  Rendered on the Customers page when the Loyalty app is installed. */
@@ -51,12 +52,12 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
         <h3>Top balances</h3>
         <div className="form-grid">
           <div><label>Customer</label>
-            <select className="input" value={adjust.customerId}
+            <CustomSelect className="input" style={{width:'100%'}} aria-label="Customer" value={adjust.customerId}
               onChange={e => setAdjust({ ...adjust, customerId: e.target.value })}>
               <option value="">Choose…</option>
               {data.top.map((c: any) => (
                 <option key={c.id} value={c.id}>{c.name} ({c.email}) — {c.points} pts · {c.tier}</option>))}
-            </select></div>
+            </CustomSelect></div>
           <div><label>Adjust (+ grant / − claw back)</label>
             <input className="input" type="number" step="1" value={adjust.delta}
               onChange={e => setAdjust({ ...adjust, delta: e.target.value })} /></div>

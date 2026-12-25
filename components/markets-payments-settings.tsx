@@ -5,7 +5,7 @@ import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import CustomSelect from './custom-select';
 import {CountrySelect,CurrencySelect} from './country-select';
-import {COUNTRIES,PROVIDER_META,ALL_PROVIDERS,countryName,currencyExponent,
+import {COUNTRIES,PROVIDER_META,ALL_PROVIDERS,countryName,currencyExponent,isValidExchangeRate,
   providersForBusinessCountry,providerUnavailableReason,type Market,type ProviderId} from '@/lib/markets';
 
 const card:React.CSSProperties={marginTop:20,transition:'box-shadow .2s'};
@@ -48,7 +48,7 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
       <div style={{maxWidth:360}}>
         <CountrySelect value={biz} ariaLabel="Business country" onChange={setBiz}/>
       </div>
-      {biz==='PK'&&<p className="muted" style={{marginBottom:0}}>Stripe isn't available for businesses in Pakistan. Safepay, PayFast and wallets are.</p>}
+      {biz==='PK'&&<p className="muted" style={{marginBottom:0}}>Stripe isn't available for businesses in Pakistan. Safepay and PayFast are live at checkout; JazzCash/Easypaisa/Raast appear on their hosted pages.</p>}
     </section>
     {markets.map((m,i)=><section className="card" style={card} key={i}>
       <div className="row between" style={{flexWrap:'wrap',gap:10}}>
@@ -76,7 +76,15 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
             onChange={e=>patch(i,{freeShippingOverMinor:toMinor(m,e.target.value)})}/></div>
         <div><label>Exchange rate (1 base = ? {m.currency})</label>
           <input className="input" type="number" min={0} step="any" value={m.exchangeRate??1}
-            onChange={e=>patch(i,{exchangeRate:Number(e.target.value)||0})}/></div>
+            aria-invalid={!isValidExchangeRate(m.exchangeRate??1)}
+            onChange={e=>patch(i,{exchangeRate:e.target.value.trim()===''?0:Number(e.target.value)})}/>
+          {!isValidExchangeRate(m.exchangeRate??1)
+            ?<p role="alert" style={{color:'#b91c1c',fontWeight:700,margin:'6px 0 0',fontSize:13}}>
+              Exchange rate must be above 0 — this market cannot be saved until it is fixed.</p>
+            :(m.exchangeRate??1)===1&&m.currency!==(markets.find(x=>x.isDefault)?.currency||m.currency)
+            ?<p role="alert" style={{color:'#b45309',fontWeight:700,margin:'6px 0 0',fontSize:13}}>
+              Rate is 1 — shoppers in {countryName(m.country)} pay base prices converted 1:1 into {m.currency}. Set the real rate if that is not intended.</p>
+            :null}</div>
         <div><label>Tax % (blank = store tax)</label>
           <input className="input" type="number" min={0} max={100} placeholder="Store tax"
             value={m.taxPercent==null?'':m.taxPercent}
@@ -103,7 +111,7 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
         <b>Cash on Delivery</b></label>
       <div style={{marginTop:14}}><b>Payment methods</b>
         <div className="row" style={{gap:8,flexWrap:'wrap',marginTop:8}}>
-          {ALL_PROVIDERS.map(p=>{
+          {ALL_PROVIDERS.filter(p=>PROVIDER_META[p].liveCheckout||m.paymentMethods.includes(p)).map(p=>{
             const on=m.paymentMethods.includes(p);
             const reason=providerUnavailableReason(p,biz)
               ||(PROVIDER_META[p].kind==='online'&&!connected.includes(p)?'Connect in Payments first.':null)
@@ -119,17 +127,17 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
               {PROVIDER_META[p].label}{disabled?' — unavailable':''}</button>;
           })}
         </div>
-        <p className="muted" style={{marginBottom:0}}>Eligible in {countryName(biz)}: {eligible.map(p=>PROVIDER_META[p].label).join(', ')}. PayFast: PKR markets only. Safepay: PKR/USD only.</p>
+        <p className="muted" style={{marginBottom:0}}>Live at checkout in {countryName(biz)}: {eligible.map(p=>PROVIDER_META[p].label).join(', ')}. Other methods are keys-ready in Payments — not offered here until checkout is live. PayFast: PKR only. Safepay: PKR/USD only.</p>
       </div>
     </section>)}
     <div className="row" style={{marginTop:20,gap:12}}>
       <button type="button" className="btn secondary" onClick={addMarket}>Add market</button>
-      <button type="button" className="btn" disabled={busy} onClick={save}>{busy?'Saving…':'Save markets'}</button>
+      <button type="button" className="btn" disabled={busy||markets.some(m=>!isValidExchangeRate(m.exchangeRate??1))} onClick={save}>{busy?'Saving…':'Save markets'}</button>
     </div>
   </div>;
 }
 
-interface ProviderRow{provider:ProviderId;label:string;unavailableReason:string|null;
+interface ProviderRow{provider:ProviderId;label:string;unavailableReason:string|null;keysUnavailableReason?:string|null;
   liveCheckout:boolean;fields:{key:string;label:string;secret:boolean}[];
   status:string;mode:string;publicLabel:string;hasCredentials:boolean}
 export function PaymentsSettings({slug,businessCountry,providers:initial,codEnabled,bankTransferEnabled,bankReady}:{
@@ -142,25 +150,31 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
   const [sel,setSel]=useState<ProviderRow|null>(null);
   const [creds,setCreds]=useState<Record<string,string>>({});const [mode,setMode]=useState<'test'|'live'>('live');
   const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState('');
-  async function act(provider:ProviderId,action:'save'|'disconnect'){
+  async function act(provider:ProviderId,action:'save'|'disconnect'|'test',force=false){
+    if(action==='disconnect'&&!force&&!confirm('Disconnect this payment method?'))return;
     if(busy)return;setBusy(provider);setMsg('');setErr('');
     try{
       const r=await fetch(`/api/dashboard/${slug}/payments`,{method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({provider,action,credentials:creds,mode})});
+        body:JSON.stringify({provider,action,credentials:creds,mode,force})});
       const d=await r.json().catch(()=>({}));
       if(r.ok){
         setProviders(ps=>ps.map(p=>p.provider===provider
-          ?{...p,status:d.status,mode:d.mode||p.mode,publicLabel:d.publicLabel||'',hasCredentials:action==='save'}:p));
+          ?{...p,status:d.status,mode:d.mode||p.mode,publicLabel:d.publicLabel||'',hasCredentials:action!=='disconnect'}:p));
         setCreds({});setSel(null);setBox(false);
-        setMsg(action==='save'?`${PROVIDER_META[provider].label} integrated — keys saved securely.`:`${PROVIDER_META[provider].label} disconnected.`);
+        setMsg(action==='test'?(d.message||'Test done.'):action==='save'
+          ?(PROVIDER_META[provider].liveCheckout
+            ?`${PROVIDER_META[provider].label} keys saved. Offer it in Markets to show it at checkout${mode==='test'?' (test mode keys never show at checkout)':''}.`
+            :`${PROVIDER_META[provider].label} keys saved (keys-ready). Checkout is not live for it yet, so shoppers won't see it.`)
+          :`${PROVIDER_META[provider].label} disconnected.`);
         router.refresh();
-      }else setErr(d.error||'Failed.');
+      }else if(r.status===409&&d.pending&&confirm(d.error)){setBusy('');return act(provider,'disconnect',true);}
+      else setErr(d.error||'Failed.');
     }catch{setErr('Network error — not saved.')}
     setBusy('');
   }
   const connected=providers.filter(p=>p.hasCredentials);
-  const list=providers.filter(p=>(showAll||!p.unavailableReason)&&p.label.toLowerCase().includes(q.trim().toLowerCase()));
+  const list=providers.filter(p=>(showAll||!p.keysUnavailableReason)&&p.label.toLowerCase().includes(q.trim().toLowerCase()));
   return <div>
     {msg&&<div className="success">{msg}</div>}
     {err&&<div className="error" role="alert">{err}</div>}
@@ -169,14 +183,15 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
         <h3 style={{margin:0}}>Payment methods · {countryName(businessCountry)}</h3>
         <button type="button" className="btn" onClick={()=>{setBox(true);setSel(null);setQ('');}}>＋ Add payment method</button>
       </div>
-      <p className="muted">Methods for your store country. Add one, paste its keys, done.</p>
+      <p className="muted">Live at checkout: Safepay, PayFast, Stripe (where available), COD, bank transfer. Others are keys-ready — save keys now, shoppers see them only when checkout goes live.</p>
       <div style={{display:'grid',gap:8}}>
         <div className="row between"><span>Cash on Delivery</span><span className="pill">{codEnabled?'On':'Off'}</span></div>
         <div className="row between"><span>Bank transfer</span><span className="pill">{bankTransferEnabled?(bankReady?'On':'Details missing'):'Off'}</span></div>
         {connected.map(p=><div key={p.provider} className="row between" style={{flexWrap:'wrap',gap:8}}>
-          <span><b>{p.label}</b> <span className="muted">{p.mode}{p.liveCheckout?' · live at checkout':' · keys saved'}</span></span>
+          <span><b>{p.label}</b> <span className="muted">{p.mode==='test'?'test keys · not at checkout':p.liveCheckout?'keys saved · offer in Markets':'keys saved · checkout not live yet'}</span></span>
           <span className="row" style={{gap:8}}>
-            <button type="button" className="btn secondary small" onClick={()=>{setSel(p);setBox(true);setCreds({});}}>Update keys</button>
+            <button type="button" className="btn secondary small" onClick={()=>{setSel(p);setBox(true);setCreds({});setMode(p.mode==='test'?'test':'live');}}>Update keys</button>
+            <button type="button" className="btn secondary small" disabled={busy===p.provider} onClick={()=>act(p.provider,'test')}>Test</button>
             <button type="button" className="btn danger small" disabled={busy===p.provider} onClick={()=>act(p.provider,'disconnect')}>Disconnect</button>
           </span></div>)}
         {!connected.length&&<p className="muted" style={{margin:0}}>No online method yet.</p>}
@@ -199,15 +214,15 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
             <input className="input" style={{flex:'1 1 240px'}} placeholder="Search payment methods…"
               value={q} onChange={e=>setQ(e.target.value)} aria-label="Search payment methods"/>
             <button type="button" className={showAll?'btn small':'btn secondary small'}
-              onClick={()=>setShowAll(v=>!v)}>{showAll?'All countries':countryName(businessCountry)+' only'}</button>
+              onClick={()=>setShowAll(v=>!v)}>{showAll?'Showing all countries':'Showing '+countryName(businessCountry)+' only'}</button>
           </div>
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(190px,1fr))',gap:10,marginTop:14}}>
-            {list.map(p=><button key={p.provider} type="button" disabled={!!p.unavailableReason}
-              onClick={()=>{setSel(p);setCreds({});}}
-              style={{textAlign:'left',padding:'14px 16px',borderRadius:16,cursor:p.unavailableReason?'not-allowed':'pointer',
-                border:'1px solid rgba(163,230,53,.9)',background:'rgba(255,255,255,.75)',opacity:p.unavailableReason?.45:1}}>
+            {list.map(p=><button key={p.provider} type="button" disabled={!!p.keysUnavailableReason}
+              onClick={()=>{setSel(p);setCreds({});setMode(p.mode==='test'?'test':'live');}}
+              style={{textAlign:'left',padding:'14px 16px',borderRadius:16,cursor:p.keysUnavailableReason?'not-allowed':'pointer',
+                border:'1px solid rgba(163,230,53,.9)',background:'rgba(255,255,255,.75)',opacity:p.keysUnavailableReason?.45:1}}>
               <b>{p.label}</b><br/>
-              <span className="muted" style={{fontSize:12}}>{p.hasCredentials?'Connected · update keys':p.unavailableReason?'Not in '+countryName(businessCountry):p.liveCheckout?'Live at checkout':'Connect with keys'}</span>
+              <span className="muted" style={{fontSize:12}}>{p.keysUnavailableReason?p.keysUnavailableReason:p.hasCredentials?(p.liveCheckout?'Keys saved · update':'Keys saved · checkout not live yet'):p.liveCheckout?'Live at checkout · add keys':'Keys ready · checkout not live yet'}</span>
             </button>)}
           </div>
           {!list.length&&<p className="muted">No method matches.</p>}
@@ -219,7 +234,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
           {sel.fields.map(f=><div key={f.key} style={{marginTop:10}}>
             <label>{f.label}</label>
             <input className="input" type={f.secret?'password':'text'} autoComplete="off"
-              value={creds[f.key]||''} onChange={e=>setCreds(c=>({...c,[f.key]:e.target.value}))}/>
+              placeholder={sel.hasCredentials?'Saved — leave blank to keep':''} value={creds[f.key]||''} onChange={e=>setCreds(c=>({...c,[f.key]:e.target.value}))}/>
           </div>)}
           <div style={{marginTop:10}}><label>Mode</label>
             <CustomSelect className="input" value={mode} aria-label="Provider mode"
@@ -227,11 +242,13 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
               <option value="live">Live</option><option value="test">Test / sandbox</option>
             </CustomSelect></div>
           <p className="muted">Keys encrypted, never shown again.
-            {sel.liveCheckout?<> Webhook: <span style={{wordBreak:'break-all'}}>{typeof window!=='undefined'?window.location.origin:''}/api/webhooks/payments/{sel.provider}</span></>
-            :' Checkout goes live for this provider once its adapter is enabled; keys are saved ready.'}</p>
+            {sel.liveCheckout?<> Offer it in Markets after saving. Test keys never show at checkout. Webhook: <span style={{wordBreak:'break-all'}}>{typeof window!=='undefined'?window.location.origin:''}/api/webhooks/payments/{sel.provider}</span></>
+            :['applepay','googlepay','samsungpay','pix','upi','ideal','bancontact','blik','twint','vipps','swish','mobilepay','mbway','bizum','oxxo','boleto'].includes(sel.provider)
+            ?' Keys-ready only: this is usually switched on inside a gateway (e.g. Stripe/Adyen), not connected directly. Checkout is not live for it yet, so it will not appear in Markets or at checkout.'
+            :' Keys-ready only: checkout is not live for this provider yet, so it will not appear in Markets or at checkout.'}</p>
           <div className="row" style={{gap:10}}>
             <button type="button" className="btn" disabled={busy===sel.provider}
-              onClick={()=>act(sel.provider,'save')}>{busy===sel.provider?'Saving…':'Integrate'}</button>
+              onClick={()=>act(sel.provider,'save')}>{busy===sel.provider?'Saving…':'Save keys'}</button>
             <button type="button" className="btn secondary" onClick={()=>setBox(false)}>Cancel</button>
           </div>
         </>}

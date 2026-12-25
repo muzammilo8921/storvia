@@ -128,7 +128,7 @@ export async function getStoreFunnel(storeId: string, daysInput: unknown = 30): 
   const start = new Date(today.getTime() - (days - 1) * DAY);
   const prevStart = new Date(start.getTime() - days * DAY);
   const CAP = 20000;
-  const counted = { status: { notIn: [...EXCLUDED_STATUSES] } };
+  const counted = { status: { notIn: [...EXCLUDED_STATUSES,'draft'] } };
   await ensureDashboardSchemaSafe('store-funnel');
   const [events, prevEvents, orderAgg, prevOrderAgg, items] = await Promise.all([
     prisma.activityLog.findMany({

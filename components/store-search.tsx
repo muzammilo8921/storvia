@@ -29,7 +29,7 @@ export function StoreSearch({slug,currency='Rs',accent,fg}:{slug:string;currency
  const router=useRouter();const [open,setOpen]=useState(false);const [q,setQ]=useState('');
  const [data,setData]=useState<any>(null);const [hi,setHi]=useState(-1);const [recent,setRecent]=useState<string[]>([]);
  const [err,setErr]=useState(false);
- const box=useRef<HTMLDivElement>(null);const key=`sv-recent-search-${slug}`;
+ const box=useRef<HTMLDivElement>(null);const toggleRef=useRef<HTMLButtonElement>(null);const key=`sv-recent-search-${slug}`;
  useEffect(()=>{try{const v=JSON.parse(localStorage.getItem(key)||'[]');
   setRecent(Array.isArray(v)?v.filter((r:any)=>typeof r==='string').slice(0,6):[])}catch{}},[key]);
  useEffect(()=>{const fn=(e:MouseEvent)=>{if(box.current&&!box.current.contains(e.target as Node))setOpen(false)};
@@ -51,8 +51,8 @@ export function StoreSearch({slug,currency='Rs',accent,fg}:{slug:string;currency
  const onKey=(e:React.KeyboardEvent)=>{if(e.key==='ArrowDown'){e.preventDefault();setHi(h=>Math.min(h+1,items.length-1))}
   else if(e.key==='ArrowUp'){e.preventDefault();setHi(h=>Math.max(h-1,-1))}
   else if(e.key==='Enter'){e.preventDefault();if(hi>=0&&items[hi]){remember(q.trim());setOpen(false);router.push(`/s/${slug}/product/${items[hi].id}`)}else go(q)}
-  else if(e.key==='Escape')setOpen(false)};
- if(!open)return <button type="button" className={styles.toggle} aria-label="Search products" aria-expanded={false} onClick={()=>setOpen(true)}
+  else if(e.key==='Escape'){setOpen(false);requestAnimationFrame(()=>toggleRef.current?.focus())}};
+ if(!open)return <button ref={toggleRef} type="button" className={styles.toggle} aria-label="Search products" aria-expanded={false} onClick={()=>setOpen(true)}
   style={{background:'none',border:'none',cursor:'pointer',color:fg||'inherit',fontSize:19,width:44,height:44,display:'grid',placeItems:'center',touchAction:'manipulation',WebkitTapHighlightColor:'transparent'}}>⌕</button>;
  return <div ref={box} className={styles.wrap}>
   <form role="search" className={styles.inputWrap} onSubmit={e=>{e.preventDefault();go(q)}}>
@@ -65,7 +65,7 @@ export function StoreSearch({slug,currency='Rs',accent,fg}:{slug:string;currency
    {q&&<button type="button" className={styles.clear} aria-label="Clear search"
      onClick={()=>{setQ('');setData(null);setHi(-1);setErr(false)}}>×</button>}
   </form>
-  <div id="sv-search-panel" role="listbox" aria-label="Search suggestions" className={styles.panel}>
+  <div id="sv-search-panel" className={styles.panel}>
    {q.trim().length<2?(recent.length?
      <><div className="muted" style={{fontSize:12,fontWeight:700}}>Recent searches</div>
       {recent.map((r,i)=><div key={r} className={styles.item}
@@ -81,7 +81,8 @@ export function StoreSearch({slug,currency='Rs',accent,fg}:{slug:string;currency
    :err?<div role="alert" style={{padding:8}}>Suggestions are unavailable right now. Press Enter to see full results for “{q.trim()}”.</div>
    :!data?<div aria-label="Searching" aria-busy="true">{[0,1,2].map(i=><div key={i} className={styles.skel}><span className={styles.skelBox}/><span className={styles.skelLine} style={{maxWidth:`${78-i*16}%`}}/></div>)}</div>
    :<>{data.correctedQuery&&<div className="muted" role="status" style={{padding:'6px 8px',fontSize:13}}>Showing results for <b>{data.correctedQuery}</b></div>}
-     {items.map((p,i)=><Link key={p.id} id={`sv-search-opt-${i}`} role="option" aria-selected={i===hi} className={styles.item}
+     <div role="listbox" aria-label="Search suggestions" style={{display:'grid',gap:4}}>
+     {items.map((p,i)=><Link key={p.id} id={`sv-search-opt-${i}`} role="option" tabIndex={-1} aria-selected={i===hi} className={styles.item}
        href={`/s/${slug}/product/${p.id}`} onClick={()=>{remember(q.trim());setOpen(false)}} onMouseEnter={()=>setHi(i)}
        style={{display:'flex',gap:10,alignItems:'center',minHeight:56,padding:'8px',borderRadius:10,touchAction:'manipulation',textDecoration:'none',color:'inherit',
         animationDelay:`${i*45}ms`,background:i===hi?'rgba(109,40,217,.09)':'transparent'}}>
@@ -92,6 +93,7 @@ export function StoreSearch({slug,currency='Rs',accent,fg}:{slug:string;currency
        <span style={{textAlign:'right',flexShrink:0}}><b style={{color:accent||'#6d28d9'}}>{money(p.price,currency)}</b>
         {p.compareAt>p.price&&<s className="muted" style={{display:'block',fontSize:12}}>{money(p.compareAt,currency)}</s>}
         {p.stock<=0&&<small style={{display:'block',color:'#b91c1c',fontWeight:700}}>Sold out</small>}</span></Link>)}
+     </div>
      {(data.collections||[]).map((c:any)=><Link key={c.slug} href={`/s/${slug}/collections/${c.slug}`} onClick={()=>setOpen(false)}
        style={{display:'flex',alignItems:'center',minHeight:44,padding:'8px',color:'inherit'}}>Collection: <b>{c.title}</b></Link>)}
      {(data.pages||[]).map((p:any)=><Link key={p.slug} href={`/s/${slug}/pages/${p.slug}`} onClick={()=>setOpen(false)}

@@ -41,6 +41,15 @@ export function OrderReturns({ slug, order, products }: Props) {
   const returnables = data?.returnables || [];
   const estimated = useMemo(() => returnables.reduce((s: number, r: any) =>
     s + r.unitPaidMinor * Math.min(r.refundableQty, qty[r.orderItemId] || 0), 0), [data, qty]); // eslint-disable-line
+  const netEstimated = useMemo(() => {
+    const factor = 10 ** (['JPY','KRW','VND'].includes(cur.toUpperCase()) ? 0 : 2);
+    if (override !== '') return Math.max(0, Math.round((Number(override) || 0) * factor));
+    const ship = includeShipping ? Math.round((order.shipping || 0) * factor) : 0;
+    const tax = includeTax ? Math.round((order.tax || 0) * factor) : 0;
+    const restockFee = Math.round(estimated * Math.min(100, Math.max(0, Number(feePercent) || 0)) / 100);
+    const shipFee = Math.round((Number(returnShipFee) || 0) * factor);
+    return Math.max(0, estimated + ship + tax - restockFee - shipFee);
+  }, [estimated, override, includeShipping, includeTax, feePercent, returnShipFee, order, cur]);
   if (['cancelled', 'draft'].includes(order.status) && !data?.refunds?.length) return null;
 
   async function submit(e: React.FormEvent) {
@@ -115,7 +124,8 @@ export function OrderReturns({ slug, order, products }: Props) {
                 <option value="store_credit">Store credit</option>
               </CustomSelect></div>
             <div><label>Refund method</label>
-              <CustomSelect className="input" value={method} onChange={e => setMethod(e.target.value)}>
+              <CustomSelect className="input" value={method} onChange={e => setMethod(e.target.value)}
+                disabled={kind === 'exchange' || outcome === 'store_credit'}>
                 <option value="">Original payment / automatic</option>
                 <option value="provider">Provider refund</option>
                 <option value="cod_payout">COD payout (pending → paid)</option>
@@ -155,8 +165,8 @@ export function OrderReturns({ slug, order, products }: Props) {
               <input className="input" type="number" min={0} step="0.01" value={returnShipFee} onChange={e => setReturnShipFee(e.target.value)} placeholder="0" /></div>
             <div><label>Amount override (optional)</label>
               <input className="input" type="number" min={0} step="0.01" value={override} onChange={e => setOverride(e.target.value)} placeholder={String(toMajor(estimated, cur))} /></div>
-            <div><label>Store-credit part (split)</label>
-              <input className="input" type="number" min={0} step="0.01" value={creditSplit} onChange={e => setCreditSplit(e.target.value)} placeholder="0" /></div>
+            {kind !== 'exchange' && outcome === 'refund' && <div><label>Store-credit part (split)</label>
+              <input className="input" type="number" min={0} step="0.01" value={creditSplit} onChange={e => setCreditSplit(e.target.value)} placeholder="0" /></div>}
           </div>
           <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', margin: '12px 0' }}>
             <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
@@ -166,7 +176,10 @@ export function OrderReturns({ slug, order, products }: Props) {
               <input type="checkbox" checked={includeTax} onChange={e => setIncludeTax(e.target.checked)} />
               Refund tax ({cur} {order.tax})</label>
           </div>
-          <button className="btn" disabled={busy}>{busy ? 'Saving…' : `Settle${estimated ? ` · ${fmt(estimated)} items` : ''}`}</button>
+          <button className="btn" disabled={busy}>{busy ? 'Saving…' : kind === 'exchange' ? 'Settle exchange'
+            : `Settle${estimated ? ` ≈ ${fmt(netEstimated)}` : ''}`}</button>
+          {estimated > 0 && kind !== 'exchange' && <span className="muted" style={{ fontSize: 13, marginLeft: 10 }}>
+            items {fmt(estimated)}{override !== '' ? ' · amount override applied' : ' · after fees above'}; server confirms exact amount</span>}
         </form>
       )}
       {!!data?.refunds?.length && (

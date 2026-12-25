@@ -1,5 +1,5 @@
 'use client';
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState,type KeyboardEvent as ReactKeyboardEvent} from 'react';
 import styles from './product-gallery.module.css';
 import {mediaForProduct,externalEmbedUrl,externalThumbUrl,type ProductMedia} from '@/lib/product-options';
 
@@ -23,6 +23,7 @@ export function ProductGallery({image,title,media}:{
  const triggerRef=useRef<HTMLButtonElement>(null);
  const closeRef=useRef<HTMLButtonElement>(null);
  const touchX=useRef<number|null>(null);
+ const thumbRefs=useRef<(HTMLButtonElement|null)[]>([]);
 
  const visible=items.filter(m=>!broken.has(m.url));
  const current=variantImage&&!broken.has(variantImage)
@@ -81,8 +82,20 @@ export function ProductGallery({image,title,media}:{
  const embed=current.kind==='external'?externalEmbedUrl(current.url):null;
  const thumb=current.kind==='external'?externalThumbUrl(current.url):null;
 
+ const onThumbKey=(e:ReactKeyboardEvent,j:number)=>{
+  const last=visible.length-1;let n:number|null=null;
+  if(e.key==='ArrowRight')n=j===last?0:j+1;
+  else if(e.key==='ArrowLeft')n=j===0?last:j-1;
+  else if(e.key==='Home')n=0;
+  else if(e.key==='End')n=last;
+  if(n===null)return;
+  e.preventDefault();setVariantImage('');setPlaying(false);setIndex(n);
+  thumbRefs.current[n]?.focus();
+ };
  return <div>
-  <div className={styles.stage}
+  <div className={styles.stage} role={visible.length>1?'tabpanel':undefined}
+   id={visible.length>1?'sv-gallery-panel':undefined}
+   aria-labelledby={visible.length>1?`sv-gallery-tab-${Math.min(index,visible.length-1)}`:undefined}
    onTouchStart={e=>{touchX.current=e.touches[0].clientX}}
    onTouchEnd={e=>{
      if(touchX.current==null)return;
@@ -100,7 +113,8 @@ export function ProductGallery({image,title,media}:{
       aria-haspopup={current.kind==='image'?'dialog':undefined}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={current.kind==='external'?(thumb||image||''):current.url}
-       alt={current.alt} onError={()=>markBroken(current.url)}
+       alt={current.alt} width={800} height={600} decoding="async" fetchPriority="high"
+       onError={()=>markBroken(current.url)}
        className={zoom?`${styles.img} ${styles.zoomed}`:styles.img}
        style={{transformOrigin:origin}}/>
       <span className={styles.hint} aria-hidden="true">
@@ -116,12 +130,16 @@ export function ProductGallery({image,title,media}:{
   </div>
   {visible.length>1&&<div className={styles.thumbs} role="tablist" aria-label="Product photos">
    {visible.map((m,i)=>(
-    <button key={m.url} type="button" role="tab" aria-selected={!variantImage&&i===index}
+    <button key={m.url} type="button" role="tab" id={`sv-gallery-tab-${i}`}
+     aria-selected={!variantImage&&i===index} aria-controls="sv-gallery-panel"
+     tabIndex={i===index?0:-1}
+     ref={el=>{thumbRefs.current[i]=el}}
      aria-label={m.alt||`Photo ${i+1} of ${title}`}
      className={!variantImage&&i===index?`${styles.thumb} ${styles.thumbActive}`:styles.thumb}
-     onClick={()=>{setVariantImage('');setPlaying(false);setIndex(i)}}>
+     onClick={()=>{setVariantImage('');setPlaying(false);setIndex(i)}}
+     onKeyDown={e=>onThumbKey(e,i)}>
      {/* eslint-disable-next-line @next/next/no-img-element */}
-     <img src={m.kind==='external'?(externalThumbUrl(m.url)||image||''):m.url} alt="" loading="lazy"
+     <img src={m.kind==='external'?(externalThumbUrl(m.url)||image||''):m.url} alt="" width={64} height={64} loading="lazy" decoding="async"
       onError={()=>markBroken(m.url)}/>
      {m.kind==='external'&&<span className={styles.thumbPlay} aria-hidden="true">▶</span>}
     </button>))}
@@ -130,7 +148,7 @@ export function ProductGallery({image,title,media}:{
    <figure className={styles.lightbox} role="dialog" aria-modal="true" aria-label={`Photo of ${title}`}
     onClick={e=>e.stopPropagation()}>
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src={current.url} alt={current.alt} onError={()=>{markBroken(current.url);setOpen(false);}}/>
+    <img src={current.url} alt={current.alt} decoding="async" onError={()=>{markBroken(current.url);setOpen(false);}}/>
     <figcaption>{current.alt||title}{visible.length>1?` · ${Math.min(index+1,visible.length)} / ${visible.length}`:''}</figcaption>
     {visible.length>1&&<>
      <button type="button" className={`${styles.arrow} ${styles.prev}`} aria-label="Previous photo" onClick={()=>go(-1)}>‹</button>

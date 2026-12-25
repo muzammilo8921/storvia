@@ -6,7 +6,7 @@ export type CodSettings={codFee:number;codMinOrder:number;codMaxOrder:number;cod
 const num=(v:unknown,max:number)=>{const n=Number(v);return Number.isFinite(n)?Math.min(max,Math.max(0,n)):0};
 export function normalizeCodSettings(o:Record<string,any>|null|undefined):CodSettings{
  const s=o&&typeof o==='object'?o:{};
- return{codFee:num(s.codFee,1_000_000),codMinOrder:num(s.codMinOrder,100_000_000),
+ return{codFee:Math.round(num(s.codFee,1_000_000)*100)/100,codMinOrder:num(s.codMinOrder,100_000_000),
   codMaxOrder:num(s.codMaxOrder,100_000_000),
   codInstructions:typeof s.codInstructions==='string'?s.codInstructions.slice(0,1000):''};
 }
@@ -17,6 +17,8 @@ export function validateCodSettings(s:CodSettings):string|null{
 }
 /** Error when a discounted subtotal is outside the store's COD bounds, else null. */
 export function codEligibilityError(s:CodSettings,discountedSubtotal:number,currency='Rs'):string|null{
+ if(!Number.isFinite(discountedSubtotal)||discountedSubtotal<0)
+  return 'Cash on Delivery is not available for this order. Please choose another payment method.';
  if(s.codMinOrder>0&&discountedSubtotal<s.codMinOrder)
   return `Cash on Delivery is available on orders of ${currency} ${s.codMinOrder.toLocaleString()} or more. Please add more items or choose another payment method.`;
  if(s.codMaxOrder>0&&discountedSubtotal>s.codMaxOrder)

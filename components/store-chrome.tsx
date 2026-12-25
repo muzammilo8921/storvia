@@ -16,18 +16,23 @@ function NavLink({slug,link,locale='en'}:{slug:string;link:{label:string;href:st
   ? <a href={href} target="_blank" rel="noreferrer">{translateChromeLabel(link.label,locale)}</a>
   : <Link href={href}>{translateChromeLabel(link.label,locale)}</Link>;
 }
-export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEnabled,bankTransferEnabled,markets,locale='en',languages=['en','ur'],menuTargets}:{slug:string;storeName:string;theme:any;wishlistEnabled?:boolean;freeOver?:number;codEnabled?:boolean;bankTransferEnabled?:boolean;markets?:{country:string;currency:string;label:string;isDefault?:boolean}[];locale?:Locale;languages?:Locale[];menuTargets?:MenuTargets}){
+export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEnabled,bankTransferEnabled,markets,locale='en',languages=['en','ur'],menuTargets,showCartNote}:{slug:string;storeName:string;theme:any;wishlistEnabled?:boolean;freeOver?:number;codEnabled?:boolean;bankTransferEnabled?:boolean;markets?:{country:string;currency:string;label:string;isDefault?:boolean;exchangeRate?:number}[];locale?:Locale;languages?:Locale[];menuTargets?:MenuTargets;showCartNote?:boolean}){
  const {header}=normalizeHeaderFooter(theme);
  const dark=theme.headerStyle==='dark';const centered=theme.headerStyle==='centered';
  const bg=header.background||(dark?theme.primary:undefined);
  const fg=header.textColor||(dark?'#fff':theme.text);
- const nav=[...header.nav];
+ const nav=header.nav.filter(l=>wishlistEnabled||l.href!=='/wishlist');
  if(wishlistEnabled&&!nav.some(l=>l.href==='/wishlist'))nav.push({label:'Wishlist',href:'/wishlist'});
  // Menus editor (complete100/078): assigned header menu wins, with dropdowns;
  // optional mobile menu renders as a collapsible row under the header.
  const menus=normalizeMenus(theme);
- const headMenu=theme.menus?menuAt(menus,'header'):undefined;
- const mobileMenu=theme.menus?menuAt(menus,'mobile'):undefined;
+ const stripWish=(items:any[]):any[]=>wishlistEnabled?items:items
+  .filter(it=>menuItemPath(it)!=='/wishlist')
+  .map(it=>({...it,children:stripWish(it.children||[])}));
+ const headMenuRaw=theme.menus?menuAt(menus,'header'):undefined;
+ const headMenu=headMenuRaw?{...headMenuRaw,items:stripWish(headMenuRaw.items)}:undefined;
+ const mobileMenuRaw=theme.menus?menuAt(menus,'mobile'):undefined;
+ const mobileMenu=mobileMenuRaw?{...mobileMenuRaw,items:stripWish(mobileMenuRaw.items)}:undefined;
  const menuLink=(it:any,key:string,indent=0)=>(menuItemExternal(it)||it.newTab)
   ? <a key={key} href={menuItemHref(slug,it,menuTargets)} target="_blank" rel="noreferrer" style={indent?{marginInlineStart:indent}:undefined}>{translateChromeLabel(it.label,locale)}{it.badge?` · ${it.badge}`:''}</a>
   : <Link key={key} href={menuItemHref(slug,it,menuTargets)} style={indent?{marginInlineStart:indent}:undefined}>{translateChromeLabel(it.label,locale)}{it.badge?<span className="pill" style={{marginInlineStart:5}}>{it.badge}</span>:null}</Link>;
@@ -66,7 +71,7 @@ export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEn
     <LanguageToggle initialLocale={locale} enabled={languages} fg={fg}/>
     <StoreSearch slug={slug} currency={theme.currency||'Rs'} accent={theme.accent} fg={fg}/>
     <Link href={`/s/${slug}/account`} style={{color:fg,fontWeight:600}}>{t('account',locale)}</Link>
-    {header.showCart&&<CartDrawer slug={slug} currency={theme.currency||'Rs'} accent={theme.accent} freeOver={freeOver} codEnabled={codEnabled} bankTransferEnabled={bankTransferEnabled}/>}
+    {header.showCart&&<CartDrawer slug={slug} currency={theme.currency||'Rs'} accent={theme.accent} freeOver={freeOver} codEnabled={codEnabled} bankTransferEnabled={bankTransferEnabled} markets={markets} showCartNote={showCartNote}/>}
    </div>
    {mobileMenu&&liveMenuItems(mobileMenu.items,menuTargets).length>0&&<>
     <style>{`.sv-mobile-menu{display:none}@media(max-width:820px){.sv-mobile-menu{display:block}}`}</style>
@@ -78,12 +83,15 @@ export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEn
   </header>
  );
 }
-export function StoreFooter({slug,store,theme,settings,pages,contactEmail='',locale='en',menuTargets}:{slug:string;store:any;theme:any;settings:any;pages:{id:string;slug:string;title:string}[];contactEmail?:string;locale?:Locale;menuTargets?:MenuTargets}){
+export function StoreFooter({slug,store,theme,settings,pages,contactEmail='',locale='en',menuTargets,wishlistEnabled}:{slug:string;store:any;theme:any;settings:any;pages:{id:string;slug:string;title:string}[];contactEmail?:string;locale?:Locale;menuTargets?:MenuTargets;wishlistEnabled?:boolean}){
  const {footer}=normalizeHeaderFooter(theme);
  const socials=[['instagramUrl','Instagram'],['facebookUrl','Facebook'],['tiktokUrl','TikTok']]
   .filter(([k])=>settings?.[k]) as [string,string][];
  const footMenu=theme.menus?menuAt(normalizeMenus(theme),'footer'):undefined;
- const footItems=footMenu?liveMenuItems(footMenu.items,menuTargets):[];
+ const stripWishF=(items:any[]):any[]=>wishlistEnabled?items:items
+  .filter(it=>menuItemPath(it)!=='/wishlist')
+  .map(it=>({...it,children:stripWishF(it.children||[])}));
+ const footItems=footMenu?liveMenuItems(stripWishF(footMenu.items),menuTargets):[];
  const footLink=(it:any,key:string)=>(menuItemExternal(it)||it.newTab)
   ? <a key={key} href={menuItemHref(slug,it,menuTargets)} target="_blank" rel="noreferrer">{translateChromeLabel(it.label,locale)}</a>
   : <Link key={key} href={menuItemHref(slug,it,menuTargets)}>{translateChromeLabel(it.label,locale)}</Link>;
@@ -108,7 +116,7 @@ export function StoreFooter({slug,store,theme,settings,pages,contactEmail='',loc
      : footer.columns.map((col,i)=><div key={i}>
      <b style={{color:footer.textColor||'#fff'}}>{translateChromeLabel(col.title,locale)}</b>
      <div style={{display:'grid',gap:8,marginTop:10}}>
-      {col.links.filter(l=>!String(l.href).includes('owner-login')).map((l,j)=><NavLink key={j} slug={slug} link={l} locale={locale}/>)}
+      {col.links.filter(l=>!String(l.href).includes('owner-login')&&(wishlistEnabled||l.href!=='/wishlist')).map((l,j)=><NavLink key={j} slug={slug} link={l} locale={locale}/>)}
      </div>
     </div>)}
     {footer.showPages&&pages.length>0&&<div>

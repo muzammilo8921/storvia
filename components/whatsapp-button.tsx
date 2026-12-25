@@ -1,8 +1,9 @@
 'use client';
-// Agent 64 — storefront floating WhatsApp button. Tap opens a small greeting
-// card with an editable prefilled message; "Start chat" opens wa.me in a new
-// tab. Renders nothing without a valid number (merchant sees a warning on
-// the dashboard Apps page instead of customers seeing a dead button).
+// Storefront floating WhatsApp button. Tap opens a ONE-LINE compact
+// contact card (icon · store name · Start chat · close) only. "Start chat" opens wa.me in a
+// new tab with the seller's prefilled message. Renders nothing without a
+// valid number (merchant sees a warning on the dashboard Apps page
+// instead of customers seeing a dead button).
 import {useEffect,useState} from 'react';
 import {usePathname} from 'next/navigation';
 import {fillWhatsAppMessage,whatsappChatLink,type WhatsAppConfig} from '@/lib/whatsapp';
@@ -34,27 +35,20 @@ export function WhatsAppButton({config,storeName}:{config:WhatsAppConfig;storeNa
    display:'flex',flexDirection:'column',alignItems:config.position==='left'?'flex-start':'flex-end',gap:10,
    fontFamily:'inherit'}}>
   {open&&<div role="dialog" aria-label={`Chat with ${storeName} on WhatsApp`}
-    style={{width:'min(320px,calc(100vw - 36px))',background:'#fff',color:'#111',borderRadius:18,
-     boxShadow:'0 18px 50px rgba(0,0,0,.28)',overflow:'hidden'}}>
-   <div style={{background:'#075e54',color:'#fff',padding:'14px 16px',display:'flex',gap:10,alignItems:'center'}}>
-    <span style={{background:'#25d366',borderRadius:'50%',width:40,height:40,display:'grid',placeItems:'center',flex:'none'}}><WaIcon size={22}/></span>
-    <span style={{flex:1,minWidth:0}}><b style={{display:'block',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{storeName}</b>
-     <small style={{opacity:.85}}>{config.agentName} · typically replies within a few hours</small></span>
-    <button type="button" aria-label="Close WhatsApp chat" onClick={()=>setOpen(false)}
-     style={{background:'none',border:0,color:'#fff',fontSize:20,cursor:'pointer',lineHeight:1,minWidth:44,minHeight:44}}>×</button>
-   </div>
-   <div style={{padding:14,background:'#ece5dd'}}>
-    <div style={{background:'#fff',borderRadius:'4px 12px 12px 12px',padding:'10px 12px',fontSize:16,
-      boxShadow:'0 1px 2px rgba(0,0,0,.12)',whiteSpace:'pre-wrap'}}>{config.greeting}</div>
-    <textarea aria-label="Your WhatsApp message" value={text} maxLength={500} rows={3}
-     onChange={e=>setText(e.target.value)}
-     style={{width:'100%',boxSizing:'border-box',marginTop:12,border:'1px solid #d8d8d8',borderRadius:12,
-      padding:'10px 12px',fontSize:16,fontFamily:'inherit',resize:'vertical'}}/>
-    <a href={link||'#'} target="_blank" rel="noreferrer"
-     style={{display:'flex',justifyContent:'center',alignItems:'center',gap:8,marginTop:10,
-      background:'#25d366',color:'#fff',fontWeight:700,padding:'12px 16px',borderRadius:999,textDecoration:'none'}}>
-     <WaIcon size={20}/> Start chat</a>
-   </div>
+    style={{width:'min(340px,calc(100vw - 36px))',boxSizing:'border-box',background:'#fff',color:'#111',
+     borderRadius:999,boxShadow:'0 18px 50px rgba(0,0,0,.28)',display:'flex',alignItems:'center',
+     gap:10,padding:'8px 8px 8px 12px',whiteSpace:'nowrap'}}>
+   <span style={{background:'#25d366',color:'#fff',borderRadius:'50%',width:36,height:36,
+     display:'grid',placeItems:'center',flex:'none'}}><WaIcon size={20}/></span>
+   <b title={config.greeting||storeName}
+     style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',fontSize:15}}>{storeName}</b>
+   <a href={link||'#'} target="_blank" rel="noreferrer"
+     style={{flex:'none',display:'flex',alignItems:'center',gap:7,background:'#25d366',color:'#fff',
+      fontWeight:700,fontSize:14,padding:'10px 14px',borderRadius:999,textDecoration:'none'}}>
+    <WaIcon size={17}/> Start chat</a>
+   <button type="button" aria-label="Close WhatsApp chat" onClick={()=>setOpen(false)}
+     style={{flex:'none',background:'none',border:0,color:'#111',fontSize:20,cursor:'pointer',
+      lineHeight:1,width:36,height:36,padding:0}}>×</button>
   </div>}
   <button type="button" onClick={()=>setOpen(o=>!o)}
    aria-label={`${config.label} — chat with ${storeName} on WhatsApp`} aria-expanded={open}

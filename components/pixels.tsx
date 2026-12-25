@@ -6,35 +6,76 @@ import {usePathname} from 'next/navigation';
 import {validMetaPixelId as validMeta,validTikTokPixelId as validTikTok,validGaId as validGa,validGtmId as validGtm,isoCurrency} from '@/lib/pixel-ids';
 export {isoCurrency};
 type Item={item_id:string;item_name:string;price:number;quantity?:number};
-const dl=(obj:any)=>{try{const w:any=window;if(!w.__svGtm)return;w.dataLayer=w.dataLayer||[];w.dataLayer.push({ecommerce:null});w.dataLayer.push(obj)}catch{}};
+/* Pixel isolation: fbq/ttq/gtag/GTM are page-global and survive SPA
+   navigation, so without a binding, store B's events fire into store A's
+   pixels (and a changed pixel ID never loads, Next dedupes the Script id).
+   PixelScripts binds {slug,ids} on window; every event below is addressed
+   to that store's IDs only (trackSingle / ttq.instance / send_to), skipped
+   when the URL is a different store, and PixelScripts hard-reloads once
+   when the loaded pixel identity changes so old containers truly unload. */
+type PixelBinding={slug:string;meta:string;tiktok:string;ga:string;gtm:string};
+const binding=():PixelBinding|null=>{try{return (window as any).__svPixel||null}catch{return null}};
+const urlSlug=()=>{try{return location.pathname.match(/^\/s\/([^/]+)/)?.[1]||''}catch{return ''}};
+const pixelBlocked=()=>{try{const w:any=window;
+  if(w.__svPixelBlocked)return true;
+  const b=binding(),u=urlSlug();
+  return !!(b?.slug&&u&&b.slug!==u);}catch{return false}};
+const dl=(obj:any)=>{try{const w:any=window;const b=binding();
+  if(b?!b.gtm:!w.__svGtm)return; // dataLayer pushes only for this store's GTM
+  w.dataLayer=w.dataLayer||[];w.dataLayer.push({ecommerce:null});w.dataLayer.push(obj)}catch{}};
 // Single funnel for every commerce event: Meta + TikTok + GA4 (gtag) + GTM (dataLayer).
-export function trackCommerce(kind:'view_item'|'add_to_cart'|'begin_checkout'|'purchase',o:{value:number;currency?:string;items:Item[];transactionId?:string;eventId?:string}){
+// Returns false when blocked (pixel identity changing / wrong store) so
+// callers do not mark dedupe for an event that never fired.
+export function trackCommerce(kind:'view_item'|'add_to_cart'|'begin_checkout'|'purchase',o:{value:number;currency?:string;items:Item[];transactionId?:string;eventId?:string}):boolean{
  const w:any=typeof window!=='undefined'?window:{};const currency=isoCurrency(o.currency);const value=Number(o.value)||0;
+ if(typeof window!=='undefined'&&pixelBlocked())return false;
+ const b=binding();
  const ids=o.items.map(i=>i.item_id);const contents=o.items.map(i=>({id:i.item_id,quantity:i.quantity||1,item_price:i.price}));
  const metaName={view_item:'ViewContent',add_to_cart:'AddToCart',begin_checkout:'InitiateCheckout',purchase:'Purchase'}[kind];
  const ttName={view_item:'ViewContent',add_to_cart:'AddToCart',begin_checkout:'InitiateCheckout',purchase:'CompletePayment'}[kind];
- try{w.fbq&&w.fbq('track',metaName,{content_ids:ids,contents,content_type:'product',value,currency,...(o.transactionId?{order_id:o.transactionId}:{})},o.eventId?{eventID:o.eventId}:undefined)}catch{}
+ const metaParams={content_ids:ids,contents,content_type:'product',value,currency,...(o.transactionId?{order_id:o.transactionId}:{})};
+ try{if(w.fbq&&(!b||b.meta)){if(b?.meta)w.fbq('trackSingle',b.meta,metaName,metaParams,o.eventId?{eventID:o.eventId}:undefined);
+  else w.fbq('track',metaName,metaParams,o.eventId?{eventID:o.eventId}:undefined)}}catch{}
  // TikTok contents schema differs from Meta's: content_id/content_type/price.
  const ttContents=o.items.map(i=>({content_id:i.item_id,content_type:'product',content_name:i.item_name,quantity:i.quantity||1,price:i.price}));
- try{w.ttq&&w.ttq.track(ttName,{contents:ttContents,content_type:'product',value,currency,...(o.transactionId?{order_id:o.transactionId}:{})})}catch{}
- if(kind==='add_to_cart')try{w.__svAtc={ids,ts:Date.now()}}catch{} // lets tiktok-pixel.tsx avoid double-firing
- try{w.gtag&&w.gtag('event',kind,{currency,value,items:o.items,...(o.transactionId?{transaction_id:o.transactionId}:{})})}catch{}
+ const ttParams={contents:ttContents,content_type:'product',value,currency,...(o.transactionId?{order_id:o.transactionId}:{})};
+ try{if(w.ttq&&(!b||b.tiktok)){const tt=b?.tiktok&&w.ttq.instance?w.ttq.instance(b.tiktok):w.ttq;
+  tt.track&&tt.track(ttName,ttParams)}}catch{}
+ if(kind==='add_to_cart')try{w.__svAtc={ids,ts:Date.now(),slug:b?.slug||urlSlug()}}catch{} // lets tiktok-pixel.tsx avoid double-firing
+ try{if(w.gtag&&(!b||b.ga))w.gtag('event',kind,{currency,value,items:o.items,
+  ...(b?.ga?{send_to:b.ga}:{}),...(o.transactionId?{transaction_id:o.transactionId}:{})})}catch{}
  dl({event:kind,ecommerce:{currency,value,items:o.items,...(o.transactionId?{transaction_id:o.transactionId}:{})}});
+ return true;
 }
 export function trackAddToCart(p:{id:string;title:string;price:number;quantity?:number;currency?:string}){
  trackCommerce('add_to_cart',{value:p.price*(p.quantity||1),currency:p.currency,items:[{item_id:String(p.id),item_name:p.title,price:p.price,quantity:p.quantity||1}]});
 }
-export function PixelScripts({settings}:{settings:any}){
- const meta=String(settings?.metaPixelId||'').trim(),tiktok=String(settings?.tiktokPixelId||'').trim(),
-       ga=String(settings?.gaId||'').trim().toUpperCase(),gtm=String(settings?.gtmId||'').trim().toUpperCase();
+export function PixelScripts({settings,slug=''}:{settings:any;slug?:string}){
+ const meta=validMeta(String(settings?.metaPixelId||'').trim())?String(settings.metaPixelId).trim():'',
+       tiktok=validTikTok(String(settings?.tiktokPixelId||'').trim())?String(settings.tiktokPixelId).trim():'',
+       ga=validGa(String(settings?.gaId||'').trim())?String(settings.gaId).trim().toUpperCase():'',
+       gtm=validGtm(String(settings?.gtmId||'').trim())?String(settings.gtmId).trim().toUpperCase():'';
  const pathname=usePathname();const first=useRef(true);
- useEffect(()=>{try{(window as any).__svGtm=validGtm(gtm)}catch{}},[gtm]);
+ const ids=[meta,tiktok,ga,gtm].join('|');
+ // Bind during render (client only) so child effects (ViewContent/Purchase)
+ // already see this store's identity; flag a changing identity as blocked
+ // until the reload below unloads the previous store's containers.
+ if(typeof window!=='undefined'){const w:any=window;const prev=w.__svPixelIds;
+  w.__svPixelBlocked=!!(prev&&prev.replace(/\|/g,'')&&prev!==ids);
+  w.__svPixel={slug,meta,tiktok,ga,gtm} as PixelBinding;w.__svGtm=!!gtm;}
+ useEffect(()=>{const w:any=window;const prev=w.__svPixelIds;
+  if(prev&&prev.replace(/\|/g,'')&&prev!==ids){location.reload();return;}
+  w.__svPixelIds=ids;w.__svPixelBlocked=false;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[ids]);
  // SPA navigations don't reload scripts: fire PageView/page_view on route change (initial load already fired by init/config).
- useEffect(()=>{if(first.current){first.current=false;return}const w:any=window;{
-   try{w.fbq&&w.fbq('track','PageView')}catch{} try{w.ttq&&w.ttq.page()}catch{}
-   try{w.gtag&&validGa(ga)&&w.gtag('event','page_view',{page_path:pathname})}catch{}
-   if(validGtm(gtm))dl({event:'page_view',page_path:pathname});
- }},[pathname,ga,gtm]);
+ useEffect(()=>{if(first.current){first.current=false;return}const w:any=window;
+   if(pixelBlocked())return;
+   try{if(w.fbq&&meta)w.fbq('trackSingle',meta,'PageView')}catch{}
+   try{if(w.ttq&&tiktok){const tt=w.ttq.instance?w.ttq.instance(tiktok):w.ttq;tt.page&&tt.page()}}catch{}
+   try{w.gtag&&ga&&w.gtag('event','page_view',{page_path:pathname,send_to:ga})}catch{}
+   if(gtm)dl({event:'page_view',page_path:pathname});
+ },[pathname,meta,tiktok,ga,gtm]);
  return <>
   {validMeta(meta)&&<link rel="preconnect" href="https://connect.facebook.net"/>}
   {validTikTok(tiktok)&&<link rel="preconnect" href="https://analytics.tiktok.com"/>}
@@ -54,8 +95,8 @@ export function PurchaseEvent({order,total,currency,items=[]}:{order:string;tota
   try{if(sessionStorage.getItem(key))return}catch{}
   // fbq/gtag/ttq stubs queue calls before their scripts load, so fire now;
   // mark dedupe only after firing so a quick navigation cannot lose it.
-  trackCommerce('purchase',{value:total,currency,items,transactionId:order,eventId:'purchase-'+order}); // dedupes with server CAPI Purchase
-  try{sessionStorage.setItem(key,'1')}catch{}
+  const fired=trackCommerce('purchase',{value:total,currency,items,transactionId:order,eventId:'purchase-'+order}); // dedupes with server CAPI Purchase
+  if(fired)try{sessionStorage.setItem(key,'1')}catch{}
  },[order,total,currency,JSON.stringify(items)]);
  return null;
 }
@@ -71,8 +112,8 @@ export function InitiateCheckoutEvent({slug,currency}:{slug:string;currency:stri
    if(!items.length)return;const value=items.reduce((a,i)=>a+i.price*(i.quantity||1),0);
    const fp='sv-checkout-'+slug+'-'+items.map(i=>i.item_id+'x'+i.quantity).join(',')+'-'+value;
    try{if(sessionStorage.getItem(fp))return}catch{}
-   trackCommerce('begin_checkout',{value,currency,items});
-   try{sessionStorage.setItem(fp,'1')}catch{}
+   const fired=trackCommerce('begin_checkout',{value,currency,items});
+   if(fired)try{sessionStorage.setItem(fp,'1')}catch{}
   }catch{}},[slug,currency]);
  return null;
 }

@@ -12,8 +12,11 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
   const [err, setErr] = useState(''); const [msg, setMsg] = useState('');
   const [receive, setReceive] = useState<Record<string, Record<string, { r: number; s: number; d: number }>>>({});
   async function load() {
-    const r = await fetch(`/api/dashboard/${slug}/returns${filter ? `?status=${filter}` : ''}`);
-    if (r.ok) setData(await r.json()); else setErr('Could not load returns.');
+    try {
+      const r = await fetch(`/api/dashboard/${slug}/returns${filter ? `?status=${filter}` : ''}`);
+      if (r.ok) { setData(await r.json()); setErr(''); }
+      else setErr('Could not load returns.');
+    } catch { setErr('Could not load returns. Check your connection.'); }
   }
   useEffect(() => { load(); }, [filter]); // eslint-disable-line
   async function act(url: string, body: any, okMsg: string) {
@@ -24,12 +27,14 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
     setMsg(okMsg); await load(); router.refresh();
   }
   const fmt = (minor: number, cur = 'PKR') => `${cur} ${toMajor(minor, cur).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
-  if (!data) return <p className="muted">Loading returns…</p>;
+  if (!data) return err
+    ? <p className="error" role="alert">{err} <button type="button" className="btn secondary small" onClick={load}>Retry</button></p>
+    : <p className="muted">Loading returns…</p>;
   return (
     <div>
       {msg && <div className="success">{msg}</div>}
       {err && <div className="error" role="alert">{err}</div>}
-      <div className="row" style={{ gap: 10, flexWrap: 'wrap', margin: '14px 0' }}>
+      <div className="row" style={{ gap: 10, flexWrap: 'nowrap', overflowX: 'auto', width: '100%', margin: '14px 0', paddingBottom: 2 }}>
         {['', 'requested', 'approved', 'inspected', 'completed', 'declined'].map(s => (
           <button key={s || 'all'} type="button" className={`btn small ${filter === s ? '' : 'secondary'}`}
             onClick={() => setFilter(s)}>{s || 'All'}</button>
@@ -98,9 +103,12 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
                 <button type="button" className="btn small" onClick={() =>
                   act(`/api/dashboard/${slug}/returns/${c.id}/approve`,
                     { instructions: window.prompt('Return instructions for the customer', c.instructions || '') || '' }, 'Approved.')}>Approve</button>
-                <button type="button" className="btn secondary small" onClick={() =>
+                <button type="button" className="btn secondary small" onClick={() => {
+                  const reason = window.prompt('Reason for declining (shown to the customer)');
+                  if (!reason?.trim()) return;
                   act(`/api/dashboard/${slug}/returns/${c.id}/decline`,
-                    { declineReason: window.prompt('Reason for declining') || '' }, 'Declined.')}>Decline</button>
+                    { declineReason: reason.trim() }, 'Declined.');
+                }}>Decline</button>
               </>}
               {['approved', 'in_transit', 'received', 'inspected'].includes(c.status) && (
                 <button type="button" className="btn secondary small" onClick={() =>
@@ -109,8 +117,11 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
                       return { lineId: l.id, qtyReceived: v.r, qtyRestock: v.s, qtyDamaged: v.d }; }),
                   }, 'Received and restocked.')}>Receive items</button>)}
               {['approved', 'in_transit', 'received', 'inspected'].includes(c.status) && (
-                <button type="button" className="btn small" onClick={() =>
-                  act(`/api/dashboard/${slug}/returns/${c.id}/settle`, {}, 'Settled.')}>
+                <button type="button" className="btn small" onClick={() => {
+                  if (['return', 'exchange'].includes(c.kind) && !['received', 'inspected'].includes(c.status)
+                    && !window.confirm('Items have not been marked received yet. Settle anyway?')) return;
+                  act(`/api/dashboard/${slug}/returns/${c.id}/settle`, {}, 'Settled.');
+                }}>
                   Settle {c.outcome.replace('_', ' ')}</button>)}
             </div>
           )}

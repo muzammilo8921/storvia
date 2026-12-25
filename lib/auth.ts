@@ -105,6 +105,7 @@ function ensureOtpColumns(){
  if(!otpColsReady)otpColsReady=(async()=>{
   await prisma.$executeRawUnsafe('ALTER TABLE "OtpCode" ADD COLUMN IF NOT EXISTS "codeEnc" TEXT');
   await prisma.$executeRawUnsafe('ALTER TABLE "OtpCode" ADD COLUMN IF NOT EXISTS "lastSentAt" TIMESTAMP(3)');
+  await prisma.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "OtpVerifyBudget" ("keyHash" TEXT PRIMARY KEY,"fails" INTEGER NOT NULL DEFAULT 0,"lastFailAt" TIMESTAMP(3),"nextAttemptAt" TIMESTAMP(3),"expiresAt" TIMESTAMP(3))');
  })().catch(e=>{otpColsReady=null;throw e});
  return otpColsReady;
 }
@@ -182,12 +183,38 @@ export async function issueOtp(email:string,purpose:string):Promise<IssueOtpResu
   throw e;
  }
 }
+
+const otpBudgetKey=(email:string,purpose:string)=>createHash('sha256').update(`otp-budget:${email}:${purpose}`).digest('hex');
+const otpDelayMs=(fails:number)=>fails<5?0:Math.min(60000,2000*2**(fails-5));
+async function claimOtpSlot(email:string,purpose:string):Promise<boolean>{
+ try{
+  const key=otpBudgetKey(email,purpose);const now=new Date();
+  const rows:any[]=await prisma.$queryRawUnsafe(
+   `INSERT INTO "OtpVerifyBudget" ("keyHash","fails","nextAttemptAt","expiresAt") VALUES ($1,0,$2,$3)
+    ON CONFLICT ("keyHash") DO UPDATE SET
+      "fails"=CASE WHEN "OtpVerifyBudget"."lastFailAt" < $4 THEN 0 ELSE "OtpVerifyBudget"."fails" END,
+      "nextAttemptAt"=$2,"expiresAt"=$3
+    WHERE "OtpVerifyBudget"."nextAttemptAt" IS NULL OR "OtpVerifyBudget"."nextAttemptAt" <= $5
+    RETURNING "fails"`,key,now,new Date(Date.now()+3600_000),new Date(Date.now()-3600_000),now);
+  if(!rows.length)return false;
+  const delay=otpDelayMs(Number(rows[0].fails||0));
+  if(delay>0)await prisma.$executeRawUnsafe('UPDATE "OtpVerifyBudget" SET "nextAttemptAt"=$1 WHERE "keyHash"=$2',new Date(Date.now()+delay),key).catch(()=>{});
+  return true;
+ }catch(e){console.error('[otp] budget ledger failed, per-code cap only:',e instanceof Error?e.message:e);return true;}
+}
+async function recordOtpFail(email:string,purpose:string){
+ try{await prisma.$executeRawUnsafe('UPDATE "OtpVerifyBudget" SET "fails"="fails"+1,"lastFailAt"=$1,"expiresAt"=$2 WHERE "keyHash"=$3',new Date(),new Date(Date.now()+3600_000),otpBudgetKey(email,purpose));}catch{}
+}
+async function resetOtpBudget(email:string,purpose:string){
+ try{await prisma.$executeRawUnsafe('DELETE FROM "OtpVerifyBudget" WHERE "keyHash"=$1',otpBudgetKey(email,purpose));}catch{}
+}
 export async function verifyOtp(email:string,purpose:string,code:string){
  if(!/^\d{6}$/.test(String(code||'')))return false; // malformed never touches DB/attempts
  email=email.toLowerCase().trim();
  await ensureOtpColumns(); // Prisma selects codeEnc/lastSentAt; live DB may lag schema
  const rec=await prisma.otpCode.findFirst({where:{email,purpose,usedAt:null},orderBy:{createdAt:'desc'}});
  if(!rec||rec.expiresAt<new Date())return false;
+ if(!(await claimOtpSlot(email,purpose)))return false; // progressive delay, generic message, no lockout
  // Atomically claim one verify attempt (cap per 10-min code prevents guessing;
  // generous so a real user is never locked out by typos)
  const claimed=await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null,attempts:{lt:OTP_MAX_VERIFY_ATTEMPTS}},data:{attempts:{increment:1}}});
@@ -197,10 +224,12 @@ export async function verifyOtp(email:string,purpose:string,code:string){
  if(!ok){
   // Burn the code at the attempt cap so it cannot sit live until expiry;
   // the next request then mints a fresh code (no lockout message).
+  await recordOtpFail(email,purpose);
   if(rec.attempts+1>=OTP_MAX_VERIFY_ATTEMPTS)await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null},data:{usedAt:new Date()}}).catch(()=>{});
   return false;
  }
  const used=await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null},data:{usedAt:new Date()}});
+ if(used.count===1)await resetOtpBudget(email,purpose);
  return used.count===1;
 }
 

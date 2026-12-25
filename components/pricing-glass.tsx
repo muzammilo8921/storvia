@@ -18,7 +18,7 @@ const clean=(x:string)=>x.replace(/\s*\(live\)/gi,'').trim();
 const note=(p:HomePlan)=>{
  const slug=(p.slug||p.name).toLowerCase();
  if(p.price===0||slug==='free')return 'Free for 1 month. Everything included.';
- if(slug==='pro')return 'More scale. Priority support.';
+ if(slug==='pro')return 'Everything included.';
  if(slug==='growth')return 'For growing stores.';
  return 'Everything included.';
 };

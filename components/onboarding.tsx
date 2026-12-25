@@ -1,5 +1,5 @@
 'use client';
-import {PhoneInput,CurrencySelect} from './country-select';
+import {PhoneInput,CurrencySelect,CountrySelect} from './country-select';
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
@@ -8,6 +8,7 @@ import {themeImage} from '@/lib/theme-images';
 import {demoProductsForTheme} from '@/lib/theme-demo-products';
 import {STORE_CATEGORIES,categoryByKey,onboardingSlug,onboardingChecklist,CURRENCIES} from '@/lib/onboarding';
 import {toast} from './toast';
+import {countryByCode} from '@/lib/countries';
 import {intentLabel,planName,type AuthIntent} from '@/lib/auth-intent';
 import {StoreLogoPicker} from './store-logo-picker';
 import CustomSelect from './custom-select';
@@ -19,7 +20,7 @@ import CustomSelect from './custom-select';
 type SlugState={status:'idle'|'checking'|'available'|'taken'|'error';slug:string;suggestion?:string};
 
 const DRAFT_KEY='storvia-onboarding-draft';
-const DEFAULT_FORM={name:'',slug:'',category:'Clothing',themeKey:'minimal',description:'',phone:'',currency:'PKR',seedProducts:true};
+const DEFAULT_FORM={name:'',slug:'',category:'Clothing',themeKey:'minimal',description:'',phone:'',country:'PK',currency:'PKR',seedProducts:false};
 
 export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:number;intent?:AuthIntent}){
  const router=useRouter();
@@ -32,7 +33,7 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
  const [logo,setLogo]=useState<File|null>(null);const [logoPreview,setLogoPreview]=useState('');
  const timer=useRef<any>(null);
  const slugReq=useRef(0);const stepBox=useRef<HTMLDivElement>(null);const firstStep=useRef(true);
- const skipFirstSave=useRef(true);
+ const skipFirstSave=useRef(true);const currencyTouched=useRef(false);
  const set=(patch:Partial<typeof form>)=>setForm(f=>({...f,...patch}));
 
  // Draft survives reload / login redirect (sessionStorage: this tab only,
@@ -48,10 +49,12 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
     name:str(f.name,80),slug:str(f.slug,60),description:str(f.description,300),phone:str(f.phone,30),
     category:STORE_CATEGORIES.some(c=>c.key===f.category)?f.category:DEFAULT_FORM.category,
     themeKey:THEME_PRESETS.some(t=>t.key===f.themeKey)?f.themeKey:DEFAULT_FORM.themeKey,
+    country:countryByCode(f.country)?.code||DEFAULT_FORM.country,
     currency:CURRENCIES.includes(f.currency)?f.currency:DEFAULT_FORM.currency,
-    seedProducts:typeof f.seedProducts==='boolean'?f.seedProducts:true};
+    seedProducts:typeof f.seedProducts==='boolean'?f.seedProducts:false};
    if(intent.theme)next.themeKey=intent.theme; // CTA-chosen theme wins over an old draft
    if(JSON.stringify(next)===JSON.stringify({...DEFAULT_FORM,...(intent.theme?{themeKey:intent.theme}:{})}))return;
+   if(next.currency!==DEFAULT_FORM.currency)currencyTouched.current=true; // restored choice wins over phone-country sync
    setForm(next);
    setStep(next.name.trim().length>=2&&[2,3].includes(d.step)?d.step:1);
    setRestored(true);
@@ -65,6 +68,7 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
  function startFresh(){
   try{sessionStorage.removeItem(DRAFT_KEY)}catch{}
   setForm({...DEFAULT_FORM});setStep(1);setRestored(false);setErr('');setLogo(null);
+  currencyTouched.current=false;setSlugState({status:'idle',slug:''});
  }
 
  // Live slug availability (debounced) against the real database.
@@ -99,19 +103,50 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
   set(intent.theme?{category:key}:{category:key,themeKey:cat.suggestedTheme});
  }
 
+ function finish(store:any,extra:any={}){
+  setCreated({...store,logoUrl:extra.logoUrl||'',logoWarning:extra.logoWarning||'',trial:extra.trial||null});
+  setRestored(false);
+  try{sessionStorage.removeItem(DRAFT_KEY)}catch{}
+  toast.success(`“${store.name}” is live at /s/${store.slug}`,{action:{label:'Open dashboard',href:`/dashboard/${store.slug}`}});
+ }
+ // The create request can succeed server-side while its response is lost
+ // (network drop / timeout): before telling the seller it failed, check
+ // whether their store now exists. The wizard only runs for accounts with
+ // no store, so any owned store found here is the one just created.
+ async function reconcile():Promise<any|null>{
+  for(let i=0;i<3;i++){
+   try{
+    const r=await fetch('/api/stores');
+    if(r.ok){const d=await r.json().catch(()=>({}));
+     const mine=(d.stores||[]).find((x:any)=>x.role==='owner');
+     if(mine)return mine;}
+   }catch{/* still offline: retry below */}
+   if(i<2)await new Promise(res=>setTimeout(res,1500));
+  }
+  return null;
+ }
  async function create(){
   if(busy||created)return; // double-tap / Enter re-entry must not create two stores
   setBusy(true);setErr('');
+  const ctrl=new AbortController();
+  const killer=setTimeout(()=>ctrl.abort(),90000);
   try{
    const fd=new FormData();fd.set('data',JSON.stringify(form));if(logo)fd.set('logo',logo);
-   const r=await fetch('/api/stores',{method:'POST',body:fd});
+   const r=await fetch('/api/stores',{method:'POST',body:fd,signal:ctrl.signal});
    const d=await r.json().catch(()=>({}));
    if(r.status===401){setBusy(false);router.push('/login?next=/onboarding');return}
-   if(r.ok&&d.store){setCreated({...d.store,logoUrl:d.logoUrl||'',logoWarning:d.logoWarning||'',trial:d.trial||null});setRestored(false);
-    try{sessionStorage.removeItem(DRAFT_KEY)}catch{}
-    toast.success(`“${d.store.name}” is live at /s/${d.store.slug}`,{action:{label:'Open dashboard',href:`/dashboard/${d.store.slug}`}});}
+   if(r.ok&&d.store)finish(d.store,d);
+   else if(r.status>=500){
+    const mine=await reconcile();
+    if(mine)finish(mine,{logoWarning:logo?'Your store is live. If your logo is not in the store header, add it in Dashboard → Theme → Header.':''});
+    else{const m=d.error||'Could not create store. Please try again.';setErr(m);toast.error(m);}
+   }
    else{const m=d.error||'Could not create store. Please try again.';setErr(m);toast.error(m);}
-  }catch{const m='Network error — your store was not created. Check your connection and try again.';setErr(m);toast.error(m);}
+  }catch{
+   const mine=await reconcile();
+   if(mine)finish(mine,{logoWarning:logo?'Your store is live. If your logo is not in the store header, add it in Dashboard → Theme → Header.':''});
+   else{const m='Network error — your store was not created. Check your connection and try again.';setErr(m);toast.error(m);}
+  }finally{clearTimeout(killer);}
   setBusy(false);
  }
 
@@ -121,31 +156,44 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
    :<div className="ob-tick" aria-hidden="true">✓</div>}
   {created.logoWarning&&<p className="ob-hint" role="alert" style={{color:'#b45309',fontWeight:700}}>{created.logoWarning}</p>}
   <h2>{created.name} is live</h2>
-  <p className="ob-hint"><Link href={`/s/${created.slug}`} target="_blank">/s/{created.slug}</Link></p>
+  <p className="ob-hint"><Link href={`/s/${created.slug}`} target="_blank" rel="noopener noreferrer">/s/{created.slug}</Link></p>
   {created.trial?.resumed&&<p className="ob-hint">{created.trial.daysLeft>0
     ?`Free month resumed — ${created.trial.daysLeft} ${created.trial.daysLeft===1?'day':'days'} left.`
     :'Your free month has ended — choose a plan in Settings → Billing.'}</p>}
+  <div className="ob-review-grid ob-success-grid">
+   <div className="ob-tile"><span>Category</span><b>{categoryByKey(form.category).icon} {categoryByKey(form.category).label}</b></div>
+   <div className="ob-tile"><span>Theme</span><b>{THEME_PRESETS.find(t=>t.key===form.themeKey)?.name}</b></div>
+   <div className="ob-tile"><span>Currency</span><b>{form.currency}</b></div>
+   <div className="ob-tile"><span>Plan</span><b>1 month free</b></div>
+  </div>
   <div className="ob-next">
    {onboardingChecklist(created.slug).map((c,i)=>
-    <Link key={i} href={c.href} target={c.href.startsWith('/s/')?'_blank':undefined}><span>{c.label}</span><span>→</span></Link>)}
+    <Link key={i} href={c.href} target={c.href.startsWith('/s/')?'_blank':undefined} rel={c.href.startsWith('/s/')?'noopener noreferrer':undefined}><span>{c.label}</span><span>→</span></Link>)}
   </div>
   {intent.plan&&intent.plan!=='free'&&<p className="ob-hint">{planName(intent.plan)} plan: 1 month free first, then buy it in Settings → Billing.</p>}
   <div className="ob-actions">
-   <Link className="ob-ghost" href={`/s/${created.slug}`} target="_blank">View store</Link>
+   <Link className="ob-ghost" href={`/s/${created.slug}`} target="_blank" rel="noopener noreferrer">View store</Link>
    {intent.plan&&intent.plan!=='free'
     ?<Link className="ob-ghost" href={`/dashboard/${created.slug}/settings/billing`}>Buy {planName(intent.plan)}</Link>:null}
    <Link className="ob-btn" href={`/dashboard/${created.slug}`}>Open dashboard</Link>
   </div>
  </div>;
 
+ if(existingStores>0)return <div className="ob-success">
+  <div className="ob-tick" aria-hidden="true">✓</div>
+  <h2>Your store is already set up</h2>
+  <p className="ob-hint">Each account can own one store. Open your dashboard to manage it.</p>
+  <div className="ob-actions"><Link className="ob-btn" href="/dashboard">Open dashboard</Link></div>
+ </div>;
  const step1Ok=form.name.trim().length>=2&&slugState.status!=='checking';
+ const phoneDigits=form.phone.replace(/\D/g,'');
+ const phoneOk=!form.phone||(phoneDigits.length>=7&&phoneDigits.length<=15);
  const themeName=THEME_PRESETS.find(t=>t.key===form.themeKey)?.name;
  return <div ref={stepBox} tabIndex={-1}>
   <div className="ob-progress" aria-hidden="true"><i style={{width:`${step/3*100}%`}}/></div>
   <div className="ob-steps">{['Store','Theme','Launch'].map((l,i)=>
    <span key={l} className={step===i+1?'on':''} aria-current={step===i+1?'step':undefined}>{i+1} · {l}</span>)}</div>
   {intentLabel(intent)&&<p className="ob-hint" role="status">{intentLabel(intent)}</p>}
-  {existingStores>0&&step===1&&<p className="ob-hint">You already own a store — each account can own one store.</p>}
   {restored&&<p className="ob-hint" role="status">Draft restored. <button type="button" onClick={startFresh} style={{background:'none',border:'none',padding:0,cursor:'pointer',color:'#65a30d',fontWeight:800,textDecoration:'underline'}}>Start fresh</button></p>}
   {err&&<div className="ob-err" role="alert">{err}</div>}
 
@@ -165,7 +213,7 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
    <CustomSelect id="ob-category" className="ob-input" value={form.category} searchable menuWidth={340}
     searchPlaceholder="Search category…" aria-labelledby="ob-cat-label"
     onChange={(e:any)=>pickCategory(e.target.value)}>
-    {STORE_CATEGORIES.map(c=><option key={c.key} value={c.key} data-short={`${c.icon} ${c.label}`}>{c.icon} {c.label} — {c.blurb}</option>)}
+    {STORE_CATEGORIES.map(c=><option key={c.key} value={c.key} data-short={`${c.icon} ${c.label}`} data-search={`${c.label} ${c.key} ${c.blurb}`}>{c.icon} {c.label} — {c.blurb}</option>)}
    </CustomSelect>
    <p className="ob-hint">{categoryByKey(form.category).icon} {categoryByKey(form.category).blurb}</p>
    <div className="ob-actions"><button className="ob-btn" disabled={!step1Ok} onClick={()=>setStep(2)}>Continue →</button></div>
@@ -176,29 +224,35 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
    <div className="ob-grid" role="group" aria-labelledby="ob-theme-label">
     {THEME_PRESETS.map((t,i)=><button type="button" key={t.key} className="ob-pick ob-theme" style={{animationDelay:`${i*50}ms`}}
       aria-pressed={form.themeKey===t.key} onClick={()=>set({themeKey:t.key})}>
-      <img src={themeImage(t.key).src} alt={t.name+' homepage preview'} loading="lazy"/>
-      <b>{t.name}</b><span>{demoProductsForTheme(t.key).length} demo products included</span></button>)}
+      <img src={themeImage(t.key).src} alt={t.name+' homepage preview'} loading="lazy" decoding="async" width={themeImage(t.key).width} height={themeImage(t.key).height}/>
+      <b>{t.name}</b><span>{demoProductsForTheme(t.key).length} starter products (optional)</span></button>)}
    </div>
    <label htmlFor="ob-desc">Short description</label>
    <textarea id="ob-desc" className="ob-input" rows={2} maxLength={300} placeholder="Quality products, honest prices." value={form.description} onChange={e=>set({description:e.target.value})}/>
    <div className="ob-row">
+    <div><label htmlFor="ob-country">Store country</label>
+     <CountrySelect id="ob-country" className="ob-input" value={form.country}
+      onChange={code=>{const c=countryByCode(code);
+       set({country:code,...(!currencyTouched.current&&c&&CURRENCIES.includes(c.currency)?{currency:c.currency}:{})});}}/></div>
     <div style={{flex:'1.5 1 220px'}}><label htmlFor="ob-phone">Phone / WhatsApp</label>
-     <PhoneInput id="ob-phone" className="ob-input" value={form.phone} onChange={phone=>set({phone})}/></div>
+     <PhoneInput id="ob-phone" className="ob-input" value={form.phone} defaultCountry={form.country} onChange={phone=>set({phone})}
+      onCountryChange={c=>set({country:c.code,...(!currencyTouched.current&&CURRENCIES.includes(c.currency)?{currency:c.currency}:{})})}/></div>
     <div><label htmlFor="ob-currency">Currency</label>
-     <CurrencySelect id="ob-currency" className="ob-input" value={form.currency} onChange={currency=>set({currency})}/></div>
+     <CurrencySelect id="ob-currency" className="ob-input" value={form.currency} onChange={currency=>{currencyTouched.current=true;set({currency})}}/></div>
    </div>
+   {!phoneOk&&<p className="ob-hint" role="alert" style={{color:'#b91c1c',fontWeight:700}}>Enter the full phone number with country code, or leave it empty.</p>}
    <label className="ob-check"><input type="checkbox" checked={form.seedProducts} onChange={e=>set({seedProducts:e.target.checked})}/>
-    Add {themeName} demo products</label>
+    Add {themeName} starter products</label>
    <div className="ob-actions">
     <button className="ob-ghost" onClick={()=>setStep(1)}>Back</button>
-    <button className="ob-btn" onClick={()=>setStep(3)}>Review →</button>
+    <button className="ob-btn" disabled={!phoneOk} onClick={()=>setStep(3)}>Review →</button>
    </div>
   </div>}
 
   {step===3&&<div className="ob-step" key="s3">
    <div className="ob-review">
     <div className="ob-review-hero">
-     <img className="ob-review-theme" src={themeImage(form.themeKey).src} alt={themeName+' theme preview'}/>
+     <img className="ob-review-theme" src={themeImage(form.themeKey).src} alt={themeName+' theme preview'} decoding="async" width={themeImage(form.themeKey).width} height={themeImage(form.themeKey).height}/>
      <div className="ob-review-shade" aria-hidden="true"/>
      <div className="ob-review-id">
       {logoPreview
@@ -214,9 +268,10 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
     {form.description&&<p className="ob-review-desc">“{form.description}”</p>}
     <div className="ob-review-grid">
      <div className="ob-tile" style={{animationDelay:'60ms'}}><span>Theme</span><b>{themeName}</b></div>
-     <div className="ob-tile" style={{animationDelay:'120ms'}}><span>Currency</span><b>{form.currency}</b></div>
+     <div className="ob-tile" style={{animationDelay:'120ms'}}><span>Country</span><b>{countryByCode(form.country)?.name||form.country}</b></div>
+     <div className="ob-tile" style={{animationDelay:'150ms'}}><span>Currency</span><b>{form.currency}</b></div>
      <div className="ob-tile" style={{animationDelay:'180ms'}}><span>Phone / WhatsApp</span><b>{form.phone||'Add later'}</b></div>
-     <div className="ob-tile" style={{animationDelay:'240ms'}}><span>Products</span><b>{form.seedProducts?`${demoProductsForTheme(form.themeKey).length} demo included`:'Starts empty'}</b></div>
+     <div className="ob-tile" style={{animationDelay:'240ms'}}><span>Products</span><b>{form.seedProducts?`${demoProductsForTheme(form.themeKey).length} starter products`:'Starts empty'}</b></div>
     </div>
     <div className="ob-review-plan">
      <span className="ob-review-plan-badge">Free</span>

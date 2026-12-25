@@ -25,7 +25,7 @@ export function OwnerLoginForm(){
  const startCd=(d:any)=>setCooldown(Math.max(1,Math.min(3600,Math.ceil(d?.retryAfterSeconds||60))));
 
  function done(d:any){router.push(d.redirect||'/owner');router.refresh();}
- function switchMode(m:'login'|'setup'){setMode(m);setErr('');setMsg(m==='setup'?'First time only: enter the bootstrap token from your server env and set your owner password.':'');}
+ function switchMode(m:'login'|'setup'){setMode(m);setErr('');setMsg(m==='setup'?'First time only: enter your one-time setup code and set your owner password.':'');}
  async function submit(e:any){
   e.preventDefault();setBusy(true);setErr('');
   const {r,d}=await post({action:mode,email,password,code,...(mode==='setup'?{bootstrapToken}:{})});
@@ -72,7 +72,7 @@ export function OwnerLoginForm(){
    {mode==='setup'&&<>
     <label htmlFor="ol-token">Bootstrap token</label>
     <input id="ol-token" className="ol-input" type="password" required autoComplete="off"
-     placeholder="OWNER_BOOTSTRAP_TOKEN from server env"
+     placeholder="Paste your one-time setup code"
      value={bootstrapToken} onChange={e=>setBootstrapToken(e.target.value)}/>
    </>}
    {mode==='verify'&&<>

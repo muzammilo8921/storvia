@@ -55,13 +55,8 @@ const GROUPS:Group[]=[
  ]},
  {title:'Manage',items:[
   {path:'staff',label:'Staff',icon:'shield'},
-  {path:'shipping',label:'Shipping',icon:'cart'},
+  {path:'settings/shipping',label:'Shipping',icon:'cart'},
   {path:'settings',label:'Settings',icon:'gear'},
-  {path:'settings/markets',label:'Markets',icon:'globe'},
-  {path:'settings/payments',label:'Payments',icon:'tag'},
-  {path:'settings/checkout',label:'Checkout settings',icon:'gear'},
-  {path:'settings/billing',label:'Billing',icon:'tag'},
-  {path:'settings/redirects',label:'Redirects',icon:'layers'},
  ]},
 ];
 
@@ -148,8 +143,8 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
  // Plain staff never see owner/admin pages (codes, money, analytics,
  // settings/payments/billing/theme/apps, staff list) — those routes 403.
  const STAFF_HIDDEN=['discounts','giftcards','staff','analytics','analytics/funnel','analytics/cohorts',
-  'newsletter','email-templates','apps','theme','header-footer','menus','shipping','settings',
-  'settings/markets','settings/payments','settings/checkout','settings/billing','settings/redirects','b2b'];
+  'newsletter','email-templates','apps','theme','header-footer','menus','settings/shipping','settings',
+  'b2b'];
  const visible=role==='staff'?GROUPS.map(g=>({...g,items:g.items.filter(i=>!STAFF_HIDDEN.includes(i.path))})).filter(g=>g.items.length):GROUPS;
  const groups=q
   ?visible.map(g=>({...g,items:g.items.filter(i=>i.label.toLowerCase().includes(q)||tr(i.label).toLowerCase().includes(q))})).filter(g=>g.items.length)
@@ -222,7 +217,7 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
    .ssb-toggle{width:100%;margin-top:10px;background:rgba(255,255,255,.62);color:#4b5a3c;
     border:1px solid rgba(190,242,100,.85);border-radius:999px;padding:9px;cursor:pointer;font-weight:650;font:inherit;font-size:13.5px}
    .ssb-toggle:hover{background:#fff;color:#16240d}
-   .ssb-collapsed .ssb-label,.ssb-collapsed h4,.ssb-collapsed .ssb-store,.ssb-collapsed .ssb-search{display:none}
+   .ssb-collapsed .ssb-label,.ssb-collapsed h4,.ssb-collapsed .ssb-store,.ssb-collapsed .ssb-search,.ssb-collapsed .ssb-search-hint{display:none}
    .ssb-collapsed nav a,.ssb-collapsed .ssb-foot a{justify-content:center;padding:11px 0}
    .ssb-collapsed nav a:hover,.ssb-collapsed .ssb-foot a:hover{transform:none}
    .ssb-collapsed .ssb-logo{justify-content:center}.ssb-collapsed .ssb-logo span{display:none}
@@ -262,6 +257,7 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
    .ssb-collapsed .ssb-foot{gap:6px}
    .ssb-collapsed .ssb-toggle{height:44px;padding:0;border-radius:16px;font-size:20px;line-height:1;background:linear-gradient(135deg,#ecfccb,#d9f99d)}
    @media(hover:hover) and (min-width:821px){
+    .dash:has(.ssb-collapsed:hover),.dash:has(.ssb-collapsed:focus-within){grid-template-columns:264px minmax(0,1fr)}
     .ssb-collapsed:hover,.ssb-collapsed:focus-within{width:236px;padding:20px 14px;z-index:40;
      box-shadow:0 34px 70px rgba(101,163,13,.3),inset 0 1px 0 #fff}
     .ssb-collapsed:hover .ssb-label,.ssb-collapsed:focus-within .ssb-label{opacity:1;max-width:180px}
@@ -272,10 +268,12 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
     .ssb-collapsed:hover .ssb-logo span,.ssb-collapsed:focus-within .ssb-logo span{display:inline}
     .ssb-collapsed:hover .ssb-logo img,.ssb-collapsed:focus-within .ssb-logo img{width:34px;height:34px;border-radius:10px}
    }
-   .ssb-collapsed .ssb-foot button:not(.ssb-toggle){height:44px;padding:0 4px;border-radius:16px;font-size:11px;white-space:nowrap;overflow:hidden}
+   .ssb-collapsed .ssb-foot button:not(.ssb-toggle){height:44px;padding:0 2px;border-radius:16px;font-size:10px;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
    @media(hover:hover) and (min-width:821px){
     .ssb-collapsed:hover .ssb-count,.ssb-collapsed:focus-within .ssb-count{position:static;width:auto;height:auto;padding:3px 8px;margin-inline-start:auto;font-size:11.5px;border-radius:999px}
     .ssb-collapsed:hover .ssb-store,.ssb-collapsed:focus-within .ssb-store{display:block}
+    .ssb-collapsed:hover .ssb-search,.ssb-collapsed:focus-within .ssb-search{display:block}
+    .ssb-collapsed:hover .ssb-search-hint,.ssb-collapsed:focus-within .ssb-search-hint{display:block}
     .ssb-collapsed:hover .ssb-foot button:not(.ssb-toggle),.ssb-collapsed:focus-within .ssb-foot button:not(.ssb-toggle){height:auto;padding:8px 14px;border-radius:999px;font-size:13.5px}
     .ssb-collapsed:hover .ssb-toggle,.ssb-collapsed:focus-within .ssb-toggle{height:auto;padding:9px;font-size:13.5px}
    }
@@ -284,6 +282,7 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
     .ssb{position:sticky;top:10px;height:auto;margin:10px 10px 0;padding:14px;border-radius:22px}
     .ssb-store,.ssb h4,.ssb-toggle,.ssb-search,.ssb-search-hint{display:none}
     .ssb nav{display:flex;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+    .ssb nav::-webkit-scrollbar{display:none}
     .ssb nav a{flex:none}
     .ssb-foot{display:flex;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:10px}
     .ssb-foot button{width:auto;margin-top:0}
@@ -304,12 +303,12 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
     {status&&<span className="ssb-chip ssb-chip-plain">{status}</span>}
    </div>
   </div>
-  {!collapsed&&<input ref={searchRef} className="ssb-search" type="search" value={query} placeholder={t('findPage')}
+  <input ref={searchRef} className="ssb-search" type="search" value={query} placeholder={t('findPage')}
     aria-label={t('filterPages')} aria-describedby={q?'ssb-search-hint':undefined}
     onChange={e=>setQuery(e.target.value)}
     onKeyDown={e=>{if(e.key==='Enter'&&firstMatch){e.preventDefault();
-     router.push(firstMatch.path?`${base}/${firstMatch.path}`:base)}}}/>}
-  {!collapsed&&q&&<p className="ssb-search-hint" id="ssb-search-hint" role="status">
+     router.push(firstMatch.path?`${base}/${firstMatch.path}`:base)}}}/>
+  {q&&<p className="ssb-search-hint" id="ssb-search-hint" role="status">
    {firstMatch?<><kbd>Enter</kbd> opens <b>{tr(firstMatch.label)}</b> · {matchCount} match{matchCount===1?'':'es'}</>
     :<>No matches — <kbd>Esc</kbd> clears</>}</p>}
   {groups.length===0&&<p className="ssb-empty" role="status">No page matches “{query}”.</p>}

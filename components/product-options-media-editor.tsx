@@ -6,6 +6,7 @@
 // bulk-set price/stock, and manage ordered gallery media with alt text and
 // an optional variant link. First gallery image is the featured image.
 import { useEffect, useState } from 'react';
+import CustomSelect from './custom-select';
 import { ProductImageField } from '@/components/product-image-field';
 import {
   MAX_OPTIONS, MAX_MEDIA, generateCombinations, combinationTitle,
@@ -59,6 +60,22 @@ export function ProductOptionsMediaEditor({ slug, options, media, variantsText, 
     onVariants(formatVariants(lines as any));
     setNote(`${lines.length} variant${lines.length === 1 ? '' : 's'} generated. Edit price/stock/SKU in the lines above, then save.`);
   }
+
+  // Structured per-variant fields (SKU / barcode / weight / gallery image)
+  // over the same lines the textarea edits — one source of truth.
+  const parsedLines = parseVariantLines(variantsText);
+  // Simple product (no variant lines): one implicit Default variant so its
+  // barcode/weight/photo are still editable; first edit writes the line.
+  const syntheticDefault = !parsedLines.error && parsedLines.variants.length === 0;
+  const variantRows = parsedLines.error ? [] : syntheticDefault
+    ? [{ title: 'Default', price: Number(price) || 0,
+        stock: Math.max(0, Math.floor(Number(stock)) || 0), sku: '', barcode: '', weightKg: 0 }]
+    : parsedLines.variants;
+  function setVariantField(i: number, patch: Record<string, unknown>) {
+    const next = variantRows.map((v, j) => (j === i ? { ...v, ...patch } : v));
+    onVariants(formatVariants(next as any));
+  }
+  const galleryImages = media.filter((m) => m.kind === 'image');
 
   function bulkApply() {
     const { variants, error } = parseVariantLines(variantsText);
@@ -132,6 +149,50 @@ export function ProductOptionsMediaEditor({ slug, options, media, variantsText, 
       </div>
       {note && <p className="muted" role="status" style={{ fontSize: 12 }}>{note}</p>}
     </div>
+
+    {variantRows.length > 0 && (
+      <div style={{ overflowX: 'auto' }}>
+        <label>Variant details — SKU, barcode, weight, photo</label>
+        <table>
+          <thead><tr>
+            <th style={{ textAlign: 'left' }}>Variant</th><th>SKU</th><th>Barcode</th>
+            <th>Weight (kg)</th><th>Photo</th>
+          </tr></thead>
+          <tbody>
+            {variantRows.map((v, i) => (
+              <tr key={`${v.title}-${i}`}>
+                <td>{v.title}</td>
+                <td>{syntheticDefault
+                  ? <span className="muted" style={{ fontSize: 12 }}>Product SKU above</span>
+                  : <input className="input" style={{ width: 130 }} aria-label={`SKU for ${v.title}`}
+                      value={v.sku || ''} onChange={(e) => setVariantField(i, { sku: e.target.value })} />}</td>
+                <td><input className="input" style={{ width: 150 }} aria-label={`Barcode for ${v.title}`}
+                  inputMode="numeric" placeholder="EAN / UPC / GTIN"
+                  value={v.barcode || ''} onChange={(e) => setVariantField(i, { barcode: e.target.value.trim() })} /></td>
+                <td><input className="input" style={{ width: 90 }} type="number" min={0} step="any"
+                  aria-label={`Weight kg for ${v.title}`} value={v.weightKg || ''}
+                  onChange={(e) => setVariantField(i, { weightKg: Math.max(0, Number(e.target.value) || 0) })} /></td>
+                <td>
+                  <CustomSelect className="input" style={{ width: 170 }} aria-label={`Photo for ${v.title}`}
+                    value={v.image || ''}
+                    onChange={(e) => setVariantField(i, { image: e.target.value })}>
+                    <option value="">Gallery / main photo</option>
+                    {v.image && !galleryImages.some((m) => m.url === v.image) &&
+                      <option value={v.image}>Current photo</option>}
+                    {galleryImages.map((m, j) => (
+                      <option key={m.url} value={m.url}>{m.alt || `Gallery photo ${j + 1}`}</option>))}
+                  </CustomSelect>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="muted" style={{ fontSize: 12 }}>
+          Barcodes must be unique in this store; 8/12/13/14-digit GTIN/EAN/UPC check digits are verified on save.
+          Weight 0 uses the product weight. Add photos in the gallery below, then pick one per variant here.
+        </p>
+      </div>
+    )}
 
     <div>
       <label>Gallery — photos &amp; video (first photo is the main image, up to {MAX_MEDIA})</label>

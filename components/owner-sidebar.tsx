@@ -49,8 +49,6 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
    {href:'/owner/revenue',label:'Revenue',icon:'gift'},
    {href:'/owner/users',label:'Users',icon:'users',badge:counts.users},
    {href:'/owner/stores',label:'Stores',icon:'box',badge:counts.stores},
-   {href:'/owner/orders',label:'All orders',icon:'cart',badge:counts.pendingOrders,alert:true,badgeLabel:'pending orders needing attention'},
-   {href:'/owner/products',label:'All products',icon:'box'},
   ]},
   {title:'Business',items:[
    {href:'/owner/plans',label:'Plans',icon:'tag'},
@@ -158,6 +156,7 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
    .osb-collapsed .osb-foot{gap:6px}
    .osb-collapsed .osb-toggle{height:44px;padding:0;border-radius:16px;font-size:20px;line-height:1;background:linear-gradient(135deg,#ecfccb,#d9f99d)}
    @media(hover:hover) and (min-width:821px){
+    .dash:has(.osb-collapsed:hover),.dash:has(.osb-collapsed:focus-within){grid-template-columns:264px minmax(0,1fr)}
     .osb-collapsed:hover,.osb-collapsed:focus-within{width:236px;padding:20px 14px;z-index:40;
      box-shadow:0 34px 70px rgba(101,163,13,.3),inset 0 1px 0 #fff}
     .osb-collapsed:hover .osb-label,.osb-collapsed:focus-within .osb-label{opacity:1;max-width:180px}

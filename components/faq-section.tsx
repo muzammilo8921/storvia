@@ -69,7 +69,7 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
         <p className="sub">Everything about starting, running and growing your Storvia store.</p>
         {showSearch && (
           <>
-            <input className="input" type="search" value={query} onChange={e => setQuery(e.target.value)}
+            <input className={`input ${styles.search}`} type="search" value={query} onChange={e => setQuery(e.target.value)}
               onKeyDown={e => { if (e.key === 'Escape' && query) setQuery(''); }}
               placeholder="Search questions…" aria-label="Search frequently asked questions"
               style={{ marginBottom: 16 }} />

@@ -18,7 +18,7 @@ type Props={slug:string;role?:string;name:string;category:string;description:str
 // CAPI token / disconnect). Never send metaPixelId/metaCapiToken from here:
 // a stale copy would resurrect a disconnected pixel on the next settings save,
 // and the server merge preserves the stored value when the key is absent.
-const stripMeta=(o:any)=>{const{metaPixelId:_,metaCapiToken:__, ...rest}=o||{};return rest;};
+const stripMeta=(o:any)=>{const{metaPixelId:_,metaCapiToken:__,metaCapiTokenEnc:___,domainToken:____, ...rest}=o||{};return rest;};
 export function StoreSettingsForm({slug,role,name,category,description,plan,status,initial}:Props){
  const router=useRouter();
  const [storeName,setStoreName]=useState(name);
@@ -48,6 +48,8 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
 
  async function save(e:React.FormEvent){
   e.preventDefault();if(busy)return;
+  if(Number(s.codMinOrder)>0&&Number(s.codMaxOrder)>0&&Number(s.codMinOrder)>Number(s.codMaxOrder)){
+   setErr('COD minimum order cannot be higher than the COD maximum order.');return;}
   setBusy(true);setMsg('');setErr('');
   const settings={...stripMeta(s),
    shippingFee:Math.max(0,Number(s.shippingFee)||0),
@@ -118,7 +120,7 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
      {!STORE_CATEGORY_OPTIONS.some(c=>c.key===cat)&&<option value={cat}>{cat}</option>}
     </CustomSelect></div>
     <div><label>Store URL</label><input className="input" value={`/s/${slug}`} readOnly disabled/>
-     <p className="muted" style={{fontSize:12,marginTop:4}}>Slug cannot change (existing links keep working). <Link href={`/s/${slug}`} target="_blank">Open storefront</Link></p></div>
+     <p className="muted" style={{fontSize:12,marginTop:4}}>Change address or add a custom domain in <Link href={`/dashboard/${slug}/settings/domains`}>Settings → Domains</Link>. <Link href={`/s/${slug}`} target="_blank">Open storefront</Link></p></div>
     <div><label>Plan</label><input className="input" value={plan||'trial'} readOnly disabled/>
      <p className="muted" style={{fontSize:12,marginTop:4}}>Plans are assigned by the platform owner.</p></div>
    </div>
@@ -171,8 +173,11 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
      <CustomSelect className="input" value={ret.returnShippingPayer||'customer'} onChange={e=>setRet('returnShippingPayer',e.target.value)}>
       <option value="customer">Customer pays</option><option value="seller">Free (seller pays)</option>
       <option value="flat">Flat fee deducted</option></CustomSelect></div>
-    <div><label>Flat return fee (minor units)</label>
-     <input className="input" type="number" min={0} value={ret.returnShippingFeeMinor??0} onChange={e=>setRet('returnShippingFeeMinor',Number(e.target.value))}/></div>
+    {(ret.returnShippingPayer||'customer')==='flat'&&<div><label>Flat return fee ({s.currency||'PKR'}, deducted from refund)</label>
+     <input className="input" type="number" min={0} step="0.01"
+      value={((ret.returnShippingFeeMinor??0)/(['JPY','KRW','VND'].includes(String(s.currency||'PKR').toUpperCase())?1:100))||''}
+      placeholder="0"
+      onChange={e=>setRet('returnShippingFeeMinor',Math.round((Number(e.target.value)||0)*(['JPY','KRW','VND'].includes(String(s.currency||'PKR').toUpperCase())?1:100)))}/></div>}
     <div><label>Store credit expiry (days, 0 = never)</label>
      <input className="input" type="number" min={0} value={ret.storeCreditExpiryDays??0} onChange={e=>setRet('storeCreditExpiryDays',Number(e.target.value))}/></div>
    </div>
@@ -192,10 +197,12 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
   {section('Payments','At least one payment method must stay on while the store is open.',<>
    {toggle('codEnabled','Cash on Delivery','Customers pay in cash when the order arrives.')}
    {s.codEnabled&&<><div className="form-grid">
-    {num('codFee','COD fee','Extra charge added to Cash on Delivery orders. Set 0 for no fee.')}
-    {num('codMinOrder','COD minimum order','Set 0 for no minimum.')}
-    {num('codMaxOrder','COD maximum order','Orders above this must pay another way. Set 0 for no maximum.')}
+    {num('codFee',`COD fee (${s.currency||'PKR'})`,'Extra charge added to Cash on Delivery orders. Set 0 for no fee.')}
+    {num('codMinOrder','COD minimum order','On the discounted items total, before shipping. Set 0 for no minimum.')}
+    {num('codMaxOrder','COD maximum order','On the discounted items total, before shipping. Above this, customers must pay another way. Set 0 for no maximum.')}
    </div>
+   {Number(s.codMinOrder)>0&&Number(s.codMaxOrder)>0&&Number(s.codMinOrder)>Number(s.codMaxOrder)&&
+    <p className="error" role="alert">COD minimum is higher than COD maximum — fix this to save.</p>}
    <label>COD instructions for customers</label>
    <textarea className="input" rows={2} maxLength={1000} placeholder="e.g. Please keep exact cash ready. Our rider will call before arriving." value={s.codInstructions||''} onChange={e=>set('codInstructions',e.target.value)}/></>}
    {toggle('bankTransferEnabled','Bank transfer','Show your bank details at checkout for advance payment.')}

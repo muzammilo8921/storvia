@@ -139,13 +139,16 @@ export function ShopifyImport({slug,onDone,onImported}:{slug:string;onDone:()=>v
  const [busy,setBusy]=useState(false);const [report,setReport]=useState<any>(null);const [err,setErr]=useState('');
  return <div style={{border:'1px solid #eceaf4',borderRadius:14,padding:16,marginBottom:20}}>
   <h3 style={{marginTop:0}}>Import a Shopify theme</h3>
-  <p className="muted">Converted to a draft for preview — your live theme stays. Liquid cannot run here.</p>
+  <p className="muted">Converted to a draft for preview — your live theme stays. Only home-page sections convert;
+  Liquid, theme CSS/JS, header/footer and other templates do not. The report lists what was skipped.</p>
   {err&&<div className="error" role="alert">{err}</div>}
   {report&&<div className="success" role="status" style={{overflowWrap:'anywhere'}}>Draft ready
    {report.themeName?`: “${report.themeName}”`:''}
    {(report.mapped?.length??0)>0?` · ${report.mapped.length} sections mapped`:''}
    {(report.unmapped?.length??0)>0?` · not converted: ${report.unmapped.join(', ')}`:''}
-   {report.colorsApplied?' · colours/fonts applied':''}. Preview it, then Publish.</div>}
+   {report.colorsApplied?' · colours applied':''}{report.fontApplied?' · font applied':''}. Preview it, then Publish.
+   {report.report?.notes?.length>0&&<ul style={{margin:'8px 0 0',paddingLeft:18}}>
+    {report.report.notes.map((n:string,i:number)=><li key={i}>{n}</li>)}</ul>}</div>}
   <input type="file" accept=".zip" disabled={busy} aria-label="Upload a Shopify theme zip" onChange={async e=>{
    const f=e.target.files?.[0];e.target.value='';if(!f)return;
    if(!/\.zip$/i.test(f.name)){setErr('Upload a .zip file.');return}

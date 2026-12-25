@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,type KeyboardEvent as ReactKeyboardEvent} from 'react';
 import Link from 'next/link';
 import {ScrollSpy} from './scroll-spy';
 
@@ -51,7 +51,7 @@ export function HomeFx(){
     const s=Math.min(1,420/Math.max(r.width,r.height));
     t.style.transform=`perspective(900px) rotateX(${(0.5-y)*5*s}deg) rotateY(${(x-0.5)*7*s}deg) translateY(-4px)`;});
   };
-  window.addEventListener('mousemove',onMove,{passive:true});
+  if(fine&&!reduced)window.addEventListener('mousemove',onMove,{passive:true});
   document.documentElement.addEventListener('mouseleave',reset);
   window.addEventListener('blur',reset);
   window.addEventListener('scroll',reset,{passive:true});
@@ -81,7 +81,7 @@ export function HomeNav({user}:{user:boolean}){
  },[open]);
  const links:[string,string][]=[['Features','#features'],['Themes','#themes'],['Apps','#apps'],['How','#how'],['Pricing','#pricing'],['FAQ','#faq']];
  return <header className="sv-navwrap" ref={navRef}><div className="sv-nav">
-  <Link href="/" className="sv-logo" aria-label="Storvia home"><img src="/logo-96.webp" alt="" width={34} height={34} fetchPriority="high" decoding="async"/><span>Storvia</span></Link>
+  <Link href="/" className="sv-logo" aria-label="Storvia home"><img src="/logo-96.webp" alt="" width={34} height={34} decoding="async"/><span>Storvia</span></Link>
   <nav className="sv-links" aria-label="Main">{links.map(([l,h])=><a key={h} href={h}>{l}</a>)}
    <Link href="/docs">Developers</Link><Link href="/blog">Blog</Link></nav>
   <div className="sv-navcta">
@@ -102,17 +102,34 @@ export function HomeNav({user}:{user:boolean}){
 }
 
 export type HomeTheme={key:string;name:string;desc:string;img:string;accent:string};
+const optSrcSet=(src:string)=>[384,640,828,1080]
+ .map(w=>`/_next/image?url=${encodeURIComponent(src)}&w=${w}&q=75 ${w}w`).join(', ');
 export function ThemeShowcase({themes,user}:{themes:HomeTheme[];user:boolean}){
  const [i,setI]=useState(0);const t=themes[i]||themes[0];
+ const tabRefs=useRef<(HTMLButtonElement|null)[]>([]);
  if(!t)return null;
+ const onTabKey=(e:ReactKeyboardEvent,j:number)=>{
+  const last=themes.length-1;let n:number|null=null;
+  if(e.key==='ArrowRight')n=j===last?0:j+1;
+  else if(e.key==='ArrowLeft')n=j===0?last:j-1;
+  else if(e.key==='Home')n=0;
+  else if(e.key==='End')n=last;
+  if(n===null)return;
+  e.preventDefault();setI(n);tabRefs.current[n]?.focus();
+ };
  return <><div className="sv-themebox">
   <div className="sv-theme-tabs" role="tablist" aria-label="Themes">
-   {themes.map((x,j)=><button key={x.key} type="button" role="tab" aria-selected={j===i}
-    className={j===i?'on':''} onClick={()=>setI(j)}>
+   {themes.map((x,j)=><button key={x.key} type="button" role="tab" id={`sv-theme-tab-${x.key}`}
+    aria-selected={j===i} aria-controls="sv-theme-panel" tabIndex={j===i?0:-1}
+    ref={el=>{tabRefs.current[j]=el}}
+    className={j===i?'on':''} onClick={()=>setI(j)} onKeyDown={e=>onTabKey(e,j)}>
     <span className="sv-dot" style={{background:x.accent}} aria-hidden="true"/>{x.name}</button>)}
   </div>
-  <div className="sv-theme-preview" data-tilt>
-   <img key={t.img} src={t.img} alt={`${t.name} theme storefront preview`} width={1280} height={900} loading="lazy" decoding="async"/>
+  <div className="sv-theme-preview" data-tilt role="tabpanel" id="sv-theme-panel"
+   aria-labelledby={`sv-theme-tab-${t.key}`}>
+   <img key={t.img} src={t.img} srcSet={optSrcSet(t.img)}
+    sizes="(max-width:820px) 100vw, 900px"
+    alt={`${t.name} theme storefront preview`} width={1280} height={900} loading="lazy" decoding="async"/>
    <div className="sv-theme-cap"><div><b>{t.name}</b><p>{t.desc}</p></div>
     <Link className="sv-btn small" href={user?'/dashboard':`/signup?theme=${encodeURIComponent(t.key)}`}>Use {t.name}</Link></div>
   </div>
@@ -121,7 +138,7 @@ export function ThemeShowcase({themes,user}:{themes:HomeTheme[];user:boolean}){
   {themes.map((x,j)=><button key={x.key} type="button"
    className={`sv-theme-card${j===i?' on':''}`} aria-pressed={j===i}
    aria-label={`Preview the ${x.name} theme`} onClick={()=>setI(j)}>
-   <img src={x.img} alt="" width={1280} height={900} loading="lazy" decoding="async"/>
+   <img src={x.img} srcSet={optSrcSet(x.img)} sizes="(max-width:640px) 33vw, (max-width:820px) 50vw, 300px" alt="" width={1280} height={900} loading="lazy" decoding="async"/>
    <span>{x.name}</span></button>)}
  </div></>;
 }

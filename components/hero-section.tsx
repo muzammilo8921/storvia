@@ -55,7 +55,7 @@ export function HeroSection({ section, theme, storeSlug }: { section: any; theme
       {/* Decorative background (title is the <h1> below): empty alt avoids a
           duplicate screen-reader announcement. The hero image is usually the
           LCP element, so fetch it first; banner/slideshow reuse stays low. */}
-      {image && <SafeImage className="bg" src={image} fallback="/themes/minimal.webp" alt="" loading="eager" decoding="async" fetchPriority={isHero ? 'high' : 'low'} style={{ objectPosition: 'center' }} />}
+      {image && <SafeImage className="bg" src={image} fallback="/themes/minimal.webp" alt="" loading="eager" decoding="async" sizes="100vw" fetchPriority={isHero ? 'high' : 'low'} style={{ objectPosition: 'center' }} />}
       <div className="shade" />
       {overlay > 0 && <div style={{ position: 'absolute', inset: 0, background: `rgba(0,0,0,${overlay / 100})` }} />}
       <div className="content" style={align ? { textAlign: align as any, ...(align === 'center' ? { marginLeft: 'auto', marginRight: 'auto' } : {}) } : undefined}>

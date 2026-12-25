@@ -59,8 +59,10 @@ export function OwnerStoreAction({action,storeId,storeName,label,redirectTo}:{
    if(!ok)return;
    busyRef.current=true;setBusy(true);
    try{
+    const password=curAction!=='store.activate'?(prompt('Enter your owner password to confirm:')||''):'';
+    if(curAction!=='store.activate'&&!password)return;
     const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},
-     body:JSON.stringify({action:curAction,id:storeId})});
+     body:JSON.stringify({action:curAction,id:storeId,password})});
     const d=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(d.error||'That did not work. Please try again.');
     toast.success(copy.done(storeName));

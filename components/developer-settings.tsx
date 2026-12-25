@@ -31,7 +31,9 @@ export function DeveloperSettings({slug}:{slug:string}){
 
   <section className="card" style={{marginTop:20}}>
    <h3 style={{marginTop:0}}>API keys</h3>
-   <p className="muted">Use <code>Authorization: Bearer svk_…</code> with <code>GET /api/v1/{slug}/products|orders|customers</code>. Keys are scoped to this store only.</p>
+   <p className="muted">Use <code>Authorization: Bearer svk_…</code> with <code>GET /api/v1/{slug}/products|orders|customers</code>. Keys are scoped to this store only.
+   Give each integration only the scopes it needs: <code>read:orders</code> and <code>read:customers</code> expose customer names, emails, phone numbers and addresses;
+   <code>write:orders</code> can change order status and <code>write:products</code> can change price, stock and status. Gift-card codes, payment references and internal notes are never returned by the API.</p>
    {d.keys.map((k:any)=><div key={k.id} className="row" style={{justifyContent:'space-between',gap:10,flexWrap:'wrap',padding:'8px 0',borderTop:'1px solid var(--border,#e5e7eb)'}}>
     <span><b>{k.name}</b> <code>{k.prefix}…</code><br/><span className="muted">{k.scopes.join(', ')}{k.revokedAt?' · revoked':k.lastUsedAt?` · last used ${new Date(k.lastUsedAt).toLocaleDateString()}`:' · never used'}</span></span>
     {!k.revokedAt&&<button className="btn secondary" disabled={!!busy} onClick={()=>call('DELETE',undefined,`?type=key&id=${k.id}`)}>Revoke</button>}

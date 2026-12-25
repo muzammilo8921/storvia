@@ -82,9 +82,11 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
         <a className="btn secondary small" target="_blank" rel="noreferrer"
           href={`/dashboard/${slug}/orders/${order.id}/packing-slip`}>Packing slip</a>
         <a className="btn secondary small" target="_blank" rel="noreferrer"
-          href={`/dashboard/${slug}/orders/${order.id}/invoice`}>Invoice</a>
+          href={`/dashboard/${slug}/orders/${order.id}/invoice`}>
+          {order.status === 'draft' ? 'Draft invoice' : 'Invoice'}</a>
         {canEdit && !editBlock && !editing &&
-          <button className="btn secondary small" onClick={() => setEditing(true)}>Edit order</button>}
+          <button className="btn secondary small" onClick={() => setEditing(true)}>
+            {order.status === 'draft' ? 'Edit draft' : 'Edit order'}</button>}
       </div>
       {editBlock && order.status !== 'draft' &&
         <p className="muted" style={{ fontSize: 13 }}>{editBlock}</p>}
@@ -136,7 +138,7 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
               shipping: Number(form.shipping) || 0, discount: Number(form.discount) || 0, items },
               'Order updated.')) setEditing(false);
           }}>
-          <b>Edit order</b>
+          <b>{order.status === 'draft' ? 'Edit draft order' : 'Edit order'}</b>
           <p className="muted" style={{ fontSize: 13 }}>
             {order.status === 'draft'
               ? 'Draft: no stock is taken until you convert it.'

@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import CustomSelect from './custom-select';
 
 type T = { key: string; label: string; description: string; subject: string; body: string; enabled: boolean; ctaLabel: string; ctaUrl: string; variables: string[] };
 
@@ -20,7 +21,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
   const [mail,setMail]=useState<any>(null); const [presets,setPresets]=useState<any>({});
   const [form,setForm]=useState<any>({provider:'gmail',host:'smtp.gmail.com',port:587,username:'',fromEmail:'',fromName:'',replyTo:'',appPassword:'',alerts:{newSubscriber:true,newOrder:true}});
   useEffect(()=>{(async()=>{try{const r=await fetch(mailApi);const d=await r.json().catch(()=>null);if(r.ok&&d){setPresets(d.presets||{});if(d.connection){setMail(d.connection);setForm((f:any)=>({...f,...d.connection,appPassword:''}));}}}catch{/* mail card stays usable; templates load reports its own error */}})()},[mailApi]);
-  const saveMail=async()=>{setBusy(true);try{const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(form)});const d=await r.json().catch(()=>null);if(!r.ok){setMsg(d?.error||'Could not connect mail');return}setMail(d.connection);setForm((f:any)=>({...f,appPassword:''}));setMsg('✅ Store mail connected. Password saved encrypted, never shown.');}catch{setMsg('Network error — mail was not connected.');}finally{setBusy(false);}};
+  const saveMail=async()=>{setBusy(true);try{const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(form)});const d=await r.json().catch(()=>null);if(!r.ok){setMsg(d?.error||'Could not connect mail');return}setMail(d.connection);setForm((f:any)=>({...f,appPassword:''}));setMsg('✅ Store mail verified and connected. Password saved encrypted, never shown.');}catch{setMsg('Network error — mail was not connected.');}finally{setBusy(false);}};
   const testMail=async()=>{setBusy(true);try{const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'test'})});const d=await r.json().catch(()=>null);setMsg(r.ok?`✅ Test email sent to ${d?.to}`:(d?.error||'Test failed'));}catch{setMsg('Network error — test email was not sent.');}finally{setBusy(false);}};
 
   const cur = templates.find(t => t.key === active);
@@ -102,10 +103,10 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
   if (!templates.length) return <p className="muted">{msg || 'Loading templates…'}</p>;
   return <div>
     <div className="card" style={{padding:18,marginBottom:18,display:'grid',gap:12}}>
-      <div><b>Connect your store mail</b><div className="muted">Order, newsletter and alert emails send from your own mail. Use an app password — encrypted, never shown again.</div></div>
-      {mail&&<p>✅ Connected: <b>{mail.fromEmail}</b> via {mail.provider}</p>}
+      <div><b>Connect your store mail</b><div className="muted">Order, newsletter and alert emails send from your own mail. Use an app password — encrypted, never shown again. We verify it before saving, and if your mail ever fails, Storvia platform mail sends instead so orders are not lost.</div></div>
+      {mail&&<p>✅ Connected: <b>{mail.fromEmail}</b> via {mail.provider}{mail.lastVerifiedAt?` · last verified ${new Date(mail.lastVerifiedAt).toLocaleString()}`:''}</p>}
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
-        <label>Provider<select value={form.provider} onChange={e=>{const v=e.target.value;setForm({...form,provider:v,host:presets[v]?.host||form.host,port:presets[v]?.port||587})}} style={{width:'100%'}}>{Object.entries(presets).map(([k,v]:any)=><option key={k} value={k}>{v.label}</option>)}</select></label>
+        <label>Provider<CustomSelect className="input" aria-label="Provider" value={form.provider} onChange={e=>{const v=e.target.value;setForm({...form,provider:v,host:presets[v]?.host||form.host,port:presets[v]?.port||587})}} style={{width:'100%'}}>{Object.entries(presets).map(([k,v]:any)=><option key={k} value={k}>{v.label}</option>)}</CustomSelect></label>
         <label>Email<input value={form.username} onChange={e=>setForm({...form,username:e.target.value,fromEmail:e.target.value})} style={{width:'100%'}} placeholder="you@gmail.com"/></label>
         <label>App password<input type="password" autoComplete="new-password" value={form.appPassword} onChange={e=>setForm({...form,appPassword:e.target.value})} style={{width:'100%'}} placeholder={mail?'Leave blank to keep saved':'16-character app password'}/></label>
         <label>From name<input value={form.fromName||''} onChange={e=>setForm({...form,fromName:e.target.value})} style={{width:'100%'}}/></label>
@@ -116,7 +117,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
       <small className="muted">{presets[form.provider]?.help}</small>
       <label><input type="checkbox" checked={!!form.alerts?.newSubscriber} onChange={e=>setForm({...form,alerts:{...form.alerts,newSubscriber:e.target.checked}})}/> Newsletter subscriber alerts</label>
       <label><input type="checkbox" checked={!!form.alerts?.newOrder} onChange={e=>setForm({...form,alerts:{...form.alerts,newOrder:e.target.checked}})}/> New order alerts</label>
-      <div style={{display:'flex',gap:10,flexWrap:'wrap'}}><button className="btn primary" disabled={busy} onClick={saveMail}>Connect mail</button>
+      <div style={{display:'flex',gap:10,flexWrap:'wrap'}}><button className="btn primary" disabled={busy} onClick={saveMail}>{mail?'Reconnect / update mail':'Connect mail'}</button>
       <button className="btn" disabled={busy||!mail} onClick={testMail}>Send test</button>
       {mail&&<button className="btn" disabled={busy} onClick={async()=>{setBusy(true);try{const r=await fetch(mailApi,{method:'DELETE'});const d=await r.json().catch(()=>null);if(!r.ok){setMsg(d?.error||'Could not disconnect store mail.');return;}setMail(null);setForm((f:any)=>({...f,appPassword:''}));setMsg('Store mail disconnected.');}catch{setMsg('Network error — store mail is still connected.');}finally{setBusy(false);}}}>Disconnect</button>}</div>
     </div>
@@ -133,7 +134,9 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
         <label>Sender / brand name<br /><input value={fromName} maxLength={80} placeholder="Defaults to store name"
           onChange={e => setFromName(e.target.value)} style={{ width: '100%' }} /></label>
       </div>
-      {cur && <div className="card" style={{ padding: 18, display: 'grid', gap: 12 }}>
+      {cur && <div className="card" style={{ padding: 18 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', gap: 18, alignItems: 'start' }}>
+        <div style={{ display: 'grid', gap: 12 }}>
         <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <input type="checkbox" checked={cur.enabled} onChange={e => patch({ enabled: e.target.checked })} />
           <b>Send this email automatically</b></label>
@@ -159,13 +162,19 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
           <button className="btn" disabled={busy} onClick={() => doPreview()}>Refresh preview</button><button className="btn" disabled={busy} onClick={async()=>{setBusy(true);try{const r=await fetch(api);const d=await r.json().catch(()=>null);if(!r.ok||!d||!Array.isArray(d.templates)){setMsg(d?.error||'Could not reset — your edits are unchanged.');return;}setTemplates(d.templates);setAccent(d.accent);setFromName(d.fromName||'');setSmtp(!!d.smtpConfigured);if(!d.templates.some((x:T)=>x.key===active))setActive(d.templates[0]?.key||'');setMsg('Reset to saved templates.');}catch{setMsg('Network error — your edits are unchanged.');}finally{setBusy(false);}}}>Reset</button>
           <button className="btn" disabled={busy} onClick={async () => {
             const d = await call({ action: 'test', key: cur.key, draft: draft(cur), accent, fromName });
-            if (d) setMsg(d.dev ? `Test rendered for ${d.to}, but no mail is connected so it was not delivered.` : `✅ Test email sent to ${d.to}${d.via === 'store' ? ' from your store mail' : ''}. See Settings → Notifications for the send log.`);
+            if (d) setMsg(d.dev ? `Test rendered for ${d.to}, but no mail is connected so it was not delivered.` : `✅ Test email sent to ${d.to}${d.via === 'store' ? ' from your store mail' : d.via === 'platform-fallback' ? ' via Storvia platform mail — your store mail failed, reconnect it above' : ' via Storvia platform mail'}. See Settings → Notifications for the send log.`);
           }}>Send test to me</button>
         </div>
         {msg && <p>{msg}</p>}
-        {preview && <div><p className="muted">Preview — subject: <b>{preview.subject}</b> (sample order data){previewing && ' · updating…'}</p>
-          <iframe title="Email preview" srcDoc={preview.html} sandbox=""
-            style={{ width: '100%', height: 520, border: '1px solid rgba(128,128,128,.3)', borderRadius: 14, background: '#fff' }} /></div>}
+        </div>
+        <div style={{ position: 'sticky', top: 16 }}>
+          <p className="muted" style={{ marginTop: 0 }}>Live preview{preview ? <> — subject: <b>{preview.subject}</b> (sample order data)</> : ''}{previewing && ' · updating…'}</p>
+          {preview
+            ? <iframe title="Email preview" srcDoc={preview.html} sandbox=""
+                style={{ width: '100%', height: 560, border: '1px solid rgba(128,128,128,.3)', borderRadius: 14, background: '#fff' }} />
+            : <p className="muted">Preview will appear here as you type.</p>}
+        </div>
+        </div>
       </div>}
     </div>
   </div>;

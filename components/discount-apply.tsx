@@ -17,10 +17,10 @@ export type AppliedDiscount = {
   applied?: { code: string; title: string; label: string; automatic: boolean; amount: number; shippingAmount: number }[];
 };
 export const discountStorageKey = (slug: string) => `storvia-discount-${slug}`;
-export type DiscountCartItem = { productId: string; variantId?: string; quantity: number };
+export type DiscountCartItem = { productId: string; variantId?: string; sellingPlanId?: string; quantity: number };
 
-export function DiscountApply({ slug, currency, items, subtotal, value, onChange, onApplied, email, shippingFee }: {
-  slug: string; currency: string;
+export function DiscountApply({ slug, currency, items, subtotal, value, onChange, onApplied, email, shippingFee, country }: {
+  slug: string; currency: string; country?: string;
   /** Preferred: cart lines — server recomputes subtotal from DB prices. */
   items?: DiscountCartItem[];
   /** Fallback when cart lines are unavailable (preview only). */
@@ -32,7 +32,7 @@ export function DiscountApply({ slug, currency, items, subtotal, value, onChange
   const [msg, setMsg] = useState('');
   const [applied, setApplied] = useState<AppliedDiscount | null>(null);
   const seq = useRef(0); // stale-response guard (fast typing / cart changes)
-  const cartKey = JSON.stringify(items ?? subtotal ?? 0) + '|' + (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email || '') ? email : '') + '|' + (shippingFee || 0);
+  const cartKey = JSON.stringify(items ?? subtotal ?? 0) + '|' + (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email || '') ? email : '') + '|' + (shippingFee || 0) + '|' + (country || '');
 
   const clear = (code = '') => {
     seq.current++; setApplied(null); setState('idle'); setMsg('');
@@ -49,7 +49,7 @@ export function DiscountApply({ slug, currency, items, subtotal, value, onChange
     try {
       const r = await fetch(`/api/s/${slug}/discount`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, codes, shippingFee, email: email && email.includes('@') ? email : undefined, ...(items?.length ? { items } : { subtotal: subtotal ?? 0 }) }),
+        body: JSON.stringify({ code, codes, shippingFee, country: country || undefined, email: email && email.includes('@') ? email : undefined, ...(items?.length ? { items } : { subtotal: subtotal ?? 0 }) }),
       });
       const d = await r.json().catch(() => ({}));
       if (my !== seq.current) return; // a newer check/clear superseded this one
@@ -81,7 +81,9 @@ export function DiscountApply({ slug, currency, items, subtotal, value, onChange
   const appliedAuto = applied?.automatic;
   useEffect(() => {
     if (!applied) return;
-    const t = setTimeout(() => { void apply(appliedAuto && !appliedCode ? '' : (appliedCode || ''), !!appliedAuto); }, 350);
+    // 900ms: email/shipping-fee edits change cartKey repeatedly and the
+    // preview endpoint is rate-limited; don't burn it per pause in typing.
+    const t = setTimeout(() => { void apply(appliedAuto && !appliedCode ? '' : (appliedCode || ''), !!appliedAuto); }, 900);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cartKey]);

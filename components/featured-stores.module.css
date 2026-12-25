@@ -10,7 +10,7 @@
  transition:transform .45s cubic-bezier(.22,1,.36,1),box-shadow .45s}
 .card:hover{transform:translateY(-6px);
  box-shadow:0 30px 60px rgba(90,100,40,.18),inset 0 1px 0 #fff}
-.card:focus-visible{outline:3px solid #a3e635;outline-offset:3px}
+.card:focus-visible{outline:3px solid #4d7c0f;outline-offset:3px}
 .media{position:relative;display:block;height:170px;overflow:hidden;
  background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 32%,#fff),
   color-mix(in srgb,var(--accent) 10%,#fff))}

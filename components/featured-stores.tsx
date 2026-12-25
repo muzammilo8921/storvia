@@ -45,6 +45,9 @@ export async function FeaturedStores(){
     _count:{select:{products:{where:{status:'active'}}}}},
   });
   stores=rows
+   // Never showcase a test/demo/sample store as a real seller (same rule
+   // as app/sitemap.ts and the homepage no-showcase note).
+   .filter(r=>!/(^|-)(test|demo|sample)(-|$)/.test(r.slug))
    .filter(r=>r._count.products>=3&&(r.description||'').trim().length>=20)
    .sort((a,b)=>b._count.products-a._count.products
      ||a.createdAt.getTime()-b.createdAt.getTime())

@@ -6,7 +6,9 @@ const COLS:{title:string;links:[string,string][]}[]=[
  // #stories/#guides are real homepage sections (app/page.tsx) that the
  // footer previously left undiscoverable; adding them also balances the
  // columns at four links each instead of 4/3/3.
- {title:'Company',links:[['Blog','/blog'],['Support','/support'],['FAQ','/faq'],['Accessibility','/accessibility'],['Why Storvia','#stories']]},
+ // Accessibility sits in the bottom legal row with Privacy/Terms, so
+ // Company stays at four links like Product and Developers.
+ {title:'Company',links:[['Blog','/blog'],['Support','/support'],['FAQ','/faq'],['Why Storvia','#stories']]},
  // "Dashboard preview" (the #dashboard section), not "Dashboard": the real
  // dashboard lives in the Account column, and two same-named links pointing
  // to different places are confusing in a screen-reader link list.
@@ -16,7 +18,8 @@ const COLS:{title:string;links:[string,string][]}[]=[
 /** Homepage footer: light white glass panel, sheen sweep, staggered link
  *  underlines, live-status pulse and back-to-top. The newsletter capture
  *  lives once, in the #newsletter section above (app/page.tsx); the footer
- *  only links up to it, so the page never shows two identical forms.
+ *  links up to it once (Account column), so the page never shows two
+ *  identical forms or two identical footer links.
  *  Pure server component. */
 export function HomeFooter({user}:{user:boolean}){
  const cta=user?'/dashboard':'/signup';
@@ -24,7 +27,8 @@ export function HomeFooter({user}:{user:boolean}){
  // offered Login/Sign up, and signed-out visitors should not be sent to
  // /dashboard only to bounce to the login page.
  const cols=[...COLS,{title:'Account',links:(user
-  ?[['Dashboard','/dashboard'],['New store','/onboarding'],['Newsletter','#newsletter']]
+  // No second Support link: Company already links /support.
+  ?[['Dashboard','/dashboard'],['Newsletter','#newsletter']]
   :[['Login','/login'],['Sign up','/signup'],['Newsletter','#newsletter']]) as [string,string][]}];
  return <footer className={s.footer}>
   <div className={s.panel} data-reveal>
@@ -36,12 +40,6 @@ export function HomeFooter({user}:{user:boolean}){
       <img src="/logo-96.webp" alt="" width={34} height={34} loading="lazy" decoding="async"/><span>Storvia</span>
      </Link>
      <p className={s.tag}>Build your store. Own your future.</p>
-     <div className={s.news}>
-      <a className={s.newsLink} href="#newsletter">
-       <span>Get Storvia tips &amp; new themes</span>
-       <span className={s.newsArrow} aria-hidden="true">→</span>
-      </a>
-     </div>
      <Link className="sv-btn small" href={cta}>{user?'Dashboard':'Start free month'}</Link>
     </div>
     {cols.map((col,ci)=><nav key={col.title} aria-label={col.title} className={s.col}>
@@ -54,6 +52,7 @@ export function HomeFooter({user}:{user:boolean}){
    <div className={s.bottom}>
     <span>© {new Date().getFullYear()} Storvia</span>
     <span className={s.motto}>Your store. Your rules.</span>
+    <span><Link href="/privacy">Privacy</Link>{' · '}<Link href="/terms">Terms</Link>{' · '}<Link href="/accessibility">Accessibility</Link></span>
     <a className={s.top} href="#top" aria-label="Back to top">↑<span>Top</span></a>
    </div>
   </div>

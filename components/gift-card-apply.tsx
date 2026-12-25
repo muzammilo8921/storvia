@@ -63,16 +63,21 @@ export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApp
     }
   }
 
-  // If the amount due changes while a card is applied (cart/discount/COD fee),
-  // refresh the applied/remaining split instead of showing a stale one.
-  // Debounced; preview endpoint is rate-limited (10/hr/IP), so no per-keystroke checks.
-  const appliedCode = applied?.code;
+  // If the amount due changes while a card is applied (tip/wrap/discount/
+  // market toggle), recompute the applied/remaining split locally from the
+  // known balance — refetching burned the 10/hr preview rate limit and then
+  // cleared a valid card from the displayed total (checkout still took it).
+  const appliedBalance = applied?.balance;
   useEffect(() => {
-    if (!appliedCode) return;
-    const t = setTimeout(() => { void apply(appliedCode); }, 600);
-    return () => clearTimeout(t);
+    if (!applied || totalDue == null) return;
+    const due = Math.max(0, Math.round(totalDue * 100) / 100);
+    const nextApplied = Math.min(applied.balance, due);
+    if (nextApplied === applied.applied) return;
+    const next = { ...applied, applied: nextApplied,
+      remainingBalance: Math.round((applied.balance - nextApplied) * 100) / 100 };
+    setApplied(next); onApplied?.(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [totalDue]);
+  }, [totalDue, appliedBalance]);
 
   const fmt = (n: number) => `${currency} ${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
   const last4 = applied ? applied.code.slice(-4) : '';

@@ -1,11 +1,12 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 
 export type AppliedLoyalty = { points: number; discount: number; balance: number; tier: string };
 
-/** Checkout loyalty redemption: look up balance by the checkout email,
- *  quote against the merchandise subtotal, apply as a tender. The server
- *  re-quotes and spends atomically in the checkout transaction. */
+/** Checkout loyalty redemption: balance only for the signed-in customer
+ *  whose email matches checkout (never by email alone), quoted against the
+ *  merchandise subtotal. The server re-quotes and spends atomically. */
 export function LoyaltyApply({ slug, currency, email, subtotal, onApplied }: {
   slug: string; currency: string; email: string; subtotal: number;
   onApplied: (a: AppliedLoyalty | null) => void;
@@ -15,16 +16,19 @@ export function LoyaltyApply({ slug, currency, email, subtotal, onApplied }: {
   const [applied, setApplied] = useState<AppliedLoyalty | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [signIn, setSignIn] = useState(false);
 
   // Balance follows the checkout email; changing email drops any quote.
   useEffect(() => {
-    setApplied(null); onApplied(null); setInfo(null); setErr('');
+    setApplied(null); onApplied(null); setInfo(null); setErr(''); setSignIn(false);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return;
     let live = true;
     const t = setTimeout(() => {
       fetch(`/api/s/${slug}/loyalty?email=${encodeURIComponent(email.trim())}`)
-        .then(r => r.ok ? r.json() : null)
-        .then(d => { if (live && d?.ok) setInfo(d); })
+        .then(async r => ({ ok: r.ok, d: await r.json().catch(() => null) }))
+        .then(({ ok, d }) => { if (!live) return;
+          if (ok && d?.ok) setInfo(d);
+          else if (d?.signInRequired) setSignIn(true); })
         .catch(() => {});
     }, 500);
     return () => { live = false; clearTimeout(t); };
@@ -40,6 +44,14 @@ export function LoyaltyApply({ slug, currency, email, subtotal, onApplied }: {
     }
   }, [subtotal]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  if (signIn) return (
+    <div style={{ marginTop: 18 }}>
+      <label>Loyalty points</label>
+      <p className="muted" style={{ margin: '4px 0 8px' }}>
+        <Link href={`/s/${slug}/account`}>Sign in</Link> with this email to see and spend your points.
+      </p>
+    </div>
+  );
   if (!info || !(info.points > 0)) return null;
   const cfg = info.config || {};
   async function apply() {

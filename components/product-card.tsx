@@ -7,10 +7,14 @@ import {QuickView} from './quick-view';
 import {isProductListed} from '@/lib/products';
 import {productRating} from '@/lib/catalog';
 import {isPurchasable,featuredImage,parseMedia} from '@/lib/product-options';
-export function ProductCard({slug,product,currency,accent,wishlist,quickView=true}:{slug:string;product:any;currency:string;accent?:string;wishlist?:boolean;quickView?:boolean}){
+export function ProductCard({slug,product,currency,accent,wishlist,reviews,quickView=true}:{slug:string;product:any;currency:string;accent?:string;wishlist?:boolean;reviews?:boolean;quickView?:boolean}){
  // Listing surfaces only: unlisted/hidden/scheduled/archived never render as cards.
  if(product.status&&!isProductListed(product))return null;
- const {avg,count}=productRating(product);
+ // Review stars are the Reviews app's storefront surface: uninstalling it
+ // (or switching reviews off for this product) must hide them everywhere,
+ // cards and quick-view included. Callers pass reviews={hasApp(store,'reviews')}.
+ const showReviews=!!reviews&&product.reviewsEnabled!==false;
+ const {avg,count}=showReviews?productRating(product):{avg:0,count:0};
  // Plain subset for the client quick-view (no Dates/relations leak across).
  const qv={id:product.id,slug:product.slug,title:product.title,price:product.price,
   compareAt:product.compareAt??null,image:featuredImage(product),stock:product.stock??0,
@@ -32,7 +36,7 @@ export function ProductCard({slug,product,currency,accent,wishlist,quickView=tru
   {quickView&&<QuickView slug={slug} product={qv} currency={currency} accent={accent}/>}
   <Link href={`/s/${slug}/product/${product.slug||product.id}`}
    style={{display:'block',color:'inherit',textDecoration:'none',height:'100%'}}>
-  <SafeImage src={featuredImage(product)} alt={cardAlt} width={800} height={600} loading="lazy" decoding="async" fetchPriority="low"/>
+  <SafeImage src={featuredImage(product)} alt={cardAlt} width={800} height={600} sizes="(max-width:640px) 50vw, (max-width:1024px) 33vw, 300px" loading="lazy" decoding="async" fetchPriority="low"/>
   <div className="product-body">
    <b>{product.title}</b>
    {product.shortDescription&&<div className="muted" style={{marginTop:4,fontSize:13}}>{product.shortDescription}</div>}

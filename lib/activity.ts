@@ -11,8 +11,8 @@ import {csvCell} from './sanitize';
 
 export const ACTIVITY_CATEGORIES: Record<string, string[]> = {
   owner: ['owner.', 'user.', 'store.suspend', 'store.activate', 'store.delete', 'store.plan', 'store.plan.', 'plan.', 'announcement.', 'setting.', 'newsletter.', 'subscriber.', 'activity.', 'support.'],
-  orders: ['order.'],
-  stores: ['store.', 'theme.', 'product.', 'app.', 'loyalty.', 'email_templates.'],
+  orders: ['order.', 'orders.', 'courier.', 'pos.'],
+  stores: ['store.', 'theme.', 'product.', 'products.', 'app.', 'loyalty.', 'email_templates.', 'staff.', 'discounts.', 'giftcards.', 'menus.', 'inventory.', 'customers.', 'collections.', 'pages.', 'posts.', 'reviews.', 'subscribers.'],
   auth: ['auth.', 'user.signup', 'user.login', 'user.password_reset', 'otp.'],
 };
 

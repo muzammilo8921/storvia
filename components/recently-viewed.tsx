@@ -29,8 +29,8 @@ type FreshProduct = { id: string; title: string; price: number; compareAt: numbe
 /** "Recently viewed" rail. Shows fresh server data; falls back to the stored
  *  snapshot if the resolver is unreachable. Deleted/archived products are
  *  pruned from history. Shoppers can clear their history. */
-export function RecentlyViewed({ slug, currentId, currency, accent, wishlist, limit = RECENT_SHOW, heading = 'Recently viewed' }: {
-  slug: string; currentId?: string; currency: string; accent?: string; wishlist?: boolean; limit?: number; heading?: string;
+export function RecentlyViewed({ slug, currentId, currency, accent, wishlist, reviews, limit = RECENT_SHOW, heading = 'Recently viewed' }: {
+  slug: string; currentId?: string; currency: string; accent?: string; wishlist?: boolean; reviews?: boolean; limit?: number; heading?: string;
 }) {
   const [items, setItems] = useState<FreshProduct[]>([]);
 
@@ -82,7 +82,7 @@ export function RecentlyViewed({ slug, currentId, currency, accent, wishlist, li
       <div className="grid grid4">
         {items.map(p => (
           <div key={p.id} style={{ position: 'relative' }}>
-            <ProductCard slug={slug} product={p} currency={currency} accent={accent} wishlist={wishlist} />
+            <ProductCard slug={slug} product={p} currency={currency} accent={accent} wishlist={wishlist} reviews={reviews} />
             <button type="button" aria-label={`Remove ${p.title} from recently viewed`}
               title="Remove from history"
               onClick={() => { write(slug, removeRecent(read(slug), p.id));

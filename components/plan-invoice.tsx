@@ -3,7 +3,10 @@
 // same pattern as order documents. No fake tax: taxMinor is shown as stored.
 const day = (d: any) =>
   new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-const fmt = (m: number, c = 'PKR') => `${c === 'PKR' ? 'Rs' : c} ${(m / 100).toLocaleString('en-PK')}`;
+import { formatMoney } from '@/lib/markets';
+// Exponent-aware: zero-decimal (CLP/JPY) and 3-decimal (KWD) plan
+// currencies must not be divided by 100.
+const fmt = (m: number, c = 'PKR') => formatMoney(m, c);
 
 export function PlanInvoice({ invoice, store, payment }: { invoice: any; store: any; payment?: any }) {
   const refunded = payment?.refundedMinor || 0;

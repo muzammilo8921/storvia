@@ -1,5 +1,6 @@
 'use client';
 import {useMemo,useState} from 'react';import {useRouter} from 'next/navigation';
+import CustomSelect from './custom-select';
 // Bulk grid + locations + transfers + history for the Inventory page.
 // Stock edits are pending until "Save changes": one bulk POST with
 // expectedStock per row, so a sale during editing yields a 409, not overwrite.
@@ -46,22 +47,22 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
  return <div>
   {msg&&<p role="status" style={{color:'#16a34a'}}>{msg}</p>}
   {err&&<p role="alert" style={{color:'#dc2626'}}>{err}</p>}
-  <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',margin:'0 0 12px'}}>
-   {activeLocs.length>1&&<label>Location <select className="input" value={locId}
-     onChange={e=>{setLocId(e.target.value);setEdits({});}} style={{width:'auto'}}>
+  <div style={{display:'flex',gap:8,flexWrap:'nowrap',overflowX:'auto',width:'100%',alignItems:'center',margin:'0 0 12px',paddingBottom:2}}>
+   {activeLocs.length>1&&<label>Location <CustomSelect className="input" aria-label="Location" value={locId}
+     onChange={e=>{setLocId(e.target.value);setEdits({});}} style={{width:220}}>
      <option value="">All locations (sellable total)</option>
      {activeLocs.map((l:any)=><option key={l.id} value={l.id}>{l.name}{l.isDefault?' (default)':''}</option>)}
-    </select></label>}
-   {canEdit&&<><label>Reason <select className="input" value={reason}
-     onChange={e=>setReason(e.target.value)} style={{width:'auto'}}>
-     {REASONS.map(r=><option key={r} value={r}>{r.replace(/_/g,' ')}</option>)}</select></label>
+    </CustomSelect></label>}
+   {canEdit&&<><label>Reason <CustomSelect className="input" aria-label="Reason" value={reason}
+     onChange={e=>setReason(e.target.value)} style={{width:170}}>
+     {REASONS.map(r=><option key={r} value={r}>{r.replace(/_/g,' ')}</option>)}</CustomSelect></label>
     <button className="btn small" disabled={busy||!changed.length} onClick={saveBulk}>
      Save changes{changed.length?` (${changed.length})`:''}</button>
     {!!changed.length&&<button className="btn small" disabled={busy} onClick={()=>setEdits({})}>Discard</button>}</>}
   </div>
   <div className="card" style={{overflowX:'auto'}}>
    {rows.length===0?<p className="muted">No inventory rows match.</p>:
-   <table><thead><tr><th>Product</th><th>SKU</th><th>Price</th>
+   <table><thead><tr><th>Product</th><th>SKU / Barcode</th><th>Weight</th><th>Price</th>
     <th>{locId?'Stock here':'Stock'}</th><th>Status</th><th>Incoming</th>
     <th>Low ≤</th><th>Value</th><th>History</th></tr></thead>
    <tbody>{rows.map(r=>{const[label,color]=badge(r.status);const e=edits[key(r)]||{setTo:'',threshold:''};
@@ -70,7 +71,7 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
      <td><b>{r.title}</b>{r.variantTitle?` — ${r.variantTitle}`:''}{r.productStatus!=='active'?' (draft)':''}
       {activeLocs.length>1&&!locId&&r.levels?.length>0&&<span className="muted" style={{display:'block',fontSize:12}}>
        {r.levels.map((l:any)=>`${locNameOf(l.locationId)}: ${l.available}`).join(' · ')}</span>}</td>
-     <td>{r.sku||'—'}</td><td>{r.price.toLocaleString()}</td>
+     <td>{r.sku||'—'}{r.barcode?<span className="muted" style={{display:'block',fontSize:12}}>{r.barcode}</span>:null}</td><td>{r.weightKg?`${r.weightKg} kg`:'—'}</td><td>{r.price.toLocaleString()}</td>
      <td>{canEdit?<input inputMode="numeric" aria-label={`Stock for ${r.title}`}
        value={e.setTo} placeholder={String(stockAt(r))}
        onChange={ev=>set({setTo:ev.target.value.replace(/[^0-9]/g,'')})}
@@ -122,17 +123,17 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
     </div>}
    </div>
    <div className="card"><h3>Transfers</h3>
-    {canEdit&&activeLocs.length>1&&<div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:10}}>
-     <select className="input" style={{width:'auto'}} value={tr.origin} aria-label="From location"
+    {canEdit&&activeLocs.length>1&&<div style={{display:'flex',gap:6,flexWrap:'nowrap',overflowX:'auto',width:'100%',marginBottom:10,paddingBottom:2}}>
+     <CustomSelect className="input" style={{flex:'1 1 140px',minWidth:0}} value={tr.origin} aria-label="From location"
       onChange={e=>setTr({...tr,origin:e.target.value})}><option value="">From…</option>
-      {activeLocs.map((l:any)=><option key={l.id} value={l.id}>{l.name}</option>)}</select>
-     <select className="input" style={{width:'auto'}} value={tr.dest} aria-label="To location"
+      {activeLocs.map((l:any)=><option key={l.id} value={l.id}>{l.name}</option>)}</CustomSelect>
+     <CustomSelect className="input" style={{flex:'1 1 140px',minWidth:0}} value={tr.dest} aria-label="To location"
       onChange={e=>setTr({...tr,dest:e.target.value})}><option value="">To…</option>
-      {activeLocs.map((l:any)=><option key={l.id} value={l.id}>{l.name}</option>)}</select>
-     <select className="input" style={{width:'auto',maxWidth:220}} value={tr.variantId} aria-label="Item"
+      {activeLocs.map((l:any)=><option key={l.id} value={l.id}>{l.name}</option>)}</CustomSelect>
+     <CustomSelect className="input" style={{flex:'2 1 200px',minWidth:0}} value={tr.variantId} aria-label="Item"
       onChange={e=>setTr({...tr,variantId:e.target.value})}><option value="">Item…</option>
       {rows.filter(r=>r.variantId).map(r=><option key={key(r)} value={r.variantId}>
-       {r.title}{r.variantTitle?` — ${r.variantTitle}`:''} ({r.stock})</option>)}</select>
+       {r.title}{r.variantTitle?` — ${r.variantTitle}`:''} ({r.stock})</option>)}</CustomSelect>
      <input className="input" style={{width:70}} inputMode="numeric" aria-label="Quantity" value={tr.qty}
       onChange={e=>setTr({...tr,qty:e.target.value.replace(/[^0-9]/g,'')})}/>
      <button className="btn small" disabled={busy||!tr.origin||!tr.dest||!tr.variantId||!Number(tr.qty)}

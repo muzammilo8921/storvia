@@ -1,5 +1,6 @@
 import {createHash,timingSafeEqual} from 'node:crypto';
 import {NextResponse} from 'next/server';
+import {checkRateLimit,clientIp} from './rate-limit';
 
 /**
  * Unified cron gate for every /api/cron/* route (all five).
@@ -31,7 +32,14 @@ export function cronAuthError(req:Request):NextResponse|null{
     return NextResponse.json(
       {error:'Cron endpoint disabled: set a strong CRON_SECRET (16+ characters).'},
       {status:503});
-  if(secret&&!bearerMatches(req.headers.get('authorization'),secret))
+  if(secret&&!bearerMatches(req.headers.get('authorization'),secret)){
+    // Cron routes are exempt from the API rate limit, so failed-secret
+    // guessing is throttled here: 30 failures/min/IP, then 429. The real
+    // scheduler sends the right secret and never touches this bucket.
+    const r=checkRateLimit(`cron-auth-fail:${clientIp(req.headers)}`,30,60_000);
+    if(!r.allowed)return NextResponse.json({error:'Too many attempts.'},
+      {status:429,headers:{'Retry-After':String(r.retryAfterSec)}});
     return NextResponse.json({error:'Unauthorized'},{status:401});
+  }
   return null;
 }

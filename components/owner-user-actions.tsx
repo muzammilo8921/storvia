@@ -20,8 +20,8 @@ const DONE:Record<Action,string>={
  'user.delete':'deleted — this email can sign up again',
 };
 
-export function OwnerUserActions({userId,email,status,role,isSelf}:{
- userId:string;email:string;status:string;role:string;isSelf:boolean;
+export function OwnerUserActions({userId,email,status,role,isSelf,unblockOnly=false}:{
+ userId:string;email:string;status:string;role:string;isSelf:boolean;unblockOnly?:boolean;
 }){
  const router=useRouter();
  const confirm=useConfirm();
@@ -34,8 +34,10 @@ export function OwnerUserActions({userId,email,status,role,isSelf}:{
   if(opts&&!(await confirm(opts)))return;
   setBusy(action);
   try{
+   const password=['user.delete','user.suspend','user.makeOwner','user.removeOwner'].includes(action)?(prompt('Enter your owner password to confirm:')||''):'';
+   if(['user.delete','user.suspend','user.makeOwner','user.removeOwner'].includes(action)&&!password)return;
    const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({action,id:userId})});
+    body:JSON.stringify({action,id:userId,password})});
    const d=await r.json().catch(()=>({}));
    if(!r.ok){toast.error(d.error||'That action failed. Please try again.');return;}
    toast.success(`${email} ${DONE[action]}.`);
@@ -58,6 +60,13 @@ export function OwnerUserActions({userId,email,status,role,isSelf}:{
  );
 
  if(gone)return <span className="muted">Deleted</span>;
+ // Primary-owner row: no suspend/delete/demote, but a suspended primary
+ // must still be unblockable from here or nobody can restore access.
+ if(unblockOnly)return <div className="row" style={{flexWrap:'wrap'}}>
+  {curStatus==='suspended'
+   ?btn('user.activate','Unsuspend','btn secondary small')
+   :<span className="muted">Protected</span>}
+ </div>;
  return <div className="row" style={{flexWrap:'wrap'}}>
   {curStatus==='suspended'
    ?btn('user.activate','Unsuspend','btn secondary small')

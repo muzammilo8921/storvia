@@ -12,6 +12,18 @@ const LINKS: [string, string][] = [
   ['/blog', 'Blog'],
 ];
 
+// Footer-only site links (legal/pricing/support). Kept out of LINKS so the
+// header nav and prev/next pager stay docs-only. Pricing is the homepage
+// anchor — there is no /pricing route.
+const FOOTER_LINKS: [string, string][] = [
+  ['/#pricing', 'Pricing'],
+  ['/support', 'Support'],
+  ['/faq', 'FAQ'],
+  ['/privacy', 'Privacy'],
+  ['/terms', 'Terms'],
+  ['/accessibility', 'Accessibility'],
+];
+
 export function DocsShell({children}: {children: React.ReactNode}) {
   const pathname = usePathname() || '/docs';
   const mainRef = useRef<HTMLElement>(null);
@@ -177,7 +189,11 @@ export function DocsShell({children}: {children: React.ReactNode}) {
             <Logo />
             <nav className="row sv-docs-nav" aria-label="Developer docs footer">{LINKS.map(navLink)}</nav>
           </div>
-          <p style={{marginTop: 30}}>© {new Date().getFullYear()} Storvia Developer Docs</p>
+          <div className="row between" style={{marginTop: 18, flexWrap: 'wrap', gap: 12}}>
+            <nav className="row sv-docs-nav" aria-label="Storvia">{FOOTER_LINKS.map(navLink)}</nav>
+            {/* Shell also wraps /blog, so plain "Storvia", not "Developer Docs". */}
+            <p style={{margin: 0}}>© {new Date().getFullYear()} Storvia</p>
+          </div>
         </div>
       </footer>
     </div>

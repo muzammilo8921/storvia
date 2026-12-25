@@ -14,7 +14,7 @@ const str=(v:any,max:number)=>typeof v==='string'?v.slice(0,max):'';
 /** Only internal paths / https links may be used as the bar link. */
 export function safeCountdownLink(link:string,fallback=''){
  const l=(link||'').trim();
- if(l.startsWith('/')&&!l.startsWith('//'))return l;
+ if(l.startsWith('/')&&!l.startsWith('//')&&!l.startsWith('/\\')&&!/[\u0000-\u0020\u007f\\]/.test(l))return l;
  if(/^https:\/\/[^\s]+$/i.test(l))return l;
  return fallback;
 }

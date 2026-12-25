@@ -134,10 +134,10 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
  }
 
  return <div>
-  <div className="row between" style={{margin:'18px 0',flexWrap:'wrap',gap:10}}>
+  <div className="row between" style={{margin:'18px 0',flexWrap:'nowrap',gap:10,width:'100%'}}>
    <span className="muted">{pages.length} page{pages.length===1?'':'s'} · {pages.filter(p=>p.published).length} live</span>
-   <div className="row" style={{gap:8,flexWrap:'wrap'}}>
-    <input className="input" style={{width:200}} placeholder="Search pages…" value={query} onChange={e=>setQuery(e.target.value)}/>
+   <div className="row" style={{gap:8,flexWrap:'nowrap',flex:'1 1 auto',minWidth:0,width:'auto'}}>
+    <input className="input" style={{flex:'1 1 auto',minWidth:0,width:'auto'}} placeholder="Search pages…" value={query} onChange={e=>setQuery(e.target.value)}/>
     <CustomSelect className="input" style={{width:190}} value="" onChange={e=>{if(e.target.value)start(undefined,e.target.value)}} aria-label="New page from template">
      <option value="">+ New page from template…</option>
      {PAGE_TEMPLATES.map(t=><option key={t.key} value={t.key}>{t.label}</option>)}

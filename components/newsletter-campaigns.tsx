@@ -119,7 +119,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
               description: `This will go to ${counts[form.audience] ?? 0} recipient(s) straight away and cannot be unsent. Send a test to yourself first if you have not already.`,
               confirmLabel: 'Send now', cancelLabel: 'Not yet' }))) return;
             const d = await call('send');
-            if (d?.campaign) { setMsg(`Sent to ${d.campaign.sent} of ${d.campaign.recipients} recipients${d.campaign.failed ? ` (${d.campaign.failed} failed)` : ''}.`); reset(); }
+            if (d?.campaign) { setMsg(`Sent to ${d.campaign.sent} of ${d.campaign.recipients} recipients${d.campaign.failed ? ` (${d.campaign.failed} failed)` : ''}${d.campaign.skipped ? ` (${d.campaign.skipped} unsubscribed skipped)` : ''}.`); reset(); }
           }}>{busy === 'send' ? 'Sending…' : 'Send now'}</button>
           {editing && <button type="button" className="btn secondary" disabled={!!busy} onClick={reset}>New campaign</button>}
         </div>
@@ -134,8 +134,9 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
           <tbody>{list.map(c => <tr key={c.id}>
             <td><b>{c.name}</b><br /><span className="muted">{c.subject}</span>{c.lastError && <><br /><span style={{ color: '#dc2626', fontSize: 13 }}>{c.lastError}</span></>}</td>
             <td>{audiences.find(a => a.id === c.audience)?.label || c.audience}</td>
-            <td><span className="pill" style={{ color: statusColor[c.status] || '#6d28d9' }}>{c.status}</span></td>
-            <td>{c.recipients || '—'}</td><td>{c.sent || 0} / {c.failed || 0}</td>
+            <td><span className="pill" style={{ color: statusColor[c.status] || '#6d28d9' }}>{c.status}</span>
+              {c.status === 'sending' && <><br /><span className="muted" style={{ fontSize: 12 }}>If this stays sending, reopen this page — it resumes without mailing anyone twice.</span></>}</td>
+            <td>{c.recipients || '—'}</td><td>{c.sent || 0} / {c.failed || 0}{c.skipped ? ` · ${c.skipped} skipped` : ''}</td>
             <td>{c.sentAt ? new Date(c.sentAt).toLocaleString() : c.scheduledAt ? `⏰ ${new Date(c.scheduledAt).toLocaleString()}` : new Date(c.createdAt).toLocaleDateString()}</td>
             <td><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {c.status !== 'sent' && c.status !== 'sending' && <button className="btn secondary small" disabled={!!busy} onClick={() => edit(c)}>Edit</button>}

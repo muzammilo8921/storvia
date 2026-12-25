@@ -23,6 +23,8 @@ const ENV_KEYS:Partial<Record<BillingProviderId,Record<string,string>>>={
  stripe:{secretKey:'STRIPE_SECRET_KEY',webhookSecret:'STRIPE_WEBHOOK_SECRET'},
 };
 const settingKey=(p:string)=>`billing:provider:${p}`;
+export const stripeMode=(k='')=>/_test_/.test(k)?'test':'live';
+export const stripeTestBlocked=async()=>{const c=await ownerProviderCredentials('stripe').catch(()=>null);return !!c&&stripeMode(c.secretKey)==='test'&&process.env.NODE_ENV==='production'&&process.env.STRIPE_BILLING_ALLOW_TEST!=='1';};
 
 /** Complete Stripe credentials only. Any other provider returns null:
  *  owner billing is Stripe-only even if legacy keys are still stored. */
@@ -45,14 +47,18 @@ export async function ownerProviderStatuses(){
    // Honest status: keys saved != verified live. Only a signed webhook
    // proves the provider; hosted checkout is code-live once keys complete.
    connected:!!creds,keysSaved:!!creds,mode:creds?.secretKey?.includes('_test_')?'test':'live',
-   source:row?.value?'saved':creds?'env':'none'};
+   source:creds?(row?.value&&credentialsComplete(p.id,decryptCredentials(row.value))?'saved':'env'):'none',savedConfigured:!!row?.value,envConfigured:!!(process.env.STRIPE_SECRET_KEY&&process.env.STRIPE_WEBHOOK_SECRET)};
  }));
 }
 export async function saveOwnerProviderCredentials(provider:BillingProviderId,values:Record<string,string>){
  if(provider!=='stripe')throw new Error('Owner billing is Stripe only. Other providers cannot be connected.');
  const spec=BILLING_PROVIDERS[0];
+ const row=await prisma.platformSetting.findUnique({where:{key:settingKey(provider)}}).catch(()=>null);
+ const prev=(row?.value?decryptCredentials(row.value):null)||{};
  const clean:Record<string,string>={};
- for(const f of spec.fields){const v=String(values[f.key]||'').trim().slice(0,500);if(v)clean[f.key]=v;}
+ for(const f of spec.fields)clean[f.key]=String(values[f.key]||'').trim().slice(0,500)||prev[f.key]||'';
+ if(prev.secretKey&&stripeMode(clean.secretKey)!==stripeMode(prev.secretKey)&&!String(values.webhookSecret||'').trim())
+  throw new Error('Mode changed: paste the matching webhook signing secret too.');
  if(!credentialsComplete(provider,clean)){
   const missing=spec.fields.filter(f=>!clean[f.key]).map(f=>f.label);
   throw new Error(`Add: ${missing.join(', ')}.`);
@@ -227,7 +233,7 @@ export async function billingAdapter(provider:BillingProviderId):Promise<Provide
   async parseWebhook({rawBody,headers}){
    if(!creds.webhookSecret||!verifyStripeSignature(rawBody,headers['stripe-signature']||'',creds.webhookSecret))
     throw new Error('Bad signature');
-   const body=JSON.parse(rawBody);const obj=body?.data?.object||{};
+   const body=JSON.parse(rawBody);if(typeof body?.livemode==='boolean'&&body.livemode!==(stripeMode(creds.secretKey)==='live'))throw new Error('Stripe livemode mismatch');const obj=body?.data?.object||{};
    const meta=obj?.parent?.subscription_details?.metadata
     ||obj?.subscription_details?.metadata
     ||obj?.lines?.data?.[0]?.metadata
@@ -246,6 +252,7 @@ export async function billingAdapter(provider:BillingProviderId):Promise<Provide
     return{providerEventId:String(body.id||''),type:'payment.bound',storeId,planId,
      providerRef:String(obj.id||''),bindingRef:String(obj.subscription),
      amountMinor:Number(obj.amount_total||0),currency:String(obj.currency||'').toUpperCase()};
+   if(body?.type==='invoice.paid'&&obj?.billing_reason==='subscription_update')return null;
    if(body?.type==='invoice.paid')
     return{providerEventId:String(body.id||''),type:'payment.verified',storeId,planId,
      providerRef:String(obj.id||''),bindingRef:subscriptionId||undefined,
@@ -269,4 +276,42 @@ export async function billingAdapter(provider:BillingProviderId):Promise<Provide
      refundCumulative:true,refundFull:Number(obj.amount_refunded||0)>=Number(obj.amount||0)};
    return null;
   }};
+}
+
+export async function activeBillingSubs(storeId:string){
+ const creds=await ownerProviderCredentials('stripe').catch(()=>null);if(!creds)return[];
+ const rows=await (prisma as any).checkoutSession.findMany({where:{storeId,provider:'stripe',providerRef:{startsWith:'sub_'}},orderBy:{createdAt:'desc'}}).catch(()=>[]);
+ const out:any[]=[];
+ for(const r of rows){if(r.status==='cancelled'||r.status==='superseded')continue;
+  const s=await fetch(`https://api.stripe.com/v1/subscriptions/${r.providerRef}`,{headers:{Authorization:`Bearer ${creds.secretKey}`}}).then(x=>x.ok?x.json():null).catch(()=>null);
+  if(s&&['active','trialing','past_due'].includes(s.status))out.push({row:r,sub:s,planId:r.planId});}
+ return out;
+}
+export async function cancelBillingSub(storeId:string){
+ const creds=await ownerProviderCredentials('stripe');if(!creds)throw new Error('Card payment is not connected.');
+ const subs=await activeBillingSubs(storeId);if(!subs.length)throw new Error('No active subscription.');
+ for(const {row,sub} of subs){
+  const body=new URLSearchParams({cancel_at_period_end:'true'});
+  const r=await fetch(`https://api.stripe.com/v1/subscriptions/${sub.id}`,{method:'POST',headers:{Authorization:`Bearer ${creds.secretKey}`,'Content-Type':'application/x-www-form-urlencoded'},body:body.toString()});
+  if(!r.ok)throw new Error('Cancel failed. Try again.');
+  await (prisma as any).checkoutSession.update({where:{id:row.id},data:{status:'cancel_at_period_end'}}).catch(()=>{});
+ }
+ return{subs:subs.length};
+}
+export async function switchBillingPlan(storeId:string,planId:PlanId){
+ const creds=await ownerProviderCredentials('stripe');if(!creds)throw new Error('Card payment is not connected.');
+ const subs=await activeBillingSubs(storeId);if(!subs.length)throw new Error('No active subscription.');
+ const {PLAN_PRICES}=await import('./plan-catalogue');const price=(PLAN_PRICES as any)[planId];
+ const {row,sub}=subs[0];const itemId=sub.items?.data?.[0]?.id;if(!itemId)throw new Error('Subscription item not found.');
+ const body=new URLSearchParams({'items[0][id]':itemId,'items[0][price_data][currency]':String(price.currency).toLowerCase(),
+  'items[0][price_data][unit_amount]':String(price.amountMinor),'items[0][price_data][recurring][interval]':'month',
+  'items[0][price_data][product_data][name]':`Storvia ${planId} plan — monthly`,
+  proration_behavior:'create_prorations','metadata[planId]':planId,'metadata[storeId]':storeId,cancel_at_period_end:'false'});
+ const r=await fetch(`https://api.stripe.com/v1/subscriptions/${sub.id}`,{method:'POST',headers:{Authorization:`Bearer ${creds.secretKey}`,'Content-Type':'application/x-www-form-urlencoded'},body:body.toString()});
+ if(!r.ok)throw new Error('Plan switch failed. Try again.');
+ await (prisma as any).checkoutSession.update({where:{id:row.id},data:{planId,status:'created'}}).catch(()=>{});
+ // supersede duplicates
+ for(const extra of subs.slice(1)){await fetch(`https://api.stripe.com/v1/subscriptions/${extra.sub.id}`,{method:'DELETE',headers:{Authorization:`Bearer ${creds.secretKey}`}}).catch(()=>null);
+  await (prisma as any).checkoutSession.update({where:{id:extra.row.id},data:{status:'superseded'}}).catch(()=>{});}
+ return{planId};
 }

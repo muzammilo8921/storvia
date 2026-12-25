@@ -7,8 +7,7 @@ type Result={kind:string;label:string;sub:string;href:string};
 type Note={label:string;href:string;tone:string};
 const PAGES:Result[]=[
  ['Overview','/owner'],['Analytics','/owner/analytics'],['Revenue','/owner/revenue'],
- ['Users','/owner/users'],['Stores','/owner/stores'],['All orders','/owner/orders'],
- ['All products','/owner/products'],['Plans','/owner/plans'],['Billing','/owner/billing'],['Apps catalogue','/owner/apps'],
+ ['Users','/owner/users'],['Stores','/owner/stores'],['Plans','/owner/plans'],['Billing','/owner/billing'],['Apps catalogue','/owner/apps'],
  ['Themes catalogue','/owner/themes'],['Announcements','/owner/announcements'],
  ['Blog','/owner/blog'],['Newsletter','/owner/subscribers'],['Campaigns','/owner/campaigns'],['Support','/owner/support'],
  ['Activity','/owner/activity'],['Settings','/owner/settings'],
@@ -89,7 +88,7 @@ export function OwnerTools(){
   </div>}
   {open&&<div className="ot-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setOpen(false)}}>
    <div className="ot-cmd" role="dialog" aria-label="Search everywhere">
-    <input ref={inputRef} value={q} onChange={e=>setQ(e.target.value)} placeholder="Search stores, users, orders, products…"
+    <input ref={inputRef} value={q} onChange={e=>setQ(e.target.value)} placeholder="Search stores, users, pages…"
      aria-label="Search everywhere"
      onKeyDown={e=>{
       if(e.key==='ArrowDown'){e.preventDefault();setHi(h=>Math.min(results.length-1,h+1));}

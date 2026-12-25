@@ -13,13 +13,14 @@ export function StoreLogoPicker({file,onChange,storeName}:{file:File|null;onChan
  const [preview,setPreview]=useState('');const [drag,setDrag]=useState(false);const [err,setErr]=useState('');
  const input=useRef<HTMLInputElement>(null);
  useEffect(()=>{
-  if(!file){setPreview('');return}
+  if(!file){setPreview('');if(input.current)input.current.value='';return}
   const url=URL.createObjectURL(file);setPreview(url);
   return ()=>URL.revokeObjectURL(url);
  },[file]);
  function pick(f:File|undefined){
   if(!f)return;
-  if(!LOGO_ACCEPT.split(',').includes(f.type)){setErr('Logo must be a PNG, JPG, WebP, GIF or AVIF image.');return}
+  const extOk=/\.(png|jpe?g|webp|gif|avif)$/i.test(f.name);
+  if(!LOGO_ACCEPT.split(',').includes(f.type)&&!(!f.type&&extOk)){setErr('Logo must be a PNG, JPG, WebP, GIF or AVIF image.');return}
   if(f.size>LOGO_MAX_BYTES){setErr('Logo is too large (max 5 MB).');return}
   setErr('');onChange(f);
  }

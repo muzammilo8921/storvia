@@ -8,7 +8,7 @@ import {CountrySelect} from './country-select';
 const uid=(p:string)=>p+'-'+Math.random().toString(36).slice(2,9);
 const newRate=():ShippingRate=>({id:uid('rate'),name:'Standard',kind:'ship',price:250,perKg:0,perItem:0,freeOver:0,minOrder:0,maxOrder:0,minWeightKg:0,maxWeightKg:0,estimate:'2-4 business days',info:'',active:true});
 const newPickup=():PickupLocation=>({id:uid('pickup'),name:'Store pickup',address:'',instructions:'',processingTime:'Ready in 2-4 hours',fee:0,freeOver:0,active:true});
-const newZone=():ShippingZone=>({id:uid('zone'),name:'New zone',cities:[],provinces:[],postals:[],countries:['Pakistan'],rates:[newRate()],active:true});
+const newZone=():ShippingZone=>({id:uid('zone'),name:'New zone',cities:[],provinces:[],postals:[],countries:['PK'],rates:[newRate()],active:true});
 const inp={padding:'8px 10px',border:'1px solid #d1d5db',borderRadius:8,width:'100%'} as const;
 const lbl={display:'grid',gap:4,fontSize:13} as const;
 const parseList=(s:string)=>s.split(',').map(x=>x.trim()).filter(Boolean);
@@ -79,8 +79,8 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
     <label style={{...lbl,flex:'1 1 200px'}}>Zone name<input style={inp} value={z.name} onChange={e=>patch(zi,{name:e.target.value})}/></label>
     <label style={{...lbl,flex:'1 1 200px'}}>Cities (comma separated, blank = all)<ListInput value={z.cities}
       onChange={cities=>patch(zi,{cities})} placeholder="Lahore, Karachi"/></label>
-    <label style={{...lbl,flex:'1 1 160px'}}>Countries (blank = all, * = rest of world)<ListInput value={z.countries}
-      onChange={countries=>patch(zi,{countries})} placeholder="Pakistan"/></label>
+    <label style={{...lbl,flex:'1 1 160px'}}>Countries — name or ISO code (blank = all, * = rest of world)<ListInput value={z.countries}
+      onChange={countries=>patch(zi,{countries})} placeholder="PK, AE"/></label>
     <label style={{...lbl,flex:'1 1 160px'}}>Provinces (blank = all)<ListInput value={z.provinces||[]}
       onChange={provinces=>patch(zi,{provinces})} placeholder="Punjab, Sindh"/></label>
     <label style={{...lbl,flex:'1 1 160px'}}>Postal codes (blank = all, 54* = prefix)<ListInput value={z.postals||[]}

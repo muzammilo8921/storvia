@@ -17,6 +17,7 @@ export function OrderDocument({ kind, slug, store, order }: {
   const cur = order.currency || settings.currency || 'Rs';
   const isInvoice = kind === 'invoice';
   const isCod = (order.paymentMethod || 'cod') === 'cod';
+  const isDraft = order.status === 'draft';
   const addr = [order.address, order.city, order.province, order.postalCode].filter(Boolean).join(', ');
   return (
     <div style={{ maxWidth: 720 }}>
@@ -28,7 +29,15 @@ export function OrderDocument({ kind, slug, store, order }: {
           {isInvoice ? 'Packing slip' : 'Invoice'}</Link>
       </p>
       <div className="card">
-        <h1 style={{ marginTop: 0 }}>{isInvoice ? 'Invoice' : 'Packing slip'} {order.number}</h1>
+        <h1 style={{ marginTop: 0 }}>
+          {isDraft ? (isInvoice ? 'Draft invoice' : 'Draft packing slip')
+            : isInvoice ? 'Invoice' : 'Packing slip'} {order.number}
+        </h1>
+        {isDraft && <p role="note" style={{ border: '1px dashed #d97706', color: '#92400e',
+          borderRadius: 10, padding: '8px 12px', fontWeight: 600 }}>
+          DRAFT — not a tax invoice and not paid. Prices/stock are confirmed when
+          this draft is converted to an order.
+        </p>}
         <p className="muted">
           <b>{store.name}</b>
           {settings.address ? <><br />{settings.address}</> : null}
@@ -37,7 +46,7 @@ export function OrderDocument({ kind, slug, store, order }: {
           {isInvoice && tax.taxId ? <><br />{tax.taxLabel} ID / NTN: {tax.taxId}</> : null}
         </p>
         <p>
-          <b>{isInvoice ? 'Billed to' : 'Deliver to'}:</b> {order.name}
+          <b>{isInvoice ? (isDraft ? 'Prepared for' : 'Billed to') : 'Deliver to'}:</b> {order.name}
           {order.phone ? <><br />{order.phone}</> : null}
           {order.email ? <><br />{order.email}</> : null}
           {addr ? <><br />{addr}</> : null}
@@ -75,12 +84,14 @@ export function OrderDocument({ kind, slug, store, order }: {
               <tr><td>{order.taxLabel || 'Tax'}{order.taxRate ? ` (${order.taxRate}%)` : ''}{order.taxInclusive ? ' included' : ''}</td>
               <td>{money(order.tax, cur)}</td></tr>}
             <tr><td><b>Total</b></td><td><b>{money(order.total, cur)}</b></td></tr>
-            <tr><td>{isCod ? 'To collect on delivery' : 'Payment status'}</td>
-              <td><b>{isCod ? money(order.total, cur) : order.paymentStatus}</b></td></tr>
+            <tr><td>{isDraft ? 'Amount if converted' : isCod ? 'To collect on delivery' : 'Payment status'}</td>
+              <td><b>{isDraft || isCod ? money(order.total, cur) : order.paymentStatus}</b></td></tr>
           </tbody></table>
         ) : (
           <p style={{ fontSize: 18, marginTop: 16 }}>
-            {isCod
+            {isDraft
+              ? <>Draft total: <b>{money(order.total, cur)}</b> — do not collect or dispatch yet.</>
+              : isCod
               ? <>Collect on delivery: <b>{money(order.total, cur)}</b> (cash)</>
               : <>Payment: <b>{paymentMethodLabel(order.paymentMethod)} · {order.paymentStatus}</b></>}
           </p>

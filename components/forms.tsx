@@ -10,8 +10,13 @@ import {signupSchema} from '@/lib/validation';
 import {SignupPasswordStrength} from './signup-password-strength';
 import {LoginPasswordField} from './login-password-field';
 import {intentLabel,intentQuery,onboardingPath,type AuthIntent} from '@/lib/auth-intent';
+import {safeInternalPath} from '@/lib/sanitize';
+import {STORE_CATEGORY_OPTIONS} from '@/lib/store-categories';
 
-async function post(url:string,body:any){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));return{r,d}}
+async function post(url:string,body:any){
+ try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));return{r,d}}
+ catch{return{r:{ok:false,status:0} as Response,d:{error:'Network error — check your connection and try again.'}}}
+}
 
 // Resend countdown: server retryAfterSeconds (30s anti-bomb gap). Resend
 // re-sends the SAME code while it is valid; a new one comes after expiry.
@@ -21,6 +26,9 @@ function useCooldown(){
  useEffect(()=>{if(left<=0)return;const t=setTimeout(()=>setLeft(c=>c-1),1000);return ()=>clearTimeout(t)},[left]);
  return{left,start:(s?:number)=>setLeft(Math.max(1,Math.min(3600,Math.ceil(s||60))))};
 }
+// Suspended accounts are told to contact support — give them the actual
+// route, not just the words (shown only when the API flags suspended).
+function SuspendedSupport(){return <p className="muted" style={{textAlign:'center',marginTop:10}}><Link href="/support" style={{color:'#4d7c0f',fontWeight:700}}>Contact support to restore access</Link></p>}
 const CODE_HINT='Expires in 10 minutes. Check spam/junk if it is not in your inbox.';
 function IntentChip({intent}:{intent:AuthIntent}){
  const label=intentLabel(intent);if(!label)return null;
@@ -33,20 +41,20 @@ export function SignupForm({intent={}}:{intent?:AuthIntent}){
  const router=useRouter();const [step,setStep]=useState(1);
  const f=useValidatedForm(signupSchema,{name:'',email:'',password:''});
  const [code,setCode]=useState('');const [err,setErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
- const [terms,setTerms]=useState(false);const [termsErr,setTermsErr]=useState('');
+ const [terms,setTerms]=useState(false);const [termsErr,setTermsErr]=useState('');const [suspended,setSuspended]=useState(false);
  const cd=useCooldown();
  const signup=f.onSubmit(async data=>{if(!terms){setTermsErr('Please accept the Terms to continue.');return}
-  f.setValues(data);setBusy(true);setErr('');const{r,d}=await post('/api/auth/signup',{...data,termsAccepted:true});setBusy(false);
+  f.setValues(data);setBusy(true);setErr('');setSuspended(false);const{r,d}=await post('/api/auth/signup',{...data,termsAccepted:true});setBusy(false);setSuspended(!!d.suspended);
   if(r.ok){setStep(2);cd.start(d.retryAfterSeconds);setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'Your code was already sent and is still valid.':'Code sent to your email.'))}
   else{if(d.retryAfterSeconds)cd.start(d.retryAfterSeconds);f.applyServerErrors(d)}});
- async function verify(e:any){e.preventDefault();setBusy(true);setErr('');const{r,d}=await post('/api/auth/verify',{email:f.values.email,code,name:f.values.name,password:f.values.password,termsAccepted:true});setBusy(false);
-  if(r.ok)router.push(d.redirect==='/owner'?'/owner':onboardingPath(intent));else setErr(d.error||'Invalid code')}
+ async function verify(e:any){e.preventDefault();setBusy(true);setErr('');setSuspended(false);const{r,d}=await post('/api/auth/verify',{email:f.values.email,code,name:f.values.name,password:f.values.password,termsAccepted:true});setBusy(false);
+  if(r.ok)router.push(d.redirect==='/owner'?'/owner':onboardingPath(intent));else{setSuspended(!!d.suspended);setErr(d.error||'Invalid code')}}
  async function resend(){if(busy||cd.left>0)return;setBusy(true);setErr('');const{r,d}=await post('/api/auth/otp',{email:f.values.email,purpose:'verify'});setBusy(false);
   cd.start(d.retryAfterSeconds);if(!r.ok){setErr(d.error||'Could not send the code.');return}
   setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'Your code was already sent and is still valid.':'Same code sent again.'))}
  return <div className="auth-wrap"><div className="card auth-card">
   <Logo/><h1>Create account</h1><p className="muted">Start selling in minutes.</p><IntentChip intent={intent}/>
-  {(err||f.formError)&&<div className="error" role="alert">{err||f.formError}</div>}{msg&&<div className="success" role="status">{msg}</div>}
+  {(err||f.formError)&&<div className="error" role="alert">{err||f.formError}</div>}{suspended&&<SuspendedSupport/>}{msg&&<div className="success" role="status">{msg}</div>}
   {step===1?<form noValidate onSubmit={signup}>
    <label htmlFor="signup-name">Name</label><input id="signup-name" className="input" required autoComplete="name" {...f.inputProps('name')}/><FieldError error={f.errors.name} id="name-error"/>
    <label htmlFor="signup-email">Email</label><input id="signup-email" className="input" type="email" required autoComplete="email" {...f.inputProps('email')}/><FieldError error={f.errors.email} id="email-error"/>
@@ -57,7 +65,7 @@ export function SignupForm({intent={}}:{intent?:AuthIntent}){
    <label style={{display:'flex',gap:8,alignItems:'flex-start',marginTop:16,cursor:'pointer',minHeight:44}}>
     <input type="checkbox" checked={terms} aria-invalid={!!termsErr||undefined} aria-describedby={termsErr?'terms-error':undefined}
      onChange={e=>{setTerms(e.target.checked);if(e.target.checked)setTermsErr('')}} style={{marginTop:3,width:18,height:18}}/>
-    <span>I agree to the <Link href="/terms" target="_blank" style={{color:'#4d7c0f',fontWeight:700}}>Terms</Link></span></label>
+    <span>I agree to the <Link href="/terms" target="_blank" style={{color:'#4d7c0f',fontWeight:700}}>Terms</Link> and <Link href="/privacy" target="_blank" style={{color:'#4d7c0f',fontWeight:700}}>Privacy</Link></span></label>
    <FieldError error={termsErr} id="terms-error"/>
    <button className="btn" style={{width:'100%',justifyContent:'center',marginTop:22}} disabled={busy}>{busy?'Sending code...':'Send verification code'}</button>
   </form>:<form onSubmit={verify}>
@@ -75,11 +83,12 @@ export function SignupForm({intent={}}:{intent?:AuthIntent}){
 export function LoginForm({intent={}}:{intent?:AuthIntent}){
  const router=useRouter();const [mode,setMode]=useState<'password'|'otp'>('password');const [step,setStep]=useState(1);
  const [form,setForm]=useState({email:'',password:''});const [code,setCode]=useState('');const [err,setErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);const [otpPurpose,setOtpPurpose]=useState<'login'|'verify'>('login');
- const cd=useCooldown();const hasIntent=!!(intent.theme||intent.plan);
+ const cd=useCooldown();const hasIntent=!!(intent.theme||intent.plan);const [suspended,setSuspended]=useState(false);
  function go(d?:any){if(d?.redirect==='/owner'){router.push('/owner');return}
   if(hasIntent){router.push(onboardingPath(intent));return}
-  const next=new URLSearchParams(location.search).get('next');router.push(next&&next.startsWith('/')&&!next.startsWith('//')&&!next.startsWith('/\\')?next:(d?.redirect||'/dashboard'))}
- async function login(e:any){e.preventDefault();setBusy(true);setErr('');const{r,d}=await post('/api/auth/login',form);setBusy(false);
+  const next=new URLSearchParams(location.search).get('next');
+  router.push(next?safeInternalPath(next,safeInternalPath(d?.redirect)):safeInternalPath(d?.redirect))}
+ async function login(e:any){e.preventDefault();setBusy(true);setErr('');setSuspended(false);const{r,d}=await post('/api/auth/login',form);setBusy(false);setSuspended(!!d.suspended);
   if(r.ok)go(d);else if(d.needsVerify){setOtpPurpose('verify');setCode('');setMode('otp');setStep(2);cd.start(d.retryAfterSeconds);setMsg(d.devOtp?`Verify first. Dev OTP: ${d.devOtp}`:(d.cooldown?'Verify your email first. Your code was already sent and is still valid.':'Verify your email first. Code sent.'))}else setErr(d.error||'Failed')}
  async function requestOtp(e:any){e.preventDefault();setBusy(true);setErr('');setOtpPurpose('login');setCode('');const{r,d}=await post('/api/auth/otp',{email:form.email,purpose:'login'});setBusy(false);
   if(!r.ok){setErr(d.error||'Could not send a code. Try again later.');return}
@@ -91,10 +100,10 @@ export function LoginForm({intent={}}:{intent?:AuthIntent}){
   // try login OTP, fall back to verify OTP (new accounts)
   let res=await post('/api/auth/otp-login',{email:form.email,code});
   if(!res.r.ok)res=await post('/api/auth/verify',{email:form.email,code});
-  setBusy(false);if(res.r.ok)go(res.d);else setErr(res.d.error||'Invalid code')}
+  setBusy(false);if(res.r.ok)go(res.d);else{setSuspended(!!res.d.suspended);setErr(res.d.error||'Invalid code')}}
  return <div className="auth-wrap"><div className="card auth-card">
   <Logo/><h1>Welcome back</h1><p className="muted">Login to your dashboard.</p><IntentChip intent={intent}/>
-  {err&&<div className="error" role="alert">{err}</div>}{msg&&<div className="success" role="status">{msg}</div>}
+  {err&&<div className="error" role="alert">{err}</div>}{suspended&&<SuspendedSupport/>}{msg&&<div className="success" role="status">{msg}</div>}
   <div className="row" style={{margin:'16px 0'}}>
    <button type="button" aria-pressed={mode==='password'} className={mode==='password'?'btn small':'btn small secondary'} onClick={()=>{setMode('password');setStep(1);setErr('');setMsg('');setCode('')}}>Password</button>
    <button type="button" aria-pressed={mode==='otp'} className={mode==='otp'?'btn small':'btn small secondary'} onClick={()=>{setMode('otp');setStep(1);setErr('');setMsg('');setCode('')}}>Email code</button>
@@ -126,8 +135,8 @@ export function OnboardingForm(){
   <label htmlFor="store-name">Store name</label><input id="store-name" className="input" required autoComplete="organization" placeholder="MUZAMMIL Clothing" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/>
   <label htmlFor="store-slug">Store link (optional)</label><input id="store-slug" className="input" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="store-slug-hint" placeholder="muzammil-clothing" value={form.slug} onChange={e=>setForm({...form,slug:e.target.value})}/>
   <p className="field-hint" id="store-slug-hint">Leave empty to generate one from your store name.</p>
-  <label htmlFor="store-category">Category</label><CustomSelect id="store-category" className="input" value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>
-   {['Clothing','Electronics','Beauty','Food','Home','Sports','General'].map(c=><option key={c}>{c}</option>)}
+  <label htmlFor="store-category">Category</label><CustomSelect id="store-category" className="input" value={form.category} searchable searchPlaceholder="Search category…" onChange={e=>setForm({...form,category:e.target.value})}>
+   {STORE_CATEGORY_OPTIONS.map(c=><option key={c.key} value={c.key} data-search={`${c.label} ${c.blurb}`}>{c.icon} {c.label} — {c.blurb}</option>)}
   </CustomSelect>
   <button className="btn" style={{width:'100%',justifyContent:'center',marginTop:22}} disabled={busy}>{busy?'Creating store...':'Create store'}</button>
  </form>

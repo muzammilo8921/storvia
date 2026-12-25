@@ -70,18 +70,29 @@ export function validateCheckoutSettings(s:CheckoutSettings):string|null{
  if(s.marketingOptInEnabled&&!s.marketingOptInLabel.trim())return 'Add a label for the marketing opt-in, or turn it off.';
  return null;
 }
-export type CheckoutSubmission={phone?:string;company?:string;note?:string;cartNote?:string;discountCode?:string;
- giftCardCode?:string;termsAccepted?:boolean;items?:{quantity:number}[];
+export type CheckoutSubmission={phone?:string;paymentMethod?:string;company?:string;note?:string;cartNote?:string;discountCode?:string;
+ discountCodes?:string[];giftCardCode?:string;giftCardCodes?:string[];termsAccepted?:boolean;items?:{quantity:number}[];
  tipPercent?:number;tipCustomMinor?:number;giftWrap?:boolean;giftMessage?:string};
 /** Server-side enforcement; returns an error message or null. Mirrored in the form. */
 export function validateCheckoutSubmission(s:CheckoutSettings,d:CheckoutSubmission):string|null{
  const phone=(d.phone||'').trim();
- if(s.requirePhone&&phone.replace(/[^0-9]/g,'').length<7)return 'Enter a valid phone number.';
- if(phone&&phone.replace(/[^0-9]/g,'').length<7)return 'Enter a valid phone number.';
+ const digits=phone.replace(/[^0-9]/g,'');
+ // Letters/junk with 7 digits embedded (e.g. "abc1234567") used to pass and
+ // then fail at the courier/WhatsApp step. Only dialable characters count.
+ if(phone&&(!/^[+0-9][0-9\s().-]*$/.test(phone)||digits.length<7||digits.length>15))
+  return 'Enter a valid phone number.';
+ if(s.requirePhone&&!phone)return 'Enter a valid phone number.';
+ // COD is confirmed/delivered by phone: require a reachable mobile even
+ // when the store turned requirePhone off for prepaid orders.
+ if(d.paymentMethod==='cod'&&digits.length<9)
+  return 'Enter a valid mobile number so we can confirm your cash-on-delivery order.';
  if(s.companyField==='required'&&!(d.company||'').trim())return 'Company name is required.';
  if(s.orderNoteRequired&&!(d.note||'').trim())return `${s.orderNoteLabel.replace(/\s*\(optional\)\s*$/i,'')} is required.`;
- if(!s.allowDiscountCodes&&(d.discountCode||'').trim())return 'Discount codes are not accepted at this store.';
- if(!s.allowGiftCards&&(d.giftCardCode||'').trim())return 'Gift cards are not accepted at this store.';
+ // Singular AND array forms: checkout accepts both, so checking only the
+ // singular field let a forged discountCodes/giftCardCodes array bypass
+ // the seller turning codes/cards off.
+ if(!s.allowDiscountCodes&&((d.discountCode||'').trim()||(d.discountCodes||[]).some(c=>(c||'').trim())))return 'Discount codes are not accepted at this store.';
+ if(!s.allowGiftCards&&((d.giftCardCode||'').trim()||(d.giftCardCodes||[]).some(c=>(c||'').trim())))return 'Gift cards are not accepted at this store.';
  if(s.termsRequired&&d.termsAccepted!==true)return 'Please accept the terms to place your order.';
  const items=d.items||[];
  if(items.some(i=>i.quantity>s.maxQuantityPerItem))return `Maximum ${s.maxQuantityPerItem} of any one item per order.`;

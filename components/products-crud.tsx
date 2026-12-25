@@ -37,6 +37,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
   const [filter, setFilter] = useState({ q: '', status: 'all', collectionId: 'all', stock: 'all', sort: 'newest' });
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkTag, setBulkTag] = useState(''); const [bulkCollection, setBulkCollection] = useState('');
+  const [bulkPricePct, setBulkPricePct] = useState('');
   const stats = useMemo(() => productStats(items), [items]);
   const visible = useMemo(() => filterProducts(items, filter), [items, filter]);
   const set = (k: keyof ProductForm, v: any) => setForm((f) => ({ ...f, [k]: v }));
@@ -118,7 +119,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
     await call(`/api/dashboard/${slug}/products`, 'POST', productPayload({
       ...f, title: `${p.title} copy`.slice(0, 200), status: 'draft', slug: '', publishAt: '',
       sku: p.sku ? `${p.sku}-COPY` : '',
-      variants: formatVariants((p.variants || []).map((v) => ({ ...v, sku: v.sku ? `${v.sku}-COPY` : '' }))),
+      variants: formatVariants((p.variants || []).map((v) => ({ ...v, sku: v.sku ? `${v.sku}-COPY` : '', barcode: '' }))),
     }));
   }, `“${p.title}” duplicated as a draft.`);
   const toggle = (p: ProductLike) => act(`tog-${p.id}`, async () => {
@@ -140,13 +141,17 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
   const types = useMemo(() => [...new Set(items.map((i) => i.productType).filter(Boolean))], [items]);
   async function bulk(action: string, value = '') {
     const ids = [...selected]; if (!ids.length) return;
+    if (action === 'price-percent' && !(await confirmDialog({
+      title: `Change prices by ${value}% on ${ids.length} product${ids.length > 1 ? 's' : ''}?`,
+      description: 'Product, variant and compare-at prices all move by this percent. This cannot be undone automatically.',
+      confirmLabel: 'Change prices' }))) return;
     if (action === 'delete' && !(await confirmDialog({
       title: `Delete ${ids.length} product${ids.length > 1 ? 's' : ''}?`,
       description: 'Variants and reviews are removed too. Past orders keep their line items. This cannot be undone.',
       confirmLabel: 'Delete products', danger: true }))) return;
     await act('bulk', async () => {
       const d = await call(`/api/dashboard/${slug}/products-bulk`, 'POST', { ids, action, value });
-      setSelected(new Set()); setBulkTag('');
+      setSelected(new Set()); setBulkTag(''); setBulkPricePct('');
       if (d.count !== ids.length) throw new Error(`Only ${d.count} of ${ids.length} products were updated.`);
     }, `${ids.length} product${ids.length > 1 ? 's' : ''} updated.`);
   }
@@ -168,7 +173,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
 
   const filtered = filter.q || filter.status!=='all' || filter.collectionId!=='all' || filter.stock!=='all';
   return <div className="sv-products">
-    <div className="row sv-stats" style={{ margin: '14px 0' }}>
+    <div className="row sv-stats" style={{ margin: '14px 0', flexWrap: 'nowrap', overflowX: 'auto', width: '100%', paddingBottom: 2 }}>
       {[`${stats.total} products`, `${stats.active} active`, `${stats.draft} draft`, `${stats.archived} archived`, `${stats.featured} featured`,
         `${stats.lowStock} low stock (≤${LOW_STOCK})`, `${stats.outOfStock} out of stock`,
         `Inventory value ${money(stats.inventoryValue)}`].map((s) => <span key={s} className="pill">{s}</span>)}
@@ -176,8 +181,8 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
     {msg && <div className="success" role="status" aria-live="polite">{msg}</div>}
     {err && !show && <div className="error">{err}</div>}
 
-    <div className="card sv-filter-row" style={{ padding: 16, marginBottom: 16 }}>
-        <input className="input" placeholder="Search…" aria-label="Search products" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
+    <div className="card sv-filter-row" style={{ padding: 16, marginBottom: 16, width: '100%' }}>
+        <input className="input" placeholder="Search title, SKU or barcode…" aria-label="Search products" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
         <CustomSelect className="input" aria-label="Status" value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>
           <option value="all">All statuses</option><option value="active">Active</option><option value="draft">Draft</option><option value="archived">Archived</option></CustomSelect>
         <CustomSelect className="input" aria-label="Collection" value={filter.collectionId} onChange={(e) => setFilter({ ...filter, collectionId: e.target.value })}>
@@ -196,7 +201,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
       <button className="btn" onClick={() => open()}>Add product</button>
     </div>
 
-    {selected.size > 0 && <div className="card row" style={{ padding: 12, marginBottom: 16, flexWrap: 'wrap', gap: 8 }} role="region" aria-label="Bulk actions">
+    {selected.size > 0 && <div className="card row" style={{ padding: 12, marginBottom: 16, flexWrap: 'nowrap', overflowX: 'auto', width: '100%', gap: 8 }} role="region" aria-label="Bulk actions">
       <b>{selected.size} selected</b>
       {[['active','Activate'],['draft','Draft'],['archived','Archive'],['feature','Feature'],['unfeature','Unfeature']].map(([a,l]) =>
         <button key={a} type="button" className="btn secondary small" disabled={!!busy} onClick={() => bulk(a)}>{l}</button>)}
@@ -205,6 +210,11 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
       <CustomSelect className="input" style={{ width: 180 }} value={bulkCollection} onChange={(e) => setBulkCollection(e.target.value)} aria-label="Move to collection">
         <option value="">No collection</option>{collections.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</CustomSelect>
       <button type="button" className="btn secondary small" disabled={!!busy} onClick={() => bulk('set-collection', bulkCollection)}>Move</button>
+      <input className="input" style={{ width: 130 }} type="number" step="any" placeholder="Price % ±" value={bulkPricePct}
+        onChange={(e) => setBulkPricePct(e.target.value)} aria-label="Bulk price change percent" />
+      <button type="button" className="btn secondary small"
+        disabled={!!busy || bulkPricePct.trim() === '' || !Number.isFinite(Number(bulkPricePct)) || Number(bulkPricePct) === 0}
+        onClick={() => bulk('price-percent', bulkPricePct)}>Adjust prices</button>
       <button type="button" className="btn danger small" disabled={!!busy} onClick={() => bulk('delete')}>Delete</button>
       <button type="button" className="btn secondary small" onClick={() => setSelected(new Set())}>Clear</button>
     </div>}
@@ -270,7 +280,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
                   <input type="checkbox" checked={form[k].includes(x.id)} onChange={() => togglePick(k, x.id)} />{x.title}
                   <span className="muted" style={{ fontSize: 12 }}>{x.status}</span></label>)}
           </div></div>)}
-        <div style={{ gridColumn: '1/-1' }}><label>Variants (Title | Price | Stock | SKU | Weight kg | Compare-at | Image URL | Flags: notrack, backorder, default, inactive, noship — one per line, leave empty for a single default variant)</label>
+        <div style={{ gridColumn: '1/-1' }}><label>Variants (Title | Price | Stock | SKU | Weight kg | Compare-at | Image URL | Flags: notrack, backorder, default, inactive, noship | Barcode — one per line, leave empty for a single default variant)</label>
           <textarea className="input" rows={4} value={form.variants} onChange={(e) => set('variants', e.target.value)} placeholder={'Small | 1499 | 20 | SKU-S\nLarge | 1699 | 12 | SKU-L'} /></div>
         <div style={{ gridColumn: '1/-1' }}>
           <ProductOptionsMediaEditor slug={slug} options={form.options} media={form.media}

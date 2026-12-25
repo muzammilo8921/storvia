@@ -321,7 +321,10 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
    }catch{/* offline: server checkout still recomputes and rejects stale lines */}
    // Idempotency key: stable across retries of this exact payload, fresh
    // when cart/email/payment/extras change so a new order is never swallowed.
-   const sig=JSON.stringify([items.map(i=>[i.productId,i.variantId||'',i.quantity,i.price]),form.email.toLowerCase(),pay,market?.country||'',exactTotal,tipPercent,tipCustomMinor,giftWrap,form.discountCode,form.giftCardCode,appliedLoyalty?.points||0]);
+   // Sig covers every order-shaping field: changing address/note/gift
+   // message/delivery option after a failed attempt is a NEW order, not
+   // an idempotent replay of the old details.
+   const sig=JSON.stringify([items.map(i=>[i.productId,i.variantId||'',i.sellingPlanId||'',i.quantity,i.price]),form,pay,market?.country||'',exactTotal,tipPercent,tipCustomMinor,giftWrap,giftMessage,shipOpt?.id||'',co.showCartNote?getCartNote(slug):'',appliedLoyalty?.points||0]);
    if(idemRef.current.sig!==sig)idemRef.current={key:(typeof globalThis.crypto?.randomUUID==='function'?crypto.randomUUID():`ck-${Date.now()}-${Math.random().toString(36).slice(2,12)}`),sig};
    try{const r=await fetch(`/api/s/${slug}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,cartNote:co.showCartNote?getCartNote(slug):'',idempotencyKey:idemRef.current.key,tipPercent:co.tipEnabled?tipPercent:0,tipCustomMinor:co.tipEnabled&&!tipPercent?tipCustomMinor:0,giftWrap:co.giftWrapEnabled&&giftWrap,giftMessage:co.giftMessageEnabled?giftMessage:'',discountCodes:form.discountCode.split(',').map((c:string)=>c.trim()).filter(Boolean),giftCardCodes:form.giftCardCode.split(',').map((c:string)=>c.trim()).filter(Boolean),loyaltyPoints:appliedLoyalty?.points||0,shippingOptionId:shipOpt?.id||'',locale,termsAccepted:terms,marketingOptIn:mkt,paymentMethod:pay,marketCountry:market?.country||'',country:market?countryName(market.country):'',items:items.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))})});
    const d=await r.json().catch(()=>({}));
@@ -343,8 +346,8 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
    <label htmlFor="co-address">{t('address')}{shipOpt?.kind==='pickup'?` (${t('optional')})`:''}</label><textarea id="co-address" className="input" rows={2} required={shipOpt?.kind!=='pickup'&&shipOpt?.source!=='none'} autoComplete="street-address" value={form.address} onChange={e=>setForm({...form,address:e.target.value})}/>
    {co.showOrderNote&&<><label htmlFor="co-note">{co.orderNoteLabel}</label><textarea id="co-note" className="input" rows={2} maxLength={500} required={co.orderNoteRequired} value={form.note} onChange={e=>{setForm({...form,note:e.target.value});if(co.showCartNote)setCartNote(slug,e.target.value)}}/></>}
    <div className="form-grid">
-    {co.allowDiscountCodes&&<DiscountApply slug={slug} currency={currency} items={items.map(i=>({productId:i.productId,variantId:i.variantId,quantity:i.quantity}))} value={form.discountCode} email={form.email} shippingFee={shipOpt?.kind==='pickup'?0:(shipOpt?.fee||0)} onChange={v=>setForm(f=>({...f,discountCode:v}))} onApplied={setAppliedDisc}/>}
-    {co.allowGiftCards&&<GiftCardApply slug={slug} currency={currency} totalDue={beforeGift} value={form.giftCardCode} onChange={v=>setForm(f=>({...f,giftCardCode:v}))} onApplied={setAppliedGift}/>}
+    {co.allowDiscountCodes&&<DiscountApply slug={slug} currency={currency} country={market?.country} items={items.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))} value={form.discountCode} email={form.email} shippingFee={shipOpt?.kind==='pickup'?0:(shipOpt?.fee||0)} onChange={v=>setForm(f=>({...f,discountCode:v}))} onApplied={setAppliedDisc}/>}
+    {co.allowGiftCards&&<GiftCardApply slug={slug} currency={currency} totalDue={beforeGift/(market?.exchangeRate||1)} value={form.giftCardCode} onChange={v=>setForm(f=>({...f,giftCardCode:v}))} onApplied={setAppliedGift}/>}
    </div>
    {loyaltyApp&&<LoyaltyApply slug={slug} currency={currency} email={form.email} subtotal={Math.max(0,baseTotal-(appliedDisc?.discount||0))} onApplied={setAppliedLoyalty}/>}
    {markets&&markets.markets.filter((m:any)=>m.active!==false).length>1&&<div style={{marginTop:18}}>
@@ -379,17 +382,17 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
      <textarea id="co-gift-message" className="input" rows={2} maxLength={300} value={giftMessage} onChange={e=>setGiftMessage(e.target.value)}/></>}
    </div>}
    <div style={{marginTop:18}} role="radiogroup" aria-labelledby="co-pay-label"><span id="co-pay-label" style={{display:'block',fontWeight:600,marginBottom:6}}>{t('paymentMethod')}</span>
-    {availability?availability.map(a=>
-      <label key={a.provider} className="row" style={{gap:8,alignItems:'center',minHeight:44,
-        cursor:a.available?'pointer':'not-allowed',opacity:a.available?1:.5}}>
-        <input type="radio" name="pay" disabled={!a.available} checked={pay===a.provider}
+    {/* Shoppers see only methods they can actually pay with — never the
+        full 74-method catalog greyed out with seller-side reasons. */}
+    {availability?availability.filter(a=>a.available).map(a=>
+      <label key={a.provider} className="row" style={{gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}>
+        <input type="radio" name="pay" checked={pay===a.provider}
           onChange={()=>setPay(a.provider)}/>
-        <span>{a.label}{a.provider==='cod'&&codFee>0?` (COD fee ${money(conv(codFee))})`:''}
-        {!a.available&&a.reason?<span className="muted"> — {a.reason}</span>:null}</span></label>)
+        <span>{a.label}{a.provider==='cod'&&codFee>0?` (COD fee ${money(conv(codFee))})`:''}</span></label>)
     :<>{codEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer'}}><input type="radio" name="pay" checked={pay==='cod'} onChange={()=>setPay('cod')}/> {t('cashOnDelivery')}{codFee>0?` (COD fee ${currency} ${codFee.toLocaleString()})`:''}</label>}
     {bankTransferEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer'}}><input type="radio" name="pay" checked={pay==='bank_transfer'} onChange={()=>setPay('bank_transfer')}/> {t('bankTransfer')}</label>}</>}
     {pay==='cod'&&codInstructions&&<div className="success" style={{whiteSpace:'pre-line'}}>{codInstructions}</div>}
-    {codBlocked&&<div className="error">Cash on Delivery is available{codMinOrder>0?` on orders of ${currency} ${codMinOrder.toLocaleString()} or more`:''}{codMaxOrder>0?` up to ${currency} ${codMaxOrder.toLocaleString()}`:''}.</div>}
+    {codBlocked&&<div className="error">Cash on Delivery is available{codMinOrder>0?` on orders of ${money(conv(codMinOrder))} or more`:''}{codMaxOrder>0?` up to ${money(conv(codMaxOrder))}`:''}.</div>}
     {pay==='bank_transfer'&&bankDetails&&<div className="success" style={{whiteSpace:'pre-line'}}>{bankDetails}</div>}
    </div>
    {co.marketingOptInEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',marginTop:14}}><input type="checkbox" checked={mkt} onChange={e=>setMkt(e.target.checked)}/> {co.marketingOptInLabel}</label>}

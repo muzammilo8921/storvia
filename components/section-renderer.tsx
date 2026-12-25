@@ -29,10 +29,10 @@ export type RendererCollection={id:string;title:string;slug:string;
  description?:string;image?:string;count?:number};
 
 export function SectionRenderer({section:s,storeSlug,storeName,theme,currency,
- products,collections,boundProducts,wishlist,preview}:{
+ products,collections,boundProducts,wishlist,reviews,preview}:{
  section:Section;storeSlug:string;storeName:string;theme:any;currency:string;
  products:RendererProduct[];collections:RendererCollection[];
- boundProducts?:RendererProduct[];wishlist?:boolean;preview?:boolean}){
+ boundProducts?:RendererProduct[];wishlist?:boolean;reviews?:boolean;preview?:boolean}){
  const featured=products.filter(p=>p.featured);
  const wrap:React.CSSProperties={marginBottom:44,textAlign:sectionAlign(s),
   background:sectionBg(s)||undefined,
@@ -87,7 +87,7 @@ export function SectionRenderer({section:s,storeSlug,storeName,theme,currency,
     :<Link className="btn secondary" href={`/s/${storeSlug}/shop`}>View all</Link>}</div>
    <div className="grid grid4">{list.map(p=>
     <ProductCard key={p.id} slug={storeSlug} product={p} currency={currency}
-     accent={theme.accent} wishlist={wishlist} quickView={!preview}/>)}
+     accent={theme.accent} wishlist={wishlist} reviews={reviews} quickView={!preview}/>)}
    </div></section>;
  }
  if(s.type==='featured-product'){
@@ -99,7 +99,7 @@ export function SectionRenderer({section:s,storeSlug,storeName,theme,currency,
    {s.text&&<p className="muted" style={{textAlign:'center'}}>{s.text}</p>}
    <div style={{maxWidth:380,margin:'18px auto 0'}}>
     <ProductCard slug={storeSlug} product={p} currency={currency}
-     accent={theme.accent} wishlist={wishlist} quickView={!preview}/></div></section>;
+     accent={theme.accent} wishlist={wishlist} reviews={reviews} quickView={!preview}/></div></section>;
  }
  if(s.type==='collections'){
   if(!collections.length)return placeholder(s.title||'Collections',
@@ -116,7 +116,7 @@ export function SectionRenderer({section:s,storeSlug,storeName,theme,currency,
   return <FeaturedCollectionSection section={s} storeSlug={storeSlug} currency={currency}
    accent={theme.accent} style={wrap} boundProducts={bound}
    fallbackProducts={featured.length?featured:products}
-   collection={collections.find(c=>c.slug===s.collectionSlug)}/>;
+   collection={collections.find(c=>c.slug===s.collectionSlug)} wishlist={wishlist} reviews={reviews}/>;
  }
  if(s.type==='newsletter'){
   if(preview){

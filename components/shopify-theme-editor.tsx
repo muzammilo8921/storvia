@@ -170,6 +170,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  const [savedAt,setSavedAt]=useState<string>('');
  const activeRef=useRef<{id:string|null;version:number}>({id:null,version:0});
  const savingRef=useRef(false);
+ const savePromiseRef=useRef<Promise<ServerTheme|null>|null>(null);
+ const savedSnapshotRef=useRef('');
+ const lastRowRef=useRef<ServerTheme|null>(null);
  const libKey=`storvia:${slug}:custom-sections`;
  const draftKey=`storvia:${slug}:theme-drafts`;
  async function refreshLibrary(){
@@ -232,6 +235,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  const [themesOpen,setThemesOpen]=useState(false);const [importErr,setImportErr]=useState('');const [importText,setImportText]=useState('');const [zipBusy,setZipBusy]=useState(false);const htmlFileRef=useRef<HTMLInputElement>(null);const zipFileRef=useRef<HTMLInputElement>(null);const jsonFileRef=useRef<HTMLInputElement>(null);
  const {theme,sections,header,footer}=doc;
  const dirty=useMemo(()=>JSON.stringify(doc)!==saved,[doc,saved]);
+ if(!savedSnapshotRef.current)savedSnapshotRef.current=saved;
  const selected=panel?.kind==='section'?sections.find(s=>s.id===panel.id):undefined;
  const themeLabel=theme.themeName||THEME_PRESETS.find(p=>p.key===theme.preset)?.name||'Current theme';
  const fontHref=googleFontsHref(theme.font,theme.headingFont||theme.font);
@@ -297,6 +301,22 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  /** Autosave/manual save to the server draft. Creates the draft on first
      edit. Never touches the live store. Returns the draft row or null. */
  async function saveDraft(manual=false):Promise<ServerTheme|null>{
+  // Edits made while a save is in flight (reorder/hide/duplicate/delete)
+  // must not be dropped: wait for that save, then save the newer doc.
+  // Previously this returned null, so Publish could silently do nothing
+  // and the last edits never reached the draft.
+  if(savePromiseRef.current){
+   await savePromiseRef.current.catch(()=>null);
+   if(JSON.stringify(docRef.current)!==savedSnapshotRef.current)
+    return saveDraft(manual);
+   return lastRowRef.current;
+  }
+  const run=saveDraftOnce(manual);
+  savePromiseRef.current=run;
+  try{return await run;}
+  finally{if(savePromiseRef.current===run)savePromiseRef.current=null;}
+ }
+ async function saveDraftOnce(manual=false):Promise<ServerTheme|null>{
   if(savingRef.current)return null;
   const snapshot=docRef.current;const snapshotJson=JSON.stringify(snapshot);
   savingRef.current=true;setSaveState('saving');
@@ -321,6 +341,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    }
    activeRef.current={id:row.id,version:row.version};setActiveId(row.id);
    setDrafts(prev=>[row,...prev.filter(x=>x.id!==row.id)]);
+   savedSnapshotRef.current=snapshotJson;lastRowRef.current=row;
    setSaved(snapshotJson);setSaveState('saved');
    setSavedAt(new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));
    if(manual)setBar({msg:'Draft saved to your account — your live store is unchanged until you Publish.'});
@@ -340,8 +361,10 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    confirmLabel:'Publish'}))return;
   setBusy('publish');
   try{
-   let id=activeRef.current.id;
-   if(!id){const row=await saveDraft();if(!row)return;id=row.id;}
+   // Save first (queues behind any in-flight autosave): publishing with a
+   // stale baseVersion while autosave lands would 409 instead of publishing.
+   const savedRow=await saveDraft();if(!savedRow)return;
+   const id=savedRow.id;
    const snapshot=docRef.current;
    const r=await fetch(`/api/dashboard/${slug}/themes/${id}/publish`,
     {method:'POST',headers:{'Content-Type':'application/json'},
@@ -351,10 +374,12 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    if(!r.ok)throw new Error(d.error||'Publish failed — your live store is unchanged.');
    const row=d.theme as ServerTheme;
    activeRef.current={id:null,version:0};setActiveId(null);
-   setLiveTheme(row);setSaved(JSON.stringify(snapshot));
+   setLiveTheme(row);savedSnapshotRef.current=JSON.stringify(snapshot);setSaved(JSON.stringify(snapshot));
    setSaveState('live');setSavedAt('');
    await refreshLibrary();
-   setBar({msg:'Published — your storefront is live with this theme. Previous theme kept as a draft.'});
+   setBar({msg:d.previousKeptAsDraft===false
+    ?'Published — your storefront is live with this theme. Draft library is full, so the previous theme is in Backups instead of Drafts.'
+    :'Published — your storefront is live with this theme. Previous theme kept as a draft.'});
    router.refresh();
   }catch(e:any){setBar({msg:e?.message||'Publish failed.',err:true});}
   finally{setBusy('');}
@@ -435,13 +460,15 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    target={id:row.dataset.railId!,after:ev.clientY>r.top+r.height/2};
    setOver(o=>o&&o.id===target!.id&&o.after===target!.after?o:target);
   };
-  const onUp=()=>{window.removeEventListener('pointermove',onMove);
-   window.removeEventListener('pointerup',onUp);window.removeEventListener('pointercancel',onUp);
-   if(target)dropOn(target.id,target.after,id);
+  const finish=(drop:boolean)=>{window.removeEventListener('pointermove',onMove);
+   window.removeEventListener('pointerup',onUp);window.removeEventListener('pointercancel',onCancel);
+   if(drop&&target)dropOn(target.id,target.after,id);
    setDragId(null);setOver(null);};
+  const onUp=()=>finish(true);
+  const onCancel=()=>finish(false); // interrupted touch: cancel, never drop
   window.addEventListener('pointermove',onMove);
   window.addEventListener('pointerup',onUp);
-  window.addEventListener('pointercancel',onUp);
+  window.addEventListener('pointercancel',onCancel);
  }
  async function applyPreset(p:any){
   if(dirty&&theme.preset!==p.key&&!await confirmDialog({title:`Apply the ${p.name} theme?`,
@@ -506,7 +533,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    sections:normalizeSections(JSON.parse(JSON.stringify(pl.sections||[]))),
    header:pl.header||docRef.current.header,footer:pl.footer||docRef.current.footer};
   past.current=[...past.current,docRef.current];future.current=[];
-  docRef.current=next;setDoc(next);setSaved(JSON.stringify(next));
+  docRef.current=next;setDoc(next);savedSnapshotRef.current=JSON.stringify(next);setSaved(JSON.stringify(next));
   if(row.status==='draft'){
    activeRef.current={id:row.id,version:row.version};setActiveId(row.id);
    setSaveState('saved');
@@ -523,6 +550,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  }
  async function publishDraft(d:ServerTheme){
   if(activeRef.current.id===d.id){setThemesOpen(false);await persist(true);return;}
+  if(dirty)await saveDraft(); // never lose unsaved edits to the current draft
   if(!await confirmDialog({title:`Publish “${d.name}”?`,
    description:'This draft becomes your live storefront theme right away. The current live theme is backed up and kept as a draft.',
    confirmLabel:'Publish'}))return;
@@ -534,7 +562,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    if(!r.ok)throw new Error(data.error||'Publish failed.');
    setThemesOpen(false);await refreshLibrary();
    loadServerTheme(data.theme);
-   setBar({msg:`Published “${d.name}” — it is live now. Previous theme kept as a draft.`});
+   setBar({msg:data.previousKeptAsDraft===false
+    ?`Published “${d.name}” — it is live now. Draft library is full, so the previous theme is in Backups instead of Drafts.`
+    :`Published “${d.name}” — it is live now. Previous theme kept as a draft.`});
    router.refresh();
   }catch(e:any){setBar({msg:e?.message||'Publish failed.',err:true});}
   finally{setBusy('');}
@@ -599,6 +629,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     `/api/dashboard/${slug}/themes/snapshots/${snap.id}/restore`,{method:'POST'});
    const data=await r.json().catch(()=>({}));
    if(!r.ok)throw new Error(data.error||'Restore failed.');
+   if(dirty)await saveDraft();
    setDrafts(prev=>[data.theme,...prev]);setThemesOpen(false);
    loadServerTheme(data.theme);
    setBar({msg:`Backup restored as draft “${data.theme.name}” — Publish to make it live.`});
@@ -608,6 +639,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   const r=validateThemeJson(input);
   if(!r.ok){setImportErr(r.error);return false;}
   setImportErr('');
+  if(dirty)await saveDraft(); // importing replaces the editor; keep current edits in their draft
   try{
    const row=await createServerDraft(r.name,
     {theme:{...docRef.current.theme,...r.theme},sections:r.sections,
@@ -632,8 +664,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    const d=await r.json().catch(()=>({}));
    if(!r.ok)throw new Error(d.error||'Theme zip import failed.');
    if(d.storviaTheme){await importThemeData(d.storviaTheme,'theme .zip');
-    const notes=[...(d.unmapped||[]),...(d.report?.notes||[])];
-    if(notes.length)setBar({msg:`Draft ready — not converted: ${notes.join(', ')}. Preview, then Publish.`});}
+    const notes=[...(d.unmapped?.length?[`not converted: ${d.unmapped.join(', ')}`]:[]),
+     ...(d.report?.notes||[])];
+    if(notes.length)setBar({msg:`Draft ready. ${notes.join(' ')} Preview, then Publish.`});}
   }catch(e:any){setImportErr(e?.message||'Theme zip import failed.');}
   finally{setZipBusy(false);}
  }
@@ -1092,9 +1125,13 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    {railOpen&&<button type="button" className={styles.railScrim} aria-label="Close sections panel"
     onClick={()=>setRailOpen(false)}/>}
    <aside id="theme-rail" className={`${styles.rail} ${railOpen?styles.railOpen:''}`} aria-label="Theme sections"
-    onDragOver={e=>{const r=e.currentTarget.getBoundingClientRect();
+    onDragOver={e=>{if(dragId)e.preventDefault();
+     const r=e.currentTarget.getBoundingClientRect();
      if(e.clientY<r.top+48)e.currentTarget.scrollBy(0,-14);
-     else if(e.clientY>r.bottom-48)e.currentTarget.scrollBy(0,14);}}>
+     else if(e.clientY>r.bottom-48)e.currentTarget.scrollBy(0,14);}}
+    onDrop={e=>{if(!dragId||(e.target as HTMLElement).closest('[data-rail-id]'))return;
+     e.preventDefault();const last=sections[sections.length-1];
+     if(last)dropOn(last.id,true);setDragId(null);setOver(null);}}>
     <div className={styles.railCloseRow}>
      <b>Sections</b>
      <button type="button" className={styles.iconBtn} aria-label="Close sections panel"
@@ -1119,7 +1156,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
        const after=e.clientY>r.top+r.height/2;
        setOver(o=>o&&o.id===s.id&&o.after===after?o:{id:s.id,after});}}
       onDragLeave={()=>setOver(o=>o?.id===s.id?null:o)}
-      onDrop={e=>{e.preventDefault();dropOn(s.id,over?.after??false);
+      onDrop={e=>{e.preventDefault();
+       const r=e.currentTarget.getBoundingClientRect();
+       dropOn(s.id,e.clientY>r.top+r.height/2);
        setDragId(null);setOver(null);}}>
       <span className={styles.grip} draggable title="Drag to reorder" aria-hidden="true"
        onPointerDown={e=>gripPointerDown(e,s.id)}

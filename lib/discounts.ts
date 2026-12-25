@@ -1,3 +1,4 @@
+import {canonicalCountryCode} from './countries';
 // Discount / coupon helpers (agent 38). Single source of truth for coupon
 // evaluation so checkout and the storefront preview endpoint agree exactly.
 export type DiscountLike = {
@@ -208,7 +209,11 @@ function scopeOf(d: DiscountDef) {
     productIds: idList(s.productIds), collectionIds: idList(s.collectionIds),
     excludeProductIds: idList(s.excludeProductIds), excludeSaleItems: !!s.excludeSaleItems,
     perItem: !!s.perItem, emails: idList(s.emails).map(e => e.toLowerCase()),
-    firstOrderOnly: !!s.firstOrderOnly, countries: idList(s.countries).map(c => c.toUpperCase()),
+    firstOrderOnly: !!s.firstOrderOnly,
+    // Name/alias -> ISO canonical. Unknown tokens are kept (uppercased),
+    // never dropped: dropping all of them would widen the scope to every
+    // country. Kept unknowns simply never match a canonical destination.
+    countries: [...new Set(idList(s.countries).map(c => canonicalCountryCode(c) || c.toUpperCase()))],
   };
 }
 const inScope = (line: CartLine, productIds: string[], collectionIds: string[]) =>
@@ -245,8 +250,13 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
     if (!allowed) return fail('not_eligible', `${name} is not available for this email.`);
   }
   if (scope.firstOrderOnly && (ctx.firstOrder ?? ctx.isFirstOrder) === false) return fail('not_eligible', `${name} is for first orders only.`);
-  if (scope.countries.length && ctx.country && !scope.countries.includes(ctx.country.toUpperCase()))
-    return fail('not_eligible', `${name} is not available in your country.`);
+  if (scope.countries.length) {
+    // Fail closed: a country-scoped discount needs a resolvable shopper
+    // country in scope — missing/unknown country never qualifies.
+    const dest = canonicalCountryCode(ctx.country || '');
+    if (!dest || !scope.countries.includes(dest))
+      return fail('not_eligible', `${name} is not available in your country.`);
+  }
   const subtotal = r2(lines.reduce((a, l) => a + l.price * l.quantity, 0));
   const totalQty = lines.reduce((a, l) => a + l.quantity, 0);
   if (d.minQty != null && totalQty < d.minQty) return fail('min_qty', `${name} needs at least ${d.minQty} items.`);
@@ -470,6 +480,15 @@ export function discountFromForm(f: any): { data: any } | { error: string } {
   for (const [k, label] of [['usageLimit', 'Usage limit'], ['perCustomerLimit', 'Per-customer limit'], ['minQty', 'Minimum quantity']] as const) {
     const v = intOrNull(f[k]); if (v != null && v < 1) return { error: `${label} must be at least 1, or blank.` };
   }
+  // Country scope: names/aliases canonicalize to ISO; unknown = reject the
+  // save instead of storing a scope that silently matches nothing/everything.
+  const countryTokens = idList(f.countries);
+  const countries: string[] = [];
+  for (const t of countryTokens) {
+    const iso = canonicalCountryCode(t);
+    if (!iso) return { error: `Unknown country "${t}" — use a country name or ISO code (e.g. Pakistan or PK).` };
+    if (!countries.includes(iso)) countries.push(iso);
+  }
   const startsAt = dateOrNull(f.startsAt), expiresAt = dateOrNull(f.expiresAt);
   if (startsAt && expiresAt && expiryInstant(expiresAt) < startsAt) return { error: 'Expiry must be after the start date.' };
   return { data: {
@@ -483,7 +502,7 @@ export function discountFromForm(f: any): { data: any } | { error: string } {
       productIds: idList(f.productIds), collectionIds: idList(f.collectionIds),
       excludeProductIds: idList(f.excludeProductIds), excludeSaleItems: !!f.excludeSaleItems,
       perItem: !!f.perItem, firstOrderOnly: !!f.firstOrderOnly,
-      emails: idList(f.eligibleEmails).map((e: string) => e.toLowerCase()), countries: idList(f.countries).map((c: string) => c.toUpperCase()),
+      emails: idList(f.eligibleEmails).map((e: string) => e.toLowerCase()), countries,
     }),
     bxgy: JSON.stringify(kind === 'bxgy' ? {
       buyQty, getQty, getPercent,

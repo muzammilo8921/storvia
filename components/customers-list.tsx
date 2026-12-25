@@ -111,6 +111,23 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
       setSelected(new Set()); setBulkTag(''); router.refresh();
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   }
+  async function bulkStatusApply(status: 'blocked' | 'active') {
+    if (busy || !selected.size) return;
+    if (status === 'blocked' && !(await confirmDialog({
+      title: `Block ${selected.size} customer(s)?`,
+      description: 'Blocked customers cannot sign in or check out with their account; their live sessions are revoked. Past orders stay.',
+      confirmLabel: 'Block customers', cancelLabel: 'Keep active', danger: true }))) return;
+    setBusy(true); setErr('');
+    try {
+      const r = await fetch(`/api/dashboard/${slug}/crm`, { method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'bulk-status', ids: [...selected], status }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Bulk update failed.');
+      toast.success(`${status === 'blocked' ? 'Blocked' : 'Unblocked'} ${d.updated} customer(s).`);
+      setSelected(new Set()); router.refresh();
+    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+  }
   function exportCsv() {
     const blob = new Blob([customersCsv(visible)], { type: 'text/csv' });
     const a = document.createElement('a');
@@ -134,7 +151,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         ))}
       </div>
 
-      <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+      <div className="row" style={{ gap: 8, flexWrap: 'nowrap', overflowX: 'auto', width: '100%', marginBottom: 12, paddingBottom: 2 }}>
         {SEGMENTS.map((s) => (
           <button key={s} onClick={reset(() => setSegment(s))} aria-pressed={segment === s}
             className={`pill ${styles.segment} ${segment === s ? styles.segmentActive : ''}`}>
@@ -145,29 +162,31 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
 
       <CustomerSegmentsBar slug={slug} rows={rows} segments={segments} activeId={savedId}
         onSelect={(id) => { setSavedId(id); setPage(1); }} canManage={canExport} currency={currency} />
-      {allTags.length > 0 && <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+      {allTags.length > 0 && <div className="row" style={{ gap: 6, flexWrap: 'nowrap', overflowX: 'auto', width: '100%', marginBottom: 12, paddingBottom: 2 }}>
         <span className="muted" style={{ fontSize: 13 }}>Tags:</span>
         {allTags.map((t) => <button key={t} aria-pressed={tagFilter === t} className="pill"
           style={tagFilter === t ? { background: 'var(--accent,#7c3aed)', color: '#fff' } : undefined}
           onClick={() => { setTagFilter(tagFilter === t ? '' : t); setPage(1); }}>{t}</button>)}
       </div>}
-      {selected.size > 0 && <div className="card row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
+      {selected.size > 0 && <div className="card row" style={{ gap: 8, flexWrap: 'nowrap', overflowX: 'auto', width: '100%', marginBottom: 12, alignItems: 'center' }}>
         <b>{selected.size} selected</b>
         <input className="input" style={{ width: 200 }} placeholder="Tag(s), comma separated" value={bulkTag}
           onChange={(e) => setBulkTag(e.target.value)} aria-label="Bulk tag" />
         <button className="btn secondary small" disabled={busy || !bulkTag.trim()} onClick={() => bulkTagApply('add')}>Add tag</button>
         <button className="btn secondary small" disabled={busy || !bulkTag.trim()} onClick={() => bulkTagApply('remove')}>Remove tag</button>
         {canExport && <a className="btn secondary small" href={`/api/dashboard/${slug}/crm?export=csv&ids=${[...selected].join(',')}`}>Export selected CSV</a>}
+        <button className="btn secondary small" disabled={busy} onClick={() => bulkStatusApply('blocked')}>Block</button>
+        <button className="btn secondary small" disabled={busy} onClick={() => bulkStatusApply('active')}>Unblock</button>
         <button className="btn secondary small" onClick={() => setSelected(new Set())}>Clear</button>
       </div>}
-      <div className="row between" style={{ gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+      <div className="row between" style={{ gap: 10, flexWrap: 'nowrap', width: '100%', marginBottom: 14 }}>
         <div className={styles.searchWrap}>
           <input className="input" type="search" aria-label="Search customers" placeholder="Search name, email, phone, city…"
             value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
           {q && <button type="button" className={styles.clearBtn} aria-label="Clear search"
             onClick={() => { setQ(''); setPage(1); }}>×</button>}
         </div>
-        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <div className="row" style={{ gap: 8, flexWrap: 'nowrap', width: 'auto' }}>
           <CustomSelect className="input" aria-label="Sort customers" style={{ width: 180 }} value={sort} onChange={(e) => setSort(e.target.value as CustomerSort)}>
             {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </CustomSelect>
