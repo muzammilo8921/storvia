@@ -13,7 +13,7 @@
 .rev-chip b{color:#6d28d9}
 .rev-bars{display:flex;align-items:flex-end;gap:10px;height:196px;padding-top:22px;overflow-x:visible;scrollbar-width:thin}
 .rev-bars:focus-visible{outline:3px solid rgba(109,40,217,.35);outline-offset:2px;border-radius:12px}
-.rev-bar-wrap{flex:1 0 34px;text-align:center;font-size:12px;color:#6b7280;line-height:1.35}
+.rev-bar-wrap{flex:1 1 0;min-width:0;overflow-wrap:anywhere;text-align:center;font-size:12px;color:#6b7280;line-height:1.35}
 .rev-bar{position:relative;height:var(--h);min-height:4px;margin-bottom:8px;border-radius:9px 9px 3px 3px;background:linear-gradient(180deg,#a78bfa,#6d28d9);box-shadow:0 8px 18px rgba(109,40,217,.22),inset 0 1px 0 rgba(255,255,255,.55);transform-origin:bottom;animation:rev-grow .85s cubic-bezier(.22,1,.36,1) both;animation-delay:var(--d,0ms);transition:filter .25s,transform .25s}
 .rev-bar-wrap:hover .rev-bar{filter:brightness(1.12) saturate(1.15);transform:scaleX(1.08)}
 .rev-bar.is-peak{background:linear-gradient(180deg,#fbbf24,#f59e0b 55%,#d97706);box-shadow:0 10px 22px rgba(245,158,11,.35),inset 0 1px 0 rgba(255,255,255,.7)}
@@ -21,7 +21,7 @@
 @keyframes rev-grow{from{transform:scaleY(0);opacity:.35}to{transform:scaleY(1);opacity:1}}
 .rev-page table tbody tr{transition:background .2s}
 .rev-page table tbody tr:hover{background:rgba(237,233,254,.55)}
-.rev-share{display:inline-flex;align-items:center;gap:7px;min-width:92px}
+.rev-share{display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:100%}
 .rev-share i{display:block;height:7px;width:52px;border-radius:99px;background:rgba(196,181,253,.35);overflow:hidden}
 .rev-share i::before{content:"";display:block;height:100%;width:var(--w);border-radius:99px;background:linear-gradient(90deg,#a78bfa,#6d28d9);animation:rev-fill .9s cubic-bezier(.22,1,.36,1) both}
 @keyframes rev-fill{from{width:0}}

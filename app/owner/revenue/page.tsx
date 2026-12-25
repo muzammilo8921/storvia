@@ -46,7 +46,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
       <RevenueBars bars={bars} unit={report.range === 'all' || Number(report.range) > 90 ? 'month' : 'day'} />
     </div>
 
-    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', marginTop: 20 }}>
+    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(320px,100%),1fr))', marginTop: 20 }}>
       <div className="card" style={{ overflowX:'visible' }}><h3 style={{ marginTop: 0 }}>Top stores by revenue</h3>
         {report.topStores.length === 0 ? <p className="muted">No store sales yet.</p> :
         <table><thead><tr><th>Store</th><th>Plan</th><th>Orders</th><th>Revenue</th><th>Share</th></tr></thead>

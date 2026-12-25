@@ -44,12 +44,12 @@ export default async function Page({params}:{params:Promise<{id:string}>}){
     <OwnerStoreAction action="store.delete" storeId={store.id} storeName={store.name} label="Delete store" redirectTo="/owner/stores"/>
    </div></div>
   {store.description&&<p style={{marginTop:10}}>{store.description}</p>}
-  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:12,marginTop:18}}>
+  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(140px,100%),1fr))',gap:12,marginTop:18}}>
    {stat('Revenue',money(revenue),0)}{stat('Orders',c.orders,50)}{stat('Avg order',agg._count._all?money(revenue/agg._count._all):'—',100)}
    {stat('Products',c.products,150)}{stat('Customers',c.customers,200)}{stat('Subscribers',c.subscribers,250)}
    {stat('Collections',c.collections,300)}{stat('Reviews',c.reviews,350)}{stat('Staff',c.staff,400)}
   </div>
-  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(300px,1fr))',gap:16,marginTop:16}}>
+  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(300px,100%),1fr))',gap:16,marginTop:16}}>
    <div className="card osd-card" style={{animationDelay:'160ms'}}><h3>Owner & plan</h3><table><tbody>
     {row('Owner',<>{store.owner.name} <span className="muted">({store.owner.email})</span></>)}
     {row('Owner role / status',`${store.owner.role} · ${store.owner.status}${store.owner.emailVerifiedAt?' · email verified':' · email not verified'}`)}

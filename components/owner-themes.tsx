@@ -27,7 +27,7 @@ function Preview({t}:{t:OwnerTheme['theme']}){
       <div style={{fontSize:19,fontWeight:800,letterSpacing:-.4}}>New season collection</div>
       <div style={{fontSize:12.5,opacity:.72,margin:'4px 0 10px'}}>Quality products, honest prices, fast delivery.</div>
       <span style={{background:t.accent,color:'#fff',padding:'7px 14px',borderRadius:t.radius,fontSize:12.5,fontWeight:700,display:'inline-block'}}>Shop now</span>
-      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:8,marginTop:12}}>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(3,minmax(0,1fr))',gap:8,marginTop:12}}>
         {[0,1,2].map(i=><div key={i} style={{border:'1px solid rgba(15,23,42,.10)',borderRadius:t.cardStyle==='sharp'?4:t.cardStyle==='round'?20:12,padding:8}}>
           <div style={{height:34,borderRadius:8,background:`linear-gradient(135deg,${t.primary},${t.accent})`,opacity:.85}}/>
           <div style={{fontSize:11,fontWeight:700,marginTop:6}}>Product {i+1}</div>
@@ -114,13 +114,13 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
 
     {editing&&<div ref={editorRef} className="card ot-glass" style={{marginTop:16,scrollMarginTop:90}}>
       <h2 style={{marginTop:0}}>{editing==='new'?'New custom theme':`Edit theme`}</h2>
-      <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(280px,1fr))',gap:18}}>
+      <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(280px,100%),1fr))',gap:18}}>
         <div style={{display:'grid',gap:10}}>
           <div><label>Theme name</label><input ref={nameRef} className="input" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="e.g. Ocean Breeze"/></div>
           <div><label>Description</label><input className="input" value={form.desc} onChange={e=>setForm({...form,desc:e.target.value})} placeholder="Who is this theme for?"/></div>
-          <div className="grid" style={{gridTemplateColumns:'1fr 1fr',gap:10}}>{color('primary','Primary')}{color('accent','Accent')}{color('background','Background')}{color('text','Text')}</div>
+          <div className="grid" style={{gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:10}}>{color('primary','Primary')}{color('accent','Accent')}{color('background','Background')}{color('text','Text')}</div>
           <div><label>Font</label><CustomSelect className="input" value={form.theme.font} onChange={e=>setT('font',e.target.value)}>{[...new Set([form.theme.font,...FONTS])].map(f=><option key={f} value={f}>{f}</option>)}</CustomSelect></div>
-          <div className="grid" style={{gridTemplateColumns:'1fr 1fr 1fr',gap:10}}>
+          <div className="grid" style={{gridTemplateColumns:'repeat(3,minmax(0,1fr))',gap:10}}>
             <div><label>Header</label><CustomSelect className="input" value={form.theme.headerStyle} onChange={e=>setT('headerStyle',e.target.value)}><option value="classic">Classic</option><option value="dark">Dark</option><option value="centered">Centered</option><option value="minimal">Minimal</option></CustomSelect></div>
             <div><label>Cards</label><CustomSelect className="input" value={form.theme.cardStyle} onChange={e=>setT('cardStyle',e.target.value)}><option value="soft">Soft</option><option value="sharp">Sharp</option><option value="round">Round</option><option value="flat">Flat (Minimal)</option></CustomSelect></div>
             <div><label>Radius</label><input className="input" type="number" min={0} max={40} value={form.theme.radius} onChange={e=>setT('radius',Number(e.target.value))}/></div>
@@ -137,7 +137,7 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
       </div>
     </div>}
 
-    <div className="grid" style={{gridTemplateColumns:'repeat(auto-fill,minmax(330px,1fr))',gap:16,marginTop:18}}>
+    <div className="grid" style={{gridTemplateColumns:'repeat(auto-fill,minmax(min(330px,100%),1fr))',gap:16,marginTop:18}}>
       {shown.map((t,i)=><div key={t.key} className="card ot-glass ot-card" style={{opacity:t.enabled?1:.62,animationDelay:`${Math.min(i,11)*55}ms`}}>
         <div className="row" style={{gap:6,flexWrap:'wrap'}}>
           <span className="pill">{t.builtin?'built-in':'custom'}</span>

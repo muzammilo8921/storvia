@@ -30,9 +30,9 @@ h1,h2,h3,p,td,th,li,a,span{overflow-wrap:break-word}
    like iPhone. Storefront header navs (no wrap above 820px, wide theme
    letter-spacing) also get room to fit on one row. */
 @media(min-width:641px) and (max-width:1024px){
- table{display:block;overflow-x:visible;-webkit-overflow-scrolling:touch;max-width:100%}
- th,td{white-space:nowrap}
- td .btn,td button{white-space:nowrap}
+ table{width:100%;max-width:100%;min-width:0}
+ th,td{white-space:normal;overflow-wrap:anywhere}
+ td .btn,td button{white-space:normal}
  .input,select.input,textarea.input,input,select,textarea{font-size:16px!important}
  .header .nav{gap:16px}
  .header-in{gap:12px}
@@ -56,20 +56,20 @@ h1,h2,h3,p,td,th,li,a,span{overflow-wrap:break-word}
  .dash .ssb,.dash .osb{padding:18px 12px}
  .dash .ssb nav a,.dash .ssb .ssb-foot a,
  .dash .osb nav a,.dash .osb .osb-foot a{padding:10px;gap:8px;font-size:14px}
- [style*="minmax(300px"]{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))!important}
- [style*="minmax(320px"],[style*="minmax(330px"],[style*="minmax(340px"]{
-  grid-template-columns:repeat(auto-fit,minmax(260px,1fr))!important}
+ [style*="min(300px"]{grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr))!important}
+ [style*="min(320px"],[style*="min(330px"],[style*="min(340px"]{
+  grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))!important}
 }
 
-/* --- Phones / small tablets: header nav becomes a scrollable row ---
+/* --- Phones / small tablets: header nav becomes a wrapped row ---
    Previously globals.css hid .nav outright at <=820px, leaving home,
    storefront, FAQ and docs with no navigation unless a mobile menu was
    configured. Now the header wraps: logo + actions on row 1, nav links as a
-   swipeable pill row underneath (works for every theme's .nav styling). */
+   wrapped pill row underneath (works for every theme's .nav styling). */
 @media(max-width:820px){
  .header-in{flex-wrap:wrap;height:auto;min-height:60px;padding-top:10px;padding-bottom:10px;row-gap:8px}
  .header .nav{display:flex;order:3;flex:1 1 100%;gap:6px;overflow-x:visible;padding:2px 0 4px;
-  scrollbar-width:none;-webkit-overflow-scrolling:touch;white-space:nowrap}
+  scrollbar-width:none;flex-wrap:wrap}
  .header .nav::-webkit-scrollbar{display:none}
  .header .nav a{flex:none;padding:8px 12px;border-radius:999px;background:rgba(127,127,127,.10)}
  .header .logo{font-size:20px}
@@ -99,12 +99,12 @@ h1,h2,h3,p,td,th,li,a,span{overflow-wrap:break-word}
  .grid3,.grid4,.form-grid{grid-template-columns:1fr}
  [style*="grid-template-columns"]{grid-template-columns:1fr!important}
  /* …but keep small KPI/stat tiles two-up when they were auto-fit small */
- [style*="minmax(140px"],[style*="minmax(150px"],[style*="minmax(160px"],[style*="minmax(170px"]{
-  grid-template-columns:repeat(2,1fr)!important}
- /* Tables (30 files render them): scroll inside their card, not the page */
- table{display:block;overflow-x:visible;-webkit-overflow-scrolling:touch;max-width:100%}
- th,td{white-space:nowrap;padding:10px 8px}
- td .btn,td button{white-space:nowrap}
+ [style*="min(140px"],[style*="min(150px"],[style*="min(160px"],[style*="min(170px"]{
+  grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ /* Tables: wrap inside their card; phone record-cards in no-hscroll.css */
+ table{width:100%;max-width:100%;min-width:0}
+ th,td{white-space:normal;overflow-wrap:anywhere;padding:10px 8px}
+ td .btn,td button{white-space:normal}
  /* Forms: 16px stops iOS focus-zoom; full-width, 44px tap targets */
  .input,select.input,textarea.input,input,select,textarea{font-size:16px!important}
  .btn{min-height:44px;justify-content:center}
@@ -122,7 +122,7 @@ h1,h2,h3,p,td,th,li,a,span{overflow-wrap:break-word}
  .announce{font-size:12px;padding:8px 10px}
  /* Dashboard bits */
  .main h1{font-size:23px}
- .kpis{grid-template-columns:repeat(2,1fr)}
+ .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
  .card{padding:16px;border-radius:14px}
  .pill{white-space:nowrap}
 }
@@ -132,7 +132,7 @@ h1,h2,h3,p,td,th,li,a,span{overflow-wrap:break-word}
  .container{padding:0 12px}
  .hero h1{font-size:34px}
  .section h2{font-size:25px}
- .kpis{grid-template-columns:1fr 1fr;gap:10px}
+ .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
  .kpi b{font-size:21px}
  .header .btn{padding:9px 12px;font-size:14px}
  .store-hero h1{font-size:32px}
@@ -206,13 +206,13 @@ h1,h2,h3,p,td,th,li,a,span{overflow-wrap:break-word}
    is left; the theme grid (6 cards) fills evenly. */
 @media(min-width:641px) and (max-width:820px){
  .sv-home .sv-g3,.sv-home .sv-gallery,.sv-home .sv-theme-grid{
-  grid-template-columns:repeat(2,1fr);gap:16px}
+  grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
  .sv-home .sv-g3>*:last-child:nth-child(odd),
  .sv-home .sv-gallery>*:last-child:nth-child(odd){grid-column:span 2}
  .sv-home .sv-gallery figure{height:260px}
  /* Dashboard-mock KPI tiles also collapsed to 1fr at <=820px; the mock is
     full-width here, so its three tiles fit side by side again. */
- .sv-home .sv-kpis{grid-template-columns:repeat(3,1fr)}
+ .sv-home .sv-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 
 /* Dec 26 mobile checklist: signup terms checkbox rendered 18px at 390px. */

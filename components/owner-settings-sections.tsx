@@ -11,7 +11,7 @@ const chip = (ok: boolean): React.CSSProperties => ({
   background: ok ? 'rgba(34,197,94,.14)' : 'rgba(239,68,68,.14)', color: ok ? '#15803d' : '#b91c1c',
 });
 const row: React.CSSProperties = {display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center'};
-const grid2: React.CSSProperties = {display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 10};
+const grid2: React.CSSProperties = {display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(220px,100%),1fr))', gap: 10};
 
 async function post(url: string, body: any) {
   const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'},

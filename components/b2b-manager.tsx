@@ -66,7 +66,7 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
      </tr>)}</tbody></table></div>
     :<p className="muted">No companies yet. Add your first wholesale buyer below.</p>}
    <h3>{cId?'Edit company':'Add company'}</h3>
-   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
+   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(180px,100%),1fr))',gap:10}}>
     <label>Company name<input className="input" value={cName} onChange={e=>setCName(e.target.value)}/></label>
     <label>Email<input className="input" type="email" value={cEmail} onChange={e=>setCEmail(e.target.value)}/></label>
     <div><label>Phone</label><PhoneInput value={cPhone} onChange={setCPhone}/></div>
@@ -102,7 +102,7 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
      </div></div>)
     :<p className="muted">No price lists yet. Example: “Wholesale” with 20% off.</p>}
    <h3>{lId?'Edit price list':'Add price list'}</h3>
-   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
+   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(180px,100%),1fr))',gap:10}}>
     <label>Name<input className="input" value={lName} onChange={e=>setLName(e.target.value)} placeholder="Wholesale"/></label>
     <label>Percent off everything<input className="input" type="number" min={0} max={100}
      value={lPct||''} onChange={e=>setLPct(Math.min(100,Math.max(0,Number(e.target.value)||0)))}/></label>

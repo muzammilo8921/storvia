@@ -27,7 +27,7 @@ export function MyStoresList({stores}:{stores:MyStore[]}){
   ['Pending orders',String(summary.pendingOrders)],['Revenue (excl. cancelled)',money(summary.revenue)]];
 
  return <div>
-  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',marginTop:24}}>
+  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(170px,100%),1fr))',marginTop:24}}>
    {stats.map(([k,v])=><div key={k} className="card" style={{...glass,padding:'16px 18px'}}>
     <div className="muted" style={{fontSize:12,fontWeight:700,textTransform:'uppercase',letterSpacing:.6}}>{k}</div>
     <div style={{fontSize:22,fontWeight:800,marginTop:4}}>{v}</div></div>)}
@@ -61,7 +61,7 @@ export function MyStoresList({stores}:{stores:MyStore[]}){
      <h2 style={{margin:0,letterSpacing:-.5}}>{s.name}</h2>
      <p className="muted" style={{margin:0}}>/s/{s.slug} · {s.themePreset} theme · since {fmtDate(s.createdAt)}</p>
      {s.description&&<p className="muted" style={{margin:0,display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{s.description}</p>}
-     <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:8,textAlign:'center',marginTop:4}}>
+     <div style={{display:'grid',gridTemplateColumns:'repeat(4,minmax(0,1fr))',gap:8,textAlign:'center',marginTop:4}}>
       {([['Products',s.products],['Orders',s.orders],['Pending',s.pendingOrders],['Customers',s.customers]] as [string,number][]).map(([k,v])=>
        <div key={k} style={{background:'rgba(255,255,255,.65)',border:'1px solid #eceaf4',borderRadius:12,padding:'8px 2px'}}>
         <div style={{fontWeight:800}}>{v}</div><div className="muted" style={{fontSize:11}}>{k}</div></div>)}

@@ -63,7 +63,7 @@ export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject
       </span>
     </div>
 
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', gap: 16, alignItems: 'start' }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(300px,100%),1fr))', gap: 16, alignItems: 'start' }}>
       <div>
         {mode === 'simple' ? <>
           <label>Message</label>

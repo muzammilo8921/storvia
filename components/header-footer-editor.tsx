@@ -80,7 +80,7 @@ export function HeaderFooterEditor({slug,storeName,theme,initialHeader,initialFo
   {links.length>=10&&<span className="muted" style={{marginLeft:8}}>{links.length}/12 links</span>}
  </div>;
  const dark=theme.headerStyle==='dark';
- return <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(340px,1fr))',alignItems:'start',marginTop:20}}>
+ return <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(340px,100%),1fr))',alignItems:'start',marginTop:20}}>
   <div className="card">
    <div aria-live="polite">{msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}</div>
    <h3 style={{marginTop:0}}>Header</h3>

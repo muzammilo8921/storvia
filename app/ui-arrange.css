@@ -26,7 +26,7 @@
 .sub{margin-bottom:28px}
 
 /* ---------- stats / KPIs: one compact row ---------- */
-.kpis{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:12px;margin:16px 0}
 .kpi{padding:14px 16px!important}
 .kpi b{font-size:24px}
 .kpi .muted,.kpi span{font-size:13px}

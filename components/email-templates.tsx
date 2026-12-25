@@ -105,7 +105,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
     <div className="card" style={{padding:18,marginBottom:18,display:'grid',gap:12}}>
       <div><b>Connect your store mail</b><div className="muted">Order, newsletter and alert emails send from your own mail. Use an app password — encrypted, never shown again. We verify it before saving, and if your mail ever fails, Storvia platform mail sends instead so orders are not lost.</div></div>
       {mail&&<p>✅ Connected: <b>{mail.fromEmail}</b> via {mail.provider}{mail.lastVerifiedAt?` · last verified ${new Date(mail.lastVerifiedAt).toLocaleString()}`:''}</p>}
-      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(180px,100%),1fr))',gap:10}}>
         <label>Provider<CustomSelect className="input" aria-label="Provider" value={form.provider} onChange={e=>{const v=e.target.value;setForm({...form,provider:v,host:presets[v]?.host||form.host,port:presets[v]?.port||587})}} style={{width:'100%'}}>{Object.entries(presets).map(([k,v]:any)=><option key={k} value={k}>{v.label}</option>)}</CustomSelect></label>
         <label>Email<input value={form.username} onChange={e=>setForm({...form,username:e.target.value,fromEmail:e.target.value})} style={{width:'100%'}} placeholder="you@gmail.com"/></label>
         <label>App password<input type="password" autoComplete="new-password" value={form.appPassword} onChange={e=>setForm({...form,appPassword:e.target.value})} style={{width:'100%'}} placeholder={mail?'Leave blank to keep saved':'16-character app password'}/></label>
@@ -135,7 +135,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
           onChange={e => setFromName(e.target.value)} style={{ width: '100%' }} /></label>
       </div>
       {cur && <div className="card" style={{ padding: 18 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', gap: 18, alignItems: 'start' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(300px,100%),1fr))', gap: 18, alignItems: 'start' }}>
         <div style={{ display: 'grid', gap: 12 }}>
         <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <input type="checkbox" checked={cur.enabled} onChange={e => patch({ enabled: e.target.checked })} />

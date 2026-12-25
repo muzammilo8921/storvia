@@ -36,7 +36,7 @@ export function OwnerAnalyticsInsights({ series }: { series: DayPoint[] }) {
   return (
     <section className="oa-card" style={{ ...chartCard, marginTop: 20 }} aria-label="Period highlights">
       <h3 style={{ marginTop: 0 }}>Period highlights</h3>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(200px,100%),1fr))', gap: 16 }}>
         {items.map(([label, value, note]) => (
           <div key={label}>
             <span className="muted" style={{ fontSize: 13 }}>{label}</span>

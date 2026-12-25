@@ -43,7 +43,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
 @media(prefers-reduced-motion:reduce){.ou-stat,.ou-table{animation:none;transition:none}}
 `}</style>
   <h1>Users</h1><p className="muted">{filtered} of {total} accounts on Storvia{filtered!==total?' match your filters':''}.</p>
-  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:14,marginTop:18}}>
+  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(140px,100%),1fr))',gap:14,marginTop:18}}>
    {stats.map(([label,n],i)=><div key={label} className="card ou-stat" style={{padding:16,animationDelay:`${i*70}ms`}}><div style={{fontSize:26,fontWeight:800}}>{n}</div><div className="muted">{label}</div></div>)}
   </div>
   <form method="get" className="card sv-filter-row" style={{marginTop:18}}>

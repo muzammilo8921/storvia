@@ -127,7 +127,7 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
    {previewItems(i.children,depth+1)}
   </div>);
  if(!menu)return <p className="muted">No menus yet.</p>;
- return <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(340px,1fr))',alignItems:'start',marginTop:20}}>
+ return <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(340px,100%),1fr))',alignItems:'start',marginTop:20}}>
   <div className="card">
    {msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}
    <label>Menu</label>

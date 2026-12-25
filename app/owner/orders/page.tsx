@@ -68,7 +68,7 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
    <button className="btn" type="submit">Filter</button>
    {(status||storeSlug||q||days)?<Link href="/owner/orders" className="btn secondary">Clear</Link>:null}
   </form>
-  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(320px,1fr))',marginTop:20}}>
+  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))',marginTop:20}}>
    <div className="card" style={{overflowX:'visible'}}><h3 style={{marginTop:0}}>By status</h3>
     <table><tbody>{byStatus.map(r=><tr key={r.s}><td><Link href={`/owner/orders${qs({status:r.s})}`} style={{color:'#6d28d9',fontWeight:700}}>{r.s}</Link></td><td>{r.n} orders</td><td>{money(r.sum)}</td></tr>)}</tbody></table></div>
    <div className="card" style={{overflowX:'visible'}}><h3 style={{marginTop:0}}>Top stores by revenue</h3>

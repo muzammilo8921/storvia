@@ -22,19 +22,26 @@ const cohortStyles=`
 @keyframes svCohortLegend{from{background-position:100% 0;opacity:.35}to{background-position:0 0;opacity:1}}
 @media (prefers-reduced-motion:reduce){
  .sv-cohort-kpi,.sv-cohort-cell,.sv-cohort-legend{animation:none!important;transition:none!important}
+}
+.sv-cohort-table{width:100%;table-layout:fixed}
+@media (max-width:640px){
+ .sv-cohort-table{font-size:10px!important}
+ .sv-cohort-ltv{display:none}
+ .sv-cohort-table th,.sv-cohort-table td{padding:4px 1px!important}
 }`;
 
 export function CohortHeatmap({report,actorLabel,currency='Rs',basePath,csvPath}:
  {report:CohortReport;actorLabel:string;currency?:string;basePath:string;csvPath:string}){
- const s=report.summary,m=(n:number)=>money(n,currency);
+ const s=report.summary,cur=report.currency||currency,m=(n:number)=>money(n,cur);
+ const otherCurrencies=(report.byCurrency||[]).filter(c=>c.currency!==cur);
  const pct=(v:number|null)=>v===null?'—':`${v.toFixed(1)}%`;
  const kpis:[string,string][]=[
   [`${actorLabel} in cohorts`,String(s.actors)],
   ['Repeat rate',pct(s.repeatRate)],
   ['Avg retention · month 1',pct(s.avgRetention.m1)],
   ['Avg retention · month 3',pct(s.avgRetention.m3)],
-  ['Cohort revenue',m(s.totalRevenue)],
-  [`Avg LTV / ${actorLabel.replace(/s$/,'').toLowerCase()}`,m(s.avgLtv)],
+  [`Cohort revenue · ${cur}`,m(s.totalRevenue)],
+  [`Avg LTV / ${actorLabel.replace(/s$/,'').toLowerCase()} · ${cur}`,m(s.avgLtv)],
  ];
  // Pooled benchmark row: per offset, total active / total size over only the
  // cohorts old enough to observe it (same weighting as summary.avgRetention,
@@ -55,6 +62,10 @@ export function CohortHeatmap({report,actorLabel,currency='Rs',basePath,csvPath}
    <a className="btn small secondary" href={`${csvPath}?months=${report.months}&format=csv`}
      aria-label={`Export ${report.months}-month cohort retention as CSV`}>Export CSV</a>
   </div>
+  <p className="muted" style={{fontSize:13,margin:'0 0 12px',overflowWrap:'anywhere'}}>
+   {report.timezone} · amounts in {cur} unless labelled
+   {otherCurrencies.length>0?` · other currencies (not added to ${cur}): ${
+    otherCurrencies.map(c=>`${c.currency} ${money(c.revenue,c.currency)} · ${c.orders} orders`).join('  ·  ')}`:''}</p>
   <div className="kpis">{kpis.map(([label,val],i)=>
    <div className="card kpi sv-cohort-kpi" key={label} style={{animationDelay:`${i*70}ms`}}><span className="muted">{label}</span><b>{val}</b></div>)}</div>
   <div className="card" style={{overflowX:'visible'}}>
@@ -62,7 +73,7 @@ export function CohortHeatmap({report,actorLabel,currency='Rs',basePath,csvPath}
    <p className="muted" style={{fontSize:13}}>Each row is a cohort; M0 is their first month.
     A cell shows the % of the cohort active again that many months later (hover for counts &amp; revenue).
     Blank cells have not happened yet. The bottom row is the size-weighted average across all
-    cohorts old enough to observe that month. Cancelled orders never count.</p>
+    cohorts old enough to observe that month. Only counted orders count, at net revenue.</p>
    <p aria-hidden="true" style={{display:'flex',alignItems:'center',gap:8,fontSize:12,margin:'0 0 10px'}}>
     <span className="muted">Less retained</span>
     <span className="sv-cohort-legend" style={{width:120,height:10,borderRadius:999,border:'1px solid rgba(132,204,22,.35)',
@@ -70,19 +81,19 @@ export function CohortHeatmap({report,actorLabel,currency='Rs',basePath,csvPath}
     <span className="muted">More retained</span></p>
    {report.rows.length===0
     ?<p className="muted">No cohort data yet — this fills in automatically as real orders arrive.</p>
-    :<table style={{borderCollapse:'separate',borderSpacing:3,fontSize:13,minWidth:640}}>
+    :<table className="sv-cohort-table" style={{borderCollapse:'separate',borderSpacing:3,fontSize:12.5,width:'100%',minWidth:0}}>
       <caption className="sr-only">{actorLabel} retention by cohort month, M0 to M{report.months-1}</caption>
       <thead><tr>
        <th scope="col" style={{textAlign:'left',padding:'6px 8px'}}>Cohort</th>
        <th scope="col" style={{textAlign:'right',padding:'6px 8px'}}>{actorLabel}</th>
-       <th scope="col" style={{textAlign:'right',padding:'6px 8px'}}>LTV</th>
+       <th scope="col" className="sv-cohort-ltv" style={{textAlign:'right',padding:'6px 8px'}}>LTV · {cur}</th>
        {Array.from({length:report.months},(_,i)=>
-        <th scope="col" key={i} style={{padding:'6px 4px',minWidth:52}}>M{i}</th>)}
+        <th scope="col" key={i} style={{padding:'6px 2px'}}>M{i}</th>)}
       </tr></thead>
       <tbody>{report.rows.map((r,ri)=><tr key={r.cohort}>
-       <th scope="row" style={{padding:'6px 8px',whiteSpace:'nowrap',fontWeight:700,textAlign:'left'}}>{r.label}</th>
+       <th scope="row" style={{padding:'6px 4px',overflowWrap:'anywhere',fontWeight:700,textAlign:'left'}}>{r.label}</th>
        <td style={{padding:'6px 8px',textAlign:'right'}}>{r.size}</td>
-       <td style={{padding:'6px 8px',textAlign:'right',whiteSpace:'nowrap'}}>{m(r.ltv)}</td>
+       <td className="sv-cohort-ltv" style={{padding:'6px 8px',textAlign:'right',overflowWrap:'anywhere'}}>{m(r.ltv)}</td>
        {r.cells.map(c=>{const detail=c.retention===null
           ?`${r.label} cohort, month ${c.offset}: not yet observable`
           :`${r.label} cohort, month ${c.offset}: ${pct(c.retention)} retained, ${c.active} of ${r.size} active, ${c.orders} orders, ${m(c.revenue)} revenue, cumulative LTV ${m(c.cumulativeLtv)}`;
@@ -93,9 +104,9 @@ export function CohortHeatmap({report,actorLabel,currency='Rs',basePath,csvPath}
       </tr>)}</tbody>
       <tfoot><tr>
        <th scope="row" title="Size-weighted average across cohorts old enough to observe each month"
-        style={{padding:'6px 8px',whiteSpace:'nowrap',fontWeight:800,textAlign:'left'}}>All cohorts</th>
+        style={{padding:'6px 4px',overflowWrap:'anywhere',fontWeight:800,textAlign:'left'}}>All cohorts</th>
        <td style={{padding:'6px 8px',textAlign:'right',fontWeight:800}}>{s.actors}</td>
-       <td style={{padding:'6px 8px',textAlign:'right',whiteSpace:'nowrap',fontWeight:800}}>{m(s.avgLtv)}</td>
+       <td className="sv-cohort-ltv" style={{padding:'6px 8px',textAlign:'right',overflowWrap:'anywhere',fontWeight:800}}>{m(s.avgLtv)}</td>
        {pooled.map((p,off)=>{const detail=p===null
           ?`All cohorts, month ${off}: no cohort is old enough to observe this yet`
           :`All cohorts, month ${off}: ${pct(p.retention)} retained on average, ${p.active} of ${p.base} active across cohorts old enough to observe it`;

@@ -9,7 +9,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{months?
   <p><Link href="/owner/analytics">← Platform analytics</Link></p>
   <h1 style={{marginBottom:4}}>Seller cohorts</h1>
   <p className="muted" style={{margin:0}}>Sellers grouped by signup month. Active = created a store
-   or received a non-cancelled order that month; LTV = revenue their stores earned per seller.</p>
+   or received a counted order that month; LTV = net revenue their stores earned per seller, per currency.</p>
   <CohortHeatmap report={report} actorLabel="Sellers"
    basePath="/owner/analytics/cohorts" csvPath="/api/owner/analytics/cohorts"/>
  </div>;

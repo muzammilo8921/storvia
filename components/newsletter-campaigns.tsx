@@ -73,7 +73,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
     {msg && <div className="success" role="status" aria-live="polite" style={{ marginTop: 14 }}>{msg}</div>}
     {err && <div className="error" role="alert" style={{ marginTop: 14 }}>{err}</div>}
 
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 14, margin: '18px 0' }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(150px,100%),1fr))', gap: 14, margin: '18px 0' }}>
       {[['Campaigns', stats.total], ['Sent campaigns', stats.sent], ['Scheduled', stats.scheduled], ['Emails delivered', stats.delivered], ['Failed', stats.failed]]
         .map(([label, v]) => <div key={label as string} style={glass}><div style={{ fontSize: 28, fontWeight: 800 }}>{v}</div><div className="muted">{label}</div></div>)}
     </div>

@@ -97,7 +97,7 @@ export function FeatureCenter({audience, slug, initialCat = 'all'}:
       </div>
       {shown.length === 0 && <p className="muted" role="status">Koi outcome match nahi hua.</p>}
       <div role="tabpanel" id="sv-feat-panel" aria-labelledby={`sv-feat-tab-${cat}`}
-        style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(230px,1fr))', gap: 10}}>
+        style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(min(230px,100%),1fr))', gap: 10}}>
         {shown.map(f => (
           <div key={f.id} className="card" style={{padding: 14, display: 'flex', flexDirection: 'column', gap: 8}}>
             <div style={{display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'start'}}>

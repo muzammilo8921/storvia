@@ -43,7 +43,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
    {unsubscribed>0?` (${unsubscribed} unsubscribed and will not receive mail)`:''}.
    Campaigns send via your SMTP mail — for drafts, tests and scheduling use{' '}
    <Link href="/owner/campaigns">Newsletter campaigns</Link>.</p>
-  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:14,marginTop:18}}>
+  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(140px,100%),1fr))',gap:14,marginTop:18}}>
    {stats.map(([label,n],i)=><div key={label} className="card os-stat" style={{padding:16,animationDelay:`${i*70}ms`}}><div style={{fontSize:26,fontWeight:800}}>{n}</div><div className="muted">{label}</div></div>)}
   </div>
   <div style={{marginTop:18}}>

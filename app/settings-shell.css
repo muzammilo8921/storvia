@@ -1,6 +1,6 @@
 
 .set-shell{display:grid;grid-template-columns:248px minmax(0,1fr);gap:18px;align-items:start;width:100%}
-.set-side{position:sticky;top:14px;background:rgba(255,255,255,.72);backdrop-filter:blur(14px);border:1px solid rgba(132,204,22,.35);border-radius:20px;padding:14px;box-shadow:0 10px 30px rgba(80,110,40,.10);max-height:calc(100vh - 28px);overflow:auto}
+.set-side{position:sticky;top:14px;background:rgba(255,255,255,.72);backdrop-filter:blur(14px);border:1px solid rgba(132,204,22,.35);border-radius:20px;padding:14px;box-shadow:0 10px 30px rgba(80,110,40,.10);max-height:calc(100vh - 28px);overflow-y:auto;overflow-x:clip}
 .set-side h2{font-size:19px;margin:2px 6px 4px}
 .set-side .set-sub{font-size:12px;color:#5b6b52;margin:0 6px 10px}
 .set-group{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#6b7d5e;margin:14px 6px 6px}
@@ -12,22 +12,20 @@
 .set-main{min-width:0}
 .set-main>div>h1:first-child,.set-main>h1:first-child{margin-top:2px}
 .set-search{width:100%;margin:2px 0 6px}
-@media(max-width:860px){.set-shell{grid-template-columns:1fr}.set-side{position:static;max-height:none}.set-nav{display:flex;gap:6px;overflow-x:visible;padding-bottom:4px}.set-link{white-space:nowrap;flex:none}.set-group{display:none}}
+@media(max-width:860px){.set-shell{grid-template-columns:1fr}.set-side{position:static;max-height:none}.set-nav{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:4px}.set-link{white-space:normal;flex:1 1 130px;justify-content:center;text-align:center}.set-group{display:none}}
 
 /* ===== Slice N: settings tabs on tablet/mobile =====
    At 861–1180px the panel sidebar (228–264px) + settings rail (248px)
    left the settings column ~479px at 1024px — payment cards and forms
    crushed. Collapse to the top tab row earlier; the rail returns only
    when the column can breathe. Mobile: compact head (no sub-line),
-   one swipeable tab row with no visible scrollbar, hints hidden so
+   one wrapped tab row, hints hidden so
    owner tabs stay one line tall. */
 @media(max-width:1180px){
  .set-shell{grid-template-columns:minmax(0,1fr)}
  .set-side{position:static;max-height:none}
- .set-nav{display:flex;gap:6px;overflow-x:visible;padding-bottom:4px;
-  scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
- .set-nav::-webkit-scrollbar{display:none}
- .set-link{flex:none;white-space:nowrap;min-height:44px}
+ .set-nav{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:4px}
+ .set-link{flex:1 1 140px;white-space:normal;min-height:44px;justify-content:center;text-align:center}
  .set-link .n{margin-left:6px}
  .set-group{display:none}
 }

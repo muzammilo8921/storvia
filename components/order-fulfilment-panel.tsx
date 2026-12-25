@@ -144,7 +144,7 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
               ? 'Draft: no stock is taken until you convert it.'
               : 'Stock adjusts by the quantity change; totals and tax recompute from the rate on this order.'}
           </p>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(180px,100%),1fr))', gap: 8 }}>
             {([['name', 'Customer name'], ['email', 'Email'], ['phone', 'Phone'],
                ['address', 'Address'], ['city', 'City'], ['province', 'Province'],
                ['postalCode', 'Postal code'], ['note', 'Order note']] as const).map(([k, label]) => (

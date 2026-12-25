@@ -61,9 +61,9 @@ export function PricingGlass({plans,user}:{plans:HomePlan[];user:boolean}){
    </article>;})}
   </div>
   {features.length>0&&plans.length>1&&
-   <div className={styles.compare} data-reveal tabIndex={0} role="region"
-    aria-label="Compare plans (scrollable table)">
-   <table>
+   <div className={styles.compare} data-reveal role="region"
+    aria-label="Compare plans">
+   <table className="sv-compare-table">
     <caption className="sr-only">Compare plans — everything included on every plan</caption>
     <thead><tr><th scope="col">Compare</th>
      {plans.map(p=><th key={p.slug||p.name} scope="col"

@@ -1,7 +1,7 @@
 
 import Link from 'next/link';import {notFound,permanentRedirect} from 'next/navigation';
 import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';import {money} from '@/lib/utils';
-import {AddToCart} from '@/components/storefront';import {ReviewsSection} from '@/components/reviews-section';import {reviewSummary,verifiedBuyerEmails,publicReview} from '@/lib/reviews';import {hasApp} from '@/lib/apps';
+import {AddToCart} from '@/components/storefront';import {ReviewsSection} from '@/components/reviews-section';import {reviewSummary,publicReview} from '@/lib/reviews';import {hasApp} from '@/lib/apps';
 import {WishlistButton,BackInStockForm} from '@/components/storefront-apps';import {StickyBuyBar} from '@/components/sticky-buy-bar';import {RecentlyViewed,TrackRecent} from '@/components/recently-viewed';import {ViewContentEvent} from '@/components/pixels';import {Stars} from '@/components/ui';import {ProductCard} from '@/components/product-card';import {ProductGlassPanel} from '@/components/product-glass-panel';import {ProductShare} from '@/components/product-share';import {ProductGallery} from '@/components/product-gallery';import {variantPriceRange,totalVariantStock,hasRealVariants} from '@/lib/variants';
 import {sanitizeHtml} from '@/lib/sanitize';import {isProductLive,listedProductWhere,liveProductWhere,parseTags,parseIdList} from '@/lib/products';
 import {optionsForProduct,isPurchasable} from '@/lib/product-options';
@@ -57,8 +57,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
  const appsOn=(k:string)=>hasApp(store as any,k);
  const reviewsOn=appsOn('reviews')&&(product as any).reviewsEnabled!==false;
  const anySoldOutVariant=product.variants.some((v:any)=>!isPurchasable(v));
- const verified=reviewsOn?await verifiedBuyerEmails(store.id,product.id):new Set<string>();
- const initialReviews=product.reviews.slice(0,10).map((r:any)=>({...publicReview(r,verified),createdAt:r.createdAt.toISOString()}));
+ const initialReviews=product.reviews.slice(0,10).map((r:any)=>({...publicReview(r),createdAt:r.createdAt.toISOString()}));
  const jsonLd=[productJsonLd({store:store as any,product:product as any,currency,priceMin:vRange.min,priceMax:vRange.max,offerCount:realVariants?product.variants.length:1,stock:vStock,reviewsEnabled:reviewsOn}),
   breadcrumbJsonLd([{name:store.name,path:`/s/${storeSlug}`},{name:'Shop',path:`/s/${storeSlug}/shop`},...(product.collection?[{name:product.collection.title,path:`/s/${storeSlug}/collections/${product.collection.slug}`}]:[]),{name:product.title,path:`/s/${storeSlug}/product/${product.slug||product.id}`}])];
  return <div>
@@ -70,7 +69,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
     {name:product.collection.title,href:`/s/${storeSlug}/collections/${encodeURIComponent(product.collection.slug)}`}]
     :[{name:'Shop',href:`/s/${storeSlug}/shop`}]),
    {name:product.title}]}/>
-  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(320px,1fr))',marginTop:18,alignItems:'start'}}>
+  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))',marginTop:18,alignItems:'start'}}>
    <div><ProductGallery image={product.image} title={product.title} media={(product as any).media}/></div>
    <div>
     {product.collection&&<Link className="pill" href={`/s/${storeSlug}/collections/${encodeURIComponent(product.collection.slug)}`}>{product.collection.title}</Link>}

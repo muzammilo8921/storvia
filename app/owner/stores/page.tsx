@@ -31,7 +31,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
 .owner-stores a:focus-visible,.owner-stores button:focus-visible,.owner-stores input:focus-visible,.owner-stores select:focus-visible{outline:2px solid rgba(101,163,13,.65);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.owner-stores *{animation:none!important;transition:none!important}}
 `}</style><h1>Stores</h1><p className="muted">Every store on Storvia — search, filter, assign plans, suspend, or open full details.</p>
- <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:14,marginTop:18}}>
+ <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(150px,100%),1fr))',gap:14,marginTop:18}}>
   {stat('Total stores',allCount,0)}{stat('Active',activeCount,70)}{stat('Suspended',suspendedCount,140)}{stat('Platform revenue',money(totalRevenue),210)}
  </div>
  <form method="get" className="card sv-filter-row" style={{marginTop:16,padding:16}}>

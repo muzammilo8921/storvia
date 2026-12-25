@@ -145,7 +145,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
     <button className={`btn ${styles.ghost}`} onClick={logout}>Sign out</button>
    </div>
   </div>
-  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:16}}>
+  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(160px,100%),1fr))',gap:16}}>
    {[['Orders',String(stats.orders)],['Total spent',money(stats.spent)],...(loyaltyEnabled?[['Loyalty points',String(stats.points)]]:[])].map(([k,v],i)=>
     <div key={k} className={`${styles.card} ${styles.stat}`} style={{'--i':i+1} as React.CSSProperties}><div className="muted">{k}</div><div className={styles.statValue}>{v}</div></div>)}
   </div>

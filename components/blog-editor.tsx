@@ -152,7 +152,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
    <div className="row" style={{gap:6,flexWrap:'wrap',marginBottom:8}}>
     {TOOLS.map(t=><button key={t.label} type="button" title={t.title} className="btn secondary small" onClick={()=>applyTool(t)}>{t.label}</button>)}
    </div>
-   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(280px,1fr))',gap:16}}>
+   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(280px,100%),1fr))',gap:16}}>
     <div>
      <textarea ref={taRef} className="input" rows={16} value={body} onChange={e=>setBody(e.target.value)}
       placeholder={'Write your post here.\n\n## A heading\n- A bullet point\n[Shop the collection](/shop)'} />

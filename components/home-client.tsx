@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useRef,useState,type KeyboardEvent as ReactKeyboardEvent} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {ScrollSpy} from './scroll-spy';
 
@@ -99,61 +99,6 @@ export function HomeNav({user}:{user:boolean}){
    <Link className="sv-btn" href={user?'/dashboard':'/signup'} onClick={()=>setOpen(false)}>{user?'Dashboard':'Start free month'}</Link>
   </nav>}
  </div></header>;
-}
-
-export type HomeTheme={key:string;name:string;desc:string;img:string;accent:string};
-const optSrcSet=(src:string)=>[384,640,828,1080]
- .map(w=>`/_next/image?url=${encodeURIComponent(src)}&w=${w}&q=75 ${w}w`).join(', ');
-export function ThemeShowcase({themes,user}:{themes:HomeTheme[];user:boolean}){
- const [i,setI]=useState(0);const [device,setDevice]=useState<'desktop'|'mobile'>('desktop');const t=themes[i]||themes[0];
- const tabRefs=useRef<(HTMLButtonElement|null)[]>([]);
- if(!t)return null;
- const onTabKey=(e:ReactKeyboardEvent,j:number)=>{
-  const last=themes.length-1;let n:number|null=null;
-  if(e.key==='ArrowRight')n=j===last?0:j+1;
-  else if(e.key==='ArrowLeft')n=j===0?last:j-1;
-  else if(e.key==='Home')n=0;
-  else if(e.key==='End')n=last;
-  if(n===null)return;
-  e.preventDefault();setI(n);tabRefs.current[n]?.focus();
- };
- return <div className="sv-showcase">
-  <div className="sv-showcase-side">
-   <p className="sv-showcase-count">{String(i+1).padStart(2,'0')} / {String(themes.length).padStart(2,'0')}</p>
-   <h3>{t.name}</h3><p className="sv-showcase-desc">{t.desc}</p>
-   <ul className="sv-showcase-feats"><li>Full-page design</li><li>21 sections</li><li>Mobile ready</li><li>Colours &amp; fonts editable</li></ul>
-   <div className="sv-theme-tabs" role="tablist" aria-label="Themes">
-    {themes.map((x,j)=><button key={x.key} type="button" role="tab" id={`sv-theme-tab-${x.key}`}
-     aria-selected={j===i} aria-controls="sv-theme-panel" tabIndex={j===i?0:-1}
-     ref={el=>{tabRefs.current[j]=el}}
-     className={j===i?'on':''} onClick={()=>setI(j)} onKeyDown={e=>onTabKey(e,j)}>
-     <span className="sv-dot" style={{background:x.accent}} aria-hidden="true"/>{x.name}</button>)}
-   </div>
-   <div className="sv-showcase-actions">
-    <Link className="sv-btn" href={user?'/dashboard':`/signup?theme=${encodeURIComponent(t.key)}`}>Use {t.name}</Link>
-    <button type="button" className="sv-btn ghost" onClick={()=>setI((i-1+themes.length)%themes.length)} aria-label="Previous theme">←</button>
-    <button type="button" className="sv-btn ghost" onClick={()=>setI((i+1)%themes.length)} aria-label="Next theme">→</button>
-   </div>
-  </div>
-  <div className="sv-showcase-main">
-   <div className="sv-device" role="group" aria-label="Preview device">
-    <button type="button" className={device==='desktop'?'on':''} onClick={()=>setDevice('desktop')}>Desktop</button>
-    <button type="button" className={device==='mobile'?'on':''} onClick={()=>setDevice('mobile')}>Mobile</button>
-   </div>
-   <div className={`sv-browser ${device}`} role="tabpanel" id="sv-theme-panel" aria-labelledby={`sv-theme-tab-${t.key}`}>
-    <div className="sv-browser-bar"><span/><span/><span/><em>your-store.storvia</em></div>
-    <img key={t.img+device} src={t.img} srcSet={optSrcSet(t.img)} sizes="(max-width:820px) 100vw, 900px"
-     alt={`${t.name} theme storefront preview`} width={1280} height={900} loading="lazy" decoding="async"/>
-   </div>
-   <div className="sv-theme-grid" role="group" aria-label="All themes">
-    {themes.map((x,j)=><button key={x.key} type="button"
-     className={`sv-theme-card${j===i?' on':''}`} aria-pressed={j===i}
-     aria-label={`Preview the ${x.name} theme`} onClick={()=>setI(j)}>
-     <img src={x.img} srcSet={optSrcSet(x.img)} sizes="(max-width:640px) 33vw, 300px" alt="" width={1280} height={900} loading="lazy" decoding="async"/>
-     <span>{x.name}</span></button>)}
-   </div>
-  </div>
- </div>;
 }
 
 export type HomePlan={slug?:string;name:string;price:number;items:string[];hot:boolean};

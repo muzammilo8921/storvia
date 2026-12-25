@@ -32,6 +32,31 @@ const CSS = `
 .ov-cardhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .ov-cardhead h3{margin-top:0}
 .ov-viewall{font-size:13px;white-space:nowrap}
+/* Organization: 6 KPIs as 3x2, bottom 3 cards side by side — tracks are
+   minmax(0,1fr) so cards always fit the column (no side scrollbar, no
+   cut middle card); they stack 2-up then 1-up as width shrinks. */
+.dash .main .ov-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.dash .main .ov-kpis>.kpi{flex:none;min-width:0}
+.ov-bottom{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:20px}
+.dash .main .ov-bottom>.card{min-width:0;overflow-x:visible;margin-top:0}
+.ov-bottom table{width:100%;min-width:0;table-layout:fixed}
+.ov-bottom>.card:nth-child(1) td:first-child{width:42%}
+.ov-bottom>.card:nth-child(1) td:nth-child(2){width:30%}
+.ov-bottom>.card:nth-child(2) td:first-child{width:26%}
+.ov-bottom>.card:nth-child(2) td:nth-child(2){width:24%}
+.ov-bottom>.card:nth-child(3) td:first-child{width:46%}
+.ov-bottom>.card:nth-child(3) td:nth-child(2){width:24%}
+.ov-bottom th,.ov-bottom td{padding:10px 6px;white-space:normal;overflow-wrap:break-word}
+.ov-bottom td .muted{overflow-wrap:anywhere}
+.ov-bottom td:last-child{text-align:right;font-weight:650}
+.ov-bottom .pill{white-space:nowrap;text-align:center;font-size:11px;padding:3px 8px}
+.ov-cardhead{flex-wrap:wrap}
+@media(max-width:1250px){.ov-bottom{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .ov-bottom>.card:nth-child(3){grid-column:1/-1}}
+@media(max-width:900px){.dash .main .ov-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.ov-bottom{grid-template-columns:minmax(0,1fr)}
+ .ov-bottom>.card:nth-child(3){grid-column:auto}
+ .ov-bottom td:last-child{text-align:left}}
 .ov table tbody tr{transition:background .15s ease}
 .ov table tbody tr:hover{background:rgba(236,252,203,.45)}
 @media(prefers-reduced-motion:reduce){.ov-rise,.ov .bar{animation:none}.ov .kpi,.ov-quick a{transition:none}}
@@ -58,7 +83,7 @@ export default async function Page() {
         <Link href="/owner/plans">Plans &amp; pricing</Link><Link href="/owner/settings">Settings</Link>
       </nav>
     </div>
-    <div className="kpis">
+    <div className="kpis ov-kpis">
       {cards.map(([label, value, sub], i) => (
         <div className="card kpi ov-rise" key={label} style={{ animationDelay: `${60 + i * 55}ms` }}>
           <span className="muted">{label}</span><b>{value}</b>
@@ -70,13 +95,13 @@ export default async function Page() {
         title={`${d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}: ${money(k.dayTotals[i])}`}>
         <div className="bar" style={{ height: `${Math.max(4, k.dayTotals[i] / max * 140)}px`, animationDelay: `${620 + i * 70}ms` }} />
         {d.toLocaleDateString(undefined, { weekday: 'short' })}<br />{money(k.dayTotals[i])}</div>)}</div></div>
-    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', marginTop: 20 }}>
-      <div className="card ov-rise" style={{ overflowX:'visible', animationDelay: '640ms' }}><div className="ov-cardhead"><h3>Top stores by revenue</h3><Link href="/owner/stores" className="ov-link ov-viewall">View all stores →</Link></div>
+    <div className="ov-bottom">
+      <div className="card ov-rise" style={{ animationDelay: '640ms' }}><div className="ov-cardhead"><h3>Top stores by revenue</h3><Link href="/owner/stores" className="ov-link ov-viewall">View all stores →</Link></div>
         {k.topStores.length === 0 ? <p className="muted">No sales yet.</p> : <table><tbody>{k.topStores.map(r => <tr key={r.store!.id}>
           <td><Link href={`/s/${r.store!.slug}`} target="_blank" rel="noopener noreferrer" className="ov-link">{r.store!.name}</Link>
             <div className="muted">{r.orders} orders</div></td>
           <td><span className="pill">{r.store!.plan}</span></td><td>{money(r.revenue)}</td></tr>)}</tbody></table>}</div>
-      <div className="card ov-rise" style={{ overflowX:'visible', animationDelay: '700ms' }}><div className="ov-cardhead"><h3>Plans &amp; orders by status</h3><Link href="/owner/plans" className="ov-link ov-viewall">Manage plans →</Link></div>
+      <div className="card ov-rise" style={{ animationDelay: '700ms' }}><div className="ov-cardhead"><h3>Plans &amp; orders by status</h3><Link href="/owner/plans" className="ov-link ov-viewall">Manage plans →</Link></div>
         {k.planRows.length === 0 ? <p className="muted">No stores yet.</p> : <table><tbody>
           {k.planRows.map(r => <tr key={r.plan}><td><span className="pill">{r.plan}</span></td>
             <td>{r.stores} stores</td><td>{r.price > 0 ? `${money(r.price)}/mo · MRR ${money(r.mrr)}` : 'Free'}</td></tr>)}
@@ -84,7 +109,7 @@ export default async function Page() {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
           {k.statusRows.map(s => <span className="pill" key={s.status}>{s.status}: {s.count} · {money(s.total)}</span>)}
         </div></div>
-      <div className="card ov-rise" style={{ overflowX:'visible', animationDelay: '760ms' }}><div className="ov-cardhead"><h3>Newest stores</h3><Link href="/owner/stores" className="ov-link ov-viewall">View all stores →</Link></div>
+      <div className="card ov-rise" style={{ animationDelay: '760ms' }}><div className="ov-cardhead"><h3>Newest stores</h3><Link href="/owner/stores" className="ov-link ov-viewall">View all stores →</Link></div>
         {k.recentStores.length === 0 ? <p className="muted">No stores yet.</p> : <table><tbody>{k.recentStores.map(s => <tr key={s.id}>
           <td><Link href={`/s/${s.slug}`} target="_blank" rel="noopener noreferrer" className="ov-link">{s.name}</Link><div className="muted">{s.owner.email}</div></td>
           <td><span className="pill">{s.plan}</span></td><td>{s._count.products} products<br />{s._count.orders} orders</td></tr>)}</tbody></table>}</div>

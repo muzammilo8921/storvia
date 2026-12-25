@@ -58,11 +58,11 @@ export function PosScreen({slug,currency,products,companies,priceLists}:
   finally{setBusy(false);}
  }
 
- return <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(300px,1fr))',gap:16,alignItems:'start'}}>
+ return <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(300px,100%),1fr))',gap:16,alignItems:'start'}}>
   <section className="card" style={{padding:16}} aria-label="Products">
    <input className="input" value={q} onChange={e=>setQ(e.target.value)} placeholder="Search product or SKU"
     aria-label="Search product or SKU" autoFocus/>
-   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(140px,1fr))',gap:10,marginTop:14}}>
+   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(min(140px,100%),1fr))',gap:10,marginTop:14}}>
     {visible.map(p=>{
      const opts=p.variants.length>1?p.variants:[null] as (Variant|null)[];
      return opts.map(v=>{const stock=v?v.stock:p.stock;const base=v?v.price:p.price;
@@ -101,7 +101,7 @@ export function PosScreen({slug,currency,products,companies,priceLists}:
     </tr>)}
    </tbody></table>}
 
-   <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10,marginTop:12}}>
+   <div style={{display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:10,marginTop:12}}>
     <label>Discount %
      <input className="input" type="number" min={0} max={100} value={discount||''}
       onChange={e=>setDiscount(Math.min(100,Math.max(0,Number(e.target.value)||0)))}/></label>

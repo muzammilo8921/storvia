@@ -17,10 +17,10 @@
 .dash .main form.card,.dash .main section.card{width:100%}
 .dash .main table{width:100%}
 .dash .main .grid,.dash .main .grid3,.dash .main .grid4{width:100%}
-.dash .main .grid3{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
-.dash .main .grid4{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
-.dash .main .kpis{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));width:100%}
-.dash .main .form-grid{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));width:100%}
+.dash .main .grid3{grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr))}
+.dash .main .grid4{grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
+.dash .main .kpis{grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));width:100%}
+.dash .main .form-grid{grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));width:100%}
 /* inline-styled grids in panels: fill the row, never leave a dead column */
 .dash .main [style*="grid-template-columns"]{width:100%}
 
@@ -87,9 +87,9 @@
 
 /* panel inline card grids: smaller minimum = more cards per row, no dead space */
 @media(min-width:1025px){
- .dash .main [style*="minmax(300px"],.dash .main [style*="minmax(320px"],
- .dash .main [style*="minmax(330px"],.dash .main [style*="minmax(340px"]{
-  grid-template-columns:repeat(auto-fit,minmax(260px,1fr))!important}
+ .dash .main [style*="min(300px"],.dash .main [style*="min(320px"],
+ .dash .main [style*="min(330px"],.dash .main [style*="min(340px"]{
+  grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))!important}
 }
 
 /* homepage chrome uses the same wide width as the rest */
@@ -149,9 +149,8 @@
  .dash .main .sv-filter-row>select.input{flex:1 1 160px}
 }
 
-/* 6. Tab/chip strips (feature centre categories etc.): inline
-   flex-wrap:wrap stacked 4+ rows of tabs on phones. One scrollable row,
-   matching the platform rule; chips never overlap or clip. */
+/* 6. Tab/chip strips wrap into rows on phones (no side scroll);
+   chips never overlap or clip. */
 .main [role="tablist"]{flex-wrap:wrap!important;overflow-x:visible;
  scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
 .main [role="tablist"]::-webkit-scrollbar{display:none}

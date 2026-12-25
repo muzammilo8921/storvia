@@ -26,7 +26,7 @@ export default async function Page() {
     <div className="container" style={{paddingTop: 40, paddingBottom: 60, maxWidth: 820}}>
       <h1 style={{margin: '0 0 6px', letterSpacing: -1}}>Storvia support</h1>
       <p className="muted">Free for 1 month, everything included. Growth Rs 1,499/month, Pro Rs 3,499/month.</p>
-      <div className="grid" style={{gridTemplateColumns:'repeat(auto-fill,minmax(240px,1fr))',margin:'24px 0'}}>
+      <div className="grid" style={{gridTemplateColumns:'repeat(auto-fill,minmax(min(240px,100%),1fr))',margin:'24px 0'}}>
         <Link className="card" href="/faq"><b>FAQ</b>
           <p className="muted" style={{margin:'8px 0 0'}}>Plans, billing, payments and domains.</p></Link>
         <Link className="card" href="/#pricing"><b>Pricing</b>

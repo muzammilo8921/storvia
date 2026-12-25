@@ -138,7 +138,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
 
   return (
     <div>
-      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))', gap: 14, margin: '16px 0' }}>
+      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(170px,100%),1fr))', gap: 14, margin: '16px 0' }}>
         {[
           ['Total customers', String(rows.length)], ['Buyers', String(buyers)],
           ['Repeat + VIP', String(counts.repeat + counts.vip)],

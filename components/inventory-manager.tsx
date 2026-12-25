@@ -98,7 +98,7 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
     <td>{m.beforeQty} → {m.afterQty}</td><td>{m.reason.replace(/_/g,' ')}{m.note?` · ${m.note}`:''}</td>
     <td>{locNameOf(m.locationId)}</td><td>{m.actor||'—'}</td></tr>)}</tbody></table>}
    <button className="btn small" onClick={()=>setHistory(null)}>Close</button></div>}
-  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(300px,1fr))',gap:14,marginTop:14}}>
+  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(300px,100%),1fr))',gap:14,marginTop:14}}>
    <div className="card"><h3>Locations</h3>
     {locations.map((l:any)=><div key={l.id} style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',padding:'6px 0'}}>
      <b>{l.name}</b>{l.isDefault&&<span className="pill">Default</span>}

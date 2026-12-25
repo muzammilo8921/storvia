@@ -56,7 +56,7 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
    <button className="btn" type="submit">Filter</button>
    {filtered?<Link href="/owner/products" className="btn secondary">Clear</Link>:null}
   </form>
-  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(320px,1fr))',marginTop:20}}>
+  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))',marginTop:20}}>
    <div className="card" style={{overflowX:'visible'}}><h3 style={{marginTop:0}}>Top sellers by revenue</h3>
     {topSellers.length===0?<p className="muted">No product sales yet.</p>:<table><tbody>{topSellers.map(({p,s})=><tr key={p!.id}>
      <td><Link href={`/s/${p!.store.slug}/product/${p!.id}`} target="_blank" rel="noopener noreferrer" className="op-link">{p!.title}</Link><div className="muted">{p!.store.name}</div></td>

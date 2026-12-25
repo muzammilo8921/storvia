@@ -5,13 +5,15 @@ import './features-polish.css';
 import './home-mobile.css';
 import './tilt-cards.css';
 import './scroll-spy.css';
+import './theme-store.css';
 import {Icon} from '@/components/ui';
 import dynamic from 'next/dynamic';
 // Below-fold islands: code-split out of the first-load bundle; SSR HTML
 // still renders, so no layout shift or SEO loss.
 const NewsletterForm=dynamic(()=>import('@/components/newsletter-form').then(m=>m.NewsletterForm));
 const FaqSection=dynamic(()=>import('@/components/faq-section').then(m=>m.FaqSection));
-import {HomeFx,HomeNav,ThemeShowcase} from '@/components/home-client';
+import {HomeFx,HomeNav} from '@/components/home-client';
+import {ThemeStore} from '@/components/theme-store';
 import {PricingGlass} from '@/components/pricing-glass';
 import {HomeFooter} from '@/components/home-footer';
 import {MarqueeStrip} from '@/components/marquee-strip';
@@ -20,7 +22,7 @@ import {FinalCta} from '@/components/final-cta';
 import {HomeFeatures} from '@/components/home-features';
 import {PLAN_PRICES} from '@/lib/billing';
 import {getActivePlans,planFeatures} from '@/lib/plans';
-import {THEME_PRESETS} from '@/lib/themes';
+import {THEME_PRESETS,THEME_CATEGORIES} from '@/lib/themes';
 import {APP_CATALOG} from '@/lib/apps';
 import {SECTION_TYPES} from '@/lib/sections';
 import {JsonLd} from '@/components/json-ld';
@@ -53,6 +55,7 @@ export default async function Home(){
    price:PLAN_PRICES[slug].amountMinor/100,
    items,hot:slug==='growth'}));
  const themes=THEME_PRESETS.map(t=>({key:t.key,name:t.name,desc:t.desc,
+  category:t.category,style:t.style,
   img:`/themes/preview-${t.key}.webp`,accent:t.theme.accent}));
  const cta=user?'/dashboard':'/signup';
  return <div className="sv-home" id="top">
@@ -135,13 +138,15 @@ export default async function Home(){
   <HowItWorks cta={cta} user={!!user}/>
 
   {/* THEMES */}
+  {/* Theme store: server-rendered cards, no reveal gate — visible in
+      first HTML, filter/preview are progressive enhancement. */}
   <section id="themes"><div className="sv-wrap">
-   <div data-reveal>
+   <div className="sv-center">
     <span className="sv-eyebrow"><i aria-hidden="true"/>Themes</span>
     <h2>A look for <em>every brand</em></h2>
-    <p className="sv-sub">All {THEME_PRESETS.length} themes, included. Tap one to preview it.</p>
+    <p className="sv-sub">All {THEME_PRESETS.length} themes, included. Preview one, then make it yours.</p>
    </div>
-   <div data-reveal><ThemeShowcase themes={themes} user={!!user}/></div>
+   <ThemeStore themes={themes} categories={THEME_CATEGORIES} user={!!user}/>
   </div></section>
 
   {/* APPS */}

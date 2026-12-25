@@ -178,10 +178,8 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
     .dash:has(.osb),.dash:has(.osb-collapsed){grid-template-columns:1fr}
     .osb{position:sticky;top:8px;height:auto;margin:8px;padding:12px;border-radius:22px}
     .osb-badge-owner{display:none}.osb h4{display:none}.osb-toggle{display:none}.osb-search,.osb-search-hint{display:none}
-    .osb nav{display:flex;overflow-x:visible;padding-bottom:4px;scrollbar-width:none;
-     -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
-    .osb nav::-webkit-scrollbar{display:none}
-    .osb nav a{flex:none}.osb .osb-count{margin-left:2px}
+    .osb nav{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:4px}
+    .osb nav a{flex:1 1 118px;min-width:0;justify-content:center;text-align:center}.osb .osb-count{margin-left:2px}
     .osb-foot{display:flex;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:10px}
     .osb .osb-foot>button:not(.osb-toggle){width:auto;flex:none;justify-content:center;padding:10px 13px;font-size:14.5px}
     .osb .osb-foot>button:not(.osb-toggle):hover,.osb .osb-foot>button:not(.osb-toggle):active{transform:none}

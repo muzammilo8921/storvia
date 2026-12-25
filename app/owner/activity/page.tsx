@@ -21,7 +21,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
     <h1>Activity log</h1>
     <p className="muted">Newest first.</p>
 
-    <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 14, marginTop: 18}}>
+    <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(150px,100%),1fr))', gap: 14, marginTop: 18}}>
       {statCards.map(([label, value]) => <div key={label} className="card" style={{padding: 16}}>
         <div className="muted" style={{fontSize: 13}}>{label}</div>
         <div style={{fontSize: 28, fontWeight: 800}}>{value.toLocaleString()}</div>

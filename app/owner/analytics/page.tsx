@@ -60,7 +60,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
         <GrowthBars series={a.series} />
       </section>
 
-      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', marginTop: 20 }}>
+      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(320px,100%),1fr))', marginTop: 20 }}>
         <section className="oa-card" style={chartCard}><h3 style={{ marginTop: 0 }}>Top stores by revenue</h3>
           <RankedBars format={money} rows={a.topStores.map(s => ({ label: s.name, sub: `${s.plan} · ${s.orders} orders · ${s.ownerEmail}`, value: s.revenue }))} />
           {a.topStores.length > 0 && <p className="muted" style={{ fontSize: 13 }}>{a.topStores.map(s => <span key={s.id} style={{ marginRight: 12 }}><Link href={`/s/${s.slug}`} target="_blank" style={{ color: '#6d28d9', fontWeight: 700 }}>{s.name}</Link> ({s.products} products)</span>)}</p>}

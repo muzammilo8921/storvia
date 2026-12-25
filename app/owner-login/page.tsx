@@ -10,6 +10,6 @@ export default async function Page(){
  // no intermediate page, ever.
  const user=await getUser();
  if(user&&(user.role==='OWNER'))redirect('/owner');
- const anyOwner=await prisma.user.findFirst({where:{role:'OWNER'},select:{id:true}}).catch(()=>null);
- return <OwnerLoginForm showSetup={!anyOwner}/>;
+ const verifiedOwner=await prisma.user.findFirst({where:{role:'OWNER',emailVerifiedAt:{not:null}} as any,select:{id:true}}).catch(()=>null);
+ return <OwnerLoginForm showSetup={!verifiedOwner}/>;
 }

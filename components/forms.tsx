@@ -45,13 +45,13 @@ export function SignupForm({intent={}}:{intent?:AuthIntent}){
  const cd=useCooldown();
  const signup=f.onSubmit(async data=>{if(!terms){setTermsErr('Please accept the Terms to continue.');return}
   f.setValues(data);setBusy(true);setErr('');setSuspended(false);const{r,d}=await post('/api/auth/signup',{...data,termsAccepted:true});setBusy(false);setSuspended(!!d.suspended);
-  if(r.ok){setStep(2);cd.start(d.retryAfterSeconds);setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'Your code was already sent and is still valid.':'Code sent to your email.'))}
+  if(r.ok){setStep(2);cd.start(d.retryAfterSeconds);setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:'If this email can register, a code was sent. Already have an account? Login instead.')}
   else{if(d.retryAfterSeconds)cd.start(d.retryAfterSeconds);f.applyServerErrors(d)}});
  async function verify(e:any){e.preventDefault();setBusy(true);setErr('');setSuspended(false);const{r,d}=await post('/api/auth/verify',{email:f.values.email,code,name:f.values.name,password:f.values.password,termsAccepted:true});setBusy(false);
   if(r.ok)router.push(d.redirect==='/owner'?'/owner':onboardingPath(intent));else{setSuspended(!!d.suspended);setErr(d.error||'Invalid code')}}
  async function resend(){if(busy||cd.left>0)return;setBusy(true);setErr('');const{r,d}=await post('/api/auth/otp',{email:f.values.email,purpose:'verify'});setBusy(false);
   cd.start(d.retryAfterSeconds);if(!r.ok){setErr(d.error||'Could not send the code.');return}
-  setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'Your code was already sent and is still valid.':'Same code sent again.'))}
+  setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:'If this email can register, the same code was sent again.')}
  return <div className="auth-wrap"><div className="card auth-card">
   <Logo/><h1>Create account</h1><p className="muted">Start selling in minutes.</p><IntentChip intent={intent}/>
   {(err||f.formError)&&<div className="error" role="alert">{err||f.formError}</div>}{suspended&&<SuspendedSupport/>}{msg&&<div className="success" role="status">{msg}</div>}

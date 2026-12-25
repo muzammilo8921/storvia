@@ -203,7 +203,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
       style={{position:'fixed',inset:0,zIndex:80,background:'rgba(20,30,20,.45)',backdropFilter:'blur(6px)',
         display:'flex',alignItems:'center',justifyContent:'center',padding:16}}
       onClick={()=>setBox(false)}>
-      <div className="card" style={{width:'min(860px,100%)',maxHeight:'88vh',overflow:'auto',margin:0}}
+      <div className="card" style={{width:'min(860px,100%)',maxHeight:'88vh',overflowY:'auto',overflowX:'clip',margin:0}}
         onClick={e=>e.stopPropagation()}>
         {!sel?<>
           <div className="row between" style={{flexWrap:'wrap',gap:10}}>
@@ -216,7 +216,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
             <button type="button" className={showAll?'btn small':'btn secondary small'}
               onClick={()=>setShowAll(v=>!v)}>{showAll?'Showing all countries':'Showing '+countryName(businessCountry)+' only'}</button>
           </div>
-          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(190px,1fr))',gap:10,marginTop:14}}>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(min(190px,100%),1fr))',gap:10,marginTop:14}}>
             {list.map(p=><button key={p.provider} type="button" disabled={!!p.keysUnavailableReason}
               onClick={()=>{setSel(p);setCreds({});setMode(p.mode==='test'?'test':'live');}}
               style={{textAlign:'left',padding:'14px 16px',borderRadius:16,cursor:p.keysUnavailableReason?'not-allowed':'pointer',

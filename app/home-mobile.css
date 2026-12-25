@@ -44,7 +44,7 @@
  .sv-home .sv-side::-webkit-scrollbar{display:none}
 }
 @media(max-width:520px){
- .sv-home .sv-theme-tabs{grid-template-columns:repeat(2,1fr)}
+ .sv-home .sv-theme-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
  .sv-home .sv-theme-tabs button{min-height:48px;min-width:0}
  .sv-home .sv-theme-preview>img{height:auto;aspect-ratio:1280/900;object-fit:cover}
  .sv-home .sv-btn.small{min-height:44px}
