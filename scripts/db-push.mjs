@@ -15,8 +15,8 @@ console.log('[db-push] Additive schema sync (no drops, non-fatal)...');
 let statements = [];
 try {
   const diff = execSync(
-    'npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --script',
-    { encoding: 'utf8', shell: '/bin/sh', timeout: 120000 },
+    './node_modules/.bin/prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --script',
+    { encoding: 'utf8', shell: '/bin/sh', timeout: 60000 },
   );
   statements = diff
     .split(/;\s*\n/)
@@ -29,28 +29,48 @@ try {
 if (!statements.length) {
   console.log('[db-push] Nothing additive to apply.');
 } else {
-  let applied = 0;
-  const skipped = [];
-  for (const stmt of statements) {
-    try {
-      execSync('npx prisma db execute --stdin --url "$DATABASE_URL"', {
-        input: stmt + ';',
-        stdio: ['pipe', 'pipe', 'pipe'],
-        shell: '/bin/sh',
-        timeout: 60000,
-      });
-      applied++;
-    } catch (e) {
-      const detail = String(e?.stderr || e?.message || e).slice(0, 300);
-      skipped.push(detail);
-      console.warn('[db-push] Skipped statement:', stmt.slice(0, 160), '|', detail);
-    }
+  // Fast path: one batched execute. Only if that fails do we retry
+  // statement by statement (direct binary, no npx startup per statement,
+  // hard time budget) so a bad statement cannot stall the deploy.
+  const prismaBin = './node_modules/.bin/prisma';
+  let done = false;
+  try {
+    execSync(`${prismaBin} db execute --stdin --url "$DATABASE_URL"`, {
+      input: statements.map((s) => s + ';').join('\n'),
+      stdio: ['pipe', 'pipe', 'pipe'],
+      shell: '/bin/sh',
+      timeout: 120000,
+    });
+    console.log(`[db-push] Additive sync: ${statements.length} applied (batch).`);
+    done = true;
+  } catch (e) {
+    console.warn('[db-push] Batch failed, retrying per statement:', String(e?.stderr || e?.message || e).slice(0, 300));
   }
-  console.log(`[db-push] Additive sync: ${applied} applied, ${skipped.length} skipped.`);
+  if (!done) {
+    let applied = 0;
+    let skipped = 0;
+    const deadline = Date.now() + 180000;
+    for (const stmt of statements) {
+      if (Date.now() > deadline) { skipped++; continue; }
+      try {
+        execSync(`${prismaBin} db execute --stdin --url "$DATABASE_URL"`, {
+          input: stmt + ';',
+          stdio: ['pipe', 'pipe', 'pipe'],
+          shell: '/bin/sh',
+          timeout: 30000,
+        });
+        applied++;
+      } catch (e) {
+        skipped++;
+        console.warn('[db-push] Skipped:', stmt.slice(0, 140), '|', String(e?.stderr || e?.message || e).slice(0, 200));
+      }
+    }
+    console.log(`[db-push] Additive sync: ${applied} applied, ${skipped} skipped.`);
+  }
 }
 // Trial/plan backfill on every deploy: idempotent (NULL fields only).
 try {
-  execSync('node scripts/backfill-trial.mjs', { stdio: 'inherit', timeout: 120000 });
+  execSync('node scripts/backfill-trial.mjs', { stdio: 'inherit', timeout: 60000 });
 } catch (e) {
   console.warn('[db-push] Trial backfill failed (cron will retry):', e?.message || e);
 }
