@@ -725,6 +725,7 @@ model Review {
   body String
   status String @default("approved") // approved | pending | hidden
   helpfulCount Int @default(0)
+  verifiedBuyer Boolean @default(false) // set server-side only: signed-in buyer session matched at submit
   reply String @default("") // merchant public reply
   replyAt DateTime?
   createdAt DateTime @default(now())
@@ -1129,6 +1130,26 @@ model ApiKey {
   createdAt DateTime @default(now())
   @@index([storeId,createdAt])
 }
+// Developer API v1 POST idempotency (lib/api-idempotency.ts): one row per
+// (store, API key, Idempotency-Key hash); the stored response is replayed
+// on retry so orders/products are never created twice. 24h expiry.
+// Plain id columns (no relations) so the table stays additive/self-healing.
+model ApiIdempotencyKey {
+  id String @id @default(cuid())
+  storeId String
+  apiKeyId String
+  keyHash String
+  method String @default("POST")
+  resource String
+  requestHash String
+  status String @default("in_progress") // in_progress | completed
+  responseStatus Int?
+  responseBody String @default("")
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  @@unique([storeId,apiKeyId,keyHash])
+  @@index([expiresAt])
+}
 // Outbound webhooks: secret signs every delivery (HMAC-SHA256, see
 // lib/webhooks-out.ts). events = JSON array of event names or ["*"].
 model WebhookSubscription {
@@ -1491,4 +1512,33 @@ model PreorderReservation {
   @@unique([orderId, productId, email])
   @@index([storeId, status, releaseAt])
   @@index([storeId, email])
+}
+
+// Email outbox (retry slice): order/status/newsletter mail is persisted
+// before the first send attempt, so a provider failure no longer loses
+// the email — /api/cron/email-outbox drains due rows with backoff.
+// OTP mail is NEVER queued here (immediate only, lib/mailer sendOtpMail).
+// storeId is a plain id, no FK (same pattern as SupportTicket): the row
+// must survive store deletion long enough to finish/dead-letter, and the
+// runtime self-heal DDL in lib/email-outbox.ts must match this model.
+model EmailOutbox {
+  id String @id @default(cuid())
+  idempotencyKey String @unique
+  kind String @default("transactional") // template key | newsletter | new_order_alert | ...
+  storeId String?
+  toEmail String
+  subject String
+  html String
+  text String @default("")
+  headers String @default("{}") // JSON object of extra headers (List-Unsubscribe etc.)
+  status String @default("pending") // pending | sending | sent | dead
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  lockedAt DateTime? // claim stamp; a stale 'sending' row is reclaimable
+  lastError String @default("")
+  sentAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([status,nextAttemptAt])
+  @@index([storeId,createdAt])
 }

@@ -148,7 +148,10 @@ export async function middleware(req:NextRequest){
   const secret=sessionSecretOrNull(); // null in prod without strong AUTH_SECRET => fail closed
   if(token&&token.length<=4096&&secret){try{const {payload}=await jwtVerify(token,secret,sessionVerifyOptions);ok=validSessionClaims(payload as any)}catch{}}
   if(!ok){const isOwnerPath=path==='/owner'||path.startsWith('/owner/');const url=new URL(isOwnerPath?'/owner-login':'/login',req.url);if(!isOwnerPath)url.searchParams.set('next',path);return NextResponse.redirect(url)}
-  return NextResponse.next();
+  // Server layouts gate sensitive pages by path; overwrite any client-sent
+  // x-pathname so it can never be spoofed.
+  const reqHeaders=new Headers(req.headers);reqHeaders.set('x-pathname',path);
+  return NextResponse.next({request:{headers:reqHeaders}});
  }
  const getHead=req.method==='GET'||req.method==='HEAD';
  const host=(trustedHost(req.headers)||'').split(':')[0].toLowerCase();

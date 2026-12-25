@@ -21,13 +21,31 @@ export const MAX_UPLOADS_PER_STORE=500;
 export const MAX_UPLOAD_BYTES_PER_STORE=200*1024*1024;
 
 export type StorageConfig={
- backend:'blob'|'db';
+ backend:'blob'|'db'|'unavailable';
  blobConfigured:boolean;
  /** Honest one-liner for seller/owner UI; never includes the token. */
  detail:string;
 };
 export async function storageConfig():Promise<StorageConfig>{
+ // Explicit storage selection (UPLOAD_STORAGE=blob|db|local). Local disk is
+ // ephemeral on Vercel/serverless: selecting it must fail loudly with a
+ // plain config error, never silently write files that vanish on the next
+ // deploy/restart (and never silently fall back to another backend either —
+ // the owner must learn their chosen storage is not in effect).
+ const wanted=(process.env.UPLOAD_STORAGE||'').trim().toLowerCase();
+ if(wanted==='local'||wanted==='disk'||wanted==='filesystem')
+  return{backend:'unavailable',blobConfigured:false,
+   detail:'UPLOAD_STORAGE=local is not supported: local disk is temporary on this hosting and uploaded files would be lost. Remove UPLOAD_STORAGE (images save in the database) or set a Blob token for object storage.'};
+ if(wanted&&wanted!=='blob'&&wanted!=='db')
+  return{backend:'unavailable',blobConfigured:false,
+   detail:`UPLOAD_STORAGE="${wanted}" is not a known value. Use "blob", "db", or remove it. Uploads are paused until this is fixed.`};
  const token=(await platformIntegrations()).blobToken;
+ if(wanted==='blob'&&!token)
+  return{backend:'unavailable',blobConfigured:false,
+   detail:'UPLOAD_STORAGE=blob is set but no Blob token is configured. Add BLOB_READ_WRITE_TOKEN (or Owner panel > Settings > Integrations), or remove UPLOAD_STORAGE to save images in the database. Uploads are paused — nothing is being saved to temporary local disk.'};
+ if(wanted==='db')
+  return{backend:'db',blobConfigured:false,
+   detail:'Images database mein save hoti hain (UPLOAD_STORAGE=db).'};
  if(!token)return{backend:'db',blobConfigured:false,
   detail:'Images database mein save hoti hain. Owner panel > Settings > Integrations mein Blob token lagayein to nayi images object storage par jayengi.'};
  if(!token.startsWith('vercel_blob_rw_'))return{backend:'blob',blobConfigured:false,
@@ -68,7 +86,7 @@ export type StoredUpload={url:string;storage:'blob'|'db';id:string;width:number;
  *  removed again so a failed upload never eats quota. */
 export async function storeVerifiedImage(storeId:string,bytes:Uint8Array,sniffed:SniffedImage,width:number,height:number,stripped:string[]):Promise<StoredUpload>{
  const cfg=await storageConfig();
- if(cfg.backend==='blob'&&!cfg.blobConfigured)throw new Error(cfg.detail);
+ if(cfg.backend==='unavailable'||(cfg.backend==='blob'&&!cfg.blobConfigured))throw new Error(cfg.detail);
  const sha256=createHash('sha256').update(bytes).digest('hex');
  const reserved=await reserveUploadRow(storeId,{
   mime:sniffed.mime,ext:sniffed.ext,size:bytes.length,width,height,sha256,
@@ -116,7 +134,8 @@ export async function quarantineUpload(storeId:string,bytes:Uint8Array,sniffed:S
 
 /** Delete one upload row (+ its Blob object). Caller checks ownership and
  *  product references first. Blob delete is best-effort but reported. */
-export async function deleteUpload(row:{id:string;storage:string;url:string}):Promise<{blobDeleted:boolean|null}>{
+export async function deleteUpload(row:{id:string;storage:string;url:string},
+ opts?:{keepRowOnBlobFailure?:boolean}):Promise<{blobDeleted:boolean|null}>{
  let blobDeleted:boolean|null=null;
  if(row.storage==='blob'&&row.url){
   const token=(await platformIntegrations()).blobToken;
@@ -130,6 +149,10 @@ export async function deleteUpload(row:{id:string;storage:string;url:string}):Pr
    }catch{blobDeleted=false}
   }else blobDeleted=false;
  }
+ // GC passes keepRowOnBlobFailure: if the object-storage copy cannot be
+ // deleted, keep the row so the next run retries instead of leaking an
+ // untracked object nobody can find again.
+ if(blobDeleted===false&&opts?.keepRowOnBlobFailure)return{blobDeleted};
  await (prisma as any).uploadedImage.delete({where:{id:row.id}});
  return{blobDeleted};
 }

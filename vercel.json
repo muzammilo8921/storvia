@@ -27,6 +27,14 @@
     {
       "path": "/api/cron/payment-reservations",
       "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/cron/media-gc",
+      "schedule": "0 11 * * *"
+    },
+    {
+      "path": "/api/cron/email-outbox",
+      "schedule": "0 5 * * *"
     }
   ]
 }
