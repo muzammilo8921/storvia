@@ -39,7 +39,7 @@ export type PlanLimitCheck = {
 type StoreLike = { id: string; plan?: string | null; ownerId?: string };
 type UserLike = { id?: string; email: string; role?: string | null } | null | undefined;
 
-const FREE_LIMIT = DEFAULT_PLANS.find((p) => p.name === 'free')?.productLimit ?? 50;
+const FREE_LIMIT = 50; // no 'free' plan in catalogue; trial/unknown plans cap at 50
 
 export async function resolveProductLimit(store: StoreLike, user?: UserLike) {
   const plan = normalizePlanName(store.plan || 'free') || 'free';
