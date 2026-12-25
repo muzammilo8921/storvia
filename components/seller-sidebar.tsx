@@ -281,9 +281,8 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
     .dash:has(.ssb),.dash:has(.ssb-collapsed){grid-template-columns:1fr}
     .ssb{position:sticky;top:10px;height:auto;margin:10px 10px 0;padding:14px;border-radius:22px}
     .ssb-store,.ssb h4,.ssb-toggle,.ssb-search,.ssb-search-hint{display:none}
-    .ssb nav{display:flex;overflow-x:visible;padding-bottom:4px;scrollbar-width:none}
-    .ssb nav::-webkit-scrollbar{display:none}
-    .ssb nav a{flex:none}
+    .ssb nav{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:4px}
+    .ssb nav a{flex:1 1 118px;min-width:0;justify-content:center;text-align:center}
     .ssb-foot{display:flex;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:10px}
     .ssb-foot button{width:auto;margin-top:0}
     .ssb .ssb-count{margin-inline-start:2px}

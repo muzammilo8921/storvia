@@ -153,10 +153,17 @@ export async function saveTemplateSettings(storeId: string, input: EmailTemplate
   return clean;
 }
 
-/** Render + send one template for a store. Disabled template = skipped, never silently sent. */
+/** Render + send one template for a store. Disabled template = skipped, never silently sent.
+ *  Order/status/newsletter templates go through the email outbox (persisted
+ *  first, immediate attempt, cron retry with backoff) so a provider failure
+ *  no longer loses the email. Pass opts.idempotencyKey when the caller has a
+ *  natural event id (order + status) so a repeat call cannot mail twice.
+ *  The 'otp' template is reference wording only and is never queued/sent here;
+ *  real OTP mail is immediate via sendOtpMail in lib/mailer.ts. */
 export async function sendStoreTemplate(
   store: { id: string; name: string; slug: string; settings: string },
   key: EmailTemplateKey, to: string, vars: Record<string, string>,
+  opts: { idempotencyKey?: string } = {},
 ) {
   const cfg = parseTemplateSettings(store.settings);
   const t = cfg.templates.find(x => x.key === key);
@@ -169,5 +176,10 @@ export async function sendStoreTemplate(
   const base = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/$/, '');
   const rendered = renderTemplate(t, { store_name: store.name, store_url: `${base}/s/${store.slug}`, ...vars },
     { accent: cfg.accent, fromName: cfg.fromName, storeName: store.name });
-  try{const r:any=await sendMail(to,rendered.subject,rendered.html,rendered.text,{storeId:store.id});await logEmail(store.id,key,to,rendered.subject,r?.dev?'dev':'sent');return{ok:true as const,skipped:false,dev:!!r?.dev,subject:rendered.subject};}catch(e:any){await logEmail(store.id,key,to,rendered.subject,'failed',e?.message||'');throw e;}
+  try{const r:any=await sendMail(to,rendered.subject,rendered.html,rendered.text,{storeId:store.id,queue:key!=='otp',kind:key,idempotencyKey:opts.idempotencyKey});
+   // Honest log: 'queued' means durably in the outbox awaiting retry, not sent.
+   const status=r?.dev?'dev':r?.sent?'sent':r?.queued?'queued':'failed';
+   await logEmail(store.id,key,to,rendered.subject,status,r?.queued&&!r?.sent?'Queued in email outbox for retry':'');
+   return{ok:true as const,skipped:false,dev:!!r?.dev,sent:!!r?.sent,queued:!!r?.queued,duplicate:!!r?.duplicate,subject:rendered.subject};}
+  catch(e:any){await logEmail(store.id,key,to,rendered.subject,'failed',e?.message||'');throw e;}
 }

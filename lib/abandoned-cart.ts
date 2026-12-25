@@ -112,7 +112,9 @@ export function buildRecoveryEmail(opts: {
 }
 
 export type SendResult =
-  | { ok: true; sent: true; dev: boolean }
+  // sent=true means accepted (delivered now, or queued in the outbox for
+  // retry — queued distinguishes the two); dev = logged only, not sent.
+  | { ok: true; sent: true; dev: boolean; queued?: boolean }
   | { ok: false; error: string; status: number };
 
 /** Send one recovery email. Marks emailedAt only when mail really went out
@@ -144,12 +146,19 @@ export async function sendRecoveryEmail(
     'List-Unsubscribe': `<${siteUrl()}/api/s/${store.slug}/unsubscribe?t=${makeConsentToken('unsubscribe', storeId, cart.email)}>`,
     'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
   } : undefined;
-  const r: any = await sendMail(cart.email, mail.subject, mail.html, mail.text, { storeId, headers });
+  const r: any = await sendMail(cart.email, mail.subject, mail.html, mail.text,
+    { storeId, headers, queue: true, kind: 'abandoned_cart',
+      // cart.updatedAt in the key: concurrent calls dedupe, but a later
+      // forced resend (after emailedAt bumped updatedAt) is a new email.
+      idempotencyKey: `abandoned:${cart.id}:${opts.step || 1}:${cart.email.toLowerCase()}:${new Date(cart.updatedAt).getTime()}` });
   const { logEmail } = await import('./store-mail');
   await logEmail(storeId, `marketing_abandoned:${cart.id}:${opts.step || 1}`, cart.email.toLowerCase(),
-    mail.subject, r?.dev ? 'dev' : 'sent');
+    mail.subject, r?.dev ? 'dev' : r?.sent ? 'sent' : 'queued',
+    r?.queued && !r?.sent ? 'Queued in email outbox for retry' : '');
+  // Queued counts as emailed for cooldown/step purposes: the outbox owns
+  // delivery now, so the sweep must not enqueue the same step again.
   if (!r?.dev) await prisma.abandonedCart.update({ where: { id: cart.id }, data: { emailedAt: new Date() } });
-  return { ok: true, sent: true, dev: !!r?.dev };
+  return { ok: true, sent: true, dev: !!r?.dev, queued: !!r?.queued && !r?.sent };
 }
 
 /** Auto-send sweep: unrecovered, never-emailed carts idle for >= olderThanMinutes,

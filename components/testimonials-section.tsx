@@ -1,5 +1,5 @@
 // Testimonials storefront section (agent 056). Server component, no client
-// JS: carousel is CSS scroll-snap. Uses the theme's .card/.stars classes so
+// JS: layouts are wrapped grids (no side scroll). Uses the theme's .card/.stars classes so
 // every preset (minimal/bold/elegant/fresh/luxe/rose…) restyles it, plus a
 // glass average badge tinted with the store accent. All text is rendered as
 // React text nodes (escaped) — never dangerouslySetInnerHTML.
@@ -17,7 +17,7 @@ function Stars({rating}:{rating:number}){
 function Card({t,accent,list}:{t:Testimonial;accent:string;list?:boolean}){
  return <figure className="card" style={{margin:0,display:'flex',flexDirection:'column',gap:12,
    textAlign:list?'left':'center',alignItems:list?'flex-start':'center',
-   ...(list?{}:{scrollSnapAlign:'start'})}}>
+   }}>
   {t.rating!==null&&<Stars rating={t.rating}/>}
   <blockquote style={{margin:0,lineHeight:1.7,fontSize:15.5}}>“{t.text}”</blockquote>
   <figcaption style={{display:'flex',alignItems:'center',gap:10,marginTop:'auto'}}>
@@ -52,9 +52,8 @@ export function TestimonialsSection({section,accent='#6d28d9'}:
     <span className="muted" style={{fontSize:13.5}}>average of {sum.count} rated review{sum.count===1?'':'s'} shown here</span>
    </div></div>}
   {layout==='carousel'
-   ?<div style={{display:'grid',gridAutoFlow:'column',gridAutoColumns:'minmax(280px,340px)',
-      gap:20,overflowX:'visible',scrollSnapType:'x mandatory',padding:'4px 4px 16px',
-      scrollbarWidth:'thin'}}>
+   ?<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(280px,100%),1fr))',
+      gap:20,padding:'4px 4px 16px'}}>
      {list.map((t,i)=><Card key={i} t={t} accent={safeAccent}/>)}
     </div>
    :layout==='list'

@@ -21,7 +21,7 @@ export interface Campaign {
   id: string; name: string; subject: string; preheader: string; body: string;
   ctaLabel: string; ctaUrl: string; html?: string; audience: Audience; status: CampaignStatus;
   scheduledAt: string | null; sentAt: string | null; createdAt: string; updatedAt: string;
-  recipients: number; sent: number; failed: number; skipped?: number; lastError: string; createdBy: string;
+  recipients: number; sent: number; failed: number; skipped?: number; queued?: number; lastError: string; createdBy: string;
   // Send claim: only the holder of claimId may send/finalize. heartbeatAt
   // is refreshed during the loop; a 'sending' campaign whose heartbeat is
   // stale was abandoned mid-send (deploy/timeout) and may be resumed —
@@ -225,7 +225,7 @@ export async function sendCampaign(id: string, actor: string) {
           || (x.sentAt && new Date(x.sentAt) >= startOfDay))).length;
       if (Math.max(sentTodayLog, claimedToday) >= OWNER_CAMPAIGN_MAX_PER_DAY)
         return { write: false, value: { error: `Campaign limit reached (${OWNER_CAMPAIGN_MAX_PER_DAY} per day). Try tomorrow.` as const } };
-      c.sent = 0; c.failed = 0; c.skipped = 0; c.sentTo = [];
+      c.sent = 0; c.failed = 0; c.skipped = 0; c.queued = 0; c.sentTo = [];
     }
     c.status = 'sending'; c.claimId = claimId;
     c.heartbeatAt = new Date().toISOString(); c.updatedAt = c.heartbeatAt;
@@ -235,7 +235,7 @@ export async function sendCampaign(id: string, actor: string) {
   if ('error' in claim) return claim;
   const c = claim.campaign;
   const alreadySent = new Set((c.sentTo || []).map((e: string) => e.toLowerCase()));
-  let sent = c.sent || 0, failed = c.failed || 0, skipped = c.skipped || 0, lastError = '';
+  let sent = c.sent || 0, failed = c.failed || 0, skipped = c.skipped || 0, queued = c.queued || 0, lastError = '';
   let suppressed = await platformSuppressedEmails();
   let sincePersist = 0, processed = 0, lastPersistAt = Date.now(), lostClaim = false;
 
@@ -243,7 +243,7 @@ export async function sendCampaign(id: string, actor: string) {
     const ok = await mutateCampaigns(list => {
       const row = list.find(x => x.id === id);
       if (!row || row.claimId !== claimId) return { write: false, value: false };
-      row.sent = sent; row.failed = failed; row.skipped = skipped;
+      row.sent = sent; row.failed = failed; row.skipped = skipped; row.queued = queued;
       row.sentTo = [...alreadySent] as string[]; row.lastError = lastError;
       row.heartbeatAt = new Date().toISOString(); row.updatedAt = row.heartbeatAt;
       if (finalStatus) { row.status = finalStatus; row.sentAt = row.updatedAt; row.claimId = ''; }
@@ -262,14 +262,22 @@ export async function sendCampaign(id: string, actor: string) {
       const token = makeConsentToken('unsubscribe', '', to);
       const page = `${siteUrl()}/newsletter/unsubscribe?t=${token}`;
       try {
-        const r = await sendMail(to, fillCampaignSubject(c.subject), renderCampaignHtml(c, page), renderCampaignText(c, page), {
+        // Through the outbox: immediate attempt, cron retry on provider
+        // failure. Idempotency key makes a resumed campaign unable to
+        // mail the same recipient twice even if sentTo was lost.
+        const r:any = await sendMail(to, fillCampaignSubject(c.subject), renderCampaignHtml(c, page), renderCampaignText(c, page), {
+          queue: true, kind: 'newsletter', idempotencyKey: `newsletter:${c.id}:${to.toLowerCase()}`,
           headers: {
             'List-Unsubscribe': `<${siteUrl()}/api/newsletter/unsubscribe?t=${token}>`,
             'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
           },
         });
-        if ((r as any)?.dev) failed++;
-        else { sent++; alreadySent.add(to.toLowerCase()); }
+        if (r?.dev) failed++;
+        else if (r?.sent) { sent++; alreadySent.add(to.toLowerCase()); }
+        // Queued = durably in the outbox for retry; count it honestly as
+        // queued (not sent) but never re-mail on resume — outbox owns it.
+        else if (r?.queued) { queued++; alreadySent.add(to.toLowerCase()); }
+        else failed++;
       } catch (e: any) { failed++; lastError = String(e?.message || e).slice(0, 300); }
     }
     processed++;
@@ -281,9 +289,9 @@ export async function sendCampaign(id: string, actor: string) {
   }
   if (lostClaim)
     return { error: 'This send was taken over by another process; progress so far was kept and nobody was mailed twice.' as const };
-  const finalStatus: CampaignStatus = sent > 0 ? 'sent' : 'failed';
+  const finalStatus: CampaignStatus = sent > 0 || queued > 0 ? 'sent' : 'failed';
   await persist(finalStatus);
-  await logActivity(actor, 'newsletter.campaign.send', `${c.name} audience=${c.audience} sent=${sent} failed=${failed} skipped=${skipped}`);
+  await logActivity(actor, 'newsletter.campaign.send', `${c.name} audience=${c.audience} sent=${sent} queued=${queued} failed=${failed} skipped=${skipped}`);
   const done = (await loadCampaigns()).find(x => x.id === id) || c;
   return { ok: true as const, campaign: publicCampaign(done) };
 }

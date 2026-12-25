@@ -68,7 +68,8 @@ export async function suppressedEmails(storeId: string): Promise<Set<string>> {
 // ---------- double opt-in ----------------------------------------------------
 /** Create/refresh a PENDING subscriber and send only the confirmation mail.
  *  Already-subscribed is a no-op (no welcome spam, no status downgrade).
- *  Throws when the confirm mail cannot be sent — caller must say so. */
+ *  Confirm mail goes through the outbox (immediate attempt + retry);
+ *  throws only when it cannot even be queued — caller must say so. */
 export async function requestDoubleOptIn(opts: { store: StoreLike | null; email: string }) {
   const email = norm(opts.email);
   const storeId = opts.store?.id ?? null;
@@ -101,8 +102,9 @@ export async function requestDoubleOptIn(opts: { store: StoreLike | null; email:
     <p style="color:#666;font-size:13px">This link expires in 48 hours.</p></div>`;
   const r: any = await sendMail(email, subject, html,
     `Confirm your subscription to ${name}: ${url}\nIf you did not ask for this, ignore this email. Link expires in 48 hours.`,
-    opts.store ? { storeId: opts.store.id } : {});
-  return { alreadySubscribed: false as const, pending: true, dev: !!r?.dev };
+    { ...(opts.store ? { storeId: opts.store.id } : {}), queue: true, kind: 'newsletter_confirm',
+      idempotencyKey: `newsletter-confirm:${storeId || 'platform'}:${email}:${createHash('sha256').update(url).digest('hex').slice(0, 24)}` });
+  return { alreadySubscribed: false as const, pending: true, dev: !!r?.dev, queued: !!r?.queued && !r?.sent };
 }
 
 /** Flip pending -> subscribed on a valid signed token, then welcome flow. */
@@ -138,7 +140,8 @@ export async function confirmSubscription(token: string, expectedStoreId: string
   } else {
     await sendMail(t.email, 'You are subscribed to Storvia',
       `<div style="font-family:sans-serif;max-width:520px;margin:auto"><h2>Welcome to Storvia</h2><p>Thanks for subscribing. You will hear about new features and seller tips.</p></div>`,
-      'Welcome to Storvia. Thanks for subscribing.').catch(() => {});
+      'Welcome to Storvia. Thanks for subscribing.',
+      { queue: true, kind: 'newsletter_welcome', idempotencyKey: `newsletter-welcome:platform:${t.email}` }).catch(() => {});
   }
   return { ok: true as const, already: false };
 }
@@ -306,7 +309,7 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
       .update([store.id, day, input.segment, subject, input.body || '', input.html || ''].join('\n'))
       .digest('hex').slice(0, 24);
     const alreadySent = new Set(((await (prisma as any).emailLog.findMany({
-      where: { storeId: store.id, templateKey: campaignKey, status: 'sent' },
+      where: { storeId: store.id, templateKey: campaignKey, status: { in: ['sent', 'queued'] } },
       select: { toEmail: true }, take: 5000 }).catch(() => [])) as any[])
       .map((r: any) => norm(r.toEmail)));
     const pending = recipients.filter(e => !alreadySent.has(norm(e)));
@@ -320,7 +323,7 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
     if (!cap.ok) return { ok: false as const, status: recipients.length > STORE_CAMPAIGN_MAX_RECIPIENTS ? 413 : 429, error: cap.error! };
 
     const { logEmail } = await import('./store-mail');
-    let sent = 0, failed = 0, dev = 0, skippedAlready = 0, skippedSuppressed = 0, sinceBeat = 0, processed = 0, lastBeatAt = Date.now();
+    let sent = 0, queued = 0, failed = 0, dev = 0, skippedAlready = 0, skippedSuppressed = 0, sinceBeat = 0, processed = 0, lastBeatAt = Date.now();
     let lastError = '';
     for (const to of recipients) {
       if (alreadySent.has(norm(to))) { skippedAlready++; continue; }
@@ -328,9 +331,13 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
       if (suppressed.has(norm(to))) { skippedSuppressed++; continue; }
       const m = render(to);
       try {
-        const r: any = await sendMail(to, subject, m.html, m.text, { storeId: store.id, headers: m.headers });
+        const r: any = await sendMail(to, subject, m.html, m.text,
+          { storeId: store.id, headers: m.headers, queue: true, kind: 'newsletter',
+            idempotencyKey: `${campaignKey}:${norm(to)}` });
         if (r?.dev) { dev++; failed++; await logEmail(store.id, campaignKey, to, subject, 'dev'); }
-        else { sent++; await logEmail(store.id, campaignKey, to, subject, 'sent'); }
+        else if (r?.sent) { sent++; await logEmail(store.id, campaignKey, to, subject, 'sent'); }
+        else if (r?.queued) { queued++; await logEmail(store.id, campaignKey, to, subject, 'queued', 'Queued in email outbox for retry'); }
+        else { failed++; await logEmail(store.id, campaignKey, to, subject, 'failed', 'Not sent and not queued'); }
       } catch (e: any) {
         failed++; lastError = String(e?.message || e).slice(0, 300);
         await logEmail(store.id, campaignKey, to, subject, 'failed', lastError);
@@ -341,8 +348,8 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
       }
     }
     await logActivity(actorEmail, 'store.campaign',
-      `${store.slug} segment=${input.segment} sent=${sent} failed=${failed} suppressed=${suppressedCount + skippedSuppressed} alreadySent=${skippedAlready} recipients=${recipients.length}`);
-    return { ok: true as const, sent, failed, dev, suppressed: suppressedCount + skippedSuppressed,
+      `${store.slug} segment=${input.segment} sent=${sent} queued=${queued} failed=${failed} suppressed=${suppressedCount + skippedSuppressed} alreadySent=${skippedAlready} recipients=${recipients.length}`);
+    return { ok: true as const, sent, queued, failed, dev, suppressed: suppressedCount + skippedSuppressed,
       alreadySent: skippedAlready, recipients: recipients.length, segment: input.segment, lastError };
   } finally {
     await prisma.platformSetting.deleteMany({ where: { key: lockKey, value: lockRaw } }).catch(() => {});
@@ -352,7 +359,7 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
 // ---------- flows -------------------------------------------------------------
 async function recentlyEmailed(storeId: string, email: string, hours = 20): Promise<boolean> {
   const row = await (prisma as any).emailLog.findFirst({
-    where: { storeId, toEmail: norm(email), templateKey: { startsWith: 'marketing_' }, status: 'sent', createdAt: { gt: new Date(Date.now() - hours * 3600_000) } },
+    where: { storeId, toEmail: norm(email), templateKey: { startsWith: 'marketing_' }, status: { in: ['sent', 'queued'] }, createdAt: { gt: new Date(Date.now() - hours * 3600_000) } },
     select: { id: true },
   }).catch(() => null);
   return !!row;
@@ -366,22 +373,25 @@ async function sendFlowMail(store: StoreLike, key: string, to: string, subject: 
   try {
     const r: any = await sendMail(to, subject,
       `<div style="font-family:sans-serif;max-width:600px;margin:auto;padding:24px">${paras}${foot.html}</div>`,
-      `${body}${foot.text}`, { storeId: store.id, headers: foot.headers });
-    await logEmail(store.id, key, norm(to), subject, r?.dev ? 'dev' : 'sent');
-    return r?.dev ? 'dev' : 'sent';
+      `${body}${foot.text}`, { storeId: store.id, headers: foot.headers, queue: true,
+        kind: key, idempotencyKey: `flow:${store.id}:${key}:${norm(to)}:${new Date().toISOString().slice(0, 10)}` });
+    const status = r?.dev ? 'dev' : r?.sent ? 'sent' : r?.queued ? 'queued' : 'failed';
+    await logEmail(store.id, key, norm(to), subject, status,
+      status === 'queued' ? 'Queued in email outbox for retry' : '');
+    return status;
   } catch (e: any) {
     await logEmail(store.id, key, norm(to), subject, 'failed', String(e?.message || e).slice(0, 300));
     return 'failed';
   }
 }
 
-export interface FlowRunResult { stores: number; abandoned: number; winback: number; postPurchase: number; skipped: number; failed: number }
+export interface FlowRunResult { stores: number; abandoned: number; winback: number; postPurchase: number; queued: number; skipped: number; failed: number }
 
 /** One sweep of every enabled flow. Idempotent: EmailLog dedupe keys make a
  *  re-run (cron retry, manual run) send nothing twice. Frequency cap: at most
  *  one marketing email per recipient per 20h across flows + campaigns. */
 export async function runMarketingFlows(opts: { storeId?: string } = {}): Promise<FlowRunResult> {
-  const out: FlowRunResult = { stores: 0, abandoned: 0, winback: 0, postPurchase: 0, skipped: 0, failed: 0 };
+  const out: FlowRunResult = { stores: 0, abandoned: 0, winback: 0, postPurchase: 0, queued: 0, skipped: 0, failed: 0 };
   const stores = await prisma.store.findMany({
     where: { status: { not: 'suspended' }, ...(opts.storeId ? { id: opts.storeId } : {}) }, take: 200,
   });
@@ -399,7 +409,7 @@ export async function runMarketingFlows(opts: { storeId?: string } = {}): Promis
         });
         for (const cart of carts) {
           const logs = await (prisma as any).emailLog.findMany({
-            where: { storeId: store.id, templateKey: { startsWith: `marketing_abandoned:${cart.id}:` }, status: 'sent' },
+            where: { storeId: store.id, templateKey: { startsWith: `marketing_abandoned:${cart.id}:` }, status: { in: ['sent', 'queued'] } },
             orderBy: { createdAt: 'asc' }, select: { createdAt: true },
           }).catch(() => []);
           // Legacy/manual sends set emailedAt without a log: count as step 1.
@@ -430,14 +440,14 @@ export async function runMarketingFlows(opts: { storeId?: string } = {}): Promis
             if (!subs.has(f.email) || f.paidOrders < 1 || !f.lastOrderAt) continue;
             if (new Date(f.lastOrderAt).getTime() > cutoff) continue;
             const recent = await (prisma as any).emailLog.findFirst({
-              where: { storeId: store.id, toEmail: f.email, templateKey: 'marketing_winback', status: 'sent', createdAt: { gt: new Date(now - 90 * 86400_000) } },
+              where: { storeId: store.id, toEmail: f.email, templateKey: 'marketing_winback', status: { in: ['sent', 'queued'] }, createdAt: { gt: new Date(now - 90 * 86400_000) } },
               select: { id: true },
             }).catch(() => null);
             if (recent || await recentlyEmailed(store.id, f.email)) { out.skipped++; continue; }
             const vars = { store_name: store.name, customer_name: f.email };
             const r = await sendFlowMail(store, 'marketing_winback', f.email,
               fillVars(cfg.winback.subject, vars), fillVars(cfg.winback.body, vars));
-            batch++; if (r === 'sent') out.winback++; else if (r === 'failed') out.failed++; else out.skipped++;
+            batch++; if (r === 'sent') out.winback++; else if (r === 'queued') out.queued++; else if (r === 'failed') out.failed++; else out.skipped++;
           }
         }
         if (cfg.postPurchase.enabled && subs.size) {
@@ -452,13 +462,13 @@ export async function runMarketingFlows(opts: { storeId?: string } = {}): Promis
             if (!subs.has(email)) { out.skipped++; continue; }
             const key = `marketing_thankyou:${o.number}`;
             const done = await (prisma as any).emailLog.findFirst({
-              where: { storeId: store.id, templateKey: key, status: 'sent' }, select: { id: true },
+              where: { storeId: store.id, templateKey: key, status: { in: ['sent', 'queued'] } }, select: { id: true },
             }).catch(() => null);
             if (done || await recentlyEmailed(store.id, email)) { out.skipped++; continue; }
             const vars = { store_name: store.name, customer_name: o.name || email, order_number: o.number };
             const r = await sendFlowMail(store, key, email,
               fillVars(cfg.postPurchase.subject, vars), fillVars(cfg.postPurchase.body, vars));
-            if (r === 'sent') out.postPurchase++; else if (r === 'failed') out.failed++; else out.skipped++;
+            if (r === 'sent') out.postPurchase++; else if (r === 'queued') out.queued++; else if (r === 'failed') out.failed++; else out.skipped++;
           }
         }
       }

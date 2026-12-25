@@ -48,7 +48,7 @@ function Chart({series,currency}:{series:A['series'];currency:string}){
  const area=`${P},${H-24} ${pts} ${x(series.length-1)},${H-24}`;
  const total=series.reduce((s,p)=>s+p.revenue,0),orders=series.reduce((s,p)=>s+p.orders,0);
  return <div style={{overflowX:'visible',WebkitOverflowScrolling:'touch'}}>
- <svg viewBox={`0 0 ${W} ${H}`} style={{width:'100%',minWidth:520,height:'auto',display:'block'}} role="img"
+ <svg viewBox={`0 0 ${W} ${H}`} style={{width:'100%',minWidth:0,height:'auto',display:'block'}} role="img"
   aria-label={`Revenue over time: ${money(total,currency)} from ${orders} orders, peak day ${money(max,currency)}`}>
   <defs><linearGradient id="sa-fill" x1="0" y1="0" x2="0" y2="1">
    <stop offset="0%" stopColor="#84cc16" stopOpacity=".35"/><stop offset="100%" stopColor="#84cc16" stopOpacity="0"/>
@@ -79,23 +79,26 @@ const Bars=({rows,fmt}:{rows:{label:string;value:number;sub?:string}[];fmt:(n:nu
 const hourLabel=(h:number)=>{const f=(n:number)=>`${n%12||12} ${n<12?'am':'pm'}`;return `${f(h)} – ${f((h+1)%24)}`};
 
 export function StoreAnalytics({a,storeSlug,storeName,currency}:{a:A;storeSlug:string;storeName:string;currency:string}){
- const t=a.totals,m=(n:number)=>money(n,currency);
+ const t=a.totals,cur=a.currency||currency,m=(n:number)=>money(n,cur);
+ const mc=(n:number)=>money(n,a.extra.currency||cur); // store-currency costs/carts
+ const otherCurrencies=(a.byCurrency||[]).filter(c=>c.currency!==cur);
  const qs=(extra:Record<string,string>)=>{const q=new URLSearchParams(
   {range:a.range,compare:a.compare,...(a.custom&&a.period.from?{from:a.period.from,to:a.period.to}:{}),...extra});
   return `/dashboard/${storeSlug}/analytics?${q}`;};
  const reportQs=a.custom&&a.period.from?`from=${a.period.from}&to=${a.period.to}`:`range=${a.range}`;
  // null delta = no comparison period (or genuinely new vs an empty one).
  const kpis:[string,string,(number|null|undefined)][]=[
-  ['Revenue (booked)',m(t.revenue),a.change.revenue],['Orders',String(t.orders),a.change.orders],
-  ['Avg. order value',m(t.aov),a.change.aov],['Units sold',String(t.units),a.change.units],
+  [`Revenue (booked) · ${cur}`,m(t.revenue),a.change.revenue],['Orders',String(t.orders),a.change.orders],
+  [`Avg. order value · ${cur}`,m(t.aov),a.change.aov],['Units sold',String(t.units),a.change.units],
   ['Buying customers',String(t.customers),a.change.customers],
-  ['Collected',m(t.collectedRevenue),a.change.collectedRevenue]];
+  [`Collected · ${cur}`,m(t.collectedRevenue),a.change.collectedRevenue]];
  return <div className="sa-root"><style>{saStyles}</style>
   {a.extra.degraded&&<p className="card" role="status" style={{margin:'0 0 14px'}}>Some analytics data could not be loaded — figures below may be incomplete. Try again in a minute.</p>}
   <div style={{display:'flex',justifyContent:'space-between',flexWrap:'wrap',gap:12,alignItems:'center',width:'100%'}}>
    <div><h1 style={{marginBottom:4}}>Analytics</h1>
     <p className="muted" style={{margin:0}}>{storeName} · {a.period.from??'beginning'} → {a.period.to}
-     {' '}· revenue excludes cancelled/refunded/returned
+     {' '}· {a.timezone} · amounts in {cur} unless labelled
+     {' '}· revenue is counted orders, net of refunds
      {a.compareLabel?` · vs ${a.compareLabel} (${a.comparePeriod?.from} → ${a.comparePeriod?.to})`:''}</p></div>
    <div style={{display:'flex',gap:8,flexWrap:'wrap',overflowX:'visible',alignItems:'center',paddingBottom:2}}>
     {RANGES.map(r=><Link key={r.key} href={`/dashboard/${storeSlug}/analytics?range=${r.key}&compare=${a.compare}`}
@@ -126,6 +129,9 @@ export function StoreAnalytics({a,storeSlug,storeName,currency}:{a:A;storeSlug:s
    <Link className="btn small secondary" href={`/dashboard/${storeSlug}/analytics/funnel`}>Funnel</Link>
    <span className="muted" style={{fontSize:13}}>Selected period; booked {m(t.bookedRevenue)} · confirmed {m(t.confirmedRevenue)} · collected {m(t.collectedRevenue)} ({t.pending} pending).</span>
   </div>
+  {otherCurrencies.length>0&&<p className="muted" style={{fontSize:13,margin:'0 0 12px',overflowWrap:'anywhere'}}>
+   Other currencies (not added to {cur}): {otherCurrencies.map(c=>
+    `${c.currency} ${money(c.revenue,c.currency)} · ${c.orders} orders`).join('  ·  ')}</p>}
   <div className="kpis">{kpis.map(([label,val,d])=>
    <div className="card kpi" key={label}><span className="muted">{label}</span><b>{val}</b>
     {a.compareLabel&&d!==undefined?<Delta v={d}/>:null}</div>)}</div>
@@ -136,33 +142,33 @@ export function StoreAnalytics({a,storeSlug,storeName,currency}:{a:A;storeSlug:s
 
   <div className="card"><h3 style={{marginTop:0}}>Revenue over time</h3>
    {t.orders===0?<p className="muted">No orders in this period yet. Share your store link to get your first sale.</p>
-   :<Chart series={a.series} currency={currency}/>}</div>
+   :<Chart series={a.series} currency={cur}/>}</div>
 
-  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(320px,1fr))',marginTop:20}}>
+  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))',marginTop:20}}>
    <div className="card"><h3 style={{marginTop:0}}>Top products
      <span style={{float:'right',display:'flex',gap:6}}>
       <Link className="btn small secondary" href={qs({sort:'revenue'})}>By revenue</Link>
       <Link className="btn small secondary" href={qs({sort:'units'})}>By units</Link></span></h3>
     {a.topProducts.length===0?<p className="muted">No product sales in this period.</p>
-    :<div style={{overflowX:'visible'}}><table><thead><tr><th>Product</th><th>Units</th><th>Orders</th><th>Revenue</th><th>Share</th><th>vs compare</th></tr></thead>
+    :<div style={{overflowX:'visible'}}><table style={{fontSize:13,overflowWrap:'anywhere'}}><thead><tr><th>Product</th><th>Units</th><th>Orders</th><th>Revenue</th><th>Share</th><th>vs compare</th></tr></thead>
      <tbody>{a.topProducts.map(p=><tr key={p.title}><td>{p.title}
        {p.topVariant?<span className="muted"> · {p.topVariant}</span>:null}
        {p.returnedQty?<span className="muted"> · {p.returnedQty} returned</span>:null}</td>
       <td>{p.qty}</td><td>{p.orders}</td><td><b>{m(p.revenue)}</b></td>
       <td>{p.sharePct.toFixed(1)}%</td>
       <td>{a.compareLabel?<Delta v={p.changePct}/>:'—'}</td></tr>)}</tbody></table></div>}</div>
-   <div className="card"><h3 style={{marginTop:0}}>Money breakdown</h3>
+   <div className="card"><h3 style={{marginTop:0}}>Money breakdown · {cur}</h3>
     <table><tbody>
      <tr><td>Items subtotal</td><td><b>{m(t.subtotal)}</b></td></tr>
      <tr><td>Discounts given</td><td><b>− {m(t.discounts)}</b></td></tr>
      <tr><td>Shipping collected from customers</td><td><b>{m(t.shipping)}</b></td></tr>
-     <tr><td>Courier fees recorded ({a.extra.courierBookings} bookings)</td><td><b>− {m(a.extra.courierFees)}</b></td></tr>
+     <tr><td>Courier fees recorded ({a.extra.courierBookings} bookings)</td><td><b>− {mc(a.extra.courierFees)}</b></td></tr>
      <tr><td>Tax collected</td><td><b>{m(t.tax)}</b></td></tr>
      <tr><td>Refunded</td><td><b>− {m(t.refundedAmount)}</b></td></tr>
      <tr><td>Revenue (booked, after refunds)</td><td><b>{m(t.revenue)}</b></td></tr>
     </tbody></table>
     <p className="muted" style={{fontSize:13}}>Revenue is not profit: it includes shipping and tax collected, and product cost is not recorded in Storvia yet, so profit/margin cannot be shown honestly. Courier fees count only bookings where you entered a fee.</p></div>
-   <div className="card"><h3 style={{marginTop:0}}>COD vs prepaid</h3>
+   <div className="card"><h3 style={{marginTop:0}}>COD vs prepaid · {cur}</h3>
     <Bars fmt={m} rows={[a.codSplit.cod,a.codSplit.prepaid].map(x=>({label:`${x.label} (${x.sharePct.toFixed(1)}%)`,value:x.revenue,
      sub:`${x.orders} orders · AOV ${m(x.aov)} · ${x.pending} pending`}))}/>
     <table style={{marginTop:10}}><tbody>
@@ -178,25 +184,28 @@ export function StoreAnalytics({a,storeSlug,storeName,currency}:{a:A;storeSlug:s
      <tr><td>Delivered / returned / in transit</td><td><b>{a.refusal.delivered} / {a.refusal.returned} / {a.refusal.inTransit}</b></td></tr>
      <tr><td>COD refusal</td><td><b>{a.refusal.codRefusalRate===null?'—':`${a.refusal.codRefusalRate.toFixed(1)}%`}</b></td></tr>
      <tr><td>Prepaid refusal</td><td><b>{a.refusal.prepaidRefusalRate===null?'—':`${a.refusal.prepaidRefusalRate.toFixed(1)}%`}</b></td></tr>
-     <tr><td>Lost revenue (returned totals)</td><td><b>{m(a.refusal.lostRevenue)}</b></td></tr>
+     <tr><td>Lost revenue · {cur}</td><td><b>{m(a.refusal.lostRevenue)}</b></td></tr>
+     {a.refusal.lostByCurrency.filter(e=>e.currency!==cur).map(e=>
+      <tr key={e.currency}><td>Lost revenue · {e.currency}</td>
+       <td><b>{money(e.lostRevenue,e.currency)}</b></td></tr>)}
     </tbody></table>
     {a.refusal.byCity.some(c=>c.returned>0)?<><h4>Refusals by city</h4>
      <Bars fmt={n=>`${n}`} rows={a.refusal.byCity.filter(c=>c.returned>0).map(c=>({label:c.city,value:c.returned,
       sub:`${c.refusalRate===null?'—':c.refusalRate.toFixed(1)+'%'} of resolved`}))}/></>:null}
     <p className="muted" style={{fontSize:13}}>Returned parcels count as refusals until a separate refused status exists.</p></div>
    <div className="card"><h3 style={{marginTop:0}}>Top customers</h3>
-    <Bars fmt={m} rows={a.topCustomers.map(c=>({label:c.name||c.email,value:c.spent,sub:`${c.orders} orders`}))}/></div>
+    <Bars fmt={n=>`${n} orders`} rows={a.topCustomers.map(c=>({label:c.name||c.email,value:c.orders,sub:money(c.spent,c.currency)}))}/></div>
    <div className="card"><h3 style={{marginTop:0}}>Orders by status</h3>
     <Bars fmt={n=>`${n}`} rows={a.statusCounts.map(s=>({label:s.label,value:s.count}))}/>
     <p className="muted" style={{fontSize:13}}>Cancellation rate {a.cancelRate.toFixed(1)}% ({t.cancelled} of {t.allOrders})</p></div>
    <div className="card"><h3 style={{marginTop:0}}>Payment methods</h3>
-    <Bars fmt={m} rows={a.byPayment.map(p=>({label:p.label,value:p.revenue,sub:`${p.orders} orders`}))}/></div>
+    <Bars fmt={n=>`${n} orders`} rows={a.byPayment.map(p=>({label:p.label,value:p.orders,sub:money(p.revenue,p.currency)}))}/></div>
    <div className="card"><h3 style={{marginTop:0}}>Top cities</h3>
-    <Bars fmt={m} rows={a.byCity.map(p=>({label:p.label,value:p.revenue,sub:`${p.orders} orders`}))}/></div>
+    <Bars fmt={n=>`${n} orders`} rows={a.byCity.map(p=>({label:p.label,value:p.orders,sub:money(p.revenue,p.currency)}))}/></div>
    <div className="card"><h3 style={{marginTop:0}}>Discount codes used</h3>
-    <Bars fmt={m} rows={a.byDiscount.map(p=>({label:p.label,value:p.revenue,sub:`${p.orders} orders`}))}/>
+    <Bars fmt={n=>`${n} orders`} rows={a.byDiscount.map(p=>({label:p.label,value:p.orders,sub:money(p.revenue,p.currency)}))}/>
     <p className="muted" style={{fontSize:13}}>Total discounts given {m(t.discounts)} · shipping collected {m(t.shipping)} · tax {m(t.tax)}</p></div>
-   <div className="card"><h3 style={{marginTop:0}}>Best days of week</h3>
+   <div className="card"><h3 style={{marginTop:0}}>Best days of week · {cur}</h3>
     <Bars fmt={m} rows={[...a.weekday].sort((x,y)=>y.revenue-x.revenue).map(w=>({label:w.day,value:w.revenue,sub:`${w.orders} orders`}))}/></div>
    <div className="card"><h3 style={{marginTop:0}}>Busiest hours</h3>
     <Bars fmt={n=>`${n} orders`} rows={[...a.hour].filter(h=>h.orders>0)
@@ -211,7 +220,7 @@ export function StoreAnalytics({a,storeSlug,storeName,currency}:{a:A;storeSlug:s
      <tr><td>New customers{a.days?` (${a.days}d)`:''}</td><td><b>{a.extra.newCustomers}</b></td></tr>
      <tr><td>Newsletter subscribers</td><td><b>{a.extra.subscribers}</b></td></tr>
      <tr><td>Reviews</td><td><b>{a.extra.reviewCount}{a.extra.reviewAvg?` · ★ ${a.extra.reviewAvg.toFixed(1)}`:''}</b></td></tr>
-     <tr><td>Abandoned carts</td><td><b>{a.extra.abandonedCount} · {m(a.extra.abandonedValue)} at risk</b></td></tr>
+     <tr><td>Abandoned carts</td><td><b>{a.extra.abandonedCount} · {mc(a.extra.abandonedValue)} at risk</b></td></tr>
      <tr><td>Recovered carts</td><td><b>{a.extra.recoveredCount}</b></td></tr>
     </tbody></table></div>
   </div>

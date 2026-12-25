@@ -64,7 +64,7 @@
   height:100%;padding:10px 13px!important;border-radius:14px!important;line-height:1.3}
 .addBtn small{font-size:11.5px;font-weight:500;color:#6b7280}
 .addBtn:hover:not(:disabled) small{color:#6d28d9}
-@media (max-width:560px){.palette{grid-template-columns:1fr 1fr}.card{padding:10px}}
+@media (max-width:560px){.palette{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:10px}}
 @media (prefers-reduced-motion:reduce){
   .card,.panel,.undo{animation:none}
   .card,.handle,.root :global(.btn),.root :global(.input){transition:none}

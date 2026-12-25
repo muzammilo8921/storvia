@@ -1,7 +1,10 @@
 import { prisma } from '@/lib/prisma';
 import { ensureDashboardSchemaSafe } from './dashboard-schema';
 import { csvCell } from './sanitize';
-import { EXCLUDED_STATUSES } from './analytics-insights';
+import { isCountedOrder, netItemFactor, primaryCurrency, revenueByCurrency,
+  orderCurrency, normalizeTimezone, zonedDayKey, zonedDayStart, shiftDayKey,
+  type CurrencyRevenue } from './analytics-insights';
+import { storeAnalyticsSettings } from './store-analytics';
 
 /**
  * Store analytics funnel — real events only, no demo numbers.
@@ -9,7 +12,8 @@ import { EXCLUDED_STATUSES } from './analytics-insights';
  * action=`funnel.<step>`, actor=<storeId>,
  * detail=JSON {s:sessionId,p?:productId,v?:value,path?}.
  * Purchase/revenue truth is cross-checked against real Order rows using the
- * shared counted-order definition (not cancelled/refunded/returned/refused).
+ * shared counted-order predicate + net revenue, grouped by currency (scalar
+ * revenue is the primary currency only), on store-timezone day boundaries.
  * Includes previous-period comparison, per-product view→cart→buy join and
  * landing/top pages (parity 14 C6/C9/F1).
  */
@@ -53,12 +57,14 @@ export type FunnelRow = {
 };
 export type ProductFunnelRow = {
   productId: string; title: string; views: number; viewSessions: number;
-  cartSessions: number; units: number; orders: number; revenue: number;
+  cartSessions: number; units: number; orders: number; revenue: number; currency: string;
   /** orders ÷ product-view sessions (last-touch-free, labelled in UI). */
   viewToBuyPct: number | null;
 };
 export type StoreFunnel = {
   days: number; generatedAt: string; hasData: boolean; truncated: boolean;
+  timezone: string; currency: string;
+  byCurrency: CurrencyRevenue[]; prevByCurrency: CurrencyRevenue[];
   steps: FunnelRow[]; overallConversionPct: number | null;
   prevOverallConversionPct: number | null;
   orders: number; revenue: number; aov: number;
@@ -71,15 +77,13 @@ export type StoreFunnel = {
   topPages: { path: string; views: number }[];
 };
 
-const DAY = 86_400_000;
-const keyOf = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const keyOf = (d: Date, tz: string) => zonedDayKey(d, tz);
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
 const changePct = (cur: number, prev: number) =>
   prev === 0 ? (cur === 0 ? 0 : null) : Math.round(((cur - prev) / prev) * 1000) / 10;
 
 type EventRow = { action: string; detail: string | null; createdAt: Date };
-function parseEvents(rows: EventRow[]) {
+function parseEvents(rows: EventRow[], tz: string) {
   const byStep = new Map<FunnelStep, { events: number; sessions: Set<string> }>(
     FUNNEL_STEPS.map((s) => [s.key, { events: 0, sessions: new Set() }]),
   );
@@ -95,7 +99,7 @@ function parseEvents(rows: EventRow[]) {
     const bucket = byStep.get(step)!;
     bucket.events += 1;
     if (typeof d.s === 'string' && d.s) bucket.sessions.add(d.s);
-    const dk = keyOf(e.createdAt);
+    const dk = keyOf(e.createdAt, tz);
     if (!dailyMap.has(dk)) dailyMap.set(dk, { visits: new Set(), purchases: 0 });
     const day = dailyMap.get(dk)!;
     if (step === 'page_view' && d.s) day.visits.add(d.s);
@@ -122,15 +126,26 @@ function parseEvents(rows: EventRow[]) {
   return { byStep, dailyMap, viewed, carted, pageViews, landing };
 }
 
-export async function getStoreFunnel(storeId: string, daysInput: unknown = 30): Promise<StoreFunnel> {
+export async function getStoreFunnel(storeId: string, daysInput: unknown = 30,
+  opts: { timezone?: string; currency?: string } = {}): Promise<StoreFunnel> {
   const days = clampFunnelDays(daysInput);
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const start = new Date(today.getTime() - (days - 1) * DAY);
-  const prevStart = new Date(start.getTime() - days * DAY);
+  const settings = await storeAnalyticsSettings(storeId, opts);
+  const tz = normalizeTimezone(settings.timezone);
+  const todayKey = zonedDayKey(new Date(), tz);
+  const startKey = shiftDayKey(todayKey, -(days - 1));
+  const start = zonedDayStart(startKey, tz);
+  const prevStart = zonedDayStart(shiftDayKey(startKey, -days), tz);
   const CAP = 20000;
-  const counted = { status: { notIn: [...EXCLUDED_STATUSES,'draft'] } };
   await ensureDashboardSchemaSafe('store-funnel');
-  const [events, prevEvents, orderAgg, prevOrderAgg, items] = await Promise.all([
+  // Orders are read narrow and filtered with the shared counted predicate in
+  // JS (a DB status filter cannot express partial-refund remainders, and a
+  // DB _sum would add currencies together and use gross totals).
+  const orderSelect = { status: true, total: true, refundedMinor: true, currency: true } as const;
+  const fetchOrders = (where: any) => prisma.order.findMany({ where, select: orderSelect })
+    .catch(async () => (await prisma.order.findMany({
+      where, select: { status: true, total: true },
+    }).catch(() => [])).map((o: any) => ({ refundedMinor: 0, currency: settings.currency, ...o })));
+  const [events, prevEvents, curOrders, prevOrdersRows, items] = await Promise.all([
     prisma.activityLog.findMany({
       where: { actor: storeId, action: { startsWith: 'funnel.' }, createdAt: { gte: start } },
       select: { action: true, detail: true, createdAt: true },
@@ -141,24 +156,26 @@ export async function getStoreFunnel(storeId: string, daysInput: unknown = 30): 
       select: { action: true, detail: true, createdAt: true },
       orderBy: { createdAt: 'desc' }, take: CAP,
     }).catch(() => []),
-    prisma.order.aggregate({
-      where: { storeId, ...counted, createdAt: { gte: start } },
-      _sum: { total: true }, _count: { _all: true },
-    }).catch(() => ({ _sum: { total: null }, _count: { _all: 0 } })),
-    prisma.order.aggregate({
-      where: { storeId, ...counted, createdAt: { gte: prevStart, lt: start } },
-      _sum: { total: true }, _count: { _all: true },
-    }).catch(() => ({ _sum: { total: null }, _count: { _all: 0 } })),
+    fetchOrders({ storeId, createdAt: { gte: start } }),
+    fetchOrders({ storeId, createdAt: { gte: prevStart, lt: start } }),
     prisma.orderItem.findMany({
-      where: { order: { storeId, ...counted, createdAt: { gte: start } }, productId: { not: null } },
-      select: { productId: true, title: true, quantity: true, price: true, orderId: true },
+      where: { order: { storeId, createdAt: { gte: start } }, productId: { not: null } },
+      select: { productId: true, title: true, quantity: true, price: true, orderId: true,
+        order: { select: orderSelect } },
       take: CAP,
-    }).catch(() => []),
+    }).catch(async () => (await prisma.orderItem.findMany({
+      where: { order: { storeId, createdAt: { gte: start } }, productId: { not: null } },
+      select: { productId: true, title: true, quantity: true, price: true, orderId: true,
+        order: { select: { status: true, total: true } } },
+      take: CAP,
+    }).catch(() => [])).map((i: any) => ({
+      ...i, order: { refundedMinor: 0, currency: settings.currency, ...i.order },
+    }))),
   ]);
   const truncated = events.length > CAP;
   const rows = truncated ? events.slice(0, CAP) : events;
-  const cur = parseEvents(rows);
-  const prev = parseEvents(prevEvents);
+  const cur = parseEvents(rows, tz);
+  const prev = parseEvents(prevEvents, tz);
 
   const firstSessions = cur.byStep.get('page_view')!.sessions.size;
   const prevFirst = prev.byStep.get('page_view')!.sessions.size;
@@ -177,12 +194,19 @@ export async function getStoreFunnel(storeId: string, daysInput: unknown = 30): 
     return row;
   });
 
-  // Per-product funnel: views/cart sessions joined to real counted sales.
+  const countedCur = curOrders.filter(isCountedOrder);
+  const countedPrev = prevOrdersRows.filter(isCountedOrder);
+  const currency = primaryCurrency(countedCur, settings.currency);
+  const byCurrency = revenueByCurrency(countedCur);
+  const prevByCurrency = revenueByCurrency(countedPrev);
+
+  // Per-product funnel: views/cart sessions joined to real counted sales
+  // (primary currency only; item prices are in the order's currency).
   const sales = new Map<string, { title: string; units: number; revenue: number; orders: Set<string> }>();
   for (const i of items) {
-    if (!i.productId) continue;
+    if (!i.productId || !isCountedOrder(i.order) || orderCurrency(i.order) !== currency) continue;
     const e = sales.get(i.productId) || { title: i.title, units: 0, revenue: 0, orders: new Set<string>() };
-    e.units += i.quantity; e.revenue += i.price * i.quantity; e.orders.add(i.orderId);
+    e.units += i.quantity; e.revenue += i.price * i.quantity * netItemFactor(i.order); e.orders.add(i.orderId);
     sales.set(i.productId, e);
   }
   const productIds = [...new Set([...cur.viewed.keys(), ...sales.keys()])];
@@ -204,32 +228,36 @@ export async function getStoreFunnel(storeId: string, daysInput: unknown = 30): 
       return [{
         productId: id, title, views: v?.views ?? 0, viewSessions,
         cartSessions: cur.carted.get(id)?.size ?? 0,
-        units: s?.units ?? 0, orders, revenue: s?.revenue ?? 0,
+        units: s?.units ?? 0, orders, revenue: s?.revenue ?? 0, currency,
         viewToBuyPct: pct(orders, viewSessions),
       }];
     })
     .sort((a, b) => b.views - a.views || b.revenue - a.revenue)
     .slice(0, 10);
 
-  const orders = orderAgg._count._all;
-  const revenue = orderAgg._sum.total || 0;
-  const prevOrders = prevOrderAgg._count._all;
-  const prevRevenue = prevOrderAgg._sum.total || 0;
+  const orders = countedCur.length;
+  const primary = byCurrency.find((e) => e.currency === currency);
+  const revenue = primary?.revenue || 0;
+  const prevOrders = countedPrev.length;
+  const prevRevenue = prevByCurrency.find((e) => e.currency === currency)?.revenue || 0;
   return {
-    days, generatedAt: new Date().toISOString(),
+    days, generatedAt: new Date().toISOString(), timezone: tz, currency,
+    byCurrency, prevByCurrency,
     hasData: rows.length > 0, truncated, steps,
     overallConversionPct: pct(cur.byStep.get('purchase')!.sessions.size, firstSessions),
     prevOverallConversionPct: pct(prev.byStep.get('purchase')!.sessions.size, prevFirst),
-    orders, revenue, aov: orders ? revenue / orders : 0,
+    orders, revenue, aov: primary?.orders ? revenue / primary.orders : 0,
     prevOrders, prevRevenue,
     ordersChangePct: changePct(orders, prevOrders),
     revenueChangePct: changePct(revenue, prevRevenue),
     daily: Array.from({ length: days }, (_, i) => {
-      const d = new Date(start.getTime() + i * DAY);
-      const v = cur.dailyMap.get(keyOf(d));
+      const date = shiftDayKey(startKey, i);
+      const v = cur.dailyMap.get(date);
+      const [y, m, d] = date.split('-').map(Number);
       return {
-        date: keyOf(d),
-        label: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+        date,
+        label: new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(undefined,
+          { month: 'short', day: 'numeric', timeZone: 'UTC' }),
         visits: v ? v.visits.size : 0, purchases: v ? v.purchases : 0,
       };
     }),
@@ -250,7 +278,8 @@ export function funnelCsv(f: StoreFunnel, meta: { store: string; currency: strin
   const row = (cells: unknown[]) => cells.map(csvCell).join(',');
   const lines = [
     row(['Store', meta.store]), row(['Report', 'funnel']),
-    row(['Period', `last ${f.days} days`]), row(['Currency', meta.currency]),
+    row(['Period', `last ${f.days} days`]), row(['Timezone', f.timezone]),
+    row(['Currency (primary)', f.currency]),
     row(['Generated', f.generatedAt]),
     ...(f.truncated ? [row(['Note', 'Most recent 20,000 events only'])] : []), '',
     row(['Step', 'Sessions', 'Events', '% of visits', '% from previous step', 'Dropped off', 'Sessions previous period', 'Change %']),
@@ -258,12 +287,18 @@ export function funnelCsv(f: StoreFunnel, meta: { store: string; currency: strin
       s.pctOfPrev ?? '', s.dropOff, s.prevSessions, s.changePct ?? ''])), '',
     row(['Overall conversion %', f.overallConversionPct ?? '']),
     row(['Overall conversion % previous period', f.prevOverallConversionPct ?? '']),
-    row(['Orders (counted)', f.orders]), row(['Revenue', Math.round(f.revenue * 100) / 100]),
+    row(['Orders (counted)', f.orders]),
+    row([`Revenue (${f.currency})`, Math.round(f.revenue * 100) / 100]),
     row(['Orders previous period', f.prevOrders]),
-    row(['Revenue previous period', Math.round(f.prevRevenue * 100) / 100]), '',
-    row(['Product', 'Views', 'View sessions', 'Add-to-cart sessions', 'Units sold', 'Orders', 'Revenue', 'View-to-buy %']),
+    row([`Revenue previous period (${f.currency})`, Math.round(f.prevRevenue * 100) / 100]), '',
+    row(['Currency', 'Orders (counted)', 'Revenue', 'Avg order value', 'Orders previous period', 'Revenue previous period']),
+    ...f.byCurrency.map((e) => { const pe = f.prevByCurrency.find((x) => x.currency === e.currency);
+      return row([e.currency, e.orders, Math.round(e.revenue * 100) / 100,
+        Math.round(e.aov * 100) / 100, pe?.orders ?? 0,
+        Math.round((pe?.revenue || 0) * 100) / 100]); }), '',
+    row(['Product', 'Views', 'View sessions', 'Add-to-cart sessions', 'Units sold', 'Orders', 'Currency', 'Revenue', 'View-to-buy %']),
     ...f.productFunnel.map((p) => row([p.title, p.views, p.viewSessions, p.cartSessions,
-      p.units, p.orders, Math.round(p.revenue * 100) / 100, p.viewToBuyPct ?? ''])), '',
+      p.units, p.orders, p.currency, Math.round(p.revenue * 100) / 100, p.viewToBuyPct ?? ''])), '',
     row(['Landing page', 'Sessions']),
     ...f.landingPages.map((p) => row([p.path, p.sessions])), '',
     row(['Top page', 'Views']),

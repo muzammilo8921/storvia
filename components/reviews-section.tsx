@@ -56,7 +56,7 @@ export function ReviewsSection({slug,productId,initial,summary:initialSummary,ac
 .sv-rev-row:focus-visible{outline:2px solid #65a30d;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.sv-rev-fill{animation:none;transition:none}.sv-rev-row{transition:none}}`}</style>
   <h2>Reviews</h2>
-  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(320px,1fr))',alignItems:'start'}}>
+  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))',alignItems:'start'}}>
    <div>
     {summary.count>0&&<div className="card" style={{marginBottom:14}}>
      <div className="row" style={{gap:18,alignItems:'center'}}>

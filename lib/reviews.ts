@@ -20,11 +20,14 @@ export async function isVerifiedBuyer(storeId:string,productId:string,email:stri
  return (await verifiedBuyerEmails(storeId,productId)).has(email.trim().toLowerCase());
 }
 /** Public shape: never leak authorEmail to the storefront. */
-export function publicReview(r:any,verified:Set<string>){
+export function publicReview(r:any){
+ // Badge comes only from the server-set flag (signed-in buyer session at
+ // submit time). A typed authorEmail matching a buyer proves nothing, so
+ // it must never produce the badge — even after seller approval.
  return {id:r.id,productId:r.productId,authorName:r.authorName,rating:r.rating,title:r.title,body:r.body,
   createdAt:r.createdAt,helpfulCount:r.helpfulCount||0,
   reply:r.reply||'',replyAt:r.replyAt||null,
-  verified:!!r.authorEmail&&verified.has(String(r.authorEmail).trim().toLowerCase())};
+  verified:r.verifiedBuyer===true};
 }
 
 /** Spam heuristics: link/phone-stuffed reviews never auto-publish, even from

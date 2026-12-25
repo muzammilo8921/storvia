@@ -146,6 +146,19 @@ function transportFor(c:SmtpConfig,port:number){
  });
 }
 
+export interface SendMailOptions{
+ storeId?:string;headers?:Record<string,string>;
+ /** Persist to the email outbox first, attempt once immediately, and
+  *  let /api/cron/email-outbox retry with backoff on provider failure
+  *  (lib/email-outbox.ts). Order/status/newsletter mail sets this;
+  *  OTP and test mail must NOT — they stay immediate and throw. */
+ queue?:boolean;
+ /** Dedupe key for queued mail: same key never mails twice. */
+ idempotencyKey?:string;
+ /** Outbox classification, e.g. template key / 'newsletter'. */
+ kind?:string;
+}
+
 /**
  * Send mail, failing loudly: in production, missing SMTP config throws
  * MailNotConfiguredError and transport errors propagate — callers must
@@ -155,7 +168,7 @@ function transportFor(c:SmtpConfig,port:number){
  * tried once (some networks/hosts block one of them); auth/envelope
  * errors are not retried, they would fail identically.
  */
-export async function sendMail(to:string,rawSubject:string,html:string,text?:string,opts:{storeId?:string;headers?:Record<string,string>}={}){
+export async function sendMailImmediate(to:string,rawSubject:string,html:string,text?:string,opts:{storeId?:string;headers?:Record<string,string>}={}){
  const headers=opts.headers?Object.fromEntries(Object.entries(opts.headers).map(([k,v])=>[k,sanitizeHeaderValue(String(v),500)])):undefined;
  let storeMailError='';
  if(opts.storeId){
@@ -207,7 +220,8 @@ export async function sendMail(to:string,rawSubject:string,html:string,text?:str
  }
  if(!(c.host&&c.user&&c.pass)){
   if(process.env.NODE_ENV==='production')throw new MailNotConfiguredError();
-  // Never log an OTP: redact digit runs (the code sits in the subject).
+  // Never log an OTP: redact digit runs (subject is code-free by
+  // design — see sendOtpMail — but bodies/other subjects may carry codes).
   console.log(`[Storvia mail - SMTP not configured, dev only] To:${to} Subject:${subject.replace(/\d{4,}/g,'•••')}`);
   return{dev:true,sent:false,...(storeMailError?{storeMailError}:{})};
  }
@@ -230,10 +244,31 @@ export async function sendMail(to:string,rawSubject:string,html:string,text?:str
  if(storeMailError&&lastError)lastError.storeMailError=storeMailError;
  throw lastError;
 }
+/**
+ * Public entry point, same signature/result as before for existing
+ * callers. Default is the immediate send above (throws on failure).
+ * With opts.queue the email is persisted to the outbox first and one
+ * attempt is made right away; a provider failure then returns
+ * {sent:false,queued:true,...} for cron retry instead of throwing and
+ * losing the email. Enqueue itself throwing (DB down) still propagates.
+ */
+export async function sendMail(to:string,subject:string,html:string,text?:string,opts:SendMailOptions={}){
+ if(!opts.queue)return sendMailImmediate(to,subject,html,text,opts);
+ const {enqueueAndAttemptEmail}=await import('./email-outbox');
+ const r=await enqueueAndAttemptEmail({to,subject,html,text,
+  storeId:opts.storeId,headers:opts.headers,
+  kind:opts.kind,idempotencyKey:opts.idempotencyKey});
+ return{dev:r.dev,sent:r.sent,queued:r.queued,duplicate:r.duplicate,
+  outboxId:r.outboxId,outboxStatus:r.status,via:r.via||'outbox'};
+}
 export function otpHtml(code:string,label:string){
  return `<div style="font-family:Inter,system-ui,sans-serif;background:#f4f7ec;padding:32px 12px"><div style="max-width:520px;margin:auto;background:#fff;border:1px solid #d9f99d;border-radius:22px;overflow:hidden;box-shadow:0 18px 45px rgba(77,124,15,.14)"><div style="background:linear-gradient(135deg,#ecfccb,#bef264);padding:26px;text-align:center"><div style="font-size:28px;font-weight:800;color:#365314">Storvia</div><div style="color:#4d7c0f;margin-top:4px">Your ${label} code</div></div><div style="padding:30px;text-align:center;color:#1f2937"><p style="margin:0 0 18px">Enter this code to continue. It expires in 10 minutes.</p><div style="display:inline-block;background:#f7fee7;border:1px dashed #84cc16;border-radius:16px;padding:16px 28px;font-size:36px;letter-spacing:10px;font-weight:800;color:#365314">${code}</div><p style="color:#6b7280;font-size:13px;margin:22px 0 0">Never share this code. Storvia will never ask for it.</p></div></div></div>`;
 }
 export async function sendOtpMail(email:string,code:string,purpose:string){
  const label=purpose==='login'?'login':purpose==='reset'?'password reset':'verification';
- return sendMail(email,`Your Storvia ${label} code`,otpHtml(code,label),`Your Storvia ${label} code is ${code}. Valid for 10 minutes. Do not share it.`);
+ // Immediate only, never the outbox: the code expires in 10 minutes, so
+ // a queued retry would deliver a dead code — and the caller must know
+ // at once when sending failed. The code is NEVER in the subject line
+ // (subjects show in lock-screen previews and mail logs); body only.
+ return sendMailImmediate(email,`Your Storvia ${label} code`,otpHtml(code,label),`Your Storvia ${label} code is ${code}. Valid for 10 minutes. Do not share it.`);
 }

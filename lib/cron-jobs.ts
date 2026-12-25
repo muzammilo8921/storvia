@@ -6,6 +6,8 @@ export const CRON_JOBS=[
  {id:'subscriptions',label:'Subscriptions',scheduleUtc:'08:00 UTC daily'},
  {id:'abandoned-cart',label:'Abandoned cart',scheduleUtc:'09:00 UTC daily'},
  {id:'payment-reservations',label:'Payment reservations',scheduleUtc:'10:00 UTC daily'},
+ {id:'media-gc',label:'Media cleanup (orphaned uploads)',scheduleUtc:'11:00 UTC daily'},
+ {id:'email-outbox',label:'Email outbox retries',scheduleUtc:'05:00 UTC daily + external scheduler'},
 ];
 export async function recordCron(id:string,status:string,result:unknown,trigger='cron'){
  const value=JSON.stringify({status,finishedAt:new Date().toISOString(),trigger,result:JSON.stringify(result).slice(0,500)});

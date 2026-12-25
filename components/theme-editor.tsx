@@ -41,12 +41,12 @@ export function ThemeEditor({slug,initialTheme,initialSections,storeName}:{slug:
   if(dirty&&theme.preset!==p.key&&!await confirmDialog({title:`Apply the ${p.name} theme?`,description:'You have unsaved changes. Applying this theme replaces your unsaved colors, fonts and hero text (your sections and custom hero image stay). Nothing is saved until you press Save theme, and Discard can bring back the last saved version.',confirmLabel:'Apply theme'}))return;
   setTheme((t:any)=>({...t,...p.theme,...(t.heroImage&&!String(t.heroImage).startsWith('/themes/')?{heroImage:t.heroImage}:{})}));
  }
- return <div className="grid sv-theme-editor" style={{gridTemplateColumns:'repeat(auto-fit,minmax(320px,1fr))',alignItems:'start',marginTop:20}}>
+ return <div className="grid sv-theme-editor" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))',alignItems:'start',marginTop:20}}>
   <div className="card sv-te-panel">
    {msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}
    <h3 style={{marginTop:0}}>Themes</h3>
    <p className="muted">Pick a full theme, then customize. <Link href="/docs" style={{color:'#6d28d9',fontWeight:700}}>Developer docs</Link></p>
-   <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',marginBottom:20}}>
+   <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(150px,100%),1fr))',marginBottom:20}}>
     {THEME_PRESETS.map(p=><button key={p.key} type="button" className={'sv-te-preset'+(theme.preset===p.key?' is-active':'')} aria-pressed={theme.preset===p.key} onClick={()=>applyPreset(p)}
       style={{textAlign:'left',border:theme.preset===p.key?'2px solid #6d28d9':'1px solid #e5e7eb',borderRadius:14,padding:12,background:p.theme.background,color:p.theme.text,cursor:'pointer',fontFamily:p.theme.font}}>
       {<img src={themeImage(p.key).src} alt={p.name+' theme preview'} loading="lazy" style={{width:'100%',height:84,objectFit:'cover',borderRadius:10,marginBottom:8,display:'block'}}/>}<span className="row" style={{gap:6}}><span style={{width:18,height:18,borderRadius:6,background:p.theme.primary,display:'inline-block'}}/><span style={{width:18,height:18,borderRadius:6,background:p.theme.accent,display:'inline-block'}}/></span>

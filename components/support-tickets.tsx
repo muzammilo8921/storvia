@@ -113,7 +113,7 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
 
   return <div>
     {err && <p className="card" role="alert" style={{color: '#b91c1c', padding: 12}}>{err}</p>}
-    {owner && stats && <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 12, marginBottom: 16}}>
+    {owner && stats && <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(130px,100%),1fr))', gap: 12, marginBottom: 16}}>
       {[['Open', stats.open], ['Pending', stats.pending], ['Resolved', stats.resolved], ['Closed', stats.closed], ['Urgent waiting', stats.urgent], ['Total', stats.total]]
         .map(([label, v]) => <div key={label as string} className="card" style={{padding: 14}}>
           <div className="muted" style={{fontSize: 13}}>{label}</div>
@@ -150,7 +150,7 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
           {opts.map((o: string) => <option key={o} value={o}>{o}</option>)}</CustomSelect>)}
     </div>}
 
-    <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', gap: 16, alignItems: 'start'}}>
+    <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(300px,100%),1fr))', gap: 16, alignItems: 'start'}}>
       <div className="card" style={{padding: 8, maxHeight: 640, overflowY: 'auto'}}>
         {loading && rows.length === 0 && <p className="muted" style={{padding: 12}} aria-live="polite">Loading tickets…</p>}
         {!loading && rows.length === 0 && <EmptyState compact bare kind="tickets" filtered={owner} title={owner ? 'No tickets match' : undefined} description={owner ? 'New user tickets appear here instantly.' : 'Create one above and the Storvia owner will reply here.'} />}

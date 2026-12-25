@@ -3,7 +3,7 @@ import {NextResponse} from 'next/server';
 import {checkRateLimit,clientIp} from './rate-limit';
 
 /**
- * Unified cron gate for every /api/cron/* route (all five).
+ * Unified cron gate for every /api/cron/* route (all of them).
  * Vercel Cron / external schedulers send `Authorization: Bearer $CRON_SECRET`.
  * Cron routes are exempt from the per-IP API rate limit and the same-origin
  * check (lib/rate-limit.ts, middleware.ts) because they are secret-gated,

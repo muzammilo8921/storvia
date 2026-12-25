@@ -1,0 +1,67 @@
+import {NextResponse} from 'next/server';
+import {sharedRateLimited} from './auth-guard';
+import {mailErrorCode} from './mailer';
+
+/**
+ * Enumeration-safe answers for the public code-sending routes
+ * (signup / forgot-password / otp resend).
+ *
+ * Rules:
+ *  - The public response is IDENTICAL whether the account exists, is
+ *    verified, suspended, is the owner email, or does not exist at all:
+ *    same status, same body fields, same cooldown values. Whether a code
+ *    was actually emailed is never revealed (devOtp in local development
+ *    only, where there is no mail server — never in production).
+ *  - Muzammil's OTP rule is preserved server-side: the same code is
+ *    re-sent for its whole 10-minute life (lib/auth issueOtp) and there
+ *    is NO "too many attempts" lockout message — ever. Abuse caps below
+ *    are silent: when hit, the generic answer is returned and simply no
+ *    further mail is sent for a while.
+ *  - Mail failures: detail (provider code) goes to the server log only.
+ *    The public answer stays the generic one; a uniform "mail not
+ *    configured" 502 is returned to everyone alike before any account
+ *    lookup when mail cannot work at all in production.
+ *  - A small response-time floor blunts the obvious timing difference
+ *    between "mail sent" and "nothing sent" (a full mail round-trip can
+ *    still take longer; closing that completely needs a mail queue).
+ */
+export const AUTH_CODE_GENERIC={
+ ok:true,
+ message:'If this email can receive a code, one will be sent. It expires in 10 minutes.',
+ cooldown:false,retryAfterSeconds:30,
+};
+const FLOOR_MS=500;
+
+export async function genericCodeResponse(startedAt:number,devOtp?:string){
+ const wait=FLOOR_MS-(Date.now()-startedAt);
+ if(wait>0)await new Promise(r=>setTimeout(r,wait));
+ return NextResponse.json({...AUTH_CODE_GENERIC,...(devOtp?{devOtp}:{})});
+}
+
+/** Uniform mail-unavailable answer (same for every email, checked before
+ *  any account lookup). Generic wording; provider detail stays in logs. */
+export function mailUnavailableResponse(){
+ return NextResponse.json(
+  {error:'Email sending is unavailable right now, so a code cannot be sent. Try again later.'},
+  {status:502});
+}
+
+/**
+ * Silent IP+email cap on code emails: 20/hour per email, 60/hour per IP
+ * (sharedRateLimited adds the IP bucket), shared across signup/forgot/
+ * resend so rotating endpoints cannot bomb one inbox. Returns true when
+ * sending must be skipped — the caller still answers generically, with
+ * no lockout wording (Muzammil's rule). Legit resends of the same code
+ * inside its 10-minute life are far below this cap.
+ */
+export async function codeSendCapped(req:Request,email:string):Promise<boolean>{
+ const capped=await sharedRateLimited(req,'auth-code-send',email,20,3600_000)
+  .catch(()=>false);
+ if(capped)console.error('[auth-code] silent send cap hit (no mail sent, generic answer returned)');
+ return capped;
+}
+
+/** Log a mail failure server-side only; never leak provider detail. */
+export function logMailFailure(route:string,e:unknown){
+ console.error(`[auth-code] ${route} mail send failed`,{code:mailErrorCode(e as any)});
+}

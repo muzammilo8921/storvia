@@ -76,7 +76,8 @@ export async function notifyBackInStock(productId:string):Promise<number>{
    const {sendStoreTemplate}=await import('./email-templates');
    const title=alert.variantTitle?`${product.title} (${alert.variantTitle})`:product.title;
    const r:any=await sendStoreTemplate(product.store as any,'back_in_stock',alert.email,
-    {customer_name:'there',product_title:title,store_url:url});
+    {customer_name:'there',product_title:title,store_url:url},
+    {idempotencyKey:`back-in-stock:${alert.id}`});
    if(!r.ok&&!r.suppressed)throw new Error(r.error||'not sent');
    await (prisma as any).stockAlert.update({where:{id:alert.id},
     data:{status:'notified',notifiedAt:new Date()}});

@@ -30,7 +30,7 @@
 .sv-products .success,.sv-products .error{animation:sv-prod-rise .45s cubic-bezier(.22,1,.36,1) backwards}
 
 /* Table: sticky glass header, staggered rows, hover wash + thumbnail zoom */
-.sv-products .sv-table-wrap{max-height:min(72vh,860px);overflow:auto;scroll-behavior:smooth}
+.sv-products .sv-table-wrap{max-height:min(72vh,860px);overflow-y:auto;overflow-x:clip;scroll-behavior:smooth}
 .sv-products thead th{
   position:sticky;top:0;z-index:2;background:rgba(255,255,255,.86);
   -webkit-backdrop-filter:blur(12px) saturate(1.4);backdrop-filter:blur(12px) saturate(1.4);
