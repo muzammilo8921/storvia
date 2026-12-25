@@ -22,10 +22,11 @@
   "name": "storvia",
   "private": true,
   "scripts": {
-    "build": "node scripts/decode-assets.mjs && prisma generate && node scripts/db-push.mjs && next build",
+    "build": "node scripts/decode-assets.mjs && prisma generate && next build",
     "db:push": "prisma db push",
     "dev": "next dev",
-    "start": "next start"
+    "start": "next start",
+    "db:sync": "node scripts/db-push.mjs"
   },
   "version": "1.0.0",
   "engines": {
