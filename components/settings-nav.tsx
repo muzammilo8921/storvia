@@ -1,48 +1,79 @@
 'use client';
-// Searchable seller Settings nav: General, Markets, Payments, Checkout,
-// Shipping, Taxes, Domains, Notifications, Staff, Billing. Minimal text.
+// Searchable seller Settings nav, grouped by job (Store / Selling /
+// People & messages / System / Plan) so 16 tabs scan in one glance.
+// Desktop: group headings in the left rail. <=1180px: headings hide and
+// groups become display:contents, so the existing wrapped chip row in
+// settings-shell.css lays the links out exactly as before.
 import {useState} from 'react';
 import Link from 'next/link';
 import {usePathname} from 'next/navigation';
 import {matchesSettingsQuery} from '@/lib/settings-search';
 
-const ITEMS:{path:string;label:string;keywords:string}[]=[
-  {path:'settings',label:'General',keywords:'name email phone address currency timezone seo sitemap robots google pixel'},
+type Item={path:string;label:string;keywords:string};
+const GROUPS:{title:string;items:Item[]}[]=[
+ {title:'Store',items:[
+  {path:'settings',label:'General',keywords:'name email phone whatsapp number address currency timezone seo sitemap robots google pixel pause close open'},
   {path:'settings/markets',label:'Markets',keywords:'country currency shipping cod international business'},
-  {path:'settings/payments',label:'Payments',keywords:'safepay payfast jazzcash easypaisa raast stripe cod bank card'},
-  {path:'settings/checkout',label:'Checkout',keywords:'fields discount gift card terms note'},
-  {path:'settings/shipping',label:'Shipping',keywords:'zones rates delivery free shipping fee'},
-  {path:'settings/taxes',label:'Taxes',keywords:'gst vat tax rate inclusive ntn'},
   {path:'settings/domains',label:'Domains',keywords:'domain slug address dns custom'},
-  {path:'settings/notifications',label:'Notifications',keywords:'email alerts order confirmation'},
-  {path:'staff',label:'Staff',keywords:'team roles invite admin'},
-  {path:'settings/developer',label:'Developer',keywords:'api key webhook developer integration'},
   {path:'settings/languages',label:'Languages',keywords:'urdu english rtl language accessibility contrast translate'},
+ ]},
+ {title:'Selling',items:[
+  {path:'settings/payments',label:'Payments',keywords:'safepay payfast jazzcash easypaisa raast stripe cod cash bank card money paisa'},
+  {path:'settings/checkout',label:'Checkout',keywords:'fields discount gift card terms note'},
+  {path:'settings/shipping',label:'Shipping',keywords:'zones rates delivery courier postage parcel free shipping fee charges'},
+  {path:'settings/taxes',label:'Taxes',keywords:'gst vat tax rate inclusive ntn'},
+ ]},
+ {title:'People & messages',items:[
+  {path:'staff',label:'Staff',keywords:'team roles invite admin'},
+  {path:'settings/notifications',label:'Notifications',keywords:'email alerts order confirmation'},
+ ]},
+ {title:'System',items:[
+  {path:'settings/integrations',label:'Integrations',keywords:'integration connect payment email pixel whatsapp domain api webhook'},
+  {path:'settings/developer',label:'Developer',keywords:'api key webhook developer integration'},
   {path:'settings/redirects',label:'Redirects',keywords:'redirect url slug 301 old link'},
   {path:'settings/activity',label:'Activity',keywords:'audit log history staff actions security'},
+ ]},
+ {title:'Plan',items:[
   {path:'settings/billing',label:'Billing',keywords:'plan trial growth pro subscription'},
-  {path:'settings/integrations',label:'Integrations',keywords:'integration connect payment email pixel whatsapp domain api webhook'},
   {path:'settings/features',label:'Features · 800',keywords:'features all tools products orders customers marketing analytics'},
+ ]},
 ];
 export function SettingsNav({slug}:{slug:string}){
   const pathname=usePathname()||'';
   const [q,setQ]=useState('');
   const base=`/dashboard/${slug}`;
   const query=q.trim().toLowerCase();
-  const visible=ITEMS.filter(i=>matchesSettingsQuery(i.label+' '+i.keywords,query));
+  const groups=GROUPS
+    .map(g=>({...g,items:g.items.filter(i=>
+      matchesSettingsQuery(g.title+' '+i.label+' '+i.keywords,query))}))
+    .filter(g=>g.items.length);
+  const empty=groups.length===0;
+  const first=groups[0]?.items[0];
   return <aside className="set-side">
+    <style>{`
+     .set-groupwrap{display:block}
+     @media(max-width:1180px){.set-groupwrap{display:contents}}
+    `}</style>
     <h2>Settings</h2>
-    <p className="set-sub">Store ki har setting, tab wise.</p>
-    <input className="input set-search" type="search" aria-label="Search settings" placeholder="Search settings…"
-      value={q} onChange={e=>setQ(e.target.value)}/>
+    <input className="input set-search" type="search" aria-label="Search settings tabs" placeholder="Search settings — e.g. delivery, bank, phone…"
+      value={q} onChange={e=>setQ(e.target.value)}
+      onKeyDown={e=>{if(e.key==='Escape')setQ('');
+        if(e.key==='Enter'&&first){e.preventDefault();
+          window.location.assign(`${base}/${first.path}`)}}}/>
+    {query&&first&&<p className="muted" role="status" style={{fontSize:12.5,margin:'2px 6px 8px'}}>
+      “{q.trim()}” → <b>{first.label}</b> tab. Press Enter to open.</p>}
     <nav className="set-nav" aria-label="Settings">
-      {visible.map(i=>{
-        const href=`${base}/${i.path}`;
-        const active=pathname===href||(i.path!=='settings'&&pathname.startsWith(href+'/'));
-        return <Link key={i.path} href={href} className={`set-link${active?' on':''}`}
-          aria-current={active?'page':undefined}>{i.label}</Link>;
-      })}
-      {visible.length===0&&<span className="muted" role="status">No settings match.</span>}
+      {groups.map(g=><div key={g.title} className="set-groupwrap">
+        <div className="set-group">{g.title}</div>
+        {g.items.map(i=>{
+          const href=`${base}/${i.path}`;
+          const active=pathname===href||(i.path!=='settings'&&pathname.startsWith(href+'/'));
+          return <Link key={i.path} href={href} className={`set-link${active?' on':''}`}
+            aria-current={active?'page':undefined}>{i.label}</Link>;
+        })}
+      </div>)}
+      {empty&&<span className="muted" role="status">Nothing in Settings matches “{q.trim()}” — try “delivery”, “bank” or “phone”. <button type="button"
+        className="btn small secondary" style={{minHeight:44}} onClick={()=>setQ('')}>Show all settings</button></span>}
     </nav>
   </aside>;
 }

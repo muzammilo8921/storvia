@@ -7,6 +7,7 @@ import {createDraft,normalizeThemePayload} from '@/lib/theme-drafts';
 import {normalizeHeaderFooter} from '@/lib/header-footer';
 import {logActivity,rateLimit} from '@/lib/auth';
 import {jsonRoute} from '@/lib/api-error';
+import {sameOriginOk} from '@/lib/auth-guard';
 export const dynamic='force-dynamic';
 // Theme versioning: owner edits DEFAULT theme (new version). Store keeps its
 // snapshot until the seller themselves clicks Update here. Content, products
@@ -22,10 +23,11 @@ async function status(slug:string){
 }
 async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const s=await status(slug);
- if(!s)return NextResponse.json({error:'Store not found.'},{status:404});
+ if(!s||!['owner','admin'].includes(s.ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  return NextResponse.json({preset:s.preset,storeVersion:s.storeVersion,defaultVersion:s.defaultVersion,updateAvailable:s.updateAvailable});
 }
-async function POSTHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
+ if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
  const {slug}=await params;const s=await status(slug);
  if(!s)return NextResponse.json({error:'Store not found.'},{status:404});const __pw=assertStoreWritable((s.ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!['owner','admin'].includes(s.ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});

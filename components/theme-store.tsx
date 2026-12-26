@@ -163,7 +163,7 @@ function ThemeMock({themeKey,full}:{themeKey:string;full?:boolean}){
   <div className="m-foot">
    <span className="m-logo">{m.store}</span>
    <span>{m.nav.join(' · ')}</span>
-   <span>{m.foot} · Demo products &amp; prices</span>
+   <span>{m.foot} · demo products &amp; prices</span>
   </div>
  </div>;
 }
@@ -249,7 +249,7 @@ export function ThemeStore({themes,categories,user}:
      {c}<span aria-hidden="true">{n}</span></button>;})}
   </div>
   <p className="sv-tstore-count" role="status">
-   {visible.length} of {themes.length} themes · all included</p>
+   {visible.length} of {themes.length} themes · all included in every plan</p>
 
   <div className="sv-tstore-grid">
    {themes.map(t=>{
@@ -268,14 +268,14 @@ export function ThemeStore({themes,categories,user}:
      <div className="sv-tcard-body">
       <div className="sv-tcard-head">
        <h3><span className="sv-tcard-dot" style={{background:t.accent}} aria-hidden="true"/>{t.name}</h3>
-       <span className="sv-tcard-free">Included</span>
+       <span className="sv-tcard-free">Included in plan</span>
       </div>
       <p className="sv-tcard-style">{t.style} · {t.category}</p>
       <p className="sv-tcard-desc">{t.desc}</p>
       <div className="sv-tcard-actions">
        <button type="button" className="sv-btn ghost"
         onClick={e=>openPreview(t,e.currentTarget)}>Preview</button>
-       <Link className="sv-btn" href={useHref(t)}>Use {t.name}</Link>
+       <Link className="sv-btn" href={useHref(t)}>Start free with {t.name}</Link>
       </div>
      </div>
     </article>;})}
@@ -289,7 +289,7 @@ export function ThemeStore({themes,categories,user}:
     <div className="sv-tmodal-head">
      <div>
       <h3 id="sv-tmodal-title">{open.name}</h3>
-      <p>{open.style} · {open.category} · Included</p>
+      <p>{open.style} · {open.category} · Included in plan</p>
       <p id="sv-tmodal-sample" className="sv-tmodal-sample">
        Sample preview — not a live store.</p>
      </div>
@@ -322,7 +322,7 @@ export function ThemeStore({themes,categories,user}:
      <p className="sv-tmodal-desc">{open.desc}</p>
      <button type="button" className="sv-btn ghost" onClick={()=>step(1)}
       aria-label="Next theme">Next →</button>
-     <Link className="sv-btn" href={useHref(open)}>Use {open.name}</Link>
+     <Link className="sv-btn" href={useHref(open)}>Start free with {open.name}</Link>
     </div>
    </div>
   </div>}

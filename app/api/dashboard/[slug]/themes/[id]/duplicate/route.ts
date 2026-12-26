@@ -5,10 +5,10 @@ import {themeCtx,themeError} from '@/lib/theme-drafts-http';
 import {createDraft,parsePayload,serializeTheme,ThemeDraftError} from '@/lib/theme-drafts';
 import {jsonRoute} from '@/lib/api-error';
 
-async function POSTHandler(_req:Request,
+async function POSTHandler(req:Request,
  {params}:{params:Promise<{slug:string;id:string}>}){
  const {slug,id}=await params;
- const {ctx,error}=await themeCtx(slug,true);
+ const {ctx,error}=await themeCtx(slug,true,req);
  if(error)return error;
  if(!rateLimit('theme-duplicate:'+ctx!.store.id,30,3600_000))
   return NextResponse.json({error:'Too many requests. Try again in a while.'},{status:429});

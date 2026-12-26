@@ -33,9 +33,13 @@ export function AbandonedRecover({ slug }: { slug: string }) {
     <div className="card" style={{ textAlign: 'center', padding: 50 }}>
       {err ? (
         <>
-          <h2>Cart could not be restored</h2>
-          <p className="muted">{err}</p>
-          <Link className="btn" href={`/s/${slug}/shop`}>Continue shopping</Link>
+          <h2>Ye link expire ho gaya hai</h2>
+          <p className="muted">{err} Ghabrayein nahi — aapka koi order ya payment nahi bana. Items dobara cart mein daal kar checkout kar lein, ya pehle wala order track kar lein.</p>
+          <div className="row" style={{justifyContent:'center',flexWrap:'wrap',gap:10}}>
+            <Link className="btn" style={{minHeight:52,alignItems:'center'}} href={`/s/${slug}/shop`}>Continue shopping</Link>
+            <Link className="btn secondary" style={{minHeight:52,alignItems:'center'}} href={`/s/${slug}/track`}>Track my order</Link>
+            <button type="button" className="btn secondary" style={{minHeight:52}} onClick={()=>window.location.reload()}>Dobara try karein</button>
+          </div>
         </>
       ) : (
         <>

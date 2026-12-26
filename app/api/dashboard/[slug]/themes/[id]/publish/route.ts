@@ -4,18 +4,22 @@ import {themeCtx,themeError} from '@/lib/theme-drafts-http';
 import {publishTheme,normalizeThemePayload,serializeTheme} from '@/lib/theme-drafts';
 import {defaultTheme} from '@/lib/utils';
 import {jsonRoute} from '@/lib/api-error';
+import {themeReauthError} from '@/lib/theme-reauth';
 
 /** Explicit, atomic publish. Optional {payload, baseVersion} saves the
  *  editor's current document and publishes it in the same transaction. */
 async function POSTHandler(req:Request,
  {params}:{params:Promise<{slug:string;id:string}>}){
  const {slug,id}=await params;
- const {ctx,error}=await themeCtx(slug,true);
+ const {ctx,error}=await themeCtx(slug,true,req);
  if(error)return error;
  if(!rateLimit('theme-publish:'+ctx!.store.id,30,3600_000))
   return NextResponse.json({error:'Too many publishes. Try again in a while.'},{status:429});
  try{
   const body=await req.json().catch(()=>({}));
+  // Publish = activate: sensitive, password reauth (own password).
+  const denied=await themeReauthError(req,ctx!.user,body?.password);
+  if(denied)return denied;
   const payload=body?.payload
    ?normalizeThemePayload(body.payload,defaultTheme):undefined;
   const row=await publishTheme(ctx!.store,ctx!.user.email,id,payload,

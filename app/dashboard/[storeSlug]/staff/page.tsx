@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { requireStore } from '@/lib/auth';
 import { Crud } from '@/components/crud';
+import { StaffGuardrails } from '@/components/staff-guardrails';
 import { redirect } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
@@ -29,12 +30,13 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
     <div>
       <h1>Staff</h1>
       
-      <p className="muted">Invite by email (expires in 7 days). Owner &gt; admin &gt; staff.</p>
+      <p className="muted">Invite by email (expires in 48 hours). Owner &gt; admin &gt; staff.</p>
       {items.length > 0 && (
         <p className="muted" aria-live="polite">
           {active} active · {invited} invited{suspended ? ` · ${suspended} suspended` : ''}{expired ? ` · ${expired} expired` : ''}
         </p>
       )}
+      <StaffGuardrails slug={storeSlug} myRole={ctx.role} rows={plain.map((s: any) => ({ id: s.id, email: s.email, role: s.role, status: s.status }))} />
       <Crud
         slug={storeSlug}
         resource="staff"

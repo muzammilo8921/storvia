@@ -17,7 +17,7 @@ type StoreAction='store.suspend'|'store.activate'|'store.delete';
 const COPY:Record<StoreAction,{confirmTitle:(n:string)=>string;confirmBody:string;confirmLabel:string;done:(n:string)=>string;danger?:boolean}>={
  'store.suspend':{
   confirmTitle:n=>`Suspend ${n}?`,
-  confirmBody:'Its storefront will close to customers until you activate it again. Products, orders and data are kept.',
+  confirmBody:'Reversible: its storefront closes to customers until you unsuspend. Products, orders and data are kept — nothing is deleted.',
   confirmLabel:'Suspend store',
   done:n=>`${n} suspended — storefront closed.`,
  },
@@ -29,7 +29,7 @@ const COPY:Record<StoreAction,{confirmTitle:(n:string)=>string;confirmBody:strin
  },
  'store.delete':{
   confirmTitle:n=>`Delete ${n}?`,
-  confirmBody:'This deletes the store and ALL its data — products, orders, customers. This cannot be undone.',
+  confirmBody:'Permanent — not suspend, not archive. This deletes the store and ALL its data (products, orders, customers) and cannot be undone. To only close it for now, use Suspend instead.',
   confirmLabel:'Delete permanently',
   done:n=>`${n} deleted.`,
   danger:true,
@@ -60,7 +60,7 @@ export function OwnerStoreAction({action,storeId,storeName,label,redirectTo}:{
    busyRef.current=true;setBusy(true);
    try{
     const password=curAction!=='store.activate'?(prompt('Enter your owner password to confirm:')||''):'';
-    if(curAction!=='store.activate'&&!password)return;
+    if(curAction!=='store.activate'&&!password){toast.warning('Nothing changed — password not entered, so '+(curAction==='store.delete'?'the store was NOT deleted.':'the store was not suspended.'));return;}
     const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},
      body:JSON.stringify({action:curAction,id:storeId,password})});
     const d=await r.json().catch(()=>({}));

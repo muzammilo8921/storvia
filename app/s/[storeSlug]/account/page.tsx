@@ -1,3 +1,4 @@
+import '../storefront-polish.css';
 import {notFound} from 'next/navigation';
 import {getStore} from '@/lib/store';
 import {CustomerAccount} from '@/components/customer-account';

@@ -3,7 +3,7 @@
 // every role/invite feature is free on all plans.
 export type StoreRole = 'owner' | 'admin' | 'staff';
 export const ROLE_RANK: Record<StoreRole, number> = { owner: 3, admin: 2, staff: 1 };
-export const INVITE_TTL_DAYS = 7;
+export const INVITE_TTL_DAYS = 2; // 48 hours: stale invites are an ex-staff risk
 
 export function normalizeRole(role: unknown): StoreRole {
   return role === 'owner' || role === 'admin' ? role : 'staff';

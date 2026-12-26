@@ -155,7 +155,7 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    {err&&<div className="error" style={{marginTop:12}}>{err}</div>}
    <label style={{display:'block',marginTop:14}}>Title</label>
    <input className="input" value={title} maxLength={120} placeholder="e.g. About us" onChange={e=>setTitle(e.target.value)}/>
-   <p className="muted" style={{fontSize:13,margin:'6px 0 0'}}>Renaming the title never changes the web address — edit the slug below if you want a new one (the old address redirects).</p>
+   <p className="muted" style={{fontSize:13,margin:'6px 0 0'}}>Renaming the title never changes the page link — edit the link name below if you want a new one (the old link still works).</p>
 
    <label style={{display:'block',marginTop:16}}>Content</label>
    <div className="row" style={{gap:6,flexWrap:'wrap',marginBottom:8}}>

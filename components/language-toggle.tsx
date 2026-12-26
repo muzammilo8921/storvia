@@ -73,7 +73,7 @@ export default function LanguageToggle({ initialLocale = 'en', enabled = ['en', 
       aria-label={`Switch language to ${localeName[next]}`}
       title={localeName[next]}
       style={{
-        padding: '6px 12px', borderRadius: 999, cursor: 'pointer', minHeight: 36,
+        padding: '6px 12px', borderRadius: 999, cursor: 'pointer', minHeight: 44,
         border: '1px solid rgba(0,0,0,.18)', background: 'rgba(255,255,255,.6)',
         color: fg, backdropFilter: 'blur(8px)', fontSize: 13, fontWeight: 600,
       }}

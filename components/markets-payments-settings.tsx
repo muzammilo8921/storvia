@@ -140,9 +140,11 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
 interface ProviderRow{provider:ProviderId;label:string;unavailableReason:string|null;keysUnavailableReason?:string|null;
   liveCheckout:boolean;fields:{key:string;label:string;secret:boolean}[];
   status:string;mode:string;publicLabel:string;hasCredentials:boolean}
-export function PaymentsSettings({slug,businessCountry,providers:initial,codEnabled,bankTransferEnabled,bankReady}:{
+export function PaymentsSettings({slug,businessCountry,providers:initial,codEnabled,bankTransferEnabled,bankReady,onlineOffered=[]}:{
   slug:string;businessCountry:string;providers:ProviderRow[];
-  codEnabled:boolean;bankTransferEnabled:boolean;bankReady:boolean}){
+  codEnabled:boolean;bankTransferEnabled:boolean;bankReady:boolean;
+  /** Labels of online methods actually offered at checkout (Markets). */
+  onlineOffered?:string[]}){
   const router=useRouter();
   const [providers,setProviders]=useState(initial);
   const [box,setBox]=useState(false);
@@ -178,6 +180,36 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
   return <div>
     {msg&&<div className="success">{msg}</div>}
     {err&&<div className="error" role="alert">{err}</div>}
+    <section className="card" style={card} aria-label="How customers can pay you">
+      <h3 style={{marginTop:0}}>How customers can pay you</h3>
+      {([
+        {label:'Cash on Delivery',ok:codEnabled,
+         state:codEnabled?'On — customers pay cash when the order arrives.':'Off — customers cannot choose cash.',
+         action:codEnabled?null:'Turn on',href:`/dashboard/${slug}/settings#settings-payments`},
+        {label:'Bank transfer',ok:bankTransferEnabled&&bankReady,
+         state:bankTransferEnabled?(bankReady?'On — your bank details show at checkout.':'On, but bank details are missing — customers cannot pay.')
+           :'Off — customers cannot pay by bank transfer.',
+         action:bankTransferEnabled&&bankReady?null:(bankTransferEnabled?'Add bank details':'Turn on'),
+         href:`/dashboard/${slug}/settings#settings-payments`},
+        {label:'Online payment',ok:onlineOffered.length>0,
+         state:onlineOffered.length?`On — ${onlineOffered.join(', ')} at checkout.`
+           :connected.some(p=>p.liveCheckout&&p.mode!=='test')
+             ?'Keys saved, but not offered yet — turn it on in Markets so shoppers can use it.'
+             :'Not set up — shoppers cannot pay online yet.',
+         action:onlineOffered.length?null:(connected.some(p=>p.liveCheckout&&p.mode!=='test')?'Open Markets':'Add online payment'),
+         href:connected.some(p=>p.liveCheckout&&p.mode!=='test')&&!onlineOffered.length?`/dashboard/${slug}/settings/markets`:null},
+      ] as const).map(r=><div key={r.label} className="row between" style={{flexWrap:'wrap',gap:8,padding:'10px 0',borderTop:'1px solid rgba(101,163,13,.25)'}}>
+        <span style={{flex:'1 1 220px',minWidth:0}}><b>{r.ok?'✓':'!'} {r.label}</b><br/>
+          <span className="muted" style={{fontSize:13.5}}>{r.state}</span></span>
+        {r.action&&(r.href
+          ?<a className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={r.href}>{r.action}</a>
+          :<button type="button" className="btn secondary small" style={{minHeight:44}}
+             onClick={()=>{setBox(true);setSel(null);setQ('');}}>{r.action}</button>)}
+      </div>)}
+      {!codEnabled&&!(bankTransferEnabled&&bankReady)&&!onlineOffered.length&&
+        <p role="alert" style={{color:'#991b1b',fontWeight:700,marginBottom:0}}>
+          No way to pay is on — shoppers cannot finish checkout. Turn on at least one above.</p>}
+    </section>
     <section className="card" style={card}>
       <div className="row between" style={{flexWrap:'wrap',gap:10}}>
         <h3 style={{margin:0}}>Payment methods · {countryName(businessCountry)}</h3>
@@ -196,7 +228,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
           </span></div>)}
         {!connected.length&&<p className="muted" style={{margin:0}}>No online method yet.</p>}
       </div>
-      <a className="btn secondary small" style={{marginTop:12}} href={`/dashboard/${slug}/settings`}>COD / bank in General</a>
+      <a className="btn secondary small" style={{marginTop:12,minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/dashboard/${slug}/settings#settings-payments`}>COD / bank settings</a>
     </section>
 
     {box&&<div role="dialog" aria-modal="true" aria-label="Add payment method"
@@ -242,7 +274,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
               <option value="live">Live</option><option value="test">Test / sandbox</option>
             </CustomSelect></div>
           <p className="muted">Keys encrypted, never shown again.
-            {sel.liveCheckout?<> Offer it in Markets after saving. Test keys never show at checkout. Webhook: <span style={{wordBreak:'break-all'}}>{typeof window!=='undefined'?window.location.origin:''}/api/webhooks/payments/{sel.provider}</span></>
+            {sel.liveCheckout?<> Offer it in Markets after saving. Test keys never show at checkout. Payment updates address — paste this in the provider if it asks for one: <span style={{wordBreak:'break-all'}}>{typeof window!=='undefined'?window.location.origin:''}/api/webhooks/payments/{sel.provider}</span></>
             :['applepay','googlepay','samsungpay','pix','upi','ideal','bancontact','blik','twint','vipps','swish','mobilepay','mbway','bizum','oxxo','boleto'].includes(sel.provider)
             ?' Keys-ready only: this is usually switched on inside a gateway (e.g. Stripe/Adyen), not connected directly. Checkout is not live for it yet, so it will not appear in Markets or at checkout.'
             :' Keys-ready only: checkout is not live for this provider yet, so it will not appear in Markets or at checkout.'}</p>

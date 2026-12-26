@@ -66,6 +66,19 @@ const CSS = `
 .ov-setup{margin-top:20px}.ov-setup h3{margin-top:0}
 .ov-setup-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:10px 4px;border-top:1px solid rgba(190,242,100,.7);color:#26351a;font-weight:600;text-decoration:none}
 .ov-setup-row:hover{color:#365314}
+/* Owner = violet, seller = green: one glance tells which panel this is. */
+.ov-ownerchip{display:inline-flex;align-items:center;gap:7px;min-height:30px;padding:4px 12px;border-radius:999px;
+ background:#ede9fe;border:1px solid #c4b5fd;color:#5b21b6;font-size:12.5px;font-weight:800;letter-spacing:.04em}
+.ov-ownerchip i{width:8px;height:8px;border-radius:50%;background:#7c3aed;flex:none}
+.ov-answers{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:16px 0 18px}
+.ov-answer{display:block;min-height:64px;padding:12px 14px;border-radius:16px;text-decoration:none;color:#26351a;
+ background:rgba(255,255,255,.8);border:1px solid rgba(196,181,253,.75);box-shadow:inset 0 1px 0 #fff}
+.ov-answer b{display:block;font-size:22px;line-height:1.1;color:#4c1d95}
+.ov-answer span{font-size:12.5px;font-weight:650;color:#5b6b4a}
+.ov-answer:hover{background:#fff;border-color:#a78bfa}
+.ov-answer:focus-visible{outline:2px solid #7c3aed;outline-offset:2px}
+.ov-answer.alert{border-color:#fca5a5;background:#fff7f7}.ov-answer.alert b{color:#b91c1c}
+@media(max-width:900px){.ov-answers{grid-template-columns:repeat(2,minmax(0,1fr))}.ov-answer:last-child{grid-column:1/-1}}
 @media(prefers-reduced-motion:reduce){.ov-rise,.ov .bar{animation:none}.ov .kpi,.ov-quick a{transition:none}}
 `;
 
@@ -79,7 +92,7 @@ export default async function Page() {
     ['Revenue — last 30 days', money(k.revenue30), delta],
     ['MRR (plans)', money(k.mrr), `${k.paidStores} paid store${k.paidStores === 1 ? '' : 's'}`],
     ['Users', String(k.users), `+${k.usersNew7} this week · ${k.usersSuspended} suspended`],
-    ['Stores', String(k.stores), `${k.storesActive} active · ${k.storesSuspended} suspended · +${k.storesNew7} this week`],
+    ['Stores', String(k.stores), `${k.storesLive} live · ${k.storesTrial} on free month · ${k.storesSuspended} suspended`],
     ['Subscribers', String(k.subscribers), 'Newsletter list'],
   ];
   // Needs-attention actions (zero hidden) + incomplete-only setup
@@ -88,6 +101,17 @@ export default async function Page() {
     ...(k.ordersPending > 0 ? [{ label: `Pending orders · ${k.ordersPending}`, href: '/owner/orders?status=pending' }] : []),
     ...(k.usersSuspended > 0 ? [{ label: `Suspended users · ${k.usersSuspended}`, href: '/owner/users?status=suspended' }] : []),
     ...(k.storesSuspended > 0 ? [{ label: `Suspended stores · ${k.storesSuspended}`, href: '/owner/stores?status=suspended' }] : []),
+    ...(k.openTickets > 0 ? [{ label: `Open tickets · ${k.openTickets}`, href: '/owner/support' }] : []),
+    ...(k.billingPending > 0 ? [{ label: `Payments to check · ${k.billingPending}`, href: '/owner/billing' }] : []),
+    ...(k.billingPaused > 0 ? [{ label: `Paused for billing · ${k.billingPaused}`, href: '/owner/billing' }] : []),
+  ];
+  // The five questions owner opens this page for — answered first, tappable.
+  const answers = [
+    { n: k.storesLive, label: 'Live stores', href: '/owner/stores?status=active', alert: false },
+    { n: k.storesTrial, label: 'On free month', href: '/owner/stores', alert: false },
+    { n: k.storesSuspended, label: 'Suspended', href: '/owner/stores?status=suspended', alert: k.storesSuspended > 0 },
+    { n: k.openTickets, label: 'Open tickets', href: '/owner/support', alert: k.openTickets > 0 },
+    { n: k.billingPending + k.billingPaused, label: 'Billing to check', href: '/owner/billing', alert: k.billingPending + k.billingPaused > 0 },
   ];
   const checklist = [
     ...(k.stores === 0 ? [{ label: 'First store', href: '/owner/stores' }] : []),
@@ -97,8 +121,14 @@ export default async function Page() {
   ];
   return <div className="ov"><style>{CSS}</style>
     <div className="ov-head ov-rise">
-      <div><h1>Home</h1></div>
+      <div><span className="ov-ownerchip"><i aria-hidden="true" />OWNER PANEL · whole platform</span>
+      <h1 style={{ marginTop: 8 }}>Owner home</h1></div>
     </div>
+    <nav className="ov-answers ov-rise" aria-label="Platform at a glance">
+      {answers.map(a => <Link key={a.label} href={a.href}
+        className={`ov-answer${a.alert ? ' alert' : ''}`}
+        aria-label={`${a.label}: ${a.n}. Open.`}><b>{a.n}</b><span>{a.label} →</span></Link>)}
+    </nav>
     {actions.length > 0 && <nav className="ov-actions" aria-label="Needs attention">
       {actions.map(a => <Link key={a.label} href={a.href} className="ov-action">{a.label}</Link>)}
     </nav>}
@@ -116,12 +146,12 @@ export default async function Page() {
         {d.toLocaleDateString(undefined, { weekday: 'short' })}<br />{money(k.dayTotals[i])}</div>)}</div></div>
     <div className="ov-bottom">
       <div className="card ov-rise" style={{ animationDelay: '640ms' }}><div className="ov-cardhead"><h3>Top stores by revenue</h3><Link href="/owner/stores" className="ov-link ov-viewall">View all stores →</Link></div>
-        {k.topStores.length === 0 ? <p className="muted">No sales yet.</p> : <table><tbody>{k.topStores.map(r => <tr key={r.store!.id}>
+        {k.topStores.length === 0 ? <p className="muted">No sales yet — stores appear here after their first order. <Link href="/owner/stores" className="ov-link">See stores →</Link></p> : <table><tbody>{k.topStores.map(r => <tr key={r.store!.id}>
           <td><Link href={`/s/${r.store!.slug}`} target="_blank" rel="noopener noreferrer" className="ov-link">{r.store!.name}</Link>
             <div className="muted">{r.orders} orders</div></td>
           <td><span className="pill">{r.store!.plan}</span></td><td>{money(r.revenue)}</td></tr>)}</tbody></table>}</div>
       <div className="card ov-rise" style={{ animationDelay: '700ms' }}><div className="ov-cardhead"><h3>Plans &amp; orders by status</h3><Link href="/owner/plans" className="ov-link ov-viewall">Manage plans →</Link></div>
-        {k.planRows.length === 0 ? <p className="muted">No stores yet.</p> : <table><tbody>
+        {k.planRows.length === 0 ? <p className="muted">No stores yet — plans fill in when the first seller joins. <Link href="/owner/plans" className="ov-link">Check plans →</Link></p> : <table><tbody>
           {k.planRows.map(r => <tr key={r.plan}><td><span className="pill">{r.plan}</span></td>
             <td>{r.stores} stores</td><td>{r.price > 0 ? `${money(r.price)}/mo · MRR ${money(r.mrr)}` : 'Free'}</td></tr>)}
         </tbody></table>}
@@ -129,7 +159,7 @@ export default async function Page() {
           {k.statusRows.map(s => <span className="pill" key={s.status}>{s.status}: {s.count} · {money(s.total)}</span>)}
         </div></div>
       <div className="card ov-rise" style={{ animationDelay: '760ms' }}><div className="ov-cardhead"><h3>Newest stores</h3></div>
-        {k.recentStores.length === 0 ? <p className="muted">No stores yet.</p> : <table><tbody>{k.recentStores.slice(0, 5).map(s => <tr key={s.id}>
+        {k.recentStores.length === 0 ? <p className="muted">No seller has joined yet. New stores will appear here. <Link href="/" className="ov-link">View signup page →</Link></p> : <table><tbody>{k.recentStores.slice(0, 5).map(s => <tr key={s.id}>
           <td><Link href={`/s/${s.slug}`} target="_blank" rel="noopener noreferrer" className="ov-link">{s.name}</Link><div className="muted">{s.owner.email}</div></td>
           <td><span className="pill">{s.plan}</span></td><td>{s._count.products} products<br />{s._count.orders} orders</td></tr>)}</tbody></table>}</div>
     </div>

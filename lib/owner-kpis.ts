@@ -15,7 +15,8 @@ export async function getOwnerKpis(now = new Date()) {
 
   const [
     users, usersNew7, usersSuspended,
-    stores, storesActive, storesNew7,
+    stores, storesActive, storesNew7, storesSuspended, storesTrial, storesLive,
+    openTickets, billingPending, billingPaused,
     products, subscribers,
     revAll, rev30, revPrev30, revToday,
     ordersTotal, orders30, ordersPending,
@@ -28,6 +29,14 @@ export async function getOwnerKpis(now = new Date()) {
     prisma.store.count(),
     prisma.store.count({ where: { status: 'active' } }),
     prisma.store.count({ where: { createdAt: { gte: d7 } } }),
+    // Human home counts: suspended is its own status (not "not active"),
+    // live = open to customers now, trial = inside the free month.
+    prisma.store.count({ where: { status: 'suspended' } }),
+    prisma.store.count({ where: { status: 'active', planStatus: 'trialing' } }),
+    prisma.store.count({ where: { status: 'active', planStatus: { in: ['trialing', 'active', 'past_due'] } } }),
+    prisma.supportTicket.count({ where: { status: 'open' } }).catch(() => 0),
+    (prisma as any).payment.count({ where: { status: 'pending' } }).catch(() => 0),
+    prisma.store.count({ where: { status: 'active', planStatus: 'paused' } }),
     prisma.product.count(),
     prisma.subscriber.count({ where: { storeId: null, status: 'subscribed' } }),
     prisma.order.aggregate({ where: LIVE, _sum: { total: true } }),
@@ -89,7 +98,8 @@ export async function getOwnerKpis(now = new Date()) {
 
   return {
     users, usersNew7, usersSuspended,
-    stores, storesActive, storesSuspended: stores - storesActive, storesNew7,
+    stores, storesActive, storesSuspended, storesTrial, storesLive, storesNew7,
+    openTickets, billingPending, billingPaused,
     products, subscribers,
     revenue, revenue30, revenuePrev30, revenueToday: revToday._sum.total ?? 0,
     revenueDeltaPct: revenuePrev30 > 0

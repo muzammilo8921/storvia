@@ -33,7 +33,7 @@ export async function getMyStores(user:{id:string;email:string}):Promise<MyStore
   const t:any=parseJSON<any>(s.theme,{})||{};
   const mine=s.ownerId===user.id;
   return{id:s.id,name:s.name,slug:s.slug,category:s.category||'General',description:s.description||'',
-   status:s.status||'active',plan:(s.plan||'free').toLowerCase(),role:mine?'owner':'staff',
+   status:s.status||'unknown',plan:(s.plan||'free').toLowerCase(),role:mine?'owner':'staff',
    staffRole:mine?null:(s.staff[0]?.role||'staff'),
    themePreset:String(t.preset||'minimal'),accent:hex(t.accent,'#6d28d9'),currency:String(t.currency||'Rs'),
    products:s._count.products,orders:s._count.orders,pendingOrders:pendBy.get(s.id)||0,

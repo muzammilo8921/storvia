@@ -25,6 +25,23 @@ export function setCart(slug:string,items:CartItem[]){localStorage.setItem(cartK
 export const cartNoteKey=(slug:string)=>`storvia-cart-note-${slug}`;
 export function getCartNote(slug:string){try{return (localStorage.getItem(cartNoteKey(slug))||'').slice(0,500)}catch{return ''}}
 export function setCartNote(slug:string,note:string){try{note?localStorage.setItem(cartNoteKey(slug),note.slice(0,500)):localStorage.removeItem(cartNoteKey(slug))}catch{}}
+// Shopper readback helpers (Sebastian47 human-POV): show the phone the way
+// a Pakistani shopper reads it (0300 1234567) so a wrong digit is spotted
+// before the rider calls a stranger. Display only — stored value unchanged.
+export function phoneReadback(raw:string):{display:string;warn:string}{
+ const d=String(raw||'').replace(/[^0-9]/g,'');
+ const local=d.startsWith('92')&&d.length===12?'0'+d.slice(2):d;
+ if(/^03\d{9}$/.test(local))return{display:`${local.slice(0,4)} ${local.slice(4)}`,warn:''};
+ if(local.startsWith('03'))return{display:local,warn:`Mobile number 11 digits hona chahiye (03xx xxxxxxx) — abhi ${local.length} digits hain.`};
+ return{display:String(raw||'').trim(),warn:''};
+}
+// Common email typos: offer a one-tap fix instead of a lost confirmation.
+export function emailTypoFix(raw:string):string{
+ const m=String(raw||'').trim().toLowerCase().match(/^([^@\s]+)@([^@\s]+)$/);if(!m)return'';
+ const fix:Record<string,string>={'gmial.com':'gmail.com','gamil.com':'gmail.com','gmai.com':'gmail.com','gmail.con':'gmail.com','gmail.co':'gmail.com','hotmial.com':'hotmail.com','hotmai.com':'hotmail.com','yaho.com':'yahoo.com','yahoo.con':'yahoo.com','outlok.com':'outlook.com','icloud.con':'icloud.com'};
+ return fix[m[2]]?`${m[1]}@${fix[m[2]]}`:'';
+}
+export const PK_CITIES=['Karachi','Lahore','Islamabad','Rawalpindi','Faisalabad','Multan','Peshawar','Quetta','Hyderabad','Sialkot','Gujranwala','Bahawalpur','Sargodha','Abbottabad','Mardan','Sukkur','Larkana','Sheikhupura','Rahim Yar Khan','Jhang','Gujrat','Kasur','Okara','Sahiwal','Wah Cantt','Dera Ghazi Khan','Mirpur','Muzaffarabad','Gilgit','Skardu'];
 export function CartCount({slug}:{slug:string}){
  const {t}=useLocale();const [n,setN]=useState(0);
  useEffect(()=>{const f=()=>setN(getCart(slug).reduce((a,i)=>a+i.quantity,0));const g=(e:StorageEvent)=>{if(e.key===cartKey(slug))f()};f();window.addEventListener('storvia-cart',f);window.addEventListener('storage',g);return()=>{window.removeEventListener('storvia-cart',f);window.removeEventListener('storage',g)}},[slug]);
@@ -41,7 +58,7 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
  const [variantId,setVariantId]=useState(initial?.id||'');
  const [selection,setSelection]=useState<Record<string,string>>(
    initial&&options.length?optionValuesFor(initial,options):{});
- const [qty,setQty]=useState(1);const [msg,setMsg]=useState('');
+ const [qty,setQty]=useState(1);const [msg,setMsg]=useState('');const addLock=useRef(0);
  const [typeInfo,setTypeInfo]=useState<any>(null);const [planId,setPlanId]=useState('');
  useEffect(()=>{let live=true;
   fetch(`/api/s/${slug}/product-types?productId=${product.id}`).then(r=>r.ok?r.json():null)
@@ -83,6 +100,8 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
  }
  function add(goCheckout=false){
   if(!buyable)return;
+  // Double-tap dedupe: a fast second tap must not add the quantity twice.
+  const now=Date.now();if(now-addLock.current<700)return;addLock.current=now;
   const items=getCart(slug);
   const found=items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId&&(i.sellingPlanId||'')===(planId||''));
   const limit=Math.max(1,cap);
@@ -113,7 +132,7 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
           : null}
       {ov.value}{state==='soldout'?` — ${t('soldOut')}`:''}</button>})}</div>
    </div>)
-  :realVariants&&<><label>{t('variant')}{variant?`: ${variant.title}`:''}</label><div className="row" style={{flexWrap:'wrap',gap:8}}>{variants.map((v:any)=>
+  :realVariants&&<><label>{t('variant')}</label><div className="row" style={{flexWrap:'wrap',gap:8}}>{variants.map((v:any)=>
    <button key={v.id} type="button" disabled={!isPurchasable(v)} aria-pressed={v.id===variantId}
     className={v.id===variantId?'btn small':'btn secondary small'}
     style={{maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere',textAlign:'start',...(!isPurchasable(v)?{opacity:.45,textDecoration:'line-through',cursor:'not-allowed'}:{})}} onClick={()=>choose(v)}>{v.title}{!isPurchasable(v)?` — ${t('soldOut')}`:''}</button>)}</div></>}
@@ -136,13 +155,21 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
      {pl.discountPercent?` (−${pl.discountPercent}%)`:''}{pl.trialDays?` · ${pl.trialDays} days free trial`:''}
      <span className="muted" style={{display:'block',fontSize:13}}>Each cycle creates an order you pay for. Pause or cancel anytime.</span></span></label>)}
   </div>}
-  {realVariants&&<p className="row" style={{margin:'14px 0 0',gap:10,flexWrap:'wrap',alignItems:'baseline'}} aria-live="polite">
-   <b style={{fontSize:22}}>{fmt(price)}</b>
-   {compareAt&&compareAt>price&&<s className="muted">{fmt(compareAt)}</s>}</p>}
-  <div className="row" style={{marginTop:18,alignItems:'center',flexWrap:'wrap'}}>
-   <input aria-label={t('quantity')} className="input" type="number" min={1} max={qtyMax} value={qty} onChange={e=>setQty(Math.min(qtyMax,Math.max(1,Number(e.target.value)||1)))} style={{width:90,minHeight:44}}/>
-   <button className="btn" disabled={!buyable} onClick={()=>add(false)}>{!buyable?t('soldOut'):t('addToCart')}</button>
-   <button className="btn secondary" disabled={!buyable} onClick={()=>add(true)}>{t('buyNow')}</button>
+  {(realVariants||compareAt>price)&&<p role="status" style={{margin:'14px 0 0',fontSize:15}}>
+   {realVariants&&<><span className="muted">Selected:</span> <b style={{overflowWrap:'anywhere'}}>{variant?.title}</b> · </>}
+   <b>{fmt(price)}</b>{compareAt>price&&<> <s className="muted">{fmt(compareAt)}</s></>}
+   {' · '}{buyable?<span style={{color:'#15803d',fontWeight:700}}>In stock</span>:<span style={{color:'#b91c1c',fontWeight:700}}>{t('soldOut')} — doosra option chunein</span>}
+  </p>}
+  <div className="row sv-buy-row" style={{marginTop:18,alignItems:'stretch',flexWrap:'wrap',gap:10}}>
+   <div className="row" style={{gap:0,flex:'none'}} role="group" aria-label={t('quantity')}>
+    <button type="button" className="btn secondary" aria-label={t('decreaseQuantity')} disabled={qty<=1}
+     style={{minWidth:52,minHeight:52,borderRadius:'14px 0 0 14px',fontSize:20}} onClick={()=>setQty(Math.max(1,qty-1))}>−</button>
+    <input aria-label={t('quantity')} className="input" type="number" inputMode="numeric" min={1} max={qtyMax} value={qty} onChange={e=>setQty(Math.min(qtyMax,Math.max(1,Number(e.target.value)||1)))} style={{width:64,minHeight:52,textAlign:'center',borderRadius:0,fontSize:16}}/>
+    <button type="button" className="btn secondary" aria-label={t('increaseQuantity')} disabled={qty>=qtyMax}
+     style={{minWidth:52,minHeight:52,borderRadius:'0 14px 14px 0',fontSize:20}} onClick={()=>setQty(Math.min(qtyMax,qty+1))}>+</button>
+   </div>
+   <button className="btn" disabled={!buyable} style={{flex:'1 1 160px',minHeight:52,justifyContent:'center'}} onClick={()=>add(false)}>{!buyable?t('soldOut'):t('addToCart')}</button>
+   <button className="btn secondary sv-buy-now" disabled={!buyable} style={{flex:'1 1 140px',minHeight:52,justifyContent:'center'}} onClick={()=>add(true)}>{t('buyNow')}</button>
   </div>
   {(backorder||!buyable)&&<p className="muted" role="status">{backorder?'Available on backorder':t('outOfStock')}</p>}
   {msg&&<div className="success" role="status">{msg} <Link href={`/s/${slug}/cart`} style={{fontWeight:700}}>{t('viewCart')}</Link></div>}
@@ -169,6 +196,9 @@ export function ReviewForm({slug,productId}:{slug:string;productId:string}){
 export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug:string;currency:string;freeOver?:number;accent?:string;showCartNote?:boolean}){
  const {t}=useLocale();
  const fmtAmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;const [items,setItems]=useState<CartItem[]>([]);const [notice,setNotice]=useState('');const [cartNote,setCartNoteState]=useState('');
+ const [undo,setUndo]=useState<{items:CartItem[];label:string}|null>(null);const undoTimer=useRef<any>(null);
+ function removeWithUndo(next:CartItem[],label:string){setUndo({items,label});update(next);
+  clearTimeout(undoTimer.current);undoTimer.current=setTimeout(()=>setUndo(null),9000)}
  useEffect(()=>{setCartNoteState(getCartNote(slug))},[slug]);
  useEffect(()=>{setItems(getCart(slug))},[slug]);
  // Revalidate stored cart against the server: refresh price/title/image, clamp
@@ -178,7 +208,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
   fetch(`/api/s/${slug}/cart`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:cur.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))})})
   .then(r=>r.ok?r.json():null).then(d=>{if(!live||!d?.lines)return;const notes:string[]=[];const next:CartItem[]=[];
    d.lines.forEach((l:any,idx:number)=>{const old=cur[idx];
-    if(!l.available){notes.push(`"${old.title||'An item'}" was removed (${l.reason==='out_of_stock'?'out of stock':'no longer available'}).`);return}
+    if(!l.available){notes.push(l.reason==='members_only'?'A members-only item was removed — sign in with your member account to buy it.':`"${old.title||'An item'}" was removed (${l.reason==='out_of_stock'?'out of stock':'no longer available'}).`);return}
     if(l.price!==old.price)notes.push(`Price of "${l.title}" updated to ${fmtAmt(l.price)}.`);
     if(l.quantity<old.quantity)notes.push(`Quantity of "${l.title}" was adjusted to what is available.`);
     next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false})});
@@ -188,20 +218,24 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
  useEffect(()=>{const g=(e:StorageEvent)=>{if(e.key===cartKey(slug))setItems(getCart(slug))};window.addEventListener('storage',g);return()=>window.removeEventListener('storage',g)},[slug]);
  function update(next:CartItem[]){setItems(next);setCart(slug,next)}
  const total=items.reduce((a,i)=>a+i.price*i.quantity,0);
- if(items.length===0)return <EmptyState kind="cart" title={t('cartEmpty')} action={{label:t('shopNow'),href:`/s/${slug}/shop`}}>{notice&&<div className="error" style={{marginBottom:16}}>{notice}</div>}{freeOver!==undefined&&<div style={{width:'100%',maxWidth:440,textAlign:'start'}}><FreeShippingBar total={0} over={freeOver} currency={currency} accent={accent}/></div>}</EmptyState>;
- return <div>{notice&&<div className="error" style={{marginBottom:16}}>{notice}</div>}
+ const undoBar=undo&&<div role="status" className="row between" style={{gap:12,flexWrap:'wrap',background:'#111827',color:'#fff',borderRadius:14,padding:'10px 14px',marginBottom:16}}>
+   <span style={{overflowWrap:'anywhere'}}>{undo.label}</span>
+   <button type="button" className="btn small" style={{minHeight:44,background:'#a3e635',color:'#111827'}}
+    onClick={()=>{update(undo.items);setUndo(null)}}>Undo · Wapas lao</button></div>;
+ if(items.length===0)return <EmptyState kind="cart" title={t('cartEmpty')} action={{label:t('shopNow'),href:`/s/${slug}/shop`}}>{undoBar}{notice&&<div className="error" style={{marginBottom:16}}>{notice}</div>}{freeOver!==undefined&&<div style={{width:'100%',maxWidth:440,textAlign:'start'}}><FreeShippingBar total={0} over={freeOver} currency={currency} accent={accent}/></div>}</EmptyState>;
+ return <div>{undoBar}{notice&&<div className="error" style={{marginBottom:16}}>{notice}</div>}
  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))',alignItems:'start'}}>
   <div className="card">{items.map((i,idx)=><div key={i.productId+':'+(i.variantId||'')+':'+(i.sellingPlanId||'')} className="row between" style={{borderBottom:'1px solid #f0eef7',padding:'14px 0',flexWrap:'wrap',gap:10}}>
    <div className="row">{i.image&&<img src={i.image} alt={i.title} style={{width:64,height:64,objectFit:'cover',borderRadius:12}}/>}
    <div style={{minWidth:0,overflowWrap:'anywhere'}}><b>{i.title}</b>{i.variant&&<div className="muted">{i.variant}</div>}{i.planLabel&&<div className="muted">{i.planLabel}</div>}<div className="muted">{fmtAmt(i.price)}</div></div></div>
-   <div className="row">
+   <div className="row sv-cart-controls">
     <button className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={t('decreaseQuantity')} onClick={()=>{const a=[...items];if(a[idx].quantity<=1)update(items.filter((_,k)=>k!==idx));else{a[idx]={...a[idx],quantity:a[idx].quantity-1};update(a)}}}>-</button>
     <input aria-label={t('quantityOf',{title:i.title})} className="input" type="number" min={1} max={99} value={i.quantity} style={{width:64,textAlign:'center',minHeight:44}} onChange={e=>{const a=[...items];a[idx]={...a[idx],quantity:Math.min(99,Math.max(1,Number(e.target.value)||1))};update(a)}}/>
     <button className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={t('increaseQuantity')} onClick={()=>{const a=[...items];a[idx]={...a[idx],quantity:Math.min(99,a[idx].quantity+1)};update(a)}}>+</button>
     <b>{fmtAmt(i.price*i.quantity)}</b>
-    <button className="btn danger small" onClick={()=>update(items.filter((_,j)=>j!==idx))}>{t('remove')}</button>
+    <button className="btn secondary small sv-remove" style={{minHeight:44}} onClick={()=>removeWithUndo(items.filter((_,j)=>j!==idx),`"${i.title}" cart se hata diya.`)}>{t('remove')}</button>
    </div></div>)}
-   <button className="btn secondary small" style={{marginTop:14}} onClick={()=>{update([]);setCartNote(slug,'');setCartNoteState('')}}>{t('clearCart')}</button>
+   <button className="btn secondary small" style={{marginTop:14,minHeight:44}} onClick={()=>{removeWithUndo([],'Cart khaali kar diya.');setCartNote(slug,'');setCartNoteState('')}}>{t('clearCart')}</button>
   </div>
   <div className="card"><h3 style={{marginTop:0}}>{t('summary')}</h3>
    {freeOver!==undefined&&<FreeShippingBar total={total} over={freeOver} currency={currency} accent={accent}/>}
@@ -210,8 +244,8 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
    {showCartNote&&<><label htmlFor="cart-note">Order note (optional)</label>
    <textarea id="cart-note" className="input" rows={2} maxLength={500} placeholder="Delivery instructions or a message for the store" value={cartNote}
     onChange={e=>{setCartNoteState(e.target.value);setCartNote(slug,e.target.value)}}/></>}
-   <p className="muted">Shipping, discounts and gift cards at checkout.</p>
-   <Link className="btn" href={`/s/${slug}/checkout`} style={{width:'100%',justifyContent:'center'}}>{t('checkout')}</Link>
+   <p className="muted">Shipping checkout par add hogi — wahan kul rakam (total) saaf dikhegi, order se pehle.</p>
+   <Link className="btn" href={`/s/${slug}/checkout`} style={{width:'100%',justifyContent:'center',minHeight:56,fontSize:16}}>{t('checkout')} · {fmtAmt(total)}</Link>
    <Link className="btn secondary" href={`/s/${slug}/shop`} style={{width:'100%',justifyContent:'center',marginTop:10}}>{t('continueShopping')}</Link>
   </div>
  </div></div>
@@ -239,7 +273,29 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
  const conv=(base:number)=>market?minorToMajor(toMarketMinor(base,market),market.currency):base;
  const router=useRouter();const {locale,t}=useLocale();const [items,setItems]=useState<CartItem[]|null>(null);
  const [form,setForm]=useState({name:prefill?.name||'',email:prefill?.email||'',phone:prefill?.phone||'',company:'',address:prefill?.address||'',city:prefill?.city||'',province:'',postalCode:'',note:'',discountCode:'',giftCardCode:''});const [shipOptionId,setShipOptionId]=useState('');const [terms,setTerms]=useState(false);const [mkt,setMkt]=useState(!!co.marketingOptInDefaultChecked);
- const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
+ const [err,setErr]=useState('');const [busy,setBusy]=useState(false);const busyRef=useRef(false);
+ const [landmark,setLandmark]=useState('');const [draftNote,setDraftNote]=useState('');
+ const draftKey=`storvia-checkout-draft-${slug}`;
+ const draftRef=useRef<any>(null);draftRef.current={form,landmark,pay};
+ // Autosave draft on this phone only: switching to WhatsApp / a wallet app
+ // (or the browser killing the tab) must not wipe a half-filled checkout.
+ useEffect(()=>{try{const raw=localStorage.getItem(draftKey);if(!raw)return;
+   const d=JSON.parse(raw);if(!d||typeof d!=='object')return;
+   if(d.form)setForm(f=>({...f,...Object.fromEntries(Object.entries(d.form).filter(([k,v])=>typeof v==='string'&&v))}));
+   if(typeof d.landmark==='string')setLandmark(d.landmark);
+   if(typeof d.pay==='string'&&d.pay)setPay(d.pay);
+   setDraftNote('Aapki pichli details wapas aa gayi hain — is phone par saved thi.')}catch{}},[slug]); // eslint-disable-line
+ useEffect(()=>{const save=()=>{try{const d=draftRef.current;
+    if(Object.values(d.form).some(v=>String(v||'').trim())||d.landmark)
+     localStorage.setItem(draftKey,JSON.stringify(d))}catch{}};
+   const id=setTimeout(save,500);
+   const onHide=()=>{if(document.visibilityState==='hidden')save()};
+   document.addEventListener('visibilitychange',onHide);
+   window.addEventListener('pagehide',save);
+   return()=>{clearTimeout(id);document.removeEventListener('visibilitychange',onHide);
+    window.removeEventListener('pagehide',save)}},[form,landmark,pay,draftKey]);
+ function clearDraft(){try{localStorage.removeItem(draftKey)}catch{}setDraftNote('');
+  setLandmark('');setForm({name:prefill?.name||'',email:prefill?.email||'',phone:prefill?.phone||'',company:'',address:prefill?.address||'',city:prefill?.city||'',province:'',postalCode:'',note:'',discountCode:'',giftCardCode:''})}
  const [tipPercent,setTipPercent]=useState(0);const [tipCustom,setTipCustom]=useState('');
  const [giftWrap,setGiftWrap]=useState(false);const [giftMessage,setGiftMessage]=useState('');
  const idemRef=useRef<{key:string;sig:string}>({key:'',sig:''});
@@ -305,10 +361,10 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
  if(items===null)return <div className="card" aria-busy="true">{t('loadingCart')}</div>;
  if(items.length===0)return <EmptyState kind="cart" title={t('cartEmpty')} action={{label:t('shopNow'),href:`/s/${slug}/shop`}}/>;
  return <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))',alignItems:'start'}}>
-  <form className="card" onSubmit={async e=>{e.preventDefault();if(busy)return;
+  <form className="card" onSubmit={async e=>{e.preventDefault();if(busyRef.current)return;busyRef.current=true;
    const fresh=getCart(slug);
-   if(!fresh.length){setItems([]);return}
-   if(JSON.stringify(fresh)!==JSON.stringify(items)){setItems(fresh);setAppliedDisc(null);setAppliedGift(null);setAppliedLoyalty(null);setErr('Your cart changed — please review the updated total.');return}
+   if(!fresh.length){busyRef.current=false;setItems([]);return}
+   if(JSON.stringify(fresh)!==JSON.stringify(items)){busyRef.current=false;setItems(fresh);setAppliedDisc(null);setAppliedGift(null);setAppliedLoyalty(null);setErr('Your cart changed — please review the updated total.');return}
    setBusy(true);setErr('');
    // Stale guard at submit (not just on entry): price/stock/availability may
    // have changed while this page sat open. Never place an order at a total
@@ -320,39 +376,56 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
       if(l.price!==fresh[idx].price||l.quantity!==fresh[idx].quantity)changed=true;
       next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false})});
      if(changed){setItems(next);setCart(slug,next);setAppliedDisc(null);setAppliedGift(null);setAppliedLoyalty(null);setBusy(false);
-      setErr(next.length?'Prices or stock changed — please review the updated total before placing your order.':'Some items are no longer available and were removed from your cart.');return}}
+      busyRef.current=false;setErr(next.length?'Prices or stock changed — please review the updated total before placing your order.':'Some items are no longer available and were removed from your cart.');return}}
    }catch{/* offline: server checkout still recomputes and rejects stale lines */}
    // Idempotency key: stable across retries of this exact payload, fresh
    // when cart/email/payment/extras change so a new order is never swallowed.
    // Sig covers every order-shaping field: changing address/note/gift
    // message/delivery option after a failed attempt is a NEW order, not
    // an idempotent replay of the old details.
-   const sig=JSON.stringify([items.map(i=>[i.productId,i.variantId||'',i.sellingPlanId||'',i.quantity,i.price]),form,pay,market?.country||'',exactTotal,tipPercent,tipCustomMinor,giftWrap,giftMessage,shipOpt?.id||'',co.showCartNote?getCartNote(slug):'',appliedLoyalty?.points||0]);
+   const sig=JSON.stringify([items.map(i=>[i.productId,i.variantId||'',i.sellingPlanId||'',i.quantity,i.price]),form,landmark,pay,market?.country||'',exactTotal,tipPercent,tipCustomMinor,giftWrap,giftMessage,shipOpt?.id||'',co.showCartNote?getCartNote(slug):'',appliedLoyalty?.points||0]);
    if(idemRef.current.sig!==sig)idemRef.current={key:(typeof globalThis.crypto?.randomUUID==='function'?crypto.randomUUID():`ck-${Date.now()}-${Math.random().toString(36).slice(2,12)}`),sig};
-   try{const r=await fetch(`/api/s/${slug}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,cartNote:co.showCartNote?getCartNote(slug):'',idempotencyKey:idemRef.current.key,tipPercent:co.tipEnabled?tipPercent:0,tipCustomMinor:co.tipEnabled&&!tipPercent?tipCustomMinor:0,giftWrap:co.giftWrapEnabled&&giftWrap,giftMessage:co.giftMessageEnabled?giftMessage:'',discountCodes:form.discountCode.split(',').map((c:string)=>c.trim()).filter(Boolean),giftCardCodes:form.giftCardCode.split(',').map((c:string)=>c.trim()).filter(Boolean),loyaltyPoints:appliedLoyalty?.points||0,shippingOptionId:shipOpt?.id||'',locale,termsAccepted:terms,marketingOptIn:mkt,paymentMethod:pay,marketCountry:market?.country||'',country:market?countryName(market.country):'',items:items.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))})});
+   try{const r=await fetch(`/api/s/${slug}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,email:form.email.trim(),address:(form.address.trim()+(landmark.trim()?` — Landmark: ${landmark.trim()}`:'')).slice(0,500),cartNote:co.showCartNote?getCartNote(slug):'',idempotencyKey:idemRef.current.key,tipPercent:co.tipEnabled?tipPercent:0,tipCustomMinor:co.tipEnabled&&!tipPercent?tipCustomMinor:0,giftWrap:co.giftWrapEnabled&&giftWrap,giftMessage:co.giftMessageEnabled?giftMessage:'',discountCodes:form.discountCode.split(',').map((c:string)=>c.trim()).filter(Boolean),giftCardCodes:form.giftCardCode.split(',').map((c:string)=>c.trim()).filter(Boolean),loyaltyPoints:appliedLoyalty?.points||0,shippingOptionId:shipOpt?.id||'',locale,termsAccepted:terms,marketingOptIn:mkt,paymentMethod:pay,marketCountry:market?.country||'',country:market?countryName(market.country):'',items:items.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok&&d.paymentForm){setCart(slug,[]);const f=document.createElement('form');f.method='POST';f.action=d.paymentForm.action;for(const [k,v] of Object.entries(d.paymentForm.fields||{})){const i=document.createElement('input');i.type='hidden';i.name=k;i.value=String(v);f.appendChild(i)}document.body.appendChild(f);f.submit();return}
-   if(r.ok&&d.redirectUrl){setCart(slug,[]);window.location.href=d.redirectUrl;return} if(r.ok){setCart(slug,[]);setCartNote(slug,'');router.push(`/s/${slug}/confirmation?order=${d.number}${d.proof?`&proof=${encodeURIComponent(d.proof)}`:''}`)}else{setBusy(false);setErr(d.error||'Checkout failed')}}
-   catch{setBusy(false);setErr('Network error — your order was not placed. Check your connection and try again.')}}}>
-   <h2 style={{marginTop:0}}>{t('yourDetails')}</h2>{co.checkoutNotice&&<div className="success">{co.checkoutNotice}</div>}{err&&<div className="error" role="alert" aria-live="polite">{err}</div>}
+   if(r.ok&&d.paymentForm){try{localStorage.removeItem(draftKey)}catch{}setCart(slug,[]);const f=document.createElement('form');f.method='POST';f.action=d.paymentForm.action;for(const [k,v] of Object.entries(d.paymentForm.fields||{})){const i=document.createElement('input');i.type='hidden';i.name=k;i.value=String(v);f.appendChild(i)}document.body.appendChild(f);f.submit();return}
+   if(r.ok&&d.redirectUrl){try{localStorage.removeItem(draftKey)}catch{}setCart(slug,[]);window.location.href=d.redirectUrl;return} if(r.ok){try{localStorage.removeItem(draftKey)}catch{}setCart(slug,[]);setCartNote(slug,'');router.push(`/s/${slug}/confirmation?order=${d.number}${d.proof?`&proof=${encodeURIComponent(d.proof)}`:''}`)}else{busyRef.current=false;setBusy(false);setErr(d.error||'Checkout failed')}}
+   catch{busyRef.current=false;setBusy(false);setErr('Network error — your order was not placed. Check your connection and try again.')}}}>
+   <h2 style={{marginTop:0}}>{t('yourDetails')}</h2>
+   <p className="muted" style={{marginTop:0}}>Account zaroori nahi — guest checkout hai. Details sirf delivery ke liye hain.</p>
+   {draftNote&&<div className="success" role="status">{draftNote}{' '}
+    <button type="button" onClick={clearDraft} style={{background:'none',border:0,color:'inherit',fontWeight:700,textDecoration:'underline',cursor:'pointer',minHeight:44,padding:'0 4px'}}>Clear kar dein</button></div>}{co.checkoutNotice&&<div className="success">{co.checkoutNotice}</div>}{err&&<div className="error" role="alert" aria-live="polite">{err}</div>}
    {!checkoutOpen&&<div className="error">{t('checkoutClosed')}</div>}
    <div className="form-grid">
     <div><label htmlFor="co-name">{t('name')}</label><input id="co-name" className="input" required autoComplete="name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></div>
-    <div><label htmlFor="co-email">{t('email')}</label><input id="co-email" className="input" type="email" required autoComplete="email" inputMode="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}
-     onBlur={e=>{if(abandonedApp)captureAbandoned(slug,e.target.value,items)}}/></div>
-    <div style={{minWidth:0}}><label htmlFor="co-phone">{t('phone')}{co.requirePhone?'':` (${t('optional')})`}</label><PhoneInput id="co-phone" required={co.requirePhone} defaultCountry={market?.country||'PK'} value={form.phone} onChange={phone=>setForm({...form,phone})}/></div>
-    <div><label htmlFor="co-city">{t('city')}</label><input id="co-city" className="input" required={shipOpt?.kind!=='pickup'&&shipOpt?.source!=='none'} autoComplete="address-level2" value={form.city} onChange={e=>setForm({...form,city:e.target.value})}/></div>
+    <div><label htmlFor="co-email">{t('email')} <span className="muted" style={{fontWeight:400}}>(order ki update ke liye)</span></label><input id="co-email" className="input" type="email" required autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false} placeholder="name@gmail.com" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}
+     onBlur={e=>{if(abandonedApp)captureAbandoned(slug,e.target.value.trim(),items)}}/>
+     {emailTypoFix(form.email)&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>Kya aapka matlab{' '}
+      <button type="button" style={{background:'none',border:0,padding:'10px 2px',minHeight:44,color:'#4d7c0f',fontWeight:800,cursor:'pointer',textDecoration:'underline'}}
+       onClick={()=>setForm({...form,email:emailTypoFix(form.email)})}>{emailTypoFix(form.email)}</button> tha? Tap karke theek kar lein.</p>}</div>
+    <div style={{minWidth:0}}><label htmlFor="co-phone">{t('phone')}{co.requirePhone?'':` (${t('optional')})`} <span className="muted" style={{fontWeight:400}}>(rider isi par call karega)</span></label><PhoneInput id="co-phone" required={co.requirePhone} defaultCountry={market?.country||'PK'} value={form.phone} onChange={phone=>setForm({...form,phone})}/>
+     {form.phone&&(()=>{const rb=phoneReadback(form.phone);return rb.warn
+      ?<p role="alert" style={{margin:'6px 0 0',fontSize:14,color:'#b45309',fontWeight:600}}>{rb.warn}</p>
+      :<p role="status" style={{margin:'6px 0 0',fontSize:14}}>Number check kar lein: <b dir="ltr">{rb.display}</b></p>})()}</div>
+    <div><label htmlFor="co-city">{t('city')}</label><input id="co-city" className="input" list="co-cities" required={shipOpt?.kind!=='pickup'&&shipOpt?.source!=='none'} autoComplete="address-level2" placeholder="Lahore, Karachi…" value={form.city} onChange={e=>setForm({...form,city:e.target.value})}/>
+     <datalist id="co-cities">{PK_CITIES.map(c=><option key={c} value={c}/>)}</datalist></div>
     <div><label htmlFor="co-province">Province / State (optional)</label><input id="co-province" className="input" autoComplete="address-level1" value={form.province} onChange={e=>setForm({...form,province:e.target.value})}/></div>
     <div><label htmlFor="co-postal">Postal code (optional)</label><input id="co-postal" className="input" autoComplete="postal-code" value={form.postalCode} onChange={e=>setForm({...form,postalCode:e.target.value})}/></div>
    </div>
    {co.companyField!=='hidden'&&<><label htmlFor="co-company">{t('company')}{co.companyField==='optional'?` (${t('optional')})`:''}</label><input id="co-company" className="input" autoComplete="organization" required={co.companyField==='required'} value={form.company} onChange={e=>setForm({...form,company:e.target.value})}/></>}
-   <label htmlFor="co-address">{t('address')}{shipOpt?.kind==='pickup'?` (${t('optional')})`:''}</label><textarea id="co-address" className="input" rows={2} required={shipOpt?.kind!=='pickup'&&shipOpt?.source!=='none'} autoComplete="street-address" value={form.address} onChange={e=>setForm({...form,address:e.target.value})}/>
+   <label htmlFor="co-address">{t('address')}{shipOpt?.kind==='pickup'?` (${t('optional')})`:''}</label><textarea id="co-address" className="input" rows={2} required={shipOpt?.kind!=='pickup'&&shipOpt?.source!=='none'} autoComplete="street-address" placeholder="Ghar / flat no., gali, mohalla, area" value={form.address} onChange={e=>setForm({...form,address:e.target.value})}/>
+   <label htmlFor="co-landmark">Qareebi mashhoor jagah / landmark ({t('optional')})</label>
+   <input id="co-landmark" className="input" maxLength={120} placeholder="Masalan: masjid, school ya bazaar ke paas" value={landmark} onChange={e=>setLandmark(e.target.value)}/>
    {co.showOrderNote&&<><label htmlFor="co-note">{co.orderNoteLabel}</label><textarea id="co-note" className="input" rows={2} maxLength={500} required={co.orderNoteRequired} value={form.note} onChange={e=>{setForm({...form,note:e.target.value});if(co.showCartNote)setCartNote(slug,e.target.value)}}/></>}
+   {(co.allowDiscountCodes||co.allowGiftCards||loyaltyApp)&&<details open={!!(form.discountCode||form.giftCardCode||appliedDisc||appliedGift)}
+     style={{marginTop:18,border:'1px solid #e7e9df',borderRadius:14,padding:'4px 14px 10px',background:'rgba(255,255,255,.55)'}}>
+    <summary style={{cursor:'pointer',fontWeight:700,minHeight:48,display:'flex',alignItems:'center'}}>
+     Code hai? Discount / gift card yahan likhein <span className="muted" style={{fontWeight:400}}>&nbsp;(optional)</span></summary>
    <div className="form-grid">
     {co.allowDiscountCodes&&<DiscountApply slug={slug} currency={currency} country={market?.country} items={items.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))} value={form.discountCode} email={form.email} shippingFee={shipOpt?.kind==='pickup'?0:(shipOpt?.fee||0)} onChange={v=>setForm(f=>({...f,discountCode:v}))} onApplied={setAppliedDisc}/>}
     {co.allowGiftCards&&<GiftCardApply slug={slug} currency={currency} totalDue={beforeGift/(market?.exchangeRate||1)} value={form.giftCardCode} onChange={v=>setForm(f=>({...f,giftCardCode:v}))} onApplied={setAppliedGift}/>}
    </div>
    {loyaltyApp&&<LoyaltyApply slug={slug} currency={currency} email={form.email} subtotal={Math.max(0,baseTotal-(appliedDisc?.discount||0))} onApplied={setAppliedLoyalty}/>}
+   </details>}
    {markets&&markets.markets.filter((m:any)=>m.active!==false).length>1&&<div style={{marginTop:18}}>
      <label htmlFor="co-country">{t('country')}</label>
      <CustomSelect id="co-country" className="input" value={marketCountry} aria-label={t('country')}
@@ -391,16 +464,31 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
       <label key={a.provider} className="row" style={{gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}>
         <input type="radio" name="pay" checked={pay===a.provider}
           onChange={()=>setPay(a.provider)}/>
-        <span>{a.label}{a.provider==='cod'&&codFee>0?` (COD fee ${money(conv(codFee))})`:''}</span></label>)
+        <span>{a.label}{a.provider==='cod'&&codFee>0?` (COD fee ${money(conv(codFee))})`:''}
+        <span className="muted" style={{display:'block',fontSize:13}}>{a.provider==='cod'?'Paisay parcel milne par rider ko dein — pehle kuch nahi dena.'
+         :a.provider==='bank_transfer'?'Apne bank app se transfer karein; store milne par confirm karega.'
+         :'Agli screen par card / wallet se pay hoga. Payment pending rahe to dobara pay na karein.'}</span></span></label>)
     :<>{codEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:44}}><input type="radio" name="pay" checked={pay==='cod'} onChange={()=>setPay('cod')}/> {t('cashOnDelivery')}{codFee>0?` (COD fee ${money(codFee)})`:''}</label>}
     {bankTransferEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:44}}><input type="radio" name="pay" checked={pay==='bank_transfer'} onChange={()=>setPay('bank_transfer')}/> {t('bankTransfer')}</label>}</>}
+    {pay==='cod'&&<div className="success">COD: <b>{money(exactTotal)}</b> cash ready rakhein — rider ko parcel milne par dein. Khulay paisay hon to asani hogi.</div>}
     {pay==='cod'&&codInstructions&&<div className="success" style={{whiteSpace:'pre-line'}}>{codInstructions}</div>}
     {codBlocked&&<div className="error">Cash on Delivery is available{codMinOrder>0?` on orders of ${money(conv(codMinOrder))} or more`:''}{codMaxOrder>0?` up to ${money(conv(codMaxOrder))}`:''}.</div>}
     {pay==='bank_transfer'&&bankDetails&&<div className="success" style={{whiteSpace:'pre-line'}}>{bankDetails}</div>}
    </div>
    {co.marketingOptInEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',marginTop:14,minHeight:44}}><input type="checkbox" checked={mkt} onChange={e=>setMkt(e.target.checked)}/> {co.marketingOptInLabel}</label>}
    {co.termsRequired&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',marginTop:10,minHeight:44}}><input type="checkbox" required checked={terms} onChange={e=>setTerms(e.target.checked)}/> {co.termsText}</label>}
-   <button className="btn" style={{width:'100%',justifyContent:'center'}} disabled={busy||!checkoutOpen||codBlocked||noDelivery||(co.termsRequired&&!terms)}>{busy?t('placingOrder'):pay==='cod'?t('placeOrderPayOnDelivery',{amount:money(exactTotal)}):t('placeOrderAmount',{amount:money(exactTotal)})}</button>
+   {(form.name||form.phone||form.address)&&<div style={{marginTop:18,border:'1px dashed #cbd5b5',borderRadius:14,padding:'12px 14px',background:'rgba(247,254,231,.6)'}}>
+     <b>Order se pehle check kar lein</b>
+     <p style={{margin:'8px 0 0',overflowWrap:'anywhere'}}>{form.name}{form.phone&&<> · <b dir="ltr">{phoneReadback(form.phone).display}</b></>}</p>
+     <p className="muted" style={{margin:'4px 0 0',overflowWrap:'anywhere'}}>{[form.address,landmark&&`Landmark: ${landmark}`,form.city].filter(Boolean).join(', ')}</p>
+     <p style={{margin:'4px 0 0'}}>{pay==='cod'?<>Rider ko dene hain: <b>{money(exactTotal)}</b></>:<>Kul rakam (total): <b>{money(exactTotal)}</b></>}</p>
+     <div className="row" style={{gap:8,flexWrap:'wrap',marginTop:6}}>
+      {[['co-name','Naam badlein'],['co-phone','Number badlein'],['co-address','Address badlein'],['co-city','City badlein']].map(([id,label])=>
+       <button key={id} type="button" className="btn secondary small" style={{minHeight:44}}
+        onClick={()=>{const el=document.getElementById(id);el?.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>el?.focus(),350)}}>{label}</button>)}
+     </div></div>}
+   <p className="muted" style={{fontSize:13}}>Order karne par store aapko call / WhatsApp par confirm kar sakta hai. Marketing messages sirf tab, jab aap upar wala box khud tick karein.</p>
+   <button className="btn sv-place-order" style={{width:'100%',justifyContent:'center',minHeight:58,fontSize:16}} disabled={busy||!checkoutOpen||codBlocked||noDelivery||(co.termsRequired&&!terms)}>{busy?t('placingOrder'):pay==='cod'?t('placeOrderPayOnDelivery',{amount:money(exactTotal)}):t('placeOrderAmount',{amount:money(exactTotal)})}</button>
   </form>
   <div className="card"><h3 style={{marginTop:0}}>{t('yourOrder')}</h3>
    {freeOver!==undefined&&barOver!==undefined&&<FreeShippingBar total={discounted} over={conv(barOver)} currency={displayCurrency} accent={accent}/>}
@@ -411,7 +499,9 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
    {appliedGift&&<p className="row between" style={{color:'#65a30d',gap:12,flexWrap:'wrap'}}><span>{t('giftCard')} (••{appliedGift.code.slice(-4)})</span><b>− {money(conv(appliedGift.applied))}</b></p>}
    {pay==='cod'&&codFee>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{t('codFee')}</span><b>{money(conv(codFee))}</b></p>}
    {tipNow>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{co.tipLabel||'Tip'}{tipPercent?` (${tipPercent}%)`:''}</span><b>{money(tipNow)}</b></p>}
-   {wrapNow>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>Gift wrap</span><b>{money(wrapNow)}</b></p>}
+   {wrapNow>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>Gift wrap{' '}
+     <button type="button" aria-label="Remove gift wrap" onClick={()=>setGiftWrap(false)}
+      style={{background:'none',border:0,color:'#b91c1c',fontWeight:700,cursor:'pointer',minHeight:44,padding:'0 6px',textDecoration:'underline'}}>hata dein</button></span><b>{money(wrapNow)}</b></p>}
    {co.giftWrapEnabled&&giftWrap&&wrapNow===0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>Gift wrap</span><b>{t('free')}</b></p>}
    {shipQuote
     ?<><p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{shipQuote.kind==='pickup'?'Pickup':shipQuote.kind==='local'?'Local delivery':t('shipping')}{shipQuote.rateName?` (${shipQuote.rateName})`:''}</span><b>{shipQuote.free||shipNet===0?t('free'):<bdi>{money(shipNet)}</bdi>}</b></p>
@@ -419,7 +509,8 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
       {shipQuote.info&&<p className="muted" style={{marginTop:-6}}>{shipQuote.info}</p>}
       {taxQuote&&taxQuote.tax>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{taxQuote.label} ({taxQuote.rate}%){taxQuote.inclusive?' included':''}</span><b>{money(taxQuote.tax)}</b></p>}
       <hr style={{borderColor:'#f0eef7'}}/>
-      <p className="row between" style={{gap:12,flexWrap:'wrap'}} aria-live="polite"><span><b>{pay==='cod'?t('totalPayOnDelivery'):t('total')}</b></span><b><bdi>{money(exactTotal)}</bdi></b></p>
+      <p className="row between" style={{gap:12,flexWrap:'wrap',fontSize:17}} aria-live="polite"><span><b>{pay==='cod'?t('totalPayOnDelivery'):t('total')}</b> <span className="muted">(kul rakam)</span></span><b><bdi>{money(exactTotal)}</bdi></b></p>
+      {pay==='cod'&&<p className="muted" style={{marginTop:0}}>Yehi rakam rider ko cash deni hai — is se zyada nahi.</p>}
       {!form.city.trim()&&<p className="muted">{t('enterCityForShipping')}</p>}</>
     :<CheckoutEstimatedTotal currency={currency} subtotal={total} discount={appliedDisc?.discount||0} codFee={pay==='cod'?codFee:0} giftApplied={appliedGift?.applied||0}/>}
   </div>

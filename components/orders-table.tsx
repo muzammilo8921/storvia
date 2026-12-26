@@ -12,6 +12,7 @@ import { useConfirm } from './modal-drawer';
 import { toast } from './toast';
 import { money } from '@/lib/utils';
 import { ORDER_STATUSES, ordersCsv } from '@/lib/orders-list';
+import { paymentMethodLabel } from '@/lib/order-detail';
 import styles from '../app/dashboard/[storeSlug]/orders/orders.module.css';
 
 export type OrderRow = {
@@ -61,7 +62,7 @@ export default function OrdersTable({ slug, rows, currency, canExport }: {
       } catch { failed.push(r.number); }
     }
     setBusy(false);
-    if (ok) toast.success(`${ok} order(s) marked ${bulkStatus}${skipped ? ` · ${skipped} skipped` : ''}.`);
+    if (ok) toast.success(`${ok} order(s) marked ${bulkStatus.replaceAll('_',' ')}${skipped ? ` · ${skipped} skipped` : ''}.`);
     if (failed.length) toast.error(`Could not update: ${failed.join(', ')}`);
     setSelected(new Set());
     router.refresh();
@@ -82,7 +83,7 @@ export default function OrdersTable({ slug, rows, currency, canExport }: {
           <b>{sel.length} selected</b>
           <CustomSelect className="input" style={{ width: 160 }} value={bulkStatus} disabled={busy}
             aria-label="Bulk status" onChange={(e: any) => setBulkStatus(e.target.value)}>
-            {BULK_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            {BULK_STATUSES.map((s) => <option key={s} value={s}>{s.replaceAll('_',' ')}</option>)}
           </CustomSelect>
           <button className="btn small" disabled={busy} onClick={applyBulk}>
             {busy ? 'Updating…' : 'Apply status'}
@@ -116,7 +117,7 @@ export default function OrdersTable({ slug, rows, currency, canExport }: {
                 <td><Link href={`${base}/${o.id}`} className={styles.orderLink}>{o.name}</Link>
                   <br /><span className="muted">{o.email}{o.city ? ` · ${o.city}` : ''}</span></td>
                 <td>{o.itemsCount}</td>
-                <td style={{ textTransform: 'uppercase' }}>{o.paymentMethod || 'cod'}</td>
+                <td>{paymentMethodLabel(o.paymentMethod)}</td>
                 <td>{o.status === 'draft'
                   ? <span className="pill" style={{ background: '#e5e7eb', color: '#374151' }}>Draft</span>
                   : <OrderStatusSelect slug={slug} id={o.id} status={o.status} number={o.number} />}</td>

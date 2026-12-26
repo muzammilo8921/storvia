@@ -90,7 +90,7 @@ export function SectionsBuilder({value,onChange,storeSlug}:{value:Section[];onCh
      {s.type==='featured-collection'&&(storeSlug
       ?<><label>Featured collection</label>
         <FeaturedCollectionEditor storeSlug={storeSlug} section={s} onChange={p=>patch(i,p)}/></>
-      :<><label>Collection slug (binds its products)</label>
+      :<><label>Collection link name (shows its products)</label>
         <input className="input" placeholder="e.g. summer-sale" value={s.collectionSlug||''}
          onChange={e=>patch(i,{collectionSlug:e.target.value.trim()})}/></>)}
      {s.type==='custom'&&<><label>Custom HTML (scripts/iframes removed for safety)</label>

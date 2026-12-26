@@ -62,7 +62,7 @@ export function HomeFx(){
   <ScrollSpy/></>;
 }
 
-export function HomeNav({user,base=''}:{user:boolean;base?:string}){
+export function HomeNav({user,base='',hideCta=false}:{user:boolean;base?:string;hideCta?:boolean}){
  const [open,setOpen]=useState(false);
  const [scrolled,setScrolled]=useState(false);
  // Opaque pill once scrolled: page content must not bleed through.
@@ -94,13 +94,13 @@ export function HomeNav({user,base=''}:{user:boolean;base?:string}){
  const links:[string,string][]=[['Features','#features'],['Themes','#themes'],['Apps','#apps'],['How','#how'],['Pricing','#pricing'],['FAQ','#faq']]
   .map(([l,h])=>[l,`${base}${h}`] as [string,string]);
  return <header className={`sv-navwrap${scrolled?' is-scrolled':''}`} ref={navRef}><div className="sv-nav">
-  <Link href="/" className="sv-logo" aria-label="Storvia home"><img src="/logo-96.webp" alt="" width={34} height={34} decoding="async"/><span>Storvia</span></Link>
+  <Link href="/" className="sv-logo" aria-label="Storvia home"><img src="/logo-96.webp" alt="" width={34} height={34} decoding="async" fetchPriority="high"/><span className="sv-wordmark">Storvia</span></Link>
   <nav className="sv-links" aria-label="Main">{links.map(([l,h])=><a key={h} href={h}>{l}</a>)}
    </nav>
   <div className="sv-navcta">
    {user?<Link className="sv-btn" href="/dashboard">Dashboard</Link>
     :<><Link className="sv-btn ghost" href="/login">Login</Link>
-      <Link className="sv-btn" href="/signup">Start free month</Link></>}
+      {!hideCta&&<Link className="sv-btn" href="/signup">Start free month</Link>}</>}
    <button type="button" className="sv-burger" aria-expanded={open}
     aria-controls="sv-mobile-menu" aria-label={open?'Close menu':'Open menu'}
     onClick={()=>setOpen(!open)}>{open?'✕':'☰'}</button>
@@ -109,7 +109,7 @@ export function HomeNav({user,base=''}:{user:boolean;base?:string}){
    {links.map(([l,h])=><a key={h} href={h} onClick={()=>setOpen(false)}>{l}</a>)}
    
    {!user&&<Link href="/login" onClick={()=>setOpen(false)}>Login</Link>}
-   <Link className="sv-btn" href={user?'/dashboard':'/signup'} onClick={()=>setOpen(false)}>{user?'Dashboard':'Sign up'}</Link>
+   <Link className="sv-btn" href={user?'/dashboard':'/signup'} onClick={()=>setOpen(false)}>{user?'Dashboard':'Start free month'}</Link>
   </nav>}
  </div></header>;
 }

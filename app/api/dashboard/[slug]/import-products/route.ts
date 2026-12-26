@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { requireStore, logActivity, rateLimit } from '@/lib/auth';
+import { requireStore, logActivity } from '@/lib/auth';
+import { sharedRateLimited } from '@/lib/auth-guard';
 import { slugify } from '@/lib/utils';
 import { isOwnerAdmin, assertStoreWritable } from '@/lib/tenant';
 import { parseProductCsv, PRODUCT_IMPORT_MAX_BYTES, type ProductCsvRow } from '@/lib/product-csv';
@@ -30,7 +31,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
   const writable = assertStoreWritable(ctx.store as any);
   if (!writable.ok) return NextResponse.json({ error: writable.error }, { status: writable.status });
-  if (!rateLimit('import-products:' + ctx.store.id, 10, 3600_000))
+  if (await sharedRateLimited(null, 'import-products', ctx.store.id, 10, 3600_000))
     return NextResponse.json({ error: 'Too many imports. Try later.' }, { status: 429 });
 
   const raw = await readTextCapped(req, PRODUCT_IMPORT_MAX_BYTES).catch(() => null);
@@ -57,7 +58,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const [existing, collections] = await Promise.all([
     (prisma.product.findMany as any)({
       where: { storeId: sid },
-      select: { id: true, slug: true, sku: true, variants: { select: { sku: true, barcode: true } } },
+      select: { id: true, slug: true, sku: true, stock: true, variants: { select: { sku: true, barcode: true, title: true, stock: true } } },
     }),
     prisma.collection.findMany({ where: { storeId: sid }, select: { id: true, title: true, slug: true } }),
   ]);
@@ -111,19 +112,27 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     // barcode only conflicts when claimed by a DIFFERENT product.
     const claimedSku = new Map<string, string>(), claimedBarcode = new Map<string, string>();
     const claimedSlug = new Map<string, string>(); // slug -> owner (product id or slug:key)
+    const intraDupIndexes = new Set<number>();
     const conflictErrors: string[] = [];
     let wouldCreate = 0, wouldUpdate = 0, wouldSkip = 0;
     for (const [i, row] of parsed.rows.entries()) {
       if (badRows.has(i)) { wouldSkip++; continue; }
       const match = matchFor(row);
       const wantedSlug = slugify(row.slug || row.title) || slugify(row.title);
-      const intraDup = !!wantedSlug && claimedSlug.has(wantedSlug);
-      const intraOwner = intraDup ? claimedSlug.get(wantedSlug) : undefined;
-      const effectiveMatchId = match?.id || (intraOwner && !intraOwner.startsWith('slug:') ? intraOwner : undefined);
-      if ((match || intraDup) && duplicatePolicy === 'skip') { wouldSkip++; continue; }
-      const owner = match?.id || ('slug:' + wantedSlug);
       const skus = row.variants.map(v => v.sku?.trim().toLowerCase()).filter(Boolean) as string[];
       const barcodes = row.variants.map(v => v.barcode?.trim().toLowerCase()).filter(Boolean) as string[];
+      const intraDup = !!wantedSlug && claimedSlug.has(wantedSlug);
+      const intraOwner = intraDup ? claimedSlug.get(wantedSlug) : undefined;
+      // Confirm also resolves an intra-file duplicate by SKU (bySku entry
+      // from the earlier row) even when the slug differs: preview must
+      // count that as update/skip of the earlier product, not a conflict.
+      const intraSkuOwner = !match && !intraDup
+        ? skus.map(k => claimedSku.get(k)).find(Boolean) : undefined;
+      if (intraDup || intraSkuOwner) intraDupIndexes.add(i);
+      const intraAnyOwner = intraOwner || intraSkuOwner;
+      const effectiveMatchId = match?.id || (intraAnyOwner && !intraAnyOwner.startsWith('slug:') ? intraAnyOwner : undefined);
+      if ((match || intraDup || intraSkuOwner) && duplicatePolicy === 'skip') { wouldSkip++; continue; }
+      const owner = match?.id || intraAnyOwner || ('slug:' + wantedSlug);
       const skuHit = skus.find(k => (claimedSku.has(k) && claimedSku.get(k) !== owner && claimedSku.get(k) !== effectiveMatchId) ||
         (skuOwner.has(k) && skuOwner.get(k) !== effectiveMatchId));
       const barcodeHit = barcodes.find(k => (claimedBarcode.has(k) && claimedBarcode.get(k) !== owner && claimedBarcode.get(k) !== effectiveMatchId) ||
@@ -136,17 +145,17 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       skus.forEach(k => claimedSku.set(k, owner));
       barcodes.forEach(k => claimedBarcode.set(k, owner));
       if (wantedSlug && !claimedSlug.has(wantedSlug)) claimedSlug.set(wantedSlug, owner);
-      if (match || intraDup) wouldUpdate++; else wouldCreate++;
+      if (match || intraDup || intraSkuOwner) wouldUpdate++; else wouldCreate++;
     }
     return NextResponse.json({
       ok: true, preview: true, source: parsed.source, totalRows: parsed.totalRows,
       products: parsed.rows.length, variants: parsed.variantCount, images: parsed.imageCount,
       wouldCreate, wouldUpdate, wouldSkip, duplicatePolicy, partial,
       newCollections,
-      sample: parsed.rows.slice(0, 5).map(r => ({
+      sample: parsed.rows.slice(0, 5).map((r, i) => ({
         title: r.title, slug: slugify(r.slug || r.title), price: r.price,
         variants: r.variants.length, images: r.media.length, collection: r.collection || '',
-        exists: !!matchFor(r),
+        exists: !!matchFor(r) || intraDupIndexes.has(i),
       })),
       errors: [...parsed.errors, ...imageErrors, ...conflictErrors].slice(0, 50),
       warnings: parsed.warnings.slice(0, 20),
@@ -155,6 +164,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
 
   let created = 0, updated = 0, skipped = 0;
   const errors = [...parsed.errors, ...imageErrors];
+  const warnings = [...parsed.warnings];
   // Collection lookup/creation inside the row transaction; the cache is
   // only updated after commit so a rolled-back row never leaves a phantom
   // collection id for later rows.
@@ -174,8 +184,15 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   // lib syncVariants: match by title case-insensitively, soft-disable
   // removed variants) so product + variants + stock commit or roll back
   // together — never a product whose stock disagrees with its variants.
+  // Stock is written compare-and-swap against the snapshot taken before
+  // the import (or the in-tx read for a variant the snapshot did not
+  // know): a checkout decrement that landed after the snapshot must not
+  // be resurrected by the file's absolute stock value. On CAS miss the
+  // live stock is preserved and a warning is reported.
   const syncVariantsTx = async (tx: any, productId: string, inputs: any[],
-    options: ReturnType<typeof parseOptions>, mediaJson: unknown) => {
+    options: ReturnType<typeof parseOptions>, mediaJson: unknown,
+    snapshotStockByTitle?: Map<string, number>): Promise<string[]> => {
+    const stockWarnings: string[] = [];
     const rows = variantRows(productId, inputs as any, options, mediaJson);
     const existingVars = await tx.variant.findMany({ where: { productId } });
     const byTitle = new Map<string, any>(existingVars.map((v: any) => [v.title.toLowerCase(), v]));
@@ -184,13 +201,20 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       const m = byTitle.get(rowV.title.toLowerCase());
       if (m) {
         kept.add(m.id);
-        const { productId: _p, ...data } = rowV as any;
+        const { productId: _p, stock: fileStock, ...data } = rowV as any;
         await tx.variant.update({ where: { id: m.id }, data });
+        const expected = snapshotStockByTitle?.get(rowV.title.toLowerCase()) ?? m.stock;
+        const cas = await tx.variant.updateMany({
+          where: { id: m.id, productId, stock: expected }, data: { stock: fileStock },
+        });
+        if (!cas.count)
+          stockWarnings.push(`Variant "${rowV.title}": stock changed during import — live stock kept, file stock not applied.`);
       } else await tx.variant.create({ data: rowV });
     }
     for (const v of existingVars)
       if (!kept.has(v.id) && v.active !== false)
         await tx.variant.update({ where: { id: v.id }, data: { active: false, isDefault: false } });
+    return stockWarnings;
   };
 
   for (const [i, row] of parsed.rows.entries()) {
@@ -220,7 +244,10 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       // product write and variant/stock sync are atomic. A concurrent
       // import cannot slip a duplicate slug/SKU/barcode between the
       // preview snapshot and the write, and a failed row leaves nothing.
-      const outcome = await prisma.$transaction(async (tx: any) => {
+      let outcome: any;
+      for (let attempt = 0; ; attempt++) {
+       try {
+        outcome = await prisma.$transaction(async (tx: any) => {
         if (String(process.env.DATABASE_URL || '').startsWith('postgres'))
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'import-products:' + sid}))`;
         let match: any = matchFor(row);
@@ -229,15 +256,17 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
           // created it after our snapshot): update/skip it, never suffix.
           match = await tx.product.findFirst({
             where: { storeId: sid, slug: wantedSlug },
-            select: { id: true, slug: true, sku: true, variants: { select: { sku: true, barcode: true } } },
+            select: { id: true, slug: true, sku: true, stock: true, variants: { select: { sku: true, barcode: true, title: true, stock: true } } },
           }) || undefined;
         }
-        if (match && duplicatePolicy === 'skip') return { kind: 'skip' as const };
+        if (match && duplicatePolicy === 'skip') return { kind: 'skip' as const, warnings: [] as string[] };
+        // Fail closed: a failed conflict lookup must not read as
+        // "no conflict" and let a duplicate SKU/barcode through.
         const conflict = await skuConflict(tx, sid,
-          row.variants.map(v => v.sku).filter(Boolean), match?.id).catch(() => null);
+          row.variants.map(v => v.sku).filter(Boolean), match?.id);
         if (conflict) throw new Error('SKU_CONFLICT:' + conflict);
         const bcConflict = await barcodeConflict(tx, sid,
-          row.variants.map(v => v.barcode).filter(Boolean), match?.id).catch(() => null);
+          row.variants.map(v => v.barcode).filter(Boolean), match?.id);
         if (bcConflict) throw new Error('BARCODE_CONFLICT:' + bcConflict);
         let createdCollection: { id: string; slug: string; title: string } | undefined;
         if (row.collection || !partial) {
@@ -255,22 +284,44 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
             if (row.collection) data.collectionId = full.collectionId;
             if (row.options.length) data.options = full.options;
           }
-          const upd = await tx.product.updateMany({ where: { id: match.id, storeId: sid }, data });
+          const rowWarnings: string[] = [];
+          const { stock: fileStock, ...dataNoStock } = data;
+          const upd = await tx.product.updateMany({ where: { id: match.id, storeId: sid }, data: dataNoStock });
           if (!upd.count) throw new Error('MATCH_GONE');
+          if (fileStock !== undefined) {
+            // CAS against the pre-import snapshot stock (see syncVariantsTx).
+            const expected = typeof match.stock === 'number' ? match.stock : fileStock;
+            const cas = await tx.product.updateMany({
+              where: { id: match.id, storeId: sid, stock: expected }, data: { stock: fileStock },
+            });
+            if (!cas.count)
+              rowWarnings.push(`"${row.title}": stock changed during import — live stock kept, file stock not applied.`);
+          }
+          const snapshotStockByTitle = new Map<string, number>(
+            (match.variants || []).filter((v: any) => v.title)
+              .map((v: any) => [String(v.title).toLowerCase(), v.stock]));
           if (row.variantsExplicit) {
-            await syncVariantsTx(tx, match.id, variantInputs,
-              parseOptions(row.options.length ? full.options : '[]'), full.media);
+            rowWarnings.push(...await syncVariantsTx(tx, match.id, variantInputs,
+              parseOptions(row.options.length ? full.options : '[]'), full.media, snapshotStockByTitle));
           } else {
             // Legacy one-row file: only touch a lone Default variant, never
             // wipe real variants the file does not mention.
             const vars = await tx.variant.findMany({ where: { productId: match.id } });
-            if (vars.length === 1)
+            if (vars.length === 1) {
               await tx.variant.update({
                 where: { id: vars[0].id },
-                data: { price: row.price, stock: row.stock, sku: row.sku || vars[0].sku },
+                data: { price: row.price, sku: row.sku || vars[0].sku },
               });
+              const expected = snapshotStockByTitle.get(String(vars[0].title).toLowerCase()) ?? vars[0].stock;
+              const cas = await tx.variant.updateMany({
+                where: { id: vars[0].id, productId: match.id, stock: expected },
+                data: { stock: row.stock },
+              });
+              if (!cas.count)
+                rowWarnings.push(`"${row.title}": variant stock changed during import — live stock kept.`);
+            }
           }
-          return { kind: 'updated' as const, id: match.id, slug: match.slug, createdCollection };
+          return { kind: 'updated' as const, id: match.id, slug: match.slug, createdCollection, warnings: rowWarnings };
         }
         let s = wantedSlug, n = 2;
         while (bySlug.has(s)
@@ -278,16 +329,26 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
           s = `${wantedSlug}-${n++}`;
         const prod = await tx.product.create({ data: { storeId: sid, slug: s, ...full } as any });
         await syncVariantsTx(tx, prod.id, variantInputs, parseOptions(full.options), full.media);
-        return { kind: 'created' as const, id: prod.id, slug: s, createdCollection };
-      }, { timeout: 30000, maxWait: 10000 });
+        return { kind: 'created' as const, id: prod.id, slug: s, createdCollection, warnings: [] as string[] };
+        }, { timeout: 30000, maxWait: 10000 });
+        break;
+       } catch (e: any) {
+        // Unique race with a writer outside the import lock (manual
+        // collection/product create): retry once — the in-tx refresh
+        // then finds the winner instead of skipping the row.
+        if (e?.code === 'P2002' && attempt === 0) continue;
+        throw e;
+       }
+      }
       if (outcome.kind === 'skip') { skipped++; continue; }
+      if (outcome.warnings?.length) warnings.push(...outcome.warnings);
       if (outcome.createdCollection) {
         collectionByKey.set(outcome.createdCollection.slug, outcome.createdCollection as any);
         collectionByKey.set(outcome.createdCollection.title.toLowerCase(), outcome.createdCollection as any);
       }
       // Intra-file duplicates resolve to this product for later rows
       // (by slug and by SKU), matching the preview simulation.
-      const entry = { id: outcome.id, slug: outcome.slug, sku: row.sku, variants: row.variants.map(v => ({ sku: v.sku })) };
+      const entry = { id: outcome.id, slug: outcome.slug, sku: row.sku, stock: row.stock, variants: row.variants.map(v => ({ sku: v.sku, barcode: v.barcode, title: v.title, stock: v.stock })) };
       bySlug.set(outcome.slug, entry as any);
       if (!bySlug.has(wantedSlug)) bySlug.set(wantedSlug, entry as any);
       for (const v of row.variants) if (v.sku) bySku.set(v.sku.toLowerCase(), entry as any);
@@ -307,7 +368,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   return NextResponse.json({
     ok: true, source: parsed.source, created, updated, skipped,
     variants: parsed.variantCount, images: parsed.imageCount,
-    errors: errors.slice(0, 50), warnings: parsed.warnings.slice(0, 20),
+    errors: errors.slice(0, 50), warnings: warnings.slice(0, 20),
   });
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.

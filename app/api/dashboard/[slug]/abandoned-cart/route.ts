@@ -3,7 +3,8 @@ import { NextResponse } from 'next/server';
 import {assertStoreWritable} from '@/lib/tenant';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { requireStore, rateLimit } from '@/lib/auth';
+import { requireStore } from '@/lib/auth';
+import { sharedRateLimited } from '@/lib/auth-guard';
 import { readTextCapped } from '@/lib/capped-body';
 import { hasApp } from '@/lib/apps';
 import { smtpConfigured } from '@/lib/mailer';
@@ -18,6 +19,10 @@ async function GETHandler(_req: Request, { params }: { params: Promise<{ slug: s
   const { slug } = await params;
   const ctx = await requireStore(slug);
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
+  // Cart rows carry shopper emails: owner/admin only, same as POST below
+  // and the [resource] 'abandoned' GET. Plain staff must not list them.
+  if (!['owner', 'admin'].includes(ctx.role))
+    return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
   const carts = await prisma.abandonedCart.findMany({
     where: { storeId: ctx.store.id }, orderBy: { createdAt: 'desc' }, take: 200,
   });
@@ -31,7 +36,7 @@ async function GETHandler(_req: Request, { params }: { params: Promise<{ slug: s
 
 const Body = z.object({
   action: z.enum(['send', 'sendAll', 'dismiss']),
-  id: z.string().max(100).optional(),
+  id: z.string().trim().min(1).max(100).optional(),
   force: z.boolean().optional().default(false),
 });
 
@@ -51,12 +56,17 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const p = Body.safeParse(parsedBody);
   if (!p.success) return NextResponse.json({ error: 'Invalid input' }, { status: 400 });
   const { action, id, force } = p.data;
+  // force is a single-cart manual resend only: never a bulk bypass.
+  if (force && action !== 'send')
+    return NextResponse.json({ error: 'force is only allowed for a single send.' }, { status: 400 });
   // Per-store action caps on top of the per-cart cooldown in
   // lib/abandoned-cart.ts: force-resend / sendAll cannot be looped to spam
-  // shoppers or burn the store's mail quota. Ownership is enforced by
-  // storeId-scoped queries in the lib (send/dismiss) and below (sendAll).
+  // shoppers or burn the store's mail quota. Keyed by store alone (not
+  // store+user) so rotating admin accounts cannot multiply the cap.
+  // Ownership is enforced by storeId-scoped queries in the lib
+  // (send/dismiss) and below (sendAll).
   const cap = action === 'sendAll' ? 6 : action === 'send' ? 60 : 120;
-  if (!rateLimit(`abandoned-${action}:${ctx.store.id}:${ctx.user.id}`, cap, 3600_000))
+  if (await sharedRateLimited(null, `abandoned-${action}`, ctx.store.id, cap, 3600_000))
     return NextResponse.json({ error: 'Too many abandoned-cart actions. Try later.' }, { status: 429 });
 
   if (action === 'dismiss') {

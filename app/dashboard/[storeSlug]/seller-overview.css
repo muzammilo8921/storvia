@@ -58,3 +58,15 @@
  padding:10px 4px;border-top:1px solid rgba(190,242,100,.7);color:#26351a;font-weight:600;text-decoration:none}
 .seller-overview .so-setup-row:hover{color:#365314}
 @media(max-width:820px){.dash .main .seller-overview .so-numbers{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Adaa16A store live card: status + reason + fix + copy link, one row */
+.seller-overview .so-live{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:14px 0 18px;min-width:0}
+.seller-overview .so-live-off{border-color:rgba(220,38,38,.45);background:linear-gradient(120deg,rgba(254,242,242,.9),rgba(255,251,235,.8))}
+.seller-overview .so-live-main{flex:1 1 260px;min-width:0}
+.seller-overview .so-live-pill{display:inline-flex;align-items:center;min-height:28px;padding:3px 12px;border-radius:999px;background:#dcfce7;color:#166534;font-weight:800;font-size:13.5px}
+.seller-overview .so-live-pill.off{background:#fee2e2;color:#991b1b}
+.seller-overview .so-live-reason{margin:8px 0 0;font-weight:600;color:#26351a}
+.seller-overview .so-live-link{margin:6px 0 0;font-size:13.5px;color:#4b5563;overflow-wrap:anywhere}
+.seller-overview .so-live-link a{color:#4d7c0f;font-weight:700}
+.seller-overview .so-live-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start}
+.seller-overview .so-live-btn{min-height:48px;display:inline-flex;align-items:center;justify-content:center}
+@media(max-width:640px){.seller-overview .so-live-actions{flex:1 1 100%}.seller-overview .so-live-btn{flex:1 1 0;min-width:0}}

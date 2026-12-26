@@ -18,7 +18,7 @@ function write(slug: string, list: RecentEntry[]) {
 /** Records a product view (newest first, de-duplicated, capped). Renders nothing. */
 export function TrackRecent({ slug, product }: { slug: string; product: any }) {
   useEffect(() => {
-    if (!product?.id) return;
+    if (!product?.id || product.memberOnly) return; // member DTO: no local snapshot
     write(slug, pushRecent(read(slug), product));
   }, [slug, product?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;

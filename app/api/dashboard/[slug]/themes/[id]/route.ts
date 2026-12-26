@@ -5,6 +5,7 @@ import {themeCtx,themeError} from '@/lib/theme-drafts-http';
 import {normalizeThemePayload,serializeTheme,ThemeDraftError} from '@/lib/theme-drafts';
 import {defaultTheme} from '@/lib/utils';
 import {jsonRoute} from '@/lib/api-error';
+import {themeReauthError} from '@/lib/theme-reauth';
 
 const db=()=>(prisma as any);
 async function find(ctx:any,id:string){
@@ -12,10 +13,10 @@ async function find(ctx:any,id:string){
  if(!row)throw new ThemeDraftError('Theme not found.',404);
  return row;
 }
-async function GETHandler(_req:Request,
+async function GETHandler(req:Request,
  {params}:{params:Promise<{slug:string;id:string}>}){
  const {slug,id}=await params;
- const {ctx,error}=await themeCtx(slug,false);
+ const {ctx,error}=await themeCtx(slug,false,req);
  if(error)return error;
  try{return NextResponse.json({ok:true,theme:serializeTheme(await find(ctx,id),true)});}
  catch(e){return themeError(e);}
@@ -25,7 +26,7 @@ async function GETHandler(_req:Request,
 async function PATCHHandler(req:Request,
  {params}:{params:Promise<{slug:string;id:string}>}){
  const {slug,id}=await params;
- const {ctx,error}=await themeCtx(slug,true);
+ const {ctx,error}=await themeCtx(slug,true,req);
  if(error)return error;
  if(!rateLimit('theme-autosave:'+ctx!.store.id,600,3600_000))
   return NextResponse.json({error:'Saving too often. Wait a moment.'},{status:429});
@@ -47,7 +48,8 @@ async function PATCHHandler(req:Request,
   }
   // Atomic version check: only update if version is still what we read.
   const res=await db().storeTheme.updateMany(
-   {where:{id:row.id,storeId:ctx!.store.id,version:row.version},data});
+   {where:{id:row.id,storeId:ctx!.store.id,version:row.version,
+     ...(body.payload?{status:'draft'}:{})},data});
   if(res.count!==1)
    throw new ThemeDraftError(
     'This draft changed elsewhere (another tab or admin). Reload the editor.',409);
@@ -57,18 +59,25 @@ async function PATCHHandler(req:Request,
   return NextResponse.json({ok:true,theme:serializeTheme(updated,true)});
  }catch(e){return themeError(e);}
 }
-async function DELETEHandler(_req:Request,
+async function DELETEHandler(req:Request,
  {params}:{params:Promise<{slug:string;id:string}>}){
  const {slug,id}=await params;
- const {ctx,error}=await themeCtx(slug,true);
+ const {ctx,error}=await themeCtx(slug,true,req);
  if(error)return error;
  if(!rateLimit('theme-delete:'+ctx!.store.id,60,3600_000))
   return NextResponse.json({error:'Too many deletes. Try again in a while.'},{status:429});
  try{
+  const body=await req.json().catch(()=>null);
+  const denied=await themeReauthError(req,ctx!.user,body?.password);
+  if(denied)return denied;
   const row=await find(ctx,id);
   if(row.status==='live')
    throw new ThemeDraftError('The live theme cannot be deleted. Publish another draft first.',409);
-  await db().storeTheme.delete({where:{id:row.id}});
+  // Atomic: a publish racing this delete must not lose the live row.
+  const del=await db().storeTheme.deleteMany(
+   {where:{id:row.id,storeId:ctx!.store.id,status:'draft'}});
+  if(del.count!==1)
+   throw new ThemeDraftError('The live theme cannot be deleted. Publish another draft first.',409);
   await logActivity(ctx!.user.email,'theme.draft.delete',`${slug}: ${row.name}`);
   return NextResponse.json({ok:true});
  }catch(e){return themeError(e);}

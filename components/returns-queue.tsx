@@ -4,11 +4,13 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import CustomSelect from './custom-select';
 import { reasonLabel, toMajor } from '@/lib/returns';
+import { PanelPagination } from '@/components/panel-pagination';
 
 export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boolean }) {
   const router = useRouter();
   const [data, setData] = useState<any>(null);
   const [filter, setFilter] = useState('');
+  const [page, setPage] = useState(1); const [perPage, setPerPage] = useState(10);
   const [err, setErr] = useState(''); const [msg, setMsg] = useState('');
   const [receive, setReceive] = useState<Record<string, Record<string, { r: number; s: number; d: number }>>>({});
   async function load() {
@@ -37,7 +39,8 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
       <div className="row" style={{ gap: 10, flexWrap:'wrap', overflowX:'visible', width: '100%', margin: '14px 0', paddingBottom: 2 }}>
         {['', 'requested', 'approved', 'inspected', 'completed', 'declined'].map(s => (
           <button key={s || 'all'} type="button" className={`btn small ${filter === s ? '' : 'secondary'}`}
-            onClick={() => setFilter(s)}>{s || 'All'}</button>
+            aria-pressed={filter === s}
+            onClick={() => { setFilter(s); setPage(1); }}>{s || 'All'}</button>
         ))}
         <Link className="btn secondary small" href={`/dashboard/${slug}/settings`}>Return rules in Settings</Link>
       </div>
@@ -60,7 +63,8 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
       )}
 
       {!data.cases.length && <div className="card"><p className="muted" style={{ margin: 0 }}>No return cases{filter ? ` with status ${filter}` : ''} yet.</p></div>}
-      {data.cases.map((c: any) => (
+      {data.cases.slice((Math.min(page, Math.max(1, Math.ceil(data.cases.length / perPage))) - 1) * perPage,
+        Math.min(page, Math.max(1, Math.ceil(data.cases.length / perPage))) * perPage).map((c: any) => (
         <div key={c.id} className="card" style={{ marginBottom: 16 }}>
           <p className="row between" style={{ flexWrap: 'wrap', gap: 8, marginTop: 0 }}>
             <span><b>{c.number}</b> · {c.kind.replace('_', ' ')} → {c.outcome.replace('_', ' ')} · <b>{c.status}</b>
@@ -128,7 +132,11 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
         </div>
       ))}
 
-      <div className="card">
+      {!!data.cases.length && <PanelPagination
+        page={Math.min(page, Math.max(1, Math.ceil(data.cases.length / perPage)))}
+        perPage={perPage} total={data.cases.length} label="Returns pages"
+        onSelect={(pg, per) => { setPerPage(per); setPage(pg); }} />}
+      <div className="card" style={{ marginTop: 16 }}>
         <h3 style={{ marginTop: 0 }}>Returns report</h3>
         <p className="muted" style={{ fontSize: 13 }}>
           By reason: {data.report.byReason.map((r: any) => `${reasonLabel(r.reasonCode)} ${r.count}`).join(' · ') || '—'}

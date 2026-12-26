@@ -2,17 +2,25 @@ import { prisma } from '@/lib/prisma';
 import { requireStore } from '@/lib/auth';
 import { isOwnerAdmin } from '@/lib/tenant';
 import { redirect } from 'next/navigation';
+import Link from 'next/link';
+import { PanelPagination } from '@/components/panel-pagination';
+import { parsePerPage } from '@/components/panel-pagination-util';
 
 export const dynamic = 'force-dynamic';
 
 // Store activity / audit log. Owner/admin: whole store. Staff: own actions.
+// Server-paginated (was a silent take:100 cap with no pager): filtered
+// total, per-page, Prev/Next, stable createdAt+id order so pages never
+// duplicate or skip rows.
 export default async function Page({ params, searchParams }:
-  { params: Promise<{ storeSlug: string }>; searchParams: Promise<{ q?: string }> }) {
+  { params: Promise<{ storeSlug: string }>;
+    searchParams: Promise<{ q?: string; page?: string; per?: string }> }) {
   const { storeSlug } = await params;
-  const { q = '' } = await searchParams;
+  const sp = await searchParams;
   const ctx = await requireStore(storeSlug);
   if (!ctx) redirect(`/dashboard/${storeSlug}`);
-  const query = q.trim().slice(0, 100);
+  const query = (sp.q || '').trim().slice(0, 100);
+  const perPage = parsePerPage(sp.per, 25);
   const where: any = { AND: [{ OR: [
     { storeId: ctx.store.id },
     { storeId: null, detail: storeSlug },
@@ -22,37 +30,47 @@ export default async function Page({ params, searchParams }:
   if (query) where.AND.push({ OR: [
     { actor: { contains: query } }, { action: { contains: query } }, { detail: { contains: query } },
   ] });
+  const total = await (prisma as any).activityLog.count({ where }).catch(() => 0);
+  const pages = Math.max(1, Math.ceil(total / perPage));
+  const page = Math.min(Math.max(1, Math.floor(Number(sp.page)) || 1), pages);
   const logs = await (prisma as any).activityLog.findMany({
-    where, orderBy: { createdAt: 'desc' }, take: 100,
+    where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    skip: (page - 1) * perPage, take: perPage,
     select: { id: true, actor: true, action: true, detail: true, createdAt: true },
   });
+  const base = `/dashboard/${storeSlug}/settings/activity`;
+  const keep = query ? `q=${encodeURIComponent(query)}&` : '';
   return (
     <div>
       <h1>Activity</h1>
-      
       <p className="muted">{isOwnerAdmin(ctx.role)
         ? 'Every staff, settings, export and money action in this store.'
         : 'Your actions in this store.'}</p>
-      <form method="get" className="row" style={{ gap: 8 }}>
+      <form method="get" className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <input type="hidden" name="per" value={perPage} />
         <input className="input" type="search" name="q" defaultValue={query}
-          aria-label="Search activity" placeholder="Search actor, action…" />
+          aria-label="Search activity" placeholder="Search actor, action…"
+          style={{ flex: '1 1 200px', minWidth: 0 }} />
         <button className="btn small" type="submit">Filter</button>
+        {query && <Link className="btn small secondary" href={base}>Clear</Link>}
         <a className="btn small secondary"
           href={`/api/dashboard/${storeSlug}/activity?format=csv${query ? `&q=${encodeURIComponent(query)}` : ''}`}>Export CSV</a>
       </form>
       {logs.length === 0
         ? <p className="muted" role="status">No activity{query ? ` matches “${query}”` : ' yet'}.</p>
-        : <div style={{ overflowX:'visible' }}><table>
+        : <div style={{ overflowX: 'auto', maxWidth: '100%' }}><table>
             <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead>
             <tbody>{logs.map((l: any) => (
               <tr key={l.id}>
-                <td>{new Date(l.createdAt).toLocaleString()}</td>
-                <td>{l.actor}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>{new Date(l.createdAt).toLocaleString()}</td>
+                <td style={{ overflowWrap: 'anywhere' }}>{l.actor}</td>
                 <td><span className="pill">{l.action}</span></td>
-                <td>{l.detail}</td>
+                <td style={{ overflowWrap: 'anywhere' }}>{l.detail}</td>
               </tr>))}
             </tbody>
           </table></div>}
+      <PanelPagination page={page} perPage={perPage} total={total} label="Activity pages"
+        hrefTemplate={`${base}?${keep}page={page}&per={per}`} />
     </div>
   );
 }

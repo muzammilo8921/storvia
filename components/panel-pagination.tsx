@@ -21,13 +21,14 @@ export function PanelPagination({page,perPage,total:rawTotal,hrefTemplate,onSele
  hidePerPage?:boolean;
 }){
  const total=Math.max(0,Math.floor(rawTotal)||0);
+ const per=Math.max(1,Math.floor(perPage)||25);
  const router=useRouter();
- const pages=Math.max(1,Math.ceil(total/perPage));
- const cur=Math.min(Math.max(1,page),pages);
- const from=total===0?0:(cur-1)*perPage+1;
- const to=Math.min(cur*perPage,total);
+ const pages=Math.max(1,Math.ceil(total/per));
+ const cur=Math.min(Math.max(1,Math.floor(page)||1),pages);
+ const from=total===0?0:(cur-1)*per+1;
+ const to=Math.min(cur*per,total);
  const href=(p:number,per:number)=>hrefTemplate
-  ?hrefTemplate.replace('{page}',String(p)).replace('{per}',String(per)):'#';
+  ?hrefTemplate.replaceAll('{page}',String(p)).replaceAll('{per}',String(per)):'#';
  const go=(p:number,per:number)=>{
   if(onSelect)onSelect(p,per);
   else if(hrefTemplate)router.push(href(p,per),{scroll:false});
@@ -35,18 +36,18 @@ export function PanelPagination({page,perPage,total:rawTotal,hrefTemplate,onSele
  const btn=(p:number,text:string,disabled:boolean,aria:string)=>disabled
   ?<span className={`${styles.btn} ${styles.off}`} aria-disabled="true" aria-label={aria}>{text}</span>
   :onSelect
-   ?<button type="button" className={styles.btn} aria-label={aria} onClick={()=>go(p,perPage)}>{text}</button>
-   :<Link className={styles.btn} href={href(p,perPage)} scroll={false} aria-label={aria}
+   ?<button type="button" className={styles.btn} aria-label={aria} onClick={()=>go(p,per)}>{text}</button>
+   :<Link className={styles.btn} href={href(p,per)} scroll={false} aria-label={aria}
       rel={aria.startsWith('Previous')?'prev':'next'}>{text}</Link>;
- return <nav className={styles.row} aria-label={label}>
+ return <nav className={styles.row} aria-label={`${label}, page ${cur} of ${pages}`}>
   <span className={styles.showing} aria-live="polite">
    <span className={styles.word}>Showing </span><b>{from}–{to}</b> of <b>{total}</b>
   </span>
   {!hidePerPage&&<label className={styles.per}>
    <span className={styles.word}>Per page</span>
-   <select aria-label="Rows per page" value={perPage}
-    onChange={e=>go(1,parsePerPage(e.target.value,perPage))}>
-    {(PER_PAGE_OPTIONS.includes(perPage)?PER_PAGE_OPTIONS:[perPage,...PER_PAGE_OPTIONS])
+   <select aria-label="Rows per page" value={per}
+    onChange={e=>go(1,parsePerPage(e.target.value,per))}>
+    {(PER_PAGE_OPTIONS.includes(per)?PER_PAGE_OPTIONS:[per,...PER_PAGE_OPTIONS])
      .map(n=><option key={n} value={n}>{n}</option>)}
    </select>
   </label>}

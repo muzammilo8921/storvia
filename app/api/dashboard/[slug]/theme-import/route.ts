@@ -1,11 +1,14 @@
 import {NextResponse} from 'next/server';
 import {assertStoreWritable} from '@/lib/tenant';
 import AdmZip from 'adm-zip';
-import {requireStore,logActivity,rateLimit} from '@/lib/auth';
+import {requireStore,logActivity} from '@/lib/auth';
+import {sharedRateLimited} from '@/lib/auth-guard';
 import {parseJSON,defaultTheme} from '@/lib/utils';
 import {sanitizeHtml} from '@/lib/sanitize';
 import {jsonRoute} from '@/lib/api-error';
+import {sameOriginOk} from '@/lib/auth-guard';
 import {createInflateRaw} from 'node:zlib';
+import {readStreamCapped} from '@/lib/capped-body';
 
 // --- Zip-bomb guards -------------------------------------------------------
 // Header-declared sizes are attacker-controlled, so every cap below is
@@ -172,18 +175,26 @@ function pickText(settings:any){
  return{title:title.slice(0,200),text,image};
 }
 function findColor(obj:any,keys:string[]):string{
- if(!obj||typeof obj!=='object')return'';
- for(const [k,v] of Object.entries(obj)){
-  if(typeof v==='string'&&/^#[0-9a-fA-F]{3,8}$/.test(v)&&keys.some(x=>k.toLowerCase().includes(x)))return v;
-  if(v&&typeof v==='object'){const r=findColor(v,keys);if(r)return r}
+ // Iterative with depth + node budgets: settings JSON is attacker-shaped
+ // (up to 2 MB of nesting) and must not stack-overflow the converter.
+ const stack:{v:any,d:number}[]=[{v:obj,d:0}];let nodes=0;
+ while(stack.length){
+  const{v,d}=stack.pop()!;
+  if(!v||typeof v!=='object'||d>12||++nodes>20000)continue;
+  const entries=Object.entries(v);
+  for(const [k,val] of entries)
+   if(typeof val==='string'&&/^#[0-9a-fA-F]{3,8}$/.test(val)&&keys.some(x=>k.toLowerCase().includes(x)))return val;
+  for(let i=entries.length-1;i>=0;i--)
+   if(entries[i][1]&&typeof entries[i][1]==='object')stack.push({v:entries[i][1],d:d+1});
  }
  return'';
 }
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
+ if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx||!['owner','admin'].includes(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const __pw=assertStoreWritable(ctx.store as any);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
- if(!rateLimit('theme-import:'+ctx.store.id,10,3600_000))
+ if(await sharedRateLimited(null,'theme-import',ctx.store.id,10,3600_000))
   return NextResponse.json({error:'Too many theme imports. Try again in a while.'},{status:429});
  // Reject before formData() buffers the whole multipart body. A declared
  // content-length is only a fast path: chunked / length-less bodies bypass
@@ -192,35 +203,23 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // formData(). An over-cap stream is cancelled, never fully buffered.
  if(Number(req.headers.get('content-length')||0)>MAX_ZIP_BYTES+1024*1024)
   return NextResponse.json({error:'Theme zip is too large (max 25 MB).'},{status:413});
- const bodyBuf=await (async():Promise<Buffer|null>=>{
-  if(!req.body)return null;
-  const reader=req.body.getReader();const chunks:Buffer[]=[];let total=0;
-  for(;;){const{done,value}=await reader.read();if(done)break;
-   total+=value.length;
-   if(total>MAX_ZIP_BYTES+1024*1024){await reader.cancel().catch(()=>{});return null}
-   chunks.push(Buffer.from(value));}
-  return Buffer.concat(chunks,total);
- })().catch(()=>null);
- if(!bodyBuf)return NextResponse.json({error:'Theme zip is too large (max 25 MB).'},{status:413});
+ const bodyBuf=await readStreamCapped(req.body,MAX_ZIP_BYTES+1024*1024).catch(()=>null);
+ if(!bodyBuf||!bodyBuf.length)return NextResponse.json({error:'Theme zip is too large (max 25 MB).'},{status:413});
  const form=await new Request(req.url,{method:'POST',
   headers:{'content-type':req.headers.get('content-type')||''},
   body:bodyBuf as any}).formData().catch(()=>null);
- const file=form?.get('file');
+ // Exactly one file part: first-wins among several 'file' parts is a
+ // parser-differential ambiguity, never a guess.
+ const fileParts=form?form.getAll('file'):[];
+ const file=fileParts.length===1?fileParts[0]:null;
  if(!(file instanceof File)||file.size===0)
   return NextResponse.json({error:'Upload a Shopify theme .zip file.'},{status:400});
  if(!/\.zip$/i.test(file.name))return NextResponse.json({error:'Upload a .zip file.'},{status:400});
  if(file.size>MAX_ZIP_BYTES)return NextResponse.json({error:'Theme zip is too large (max 25 MB).'},{status:400});
  // Stream the upload and count ACTUAL bytes (never trust the declared
  // size alone); abort as soon as the cap is crossed.
- const zipBuf=await (async():Promise<Buffer|null>=>{
-  const reader=file.stream().getReader();const chunks:Buffer[]=[];let total=0;
-  for(;;){const{done,value}=await reader.read();if(done)break;
-   total+=value.length;
-   if(total>MAX_ZIP_BYTES){await reader.cancel().catch(()=>{});return null}
-   chunks.push(Buffer.from(value));}
-  return Buffer.concat(chunks,total);
- })().catch(()=>null);
- if(!zipBuf)return NextResponse.json({error:'Theme zip is too large (max 25 MB).'},{status:400});
+ const zipBuf=await readStreamCapped(file.stream(),MAX_ZIP_BYTES).catch(()=>null);
+ if(!zipBuf||!zipBuf.length)return NextResponse.json({error:'Theme zip is too large (max 25 MB).'},{status:400});
  // Entry-count / central-directory caps BEFORE AdmZip parses any header.
  const preflight=preflightZip(zipBuf);
  if('error' in preflight)return NextResponse.json({error:preflight.error},{status:400});
@@ -275,7 +274,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   // and b/config/settings_data.json) mean the theme root is unclear.
   const want=suffix.split('/').map(x=>x.toLowerCase());
   const candidates=entries.flatMap(x=>{
-   const segs=x.entryName.replace(/\\/g,'/').split('/').filter(seg=>seg!==''&&seg!=='.');
+   const segs=x.entryName.replace(/\\/g,'/').normalize('NFC').split('/').filter(seg=>seg!==''&&seg!=='.');
    if(segs.length<want.length||segs.length>maxDepth)return[];
    const tail=segs.slice(segs.length-want.length).map(seg=>seg.toLowerCase());
    if(tail.some((seg,i)=>seg!==want[i]))return[];
@@ -320,9 +319,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   await logActivity(ctx.user.email,'theme.import.storvia-draft',`${slug}: ${String(parsed.name||file.name).slice(0,80)}`,ctx.store.id);
   return NextResponse.json({ok:true,storviaTheme:parsed});
  }
- const settingsE=await readEntry('config/settings_data.json');
- const indexE=await readEntry('templates/index.json');
- const schemaE=await readEntry('config/settings_schema.json');
+ const settingsE=await readEntry('config/settings_data.json',3);
+ const indexE=await readEntry('templates/index.json',3);
+ const schemaE=await readEntry('config/settings_schema.json',3);
  for(const [e,name] of [[settingsE,'config/settings_data.json'],[indexE,'templates/index.json'],
   [schemaE,'config/settings_schema.json']] as const){
   if(e.ambiguous)return NextResponse.json(
@@ -352,13 +351,15 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(pi.error)return NextResponse.json({error:pi.error},{status:400});indexData=pi.value||{};
  const pc=parseNamed(schemaRaw,'config/settings_schema.json');
  if(pc.error)return NextResponse.json({error:pc.error},{status:400});schemaData=pc.value||[];
- const themeName=(Array.isArray(schemaData)?schemaData.find((x:any)=>x?.theme_name)?.theme_name:'')||file.name.replace(/\.zip$/i,'');
+ const schemaName=Array.isArray(schemaData)?schemaData.find((x:any)=>x?.theme_name)?.theme_name:'';
+ const themeName=(typeof schemaName==='string'&&schemaName.trim()?schemaName.trim().slice(0,120):'')
+  ||file.name.split(/[\\/]/).pop()!.replace(/\.zip$/i,'').slice(0,120)||'Imported theme';
  // Collect sections from templates/index.json (order + sections map), fall back to settings_data current.sections
  const rawSections:any[]=[];
  const collect=(src:any)=>{
   if(!src||typeof src!=='object')return;
   const secs=src.sections;if(!secs||typeof secs!=='object')return;
-  const order=Array.isArray(src.order)?src.order:Object.keys(secs);
+  const order=(Array.isArray(src.order)?src.order:Object.keys(secs)).slice(0,500);
   for(const id of order){const sec=secs[id];if(sec&&sec.type)rawSections.push({id,...sec})}
  };
  const currentObj=typeof settingsData?.current==='string'
@@ -393,7 +394,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   if(!target){unmapped.push(type);continue}
   const {title,text,image}=pickText(sec.settings);
   const blockMap=sec.blocks&&typeof sec.blocks==='object'?sec.blocks:{};
-  const blockOrder=Array.isArray(sec.block_order)?sec.block_order:Object.keys(blockMap);
+  const blockOrder=(Array.isArray(sec.block_order)?sec.block_order:Object.keys(blockMap)).slice(0,500);
   const orderedBlocks=blockOrder.map((id:string)=>blockMap[id]).filter(Boolean);
   hiddenBlocks+=orderedBlocks.filter((b:any)=>b?.disabled===true).length;
   const allBlocks=orderedBlocks.filter((b:any)=>b?.disabled!==true);
@@ -412,9 +413,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   const btnLabel=sec.settings?.button_label||sec.settings?.button_text||sec.settings?.buttonLabel;
   const btnLink=sec.settings?.button_link||sec.settings?.button_url||sec.settings?.link;
   if(typeof btnLabel==='string'&&btnLabel.trim())st.buttonText=stripLiquid(btnLabel).slice(0,80);
-  if(typeof btnLink==='string'&&/^(https:\/\/|\/)/.test(btnLink.trim()))st.buttonLink=btnLink.trim().slice(0,500);
+  if(typeof btnLink==='string'&&(/^(https:\/\/)/.test(btnLink.trim())||/^\/(?![\\/])/.test(btnLink.trim())))st.buttonLink=btnLink.trim().slice(0,500);
   const videoUrl=sec.settings?.video_url||sec.settings?.videoUrl;
-  if(typeof videoUrl==='string'&&/youtube|youtu\.be|vimeo/i.test(videoUrl))st.videoUrl=videoUrl.slice(0,500);
+  if(typeof videoUrl==='string'){
+   try{const u=new URL(videoUrl.trim());
+    if(u.protocol==='https:'&&/(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|vimeo\.com)$/i.test(u.hostname))
+     st.videoUrl=videoUrl.trim().slice(0,500);}catch{/* not a URL: dropped */}
+  }
   if(typeof sec.settings?.product==='string'&&sec.settings.product){
    st.shopifyProductHandle=sec.settings.product.slice(0,100);productHandles++;}
   if(sec.settings?.collection)unboundCollections++;
@@ -431,7 +436,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    text:[text,blockText].filter(Boolean).join('\n').slice(0,5000),
    enabled:sec.disabled!==true,
    html,css:'',image:image||'',
-   collectionSlug:String(sec.settings?.collection||'').slice(0,100),
+   collectionSlug:typeof sec.settings?.collection==='string'?sec.settings.collection.slice(0,100):'',
    settings:st,
   });
   mapped.push(type);

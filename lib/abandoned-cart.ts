@@ -30,7 +30,9 @@ export function makeRecoveryToken(cartId: string, storeId: string): string {
   return `${payload}.${sig}`;
 }
 export function verifyRecoveryToken(token: string): { cartId: string; storeId: string } | null {
-  const [payload, sig] = String(token || '').split('.');
+  const parts = String(token || '').split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
   if (!payload || !sig) return null;
   let expect: string;
   try { expect = createHmac('sha256', tokenSecret()).update(payload).digest('base64url'); }
@@ -39,7 +41,9 @@ export function verifyRecoveryToken(token: string): { cartId: string; storeId: s
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   try {
     const d = JSON.parse(Buffer.from(payload, 'base64url').toString());
-    if (!d.c || !d.s || Number(d.e) < Date.now()) return null;
+    // Expiry must be a finite future timestamp: a missing/NaN e must never
+    // read as "not expired" (NaN < now is false).
+    if (!d.c || !d.s || !Number.isFinite(Number(d.e)) || Number(d.e) < Date.now()) return null;
     return { cartId: String(d.c), storeId: String(d.s) };
   } catch { return null; }
 }
@@ -49,10 +53,11 @@ export function parseCartItems(cart: string | null | undefined): CartItem[] {
   if (!Array.isArray(arr)) return [];
   return arr
     .filter((i) => i && typeof i.title === 'string')
+    .slice(0, 50)
     .map((i) => ({
       title: String(i.title).slice(0, 200),
       quantity: Math.max(1, Math.min(99, Math.floor(Number(i.quantity) || 1))),
-      price: Math.max(0, Number(i.price) || 0),
+      price: Math.min(100_000_000, Math.max(0, Number(i.price) || 0)),
       ...(typeof i.productId === 'string' && i.productId ? { productId: i.productId.slice(0, 100) } : {}),
       ...(typeof i.variantId === 'string' && i.variantId ? { variantId: i.variantId.slice(0, 100) } : {}),
       ...(typeof i.variant === 'string' && i.variant ? { variant: i.variant.slice(0, 200) } : {}),
@@ -162,7 +167,11 @@ export async function sendRecoveryEmail(
   // cooldown/step purposes: the outbox owns delivery once claimed.
   const claimAt = new Date();
   const claimed = await prisma.abandonedCart.updateMany({
-    where: { id: cart.id, storeId, recovered: false, emailedAt: cart.emailedAt },
+    // Pin updatedAt + email too: if a verified capture refreshed the cart
+    // contents (or the row changed at all) after our read, the claim fails
+    // instead of emailing the stale snapshot under the new cart.
+    where: { id: cart.id, storeId, recovered: false, emailedAt: cart.emailedAt,
+      updatedAt: cart.updatedAt, email: cart.email },
     data: { emailedAt: claimAt },
   });
   if (!claimed.count)
@@ -180,12 +189,19 @@ export async function sendRecoveryEmail(
         idempotencyKey: `abandoned:${cart.id}:${opts.step || 1}:${cart.email.toLowerCase()}:${new Date(cart.updatedAt).getTime()}` });
   } catch (e) { await revertClaim(); throw e; }
   const { logEmail } = await import('./store-mail');
+  // A dead/failed outbox result (not sent, not queued, not dev) is NOT a
+  // send: revert the claim so emailedAt stays honest and a retry is not
+  // blocked by the cooldown, and report the failure instead of ok:true.
+  const failed = !r?.dev && !r?.sent && !r?.queued;
   await logEmail(storeId, `marketing_abandoned:${cart.id}:${opts.step || 1}`, cart.email.toLowerCase(),
-    mail.subject, r?.dev ? 'dev' : r?.sent ? 'sent' : 'queued',
-    r?.queued && !r?.sent ? 'Queued in email outbox for retry' : '');
+    mail.subject, r?.dev ? 'dev' : r?.sent ? 'sent' : failed ? 'failed' : 'queued',
+    failed ? 'Email provider rejected the recovery email'
+      : r?.queued && !r?.sent ? 'Queued in email outbox for retry' : '');
   // Dev/no-SMTP: nothing was sent, so the claim is reverted and emailedAt
   // stays honest (the cart remains waiting, resend stays possible).
-  if (r?.dev) await revertClaim();
+  if (r?.dev || failed) await revertClaim();
+  if (failed)
+    return { ok: false, error: 'Recovery email could not be sent. Check your email settings and try again.', status: 502 };
   return { ok: true, sent: true, dev: !!r?.dev, queued: !!r?.queued && !r?.sent };
 }
 

@@ -98,6 +98,7 @@ export function CustomerReturn({ slug, number, email, items, status, initialCase
           <input className="input" maxLength={500} value={reasonNote} onChange={e => setReasonNote(e.target.value)} />
           <label>Photo link (optional)</label>
           <input className="input" type="url" maxLength={500} placeholder="https://…" value={photoUrl} onChange={e => setPhotoUrl(e.target.value)} />
+          <p className="muted" style={{fontSize:13,margin:'6px 0 0'}}>Photo ka link nahi hai? Koi baat nahi — request bhej dein, phir store ko WhatsApp par photo bhej dein aur order number <b>{number}</b> likh dein. Parcel / product ki saaf photo se case jaldi approve hota hai.</p>
           <div className="row" style={{ gap: 8, marginTop: 14 }}>
             <button className="btn small" disabled={busy}>{busy ? 'Sending…' : 'Send request'}</button>
             <button type="button" className="btn secondary small" onClick={() => setOpen(false)}>Back</button>

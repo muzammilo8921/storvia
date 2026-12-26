@@ -14,11 +14,18 @@ import { sharedRateLimited } from '@/lib/auth-guard';
 export const dynamic = 'force-dynamic';
 const S = z.object({
   action: z.string().max(40), id: z.string().max(80).optional().default(''),
-  name: z.string().max(140).optional().default(''), subject: z.string().max(200).optional().default(''),
-  preheader: z.string().max(200).optional().default(''), body: z.string().max(20000).optional().default(''),
-  html: z.string().max(120000).optional().default(''),
-  ctaLabel: z.string().max(80).optional().default(''), ctaUrl: z.string().max(500).optional().default(''),
-  audience: z.enum(['platform', 'users', 'storeOwners', 'freePlan', 'paidPlan', 'all']).optional().default('platform'),
+  // No defaults on editable fields: omitted must mean "keep stored",
+  // never wipe subject/body or silently reset audience to 'platform'
+  // on a partial update/schedule/send.
+  name: z.string().max(140).optional(), subject: z.string().max(200).optional(),
+  preheader: z.string().max(200).optional(), body: z.string().max(20000).optional(),
+  html: z.string().max(120000).optional(),
+  ctaLabel: z.string().max(80).optional(),
+  // CTA scheme allowlist at save time too (render also guards): no
+  // javascript:/data: URLs stored in a campaign, ever.
+  ctaUrl: z.string().max(500).refine(v => !v.trim() || /^https?:\/\//i.test(v.trim()),
+    { message: 'CTA link must start with http:// or https://' }).optional(),
+  audience: z.enum(['platform', 'users', 'storeOwners', 'freePlan', 'paidPlan', 'all']).optional(),
   scheduledAt: z.string().max(40).optional().default(''),
   password: z.string().max(200).optional().default(''),
 });
@@ -26,11 +33,14 @@ const S = z.object({
 async function GETHandler() {
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({ error: 'Owner only.' }, { status: 403 });
+  // audienceCounts resolves every audience in full: cap polling abuse.
+  if (await sharedRateLimited(null, 'owner-campaign-list', owner.id, 120, 3600_000))
+    return NextResponse.json({ error: 'Too many requests. Try again later.' }, { status: 429 });
   // GET never mutates: due scheduled / stale-sending campaigns are sent
   // by cron (app/api/cron/marketing), not as a side effect of reading
   // this list — a prefetched or merely opened page must not blast mail.
   const [campaigns, counts] = await Promise.all([loadCampaigns(), audienceCounts()]);
-  return NextResponse.json({ campaigns: campaigns.map(publicCampaign), counts, audiences: AUDIENCES, smtpConfigured: await mailReady(), ownerEmail: owner.email });
+  return NextResponse.json({ campaigns: campaigns.map(publicCampaign), counts, audiences: AUDIENCES, smtpConfigured: await mailReady(), ownerEmail: owner.email }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 // Sending (or scheduling) a blast to every user is a sensitive action:
@@ -53,15 +63,25 @@ async function POSTHandler(req: Request) {
   const d = p.data;
   try {
     const apply = (c: Campaign) => {
-      c.name = d.name.trim() || c.name; c.subject = d.subject; c.preheader = d.preheader;
-      c.body = d.body; c.html = d.html; c.ctaLabel = d.ctaLabel; c.ctaUrl = d.ctaUrl; c.audience = d.audience;
+      if (d.name !== undefined) c.name = d.name.trim() || c.name;
+      if (d.subject !== undefined) c.subject = d.subject;
+      if (d.preheader !== undefined) c.preheader = d.preheader;
+      if (d.body !== undefined) c.body = d.body;
+      if (d.html !== undefined) c.html = d.html;
+      if (d.ctaLabel !== undefined) c.ctaLabel = d.ctaLabel;
+      if (d.ctaUrl !== undefined) c.ctaUrl = d.ctaUrl;
+      if (d.audience !== undefined) c.audience = d.audience;
       c.updatedAt = new Date().toISOString();
     };
     const notFound = { error: 'Campaign not found.', status: 404 } as const;
     switch (d.action) {
       case 'create': {
         const c = newCampaign(d, owner.email);
-        await mutateCampaigns(list => { list.unshift(c); return { write: true, value: undefined }; });
+        const full = await mutateCampaigns(list => {
+          if (list.length >= 200) return { write: false, value: true };
+          list.unshift(c); return { write: true, value: false };
+        });
+        if (full) return NextResponse.json({ error: 'Campaign limit reached (200). Delete old campaigns first.' }, { status: 409 });
         await logActivity(owner.email, 'newsletter.campaign.create', c.name);
         return NextResponse.json({ ok: true, campaign: publicCampaign(c) });
       }
@@ -118,6 +138,8 @@ async function POSTHandler(req: Request) {
         const r = await mutateCampaigns(list => {
           const c = list.find(x => x.id === d.id);
           if (!c) return { write: false, value: notFound };
+          if (list.length >= 200)
+            return { write: false, value: { error: 'Campaign limit reached (200). Delete old campaigns first.', status: 409 } as const };
           const copy = newCampaign({ ...c, name: `${c.name} (copy)` }, owner.email);
           list.unshift(copy); return { write: true, value: { campaign: publicCampaign(copy) } };
         });
@@ -127,11 +149,17 @@ async function POSTHandler(req: Request) {
       case 'delete': {
         // Deleting a scheduled blast needs reauth; draft cleanup doesn't.
         const target = (await loadCampaigns()).find(x => x.id === d.id);
+        let reauthed = false;
         if (target?.status === 'scheduled') {
           const denied = await reauth(owner, d.password); if (denied) return denied;
+          reauthed = true;
         }
         const r = await mutateCampaigns(list => {
           const c = list.find(x => x.id === d.id);
+          // Scheduled between the read above and this write: reauth was
+          // not done for it, so refuse rather than delete unconfirmed.
+          if (c?.status === 'scheduled' && !reauthed)
+            return { write: false, value: { error: 'Enter your owner password to confirm this action.', status: 401 } as const };
           if (c?.status === 'sending'
             && Date.now() - new Date(c.heartbeatAt || c.updatedAt || 0).getTime() < 3 * 60_000)
             return { write: false, value: { error: 'This campaign is sending right now — wait for it to finish before deleting.', status: 409 } as const };
@@ -145,14 +173,14 @@ async function POSTHandler(req: Request) {
       }
       case 'test': {
         const denied = await reauth(owner, d.password); if (denied) return denied;
-        if (!d.subject.trim() || (!d.body.trim() && !d.html.trim())) return NextResponse.json({ error: 'Add a subject and message (or HTML design) first.' }, { status: 400 });
+        if (!d.subject?.trim() || (!d.body?.trim() && !d.html?.trim())) return NextResponse.json({ error: 'Add a subject and message (or HTML design) first.' }, { status: 400 });
         if (!(await mailReady())) return NextResponse.json({ error: 'Email is not configured. Set it in Owner → Settings → Email / OTP.' }, { status: 400 });
         // Claim the test slot (log row) atomically BEFORE sending:
         // count -> send -> log let parallel tests all pass the count.
-        if (!(await claimOwnerTestSlot(owner.email, d.subject.slice(0, 120))))
+        if (!(await claimOwnerTestSlot(owner.email, (d.subject || '').slice(0, 120))))
           return NextResponse.json({ error: 'Test limit reached (10 per day).' }, { status: 429 });
         const draft = newCampaign(d, owner.email);
-        await sendMail(owner.email, `[Test] ${fillCampaignSubject(d.subject)}`, renderCampaignHtml(draft), renderCampaignText(draft));
+        await sendMail(owner.email, `[Test] ${fillCampaignSubject(d.subject || '')}`, renderCampaignHtml(draft), renderCampaignText(draft));
         return NextResponse.json({ ok: true, sentTo: owner.email });
       }
       case 'send': {
@@ -160,10 +188,14 @@ async function POSTHandler(req: Request) {
         if (await sharedRateLimited(null, 'owner-campaign-send', owner.email, 10, 3600_000))
           return NextResponse.json({ error: 'Too many send attempts. Try again in an hour.' }, { status: 429 });
         // Persist latest edits first when the client sends them with the send.
-        if (d.subject || d.body || d.html) {
+        if (d.subject !== undefined || d.body !== undefined || d.html !== undefined
+            || d.audience !== undefined || d.ctaLabel !== undefined || d.ctaUrl !== undefined
+            || d.preheader !== undefined || d.name !== undefined) {
           await mutateCampaigns(list => {
             const c = list.find(x => x.id === d.id);
-            if (c && c.status !== 'sent' && c.status !== 'sending') apply(c);
+            if (!c || c.status === 'sent' || c.status === 'sending')
+              return { write: false, value: undefined };
+            apply(c);
             return { write: true, value: undefined };
           });
         }
@@ -172,6 +204,7 @@ async function POSTHandler(req: Request) {
         return NextResponse.json(r);
       }
       case 'preview-count': {
+        if (!d.audience) return NextResponse.json({ error: 'Pick an audience.' }, { status: 400 });
         if (await sharedRateLimited(null, 'owner-campaign-preview', owner.email, 60, 3600_000))
           return NextResponse.json({ error: 'Too many audience previews. Try again in an hour.' }, { status: 429 });
         return NextResponse.json({ ok: true, recipients: (await resolveAudience(d.audience)).length });

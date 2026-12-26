@@ -96,7 +96,9 @@ export function storeDto(store: any, role: string) {
   return {
     id: store.id, name: store.name, slug: store.slug,
     category: store.category || 'General', description: store.description || '',
-    status: store.status || 'active', plan: store.plan || 'free', role,
+    // Default-deny: a missing/unknown status is never presented as
+    // active (mirrors assertStoreSellable/requireWritableStore).
+    status: store.status || 'unknown', plan: store.plan || 'free', role,
     createdAt: store.createdAt, updatedAt: store.updatedAt,
   };
 }

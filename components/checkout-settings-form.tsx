@@ -38,6 +38,7 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
 
   {section('Customer information','What customers must fill in to place an order. Email is always required — orders and tracking are tied to it.',<>
    {toggle('requirePhone','Require phone number','Turn off to make phone optional (Cash on Delivery stores usually keep this on).')}
+   {!s.requirePhone&&<p role="alert" style={{color:'#b91c1c',fontWeight:700,fontSize:13}}>⚠ Phone optional + Cash on Delivery = fake orders you cannot confirm. Keep phone required unless you take prepaid only.</p>}
    <label>Company name field</label>
    <CustomSelect className="input" style={{maxWidth:320}} value={s.companyField} onChange={e=>set('companyField',e.target.value)}>
     <option value="hidden">Hidden</option><option value="optional">Optional</option><option value="required">Required</option>

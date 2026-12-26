@@ -8,9 +8,9 @@ import {newSection} from '@/lib/sections';
 import {jsonRoute} from '@/lib/api-error';
 
 /** Theme library: live + server drafts + snapshots + saved sections. */
-async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
+async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
- const {ctx,error}=await themeCtx(slug,false);
+ const {ctx,error}=await themeCtx(slug,false,req);
  if(error)return error;
  try{
   const {live,drafts,snapshots,saved}=await listThemes(ctx!.store);
@@ -29,7 +29,7 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
 /** Create a draft: {name, payload} | {name, blank:true} | {name, duplicateOf:id|'live'} */
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
- const {ctx,error}=await themeCtx(slug,true);
+ const {ctx,error}=await themeCtx(slug,true,req);
  if(error)return error;
  if(!rateLimit('theme-draft-create:'+ctx!.store.id,30,3600_000))
   return NextResponse.json({error:'Too many drafts created. Try again in a while.'},{status:429});

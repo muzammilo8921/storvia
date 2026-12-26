@@ -145,9 +145,25 @@ export async function ensureLiveTheme(store:any):Promise<StoreThemeRow|null>{
  try{
   return await db().$transaction(async(tx:any)=>{
    await lockStore(tx,store.id);
-   const live=await tx.storeTheme.findFirst(
+   const lives=await tx.storeTheme.findMany(
     {where:{storeId:store.id,status:'live'},orderBy:{updatedAt:'desc'}});
-   if(live)return live;
+   if(lives.length){
+    // Exactly-one-live repair: a pre-lock race may have left duplicates
+    // hidden from the library. Keep newest; demote extras (snapshot +
+    // delete when the draft cap is full, as publish does).
+    for(const extra of lives.slice(1)){
+     await tx.themeSnapshot.create({data:{storeId:store.id,
+      storeThemeId:extra.id,label:'before-publish',name:extra.name,
+      payload:extra.payload}});
+     const draftCount=await tx.storeTheme.count(
+      {where:{storeId:store.id,status:'draft'}});
+     if(draftCount>=MAX_THEME_DRAFTS)
+      await tx.storeTheme.delete({where:{id:extra.id}});
+     else await tx.storeTheme.update({where:{id:extra.id},
+      data:{status:'draft',version:{increment:1},updatedBy:'migration'}});
+    }
+    return lives[0];
+   }
    const payload=payloadFromStore(store);
    return tx.storeTheme.create({data:{storeId:store.id,
     name:String(payload.theme.themeName||'Current theme').slice(0,80),

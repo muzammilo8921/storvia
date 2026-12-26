@@ -25,14 +25,21 @@ export async function effectiveDomainConfig(){
 }
 export type DomainConfig=Awaited<ReturnType<typeof effectiveDomainConfig>>;
 
-export const RESERVED_SLUGS=new Set(['admin','api','app','auth','blog','cart','checkout','dashboard','docs','help','login','logout','mail','onboarding','owner','pricing','privacy','register','s','settings','signup','storvia','support','terms','www','assets','static','cdn','dev','test','null','undefined']);
+export const RESERVED_SLUGS=new Set(['admin','api','app','auth','blog','cart','checkout','dashboard','docs','help','login','logout','mail','onboarding','owner','pricing','privacy','register','s','settings','signup','storvia','support','terms','www','assets','static','cdn','dev','test','null','undefined','official','verified','security','billing','payments','refund','refunds','account','accounts','staff','team','system','platform','helpdesk','faq','features','plans','themes','apps','newsletter','unsubscribe','wishlist','track','recover','confirmation','policies','shop','search','product','collections','pages','accessibility']);
+/** Impersonation shapes, not just exact words: any slug carrying the
+ * platform name (storvia-official, official-storvia, storvia123) or
+ * claiming to be an official/verified/support/billing channel is
+ * refused, so a lookalike store cannot pose as Storvia itself. */
+export function isImpersonatingSlug(slug:string){
+ return slug.includes('storvia')||/^(official|verified|support|admin|security|billing|payments|helpdesk)(-|$)/.test(slug)||/-(official|verified)$/.test(slug);
+}
 
 export function normalizeSlug(raw:string){return String(raw||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40)}
 export function validateSlug(raw:string):{ok:true;slug:string}|{ok:false;error:string}{
   const slug=normalizeSlug(raw);
   if(slug.length<3)return{ok:false,error:'Store address must be at least 3 characters (letters, numbers, hyphens).'};
   if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))return{ok:false,error:'Use only lowercase letters, numbers and single hyphens.'};
-  if(RESERVED_SLUGS.has(slug))return{ok:false,error:`"${slug}" is reserved by Storvia. Pick another address.`};
+  if(RESERVED_SLUGS.has(slug)||isImpersonatingSlug(slug))return{ok:false,error:`"${slug}" is reserved by Storvia. Pick another address.`};
   if(/^\d+$/.test(slug))return{ok:false,error:'Store address cannot be only numbers.'};
   return{ok:true,slug};
 }
@@ -41,7 +48,7 @@ export async function slugAvailability(raw:string,exceptStoreId?:string){
   const taken=await prisma.store.findUnique({where:{slug:v.slug},select:{id:true}});
   if(!taken||taken.id===exceptStoreId)return{available:true,slug:v.slug,error:'',suggestions:[] as string[]};
   const suggestions:string[]=[];
-  for(const suffix of['-store','-shop','-pk','-official','1','2','3']){
+  for(const suffix of['-store','-shop','-pk','-online','1','2','3']){
     const cand=(v.slug+suffix).slice(0,40);if(suggestions.length>=3)break;
     if(!(await prisma.store.findUnique({where:{slug:cand},select:{id:true}})))suggestions.push(cand);
   }

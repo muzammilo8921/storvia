@@ -93,3 +93,9 @@
   border:2px solid #365314}
 .login-white .input:hover{border-color:#365314}
 .login-white .input:valid:not(.otp-input){border-color:#3f6212}
+
+/* dec26-next: login inputs — white fill, visible border, clear focus. */
+.login-white input.input,.login-white select.input,.login-white textarea.input{
+ background:#fff;color:#1c2417}
+.login-white .input:focus-visible{outline:3px solid rgba(77,124,15,.55);
+ outline-offset:2px;border-color:#365314}

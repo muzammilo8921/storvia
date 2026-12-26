@@ -62,7 +62,12 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
 
   // A signed-in customer session is verified identity for THIS store: it
   // may only capture for its own email, never plant a cart on a victim's.
-  const session = await getCustomerSession(store.id).catch(() => null);
+  // Fail CLOSED on lookup error: treating a failed session read as
+  // "guest" would drop the session-mismatch guard and let a signed-in
+  // attacker plant a first cart on a victim's email.
+  let session: Awaited<ReturnType<typeof getCustomerSession>>;
+  try { session = await getCustomerSession(store.id); }
+  catch { return ok(); }
   const verifiedSelf = !!session && session.email.toLowerCase() === email;
   if (session && !verifiedSelf) return ok();
 
@@ -119,9 +124,14 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   // a matching signed-in customer session may. (A bare customer row is NOT
   // verified identity: checkout auto-creates those for any email.)
   if (!verifiedSelf) {
-    const verified = await prisma.subscriber.findFirst({
-      where: { storeId: store.id, email, status: 'subscribed' }, select: { id: true },
-    }).catch(() => null);
+    // Fail CLOSED: a failed verified-identity lookup must not read as
+    // "not verified" and allow planting a cart on that email.
+    let verified: { id: string } | null;
+    try {
+      verified = await prisma.subscriber.findFirst({
+        where: { storeId: store.id, email, status: 'subscribed' }, select: { id: true },
+      });
+    } catch { return ok(); }
     if (verified) return ok();
   }
   const existing = await prisma.abandonedCart.findUnique({

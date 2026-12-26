@@ -18,9 +18,19 @@ export const dynamic = 'force-dynamic';
 async function handle(req: Request) {
   const authError = cronAuthError(req);
   if (authError) return authError;
-  const flows = await runMarketingFlows();
-  let campaignError='';const ownerCampaigns = await processDueCampaigns('cron').catch((e:any) => {campaignError=String(e?.message||e);return 0;});await recordCron('marketing',campaignError?'partial':'ok',{flows,ownerCampaigns,campaignError});
-  return NextResponse.json({ ok: true, flows, ownerCampaigns });
+  // Each half runs even if the other throws, and failure is reported
+  // honestly (ok:false + 500 so the scheduler retries) — the old code
+  // returned {ok:true} when campaigns failed, and a flows throw meant
+  // due campaigns never ran at all. Both halves are idempotent.
+  let flows:any=null, flowError='';
+  try { flows = await runMarketingFlows(); }
+  catch (e:any) { flowError=String(e?.message||e); }
+  let campaignError='';const ownerCampaigns = await processDueCampaigns('cron').catch((e:any) => {campaignError=String(e?.message||e);return 0;});
+  const failed=!!(flowError||campaignError);
+  await recordCron('marketing',failed?'partial':'ok',{flows,ownerCampaigns,flowError,campaignError});
+  return NextResponse.json({ ok: !failed, flows, ownerCampaigns,
+    ...(flowError?{flowError}:{}), ...(campaignError?{campaignError}:{}) },
+    { status: failed?500:200, headers:{'Cache-Control':'no-store'} });
 }
 
 export const GET=jsonRoute(handle);

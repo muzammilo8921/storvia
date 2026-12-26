@@ -7,10 +7,7 @@ import './tilt-cards.css';
 import './scroll-spy.css';
 import './theme-store.css';
 import {Icon} from '@/components/ui';
-import dynamic from 'next/dynamic';
-// Below-fold island: code-split out of the first-load bundle; SSR HTML
-// still renders, so no layout shift or SEO loss.
-const FaqSection=dynamic(()=>import('@/components/faq-section').then(m=>m.FaqSection));
+import {FaqSection} from '@/components/faq-section';
 import {HomeApps,HomeFx,HomeNav} from '@/components/home-client';
 import {ThemeStore} from '@/components/theme-store';
 import {HomeFooter} from '@/components/home-footer';
@@ -45,7 +42,7 @@ const STEPS:[string,number,number,string,string][]=[
 ];
 // Identical on both plans (Muzammil decision): same list, same limits.
 // Growth is recommended only because it costs less; Pro stays listed.
-const INCLUDED=['Everything included','All themes & apps','COD + online payments','Discounts & newsletter','Staff accounts'];
+const INCLUDED=['All themes & apps','COD + online payments','Discounts & newsletter','Staff accounts'];
 
 export default function Home(){
  const user=false;
@@ -63,7 +60,7 @@ export default function Home(){
  const ctaLabel=user?'Open dashboard':'Start free month';
  return <div className="sv-home" id="top">
   <JsonLd data={platformJsonLd(plans.map(p=>({name:p.name,price:p.price})))}/>
-  <HomeFx/><HomeNav user={!!user}/>
+  <HomeFx/><HomeNav user={!!user} hideCta/>
 
   {/* 1 HERO */}
   <section className="sv-hero"><div className="sv-wrap">
@@ -77,7 +74,7 @@ export default function Home(){
    <div className="sv-hero-visual">
     <div className="sv-float sv-f1" aria-hidden="true">✓ Order placed<small>Cash on delivery</small></div>
     <div className="sv-float sv-f2" aria-hidden="true">↗ Sales growing<small>Live analytics</small></div>
-    <div className="sv-dash" data-tilt role="img" aria-label="Preview of a Storvia store dashboard">
+    <div className="sv-dash" data-tilt role="img" aria-label="Illustrative preview of a Storvia store dashboard with example numbers">
      <div className="sv-dash-bar"><i style={{background:'#fca5a5'}}/><i style={{background:'#fde68a'}}/><i style={{background:'#a3e635'}}/>
       <span className="url">Dashboard preview</span></div>
      <div className="sv-dash-body">
@@ -88,8 +85,8 @@ export default function Home(){
         .map(([icon,label,on]:any)=><span key={label} className={on?'on':''}><Icon name={icon} size={18}/>{label}</span>)}
       </aside>
       <div className="sv-main">
-       <div className="sv-main-head"><div><b>Welcome back</b><small>Last 30 days · preview</small></div>
-        <span className="sv-live"><i aria-hidden="true"/>Preview</span></div>
+       <div className="sv-main-head"><div><b>Your store today</b><small>Illustrative example only</small></div>
+        <span className="sv-live"><i aria-hidden="true"/>Example preview</span></div>
        <div className="sv-kpis">
         <div className="sv-kpi"><small>Sales</small><b>Rs 84,250</b><span>↗ 12% vs last month</span></div>
         <div className="sv-kpi"><small>Orders</small><b>128</b><span>COD + online</span></div>
@@ -137,7 +134,7 @@ export default function Home(){
    <div className="sv-center">
     <span className="sv-eyebrow"><i aria-hidden="true"/>Features</span>
     <h2 id="features-title">Everything, <em>built in</em></h2>
-    <p className="sv-sub">No plugins. No patchwork.</p>
+    <p className="sv-sub">Sab kuch ek hi jagah — alag plugin nahi lagana.</p>
    </div>
    <div className="sv-grid sv-g3">
     {FEATURES.map(([title,text],i)=><article className="sv-card" key={title} data-tilt>
@@ -165,9 +162,18 @@ export default function Home(){
    </div>
    <HomeApps apps={APP_CATALOG.map(a=>({key:a.key,name:a.name,icon:a.icon,
     category:a.category,
-    desc:a.key==='whatsapp'?'WhatsApp chat button on your store.'
-     :a.key==='countdown'?'Sale countdown on your storefront.'
-     :`${a.desc.split('.')[0].trim()}.`}))}/>
+    desc:({
+     reviews:'Star ratings on product pages.',
+     wishlist:'Save favourite products for later.',
+     loyalty:'Points on every order.',
+     abandoned:'Recover checkout by email.',
+     freeshipping:'Free-shipping goal bar.',
+     recently:'Products viewed recently.',
+     countdown:'Sale countdown banner.',
+     whatsapp:'WhatsApp chat on your store.',
+     backinstock:'Notify me when back in stock.',
+     quickbuy:'Sticky add-to-cart bar.',
+    } as Record<string,string>)[a.key]??`${a.desc.split('.')[0].trim()}.`}))}/>
   </div></section>
 
   {/* 6 HOW (3 steps, no repeat CTA) */}
@@ -189,7 +195,7 @@ export default function Home(){
    <div className="sv-center" data-reveal>
     <span className="sv-eyebrow"><i aria-hidden="true"/>Pricing</span>
     <h2>Simple <em>pricing</em></h2>
-    <p className="sv-sub">Free first month. Same features on both — Growth costs less. No free-forever plan.</p>
+    <p className="sv-sub">Free first month, no card. Both plans have identical features — Growth simply costs less.</p>
    </div>
    <div className="sv-plans sv-plans2">
     {plans.map((p,i)=><article key={p.slug} data-reveal data-tilt style={d(i*120)}
@@ -198,11 +204,13 @@ export default function Home(){
      <h3>{p.name}</h3>
      <div className="sv-price">Rs {p.price.toLocaleString('en-PK')}<small>/month</small></div>
      <ul>{p.items.map(x=><li key={x}><span aria-hidden="true">✓</span>{x}</li>)}</ul>
-     <Link className={`sv-btn${p.hot?'':' ghost'}`} href={user?'/dashboard':`/signup?plan=${p.slug}`}
+     <p className="sv-plan-terms">Month 1 free, no card. Card is asked only if you buy after the free month. Cancel anytime in Settings → Billing; store stays live to period end.</p>
+     <Link className="sv-plan-link" href={user?'/dashboard':`/signup?plan=${p.slug}`}
       aria-label={user?undefined:`Choose ${p.name}, Rs ${p.price.toLocaleString('en-PK')} per month after the free first month`}>
-      {user?'Open dashboard':`Choose ${p.name}`} <span aria-hidden="true">→</span></Link>
+      {user?'Open dashboard':`Start free with ${p.name}`} <span aria-hidden="true">→</span></Link>
     </article>)}
    </div>
+   <p className="sv-sub" style={{marginTop:18}}>Plan payment is by card (Stripe) in Settings → Billing after the free month.</p>
   </div></section>
 
   {/* 8 FAQ (4, compact: no search/pills on homepage) */}

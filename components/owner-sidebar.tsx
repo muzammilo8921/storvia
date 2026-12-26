@@ -86,7 +86,7 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
    label:i.label.replace(' catalogue',''),icon:i.icon,
    badge:i.alert&&i.badge?i.badge:undefined,badgeLabel:i.badgeLabel}))}))
   .filter(g=>g.items.length);
- return <><PanelMobileNav primary={primary} moreGroups={moreGroups} moreTitle="Owner">
+ return <><PanelMobileNav primary={primary} moreGroups={moreGroups} moreTitle="Owner panel">
    <Link href="/"><Icon name="globe" size={18}/>View site</Link>
    <LogoutButton/>
   </PanelMobileNav>
@@ -101,9 +101,9 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
     border:1px solid rgba(255,255,255,.92);box-shadow:0 24px 55px rgba(101,163,13,.16),inset 0 1px 0 rgba(255,255,255,.95);z-index:20;transition:padding .38s cubic-bezier(.22,1,.36,1),box-shadow .3s;scrollbar-width:thin;scrollbar-color:rgba(132,204,22,.45) transparent}
    .osb .osb-logo{display:flex;align-items:center;gap:10px;color:#16240d;font-weight:800;font-size:20px;padding:4px 8px}
    .osb .osb-logo img{width:34px;height:34px;border-radius:9px;flex:none}
-   .osb-badge-owner{margin:14px 2px 4px;padding:12px 14px;border-radius:18px;background:rgba(255,255,255,.68);
-    border:1px solid rgba(217,249,157,.95);box-shadow:inset 0 1px 0 #fff,0 8px 20px rgba(101,163,13,.08)}
-   .osb-badge-owner b{color:#65a30d;font-size:11px;letter-spacing:.14em}
+   .osb-badge-owner{margin:14px 2px 4px;padding:12px 14px;border-radius:18px;background:linear-gradient(135deg,#ede9fe,#f5f3ff);
+    border:1px solid #c4b5fd;box-shadow:inset 0 1px 0 #fff,0 8px 20px rgba(124,58,237,.14)}
+   .osb-badge-owner b{color:#5b21b6;font-size:11px;letter-spacing:.14em}
    .osb-badge-owner span{display:block;color:#5b6b4a;font-size:12.5px;margin-top:3px;word-break:break-all}
    .osb-search{width:100%;margin:12px 0 2px;padding:10px 14px;border-radius:999px;font:inherit;font-size:13.5px;
     color:#1c2a12;background:rgba(255,255,255,.78);border:1px solid rgba(190,242,100,.85);outline:none;box-sizing:border-box}
@@ -130,8 +130,8 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
    .osb a:focus-visible,.osb button:focus-visible{outline:2px solid #65a30d;outline-offset:2px}
    .osb-scrolled{box-shadow:0 24px 55px rgba(101,163,13,.16),inset 0 14px 18px -12px rgba(101,163,13,.35),inset 0 1px 0 rgba(255,255,255,.95)}
    .osb:not(.osb-collapsed) .osb-label,.osb:not(.osb-collapsed) .osb-badge-owner{animation:osb-in .4s ease both}
-   .osb nav a.osb-active{background:linear-gradient(90deg,#bef264,#a3e635);border-color:#84cc16;color:#1a2e05;box-shadow:0 8px 20px rgba(132,204,22,.35),inset 0 1px 0 rgba(255,255,255,.8)}
-   .osb nav a.osb-active svg{color:#365314}
+   .osb nav a.osb-active{background:linear-gradient(90deg,#c4b5fd,#a78bfa);border-color:#8b5cf6;color:#2e1065;box-shadow:0 8px 20px rgba(124,58,237,.35),inset 0 1px 0 rgba(255,255,255,.8)}
+   .osb nav a.osb-active svg{color:#5b21b6}
    .osb .osb-count{margin-left:auto;background:#ecfccb;color:#3f6212;border:1px solid #bef264;
     font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px}
    .osb nav a.osb-active .osb-count{background:#fff;color:#365314;border-color:#fff}
@@ -196,7 +196,7 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
    @media(prefers-reduced-motion:reduce){.osb *,.dash:has(.osb){animation:none!important;transition:none!important}}
   `}</style>
   <Link href="/" className="osb-logo"><img src="/logo-96.webp" alt="Storvia" width={34} height={34} decoding="async"/><span>Storvia</span></Link>
-  <div className="osb-badge-owner"><b>OWNER PORTAL</b><span>{email}</span></div>
+  <div className="osb-badge-owner"><b>OWNER PANEL · WHOLE PLATFORM</b><span>{email}</span></div>
   {!collapsed&&<input ref={searchRef} className="osb-search" type="search" value={query} placeholder="Find a page…  ( / )"
     aria-label="Filter owner pages" aria-describedby={q?'osb-search-hint':undefined}
     onChange={e=>setQuery(e.target.value)}

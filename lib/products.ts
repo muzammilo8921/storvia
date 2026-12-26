@@ -102,7 +102,7 @@ export const emptyProductForm = (): ProductForm => ({
   tags: '', vendor: '', productType: '', seoTitle: '', seoDescription: '',
   upsellIds: [], crossSellIds: [], visibility: 'visible', publishAt: '',
   price: '', compareAt: '', image: '', stock: '0',
-  sku: '', status: 'active', featured: false, finalSale: false, reviewsEnabled: true, collectionId: '', variants: '',
+  sku: '', status: 'draft', featured: false, finalSale: false, reviewsEnabled: true, collectionId: '', variants: '',
   weightKg: '', requiresShipping: true, options: [], media: [],
   digitalName: '', digitalUrl: '', digitalLimit: '5', digitalExpiry: '0',
 });
@@ -235,6 +235,19 @@ export function productPayload(f: ProductForm) {
     requiresShipping: !!f.requiresShipping,
     options: normalizeOptions(f.options), media: normalizeMedia(f.media),
   };
+}
+/** Publish checklist (seller human POV): what a shopper needs before a
+ * product goes live. Critical = warn/confirm before publishing. */
+export function publishChecklist(f: ProductForm) {
+  const price = Number(f.price);
+  return [
+    { key: 'title', label: 'Title added', ok: !!f.title.trim(), critical: true },
+    { key: 'price', label: price > 0 ? `Price set (${price.toLocaleString()})` : 'Price is 0 — shoppers can order it free', ok: price > 0, critical: true },
+    { key: 'photo', label: f.image.trim() || f.media.length ? 'Photo added' : 'No photo yet', ok: !!(f.image.trim() || f.media.length), critical: false },
+    { key: 'stock', label: Number(f.stock) > 0 ? `Stock ${f.stock}` : 'Stock is 0 — shows out of stock', ok: Number(f.stock) > 0, critical: false },
+    { key: 'desc', label: f.descriptionHtml.trim() || f.shortDescription.trim() ? 'Description added' : 'No description yet', ok: !!(f.descriptionHtml.trim() || f.shortDescription.trim()), critical: false },
+    { key: 'collection', label: f.collectionId ? 'In a collection' : 'Not in a collection (optional)', ok: !!f.collectionId, critical: false },
+  ];
 }
 export const LOW_STOCK = 5;
 export function productStats(items: ProductLike[]) {

@@ -56,7 +56,10 @@ const GROUPS:Group[]=[
  ]},
  {title:'Manage',items:[
   // Staff + Shipping live in Settings left tabs — not duplicated here.
+  // Activity is staff-only here (admins reach it via Settings → Activity);
+  // staff have no Settings tab, so without this their log is unreachable.
   {path:'settings',label:'Settings',icon:'gear'},
+  {path:'settings/activity',label:'Activity',icon:'file'},
  ]},
 ];
 
@@ -145,7 +148,9 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
  const STAFF_HIDDEN=['discounts','giftcards','staff','analytics','analytics/funnel','analytics/cohorts',
   'newsletter','email-templates','apps','theme','header-footer','menus','settings/shipping','settings',
   'b2b'];
- const visible=role==='staff'?GROUPS.map(g=>({...g,items:g.items.filter(i=>!STAFF_HIDDEN.includes(i.path))})).filter(g=>g.items.length):GROUPS;
+ const visible=GROUPS.map(g=>({...g,items:g.items.filter(i=>role==='staff'
+   ?!STAFF_HIDDEN.includes(i.path)
+   :i.path!=='settings/activity')})).filter(g=>g.items.length);
  const groups=q
   ?visible.map(g=>({...g,items:g.items.filter(i=>i.label.toLowerCase().includes(q)||tr(i.label).toLowerCase().includes(q))})).filter(g=>g.items.length)
   :visible;

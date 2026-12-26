@@ -272,3 +272,72 @@ textarea.input{resize:vertical;line-height:1.55}
 @media(max-width:760px){
  .headerPreview :global(.logo){flex:none!important;white-space:nowrap!important;overflow:visible!important;max-width:none!important;text-overflow:clip!important}
 }
+
+/* Editor E2E (Dec 26 next): row actions on hover/focus only on hover-capable
+   screens so section titles keep the rail width; touch keeps them visible. */
+@media(hover:hover){
+ .rowActions{opacity:0;pointer-events:none;transition:opacity .16s}
+ .row:hover .rowActions,.row:focus-within .rowActions,.rowSel .rowActions{opacity:1;pointer-events:auto}
+}
+
+/* Editor E2E round 2: rail actions overlay the row on hover-capable
+   screens instead of permanently eating 125px of title width (opacity
+   alone still reserved the space, truncating every section title). */
+.pwInput{flex:0 1 180px;min-width:0;width:min(180px,100%)}
+@media(hover:hover){
+ .rowActions{position:absolute;right:6px;top:50%;transform:translateY(-50%);
+  background:rgba(255,255,255,.97);border:1px solid rgba(190,242,100,.95);
+  border-radius:999px;box-shadow:0 6px 16px rgba(101,163,13,.2);padding:2px}
+}
+@media(max-width:760px){
+ .pwInput{flex:1 1 130px;width:auto}
+ .hideSmall{display:none}
+}
+
+/* Human POV (first-time seller, mobile thumb): Save/Publish/password move
+   to a bottom thumb bar; top bar keeps back/sections/device only.
+   Rail rows wrap so titles are not squeezed by 5 touch actions. */
+.sectionsLabel{display:none}
+@media(max-width:760px){
+ .sectionsLabel{display:inline;font-size:13px;font-weight:800;margin-left:2px}
+ .topbar .iconBtn:has(.sectionsLabel){width:auto;padding:0 14px;border-radius:999px}
+ .pwInput{position:fixed;left:10px;bottom:calc(10px + env(safe-area-inset-bottom));
+  z-index:85;width:118px;flex:none;background:#fff;box-shadow:0 10px 28px rgba(28,42,18,.25)}
+ .saveBtn{position:fixed;right:122px;bottom:calc(10px + env(safe-area-inset-bottom));
+  z-index:85;height:48px;padding:0 14px;box-shadow:0 10px 28px rgba(101,163,13,.35)}
+ .publishBtn{position:fixed;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));
+  z-index:85;height:48px;padding:0 18px}
+ .toastBar{bottom:calc(72px + env(safe-area-inset-bottom))}
+ .row{flex-wrap:wrap}
+ .rowActions{order:3;width:100%;justify-content:flex-end}
+ .inspector::before{content:'';display:block;width:44px;height:5px;border-radius:999px;
+  background:rgba(101,163,13,.4);margin:0 auto 10px}
+ .inspector .inspHead{position:sticky;top:-14px;z-index:2;padding:10px 0 6px;
+  background:linear-gradient(180deg,rgba(255,255,255,.97),rgba(255,255,255,.88))}
+ .renameInput{border-color:rgba(163,230,53,.6);background:rgba(255,255,255,.9)}
+}
+
+/* Screenshot fix: one-row topbar at laptop widths; rail actions overlay
+   on every wide screen (headless/touch laptops reported hover:none and
+   titles truncated to 2 words). Selected row always shows its actions. */
+@media(max-width:1500px){.templateSelect{display:none}}
+@media(min-width:761px){
+ .pwInput{flex-basis:150px;width:150px}
+ .topbar{gap:8px;padding:10px 12px}
+ .topbar .btn{padding:0 14px}
+ .themeName small{max-width:300px}
+ .rowActions{position:absolute;right:6px;top:50%;transform:translateY(-50%);
+  background:rgba(255,255,255,.97);border:1px solid rgba(190,242,100,.95);
+  border-radius:999px;box-shadow:0 6px 16px rgba(101,163,13,.2);padding:2px;
+  opacity:0;pointer-events:none;transition:opacity .16s}
+ .row:hover .rowActions,.row:focus-within .rowActions,.rowSel .rowActions{
+  opacity:1;pointer-events:auto}
+}
+/* Mobile thumb bar fix: backdrop-filter on .topbar made it the containing
+   block for position:fixed children, so Save/Publish/password stuck in
+   the top bar instead of the viewport bottom. */
+@media(max-width:760px){
+ .topbar{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(255,255,255,.97)}
+ .themeName>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .themeName small{max-width:150px}
+}

@@ -27,6 +27,13 @@ export default function OrderTracking({ slug, storeName, initialNumber = '' }: {
   // 20-lookups/15-min limit (two open tabs alone can exhaust it).
   const backoffUntil = useRef(0);
   const [copied, setCopied] = useState(false);
+  const [remember, setRemember] = useState(false);
+  // Shared phones are common: saving the email is opt-in only.
+  useEffect(() => { try {
+    const d = JSON.parse(localStorage.getItem(`storvia-track-${slug}`) || 'null');
+    if (d?.email) { setRemember(true);
+      setForm(f => ({ number: f.number || d.number || '', email: d.email })); }
+  } catch { /* ignore */ } }, [slug]);
   const prevStatus = useRef('');
   const lastFetch = useRef(0);
   // Only the newest lookup may touch state: a slow auto-refresh started
@@ -60,7 +67,10 @@ export default function OrderTracking({ slug, storeName, initialNumber = '' }: {
           if (prevStatus.current && prevStatus.current !== d.order.status)
             setStatusFlash(`Good news — your order is now ${d.order.statusLabel}.`);
           prevStatus.current = d.order.status;
-          if (!silent && !useSaved) creds.current = { number: form.number.trim(), email: form.email.trim() };
+          if (!silent && !useSaved) { creds.current = { number: form.number.trim(), email: form.email.trim() };
+            try { if (remember) localStorage.setItem(`storvia-track-${slug}`,
+              JSON.stringify({ number: form.number.trim(), email: form.email.trim() }));
+              else localStorage.removeItem(`storvia-track-${slug}`); } catch { /* ignore */ } }
           setOrder(d.order); setLastChecked(new Date()); setErr(''); setStale(false); setRateLimited(false); backoffUntil.current = 0;
         } else if (keepOnFail) {
           setStale(true);
@@ -138,13 +148,22 @@ export default function OrderTracking({ slug, storeName, initialNumber = '' }: {
           {err && <div className="error" role="alert">{err}</div>}
           <label htmlFor="sv-track-number">Order number</label>
           <input id="sv-track-number" name="number" className="input" required placeholder="SV-…" autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus={!initialNumber} value={form.number}
-            onChange={(e) => setForm({ ...form, number: e.target.value })} />
+            onChange={(e) => setForm({ ...form, number: e.target.value.replace(/\s+/g, '').toUpperCase() })} />
           <label htmlFor="sv-track-email">Email</label>
           <input id="sv-track-email" name="email" className="input" type="email" required autoComplete="email" inputMode="email" spellCheck={false} autoFocus={!!initialNumber} placeholder="you@example.com" value={form.email}
             onChange={(e) => setForm({ ...form, email: e.target.value })} />
-          <button className="btn" disabled={busy} style={{ marginTop: 18, width: '100%', justifyContent: 'center' }}>
+          <label className="row" style={{ gap: 8, alignItems: 'center', minHeight: 48, cursor: 'pointer' }}>
+            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)}
+              style={{ width: 20, height: 20, flex: 'none' }} />
+            <span>Is phone par yaad rakhein <span className="muted">(shared phone hai to tick na karein)</span></span>
+          </label>
+          <button className="btn" disabled={busy} style={{ marginTop: 10, width: '100%', justifyContent: 'center', minHeight: 56, fontSize: 16 }}>
             {busy ? 'Looking up…' : 'Track order'}
           </button>
+          <p className="muted" style={{ fontSize: 13 }}>
+            Email yaad nahi? Order confirmation wali email / WhatsApp message check karein — wahan order number bhi hota hai.
+            Sirf phone number se tracking abhi nahi hoti; phir bhi na mile to store se rabta karein, wo phone se order dhoond dein ge.
+          </p>
         </form>
 
         {order && (

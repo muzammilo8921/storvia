@@ -40,7 +40,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
   <div className="card" style={{flex:'1 1 160px'}}><p className="muted">Discount given</p><h2>{revenue?money(((revenue._sum as any).promoDiscount||0)+(revenue._sum.shippingDiscount||0),currency):'—'}</h2></div>
  </div>
  {(products.length>0||collections.length>0)&&<details className="card" style={{marginBottom:16}}><summary>Product / collection IDs</summary><p className="muted">{products.map(x=>`${x.title}: ${x.id}`).join(' · ')}</p>{collections.length>0&&<p className="muted">{collections.map(x=>`${x.title}: ${x.id}`).join(' · ')}</p>}</details>}
- <DiscountTools slug={storeSlug} codes={items.filter(d=>d.code&&d.method!=='automatic').map(d=>d.code!)}/>
+ <DiscountTools slug={storeSlug} codes={items.filter(d=>d.code&&d.method!=='automatic').map(d=>d.code!)} discounts={items.map(d=>({id:d.id,code:d.code,title:d.title,active:d.active,type:d.type,value:d.value,maxDiscount:d.maxDiscount,usageLimit:d.usageLimit}))}/>
  <Crud slug={storeSlug} resource="discounts" items={plain}
   columns={[{key:'displayCode',label:'Code / title'},{key:'offer',label:'Offer'},{key:'rules',label:'Rules'},{key:'minOrderLabel',label:'Min order'},{key:'usage',label:'Used / limit'},{key:'expiresLabel',label:'Expires'},{key:'status',label:'Status'}]}
   fields={[
@@ -52,7 +52,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
    {key:'value',label:'Value (% or amount)',type:'number'},
    {key:'minOrder',label:'Min order (0 = none)',type:'number'},
    {key:'minQty',label:'Min items (blank = none)',type:'number'},
-   {key:'maxDiscount',label:'Max discount cap (blank = none)',type:'number'},
+   {key:'maxDiscount',label:'Max discount cap — required for 50%+ (or set usage limit)',type:'number'},
    {key:'usageLimit',label:'Usage limit (blank = unlimited)',type:'number'},
    {key:'startsAt',label:'Start date (blank = now)',type:'date'},
    {key:'expiresAt',label:'Expiry date (blank = never)',type:'date'},

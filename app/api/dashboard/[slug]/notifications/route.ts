@@ -35,11 +35,16 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
     (prisma as any).emailLog.groupBy({ by: ['status'], where: { storeId: c!.store.id }, _count: true }).catch(() => []),
   ]);
   return NextResponse.json({
-    ok: true, log, suppressions,
+    ok: true,
+    log: log.map((r: any) => ({ id: r.id, toEmail: r.toEmail, subject: r.subject,
+      templateKey: r.templateKey, status: r.status, error: r.error || '',
+      createdAt: r.createdAt })),
+    suppressions: suppressions.map((r: any) => ({ id: r.id, email: r.email,
+      reason: r.reason, source: r.source || '', createdAt: r.createdAt })),
     counts: Object.fromEntries(counts.map((r: any) => [r.status, r._count])),
     messaging: messagingFromSettings(parseJSON<any>(c!.store.settings, {})),
     messagingStatus: MESSAGING_STATUS,
-  });
+  }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 const Body = z.discriminatedUnion('action', [
@@ -64,10 +69,30 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const d = p.data;
   try {
     if (d.action === 'suppress') {
-      const row = await addSuppression(c!.store.id, d.email, d.reason, 'dashboard');
+      const email = d.email.toLowerCase().trim();
+      // Never downgrade an existing suppression to 'manual': manual is
+      // seller-removable, so overwriting an unsubscribe (or bounce /
+      // complaint / unknown legacy reason) with manual would let the
+      // seller unsuppress someone who opted out or hard-bounced, and
+      // would also make it confirm-clearable. Keep the stronger row.
+      const existing = await (prisma as any).emailSuppression.findUnique({
+        where: { storeId_email: { storeId: c!.store.id, email } } });
+      if (existing && existing.reason !== 'manual') {
+        await prisma.subscriber.updateMany({ where: { storeId: c!.store.id, email }, data: { status: 'unsubscribed' } });
+        return NextResponse.json({ ok: true, suppression: existing,
+          message: `Already suppressed (${existing.reason}); that record is kept.` });
+      }
+      const row = await addSuppression(c!.store.id, email, 'manual', 'dashboard');
+      // Race guard: a concurrent unsubscribe/bounce landing between the
+      // check and the write must not have been overwritten to manual.
+      if (row.reason !== 'manual')
+        return NextResponse.json({ ok: true, suppression: row,
+          message: `Already suppressed (${row.reason}); that record is kept.` });
       // Keep the newsletter list in step: suppressed = unsubscribed there too.
       await prisma.subscriber.updateMany({ where: { storeId: c!.store.id, email: row.email }, data: { status: 'unsubscribed' } });
-      await logActivity(c!.user.email, 'email.suppress', `${slug} ${row.email} ${d.reason}`);
+      await logActivity(c!.user.email, 'email.suppress', `${slug} ${row.email} manual`);
+      // Freshness instant: a confirm token minted before this manual
+      // suppression must not clear it (see lib/marketing confirmSubscription).
       await logActivity(row.email, 'subscriber.unsubscribe', c!.store.id, { storeId: c!.store.id });
       return NextResponse.json({ ok: true, suppression: row });
     }
@@ -76,7 +101,18 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       if (!r.count)
         return NextResponse.json({ error: 'Only manual suppressions can be removed here. Unsubscribe clears only when the person re-subscribes and confirms; bounce/complaint cannot be removed.' }, { status: 409 });
       await logActivity(c!.user.email, 'email.unsuppress', `${slug} ${d.email.toLowerCase()}`);
-      return NextResponse.json({ ok: true });
+      // Honest result: removing the manual row does not resurrect
+      // consent — a subscriber row flipped to unsubscribed stays so
+      // until the person re-subscribes and confirms. Never fake-ok
+      // as if marketing to them is re-enabled.
+      const sub = await prisma.subscriber.findUnique({
+        where: { storeId_email: { storeId: c!.store.id, email: d.email.toLowerCase().trim() } },
+        select: { status: true } });
+      const stillUnsubscribed = !!sub && sub.status !== 'subscribed';
+      return NextResponse.json({ ok: true, stillUnsubscribed,
+        ...(stillUnsubscribed
+          ? { message: 'Manual suppression removed. They are still unsubscribed and must subscribe again themselves to receive marketing.' }
+          : {}) });
     }
     // Messaging preferences only — no provider is connected, nothing sends.
     // Presence merge over fresh stored + CAS write (see store-settings-cas).

@@ -12,6 +12,7 @@ import {parseRegionRatesText,regionRatesToText} from '@/lib/tax-settings';
 import {TaxPreview} from '@/components/tax-preview';
 import {PixelStatus} from '@/components/pixel-status';
 import {matchesSettingsQuery} from '@/lib/settings-search';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 
 type Props={slug:string;role?:string;name:string;category:string;description:string;plan:string;status:string;initial:any};
 // Meta Pixel is owned by the MetaPixelConnect card below this form (connect /
@@ -66,8 +67,8 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
    if(r.ok){const saved=d.settings||settings;setS(saved);
     setSnapshot(JSON.stringify({name:storeName,category:cat,description:desc,initial:stripMeta(saved)}));
     setMsg('Settings saved. Your storefront now uses these values.');router.refresh();}
-   else setErr(d.error||'Failed to save.');
-  }catch{setErr('Network error — settings were not saved.');}
+   else setErr(humanError({status:r.status,server:d.error,permissionFrom:'the store owner/admin'}));
+  }catch{setErr(NETWORK_ERROR());}
   setBusy(false);
  }
  async function deleteStore(){
@@ -78,8 +79,8 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
     headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmSlug})});
    const d=await r.json().catch(()=>({}));
    if(r.ok){router.push('/dashboard');router.refresh();return;}
-   setErr(d.error||'Could not delete store.');
-  }catch{setErr('Network error — store was not deleted.');}
+   setErr(humanError({status:r.status,server:d.error,action:'Delete',permissionFrom:'the store owner (only the owner can delete)',dataSafe:'Your store was NOT deleted — everything is still there.'}));
+  }catch{setErr('Delete didn\'t go through — connection problem. Your store was NOT deleted.');}
   setBusy(false);
  }
  const q=query.trim().toLowerCase();
@@ -99,14 +100,16 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
  return <form onSubmit={save}>
   {msg&&<div className="success" style={{}}>{msg}</div>}
   {err&&<div className="error" style={{}}>{err}</div>}
-  {status==='suspended'&&<div className="error" style={{}}>
-   This store is suspended by the platform owner. Settings can be edited, but the storefront stays unavailable until it is reactivated.</div>}
+  {status==='suspended'&&<div className="error" role="alert" style={{}}>
+   <b>Store suspended by the Storvia owner.</b> Customers cannot open your storefront or order.
+   Your products, orders and settings are safe and you can still edit here.
+   This is reversible — ask Storvia support to reactivate: <Link href="/support" style={{fontWeight:700}}>Contact support</Link>.</div>}
   <div style={{marginTop:16}}>
-   <input className="input" type="search" aria-label="Search settings" placeholder="Search settings — e.g. bank, tax, pixel, shipping…"
+   <input className="input" type="search" aria-label="Search general settings on this page" placeholder="Search this page — e.g. bank, tax, pixel, shipping…"
     value={query} onChange={e=>setQuery(e.target.value)}/>
    <nav className="row" style={{gap:8,flexWrap:'wrap',marginTop:10}} aria-label="Settings sections">
     {visibleSections.map(([t])=><a key={t} className="pill" href={'#settings-'+t.toLowerCase().replace(/[^a-z0-9]+/g,'-')}>{t}</a>)}
-    <a className="pill" href={`/dashboard/${slug}/settings/checkout`}>Checkout</a>
+    {/* No Checkout pill: it duplicated the Settings left tab. */}
    </nav>
    {q&&visibleSections.length===0&&<p className="muted" role="status">No settings match “{query}”. <button type="button" className="btn small secondary" onClick={()=>setQuery('')}>Clear search</button></p>}
   </div>
@@ -119,16 +122,18 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
      {STORE_CATEGORY_OPTIONS.map(c=><option key={c.key} value={c.key} data-short={`${c.icon} ${c.label}`}>{c.icon} {c.label} — {c.blurb}</option>)}
      {!STORE_CATEGORY_OPTIONS.some(c=>c.key===cat)&&<option value={cat}>{cat}</option>}
     </CustomSelect></div>
-    <div><label>Store URL</label><input className="input" value={`/s/${slug}`} readOnly disabled/>
-     <p className="muted" style={{fontSize:12,marginTop:4}}>Change address or add a custom domain in <Link href={`/dashboard/${slug}/settings/domains`}>Settings → Domains</Link>. <Link href={`/s/${slug}`} target="_blank">Open storefront</Link></p></div>
+    <div><label>Your store link</label><input className="input" value={`/s/${slug}`} readOnly disabled/>
+     <p className="muted" style={{fontSize:12,marginTop:4}}>Change your store link or add a custom domain in <Link href={`/dashboard/${slug}/settings/domains`}>Settings → Domains</Link>. <Link href={`/s/${slug}`} target="_blank">Open storefront</Link></p></div>
     <div><label>Plan</label><input className="input" value={plan||'trial'} readOnly disabled/>
-     <p className="muted" style={{fontSize:12,marginTop:4}}>Plans are assigned by the platform owner.</p></div>
+     <p className="muted" style={{fontSize:12,marginTop:4}}>See Settings → Billing for your plan and free-month days.</p></div>
    </div>
    <label>Description</label><textarea className="input" rows={3} maxLength={5000} value={desc} onChange={e=>setDesc(e.target.value)}/>
    <div className="form-grid">
     {text('email','Store email','orders@yourstore.com')}
-    <div><label>Phone</label><PhoneInput value={s.phone||''} onChange={v=>set('phone',v)}/></div>
-    <div><label>WhatsApp</label><PhoneInput format="digits" value={s.whatsapp||''} onChange={v=>set('whatsapp',v)}/></div>
+    <div><label>Phone</label><PhoneInput value={s.phone||''} onChange={v=>set('phone',v)}/>
+     <p className="muted" style={{fontSize:12,marginTop:4}}>Shown to customers on your store. Leave blank to hide.</p></div>
+    <div><label>WhatsApp</label><PhoneInput format="digits" value={s.whatsapp||''} onChange={v=>set('whatsapp',v)}/>
+     <p className="muted" style={{fontSize:12,marginTop:4}}>Customers tap this to message you. Use a number you answer.</p></div>
     {text('address','Address')}{text('city','City')}
     <div><label>Country</label><CountrySelect valueMode="name" value={s.country||'Pakistan'} onChange={v=>set('country',v)}/></div>
     <div><label>Currency</label><CurrencySelect value={s.currency||'PKR'} onChange={v=>set('currency',v)}/></div>
@@ -207,6 +212,7 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
    <textarea className="input" rows={2} maxLength={1000} placeholder="e.g. Please keep exact cash ready. Our rider will call before arriving." value={s.codInstructions||''} onChange={e=>set('codInstructions',e.target.value)}/></>}
    {toggle('bankTransferEnabled','Bank transfer','Show your bank details at checkout for advance payment.')}
    {s.bankTransferEnabled&&<><label>Bank account details</label>
+    <p className="muted" style={{fontSize:12,margin:'2px 0 6px'}}>Shown to customers at checkout so they can pay you. Double-check the account/IBAN — wrong digits send money to the wrong account.</p>
     <textarea className="input" rows={3} maxLength={2000} placeholder={'Bank name\nAccount title\nAccount / IBAN number'} value={s.bankDetails||''} onChange={e=>set('bankDetails',e.target.value)}/></>}
   </>,'cod cash on delivery bank transfer iban account')}
 
@@ -243,14 +249,22 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
    </div>
    <PixelStatus tiktokPixelId={s.tiktokPixelId} gaId={s.gaId} gtmId={s.gtmId}/></>,'meta facebook tiktok pixel ga4 google analytics gtm tag manager')}
 
-  <div className="row" style={{marginTop:20,gap:12,alignItems:'center'}}>
-   <button className="btn" disabled={busy||!dirty}>{busy?'Saving…':dirty?'Save settings':'Saved'}</button>
-   {dirty&&<span className="muted">You have unsaved changes.</span>}
+  <div className="row" role="status" style={{position:'sticky',bottom:76,zIndex:5,marginTop:20,gap:12,alignItems:'center',
+   flexWrap:'wrap',padding:'10px 14px',borderRadius:16,background:'rgba(255,255,255,.92)',
+   border:'1px solid rgba(132,204,22,.45)',boxShadow:'0 12px 30px rgba(80,110,40,.16)',backdropFilter:'blur(10px)'}}>
+   <button className="btn" style={{minHeight:48}} disabled={busy||!dirty}>{busy?'Saving…':dirty?'Save settings':'Saved ✓'}</button>
+   <span style={{display:'inline-flex',alignItems:'center',gap:7,fontWeight:650,fontSize:13.5}}>
+    <span aria-hidden="true" style={{width:10,height:10,borderRadius:'50%',flex:'none',
+     background:busy?'#f59e0b':dirty?'#f59e0b':'#22c55e'}}/>
+    {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>
+   <span className="muted" style={{fontSize:12.5}}>Save = live on your storefront straight away. (Theme drafts are separate — they go live only when you publish.)</span>
   </div>
 
   {role==='owner'&&<section className="card" style={{marginTop:28,borderColor:'#fecaca'}}>
    <h3 style={{marginTop:0,color:'#b91c1c'}}>Danger zone</h3>
-   <p className="muted">Deleting this store permanently removes its products, orders, customers and pages. Only the store owner can do this. Type <b>{slug}</b> to confirm.</p>
+   <p className="muted"><b>Pause</b> (Store availability above) hides the store and can be undone anytime — nothing is lost.
+   <b> Delete</b> is permanent: products, orders, customers and pages are removed and cannot be brought back.
+   Only the store owner can delete. Type <b>{slug}</b> to confirm.</p>
    <div className="row" style={{gap:12}}>
     <input className="input" style={{maxWidth:320}} placeholder={slug} value={confirmSlug} onChange={e=>setConfirmSlug(e.target.value)}/>
     <button type="button" className="btn danger" disabled={busy||confirmSlug!==slug} onClick={deleteStore}>Delete store</button>

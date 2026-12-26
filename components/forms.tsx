@@ -29,7 +29,7 @@ function useCooldown(){
 // Suspended accounts are told to contact support — give them the actual
 // route, not just the words (shown only when the API flags suspended).
 function SuspendedSupport(){return <p className="muted" style={{textAlign:'center',marginTop:10}}><Link href="/support" style={{color:'#4d7c0f',fontWeight:700}}>Contact support to restore access</Link></p>}
-const CODE_HINT='Expires in 10 minutes. Check spam/junk if it is not in your inbox.';
+const CODE_HINT='Expires in 10 minutes. Check spam/junk if it is not in your inbox. Never share this code — Storvia will never ask for it by email, WhatsApp, call or support ticket.';
 function IntentChip({intent}:{intent:AuthIntent}){
  const label=intentLabel(intent);if(!label)return null;
  return <p className="success" role="status" style={{textAlign:'center'}}>{label}</p>;

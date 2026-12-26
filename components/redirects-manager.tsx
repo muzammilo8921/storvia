@@ -72,7 +72,7 @@ export function RedirectsManager({slug,initial,notFound,canEdit}:
     <button type="button" className="btn secondary" disabled={busy} onClick={()=>fileRef.current?.click()}>Import CSV</button>
     <a className="btn secondary" href={`/api/dashboard/${slug}/redirects?export=1`}>Export CSV</a>
    </div>
-   <p className="muted" style={{fontSize:13}}>Addresses are store-relative (no /s/{slug} prefix). Renaming a page or post slug creates its redirect automatically. CSV columns: Redirect from, Redirect to, Status.</p>
+   <p className="muted" style={{fontSize:13}}>Links are inside your store (no /s/… part needed). Renaming a page or post link keeps the old link working automatically. CSV columns: Redirect from, Redirect to, Status.</p>
   </div>}
   <div className="card" style={{padding:8,overflowX:'visible',marginBottom:24}}>
    {rows.length===0?<p className="muted" style={{padding:16}}>No redirects yet. Add one when you move a page, or import your old Shopify/WordPress URLs.</p>:

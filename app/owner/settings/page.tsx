@@ -51,7 +51,7 @@ export default async function Page({searchParams}: {searchParams: Promise<{tab?:
   const connected = providers.filter((p: any) => p.connected).length;
   const status: Record<string, string> = {
     general: settings.maintenance === 'on' ? 'Paused' : 'Live',
-    payments: connected ? 'Connected' : 'Not set',
+    payments: connected ? 'Keys saved · Not tested' : 'Not set',
     email: mail.configured ? 'On' : 'Off',
     owners: String(owners.length),
     password: '',
@@ -73,16 +73,7 @@ export default async function Page({searchParams}: {searchParams: Promise<{tab?:
             </Link>
           ))}
         </nav>
-        {tab === 'features' && <>
-        <div className="set-group">Feature categories</div>
-        <nav className="set-nav" aria-label="Feature categories">
-          {FEATURE_CATEGORIES.map(c => (
-            <Link key={c.id} href={`/owner/settings?tab=features&cat=${c.id}`}
-              className={`set-link${tab === 'features' && cat === c.id ? ' on' : ''}`}>
-              <span aria-hidden>{c.icon}</span>{c.label}
-            </Link>
-          ))}
-        </nav></>}
+        {/* Feature categories live once, in the FeatureCenter tablist. */}
       </aside>
       <div className="set-main">
         {tab === 'general' && <>
@@ -91,7 +82,7 @@ export default async function Page({searchParams}: {searchParams: Promise<{tab?:
             <span style={chip(settings.maintenance === 'off')}>{settings.maintenance === 'on' ? 'Maintenance' : 'Site live'}</span>
             <span style={chip(settings.signupOpen === 'on')}>{settings.signupOpen === 'on' ? 'Signups open' : 'Signups closed'}</span>
             <span style={chip(!!mail.configured)}>Email {mail.configured ? 'on' : 'off'}</span>
-            <span style={chip(connected > 0)}>Stripe {connected ? 'connected' : 'not connected'}</span>
+            <span style={chip(connected > 0)}>Stripe {connected ? 'keys saved · not tested' : 'not set'}</span>
             <span style={chip(true)}>{owners.length} owner{owners.length === 1 ? '' : 's'}</span>
           </div>
           <OwnerSettingsForm initial={settings} />

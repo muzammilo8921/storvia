@@ -13,10 +13,10 @@ export function SeoFields({value,onChange,fallbackTitle,fallbackDescription,urlP
  return <div style={{border:'1px solid #eceaf4',borderRadius:12,padding:14,marginTop:16}}>
   <b>Search listing</b>
   <div className="form-grid" style={{marginTop:10}}>
-   <div><label>Web address (slug)</label>
+   <div><label>Page link name</label>
     <input className="input" value={value.slug} disabled={slugLocked}
      placeholder="made-from-title" onChange={e=>set({slug:e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g,'-')})}/>
-    <p className="muted" style={{fontSize:12,margin:'4px 0 0'}}>{urlPrefix}{value.slug||'…'} — changing it redirects the old address automatically.</p></div>
+    <p className="muted" style={{fontSize:12,margin:'4px 0 0'}}>{urlPrefix}{value.slug||'…'} — changing it keeps the old link working automatically.</p></div>
    <div><label>SEO title <span className="muted">({value.seoTitle.length}/60)</span></label>
     <input className="input" value={value.seoTitle} maxLength={200} placeholder={fallbackTitle}
      onChange={e=>set({seoTitle:e.target.value})}/></div>

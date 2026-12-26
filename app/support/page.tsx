@@ -63,6 +63,9 @@ export default async function Page(){
         <h1 className="inner-title">How can we help?</h1>
         <p className="inner-sub">Search answers, or open a ticket.</p>
         <HelpSearch/>
+        <p className="suspended-note">Suspended or can’t log in? {supportEmail
+          ? <>Email <a className="inner-link" href={`mailto:${supportEmail}?subject=${encodeURIComponent('Storvia account suspended')}`}>{supportEmail}</a> from your account email.</>
+          : <>See the <Link className="inner-link" href="/faq#faq-my-account-is-suspended-what-do-i-do-">suspended-account answer</Link>, or open a ticket below.</>}</p>
         <StatusStrip guest/>
       </section>
 
@@ -71,20 +74,14 @@ export default async function Page(){
       <div className="help-cols">
         <section className="inner-panel" id="ticket" style={{scrollMarginTop:96}}>
           <h2>Open a ticket</h2>
-          <p className="muted" style={{margin:'6px 0 0'}}>No login needed. Replies go to your email.</p>
+          <p className="muted" style={{margin:'6px 0 0'}}>No login needed. Replies go to your email. Account changes need login, or a reply from your account email.</p>
           <GuestSupportForm/>
         </section>
         <div className="help-side">
           <section className="inner-panel">
-            <h2>Already selling?</h2>
-            <p className="muted">Log in for faster help.</p>
-            <p><Link className="btn secondary small" href="/login?next=%2Fsupport">Login to open a ticket</Link></p>
-          </section>
-          <section className="inner-panel">
-            <h2>Suspended or can’t log in?</h2>
-            <p className="muted">A suspended account can’t log in or sign up again with the same email. {supportEmail
-              ? <>Email <a className="inner-link" href={`mailto:${supportEmail}?subject=${encodeURIComponent('Storvia account suspended')}`}>{supportEmail}</a> from your account email and we’ll review it.</>
-              : <>See the <Link className="inner-link" href="/faq#faq-my-account-is-suspended-what-do-i-do-">suspended-account answer</Link> in the FAQ.</>}</p>
+            <h2>Have an account?</h2>
+            <p className="muted">See your tickets in one place.</p>
+            <p><Link className="btn secondary small" href="/login?next=%2Fsupport">Login and see tickets</Link></p>
           </section>
         </div>
       </div>

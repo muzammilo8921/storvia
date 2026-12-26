@@ -109,7 +109,7 @@ export function DiscountApply({ slug, currency, items, subtotal, value, onChange
       <label htmlFor={`discount-${slug}`}>Discount code</label>
       <div className={s.row}>
         <input id={`discount-${slug}`} className={s.input} autoComplete="off"
-          spellCheck={false} maxLength={260} placeholder="WELCOME10 (comma for more)" value={value}
+          spellCheck={false} maxLength={260} placeholder="Code likhein, masalan WELCOME10" value={value}
           aria-invalid={state === 'error'} aria-describedby={`discount-msg-${slug}`}
           onChange={e => { const v = e.target.value.toUpperCase(); onChange(v);
             if (applied && v.split(',').map(normalizeCode).filter(Boolean).join(',') !== (applied.applied?.filter(x => x.code).map(x => x.code).join(',') || applied.code)) clear(v); else if (state === 'error') { setState('idle'); setMsg(''); } }}

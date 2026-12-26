@@ -17,7 +17,7 @@ export function DeveloperSettings({slug}:{slug:string}){
    const j=await r.json().catch(()=>({}));
    if(!r.ok){setErr(j.error||'Failed.');toast.error(j.error||'Failed.');}
    else{if(j.key)setOnce(`API key (copy now, shown once):\n${j.key}`);
-    if(j.secret)setOnce(`Webhook signing secret (copy now, shown once):\n${j.secret}`);
+    if(j.secret)setOnce(`Order-updates signing secret (copy now, shown once):\n${j.secret}`);
     toast.success(j.message||'Done.');await load();}
   }catch{setErr('Network error.')}
   setBusy('');
@@ -48,8 +48,8 @@ export function DeveloperSettings({slug}:{slug:string}){
   </section>
 
   <section className="card" style={{marginTop:20}}>
-   <h3 style={{marginTop:0}}>Webhooks</h3>
-   <p className="muted">Signed POSTs (<code>X-Storvia-Signature: t=…,v1=HMAC-SHA256</code>) with retries. Your endpoint must return 2xx.</p>
+   <h3 style={{marginTop:0}}>Order updates (webhooks)</h3>
+   <p className="muted">For your developer: Storvia sends order updates to your server address below, signed (<code>X-Storvia-Signature: t=…,v1=HMAC-SHA256</code>) with retries. Your server must reply with a success code (2xx).</p>
    {d.webhooks.map((w:any)=><div key={w.id} className="row" style={{justifyContent:'space-between',gap:10,flexWrap:'wrap',padding:'8px 0',borderTop:'1px solid var(--border,#e5e7eb)'}}>
     <span style={{wordBreak:'break-all'}}><b>{w.url}</b><br/><span className="muted">{w.events.join(', ')} · {w.active?'active':'disabled'}{w.failureCount?` · ${w.failureCount} failures`:''}</span></span>
     <span className="row" style={{gap:8}}>
@@ -62,7 +62,7 @@ export function DeveloperSettings({slug}:{slug:string}){
     <div className="row" style={{gap:12,flexWrap:'wrap'}}>{d.events.filter((e:string)=>e!=='webhook.test').map((e:string)=>
      <label key={e}><input type="checkbox" checked={events.includes(e)} onChange={()=>toggle(events,setEvents,e)}/> {e}</label>)}</div>
     <div><button className="btn" disabled={!!busy||!url.trim()||!events.length}
-     onClick={()=>call('POST',{kind:'webhook',url,events})}>Add webhook</button></div>
+     onClick={()=>call('POST',{kind:'webhook',url,events})}>Add order updates</button></div>
    </div>
    {d.deliveries.length>0&&<><h4>Recent deliveries</h4>
     {d.deliveries.map((x:any)=><div key={x.id} className="muted" style={{padding:'4px 0'}}>

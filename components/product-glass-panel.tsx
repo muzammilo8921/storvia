@@ -30,9 +30,8 @@ export function ProductGlassPanel({stock,price,compareAt,currency='Rs',codEnable
         {pct>0&&<span className={styles.save}>Save {pct}% · {fmt(save,currency)} off</span>}
       </div>
       <ul className={styles.chips}>
-        {codEnabled&&<li>Cash on delivery — pay when it arrives</li>}
-        {bankTransferEnabled&&<li>Bank transfer accepted</li>}
-        <li>No card details needed at checkout</li>
+        {codEnabled&&<li>Cash on delivery</li>}
+        {bankTransferEnabled&&<li>Bank transfer</li>}
       </ul>
     </section>
   );

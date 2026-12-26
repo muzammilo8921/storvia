@@ -1,4 +1,6 @@
 import {jsonRoute} from '@/lib/api-error';
+import {sameOriginOk} from '@/lib/auth-guard';
+import {themeReauthError} from '@/lib/theme-reauth';
 import {NextResponse} from 'next/server';
 import {requireOwner, logActivity} from '@/lib/auth';
 import {prisma} from '@/lib/prisma';
@@ -33,11 +35,20 @@ async function GETHandler() {
 }
 
 async function POSTHandler(req: Request) {
+  if (!sameOriginOk(req))
+    return NextResponse.json({error: 'Cross-site request blocked.'}, {status: 403});
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({error: 'Owner only.'}, {status: 403});
   const body = await req.json().catch(() => null);
   const action = String(body?.action || '');
   const key = String(body?.key || '');
+  // Sensitive catalog actions (activate/delete/reset/toggle/update-as-
+  // publish) need the signed-in owner's own password — added owners
+  // included, not primary-only. Create/duplicate stay session-only.
+  if (['delete','setDefault','reset','toggle','update'].includes(action)) {
+    const denied = await themeReauthError(req, owner, body?.password);
+    if (denied) return denied;
+  }
   let result: {ok: boolean; message?: string; error?: string};
   switch (action) {
     case 'create': result = await createOwnerTheme(body?.input); break;

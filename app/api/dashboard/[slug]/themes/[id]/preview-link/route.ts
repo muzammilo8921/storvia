@@ -7,10 +7,10 @@ import {makePreviewToken,ThemeDraftError} from '@/lib/theme-drafts';
 import {jsonRoute} from '@/lib/api-error';
 
 /** Shareable draft preview link (7 days; revoked by any draft save). */
-async function POSTHandler(_req:Request,
+async function POSTHandler(req:Request,
  {params}:{params:Promise<{slug:string;id:string}>}){
  const {slug,id}=await params;
- const {ctx,error}=await themeCtx(slug,false);
+ const {ctx,error}=await themeCtx(slug,false,req);
  if(error)return error;
  // Minting a shareable preview token is a write: suspended blocks it
  // (plan-paused preview, a read, stays allowed).

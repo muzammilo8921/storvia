@@ -28,7 +28,7 @@ const schemas:any={
  posts:z.object({title:z.string().min(1).max(200),excerpt:z.string().max(1000).optional(),body:z.string().max(50000).optional(),image:img,imageAlt:z.string().max(200).optional(),authorName:z.string().max(80).optional(),tags:z.string().max(500).optional(),published:z.boolean().default(true),...seoFields}),
  staff:z.object({email:z.string().email(),role:z.enum(['admin','staff']).default('staff')}),
  subscribers:z.object({email:z.string().email()}),
- campaign:z.object({subject:z.string().min(1).max(200),body:z.string().max(10000).optional(),html:z.string().max(120000).optional(),preheader:z.string().max(200).optional(),ctaLabel:z.string().max(60).optional(),ctaUrl:z.string().max(500).optional(),segment:z.enum(['all','new','repeat','vip','no-orders','at-risk','recent-buyers']).optional().default('all'),mode:z.enum(['send','test']).optional().default('send'),password:z.string().max(200).optional().default('')}),
+ campaign:z.object({subject:z.string().min(1).max(200),body:z.string().max(10000).optional(),html:z.string().max(120000).optional(),preheader:z.string().max(200).optional(),ctaLabel:z.string().max(60).optional(),ctaUrl:z.string().max(500).refine(v=>!v.trim()||/^https?:\/\//i.test(v.trim()),{message:'CTA link must start with http:// or https://'}).optional(),segment:z.enum(['all','new','repeat','vip','no-orders','at-risk','recent-buyers']).optional().default('all'),mode:z.enum(['send','test']).optional().default('send'),password:z.string().max(200).optional().default('')}),
  marketing:z.object({action:z.enum(['save','run']).default('save'),password:z.string().max(200).optional().default(''),automations:z.record(z.object({enabled:z.boolean(),delayHours:z.coerce.number().min(0).max(8760),subject:z.string().max(200).optional(),body:z.string().max(5000).optional()})).optional()}),
  theme:z.object({theme:z.object({primary:z.string().refine(isHexColor,'Primary must be a hex color'),accent:z.string().refine(isHexColor,'Accent must be a hex color'),background:z.string().refine(isHexColor,'Background must be a hex color'),text:z.string().refine(isHexColor,'Text must be a hex color'),buttonText:z.string().refine(isHexColor).optional(),surface:z.string().refine(isHexColor).optional(),muted:z.string().refine(isHexColor).optional(),font:z.string().max(120).refine(isSafeFont,'Invalid font'),headingFont:z.string().max(120).refine(isSafeFont).optional(),bodySize:z.coerce.number().min(12).max(20).optional(),headingSize:z.coerce.number().min(20).max(64).optional(),headingWeight:z.coerce.number().optional(),announcement:z.string().max(600),heroTitle:z.string().max(200),heroText:z.string().max(1000),heroImage:z.string().max(2000),currency:z.string().max(10),preset:z.string().max(40).optional(),headerStyle:z.enum(['classic','dark','centered','minimal']).optional(),cardStyle:z.enum(['soft','sharp','round','flat']).optional(),radius:z.coerce.number().min(0).max(40).optional(),announcementOn:z.boolean().optional(),announcementLink:z.string().max(500).optional(),announcementBg:z.string().max(50).optional(),announcementFg:z.string().max(50).optional(),published:z.boolean().optional(),publishedAt:z.string().max(40).optional(),themeName:z.string().max(80).optional()}).partial(),
   sections:z.array(z.object({id:z.string().max(50),type:z.enum(['hero','featured','collections','products','newsletter','text','custom','banner','richtext','multicolumn','slideshow','testimonials','faq','countdown','featured-collection','logo-list','video','image-with-text','gallery','collapsible','featured-product']),title:z.string().max(200),text:z.string().max(5000).optional(),enabled:z.boolean(),html:z.string().max(20000).optional(),css:z.string().max(10000).optional(),image:z.string().max(2000).optional(),collectionSlug:z.string().max(100).optional(),settings:z.record(z.string().max(2000)).optional().default({}),blocks:z.array(z.object({id:z.string().max(50),title:z.string().max(200).optional(),text:z.string().max(2000).optional(),image:z.string().max(2000).optional(),link:z.string().max(500).optional(),enabled:z.boolean().optional().default(true)})).max(50).optional()})).max(40)}),
@@ -104,6 +104,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
     return NextResponse.json({ok:true,apps});
   }
   if(resource==='abandonedSend'){
+    // Same store-wide cap + bucket as POST /abandoned-cart action=send:
+    // this legacy endpoint must not be an uncapped side door around it.
+    // Ownership stays storeId-scoped inside sendRecoveryEmail (sid is the
+    // caller's own store from requireStore, never client-supplied).
+    const {sharedRateLimited}=await import('@/lib/auth-guard');
+    if(await sharedRateLimited(null,'abandoned-send',sid,60,3600_000))
+      return NextResponse.json({error:'Too many abandoned-cart actions. Try later.'},{status:429});
     const {sendRecoveryEmail}=await import('@/lib/abandoned-cart');
     const r=await sendRecoveryEmail(d.id,sid,{});
     if(!r.ok)return NextResponse.json({error:r.error},{status:r.status});
@@ -134,7 +141,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
     const denied=await reauth();if(denied)return denied;
     const m=await import('@/lib/marketing');
     if(d.action==='run'){
-      if(!rateLimit('marketing-run:'+sid,6,3600_000))
+      const {sharedRateLimited}=await import('@/lib/auth-guard');
+      if(await sharedRateLimited(null,'marketing-run',sid,6,3600_000)) // durable: in-memory reset per instance
        return NextResponse.json({error:'Flows were just run. Try again in a while.'},{status:429});
       const result=await m.runMarketingFlows({storeId:sid});
       await logActivity(ctx.user.email,'store.marketing.run',`${slug} ${JSON.stringify(result)}`);

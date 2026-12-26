@@ -1,3 +1,4 @@
+import '../storefront-polish.css';
 
 import {notFound} from 'next/navigation';import {getStore} from '@/lib/store';import {CartView} from '@/components/storefront';import {hasApp} from '@/lib/apps';import {parseCheckoutSettings} from '@/lib/checkout-settings';
 export const dynamic='force-dynamic';

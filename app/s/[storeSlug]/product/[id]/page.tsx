@@ -1,3 +1,4 @@
+import '../../storefront-polish.css';
 
 import Link from 'next/link';import {notFound,permanentRedirect} from 'next/navigation';
 import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';import {money} from '@/lib/utils';
@@ -112,7 +113,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
       {(product as any).productType&&<tr><td className="muted" style={{padding:'4px 16px 4px 0'}}>Type</td><td>{(product as any).productType}</td></tr>}
       {(product as any).weightKg>0&&<tr><td className="muted" style={{padding:'4px 16px 4px 0'}}>Weight</td><td>{(product as any).weightKg} kg</td></tr>}
      </tbody></table>}
-    <ProductGlassPanel stock={anyBuyable?Math.max(vStock,1):0} price={vRange.min} compareAt={product.compareAt} currency={currency} codEnabled={!!store.settingsObj.codEnabled} bankTransferEnabled={!!(store.settingsObj as any).bankTransferEnabled}/>
+    <ProductGlassPanel stock={anyBuyable?99:0} /* masked: exact vStock must not serialize to client */ price={vRange.min} compareAt={product.compareAt} currency={currency} codEnabled={!!store.settingsObj.codEnabled} bankTransferEnabled={!!(store.settingsObj as any).bankTransferEnabled}/>
     <AddToCart slug={storeSlug} currency={currency} product={pub}/>
     <div className="row" style={{marginTop:14,flexWrap:'wrap'}}>
      {appsOn('wishlist')&&<WishlistButton slug={storeSlug} product={pub}/>}

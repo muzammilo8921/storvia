@@ -5,6 +5,7 @@ import {toast} from './toast';
 import {useConfirm} from './modal-drawer';
 import styles from './apps-marketplace.module.css';
 import Link from 'next/link';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 // Where each installed app is managed/seen — install must not be a dead end.
 const MANAGE:Record<string,(slug:string)=>{href:string;label:string}>={
  reviews:s=>({href:`/dashboard/${s}/content`,label:'Moderate reviews'}),
@@ -29,7 +30,7 @@ export function AppsGrid({slug,catalog,installed}:{slug:string;catalog:any[];ins
   if(busy)return;
   const install=!apps.includes(a.key);
   if(!install&&!(await confirmDialog({title:`Uninstall ${a.name}?`,danger:true,
-   description:'Its storefront features switch off straight away. Your settings and data are kept, so reinstalling brings it back as it was.',
+   description:'Remove is not delete: its storefront features switch off straight away, but your settings and data are kept — reinstalling brings it back as it was.',
    confirmLabel:'Uninstall',cancelLabel:'Keep it'})))return;
   setBusy(a.key);setErr('');
   try{
@@ -38,8 +39,9 @@ export function AppsGrid({slug,catalog,installed}:{slug:string;catalog:any[];ins
    if(r.ok){setApps(Array.isArray(d.apps)?d.apps:install?[...apps,a.key]:apps.filter(k=>k!==a.key));
     toast.success(install?(PANEL_APPS.includes(a.key)?`${a.name} installed — set up below.`:`${a.name} installed — it is live on your store.`):`${a.name} uninstalled.`);router.refresh();
     if(install&&PANEL_APPS.includes(a.key))setTimeout(()=>document.getElementById('app-'+a.key)?.scrollIntoView({behavior:'smooth',block:'start'}),350)}
-   else{const m=d.error||'Could not update this app. Please try again.';setErr(m);toast.error(m)}
-  }catch{const m='Network error — this app was not changed. Check your connection and try again.';setErr(m);toast.error(m)}
+   else{const m=humanError({status:r.status,server:d.error,action:install?'Install':'Uninstall',
+     permissionFrom:'the store owner/admin',dataSafe:'This app was not changed.'});setErr(m);toast.error(m)}
+  }catch{const m=NETWORK_ERROR(install?'Install':'Uninstall')+' This app was not changed.';setErr(m);toast.error(m)}
   finally{setBusy('')}
  }
  return <div>
@@ -54,7 +56,9 @@ export function AppsGrid({slug,catalog,installed}:{slug:string;catalog:any[];ins
   </div>
   {err&&<div className="error" role="alert" style={{marginTop:14}}>{err}</div>}
   {shown.length===0
-   ?<div className={styles.empty}>No apps match “{query}”{cat!=='All'?` in ${cat}`:''}. Try another search or category.</div>
+   ?<div className={styles.empty} role="status">No apps match “{query}”{cat!=='All'?` in ${cat}`:''} — nothing is broken, the filter is just narrow.
+      <div style={{marginTop:10}}><button type="button" className="btn small secondary" style={{minHeight:44}}
+        onClick={()=>{setQuery('');setCat('All')}}>Show all apps</button></div></div>
    :<div className={`grid grid3 ${styles.grid}`}>
   {shown.map((a,i)=>{const on=apps.includes(a.key);return <div className={`card ${styles.card} ${on?styles.installed:''}`}
    style={{animationDelay:`${Math.min(i,11)*55}ms`}} key={a.key}>
@@ -63,7 +67,11 @@ export function AppsGrid({slug,catalog,installed}:{slug:string;catalog:any[];ins
     title="Featured by Storvia — shown first in the marketplace">Featured</span>}
    <span className="pill">{on?'Installed':a.category}</span></span></div>
    <h3 style={{margin:'14px 0 6px'}}>{a.name}</h3><p className="muted" title={a.desc} style={{margin:0,display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{a.desc}</p>
-   <div className="row" style={{gap:8,flexWrap:'wrap'}}>
+   {on&&<p style={{fontSize:13,fontWeight:600,margin:'10px 0 0'}}>{PANEL_APPS.includes(a.key)
+     ?'On — next step: set it up below, then it shows on your store.'
+     :MANAGE[a.key]?`On — next step: ${MANAGE[a.key](slug).label.toLowerCase()}.`
+     :'On — live on your storefront. Open your store to see it.'}</p>}
+   <div className="row" style={{gap:8,flexWrap:'wrap',marginTop:10}}>
    <button className={on?'btn danger small':'btn small'} disabled={!!busy} aria-busy={busy===a.key}
     aria-label={busy===a.key?`${on?'Uninstalling':'Installing'} ${a.name}…`:`${on?'Uninstall':'Install'} ${a.name}`}
     onClick={()=>toggle(a)}>
@@ -93,7 +101,7 @@ export function AbandonedList({slug,carts,currency}:{slug:string;carts:any[];cur
   try{
    const r=await fetch(`/api/dashboard/${slug}/abandoned-cart`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){const m=d.dev?'Email prepared, but SMTP is not configured yet — nothing was actually sent. Set SMTP in .env.local to send for real.'
+   if(r.ok){const m=d.dev?'Email prepared, but email sending is not set up yet — nothing was actually sent. Connect your store email in Settings → Integrations, then try again.'
      :body.action==='sendAll'?`Recovery emails sent: ${d.sent}${d.failed?`, failed: ${d.failed}`:''}`
      :body.action==='dismiss'?'Cart dismissed.':'Recovery email sent.';
     setMsg(m);(d.dev?toast.warning:toast.success)(m);router.refresh()}
@@ -101,7 +109,7 @@ export function AbandonedList({slug,carts,currency}:{slug:string;carts:any[];cur
   }catch{toast.error('Network error — nothing was sent or changed. Check your connection and try again.')}
   finally{setBusy('')}
  }
- if(carts.length===0)return <p className="muted">No abandoned carts captured yet. When a shopper enters their email at checkout but does not order, their cart appears here and you can email them a link back to it. Recovery emails also auto-send via the cron sweep once SMTP is configured.</p>;
+ if(carts.length===0)return <p className="muted">No abandoned carts captured yet. When a shopper enters their email at checkout but does not order, their cart appears here and you can email them a link back to it. Recovery emails also send automatically once email is set up.</p>;
  return <div>{msg&&<div className="success">{msg}</div>}
  <div className="row between" style={{flexWrap:'wrap',gap:10,marginBottom:12}}>
   <span className="muted">{waiting.length} waiting · {recovered} recovered · {currency} {recoverable.toLocaleString()} recoverable</span>

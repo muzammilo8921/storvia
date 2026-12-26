@@ -113,7 +113,7 @@ export default async function Page({ params, searchParams }: {
 
       <div className={styles.tabs}>
         {tab('All', '', allCount)}
-        {ORDER_LIST_STATUSES.map((s) => tab(s, s, counts[s] || 0))}
+        {ORDER_LIST_STATUSES.map((s) => tab(s.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase()), s, counts[s] || 0))}
       </div>
 
       <form method="get" action={base} className={styles.toolbar}>

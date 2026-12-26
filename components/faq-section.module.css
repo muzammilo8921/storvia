@@ -60,3 +60,15 @@
   .heading { font-size: 29px; }
   .filter { min-height: 44px; }
 }
+
+/* Server-rendered details/summary accordion (no duplicate text layer):
+   summary carries the question row; plus rotates when open. */
+.details > summary { list-style: none; cursor: pointer; }
+.details > summary::-webkit-details-marker { display: none; }
+.question { width: 100%; display: flex; justify-content: space-between; gap: 16px;
+  align-items: center; padding: 18px 22px; font-weight: 700; font-size: 16px;
+  color: #111827; }
+.plus { color: #3f6212; font-size: 22px; line-height: 1; flex: none;
+  transition: transform .2s; }
+.details[open ] .plus { transform: rotate(45deg); }
+@media (prefers-reduced-motion: reduce) { .plus { transition: none; } }

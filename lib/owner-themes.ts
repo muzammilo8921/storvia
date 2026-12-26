@@ -41,31 +41,63 @@ interface CatalogDoc {
 }
 const emptyDoc = (): CatalogDoc => ({custom: [], overrides: {}, disabled: [], defaultKey: 'minimal', versions: {}});
 
-async function readDoc(): Promise<CatalogDoc> {
+async function readDoc(client: any = prisma): Promise<CatalogDoc> {
   try {
-    const row = await prisma.platformSetting.findUnique({where: {key: OWNER_THEMES_KEY}});
+    const row = await client.platformSetting.findUnique({where: {key: OWNER_THEMES_KEY}});
     const parsed = parseJSON<Partial<CatalogDoc>>(row?.value, {});
+    // Dedupe custom keys (first wins) + disabled: a duplicated key would
+    // make two catalog rows share one identity/default slot.
+    const seen = new Set<string>();
+    const custom = (Array.isArray(parsed.custom) ? parsed.custom : [])
+      .filter(c => c && typeof c.key === 'string' && !seen.has(c.key) && seen.add(c.key));
     return {
-      custom: Array.isArray(parsed.custom) ? parsed.custom : [],
+      custom,
       overrides: parsed.overrides && typeof parsed.overrides === 'object' ? parsed.overrides : {},
-      disabled: Array.isArray(parsed.disabled) ? parsed.disabled.map(String) : [],
+      disabled: [...new Set(Array.isArray(parsed.disabled) ? parsed.disabled.map(String) : [])],
       defaultKey: typeof parsed.defaultKey === 'string' ? parsed.defaultKey : 'minimal',
       versions: parsed.versions && typeof parsed.versions === 'object' ? parsed.versions : {},
     };
   } catch { return emptyDoc(); }
 }
-async function writeDoc(doc: CatalogDoc) {
+async function writeDoc(doc: CatalogDoc, client: any = prisma) {
   const value = JSON.stringify(doc);
-  await prisma.platformSetting.upsert({
+  await client.platformSetting.upsert({
     where: {key: OWNER_THEMES_KEY},
     create: {key: OWNER_THEMES_KEY, value},
     update: {value},
   });
 }
 
+/**
+ * Catalog lock: every owner-theme mutation runs in ONE transaction under
+ * a per-catalog advisory lock, reading and writing the JSON doc inside
+ * it. Without this, two owners (primary + added) acting at once lost
+ * each other's writes and could break exactly-one-default (e.g. delete
+ * racing setDefault, disable racing activate). The doc is also
+ * normalised to exactly one enabled default before each mutation.
+ */
+async function mutateCatalog<T extends {ok: boolean}>(
+  fn: (doc: CatalogDoc, themes: OwnerTheme[], usage: {byKey: Record<string, number>}) => T | Promise<T>,
+): Promise<T> {
+  return (prisma as any).$transaction(async (tx: any) => {
+    await tx.$executeRawUnsafe(
+      'SELECT pg_advisory_xact_lock(hashtext($1))', 'storvia-owner-themes-catalog');
+    const doc = await readDoc(tx);
+    const usage = await themeUsage(tx);
+    const themes = buildThemes(doc, usage.byKey);
+    // Persist exactly-one-enabled-default (buildThemes already resolved
+    // the effective default for display; make the stored doc match).
+    const eff = themes.find(t => t.isDefault);
+    if (eff) doc.defaultKey = eff.key;
+    const result = await fn(doc, themes, usage);
+    if (result.ok) await writeDoc(doc, tx);
+    return result;
+  });
+}
+
 /** Usage = stores whose saved theme JSON has preset === key (unknown/customised counted separately). */
-export async function themeUsage(): Promise<{byKey: Record<string, number>; total: number; customised: number}> {
-  const stores = await prisma.store.findMany({select: {theme: true}});
+export async function themeUsage(client: any = prisma): Promise<{byKey: Record<string, number>; total: number; customised: number}> {
+  const stores = await client.store.findMany({select: {theme: true}});
   const byKey: Record<string, number> = {};
   let customised = 0;
   for (const s of stores) {
@@ -76,8 +108,7 @@ export async function themeUsage(): Promise<{byKey: Record<string, number>; tota
   return {byKey, total: stores.length, customised};
 }
 
-export async function getOwnerThemes(): Promise<{themes: OwnerTheme[]; defaultKey: string; totalStores: number; customised: number}> {
-  const [doc, usage] = await Promise.all([readDoc(), themeUsage()]);
+function buildThemes(doc: CatalogDoc, byKey: Record<string, number>): OwnerTheme[] {
   const themes: OwnerTheme[] = [];
   for (const p of THEME_PRESETS) {
     const o = doc.overrides[p.key] || {};
@@ -85,7 +116,7 @@ export async function getOwnerThemes(): Promise<{themes: OwnerTheme[]; defaultKe
     themes.push({
       key: p.key, name: o.name || p.name, desc: o.desc ?? p.desc, builtin: true,
       enabled: !doc.disabled.includes(p.key), isDefault: doc.defaultKey === p.key,
-      usage: usage.byKey[p.key] || 0, version: doc.versions[p.key] || 1,
+      usage: byKey[p.key] || 0, version: doc.versions[p.key] || 1,
       theme: {...(tokens.success ? tokens.data : (p.theme as ThemeTokens)), preset: p.key},
     });
   }
@@ -95,15 +126,22 @@ export async function getOwnerThemes(): Promise<{themes: OwnerTheme[]; defaultKe
     themes.push({
       key: c.key, name: c.name, desc: c.desc, builtin: false,
       enabled: !doc.disabled.includes(c.key), isDefault: doc.defaultKey === c.key,
-      usage: usage.byKey[c.key] || 0, version: doc.versions[c.key] || 1, theme: {...tokens.data, preset: c.key},
+      usage: byKey[c.key] || 0, version: doc.versions[c.key] || 1, theme: {...tokens.data, preset: c.key},
     });
   }
-  // Default must always resolve to an enabled theme.
+  // Default must always resolve to exactly one enabled theme.
   if (!themes.some(t => t.key === doc.defaultKey && t.enabled)) {
     const fallback = themes.find(t => t.enabled) || themes[0];
-    if (fallback) { themes.forEach(t => (t.isDefault = t.key === fallback.key)); doc.defaultKey = fallback.key; }
+    if (fallback) themes.forEach(t => (t.isDefault = t.key === fallback.key));
   }
-  return {themes, defaultKey: doc.defaultKey, totalStores: usage.total, customised: usage.customised};
+  return themes;
+}
+
+export async function getOwnerThemes(): Promise<{themes: OwnerTheme[]; defaultKey: string; totalStores: number; customised: number}> {
+  const [doc, usage] = await Promise.all([readDoc(), themeUsage()]);
+  const themes = buildThemes(doc, usage.byKey);
+  return {themes, defaultKey: themes.find(t => t.isDefault)?.key || doc.defaultKey,
+    totalStores: usage.total, customised: usage.customised};
 }
 
 /** Enabled presets for store-facing pickers (integration point for theme-editor). */
@@ -137,73 +175,73 @@ const fail = (error: string): Result => ({ok: false, error});
 export async function createOwnerTheme(input: unknown, duplicateOf?: string): Promise<Result & {key?: string}> {
   const parsed = themeInputSchema.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message || 'Invalid theme.');
-  const doc = await readDoc();
-  const {themes} = await getOwnerThemes();
-  let key = slugify(parsed.data.name);
-  if (themes.some(t => t.key === key)) key = `${key}-${Math.random().toString(36).slice(2, 6)}`;
-  doc.custom.push({key, name: parsed.data.name, desc: parsed.data.desc, theme: parsed.data.theme});
-  doc.versions[key] = 1;
-  await writeDoc(doc);
-  return {ok: true, key, message: duplicateOf ? `Duplicated as “${parsed.data.name}”.` : `Theme “${parsed.data.name}” created.`};
+  return mutateCatalog((doc, themes) => {
+    let key = slugify(parsed.data.name) || 'theme';
+    // Unique inside the lock: concurrent creates cannot mint one key twice.
+    while (themes.some(t => t.key === key) || doc.custom.some(c => c.key === key))
+      key = `${slugify(parsed.data.name) || 'theme'}-${Math.random().toString(36).slice(2, 6)}`;
+    doc.custom.push({key, name: parsed.data.name, desc: parsed.data.desc, theme: parsed.data.theme});
+    doc.versions[key] = 1;
+    return {ok: true as const, key, message: duplicateOf ? `Duplicated as \u201c${parsed.data.name}\u201d.` : `Theme \u201c${parsed.data.name}\u201d created.`};
+  });
 }
 
 export async function updateOwnerTheme(key: string, input: unknown): Promise<Result> {
   const parsed = themeInputSchema.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message || 'Invalid theme.');
-  const doc = await readDoc();
-  const custom = doc.custom.find(c => c.key === key);
-  if (custom) Object.assign(custom, {name: parsed.data.name, desc: parsed.data.desc, theme: parsed.data.theme});
-  else if (THEME_PRESETS.some(p => p.key === key))
-    doc.overrides[key] = {name: parsed.data.name, desc: parsed.data.desc, theme: parsed.data.theme};
-  else return fail('Theme not found.');
-  doc.versions[key] = (doc.versions[key] || 1) + 1;
-  await writeDoc(doc);
-  return {ok: true, message: `Default theme “${parsed.data.name}” saved as v${doc.versions[key]}. Active stores keep their snapshot; sellers see “Update available” and update themselves.`};
+  return mutateCatalog(doc => {
+    const custom = doc.custom.find(c => c.key === key);
+    if (custom) Object.assign(custom, {name: parsed.data.name, desc: parsed.data.desc, theme: parsed.data.theme});
+    else if (THEME_PRESETS.some(p => p.key === key))
+      doc.overrides[key] = {name: parsed.data.name, desc: parsed.data.desc, theme: parsed.data.theme};
+    else return fail('Theme not found.');
+    doc.versions[key] = (doc.versions[key] || 1) + 1;
+    return {ok: true as const, message: `Default theme \u201c${parsed.data.name}\u201d saved as v${doc.versions[key]}. Active stores keep their snapshot; sellers see \u201cUpdate available\u201d and update themselves.`};
+  });
 }
 
 export async function deleteOwnerTheme(key: string): Promise<Result> {
-  const doc = await readDoc();
-  if (!doc.custom.some(c => c.key === key))
-    return fail('Built-in themes cannot be deleted — disable or reset them instead.');
-  if (doc.defaultKey === key) return fail('This is the platform default theme. Set another default first.');
-  const usage = (await themeUsage()).byKey[key] || 0;
-  if (usage > 0) return fail(`${usage} store(s) still use this theme. Re-assign them first, or disable it.`);
-  doc.custom = doc.custom.filter(c => c.key !== key);
-  doc.disabled = doc.disabled.filter(k => k !== key);
-  await writeDoc(doc);
-  return {ok: true, message: 'Custom theme deleted.'};
+  return mutateCatalog((doc, _themes, usage) => {
+    if (!doc.custom.some(c => c.key === key))
+      return fail('Built-in themes cannot be deleted \u2014 disable or reset them instead.');
+    if (doc.defaultKey === key) return fail('This is the platform default theme. Set another default first.');
+    const used = usage.byKey[key] || 0;
+    if (used > 0) return fail(`${used} store(s) still use this theme. Re-assign them first, or disable it.`);
+    doc.custom = doc.custom.filter(c => c.key !== key);
+    doc.disabled = doc.disabled.filter(k => k !== key);
+    delete doc.versions[key];
+    return {ok: true as const, message: 'Custom theme deleted.'};
+  });
 }
 
 export async function toggleOwnerTheme(key: string, enabled: boolean): Promise<Result> {
-  const doc = await readDoc();
-  const {themes} = await getOwnerThemes();
-  if (!themes.some(t => t.key === key)) return fail('Theme not found.');
-  if (!enabled && doc.defaultKey === key) return fail('The default theme cannot be disabled. Set another default first.');
-  if (!enabled && themes.filter(t => t.enabled).length <= 1) return fail('At least one theme must stay enabled.');
-  doc.disabled = enabled ? doc.disabled.filter(k => k !== key) : [...new Set([...doc.disabled, key])];
-  await writeDoc(doc);
-  return {ok: true, message: enabled ? 'Theme enabled for stores.' : 'Theme disabled — hidden from pickers; existing stores are unchanged.'};
+  return mutateCatalog((doc, themes) => {
+    if (!themes.some(t => t.key === key)) return fail('Theme not found.');
+    if (!enabled && doc.defaultKey === key) return fail('The default theme cannot be disabled. Set another default first.');
+    if (!enabled && themes.filter(t => t.enabled).length <= 1) return fail('At least one theme must stay enabled.');
+    doc.disabled = enabled ? doc.disabled.filter(k => k !== key) : [...new Set([...doc.disabled, key])];
+    return {ok: true as const, message: enabled ? 'Theme enabled for stores.' : 'Theme disabled \u2014 hidden from pickers; existing stores are unchanged.'};
+  });
 }
 
 export async function setDefaultTheme(key: string): Promise<Result> {
-  const doc = await readDoc();
-  const {themes} = await getOwnerThemes();
-  const t = themes.find(x => x.key === key);
-  if (!t) return fail('Theme not found.');
-  if (!t.enabled) return fail('Enable the theme before making it the default.');
-  doc.defaultKey = key;
-  await writeDoc(doc);
-  return {ok: true, message: `“${t.name}” is now the default theme for new stores.`};
+  return mutateCatalog((doc, themes) => {
+    const t = themes.find(x => x.key === key);
+    if (!t) return fail('Theme not found.');
+    if (!t.enabled) return fail('Enable the theme before making it the default.');
+    doc.defaultKey = key; // exactly one default: single field, under lock
+    return {ok: true as const, message: `\u201c${t.name}\u201d is now the default theme for new stores.`};
+  });
 }
 
 export async function resetOwnerTheme(key: string): Promise<Result> {
-  const doc = await readDoc();
-  if (!THEME_PRESETS.some(p => p.key === key)) return fail('Only built-in themes can be reset.');
-  delete doc.overrides[key];
-  doc.versions[key] = (doc.versions[key] || 1) + 1;
-  doc.disabled = doc.disabled.filter(k => k !== key);
-  await writeDoc(doc);
-  return {ok: true, message: 'Built-in theme restored to its original design.'};
+  return mutateCatalog(doc => {
+    if (!THEME_PRESETS.some(p => p.key === key)) return fail('Only built-in themes can be reset.');
+    delete doc.overrides[key];
+    doc.versions[key] = (doc.versions[key] || 1) + 1;
+    doc.disabled = doc.disabled.filter(k => k !== key);
+    return {ok: true as const, message: 'Built-in theme restored to its original design.'};
+  });
 }
 
 /** Owner edits DEFAULTS only — never applies a theme to an active store.

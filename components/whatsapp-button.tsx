@@ -23,9 +23,23 @@ export function WhatsAppButton({config,storeName}:{config:WhatsAppConfig;storeNa
   const t=setTimeout(()=>setShown(true),config.delaySeconds*1000);
   return ()=>clearTimeout(t);
  },[config.delaySeconds]);
- useEffect(()=>{ // prefill includes the page the customer is on
+ useEffect(()=>{ // prefill includes the page + context, never personal details
   const url=typeof window!=='undefined'?window.location.href:'';
-  setText(fillWhatsAppMessage(config.message,storeName,url));
+  let msg=fillWhatsAppMessage(config.message,storeName,url);
+  try{
+   if(pathname.includes('/product/')){
+    const title=document.title.split(/[|—–-]/)[0].trim();
+    if(title)msg=`Assalam-o-Alaikum! Mujhe is product ke baray mein poochna hai: ${title}\n${url}`;
+   }else if(/\/(checkout|cart)(\/|$)/.test(pathname)){
+    const slug=pathname.split('/')[2]||'';
+    const items=JSON.parse(localStorage.getItem(`storvia-cart-${slug}`)||'[]');
+    const lines=Array.isArray(items)?items.slice(0,5).map((i:any)=>`${i.title} × ${i.quantity}`).join(', '):'';
+    msg=`Assalam-o-Alaikum! Mujhe order karne mein madad chahiye.${lines?` Cart mein hai: ${lines}.`:''}\n${url}`;
+   }else if(pathname.includes('/track')){
+    msg=`Assalam-o-Alaikum! Mere order ke baray mein madad chahiye.\n${url}`;
+   }
+  }catch{/* keep merchant template */}
+  setText(msg);
  },[config.message,storeName,pathname]);
  if(!config.number||!shown)return null;
  if(config.hideOnCheckout&&/\/(checkout|cart)(\/|$)/.test(pathname))return null;
@@ -36,12 +50,13 @@ export function WhatsAppButton({config,storeName}:{config:WhatsAppConfig;storeNa
    fontFamily:'inherit'}}>
   {open&&<div role="dialog" aria-label={`Chat with ${storeName} on WhatsApp`}
     style={{width:'min(340px,calc(100vw - 36px))',boxSizing:'border-box',background:'#fff',color:'#111',
-     borderRadius:999,boxShadow:'0 18px 50px rgba(0,0,0,.28)',display:'flex',alignItems:'center',
+     borderRadius:24,boxShadow:'0 18px 50px rgba(0,0,0,.28)',display:'flex',alignItems:'center',
      gap:10,padding:'8px 8px 8px 12px',whiteSpace:'nowrap'}}>
    <span style={{background:'#25d366',color:'#fff',borderRadius:'50%',width:36,height:36,
      display:'grid',placeItems:'center',flex:'none'}}><WaIcon size={20}/></span>
-   <b title={config.greeting||storeName}
-     style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',fontSize:15}}>{storeName}</b>
+   <span style={{flex:1,minWidth:0}}><b title={config.greeting||storeName}
+     style={{display:'block',overflow:'hidden',textOverflow:'ellipsis',fontSize:15}}>{storeName}</b>
+    <small style={{display:'block',color:'#555',fontSize:12,overflow:'hidden',textOverflow:'ellipsis'}}>+{config.number} · check this number before you chat</small></span>
    <a href={link||'#'} target="_blank" rel="noreferrer"
      style={{flex:'none',display:'flex',alignItems:'center',gap:7,background:'#25d366',color:'#fff',
       fontWeight:700,fontSize:14,padding:'10px 14px',borderRadius:999,textDecoration:'none'}}>

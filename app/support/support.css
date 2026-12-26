@@ -5,3 +5,19 @@
 .auth-glass.inner-shell textarea.input{border:2px solid #365314}
 .auth-glass.inner-shell .input:hover{border-color:#365314}
 .auth-glass.inner-shell .input:focus{border-color:#3f6212}
+
+/* dec26-next: header shell opaque + full width (was shrink-wrapped
+   around logo/buttons), inputs keep visible borders incl. select/search. */
+.auth-glass.inner-shell{display:block;width:100%}
+.auth-glass.inner-shell .inner-header{width:100%;background:#fffdf6;
+ backdrop-filter:none;-webkit-backdrop-filter:none;
+ border-bottom:1px solid rgba(101,163,13,.28)}
+.auth-glass.inner-shell .inner-header-in{width:100%;max-width:1180px;margin:0 auto}
+.auth-glass.inner-shell input.input,.auth-glass.inner-shell select.input,
+.auth-glass.inner-shell textarea.input{background:#fff;color:#1c2417}
+.auth-glass.inner-shell .input:focus-visible{outline:3px solid rgba(77,124,15,.55);
+ outline-offset:2px;border-color:#365314}
+
+/* Search results in flow: never cover the status strip. */
+.auth-glass.inner-shell .help-results{position:static;margin-top:10px;box-shadow:none}
+.auth-glass.inner-shell .suspended-note{margin:14px 0 0;font-size:14px;color:#5b6650}

@@ -169,7 +169,7 @@ export function SectionRenderer({section:s,storeSlug,storeName,theme,currency,
   if(!rows.length)return placeholder(s.title||'FAQ','Add one block per question in the section settings.');
   return <section className="card" style={wrap}><h2>{s.title}</h2>
    {rows.map((c,i)=><details key={i} style={{borderTop:'1px solid rgba(0,0,0,.07)',padding:'14px 0'}}>
-    <summary style={{fontWeight:700,cursor:'pointer',minHeight:24}}>{c.title}</summary>
+    <summary style={{fontWeight:700,cursor:'pointer',minHeight:44}}>{c.title}</summary>
     <p className="muted" style={{whiteSpace:'pre-line'}}>{c.text}</p></details>)}{btn}</section>;
  }
  if(s.type==='countdown')return <section className="card" style={{textAlign:'center',padding:44,marginBottom:44,

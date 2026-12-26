@@ -1,0 +1,55 @@
+'use client';
+// Order next step (Adaa16A): one big thumb button for the one next action,
+// with fulfilment / payment / verification as three separate plain lines.
+// Status changes go through the same order update the list uses, so stock,
+// emails and order updates stay in one place.
+import {useState} from 'react';
+import {useRouter} from 'next/navigation';
+import {orderNextAction,orderStatusMeaning,paymentMeaning,verificationMeaning} from '@/lib/seller-human';
+import {OrderStatusPill} from './order-detail-status';
+
+export function OrderNextAction({slug,id,status,paymentMethod,paymentStatus,shippingMethod,hasCourier,codConfirmed}:{
+ slug:string;id:string;status:string;paymentMethod:string;paymentStatus:string;
+ shippingMethod?:string;hasCourier?:boolean;codConfirmed?:boolean}){
+ const router=useRouter();
+ const [busy,setBusy]=useState(false);const [err,setErr]=useState('');const [msg,setMsg]=useState('');
+ const next=orderNextAction(status,{shippingMethod,hasCourier});
+ const verify=verificationMeaning({method:paymentMethod,paymentStatus,status,codConfirmed});
+
+ async function act(){
+  if(!next.action||busy)return;
+  if(next.action==='courier'){
+   document.getElementById('courier-booking')?.scrollIntoView({behavior:'smooth',block:'start'});
+   return;
+  }
+  setBusy(true);setErr('');setMsg('');
+  try{
+   const r=await fetch(`/api/dashboard/${slug}/orders/${id}`,{
+    method:'PATCH',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({status:next.action})});
+   const d=await r.json().catch(()=>({}));
+   if(!r.ok){setErr(d.error||'Could not update this order. Try again.');return;}
+   setMsg('Done — order updated.');
+   router.refresh();
+  }catch{setErr('Network error — the order was not changed. Try again.');}
+  finally{setBusy(false);}
+ }
+
+ const line=(label:string,text:string)=>(
+  <p style={{margin:'6px 0 0',display:'flex',gap:8,flexWrap:'wrap'}}>
+   <b style={{flex:'0 0 108px'}}>{label}</b><span style={{flex:'1 1 180px',minWidth:0}}>{text}</span></p>);
+
+ return <section className="card" aria-label="Next step" style={{marginTop:18}}>
+  <div className="row" style={{gap:10,flexWrap:'wrap',alignItems:'center'}}>
+   <h3 style={{margin:0}}>Next step</h3><OrderStatusPill status={status}/>
+  </div>
+  {line('Order',orderStatusMeaning(status))}
+  {line('Payment',paymentMeaning(paymentMethod,paymentStatus))}
+  {verify&&line('Check first',verify)}
+  {next.label&&<button type="button" className="btn" disabled={busy} onClick={act}
+   style={{marginTop:14,width:'100%',minHeight:54,justifyContent:'center',fontSize:16,fontWeight:800}}>
+   {busy?'Updating…':next.label}</button>}
+  {msg&&<p role="status" style={{marginTop:10,color:'#166534',fontWeight:700}}>{msg}</p>}
+  {err&&<p role="alert" style={{marginTop:10,color:'#991b1b',fontWeight:700}}>{err}</p>}
+ </section>;
+}

@@ -1,5 +1,5 @@
 import Link from 'next/link';import {notFound} from 'next/navigation';
-import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';import {money} from '@/lib/utils';import {OrderDetailStatus,OrderStatusPill} from '@/components/order-detail-status';import {OrderReturns} from '@/components/order-returns';import {isOwnerAdmin} from '@/lib/tenant';import {paymentMethodLabel,orderTotalsMismatch,parseOrderTimeline} from '@/lib/order-detail';import {OrderTimeline} from '@/components/order-timeline';import {parseTags} from '@/lib/customer-segments';import {TaxIdLine} from '@/components/tax-id-line';import {assessOrdersRisk,riskPill} from '@/lib/fraud';import {CourierBooking} from '@/components/courier-booking';import {OrderFulfilmentPanel} from '@/components/order-fulfilment-panel';import {codState,orderEditBlock} from '@/lib/order-fulfilment';
+import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';import {money} from '@/lib/utils';import {OrderDetailStatus,OrderStatusPill} from '@/components/order-detail-status';import {OrderReturns} from '@/components/order-returns';import {isOwnerAdmin} from '@/lib/tenant';import {paymentMethodLabel,orderTotalsMismatch,parseOrderTimeline} from '@/lib/order-detail';import {OrderTimeline} from '@/components/order-timeline';import {parseTags} from '@/lib/customer-segments';import {TaxIdLine} from '@/components/tax-id-line';import {assessOrdersRisk,riskPill} from '@/lib/fraud';import {CourierBooking} from '@/components/courier-booking';import {OrderFulfilmentPanel} from '@/components/order-fulfilment-panel';import {codState,orderEditBlock} from '@/lib/order-fulfilment';import {OrderNextAction} from '@/components/order-next-action';
 export const dynamic='force-dynamic';
 export default async function Page({params}:{params:Promise<{storeSlug:string;id:string}>}){
  const {storeSlug,id}=await params;const ctx=await requireStore(storeSlug);if(!ctx)return null;
@@ -24,9 +24,14 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
  const isDraft=order.status==='draft';
  const editBlock=orderEditBlock(order as any);
  const editProducts=isOwnerAdmin(ctx.role)?await prisma.product.findMany({where:{storeId:ctx.store.id,status:'active'},select:{id:true,title:true,price:true,stock:true,variants:{select:{id:true,title:true,price:true,stock:true}}},orderBy:{title:'asc'},take:200}).catch(()=>[]):[];
+ const cod=codState(parseOrderTimeline((order as any).timeline));
  const risk=(await assessOrdersRisk(ctx.store.id,[order]).catch(()=>new Map())).get(order.id);const pill=riskPill(risk);
  return <div><Link href={`/dashboard/${storeSlug}/orders`} className="muted">← Back to orders</Link>
  <h1 style={{marginTop:10}}>{order.number} <OrderStatusPill status={order.status}/>{pill&&<> <span className="pill" style={{background:pill.bg,color:pill.fg}}>{pill.label}</span></>}</h1><p className="muted">Placed {order.createdAt.toLocaleString()} · Updated {order.updatedAt.toLocaleString()} · {paymentMethodLabel(order.paymentMethod)}</p>
+ {!isDraft&&<OrderNextAction slug={storeSlug} id={order.id} status={order.status}
+   paymentMethod={order.paymentMethod} paymentStatus={(order as any).paymentStatus||'pending'}
+   shippingMethod={(order as any).shippingMethod} hasCourier={(order as any).courierBookings.length>0}
+   codConfirmed={cod.confirmed}/>}
  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(300px,100%),1fr))',marginTop:20,alignItems:'start'}}>
   <div><div className="card"><h3 style={{marginTop:0}}>Items</h3>
    <table><tbody>{order.items.map(i=><tr key={i.id}><td>{i.title}{i.variant?` (${i.variant})`:''}<br/><span className="muted">{money(i.price)} × {i.quantity}</span></td><td>{money(i.price*i.quantity)}</td></tr>)}</tbody></table>
@@ -59,7 +64,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
        discount:order.discount,shipping:order.shipping,taxRate:(order as any).taxRate||0,
        taxInclusive:!!(order as any).taxInclusive,total:order.total,currency:(order as any).currency||'Rs',
        items:order.items.map(i=>({id:i.id,productId:i.productId,title:i.title,variant:i.variant,price:i.price,quantity:i.quantity}))}}
-     cod={codState(parseOrderTimeline((order as any).timeline))}
+     cod={cod}
      canEdit={isOwnerAdmin(ctx.role)} editBlock={editBlock} products={editProducts as any}/>
    <OrderTimeline slug={storeSlug} orderId={order.id} status={order.status}
      tags={parseTags((order as any).tags)} events={events} canManageDraft={isOwnerAdmin(ctx.role)}/>
@@ -67,9 +72,9 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
   <div>
    {risk&&risk.flags.length>0&&<div className="card" style={{marginBottom:18,borderColor:pill?.fg}}><h3 style={{marginTop:0}}>Risk check</h3><ul style={{margin:0,paddingLeft:18}}>{risk.flags.map((f:any)=><li key={f.code} style={{fontSize:14}}>{f.label}</li>)}</ul><p className="muted" style={{fontSize:13}}>From this store's order history only. Warning, not a block — confirm with the customer before dispatch.</p></div>}
    <div className="card"><h3 style={{marginTop:0}}>Customer</h3><p>{order.customerId?<Link href={`/dashboard/${storeSlug}/customers/${order.customerId}`}>{order.name}</Link>:order.name}<br/><a href={`mailto:${order.email}`}>{order.email}</a>{order.phone&&<><br/><a href={`tel:${order.phone}`}>{order.phone}</a></>}{(order.address||order.city)&&<><br/>{[order.address,order.city,(order as any).province,(order as any).postalCode].filter(Boolean).join(', ')}</>}</p></div>
-   {!isDraft&&<><div className="card" style={{marginTop:18}}><h3 style={{marginTop:0}}>Status</h3><OrderDetailStatus slug={storeSlug} id={order.id} status={order.status}/></div>
+   {!isDraft&&<><div className="card" style={{marginTop:18}}><h3 style={{marginTop:0}}>Change status</h3><p className="muted" style={{fontSize:13,marginTop:-6}}>Only to fix a mistake — the Next step above is the normal way.</p><OrderDetailStatus slug={storeSlug} id={order.id} status={order.status}/></div>
    {isOwnerAdmin(ctx.role)&&<OrderReturns slug={storeSlug} order={{id:order.id,status:order.status,total:order.total,currency:(order as any).currency,paymentMethod:order.paymentMethod,paymentStatus:(order as any).paymentStatus,refundedMinor:(order as any).refundedMinor||0,paidMinor:(order as any).paidMinor||0,shipping:order.shipping,tax:order.tax}} products={editProducts as any}/>}
-   <CourierBooking slug={storeSlug} orderId={order.id}/></>}
+   <div id="courier-booking" style={{scrollMarginTop:90}}><CourierBooking slug={storeSlug} orderId={order.id}/></div></>}
   </div>
  </div></div>
 }

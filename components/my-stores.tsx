@@ -59,7 +59,7 @@ export function MyStoresList({stores}:{stores:MyStore[]}){
     <div style={{padding:'20px 22px',display:'flex',flexDirection:'column',gap:10,flex:1}}>
      <div className="row" style={{gap:8}}>
       <span className="pill">{s.category}</span><span className="pill">{s.plan} plan</span>
-      <span className="pill" style={s.status==='active'?{background:'#dcfce7',color:'#166534'}:{background:'#fee2e2',color:'#991b1b'}}>{s.status}</span>
+      <span className="pill" style={s.status==='active'?{background:'#dcfce7',color:'#166534'}:{background:'#fee2e2',color:'#991b1b'}}>{s.status==='active'?'Store open':'Suspended — not live'}</span>
       <span className="pill" style={{background:'#e0e7ff',color:'#3730a3'}}>{s.role==='owner'?'Owner':`Staff${s.staffRole?` · ${s.staffRole}`:''}`}</span>
      </div>
      <h2 style={{margin:0,letterSpacing:-.5}}>{s.name}</h2>

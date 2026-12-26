@@ -47,10 +47,11 @@ export function OwnerPaymentsSection({initial}: {initial: any[]}) {
             background: 'rgba(255,255,255,.65)'}}>
             <div style={{...row, justifyContent: 'space-between'}}>
               <b>{p.label}</b>
-              <span style={chip(!!p.connected)}>{p.connected ? 'Connected' : 'Not connected'}</span>
+              <span style={chip(!!p.connected)}>{p.connected ? 'Keys saved · Not tested' : 'Not set'}</span>
             </div>
             {p.connected && <p className="muted" style={{fontSize: 12, margin: '6px 0'}}>
-              {p.source === 'saved' ? 'Saved here' : 'From server env'}{p.mode === 'test' ? ' · test mode' : ''}</p>}
+              {p.source === 'saved' ? 'Saved here' : 'From server env'}{p.mode === 'test' ? ' · test mode' : ''}
+              {' '}— next step: press Test (password chahiye). Test kamyab ho tab hi paisa lena proven hai.</p>}
             <p className="muted" style={{fontSize: 12, wordBreak: 'break-all', margin: '6px 0'}}>
               Webhook: {typeof window !== 'undefined' ? window.location.origin : ''}/api/webhooks/billing/stripe</p>
             <div style={{display: 'grid', gap: 8, marginTop: 10}}>

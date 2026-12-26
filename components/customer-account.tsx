@@ -115,7 +115,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
 
  if(!customer)return <div className={`${styles.card} ${styles.auth}`}>
   <h1 style={{marginTop:0}}>My account</h1>
-  <p className="muted">Sign in to {storeName} with a one-time code sent to your email — no password needed. New here? The same code creates your account and links orders placed with this email.</p>
+  <p className="muted">Sign in to {storeName} with an emailed code — no password. New here? It creates your account.</p>
   {step==='email'
    ? <form onSubmit={requestOtp} style={{display:'grid',gap:12}}>
       <input className="input" type="email" required aria-label="Email" placeholder="you@example.com" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email"/>
@@ -206,9 +206,8 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
      </span></div>)}
    </div>
   </section>}
-  <section className={styles.card} style={{'--i':5} as React.CSSProperties}>
+  {downloads.length>0&&<section className={styles.card} style={{'--i':5} as React.CSSProperties}>
    <h2 style={{marginTop:0}}>Downloads</h2>
-   {!downloads.length&&<p className="muted">No digital downloads yet. Files from digital products you buy will appear here.</p>}
    <div style={{display:'grid',gap:10}}>
     {downloads.map(d=><div key={d.orderItemId} className="row between" style={{gap:10,flexWrap:'wrap'}}>
      <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{d.fileName}</b><br/><span className="muted">{d.title} · order #{d.orderNumber}
@@ -219,7 +218,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
       :<span className="pill">{d.expired?'Expired':'Limit reached'}</span>}
     </div>)}
    </div>
-  </section>
+  </section>}
   {returns.length>0&&<section className={styles.card} style={{'--i':5} as React.CSSProperties}>
    <h2 style={{marginTop:0}}>Returns &amp; refunds</h2>
    <div style={{display:'grid',gap:8}}>

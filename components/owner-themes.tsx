@@ -47,6 +47,7 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
   const [editing,setEditing]=useState<string|null>(null); // key, 'new', or null
   const [form,setForm]=useState<any>(blank);
   const [assignStore,setAssignStore]=useState<Record<string,string>>({});
+  const [pw,setPw]=useState('');
   const [q,setQ]=useState('');const [selected,setSelected]=useState<string>('');const [filter,setFilter]=useState<'all'|'enabled'|'custom'|'default'|'used'>('all');
   const editorRef=useRef<HTMLDivElement>(null);const nameRef=useRef<HTMLInputElement>(null);
   // The editor sits above the grid, so Edit on a card far down the page opened
@@ -62,12 +63,14 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
   async function act(action:string,payload:any={},label=action){
     setBusy(label);setMsg('');setErr('');
     try{
-      const r=await fetch('/api/owner/themes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...payload})});
+      const sensitive=['delete','setDefault','reset','toggle','update'].includes(action);
+      if(sensitive&&!pw)throw new Error('Enter your password (top) to confirm.');
+      const r=await fetch('/api/owner/themes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...payload,...(sensitive?{password:pw}:{})})});
       const d=await r.json().catch(()=>({}));
       if(!r.ok||!d.ok)throw new Error(d.error||'Request failed.');
       if(Array.isArray(d.themes))setThemes(d.themes);
       if(action==='setDefault'&&payload.key)setSelected(payload.key);
-      setMsg(d.message||'Saved.');setEditing(null);router.refresh();
+      setMsg(d.message||'Saved.');setEditing(null);setPw('');router.refresh();
       // Toast as well as the inline banner: actions start from cards far
       // down the grid, where the banner at the top is off-screen.
       toast.success(d.message||'Saved.');
@@ -111,6 +114,7 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
       <input className="input" style={{maxWidth:320}} aria-label="Search themes" placeholder="Search themes…" value={q} onChange={e=>setQ(e.target.value)}/>
       {(['all','enabled','custom','default','used'] as const).map(f=><button key={f} className="ot-chip" aria-pressed={filter===f} onClick={()=>setFilter(f)}>{f[0].toUpperCase()+f.slice(1)}</button>)}
       <span className="muted" style={{fontSize:12.5}}>{shown.length} of {themes.length} shown</span>
+      <input className="input" type="password" autoComplete="current-password" value={pw} onChange={e=>setPw(e.target.value)} placeholder="Password to activate / delete" aria-label="Your password to confirm theme changes" style={{maxWidth:260,minHeight:44}}/>
       <button className="btn ot-gold" onClick={()=>startEdit()}>+ New custom theme</button>
     </div>
 

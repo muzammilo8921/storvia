@@ -241,6 +241,7 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
      <CurrencySelect id="ob-currency" className="ob-input" value={form.currency} onChange={currency=>{currencyTouched.current=true;set({currency})}}/></div>
    </div>
    {!phoneOk&&<p className="ob-hint" role="alert" style={{color:'#b91c1c',fontWeight:700}}>Enter the full phone number with country code, or leave it empty.</p>}
+   {form.phone&&phoneOk&&<p className="ob-hint" aria-live="polite">Customers will WhatsApp: <b>{form.phone}</b> — number theek hai? (Is this number correct?)</p>}
    <label className="ob-check"><input type="checkbox" checked={form.seedProducts} onChange={e=>set({seedProducts:e.target.checked})}/>
     Add {themeName} starter products</label>
    <div className="ob-actions">
@@ -278,6 +279,17 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
      <div><b>1 month free</b><span>Everything included.{intent.plan&&intent.plan!=='free'?` Buy ${planName(intent.plan)} in Settings → Billing after your trial.`:''}</span></div>
      <span className="ob-review-plan-check" aria-hidden="true">✓</span>
     </div>
+   </div>
+   <div className="ob-review" style={{marginTop:14}}>
+    <b>Launch checklist</b>
+    <div style={{display:'grid',gap:6,marginTop:8,fontSize:14}}>
+     <span>{form.name.trim().length>=2?'✓':'⚠'} Store name &amp; link</span>
+     <span>✓ Theme picked — <b>Customize</b> = change its look later (Theme page)</span>
+     <span>{form.phone?'✓ Phone / WhatsApp added':'○ Phone not added — add it so COD customers can reach you'}</span>
+     <span>○ Next after launch: add products (start as Draft, then <b>Publish</b>), set payment + delivery</span>
+     <span>○ <b>Activate</b> = make a theme/product live · <b>Save</b> = keep changes only · <b>Publish</b> = shoppers can buy</span>
+    </div>
+    <p className="ob-hint" role="note" style={{color:'#92400e',fontWeight:700}}>Billing: 1 month free, no card now. After that you must buy a plan in Settings → Billing or the store pauses — your data is kept, nothing is charged automatically.</p>
    </div>
    <div className="ob-actions">
     <button className="ob-ghost" disabled={busy} onClick={()=>setStep(2)}>Back</button>

@@ -5,8 +5,6 @@ import { buildMetadata } from '@/lib/seo';
 import { FaqSection } from '@/components/faq-section';
 import { HomeNav } from '@/components/home-client';
 import { HomeFooter } from '@/components/home-footer';
-import { faqJsonLd } from '@/lib/faq';
-import { safeJsonLd } from '@/lib/sanitize';
 
 // Static marketing page: no auth/DB before first paint.
 export const revalidate = 3600;
@@ -23,7 +21,6 @@ export const metadata = buildMetadata({
 export default function FaqPage() {
   const user = false;
   return <div className="sv-home" id="top">
-    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(faqJsonLd()) }} />
     <HomeNav user={!!user} base="/" />
     <FaqSection headingAs="h1" signedIn={!!user} />
     <HomeFooter user={!!user} base="/" />

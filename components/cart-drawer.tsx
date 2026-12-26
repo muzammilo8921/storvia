@@ -101,7 +101,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
         if(JSON.stringify(getCart(slug))!==JSON.stringify(cur))return;
         const notes:string[]=[];const next:CartItem[]=[];
         d.lines.forEach((l:any,idx:number)=>{const old=cur[idx];if(!old)return;
-          if(!l.available){notes.push(`"${old.title||'An item'}" was removed (${l.reason==='out_of_stock'?'out of stock':'no longer available'}).`);return;}
+          if(!l.available){notes.push(l.reason==='members_only'?'A members-only item was removed — sign in with your member account to buy it.':`"${old.title||'An item'}" was removed (${l.reason==='out_of_stock'?'out of stock':'no longer available'}).`);return;}
           if(l.price!==old.price)notes.push(`Price of "${l.title}" updated to ${fmtRef.current(l.price)}.`);
           if(l.quantity<old.quantity)notes.push(`Quantity of "${l.title}" was adjusted to what is available.`);
           next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false});});

@@ -5,6 +5,7 @@ import type {PlatformSettings} from '@/lib/owner-settings';
 import {useConfirm} from './modal-drawer';
 import {toast} from './toast';
 import styles from './owner-settings-form.module.css';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 
 function Toggle({value, onChange, onLabel, offLabel, ariaLabel, disabled}: {
   value: string; onChange: (v: string) => void; onLabel: string; offLabel: string; ariaLabel: string; disabled?: boolean;
@@ -86,10 +87,10 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
           body: JSON.stringify({settings: v}),
         });
         const d = await r.json().catch(() => ({}));
-        if (!r.ok) { const m = d.error || 'Failed to save settings.'; setErr(m); toast.error(m); return; }
+        if (!r.ok) { const m = humanError({status:r.status,server:d.error,permissionFrom:'an owner account'}); setErr(m); toast.error(m); return; }
         setV(d.settings); setSaved(d.settings); setMsg('Settings saved to database.');
         toast.success('Platform settings saved'); router.refresh();
-      } catch { const m = 'Network error — settings were not saved.'; setErr(m); toast.error(m); }
+      } catch { const m = NETWORK_ERROR(); setErr(m); toast.error(m); }
       finally { setBusy(false); }
     }}>
       {msg && <div className="success" role="status">{msg}</div>}
@@ -140,13 +141,13 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
 
       <div className={styles.bar}>
         <button className={styles.save} disabled={busy || !dirty}>
-          {busy ? 'Saving…' : 'Save settings'}
+          {busy ? 'Saving…' : dirty ? 'Save settings' : 'Saved ✓'}
         </button>
-        {dirty && !busy && <>
-          <button type="button" className={styles.discard}
-            onClick={() => { setV(saved); setMsg(''); setErr(''); }}>Discard changes</button>
-          <span className={styles.dirty}><span className={styles.dot} />Unsaved changes</span>
-        </>}
+        {dirty && !busy && <button type="button" className={styles.discard}
+            onClick={() => { setV(saved); setMsg(''); setErr(''); }}>Discard changes</button>}
+        <span className={styles.dirty} role="status">
+          <span className={styles.dot} style={{background: dirty||busy ? '#f59e0b' : '#22c55e'}} />
+          {busy ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'} · Save = live on the site</span>
       </div>
     </form>
   );

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { requireStore, logActivity, rateLimit } from '@/lib/auth';
+import { requireStore, logActivity } from '@/lib/auth';
+import { sharedRateLimited } from '@/lib/auth-guard';
 import { isOwnerAdmin, assertStoreWritable } from '@/lib/tenant';
 import { parseOrderCsv, ORDER_IMPORT_MAX_BYTES } from '@/lib/order-csv';
 import {jsonRoute} from '@/lib/api-error';
@@ -42,7 +43,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
   const writable = assertStoreWritable(ctx.store as any);
   if (!writable.ok) return NextResponse.json({ error: writable.error }, { status: writable.status });
-  if (!rateLimit('import-orders:' + ctx.store.id, 10, 3600_000))
+  if (await sharedRateLimited(null, 'import-orders', ctx.store.id, 10, 3600_000))
     return NextResponse.json({ error: 'Too many imports. Try later.' }, { status: 429 });
 
   const raw = await readTextCapped(req, ORDER_IMPORT_MAX_BYTES).catch(() => null);
@@ -218,7 +219,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       discountCode: row.discountCode, note: row.note,
       tags: JSON.stringify(row.tags),
       ...(row.status === 'delivered' && row.createdAt ? { deliveredAt: new Date(row.createdAt) } : {}),
-      ...(row.paymentStatus === 'paid' ? { paidMinor: Math.round(row.total * 100) } : {}),
+      ...(row.paymentStatus === 'paid' ? { paidMinor: Math.min(2_147_483_647, Math.round(row.total * 100)) } : {}),
     };
     const items = row.items.map(i => ({
       title: i.title, variant: i.variant, price: i.price, quantity: i.quantity,
@@ -232,7 +233,8 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     // (preview semantics), with that item's variant decrement compensated
     // inside the same transaction so variant+product never diverge.
     let done = false;
-    for (let attempt = 0; attempt < 2 && !done; attempt++) {
+    let liveTarget = target;
+    for (let attempt = 0; attempt < 3 && !done; attempt++) {
       const rowWarnings: string[] = [];
       try {
         await prisma.$transaction(async (tx: any) => {
@@ -242,9 +244,13 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
           // a concurrent import/checkout that created it wins, this row
           // is a skipped conflict (create-only, never an update).
           const raced = await tx.order.findFirst({
-            where: { number: { equals: target, mode: 'insensitive' } }, select: { id: true },
-          }).catch(() => tx.order.findFirst({ where: { number: target }, select: { id: true } }));
-          if (raced) throw new Error('DUPLICATE_RACE');
+            where: { number: { equals: liveTarget, mode: 'insensitive' } },
+            select: { id: true, storeId: true },
+          }).catch(() => tx.order.findFirst({
+            where: { number: liveTarget }, select: { id: true, storeId: true } }));
+          // Same-store winner = true duplicate (skip, create-only).
+          // Other-store winner = rename under the suffix and retry.
+          if (raced) throw new Error(raced.storeId === sid ? 'DUPLICATE_RACE' : 'DUPLICATE_RACE_OTHER');
           // Link (or create) the customer so migrated history shows on
           // profiles. Create-only here too: an existing customer row is
           // never rewritten by an order import. Email match is
@@ -270,7 +276,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
           }]);
           await tx.order.create({
             data: {
-              storeId: sid, customerId: customer.id, number: target, channel: 'import', timeline,
+              storeId: sid, customerId: customer.id, number: liveTarget, channel: 'import', timeline,
               ...data,
               ...(row.createdAt ? { createdAt: new Date(row.createdAt) } : {}),
               items: { create: items },
@@ -280,6 +286,24 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
             for (const i of row.items) {
               const hit = i.sku ? bySku.get(i.sku.toLowerCase()) : undefined;
               if (!hit) { rowWarnings.push(`Order ${row.number}: no product with SKU "${i.sku || i.title}" — stock not decremented for that item.`); continue; }
+              // bySku is a pre-import snapshot: re-validate inside the tx
+              // that this product/variant still owns the SKU in THIS store,
+              // so a SKU edit/delete during the import cannot move stock
+              // on the wrong product.
+              const stillOwns = hit.variantId
+                ? await tx.variant.findFirst({
+                    where: { id: hit.variantId, productId: hit.productId,
+                      sku: { equals: i.sku, mode: 'insensitive' },
+                      product: { storeId: sid } }, select: { id: true },
+                  }).catch(() => null)
+                : await tx.product.findFirst({
+                    where: { id: hit.productId, storeId: sid,
+                      sku: { equals: i.sku, mode: 'insensitive' } }, select: { id: true },
+                  }).catch(() => null);
+              if (!stillOwns) {
+                rowWarnings.push(`Order ${row.number}: SKU "${i.sku}" changed during import — stock not decremented for that item.`);
+                continue;
+              }
               let variantMoved = false;
               if (hit.variantId) {
                 const r = await tx.variant.updateMany({
@@ -312,8 +336,18 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         // Unique race outside the import lock (e.g. checkout creating the
         // customer): retry once — the re-check above then links/skips
         // correctly instead of erroring the row.
+        // Cross-store number race: another store claimed the raw number
+        // after our plan snapshot. Retry once under the deterministic
+        // -<slug> suffix (the in-tx re-check validates that target too)
+        // instead of dropping the order as a conflict.
+        if (e?.message === 'DUPLICATE_RACE_OTHER'
+          && liveTarget === row.number && attempt < 2) {
+          liveTarget = suffixed(row.number);
+          warnings.push(`Order ${row.number}: number was claimed during import — saved as ${liveTarget}.`);
+          continue;
+        }
         if (e?.code === 'P2002' && attempt === 0) continue;
-        if (e?.message === 'DUPLICATE_RACE' || e?.code === 'P2002') {
+        if (e?.message === 'DUPLICATE_RACE' || e?.message === 'DUPLICATE_RACE_OTHER' || e?.code === 'P2002') {
           conflicts.push({ number: row.number, reason: 'exists-race' });
         } else {
           errors.push(`Order ${row.number}: could not save.`);

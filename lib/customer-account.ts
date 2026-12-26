@@ -41,5 +41,5 @@ export async function getCustomerSession(storeId:string){
  }catch{return null}
 }
 export function publicCustomer(c:any){
- return {id:c.id,name:c.name,email:c.email,phone:c.phone,address:c.address,city:c.city,points:c.points,status:c.status||'active',createdAt:c.createdAt};
+ return {id:c.id,name:c.name,email:c.email,phone:c.phone,address:c.address,city:c.city,points:c.points,status:c.status||'unknown',createdAt:c.createdAt};
 }

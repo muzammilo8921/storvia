@@ -16,7 +16,7 @@ import { toast } from '@/components/toast';
 import { PanelPagination } from '@/components/panel-pagination';
 import {
   ProductLike, ProductForm, emptyProductForm, productToForm, validateProductForm,
-  productPayload, productStats, filterProducts, formatVariants, LOW_STOCK,
+  productPayload, productStats, filterProducts, formatVariants, LOW_STOCK, publishChecklist,
 } from '@/lib/products';
 import { sanitizeHtml } from '@/lib/sanitize';
 
@@ -41,6 +41,9 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkTag, setBulkTag] = useState(''); const [bulkCollection, setBulkCollection] = useState('');
   const [bulkPricePct, setBulkPricePct] = useState('');
+  const [undo, setUndo] = useState<{ label: string; run: () => Promise<void> } | null>(null);
+  const [autosaved, setAutosaved] = useState('');
+  const draftKey = `storvia-product-draft-${slug}`;
   const stats = useMemo(() => productStats(items), [items]);
   const visible = useMemo(() => filterProducts(items, filter), [items, filter]);
   const pages = Math.max(1, Math.ceil(visible.length / perPage));
@@ -53,6 +56,12 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
   // instead of silently discarding typed edits.
   const snapshotRef = useRef('');
   const dirty = show && JSON.stringify(form) !== snapshotRef.current;
+  // Draft autosave: a half-typed NEW product survives reload / session drop.
+  useEffect(() => {
+    if (!show || editing || !dirty) return;
+    const t = setTimeout(() => { try { localStorage.setItem(draftKey, JSON.stringify(form)); setAutosaved(new Date().toLocaleTimeString()); } catch {} }, 600);
+    return () => clearTimeout(t);
+  }, [form, show, editing, dirty, draftKey]);
   // The form renders above the table, so Edit/Add clicked from a lower row
   // opened it off-screen and looked like nothing happened. Bring it into
   // view and put the cursor in Title (instant jump if reduced motion).
@@ -76,7 +85,9 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
   async function open(item?: ProductLike) {
     if (busy === 'save') return; // a save finishing would close the new form
     if (!(await discardOk())) return;
-    const next = item ? productToForm(item) : emptyProductForm();
+    let next = item ? productToForm(item) : emptyProductForm();
+    if (!item) { try { const raw = localStorage.getItem(draftKey); const d = raw && JSON.parse(raw);
+      if (d && (d.title || d.price)) { next = { ...emptyProductForm(), ...d, status: 'draft' }; setAutosaved('restored'); } } catch {} }
     snapshotRef.current = JSON.stringify(next);
     setForm(next);
     setEditing(item || null); setShow(true); setErr(''); setMsg('');
@@ -95,6 +106,13 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
     e.preventDefault(); setErr('');
     const problem = validateProductForm(form);
     if (problem) { setErr(problem); return; }
+    if (form.status === 'active') {
+      const missing = publishChecklist(form).filter((c) => !c.ok);
+      if (missing.length && !(await confirmDialog({
+        title: 'Publish with gaps?',
+        description: missing.map((c) => `• ${c.label}`).join('\n') + '\nShoppers will see this product as-is.',
+        confirmLabel: 'Publish anyway' }))) return;
+    }
     setBusy('save');
     try {
       const payload = productPayload(form);
@@ -109,6 +127,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
               downloadLimit: Number(form.digitalLimit), expiryDays: Number(form.digitalExpiry) }
           : { action: 'delete', productId });
       const done = editing ? `“${payload.title}” updated.` : `“${payload.title}” added.`;
+      try { localStorage.removeItem(draftKey); } catch {} setAutosaved('');
       setShow(false); setMsg(done); toast.success(done);
       router.refresh();
     } catch (ex: any) { setErr(ex.message); toast.error(ex.message); } finally { setBusy(''); }
@@ -128,12 +147,24 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
       variants: formatVariants((p.variants || []).map((v) => ({ ...v, sku: v.sku ? `${v.sku}-COPY` : '', barcode: '' }))),
     }));
   }, `“${p.title}” duplicated as a draft.`);
-  const toggle = (p: ProductLike) => act(`tog-${p.id}`, async () => {
-    await call(`/api/dashboard/${slug}/products/${p.id}`, 'PATCH', { status: p.status === 'active' ? 'draft' : 'active' });
-  }, `“${p.title}” is now ${p.status === 'active' ? 'a draft (hidden from storefront)' : 'active'}.`);
-  const archive = (p: ProductLike) => act(`arc-${p.id}`, async () => {
-    await call(`/api/dashboard/${slug}/products/${p.id}`, 'PATCH', { status: p.status === 'archived' ? 'draft' : 'archived' });
-  }, p.status === 'archived' ? `“${p.title}” unarchived as a draft.` : `“${p.title}” archived (hidden everywhere).`);
+  const setStatus = async (p: ProductLike, status: string, done: string) => {
+    const prev = p.status;
+    await act(`tog-${p.id}`, async () => {
+      await call(`/api/dashboard/${slug}/products/${p.id}`, 'PATCH', { status });
+      setUndo({ label: `Undo — back to ${prev}`, run: async () => {
+        await call(`/api/dashboard/${slug}/products/${p.id}`, 'PATCH', { status: prev }); setUndo(null); router.refresh(); } });
+    }, done);
+  };
+  const toggle = async (p: ProductLike) => {
+    if (p.status !== 'active' && (!(p.price > 0) || !p.image) && !(await confirmDialog({
+      title: `Publish “${p.title}”?`,
+      description: [!(p.price > 0) ? '• Price is 0 — shoppers can order it free.' : '', !p.image ? '• No photo yet.' : ''].filter(Boolean).join('\n'),
+      confirmLabel: 'Publish anyway' }))) return;
+    setStatus(p, p.status === 'active' ? 'draft' : 'active',
+      p.status === 'active' ? `“${p.title}” paused — hidden from shoppers, orders kept.` : `“${p.title}” published — shoppers can buy it now.`);
+  };
+  const archive = (p: ProductLike) => setStatus(p, p.status === 'archived' ? 'draft' : 'archived',
+    p.status === 'archived' ? `“${p.title}” restored from trash as a draft.` : `“${p.title}” moved to trash (archived, hidden everywhere).`);
   // Rich description toolbar: wrap the textarea selection, no editor dependency.
   const descRef = useRef<HTMLTextAreaElement | null>(null);
   const wrapDesc = (before: string, after: string, placeholder = 'text') => {
@@ -151,6 +182,10 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
       title: `Change prices by ${value}% on ${ids.length} product${ids.length > 1 ? 's' : ''}?`,
       description: 'Product, variant and compare-at prices all move by this percent. This cannot be undone automatically.',
       confirmLabel: 'Change prices' }))) return;
+    if (['active','draft','archived'].includes(action) && !(await confirmDialog({
+      title: `${action === 'active' ? 'Publish' : action === 'draft' ? 'Pause' : 'Move to trash'} ${ids.length} product${ids.length > 1 ? 's' : ''}?`,
+      description: action === 'active' ? 'All selected products go live for shoppers at once.' : 'Selected products hide from shoppers. Past orders stay.',
+      confirmLabel: 'Yes, do it' }))) return;
     if (action === 'delete' && !(await confirmDialog({
       title: `Delete ${ids.length} product${ids.length > 1 ? 's' : ''}?`,
       description: 'Variants and reviews are removed too. Past orders keep their line items. This cannot be undone.',
@@ -184,7 +219,9 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
         `${stats.lowStock} low stock (≤${LOW_STOCK})`, `${stats.outOfStock} out of stock`,
         `Inventory value ${money(stats.inventoryValue)}`].map((s) => <span key={s} className="pill">{s}</span>)}
     </div>
-    {msg && <div className="success" role="status" aria-live="polite">{msg}</div>}
+    {msg && <div className="success" role="status" aria-live="polite">{msg}
+      {undo && <button type="button" className="btn secondary small" style={{ marginLeft: 10 }}
+        onClick={() => undo.run().catch((e: any) => toast.error(e.message))}>{undo.label}</button>}</div>}
     {err && !show && <div className="error">{err}</div>}
 
     <div className="card sv-filter-row" style={{ padding: 16, marginBottom: 16, width: '100%' }}>
@@ -208,8 +245,9 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
     </div>
 
     {selected.size > 0 && <div className="card row" style={{ padding: 12, marginBottom: 16, flexWrap:'wrap', overflowX:'visible', width: '100%', gap: 8 }} role="region" aria-label="Bulk actions">
-      <b>{selected.size} selected</b>
-      {[['active','Activate'],['draft','Draft'],['archived','Archive'],['feature','Feature'],['unfeature','Unfeature']].map(([a,l]) =>
+      <b>{selected.size} selected</b><span className="muted">of {visible.length} shown · {items.length} total</span>
+      {selected.size < visible.length && <button type="button" className="btn secondary small" onClick={() => setSelected(new Set(visible.map((x) => x.id)))}>Select all {visible.length} shown</button>}
+      {[['active','Publish'],['draft','Pause'],['archived','Trash'],['feature','Feature'],['unfeature','Unfeature']].map(([a,l]) =>
         <button key={a} type="button" className="btn secondary small" disabled={!!busy} onClick={() => bulk(a)}>{l}</button>)}
       <input className="input" style={{ width: 160 }} placeholder="Add tags, comma…" value={bulkTag} onChange={(e) => setBulkTag(e.target.value)} aria-label="Tags to add" />
       <button type="button" className="btn secondary small" disabled={!!busy || !bulkTag.trim()} onClick={() => bulk('add-tags', bulkTag)}>Add tags</button>
@@ -229,21 +267,35 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
       <h3 style={{ marginTop: 0 }}>{editing ? `Edit “${editing.title}”` : 'New product'}
         {dirty && <span className="pill" style={{ marginLeft: 10, background: '#fef3c7', color: '#92400e', verticalAlign: 'middle' }}>Unsaved changes</span>}</h3>
       {err && <div className="error">{err}</div>}
+      {!editing && <p className="muted" style={{ fontSize: 13 }}>New products start as <b>Draft (hidden)</b>. Publish only when ready.
+        {autosaved && <> Draft autosaved {autosaved === 'restored' ? '— restored from last time.' : `at ${autosaved}.`}
+          <button type="button" className="btn secondary small" style={{ marginLeft: 8 }} onClick={() => { try { localStorage.removeItem(draftKey); } catch {} setAutosaved(''); const n = emptyProductForm(); snapshotRef.current = JSON.stringify(n); setForm(n); }}>Discard autosave</button></>}</p>}
+      <div className="card" style={{ padding: 12, marginBottom: 14 }} aria-label="Publish checklist">
+        <b>Publish checklist</b> <span className="muted">— {publishChecklist(form).filter((c) => c.ok).length}/{publishChecklist(form).length} ready</span>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 8, overflowX: 'visible' }}>
+          {publishChecklist(form).map((c) => <span key={c.key} className="pill"
+            style={c.ok ? { background: '#dcfce7', color: '#166534' } : c.critical ? { background: '#fee2e2', color: '#b91c1c' } : { background: '#fef3c7', color: '#92400e' }}>
+            {c.ok ? '✓ ' : '⚠ '}{c.label}</span>)}
+        </div>
+        <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>Save = keep changes · Publish = shoppers can buy · Pause = hide, keep orders · Customize = theme look (Theme page), not product data.</p>
+      </div>
       <div className="form-grid">
         <div><label>Title *</label><input ref={titleRef} className="input" required maxLength={200} value={form.title} onChange={(e) => set('title', e.target.value)} placeholder="e.g. Classic Cotton Hoodie" /></div>
         <div><label>Collection</label><CustomSelect className="input" value={form.collectionId} onChange={(e) => set('collectionId', e.target.value)}>
           <option value="">No collection</option>{collections.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</CustomSelect>
           {collections.length === 0 && <p className="muted" style={{ fontSize: 12 }}>No collections yet — create one under Collections first.</p>}</div>
-        <div><label>Price ({cur}) *</label><input className="input" type="number" min="0" step="0.01" required value={form.price} onChange={(e) => set('price', e.target.value)} /></div>
+        <div><label>Price ({cur}) *</label><input className="input" type="number" min="0" step="0.01" required value={form.price} onChange={(e) => set('price', e.target.value)} />
+          {form.price !== '' && Number(form.price) === 0 && <p role="alert" style={{ color: '#b91c1c', fontSize: 12, fontWeight: 700 }}>⚠ Price 0 — if published, shoppers order this free.</p>}</div>
         <div><label>Compare-at price ({cur}, optional)</label><input className="input" type="number" min="0" step="0.01" value={form.compareAt} onChange={(e) => set('compareAt', e.target.value)} placeholder="Higher original price" /></div>
-        <div><label>Stock *</label><input className="input" type="number" min="0" step="1" required value={form.stock} onChange={(e) => set('stock', e.target.value)} /></div>
+        <div><label>Stock *</label><input className="input" type="number" min="0" step="1" required value={form.stock} onChange={(e) => set('stock', e.target.value)} />
+          {editing && Number(form.stock) !== editing.stock && <p className="muted" style={{ fontSize: 12 }}>{editing.stock} → {form.stock || 0} ({Number(form.stock) - editing.stock > 0 ? '+' : ''}{Number(form.stock) - editing.stock})</p>}</div>
         <div><label>SKU</label><input className="input" value={form.sku} onChange={(e) => set('sku', e.target.value)} placeholder="e.g. HOODIE-BLK-M" /></div>
         <div><label>Status</label><CustomSelect className="input" value={form.status} onChange={(e) => set('status', e.target.value)}>
-          <option value="active">Active</option><option value="draft">Draft (hidden)</option><option value="archived">Archived (hidden)</option></CustomSelect></div>
+          <option value="active">Published (shoppers can buy)</option><option value="draft">Draft / Paused (hidden)</option><option value="archived">Trash / Archived (hidden)</option></CustomSelect></div>
         <div><label>Visibility</label><CustomSelect className="input" value={form.visibility} onChange={(e) => set('visibility', e.target.value)}>
           <option value="visible">Visible (shop + search)</option><option value="unlisted">Unlisted (link only)</option><option value="hidden">Hidden</option></CustomSelect></div>
         <div><label>Publish at (optional)</label><input className="input" type="datetime-local" value={form.publishAt} onChange={(e) => set('publishAt', e.target.value)} /></div>
-        <div><label>URL slug</label><input className="input" value={form.slug} onChange={(e) => set('slug', e.target.value)} placeholder="auto from title" />
+        <div><label>Product link name</label><input className="input" value={form.slug} onChange={(e) => set('slug', e.target.value)} placeholder="auto from title" />
           {editing?.slug && form.slug !== editing.slug && <p className="muted" style={{ fontSize: 12 }}>Old URL will redirect to the new one.</p>}</div>
         <div><label>Vendor / brand</label><input className="input" list="sv-vendors" value={form.vendor} onChange={(e) => set('vendor', e.target.value)} />
           <datalist id="sv-vendors">{vendors.map((v) => <option key={v} value={v} />)}</datalist></div>
@@ -296,7 +348,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
         </div>
       </div>
       <div className="row" style={{ marginTop: 18 }}>
-        <button className="btn" disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : editing ? 'Save changes' : 'Save product'}</button>
+        <button className="btn" disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : form.status === 'active' ? (editing?.status === 'active' ? 'Save changes (stays published)' : 'Publish product') : editing ? 'Save changes' : 'Save draft'}</button>
         <button type="button" className="btn secondary" disabled={busy === 'save'} onClick={closeForm}>Cancel</button>
       </div>
     </form>}
@@ -312,7 +364,8 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
           <td>{p.image ? <img src={p.image} alt="" loading="lazy" decoding="async" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 10 }} /> : '—'}</td>
           <td><b>{p.title}</b>{p.featured ? ' ★' : ''}<br /><span className="muted" style={{ fontSize: 12 }}>{p.sku || p.slug || ''}</span></td>
           <td>{p.collection?.title || '—'}</td>
-          <td>{money(p.price)}{p.compareAt ? <><br /><s className="muted">{money(p.compareAt)}</s></> : null}</td>
+          <td>{money(p.price)}{p.compareAt ? <><br /><s className="muted">{money(p.compareAt)}</s></> : null}
+            {p.status === 'active' && !(p.price > 0) && <><br /><span className="pill" style={{ background: '#fee2e2', color: '#b91c1c' }}>⚠ Rs 0 live</span></>}</td>
           <td>{p.stock <= 0 ? <span className="pill" style={{ background: '#fee2e2', color: '#b91c1c' }}>Out of stock</span>
             : p.stock <= LOW_STOCK ? <span className="pill" style={{ background: '#fef3c7', color: '#92400e' }}>{p.stock} low</span> : p.stock}</td>
           <td>{p.variants?.length || 0}</td>
@@ -321,10 +374,10 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
             {p.publishAt && new Date(p.publishAt) > new Date() && <><br /><span className="muted" style={{ fontSize: 12 }}>publishes {new Date(p.publishAt).toLocaleString()}</span></>}</td>
           <td><div className="row">
             <button className="btn secondary small" onClick={() => open(p)}>Edit</button>
-            {p.status !== 'archived' && <button className="btn secondary small" disabled={!!busy} onClick={() => toggle(p)}>{p.status === 'active' ? 'Draft' : 'Activate'}</button>}
-            <button className="btn secondary small" disabled={!!busy} onClick={() => archive(p)}>{p.status === 'archived' ? 'Unarchive' : 'Archive'}</button>
+            {p.status !== 'archived' && <button className="btn secondary small" disabled={!!busy} onClick={() => toggle(p)}>{p.status === 'active' ? 'Pause' : 'Publish'}</button>}
+            <button className="btn secondary small" disabled={!!busy} onClick={() => archive(p)}>{p.status === 'archived' ? 'Restore' : 'Trash'}</button>
             <button className="btn secondary small" disabled={!!busy} onClick={() => duplicate(p)}>Duplicate</button>
-            <button className="btn danger small" disabled={!!busy} onClick={() => del(p)}>Delete</button>
+            {p.status === 'archived' && <button className="btn danger small" disabled={!!busy} onClick={() => del(p)}>Delete forever</button>}
           </div></td></tr>)}</tbody></table>}
     </div>
     <PanelPagination page={curPage} perPage={perPage} total={visible.length} label="Products pages"

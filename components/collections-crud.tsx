@@ -143,7 +143,7 @@ export function CollectionsCrud({ slug, items, products }: {
     </div>
 
     <div className="card sv-filter-row" style={{ padding: 16, marginBottom: 16 }}>
-      <input id="col-search" className="input" type="search" aria-label="Search title, slug or description" placeholder="Search collections…" value={filter.q}
+      <input id="col-search" className="input" type="search" aria-label="Search collections by name or description" placeholder="Search collections…" value={filter.q}
         onChange={(e) => setFilterPage({ ...filter, q: e.target.value })} />
       <CustomSelect id="col-show" className="input" aria-label="Show" value={filter.only}
         onChange={(e) => setFilterPage({ ...filter, only: e.target.value })}>

@@ -86,6 +86,22 @@ export function CsvImport({ slug, kind, template }: {
     a.download = `storvia-${kind}-template.csv`; a.click();
     URL.revokeObjectURL(a.href);
   }
+  // Urdu/PK phone preview: show how local numbers will be read before import.
+  const phonePreview = (() => {
+    if (!csv || kind === 'products') return null;
+    const lines = csv.split(/\r?\n/).filter(Boolean);
+    if (lines.length < 2) return null;
+    const head = lines[0].split(',').map((h) => h.trim().toLowerCase().replace(/["\ufeff]/g, ''));
+    const idx = head.findIndex((h) => ['phone','mobile','whatsapp','contact','فون','موبائل','نمبر'].some((k) => h.includes(k)));
+    if (idx < 0) return null;
+    const norm = (v: string) => { const d = v.replace(/[^\d+]/g, '');
+      if (/^03\d{9}$/.test(d)) return '+92' + d.slice(1);
+      if (/^923\d{9}$/.test(d)) return '+' + d;
+      return d; };
+    const vals = lines.slice(1, 200).map((l) => (l.split(',')[idx] || '').replace(/"/g, '').trim()).filter(Boolean);
+    const bad = vals.filter((v) => !/^\+?\d{10,15}$/.test(norm(v)));
+    return { sample: vals.slice(0, 3).map((v) => `${v} → ${norm(v)}`), total: vals.length, bad: bad.length };
+  })();
   const unit = kind === 'products'
     ? `${preview?.products ?? 0} products · ${preview?.variants ?? 0} variants · ${preview?.images ?? 0} images`
     : kind === 'orders'
@@ -131,6 +147,8 @@ export function CsvImport({ slug, kind, template }: {
               ))}
             </span>
           )}
+          {phonePreview && <span>📱 Phone check (فون نمبر): {phonePreview.sample.join(' · ') || 'no numbers found'}
+            {phonePreview.bad > 0 ? ` — ⚠ ${phonePreview.bad} of ${phonePreview.total} look invalid, check before import.` : ` — ${phonePreview.total} number(s) look OK.`}</span>}
           {preview.warnings?.length > 0 && <span>Notes: {preview.warnings.join(' ')}</span>}
           {preview.errors?.length > 0 && (
             <span style={{ color: '#991b1b' }}>Row errors: {preview.errors.join(' ')}</span>

@@ -1,6 +1,8 @@
 import { notFound } from 'next/navigation';
 import { getStore } from '@/lib/store';
 import OrderTracking from '@/components/order-tracking';
+import { PaymentRetryForm } from '@/components/payment-retry';
+import '../storefront-polish.css';
 
 // Order tracking page (agent 88). Supports /s/<slug>/track?order=SV-… prefill
 // (linked from the confirmation page / order emails); email still required.
@@ -14,5 +16,6 @@ export default async function Page({ params, searchParams }: {
   const store = await getStore(storeSlug).catch(() => null);
   if (!store) notFound();
   const initialNumber = typeof sp.order === 'string' ? sp.order.slice(0, 64) : '';
-  return <OrderTracking slug={storeSlug} storeName={store.name} initialNumber={initialNumber} />;
+  return <><OrderTracking slug={storeSlug} storeName={store.name} initialNumber={initialNumber} />
+    <PaymentRetryForm slug={storeSlug} initialNumber={initialNumber} /></>;
 }

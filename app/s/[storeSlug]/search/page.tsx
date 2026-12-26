@@ -70,7 +70,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
   <form className="card" style={{marginBottom:16}} action={`/s/${storeSlug}/search`} role="search">
    {sale&&<input type="hidden" name="sale" value="1"/>}{stockOnly&&<input type="hidden" name="stock" value="1"/>}{view==='list'&&<input type="hidden" name="view" value="list"/>}
    <div className="row">
-   <input className="input" type="search" name="q" placeholder="Search products and collections…" defaultValue={q} autoFocus maxLength={100} enterKeyHint="search" autoComplete="off" aria-label="Search this store" style={{flex:2,minWidth:200}}/>
+   <input className="input" type="search" name="q" placeholder="Product likhein — jaisay kurta, shoes, watch…" defaultValue={q} autoFocus maxLength={100} enterKeyHint="search" autoComplete="off" aria-label="Search this store" style={{flex:2,minWidth:200}}/>
    <CustomSelect className="input" name="collection" defaultValue={collection} aria-label="Filter by collection" style={{flex:1,minWidth:160}}>
     <option value="">All collections</option>{collections.map(c=><option key={c.id} value={c.slug}>{c.title}</option>)}</CustomSelect>
    <CustomSelect className="input" name="sort" defaultValue={sort} aria-label="Sort results" style={{flex:1,minWidth:160}}>
@@ -87,8 +87,10 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
     {RATING_FILTERS.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</CustomSelect>}
    <CustomSelect className="input" name="per" aria-label="Products per page" defaultValue={String(perPage)} style={{flex:1,minWidth:120}}>
     {PAGE_SIZES.map(n=><option key={n} value={n}>{n} / page</option>)}</CustomSelect>
-   <button className="btn" style={{background:t.accent}}>Search</button>
-  </div></form>
+   <button className="btn" style={{background:t.accent,minHeight:52}}>Search</button>
+  </div>
+  <p className="muted" style={{margin:'10px 0 0',fontSize:13}}>Roman Urdu ya English — jaisay &ldquo;kurta&rdquo;, &ldquo;gents shoes&rdquo;, &ldquo;bachon ke kapray&rdquo;. Spelling thodi ghalat ho to bhi qareebi results dikha dein ge.</p>
+  </form>
   {q.trim()&&<nav className="row" style={{gap:8,flexWrap:'wrap',marginBottom:24}} aria-label="Availability and offers">
    <Link aria-current={sale?'true':undefined} style={sale?pillOn:pill} href={href({sale:!sale})}>{sale?'\u2713 ':''}On sale</Link>
    <Link aria-current={stockOnly?'true':undefined} style={stockOnly?pillOn:pill} href={href({stockOnly:!stockOnly})}>{stockOnly?'\u2713 ':''}In stock</Link>

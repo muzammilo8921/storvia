@@ -1,0 +1,44 @@
+/* Storefront product/cart/checkout/account — professional minimal polish.
+   Imported only by those four pages. No horizontal scroll at any width:
+   every flex child may shrink, long titles wrap, controls wrap. */
+
+/* Product buy row: qty + Add to cart share one row, Buy now full width
+   beneath on phones (was: uneven wrap, small orphan button). */
+.sv-storefront .sv-buy-row{gap:10px}
+.sv-storefront .sv-buy-row>*{min-width:0}
+.sv-storefront .sv-buy-row .btn{min-height:52px;padding-left:22px;padding-right:22px}
+.sv-storefront .sv-buy-row input.input{min-height:52px;text-align:center;font-variant-numeric:tabular-nums}
+@media(max-width:640px){
+  .sv-storefront .sv-buy-row .btn{flex:1 1 auto;justify-content:center}
+  .sv-storefront .sv-buy-row .sv-buy-now{flex:1 1 100%}
+}
+
+/* Cart lines: stepper + total + quiet remove wrap as one tidy row;
+   money never splits, remove is text-quiet not a red alarm pill. */
+.sv-storefront .sv-cart-controls{flex-wrap:wrap;gap:8px;align-items:center;max-width:100%}
+.sv-storefront .sv-cart-controls b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.sv-storefront .sv-remove{background:transparent!important;border-color:transparent!important;
+  color:#b91c1c!important;box-shadow:none!important;min-height:44px}
+.sv-storefront .sv-remove:hover{background:rgba(185,28,28,.07)!important}
+
+/* Checkout: sticky Place-order must never cover the field being edited —
+   reserve scroll room under every control + safe-area at the bottom. */
+.sv-checkout form.card{scroll-padding-bottom:120px}
+.sv-checkout .input,.sv-checkout label.row{scroll-margin-bottom:120px}
+@media(max-width:760px){
+  .sv-checkout{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))}
+  .sv-checkout form.card .btn{bottom:calc(14px + env(safe-area-inset-bottom,0px))}
+  .sv-checkout .form-grid{grid-template-columns:minmax(0,1fr)}
+}
+
+/* Shared no-hscroll guards for these pages. */
+.sv-storefront .grid>*{min-width:0}
+.sv-storefront .card{max-width:100%}
+.sv-storefront .row.between>*{min-width:0}
+@media(max-width:480px){
+  .sv-storefront h1{overflow-wrap:anywhere}
+}
+
+.sv-storefront .sv-phone{display:flex;gap:8px;max-width:100%}
+.sv-storefront .sv-phone .sv-select-wrap{width:auto;flex:none}
+.sv-storefront .sv-phone>input{flex:1;min-width:0}

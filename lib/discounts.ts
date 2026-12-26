@@ -496,6 +496,10 @@ export function discountFromForm(f: any): { data: any } | { error: string } {
   if (!Number.isFinite(value) || value < 0 || value > 100000000) return { error: 'Value must be 0 or more.' };
   if (kind !== 'bxgy' && value <= 0) return { error: 'Value must be more than 0.' };
   if (type === 'percent' && value > 100) return { error: 'Percent discount cannot exceed 100.' };
+  // Discount cap guard: a big % with no cap and no usage limit can empty
+  // the store on one large order. Require one brake before it can save.
+  if (type === 'percent' && value >= 50 && f.active !== false && f.active !== 'false' && numOrNull(f.maxDiscount) == null && intOrNull(f.usageLimit) == null) // pausing must always work
+    return { error: 'This is 50% or more off with no brake. Add a Max discount cap or a Usage limit, then save.' };
   const buyQty = intOrNull(f.buyQty) ?? 2, getQty = intOrNull(f.getQty) ?? 1;
   const getPercent = numOrNull(f.getPercent) ?? 100;
   if (kind === 'bxgy' && (buyQty < 1 || buyQty > 99 || getQty < 1 || getQty > 99 || getPercent <= 0 || getPercent > 100))

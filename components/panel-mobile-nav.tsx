@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import {usePathname} from 'next/navigation';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Icon} from '@/components/ui';
 
 /**
@@ -24,6 +24,8 @@ const CSS=`
  .dash .main{padding-bottom:calc(92px + env(safe-area-inset-bottom,0px));min-width:0;max-width:100%}
  .dash .main table{max-width:100%;min-width:0}
  .dash .main td,.dash .main th{overflow-wrap:anywhere}
+ .dash .main img,.dash .main video{max-width:100%}
+ .dash .main pre{max-width:100%;overflow-x:auto}
  .pmn{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:90;
   padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));
   background:rgba(255,255,255,.96);backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2);
@@ -78,16 +80,36 @@ export function PanelMobileNav({primary,moreGroups,moreTitle,children}:{
 }){
  const pathname=usePathname()||'';
  const [open,setOpen]=useState(false);
- const isActive=(i:PanelNavItem)=>i.exact?pathname===i.href:pathname===i.href||pathname.startsWith(i.href+'/');
+ const moreRef=useRef<HTMLButtonElement>(null);
+ const closeRef=useRef<HTMLButtonElement>(null);
+ const wasOpen=useRef(false);
+ const suppressFocusReturn=useRef(false);
  const slots=primary.slice(0,4);
  const primaryHrefs=new Set(slots.map(i=>i.href));
  const seen=new Set<string>();
  const more=moreGroups.map(g=>({title:g.title,items:g.items.filter(i=>{
   if(primaryHrefs.has(i.href)||seen.has(i.href))return false;
   seen.add(i.href);return true;})})).filter(g=>g.items.length);
+ // Longest-prefix wins (analytics/funnel beats analytics): exactly one
+ // tile/slot is ever highlighted, mirroring the desktop sidebars.
+ const allItems=[...slots,...more.flatMap(g=>g.items)];
+ const activeHref=allItems
+  .filter(i=>i.exact?pathname===i.href:pathname===i.href||pathname.startsWith(i.href+'/'))
+  .sort((a,b)=>b.href.length-a.href.length)[0]?.href;
+ const isActive=(i:PanelNavItem)=>i.href===activeHref;
  const moreActive=more.some(g=>g.items.some(isActive));
+ // Alerts hiding in More (low stock, open tickets…) stay visible on the bar.
+ const moreBadge=more.flatMap(g=>g.items).reduce((n,i)=>n+(i.badge&&i.badge>0?i.badge:0),0);
  // Close on navigation; lock body scroll while the sheet is open.
- useEffect(()=>{setOpen(false)},[pathname]);
+ useEffect(()=>{suppressFocusReturn.current=true;setOpen(false)},[pathname]);
+ // Dialog focus: into the sheet on open, back to More on close.
+ useEffect(()=>{
+  if(open){wasOpen.current=true;closeRef.current?.focus()}
+  else if(wasOpen.current){wasOpen.current=false;
+   // After navigation focus belongs to the new page, not the bottom bar.
+   if(!suppressFocusReturn.current)moreRef.current?.focus();
+   suppressFocusReturn.current=false}
+ },[open]);
  useEffect(()=>{
   if(!open)return;
   const prev=document.body.style.overflow;
@@ -102,10 +124,17 @@ export function PanelMobileNav({primary,moreGroups,moreTitle,children}:{
   <style>{CSS}</style>
   {open&&<>
    <button type="button" className="pmn-scrim" aria-label="Close menu" onClick={()=>setOpen(false)}/>
-   <div className="pmn-sheet" role="dialog" aria-modal="true" aria-label="More">
+   <div className="pmn-sheet" id="pmn-more-sheet" role="dialog" aria-modal="true" aria-label="More"
+    onKeyDown={e=>{if(e.key!=='Tab')return;
+     const els=[...e.currentTarget.querySelectorAll<HTMLElement>('a[href],button:not([disabled])')]
+      .filter(el=>el.offsetParent!==null);
+     if(!els.length)return;
+     const first=els[0],last=els[els.length-1];
+     if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
+     else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}>
     <div className="pmn-grab" aria-hidden="true"/>
     <div className="pmn-sheet-head"><b>{moreTitle}</b>
-     <button type="button" className="pmn-close" onClick={()=>setOpen(false)} aria-label="Close">✕</button></div>
+     <button type="button" ref={closeRef} className="pmn-close" onClick={()=>setOpen(false)} aria-label="Close">✕</button></div>
     {more.map(g=><div key={g.title}>
      <h4>{g.title}</h4>
      <nav className="pmn-grid" aria-label={g.title}>{g.items.map(i=>
@@ -125,9 +154,11 @@ export function PanelMobileNav({primary,moreGroups,moreTitle,children}:{
      aria-label={i.badge?`${i.label}, ${i.badge} ${i.badgeLabel||''}`.trim():i.label}>
      <Icon name={i.icon} size={21}/><span>{i.label}</span>{badge(i.badge)}
     </Link>)}
-   <button type="button" className={moreActive||open?'pmn-on':undefined}
-    aria-expanded={open} aria-haspopup="dialog" onClick={()=>setOpen(o=>!o)}>
-    <Icon name="layers" size={21}/><span>More</span>
+   <button type="button" ref={moreRef} className={moreActive||open?'pmn-on':undefined}
+    aria-expanded={open} aria-haspopup="dialog" aria-controls="pmn-more-sheet"
+    aria-label={moreBadge?`More, ${moreBadge} alerts`:undefined}
+    onClick={()=>setOpen(o=>!o)}>
+    <Icon name="layers" size={21}/><span>More</span>{badge(moreBadge||undefined)}
    </button>
   </nav>
  </>;

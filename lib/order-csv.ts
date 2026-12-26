@@ -25,7 +25,18 @@ export type OrderCsvRow = {
   discountCode: string; note: string; createdAt: string | null; items: OrderCsvItem[];
 };
 
-const money = (v: string) => Number(String(v).replace(/[^0-9.\-]/g, ''));
+// Strict numeric cell (same rule as product-csv): optional currency
+// prefix/suffix + commas allowed, anything else is NaN. The old
+// strip-everything version turned "12abc34" into 1234 and "1e5" into 15.
+const money = (v: string) => {
+  const cleaned = String(v).trim().replace(/,/g, '')
+    .replace(/^(?:rs\.?|pkr|usd|\$|€|£)\s*/i, '').replace(/\s*(?:rs\.?|pkr|usd)$/i, '');
+  return /^-?\d+(?:\.\d+)?$/.test(cleaned) ? Number(cleaned) : NaN;
+};
+// Strict whole quantity: parseInt("2abc")===2 / parseInt("2.9")===2 must
+// not silently become a stock-moving quantity.
+const qtyInt = (v: string) => (/^\d+$/.test(String(v).trim()) ? parseInt(String(v).trim(), 10) : NaN);
+export const ORDER_IMPORT_MAX_ITEMS_PER_ORDER = 500;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 export const ORDER_IMPORT_STATUSES = ['pending', 'confirmed', 'ready_for_pickup', 'shipped',
   'delivered', 'cancelled', 'refunded', 'returned', 'partially_refunded'] as const;
@@ -77,7 +88,7 @@ export function parseOrderCsv(text: string):
     const num = (label: string, raw: string) => {
       if (raw === '') return 0;
       const v = money(raw);
-      if (!Number.isFinite(v) || v < 0) { errors.push(`Line ${line}: ${label} must be 0 or more.`); return NaN; }
+      if (!Number.isFinite(v) || v < 0 || v > 100_000_000) { errors.push(`Line ${line}: ${label} must be between 0 and 100,000,000.`); return NaN; }
       return Math.round(v * 100) / 100;
     };
 
@@ -90,7 +101,7 @@ export function parseOrderCsv(text: string):
       f = {
         number,
         name: (get(r, 'shipping name') || get(r, 'billing name')).slice(0, 120),
-        email: get(r, 'email').toLowerCase(),
+        email: get(r, 'email').toLowerCase().slice(0, 254),
         phone: (get(r, 'shipping phone') || get(r, 'billing phone') || get(r, 'phone')).slice(0, 40),
         address: [get(r, 'shipping street') || get(r, 'billing street'),
           get(r, 'shipping address2') || get(r, 'billing address2')].filter(Boolean).join(', ').slice(0, 500),
@@ -106,14 +117,14 @@ export function parseOrderCsv(text: string):
           : financial === 'voided' ? 'voided' : 'pending',
         paymentMethod: (get(r, 'payment method', 'gateway') || 'imported').slice(0, 60),
         currency: (get(r, 'currency') || 'PKR').slice(0, 10),
-        tags: get(r, 'tags').split(',').map(s => s.trim()).filter(Boolean).slice(0, 20),
+        tags: get(r, 'tags').split(',').map(s => s.trim().slice(0, 50)).filter(Boolean).slice(0, 20),
         subtotal: num('Subtotal', get(r, 'subtotal')), discount: num('Discount Amount', get(r, 'discount amount')),
         shipping: num('Shipping', get(r, 'shipping')), tax: num('Taxes', get(r, 'taxes')),
         total: num('Total', get(r, 'total')), discountCode: get(r, 'discount code').slice(0, 60),
         note: get(r, 'notes', 'note attributes').slice(0, 2000),
         createdAt: get(r, 'created at') || null,
       };
-      const qty = parseInt(get(r, 'lineitem quantity'), 10);
+      const qty = qtyInt(get(r, 'lineitem quantity'));
       if (get(r, 'lineitem name')) {
         const price = num('Lineitem price', get(r, 'lineitem price'));
         if (Number.isNaN(price)) continue;
@@ -136,7 +147,7 @@ export function parseOrderCsv(text: string):
         || [get(r, 'shipping_first_name'), get(r, 'shipping_last_name')].filter(Boolean).join(' ');
       f = {
         number, name: name.slice(0, 120),
-        email: get(r, 'billing_email', 'customer_email', 'email').toLowerCase(),
+        email: get(r, 'billing_email', 'customer_email', 'email').toLowerCase().slice(0, 254),
         phone: get(r, 'billing_phone', 'phone').slice(0, 40),
         address: [get(r, 'billing_address_1') || get(r, 'shipping_address_1'),
           get(r, 'billing_address_2') || get(r, 'shipping_address_2')].filter(Boolean).join(', ').slice(0, 500),
@@ -162,7 +173,7 @@ export function parseOrderCsv(text: string):
       // "name:X|quantity:2|total:100;name:Y|quantity:1|total:50".
       if (get(r, 'item_name', 'product_name', 'line_item_name')) {
         const price = num('item price', get(r, 'item_price', 'product_price', 'line_item_price'));
-        const qty = parseInt(get(r, 'item_quantity', 'quantity', 'line_item_quantity'), 10);
+        const qty = qtyInt(get(r, 'item_quantity', 'quantity', 'line_item_quantity'));
         if (Number.isNaN(price)) continue;
         item = { title: get(r, 'item_name', 'product_name', 'line_item_name').slice(0, 200),
           variant: get(r, 'item_variant', 'variation').slice(0, 100),
@@ -173,16 +184,24 @@ export function parseOrderCsv(text: string):
         const target = existing || (f as OrderCsvRow);
         const parsedItems: OrderCsvItem[] = [];
         for (const seg of get(r, 'line_items').split(';').map(s => s.trim()).filter(Boolean)) {
+          if (parsedItems.length >= ORDER_IMPORT_MAX_ITEMS_PER_ORDER) {
+            warn('items-cap', `Orders keep at most ${ORDER_IMPORT_MAX_ITEMS_PER_ORDER} line items — extra items were not imported.`);
+            break;
+          }
           const kv: Record<string, string> = {};
           for (const part of seg.split('|')) {
             const i = part.indexOf(':');
             if (i > 0) kv[part.slice(0, i).trim().toLowerCase()] = part.slice(i + 1).trim();
           }
-          const qty = parseInt(kv.quantity || '1', 10) || 1;
+          // Strict qty/price: a negative quantity here would turn the
+          // route's conditional stock decrement into a stock INCREMENT.
+          const rawQty = qtyInt(kv.quantity || '1');
+          const qty = Number.isFinite(rawQty) && rawQty > 0 ? Math.min(rawQty, 100000) : 1;
           const total = money(kv.total || kv.subtotal || '');
+          const price = Number.isFinite(total) && total >= 0
+            ? Math.min(100_000_000, Math.round((total / qty) * 100) / 100) : 0;
           parsedItems.push({ title: (kv.name || 'Item').slice(0, 200), variant: '',
-            sku: (kv.sku || '').slice(0, 100),
-            price: Number.isFinite(total) ? Math.round((total / qty) * 100) / 100 : 0, quantity: qty });
+            sku: (kv.sku || '').slice(0, 100), price, quantity: qty });
         }
         if (existing) {
           mergedDuplicateRows++;
@@ -190,7 +209,8 @@ export function parseOrderCsv(text: string):
               || (f.total && existing.total && f.total !== existing.total))
             warn(`dup-${number.toLowerCase()}`,
               `Order ${existing.number}: repeated rows in the file disagree (email/total) — first row kept, items merged, no second order created.`);
-          existing.items.push(...parsedItems); continue;
+          existing.items.push(...parsedItems.slice(0,
+            Math.max(0, ORDER_IMPORT_MAX_ITEMS_PER_ORDER - existing.items.length))); continue;
         }
         (f as OrderCsvRow).items = parsedItems;
       }
@@ -201,15 +221,20 @@ export function parseOrderCsv(text: string):
       if (!(ORDER_IMPORT_STATUSES as readonly string[]).includes(status)) {
         errors.push(`Line ${line}: status must be one of ${ORDER_IMPORT_STATUSES.join(', ')}.`); continue;
       }
+      const paymentStatusRaw = (get(r, 'paymentstatus') || 'pending').toLowerCase();
+      const paymentStatus = ['paid', 'pending', 'refunded', 'partially_refunded', 'voided', 'failed']
+        .includes(paymentStatusRaw) ? paymentStatusRaw : 'pending';
+      if (paymentStatus !== paymentStatusRaw)
+        warn('payment-status', `Unknown paymentStatus "${paymentStatusRaw.slice(0, 30)}" imports as pending.`);
       f = {
-        number, name: get(r, 'name').slice(0, 120), email: get(r, 'email').toLowerCase(),
+        number, name: get(r, 'name').slice(0, 120), email: get(r, 'email').toLowerCase().slice(0, 254),
         phone: get(r, 'phone').slice(0, 40), address: get(r, 'address').slice(0, 500),
         city: get(r, 'city').slice(0, 120), province: get(r, 'province').slice(0, 120),
         postalCode: get(r, 'postalcode').slice(0, 30), status,
         paymentMethod: (get(r, 'paymentmethod') || 'cod').slice(0, 60),
-        paymentStatus: (get(r, 'paymentstatus') || 'pending').toLowerCase().slice(0, 30),
+        paymentStatus,
         currency: (get(r, 'currency') || 'PKR').slice(0, 10),
-        tags: get(r, 'tags').split(/[;,]/).map(s => s.trim()).filter(Boolean).slice(0, 20),
+        tags: get(r, 'tags').split(/[;,]/).map(s => s.trim().slice(0, 50)).filter(Boolean).slice(0, 20),
         subtotal: num('subtotal', get(r, 'subtotal')), discount: num('discount', get(r, 'discount')),
         shipping: num('shipping', get(r, 'shipping')), tax: num('tax', get(r, 'tax')),
         total: num('total', get(r, 'total')), discountCode: get(r, 'discountcode').slice(0, 60),
@@ -217,7 +242,7 @@ export function parseOrderCsv(text: string):
       };
       if (get(r, 'itemtitle')) {
         const price = num('itemPrice', get(r, 'itemprice'));
-        const qty = parseInt(get(r, 'itemquantity'), 10);
+        const qty = qtyInt(get(r, 'itemquantity'));
         if (Number.isNaN(price)) continue;
         if (get(r, 'itemquantity') && (!Number.isFinite(qty) || qty <= 0)) {
           errors.push(`Line ${line}: itemQuantity must be 1 or more.`); continue;
@@ -243,7 +268,8 @@ export function parseOrderCsv(text: string):
           || (f.currency && existing.currency && f.currency !== existing.currency))
         warn(`dup-${key}`,
           `Order ${existing.number}: repeated rows in the file disagree (email/total/status) — first row kept, items merged, no second order created.`);
-      if (item) existing.items.push(item);
+      if (item && existing.items.length < ORDER_IMPORT_MAX_ITEMS_PER_ORDER) existing.items.push(item);
+      else if (item) warn('items-cap', `Orders keep at most ${ORDER_IMPORT_MAX_ITEMS_PER_ORDER} line items — extra items were not imported.`);
       continue;
     }
     if (!EMAIL_RE.test(f.email || '')) {
@@ -253,6 +279,9 @@ export function parseOrderCsv(text: string):
     if (f.createdAt) {
       const d = new Date(f.createdAt);
       if (isNaN(d.getTime())) warn('bad-date', `Some order dates could not be read and import as today (e.g. order ${f.number}).`);
+      // Future-dated history would distort analytics/delivered dates.
+      else if (d.getTime() > Date.now() + 86400_000)
+        warn('future-date', `Some order dates are in the future and import as today (e.g. order ${f.number}).`);
       else createdAt = d.toISOString();
     }
     const row: OrderCsvRow = {

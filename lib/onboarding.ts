@@ -6,7 +6,7 @@ import {defaultTheme,slugify,type Theme} from './utils';
 /** Create-store onboarding: shared (client+server) catalogue & helpers.
  *  No prisma imports here so the wizard component can import it safely. */
 
-export const RESERVED_SLUGS=['admin','api','dashboard','login','signup','s','onboarding','storvia','owner','docs','blog','support','cart','checkout'];
+export const RESERVED_SLUGS=['admin','api','dashboard','login','signup','s','onboarding','storvia','owner','docs','blog','support','cart','checkout','official','verified','security','billing','payments','refund','account','staff','team','system','platform','helpdesk','faq','features','plans','themes','apps','newsletter','privacy','terms','pricing','register','auth','help','mail','settings','www','assets','static','cdn','dev','test'];
 
 export interface StarterProduct{title:string;price:number;compareAt?:number;stock:number;featured:boolean;image:string;description:string}
 export interface StoreCategory{key:string;label:string;blurb:string;icon:string;suggestedTheme:string;collection:string;products:StarterProduct[]}
@@ -65,7 +65,8 @@ export const isValidCategory=(key?:string|null)=>STORE_CATEGORIES.some(c=>c.key=
 /** Normalised, non-reserved slug candidate for a name/requested slug. */
 export function onboardingSlug(name:string,requested?:string){
  let base=slugify(requested||name);
- if(RESERVED_SLUGS.includes(base))base=`${base}-store`;
+ if(base.includes('storvia')||/^(official|verified|support|admin|security|billing|payments|helpdesk)(-|$)/.test(base)||/-(official|verified)$/.test(base))base='my-store';
+ else if(RESERVED_SLUGS.includes(base))base=`${base}-store`;
  return base;
 }
 

@@ -1,6 +1,7 @@
 // Payment retry link for an unpaid online order.
 // GET  ?order=<number>&token=<signed>  (link from confirmation email)
-// POST {orderNumber, email}            (customer re-enters their email)
+// POST {orderNumber, email, phone}     (customer re-enters email + the
+//                                        phone on the order, when it has one)
 // Both only work while the reservation is live; after expiry the
 // reservation is released (stock/discount/gift/loyalty restored) and the
 // customer must order again. Never creates a second order.
@@ -14,6 +15,7 @@ import {isOnlinePaymentMethod} from '@/lib/checkout-payment';
 import {escapeHtml} from '@/lib/utils';
 import {assertStoreSellable} from '@/lib/tenant';
 import {readTextCapped} from '@/lib/capped-body';
+import {trustedClientIp} from '@/lib/auth-edge';
 export const dynamic='force-dynamic';
 
 async function retry(req:Request,slug:string,orderNumber:string,authorized:boolean){
@@ -43,6 +45,15 @@ async function retry(req:Request,slug:string,orderNumber:string,authorized:boole
   await releaseOrderReservation(order.id,'expired').catch(()=>false);
   return NextResponse.json({error:'This payment link has expired. Please order again.'},{status:410});
  }
+ // Suspension race: re-read default-deny immediately before creating a
+ // payment session (the gate above ran before order/blocked checks).
+ const fresh=await prisma.store.findUnique(
+  {where:{id:store.id},select:{status:true,settings:true}}).catch(()=>null);
+ if(!fresh||fresh.status!=='active')
+  return NextResponse.json({error:'This store is temporarily unavailable.'},{status:403});
+ const freshSellable=assertStoreSellable(fresh as any);
+ if(!freshSellable.ok)
+  return NextResponse.json({error:freshSellable.error},{status:freshSellable.status});
  try{
   const origin=new URL(req.url).origin;
   const session=await createPaymentSessionForOrder({store,order,origin,retry:true});
@@ -66,9 +77,16 @@ export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
  const authorized=!!orderNumber&&verifyPaymentRetryToken(token,slug,orderNumber);
  const r:any=await retry(req,slug,orderNumber,authorized);
  if(r instanceof NextResponse)return r;
- if(r.session.redirectUrl)return NextResponse.redirect(r.session.redirectUrl,302);
+ if(r.session.redirectUrl){
+  let dest:URL|null=null;try{dest=new URL(r.session.redirectUrl)}catch{}
+  if(!dest||!['https:','http:'].includes(dest.protocol))
+   return NextResponse.json({error:'Payment could not start.'},{status:502});
+  return NextResponse.redirect(dest,302);}
  if(r.session.paymentForm){
   const f=r.session.paymentForm;
+  let action:URL|null=null;try{action=new URL(f.action)}catch{}
+  if(!action||!['https:','http:'].includes(action.protocol))
+   return NextResponse.json({error:'Payment could not start.'},{status:502});
   const fields=Object.entries(f.fields).map(([k,v])=>
    `<input type="hidden" name="${escapeHtml(k)}" value="${escapeHtml(String(v))}">`).join('');
   return new NextResponse(
@@ -93,13 +111,22 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  // Rate-limit on BOTH identities (plus the shared per-IP bucket inside
  // sharedRateLimited): rotating emails cannot brute-force order numbers,
  // and rotating order numbers cannot hammer one victim email.
- if(await sharedRateLimited(req,'payment-retry:'+slug,email,10,3600_000)
+ if(await sharedRateLimited(req,'payment-retry:'+slug,email+'|'+trustedClientIp(req.headers),10,3600_000)
+  ||await sharedRateLimited(req,'payment-retry-email:'+slug,email,30,3600_000)
   ||await sharedRateLimited(req,'payment-retry-order:'+slug,orderNumber,10,3600_000))
   return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
+ const phone=typeof body?.phone==='string'
+  ?body.phone.replace(/\D/g,'').slice(0,30):'';
  const store=await prisma.store.findUnique({where:{slug}});
  if(!store)return NextResponse.json({error:'Store not found'},{status:404});
  const order:any=await prisma.order.findFirst({where:{storeId:store.id,number:orderNumber}});
- const authorized=!!order&&String(order.email||'').toLowerCase()===email;
+ // Email is not a secret and order numbers carry limited entropy, so
+ // email alone never authorizes a new payment session: when the order
+ // has a phone, the exact phone must also match (same generic 404 via
+ // retry() either way — no existence oracle).
+ const orderPhone=String(order?.phone||'').replace(/\D/g,'');
+ const authorized=!!order&&String(order.email||'').toLowerCase()===email
+  &&orderPhone.length>=7&&phone===orderPhone;
  const r:any=await retry(req,slug,orderNumber,authorized);
  if(r instanceof NextResponse)return r;
  return NextResponse.json({ok:true,number:orderNumber,

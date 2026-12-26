@@ -1,6 +1,6 @@
 
 import {notFound} from 'next/navigation';import {getStore} from '@/lib/store';import {CheckoutForm} from '@/components/storefront';import {hasApp} from '@/lib/apps';import {InitiateCheckoutEvent} from '@/components/pixels';import {parseCheckoutSettings} from '@/lib/checkout-settings';
-import './checkout-glass.css';import {TrustBadges} from '@/components/trust-badges';import {marketsFromSettings} from '@/lib/markets';import {connectedProviderIds} from '@/lib/payment-connections';import {getCustomerSession} from '@/lib/customer-account';import {listAddresses} from '@/lib/customer-crm';
+import './checkout-glass.css';import '../storefront-polish.css';import {TrustBadges} from '@/components/trust-badges';import {marketsFromSettings} from '@/lib/markets';import {connectedProviderIds} from '@/lib/payment-connections';import {getCustomerSession} from '@/lib/customer-account';import {listAddresses} from '@/lib/customer-crm';
 export const dynamic='force-dynamic';
 export const metadata={title:'Checkout',robots:{index:false,follow:false}};
 export default async function Page({params}:{params:Promise<{storeSlug:string}>}){

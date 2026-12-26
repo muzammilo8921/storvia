@@ -5,6 +5,10 @@ import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {money,parseJSON,defaultSettings} from '@/lib/utils';
 import {inventoryRows,inventorySummary} from '@/lib/inventory';
 import {parseStoreSettings} from '@/lib/store-settings';
+import {getPlanAccess,planRecordFromStore} from '@/lib/plan-state';
+import {storeLiveView} from '@/lib/seller-human';
+import {StoreLiveCard} from '@/components/store-live-card';
+import {siteUrl} from '@/lib/site-url';
 export const dynamic='force-dynamic';
 /* Dashboard home (Adaa15): action row (unfulfilled / low stock / billing /
    setup, zero hidden) + numbers (today sales, today orders, 30d sales,
@@ -53,6 +57,16 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
   ?store.planStatus.replace('_',' ')
   :(store.planStatus==='trialing'&&trialEnd&&trialEnd-Date.now()<7*864e5
     ?`trial ends ${new Date(trialEnd).toLocaleDateString()}`:'');
+ // Live or not, why, and the one fix — mirrors the storefront gate
+ // (legacy stores with no plan dates are not paused by the plan clock).
+ const access=getPlanAccess(planRecordFromStore(store));
+ const planGateApplies=store.planStatus==='paused'||!!store.trialStartedAt||!!store.currentPeriodEndsAt;
+ const liveView=storeLiveView({slug:storeSlug,status:store.status,
+  storeOpen:settings.storeOpen!==false,planStatus:store.planStatus,
+  planLive:planGateApplies?access.storefrontLive:true,
+  planLevel:planGateApplies?access.level:'full',
+  daysLeft:access.daysLeft,graceDaysLeft:access.graceDaysLeft,
+  paymentPending:!!store.paymentPending});
  // Checklist: incomplete items only, each one tap to fix.
  const checklist=[
   ...(products===0?[{label:'Add a product',href:`${base}/products`}]:[]),
@@ -77,6 +91,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  ];
  return <div className="seller-overview">
   <h1>Home</h1>
+  <StoreLiveCard view={liveView} storePath={`/s/${storeSlug}`} storeUrl={`${siteUrl()}/s/${storeSlug}`}/>
   {actions.length>0&&<nav className="so-actions" aria-label="Needs attention">
    {actions.map(a=><Link key={a.label} href={a.href} className="so-action">{a.label}</Link>)}
   </nav>}
@@ -87,7 +102,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
   <div className="card so-recent">
    <div className="so-cardhead"><h3>Recent orders</h3>
     <Link href={`${base}/orders`} className="so-link">View all</Link></div>
-   {recent.length===0?<p className="muted so-empty">No orders yet.</p>:
+   {recent.length===0?<p className="muted so-empty">No orders yet — share your store link, and new orders will appear here.</p>:
    <table><thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Total</th><th>Date</th></tr></thead>
    <tbody>{recent.map(o=><tr key={o.id}>
     <td><Link href={`${base}/orders/${o.id}`} className="so-link" style={{fontWeight:700}}>{o.number}</Link></td>

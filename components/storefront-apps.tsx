@@ -44,6 +44,7 @@ export function RecentlyViewed({slug,currentId,currency}:{slug:string;currentId:
 }
 export function TrackRecent({slug,product}:{slug:string;product:any}){
  useEffect(()=>{
+  if(product.memberOnly)return; // member DTO: never snapshot title/price/image locally
   const key=`storvia-recent-${slug}`;let list:WishItem[]=[];
   try{list=JSON.parse(localStorage.getItem(key)||'[]')}catch{}
   list=[{id:product.id,title:product.title,price:product.price,image:product.image||''},...list.filter(i=>i.id!==product.id)].slice(0,8);
@@ -55,17 +56,39 @@ export function BackInStockForm({slug,productId,variants}:{slug:string;productId
  const soldOut=(variants||[]).filter((v:any)=>v&&v.active!==false&&v.trackStock!==false&&v.stock<=0&&!String(v.backorder||'').startsWith('allow'));
  const [email,setEmail]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);const [done,setDone]=useState(false);
  const [variantId,setVariantId]=useState(soldOut.length===1?soldOut[0].id:'');
+ // Scoped removal token: subscribe returns it ONLY when this call created/
+ // reset the alert; unsubscribe without it (or a member session / email
+ // unsubscribe link) is 403 by design — bare email must never cancel an
+ // alert. Persist it per store+product+variant so removal still works
+ // after a reload; it binds that exact alert and nothing else.
+ const tokenKey=(v:string)=>`storvia-bis-${slug}-${productId}-${v||'any'}`;
+ const readToken=(v:string):{email:string;token:string}|null=>{
+  try{const d=JSON.parse(localStorage.getItem(tokenKey(v))||'null');
+   return d&&typeof d.email==='string'&&typeof d.token==='string'&&d.token?d:null}catch{return null}};
+ const [token,setToken]=useState('');
+ // Restore a previous subscribe (same browser): show the remove action.
+ useEffect(()=>{const saved=readToken(variantId);
+  if(saved){setEmail(saved.email);setToken(saved.token);setDone(true)}
+  else{setToken('');setDone(false)}},[slug,productId,variantId]); // eslint-disable-line
  const submit=async(action:'subscribe'|'unsubscribe')=>{
   if(busy)return;setBusy(true);
+  const saved=readToken(variantId);
+  const proof=action==='unsubscribe'?(token||(saved&&saved.email===email.trim().toLowerCase()?saved.token:'')):'';
   try{const r=await fetch(`/api/s/${slug}/back-in-stock`,{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({email,productId,variantId:variantId||undefined,action})});
+   body:JSON.stringify({email,productId,variantId:variantId||undefined,action,...(proof?{token:proof}:{})})});
   const d=await r.json().catch(()=>({}));
-  if(r.ok){if(action==='unsubscribe'){setDone(false);setMsg('Removed — we will not email you about this.')}
-   else{setDone(true);setMsg(d.already?'You are already on the list — we will email you when it is back.':'We will email you when it is back in stock.')}}
+  if(r.ok){if(action==='unsubscribe'){
+    try{localStorage.removeItem(tokenKey(variantId))}catch{}
+    setToken('');setDone(false);setMsg('Removed — we will not email you about this.')}
+   else{setDone(true);
+    if(typeof d.token==='string'&&d.token){setToken(d.token);
+     try{localStorage.setItem(tokenKey(variantId),
+      JSON.stringify({email:email.trim().toLowerCase(),token:d.token}))}catch{}}
+    setMsg(d.already?'You are already on the list — we will email you when it is back.':'We will email you when it is back in stock.')}}
   else setMsg(d.error||'Please enter a valid email.')}catch{setMsg('Something went wrong, please try again.')}finally{setBusy(false)}};
  return <form className="card" style={{marginTop:18}} onSubmit={e=>{e.preventDefault();if(!done)submit('subscribe')}}>
-  <b>{soldOut.length&&soldOut.length<(variants||[]).length?'A variant is sold out — notify me':'Sold out — notify me'}</b>
-  {msg&&<div className="success" role="status">{msg}</div>}
+  <b>{soldOut.length&&soldOut.length<(variants||[]).length?'Get notified when a sold-out option is back':'Sold out — get notified when it is back'}</b>
+  {msg&&<div className="success" role="status" style={{overflowWrap:'anywhere'}}>{msg}</div>}
   {!done&&<>
    {soldOut.length>1&&<div style={{marginTop:10}}><label htmlFor="bis-variant">Variant</label>
     <CustomSelect id="bis-variant" className="input" value={variantId}
@@ -73,9 +96,9 @@ export function BackInStockForm({slug,productId,variants}:{slug:string;productId
      <option value="">Any variant</option>
      {soldOut.map((v:any)=><option key={v.id} value={v.id}>{v.title}</option>)}
     </CustomSelect></div>}
-   <div className="row" style={{marginTop:10}}><input className="input" type="email" required placeholder="Your email" aria-label="Your email" value={email} onChange={e=>setEmail(e.target.value)} style={{flex:1}}/>
-   <button className="btn" disabled={busy}>{busy?'Saving…':'Notify me'}</button></div></>}
-  {done&&<button type="button" className="btn secondary small" style={{marginTop:10}} disabled={busy}
+   <div className="row" style={{marginTop:10,flexWrap:'wrap'}}><input className="input" type="email" required placeholder="Your email" aria-label="Your email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} style={{flex:'1 1 200px',minWidth:0}}/>
+   <button className="btn" disabled={busy} style={{minHeight:52,flex:'1 1 140px',justifyContent:'center'}}>{busy?'Saving…':'Notify me'}</button></div></>}
+  {done&&<button type="button" className="btn secondary small" style={{marginTop:10,minHeight:44}} disabled={busy}
    onClick={()=>submit('unsubscribe')}>No longer interested</button>}
  </form>
 }
