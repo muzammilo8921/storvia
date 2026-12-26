@@ -5,10 +5,10 @@ import CustomSelect from './custom-select';
 // the PATCH endpoint are surfaced, buttons disable while saving, cancelling
 // asks first, and the common next step is one click. The full select remains
 // for corrections (server PATCH accepts any of the 5 statuses).
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  ORDER_STATUSES, ORDER_STATUS_META, DRAFT_META, nextOrderStatuses, orderTimeline,
+  ORDER_STATUSES, ORDER_STATUS_META, DRAFT_META, orderTimeline,
   type OrderStatusValue,
 } from '@/lib/order-detail';
 import { useConfirm } from './modal-drawer';
@@ -22,13 +22,13 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
   const router = useRouter();
   const confirm = useConfirm();
   const [current, setCurrent] = useState(status);
-  const [pick, setPick] = useState(status);
   const [busy, setBusy] = useState(false);
   const [busyTarget, setBusyTarget] = useState('');
+  // Stay in sync with the server-confirmed status (same as the list select).
+  useEffect(() => { setCurrent(status); }, [status]);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const meta = ORDER_STATUS_META[current as OrderStatusValue] || ORDER_STATUS_META.pending;
-  const next = nextOrderStatuses(current);
   const steps = orderTimeline(current);
 
   async function update(to: string) {
@@ -51,7 +51,7 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setErr(d.error || `Update failed (${r.status}).`); return; }
-      setCurrent(to); setPick(to);
+      setCurrent(to);
       setMsg(`Status updated to ${ORDER_STATUS_META[to as OrderStatusValue]?.label || to}.`);
       router.refresh();
     } catch {
@@ -84,27 +84,15 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
         ))}
       </ol>
 
-      {next.length > 0 && (
-        <div className="row" style={{ marginBottom: 14 }}>
-          {next.map((s) => (
-            <button key={s} type="button" disabled={busy}
-              className={s === 'cancelled' ? 'btn small danger' : 'btn small'}
-              onClick={() => update(s)}>
-              {busyTarget === s ? 'Saving…' : s === 'cancelled' ? 'Cancel order' : `Mark ${ORDER_STATUS_META[s].label.toLowerCase()}`}
-            </button>
-          ))}
-        </div>
-      )}
 
-      <label style={{ fontSize: 13, fontWeight: 600 }}>Set status manually</label>
+      {/* One status control, applies on change — same as the orders list. */}
+      <label style={{ fontSize: 13, fontWeight: 600 }}>Status{busy ? ' · saving…' : ''}</label>
       <div className="row" style={{ marginTop: 6 }}>
-        <CustomSelect className="input" style={{ width: 200 }} value={pick} disabled={busy}
-          onChange={(e) => setPick(e.target.value)} aria-label="Order status">
+        <CustomSelect className="input" style={{ width: 200 }} value={current} disabled={busy}
+          onChange={(e) => update(e.target.value)} aria-label="Order status">
           {ORDER_STATUSES.filter((s) => s !== 'refunded' && s !== 'returned').map((s) => <option key={s} value={s}>{ORDER_STATUS_META[s].label}</option>)}
+          {!(ORDER_STATUSES as readonly string[]).includes(current) && <option value={current}>{current}</option>}
         </CustomSelect>
-        <button type="button" className="btn small secondary" disabled={busy || pick === current} onClick={() => update(pick)}>
-          {busyTarget === pick && busy ? 'Saving…' : 'Update'}
-        </button>
       </div>
       {msg && <p className="pill" style={{ marginTop: 12, background: '#dcfce7', color: '#166534' }}>{msg}</p>}
       {err && <p role="alert" style={{ marginTop: 12, color: '#991b1b', fontWeight: 600, fontSize: 14 }}>{err}</p>}

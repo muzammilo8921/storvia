@@ -243,16 +243,21 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
       await sendMail(email,`You were invited to ${ctx.store.name} on Storvia`,`<p>You were invited to <b>${escapeHtml(ctx.store.name)}</b> as ${d.role}. Signup/login with this email, then open the dashboard.</p>`,undefined,{storeId:sid});});
     return NextResponse.json({ok:true,data});
   }
-  if(resource==='subscribers'){const em=d.email.toLowerCase();
-    // Manual add must never resurrect someone who unsubscribed/bounced:
-    // consent can only come from the person themselves (double opt-in).
-    const sup=await (prisma as any).emailSuppression.findFirst({where:{storeId:sid,email:em}}).catch(()=>null);
-    const prev=await prisma.subscriber.findUnique({where:{storeId_email:{storeId:sid,email:em}}}).catch(()=>null);
-    if(sup||prev?.status==='unsubscribed')
+  if(resource==='subscribers'){const em=d.email.toLowerCase().trim();
+    // Manual add = invite to double opt-in, never a fabricated
+    // 'subscribed': consent comes only from the person confirming, and
+    // a suppressed/unsubscribed/unknown-status address is never
+    // resurrected here. No .catch on the suppression lookup (fail-open
+    // would let a DB error clear the way past the block).
+    const sup=await (prisma as any).emailSuppression.findFirst({where:{storeId:sid,email:em}});
+    const prev=await prisma.subscriber.findUnique({where:{storeId_email:{storeId:sid,email:em}}});
+    if(sup||(prev&&prev.status!=='subscribed'&&prev.status!=='pending'))
      return NextResponse.json({error:'That email unsubscribed or bounced. They must subscribe again themselves from your storefront.'},{status:400});
-    const data=await prisma.subscriber.upsert({where:{storeId_email:{storeId:sid,email:em}},update:{status:'subscribed'},create:{storeId:sid,email:em}});
-    await logActivity(ctx.user.email,'subscribers.add',`${slug} ${em}`,{storeId:sid,resource:'subscribers',resourceId:data.id});
-    return NextResponse.json({ok:true,data})}
+    const {requestDoubleOptIn}=await import('@/lib/marketing');
+    await requestDoubleOptIn({store:ctx.store as any,email:em});
+    const data=await prisma.subscriber.findUnique({where:{storeId_email:{storeId:sid,email:em}}});
+    await logActivity(ctx.user.email,'subscribers.add',`${slug} ${em} pending-confirm`,{storeId:sid,resource:'subscribers',resourceId:data?.id});
+    return NextResponse.json({ok:true,data,pending:data?.status==='pending'})}
  }catch(e:any){return NextResponse.json({error:e.message?.includes('Unique')?'Already exists.':'Could not save.'},{status:400})}
  return NextResponse.json({error:'Unknown'},{status:404});
 }

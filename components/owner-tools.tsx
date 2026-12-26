@@ -74,8 +74,8 @@ export function OwnerTools(){
    .ot-item b{display:block;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
    .ot-item span.sub{display:block;font-size:12.5px;color:#7d8f66;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   `}</style>
-  <button type="button" className="ot-btn" onClick={()=>setOpen(true)} aria-label="Search everywhere">
-   Search <kbd>Ctrl K</kbd>
+  <button type="button" className="ot-btn" onClick={()=>setOpen(true)} aria-label="Search stores">
+   Search stores <kbd>Ctrl K</kbd>
   </button>
   <button type="button" className="ot-btn ot-bell" onClick={()=>setNotesOpen(o=>!o)} aria-label={`Notifications${notes.length?`, ${notes.length}`:''}`} aria-expanded={notesOpen}>
    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"/><path d="M10 20a2.2 2.2 0 0 0 4 0" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
@@ -87,9 +87,9 @@ export function OwnerTools(){
       <span className="ot-dot" style={{background:n.tone==='alert'?'#dc2626':n.tone==='warn'?'#d97706':'#65a30d'}}/>{n.label}</Link>)}
   </div>}
   {open&&<div className="ot-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setOpen(false)}}>
-   <div className="ot-cmd" role="dialog" aria-label="Search everywhere">
+   <div className="ot-cmd" role="dialog" aria-label="Search stores">
     <input ref={inputRef} value={q} onChange={e=>setQ(e.target.value)} placeholder="Search stores, users, pages…"
-     aria-label="Search everywhere"
+     aria-label="Search stores"
      onKeyDown={e=>{
       if(e.key==='ArrowDown'){e.preventDefault();setHi(h=>Math.min(results.length-1,h+1));}
       else if(e.key==='ArrowUp'){e.preventDefault();setHi(h=>Math.max(0,h-1));}

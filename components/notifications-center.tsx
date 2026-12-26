@@ -67,9 +67,8 @@ export function NotificationsCenter({ slug }: { slug: string }) {
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <input className="input" type="email" placeholder="email@example.com" value={email}
           onChange={e => setEmail(e.target.value)} style={{ flex: '1 1 220px' }} />
-        <select className="input" value={reason} onChange={e => setReason(e.target.value)} style={{ width: 'auto' }}>
-          <option value="manual">Manual</option><option value="unsubscribe">Unsubscribe</option>
-          <option value="bounce">Bounce</option><option value="complaint">Complaint</option>
+        <select className="input" value={reason} onChange={e => setReason(e.target.value)} style={{ width: 'auto' }} aria-label="Suppression reason">
+          <option value="manual">Manual</option>
         </select>
         <button className="btn" disabled={busy || !email.trim()}
           onClick={async () => { if (await post({ action: 'suppress', email: email.trim(), reason }, 'Added to suppression list.')) setEmail(''); }}>
@@ -79,8 +78,10 @@ export function NotificationsCenter({ slug }: { slug: string }) {
         <table><tbody>{data.suppressions.map((s: any) => <tr key={s.id}>
           <td>{s.email}</td><td>{s.reason}{s.source ? ` · ${s.source}` : ''}</td>
           <td>{new Date(s.createdAt).toLocaleDateString()}</td>
-          <td><button className="btn small" disabled={busy}
-            onClick={() => post({ action: 'unsuppress', email: s.email }, 'Removed from suppression list.')}>Remove</button></td>
+          <td>{s.reason === 'manual'
+            ? <button className="btn small" disabled={busy}
+              onClick={() => post({ action: 'unsuppress', email: s.email }, 'Removed from suppression list.')}>Remove</button>
+            : <span className="muted" style={{ fontSize: 12 }}>{s.reason === 'unsubscribe' ? 'Clears on re-subscribe + confirm' : 'Cannot be removed'}</span>}</td>
         </tr>)}</tbody></table>}
     </section>
 

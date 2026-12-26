@@ -7,6 +7,7 @@ import {SectionRenderer} from '@/components/section-renderer';
 import {ProductCard} from '@/components/product-card';
 import {normalizeSections} from '@/lib/sections';
 import {listedProductWhere} from '@/lib/products';
+import {publicProduct} from '@/lib/public-product';
 export const dynamic='force-dynamic';
 /**
  * Home page = the seller's sections, in stored order, through the shared
@@ -41,9 +42,9 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
    include:{_count:{select:{products:{where:listedProductWhere()}}}}}),
   boundSlugs.length?prisma.product.findMany({
    where:{storeId:store.id,...listedProductWhere(),collection:{slug:{in:boundSlugs}}},
-   orderBy:{createdAt:'desc'},include:{collection:true}}):Promise.resolve([]),
+   orderBy:{createdAt:'desc'},include:{collection:{select:{slug:true,title:true}}}}):Promise.resolve([]),
  ]);
- const productList=products.map(p=>({...p,collectionSlug:p.collection?.slug||''}));
+ const productList=products.map(p=>publicProduct(p));
  const collectionList=collections.map(c=>({id:c.id,title:c.title,slug:c.slug,
   description:c.description,image:c.image,count:c._count.products}));
  // Guarantee real products + prices in the server HTML even when the
@@ -60,7 +61,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
    <SectionRenderer key={s.id} section={s} storeSlug={storeSlug}
     storeName={store.name} theme={t} currency={currency}
     products={productList} collections={collectionList}
-    boundProducts={boundProducts.filter((p:any)=>p.collection?.slug===s.collectionSlug)}
+    boundProducts={boundProducts.filter((p:any)=>p.collection?.slug===s.collectionSlug).map((p:any)=>publicProduct(p))}
     wishlist={hasApp(store as any,'wishlist')} reviews={hasApp(store as any,'reviews')}/>)}
   {!sectionsShowProducts&&productList.length>0&&<section style={{marginBottom:44}}>
    <div className="row between"><h2>Products</h2>

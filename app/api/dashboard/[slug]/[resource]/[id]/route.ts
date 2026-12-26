@@ -355,6 +355,14 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
        update:{productId:id},create:{storeId:ctx.store.id,fromSlug:existing.slug,productId:id}}).catch(()=>{});
    }
    const updated=await (prisma as any)[model].findFirst({where:{id,storeId:ctx.store.id}});
+   if(resource==='subscribers'&&data.status==='unsubscribed'&&updated){
+     // Both suppression records, always: status flip alone left no
+     // suppression-table row, so deleting the subscriber later erased
+     // the opt-out. Record the instant for confirm-freshness too.
+     const {addSuppression}=await import('@/lib/notifications-center');
+     await addSuppression(ctx.store.id,updated.email,'unsubscribe','dashboard');
+     await logActivity(updated.email,'subscriber.unsubscribe',ctx.store.id,{storeId:ctx.store.id});
+   }
    if(resource==='products'&&typeof body.variants==='string'){
      const parsedVariants=parseVariants(body.variants,Number(data.price??existing.price),Number(data.stock??existing.stock));
      // Stable ids for kept variants; removed ones soft-disabled (B18/B19).

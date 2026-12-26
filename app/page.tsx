@@ -11,7 +11,7 @@ import dynamic from 'next/dynamic';
 // Below-fold island: code-split out of the first-load bundle; SSR HTML
 // still renders, so no layout shift or SEO loss.
 const FaqSection=dynamic(()=>import('@/components/faq-section').then(m=>m.FaqSection));
-import {HomeFx,HomeNav} from '@/components/home-client';
+import {HomeApps,HomeFx,HomeNav} from '@/components/home-client';
 import {ThemeStore} from '@/components/theme-store';
 import {HomeFooter} from '@/components/home-footer';
 import {MarqueeStrip} from '@/components/marquee-strip';
@@ -53,7 +53,9 @@ export default function Home(){
    name:slug==='growth'?'Growth':'Pro',
    price:PLAN_PRICES[slug].amountMinor/100,
    items:INCLUDED,hot:slug==='growth'}));
- const themes=THEME_PRESETS.map(t=>({key:t.key,name:t.name,desc:t.desc,
+ // One-line theme descriptions on the homepage (full copy lives in lib).
+ const themes=THEME_PRESETS.map(t=>({key:t.key,name:t.name,
+  desc:`${t.desc.split(':')[0].trim()}.`,
   category:t.category,style:t.style,
   img:`/themes/preview-${t.key}.webp`,accent:t.theme.accent}));
  const cta=user?'/dashboard':'/signup';
@@ -150,7 +152,20 @@ export default function Home(){
    <ThemeStore themes={themes} categories={THEME_CATEGORIES} user={!!user}/>
   </div></section>
 
-  {/* 5 HOW (3 steps, no repeat CTA) */}
+  {/* 5 APPS — real catalog, search/filter, one-line cards */}
+  <section id="apps" aria-labelledby="apps-title"><div className="sv-wrap">
+   <div className="sv-center" data-reveal>
+    <span className="sv-eyebrow"><i aria-hidden="true"/>Apps</span>
+    <h2 id="apps-title">Apps, <em>included</em></h2>
+    <p className="sv-sub">Turn on in your panel. No extra cost.</p>
+   </div>
+   <HomeApps apps={APP_CATALOG.map(a=>({key:a.key,name:a.name,icon:a.icon,
+    category:a.category,
+    desc:a.key==='whatsapp'?'WhatsApp chat button on your store.'
+     :`${a.desc.split('.')[0].trim()}.`}))}/>
+  </div></section>
+
+  {/* 6 HOW (3 steps, no repeat CTA) */}
   <section id="how" aria-labelledby="how-title"><div className="sv-wrap">
    <div className="sv-center" data-reveal>
     <span className="sv-eyebrow"><i aria-hidden="true"/>How</span>
@@ -164,7 +179,7 @@ export default function Home(){
    </ol>
   </div></section>
 
-  {/* 6 PRICING — identical plans, stated once, no compare-table repeat */}
+  {/* 7 PRICING — identical plans, stated once, no compare-table repeat */}
   <section id="pricing"><div className="sv-wrap">
    <div className="sv-center" data-reveal>
     <span className="sv-eyebrow"><i aria-hidden="true"/>Pricing</span>
@@ -186,10 +201,10 @@ export default function Home(){
    </div>
   </div></section>
 
-  {/* 7 FAQ (4, compact: no search/pills on homepage) */}
+  {/* 8 FAQ (4, compact: no search/pills on homepage) */}
   <FaqSection limit={4} showSearch={false} heading="Questions, answered" signedIn={!!user}/>
 
-  {/* 8 FINAL */}
+  {/* 9 FINAL */}
   <section aria-labelledby="sv-final-title"><div className="sv-wrap">
    <div className="sv-final" data-reveal>
     <h2 id="sv-final-title">Your store is <em>waiting</em></h2>

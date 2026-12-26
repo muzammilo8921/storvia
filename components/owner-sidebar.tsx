@@ -4,6 +4,7 @@ import {usePathname,useRouter} from 'next/navigation';
 import {useEffect,useRef,useState} from 'react';
 import {Icon} from '@/components/ui';
 import {LogoutButton} from '@/components/forms';
+import {PanelMobileNav,type PanelNavItem} from '@/components/panel-mobile-nav';
 
 type Item={href:string;label:string;icon:string;badge?:number;badgeLabel?:string;alert?:boolean;exact?:boolean};
 type Group={title:string;items:Item[]};
@@ -72,7 +73,22 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
  const firstMatch=q?groups[0]?.items[0]:undefined;
  const matchCount=q?groups.reduce((n,g)=>n+g.items.length,0):0;
  const isActive=(i:Item)=>i.exact?pathname===i.href:pathname===i.href||pathname.startsWith(i.href+'/');
- return <aside ref={asideRef} onScroll={e=>setScrolled(e.currentTarget.scrollTop>8)}
+ const primary:PanelNavItem[]=[
+  {href:'/owner',label:'Home',icon:'layers',exact:true},
+  {href:'/owner/orders',label:'Orders',icon:'cart',badge:counts.pendingOrders,badgeLabel:'unfulfilled orders'},
+  {href:'/owner/products',label:'Products',icon:'box'},
+  {href:'/owner/apps',label:'Apps',icon:'zap'}];
+ const primaryHrefs=new Set(primary.map(i=>i.href));
+ const moreGroups=allGroups.map(g=>({title:g.title,
+  items:g.items.filter(i=>!primaryHrefs.has(i.href)).map(i=>({href:i.href,
+   label:i.label.replace(' catalogue',''),icon:i.icon,
+   badge:i.alert&&i.badge?i.badge:undefined,badgeLabel:i.badgeLabel}))}))
+  .filter(g=>g.items.length);
+ return <><PanelMobileNav primary={primary} moreGroups={moreGroups} moreTitle="Owner">
+   <Link href="/"><Icon name="globe" size={18}/>View site</Link>
+   <LogoutButton/>
+  </PanelMobileNav>
+  <aside ref={asideRef} onScroll={e=>setScrolled(e.currentTarget.scrollTop>8)}
    className={`osb${collapsed?' osb-collapsed':''}${scrolled?' osb-scrolled':''}`} aria-label="Owner portal">
   <style>{`
    .dash:has(.osb){transition:grid-template-columns .38s cubic-bezier(.22,1,.36,1);grid-template-columns:264px 1fr;background:radial-gradient(900px 520px at 8% -10%,rgba(190,242,100,.38),transparent 60%),radial-gradient(820px 520px at 100% 0%,rgba(254,215,170,.42),transparent 58%),linear-gradient(160deg,#fffdf5,#f7fbef 55%,#fdf6ec)}
@@ -174,20 +190,7 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
     .osb-collapsed:hover .osb-foot>button:not(.osb-toggle),.osb-collapsed:focus-within .osb-foot>button:not(.osb-toggle){height:auto;padding:10px 13px;border-radius:999px;font-size:14.5px;justify-content:flex-start}
     .osb-collapsed:hover .osb-toggle,.osb-collapsed:focus-within .osb-toggle{height:auto;padding:9px;font-size:14px}
    }
-   @media(max-width:820px){
-    .dash:has(.osb),.dash:has(.osb-collapsed){grid-template-columns:1fr}
-    .osb{position:sticky;top:8px;height:auto;margin:8px;padding:12px;border-radius:22px}
-    .osb-badge-owner{display:none}.osb h4{display:none}.osb-toggle{display:none}.osb-search,.osb-search-hint{display:none}
-    .osb nav{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:4px}
-    .osb nav a{flex:1 1 118px;min-width:0;justify-content:center;text-align:center}.osb .osb-count{margin-left:2px}
-    .osb-foot{display:flex;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:10px}
-    .osb .osb-foot>button:not(.osb-toggle){width:auto;flex:none;justify-content:center;padding:10px 13px;font-size:14.5px}
-    .osb .osb-foot>button:not(.osb-toggle):hover,.osb .osb-foot>button:not(.osb-toggle):active{transform:none}
-    .osb-collapsed .osb-label,.osb-collapsed .osb-count{display:inline}
-    .osb.osb-collapsed .osb-count-alert{display:inline;position:static;width:auto;height:auto;padding:1px 8px;margin-left:2px;font-size:11.5px;border-radius:999px}
-    .osb-collapsed{width:auto}.osb-collapsed nav a,.osb-collapsed .osb-foot a{justify-content:flex-start;padding:10px 12px;height:auto;border-radius:999px}
-    .osb-collapsed .osb-logo{justify-content:flex-start}.osb-collapsed .osb-logo span{display:inline}
-   }
+   @media(max-width:820px){.dash:has(.osb),.dash:has(.osb-collapsed){grid-template-columns:minmax(0,1fr)}.dash>aside.osb{display:none!important}}
    @media(prefers-reduced-motion:reduce){.osb *,.dash:has(.osb){animation:none!important;transition:none!important}}
   `}</style>
   <Link href="/" className="osb-logo"><img src="/logo-96.webp" alt="Storvia" width={34} height={34} decoding="async"/><span>Storvia</span></Link>
@@ -220,5 +223,5 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
    <button type="button" className="osb-toggle" onClick={toggle} aria-expanded={!collapsed}
      aria-label={collapsed?'Expand sidebar':'Collapse sidebar'} title="Toggle sidebar ( [ )">{collapsed?'›':'‹ Collapse'}</button>
   </div>
- </aside>;
+ </aside></>;
 }

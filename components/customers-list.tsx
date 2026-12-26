@@ -10,6 +10,7 @@ import { EmptyState } from '@/components/empty-state';
 import { useConfirm } from './modal-drawer';
 import { toast } from './toast';
 import styles from './customers-list.module.css';
+import { PanelPagination } from '@/components/panel-pagination';
 import {
   CustomerRow, CustomerSegment, CustomerSort, SEGMENT_LABELS, CUSTOMERS_PAGE_SIZE,
   customerSegment, filterCustomers, sortCustomers, customersCsv, initials,
@@ -30,6 +31,7 @@ const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(
 export default function CustomersList({ slug, rows, currency, canExport = false, segments = [] }: { slug: string; rows: CustomerRow[]; currency: string; canExport?: boolean; segments?: SavedSegment[] }) {
   const router = useRouter();
   const confirmDialog = useConfirm();
+  const [perPage, setPerPage] = useState(CUSTOMERS_PAGE_SIZE);
   const [q, setQ] = useState(''); const [segment, setSegment] = useState<CustomerSegment>('all');
   const [sort, setSort] = useState<CustomerSort>('recent'); const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -54,9 +56,9 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
     if (tagFilter) out = out.filter((r) => (r.tags || []).some((t) => t.toLowerCase() === tagFilter.toLowerCase()));
     return sortCustomers(out, sort);
   }, [rows, q, segment, sort, activeSaved, tagFilter]);
-  const pages = Math.max(1, Math.ceil(visible.length / CUSTOMERS_PAGE_SIZE));
+  const pages = Math.max(1, Math.ceil(visible.length / perPage));
   const cur = Math.min(page, pages);
-  const pageRows = visible.slice((cur - 1) * CUSTOMERS_PAGE_SIZE, cur * CUSTOMERS_PAGE_SIZE);
+  const pageRows = visible.slice((cur - 1) * perPage, cur * perPage);
   const totalSpent = rows.reduce((s, r) => s + r.totalSpent, 0);
   const buyers = rows.filter((r) => r.ordersCount > 0).length;
 
@@ -187,10 +189,10 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
             onClick={() => { setQ(''); setPage(1); }}>×</button>}
         </div>
         <div className="row" style={{ gap: 8, flexWrap:'wrap', width: 'auto' }}>
-          <CustomSelect className="input" aria-label="Sort customers" style={{ width: 180 }} value={sort} onChange={(e) => setSort(e.target.value as CustomerSort)}>
+          <CustomSelect className="input" aria-label="Sort customers" style={{ width: 180 }} value={sort} onChange={(e) => { setSort(e.target.value as CustomerSort); setPage(1); }}>
             {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </CustomSelect>
-          {canExport&&<button className="btn secondary" onClick={exportCsv} disabled={!visible.length}>Export CSV</button>}
+          {canExport&&<button className="btn secondary" onClick={exportCsv} disabled={!visible.length}>Export all CSV</button>}
           <button className="btn" onClick={() => openForm()}>Add customer</button>
         </div>
       </div>
@@ -280,15 +282,8 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         )}
       </div>
 
-      {pages > 1 && (
-        <div className="row between" style={{ marginTop: 14 }}>
-          <span className="muted">{visible.length} customers · page {cur} of {pages}</span>
-          <div className="row" style={{ gap: 8 }}>
-            <button className="btn secondary small" disabled={cur <= 1} onClick={() => setPage(cur - 1)}>← Prev</button>
-            <button className="btn secondary small" disabled={cur >= pages} onClick={() => setPage(cur + 1)}>Next →</button>
-          </div>
-        </div>
-      )}
+      <PanelPagination page={cur} perPage={perPage} total={visible.length} label="Customers pages"
+        onSelect={(p, per) => { setPerPage(per); setPage(p); }} />
     </div>
   );
 }

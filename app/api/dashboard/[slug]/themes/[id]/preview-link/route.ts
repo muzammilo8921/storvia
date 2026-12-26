@@ -2,6 +2,7 @@ import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {logActivity} from '@/lib/auth';
 import {themeCtx,themeError} from '@/lib/theme-drafts-http';
+import {requireWritableStore} from '@/lib/tenant';
 import {makePreviewToken,ThemeDraftError} from '@/lib/theme-drafts';
 import {jsonRoute} from '@/lib/api-error';
 
@@ -11,6 +12,10 @@ async function POSTHandler(_req:Request,
  const {slug,id}=await params;
  const {ctx,error}=await themeCtx(slug,false);
  if(error)return error;
+ // Minting a shareable preview token is a write: suspended blocks it
+ // (plan-paused preview, a read, stays allowed).
+ const w=requireWritableStore(ctx!.store as any,{suspendedOnly:true});
+ if(!w.ok)return NextResponse.json({error:w.error,code:w.code},{status:w.status});
  try{
   const row=await (prisma as any).storeTheme.findFirst(
    {where:{id,storeId:ctx!.store.id}});

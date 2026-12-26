@@ -13,7 +13,13 @@ import {getPlanAccess,planRecordFromStore} from './plan-state';
 type StoreLike = { status?: string | null; settings?: string | null; plan?: string|null; planStatus?: string|null; trialStartedAt?: Date|string|null; currentPeriodEndsAt?: Date|string|null; paymentPending?: boolean|null; paymentPendingSince?: Date|string|null; pausedAt?: Date|string|null; createdAt?: Date|string|null };
 type SettingsLike = { storeOpen?: unknown; pausedMessage?: unknown } | null | undefined;
 
-export type Sellable = { ok: true } | { ok: false; status: number; error: string };
+export type Sellable = { ok: true } | { ok: false; status: number; error: string; code?: string };
+
+/** Clear seller-facing suspension error (storefronts keep the vague
+ *  assertStoreSellable message — customers are not told why). */
+export const STORE_SUSPENDED_CODE = 'STORE_SUSPENDED';
+export const STORE_SUSPENDED_ERROR =
+  'This store is suspended, so changes are blocked. Contact support to restore access. You can still view and export your data, contact support, and manage billing.';
 
 /**
  * Gate for anything that can create/price an order. A suspended store takes
@@ -87,17 +93,40 @@ export function storeDto(store: any, role: string) {
   };
 }
 
-/** Paused-plan read-only: dashboard writes blocked, reads/export/order
- *  fulfilment allowed. Legacy rows without trial dates are not paused
- *  here (backfill first) unless explicitly paused. */
-export function assertStoreWritable(store: StoreLike | null | undefined, opts?: { fulfil?: boolean }): Sellable {
+/**
+ * Central gate for EVERY seller/v1 write (uploads, imports, publish,
+ * orders, refunds/returns, staff, apps, API keys/webhooks, domains,
+ * settings, deletes, …). Call it after auth/role checks and before any
+ * mutation, external send, or idempotency claim, and return
+ * {error, code} with its status when it fails.
+ *
+ * A SUSPENDED store blocks all writes unconditionally — no option below
+ * bypasses suspension. Reads (GET), exports, support, logout and billing
+ * must NOT call this gate; they stay available while suspended.
+ *
+ * Options only relax the separate paused-plan read-only rule, never
+ * suspension:
+ *  - fulfil: order fulfilment/refunds on a plan-paused store.
+ *  - suspendedOnly: routes that were plan-pause-exempt before this gate
+ *    (e.g. disconnecting payment keys, deleting the store, domain
+ *    changes) keep that exemption; suspension still blocks them.
+ * Legacy rows without trial dates are not plan-paused here (backfill
+ * first) unless explicitly paused.
+ */
+export function requireWritableStore(
+  store: StoreLike | null | undefined,
+  opts?: { fulfil?: boolean; suspendedOnly?: boolean },
+): Sellable {
   if (!store) return { ok: false, status: 404, error: 'Store not found' };
   if (store.status === 'suspended')
-    return { ok: false, status: 403, error: 'Store suspended. Contact support to restore access.' };
-  if (opts?.fulfil) return { ok: true };
+    return { ok: false, status: 403, error: STORE_SUSPENDED_ERROR, code: STORE_SUSPENDED_CODE };
+  if (opts?.fulfil || opts?.suspendedOnly) return { ok: true };
   if (store.planStatus === 'paused' || store.trialStartedAt || store.currentPeriodEndsAt) {
     if (!getPlanAccess(planRecordFromStore(store as any)).canEdit)
-      return { ok: false, status: 402, error: 'Store paused. Choose a plan to edit again. Your data is safe.' };
+      return { ok: false, status: 402, error: 'Store paused. Choose a plan to edit again. Your data is safe.', code: 'STORE_PAUSED' };
   }
   return { ok: true };
 }
+
+/** Back-compat name for existing callers; same central gate. */
+export const assertStoreWritable = requireWritableStore;

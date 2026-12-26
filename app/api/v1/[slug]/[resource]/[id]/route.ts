@@ -3,7 +3,7 @@
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {authenticateApiKey,hasScope,apiResourceDto,apiOrderDto,apiProductDto,type ApiScope} from '@/lib/api-keys';
-import {assertStoreWritable} from '@/lib/tenant';
+import {assertStoreWritable,requireWritableStore} from '@/lib/tenant';
 import {appendOrderTimeline,canOrderTransition} from '@/lib/order-detail';
 import {rateLimit} from '@/lib/auth';
 import {emitWebhook,orderWebhookData,productWebhookData} from '@/lib/webhooks-out';
@@ -32,6 +32,10 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string;re
  if(resource!=='orders'&&resource!=='products')return err('Only orders and products can be updated via API.',405);
  const a=await auth(req,slug,resource,resource==='orders'?'write:orders':'write:products');
  if('error' in a)return a.error;
+ // Suspended blocks order-status and product writes alike; plan-paused
+ // order fulfilment stays allowed, product edits re-gate below.
+ const suspended=requireWritableStore(a.ctx.store,{suspendedOnly:true});
+ if(!suspended.ok)return NextResponse.json({error:suspended.error,code:suspended.code},{status:suspended.status});
  const sid=a.ctx.store.id;
  const rawBody=await req.json().catch(()=>null);
  if(!rawBody||typeof rawBody!=='object'||Array.isArray(rawBody))

@@ -1,6 +1,14 @@
 /** Allowlisted product shape safe to serialize to storefront client
- *  components. Never includes reviews (authorEmail), sku/barcode,
- *  thresholds, upsell ids, SEO/internal fields or raw settings. */
+ *  components and public APIs (shop/search/upsell/quick-view/recent/
+ *  wishlist). Never includes sku/barcode, review authorEmail, upsell/
+ *  cross-sell ids, SEO/internal fields, thresholds, membership/digital
+ *  config, store/collection ids or raw settings. Every public surface
+ *  must pass rows through here instead of shipping the Prisma row. */
+const iso = (v: any) => {
+  if (!v) return null;
+  const d = v instanceof Date ? v : new Date(v);
+  return Number.isFinite(d.getTime()) ? d.toISOString() : null;
+};
 export function publicProduct(p: any) {
   if (!p) return p;
   const v = (x: any) => ({
@@ -14,12 +22,25 @@ export function publicProduct(p: any) {
     id: p.id, slug: p.slug || '', title: p.title, price: p.price,
     compareAt: p.compareAt ?? null, stock: p.stock, image: p.image || '',
     media: p.media || '', kind: p.kind || 'physical',
-    preorderReleaseAt: p.preorderReleaseAt ?? null,
+    description: p.description || '', shortDescription: p.shortDescription || '',
+    tags: p.tags || '', vendor: p.vendor || '', productType: p.productType || '',
+    // Listing guard fields only (card hides unlisted/hidden/scheduled);
+    // no internal config rides along with them.
+    status: p.status || 'active', visibility: p.visibility || 'visible',
+    publishAt: iso(p.publishAt), memberOnly: !!p.memberOnly,
+    reviewsEnabled: p.reviewsEnabled !== false,
+    preorderReleaseAt: iso(p.preorderReleaseAt),
     weightKg: p.weightKg || 0, requiresShipping: p.requiresShipping !== false,
     trackStock: p.trackStock !== false, backorder: p.backorder || 'deny',
     options: p.options || '', featured: !!p.featured,
+    collectionSlug: p.collectionSlug || p.collection?.slug || '',
+    collection: p.collection
+      ? { slug: p.collection.slug || '', title: p.collection.title || '' } : null,
+    createdAt: iso(p.createdAt),
+    ratingAverage: typeof p.ratingAverage === 'number' ? p.ratingAverage : undefined,
+    reviewCount: typeof p.reviewCount === 'number' ? p.reviewCount : undefined,
     variants: (p.variants || []).map(v),
-    reviews: (p.reviews || []).map((r: any) => ({rating: r.rating})),
+    reviews: (p.reviews || []).map((r: any) => ({ rating: r.rating })),
   };
 }
 export const publicProducts = (rows: any[]) => (rows || []).map(publicProduct);

@@ -23,12 +23,11 @@ export function NewsletterSection({storeSlug,title,text,settings,accent}:{
     :{textAlign:'center',padding:44,marginBottom:44};
   async function submit(e:React.FormEvent){
     e.preventDefault();if(busy)return;
-    if(trap){setMsg(s.successText||'Subscribed. Welcome!');return;} // honeypot
     setBusy(true);setErr('');setMsg('');
     try{
       const r=await fetch(`/api/s/${storeSlug}/${unsub?'unsubscribe':'subscribe'}`,{
         method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({email:email.trim()})});
+        body:JSON.stringify({email:email.trim(),website:trap})});
       const d=await r.json().catch(()=>({}));
       if(r.ok){setMsg(unsub?'You have been unsubscribed.':d.alreadySubscribed?'You are already subscribed.':(s.successText||'Check your email to confirm your subscription.'));setEmail('');}
       else setErr(d.error||'Something went wrong. Please try again.');

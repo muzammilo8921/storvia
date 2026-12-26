@@ -17,7 +17,7 @@
 .logo{display:inline-flex;align-items:center;gap:10px;font-weight:800;font-size:20px;color:#1c2416;text-decoration:none}
 .logo img{width:34px;height:34px;border-radius:10px;transition:transform .45s cubic-bezier(.34,1.56,.64,1)}
 .logo:hover img{transform:rotate(-8deg) scale(1.1)}
-.tag{color:#5b6650;line-height:1.5;max-width:280px;margin:10px 0 16px}
+.tag{color:#414f36;line-height:1.5;max-width:280px;margin:10px 0 16px}
 .status{display:flex;align-items:center;gap:8px;color:#3f6212;font-size:13px;font-weight:700;margin:0 0 14px}
 .status i{width:9px;height:9px;border-radius:50%;background:#65a30d;flex:none;
  box-shadow:0 0 0 0 rgba(101,163,13,.45);animation:pulse 2.2s ease-out infinite}
@@ -32,7 +32,7 @@
 .col a:hover::after,.col a:focus-visible::after{transform:scaleX(1)}
 .col a:focus-visible,.logo:focus-visible,.top:focus-visible{outline:2px solid #a3c614;outline-offset:3px;border-radius:6px}
 .bottom{position:relative;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;
- margin-top:20px;padding-top:14px;border-top:1px solid rgba(212,175,55,.4);color:#5b6650;font-size:14px}
+ margin-top:20px;padding-top:14px;border-top:1px solid rgba(212,175,55,.4);color:#414f36;font-size:14px}
 .motto{font-weight:700;color:#3f6212}
 .top{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:999px;text-decoration:none;
  font-weight:700;color:#3f6212;background:rgba(255,255,255,.75);border:1px solid rgba(212,175,55,.5);

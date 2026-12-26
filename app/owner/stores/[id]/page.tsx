@@ -31,7 +31,7 @@ export default async function Page({params}:{params:Promise<{id:string}>}){
 .owner-store-detail a:focus-visible,.owner-store-detail button:focus-visible,.owner-store-detail select:focus-visible{outline:2px solid rgba(101,163,13,.65);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.owner-store-detail *{animation:none!important;transition:none!important}}
 `}</style>
-  <Link href="/owner/stores" className="muted">← All stores</Link>
+  <Link href="/owner/stores" className="muted">← Back to stores</Link>
   <div className="row" style={{justifyContent:'space-between',flexWrap:'wrap',marginTop:8}}>
    <div><h1 style={{margin:0}}>{store.name}</h1>
     <p className="muted">/s/{store.slug} · {store.category} · created {fmtDate(store.createdAt)} · updated {fmtDate(store.updatedAt)}</p></div>

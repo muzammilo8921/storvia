@@ -1,4 +1,4 @@
-import {assertStoreWritable} from '@/lib/tenant';
+import {assertStoreWritable,requireWritableStore} from '@/lib/tenant';
 // Agent 27 — Store settings API (dedicated route; does not touch the shared
 // [resource] route). Owner/admin only. Merges into Store.settings JSON so keys
 // owned by other features survive, syncs currency into theme JSON (the
@@ -74,6 +74,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
 async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const c=await requireStore(slug);
  if(!c||c.role!=='owner')return NextResponse.json({error:'Only the store owner can delete this store.'},{status:403});
+ // Suspended store cannot be deleted by the seller (support/owner path
+ // only); plan-paused owners keep the delete escape hatch.
+ const w=requireWritableStore(c.store as any,{suspendedOnly:true});if(!w.ok)return NextResponse.json({error:w.error,code:w.code},{status:w.status});
  const body=await req.json().catch(()=>({}));
  if(body?.confirmSlug!==slug)return NextResponse.json({error:'Type the store slug exactly to confirm deletion.'},{status:400});
  await prisma.store.delete({where:{id:c.store.id}});

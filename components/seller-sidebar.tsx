@@ -6,6 +6,7 @@ import {Icon} from '@/components/ui';
 import {LogoutButton} from '@/components/forms';
 import LanguageToggle,{useLocale} from '@/components/language-toggle';
 import {translateChromeLabel,type Locale} from '@/lib/i18n';
+import {PanelMobileNav,type PanelNavItem} from '@/components/panel-mobile-nav';
 
 /**
  * Agent 89 — Glass sidebar (seller / store dashboard).
@@ -70,7 +71,7 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
  const {locale,t}=useLocale(initialLocale);
  const tr=(label:string)=>translateChromeLabel(label,locale);
  const badgeFor=(path:string):{n:number;label:string}|null=>{
-  if(path==='orders'&&counts?.pendingOrders)return{n:counts.pendingOrders,label:'pending orders needing attention'};
+  if(path==='orders'&&counts?.pendingOrders)return{n:counts.pendingOrders,label:'unfulfilled orders'};
   if(path==='inventory'&&counts?.lowStock)return{n:counts.lowStock,label:'items low or out of stock'};
   return null;
  };
@@ -154,7 +155,24 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
  const firstKey=firstMatch?(firstMatch.path||'overview'):null;
  const matchCount=q?groups.reduce((n,g)=>n+g.items.length,0):0;
 
- return <aside ref={asideRef} className={`ssb${collapsed?' ssb-collapsed':''}`} aria-label="Store dashboard">
+ const navItem=(path:string,label:string,icon:string):PanelNavItem=>({
+  href:path?`${base}/${path}`:base,label:tr(label),icon,exact:path==='',
+  badge:badgeFor(path)?.n,badgeLabel:badgeFor(path)?.label});
+ const primaryPaths=['','orders','products',role==='staff'?'customers':'apps'];
+ const primary=[navItem('','Home','chart'),navItem('orders','Orders','cart'),
+  navItem('products','Products','box'),
+  role==='staff'?navItem('customers','Customers','users'):navItem('apps','Apps','zap')];
+ const moreGroups=visible.map(g=>({title:tr(g.title),
+  items:g.items.filter(i=>!primaryPaths.includes(i.path)).map(i=>navItem(i.path,i.label,i.icon))}))
+  .filter(g=>g.items.length);
+ return <><PanelMobileNav primary={primary} moreGroups={moreGroups} moreTitle={storeName}>
+   <Link href={`/s/${storeSlug}`} target="_blank" rel="noopener"><Icon name="globe" size={18}/>{t('viewStore')}</Link>
+   <Link href="/dashboard"><Icon name="layers" size={18}/>{t('allStores')}</Link>
+   <Link href="/docs"><Icon name="file" size={18}/>{t('developerDocs')}</Link>
+   <LanguageToggle initialLocale={initialLocale}/>
+   <LogoutButton/>
+  </PanelMobileNav>
+  <aside ref={asideRef} className={`ssb${collapsed?' ssb-collapsed':''}`} aria-label="Store dashboard">
   <style>{`
    .dash:has(.ssb){grid-template-columns:264px 1fr;
     background:radial-gradient(900px 520px at 8% -10%,rgba(190,242,100,.38),transparent 60%),
@@ -277,21 +295,7 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
     .ssb-collapsed:hover .ssb-foot button:not(.ssb-toggle),.ssb-collapsed:focus-within .ssb-foot button:not(.ssb-toggle){height:auto;padding:8px 14px;border-radius:999px;font-size:13.5px}
     .ssb-collapsed:hover .ssb-toggle,.ssb-collapsed:focus-within .ssb-toggle{height:auto;padding:9px;font-size:13.5px}
    }
-   @media(max-width:820px){
-    .dash:has(.ssb),.dash:has(.ssb-collapsed){grid-template-columns:1fr}
-    .ssb{position:sticky;top:10px;height:auto;margin:10px 10px 0;padding:14px;border-radius:22px}
-    .ssb-store,.ssb h4,.ssb-toggle,.ssb-search,.ssb-search-hint{display:none}
-    .ssb nav{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:4px}
-    .ssb nav a{flex:1 1 118px;min-width:0;justify-content:center;text-align:center}
-    .ssb-foot{display:flex;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:10px}
-    .ssb-foot button{width:auto;margin-top:0}
-    .ssb .ssb-count{margin-inline-start:2px}
-    .ssb-collapsed .ssb-label{display:inline;opacity:1;max-width:none}
-    .ssb-collapsed .ssb-count{display:inline;position:static;width:auto;height:auto;
-     padding:3px 8px;margin-inline-start:2px;font-size:11.5px}
-    .ssb-collapsed{width:auto}.ssb-collapsed nav a,.ssb-collapsed .ssb-foot a{justify-content:flex-start;padding:10px 13px;height:auto;border-radius:999px}
-    .ssb-collapsed .ssb-logo{justify-content:flex-start}.ssb-collapsed .ssb-logo span{display:inline}
-   }
+   @media(max-width:820px){.dash:has(.ssb),.dash:has(.ssb-collapsed){grid-template-columns:minmax(0,1fr)}.dash>aside.ssb{display:none!important}}
   `}</style>
   <Link href="/" className="ssb-logo"><img src="/logo-96.webp" alt="Storvia" width={34} height={34} decoding="async"/><span>Storvia</span></Link>
   <div className="ssb-store">
@@ -336,5 +340,5 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
    <button type="button" className="ssb-toggle" onClick={toggle} aria-expanded={!collapsed}
      aria-label={collapsed?t('expandSidebar'):t('collapseSidebar')}>{collapsed?'›':'‹ Collapse'}</button>
   </div>
- </aside>;
+ </aside></>;
 }

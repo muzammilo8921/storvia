@@ -9,7 +9,7 @@ import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {authenticateApiKey,hasScope,apiResourceDto,apiOrderDto,apiProductDto,type ApiScope} from '@/lib/api-keys';
 import {claimIdempotency,completeIdempotency,completeIdempotencyTx,idempotencyKeyError,hashRequestBody} from '@/lib/api-idempotency';
-import {assertStoreWritable,assertStoreSellable} from '@/lib/tenant';
+import {assertStoreWritable,assertStoreSellable,requireWritableStore} from '@/lib/tenant';
 import {emitWebhook,orderWebhookData,productWebhookData} from '@/lib/webhooks-out';
 import {slugify,parseJSON,defaultSettings} from '@/lib/utils';
 import {isValidProductImageUrl} from '@/lib/product-images';
@@ -194,6 +194,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string;res
  const a=await authenticateApiKey(req,slug);if('error' in a)return NextResponse.json({error:a.error},{status:a.status});
  const scope:ApiScope=resource==='orders'?'write:orders':'write:products';
  if(!hasScope(a.ctx,scope))return NextResponse.json({error:`This key lacks the ${scope} scope.`},{status:403});
+ // Suspended gate BEFORE the idempotency claim: no claim row is written
+ // and no stored response is replayed for a suspended store. Plan-pause
+ // semantics stay with createApiOrder (sellable) / createApiProduct.
+ const writable=requireWritableStore(a.ctx.store,{suspendedOnly:true});
+ if(!writable.ok)return NextResponse.json({error:writable.error,code:writable.code},{status:writable.status});
  if(!rateLimit('apiv1:'+a.ctx.key.id,600,3600_000))return NextResponse.json({error:'Rate limit: 600 requests/hour per key.'},{status:429});
  const key=req.headers.get('idempotency-key');
  const keyErr=idempotencyKeyError(key);

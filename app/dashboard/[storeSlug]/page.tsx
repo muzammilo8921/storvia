@@ -1,55 +1,103 @@
 
 import Link from 'next/link';
 import './seller-overview.css';
-import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';import {ensureDashboardSchemaSafe} from '@/lib/dashboard-schema';import {money,parseJSON,defaultSettings} from '@/lib/utils';
+import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
+import {money,parseJSON,defaultSettings} from '@/lib/utils';
+import {inventoryRows,inventorySummary} from '@/lib/inventory';
+import {parseStoreSettings} from '@/lib/store-settings';
 export const dynamic='force-dynamic';
+/* Dashboard home (Adaa15): action row (unfulfilled / low stock / billing /
+   setup, zero hidden) + numbers (today sales, today orders, 30d sales,
+   conversion) + recent 5 + incomplete-only checklist. No banners,
+   no paragraphs, no marketing. */
 export default async function Page({params}:{params:Promise<{storeSlug:string}>}){
  const {storeSlug}=await params;const ctx=await requireStore(storeSlug);if(!ctx)return null;
  const sid=ctx.store.id;const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};
- // Aggregate in the DB instead of loading every order + item into memory:
- // revenue/count/recent-8/last-7-days/top-5 only, same values as before.
- await ensureDashboardSchemaSafe('dashboard-home');
- const days=[...Array(7)].map((_,i)=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(6-i));return d});
- const [revenueAgg,orderCount,pendingCount,recentOrders,weekOrders,topItems,products,customers,subs]=await Promise.all([
-  prisma.order.aggregate({where:{storeId:sid,status:{not:'cancelled'}},_sum:{total:true}}).catch(()=>({_sum:{total:null}})),
-  prisma.order.count({where:{storeId:sid}}).catch(()=>0),
-  prisma.order.count({where:{storeId:sid,status:'pending'}}).catch(()=>0),
-  prisma.order.findMany({where:{storeId:sid},orderBy:{createdAt:'desc'},take:8,select:{id:true,number:true,name:true,status:true,total:true,createdAt:true}}).catch(()=>[]),
-  prisma.order.findMany({where:{storeId:sid,status:{not:'cancelled'},createdAt:{gte:days[0]}},select:{total:true,createdAt:true}}).catch(()=>[]),
-  prisma.orderItem.groupBy({by:['title'],where:{order:{storeId:sid,status:{not:'cancelled'}}},_sum:{quantity:true},orderBy:{_sum:{quantity:'desc'}},take:5}).catch(()=>[]),
+ const base=`/dashboard/${storeSlug}`;
+ const today=new Date();today.setHours(0,0,0,0);
+ const d30=new Date(today);d30.setDate(d30.getDate()-29);
+ const counted={storeId:sid,status:{notIn:['cancelled','refunded','returned','draft']}};
+ const [todayAgg,todayOrders,sales30,unfulfilled,recent,products,stockProducts,events]=await Promise.all([
+  prisma.order.aggregate({where:{...counted,createdAt:{gte:today}},_sum:{total:true}}).catch(()=>({_sum:{total:null}})),
+  prisma.order.count({where:{...counted,createdAt:{gte:today}}}).catch(()=>0),
+  prisma.order.aggregate({where:{...counted,createdAt:{gte:d30}},_sum:{total:true}}).catch(()=>({_sum:{total:null}})),
+  prisma.order.count({where:{storeId:sid,status:{in:['pending','confirmed','ready_for_pickup']}}}).catch(()=>0),
+  prisma.order.findMany({where:{storeId:sid},orderBy:[{createdAt:'desc'},{id:'desc'}],take:5,
+   select:{id:true,number:true,name:true,status:true,total:true,createdAt:true}}).catch(()=>[]),
   prisma.product.count({where:{storeId:sid}}).catch(()=>0),
-  prisma.customer.count({where:{storeId:sid}}).catch(()=>0),
-  prisma.subscriber.count({where:{storeId:sid}}).catch(()=>0),
+  prisma.product.findMany({where:{storeId:sid},
+   select:{id:true,title:true,sku:true,price:true,stock:true,status:true,
+    variants:{select:{id:true,title:true,sku:true,price:true,stock:true,lowStockThreshold:true}},
+    lowStockThreshold:true}} as any).catch(()=>[]),
+  // Conversion (30d): purchase sessions / page-view sessions, same
+  // definition as Analytics > Funnel. Light read, capped.
+  prisma.activityLog.findMany({where:{actor:sid,createdAt:{gte:d30},
+   action:{in:['funnel.page_view','funnel.purchase']}},
+   select:{action:true,detail:true},take:20000}).catch(()=>[]),
  ]);
- const revenue=revenueAgg._sum.total??0;
- const dayTotals=days.map(d=>weekOrders.filter(o=>o.createdAt.toDateString()===d.toDateString()).reduce((a,o)=>a+o.total,0));
- const max=Math.max(...dayTotals,1);
- const topList=topItems.map(t=>[t.title,t._sum.quantity??0] as const);
+ const low=(()=>{try{
+  const s=inventorySummary(inventoryRows(stockProducts as any,
+   parseStoreSettings(ctx.store.settings).lowStockThreshold));
+  return s.out+s.low;}catch{return 0}})();
+ const sessions=(action:string)=>{const set=new Set<string>();
+  for(const e of events as any[]){if(e.action!==action)continue;
+   try{const s=JSON.parse(e.detail||'{}').s;if(s)set.add(s)}catch{}}
+  return set.size};
+ const views=sessions('funnel.page_view');
+ const conversion=views?`${(sessions('funnel.purchase')/views*100).toFixed(1)}%`:'—';
+ // Billing action only when it needs attention (past due / paused /
+ // cancelled / trial ending within 7 days). Zero/none = hidden.
+ const store=ctx.store as any;
+ const trialEnd=store.trialStartedAt?new Date(store.trialStartedAt).getTime()+30*864e5:null;
+ const billing=['past_due','paused','cancelled'].includes(store.planStatus)
+  ?store.planStatus.replace('_',' ')
+  :(store.planStatus==='trialing'&&trialEnd&&trialEnd-Date.now()<7*864e5
+    ?`trial ends ${new Date(trialEnd).toLocaleDateString()}`:'');
+ // Checklist: incomplete items only, each one tap to fix.
+ const checklist=[
+  ...(products===0?[{label:'Add a product',href:`${base}/products`}]:[]),
+  ...(!String(store.description||'').trim()?[{label:'Add store description',href:`${base}/settings`}]:[]),
+  ...(!settings.email&&!settings.phone?[{label:'Add contact email / phone',href:`${base}/settings`}]:[]),
+  ...(settings.bankTransferEnabled&&!String(settings.bankDetails||'').trim()
+    ?[{label:'Add bank details',href:`${base}/settings/payments`}]:[]),
+  ...(settings.codEnabled===false&&!settings.bankTransferEnabled
+    ?[{label:'Enable a payment method',href:`${base}/settings/payments`}]:[]),
+ ];
+ const actions=[
+  ...(unfulfilled>0?[{label:`Unfulfilled · ${unfulfilled}`,href:`${base}/orders`}]:[]),
+  ...(low>0?[{label:`Low stock · ${low}`,href:`${base}/inventory?status=low`}]:[]),
+  ...(billing?[{label:`Billing · ${billing}`,href:`${base}/settings/billing`}]:[]),
+  ...(checklist.length?[{label:`Setup · ${checklist.length} left`,href:'#setup'}]:[]),
+ ];
+ const numbers=[
+  {label:'Today sales',value:money(todayAgg._sum.total??0,settings.currency)},
+  {label:'Today orders',value:String(todayOrders)},
+  {label:'Sales · 30 days',value:money(sales30._sum.total??0,settings.currency)},
+  {label:'Conversion · 30 days',value:conversion},
+ ];
  return <div className="seller-overview">
-  <h1>Overview</h1><p className="muted">{ctx.store.name} · <Link href={`/s/${storeSlug}`} target="_blank" rel="noreferrer" className="so-link">/s/{storeSlug}</Link></p>
-  {pendingCount>0&&<p className="so-pending" role="status">
-   <span><b>{pendingCount} pending order{pendingCount===1?'':'s'}</b> waiting for confirmation.</span>
-   <Link href={`/dashboard/${storeSlug}/orders?status=pending`} className="btn small">Review pending orders</Link>
-  </p>}
-  <div className="kpis">
-   <div className="card kpi"><span className="muted">Revenue</span><b>{money(revenue,settings.currency)}</b></div>
-   <div className="card kpi"><span className="muted">Orders</span><b>{orderCount}</b></div>
-   <div className="card kpi"><span className="muted">Products</span><b>{products}</b></div>
-   <div className="card kpi"><span className="muted">Customers</span><b>{customers}</b></div>
-   <div className="card kpi"><span className="muted">Subscribers</span><b>{subs}</b></div>
+  <h1>Home</h1>
+  {actions.length>0&&<nav className="so-actions" aria-label="Needs attention">
+   {actions.map(a=><Link key={a.label} href={a.href} className="so-action">{a.label}</Link>)}
+  </nav>}
+  <div className="kpis so-numbers">
+   {numbers.map(n=><div className="card kpi" key={n.label}>
+    <span className="muted">{n.label}</span><b>{n.value}</b></div>)}
   </div>
-  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))'}}>
-   <div className="card"><h3 style={{marginTop:0}}>Sales — last 7 days</h3>
-    <div className="bars">{days.map((d,i)=><div className="bar-wrap" key={i}><div className="bar" style={{height:`${Math.max(4,dayTotals[i]/max*140)}px`}} title={money(dayTotals[i],settings.currency)}/>{d.toLocaleDateString(undefined,{weekday:'short'})}<br/>{money(dayTotals[i],settings.currency)}</div>)}</div>
-   </div>
-   <div className="card"><h3 style={{marginTop:0}}>Top products</h3>
-    {topList.length===0?<p className="muted">No sales yet.</p>:<table><tbody>{topList.map(([t,q])=><tr key={t}><td>{t}</td><td><b>{q} sold</b></td></tr>)}</tbody></table>}
-   </div>
-  </div>
-  <div className="card" style={{marginTop:20,overflowX:'visible'}}><h3 style={{marginTop:0}}>Recent orders</h3>
-   {orderCount===0?<p className="muted">No orders yet. Share your store link!</p>:
+  <div className="card so-recent">
+   <div className="so-cardhead"><h3>Recent orders</h3>
+    <Link href={`${base}/orders`} className="so-link">View all</Link></div>
+   {recent.length===0?<p className="muted so-empty">No orders yet.</p>:
    <table><thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Total</th><th>Date</th></tr></thead>
-   <tbody>{recentOrders.map(o=><tr key={o.id}><td><Link href={`/dashboard/${storeSlug}/orders/${o.id}`} className="so-link" style={{fontWeight:700}}>{o.number}</Link></td><td>{o.name}</td><td><span className="pill" data-status={o.status}>{o.status}</span></td><td>{money(o.total,settings.currency)}</td><td>{o.createdAt.toLocaleDateString()}</td></tr>)}</tbody></table>}
+   <tbody>{recent.map(o=><tr key={o.id}>
+    <td><Link href={`${base}/orders/${o.id}`} className="so-link" style={{fontWeight:700}}>{o.number}</Link></td>
+    <td>{o.name}</td><td><span className="pill" data-status={o.status}>{o.status.replaceAll('_',' ')}</span></td>
+    <td>{money(o.total,settings.currency)}</td><td>{o.createdAt.toLocaleDateString()}</td></tr>)}</tbody></table>}
   </div>
- </div>
+  {checklist.length>0&&<div className="card so-setup" id="setup">
+   <h3>Setup</h3>
+   {checklist.map(c=><Link key={c.label} href={c.href} className="so-setup-row">
+    <span>{c.label}</span><span aria-hidden="true">›</span></Link>)}
+  </div>}
+ </div>;
 }

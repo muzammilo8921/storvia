@@ -380,3 +380,82 @@
  flex:1 1 100%;text-align:center;justify-content:center}
 .sv-storefront.theme-elegant .header .nav,.sv-storefront.theme-rose .header .nav{
  justify-content:center;flex-wrap:wrap}
+
+/* ===== Per-theme geometry tokens: product / cart / checkout / footer =====
+   One token set per preset; product page, cart cards, checkout
+   (.sv-checkout) and footer consume the tokens, so switching theme
+   changes geometry (radius, border weight, alignment, density) on
+   those pages too — not only home. Checkout glass CSS is imported by
+   the checkout page after layout CSS, so token consumers below use
+   .sv-storefront.theme-* specificity to win without !important. */
+.sv-storefront.theme-minimal{--sv-geo-card:0px;--sv-geo-btn:0px;--sv-geo-input:0px;--sv-geo-border:1px solid #111;--sv-geo-pad:22px;--sv-geo-align:left;--sv-geo-img:0px}
+.sv-storefront.theme-bold{--sv-geo-card:0px;--sv-geo-btn:0px;--sv-geo-input:0px;--sv-geo-border:3px solid #0a0a0a;--sv-geo-pad:20px;--sv-geo-align:left;--sv-geo-img:0px}
+.sv-storefront.theme-elegant{--sv-geo-card:2px;--sv-geo-btn:0px;--sv-geo-input:0px;--sv-geo-border:1px solid #c9b183;--sv-geo-pad:30px;--sv-geo-align:center;--sv-geo-img:999px 999px 4px 4px}
+.sv-storefront.theme-fresh{--sv-geo-card:30px 30px 30px 10px;--sv-geo-btn:999px 999px 999px 10px;--sv-geo-input:999px;--sv-geo-border:2px dashed rgba(132,204,22,.65);--sv-geo-pad:26px;--sv-geo-align:left;--sv-geo-img:24px 24px 24px 8px}
+.sv-storefront.theme-luxe{--sv-geo-card:2px;--sv-geo-btn:0px;--sv-geo-input:0px;--sv-geo-border:1px solid rgba(212,175,55,.45);--sv-geo-pad:30px;--sv-geo-align:center;--sv-geo-img:2px}
+.sv-storefront.theme-rose{--sv-geo-card:30px;--sv-geo-btn:999px;--sv-geo-input:999px;--sv-geo-border:1px solid #f9a8d4;--sv-geo-pad:28px;--sv-geo-align:center;--sv-geo-img:28px}
+.sv-storefront.theme-zero{--sv-geo-card:28px;--sv-geo-btn:999px;--sv-geo-input:999px;--sv-geo-border:1px solid #2b3a22;--sv-geo-pad:26px;--sv-geo-align:left;--sv-geo-img:20px}
+.sv-storefront.theme-market{--sv-geo-card:12px;--sv-geo-btn:8px;--sv-geo-input:8px;--sv-geo-border:1px solid #e3e6ea;--sv-geo-pad:18px;--sv-geo-align:left;--sv-geo-img:8px}
+.sv-storefront.theme-studio{--sv-geo-card:8px;--sv-geo-btn:999px;--sv-geo-input:999px;--sv-geo-border:1px solid #dfdfdf;--sv-geo-pad:24px;--sv-geo-align:left;--sv-geo-img:4px}
+
+/* product + cart share .card/.btn/.input/.pill: geometry from tokens */
+.sv-storefront[class*="theme-"] .card{border-radius:var(--sv-geo-card)}
+.sv-storefront[class*="theme-"] .btn{border-radius:var(--sv-geo-btn)}
+.sv-storefront[class*="theme-"] .input{border-radius:var(--sv-geo-input)}
+.sv-storefront[class*="theme-"] .product-card{border-radius:var(--sv-geo-card)}
+.sv-storefront[class*="theme-"] .product-card img{border-radius:var(--sv-geo-img)}
+/* checkout: same tokens, theme surface instead of fixed light glass */
+.sv-storefront[class*="theme-"] .sv-checkout{color:inherit}
+.sv-storefront[class*="theme-"] .sv-checkout>h1{text-align:var(--sv-geo-align)}
+.sv-storefront[class*="theme-"] .sv-checkout .card{border:var(--sv-geo-border);
+ border-radius:var(--sv-geo-card);padding:var(--sv-geo-pad)}
+.sv-storefront[class*="theme-"] .sv-checkout .input{border-radius:var(--sv-geo-input)}
+.sv-storefront[class*="theme-"] .sv-checkout .btn{border-radius:var(--sv-geo-btn)}
+.sv-storefront[class*="theme-"] .sv-checkout label.row{border-radius:var(--sv-geo-card)}
+.sv-storefront.theme-luxe .sv-checkout .card,.sv-storefront.theme-zero .sv-checkout .card{
+ background:#141416;color:#f5f0e6;backdrop-filter:none}
+.sv-storefront.theme-luxe .sv-checkout .input,.sv-storefront.theme-zero .sv-checkout .input{
+ background:#10140d;color:#fff}
+.sv-storefront.theme-luxe .sv-checkout label,.sv-storefront.theme-zero .sv-checkout label{color:inherit}
+.sv-storefront.theme-bold .sv-checkout .card{box-shadow:8px 8px 0 #0a0a0a}
+.sv-storefront.theme-market .sv-checkout{max-width:1180px}
+.sv-storefront.theme-elegant .sv-checkout,.sv-storefront.theme-rose .sv-checkout{max-width:960px}
+/* footer alignment/density per theme */
+.sv-storefront.theme-elegant .footer,.sv-storefront.theme-luxe .footer,
+.sv-storefront.theme-rose .footer,.sv-storefront.theme-zero .footer{text-align:center}
+.sv-storefront.theme-market .footer .container,.sv-storefront.theme-studio .footer .container{max-width:1440px}
+.sv-storefront.theme-minimal .footer{padding-top:34px}
+.sv-storefront.theme-fresh .footer{margin-inline:clamp(8px,2vw,24px)}
+
+/* ===== Studio truth: full identity in this file (not redo leftovers) =====
+   Was the thinnest preset here (no header/announce/footer/product
+   rules), so Studio read as generic light theme. Room-set showroom:
+   blue announce, white header + yellow rule, flat room tiles, yellow
+   price tags, grey footer + yellow top rule. */
+.sv-storefront.theme-studio .announce{background:#0058a3!important;color:#fff!important;
+ font-weight:800;text-align:left;padding-inline:clamp(16px,4vw,56px)}
+.sv-storefront.theme-studio .header{background:#fff!important;
+ border-bottom:4px solid #ffdb00;box-shadow:0 1px 0 #dfdfdf}
+.sv-storefront.theme-studio .logo{color:#0058a3!important;font-weight:950;letter-spacing:-.02em}
+.sv-storefront.theme-studio .btn{background:#0058a3!important;color:#fff!important;
+ border-radius:999px;font-weight:800;border:0}
+.sv-storefront.theme-studio .btn.secondary{background:#fff!important;color:#111!important;
+ border:1px solid #111}
+.sv-storefront.theme-studio .product-card{background:#fff;border:1px solid #e5e5e5;
+ border-radius:8px;box-shadow:none;text-align:left}
+.sv-storefront.theme-studio .product-card:hover{box-shadow:0 14px 34px -18px rgba(0,0,0,.28)}
+.sv-storefront.theme-studio .product-card img{aspect-ratio:4/3;background:#f5f5f5}
+.sv-storefront.theme-studio .product-body .row b{background:#ffdb00;color:#111!important;
+ padding:2px 10px;border-radius:2px;font-weight:950;box-shadow:2px 2px 0 #111}
+.sv-storefront.theme-studio .pill{background:#0058a3;color:#fff;border-radius:999px}
+.sv-storefront.theme-studio .footer{background:#f5f5f5!important;color:#484848;
+ border-top:4px solid #ffdb00;text-align:left}
+
+/* contrast fixes found in geometry harness: Elegant buttons were white
+   text on transparent outside home hero; checkout kept light-glass bg
+   under dark themes (invisible heading); Rose price sat pink-on-pink. */
+.sv-storefront.theme-elegant .btn{color:#3e3428!important}
+.sv-storefront.theme-elegant .store-hero .btn{color:#fff!important}
+.sv-storefront.theme-elegant .btn:hover{color:#fff!important}
+.sv-storefront[class*="theme-"] .sv-checkout{background:transparent}
+.sv-storefront.theme-rose .product-body .row b{background:transparent;box-shadow:none}

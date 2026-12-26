@@ -3,20 +3,21 @@ import Link from 'next/link';
 import {prisma} from '@/lib/prisma';import {OwnerStoreAction} from '@/components/owner-store-actions';import {PlanAssignSelect as PlanSelect} from '@/components/plan-assign';import {money} from '@/lib/utils';
 import {parseStoreFilters,storeWhere,revenueByStore,fmtDate,themeSummary,storeQueryString,STORE_PAGE_SIZE} from '@/lib/owner-stores';
 export const dynamic='force-dynamic';
+import {PanelPagination} from '@/components/panel-pagination';import {parsePerPage} from '@/components/panel-pagination-util';
 export default async function Page({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
- const f=parseStoreFilters(await searchParams);const where=storeWhere(f);
- const orderBy:any=f.sort==='oldest'?{createdAt:'asc'}:f.sort==='name'?{name:'asc'}:{createdAt:'desc'};
+ const sp=await searchParams;const f=parseStoreFilters(sp);const where=storeWhere(f);const perPage=parsePerPage(sp.per,STORE_PAGE_SIZE);
+ const orderBy:any=[f.sort==='oldest'?{createdAt:'asc'}:f.sort==='name'?{name:'asc'}:{createdAt:'desc'},{id:'desc'}];
  const [total,plans,allCount,activeCount,suspendedCount,revAll]=await Promise.all([
   prisma.store.count({where}),prisma.plan.findMany({where:{active:true},orderBy:{price:'asc'}}),
   prisma.store.count(),prisma.store.count({where:{status:'active'}}),prisma.store.count({where:{status:'suspended'}}),revenueByStore(),
  ]);
- const pages=Math.max(1,Math.ceil(total/STORE_PAGE_SIZE));const page=Math.min(f.page,pages);
+ const pages=Math.max(1,Math.ceil(total/perPage));const page=Math.min(f.page,pages);
  // revenue/orders sort needs ranking across matches; other sorts paginate in DB
  const ranked=f.sort==='revenue'||f.sort==='orders';
- let stores=await prisma.store.findMany({where,orderBy,...(ranked?{}:{skip:(page-1)*STORE_PAGE_SIZE,take:STORE_PAGE_SIZE}),
+ let stores=await prisma.store.findMany({where,orderBy,...(ranked?{}:{skip:(page-1)*perPage,take:perPage}),
   include:{owner:{select:{name:true,email:true,role:true,status:true}},_count:{select:{products:true,orders:true,customers:true,subscribers:true,staff:true}}}});
  const rev=await revenueByStore(stores.map(s=>s.id));
- if(ranked){stores.sort((a,b)=>f.sort==='revenue'?(rev.get(b.id)?.revenue||0)-(rev.get(a.id)?.revenue||0):b._count.orders-a._count.orders);stores=stores.slice((page-1)*STORE_PAGE_SIZE,page*STORE_PAGE_SIZE)}
+ if(ranked){stores.sort((a,b)=>f.sort==='revenue'?(rev.get(b.id)?.revenue||0)-(rev.get(a.id)?.revenue||0):b._count.orders-a._count.orders);stores=stores.slice((page-1)*perPage,page*perPage)}
  const totalRevenue=[...revAll.values()].reduce((a,r)=>a+r.revenue,0);
  const stat=(label:string,value:string|number,delay=0)=><div className="card owner-store-stat" style={{padding:18,animationDelay:`${delay}ms`}}><div className="muted" style={{fontSize:13}}>{label}</div><div style={{fontSize:26,fontWeight:800}}>{value}</div></div>;
  return <div className="owner-stores"><style>{`
@@ -34,7 +35,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(150px,100%),1fr))',gap:14,marginTop:18}}>
   {stat('Total stores',allCount,0)}{stat('Active',activeCount,70)}{stat('Suspended',suspendedCount,140)}{stat('Platform revenue',money(totalRevenue),210)}
  </div>
- <form method="get" className="card sv-filter-row" style={{marginTop:16,padding:16}}>
+ <form method="get" className="card sv-filter-row" style={{marginTop:16,padding:16}}><input type="hidden" name="per" value={perPage}/>
   <input className="input" name="q" defaultValue={f.q} placeholder="Search…" aria-label="Search stores"/>
   <CustomSelect className="input" name="status" aria-label="Status" defaultValue={f.status}><option value="">All</option><option value="active">Active</option><option value="suspended">Suspended</option></CustomSelect>
   <CustomSelect className="input" name="plan" aria-label="Plan" defaultValue={f.plan}><option value="">All plans</option>{[...new Set(['free',...plans.map(p=>p.name)])].map(p=><option key={p} value={p}>{p}</option>)}</CustomSelect>
@@ -64,8 +65,6 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
    </div></td></tr>})}
    {stores.length===0&&<tr><td colSpan={10} className="muted" style={{padding:24}}>No stores match. Try clearing the filters.</td></tr>}
   </tbody></table></div>
- <div className="row" style={{marginTop:16,gap:10}}>
-  {page>1&&<Link className="btn secondary small" href={`/owner/stores${storeQueryString(f,page-1)}`}>← Previous</Link>}
-  {page<pages&&<Link className="btn secondary small" href={`/owner/stores${storeQueryString(f,page+1)}`}>Next →</Link>}
- </div></div>
+ <PanelPagination page={page} perPage={perPage} total={total} label="Stores pages"
+  hrefTemplate={`/owner/stores${storeQueryString(f,1)}${storeQueryString(f,1)?'&':'?'}page={page}&per={per}`}/></div>
 }

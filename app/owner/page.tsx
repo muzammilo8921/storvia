@@ -77,11 +77,7 @@ export default async function Page() {
   ];
   return <div className="ov"><style>{CSS}</style>
     <div className="ov-head ov-rise">
-      <div><h1>Platform overview</h1><p className="muted">Whole platform · live</p></div>
-      <nav className="ov-quick" aria-label="Quick actions">
-        <Link href="/owner/users">Users</Link><Link href="/owner/stores">Stores</Link>
-        <Link href="/owner/plans">Plans &amp; pricing</Link><Link href="/owner/settings">Settings</Link>
-      </nav>
+      <div><h1>Home</h1></div>
     </div>
     <div className="kpis ov-kpis">
       {cards.map(([label, value, sub], i) => (
@@ -109,7 +105,7 @@ export default async function Page() {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
           {k.statusRows.map(s => <span className="pill" key={s.status}>{s.status}: {s.count} · {money(s.total)}</span>)}
         </div></div>
-      <div className="card ov-rise" style={{ animationDelay: '760ms' }}><div className="ov-cardhead"><h3>Newest stores</h3><Link href="/owner/stores" className="ov-link ov-viewall">View all stores →</Link></div>
+      <div className="card ov-rise" style={{ animationDelay: '760ms' }}><div className="ov-cardhead"><h3>Newest stores</h3></div>
         {k.recentStores.length === 0 ? <p className="muted">No stores yet.</p> : <table><tbody>{k.recentStores.map(s => <tr key={s.id}>
           <td><Link href={`/s/${s.slug}`} target="_blank" rel="noopener noreferrer" className="ov-link">{s.name}</Link><div className="muted">{s.owner.email}</div></td>
           <td><span className="pill">{s.plan}</span></td><td>{s._count.products} products<br />{s._count.orders} orders</td></tr>)}</tbody></table>}</div>

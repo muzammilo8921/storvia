@@ -7,6 +7,7 @@ import {QuickView} from './quick-view';
 import {isProductListed} from '@/lib/products';
 import {productRating} from '@/lib/catalog';
 import {isPurchasable,featuredImage,parseMedia} from '@/lib/product-options';
+import {publicProduct} from '@/lib/public-product';
 // Rs/PKR prices display as whole rupees (no paisa decimals) on cards.
 const fmtPrice=(n:number,currency:string)=>/^(rs|pkr)$/i.test(String(currency||'').trim())
  ?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:money(n,currency);
@@ -18,20 +19,19 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
  // cards and quick-view included. Callers pass reviews={hasApp(store,'reviews')}.
  const showReviews=!!reviews&&product.reviewsEnabled!==false;
  const {avg,count}=showReviews?productRating(product):{avg:0,count:0};
- // Plain subset for the client quick-view (no Dates/relations leak across).
- const qv={id:product.id,slug:product.slug,title:product.title,price:product.price,
-  compareAt:product.compareAt??null,image:featuredImage(product),stock:product.stock??0,
-  options:product.options||'[]',media:product.media||'[]',requiresShipping:product.requiresShipping!==false,weightKg:product.weightKg||0,
-  vendor:product.vendor||'',productType:product.productType||'',
-  shortDescription:product.shortDescription||'',description:product.description||'',
+ // Plain DTO subset for the client quick-view/wishlist heart: built from
+ // the publicProduct allowlist, so sku/barcode/email/internal fields can
+ // never cross to the browser even if a caller passes a raw Prisma row.
+ const dto=publicProduct(product);
+ const qv={id:dto.id,slug:dto.slug,title:dto.title,price:dto.price,
+  compareAt:dto.compareAt,image:featuredImage(product),stock:dto.stock??0,
+  options:dto.options||'[]',media:dto.media||'[]',kind:dto.kind,
+  preorderReleaseAt:dto.preorderReleaseAt,
+  requiresShipping:dto.requiresShipping,weightKg:dto.weightKg||0,
+  vendor:dto.vendor||'',productType:dto.productType||'',
+  shortDescription:dto.shortDescription||'',description:dto.description||'',
   ratingAvg:avg,ratingCount:count,
-  variants:Array.isArray(product.variants)?product.variants
-   .filter((v:any)=>v&&v.id&&typeof v.price==='number')
-   .map((v:any)=>({id:v.id,title:v.title||'',price:v.price,stock:v.stock??0,
-    weightKg:v.weightKg||0,compareAt:v.compareAt??null,image:v.image||'',
-    optionValues:v.optionValues||'{}',trackStock:v.trackStock!==false,backorder:v.backorder||'deny',
-    requiresShipping:v.requiresShipping!==false,active:v.active!==false,isDefault:!!v.isDefault,
-    position:v.position||0})):[]};
+  variants:(dto.variants||[]).filter((v:any)=>v&&v.id&&typeof v.price==='number')};
  const buyable=qv.variants.length?qv.variants.some((v:any)=>isPurchasable(v)):product.stock>0;
  const cardAlt=parseMedia(product.media).find((m:any)=>m.kind==='image')?.alt||product.title;
  return <div className="product-card" style={{position:'relative'}}>

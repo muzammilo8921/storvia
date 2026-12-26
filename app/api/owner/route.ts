@@ -8,27 +8,41 @@ import {validateSetting} from '@/lib/owner-settings';
 import {jsonRoute} from '@/lib/api-error';
 import bcrypt from 'bcryptjs';import {rateLimit} from '@/lib/auth';
 
-// Owner blast with marketing compliance: suppression honoured, hard recipient
-// cap (refuse, never truncate), signed unsubscribe footer + one-click headers.
-async function ownerBlast(emails:string[],subject:string,bodyHtml:string,bodyText:string){
+// Owner blast with marketing compliance: suppression honoured (recipient-
+// scoped, fail-closed), hard recipient cap (refuse, never truncate),
+// shared daily campaign budget claimed atomically BEFORE sending
+// (rate/count/log), queued idempotent delivery, signed unsubscribe
+// footer + one-click headers. Previously this path had no daily cap at
+// all — announcement/newsletter blasts could repeat unlimited times.
+async function ownerBlast(actor:string,emails:string[],subject:string,bodyHtml:string,bodyText:string){
  const {makeConsentToken}=await import('@/lib/marketing-core');
  const {siteUrl}=await import('@/lib/site-url');
- const {OWNER_CAMPAIGN_MAX_RECIPIENTS}=await import('@/lib/tenant');
- const suppressed=new Set((await prisma.subscriber.findMany({where:{storeId:null,status:'unsubscribed'},select:{email:true}})).map(x=>x.email.toLowerCase()));
- const recipients=[...new Set(emails.map(e=>e.toLowerCase()))].filter(e=>!suppressed.has(e));
+ const {OWNER_CAMPAIGN_MAX_RECIPIENTS,OWNER_CAMPAIGN_MAX_PER_DAY}=await import('@/lib/tenant');
+ const {platformSuppressedEmails,claimOwnerCampaignSlot}=await import('@/lib/newsletter-campaigns');
+ const {createHash}=await import('node:crypto');
+ const unique=[...new Set(emails.map(e=>e.toLowerCase().trim()).filter(e=>e.includes('@')))];
+ const suppressed=await platformSuppressedEmails(unique);
+ const recipients=unique.filter(e=>!suppressed.has(e));
+ if(!recipients.length)return {error:'This audience has no recipients yet.',status:400};
  if(recipients.length>OWNER_CAMPAIGN_MAX_RECIPIENTS)
-  return {error:`Audience has ${recipients.length} recipients — over the ${OWNER_CAMPAIGN_MAX_RECIPIENTS} per-campaign cap. Nothing sent.`};
- let sent=0,failed=0;
+  return {error:`Audience has ${recipients.length} recipients — over the ${OWNER_CAMPAIGN_MAX_RECIPIENTS} per-campaign cap. Nothing sent.`,status:413};
+ const claimed=await claimOwnerCampaignSlot(actor,`blast recipients=${recipients.length} subject=${subject.slice(0,120)}`);
+ if(!claimed)
+  return {error:`Campaign limit reached (${OWNER_CAMPAIGN_MAX_PER_DAY} per day across campaigns and blasts). Try tomorrow.`,status:429};
+ const day=new Date().toISOString().slice(0,10);
+ const blastKey=createHash('sha256').update([day,subject,bodyText].join('\n')).digest('hex').slice(0,24);
+ let sent=0,queued=0,failed=0;
  for(const to of recipients){
   const token=makeConsentToken('unsubscribe','',to);
   const page=`${siteUrl()}/newsletter/unsubscribe?t=${token}`;
   const r=await sendMail(to,subject,
    `${bodyHtml}<hr style="border:0;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="color:#6b7280;font-size:12px">You are receiving this because you subscribed to Storvia or created a Storvia account. <a href="${page}" style="color:#6b7280">Unsubscribe</a></p>`,
    `${bodyText}\n\nUnsubscribe: ${page}`,
-   {headers:{'List-Unsubscribe':`<${siteUrl()}/api/newsletter/unsubscribe?t=${token}>`,'List-Unsubscribe-Post':'List-Unsubscribe=One-Click'}}).catch(()=>null);
-  if((r as any)?.sent)sent++;else failed++;
+   {queue:true,kind:'newsletter',idempotencyKey:`owner-blast:${blastKey}:${to}`,
+    headers:{'List-Unsubscribe':`<${siteUrl()}/api/newsletter/unsubscribe?t=${token}>`,'List-Unsubscribe-Post':'List-Unsubscribe=One-Click'}}).catch(()=>null);
+  if((r as any)?.sent)sent++;else if((r as any)?.queued)queued++;else failed++;
  }
- return {sent,failed,recipients:recipients.length};
+ return {sent,queued,failed,recipients:recipients.length,suppressed:unique.length-recipients.length};
 }
 const S=z.object({action:z.string().max(60),id:z.string().max(100).optional().default(''),
  name:z.string().max(120).optional().default(''),body:z.string().max(5000).optional().default(''),
@@ -146,9 +160,9 @@ async function POSTHandler(req:Request){
      const a=parseAnnouncement(row);
      const users=await prisma.user.findMany({where:{status:'active',emailVerifiedAt:{not:null}},select:{email:true}});
      const html=`<div style="font-family:sans-serif"><h2>${escapeHtml(a.title)}</h2><p>${escapeHtml(a.body).replace(/\n/g,'<br>')}</p>${a.linkUrl?`<p>${escapeHtml(a.linkUrl)}</p>`:''}<p style="color:#6b7280">— Storvia</p></div>`;
-     const r=await ownerBlast(users.map(u=>u.email),a.title,html,`${a.title}\n\n${a.body}`);
-     if('error' in r)return NextResponse.json({error:r.error},{status:413});
-     await logActivity(actor,d.action,`id=${a.id} sent=${r.sent} failed=${r.failed}`);
+     const r=await ownerBlast(actor,users.map(u=>u.email),a.title,html,`${a.title}\n\n${a.body}`);
+     if('error' in r)return NextResponse.json({error:r.error},{status:(r as any).status||413});
+     await logActivity(actor,d.action,`id=${a.id} sent=${r.sent} queued=${r.queued} failed=${r.failed} recipients=${r.recipients}`);
      return NextResponse.json({ok:true,...r});
    }
    case 'setting.save':{ // allowlist only: arbitrary keys could overwrite mail/integration/billing config rows
@@ -160,12 +174,18 @@ async function POSTHandler(req:Request){
    case 'newsletter.send':{
      const subs=await prisma.subscriber.findMany({where:{storeId:null,status:'subscribed'},select:{email:true}});
      const html=`<div style="font-family:sans-serif">${escapeHtml(d.body).replace(/\n/g,'<br>')}</div>`;
-     const r=await ownerBlast(subs.map(x=>x.email),d.subject||'Storvia news',html,d.body);
-     if('error' in r)return NextResponse.json({error:r.error},{status:413});
-     await logActivity(actor,d.action,`sent=${r.sent} failed=${r.failed}`);
+     const r=await ownerBlast(actor,subs.map(x=>x.email),d.subject||'Storvia news',html,d.body);
+     if('error' in r)return NextResponse.json({error:r.error},{status:(r as any).status||413});
+     await logActivity(actor,d.action,`sent=${r.sent} queued=${r.queued} failed=${r.failed} recipients=${r.recipients}`);
      return NextResponse.json({ok:true,...r});
    }
-   case 'subscriber.delete':{const sub=await prisma.subscriber.findUnique({where:{id:d.id}});if(!sub)return NextResponse.json({error:'Subscriber not found.'},{status:404});await prisma.subscriber.delete({where:{id:d.id}});break}
+   case 'subscriber.delete':{const sub=await prisma.subscriber.findUnique({where:{id:d.id}});if(!sub)return NextResponse.json({error:'Subscriber not found.'},{status:404});
+     // Deleting an unsubscribed platform row would erase the only
+     // suppression record and re-enable owner campaigns to them.
+     // Suppression clears only via their fresh confirm, never deletion.
+     if(sub.status!=='subscribed'&&sub.status!=='pending')
+      return NextResponse.json({error:'This address unsubscribed. The suppression record must be kept; it clears only if they re-subscribe and confirm.'},{status:409});
+     await prisma.subscriber.delete({where:{id:d.id}});break}
    default:return NextResponse.json({error:'Unknown action.'},{status:400});
   }
  }catch(e:any){return NextResponse.json({error:'Could not complete action.'},{status:400})}

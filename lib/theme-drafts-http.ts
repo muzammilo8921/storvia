@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server';
 import {requireStore} from './auth';
-import {isOwnerAdmin,assertStoreWritable} from './tenant';
+import {isOwnerAdmin,requireWritableStore} from './tenant';
 import {ThemeDraftError} from './theme-drafts';
 
 /** Shared guard for theme-draft APIs: owner/admin only (staff 403, as the
@@ -10,8 +10,8 @@ export async function themeCtx(slug:string,write:boolean){
  if(!ctx||!isOwnerAdmin(ctx.role))
   return{error:NextResponse.json({error:'Owner/admin only.'},{status:403})};
  if(write){
-  const w=assertStoreWritable(ctx.store as any);
-  if(!w.ok)return{error:NextResponse.json({error:w.error},{status:w.status})};
+  const w=requireWritableStore(ctx.store as any);
+  if(!w.ok)return{error:NextResponse.json({error:w.error,code:w.code},{status:w.status})};
  }
  return{ctx};
 }

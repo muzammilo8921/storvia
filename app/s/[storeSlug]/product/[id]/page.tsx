@@ -117,10 +117,10 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
   {reviewsOn&&<ReviewsSection slug={storeSlug} productId={product.id} initial={initialReviews} summary={reviewSummary(product.reviews)} accent={t.accent} reviewPoints={appsOn('loyalty')?loyaltyConfig(store as any).reviewPoints:0}/>}
   {appsOn('recently')&&<RecentlyViewed slug={storeSlug} currentId={product.id} currency={currency} accent={t.accent} wishlist={appsOn('wishlist')} reviews={appsOn('reviews')}/>}
   {upsells.length>0&&<section style={{marginTop:50}}><h2>Upgrade your pick</h2>
-   <div className="grid grid4">{upsells.map(p=><ProductCard key={p.id} slug={storeSlug} product={p} currency={currency} accent={t.accent} wishlist={appsOn('wishlist')} reviews={appsOn('reviews')}/>)}</div></section>}
+   <div className="grid grid4">{upsells.map(p=><ProductCard key={p.id} slug={storeSlug} product={publicProduct(p)} currency={currency} accent={t.accent} wishlist={appsOn('wishlist')} reviews={appsOn('reviews')}/>)}</div></section>}
   {crossSells.length>0&&<section style={{marginTop:50}}><h2>Pairs well with</h2>
-   <div className="grid grid4">{crossSells.map(p=><ProductCard key={p.id} slug={storeSlug} product={p} currency={currency} accent={t.accent} wishlist={appsOn('wishlist')} reviews={appsOn('reviews')}/>)}</div></section>}
+   <div className="grid grid4">{crossSells.map(p=><ProductCard key={p.id} slug={storeSlug} product={publicProduct(p)} currency={currency} accent={t.accent} wishlist={appsOn('wishlist')} reviews={appsOn('reviews')}/>)}</div></section>}
   {related.length>0&&<section style={{marginTop:50}}><h2>You may also like</h2>
-   <div className="grid grid4">{related.map(p=><ProductCard key={p.id} slug={storeSlug} product={p} currency={currency} accent={t.accent} wishlist={appsOn('wishlist')} reviews={appsOn('reviews')}/>)}</div></section>}
+   <div className="grid grid4">{related.map(p=><ProductCard key={p.id} slug={storeSlug} product={publicProduct(p)} currency={currency} accent={t.accent} wishlist={appsOn('wishlist')} reviews={appsOn('reviews')}/>)}</div></section>}
  </div>
 }

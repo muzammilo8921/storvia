@@ -62,7 +62,7 @@ export function AppsGrid({slug,catalog,installed}:{slug:string;catalog:any[];ins
    <span className={styles.badges}>{a.featured&&<span className={styles.featured}
     title="Featured by Storvia — shown first in the marketplace">Featured</span>}
    <span className="pill">{on?'Installed':a.category}</span></span></div>
-   <h3 style={{margin:'14px 0 6px'}}>{a.name}</h3><p className="muted" style={{minHeight:44}}>{a.desc}</p>
+   <h3 style={{margin:'14px 0 6px'}}>{a.name}</h3><p className="muted" title={a.desc} style={{margin:0,display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{a.desc}</p>
    <div className="row" style={{gap:8,flexWrap:'wrap'}}>
    <button className={on?'btn danger small':'btn small'} disabled={!!busy} aria-busy={busy===a.key}
     aria-label={busy===a.key?`${on?'Uninstalling':'Installing'} ${a.name}…`:`${on?'Uninstall':'Install'} ${a.name}`}

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireStore } from './auth';
-import { isOwnerAdmin, assertStoreWritable } from './tenant';
+import { isOwnerAdmin, requireWritableStore } from './tenant';
 import { ReturnError } from './returns-server';
 
 /** Seller returns auth: staff may read the queue; money/decisions owner/admin.
@@ -10,8 +10,13 @@ export async function sellerCtx(slug: string, write: boolean) {
   if (!ctx) return { error: NextResponse.json({ error: 'Not allowed' }, { status: 403 }) };
   if (write && !isOwnerAdmin(ctx.role))
     return { error: NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 }) };
-  const writable = assertStoreWritable(ctx.store as any, { fulfil: true });
-  if (!writable.ok) return { error: NextResponse.json({ error: writable.error }, { status: writable.status }) };
+  // Writes only: a suspended store blocks refunds/returns decisions, but
+  // reads (GET queue/detail) stay available. fulfil:true only relaxes
+  // plan-pause, never suspension (lib/tenant requireWritableStore).
+  if (write) {
+    const writable = requireWritableStore(ctx.store as any, { fulfil: true });
+    if (!writable.ok) return { error: NextResponse.json({ error: writable.error, code: writable.code }, { status: writable.status }) };
+  }
   return { ctx };
 }
 export function returnErrorResponse(e: any) {

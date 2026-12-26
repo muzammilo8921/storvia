@@ -8,6 +8,7 @@ import { STORE_CAMPAIGN_MAX_PER_DAY, STORE_CAMPAIGN_MAX_RECIPIENTS } from './ten
 import {
   makeConsentToken, verifyConsentToken, segmentRecipients, campaignCapCheck,
   parseMarketingConfig, escapeHtml, fillVars, SEGMENTS, PAID_EXCLUDED,
+  isSubscriberStatus, isSuppressionReason, CONFIRM_CLEARABLE_REASONS,
   type SegmentId, type CustomerFacts, type MarketingConfig,
 } from './marketing-core';
 
@@ -46,52 +47,158 @@ export function marketingFooter(storeName: string, slug: string | null, storeId:
 
 const norm = (e: string) => e.toLowerCase().trim();
 
-/** Suppression: an unsubscribed row blocks marketing everywhere for that list. */
+/** Durable (DB-backed) subscribe abuse caps. The old in-memory IP30/email5
+ *  counters reset per serverless instance and rotating IPs/emails had no
+ *  ceiling at all: a botnet could mint confirm-mail bombs across victims.
+ *  Layers, checked cheapest-first so one abuser cannot burn the global
+ *  bucket alone: per email+list 5/h, per IP+list 30/h, per list 200/h,
+ *  all lists 2000/h. No captcha provider is configured on this platform,
+ *  so the honeypot field + these caps are the bot gate; a filled
+ *  honeypot is a silent uniform no-op. Returns true when limited. */
+export async function subscribeLimited(req: Request, scope: string, email: string, honeypot?: string): Promise<boolean> {
+  if (honeypot && honeypot.trim()) return true;
+  const { sharedRateLimited, requestIp } = await import('./auth-guard');
+  const H = 3600_000;
+  if (await sharedRateLimited(null, `subscribe:${scope}`, norm(email), 5, H)) return true;
+  if (await sharedRateLimited(null, `subscribe-ip:${scope}`, requestIp(req), 30, H)) return true;
+  if (await sharedRateLimited(null, 'subscribe-scope', scope, 200, H)) return true;
+  if (await sharedRateLimited(null, 'subscribe-global', 'all', 2000, H)) return true;
+  return false;
+}
+/** Uniform subscribe response timing: already-subscribed / suppressed /
+ *  rate-limited paths return in ms while a real confirm-mail attempt
+ *  takes SMTP time — a status oracle despite identical bodies. Hold
+ *  every valid-email response to a floor; mail work itself runs in
+ *  after() so its variance never reaches the clock either. */
+export async function subscribeTimingFloor(startedAt: number, floorMs = 600) {
+  const wait = floorMs - (Date.now() - startedAt);
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
+}
+
+/** Suppression: an unsubscribed row blocks marketing everywhere for that
+ *  list. Unknown legacy status values fail closed (treated suppressed). */
 export async function isSuppressed(storeId: string | null, email: string): Promise<boolean> {
+  // No .catch: a failed suppression lookup must fail CLOSED (throw and
+  // stop the send), never silently treat the address as mailable.
   const row = await prisma.subscriber.findFirst({
-    where: { storeId, email: norm(email), status: 'unsubscribed' }, select: { id: true },
-  }).catch(() => null);
-  if (row) return true;
+    where: { storeId, email: norm(email) }, select: { status: true },
+  });
+  if (row && (!isSubscriberStatus(row.status) || row.status === 'unsubscribed')) return true;
   if (storeId) { // notifications-centre suppression list (bounce/complaint/manual too)
     const { suppressionFor } = await import('./notifications-center');
     if (await suppressionFor(storeId, email)) return true;
   }
   return false;
 }
-/** Bulk suppression set for a send (one query, not one per recipient). */
-export async function suppressedEmails(storeId: string): Promise<Set<string>> {
-  const rows = await (prisma as any).emailSuppression.findMany({
-    where: { storeId }, select: { email: true }, take: 20000 }).catch(() => []);
-  return new Set(rows.map((r: any) => norm(r.email)));
+/** Bulk suppression set for a send: suppression-table rows UNION
+ *  subscriber rows that are not subscribed — a dashboard status flip to
+ *  unsubscribed (which writes no suppression row) must still stop a
+ *  campaign already in flight.
+ *  Recipient-scoped when `onlyEmails` is given (the campaign path): the
+ *  old list-everything take:20000 silently truncated, so a suppressed
+ *  recipient past the cap was mailed (fail-open). Unscoped calls page
+ *  through ALL rows. Query errors throw — fail closed, never mail on a
+ *  partial suppression list. */
+export async function suppressedEmails(storeId: string, onlyEmails?: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  const chunks: (string[] | null)[] = [];
+  if (onlyEmails) {
+    const uniq = [...new Set(onlyEmails.map(norm).filter(e => e.includes('@')))];
+    for (let i = 0; i < uniq.length; i += 500) chunks.push(uniq.slice(i, i + 500));
+    if (!chunks.length) return out;
+  } else chunks.push(null);
+  for (const chunk of chunks) {
+    const emailWhere = chunk ? { email: { in: chunk } } : {};
+    // Page unscoped reads by id cursor so no arbitrary cap truncates.
+    let cursor: string | undefined;
+    for (;;) {
+      const rows: any[] = await (prisma as any).emailSuppression.findMany({
+        where: { storeId, ...emailWhere }, select: { id: true, email: true },
+        orderBy: { id: 'asc' }, take: 5000,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) });
+      rows.forEach(r => out.add(norm(r.email)));
+      if (chunk || rows.length < 5000) break;
+      cursor = rows[rows.length - 1].id;
+    }
+    cursor = undefined;
+    for (;;) {
+      const subs: any[] = await prisma.subscriber.findMany({
+        where: { storeId, status: { not: 'subscribed' }, ...emailWhere },
+        select: { id: true, email: true }, orderBy: { id: 'asc' }, take: 5000,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) });
+      subs.forEach(r => out.add(norm(r.email)));
+      if (chunk || subs.length < 5000) break;
+      cursor = subs[subs.length - 1].id;
+    }
+  }
+  return out;
+}
+/** Latest recorded unsubscribe/suppression instant for freshness checks.
+ *  Subscriber rows have no updatedAt, so applyUnsubscribe + dashboard
+ *  suppression write an activity log; the suppression row's refreshed
+ *  createdAt is the other source. 0 = no recorded instant (pre-existing
+ *  suppression): only a token with a real issued-at can be fresh then. */
+async function suppressionSince(storeId: string | null, email: string): Promise<number> {
+  let since = 0;
+  if (storeId) {
+    const sup = await (prisma as any).emailSuppression.findUnique({
+      where: { storeId_email: { storeId, email } }, select: { createdAt: true } }).catch(() => null);
+    if (sup?.createdAt) since = Math.max(since, new Date(sup.createdAt).getTime() || 0);
+  }
+  const log = await prisma.activityLog.findFirst({
+    where: { action: 'subscriber.unsubscribe', actor: email,
+      ...(storeId ? { storeId } : { storeId: null }) },
+    orderBy: { createdAt: 'desc' }, select: { createdAt: true },
+  }).catch(() => null);
+  if (log?.createdAt) since = Math.max(since, new Date(log.createdAt).getTime() || 0);
+  return since;
 }
 
 // ---------- double opt-in ----------------------------------------------------
-/** Create/refresh a PENDING subscriber and send only the confirmation mail.
- *  Already-subscribed is a no-op (no welcome spam, no status downgrade).
+/** Create/refresh a PENDING subscriber and send only the confirmation
+ *  mail. Already-subscribed (and not suppressed) is a no-op.
+ *  SUPPRESSION RULE: requesting a re-subscribe NEVER clears suppression.
+ *  An unsubscribed row stays unsubscribed (and a suppression row stays)
+ *  until the recipient clicks a confirm token issued AFTER the
+ *  unsubscribe — flipping to pending here would silently re-enable
+ *  owner/store campaigns to someone who opted out and never confirmed.
  *  Confirm mail goes through the outbox (immediate attempt + retry);
  *  throws only when it cannot even be queued — caller must say so. */
 export async function requestDoubleOptIn(opts: { store: StoreLike | null; email: string }) {
   const email = norm(opts.email);
   const storeId = opts.store?.id ?? null;
   const existing = await prisma.subscriber.findFirst({ where: { storeId, email } });
-  if (existing?.status === 'subscribed') return { alreadySubscribed: true as const, pending: false };
-  // A bounced/complained address must not keep receiving confirmation mail
-  // (someone re-subscribing it hourly would burn sender reputation).
-  // Answer like a normal pending signup — no address-status oracle.
+  // Unknown legacy status: fail closed, send nothing, uniform answer.
+  if (existing && !isSubscriberStatus(existing.status))
+    return { alreadySubscribed: false as const, pending: true, dev: false };
+  let sup: { reason: string } | null = null;
   if (storeId) {
-    const sup = await (prisma as any).emailSuppression.findUnique({
+    sup = await (prisma as any).emailSuppression.findUnique({
       where: { storeId_email: { storeId, email } }, select: { reason: true } }).catch(() => null);
-    if (sup && ['bounce', 'complaint'].includes(sup.reason))
+    // Bounced/complained/unknown-reason addresses must not keep receiving
+    // confirmation mail (re-subscribing hourly burns sender reputation).
+    // Answer like a normal pending signup — no address-status oracle.
+    if (sup && !CONFIRM_CLEARABLE_REASONS.includes(sup.reason as any))
       return { alreadySubscribed: false as const, pending: true, dev: false };
   }
-  if (existing) await prisma.subscriber.update({ where: { id: existing.id }, data: { status: 'pending' } });
-  else {
+  const suppressed = existing?.status === 'unsubscribed' || !!sup;
+  if (existing?.status === 'subscribed' && !suppressed)
+    return { alreadySubscribed: true as const, pending: false };
+  if (!existing) {
     try { await prisma.subscriber.create({ data: { storeId, email, status: 'pending' } }); }
-    catch { // concurrent subscribe won the unique race — refresh that row
+    catch { // concurrent subscribe won the unique race — re-read, never downgrade
       const row = await prisma.subscriber.findFirst({ where: { storeId, email } });
-      if (row?.status === 'subscribed') return { alreadySubscribed: true as const, pending: false };
-      if (row) await prisma.subscriber.update({ where: { id: row.id }, data: { status: 'pending' } });
+      if (row?.status === 'subscribed' && !suppressed)
+        return { alreadySubscribed: true as const, pending: false };
+      if (row && row.status !== 'unsubscribed' && isSubscriberStatus(row.status)
+        && row.status !== 'subscribed')
+        await prisma.subscriber.update({ where: { id: row.id }, data: { status: 'pending' } });
     }
+  } else if (existing.status === 'pending') {
+    // Refresh pending only; unsubscribed/subscribed rows keep their status
+    // (and therefore their suppression) until a fresh confirm lands.
+    await prisma.subscriber.update({ where: { id: existing.id }, data: { status: 'pending' } })
+      .catch(() => {});
   }
   const name = opts.store?.name || 'Storvia';
   const url = confirmUrl(opts.store?.slug ?? null, makeConsentToken('confirm', storeId || '', email));
@@ -107,19 +214,36 @@ export async function requestDoubleOptIn(opts: { store: StoreLike | null; email:
   return { alreadySubscribed: false as const, pending: true, dev: !!r?.dev, queued: !!r?.queued && !r?.sent };
 }
 
-/** Flip pending -> subscribed on a valid signed token, then welcome flow. */
+/** Confirm a subscription from a signed token, then welcome flow.
+ *  Pending -> subscribed as before. Clearing a suppression (unsubscribed
+ *  row and/or unsubscribe/manual suppression row) additionally requires
+ *  a FRESH token: issued after the unsubscribe/suppression instant. A
+ *  confirm link minted before the opt-out (or a pre-iat legacy token)
+ *  can never resurrect the address. Bounce/complaint/unknown suppression
+ *  is never cleared here. */
 export async function confirmSubscription(token: string, expectedStoreId: string) {
   const t = verifyConsentToken(token, 'confirm');
-  if (!t || t.storeId !== (expectedStoreId || '')) return { ok: false as const, error: 'This confirmation link is invalid or expired. Subscribe again to get a new one.' };
+  const invalid = { ok: false as const, error: 'This confirmation link is invalid or expired. Subscribe again to get a new one.' };
+  if (!t || t.storeId !== (expectedStoreId || '')) return invalid;
   const storeId = t.storeId || null;
   const row = await prisma.subscriber.findFirst({ where: { storeId, email: t.email } });
-  if (!row) return { ok: false as const, error: 'This confirmation link is invalid or expired. Subscribe again to get a new one.' };
-  if (row.status === 'subscribed') return { ok: true as const, already: true };
-  if (row.status !== 'pending') return { ok: false as const, error: 'This address is unsubscribed. Subscribe again to re-join.' };
+  if (!row || !isSubscriberStatus(row.status)) return invalid;
+  let sup: { reason: string } | null = null;
+  if (storeId) sup = await (prisma as any).emailSuppression.findUnique({
+    where: { storeId_email: { storeId, email: t.email } }, select: { reason: true } }).catch(() => null);
+  if (sup && !isSuppressionReason(sup.reason)) return invalid;
+  const suppressed = row.status === 'unsubscribed' || !!sup;
+  if (row.status === 'subscribed' && !suppressed) return { ok: true as const, already: true };
+  if (suppressed) {
+    if (sup && !CONFIRM_CLEARABLE_REASONS.includes(sup.reason as any)) return invalid;
+    const since = await suppressionSince(storeId, t.email);
+    if (!t.issuedAt || t.issuedAt <= since)
+      return { ok: false as const, error: 'This address is unsubscribed. Subscribe again to re-join.' };
+  } else if (row.status !== 'pending') return invalid;
   await prisma.subscriber.update({ where: { id: row.id }, data: { status: 'subscribed' } });
-  // Confirmed re-opt-in clears an unsubscribe suppression, never bounce/complaint.
-  if (storeId) await (prisma as any).emailSuppression.deleteMany({
-    where: { storeId, email: t.email, reason: 'unsubscribe' } }).catch(() => {});
+  // Fresh confirmed re-opt-in clears unsubscribe/manual suppression only.
+  if (storeId && sup) await (prisma as any).emailSuppression.deleteMany({
+    where: { storeId, email: t.email, reason: { in: [...CONFIRM_CLEARABLE_REASONS] } } }).catch(() => {});
   // Welcome flow (config-gated) + owner alert, only after real confirmation.
   if (storeId) {
     const store = await prisma.store.findUnique({ where: { id: storeId } });
@@ -168,8 +292,14 @@ export async function applyUnsubscribe(opts: { storeId: string | null; email?: s
   }
   if (opts.storeId) {
     const { addSuppression } = await import('./notifications-center');
-    await addSuppression(opts.storeId, email, 'unsubscribe', opts.token ? 'one-click' : 'unsubscribe-page').catch(() => {});
+    // No catch: partial double-suppression (status flipped, table row
+    // missing) must surface so the caller retries and completes both.
+    await addSuppression(opts.storeId, email, 'unsubscribe', opts.token ? 'one-click' : 'unsubscribe-page');
   }
+  // Record the opt-out instant: a confirm token issued before this must
+  // not clear the suppression (see confirmSubscription freshness check).
+  await logActivity(email, 'subscriber.unsubscribe', opts.storeId || 'platform',
+    opts.storeId ? { storeId: opts.storeId } : undefined).catch(() => {});
   return { ok: true as const, email };
 }
 
@@ -300,8 +430,8 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
   };
   try {
     // Caps are checked inside the lock so concurrent sends cannot both pass.
-    let suppressed = await suppressedEmails(store.id);
     const allRecipients = await resolveSegmentRecipients(store.id, input.segment);
+    let suppressed = await suppressedEmails(store.id, allRecipients);
     const recipients = allRecipients.filter(e => !suppressed.has(norm(e)));
     const suppressedCount = allRecipients.length - recipients.length;
     const day = new Date().toISOString().slice(0, 10);
@@ -327,7 +457,7 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
     let lastError = '';
     for (const to of recipients) {
       if (alreadySent.has(norm(to))) { skippedAlready++; continue; }
-      if (processed > 0 && processed % 100 === 0) suppressed = await suppressedEmails(store.id);
+      if (processed > 0 && processed % 100 === 0) suppressed = await suppressedEmails(store.id, recipients);
       if (suppressed.has(norm(to))) { skippedSuppressed++; continue; }
       const m = render(to);
       try {
@@ -427,10 +557,11 @@ export async function runMarketingFlows(opts: { storeId?: string } = {}): Promis
       }
       // --- win-back + post-purchase need confirmed subscribers only ---
       if (cfg.winback.enabled || cfg.postPurchase.enabled) {
-        const suppressed = await suppressedEmails(store.id);
-        const subs = new Set((await prisma.subscriber.findMany({
+        const subRows = await prisma.subscriber.findMany({
           where: { storeId: store.id, status: 'subscribed' }, select: { email: true }, take: 20000,
-        })).map(s => norm(s.email)).filter(e => !suppressed.has(e)));
+        });
+        const suppressed = await suppressedEmails(store.id, subRows.map(s => s.email));
+        const subs = new Set(subRows.map(s => norm(s.email)).filter(e => !suppressed.has(e)));
         if (cfg.winback.enabled && subs.size) {
           const facts = await customerFacts(store.id);
           const cutoff = now - cfg.winback.delayHours * 3600_000;

@@ -366,3 +366,46 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:12px 10p
 .dash .sidebar .logo{color:#16240d}.dash .sidebar a{border-radius:999px;color:#33431f}
 .dash .sidebar a:hover{background:rgba(255,255,255,.92);color:#16240d}
 @media(max-width:820px){.dash .main{padding:16px}}
+
+/* ===== Public homepage/FAQ (Zohaib slice): opaque scrolled nav,
+   contrast, apps section, one-line descriptions. Scoped .sv-home;
+   doubled class beats home.css vars regardless of import order. ===== */
+.sv-home.sv-home{--mut:#414f36;--lime:#4d7c0f}
+.sv-home .muted,.sv-home #faq .muted{color:#414f36}
+.sv-home #faq p a{color:#3f6212!important}
+/* Sticky nav: fully opaque once scrolled, no content bleed.
+   animation:none drops the scroll-timeline translucent background. */
+.sv-home .sv-navwrap.is-scrolled .sv-nav{animation:none;background:#fffdf6;
+ backdrop-filter:none;-webkit-backdrop-filter:none;
+ border-color:rgba(101,163,13,.3);
+ box-shadow:0 14px 40px rgba(120,100,40,.22),inset 0 1px 0 #fff}
+.sv-home .sv-navwrap.is-scrolled .sv-nav::before{opacity:0}
+/* One-line theme descriptions (card + preview modal). */
+.sv-home .sv-tcard-desc,.sv-home .sv-tmodal-desc{white-space:nowrap;
+ overflow:hidden;text-overflow:ellipsis;max-width:100%}
+/* Apps: search + filter in one row, minimal one-line cards, 360-safe. */
+.sv-apps-tools{display:flex;gap:10px;max-width:640px;margin:36px auto 0}
+.sv-apps-tools input{flex:1 1 auto;min-width:0;padding:13px 18px;border-radius:999px;
+ border:1px solid rgba(101,163,13,.35);background:#fff;font:inherit;font-size:15px;color:#1c2417}
+.sv-apps-tools select{flex:0 1 auto;min-width:0;max-width:42%;padding:13px 14px;
+ border-radius:999px;border:1px solid rgba(101,163,13,.35);background:#fff;
+ font:inherit;font-size:15px;font-weight:700;color:#365314}
+.sv-apps-tools input:focus-visible,.sv-apps-tools select:focus-visible{
+ outline:3px solid rgba(77,124,15,.55);outline-offset:2px}
+.sv-apps-count{text-align:center;color:#414f36;font-size:13px;font-weight:700;margin:14px 0 0}
+.sv-appgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));
+ gap:14px;margin-top:22px}
+.sv-appcard{display:flex;align-items:center;gap:13px;min-width:0;padding:16px 18px;
+ border-radius:20px;background:rgba(255,255,255,.85);border:1px solid rgba(101,163,13,.22);
+ box-shadow:0 12px 32px rgba(120,100,40,.1)}
+.sv-appico{flex:none;width:42px;height:42px;display:grid;place-items:center;border-radius:14px;
+ background:#ecfccb;color:#3f6212}
+.sv-apptext{flex:1 1 auto;min-width:0}
+.sv-apptext b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sv-apptext small{display:block;margin-top:2px;font-size:13px;color:#414f36;
+ white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sv-appcat{flex:none;padding:4px 10px;border-radius:999px;background:#ecfccb;color:#3f6212;
+ font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+.sv-apps-empty{text-align:center;color:#414f36;font-weight:700;margin:28px 0 0}
+@media(max-width:420px){.sv-appcat{display:none}.sv-apps-tools{gap:8px}}
+@media(max-width:1180px){.sv-home .sv-links a{padding:9px 10px}}

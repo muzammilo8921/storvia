@@ -13,6 +13,7 @@ import './products-page.css'; // r1-023 light white-glass products polish
 import { EmptyState } from '@/components/empty-state';
 import { useConfirm } from '@/components/modal-drawer';
 import { toast } from '@/components/toast';
+import { PanelPagination } from '@/components/panel-pagination';
 import {
   ProductLike, ProductForm, emptyProductForm, productToForm, validateProductForm,
   productPayload, productStats, filterProducts, formatVariants, LOW_STOCK,
@@ -34,12 +35,17 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
   const [show, setShow] = useState(false);
   const [err, setErr] = useState(''); const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState('');
-  const [filter, setFilter] = useState({ q: '', status: 'all', collectionId: 'all', stock: 'all', sort: 'newest' });
+  const [filter, setFilterState] = useState({ q: '', status: 'all', collectionId: 'all', stock: 'all', sort: 'newest' });
+  const [page, setPage] = useState(1); const [perPage, setPerPage] = useState(20);
+  const setFilter = (f: typeof filter) => { setFilterState(f); setPage(1); };
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkTag, setBulkTag] = useState(''); const [bulkCollection, setBulkCollection] = useState('');
   const [bulkPricePct, setBulkPricePct] = useState('');
   const stats = useMemo(() => productStats(items), [items]);
   const visible = useMemo(() => filterProducts(items, filter), [items, filter]);
+  const pages = Math.max(1, Math.ceil(visible.length / perPage));
+  const curPage = Math.min(page, pages);
+  const pageRows = visible.slice((curPage - 1) * perPage, curPage * perPage);
   const set = (k: keyof ProductForm, v: any) => setForm((f) => ({ ...f, [k]: v }));
   const formRef = useRef<HTMLFormElement | null>(null);
   const titleRef = useRef<HTMLInputElement | null>(null);
@@ -197,7 +203,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
     </div>
 
     <div className="row between" style={{ margin: '18px 0' }}>
-      <span className="muted">Showing {visible.length} of {items.length}{filtered ? <> · <button type="button" className="btn secondary small" onClick={() => setFilter({ q:'', status:'all', collectionId:'all', stock:'all', sort:filter.sort })}>Clear filters</button></> : null}</span>
+      {filtered ? <button type="button" className="btn secondary small" onClick={() => setFilter({ q:'', status:'all', collectionId:'all', stock:'all', sort:filter.sort })}>Clear filters</button> : null}
       <button className="btn" onClick={() => open()}>Add product</button>
     </div>
 
@@ -298,9 +304,9 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
     <div className="card sv-table-wrap" style={{ padding: 8 }}>
       {visible.length === 0 ? <EmptyState compact bare kind="products" filtered={items.length > 0} action={items.length ? undefined : { label: 'Add product', onClick: () => open() }} /> :
       <table><thead><tr><th><input type="checkbox" aria-label="Select all shown products"
-          checked={visible.length > 0 && visible.every((p) => selected.has(p.id))}
-          onChange={(e) => setSelected(e.target.checked ? new Set(visible.map((p) => p.id)) : new Set())} /></th><th>Image</th><th>Title</th><th>Collection</th><th>Price</th><th>Stock</th><th>Variants</th><th>Status</th><th>Actions</th></tr></thead>
-        <tbody>{visible.map((p, i) => <tr key={p.id} style={{ ['--sv-i' as any]: i }}>
+          checked={pageRows.length > 0 && pageRows.every((p) => selected.has(p.id))}
+          onChange={(e) => setSelected(e.target.checked ? new Set(pageRows.map((p) => p.id)) : new Set())} /></th><th>Image</th><th>Title</th><th>Collection</th><th>Price</th><th>Stock</th><th>Variants</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>{pageRows.map((p, i) => <tr key={p.id} style={{ ['--sv-i' as any]: i }}>
           <td><input type="checkbox" aria-label={`Select ${p.title}`} checked={selected.has(p.id)}
             onChange={(e) => setSelected((s) => { const n = new Set(s); if (e.target.checked) n.add(p.id); else n.delete(p.id); return n; })} /></td>
           <td>{p.image ? <img src={p.image} alt="" loading="lazy" decoding="async" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 10 }} /> : '—'}</td>
@@ -321,5 +327,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
             <button className="btn danger small" disabled={!!busy} onClick={() => del(p)}>Delete</button>
           </div></td></tr>)}</tbody></table>}
     </div>
+    <PanelPagination page={curPage} perPage={perPage} total={visible.length} label="Products pages"
+      onSelect={(p, per) => { setPerPage(per); setPage(p); }} />
   </div>;
 }

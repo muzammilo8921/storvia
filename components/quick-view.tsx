@@ -6,10 +6,10 @@ import {SafeImage} from './safe-image';
 import {money} from '@/lib/utils';
 import styles from './quick-view.module.css';
 export type QuickViewProduct={id:string;slug?:string;title:string;price:number;
- compareAt?:number|null;image?:string;stock:number;sku?:string;vendor?:string;
+ compareAt?:number|null;image?:string;stock:number;vendor?:string;
  productType?:string;shortDescription?:string;description?:string;
  ratingAvg?:number;ratingCount?:number;
- variants?:{id:string;title:string;price:number;stock:number;sku?:string;weightKg?:number}[]};
+ variants?:{id:string;title:string;price:number;stock:number;weightKg?:number;[k:string]:any}[];[k:string]:any};
 /** Quick view: native <dialog> (Esc/backdrop/focus handled by the browser)
  * with the real AddToCart, so variant/qty/stock/cart rules match the
  * product page exactly. Mounted only while open, so qty resets each time. */
@@ -21,6 +21,18 @@ export function QuickView({slug,product,currency,accent}:
  useEffect(()=>{const d=ref.current;if(!d)return;
   if(open&&!d.open)d.showModal(); if(!open&&d.open)d.close();},[open]);
  const desc=(product.shortDescription||product.description||'').trim();
+ // Defense in depth: never forward sku/barcode/email/internal fields to
+ // the cart even if a caller hands this component a raw product row.
+ const safeProduct={id:product.id,slug:product.slug,title:product.title,price:product.price,
+  compareAt:product.compareAt??null,image:product.image||'',stock:product.stock??0,
+  options:(product as any).options||'[]',media:(product as any).media||'[]',
+  kind:(product as any).kind||'physical',preorderReleaseAt:(product as any).preorderReleaseAt??null,
+  requiresShipping:(product as any).requiresShipping!==false,weightKg:(product as any).weightKg||0,
+  variants:(product.variants||[]).map((v:any)=>({id:v.id,title:v.title||'',price:v.price,
+   compareAt:v.compareAt??null,stock:v.stock??0,image:v.image||'',optionValues:v.optionValues||'{}',
+   weightKg:v.weightKg||0,trackStock:v.trackStock!==false,backorder:v.backorder||'deny',
+   requiresShipping:v.requiresShipping!==false,active:v.active!==false,
+   isDefault:!!v.isDefault,position:v.position||0}))};
  return <>
   <button type="button" className={styles.trigger}
    aria-haspopup="dialog" aria-label={`Quick view ${product.title}`}
@@ -52,7 +64,7 @@ export function QuickView({slug,product,currency,accent}:
        <s className="muted"> {money(product.compareAt,currency)}</s>}
       {product.stock<=0&&<span className="pill"> Sold out</span>}</p>
      {desc&&<p className={styles.desc}>{desc.length>280?desc.slice(0,280)+'…':desc}</p>}
-     <AddToCart slug={slug} currency={currency} product={product}/>
+     <AddToCart slug={slug} currency={currency} product={safeProduct}/>
      <Link className={styles.full} href={href} style={accent?{color:accent}:undefined}>
       View full details →</Link>
     </div>

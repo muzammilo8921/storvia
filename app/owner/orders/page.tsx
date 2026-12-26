@@ -3,6 +3,7 @@ import Link from 'next/link';
 import {prisma} from '@/lib/prisma';import {money} from '@/lib/utils';
 import {OwnerOrderStatus,ORDER_STATUSES} from '@/components/owner-orders';
 export const dynamic='force-dynamic';
+import {PanelPagination} from '@/components/panel-pagination';import {parsePerPage} from '@/components/panel-pagination-util';
 const PAGE=50;
 export default async function Page({searchParams}:{searchParams:Promise<any>}){
  const sp=await searchParams;
@@ -10,7 +11,7 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
  const storeSlug=String(sp.store||'').slice(0,80);
  const q=String(sp.q||'').trim().slice(0,120);
  const days=[1,7,30,90].includes(Number(sp.days))?Number(sp.days):0;
- let page=Math.max(1,Math.floor(Number(sp.page))||1);
+ let page=Math.max(1,Math.floor(Number(sp.page))||1);const perPage=parsePerPage(sp.per,PAGE);
  const where:any={};
  if(status)where.status=status;
  if(storeSlug)where.store={slug:storeSlug};
@@ -33,9 +34,9 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
  ]);
  // Clamp an out-of-range ?page= (e.g. after filters shrink the list) to the
  // last real page instead of showing an empty "No orders match" table.
- const pages=Math.max(1,Math.ceil(total/PAGE));
+ const pages=Math.max(1,Math.ceil(total/perPage));
  page=Math.min(page,pages);
- const orders=await prisma.order.findMany({where,orderBy:{createdAt:'desc'},skip:(page-1)*PAGE,take:PAGE,
+ const orders=await prisma.order.findMany({where,orderBy:[{createdAt:'desc'},{id:'desc'}],skip:(page-1)*perPage,take:perPage,
   include:{store:{select:{name:true,slug:true,owner:{select:{email:true}}}},items:true}});
  const gmv=liveAgg._sum.total||0;
  const liveCount=liveAgg._count._all;
@@ -60,7 +61,7 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
    <div className="card kpi"><span className="muted">Pending fulfilment</span><b>{statusCount('pending')+statusCount('confirmed')}</b></div>
    <div className="card kpi"><span className="muted">Cancelled</span><b>{statusCount('cancelled')}</b></div>
   </div>
-  <form method="get" className="card sv-filter-row" style={{marginTop:18}}>
+  <form method="get" className="card sv-filter-row" style={{marginTop:18}}><input type="hidden" name="per" value={perPage}/>
    <input className="input" name="q" defaultValue={q} placeholder="Search…" aria-label="Search orders"/>
    <CustomSelect className="input" name="status" aria-label="Status" defaultValue={status}><option value="">All statuses</option>{ORDER_STATUSES.map(s=><option key={s} value={s}>{s}</option>)}</CustomSelect>
    <CustomSelect className="input" name="store" aria-label="Store" defaultValue={storeSlug}><option value="">All stores</option>{stores.map(s=><option key={s.slug} value={s.slug}>{s.name}</option>)}</CustomSelect>
@@ -77,7 +78,7 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
      <td>{t.n} orders</td><td>{money(t.sum)}</td></tr>)}</tbody></table>}</div>
   </div>
   <div className="card" style={{overflowX:'visible',marginTop:20}}>
-   <h3 style={{marginTop:0}}>{total} order{total===1?'':'s'}{status||storeSlug||q||days?' (filtered)':''} · page {page} of {pages}{total?` · showing ${(page-1)*PAGE+1}–${Math.min(page*PAGE,total)}`:''}</h3>
+   <h3 style={{marginTop:0}}>{total} order{total===1?'':'s'}{status||storeSlug||q||days?' (filtered)':''} · page {page} of {pages}</h3>
    {orders.length===0?<p className="muted">No orders match. Orders appear here the moment a customer checks out on any store.</p>:
    <table><thead><tr><th>Order</th><th>Store</th><th>Customer</th><th>Items</th><th>Status</th><th>Total</th><th>Date</th></tr></thead>
    <tbody>{orders.map(o=><tr key={o.id}>
@@ -89,10 +90,8 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
     <td><OwnerOrderStatus id={o.id} status={o.status} number={o.number}/></td>
     <td>{money(o.total)}{o.discount>0?<div className="muted">-{money(o.discount)} off</div>:null}</td>
     <td>{o.createdAt.toLocaleString()}</td></tr>)}</tbody></table>}
-   {pages>1&&<div style={{display:'flex',gap:10,marginTop:16}}>
-    {page>1&&<Link className="btn secondary small" href={`/owner/orders${qs({page:String(page-1)})}`}>← Prev</Link>}
-    {page<pages&&<Link className="btn secondary small" href={`/owner/orders${qs({page:String(page+1)})}`}>Next →</Link>}
-   </div>}
+   <PanelPagination page={page} perPage={perPage} total={total} label="Orders pages"
+    hrefTemplate={`/owner/orders${qs({})}${qs({})?'&':'?'}page={page}&per={per}`}/>
   </div>
  </div>
 }

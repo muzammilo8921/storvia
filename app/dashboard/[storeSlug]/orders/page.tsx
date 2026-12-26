@@ -15,6 +15,8 @@ import { isOwnerAdmin } from '@/lib/tenant';
 import { assessOrdersRisk, riskPill } from '@/lib/fraud';
 import { EmptyState } from '@/components/empty-state';
 import styles from './orders.module.css';
+import { PanelPagination } from '@/components/panel-pagination';
+import { parsePerPage } from '@/components/panel-pagination-util';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,7 +27,9 @@ export default async function Page({ params, searchParams }: {
   const { storeSlug } = await params;
   const ctx = await requireStore(storeSlug);
   if (!ctx) return null;
-  const p = parseOrdersListParams(await searchParams);
+  const sp = await searchParams;
+  const p = parseOrdersListParams(sp);
+  const perPage = parsePerPage(sp.per, ORDERS_PAGE_SIZE);
   const currency = parseJSON((ctx.store as any).settings, defaultSettings).currency || 'Rs';
   const where = ordersWhere(ctx.store.id, p);
 
@@ -38,11 +42,12 @@ export default async function Page({ params, searchParams }: {
   let allCount = 0;
   for (const g of statusGroups) { counts[g.status] = g._count._all; allCount += g._count._all; }
 
-  const pages = Math.max(1, Math.ceil(total / ORDERS_PAGE_SIZE));
+  const pages = Math.max(1, Math.ceil(total / perPage));
   const page = Math.min(p.page, pages);
   const orders = await prisma.order.findMany({
-    where, orderBy: ordersOrderBy(p.sort), include: { items: true },
-    skip: (page - 1) * ORDERS_PAGE_SIZE, take: ORDERS_PAGE_SIZE,
+    // Stable order (sort + id tiebreak): pages never duplicate/skip rows.
+    where, orderBy: [ordersOrderBy(p.sort), { id: 'desc' }], include: { items: true },
+    skip: (page - 1) * perPage, take: perPage,
   });
   const risks = await assessOrdersRisk(ctx.store.id, orders).catch(() => new Map());
   const base = `/dashboard/${storeSlug}/orders`;
@@ -91,7 +96,7 @@ export default async function Page({ params, searchParams }: {
         </div>
         <div className="row" style={{ flexWrap:'wrap', overflowX:'visible', gap: 8, width: 'auto' }}>
           {admin && <OrderDraftCreate slug={storeSlug} products={draftProducts as any} currency={currency} />}
-          {admin && <a className={styles.export} href={`/api/dashboard/${storeSlug}/export-orders${ordersQuery(p,{page:1})}`}>Export CSV ↓</a>}
+          {admin && <a className={styles.export} href={`/api/dashboard/${storeSlug}/export-orders${ordersQuery(p,{page:1})}`}>Export all CSV ↓</a>}
           {admin && <OrderImport slug={storeSlug} />}
         </div>
       </div>
@@ -113,7 +118,8 @@ export default async function Page({ params, searchParams }: {
 
       <form method="get" action={base} className={styles.toolbar}>
         {p.status && <input type="hidden" name="status" value={p.status} />}
-        <input className={`input ${styles.search}`} type="search" name="q" defaultValue={p.q} aria-label="Search orders" autoComplete="off" placeholder="Search order no, customer, email, phone, city…" />
+        <input type="hidden" name="per" value={perPage} />
+        <input className={`input ${styles.search}`} type="search" name="q" defaultValue={p.q} aria-label="Filter orders" autoComplete="off" placeholder="Filter orders — no, customer, email, phone, city…" />
         <CustomSelect className={`input ${styles.sort}`} name="sort" defaultValue={p.sort} aria-label="Sort orders">
           <option value="newest">Newest first</option>
           <option value="oldest">Oldest first</option>
@@ -126,7 +132,7 @@ export default async function Page({ params, searchParams }: {
             {allTags.map((t) => <option key={t} value={t}>{t}</option>)}
           </CustomSelect>
         )}
-        <button className="btn" type="submit">Search</button>
+        <button className="btn" type="submit">Filter</button>
         {filtered && <Link className="btn secondary" href={base}>Clear</Link>}
       </form>
 
@@ -162,13 +168,8 @@ export default async function Page({ params, searchParams }: {
           }))} />
       )}
 
-      {pages > 1 && (
-        <div className={styles.pager}>
-          {page > 1 && <Link className="btn secondary small" href={`${base}${ordersQuery(p, { page: page - 1 })}`}>← Previous</Link>}
-          <span className="muted">Page {page} of {pages}</span>
-          {page < pages && <Link className="btn secondary small" href={`${base}${ordersQuery(p, { page: page + 1 })}`}>Next →</Link>}
-        </div>
-      )}
+      <PanelPagination page={page} perPage={perPage} total={total} label="Orders pages"
+        hrefTemplate={`${base}${ordersQuery(p, { page: 1 })}${ordersQuery(p, { page: 1 }) ? '&' : '?'}page={page}&per={per}`} />
     </div>
   );
 }

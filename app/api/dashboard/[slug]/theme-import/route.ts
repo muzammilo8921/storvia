@@ -5,6 +5,145 @@ import {requireStore,logActivity,rateLimit} from '@/lib/auth';
 import {parseJSON,defaultTheme} from '@/lib/utils';
 import {sanitizeHtml} from '@/lib/sanitize';
 import {jsonRoute} from '@/lib/api-error';
+import {createInflateRaw} from 'node:zlib';
+
+// --- Zip-bomb guards -------------------------------------------------------
+// Header-declared sizes are attacker-controlled, so every cap below is
+// enforced twice: once from the central directory BEFORE anything is
+// decompressed, and again on the ACTUAL bytes while streaming an entry out
+// (aborting mid-stream, never buffering past the cap).
+const MAX_ZIP_BYTES=25*1024*1024;        // compressed upload, streamed+counted
+const MAX_ENTRIES=2000;                  // central-directory entry count
+const MAX_CD_BYTES=8*1024*1024;          // central directory itself
+const MAX_ENTRY_DECLARED=10*1024*1024;   // declared uncompressed, per entry
+const MAX_TOTAL_DECLARED=50*1024*1024;   // declared uncompressed, all entries
+const MAX_RATIO=100;                     // declared uncompressed:compressed
+const MAX_READ_BYTES=2*1024*1024;        // actual bytes read per JSON entry
+const MAX_TOTAL_ACTUAL=8*1024*1024;      // actual bytes read, all JSON entries
+const MAX_NAME_LENGTH=1024;
+
+// Pre-parse guard: read the End Of Central Directory record (and the ZIP64
+// record when the classic fields are saturated) and reject on entry count /
+// directory size BEFORE AdmZip parses thousands of attacker-made headers.
+function preflightZip(buf:Buffer):{entries:number}|{error:string}{
+ if(buf.length<22)return{error:'That file is not a valid .zip.'};
+ const scanFrom=Math.max(0,buf.length-(22+0xffff));
+ let eocd=-1;
+ for(let i=buf.length-22;i>=scanFrom;i--){
+  if(buf.readUInt32LE(i)!==0x06054b50)continue;
+  // Comment length must land exactly on EOF, else this signature is payload.
+  if(i+22+buf.readUInt16LE(i+20)===buf.length){eocd=i;break}
+ }
+ if(eocd<0)return{error:'That file is not a valid .zip.'};
+ if(buf.readUInt16LE(eocd+4)!==0||buf.readUInt16LE(eocd+6)!==0)
+  return{error:'Multi-disk theme zips are not supported.'};
+ let entries=buf.readUInt16LE(eocd+10);
+ let cdSize=buf.readUInt32LE(eocd+12);
+ let cdOffset=buf.readUInt32LE(eocd+16);
+ let cdEndLimit=eocd;
+ if(entries===0xffff||cdSize===0xffffffff||cdOffset===0xffffffff){
+  // ZIP64: locator sits immediately before the classic EOCD.
+  const loc=eocd-20;
+  if(loc<0||buf.readUInt32LE(loc)!==0x07064b50)
+   return{error:'That file is not a valid .zip.'};
+  const recOff=Number(buf.readBigUInt64LE(loc+8));
+  if(!Number.isSafeInteger(recOff)||recOff<0||recOff+56>loc
+   ||buf.readUInt32LE(recOff)!==0x06064b50)
+   return{error:'That file is not a valid .zip.'};
+  const bigEntries=buf.readBigUInt64LE(recOff+32);
+  if(bigEntries>BigInt(MAX_ENTRIES))
+   return{error:`Theme zip has too many files (max ${MAX_ENTRIES}).`};
+  entries=Number(bigEntries);
+  cdSize=Number(buf.readBigUInt64LE(recOff+40));
+  cdOffset=Number(buf.readBigUInt64LE(recOff+48));
+  cdEndLimit=recOff;
+  if(!Number.isSafeInteger(cdSize)||!Number.isSafeInteger(cdOffset))
+   return{error:'That file is not a valid .zip.'};
+ }else if(buf.readUInt16LE(eocd+8)!==entries){
+  return{error:'That file is not a valid .zip.'};
+ }
+ if(entries>MAX_ENTRIES)
+  return{error:`Theme zip has too many files (max ${MAX_ENTRIES}).`};
+ if(cdSize>MAX_CD_BYTES||cdOffset<0||cdOffset+cdSize>cdEndLimit
+  ||cdSize<entries*46) // each central header is at least 46 bytes
+  return{error:'That file is not a valid .zip.'};
+ return{entries};
+}
+
+// Duplicate detection key: fold the spellings that would collide on a real
+// filesystem / in the editor (case, backslashes, ./ and // segments, NFC,
+// trailing dots/spaces) so a second copy cannot hide behind respelling.
+function entryKey(name:string):string{
+ return name.replace(/\\/g,'/').normalize('NFC').split('/')
+  .filter(seg=>seg!==''&&seg!=='.')
+  .map(seg=>seg.replace(/[. ]+$/,'').toLowerCase()).join('/');
+}
+
+const CRC_TABLE=(()=>{const t=new Uint32Array(256);
+ for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;t[n]=c>>>0}
+ return t})();
+function crc32Update(crc:number,buf:Buffer):number{
+ let c=crc^0xffffffff;
+ for(let i=0;i<buf.length;i++)c=CRC_TABLE[(c^buf[i])&0xff]^(c>>>8);
+ return (c^0xffffffff)>>>0;
+}
+
+type ReadResult={raw:string|null,tooLarge:boolean,corrupt:boolean,bytes:number};
+const readFail=(kind:'tooLarge'|'corrupt'):ReadResult=>
+ ({raw:null,tooLarge:kind==='tooLarge',corrupt:kind==='corrupt',bytes:0});
+
+// Stream one entry out under a hard ACTUAL-byte cap: output is counted chunk
+// by chunk and the inflater is destroyed the moment the cap (or the declared
+// size, if smaller) is exceeded, so a lying header can never make us buffer
+// a bomb. CRC + exact length are verified against the central directory.
+async function readEntryCapped(entry:any,cap:number):Promise<ReadResult>{
+ const header=entry?.header||{};
+ const declared=Number(header.size||0);
+ const compressedSize=Number(header.compressedSize||0);
+ const method=Number(header.method);
+ if(Number(header.flags||0)&1)return readFail('corrupt'); // encrypted
+ if(method!==0&&method!==8)return readFail('corrupt');    // stored/deflate only
+ if(declared>cap)return readFail('tooLarge');
+ // A <=cap entry cannot legitimately need much more compressed input than
+ // the cap itself (deflate overhead is tiny); bound the input pre-inflate.
+ if(compressedSize>cap+128*1024)return readFail('tooLarge');
+ let compressed:Buffer;
+ try{compressed=entry.getCompressedData()}catch{return readFail('corrupt')}
+ if(!Buffer.isBuffer(compressed)||compressed.length!==compressedSize)
+  return readFail('corrupt');
+ if(method===0){ // stored: compressed length IS the actual size
+  if(compressed.length>cap)return readFail('tooLarge');
+  if(compressed.length!==declared)return readFail('corrupt');
+  if(crc32Update(0,compressed)!==(Number(header.crc||0)>>>0))
+   return readFail('corrupt');
+  return{raw:compressed.toString('utf8'),tooLarge:false,corrupt:false,
+   bytes:compressed.length};
+ }
+ return new Promise<ReadResult>(resolve=>{
+  const inflater=createInflateRaw();
+  const chunks:Buffer[]=[];let total=0,crc=0,done=false;
+  const finish=(r:ReadResult)=>{if(done)return;done=true;
+   try{inflater.destroy()}catch{} resolve(r)};
+  inflater.on('data',(chunk:Buffer)=>{
+   total+=chunk.length;
+   if(total>cap)return finish(readFail('tooLarge'));   // actual-size cap
+   if(total>declared)return finish(readFail('corrupt')); // header lied
+   crc=crc32Update(crc,chunk);chunks.push(chunk);
+  });
+  inflater.on('error',()=>finish(readFail('corrupt')));
+  inflater.on('end',()=>{
+   if(total!==declared||crc!==(Number(header.crc||0)>>>0))
+    return finish(readFail('corrupt'));
+   finish({raw:Buffer.concat(chunks,total).toString('utf8'),
+    tooLarge:false,corrupt:false,bytes:total});
+  });
+  // Feed in slices so a bomb is cut off after the first over-cap output
+  // chunk instead of after the whole compressed payload is consumed.
+  for(let off=0;off<compressed.length&&!done;off+=64*1024)
+   inflater.write(compressed.subarray(off,off+64*1024));
+  if(!done)inflater.end();
+ });
+}
 
 // Shopify section type -> Storvia section type
 const MAP:Record<string,string>={
@@ -50,20 +189,41 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(!(file instanceof File)||file.size===0)
   return NextResponse.json({error:'Upload a Shopify theme .zip file.'},{status:400});
  if(!/\.zip$/i.test(file.name))return NextResponse.json({error:'Upload a .zip file.'},{status:400});
- if(file.size>25*1024*1024)return NextResponse.json({error:'Theme zip is too large (max 25 MB).'},{status:400});
+ if(file.size>MAX_ZIP_BYTES)return NextResponse.json({error:'Theme zip is too large (max 25 MB).'},{status:400});
+ // Stream the upload and count ACTUAL bytes (never trust the declared
+ // size alone); abort as soon as the cap is crossed.
+ const zipBuf=await (async():Promise<Buffer|null>=>{
+  const reader=file.stream().getReader();const chunks:Buffer[]=[];let total=0;
+  for(;;){const{done,value}=await reader.read();if(done)break;
+   total+=value.length;
+   if(total>MAX_ZIP_BYTES){await reader.cancel().catch(()=>{});return null}
+   chunks.push(Buffer.from(value));}
+  return Buffer.concat(chunks,total);
+ })().catch(()=>null);
+ if(!zipBuf)return NextResponse.json({error:'Theme zip is too large (max 25 MB).'},{status:400});
+ // Entry-count / central-directory caps BEFORE AdmZip parses any header.
+ const preflight=preflightZip(zipBuf);
+ if('error' in preflight)return NextResponse.json({error:preflight.error},{status:400});
  let zip:AdmZip;
- try{zip=new AdmZip(Buffer.from(await file.arrayBuffer()))}
+ try{zip=new AdmZip(zipBuf)}
  catch{return NextResponse.json({error:'That file is not a valid .zip.'},{status:400})}
  const all=zip.getEntries();
+ // Parser-differential guard: what AdmZip found must match the directory
+ // record exactly — no hidden or dropped entries.
+ if(all.length!==preflight.entries||all.length>MAX_ENTRIES)
+  return NextResponse.json({error:'That file is not a valid .zip.'},{status:400});
  // Zip-bomb / traversal caps — checked from headers BEFORE decompressing.
- if(all.length>2000)return NextResponse.json({error:'Theme zip has too many files (max 2000).'},{status:400});
- let totalUncompressed=0;
+ let totalUncompressed=0,totalCompressed=0;
  const seenNames=new Set<string>();
  for(const e of all){
-  const normName=e.entryName.replace(/\\/g,'/').toLowerCase();
-  if(seenNames.has(normName))return NextResponse.json({error:'Theme zip contains duplicate file names.'},{status:400});
-  seenNames.add(normName);
-  const name=e.entryName.replace(/\\/g,'/');
+  const rawName=String(e.entryName||'');
+  if(!rawName||rawName.length>MAX_NAME_LENGTH||rawName.includes('\0'))
+   return NextResponse.json({error:'Theme zip contains an unsafe file path.'},{status:400});
+  const key=entryKey(rawName);
+  if(!key)return NextResponse.json({error:'Theme zip contains an unsafe file path.'},{status:400});
+  if(seenNames.has(key))return NextResponse.json({error:'Theme zip contains duplicate file names.'},{status:400});
+  seenNames.add(key);
+  const name=rawName.replace(/\\/g,'/');
   if(name.startsWith('/')||/^[a-zA-Z]:/.test(name)||name.split('/').includes('..'))
    return NextResponse.json({error:'Theme zip contains an unsafe file path.'},{status:400});
   const extAttr=Number((e.header as any)?.attr||0);
@@ -71,21 +231,33 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    return NextResponse.json({error:'Theme zip contains a symbolic link.'},{status:400});
   const size=Number((e.header as any)?.size||0);
   const compressed=Number((e.header as any)?.compressedSize||0);
-  if(size>10*1024*1024)return NextResponse.json({error:'A file inside the zip is too large (max 10 MB each).'},{status:400});
-  if(compressed>0&&size/compressed>100)return NextResponse.json({error:'Theme zip compression ratio is unsafe.'},{status:400});
-  totalUncompressed+=size;
-  if(totalUncompressed>50*1024*1024)return NextResponse.json({error:'Theme zip unpacks too large (max 50 MB).'},{status:400});
+  if(!Number.isFinite(size)||!Number.isFinite(compressed)||size<0||compressed<0)
+   return NextResponse.json({error:'That file is not a valid .zip.'},{status:400});
+  if(size>MAX_ENTRY_DECLARED)return NextResponse.json({error:'A file inside the zip is too large (max 10 MB each).'},{status:400});
+  if(size>0&&compressed===0)return NextResponse.json({error:'That file is not a valid .zip.'},{status:400});
+  if(compressed>0&&size/compressed>MAX_RATIO)return NextResponse.json({error:'Theme zip compression ratio is unsafe.'},{status:400});
+  totalUncompressed+=size;totalCompressed+=compressed;
+  if(totalUncompressed>MAX_TOTAL_DECLARED)return NextResponse.json({error:'Theme zip unpacks too large (max 50 MB).'},{status:400});
+  // Compressed extents of a real zip fit inside the file; a larger sum
+  // means overlapping entries re-reading the same bomb payload.
+  if(totalCompressed>zipBuf.length)
+   return NextResponse.json({error:'Theme zip contains overlapping file data.'},{status:400});
  }
  const entries=all.filter(e=>!e.isDirectory);
- const readEntry=(suffix:string,maxDepth=99)=>{
+ // Actual decompressed bytes are budgeted across every entry we read, on
+ // top of the per-entry streaming cap in readEntryCapped.
+ let actualBudget=MAX_TOTAL_ACTUAL;
+ const readEntry=async(suffix:string,maxDepth=99):Promise<ReadResult>=>{
   const e=entries.find(x=>{const n=x.entryName.replace(/\\/g,'/');
-   return n.endsWith(suffix)&&n.split('/').length<=maxDepth});
-  if(!e)return{raw:null as string|null,tooLarge:false};
-  if(Number((e.header as any)?.size||0)>2*1024*1024)return{raw:null,tooLarge:true};
-  let buf:Buffer;try{buf=e.getData()}catch{return{raw:null,tooLarge:true}}
-  // Header sizes can lie (stored entries): enforce the ACTUAL size.
-  if(buf.length>2*1024*1024)return{raw:null,tooLarge:true};
-  return{raw:buf.toString('utf8'),tooLarge:false};
+   // Exact path segment match: 'storvia-theme.json' / 'xconfig/…' must not
+   // masquerade as the entry being looked up.
+   return (n===suffix||n.endsWith('/'+suffix))&&n.split('/').length<=maxDepth});
+  if(!e)return{raw:null,tooLarge:false,corrupt:false,bytes:0};
+  const cap=Math.min(MAX_READ_BYTES,actualBudget);
+  if(cap<=0)return readFail('tooLarge');
+  const r=await readEntryCapped(e,cap);
+  actualBudget-=r.bytes;
+  return r;
  };
  // Storvia theme zip: a theme.json (exported from the editor / made by any
  // AI) is returned to the editor, which validates it and saves it as a
@@ -93,9 +265,15 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // written to the live store here.
  // Only a root-level (or single-folder) theme.json is a Storvia theme;
  // a theme.json buried in templates/sections must not hijack a Shopify zip.
- const storviaEntry=readEntry('theme.json',2).raw?readEntry('theme.json',2):readEntry('storvia-theme.json',2);
+ // Read once (the old code decompressed theme.json twice); a present but
+ // oversized/corrupt theme.json is an error, never a silent fall-through.
+ let storviaEntry=await readEntry('theme.json',2);
+ if(!storviaEntry.raw&&!storviaEntry.tooLarge&&!storviaEntry.corrupt)
+  storviaEntry=await readEntry('storvia-theme.json',2);
  if(storviaEntry.tooLarge)
   return NextResponse.json({error:'theme.json inside the zip is too large (max 2 MB) — nothing imported.'},{status:400});
+ if(storviaEntry.corrupt)
+  return NextResponse.json({error:'theme.json inside the zip is corrupt or uses an unsupported compression method — nothing imported.'},{status:400});
  const storviaRaw=storviaEntry.raw;
  if(storviaRaw){
   let parsed:any=null;
@@ -106,13 +284,16 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   await logActivity(ctx.user.email,'theme.import.storvia-draft',`${slug}: ${String(parsed.name||file.name).slice(0,80)}`,ctx.store.id);
   return NextResponse.json({ok:true,storviaTheme:parsed});
  }
- const settingsE=readEntry('config/settings_data.json');
- const indexE=readEntry('templates/index.json');
- const schemaE=readEntry('config/settings_schema.json');
+ const settingsE=await readEntry('config/settings_data.json');
+ const indexE=await readEntry('templates/index.json');
+ const schemaE=await readEntry('config/settings_schema.json');
  for(const [e,name] of [[settingsE,'config/settings_data.json'],[indexE,'templates/index.json'],
-  [schemaE,'config/settings_schema.json']] as const)
+  [schemaE,'config/settings_schema.json']] as const){
   if(e.tooLarge)return NextResponse.json(
    {error:`${name} inside the zip is too large to convert (max 2 MB) — nothing imported.`},{status:400});
+  if(e.corrupt)return NextResponse.json(
+   {error:`${name} inside the zip is corrupt or uses an unsupported compression method — nothing imported.`},{status:400});
+ }
  const settingsRaw=settingsE.raw,indexRaw=indexE.raw,schemaRaw=schemaE.raw;
  if(!settingsRaw&&!indexRaw)return NextResponse.json({error:'Not a Shopify theme: config/settings_data.json or templates/index.json not found in the zip.'},{status:400});
  let settingsData:any={},indexData:any={},schemaData:any=[];

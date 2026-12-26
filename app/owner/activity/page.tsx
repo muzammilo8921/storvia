@@ -1,6 +1,7 @@
 import CustomSelect from '../../../components/custom-select';
 import Link from 'next/link';
 import {ACTIVITY_CATEGORIES, actionLabel, activityStats, categoryOf, parseActivityFilter, queryActivity} from '@/lib/activity';
+import {PanelPagination} from '@/components/panel-pagination';import {parsePerPage} from '@/components/panel-pagination-util';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,6 +11,7 @@ const qs = (base: Record<string, string>, extra: Record<string, string>) =>
 export default async function Page({searchParams}: {searchParams: Promise<Record<string, string | string[] | undefined>>}) {
   const sp = await searchParams;
   const filter = parseActivityFilter(sp);
+  const perPage = parsePerPage(sp.per, 50); filter.pageSize = perPage;
   const [{logs, total, page, pages}, stats] = await Promise.all([queryActivity(filter), activityStats()]);
   const keep: Record<string, string> = {};
   for (const k of ['q', 'action', 'category', 'actor', 'from', 'to'] as const)
@@ -28,7 +30,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
       </div>)}
     </div>
 
-    <form method="get" className="card sv-filter-row" style={{marginTop: 18, width: '100%', boxSizing: 'border-box'}}>
+    <form method="get" className="card sv-filter-row" style={{marginTop: 18, width: '100%', boxSizing: 'border-box'}}><input type="hidden" name="per" value={perPage}/>
       <input className="input" name="q" defaultValue={filter.q || ''} placeholder="Search…" aria-label="Search actor, action or detail"/>
       <CustomSelect className="input" name="category" aria-label="Category" defaultValue={filter.category || ''}>
         <option value="">All categories</option>
@@ -60,10 +62,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
       {logs.length === 0 && <p className="muted">No activity matches. Events appear here as soon as owner actions, orders or theme imports happen.</p>}
     </div>
 
-    {pages > 1 && <div style={{display: 'flex', gap: 10, alignItems: 'center', marginTop: 16, flexWrap: 'wrap'}}>
-      {page > 1 && <Link className="btn secondary small" href={qs(keep, {page: String(page - 1)})}>← Previous</Link>}
-      <span className="muted">Page {page} of {pages} · {total.toLocaleString()} events</span>
-      {page < pages && <Link className="btn secondary small" href={qs(keep, {page: String(page + 1)})}>Next →</Link>}
-    </div>}
+    <PanelPagination page={page} perPage={perPage} total={total} label="Activity pages"
+      hrefTemplate={`${qs(keep, {})}${Object.keys(keep).length ? '&' : ''}page={page}&per={per}`} />
   </div>;
 }

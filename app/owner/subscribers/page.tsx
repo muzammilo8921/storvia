@@ -3,12 +3,13 @@ import Link from 'next/link';
 import {prisma} from '@/lib/prisma';
 import {OwnerAction,OwnerForm} from '@/components/owner';
 export const dynamic='force-dynamic';
+import {PanelPagination} from '@/components/panel-pagination';import {parsePerPage} from '@/components/panel-pagination-util';
 const PAGE_SIZE=25;
 export default async function Page({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
  const sp=await searchParams;
  const q=String(sp.q||'').trim().slice(0,120);
  const status=['subscribed','pending','unsubscribed'].includes(String(sp.status))?String(sp.status):'';
- const page=Math.max(1,parseInt(String(sp.page||'1'))||1);
+ const page=Math.max(1,parseInt(String(sp.page||'1'))||1);const perPage=parsePerPage(sp.per,PAGE_SIZE);
  const where:any={storeId:null};
  if(q)where.email={contains:q};
  if(status)where.status=status;
@@ -20,11 +21,11 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   prisma.subscriber.count({where:{storeId:null,status:'unsubscribed'}}),
   prisma.subscriber.count({where:{storeId:null,status:'subscribed',createdAt:{gte:weekAgo}}}),
  ]);
- const pages=Math.max(1,Math.ceil(filtered/PAGE_SIZE));
+ const pages=Math.max(1,Math.ceil(filtered/perPage));
  // Clamp stale ?page= links to the last real page instead of an empty table.
  const currentPage=Math.min(page,pages);
- const subs=await prisma.subscriber.findMany({where,orderBy:{createdAt:'desc'},
-  skip:(currentPage-1)*PAGE_SIZE,take:PAGE_SIZE});
+ const subs=await prisma.subscriber.findMany({where,orderBy:[{createdAt:'desc'},{id:'desc'}],
+  skip:(currentPage-1)*perPage,take:perPage});
  const qs=(p:number)=>{const u=new URLSearchParams();if(q)u.set('q',q);if(status)u.set('status',status);u.set('page',String(p));return `/owner/subscribers?${u}`};
  const stats:[string,number][]=[['Subscribed',subscribed],['Unsubscribed',unsubscribed],['New (7 days)',newThisWeek],['Total on list',total]];
  return <div>
@@ -54,7 +55,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
     {name:'body',label:'Message',type:'textarea'},
    ]}/>
   </div>
-  <form method="get" className="card sv-filter-row" style={{marginTop:18}}>
+  <form method="get" className="card sv-filter-row" style={{marginTop:18}}><input type="hidden" name="per" value={perPage}/>
    <input className="input" id="os-q" name="q" type="search" defaultValue={q} placeholder="Search…" aria-label="Search email"/>
    <CustomSelect aria-label="Status" className="input" id="os-status" name="status" defaultValue={status}>
      <option value="">All statuses</option><option value="subscribed">Subscribed</option><option value="pending">Pending confirm</option><option value="unsubscribed">Unsubscribed</option>
@@ -76,10 +77,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
       <td><OwnerAction action="subscriber.delete" id={s.id} label="Remove" danger
         confirmText={`Remove ${s.email} from the platform newsletter list? This cannot be undone.`}/></td></tr>)}
    </tbody></table></div>
-  {pages>1&&<nav className="row" aria-label="Subscribers pages" style={{marginTop:16,gap:10,alignItems:'center'}}>
-   {currentPage>1&&<Link className="btn secondary small" href={qs(currentPage-1)} rel="prev">← Previous</Link>}
-   <span className="muted" aria-current="page">Page {currentPage} of {pages} · showing {(currentPage-1)*PAGE_SIZE+1}–{Math.min(currentPage*PAGE_SIZE,filtered)} of {filtered}</span>
-   {currentPage<pages&&<Link className="btn secondary small" href={qs(currentPage+1)} rel="next">Next →</Link>}
-  </nav>}
+  <PanelPagination page={currentPage} perPage={perPage} total={filtered} label="Subscribers pages"
+   hrefTemplate={`${qs(1).replace('page=1','page={page}')}&per={per}`}/>
  </div>
 }

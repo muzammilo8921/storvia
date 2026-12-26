@@ -5,7 +5,7 @@ import {ProductCard} from '@/components/product-card';
 import {EmptyState} from '@/components/empty-state';
 import {searchProductsDetailed,searchExtras,suggestQuery,parsePriceFilter,CATALOG_SORTS,isCatalogSort} from '@/lib/search';
 import {ViewToggle,parseView,catalogViewStyles} from '@/components/catalog-view';import {TrustBadges} from '@/components/trust-badges';
-import {hasApp} from '@/lib/apps';import {buildMetadata} from '@/lib/seo';import {listedProductWhere} from '@/lib/products';
+import {hasApp} from '@/lib/apps';import {buildMetadata} from '@/lib/seo';import {listedProductWhere} from '@/lib/products';import {publicProduct} from '@/lib/public-product';
 import {Breadcrumbs} from '@/components/breadcrumbs';import {Pagination} from '@/components/pagination';
 import {parseRatingFilter,parsePagination,paginate,filterCatalog,catalogFacets,pickFacet,RATING_FILTERS,PAGE_SIZES,DEFAULT_PAGE_SIZE} from '@/lib/catalog';
 export const dynamic='force-dynamic';
@@ -26,7 +26,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
  const store=await getStore(storeSlug);if(!store)notFound();
  const t=store.themeObj;const currency=t.currency||'Rs';
  const q=(sp.q||'').toString().slice(0,100);
- const collections=await prisma.collection.findMany({where:{storeId:store.id}});
+ const collections=await prisma.collection.findMany({where:{storeId:store.id},select:{id:true,slug:true,title:true}});
  // Ignore unknown collection/sort params instead of silently filtering to
  // zero results while the selects appear to show All/Best-match.
  const rawCollection=(sp.collection||'').toString();
@@ -112,7 +112,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
     </EmptyState></div>
     {popular.length>0&&<><h2>Popular right now</h2>
      <ViewToggle view={view} accent={t.accent} hrefFor={v=>href({view:v,page:paged.page})}/>
-     <div className={`grid grid4 sv-stagger ${view==='list'?catalogViewStyles.list:''}`}>{popular.map(p=><ProductCard key={p.id} slug={storeSlug} product={p} currency={currency} accent={t.accent} wishlist={wishlist} reviews={reviewsOn}/>)}</div></>}
+     <div className={`grid grid4 sv-stagger ${view==='list'?catalogViewStyles.list:''}`}>{popular.map(p=><ProductCard key={p.id} slug={storeSlug} product={publicProduct(p)} currency={currency} accent={t.accent} wishlist={wishlist} reviews={reviewsOn}/>)}</div></>}
    </>
   :<><p className="muted" role="status">{filtered.length} result{filtered.length===1?'':'s'}{paged.totalPages>1?<> · page {paged.page} of {paged.totalPages}</>:null}
      {correctedQuery&&<> — no exact match for &ldquo;{q.trim()}&rdquo;, showing <b>{correctedQuery}</b></>}</p>

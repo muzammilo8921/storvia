@@ -57,7 +57,7 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
   );
 
   return <div>
-    <Link href={`/dashboard/${storeSlug}/customers`} className="muted">← Customers</Link>
+    <Link href={`/dashboard/${storeSlug}/customers`} className="muted">← Back to customers</Link>
     <div className="row" style={{ marginTop: 12, alignItems: 'center', gap: 14 }}>
       <span aria-hidden style={{ width: 52, height: 52, borderRadius: '50%', display: 'grid', placeItems: 'center', fontWeight: 700, background: 'rgba(124,58,237,.15)', color: '#7c3aed' }}>{customerInitials(customer.name)}</span>
       <div>

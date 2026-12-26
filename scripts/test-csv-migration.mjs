@@ -120,6 +120,19 @@ const orderCsv = ordersExportCsv([{
 }]);
 const ort = parseOrderCsv(orderCsv);
 ok(ort.ok && ort.rows.length === 1 && ort.rows[0].items.length === 2 && ort.rows[0].total === 4248, 'order round-trip');
+ok(ort.mergedDuplicateRows === 1 && so.mergedDuplicateRows === 1, 'repeated order rows counted as merged, not new orders');
+// Within-file duplicate order with a conflicting header: first row wins,
+// items merge, no second order, and the disagreement is warned.
+const dupOrders = parseOrderCsv([
+  'number,name,email,status,paymentStatus,currency,total,itemTitle,itemPrice,itemQuantity',
+  '3001,Ayesha,ayesha@example.com,pending,pending,PKR,1000,Shirt,1000,1',
+  '3001,Other,other@example.com,delivered,paid,PKR,9999,Mug,500,1',
+  '3002,Ali,ali@example.com,pending,pending,PKR,700,Cap,700,1',
+].join('\n'));
+ok(dupOrders.ok && dupOrders.rows.length === 2 && dupOrders.mergedDuplicateRows === 1, 'duplicate order number in file creates one order');
+ok(dupOrders.rows[0].email === 'ayesha@example.com' && dupOrders.rows[0].total === 1000
+  && dupOrders.rows[0].items.length === 2, 'duplicate header: first row kept, items merged');
+ok(dupOrders.warnings.some(w => w.includes('3001') && w.includes('disagree')), 'duplicate header disagreement warned');
 
 // --- Customers: Shopify + Woo + round-trip ---
 const shopifyCustomers = [

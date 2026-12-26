@@ -5,15 +5,16 @@ import {prisma} from '@/lib/prisma';import {money} from '@/lib/utils';
 import {OwnerProductStatus} from '@/components/owner-products';
 import {parseOwnerProductFilters,ownerProductWhere,ownerProductOrderBy,productSales,ownerProductStats,LOW_STOCK} from '@/lib/owner-products';
 export const dynamic='force-dynamic';
+import {PanelPagination} from '@/components/panel-pagination';import {parsePerPage} from '@/components/panel-pagination-util';
 const PAGE=50;
 export default async function Page({searchParams}:{searchParams:Promise<any>}){
  const sp=await searchParams;
  const f=parseOwnerProductFilters(k=>sp[k]);
- const page=Math.max(1,Number(sp.page)||1);
+ const page=Math.max(1,Number(sp.page)||1);const perPage=parsePerPage(sp.per,PAGE);
  const where=ownerProductWhere(f);
  const [total,products,stats,sales,stores]=await Promise.all([
   prisma.product.count({where}),
-  prisma.product.findMany({where,orderBy:ownerProductOrderBy(f.sort),skip:(page-1)*PAGE,take:PAGE,
+  prisma.product.findMany({where,orderBy:[ownerProductOrderBy(f.sort),{id:'desc'}],skip:(page-1)*perPage,take:perPage,
    include:{store:{select:{name:true,slug:true,owner:{select:{email:true}}}},
     collection:{select:{title:true}},variants:{select:{id:true,stock:true}}}}),
   ownerProductStats(),productSales(),
@@ -26,7 +27,7 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
  const topProducts=topIds.length?await prisma.product.findMany({where:{id:{in:topIds}},
   select:{id:true,title:true,store:{select:{name:true,slug:true}}}}):[];
  const topSellers=topIds.map(id=>({p:topProducts.find(p=>p.id===id),s:sales.get(id)!})).filter(r=>r.p);
- const pages=Math.max(1,Math.ceil(total/PAGE));
+ const pages=Math.max(1,Math.ceil(total/perPage));
  const filtered=!!(f.q||f.status||f.store||f.stock);
  const qs=(over:Record<string,string>)=>{const p=new URLSearchParams();
   const base:Record<string,string>={q:f.q,status:f.status,store:f.store,stock:f.stock,
@@ -36,7 +37,7 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
   if(stock<=0)return <span style={{color:'#dc2626',fontWeight:700}}>Out of stock</span>;
   if(status==='active'&&stock<=LOW_STOCK)return <span style={{color:'#d97706',fontWeight:700}}>{stock} · low</span>;
   return <span>{stock}</span>;};
- if(page>pages)redirect(`/owner/products${qs({page:String(pages)})}`);
+ if(page>pages)redirect(`/owner/products${qs({page:String(pages),per:String(perPage)})}`);
  return <div><h1>All products</h1>
   <p className="muted">Every product listed on every Storvia store — moderate any listing from here. <a href={`/api/owner/products${qs({format:'csv'})}`} className="op-link" download>Export filtered CSV</a></p>
   <div className="kpis">
@@ -47,7 +48,7 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
    <div className="card kpi"><span className="muted">Units sold</span><b>{unitsSold.toLocaleString()}</b><span className="muted">{money(productRevenue)} product revenue</span></div>
    <div className="card kpi"><span className="muted">Needs attention</span><b>{stats.outOfStock+stats.lowStock}</b><span className="muted">{stats.outOfStock} out of stock · {stats.lowStock} low (≤{LOW_STOCK})</span></div>
   </div>
-  <form method="get" className="card sv-filter-row" style={{marginTop:18}}>
+  <form method="get" className="card sv-filter-row" style={{marginTop:18}}><input type="hidden" name="per" value={perPage}/>
    <input id="op-q" className="input" name="q" defaultValue={f.q} placeholder="Search…" aria-label="Search products"/>
    <CustomSelect aria-label="Status" id="op-status" className="input" name="status" defaultValue={f.status}><option value="">All statuses</option><option value="active">active</option><option value="draft">draft</option><option value="archived">archived</option></CustomSelect>
    <CustomSelect aria-label="Store" id="op-store" className="input" name="store" defaultValue={f.store}><option value="">All stores</option>{stores.map(s=><option key={s.slug} value={s.slug}>{s.name}</option>)}</CustomSelect>
@@ -82,10 +83,8 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
     <td>{s?`${s.units}`:'0'}{s?<div className="muted">{money(s.revenue)}</div>:null}</td>
     <td><OwnerProductStatus id={p.id} status={p.status} title={p.title}/></td>
     <td>{p.createdAt.toLocaleDateString()}</td></tr>})}</tbody></table>}
-   {pages>1&&<nav aria-label="Products pages" style={{display:'flex',gap:10,marginTop:16}}>
-    {page>1&&<Link className="btn secondary small" href={`/owner/products${qs({page:String(page-1)})}`}>← Prev</Link>}
-    {page<pages&&<Link className="btn secondary small" href={`/owner/products${qs({page:String(page+1)})}`}>Next →</Link>}
-   </nav>}
+   <PanelPagination page={page} perPage={perPage} total={total} label="Products pages"
+    hrefTemplate={`/owner/products${qs({})}${qs({})?'&':'?'}page={page}&per={per}`}/>
   </div>
  </div>
 }

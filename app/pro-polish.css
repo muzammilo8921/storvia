@@ -1,0 +1,95 @@
+/* Pro polish — mobile/professional sweep, 26 Dec 2026 (360/390px).
+   CSS-only, imported LAST in app/layout.tsx. Public pages only in
+   intent: homepage, FAQ, support, legal, blog/docs, auth.
+   Fixes found in code + live audit (shots-dec26-mobile2/):
+   1. Theme-store category filters were a nowrap overflow-x:auto strip
+      (the one remaining sideways scroller on a public page).
+   2. Duplicate CTA in the first phone viewport: sticky nav
+      "Start free month" directly above the hero's identical button.
+   3. Public headers (FAQ/docs .header-in fixed 68px; inner-shell
+      logo + Login + Start) squeezed/wrapped awkwardly at 360px.
+   4. Long words/URLs/code in docs, legal and help text could push
+      past the column; several tap targets under 44px. */
+
+/* --- 1. No sideways strip: theme filters wrap, all visible --- */
+.sv-tstore-filters{flex-wrap:wrap;overflow-x:visible}
+@media(max-width:640px){
+  .sv-tstore-filters{gap:8px}
+  .sv-tstore-filters button{flex:1 1 auto;justify-content:center;
+    padding:10px 14px;min-height:44px}
+}
+
+/* --- 2. One primary CTA per phone viewport ---
+   Hero/final/pricing carry "Start free month"; the sticky nav copy
+   sat ~80px above the hero copy at 360/390. On phones the nav keeps
+   logo + burger (menu still holds Login + Start free month), so the
+   first screen has exactly one primary CTA. Desktop unchanged. */
+@media(max-width:640px){
+  .sv-home .sv-navcta{display:none}
+  .sv-home .sv-nav{gap:10px}
+  .sv-home .sv-burger{margin-left:auto;flex:none}
+}
+
+/* --- 3. Public headers fit one tidy row at 360/390 --- */
+/* Live 360px: FAQ/docs headers stacked logo / buttons / nav in 3
+   rows (~230px of chrome). Keep every link, arrange it: row 1 =
+   logo + buttons, row 2 = nav chips full-width. */
+@media(max-width:820px){
+  .header-in .nav{order:3;flex:1 1 100%;flex-wrap:wrap;gap:6px;
+    overflow-x:visible}
+  .header-in .nav a{display:inline-flex;align-items:center;
+    min-height:44px;white-space:nowrap}
+  .sv-docs-footer .sv-docs-nav{flex-wrap:wrap}
+  .sv-docs-copy{min-height:36px;padding:8px 14px}
+  .auth-glass input[type="checkbox"]{width:22px;height:22px;flex:none}
+  /* terms label inherited field-label shout-case (live signup shot) */
+  .auth-glass label:has(>input[type="checkbox"]){
+    display:flex;gap:10px;align-items:flex-start;text-transform:none;
+    letter-spacing:0;font-size:14.5px;line-height:1.5;font-weight:600}
+}
+@media(max-width:640px){
+  .header-in{height:auto;min-height:60px;padding-block:8px;
+    flex-wrap:wrap;gap:8px 10px}
+  .header-in .btn.small,.inner-header .btn.small{
+    min-height:44px;white-space:nowrap;flex:none}
+  .header-in .row,.inner-header .row{flex-wrap:nowrap;gap:8px}
+  .inner-header-in{flex-wrap:nowrap;gap:10px}
+  .inner-header .logo,.header-in .logo{min-width:0;flex:none}
+}
+@media(max-width:430px){
+  /* wordmark + Login + Start = ~390px: icon-only logo (aria-label
+     stays), same pattern as the homepage nav at <=520px */
+  .inner-header .logo span,.header-in .logo span{display:none}
+}
+@media(max-width:400px){
+  /* 360px: two buttons need the room back */
+  .inner-container{padding-inline:12px}
+  .container{padding-inline:16px}
+  .inner-header .btn.small,.header-in .btn.small{padding-inline:12px}
+  .inner-header .row,.header-in .row{gap:6px}
+}
+
+/* --- 4. Long text never widens the column --- */
+h1,h2,h3{overflow-wrap:break-word}
+.docs pre,.docs code,.legal-body p,.help-cat span,.inner-sub,
+.sv-tcard-desc,.sv-plan li{overflow-wrap:anywhere}
+.docs table{max-width:100%}
+.docs td,.docs th{overflow-wrap:anywhere;min-width:0}
+@media(max-width:640px){
+  .docs td,.docs th{padding:8px 6px;font-size:13.5px}
+  .inner-title{font-size:clamp(28px,8.5vw,36px)}
+  .legal-nav a{display:inline-flex;align-items:center;min-height:44px}
+  .inner-foot a{display:inline-block;padding:10px 4px}
+  .sv-docs-link{display:inline-flex;align-items:center;min-height:44px}
+  .help-cat{padding:16px 18px}
+  .help-cat b,.help-cat span{overflow-wrap:anywhere}
+  /* plan price + CTA: label wraps inside the card, never past it */
+  .sv-plan .sv-btn{width:100%;justify-content:center;text-align:center;
+    white-space:normal}
+  .sv-price{overflow-wrap:anywhere}
+  /* auth: switch-row + submit labels shrink/wrap inside the card */
+  .auth-glass .auth-card .row>*{min-width:0}
+  .auth-glass .btn{white-space:normal;text-align:center}
+  /* footer link columns: comfortable targets, no squeezed words */
+  .footer .row a{padding-block:6px}
+}

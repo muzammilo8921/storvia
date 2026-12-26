@@ -1,7 +1,7 @@
 
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {makeOrderProof} from '@/lib/order-proof';
-import {isPurchasable} from '@/lib/product-options';import {parseJSON,defaultSettings,escapeHtml} from '@/lib/utils';import {sendMail} from '@/lib/mailer';import {logActivity} from '@/lib/auth';import {sharedRateLimited} from '@/lib/auth-guard';import {assessCheckoutRisk} from '@/lib/fraud';import {hasApp} from '@/lib/apps';import {randomBytes} from 'node:crypto';import {paymentLabel} from '@/lib/checkout-payment';import {marketsFromSettings,marketForCountry,methodAvailability,toMarketMinor,minorToMajor,currencyExponent,countryName} from '@/lib/markets';import {connectedProviderIds} from '@/lib/payment-connections';
+import {isPurchasable} from '@/lib/product-options';import {parseJSON,defaultSettings,escapeHtml} from '@/lib/utils';import {sendMail} from '@/lib/mailer';import {logActivity} from '@/lib/auth';import {sharedRateLimited} from '@/lib/auth-guard';import {assessCheckoutRisk} from '@/lib/fraud';import {hasApp} from '@/lib/apps';import {randomBytes,createHash} from 'node:crypto';import {paymentLabel} from '@/lib/checkout-payment';import {marketsFromSettings,marketForCountry,methodAvailability,toMarketMinor,minorToMajor,currencyExponent,countryName} from '@/lib/markets';import {connectedProviderIds} from '@/lib/payment-connections';
 import {createPaymentSessionForOrder,releaseOrderReservation,releaseExpiredReservations,reservationExpiresAt,isReservationExpired} from '@/lib/payment-reservation';import {notificationsFromSettings} from '@/lib/notifications-settings';import {pickOption} from '@/lib/shipping-zones';import {shippingOptionsFor,optionFeeMinor} from '@/lib/checkout-shipping';import {sendStoreTemplate} from '@/lib/email-templates';import {normalizeCodSettings,codEligibilityError,codFeeFor} from '@/lib/cod-settings';import {computeTax,taxSettingsForMarket} from '@/lib/tax-settings';import {parseCheckoutSettings,validateCheckoutSubmission,tipMinorFor} from '@/lib/checkout-settings';import {normalizeCode,isExpired,resolveDiscounts,discountTitle} from '@/lib/discounts';import {normalizeGiftCode} from '@/lib/gift-cards';import {assertStoreSellable} from '@/lib/tenant';
 import {emitWebhook,orderWebhookData} from '@/lib/webhooks-out';import {sendCapiEvent} from '@/lib/meta-pixel';import {liveProductWhere} from '@/lib/products';import {adjustStock,InvError} from '@/lib/inventory-service';
 import {loyaltyEnabled,loyaltyConfig,quoteRedemption,redeemPoints,earnPointsTx,pointsForAmount} from '@/lib/loyalty';
@@ -24,33 +24,97 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // signed-in customer session for THIS store matching the checkout email.
  const custSession=await getCustomerSession(store.id).catch(()=>null);
  const emailVerified=!!custSession&&custSession.email.toLowerCase()===d.email.toLowerCase();
- // Idempotency (parity A4): a retried submit (double-tap, network retry,
- // refresh) with the same key returns the original order — no second stock
- // decrement, discount/gift consumption, or duplicate charge.
- if(d.idempotencyKey){
-  const prior:any=await prisma.order.findFirst({where:{storeId:store.id,checkoutKey:d.idempotencyKey} as any}).catch(()=>null);
-  if(prior){
-   if(String(prior.email||'').toLowerCase()!==d.email.toLowerCase())
-    return NextResponse.json({error:'This checkout key was already used. Start a new checkout.'},{status:409});
-   const unpaidOnline=['stripe','safepay','payfast'].includes(prior.paymentMethod)&&['awaiting_payment','failed'].includes(prior.paymentStatus);
-   if(unpaidOnline&&isReservationExpired(prior)){
-    await releaseOrderReservation(prior.id,'expired').catch(()=>false);
-    return NextResponse.json({ok:false,number:prior.number,expired:true,error:'That payment link expired and the order was released. Please order again.'},{status:410});
-   }
-   let paymentRetryUrl:string|undefined;
-   if(unpaidOnline){
-    const {signPaymentRetryToken}=await import('@/lib/payment-connections');
-    paymentRetryUrl=`${new URL(req.url).origin}/api/s/${slug}/checkout/retry?order=${encodeURIComponent(prior.number)}&token=${signPaymentRetryToken(slug,prior.number,reservationExpiresAt(prior))}`;
-   }
-   return NextResponse.json({ok:true,number:prior.number,total:prior.total,paymentMethod:prior.paymentMethod,currency:prior.currency,duplicate:true,idempotentReplay:true,paymentRetryUrl,paymentExpiresAt:unpaidOnline?reservationExpiresAt(prior).toISOString():undefined});
-  }
- }
+ // Rate-limit, blocked-customer and sellable checks run BEFORE any
+ // idempotent replay: a replay issues a confirmation proof + payment
+ // retry token, so it must not bypass them.
  if(await sharedRateLimited(req,'checkout:'+slug,d.email.toLowerCase(),10,3600_000))return NextResponse.json({error:'Too many orders. Try later.'},{status:429});
  // Seller-blocked customer (fraud blocklist): no new orders under that email.
  const blocked=await prisma.customer.findUnique({where:{storeId_email:{storeId:store.id,email:d.email.toLowerCase()}},select:{status:true} as any}).catch(()=>null);
  if((blocked as any)?.status==='blocked')return NextResponse.json({error:'This store cannot accept your order. Contact the store.'},{status:403});
  const sellable=assertStoreSellable(store as any,settings);
  if(!sellable.ok)return NextResponse.json({error:sellable.error},{status:sellable.status});
+ // Idempotency (parity A4): a retried submit (double-tap, network retry,
+ // refresh) with the same key returns the original order — no second stock
+ // decrement, discount/gift consumption, or duplicate charge.
+ // The raw key is a bearer credential for that replay, so it is never
+ // stored: only a store-namespaced hash is persisted (a leaked order row /
+ // dashboard / export cannot be replayed, and the same raw key in another
+ // store can never collide). Legacy plaintext rows are still matched so
+ // in-flight retries of pre-hash orders keep working.
+ const storedCheckoutKey=d.idempotencyKey
+  ?'ck:'+createHash('sha256').update(store.id+':'+d.idempotencyKey).digest('hex'):null;
+ const findPriorByKey=async()=>storedCheckoutKey
+  ?prisma.order.findFirst({where:{storeId:store.id,checkoutKey:{in:[storedCheckoutKey,d.idempotencyKey as string]}} as any,include:{items:true}}).catch(()=>null)
+  :null;
+ // Replay binding: key + email alone is not enough (emails are not
+ // secret). The retry must also match the original phone (when the order
+ // has one), payment method (when specified) and exact cart
+ // (product + variant + quantity). A different cart under the same key is
+ // a conflict, never a replay of the original order. Every mismatch gets
+ // the same generic 409 — no order number, proof or retry token leaks.
+ const replayConflict=()=>NextResponse.json(
+  {error:'This checkout key was already used. Start a new checkout.'},{status:409});
+ const replayResponse=async(prior:any):Promise<NextResponse>=>{
+  if(String(prior.email||'').toLowerCase()!==d.email.toLowerCase())
+   return replayConflict();
+  const digits=(v:any)=>String(v||'').replace(/\D/g,'');
+  if(digits(prior.phone).length>=7&&digits(prior.phone)!==digits(d.phone))
+   return replayConflict();
+  if(d.paymentMethod&&d.paymentMethod!==prior.paymentMethod)
+   return replayConflict();
+  const prodIds=[...new Set(d.items.map(i=>i.productId))];
+  const prods=await prisma.product.findMany(
+   {where:{id:{in:prodIds},storeId:store.id},include:{variants:true}}).catch(()=>[] as any[]);
+  const byId=new Map((prods as any[]).map(pr=>[pr.id,pr]));
+  const incoming=new Map<string,number>();
+  for(const i of d.items){
+   const prod:any=byId.get(i.productId);
+   if(!prod)return replayConflict(); // bogus/deleted product: not this order
+   let title='';
+   if(i.variantId){
+    const v=prod.variants.find((x:any)=>x.id===i.variantId);
+    if(!v)return replayConflict(); // bogus variant: not this order
+    title=prod.variants.length>1?v.title:'';
+   }else if(prod.variants.length>1)return replayConflict();
+   const k=i.productId+':'+title;
+   incoming.set(k,(incoming.get(k)||0)+i.quantity);
+  }
+  const original=new Map<string,number>();
+  for(const it of prior.items||[]){
+   const k=(it.productId||'')+':'+(it.variant||'');
+   original.set(k,(original.get(k)||0)+it.quantity);
+  }
+  if(incoming.size!==original.size
+   ||[...incoming].some(([k,q])=>original.get(k)!==q))
+   return replayConflict();
+  const unpaidOnline=['stripe','safepay','payfast'].includes(prior.paymentMethod)
+   &&['awaiting_payment','failed'].includes(prior.paymentStatus);
+  // Expired/cancelled orders never replay as success (no proof for a dead
+  // order). Release the reservation and free the key so the customer can
+  // actually order again with the same checkout instead of hitting 410
+  // forever.
+  if(prior.status==='cancelled'||prior.paymentStatus==='expired'
+   ||(unpaidOnline&&isReservationExpired(prior))){
+   if(unpaidOnline)await releaseOrderReservation(prior.id,'expired').catch(()=>false);
+   await prisma.order.updateMany({where:{id:prior.id,
+    checkoutKey:{in:[storedCheckoutKey,d.idempotencyKey].filter(Boolean)} as any},
+    data:{checkoutKey:null} as any}).catch(()=>null);
+   return NextResponse.json({ok:false,number:prior.number,expired:true,
+    error:'That order expired or was cancelled and was released. Please order again.'},{status:410});
+  }
+  let paymentRetryUrl:string|undefined;
+  if(unpaidOnline){
+   const {signPaymentRetryToken}=await import('@/lib/payment-connections');
+   paymentRetryUrl=`${new URL(req.url).origin}/api/s/${slug}/checkout/retry?order=${encodeURIComponent(prior.number)}&token=${signPaymentRetryToken(slug,prior.number,reservationExpiresAt(prior))}`;
+  }
+  // Proof like the first response, so a lost first response still lands
+  // on the confirmation page — only after the full binding above matched.
+  return NextResponse.json({ok:true,number:prior.number,proof:makeOrderProof(store.id,prior.id),total:prior.total,paymentMethod:prior.paymentMethod,currency:prior.currency,duplicate:true,idempotentReplay:true,paymentRetryUrl,paymentExpiresAt:unpaidOnline?reservationExpiresAt(prior).toISOString():undefined});
+ };
+ if(d.idempotencyKey){
+  const prior:any=await findPriorByKey();
+  if(prior)return replayResponse(prior);
+ }
  const co=parseCheckoutSettings(store.settings);const coErr=validateCheckoutSubmission(co,d);if(coErr)return NextResponse.json({error:coErr},{status:400});
  // Markets: shopper country decides currency/shipping/COD/methods; server
  // recomputes every amount in minor units (client prices never trusted).
@@ -78,7 +142,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    if(item.variantId&&!variant)return NextResponse.json({error:'A product variant is unavailable.'},{status:400});
    if(variant&&(variant as any).active===false)return NextResponse.json({error:'A product variant is unavailable.'},{status:400});
    const basePrice=variant?variant.price:prod.price;
-   if(!Number.isFinite(basePrice)||basePrice<0)return NextResponse.json({error:'A product is unavailable.'},{status:400});const stock=variant?variant.stock:prod.stock;
+   const stock=variant?variant.stock:prod.stock;
+   if(!Number.isFinite(basePrice)||basePrice<0||!Number.isFinite(stock))return NextResponse.json({error:'A product is unavailable.'},{status:400});
    // Product types: digital/membership never ship or decrement; bundle
    // stock = scarcest component; preorder bypasses stock until release;
    // member-only needs an active membership for the checkout email.
@@ -101,7 +166,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    let plan:any=null;let price=preorder?preorder.deposit:basePrice;
    if(item.sellingPlanId){
      plan=await (prisma as any).sellingPlan.findFirst({where:{id:item.sellingPlanId,storeId:store.id,productId:prod.id,active:true}}).catch(()=>null);
-     if(!plan||(plan.variantId&&variant&&plan.variantId!==variant.id))
+     if(!plan||(plan.variantId&&plan.variantId!==(variant?.id||'')))
        return NextResponse.json({error:`That subscription plan is not available for ${prod.title}.`},{status:400});
      price=plan.trialDays>0?0:planPrice(basePrice,plan.discountPercent);
    }
@@ -230,12 +295,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const sig=lines.map(l=>l.productId+':'+l.variant+':'+minorToMajor(toMarketMinor(l.price,market),market.currency)+':'+l.quantity).sort().join(',');
  const dup=d.idempotencyKey?null:await prisma.order.findFirst({where:{storeId:store.id,email:d.email.toLowerCase(),phone:d.phone,total,paymentMethod,status:{notIn:['cancelled','refunded','returned']},createdAt:{gte:new Date(Date.now()-120_000)}},include:{items:true},orderBy:{createdAt:'desc'}});
  if(dup&&d.phone.trim().length>=7&&dup.items.map(i=>(i.productId||'')+':'+i.variant+':'+i.price+':'+i.quantity).sort().join(',')===sig){
-   let paymentRetryUrl:string|undefined;
-   if(['stripe','safepay','payfast'].includes((dup as any).paymentMethod)&&['awaiting_payment','failed'].includes((dup as any).paymentStatus)){
-    const {signPaymentRetryToken}=await import('@/lib/payment-connections');
-    paymentRetryUrl=`${new URL(req.url).origin}/api/s/${slug}/checkout/retry?order=${encodeURIComponent(dup.number)}&token=${signPaymentRetryToken(slug,dup.number,reservationExpiresAt(dup as any))}`;
-   }
-   return NextResponse.json({ok:true,number:dup.number,total:dup.total,paymentMethod,duplicate:true,paymentRetryUrl});
+   // Heuristic duplicate (no idempotency key): email+phone+cart knowledge
+   // is not a secret, so this returns no confirmation proof and no
+   // payment-retry token — those are only issued on the key-bound replay
+   // above or the first response. It only stops a second order.
+   return NextResponse.json({ok:true,number:dup.number,total:dup.total,paymentMethod,duplicate:true});
   }
  const risk=await assessCheckoutRisk(store.id,{email:d.email,phone:d.phone,total,paymentMethod,createdAt:new Date()}).catch(()=>null);
  let customer:any=null; // resolved inside the order tx below
@@ -270,7 +334,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
          else{ // oversell guard + location levels + history, one transaction
           const prod=await tx.product.findFirst({where:{id:l.productId,storeId:store.id},include:{variants:true}});
           const variant=prod?.variants.find((v:any)=>v.id===l.variantId);
-          if(!prod||!variant||variant.stock<l.quantity)throw new Error('STOCK:'+l.title);
+          if(!prod||!variant||(variant as any).active===false||variant.stock<l.quantity)throw new Error('STOCK:'+l.title);
           try{await adjustStock(tx,{store,product:prod,variant,delta:-l.quantity,reason:'order',refType:'order',actor:'checkout'});}
           catch(e:any){if(e instanceof InvError)throw new Error('STOCK:'+l.title);throw e;}}}
        const vars=await tx.variant.findMany({where:{productId:l.productId},select:{stock:true,trackStock:true,active:true}});await tx.product.update({where:{id:l.productId},data:{stock:vars.filter((v:any)=>v.active!==false&&v.trackStock!==false).reduce((s:number,v:any)=>s+Math.max(0,v.stock),0)}});}
@@ -297,7 +361,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    }
    for(const g of giftApplied){if(g.base>0){const r=await tx.giftCard.updateMany({where:{id:g.card.id,storeId:store.id,active:true,balance:{gte:g.base}},data:{balance:{decrement:g.base}}});if(r.count===0)throw new Error('GIFT')}}
    if(loyaltyPts>0)await redeemPoints(tx,customer.id,loyaltyPts,{storeId:store.id});
-   const created=await tx.order.create({data:{storeId:store.id,customerId:customer.id,number,email:d.email.toLowerCase(),name:d.name,phone:d.phone,address:d.company?`${d.company}, ${d.address}`:d.address,city:d.city,province:d.province,postalCode:d.postalCode,shippingMethod:shipOpt.kind,shippingZone:shipOpt.zoneName||'',shippingRate:shipOpt.rateName||'',deliveryEstimate:shipOpt.estimate||'',pickupLocation:shipOpt.pickupLocation?(shipOpt.info?`${shipOpt.pickupLocation} — ${shipOpt.info}`:shipOpt.pickupLocation):'',taxRate:taxQuote.rate,taxLabel:taxQuote.label,taxInclusive:taxQuote.inclusive,subtotal:subtotalMarket,discount:discountMarket+giftUsed,promoDiscount:discountMarket,shippingDiscount:shippingDiscountMarket,giftCardAmount:giftUsed,loyaltyPointsRedeemed:loyaltyPts,loyaltyDiscount:minorToMajor(loyaltyMinor,market.currency),loyaltyPointsEarned:loyaltyEarn,shipping,tax,total,currency:market.currency,marketCountry:market.country,paymentStatus:totalMinor<=0?'paid':onlineMethod?'awaiting_payment':'pending',discountCode:(resolved.applied.find(a=>(a.discount as any).code)?.discount as any)?.code||'',giftCardCode:giftCode,paidMinor:totalMinor+giftMinorTotal+loyaltyMinor,giftCardMinor:giftMinorTotal,codFee,tip,tipMinor,giftWrap:!!(d.giftWrap&&co.giftWrapEnabled),giftWrapFee,giftMessage:co.giftMessageEnabled?d.giftMessage.trim():'',checkoutKey:d.idempotencyKey||null,paymentRef:'',note:[co.showOrderNote?d.note.trim():'',co.showCartNote&&d.cartNote.trim()&&(!co.showOrderNote||d.cartNote.trim()!==d.note.trim())?`Cart note: ${d.cartNote.trim()}`:'',co.marketingOptInEnabled?(d.marketingOptIn?'Marketing opt-in: yes':'Marketing opt-in: no'):'',...resolved.applied.filter(a=>(a.discount as any).method==='automatic').map(a=>`[Discount: ${discountTitle(a.discount as any)}]`),
+   const created=await tx.order.create({data:{storeId:store.id,customerId:customer.id,number,email:d.email.toLowerCase(),name:d.name,phone:d.phone,address:d.company?`${d.company}, ${d.address}`:d.address,city:d.city,province:d.province,postalCode:d.postalCode,shippingMethod:shipOpt.kind,shippingZone:shipOpt.zoneName||'',shippingRate:shipOpt.rateName||'',deliveryEstimate:shipOpt.estimate||'',pickupLocation:shipOpt.pickupLocation?(shipOpt.info?`${shipOpt.pickupLocation} — ${shipOpt.info}`:shipOpt.pickupLocation):'',taxRate:taxQuote.rate,taxLabel:taxQuote.label,taxInclusive:taxQuote.inclusive,subtotal:subtotalMarket,discount:discountMarket+giftUsed,promoDiscount:discountMarket,shippingDiscount:shippingDiscountMarket,giftCardAmount:giftUsed,loyaltyPointsRedeemed:loyaltyPts,loyaltyDiscount:minorToMajor(loyaltyMinor,market.currency),loyaltyPointsEarned:loyaltyEarn,shipping,tax,total,currency:market.currency,marketCountry:market.country,paymentStatus:totalMinor<=0?'paid':onlineMethod?'awaiting_payment':'pending',discountCode:(resolved.applied.find(a=>(a.discount as any).code)?.discount as any)?.code||'',giftCardCode:giftCode,paidMinor:totalMinor+giftMinorTotal+loyaltyMinor,giftCardMinor:giftMinorTotal,codFee,tip,tipMinor,giftWrap:!!(d.giftWrap&&co.giftWrapEnabled),giftWrapFee,giftMessage:co.giftMessageEnabled?d.giftMessage.trim():'',checkoutKey:storedCheckoutKey,paymentRef:'',note:[co.showOrderNote?d.note.trim():'',co.showCartNote&&d.cartNote.trim()&&(!co.showOrderNote||d.cartNote.trim()!==d.note.trim())?`Cart note: ${d.cartNote.trim()}`:'',co.marketingOptInEnabled?(d.marketingOptIn?'Marketing opt-in: yes':'Marketing opt-in: no'):'',...resolved.applied.filter(a=>(a.discount as any).method==='automatic').map(a=>`[Discount: ${discountTitle(a.discount as any)}]`),
      ...(memberDiscount>0?[`[Member discount ${member.plan.name}: -${member.plan.discountPercent}%]`]:[]),
      ...lines.filter((l:any)=>l.plan).map((l:any)=>`[Subscription: ${l.title} ${intervalLabel(l.plan.interval,l.plan.intervalCount)}${l.plan.trialDays?`, ${l.plan.trialDays}d trial`:''}]`),
      ...lines.filter((l:any)=>l.preorder).map((l:any)=>`[Pre-order: ${l.title} releases ${new Date(l.preorder.releaseAt).toISOString().slice(0,10)}${l.preorder.balance>0?`, balance ${l.preorder.balance*l.quantity} due at release`:''}]`),
@@ -315,9 +379,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    return created;
  })}catch(e:any){
    if(d.idempotencyKey&&(e.code==='P2002'||/checkoutKey/.test(e.message||''))){
-     const prior=await prisma.order.findFirst({where:{storeId:store.id,checkoutKey:d.idempotencyKey} as any,select:{id:true,number:true,total:true,paymentMethod:true,currency:true,email:true} as any}).catch(()=>null);
-     if(prior&&String((prior as any).email||'').toLowerCase()!==d.email.toLowerCase())return NextResponse.json({error:'This checkout key was already used. Start a new checkout.'},{status:409});
-     if(prior)return NextResponse.json({ok:true,number:(prior as any).number,total:(prior as any).total,paymentMethod:(prior as any).paymentMethod,currency:(prior as any).currency,duplicate:true,idempotentReplay:true,proof:makeOrderProof(store.id,(prior as any).id)});
+     // Concurrent duplicate won the unique index: replay it through the
+     // exact same binding/proof/expired path as an early replay. If no
+     // prior exists this P2002 was something else — fall through to 500.
+     const prior:any=await findPriorByKey();
+     if(prior)return replayResponse(prior);
    }
    if(e.message?.startsWith('STOCK:'))return NextResponse.json({error:`Not enough stock for ${e.message.slice(6)}.`},{status:400});
    if(e.message==='DISCOUNT')return NextResponse.json({error:'Discount code is not valid.'},{status:400});
@@ -333,6 +399,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     paymentRetryUrl=session.retryUrl;paymentExpiresAt=session.expiresAt.toISOString();
    }catch(e:any){
     await releaseOrderReservation(order.id,'session_failed').catch(()=>false);
+    // Free the idempotency key: this order is dead, a retry must be able
+    // to place a fresh order instead of replaying the cancelled one.
+    if(storedCheckoutKey)await prisma.order.updateMany({where:{id:order.id,checkoutKey:storedCheckoutKey} as any,data:{checkoutKey:null} as any}).catch(()=>null);
     return NextResponse.json({error:String(e?.message||'Online payment could not start. Try another method.')},{status:502});
    }
   }
@@ -356,9 +425,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   }
  }catch{}
  if(hasApp(store as any,'abandoned'))await prisma.abandonedCart.updateMany({where:{storeId:store.id,email:d.email.toLowerCase()},data:{recovered:true}}).catch(()=>{});
- if(co.marketingOptInEnabled&&d.marketingOptIn){const em=d.email.toLowerCase();
-  await prisma.subscriber.upsert({where:{storeId_email:{storeId:store.id,email:em}},update:{status:'subscribed'},create:{storeId:store.id,email:em,status:'subscribed'}}).catch(()=>{});
-  await (prisma as any).emailSuppression.deleteMany({where:{storeId:store.id,email:em,reason:'unsubscribe'}}).catch(()=>{});}
+ if(co.marketingOptInEnabled&&d.marketingOptIn){
+  // Double opt-in only: a checkout checkbox (possibly with someone
+  // else's email) must never flip an unsubscribed address back to
+  // subscribed or delete its suppression — only a fresh confirm
+  // token issued after the opt-out clears suppression.
+  const {requestDoubleOptIn}=await import('@/lib/marketing');
+  await requestDoubleOptIn({store:store as any,email:d.email}).catch(()=>{});}
  await logActivity(d.email,'order.placed',`${slug} ${number} total=${total}`,{storeId:store.id,resource:'orders',resourceId:order.id});
  emitWebhook(store.id,'order.created',orderWebhookData({...order,items:lines})).catch(()=>{});
  // Server-side Meta Purchase ONLY when already paid in full at checkout.

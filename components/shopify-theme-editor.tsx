@@ -20,6 +20,12 @@ import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import styles from './shopify-theme-editor.module.css';
 import '../app/s/[storeSlug]/full-themes.css';
+/* Preview honesty: the editor canvas must use the SAME theme geometry as
+   the live storefront (app/s/[storeSlug]/layout.tsx imports redo then
+   distinct). full-themes.css alone only styles .ft-* (unused in canvas),
+   so sections/cards/buttons previously previewed unthemed. */
+import '../app/s/[storeSlug]/themes-redo.css';
+import '../app/s/[storeSlug]/themes-distinct.css';
 import {SectionRenderer} from './section-renderer';
 import {SECTION_CATALOG,sectionDef,newSection,duplicateSection,normalizeSections,
  MAX_SECTIONS,MAX_BLOCKS,BLOCK_TYPES,sectionBlocks,setting,type Section} from '@/lib/sections';
@@ -133,6 +139,60 @@ function RangeField({label,value,min,max,unit,onChange}:{label:string;value:numb
   <output>{value}{unit||''}</output></div></F>;
 }
 
+
+/* Image picker: URL paste, real upload, and recent-uploads grid — all via
+   the existing /api/dashboard/[slug]/upload endpoint (verified uploads,
+   quota + quarantine server-side). Previously every image was URL-only. */
+function ImageField({slug,label,hint,value,onChange,ariaLabel}:{slug:string;label:string;
+ hint?:string;value:string;onChange:(v:string)=>void;ariaLabel?:string}){
+ const [open,setOpen]=useState(false);const [busy,setBusy]=useState(false);
+ const [err,setErr]=useState('');const [recent,setRecent]=useState<any[]|null>(null);
+ const fileRef=useRef<HTMLInputElement>(null);
+ async function loadRecent(){try{const r=await fetch(`/api/dashboard/${slug}/upload`);
+   const d=await r.json().catch(()=>({}));
+   setRecent(r.ok?(d.uploads||[]).filter((u:any)=>u.url&&u.status==='ready'):[]);
+  }catch{setRecent([]);}}
+ async function upload(file:File){setBusy(true);setErr('');
+  try{const fd=new FormData();fd.append('file',file);
+   const r=await fetch(`/api/dashboard/${slug}/upload`,{method:'POST',body:fd});
+   const d=await r.json().catch(()=>({}));
+   if(!r.ok||!d.url)throw new Error(d.error||'Upload failed.');
+   onChange(d.url);setRecent(null);
+  }catch(e:any){setErr(e?.message||'Upload failed.');}
+  finally{setBusy(false);}}
+ return <F label={label} hint={hint}>
+  <input className={styles.input} placeholder="https://…" value={value||''}
+   aria-label={ariaLabel||label} onChange={e=>onChange(e.target.value)}/>
+  <div style={{display:'flex',gap:6,marginTop:6,flexWrap:'wrap'}}>
+   <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
+    style={{height:34,padding:'0 12px'}} disabled={busy}
+    onClick={()=>fileRef.current?.click()}>{busy?'Uploading…':'Upload image'}</button>
+   <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
+    style={{height:34,padding:'0 12px'}} aria-expanded={open}
+    onClick={()=>{setOpen(!open);if(!open&&recent===null)loadRecent();}}>
+    {open?'Hide uploads':'Pick from uploads'}</button>
+   {value&&<button type="button" className={`${styles.btn} ${styles.btnGhost}`}
+    style={{height:34,padding:'0 12px'}} onClick={()=>onChange('')}>Clear</button>}
+  </div>
+  <input ref={fileRef} type="file" accept="image/*" hidden
+   onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)upload(f);}}/>
+  {err&&<div className={styles.warnBox} role="alert" style={{marginTop:6}}>{err}</div>}
+  {open&&<div style={{marginTop:8}}>
+   {recent===null?<div className={styles.hint}>Loading uploads…</div>
+   :recent.length===0?<div className={styles.hint}>No uploads yet — upload an image above.</div>
+   :<div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:6}}>
+     {recent.slice(0,24).map((u:any)=><button key={u.id} type="button"
+       aria-label="Use this uploaded image" title="Use this image"
+       style={{padding:0,border:value===u.url?'2px solid #65a30d':'1px solid rgba(0,0,0,.12)',
+        borderRadius:8,overflow:'hidden',cursor:'pointer',background:'none'}}
+       onClick={()=>{onChange(u.url);setOpen(false);}}>
+       <img src={u.url} alt="" loading="lazy"
+        style={{width:'100%',height:52,objectFit:'cover',display:'block'}}/></button>)}
+    </div>}
+  </div>}
+  {value&&<img className={styles.thumb} src={value} alt="Image preview"/>}
+ </F>;
+}
 
 export type ServerTheme={id:string;name:string;status:string;version:number;
  publishedAt:string|null;createdAt:string;updatedAt:string;payload?:Doc};
@@ -814,8 +874,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      onChange={e=>setTheme('heroTitle',e.target.value)}/></F>
    <F label="Store hero text"><textarea className={styles.input} rows={2} maxLength={1000}
     value={theme.heroText||''} onChange={e=>setTheme('heroText',e.target.value)}/></F>
-   <F label="Store hero image URL"><input className={styles.input}
-    value={theme.heroImage||''} onChange={e=>setTheme('heroImage',e.target.value)}/></F>
+   <ImageField slug={slug} label="Store hero image" value={theme.heroImage||''}
+    onChange={v=>setTheme('heroImage',v)}/>
    {liveTheme?.publishedAt&&<div className={styles.railNote} style={{marginTop:16}}>
     Live theme last published {new Date(liveTheme.publishedAt).toLocaleString()}.
     Edits here autosave to a draft — Publish to go live.</div>}
@@ -836,12 +896,10 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      hint={LINES_HINT[s.type]}>
     <textarea className={styles.input} rows={LINES_HINT[s.type]?5:3} maxLength={5000}
      value={s.text||''} onChange={e=>patchSection(s.id,{text:e.target.value},true)}/></F>}
-   {IMAGE_TYPES.includes(s.type)&&<>
-    <F label="Image URL" hint={s.type==='hero'?'Blank uses the store hero image from Theme settings.':undefined}>
-     <input className={styles.input} placeholder="https://…" value={s.image||''}
-      onChange={e=>patchSection(s.id,{image:e.target.value},true)}/></F>
-    {s.image&&<img className={styles.thumb} src={s.image} alt="Section image preview"/>}
-   </>}
+   {IMAGE_TYPES.includes(s.type)&&
+    <ImageField slug={slug} label="Image"
+     hint={s.type==='hero'?'Blank uses the store hero image from Theme settings.':undefined}
+     value={s.image||''} onChange={v=>patchSection(s.id,{image:v},true)}/>}
    {(s.type==='hero'||s.type==='banner'||s.type==='slideshow')&&<>
     <F label="Eyebrow badge (small line above heading)">
      <input className={styles.input} maxLength={60} value={st.eyebrow||''}
@@ -998,6 +1056,12 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
         [a[bi+1],a[bi]]=[a[bi],a[bi+1]];setBlocks(s,a);}}>
        <I d={ICON.down} size={14}/></button>
       <button type="button" className={styles.miniBtn}
+       disabled={blocksOf(s).length>=MAX_BLOCKS}
+       aria-label="Duplicate block" title="Duplicate block"
+       onClick={()=>{const a=[...blocksOf(s)];
+        a.splice(bi+1,0,{...b,id:newId('blk')});setBlocks(s,a);}}>
+       <I d={ICON.copy} size={14}/></button>
+      <button type="button" className={styles.miniBtn}
        aria-label={b.enabled?'Hide block':'Show block'}
        onClick={()=>patchBlock(s,b.id,{enabled:!b.enabled},false)}>
        <I d={b.enabled?ICON.eye:ICON.eyeOff} size={15}/></button>
@@ -1013,9 +1077,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       aria-label={`Block ${bi+1} text`} placeholder="Text"
       value={b.text} onChange={e=>patchBlock(s,b.id,{text:e.target.value})}/>
      {(s.type==='gallery'||s.type==='slideshow'||s.type==='logo-list'||s.type==='multicolumn')&&
-      <input className={styles.input} style={{marginTop:8}}
-       aria-label={`Block ${bi+1} image URL`} placeholder="Image URL https://…"
-       value={b.image||''} onChange={e=>patchBlock(s,b.id,{image:e.target.value})}/>}
+      <div style={{marginTop:8}}><ImageField slug={slug} label="Block image"
+       ariaLabel={`Block ${bi+1} image`} value={b.image||''}
+       onChange={v=>patchBlock(s,b.id,{image:v})}/></div>}
      {s.type==='slideshow'&&<input className={styles.input} style={{marginTop:8}}
        aria-label={`Block ${bi+1} link`} placeholder="Link /shop or https://…"
        value={b.link||''} onChange={e=>patchBlock(s,b.id,{link:e.target.value})}/>}
@@ -1233,16 +1297,16 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
        <style>{`.sv-te-store h1,.sv-te-store h2,.sv-te-store h3{font-family:${theme.headingFont||theme.font};font-weight:${theme.headingWeight??800}}`}</style>
        <div className={`sv-te-store sv-storefront theme-${theme.preset||'minimal'}`}>
         {theme.announcementOn!==false&&theme.announcement&&
-         <div className={`${styles.announcePreview} ${styles.secWrap} ${
+         <div className={`announce ${styles.announcePreview} ${styles.secWrap} ${
            panel?.kind==='announcement'?styles.secSel:''}`}
           style={{background:theme.announcementBg||theme.primary,
            color:theme.announcementFg||'#fff'}}
           onClick={()=>setPanel({kind:'announcement'})}>
           <span className={styles.secChip}>Announcement bar</span>
           {String(theme.announcement).split('|')[0].trim()}</div>}
-        <div className={`${styles.headerPreview} ${styles.secWrap} ${
+        <div className={`header ${styles.headerPreview} ${styles.secWrap} ${
           panel?.kind==='header'?styles.secSel:''}`}
-         style={{background:headerBg,color:headerFg,
+         style={{position:'relative',background:headerBg,color:headerFg,
           flexDirection:theme.headerStyle==='centered'?'column':undefined,
           textAlign:theme.headerStyle==='centered'?'center':undefined}}
          onClick={()=>setPanel({kind:'header'})}>
@@ -1250,9 +1314,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
          {header.logoImage
           ?<img src={header.logoImage} alt={header.logoText||storeName}
             style={{width:Math.min(Number(header.logoWidth)||140,220),maxHeight:52,objectFit:'contain'}}/>
-          :<b style={{fontSize:21,letterSpacing:-.4}}>{header.logoText||storeName}</b>}
-         <nav>{(header.nav||[]).slice(0,6).map((l:any,i:number)=>
-          <span key={i}>{l.label}</span>)}</nav>
+          :<b className="logo" style={{fontSize:21}}>{header.logoText||storeName}</b>}
+         <nav className="nav">{(header.nav||[]).slice(0,6).map((l:any,i:number)=>
+          <a key={i} href="#" onClick={e=>e.preventDefault()}>{l.label}</a>)}</nav>
          <span style={{flex:1}}/>
          <span style={{fontWeight:600,fontSize:14}}>Account</span>
          {header.showCart!==false&&<span style={{display:'inline-flex',alignItems:'center',gap:6,fontWeight:700}}>
@@ -1272,9 +1336,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
          {sections.length===0&&
           placeholder('Your home page is empty','Add a section from the left panel.')}
         </div>
-        <div className={`${styles.footerPreview} ${styles.secWrap} ${
+        <div className={`footer ${styles.footerPreview} ${styles.secWrap} ${
           panel?.kind==='footer'?styles.secSel:''}`}
-         style={{background:footer.background||theme.primary,
+         style={{marginTop:10,background:footer.background||theme.primary,
           color:footer.textColor||'rgba(255,255,255,.85)'}}
          onClick={()=>setPanel({kind:'footer'})}>
          <span className={styles.secChip}>Footer</span>

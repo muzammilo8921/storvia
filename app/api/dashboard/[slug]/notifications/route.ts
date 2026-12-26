@@ -7,7 +7,7 @@ import { requireStore, logActivity } from '@/lib/auth';
 import { parseJSON } from '@/lib/utils';
 import {
   addSuppression, removeSuppression, messagingFromSettings,
-  MESSAGING_STATUS, SUPPRESSION_REASONS,
+  MESSAGING_STATUS,
 } from '@/lib/notifications-center';
 
 export const dynamic = 'force-dynamic';
@@ -42,8 +42,11 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
 }
 
 const Body = z.discriminatedUnion('action', [
+  // Sellers may only create MANUAL suppressions. unsubscribe/bounce/
+  // complaint are system/recipient facts — letting a seller forge them
+  // would create suppressions no confirm link could ever clear.
   z.object({ action: z.literal('suppress'), email: z.string().email().max(200),
-    reason: z.enum(SUPPRESSION_REASONS).default('manual') }),
+    reason: z.literal('manual').default('manual') }),
   z.object({ action: z.literal('unsuppress'), email: z.string().email().max(200) }),
   z.object({ action: z.literal('messaging'),
     smsOrderUpdates: z.boolean(), whatsappOrderUpdates: z.boolean(),
@@ -62,10 +65,13 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       // Keep the newsletter list in step: suppressed = unsubscribed there too.
       await prisma.subscriber.updateMany({ where: { storeId: c!.store.id, email: row.email }, data: { status: 'unsubscribed' } });
       await logActivity(c!.user.email, 'email.suppress', `${slug} ${row.email} ${d.reason}`);
+      await logActivity(row.email, 'subscriber.unsubscribe', c!.store.id, { storeId: c!.store.id });
       return NextResponse.json({ ok: true, suppression: row });
     }
     if (d.action === 'unsuppress') {
-      await removeSuppression(c!.store.id, d.email);
+      const r = await removeSuppression(c!.store.id, d.email);
+      if (!r.count)
+        return NextResponse.json({ error: 'Only manual suppressions can be removed here. Unsubscribe clears only when the person re-subscribes and confirms; bounce/complaint cannot be removed.' }, { status: 409 });
       await logActivity(c!.user.email, 'email.unsuppress', `${slug} ${d.email.toLowerCase()}`);
       return NextResponse.json({ ok: true });
     }

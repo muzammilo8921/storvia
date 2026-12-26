@@ -94,10 +94,32 @@ export function newCampaign(input: Partial<Campaign>, createdBy: string): Campai
 /** Platform suppression: a platform unsubscribe blocks every audience,
  *  not just the landing-page list. Refreshed mid-send too, so someone who
  *  unsubscribes during a long campaign is skipped, not mailed anyway. */
-export async function platformSuppressedEmails(): Promise<Set<string>> {
-  return new Set((await prisma.subscriber.findMany({
-    where: { storeId: null, status: 'unsubscribed' }, select: { email: true } }))
-    .map(x => x.email.toLowerCase().trim()));
+export async function platformSuppressedEmails(onlyEmails?: string[]): Promise<Set<string>> {
+  // Recipient-scoped + chunked when the audience is known; unscoped
+  // pages through all rows. No cap truncation and no .catch: a partial
+  // or failed suppression list must fail closed, never mail through it.
+  // Unknown legacy statuses count as suppressed too.
+  const out = new Set<string>();
+  const chunks: (string[] | null)[] = [];
+  if (onlyEmails) {
+    const uniq = [...new Set(onlyEmails.map(e => e.toLowerCase().trim()).filter(e => e.includes('@')))];
+    for (let i = 0; i < uniq.length; i += 500) chunks.push(uniq.slice(i, i + 500));
+    if (!chunks.length) return out;
+  } else chunks.push(null);
+  for (const chunk of chunks) {
+    let cursor: string | undefined;
+    for (;;) {
+      const rows = await prisma.subscriber.findMany({
+        where: { storeId: null, status: { notIn: ['subscribed', 'pending'] },
+          ...(chunk ? { email: { in: chunk } } : {}) },
+        select: { id: true, email: true }, orderBy: { id: 'asc' }, take: 5000,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) });
+      rows.forEach(x => out.add(x.email.toLowerCase().trim()));
+      if (chunk || rows.length < 5000) break;
+      cursor = rows[rows.length - 1].id;
+    }
+  }
+  return out;
 }
 /** Fill {{store}}/{{name}}/{{subject}} in a subject line (templates ship
  *  subjects like 'Something new from {{store}}' — they must not go out raw). */
@@ -125,7 +147,7 @@ export async function resolveAudience(audience: Audience): Promise<string[]> {
     const stores = await prisma.store.findMany({ where, select: { owner: { select: { email: true } } } });
     stores.forEach(s => add(s.owner?.email));
   }
-  const suppressed = await platformSuppressedEmails();
+  const suppressed = await platformSuppressedEmails([...emails]);
   return [...emails].filter(e => !suppressed.has(e));
 }
 export async function audienceCounts(): Promise<Record<Audience, number>> {
@@ -179,6 +201,46 @@ export function renderCampaignText(c: Pick<Campaign, 'subject' | 'body' | 'ctaLa
  *   is resumed, skipping sentTo, instead of being stuck forever or
  *   re-mailing everyone.
  */
+export const OWNER_CAMPAIGN_CLAIM_ACTION = 'owner.campaign.claim';
+const startOfUtcDay = () => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); return d; };
+/** Atomically claim one slot of the shared owner-campaign daily budget
+ *  (OWNER_CAMPAIGN_MAX_PER_DAY across campaigns + announcement/newsletter
+ *  blasts). The claim row is written BEFORE any mail goes out, inside an
+ *  advisory-lock transaction, so parallel blasts cannot both pass a
+ *  count-then-send check and the log exists even if sending crashes.
+ *  Throws on DB failure — fail closed, never blast uncounted. */
+export async function claimOwnerCampaignSlot(actor: string, detail: string): Promise<boolean> {
+  return prisma.$transaction(async (tx: any) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('owner-campaign-cap'))`;
+    const used = await tx.activityLog.count({
+      where: { action: { in: ['newsletter.campaign.send', OWNER_CAMPAIGN_CLAIM_ACTION] },
+        createdAt: { gte: startOfUtcDay() } } });
+    // Campaigns claimed/sent today in the blob also consume budget even
+    // before their send log lands (mirrors sendCampaign's CAS check).
+    const { list } = await loadRaw();
+    const blobUsed = list.filter(x =>
+      (x.status === 'sending' && new Date(x.heartbeatAt || 0) >= startOfUtcDay())
+      || (x.sentAt && new Date(x.sentAt) >= startOfUtcDay())).length;
+    if (Math.max(used, blobUsed) >= OWNER_CAMPAIGN_MAX_PER_DAY) return false;
+    await tx.activityLog.create({ data: { actor, action: OWNER_CAMPAIGN_CLAIM_ACTION,
+      detail: String(detail).slice(0, 500) } });
+    return true;
+  });
+}
+/** Same claim-before-send pattern for owner test mails (10/day): the old
+ *  count -> send -> log sequence let parallel tests all pass the count. */
+export async function claimOwnerTestSlot(actor: string, detail: string): Promise<boolean> {
+  return prisma.$transaction(async (tx: any) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('owner-campaign-test-cap'))`;
+    const used = await tx.activityLog.count({
+      where: { action: 'newsletter.campaign.test', createdAt: { gte: startOfUtcDay() } } });
+    if (used >= 10) return false;
+    await tx.activityLog.create({ data: { actor, action: 'newsletter.campaign.test',
+      detail: String(detail).slice(0, 500) } });
+    return true;
+  });
+}
+
 const CLAIM_STALE_MS = 3 * 60_000;
 const isStaleSending = (c: Campaign) =>
   c.status === 'sending' && Date.now() - new Date(c.heartbeatAt || c.updatedAt || 0).getTime() > CLAIM_STALE_MS;
@@ -205,8 +267,12 @@ export async function sendCampaign(id: string, actor: string) {
     return { error: lastError, smtpConfigured: false, recipients: recipients.length };
   }
   const startOfDay = new Date(); startOfDay.setUTCHours(0, 0, 0, 0);
+  // Shared daily budget: scheduled/manual campaigns AND owner blasts
+  // (announcement/newsletter.send claim slots) count against one cap.
+  // No .catch(() => 0): a failed count must not read as "0 sent today".
   const sentTodayLog = await prisma.activityLog.count({
-    where: { action: 'newsletter.campaign.send', createdAt: { gte: startOfDay } } }).catch(() => 0);
+    where: { action: { in: ['newsletter.campaign.send', OWNER_CAMPAIGN_CLAIM_ACTION] },
+      createdAt: { gte: startOfDay } } });
 
   // Atomic claim. The daily cap is re-checked inside the CAS against the
   // blob itself (campaigns claimed/sent today), closing the race where two
@@ -236,7 +302,7 @@ export async function sendCampaign(id: string, actor: string) {
   const c = claim.campaign;
   const alreadySent = new Set((c.sentTo || []).map((e: string) => e.toLowerCase()));
   let sent = c.sent || 0, failed = c.failed || 0, skipped = c.skipped || 0, queued = c.queued || 0, lastError = '';
-  let suppressed = await platformSuppressedEmails();
+  let suppressed = await platformSuppressedEmails(recipients);
   let sincePersist = 0, processed = 0, lastPersistAt = Date.now(), lostClaim = false;
 
   const persist = async (finalStatus?: CampaignStatus) => {
@@ -256,7 +322,7 @@ export async function sendCampaign(id: string, actor: string) {
   for (const to of recipients) {
     if (lostClaim) break;
     if (alreadySent.has(to.toLowerCase())) continue;
-    if (processed > 0 && processed % 100 === 0) suppressed = await platformSuppressedEmails();
+    if (processed > 0 && processed % 100 === 0) suppressed = await platformSuppressedEmails(recipients);
     if (suppressed.has(to.toLowerCase())) { skipped++; }
     else {
       const token = makeConsentToken('unsubscribe', '', to);

@@ -1,7 +1,10 @@
-import Link from 'next/link';
+import '../home.css';
+import '../home-mobile.css';
+import '../scroll-spy.css';
 import { buildMetadata } from '@/lib/seo';
-import { Logo } from '@/components/ui';
 import { FaqSection } from '@/components/faq-section';
+import { HomeNav } from '@/components/home-client';
+import { HomeFooter } from '@/components/home-footer';
 import { faqJsonLd } from '@/lib/faq';
 import { safeJsonLd } from '@/lib/sanitize';
 
@@ -16,23 +19,13 @@ export const metadata = buildMetadata({
   keywords: ['Storvia FAQ', 'create a store', 'COD orders', 'store plans', 'custom domain'],
 });
 
+// Same shell as the homepage: nav + footer (incl. Refund link).
 export default function FaqPage() {
   const user = false;
-  return <div>
+  return <div className="sv-home" id="top">
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(faqJsonLd()) }} />
-    <header className="header"><div className="container header-in">
-      <Logo />
-      <nav className="nav"><Link href="/#features">Features</Link><Link href="/#pricing">Pricing</Link><Link href="/support">Support</Link><Link href="/docs">Developers</Link><Link href="/blog">Blog</Link></nav>
-      <div className="row">{user
-        ? <Link className="btn" href="/dashboard">Dashboard</Link>
-        : <><Link className="btn secondary" href="/login">Login</Link><Link className="btn" href="/signup">Start free month</Link></>}</div>
-    </div></header>
+    <HomeNav user={!!user} base="/" />
     <FaqSection headingAs="h1" signedIn={!!user} />
-    <footer className="footer"><div className="container">
-      <div className="row between"><Logo dark /><div className="row">
-        <Link href="/login">Login</Link><Link href="/signup">Sign up</Link><Link href="/#pricing">Pricing</Link>
-        <Link href="/faq">FAQ</Link><Link href="/support">Support</Link><Link href="/docs">Developer docs</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/accessibility">Accessibility</Link></div></div>
-      <p style={{ marginTop: 30 }}>© {new Date().getFullYear()} Storvia. Build your store, own your future.</p>
-    </div></footer>
+    <HomeFooter user={!!user} base="/" />
   </div>;
 }

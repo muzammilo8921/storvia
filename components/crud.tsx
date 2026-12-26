@@ -7,12 +7,16 @@ import {EmptyState} from '@/components/empty-state';
 import {emptyKindForResource} from '@/lib/empty-states';
 import {useAlert,useConfirm} from '@/components/modal-drawer';
 import {EmailBuilder} from '@/components/email-builder';
+import {PanelPagination} from '@/components/panel-pagination';
 export type Field={key:string;label:string;type?:string;options?:string[];placeholder?:string};
 export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly=false}:{slug:string;resource:string;items:any[];fields:Field[];columns:{key:string;label:string}[];addLabel?:string;readOnly?:boolean}){
  const router=useRouter();const confirm=useConfirm();const alertDialog=useAlert();
  const [editing,setEditing]=useState<any>(null);const [show,setShow]=useState(false);
  const [form,setForm]=useState<any>({});const [err,setErr]=useState('');const [msg,setMsg]=useState('');
  const [deleting,setDeleting]=useState<any>(null);const formRef=useRef<HTMLFormElement>(null);
+ const [page,setPage]=useState(1);const [perPage,setPerPage]=useState(20);
+ const curPage=Math.min(page,Math.max(1,Math.ceil(items.length/perPage)));
+ const pageItems=items.slice((curPage-1)*perPage,curPage*perPage);
  useEffect(()=>{if(show){formRef.current?.scrollIntoView({behavior:'smooth',block:'start'});formRef.current?.querySelector<HTMLElement>('input,textarea,button.sv-select-btn')?.focus({preventScroll:true});}},[show]);
  function open(item?:any){
    const f:any={};
@@ -53,7 +57,7 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
  }
  const fmt=(v:any)=>v===true?'Yes':v===false?'No':v==null||v===''?'—':String(v);
  return <div>
-  <div className="row between" style={{margin:'18px 0'}}><span className="muted">{items.length} items</span>
+  <div className="row" style={{margin:'18px 0',justifyContent:'flex-end'}}>
   {fields.length>0&&<button className="btn" onClick={()=>open()}>{addLabel}</button>}</div>
   {msg&&<div className="success">{msg}</div>}
   {show&&<form ref={formRef} className="card" onSubmit={save} style={{marginBottom:20}}>
@@ -70,9 +74,11 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
   <div className="card" style={{padding:8,overflowX:'visible'}}>
    {items.length===0?<EmptyState compact bare kind={emptyKindForResource(resource)} action={fields.length>0&&!show?{label:addLabel,onClick:()=>open()}:undefined}/>:
    <table><thead><tr>{columns.map(c=><th key={c.key}>{c.label}</th>)}<th>Actions</th></tr></thead>
-   <tbody>{items.map(item=><tr key={item.id}>{columns.map(c=><td key={c.key}>{c.key==='image'&&item[c.key]?<img src={item[c.key]} alt="" loading="lazy" decoding="async" width={52} height={52} style={{width:52,height:52,objectFit:'cover',borderRadius:10}}/>:c.key==='status'||c.key==='role'?<span className="pill">{fmt(item[c.key])}</span>:fmt(item[c.key])}</td>)}
+   <tbody>{pageItems.map(item=><tr key={item.id}>{columns.map(c=><td key={c.key}>{c.key==='image'&&item[c.key]?<img src={item[c.key]} alt="" loading="lazy" decoding="async" width={52} height={52} style={{width:52,height:52,objectFit:'cover',borderRadius:10}}/>:c.key==='status'||c.key==='role'?<span className="pill">{fmt(item[c.key])}</span>:fmt(item[c.key])}</td>)}
     <td><div className="row">{fields.length>0&&!readOnly&&<button className="btn secondary small" onClick={()=>open(item)}>Edit</button>}{!readOnly&&<button className="btn danger small" disabled={deleting===item.id} onClick={()=>del(item)}>{deleting===item.id?'Deleting…':'Delete'}</button>}</div></td></tr>)}</tbody></table>}
   </div>
+  <PanelPagination page={curPage} perPage={perPage} total={items.length} label="List pages"
+   onSelect={(pg,per)=>{setPerPage(per);setPage(pg);}}/>
  </div>
 }
 export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;label:string;count:number}[]}){

@@ -7,12 +7,13 @@ import {parseOwnerUserFilters,ownerUserWhere} from '@/lib/owner-users';
 export const dynamic='force-dynamic';
 import {ownerEmail} from '@/lib/owner-role';
 const PRIMARY_OWNER=ownerEmail(); // env-only, '' when unset
+import {PanelPagination} from '@/components/panel-pagination';import {parsePerPage} from '@/components/panel-pagination-util';
 const PAGE_SIZE=25;
 export default async function Page({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
  const me=await requireOwner();
  const sp=await searchParams;
  const {q,role,status,verified}=parseOwnerUserFilters(k=>{const v=sp[k];return Array.isArray(v)?v[0]:v});
- const page=Math.max(1,parseInt(String(sp.page||'1'))||1);
+ const page=Math.max(1,parseInt(String(sp.page||'1'))||1);const perPage=parsePerPage(sp.per,PAGE_SIZE);
  const where=ownerUserWhere({q,role,status,verified});
  const weekAgo=new Date(Date.now()-7*864e5);
  const [total,filtered,owners,suspended,unverified,newThisWeek]=await Promise.all([
@@ -22,11 +23,11 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   prisma.user.count({where:{emailVerifiedAt:null}}),
   prisma.user.count({where:{createdAt:{gte:weekAgo}}}),
  ]);
- const pages=Math.max(1,Math.ceil(filtered/PAGE_SIZE));
+ const pages=Math.max(1,Math.ceil(filtered/perPage));
  // Clamp out-of-range ?page= (stale link / shrunk filter) to the last real
  // page instead of showing a misleading empty "No users match" table.
  const currentPage=Math.min(page,pages);
- const users=await prisma.user.findMany({where,orderBy:{createdAt:'desc'},skip:(currentPage-1)*PAGE_SIZE,take:PAGE_SIZE,
+ const users=await prisma.user.findMany({where,orderBy:[{createdAt:'desc'},{id:'desc'}],skip:(currentPage-1)*perPage,take:perPage,
   include:{stores:{select:{id:true,name:true,slug:true,plan:true,status:true},orderBy:{createdAt:'asc'}}}});
  const qs=(p:number)=>{const u=new URLSearchParams();if(q)u.set('q',q);if(role)u.set('role',role);if(status)u.set('status',status);if(verified)u.set('verified',verified);u.set('page',String(p));return `/owner/users?${u}`};
  const stats:[string,number][]=[['Total users',total],['Owners',owners],['Suspended',suspended],['Unverified',unverified],['New (7 days)',newThisWeek]];
@@ -46,7 +47,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(140px,100%),1fr))',gap:14,marginTop:18}}>
    {stats.map(([label,n],i)=><div key={label} className="card ou-stat" style={{padding:16,animationDelay:`${i*70}ms`}}><div style={{fontSize:26,fontWeight:800}}>{n}</div><div className="muted">{label}</div></div>)}
   </div>
-  <form method="get" className="card sv-filter-row" style={{marginTop:18}}>
+  <form method="get" className="card sv-filter-row" style={{marginTop:18}}><input type="hidden" name="per" value={perPage}/>
    <input className="input" name="q" defaultValue={q} placeholder="Search…" aria-label="Search name, email or store"/>
    <CustomSelect className="input" name="role" aria-label="Role" defaultValue={role}><option value="">All roles</option><option value="OWNER">Owner</option><option value="USER">User</option></CustomSelect>
    <CustomSelect className="input" name="status" aria-label="Status" defaultValue={status}><option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option></CustomSelect>
@@ -68,10 +69,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
       <span key={s.id}><Link href={`/s/${s.slug}`}>{s.name}</Link> <span className="muted">/{s.slug} · {s.plan} · {s.status}</span></span>)}</div>}</td>
     <td>{u.createdAt.toLocaleDateString()}</td>
     <td><OwnerUserActions userId={u.id} email={u.email} status={(u as any).status} role={(u as any).role} isSelf={isSelf} unblockOnly={isPrimary}/></td></tr>})}</tbody></table></div>
-  {pages>1&&<nav className="row" aria-label="Users pages" style={{marginTop:16,gap:10,alignItems:'center'}}>
-   {currentPage>1&&<Link className="btn secondary small" href={qs(currentPage-1)} rel="prev">← Previous</Link>}
-   <span className="muted" aria-current="page">Page {currentPage} of {pages} · showing {(currentPage-1)*PAGE_SIZE+1}–{Math.min(currentPage*PAGE_SIZE,filtered)} of {filtered}</span>
-   {currentPage<pages&&<Link className="btn secondary small" href={qs(currentPage+1)} rel="next">Next →</Link>}
-  </nav>}
+  <PanelPagination page={currentPage} perPage={perPage} total={filtered} label="Users pages"
+   hrefTemplate={`${qs(1).replace('page=1','page={page}')}&per={per}`}/>
  </div>
 }

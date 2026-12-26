@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
 import { prisma } from '@/lib/prisma';
 import { requireStore, logActivity } from '@/lib/auth';
-import { isOwnerAdmin, assertStoreWritable } from '@/lib/tenant';
+import { isOwnerAdmin, assertStoreWritable, requireWritableStore } from '@/lib/tenant';
 import { parseJSON, defaultSettings } from '@/lib/utils';
 import { normalizeTags, parseTags } from '@/lib/customer-segments';
 import { appendOrderTimeline } from '@/lib/order-detail';
@@ -194,6 +194,8 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       }
       case 'draft-delete': {
         if (!admin) return err('Owner/admin only.', 403);
+        const writable = requireWritableStore(ctx.store as any, { suspendedOnly: true });
+        if (!writable.ok) return NextResponse.json({ error: writable.error, code: writable.code }, { status: writable.status });
         const order = await ownOrder(d.orderId);
         if (!order) return err('Order not found.', 404);
         if (order.status !== 'draft') return err('Only a draft order can be deleted here.', 409);

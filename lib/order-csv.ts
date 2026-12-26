@@ -32,7 +32,11 @@ export const ORDER_IMPORT_STATUSES = ['pending', 'confirmed', 'ready_for_pickup'
 
 export function parseOrderCsv(text: string):
   | { ok: true; rows: OrderCsvRow[]; errors: string[]; warnings: string[]; source: CsvSource;
-      totalRows: number; itemCount: number; grandTotal: number }
+      totalRows: number; itemCount: number; grandTotal: number;
+      /** Extra file rows whose order number was already seen (line-item
+          rows, or a duplicated order): merged into the first occurrence,
+          never imported as a second order. */
+      mergedDuplicateRows: number }
   | { ok: false; error: string } {
   if (new TextEncoder().encode(text).length > ORDER_IMPORT_MAX_BYTES)
     return { ok: false, error: 'CSV is too large (max 2 MB).' };
@@ -64,6 +68,7 @@ export function parseOrderCsv(text: string):
 
   const byNumber = new Map<string, OrderCsvRow>();
   const order: OrderCsvRow[] = [];
+  let mergedDuplicateRows = 0;
 
   for (let n = 1; n < table.length; n++) {
     const r = table[n], line = n + 1;
@@ -179,7 +184,14 @@ export function parseOrderCsv(text: string):
             sku: (kv.sku || '').slice(0, 100),
             price: Number.isFinite(total) ? Math.round((total / qty) * 100) / 100 : 0, quantity: qty });
         }
-        if (existing) { existing.items.push(...parsedItems); continue; }
+        if (existing) {
+          mergedDuplicateRows++;
+          if ((f.email && existing.email && f.email !== existing.email)
+              || (f.total && existing.total && f.total !== existing.total))
+            warn(`dup-${number.toLowerCase()}`,
+              `Order ${existing.number}: repeated rows in the file disagree (email/total) — first row kept, items merged, no second order created.`);
+          existing.items.push(...parsedItems); continue;
+        }
         (f as OrderCsvRow).items = parsedItems;
       }
     } else {
@@ -219,7 +231,21 @@ export function parseOrderCsv(text: string):
     if ([f.subtotal, f.discount, f.shipping, f.tax, f.total].some(v => Number.isNaN(v))) continue;
     const key = f.number.toLowerCase();
     const existing = byNumber.get(key);
-    if (existing) { if (item) existing.items.push(item); continue; }
+    if (existing) {
+      // Repeated number = another line-item row (normal) or a duplicated
+      // order in the file: merge items into the first occurrence only.
+      // If the repeated header disagrees, the first row wins and we say so.
+      mergedDuplicateRows++;
+      if ((f.email && existing.email && f.email !== existing.email)
+          || (f.total && existing.total && f.total !== existing.total)
+          || (f.status && existing.status && f.status !== existing.status)
+          || (f.paymentStatus && existing.paymentStatus && f.paymentStatus !== existing.paymentStatus)
+          || (f.currency && existing.currency && f.currency !== existing.currency))
+        warn(`dup-${key}`,
+          `Order ${existing.number}: repeated rows in the file disagree (email/total/status) — first row kept, items merged, no second order created.`);
+      if (item) existing.items.push(item);
+      continue;
+    }
     if (!EMAIL_RE.test(f.email || '')) {
       errors.push(`Line ${line}: order ${f.number} has an invalid email "${f.email || ''}".`); continue;
     }
@@ -256,7 +282,7 @@ export function parseOrderCsv(text: string):
   if (!order.length) return { ok: false, error: errors[0] || 'No valid order rows found.' };
   return {
     ok: true, rows: order, errors, warnings: warnings.slice(0, 30), source,
-    totalRows: table.length - 1,
+    totalRows: table.length - 1, mergedDuplicateRows,
     itemCount: order.reduce((s, r) => s + r.items.length, 0),
     grandTotal: Math.round(order.reduce((s, r) => s + r.total, 0) * 100) / 100,
   };

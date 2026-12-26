@@ -4,6 +4,7 @@ import {parseJSON} from '@/lib/utils';import {clientIp} from '@/lib/rate-limit';
 import {slugAvailability,validateSlug,validateDomain,domainOf,domainClaimedByOther,claimExpired,newDomainToken,verifyDomainDns,dnsInstructions,storeSubdomain,domainHosts,domainStatusLine,CNAME_TARGET} from '@/lib/store-domains';
 import {attachDomain,detachDomain,vercelDomainsConfigured} from '@/lib/vercel-domains';
 import {jsonRoute} from '@/lib/api-error';
+import {requireWritableStore} from '@/lib/tenant';
 export const dynamic='force-dynamic';
 const err=(m:string,s=400)=>NextResponse.json({error:m},{status:s});
 
@@ -105,7 +106,9 @@ async function GETHandler(req:Request){
   const d=domainOf(ctx.store);
   // Poll SSL provisioning on read so "Setting up SSL…" resolves to Live
   // without the seller pressing anything again.
-  if(d.customDomain&&d.domainStatus==='verified'&&d.sslStatus==='provisioning'&&(await vercelDomainsConfigured())){
+  // GET stays available while suspended, but its SSL-poll must not write
+  // settings / provision hosting for a suspended store.
+  if(ctx.store.status!=='suspended'&&d.customDomain&&d.domainStatus==='verified'&&d.sslStatus==='provisioning'&&(await vercelDomainsConfigured())){
     const patch=await provisionHosting(d.customDomain);
     const saved=await saveDomainIfStillClaimed(ctx.store.id,d.customDomain,d.domainToken||'',patch);
     if(saved.settings)settings=saved.settings;
@@ -125,6 +128,10 @@ async function POSTHandler(req:Request){
   if(!ctx)return err('Not found.',404);
   if(ctx.user?.id!==user.id)return err('Login required.',401);
   if(ctx.role!=='owner'&&user.role!=='OWNER')return err('Only the store owner can change its address/domain.',403);
+  // Suspended store: rename-slug/set/verify/remove domain all blocked
+  // (platform owner unsuspends via owner panel first).
+  const w=requireWritableStore(ctx.store as any,{suspendedOnly:true});
+  if(!w.ok)return NextResponse.json({error:w.error,code:w.code},{status:w.status});
   if(!rateLimit('domain:'+user.id,20,3600_000))return err('Too many domain changes. Try later.',429);
   const store=ctx.store;
 

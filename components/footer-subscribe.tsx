@@ -6,14 +6,14 @@
 import {useState} from 'react';
 export function FooterSubscribe({slug,title}:{slug:string;title:string}){
  const [email,setEmail]=useState('');const [msg,setMsg]=useState('');
- const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
+ const [err,setErr]=useState('');const [busy,setBusy]=useState(false);const [trap,setTrap]=useState('');
  async function submit(e:React.FormEvent){
   e.preventDefault();if(busy)return;
   setBusy(true);setMsg('');setErr('');
   try{
    const r=await fetch(`/api/s/${slug}/subscribe`,{method:'POST',
     headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({email:email.trim()})});
+    body:JSON.stringify({email:email.trim(),website:trap})});
    const d=await r.json().catch(()=>({}));
    if(r.ok){setMsg(d.alreadySubscribed?'You are already subscribed.':'Check your email to confirm your subscription.');setEmail('');}
    else setErr(d.error||'Enter a valid email.');
@@ -27,7 +27,7 @@ export function FooterSubscribe({slug,title}:{slug:string;title:string}){
     inputMode="email" aria-label="Email address" placeholder="Your email"
     value={email} onChange={e=>setEmail(e.target.value)}
     style={{flex:1,minWidth:160}}/>
-   <button className="btn small" type="submit" disabled={busy}>
+   <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={trap} onChange={e=>setTrap(e.target.value)} style={{position:'absolute',left:-9999,width:1,height:1,opacity:0}}/><button className="btn small" type="submit" disabled={busy}>
     {busy?'Joining…':'Join'}
    </button>
   </div>

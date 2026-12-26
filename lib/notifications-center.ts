@@ -1,4 +1,6 @@
 import { prisma } from './prisma';
+import { SUPPRESSION_REASONS, isSuppressionReason, type SuppressionReason } from './marketing-core';
+export { SUPPRESSION_REASONS, isSuppressionReason, type SuppressionReason };
 
 // Notifications centre (Dec 24 round): suppression list, honest SMS/WhatsApp
 // settings, and courier-booking basics. Rules that keep this honest:
@@ -11,8 +13,6 @@ import { prisma } from './prisma';
 //   account, pastes the AWB/tracking number). Storvia never claims an API
 //   booking happened. Tracking info feeds the shipped email.
 
-export const SUPPRESSION_REASONS = ['unsubscribe', 'bounce', 'complaint', 'manual'] as const;
-export type SuppressionReason = (typeof SUPPRESSION_REASONS)[number];
 
 // Marketing templates: blocked by every suppression reason.
 // Transactional (order_*, staff_invite, alerts): blocked only by
@@ -23,20 +23,26 @@ export const isMarketingKey = (key: string) => MARKETING_KEYS.has(key);
 const normEmail = (e: string) => String(e || '').trim().toLowerCase();
 
 export async function suppressionFor(storeId: string, email: string) {
+  // No .catch(() => null): a failed lookup must fail closed (caller
+  // stops the send), not read as "not suppressed".
   return (prisma as any).emailSuppression
-    .findUnique({ where: { storeId_email: { storeId, email: normEmail(email) } } })
-    .catch(() => null);
+    .findUnique({ where: { storeId_email: { storeId, email: normEmail(email) } } });
 }
 
 /** Returns the blocking suppression row, or null when sending is allowed. */
 export async function blockedBySuppression(storeId: string, email: string, templateKey: string) {
   const row = await suppressionFor(storeId, email);
   if (!row) return null;
+  // Unknown legacy reason: fail closed for every template, never guess
+  // that a corrupt suppression row is safe to mail through.
+  if (!isSuppressionReason(row.reason)) return row;
   if (isMarketingKey(templateKey)) return row;
   return ['bounce', 'complaint'].includes(row.reason) ? row : null;
 }
 
 export async function addSuppression(storeId: string, email: string, reason: SuppressionReason, source = '') {
+  // Runtime enum check: TS types do not stop a route/body passing junk.
+  if (!isSuppressionReason(reason)) throw new Error('Unknown suppression reason.');
   const e = normEmail(email);
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error('Enter a valid email.');
   // Never downgrade bounce/complaint to unsubscribe on a later opt-out.
@@ -44,14 +50,19 @@ export async function addSuppression(storeId: string, email: string, reason: Sup
   const keep = existing && ['bounce', 'complaint'].includes(existing.reason) && reason === 'unsubscribe';
   return (prisma as any).emailSuppression.upsert({
     where: { storeId_email: { storeId, email: e } },
-    update: keep ? {} : { reason, source: source.slice(0, 120) },
+    // Refresh createdAt on re-suppression: confirm-freshness compares the
+    // token's issued-at against this timestamp, so it must mean "when
+    // this suppression last took effect", not first-ever creation.
+    update: keep ? {} : { reason, source: source.slice(0, 120), createdAt: new Date() },
     create: { storeId, email: e, reason, source: source.slice(0, 120) },
   });
 }
 
 export async function removeSuppression(storeId: string, email: string) {
   // Only seller-created manual suppressions can be removed by the seller.
-  // unsubscribe/bounce/complaint clear only via fresh recipient confirmation.
+  // unsubscribe clears only via a fresh recipient confirmation (token
+  // issued after the suppression); bounce/complaint/unknown never clear
+  // through the dashboard or a confirm link.
   return (prisma as any).emailSuppression.deleteMany({ where: { storeId, email: normEmail(email), reason: 'manual' } });
 }
 

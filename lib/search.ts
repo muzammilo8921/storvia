@@ -1,5 +1,6 @@
 import {prisma} from '@/lib/prisma';
 import {liveWhere} from './content';import {listedProductWhere} from '@/lib/products';
+import {publicProducts} from './public-product';
 /** Storefront search (complete100/085): tokenized multi-term matching across
  * title, description, SKU, slug, collection and variant title/SKU, ranked by
  * relevance (exact title > title prefix > title term > sku > collection >
@@ -82,7 +83,7 @@ async function queryProducts(storeId:string,q:string,opts:SearchFilters={}){
  const rows=await prisma.product.findMany({where:{storeId,...listedProductWhere(),
    ...(terms.length?{AND:terms.map(termWhere)}:{}),
    ...(opts.collectionSlug?{collection:{slug:opts.collectionSlug}}:{})},
-  include:{collection:{select:{title:true,slug:true}},variants:{select:{id:true,title:true,price:true,stock:true,sku:true,weightKg:true}},
+  include:{collection:{select:{title:true,slug:true}},variants:{where:{active:true},orderBy:{position:'asc'},select:{id:true,title:true,price:true,compareAt:true,stock:true,sku:true,image:true,optionValues:true,weightKg:true,trackStock:true,backorder:true,requiresShipping:true,active:true,isDefault:true,position:true}},
    reviews:{where:{status:'approved'},select:{rating:true}}},
   orderBy:{createdAt:'desc'},take:opts.take?Math.max(opts.take*4,opts.take):500});
  const scored=rows.filter(p=>
@@ -119,7 +120,7 @@ async function queryProducts(storeId:string,q:string,opts:SearchFilters={}){
  else if(sort==='featured')scored.sort((a,b)=>Number(!!b.p.featured)-Number(!!a.p.featured)||b.score-a.score||byNew(a,b));
  else if(sort==='relevance')scored.sort((a,b)=>b.score-a.score||byNew(a,b));
  /* 'new' keeps DB order (createdAt desc). Unknown sorts fall through to it. */
- const out=scored.map(x=>x.p);
+ const out=publicProducts(scored.map(x=>x.p));
  return opts.take?out.slice(0,opts.take):out;
 }
 /** Typo-tolerant matching (E6): a zero-result query retries once with the
@@ -164,8 +165,8 @@ export async function searchExtras(storeId:string,q:string){
  const termOr=(fields:string[])=>terms.map(t=>({OR:termVariants(t).flatMap(v=>
   fields.map(f=>({[f]:ci(v)})))}));
  const [collections,pages,posts]=await Promise.all([
-  prisma.collection.findMany({where:{storeId,noindex:false,AND:termOr(['title'])} as any,take:5}),
-  prisma.page.findMany({where:{storeId,noindex:false,...liveWhere(),AND:termOr(['title','body'])} as any,take:5}),
-  prisma.blogPost.findMany({where:{storeId,noindex:false,...liveWhere(),AND:termOr(['title','excerpt','body'])} as any,take:5})]);
+  prisma.collection.findMany({where:{storeId,noindex:false,AND:termOr(['title'])} as any,select:{id:true,slug:true,title:true},take:5}),
+  prisma.page.findMany({where:{storeId,noindex:false,...liveWhere(),AND:termOr(['title','body'])} as any,select:{id:true,slug:true,title:true},take:5}),
+  prisma.blogPost.findMany({where:{storeId,noindex:false,...liveWhere(),AND:termOr(['title','excerpt','body'])} as any,select:{id:true,slug:true,title:true},take:5})]);
  return {collections,pages,posts};
 }

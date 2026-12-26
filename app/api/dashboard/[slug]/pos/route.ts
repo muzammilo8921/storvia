@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';import {randomBytes} from 'node:crypto';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
-import {assertStoreSellable} from '@/lib/tenant';import {parseJSON,defaultSettings} from '@/lib/utils';
+import {assertStoreSellable,requireWritableStore} from '@/lib/tenant';import {parseJSON,defaultSettings} from '@/lib/utils';
 import {resolveUnitPrice,posTotals,cashChange,netTermsDueDate,paymentMethodError,posPaymentLabel} from '@/lib/pos-b2b';
 import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
@@ -48,6 +48,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(!p.success)return NextResponse.json({error:'Check the sale details.'},{status:400});
  const d=p.data,sid=ctx.store.id;
  const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};
+ const writable=requireWritableStore(ctx.store as any,{suspendedOnly:true});
+ if(!writable.ok)return NextResponse.json({error:writable.error,code:writable.code},{status:writable.status});
  const sellable=assertStoreSellable(ctx.store as any,settings);
  if(!sellable.ok)return NextResponse.json({error:sellable.error},{status:sellable.status});
  const posRef=`${sid}:${d.idempotencyKey}`;

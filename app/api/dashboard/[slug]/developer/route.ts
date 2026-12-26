@@ -2,7 +2,7 @@
 // Plaintext key/secret are returned exactly once, at creation.
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
-import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
+import {isOwnerAdmin,assertStoreWritable,requireWritableStore} from '@/lib/tenant';
 import {API_SCOPES,generateApiKey,validScopes,apiKeyDto} from '@/lib/api-keys';
 import {WEBHOOK_EVENTS,generateWebhookSecret,encryptWebhookSecret,webhookUrlError,parseEvents,emitWebhook} from '@/lib/webhooks-out';
 import {jsonRoute} from '@/lib/api-error';
@@ -79,6 +79,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
 }
 async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const c=await ctx(slug);if(!c)return err('Owner/admin only.',403);
+ const w=requireWritableStore(c.store as any,{suspendedOnly:true});if(!w.ok)return NextResponse.json({error:w.error,code:w.code},{status:w.status});
  const u=new URL(req.url),type=u.searchParams.get('type'),id=u.searchParams.get('id')||'';
  if(type==='key'){
   const r=await (prisma as any).apiKey.updateMany({where:{id,storeId:c.store.id,revokedAt:null},data:{revokedAt:new Date()}});

@@ -4,6 +4,8 @@
 // sample, per-row errors, warnings — nothing written) -> confirm.
 // Duplicate policy + product partial-update / order stock options are
 // chosen before confirm and re-previewed, so counts always match.
+// Orders are create-only: existing order numbers are always skipped,
+// never updated, so orders get no policy toggle.
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
@@ -26,7 +28,8 @@ export function CsvImport({ slug, kind, template }: {
   const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
 
   async function post(previewOnly: boolean, nextPolicy = policy, nextPartial = partial, nextDecrement = decrementStock, text = csv) {
-    const body: any = { csv: text, preview: previewOnly, duplicatePolicy: nextPolicy };
+    const body: any = { csv: text, preview: previewOnly,
+      duplicatePolicy: kind === 'orders' ? 'skip' : nextPolicy };
     if (kind === 'products') body.partial = nextPartial;
     if (kind === 'orders') body.decrementStock = nextDecrement;
     let url = `/api/dashboard/${slug}/import-${kind}`;
@@ -66,7 +69,8 @@ export function CsvImport({ slug, kind, template }: {
     setBusy(true); setErr('');
     try {
       const d = await post(false);
-      setMsg(`Imported${d.source ? ` (${SOURCE_LABEL[d.source] || d.source})` : ''}: ${d.created} created, ${d.updated} updated` +
+      setMsg(`Imported${d.source ? ` (${SOURCE_LABEL[d.source] || d.source})` : ''}: ${d.created} created` +
+        (kind === 'orders' ? '' : `, ${d.updated} updated`) +
         (d.skipped ? `, ${d.skipped} skipped` : '') +
         (d.duplicates ? `, ${d.duplicates} duplicate row(s) merged` : '') + '.' +
         (d.errors?.length ? ` Errors: ${d.errors.join(' ')}` : '') +
@@ -104,7 +108,11 @@ export function CsvImport({ slug, kind, template }: {
         <span role="status" style={{ fontSize: 13, display: 'grid', gap: 6 }}>
           <span>
             <b>{SOURCE_LABEL[preview.source] || preview.source}</b> · {unit} ·{' '}
-            {preview.wouldCreate} new · {preview.wouldUpdate} updated · {preview.wouldSkip} skipped
+            {kind === 'orders'
+              ? `${preview.wouldCreate} new · ${preview.wouldSkip} skipped (existing orders are never updated)`
+              : `${preview.wouldCreate} new · ${preview.wouldUpdate} updated · ${preview.wouldSkip} skipped`}
+            {kind === 'orders' && preview.mergedDuplicateRows
+              ? ` · ${preview.mergedDuplicateRows} repeated row(s) merged` : ''}
             {preview.newCollections?.length ? ` · new collections: ${preview.newCollections.join(', ')}` : ''}
           </span>
           {preview.sample?.length > 0 && (
@@ -115,7 +123,8 @@ export function CsvImport({ slug, kind, template }: {
                   {s.email ? ` · ${s.email}` : ''}
                   {s.variants !== undefined ? ` · ${s.variants} variant(s), ${s.images} image(s)` : ''}
                   {s.items !== undefined ? ` · ${s.items} item(s), ${s.currency} ${Number(s.total).toLocaleString()}` : ''}
-                  {s.exists ? ' · already exists' : ''}
+                  {s.exists ? ' · already exists — will be skipped' : ''}
+                  {s.savedAs ? ` · saved as ${s.savedAs}` : ''}
                 </span>
               ))}
             </span>
@@ -126,7 +135,8 @@ export function CsvImport({ slug, kind, template }: {
           )}
           <span className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
             <span className="muted">Existing:</span>
-            {(['update', 'skip'] as const).map(p => (
+            {kind === 'orders' && <span>Skip — order import is create-only</span>}
+            {kind !== 'orders' && (['update', 'skip'] as const).map(p => (
               <button key={p} type="button" className="pill" aria-pressed={policy === p} disabled={busy}
                 style={policy === p ? { background: 'var(--accent,#7c3aed)', color: '#fff' } : undefined}
                 onClick={() => repreview({ policy: p })}>

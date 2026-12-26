@@ -10,7 +10,7 @@ const COLS:{title:string;links:[string,string][]}[]=[
 ];
 
 /** Homepage footer. No repeat CTA button — nav/hero/pricing/final carry it. */
-export function HomeFooter({user}:{user:boolean}){
+export function HomeFooter({user,base=''}:{user:boolean;base?:string}){
  const cols=[...COLS,{title:'Account',links:(user
   ?[['Dashboard','/dashboard'],['Support','/support']]
   :[['Login','/login'],['Start free month','/signup']]) as [string,string][]}];
@@ -28,7 +28,7 @@ export function HomeFooter({user}:{user:boolean}){
     {cols.map((col,ci)=><nav key={col.title} aria-label={col.title} className={s.col}>
      <h3>{col.title}</h3>
      {col.links.map(([label,href],i)=>href.startsWith('#')
-      ?<a key={label} href={href} style={{'--i':ci*4+i} as React.CSSProperties}>{label}</a>
+      ?<a key={label} href={`${base}${href}`} style={{'--i':ci*4+i} as React.CSSProperties}>{label}</a>
       :<Link key={label} href={href} style={{'--i':ci*4+i} as React.CSSProperties}>{label}</Link>)}
     </nav>)}
    </div>
@@ -41,7 +41,7 @@ export function HomeFooter({user}:{user:boolean}){
      <a href="/support">Support</a>{' · '}
      <a href="/accessibility">Accessibility</a>
     </span>
-    <a className={s.top} href="#top" aria-label="Back to top">↑<span>Top</span></a>
+    <a className={s.top} href={`${base}#top`} aria-label="Back to top">↑<span>Top</span></a>
    </div>
   </div>
  </footer>;

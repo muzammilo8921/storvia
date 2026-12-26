@@ -16,14 +16,15 @@ export const metadata:Metadata={
 };
 export default async function Layout({children}:{children:React.ReactNode}){
  const owner=await requireOwner();if(!owner)redirect('/owner-login');
- let counts={users:0,stores:0,subscribers:0,openTickets:0,pendingPayments:0};
+ let counts={users:0,stores:0,subscribers:0,openTickets:0,pendingPayments:0,pendingOrders:0};
  try{
-  const [users,stores,subscribers,openTickets,pendingPayments]=await Promise.all([
+  const [users,stores,subscribers,openTickets,pendingPayments,pendingOrders]=await Promise.all([
    prisma.user.count(),prisma.store.count(),prisma.subscriber.count({where:{storeId:null}}),
    prisma.supportTicket.count({where:{status:'open'}}),
    (prisma as any).payment.count({where:{status:'pending'}}).catch(()=>0),
+   prisma.order.count({where:{status:{in:['pending','confirmed','ready_for_pickup']}}}).catch(()=>0),
   ]);
-  counts={users,stores,subscribers,openTickets,pendingPayments};
+  counts={users,stores,subscribers,openTickets,pendingPayments,pendingOrders};
  }catch{/* badges are decorative; never block the owner portal on them */}
  return <div className="dash">
   <style>{`.main .sv-filter-row{width:100%;box-sizing:border-box;flex-wrap:wrap}

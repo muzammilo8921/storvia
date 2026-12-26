@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {ScrollSpy} from './scroll-spy';
+import {Icon} from './ui';
 
 /** Homepage-only client effects: scroll reveal, counters, tilt/glow, progress. */
 export function HomeFx(){
@@ -61,8 +62,19 @@ export function HomeFx(){
   <ScrollSpy/></>;
 }
 
-export function HomeNav({user}:{user:boolean}){
+export function HomeNav({user,base=''}:{user:boolean;base?:string}){
  const [open,setOpen]=useState(false);
+ const [scrolled,setScrolled]=useState(false);
+ // Opaque pill once scrolled: page content must not bleed through.
+ useEffect(()=>{
+  let raf=0;
+  const onScroll=()=>{if(!raf)raf=requestAnimationFrame(()=>{
+   raf=0;setScrolled(window.scrollY>8);});};
+  onScroll();
+  window.addEventListener('scroll',onScroll,{passive:true});
+  return ()=>{cancelAnimationFrame(raf);
+   window.removeEventListener('scroll',onScroll);};
+ },[]);
  const navRef=useRef<HTMLElement>(null);
  // Mobile menu must not stay open: close on Escape, outside tap, or
  // resize to desktop width where the burger disappears.
@@ -71,7 +83,7 @@ export function HomeNav({user}:{user:boolean}){
   const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false);};
   const onDown=(e:PointerEvent)=>{
    if(navRef.current&&!navRef.current.contains(e.target as Node))setOpen(false);};
-  const onResize=()=>{if(window.innerWidth>900)setOpen(false);};
+  const onResize=()=>{if(window.innerWidth>1080)setOpen(false);};
   document.addEventListener('keydown',onKey);
   document.addEventListener('pointerdown',onDown);
   window.addEventListener('resize',onResize);
@@ -79,8 +91,9 @@ export function HomeNav({user}:{user:boolean}){
    document.removeEventListener('pointerdown',onDown);
    window.removeEventListener('resize',onResize);};
  },[open]);
- const links:[string,string][]=[['Features','#features'],['Themes','#themes'],['How','#how'],['Pricing','#pricing'],['FAQ','#faq']];
- return <header className="sv-navwrap" ref={navRef}><div className="sv-nav">
+ const links:[string,string][]=[['Features','#features'],['Themes','#themes'],['Apps','#apps'],['How','#how'],['Pricing','#pricing'],['FAQ','#faq']]
+  .map(([l,h])=>[l,`${base}${h}`] as [string,string]);
+ return <header className={`sv-navwrap${scrolled?' is-scrolled':''}`} ref={navRef}><div className="sv-nav">
   <Link href="/" className="sv-logo" aria-label="Storvia home"><img src="/logo-96.webp" alt="" width={34} height={34} decoding="async"/><span>Storvia</span></Link>
   <nav className="sv-links" aria-label="Main">{links.map(([l,h])=><a key={h} href={h}>{l}</a>)}
    </nav>
@@ -99,6 +112,36 @@ export function HomeNav({user}:{user:boolean}){
    <Link className="sv-btn" href={user?'/dashboard':'/signup'} onClick={()=>setOpen(false)}>{user?'Dashboard':'Start free month'}</Link>
   </nav>}
  </div></header>;
+}
+
+export type HomeApp={key:string;name:string;desc:string;icon:string;category:string};
+
+/** Public apps: real catalog only. Search + category in one row. */
+export function HomeApps({apps}:{apps:HomeApp[]}){
+ const [q,setQ]=useState('');
+ const [cat,setCat]=useState('All');
+ const cats=['All',...Array.from(new Set(apps.map(a=>a.category)))];
+ const needle=q.trim().toLowerCase();
+ const shown=apps.filter(a=>(cat==='All'||a.category===cat)&&
+  (!needle||`${a.name} ${a.desc} ${a.category}`.toLowerCase().includes(needle)));
+ return <>
+  <div className="sv-apps-tools">
+   <input type="search" value={q} onChange={e=>setQ(e.target.value)}
+    placeholder="Search apps" aria-label="Search apps"/>
+   <select value={cat} onChange={e=>setCat(e.target.value)} aria-label="Filter apps by category">
+    {cats.map(c=><option key={c} value={c}>{c}</option>)}
+   </select>
+  </div>
+  <p className="sv-apps-count" role="status" aria-live="polite">
+   {shown.length} of {apps.length} apps</p>
+  {shown.length?<div className="sv-appgrid">
+   {shown.map(a=><article className="sv-appcard" key={a.key}>
+    <span className="sv-appico" aria-hidden="true"><Icon name={a.icon} size={20}/></span>
+    <span className="sv-apptext"><b>{a.name}</b><small title={a.desc}>{a.desc}</small></span>
+    <span className="sv-appcat">{a.category}</span>
+   </article>)}
+  </div>:<p className="sv-apps-empty">No apps match.</p>}
+ </>;
 }
 
 export type HomePlan={slug?:string;name:string;price:number;items:string[];hot:boolean};

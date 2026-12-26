@@ -29,7 +29,8 @@ export async function CatalogPage({storeSlug,sp,fixedCollectionSlug}:
  const {page,perPage}=parsePagination(sp);
  const [collections,totalActive]=await Promise.all([
   prisma.collection.findMany({where:{storeId:store.id},orderBy:{title:'asc'},
-   include:{_count:{select:{products:{where:listedProductWhere()}}}}}),
+   select:{id:true,slug:true,title:true,description:true,image:true,seoDescription:true,ogImage:true,
+    _count:{select:{products:{where:listedProductWhere()}}}}}),
   prisma.product.count({where:{storeId:store.id,...listedProductWhere()}})]);
  const collection=fixedCollectionSlug
   ||(collections.some(c=>c.slug===(sp.collection||'').toString())?(sp.collection).toString():'');

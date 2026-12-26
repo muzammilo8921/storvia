@@ -6,8 +6,9 @@ import { sendMail, mailReady } from '@/lib/mailer';
 import {
   AUDIENCES, audienceCounts, loadCampaigns, mutateCampaigns, newCampaign, publicCampaign,
   resolveAudience, renderCampaignHtml, renderCampaignText, sendCampaign, processDueCampaigns,
-  fillCampaignSubject, type Campaign,
+  fillCampaignSubject, claimOwnerTestSlot, type Campaign,
 } from '@/lib/newsletter-campaigns';
+import { sharedRateLimited } from '@/lib/auth-guard';
 
 export const dynamic = 'force-dynamic';
 const S = z.object({
@@ -115,17 +116,17 @@ async function POSTHandler(req: Request) {
       case 'test': {
         if (!d.subject.trim() || (!d.body.trim() && !d.html.trim())) return NextResponse.json({ error: 'Add a subject and message (or HTML design) first.' }, { status: 400 });
         if (!(await mailReady())) return NextResponse.json({ error: 'Email is not configured. Set it in Owner → Settings → Email / OTP.' }, { status: 400 });
-        const { prisma } = await import('@/lib/prisma');
-        const startOfDay = new Date(); startOfDay.setUTCHours(0, 0, 0, 0);
-        const testsToday = await prisma.activityLog.count({
-          where: { action: 'newsletter.campaign.test', createdAt: { gte: startOfDay } } }).catch(() => 0);
-        if (testsToday >= 10) return NextResponse.json({ error: 'Test limit reached (10 per day).' }, { status: 429 });
+        // Claim the test slot (log row) atomically BEFORE sending:
+        // count -> send -> log let parallel tests all pass the count.
+        if (!(await claimOwnerTestSlot(owner.email, d.subject.slice(0, 120))))
+          return NextResponse.json({ error: 'Test limit reached (10 per day).' }, { status: 429 });
         const draft = newCampaign(d, owner.email);
         await sendMail(owner.email, `[Test] ${fillCampaignSubject(d.subject)}`, renderCampaignHtml(draft), renderCampaignText(draft));
-        await logActivity(owner.email, 'newsletter.campaign.test', d.subject.slice(0, 120));
         return NextResponse.json({ ok: true, sentTo: owner.email });
       }
       case 'send': {
+        if (await sharedRateLimited(null, 'owner-campaign-send', owner.email, 10, 3600_000))
+          return NextResponse.json({ error: 'Too many send attempts. Try again in an hour.' }, { status: 429 });
         // Persist latest edits first when the client sends them with the send.
         if (d.subject || d.body || d.html) {
           await mutateCampaigns(list => {
@@ -139,6 +140,8 @@ async function POSTHandler(req: Request) {
         return NextResponse.json(r);
       }
       case 'preview-count': {
+        if (await sharedRateLimited(null, 'owner-campaign-preview', owner.email, 60, 3600_000))
+          return NextResponse.json({ error: 'Too many audience previews. Try again in an hour.' }, { status: 429 });
         return NextResponse.json({ ok: true, recipients: (await resolveAudience(d.audience)).length });
       }
       default: return NextResponse.json({ error: 'Unknown action.' }, { status: 400 });

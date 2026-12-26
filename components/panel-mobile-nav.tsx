@@ -1,0 +1,127 @@
+'use client';
+import Link from 'next/link';
+import {usePathname} from 'next/navigation';
+import {useEffect,useState} from 'react';
+import {Icon} from '@/components/ui';
+
+/**
+ * The ONE mobile panel nav (seller + owner): fixed bottom bar with
+ * exactly 5 slots — Home / Orders / Products / Apps / More.
+ * "More" opens a sheet with every remaining panel link (the desktop
+ * sidebar is hidden on mobile, so there is never a drawer AND a
+ * bottom nav, and never the old sticky 42dvh chip wall).
+ * Desktop (>820px): this renders nothing visible; sidebar rules.
+ */
+export type PanelNavItem={href:string;label:string;icon:string;badge?:number;badgeLabel?:string;exact?:boolean};
+export type PanelNavGroup={title:string;items:PanelNavItem[]};
+
+const CSS=`
+.pmn{display:none}
+@media(max-width:820px){
+ /* Sidebar wall off: bottom nav is the only mobile nav. */
+ .dash>aside.ssb,.dash>aside.osb{display:none!important}
+ .dash:has(>.pmn){grid-template-columns:minmax(0,1fr)!important}
+ .dash .main{padding-bottom:calc(92px + env(safe-area-inset-bottom,0px));min-width:0;max-width:100%}
+ .dash .main table{max-width:100%;min-width:0}
+ .dash .main td,.dash .main th{overflow-wrap:anywhere}
+ .pmn{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:90;
+  padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));
+  background:rgba(255,255,255,.96);backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2);
+  border-top:1px solid rgba(190,242,100,.95);box-shadow:0 -12px 32px rgba(101,163,13,.16)}
+ .pmn a,.pmn button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  min-height:52px;min-width:44px;padding:6px 2px;border:0;border-radius:14px;background:transparent;cursor:pointer;
+  color:#4b5a3c;font:inherit;font-size:11.5px;font-weight:650;line-height:1.1;text-decoration:none;text-align:center}
+ .pmn a svg,.pmn button svg{flex:none}
+ .pmn .pmn-on{background:linear-gradient(180deg,#ecfccb,#d9f99d);color:#1a2e05}
+ .pmn .pmn-on svg{color:#365314}
+ .pmn a:focus-visible,.pmn button:focus-visible,.pmn-sheet a:focus-visible,.pmn-sheet button:focus-visible{
+  outline:2px solid #65a30d;outline-offset:-2px}
+ .pmn-badge{position:absolute;top:4px;inset-inline-end:calc(50% - 22px);min-width:19px;height:19px;padding:0 5px;
+  display:grid;place-items:center;border-radius:999px;background:#65a30d;color:#fff;
+  font-size:10.5px;font-weight:800;line-height:1}
+ .pmn-scrim{position:fixed;inset:0;z-index:91;background:rgba(28,42,18,.38);border:0;padding:0;cursor:pointer}
+ .pmn-sheet{position:fixed;left:0;right:0;bottom:0;z-index:92;max-height:min(78dvh,640px);overflow-y:auto;overscroll-behavior:contain;
+  padding:10px 14px calc(18px + env(safe-area-inset-bottom,0px));border-radius:24px 24px 0 0;
+  background:rgba(255,255,255,.98);box-shadow:0 -24px 60px rgba(60,90,10,.28);
+  animation:pmn-up .28s cubic-bezier(.22,1,.36,1) both}
+ @keyframes pmn-up{from{transform:translateY(24px);opacity:.4}to{transform:none;opacity:1}}
+ .pmn-grab{width:44px;height:5px;border-radius:999px;background:rgba(132,204,22,.5);margin:2px auto 10px}
+ .pmn-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+ .pmn-sheet-head b{font-size:16px;color:#16240d;min-width:0;overflow-wrap:anywhere}
+ .pmn-close{min-width:44px;min-height:44px;border:1px solid rgba(190,242,100,.95);border-radius:999px;
+  background:rgba(255,255,255,.9);color:#33431f;font:inherit;font-weight:700;cursor:pointer;flex:none}
+ .pmn-sheet h4{margin:14px 4px 6px;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:#7d8f66}
+ .pmn-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .pmn-grid a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:64px;
+  padding:10px 4px;border-radius:16px;border:1px solid rgba(217,249,157,.9);background:rgba(247,254,231,.65);
+  color:#33431f;font-size:12.5px;font-weight:650;line-height:1.15;text-align:center;text-decoration:none;overflow-wrap:anywhere}
+ .pmn-grid a svg{color:#65a30d;flex:none}
+ .pmn-grid a.pmn-on{background:linear-gradient(180deg,#bef264,#a3e635);color:#1a2e05;border-color:#84cc16}
+ .pmn-grid a.pmn-on svg{color:#365314}
+ .pmn-foot{display:grid;gap:6px;margin-top:16px;padding-top:14px;border-top:1px solid rgba(190,242,100,.8)}
+ .pmn-foot a,.pmn-foot button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;width:100%;
+  padding:10px 14px;border-radius:999px;border:1px solid rgba(190,242,100,.95);background:rgba(255,255,255,.9);
+  color:#33431f;font:inherit;font-size:14px;font-weight:650;text-decoration:none;cursor:pointer}
+}
+@media(max-width:360px){
+ .pmn a,.pmn button{font-size:11px}
+ .pmn-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .pmn-grid a{font-size:12px;min-height:60px}
+}
+@media(prefers-reduced-motion:reduce){.pmn-sheet{animation:none}}
+`;
+
+export function PanelMobileNav({primary,moreGroups,moreTitle,children}:{
+ primary:PanelNavItem[]; // exactly 4: Home, Orders, Products, Apps
+ moreGroups:PanelNavGroup[];moreTitle:string;children?:React.ReactNode;
+}){
+ const pathname=usePathname()||'';
+ const [open,setOpen]=useState(false);
+ const isActive=(i:PanelNavItem)=>i.exact?pathname===i.href:pathname===i.href||pathname.startsWith(i.href+'/');
+ const moreActive=moreGroups.some(g=>g.items.some(isActive));
+ // Close on navigation; lock body scroll while the sheet is open.
+ useEffect(()=>{setOpen(false)},[pathname]);
+ useEffect(()=>{
+  if(!open)return;
+  const prev=document.body.style.overflow;
+  document.body.style.overflow='hidden';
+  const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false)};
+  window.addEventListener('keydown',onKey);
+  return ()=>{document.body.style.overflow=prev;window.removeEventListener('keydown',onKey)};
+ },[open]);
+ const badge=(n?:number)=>typeof n==='number'&&n>0
+  ?<span className="pmn-badge" aria-hidden="true">{n>99?'99+':n}</span>:null;
+ return <>
+  <style>{CSS}</style>
+  {open&&<>
+   <button type="button" className="pmn-scrim" aria-label="Close menu" onClick={()=>setOpen(false)}/>
+   <div className="pmn-sheet" role="dialog" aria-modal="true" aria-label="More">
+    <div className="pmn-grab" aria-hidden="true"/>
+    <div className="pmn-sheet-head"><b>{moreTitle}</b>
+     <button type="button" className="pmn-close" onClick={()=>setOpen(false)} aria-label="Close">✕</button></div>
+    {moreGroups.filter(g=>g.items.length).map(g=><div key={g.title}>
+     <h4>{g.title}</h4>
+     <nav className="pmn-grid" aria-label={g.title}>{g.items.map(i=>
+      <Link key={i.href} href={i.href} className={isActive(i)?'pmn-on':undefined}
+       aria-current={isActive(i)?'page':undefined}
+       aria-label={i.badge?`${i.label}, ${i.badge}`:i.label}>
+       <Icon name={i.icon} size={20}/><span>{i.label}</span>{badge(i.badge)}
+      </Link>)}
+     </nav>
+    </div>)}
+    {children&&<div className="pmn-foot">{children}</div>}
+   </div>
+  </>}
+  <nav className="pmn" aria-label="Panel">
+   {primary.map(i=><Link key={i.href} href={i.href} className={isActive(i)?'pmn-on':undefined}
+     aria-current={isActive(i)?'page':undefined}
+     aria-label={i.badge?`${i.label}, ${i.badge} ${i.badgeLabel||''}`.trim():i.label}>
+     <Icon name={i.icon} size={21}/><span>{i.label}</span>{badge(i.badge)}
+    </Link>)}
+   <button type="button" className={moreActive||open?'pmn-on':undefined}
+    aria-expanded={open} aria-haspopup="dialog" onClick={()=>setOpen(o=>!o)}>
+    <Icon name="layers" size={21}/><span>More</span>
+   </button>
+  </nav>
+ </>;
+}

@@ -146,7 +146,7 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
           <span className="pill">{t.usage} store{t.usage===1?'':'s'}</span><span className="pill">default v{t.version||1}</span>
         </div>
         <h2 style={{margin:'10px 0 2px'}}>{t.name}</h2>
-        <p className="muted" style={{minHeight:36}}>{t.desc||'No description.'} <code>({t.key})</code></p>
+        <p className="muted" title={t.desc||undefined} style={{margin:'4px 0 8px',display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{t.desc||'—'}</p>
         <div className="row" style={{gap:6,margin:'2px 0 10px'}}>{(['primary','accent','background','text'] as const).map(k=><span key={k} className="ot-swatch" title={`${k}: ${t.theme[k]}`} style={{background:t.theme[k]}}/>) }<code style={{fontSize:11.5,alignSelf:'center'}}>{t.theme.primary} · {t.theme.accent}</code></div>
         <Preview t={t.theme}/>
         <div className="row" style={{gap:6,flexWrap:'wrap',marginTop:12}}>

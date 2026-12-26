@@ -1,4 +1,4 @@
-import {assertStoreWritable} from '@/lib/tenant';
+import {assertStoreWritable,requireWritableStore} from '@/lib/tenant';
 // Seller payment providers API. Owner/admin only. Credentials are accepted
 // once, encrypted at rest, and NEVER returned (masked status only).
 // Saving keys = "keys_saved" (ready-to-connect), not a fake "connected":
@@ -50,7 +50,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   const settings=parseJSON<any>(c!.store.settings,{});
   const {businessCountry}=marketsFromSettings(settings);
   const db=(prisma as any).storePaymentConnection;
-  // Disconnect always works, even if the provider later became
+  // Suspended store: no payment changes at all, disconnect included.
+  // (Plan-paused sellers keep disconnect below; save/test stay gated.)
+  const __sw=requireWritableStore((c as any)?.store,{suspendedOnly:true});if(!__sw.ok)return NextResponse.json({error:__sw.error,code:__sw.code},{status:__sw.status});
+  // Disconnect otherwise always works, even if the provider later became
   // unavailable in the store's country — sellers can always remove keys.
   if(action==='disconnect'){
     const pending=await prisma.order.count({where:{storeId:c!.store.id,paymentMethod:provider,paymentStatus:{in:['awaiting_payment','failed']}}}).catch(()=>0);
