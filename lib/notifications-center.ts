@@ -50,7 +50,9 @@ export async function addSuppression(storeId: string, email: string, reason: Sup
 }
 
 export async function removeSuppression(storeId: string, email: string) {
-  return (prisma as any).emailSuppression.deleteMany({ where: { storeId, email: normEmail(email) } });
+  // Only seller-created manual suppressions can be removed by the seller.
+  // unsubscribe/bounce/complaint clear only via fresh recipient confirmation.
+  return (prisma as any).emailSuppression.deleteMany({ where: { storeId, email: normEmail(email), reason: 'manual' } });
 }
 
 // --- SMS / WhatsApp settings (preferences only until a provider connects) ---

@@ -137,6 +137,8 @@ export async function sendRecoveryEmail(
     return { ok: false, error: 'Recovery email already sent within the last hour.', status: 429 };
   const store = await prisma.store.findUnique({ where: { id: storeId } });
   if (!store) return { ok: false, error: 'Store not found.', status: 404 };
+  if ((store as any).status === 'suspended') return { ok: false, error: 'This store is suspended. Contact support.', status: 403 };
+  { const { hasApp } = await import('./apps'); if (!hasApp(store as any, 'abandoned')) return { ok: false, error: 'Abandoned cart app is not installed.', status: 409 }; }
   const mail = buildRecoveryEmail({
     storeName: store.name, slug: store.slug, currency: storeCurrency(store as any),
     items: parseCartItems(cart.cart), total: cart.total, cartId: cart.id, storeId: cart.storeId,

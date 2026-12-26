@@ -101,6 +101,7 @@ export default async function Page({searchParams}: {searchParams: Promise<{tab?:
         {tab === 'owners' && <><h1>Owners</h1><p className="muted">Jo owner hai, wo ye panel khol sakta hai.</p><OwnerOwnersSection initial={owners} meEmail={owner?.email || ''} /></>}
         {tab === 'password' && <><h1>My password</h1><p className="muted">Email par code aayega, phir naya password set hoga. Sab sessions logout ho jayenge.</p><OwnerPasswordSection meEmail={owner?.email || ''} /></>}
         {tab === 'integrations' && <><h1>Integrations</h1><p className="muted">Owner integrations yahin panel se. Site/domain routing server setting se bhi bandha hai — panel value aur server value alag hon to routing server wali chalegi.</p><OwnerIntegrationsSection initial={integrations} /></>}
+        {tab === 'features' && <><h1>Features</h1><p className="muted">Har feature apni jagah — Open se asli control khulta hai.</p><FeatureCenter audience="all" initialCat={cat} /></>}
         {tab === 'cron' && <><h1>Scheduled jobs</h1><p className="muted">Har job ka schedule, last run aur Run now.</p><OwnerCronSection initial={cronJobs} /></>}
       </div>
     </div>

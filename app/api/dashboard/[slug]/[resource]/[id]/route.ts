@@ -146,6 +146,7 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
  if(resource==='customers'&&data.status&&!['active','blocked'].includes(data.status))return err('Bad status');
  if(resource==='customers'&&'tags' in data)data.tags=JSON.stringify(normalizeCustomerTags(data.tags));
  if(resource==='subscribers'&&data.status&&!['subscribed','unsubscribed'].includes(data.status))return err('Bad status');
+ if(resource==='subscribers'&&data.status==='subscribed')return err('Subscribers confirm by email; status cannot be set to subscribed manually.',409);
  if('image' in data&&['products','collections','posts'].includes(resource)&&!isValidProductImageUrl(data.image))return err('Image must be an uploaded file, an http(s) image URL, or a path starting with /.');
  if(data.role&&!['admin','staff'].includes(data.role))return err('Bad role');
  if(data.type&&!['percent','fixed'].includes(data.type))return err('Bad type');
