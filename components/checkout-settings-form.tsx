@@ -5,6 +5,7 @@ import {useMemo,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import type {CheckoutSettings} from '@/lib/checkout-settings';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 
 export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:CheckoutSettings}){
  const router=useRouter();
@@ -28,8 +29,8 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
     headers:{'Content-Type':'application/json'},body:JSON.stringify({checkout:s})});
    const d=await r.json().catch(()=>({}));
    if(r.ok){setS(d.checkout);setMsg('Checkout settings saved. Your storefront checkout now uses these rules.');router.refresh();}
-   else setErr(d.error||'Failed to save.');
-  }catch{setErr('Network error — settings were not saved.');}
+   else setErr(humanError({status:r.status,server:d.error}));
+  }catch{setErr(NETWORK_ERROR());}
   setBusy(false);
  }
  return <form onSubmit={save}>
@@ -107,7 +108,10 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
 
   <div className="row" style={{marginTop:20,gap:12,alignItems:'center'}}>
    <button className="btn" disabled={busy||!dirty}>{busy?'Saving…':dirty?'Save checkout settings':'Saved'}</button>
-   {dirty&&<span className="muted">You have unsaved changes.</span>}
+   <span role="status" style={{display:'inline-flex',alignItems:'center',gap:7,fontWeight:600}}>
+    <span aria-hidden="true" style={{width:10,height:10,borderRadius:'50%',flex:'none',
+     background:busy||dirty?'#f59e0b':'#22c55e'}}/>
+    {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>
   </div>
  </form>;
 }

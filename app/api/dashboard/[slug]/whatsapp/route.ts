@@ -27,10 +27,11 @@ const Body=z.object({
  hideOnCheckout:z.boolean().optional().default(true),
 });
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
- const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
+ const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!['owner','admin'].includes(ctx.role))
   return NextResponse.json({error:'Owner/admin only.'},{status:403});
+ const __pw=assertStoreWritable(ctx.store as any);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!hasApp(ctx.store as any,'whatsapp'))
   return NextResponse.json({error:'Install the WhatsApp Chat app first.'},{status:400});
  const parsed=Body.safeParse(await req.json().catch(()=>null));

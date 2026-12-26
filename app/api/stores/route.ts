@@ -169,7 +169,9 @@ async function POSTHandler(req:Request){
     ]});
     await tx.blogPost.create({data:{storeId:s.id,title:'Welcome to our store',slug:'welcome',excerpt:'Our story begins.',
       body:'Thank you for visiting. New products arrive every week.',image:cat.products[0]?.image||''}});
-    await tx.discount.create({data:{storeId:s.id,code:'WELCOME10',type:'percent',value:10}});
+    // Seeded INACTIVE: a predictable live 10% code on every new store is
+    // free money for anyone who guesses it. Seller enables it knowingly.
+    await tx.discount.create({data:{storeId:s.id,code:'WELCOME10',type:'percent',value:10,active:false}});
     return s;
    },{maxWait:15000,timeout:60000});
   }catch(e:any){

@@ -37,7 +37,7 @@ export function AppsGrid({slug,catalog,installed}:{slug:string;catalog:any[];ins
    const r=await fetch(`/api/dashboard/${slug}/apps`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:a.key,install})});
    const d=await r.json().catch(()=>({}));
    if(r.ok){setApps(Array.isArray(d.apps)?d.apps:install?[...apps,a.key]:apps.filter(k=>k!==a.key));
-    toast.success(install?(PANEL_APPS.includes(a.key)?`${a.name} installed — set up below.`:`${a.name} installed — it is live on your store.`):`${a.name} uninstalled.`);router.refresh();
+    toast.success(install?(PANEL_APPS.includes(a.key)?`${a.name} installed — set up below.`:`${a.name} installed — open your store to check it (not tested yet).`):`${a.name} uninstalled.`);router.refresh();
     if(install&&PANEL_APPS.includes(a.key))setTimeout(()=>document.getElementById('app-'+a.key)?.scrollIntoView({behavior:'smooth',block:'start'}),350)}
    else{const m=humanError({status:r.status,server:d.error,action:install?'Install':'Uninstall',
      permissionFrom:'the store owner/admin',dataSafe:'This app was not changed.'});setErr(m);toast.error(m)}
@@ -65,12 +65,12 @@ export function AppsGrid({slug,catalog,installed}:{slug:string;catalog:any[];ins
    <div className="row between"><AppIcon appKey={a.key} name={a.name}/>
    <span className={styles.badges}>{a.featured&&<span className={styles.featured}
     title="Featured by Storvia — shown first in the marketplace">Featured</span>}
-   <span className="pill">{on?'Installed':a.category}</span></span></div>
+   <span className="pill">{on?'On · Not tested':a.category}</span></span></div>
    <h3 style={{margin:'14px 0 6px'}}>{a.name}</h3><p className="muted" title={a.desc} style={{margin:0,display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{a.desc}</p>
    {on&&<p style={{fontSize:13,fontWeight:600,margin:'10px 0 0'}}>{PANEL_APPS.includes(a.key)
      ?'On — next step: set it up below, then it shows on your store.'
      :MANAGE[a.key]?`On — next step: ${MANAGE[a.key](slug).label.toLowerCase()}.`
-     :'On — live on your storefront. Open your store to see it.'}</p>}
+     :'On · Not tested — open your store once to check it shows.'}</p>}
    <div className="row" style={{gap:8,flexWrap:'wrap',marginTop:10}}>
    <button className={on?'btn danger small':'btn small'} disabled={!!busy} aria-busy={busy===a.key}
     aria-label={busy===a.key?`${on?'Uninstalling':'Installing'} ${a.name}…`:`${on?'Uninstall':'Install'} ${a.name}`}

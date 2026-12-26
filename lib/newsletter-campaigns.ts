@@ -80,10 +80,15 @@ export async function mutateCampaigns(
 export async function saveCampaigns(list: Campaign[]) {
   await mutateCampaigns(current => { current.splice(0, current.length, ...list); return { write: true, value: undefined }; });
 }
-/** Strip per-recipient resume data before a campaign leaves the server. */
+/** Explicit DTO before a campaign leaves the server: no sentTo/claimId,
+ *  no createdBy, and no future internal field rides along by default. */
 export function publicCampaign(c: Campaign): Campaign {
-  const { sentTo, claimId, ...rest } = c as any;
-  return rest;
+  const { id, name, subject, preheader, body, ctaLabel, ctaUrl, html,
+    audience, status, scheduledAt, sentAt, createdAt, updatedAt,
+    recipients, sent, failed, skipped, queued, lastError } = c as any;
+  return { id, name, subject, preheader, body, ctaLabel, ctaUrl, html,
+    audience, status, scheduledAt, sentAt, createdAt, updatedAt,
+    recipients, sent, failed, skipped, queued, lastError } as Campaign;
 }
 export function newCampaign(input: Partial<Campaign>, createdBy: string): Campaign {
   const now = new Date().toISOString();
@@ -121,7 +126,10 @@ export async function platformSuppressedEmails(onlyEmails?: string[]): Promise<S
         select: { id: true, email: true }, orderBy: { id: 'asc' }, take: 5000,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) });
       rows.forEach(x => out.add(x.email.toLowerCase().trim()));
-      if (chunk || rows.length < 5000) break;
+      // Page chunked lookups too: duplicate platform rows per email
+      // (storeId NULL defeats the unique index) can exceed one page,
+      // and a truncated suppression list would mail suppressed people.
+      if (rows.length < 5000) break;
       cursor = rows[rows.length - 1].id;
     }
   }

@@ -53,7 +53,7 @@ export function OwnerPaymentsSection({initial}: {initial: any[]}) {
               {p.source === 'saved' ? 'Saved here' : 'From server env'}{p.mode === 'test' ? ' · test mode' : ''}
               {' '}— next step: press Test (password chahiye). Test kamyab ho tab hi paisa lena proven hai.</p>}
             <p className="muted" style={{fontSize: 12, wordBreak: 'break-all', margin: '6px 0'}}>
-              Webhook: {typeof window !== 'undefined' ? window.location.origin : ''}/api/webhooks/billing/stripe</p>
+              Payment updates address: {typeof window !== 'undefined' ? window.location.origin : ''}/api/webhooks/billing/stripe</p>
             <div style={{display: 'grid', gap: 8, marginTop: 10}}>
               {p.fields.map((label: string, i: number) => {
                 const key = p.id + ':' + i; const fk = (p.fieldKeys || [])[i];

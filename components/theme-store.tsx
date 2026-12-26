@@ -236,8 +236,8 @@ export function ThemeStore({themes,categories,user}:
  };
 
  const browserBar=<span className="sv-tcard-bar" aria-hidden="true">
-  <i/><i/><i/><em>Theme preview</em>
-  <b className="sv-sample-badge">Sample preview</b></span>;
+  <i/><i/><i/><em>your-store preview</em>
+  <b className="sv-sample-badge">Sample</b></span>;
 
  return <div className="sv-tstore">
   <div className="sv-tstore-filters" role="group" aria-label="Filter themes by category"

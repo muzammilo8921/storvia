@@ -214,7 +214,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const file=fileParts.length===1?fileParts[0]:null;
  if(!(file instanceof File)||file.size===0)
   return NextResponse.json({error:'Upload a Shopify theme .zip file.'},{status:400});
- if(!/\.zip$/i.test(file.name))return NextResponse.json({error:'Upload a .zip file.'},{status:400});
+ // Basename with a real stem only: '.zip', 'x.zip ' and path-like names
+ // are parser-differential bait, never a theme upload.
+ if(!/^[^\\/\0]+\.zip$/i.test(file.name)
+  ||!file.name.replace(/\.zip$/i,'').replace(/[. ]+$/,''))
+  return NextResponse.json({error:'Upload a .zip file.'},{status:400});
  if(file.size>MAX_ZIP_BYTES)return NextResponse.json({error:'Theme zip is too large (max 25 MB).'},{status:400});
  // Stream the upload and count ACTUAL bytes (never trust the declared
  // size alone); abort as soon as the cap is crossed.

@@ -42,8 +42,15 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
     if (!prod) return [];
     const variant = i.variantId ? prod.variants.find((x) => x.id === i.variantId) : undefined;
     if (i.variantId && !variant) return [];
+    if (variant && (variant as any).active === false) return []; // deactivated since capture
     const stock = variant ? variant.stock : prod.stock;
-    if (stock <= 0) return [];
+    // Untracked / backorder-allow lines stay restorable at stock 0
+    // (same sellable rule as capture/checkout); tracked deny lines drop.
+    const uncapped = variant
+      ? (variant as any).trackStock === false
+        || String((variant as any).backorder || '').startsWith('allow')
+      : false;
+    if (!uncapped && stock <= 0) return [];
     return [{
       productId: prod.id,
       ...(variant ? { variantId: variant.id } : {}),
@@ -51,7 +58,7 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
       variant: variant && prod.variants.length > 1 ? variant.title : '',
       image: prod.image || '',
       price: variant ? variant.price : prod.price,
-      quantity: Math.min(i.quantity, stock, 99),
+      quantity: uncapped ? Math.min(i.quantity, 99) : Math.min(i.quantity, stock, 99),
     }];
   });
   if (!items.length)

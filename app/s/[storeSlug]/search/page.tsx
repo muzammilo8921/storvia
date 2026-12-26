@@ -6,7 +6,7 @@ import {EmptyState} from '@/components/empty-state';
 import {searchProductsDetailed,searchExtras,suggestQuery,parsePriceFilter,CATALOG_SORTS,isCatalogSort} from '@/lib/search';
 import {ViewToggle,parseView,catalogViewStyles} from '@/components/catalog-view';import {TrustBadges} from '@/components/trust-badges';
 import {hasApp} from '@/lib/apps';import {buildMetadata} from '@/lib/seo';import {listedProductWhere} from '@/lib/products';import {publicProduct} from '@/lib/public-product';
-import {Breadcrumbs} from '@/components/breadcrumbs';import {Pagination} from '@/components/pagination';
+import {Breadcrumbs} from '@/components/breadcrumbs';import {romanQuery} from '@/components/roman-search';import {Pagination} from '@/components/pagination';
 import {parseRatingFilter,parsePagination,paginate,filterCatalog,catalogFacets,pickFacet,RATING_FILTERS,PAGE_SIZES,DEFAULT_PAGE_SIZE} from '@/lib/catalog';
 export const dynamic='force-dynamic';
 export async function generateMetadata({params,searchParams}:{params:Promise<{storeSlug:string}>;searchParams:Promise<any>}){
@@ -49,16 +49,17 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
   if(v.min!==undefined)n.set('min',String(v.min));if(v.max!==undefined)n.set('max',String(v.max));if(v.view==='list')n.set('view','list');
   if(v.per!==DEFAULT_PAGE_SIZE)n.set('per',String(v.per));if(v.page>1)n.set('page',String(v.page));
   const qs=n.toString();return `/s/${storeSlug}/search${qs?'?'+qs:''}`};
+ const rq=romanQuery(q);
  const [found,extras]=q.trim()?await Promise.all([
-   searchProductsDetailed(store.id,q,{collectionSlug:collection||undefined,sort,
+   searchProductsDetailed(store.id,rq,{collectionSlug:collection||undefined,sort,
      minPrice:price.min,maxPrice:price.max,sale,stockOnly}),
-   searchExtras(store.id,q)]):[{products:[],correctedQuery:null},{collections:[],pages:[],posts:[]}];
+   searchExtras(store.id,rq)]):[{products:[],correctedQuery:null},{collections:[],pages:[],posts:[]}];
  const facets=catalogFacets(found.products);
  tag=pickFacet(sp.tag,facets.tags);vendor=pickFacet(sp.vendor,facets.vendors);type=pickFacet(sp.type,facets.types);
  const filtered=filterCatalog(found.products,{tag,vendor,type,minRating});
  const paged=paginate(filtered,page,perPage);
  const products=paged.items;const correctedQuery=found.correctedQuery;
- const suggestion=q.trim()&&filtered.length===0?await suggestQuery(store.id,q):null;
+ const suggestion=q.trim()&&filtered.length===0?await suggestQuery(store.id,rq):null;
  const popular=q.trim()&&filtered.length===0
   ?await prisma.product.findMany({where:{storeId:store.id,...listedProductWhere()},orderBy:[{featured:'desc'},{createdAt:'desc'}],take:8}):[];
  const pill:React.CSSProperties={display:'inline-flex',alignItems:'center',minHeight:44,padding:'8px 16px',touchAction:'manipulation',WebkitTapHighlightColor:'transparent',
@@ -117,7 +118,8 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
      <div className={`grid grid4 sv-stagger ${view==='list'?catalogViewStyles.list:''}`}>{popular.map(p=><ProductCard key={p.id} slug={storeSlug} product={publicProduct(p)} currency={currency} accent={t.accent} wishlist={wishlist} reviews={reviewsOn}/>)}</div></>}
    </>
   :<><p className="muted" role="status">{filtered.length} result{filtered.length===1?'':'s'}{paged.totalPages>1?<> · page {paged.page} of {paged.totalPages}</>:null}
-     {correctedQuery&&<> — no exact match for &ldquo;{q.trim()}&rdquo;, showing <b>{correctedQuery}</b></>}</p>
+     {correctedQuery&&<> — no exact match for &ldquo;{q.trim()}&rdquo;, showing <b>{correctedQuery}</b></>}
+    {!correctedQuery&&rq!==q.trim().toLowerCase()&&<> — Roman Urdu samajh kar &ldquo;{rq}&rdquo; ke results</>}</p>
     <TrustBadges compact codEnabled={!!store.settingsObj.codEnabled} bankTransferEnabled={!!(store.settingsObj as any).bankTransferEnabled} trackHref={`/s/${storeSlug}/track`}/>
     <ViewToggle view={view} accent={t.accent} hrefFor={v=>href({view:v,page:paged.page})}/>
     <div className={`grid grid4 sv-stagger ${view==='list'?catalogViewStyles.list:''}`}>{products.map(p=><ProductCard key={p.id} slug={storeSlug} product={p} currency={currency} accent={t.accent} wishlist={wishlist} reviews={reviewsOn}/>)}</div>

@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
+import {humanError} from '@/lib/human-status';
 const glass:React.CSSProperties={background:'rgba(255,255,255,.55)',backdropFilter:'blur(18px)',border:'1px solid rgba(255,255,255,.7)',borderRadius:20,padding:20,marginTop:20,boxShadow:'0 12px 40px rgba(30,27,75,.12)'};
 export function DomainSettings({slug}:{slug:string}){
   const [state,setState]=useState<any>(null);const [newSlug,setNewSlug]=useState('');const [domain,setDomain]=useState('');
@@ -10,7 +11,7 @@ export function DomainSettings({slug}:{slug:string}){
   async function act(body:any,after?:(d:any)=>void){setBusy(true);setMsg('');
     const r=await fetch('/api/domains',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({store:slug,...body})});
     const d=await r.json().catch(()=>({}));setBusy(false);
-    if(!r.ok&&body.action!=='verify-domain'){setMsg(d.error||'Something went wrong.');if(d.suggestions?.length)setMsg((d.error||'')+' Try: '+d.suggestions.join(', '));return}
+    if(!r.ok&&body.action!=='verify-domain'){setMsg(humanError({status:r.status,server:d.error,dataSafe:'Your store link is unchanged.'})+(d.suggestions?.length?' Try: '+d.suggestions.join(', '):''));return}
     setMsg(d.warning||d.statusLine||d.detail||d.note||'Saved.');after?.(d);if(body.action==='rename-slug'&&d.slug&&d.slug!==slug)location.href=`/dashboard/${d.slug}/settings`;else load();}
   async function checkSlug(v:string){setNewSlug(v);if(v.trim().length<3){setAvail(null);return}
     const d=await fetch(`/api/domains?slug=${encodeURIComponent(v)}`).then(r=>r.json()).catch(()=>null);setAvail(d)}

@@ -463,3 +463,22 @@
  .sv-tmodal,.sv-tmodal-backdrop,.sv-tmodal-frame{animation:none;transition:none}
  .sv-tcard:hover{transform:none}
 }
+
+/* dec26-human2 (Zohaib): theme-card copy wrap — long names/styles/CTAs
+   wrap inside the card, never squeeze the pill or overflow sideways. */
+.sv-tcard-head{flex-wrap:wrap;row-gap:8px}
+.sv-tcard-head h3{min-width:0;overflow-wrap:break-word}
+.sv-tcard-free{white-space:nowrap}
+.sv-tcard-style,.sv-tcard-desc{overflow-wrap:break-word;text-wrap:pretty}
+.sv-tcard-actions .sv-btn{min-width:0;white-space:normal;line-height:1.25}
+
+/* dec26-human2: preview bar complete on narrow cards — address pill
+   ellipsizes, Sample badge always fully visible, never cut. */
+.sv-tcard-bar{width:100%;box-sizing:border-box;min-width:0}
+.sv-tcard-bar em{flex:1 1 auto;text-align:left}
+.sv-sample-badge{flex:none}
+@media(max-width:480px){
+ .sv-tcard-bar{padding:8px;gap:3px}
+ .sv-tcard-bar em{font-size:11px;padding:3px 7px}
+ .sv-sample-badge{font-size:9px;padding:3px 6px;letter-spacing:.02em}
+}

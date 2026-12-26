@@ -84,7 +84,9 @@ export function validateCheckoutSubmission(s:CheckoutSettings,d:CheckoutSubmissi
  if(s.requirePhone&&!phone)return 'Enter a valid phone number.';
  // COD is confirmed/delivered by phone: require a reachable mobile even
  // when the store turned requirePhone off for prepaid orders.
- if(d.paymentMethod==='cod'&&digits.length<9)
+ if(d.paymentMethod==='cod'&&(digits.length<9
+  ||/^(\d)\1+$/.test(digits)||digits==='123456789'||digits==='987654321'
+  ||digits.endsWith('123456789')))
   return 'Enter a valid mobile number so we can confirm your cash-on-delivery order.';
  if(s.companyField==='required'&&!(d.company||'').trim())return 'Company name is required.';
  if(s.orderNoteRequired&&!(d.note||'').trim())return `${s.orderNoteLabel.replace(/\s*\(optional\)\s*$/i,'')} is required.`;

@@ -42,7 +42,7 @@ export function CustomerReturn({ slug, number, email, items, status, initialCase
         body: JSON.stringify({ number, email, kind, outcome, reasonCode, reasonNote, photoUrl, lines }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setErr(d.error || 'Could not send your request.'); return; }
-      setMsg(`Request ${d.case.number} sent. The store will review it and email you.`);
+      setMsg(`Request ${d.case.number} bhej di gayi hai. Store check karke email / WhatsApp par bata dega — parcel abhi wapas na bhejein, pehle store ki hidayat ka intezar karein.`);
       setOpen(false); await loadCases();
     } catch { setErr('Network error — please try again.'); }
     finally { setBusy(false); }
@@ -50,7 +50,8 @@ export function CustomerReturn({ slug, number, email, items, status, initialCase
 
   return (
     <div style={{ marginTop: 22, borderTop: '1px solid rgba(100,116,139,.25)', paddingTop: 16 }}>
-      <h3 style={{ margin: '0 0 8px' }}>Returns & refunds</h3>
+      <h3 style={{ margin: '0 0 8px' }}>Return / exchange / refund</h3>
+      <p className="muted" style={{ margin: '0 0 8px', fontSize: 14 }}>Cheez kharab, ghalat ya size ka masla hai? Yahan request bhejein — store approve kare to wapas bhejne ka tareeqa bata dega. COD order ka refund cash wapas nahi hota; store aap se bank / JazzCash / EasyPaisa number maangega, yahan number na likhein.</p>
       {cases.map((c: any) => (
         <p key={c.number} className="muted" style={{ margin: '6px 0', fontSize: 14 }}>
           <b>{c.number}</b> · {c.kind.replace('_', ' ')} · <b>{c.status}</b>
@@ -64,44 +65,54 @@ export function CustomerReturn({ slug, number, email, items, status, initialCase
       ))}
       {msg && <div className="success">{msg}</div>}
       {!open ? (
-        <button type="button" className="btn secondary small" onClick={() => setOpen(true)}>
-          Request return / refund</button>
+        <button type="button" className="btn secondary small" style={{ minHeight: 48 }} onClick={() => setOpen(true)}>
+          Return / exchange ki request bhejein</button>
       ) : (
         <form onSubmit={submit}>
           {err && <div className="error" role="alert">{err}</div>}
           <div className="form-grid">
-            <div><label>Request</label>
-              <CustomSelect className="input" value={kind} onChange={e => setKind(e.target.value)}>
-                <option value="return">Return items</option>
-                <option value="refund_only">Refund only</option>
-                <option value="cancel_request">Cancel order</option>
+            <div><label htmlFor="ret-kind">Kya karna hai?</label>
+              <CustomSelect id="ret-kind" className="input" value={kind} onChange={e => setKind(e.target.value)}>
+                <option value="return">Return — cheez wapas</option>
+                <option value="exchange">Exchange — doosri cheez / size</option>
+                <option value="refund_only">Sirf refund</option>
+                <option value="cancel_request">Order cancel</option>
               </CustomSelect></div>
-            <div><label>I would like</label>
-              <CustomSelect className="input" value={outcome} onChange={e => setOutcome(e.target.value)}>
-                <option value="refund">Refund</option>
-                <option value="store_credit">Store credit</option>
+            <div><label htmlFor="ret-outcome">Badlay mein kya chahiye?</label>
+              <CustomSelect id="ret-outcome" className="input" value={outcome} onChange={e => setOutcome(e.target.value)}>
+                <option value="refund">Paisay wapas (refund)</option>
+                <option value="exchange">Exchange — doosra size / cheez</option>
+                <option value="store_credit">Store credit (agli shopping ke liye)</option>
               </CustomSelect></div>
-            <div><label>Reason</label>
-              <CustomSelect className="input" value={reasonCode} onChange={e => setReasonCode(e.target.value)}>
+            <div><label htmlFor="ret-reason">Wajah</label>
+              <CustomSelect id="ret-reason" className="input" value={reasonCode} onChange={e => setReasonCode(e.target.value)}>
                 {RETURN_REASONS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
               </CustomSelect></div>
           </div>
           {items.map(i => (
             <div key={i.id} style={{ display: 'flex', gap: 10, alignItems: 'center', margin: '8px 0' }}>
               <span style={{ flex: 1 }}>{i.title}{i.variant ? ` (${i.variant})` : ''} × {i.quantity}</span>
-              <input className="input" type="number" min={0} max={i.quantity} style={{ width: 76 }}
-                aria-label={`Return quantity for ${i.title}`} value={qty[i.id] || 0}
-                onChange={e => setQty(q => ({ ...q, [i.id]: Math.max(0, Math.min(i.quantity, Number(e.target.value) || 0)) }))} />
+              <span className="row" style={{ gap: 0, flex: 'none' }}>
+                <button type="button" className="btn secondary small" style={{ minWidth: 44, minHeight: 44 }}
+                  aria-label={`Kam karein: ${i.title}`} disabled={!(qty[i.id] > 0)}
+                  onClick={() => setQty(q => ({ ...q, [i.id]: Math.max(0, (q[i.id] || 0) - 1) }))}>−</button>
+                <input className="input" type="number" inputMode="numeric" min={0} max={i.quantity} style={{ width: 56, minHeight: 44, textAlign: 'center' }}
+                  aria-label={`Return quantity for ${i.title}`} value={qty[i.id] || 0}
+                  onChange={e => setQty(q => ({ ...q, [i.id]: Math.max(0, Math.min(i.quantity, Number(e.target.value) || 0)) }))} />
+                <button type="button" className="btn secondary small" style={{ minWidth: 44, minHeight: 44 }}
+                  aria-label={`Zyada karein: ${i.title}`} disabled={(qty[i.id] || 0) >= i.quantity}
+                  onClick={() => setQty(q => ({ ...q, [i.id]: Math.min(i.quantity, (q[i.id] || 0) + 1) }))}>+</button>
+              </span>
             </div>
           ))}
-          <label>Details (optional)</label>
-          <input className="input" maxLength={500} value={reasonNote} onChange={e => setReasonNote(e.target.value)} />
-          <label>Photo link (optional)</label>
-          <input className="input" type="url" maxLength={500} placeholder="https://…" value={photoUrl} onChange={e => setPhotoUrl(e.target.value)} />
+          <label htmlFor="ret-note">Tafseel (optional) — exchange hai to konsa size / cheez chahiye, ye bhi likhein</label>
+          <input id="ret-note" className="input" maxLength={500} value={reasonNote} onChange={e => setReasonNote(e.target.value)} />
+          <label htmlFor="ret-photo">Photo link (optional)</label>
+          <input id="ret-photo" className="input" type="url" maxLength={500} placeholder="https://…" value={photoUrl} onChange={e => setPhotoUrl(e.target.value)} />
           <p className="muted" style={{fontSize:13,margin:'6px 0 0'}}>Photo ka link nahi hai? Koi baat nahi — request bhej dein, phir store ko WhatsApp par photo bhej dein aur order number <b>{number}</b> likh dein. Parcel / product ki saaf photo se case jaldi approve hota hai.</p>
           <div className="row" style={{ gap: 8, marginTop: 14 }}>
-            <button className="btn small" disabled={busy}>{busy ? 'Sending…' : 'Send request'}</button>
-            <button type="button" className="btn secondary small" onClick={() => setOpen(false)}>Back</button>
+            <button className="btn small" style={{ minHeight: 48 }} disabled={busy}>{busy ? 'Bhej rahe hain…' : 'Request bhejein'}</button>
+            <button type="button" className="btn secondary small" style={{ minHeight: 48 }} onClick={() => setOpen(false)}>Wapas</button>
           </div>
         </form>
       )}

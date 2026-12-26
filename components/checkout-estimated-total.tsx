@@ -33,18 +33,18 @@ export function isCodBlocked({pay,subtotal,discount=0,codMinOrder=0,codMaxOrder=
  * floored at 0. If the card still has balance left, the server may also
  * put it toward shipping/tax — the note says the final total can differ.
  */
-export function CheckoutEstimatedTotal({currency,subtotal,discount=0,codFee=0,giftApplied=0}:{
-  currency:string;subtotal:number;discount?:number;codFee?:number;giftApplied?:number;
+export function CheckoutEstimatedTotal({currency,subtotal,discount=0,codFee=0,giftApplied=0,payCod=false}:{
+  currency:string;subtotal:number;discount?:number;codFee?:number;giftApplied?:number;payCod?:boolean;
 }){
   const gift=Math.max(0,Number(giftApplied)||0);
   const estimate=Math.max(0,(Number(subtotal)||0)-(Number(discount)||0)+(Number(codFee)||0)-gift);
   return <div className={styles.wrap}>
     <p className={styles.row} aria-live="polite">
-      <span>Estimated total</span>
+      <span>{payCod?'Rider ko dene wali takhmini rakam (estimated)':'Estimated total'}</span>
       <b key={estimate} className={styles.amount}>{/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(estimate).toLocaleString()}`:`${currency} ${estimate.toLocaleString(undefined,{maximumFractionDigits:2})}`}</b>
     </p>
     <p className={styles.note}>{gift>0
       ? 'Includes your gift card. Shipping and tax are calculated when you place the order — your final total is shown on the confirmation.'
-      : 'Shipping, tax and any gift card are calculated when you place the order — your final total is shown on the confirmation.'}</p>
+      : 'Delivery charges aur tax order par lag sakte hain — final kul rakam confirmation par saaf dikhegi, us se zyada kabhi na dein.'}</p>
   </div>;
 }

@@ -10,7 +10,7 @@ import {jsonRoute} from '@/lib/api-error';
 
 const db = prisma as any;
 async function findSub(slug: string, token: string) {
-  const store = await prisma.store.findUnique({where: {slug}, select: {id: true, name: true}});
+  const store = await prisma.store.findUnique({where: {slug}, select: {id: true, name: true, status: true}});
   if (!store || !token) return null;
   const sub = await db.customerSubscription.findFirst({
     where: {storeId: store.id, tokenHash: hashToken(token)}}).catch(() => null);
@@ -44,6 +44,10 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{slug: strin
   const x = await findSub(slug, p.data.token);
   if (!x) return NextResponse.json({error: 'Link invalid'}, {status: 404});
   const sub = x.sub;
+  // Default-deny: resuming (reactivating billing) needs an active store;
+  // pause/cancel stay available so customers can always stop charges.
+  if (p.data.op === 'resume' && (x.store as any).status !== 'active')
+    return NextResponse.json({error: 'This store is temporarily unavailable. Contact the store.'}, {status: 403});
   if (['cancelled', 'expired'].includes(sub.status))
     return NextResponse.json({error: `This subscription is already ${sub.status}.`}, {status: 400});
   let data: any;

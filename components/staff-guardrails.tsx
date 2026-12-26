@@ -23,7 +23,7 @@ export function StaffGuardrails({ slug, rows, myRole }: { slug: string; rows: Ro
   }
   async function suspend(r: Row) {
     if (!(await confirm({ title: `Suspend ${r.email} now?`,
-      description: 'They lose dashboard access immediately and their API keys/webhooks are revoked. You can unsuspend later (they must sign in again).',
+      description: 'They lose dashboard access immediately and their API keys aur order updates band ho jayenge. You can unsuspend later (they must sign in again).',
       confirmLabel: 'Suspend now', danger: true }))) return;
     setBusy(r.id);
     try { await call(r.id, 'PATCH', { status: 'suspended' }); toast.success(`${r.email} suspended — access revoked.`); router.refresh(); }
@@ -33,7 +33,7 @@ export function StaffGuardrails({ slug, rows, myRole }: { slug: string; rows: Ro
     if (!(await confirm({ title: `Remove ${r.email} forever?`,
       description: r.status === 'invited'
         ? 'This cancels their pending invite (invites expire in 48 hours anyway).'
-        : 'Ex-staff removal: account access, API keys and webhooks are revoked. This cannot be undone — re-invite if they return.',
+        : 'Ex-staff removal: account access, API keys aur order updates band ho jayenge. This cannot be undone — re-invite if they return.',
       confirmLabel: 'Remove forever', danger: true }))) return;
     setBusy(r.id);
     try { await call(r.id, 'DELETE'); toast.success(`${r.email} removed.`); router.refresh(); }

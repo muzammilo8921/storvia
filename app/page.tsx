@@ -76,7 +76,7 @@ export default function Home(){
     <div className="sv-float sv-f2" aria-hidden="true">↗ Sales growing<small>Live analytics</small></div>
     <div className="sv-dash" data-tilt role="img" aria-label="Illustrative preview of a Storvia store dashboard with example numbers">
      <div className="sv-dash-bar"><i style={{background:'#fca5a5'}}/><i style={{background:'#fde68a'}}/><i style={{background:'#a3e635'}}/>
-      <span className="url">Dashboard preview</span></div>
+      <span className="url">Dashboard preview · example data</span></div>
      <div className="sv-dash-body">
       <aside className="sv-side" aria-hidden="true">
        <span className="sv-logo"><img src="/logo-96.webp" alt="" width={34} height={34} decoding="async"/>Storvia</span>
@@ -86,7 +86,7 @@ export default function Home(){
       </aside>
       <div className="sv-main">
        <div className="sv-main-head"><div><b>Your store today</b><small>Illustrative example only</small></div>
-        <span className="sv-live"><i aria-hidden="true"/>Example preview</span></div>
+        <span className="sv-live"><i aria-hidden="true"/>Illustrative example</span></div>
        <div className="sv-kpis">
         <div className="sv-kpi"><small>Sales</small><b>Rs 84,250</b><span>↗ 12% vs last month</span></div>
         <div className="sv-kpi"><small>Orders</small><b>128</b><span>COD + online</span></div>

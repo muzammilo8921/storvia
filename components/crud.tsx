@@ -8,6 +8,7 @@ import {emptyKindForResource} from '@/lib/empty-states';
 import {useAlert,useConfirm} from '@/components/modal-drawer';
 import {EmailBuilder} from '@/components/email-builder';
 import {PanelPagination} from '@/components/panel-pagination';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 export type Field={key:string;label:string;type?:string;options?:string[];placeholder?:string};
 export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly=false}:{slug:string;resource:string;items:any[];fields:Field[];columns:{key:string;label:string}[];addLabel?:string;readOnly?:boolean}){
  const router=useRouter();const confirm=useConfirm();const alertDialog=useAlert();
@@ -35,9 +36,12 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
  async function save(e:any){
    e.preventDefault();setErr('');
    const url=editing?`/api/dashboard/${slug}/${resource}/${editing.id}`:`/api/dashboard/${slug}/${resource}`;
+   try{
    const r=await fetch(url,{method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setShow(false);setMsg('Saved.');router.refresh()}else setErr(d.error||'Failed to save');
+   if(r.ok){setShow(false);setMsg('Saved.');router.refresh()}
+   else setErr(humanError({status:r.status,server:d.error}));
+   }catch{setErr(NETWORK_ERROR())}
  }
  async function del(item:any){
    if(deleting)return;
@@ -92,8 +96,8 @@ export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;l
    const d=await r.json().catch(()=>({}));
    if(r.ok)setMsg(mode==='test'?(d.dev?'Test created, but email is not configured yet (nothing delivered).':'Test email sent to you.')
     :`Campaign sent to ${d.sent} of ${d.recipients} recipients.`+(d.failed?` ${d.failed} failed.`:'')+(d.suppressed?` ${d.suppressed} suppressed skipped.`:''));
-   else setErr(d.error||'Failed');
-  }catch{setErr('Network error. Please try again.')}
+   else setErr(humanError({status:r.status,server:d.error,action:'Campaign',dataSafe:'Nothing was sent.'}));
+  }catch{setErr(NETWORK_ERROR('Campaign'))}
   setBusy('');
  }
  return <form className="card" style={{marginTop:20}} onSubmit={e=>{e.preventDefault();send('send')}}>

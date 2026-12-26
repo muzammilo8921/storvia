@@ -396,3 +396,25 @@
   background:linear-gradient(165deg,rgba(255,255,255,.88),rgba(255,251,235,.72));
   box-shadow:0 14px 36px rgba(120,100,40,.10),0 0 0 1px rgba(201,162,39,.12),inset 0 1px 0 #fff;
   max-width:100%;min-width:0}
+
+/* dec26-human2: inner header wordmark never squeezed/cut on mobile —
+   logo keeps its width, action buttons shrink/wrap instead. */
+.auth-glass.inner-shell .inner-header .logo{flex:none;min-width:max-content}
+.auth-glass.inner-shell .inner-header .logo span{white-space:nowrap}
+@media(max-width:480px){
+ .auth-glass.inner-shell .inner-header .btn.small{padding:8px 12px;font-size:14px}
+}
+
+/* dec26-human2: inner header full-width on every inner page (legal too,
+   not just support) — was shrink-wrapped, cutting the wordmark. */
+.auth-glass.inner-shell{display:block;width:100%}
+.auth-glass.inner-shell .inner-header{width:100%;background:#fffdf6;
+ backdrop-filter:none;-webkit-backdrop-filter:none}
+.auth-glass.inner-shell .inner-header-in{width:100%;max-width:1180px;margin:0 auto;box-sizing:border-box}
+/* Wordmark stays visible on mobile inner pages (pro-polish hides it). */
+.auth-glass.inner-shell .inner-header .logo span{display:inline!important}
+@media(max-width:430px){
+ .auth-glass.inner-shell .inner-header .logo{font-size:19px;gap:7px}
+ .auth-glass.inner-shell .inner-header .logo img{width:34px;height:34px}
+ .auth-glass.inner-shell .inner-header .btn.small{padding:8px 11px;font-size:13.5px}
+}

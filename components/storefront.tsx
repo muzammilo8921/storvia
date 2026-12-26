@@ -8,9 +8,10 @@ import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {FreeShippingBar,captureAbandoned} from './storefront-apps';
 import {trackAddToCart} from './pixels';
-import {DiscountApply,type AppliedDiscount} from './discount-apply';
+import {type AppliedDiscount} from './discount-apply';
+import {UnifiedCode} from './unified-code';
 import {CheckoutEstimatedTotal,isCodBlocked} from './checkout-estimated-total';
-import {GiftCardApply,type AppliedGiftCard} from './gift-card-apply';
+import {type AppliedGiftCard} from './gift-card-apply';
 import {LoyaltyApply,type AppliedLoyalty} from './loyalty-apply';
 import {pickOption} from '@/lib/shipping-zones';
 import {shippingOptionsFor,optionFeeMinor} from '@/lib/checkout-shipping';
@@ -33,6 +34,7 @@ export function phoneReadback(raw:string):{display:string;warn:string}{
  const local=d.startsWith('92')&&d.length===12?'0'+d.slice(2):d;
  if(/^03\d{9}$/.test(local))return{display:`${local.slice(0,4)} ${local.slice(4)}`,warn:''};
  if(local.startsWith('03'))return{display:local,warn:`Mobile number 11 digits hona chahiye (03xx xxxxxxx) — abhi ${local.length} digits hain.`};
+ if(d.startsWith('92')&&d.length!==12)return{display:String(raw||'').trim(),warn:'Number adhoora lag raha hai — Pakistan ka mobile 03 se shuru hota hai, kul 11 digits (masalan 0300 1234567).'};
  return{display:String(raw||'').trim(),warn:''};
 }
 // Common email typos: offer a one-tap fix instead of a lost confirmation.
@@ -108,7 +110,8 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
   if(found)found.quantity=Math.min(limit,found.quantity+qty);
   else items.push({productId:product.id,variantId:variantId||undefined,sellingPlanId:planId||undefined,planLabel:plan?`Subscription every ${plan.intervalCount} ${plan.interval}(s)${plan.trialDays?` · ${plan.trialDays}d free trial`:''}`:undefined,kind,title:product.title,variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:Math.min(limit,qty),weightKg:['digital','membership'].includes(kind)?0:(variant?.weightKg>0?variant.weightKg:(product.weightKg||0)),requiresShipping:!['digital','membership'].includes(kind)&&variant?.requiresShipping!==false&&product.requiresShipping!==false});
   setCart(slug,items);setMsg(t('addedToCart'));trackAddToCart({id:product.id,title:product.title,price,quantity:qty,currency});
-  if(goCheckout)router.push(`/s/${slug}/cart`);
+  if(goCheckout){const others=items.some(i=>!(i.productId===product.id&&(i.variantId||'')===variantId&&(i.sellingPlanId||'')===(planId||'')));
+   router.push(`/s/${slug}/${others?'cart':'checkout'}`)}
  }
  const qtyMax=Math.max(1,cap||1);
  return <div>
@@ -158,6 +161,7 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
   {(realVariants||compareAt>price)&&<p role="status" style={{margin:'14px 0 0',fontSize:15}}>
    {realVariants&&<><span className="muted">Selected:</span> <b style={{overflowWrap:'anywhere'}}>{variant?.title}</b> · </>}
    <b>{fmt(price)}</b>{compareAt>price&&<> <s className="muted">{fmt(compareAt)}</s></>}
+   {qty>1&&<> · {qty} × {fmt(price)} = <b>{fmt(price*qty)}</b></>}
    {' · '}{buyable?<span style={{color:'#15803d',fontWeight:700}}>In stock</span>:<span style={{color:'#b91c1c',fontWeight:700}}>{t('soldOut')} — doosra option chunein</span>}
   </p>}
   <div className="row sv-buy-row" style={{marginTop:18,alignItems:'stretch',flexWrap:'wrap',gap:10}}>
@@ -229,7 +233,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
    <div className="row">{i.image&&<img src={i.image} alt={i.title} style={{width:64,height:64,objectFit:'cover',borderRadius:12}}/>}
    <div style={{minWidth:0,overflowWrap:'anywhere'}}><b>{i.title}</b>{i.variant&&<div className="muted">{i.variant}</div>}{i.planLabel&&<div className="muted">{i.planLabel}</div>}<div className="muted">{fmtAmt(i.price)}</div></div></div>
    <div className="row sv-cart-controls">
-    <button className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={t('decreaseQuantity')} onClick={()=>{const a=[...items];if(a[idx].quantity<=1)update(items.filter((_,k)=>k!==idx));else{a[idx]={...a[idx],quantity:a[idx].quantity-1};update(a)}}}>-</button>
+    <button className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={i.quantity<=1?`${t('remove')} ${i.title}`:t('decreaseQuantity')} onClick={()=>{const a=[...items];if(a[idx].quantity<=1)removeWithUndo(items.filter((_,k)=>k!==idx),`"${i.title}" cart se hata diya.`);else{a[idx]={...a[idx],quantity:a[idx].quantity-1};update(a)}}}>-</button>
     <input aria-label={t('quantityOf',{title:i.title})} className="input" type="number" min={1} max={99} value={i.quantity} style={{width:64,textAlign:'center',minHeight:44}} onChange={e=>{const a=[...items];a[idx]={...a[idx],quantity:Math.min(99,Math.max(1,Number(e.target.value)||1))};update(a)}}/>
     <button className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={t('increaseQuantity')} onClick={()=>{const a=[...items];a[idx]={...a[idx],quantity:Math.min(99,a[idx].quantity+1)};update(a)}}>+</button>
     <b>{fmtAmt(i.price*i.quantity)}</b>
@@ -250,7 +254,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
   </div>
  </div></div>
 }
-export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabled=false,bankDetails='',codFee=0,codMinOrder=0,codMaxOrder=0,codInstructions='',abandonedApp,loyaltyApp,freeOver,accent,checkout,shippingSettings,markets}:{slug:string;currency:string;codEnabled:boolean;bankTransferEnabled?:boolean;bankDetails?:string;codFee?:number;codMinOrder?:number;codMaxOrder?:number;codInstructions?:string;abandonedApp?:boolean;loyaltyApp?:boolean;freeOver?:number;accent?:string;checkout?:any;shippingSettings?:any;markets?:any;prefill?:{name:string;email:string;phone:string;address:string;city:string}}){
+export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled,bankTransferEnabled=false,bankDetails='',codFee=0,codMinOrder=0,codMaxOrder=0,codInstructions='',abandonedApp,loyaltyApp,freeOver,accent,checkout,shippingSettings,markets}:{slug:string;currency:string;codEnabled:boolean;bankTransferEnabled?:boolean;bankDetails?:string;codFee?:number;codMinOrder?:number;codMaxOrder?:number;codInstructions?:string;abandonedApp?:boolean;loyaltyApp?:boolean;freeOver?:number;accent?:string;checkout?:any;shippingSettings?:any;markets?:any;prefill?:{name:string;email:string;phone:string;address:string;city:string};whatsappNumber?:string}){
  const co={requirePhone:true,companyField:'hidden',showOrderNote:true,orderNoteRequired:false,orderNoteLabel:'Order note (optional)',allowDiscountCodes:true,allowGiftCards:true,termsRequired:false,termsText:'',marketingOptInEnabled:false,marketingOptInLabel:'',marketingOptInDefaultChecked:false,checkoutNotice:'',showCartNote:true,tipEnabled:false,tipLabel:'Add a tip',tipPresets:[5,10,15],allowCustomTip:true,giftMessageEnabled:false,giftWrapEnabled:false,giftWrapFee:0,...(checkout||{})};
  const [marketCountry,setMarketCountry]=useState<string>(markets?.markets?.find((m:any)=>m.isDefault)?.country||markets?.markets?.[0]?.country||'');
  // Header market selector (components/market-selector) writes localStorage
@@ -281,13 +285,18 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
  // (or the browser killing the tab) must not wipe a half-filled checkout.
  useEffect(()=>{try{const raw=localStorage.getItem(draftKey);if(!raw)return;
    const d=JSON.parse(raw);if(!d||typeof d!=='object')return;
+   // Stale drafts (shared phone, old address) expire; a signed-in shopper
+   // never gets a different person's guest draft over their own prefill.
+   if(d.at&&Date.now()-d.at>7*24*3600*1000){localStorage.removeItem(draftKey);return}
+   if(prefill?.email&&d.form?.email&&String(d.form.email).trim().toLowerCase()!==prefill.email.trim().toLowerCase())return;
    if(d.form)setForm(f=>({...f,...Object.fromEntries(Object.entries(d.form).filter(([k,v])=>typeof v==='string'&&v))}));
    if(typeof d.landmark==='string')setLandmark(d.landmark);
    if(typeof d.pay==='string'&&d.pay)setPay(d.pay);
    setDraftNote('Aapki pichli details wapas aa gayi hain — is phone par saved thi.')}catch{}},[slug]); // eslint-disable-line
  useEffect(()=>{const save=()=>{try{const d=draftRef.current;
     if(Object.values(d.form).some(v=>String(v||'').trim())||d.landmark)
-     localStorage.setItem(draftKey,JSON.stringify(d))}catch{}};
+     // Discount/gift codes are money — never park them in localStorage.
+     localStorage.setItem(draftKey,JSON.stringify({...d,at:Date.now(),form:{...d.form,discountCode:'',giftCardCode:''}}))}catch{}};
    const id=setTimeout(save,500);
    const onHide=()=>{if(document.visibilityState==='hidden')save()};
    document.addEventListener('visibilitychange',onHide);
@@ -397,15 +406,15 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
    {!checkoutOpen&&<div className="error">{t('checkoutClosed')}</div>}
    <div className="form-grid">
     <div><label htmlFor="co-name">{t('name')}</label><input id="co-name" className="input" required autoComplete="name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></div>
-    <div><label htmlFor="co-email">{t('email')} <span className="muted" style={{fontWeight:400}}>(order ki update ke liye)</span></label><input id="co-email" className="input" type="email" required autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false} placeholder="name@gmail.com" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}
-     onBlur={e=>{if(abandonedApp)captureAbandoned(slug,e.target.value.trim(),items)}}/>
-     {emailTypoFix(form.email)&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>Kya aapka matlab{' '}
-      <button type="button" style={{background:'none',border:0,padding:'10px 2px',minHeight:44,color:'#4d7c0f',fontWeight:800,cursor:'pointer',textDecoration:'underline'}}
-       onClick={()=>setForm({...form,email:emailTypoFix(form.email)})}>{emailTypoFix(form.email)}</button> tha? Tap karke theek kar lein.</p>}</div>
     <div style={{minWidth:0}}><label htmlFor="co-phone">{t('phone')}{co.requirePhone?'':` (${t('optional')})`} <span className="muted" style={{fontWeight:400}}>(rider isi par call karega)</span></label><PhoneInput id="co-phone" required={co.requirePhone} defaultCountry={market?.country||'PK'} value={form.phone} onChange={phone=>setForm({...form,phone})}/>
      {form.phone&&(()=>{const rb=phoneReadback(form.phone);return rb.warn
       ?<p role="alert" style={{margin:'6px 0 0',fontSize:14,color:'#b45309',fontWeight:600}}>{rb.warn}</p>
       :<p role="status" style={{margin:'6px 0 0',fontSize:14}}>Number check kar lein: <b dir="ltr">{rb.display}</b></p>})()}</div>
+    <div><label htmlFor="co-email">{t('email')} <span className="muted" style={{fontWeight:400}}>{pay==='cod'?'(COD par bhi order tracking isi se hogi — spam nahi bhejte)':'(order ki update ke liye)'}</span></label><input id="co-email" className="input" type="email" required autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false} placeholder="name@gmail.com" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}
+     onBlur={e=>{if(abandonedApp)captureAbandoned(slug,e.target.value.trim(),items)}}/>
+     {emailTypoFix(form.email)&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>Kya aapka matlab{' '}
+      <button type="button" style={{background:'none',border:0,padding:'10px 2px',minHeight:44,color:'#4d7c0f',fontWeight:800,cursor:'pointer',textDecoration:'underline'}}
+       onClick={()=>setForm({...form,email:emailTypoFix(form.email)})}>{emailTypoFix(form.email)}</button> tha? Tap karke theek kar lein.</p>}</div>
     <div><label htmlFor="co-city">{t('city')}</label><input id="co-city" className="input" list="co-cities" required={shipOpt?.kind!=='pickup'&&shipOpt?.source!=='none'} autoComplete="address-level2" placeholder="Lahore, Karachi…" value={form.city} onChange={e=>setForm({...form,city:e.target.value})}/>
      <datalist id="co-cities">{PK_CITIES.map(c=><option key={c} value={c}/>)}</datalist></div>
     <div><label htmlFor="co-province">Province / State (optional)</label><input id="co-province" className="input" autoComplete="address-level1" value={form.province} onChange={e=>setForm({...form,province:e.target.value})}/></div>
@@ -413,17 +422,27 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
    </div>
    {co.companyField!=='hidden'&&<><label htmlFor="co-company">{t('company')}{co.companyField==='optional'?` (${t('optional')})`:''}</label><input id="co-company" className="input" autoComplete="organization" required={co.companyField==='required'} value={form.company} onChange={e=>setForm({...form,company:e.target.value})}/></>}
    <label htmlFor="co-address">{t('address')}{shipOpt?.kind==='pickup'?` (${t('optional')})`:''}</label><textarea id="co-address" className="input" rows={2} required={shipOpt?.kind!=='pickup'&&shipOpt?.source!=='none'} autoComplete="street-address" placeholder="Ghar / flat no., gali, mohalla, area" value={form.address} onChange={e=>setForm({...form,address:e.target.value})}/>
+   {form.address.trim()&&form.address.trim().length<10&&<p role="status" style={{margin:'6px 0 0',fontSize:14,color:'#b45309',fontWeight:600}}>Address chhota lag raha hai — ghar/flat number, gali aur area bhi likh dein, warna rider ko dhoondna mushkil hoga.</p>}
    <label htmlFor="co-landmark">Qareebi mashhoor jagah / landmark ({t('optional')})</label>
    <input id="co-landmark" className="input" maxLength={120} placeholder="Masalan: masjid, school ya bazaar ke paas" value={landmark} onChange={e=>setLandmark(e.target.value)}/>
+   {whatsappNumber&&<p style={{margin:'8px 0 0',fontSize:14}}>Address samjhana mushkil hai?{' '}
+    <a href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Assalamualaikum, main order kar raha/rahi hoon. Naam: ${form.name||'-'}, Phone: ${form.phone||'-'}, Address: ${form.address||'-'}${landmark?`, Landmark: ${landmark}`:''}, City: ${form.city||'-'}. Location pin bhi bhej raha/rahi hoon.`)}`}
+     target="_blank" rel="noreferrer" style={{fontWeight:800,color:'#15803d',display:'inline-flex',alignItems:'center',minHeight:44}}>WhatsApp par address + location pin bhej dein</a>
+    <span className="muted"> — phir yahan order bhi kar dein, dono mil jayenge.</span></p>}
    {co.showOrderNote&&<><label htmlFor="co-note">{co.orderNoteLabel}</label><textarea id="co-note" className="input" rows={2} maxLength={500} required={co.orderNoteRequired} value={form.note} onChange={e=>{setForm({...form,note:e.target.value});if(co.showCartNote)setCartNote(slug,e.target.value)}}/></>}
    {(co.allowDiscountCodes||co.allowGiftCards||loyaltyApp)&&<details open={!!(form.discountCode||form.giftCardCode||appliedDisc||appliedGift)}
      style={{marginTop:18,border:'1px solid #e7e9df',borderRadius:14,padding:'4px 14px 10px',background:'rgba(255,255,255,.55)'}}>
     <summary style={{cursor:'pointer',fontWeight:700,minHeight:48,display:'flex',alignItems:'center'}}>
      Code hai? Discount / gift card yahan likhein <span className="muted" style={{fontWeight:400}}>&nbsp;(optional)</span></summary>
-   <div className="form-grid">
-    {co.allowDiscountCodes&&<DiscountApply slug={slug} currency={currency} country={market?.country} items={items.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))} value={form.discountCode} email={form.email} shippingFee={shipOpt?.kind==='pickup'?0:(shipOpt?.fee||0)} onChange={v=>setForm(f=>({...f,discountCode:v}))} onApplied={setAppliedDisc}/>}
-    {co.allowGiftCards&&<GiftCardApply slug={slug} currency={currency} totalDue={beforeGift/(market?.exchangeRate||1)} value={form.giftCardCode} onChange={v=>setForm(f=>({...f,giftCardCode:v}))} onApplied={setAppliedGift}/>}
-   </div>
+   <UnifiedCode slug={slug} currency={currency} country={market?.country}
+    items={items.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))}
+    email={form.email} shippingFee={shipOpt?.kind==='pickup'?0:(shipOpt?.fee||0)}
+    totalDue={beforeGift/(market?.exchangeRate||1)}
+    allowDiscount={co.allowDiscountCodes} allowGift={co.allowGiftCards}
+    discountValue={form.discountCode} giftValue={form.giftCardCode}
+    onDiscountCode={v=>setForm(f=>({...f,discountCode:v}))}
+    onGiftCode={v=>setForm(f=>({...f,giftCardCode:v}))}
+    onDiscount={setAppliedDisc} onGift={setAppliedGift}/>
    {loyaltyApp&&<LoyaltyApply slug={slug} currency={currency} email={form.email} subtotal={Math.max(0,baseTotal-(appliedDisc?.discount||0))} onApplied={setAppliedLoyalty}/>}
    </details>}
    {markets&&markets.markets.filter((m:any)=>m.active!==false).length>1&&<div style={{marginTop:18}}>
@@ -444,7 +463,7 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
        {o.info?<span className="muted" style={{display:'block',fontSize:13}}>{o.info}</span>:null}</span>
       </label>)})}
     </div>}
-   {noDelivery&&<div className="error" style={{marginTop:18}}>We don&apos;t deliver to {form.city||'this address'} yet.</div>}
+   {noDelivery&&<div className="error" style={{marginTop:18}}>Abhi {form.city||'is address'} par delivery nahi hoti — city theek likha hai? Check karke dobara dekhein, ya store se pooch lein.</div>}
    {co.tipEnabled&&<div style={{marginTop:18}} role="radiogroup" aria-label={co.tipLabel}>
      <span style={{display:'block',fontWeight:600,marginBottom:6}}>{co.tipLabel}</span>
      <div className="row" style={{flexWrap:'wrap',gap:8}}>
@@ -452,10 +471,12 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
       {(co.tipPresets||[]).map((pct:number)=><button key={pct} type="button" className={tipPercent===pct?'btn small':'btn secondary small'} aria-pressed={tipPercent===pct} onClick={()=>{setTipPercent(pct);setTipCustom('')}}>{pct}%</button>)}
       {co.allowCustomTip&&<input aria-label="Custom tip amount" className="input" type="number" min={0} inputMode="decimal" placeholder={`Custom (${displayCurrency})`} value={tipCustom} style={{width:150}} onChange={e=>{setTipCustom(e.target.value);setTipPercent(0)}}/>}
      </div>{tipNow>0&&<p className="muted" style={{marginTop:6}}>Tip: {money(tipNow)}</p>}</div>}
-   {(co.giftWrapEnabled||co.giftMessageEnabled)&&<div style={{marginTop:18}}>
-     {co.giftWrapEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:44}}><input type="checkbox" checked={giftWrap} onChange={e=>setGiftWrap(e.target.checked)}/> Gift wrap{co.giftWrapFee>0?` (${money(conv(co.giftWrapFee))})`:' (free)'}</label>}
-     {co.giftMessageEnabled&&<><label htmlFor="co-gift-message">Gift message (optional)</label>
-     <textarea id="co-gift-message" className="input" rows={2} maxLength={300} value={giftMessage} onChange={e=>setGiftMessage(e.target.value)}/></>}
+   {(co.giftWrapEnabled||co.giftMessageEnabled)&&<div style={{marginTop:18,border:'1px solid #e7e9df',borderRadius:14,padding:'12px 14px',background:'rgba(255,255,255,.55)'}}>
+     <b>Gift hai kisi ke liye? <span className="muted" style={{fontWeight:400}}>(optional)</span></b>
+     {co.giftWrapEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:44}}><input type="checkbox" checked={giftWrap} onChange={e=>setGiftWrap(e.target.checked)}/> Gift wrap{co.giftWrapFee>0?` — ${money(conv(co.giftWrapFee))} kul rakam mein add hoga`:' — free hai'}</label>}
+     {co.giftMessageEnabled&&<><label htmlFor="co-gift-message">Card par kya likhna hai? (optional)</label>
+     <textarea id="co-gift-message" className="input" rows={2} maxLength={300} placeholder="Masalan: Janam din mubarak! — Aapki dost" value={giftMessage} onChange={e=>setGiftMessage(e.target.value)}/>
+     <p className="muted" style={{margin:'6px 0 0',fontSize:13}}>{giftMessage.length}/300 · Yehi alfaaz card par likhe jayenge, apna naam likhna na bhoolein.</p></>}
    </div>}
    <div style={{marginTop:18}} role="radiogroup" aria-labelledby="co-pay-label"><span id="co-pay-label" style={{display:'block',fontWeight:600,marginBottom:6}}>{t('paymentMethod')}</span>
     {/* Shoppers see only methods they can actually pay with — never the
@@ -472,7 +493,7 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
     {bankTransferEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:44}}><input type="radio" name="pay" checked={pay==='bank_transfer'} onChange={()=>setPay('bank_transfer')}/> {t('bankTransfer')}</label>}</>}
     {pay==='cod'&&<div className="success">COD: <b>{money(exactTotal)}</b> cash ready rakhein — rider ko parcel milne par dein. Khulay paisay hon to asani hogi.</div>}
     {pay==='cod'&&codInstructions&&<div className="success" style={{whiteSpace:'pre-line'}}>{codInstructions}</div>}
-    {codBlocked&&<div className="error">Cash on Delivery is available{codMinOrder>0?` on orders of ${money(conv(codMinOrder))} or more`:''}{codMaxOrder>0?` up to ${money(conv(codMaxOrder))}`:''}.</div>}
+    {codBlocked&&<div className="error">Is order par Cash on Delivery nahi milegi — COD sirf{codMinOrder>0?` ${money(conv(codMinOrder))} ya us se baray order par hai`:''}{codMaxOrder>0?` ${money(conv(codMaxOrder))} tak ke order par hai`:''}. Doosra payment tareeqa chunein.</div>}
     {pay==='bank_transfer'&&bankDetails&&<div className="success" style={{whiteSpace:'pre-line'}}>{bankDetails}</div>}
    </div>
    {co.marketingOptInEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',marginTop:14,minHeight:44}}><input type="checkbox" checked={mkt} onChange={e=>setMkt(e.target.checked)}/> {co.marketingOptInLabel}</label>}
@@ -512,7 +533,7 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
       <p className="row between" style={{gap:12,flexWrap:'wrap',fontSize:17}} aria-live="polite"><span><b>{pay==='cod'?t('totalPayOnDelivery'):t('total')}</b> <span className="muted">(kul rakam)</span></span><b><bdi>{money(exactTotal)}</bdi></b></p>
       {pay==='cod'&&<p className="muted" style={{marginTop:0}}>Yehi rakam rider ko cash deni hai — is se zyada nahi.</p>}
       {!form.city.trim()&&<p className="muted">{t('enterCityForShipping')}</p>}</>
-    :<CheckoutEstimatedTotal currency={currency} subtotal={total} discount={appliedDisc?.discount||0} codFee={pay==='cod'?codFee:0} giftApplied={appliedGift?.applied||0}/>}
+    :<CheckoutEstimatedTotal payCod={pay==='cod'} currency={currency} subtotal={total} discount={appliedDisc?.discount||0} codFee={pay==='cod'?codFee:0} giftApplied={appliedGift?.applied||0}/>}
   </div>
  </div>
 }

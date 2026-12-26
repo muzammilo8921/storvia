@@ -39,7 +39,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   ||await sharedRateLimited(req,'checkout-email:'+slug,d.email.toLowerCase(),30,3600_000))
   return NextResponse.json({error:'Too many orders. Try later.'},{status:429});
  // Seller-blocked customer (fraud blocklist): no new orders under that email.
- const blocked=await prisma.customer.findUnique({where:{storeId_email:{storeId:store.id,email:d.email.toLowerCase()}},select:{status:true} as any}).catch(()=>null);
+ const blocked=await prisma.customer.findUnique({where:{storeId_email:{storeId:store.id,email:d.email.toLowerCase()}},select:{status:true} as any});
  if((blocked as any)?.status==='blocked')return NextResponse.json({error:'This store cannot accept your order. Contact the store.'},{status:403});
  const sellable=assertStoreSellable(store as any,settings);
  if(!sellable.ok)return NextResponse.json({error:sellable.error},{status:sellable.status});
@@ -89,7 +89,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     // Full applied discount/gift sets: legacy binding below must compare
     // every code, not just the first one mirrored onto the order row.
     include:{items:true,orderDiscounts:{select:{code:true}},
-     orderGiftCards:{select:{code:true}}}}).catch(()=>null)
+     orderGiftCards:{select:{code:true}}}})
   :null;
  // Replay binding: key + email alone is not enough (emails are not
  // secret). The retry must also match the original phone (when the order
@@ -295,7 +295,12 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   return NextResponse.json({ok:true,number:prior.number,proof:makeOrderProof(store.id,prior.id),total:prior.total,paymentMethod:prior.paymentMethod,currency:prior.currency,duplicate:true,idempotentReplay:true,paymentRetryUrl,paymentExpiresAt:unpaidOnline?reservationExpiresAt(prior).toISOString():undefined});
  };
  if(d.idempotencyKey){
-  const prior:any=await findPriorByKey();
+  // Fail closed: a failed prior-order lookup must never read as "no
+  // prior" and create a duplicate — retry with the same key instead.
+  let prior:any;
+  try{prior=await findPriorByKey()}
+  catch{return NextResponse.json(
+   {error:'Checkout could not be verified. Retry with the same checkout.'},{status:503})}
   if(prior)return replayResponse(prior);
   // Weak keys (8-char / low-entropy human-chosen) may still REPLAY a
   // legacy order above, but never create a new one: new keys need 16+
@@ -317,6 +322,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    if(!a?.available)return NextResponse.json({error:a?.reason||'Payment method not available.'},{status:400});}
  else{paymentMethod=availability.find(x=>x.available)?.provider;
    if(!paymentMethod)return NextResponse.json({error:'Checkout is closed right now.'},{status:400});}
+ // Omitted method resolving to COD gets the same reachable-phone rule
+ // validateCheckoutSubmission applies to an explicit COD choice.
+ if(paymentMethod==='cod'){const ce=validateCheckoutSubmission(co,{...d,paymentMethod});
+  if(ce)return NextResponse.json({error:ce},{status:400})}
  settings.shippingFee=Math.max(0,Number(settings.shippingFee)||0);settings.freeShippingOver=Math.max(0,Number(settings.freeShippingOver)||0);settings.taxPercent=Math.min(100,Math.max(0,Number(settings.taxPercent)||0));
  // Merge duplicate product/variant lines so per-line stock checks cannot be bypassed by splitting quantity
  const merged=new Map<string,any>();for(const i of d.items){const k=i.productId+':'+(i.variantId||'')+':'+(i.sellingPlanId||'');const m=merged.get(k);if(m)m.quantity+=i.quantity;else merged.set(k,{...i})}

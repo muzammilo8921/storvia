@@ -45,17 +45,21 @@ export function FeatureCenter({audience, slug, initialCat = 'all'}:
     return next;
   });
 
+  useEffect(() => { setLimit(60); }, [q, cat, pinnedOnly]);
   const query = q.trim().toLowerCase();
   const visible = useMemo(() => all.filter(f =>
     (cat === 'all' || f.category === cat) &&
     (!pinnedOnly || pins.includes(f.id)) &&
     (!query || `${f.name} ${f.categoryLabel}`.toLowerCase().includes(query))),
   [all, cat, pinnedOnly, pins, query]);
-  const shown = visible.slice(0, 120);
+  const [limit, setLimit] = useState(60);
+  const shown = visible.slice(0, limit);
   const perCat = cats[0]?.items.length ?? 0;
 
+  // Blank-proof: no reveal/animation gate on this index — content is
+  // visible in SSR and first paint even if JS/hydration is slow.
   return (
-    <div>
+    <div style={{opacity: 1, visibility: 'visible', animation: 'none', minWidth: 0}}>
       <p className="muted" style={{margin: '4px 0 14px'}}>
         {audience === 'all'
           ? <>{all.length} indexed outcomes = {FEATURES.filter(f => f.audience === 'seller').length} seller + {FEATURES.filter(f => f.audience === 'owner').length} owner · {cats.length} categories × {perCat} distinct
@@ -63,7 +67,7 @@ export function FeatureCenter({audience, slug, initialCat = 'all'}:
               Seller wale outcomes store select karke khulte hain.</>
           : <>{all.length} indexed outcomes · {cats.length} categories × {perCat} distinct index entries,
               har ek sirf ek dafa counted — ye alag-alag verified controls ka count nahi hai.</>}
-        {' '}Ye sirf index hai: search, pin, Open — asal control linked page par hai.
+        {' '}Search, pin, Open — asal control linked page par hai.
       </p>
       <div style={{display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12}}>
         <input className="input" type="search" aria-label="Search features"
@@ -95,7 +99,12 @@ export function FeatureCenter({audience, slug, initialCat = 'all'}:
           </button>
         ))}
       </div>
-      {shown.length === 0 && <p className="muted" role="status">Koi outcome match nahi hua.</p>}
+      {shown.length === 0 && <div className="card" role="status" style={{padding: 16}}>
+        <b>Koi feature match nahi hua.</b>
+        <p className="muted" style={{margin: '6px 0 10px'}}>Search ya tab badal kar dekhein — kuch kharab nahi hai.</p>
+        <button type="button" className="btn secondary" style={{minHeight: 44}}
+          onClick={() => { setQ(''); setCat('all'); setPinnedOnly(false); }}>Show all features</button>
+      </div>}
       <div role="tabpanel" id="sv-feat-panel" aria-labelledby={`sv-feat-tab-${cat}`}
         style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(min(230px,100%),1fr))', gap: 10}}>
         {shown.map(f => (
@@ -118,9 +127,12 @@ export function FeatureCenter({audience, slug, initialCat = 'all'}:
         ))}
       </div>
       {visible.length > shown.length && (
-        <p className="muted" style={{marginTop: 12}}>
-          Pehle {shown.length} dikh rahe hain — search ya tab se baaki {visible.length - shown.length} bhi mil jayenge.
-        </p>
+        <div style={{marginTop: 14, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center'}}>
+          <button type="button" className="btn secondary" style={{minHeight: 48}}
+            onClick={() => setLimit(l => l + 60)}>
+            Show more · {visible.length - shown.length} left</button>
+          <span className="muted" role="status">{shown.length} of {visible.length} shown</span>
+        </div>
       )}
     </div>
   );

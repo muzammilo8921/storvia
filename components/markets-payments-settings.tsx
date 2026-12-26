@@ -4,6 +4,7 @@
 import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import CustomSelect from './custom-select';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {CountrySelect,CurrencySelect} from './country-select';
 import {COUNTRIES,PROVIDER_META,ALL_PROVIDERS,countryName,currencyExponent,isValidExchangeRate,
   providersForBusinessCountry,providerUnavailableReason,type Market,type ProviderId} from '@/lib/markets';
@@ -36,8 +37,8 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
         headers:{'Content-Type':'application/json'},body:JSON.stringify({businessCountry:biz,markets})});
       const d=await r.json().catch(()=>({}));
       if(r.ok){setMarkets(d.markets);setMsg('Saved.');router.refresh();}
-      else setErr(d.error||'Failed to save.');
-    }catch{setErr('Network error — not saved.')}
+      else setErr(humanError({status:r.status,server:d.error}));
+    }catch{setErr(NETWORK_ERROR())}
     setBusy(false);
   }
   return <div>
@@ -171,8 +172,8 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
           :`${PROVIDER_META[provider].label} disconnected.`);
         router.refresh();
       }else if(r.status===409&&d.pending&&confirm(d.error)){setBusy('');return act(provider,'disconnect',true);}
-      else setErr(d.error||'Failed.');
-    }catch{setErr('Network error — not saved.')}
+      else setErr(humanError({status:r.status,server:d.error,action:'Payment setup',dataSafe:'Your saved payment setup is unchanged.'}));
+    }catch{setErr(NETWORK_ERROR('Payment setup'))}
     setBusy('');
   }
   const connected=providers.filter(p=>p.hasCredentials);

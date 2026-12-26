@@ -3,6 +3,7 @@
 import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {parseRegionRatesText,regionRatesToText,type TaxSettings} from '@/lib/tax-settings';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 
 const card:React.CSSProperties={marginTop:20};
 function useSave(slug:string){
@@ -15,8 +16,8 @@ function useSave(slug:string){
         headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       const d=await r.json().catch(()=>({}));
       if(r.ok){setMsg('Saved.');router.refresh();setBusy(false);return d}
-      setErr(d.error||'Failed to save.');
-    }catch{setErr('Network error — not saved.')}
+      setErr(humanError({status:r.status,server:d.error}));
+    }catch{setErr(NETWORK_ERROR())}
     setBusy(false);return null;
   }
   return{msg,err,busy,save};

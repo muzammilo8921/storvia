@@ -488,3 +488,13 @@
 .sv-storefront.theme-zero .sv-checkout label.row:has(input:checked){
  background:var(--sv-geo-surface);color:var(--sv-geo-ink)}
 .sv-storefront.theme-luxe button,.sv-storefront.theme-zero button{color:inherit}
+
+/* jan human2: Studio unmistakable — sale pill is the yellow price tag
+   (was blue, same as buttons), room tiles flat with blue label bar
+   (ft-cat had per-theme radius for 6 presets, Studio had none). */
+.sv-storefront.theme-studio .pill{background:#ffdb00;color:#111;border-radius:2px;
+ font-weight:950;box-shadow:2px 2px 0 #111}
+.sv-storefront.theme-studio .ft-cat{border-radius:4px;border:1px solid #dfdfdf}
+.sv-storefront.theme-studio .ft-cat span{background:#0058a3;color:#fff;
+ border-radius:2px;font-weight:800;backdrop-filter:none}
+.sv-storefront.theme-studio .store-hero .content{border-top:6px solid #ffdb00}

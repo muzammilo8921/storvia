@@ -24,7 +24,7 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
  const realVariants=variants.length>1;
  const [variantId,setVariantId]=useState(defaultVariant(variants)?.id||'');
  const [qty,setQty]=useState(1);
- const [msg,setMsg]=useState('');
+ const [msg,setMsg]=useState('');const addLock=useRef(0);
  const [visible,setVisible]=useState(false);
  const [dismissed,setDismissed]=useState(false);
  const [barH,setBarH]=useState(96);
@@ -66,6 +66,7 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
 
  function add(goCheckout=false){
   if(!buyable)return;
+  const now=Date.now();if(now-addLock.current<700)return;addLock.current=now; // double-tap dedupe, same as AddToCart
   const items=getCart(slug);
   const found=items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId);
   const cap=Math.max(1,capQty);
@@ -76,7 +77,8 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
    variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:Math.min(cap,qty)});
   setCart(slug,items);
   setMsg('Added to cart.');
-  if(goCheckout)router.push(`/s/${slug}/cart`);
+  if(goCheckout){const others=items.some(i=>!(i.productId===product.id&&(i.variantId||'')===variantId));
+   router.push(`/s/${slug}/${others?'cart':'checkout'}`)}
  }
 
  if(dismissed)return null;

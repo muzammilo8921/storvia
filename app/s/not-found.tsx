@@ -20,7 +20,7 @@ export const metadata: Metadata = {
 export default function StoreSlugNotFound() {
   return (
     <div className="sv-home" id="top">
-      <HomeNav user={false} base="/" />
+      <HomeNav user={false} base="/" hideCta />
       <section aria-labelledby="store-nf-title">
         <div className="sv-wrap" style={{ textAlign: 'center' }}>
           <span className="sv-eyebrow"><i aria-hidden="true" />404</span>

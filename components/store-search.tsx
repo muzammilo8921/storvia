@@ -4,6 +4,7 @@ import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 const money=(n:number,currency:string)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
 import styles from './store-search.module.css';
+import {romanQuery} from './roman-search';
 /** Highlight each typed term inside a result title (case-insensitive).
  * Multi-word queries ("red shirt") rarely appear verbatim in a title, so
  * highlighting only the whole phrase left most results unmarked. Terms
@@ -36,7 +37,7 @@ export function StoreSearch({slug,currency='Rs',accent,fg}:{slug:string;currency
   document.addEventListener('mousedown',fn);return ()=>document.removeEventListener('mousedown',fn)},[]);
  useEffect(()=>{if(!open||q.trim().length<2){setData(null);return}
   const c=new AbortController();const t=setTimeout(()=>{
-   fetch(`/api/s/${slug}/search?q=${encodeURIComponent(q.trim())}`,{signal:c.signal})
+   fetch(`/api/s/${slug}/search?q=${encodeURIComponent(romanQuery(q.trim()))}`,{signal:c.signal})
     .then(r=>{if(!r.ok)throw new Error(String(r.status));return r.json()})
     .then(d=>{setData(d);setHi(-1);setErr(false)})
     .catch(()=>{if(!c.signal.aborted)setErr(true)})},220);
@@ -60,7 +61,7 @@ export function StoreSearch({slug,currency='Rs',accent,fg}:{slug:string;currency
     role="combobox" aria-autocomplete="list" aria-expanded={true} aria-controls="sv-search-panel"
     aria-activedescendant={hi>=0&&items[hi]?`sv-search-opt-${hi}`:undefined}
     autoComplete="off" maxLength={100} enterKeyHint="search"
-    placeholder="Search products…" style={{minWidth:0,width:'min(280px,calc(100vw - 96px))',minHeight:44}}
+    placeholder="Product likhein — kurta, shoes, ghari…" style={{minWidth:0,width:'min(280px,calc(100vw - 96px))',minHeight:44}}
     onChange={e=>{setQ(e.target.value);setData(null);setHi(-1);setErr(false)}} onKeyDown={onKey}/>
    {q&&<button type="button" className={styles.clear} aria-label="Clear search"
      onClick={()=>{setQ('');setData(null);setHi(-1);setErr(false)}}>×</button>}

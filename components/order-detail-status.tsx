@@ -1,5 +1,6 @@
 'use client';
 import CustomSelect from './custom-select';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 // Order detail status (agent 35): timeline + guided status updates.
 // Replaces the silent-failure select on the order detail page: errors from
 // the PATCH endpoint are surfaced, buttons disable while saving, cancelling
@@ -50,12 +51,12 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
         body: JSON.stringify({ status: to }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(d.error || `Update failed (${r.status}).`); return; }
+      if (!r.ok) { setErr(humanError({status:r.status,server:d.error,action:'Order update',dataSafe:'The order was not changed.'})); return; }
       setCurrent(to);
       setMsg(`Status updated to ${ORDER_STATUS_META[to as OrderStatusValue]?.label || to}.`);
       router.refresh();
     } catch {
-      setErr('Network error — status was not changed. Try again.');
+      setErr(NETWORK_ERROR('Order update'));
     } finally { setBusy(false); setBusyTarget(''); }
   }
 

@@ -1265,8 +1265,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  return <div className={styles.root}>
   {fontHref&&<link rel="stylesheet" href={fontHref}/>}
   <div className={styles.topbar}>
-   <button type="button" className={styles.iconBtn} aria-label="Back to dashboard"
-    title="Back to dashboard" onClick={goBack}><I d={ICON.back}/></button>
+   <button type="button" className={styles.iconBtn} aria-label={onBack?'Back to Themes':'Back to dashboard'}
+    title={onBack?'Back to Themes':'Back to dashboard'} onClick={goBack}><I d={ICON.back}/></button>
    <button type="button" className={styles.iconBtn} aria-label="Toggle sections panel"
     aria-expanded={railOpen} aria-controls="theme-rail"
     title="Sections" onClick={()=>setRailOpen(o=>!o)}><I d={ICON.list}/>
@@ -1278,10 +1278,10 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       :dirty?'Unsaved changes'
       :detached?'Draft deleted — editor content is not live'
       :activeId?`Draft saved${savedAt?' · '+savedAt:''} — not live`
-      :'Live theme'}</small></span>
+      :'Live — shoppers see this'}</small></span>
     {dirty&&<span className={styles.dot} role="status" aria-label="Unsaved changes"/>}
     <span className={`${styles.badge} ${(activeId||detached)?styles.badgeDraft:''}`}>
-     {(activeId||detached)?'Draft':'Published'}</span>
+     {(activeId||detached)?'Draft — not live':'Live'}</span>
    </div>
    <span className={styles.spacer}/>
    <span className={styles.templateSelect} title="Sections edit your store home page">Home page</span>
@@ -1320,7 +1320,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    <button type="button" className={`${styles.btn} ${styles.btnPublish} ${styles.publishBtn}`}
     disabled={!!busy} onClick={()=>persist(true)}
     title="Make this draft live on your store">
-    {busy==='publish'?'Publishing…':'Publish'}</button>
+    {busy==='publish'?'Publishing…':'Publish live'}</button>
   </div>
 
   <div className={styles.body}>
@@ -1591,7 +1591,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      <span className={styles.rowIcon}><I d={TYPE_ICON.hero} size={16}/></span>
      <span style={{flex:1,minWidth:0}}>
       <span className={styles.rowTitle}>{liveTheme?.name||themeLabel}
-       {' '}<span className={styles.badge}>Published (live)</span>
+       {' '}<span className={styles.badge}>Live — shoppers see this</span>
        {activeId&&<span className={styles.badgeDraft+' '+styles.badge}> editing a draft</span>}</span>
       <span className={styles.rowSub}>{sections.length} sections in the editor now
        {liveTheme?.publishedAt?` · published ${new Date(liveTheme.publishedAt).toLocaleDateString()}`:''}</span>
@@ -1630,7 +1630,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
        onClick={()=>previewDraft(d)}>Open in editor</button>
       <button type="button" className={`${styles.btn} ${styles.btnPublish}`}
-       disabled={!!busy} onClick={()=>publishDraft(d)}>Publish</button>
+       disabled={!!busy} onClick={()=>publishDraft(d)}>Publish live</button>
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
        onClick={()=>copyPreviewLink(d)}>Preview link</button>
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`} disabled={libBusy}

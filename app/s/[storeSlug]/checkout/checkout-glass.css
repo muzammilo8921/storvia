@@ -55,3 +55,8 @@
 .sv-checkout .sv-phone .sv-select-wrap{width:auto;flex:none}
 .sv-checkout .sv-phone>input{flex:1;min-width:0}
 .sv-checkout .btn:not(.secondary){color:#fff}
+/* Secondary buttons (code Apply, edit-detail chips) must not inherit the
+   dark primary gradient above — they rendered dark text on near-black. */
+.sv-checkout .btn.secondary{background:rgba(255,255,255,.9);color:#111827;
+  border:1px solid #d6dbc8;box-shadow:none}
+.sv-checkout .btn.secondary:hover:not(:disabled){background:#fff;transform:none;box-shadow:none}

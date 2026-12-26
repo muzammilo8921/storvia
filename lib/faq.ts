@@ -18,7 +18,7 @@ const FAQ_ITEMS: FaqItem[] = [
   { category: 'Billing', q: 'Is Storvia free?',
     a: 'Free for 1 month, everything included. Then Growth is Rs 1,499/month or Pro is Rs 3,499/month, bought in Settings → Billing. No card needed to start, and there is no free-forever plan. Pehla mahina free hai — shuru karne ke liye card nahi chahiye.' },
   { category: 'Billing', q: 'What happens after the free month?',
-    a: 'Pick Growth (Rs 1,499/month) or Pro (Rs 3,499/month) in Settings → Billing. Both include everything, with identical features and limits. 7-day grace; data kept 90 days.' },
+    a: 'Pick Growth (Rs 1,499/month) or Pro (Rs 3,499/month) in Settings → Billing. Both include everything, with identical features and limits. If you do not pay, there is a 7-day grace period, and your data is kept for 90 days after your store is paused.' },
   { category: 'Billing', q: 'If I delete my account and sign up again, does my free month restart?',
     a: 'No. One free month per email. If you delete and recreate, the trial resumes from its original start date — the days in between still count, so the end date does not move.' },
   { category: 'Support', q: 'My account is suspended. What do I do?',
@@ -42,11 +42,11 @@ const FAQ_ITEMS: FaqItem[] = [
   { category: 'Orders', q: 'How do I email my customers?',
     a: 'Visitors can subscribe to your store newsletter from your storefront, and you can send email campaigns to subscribers from the dashboard.' },
   { category: 'Support', q: 'How is my account secured?',
-    a: 'Safe login with email code. Never share your password or code with anyone — Storvia will never ask for them by email, WhatsApp, call or support ticket. Before signing in, check the address bar spelling: lookalike sites copy our name and logo to steal codes.' },
+    a: 'Your login is protected by a password and an email code. Never share your password or code with anyone — Storvia will never ask for them by email, WhatsApp, call or support ticket. Before signing in, check the address bar spelling: lookalike sites copy our name and logo to steal codes.' },
   { category: 'Support', q: 'I forgot my password. What do I do?',
     a: 'Use "Forgot password" on the login page. A reset code is emailed to your account address; enter it to set a new password.' },
   { category: 'Support', q: 'How do I get help?',
-    a: 'Open Support and send a ticket — no login needed. Replies come to your email. For account changes (email, password, billing, suspension) we can only act after you log in or reply from your account email, so a ticket alone cannot change your account.' },
+    a: 'Open Support and send a ticket — no login needed, and tickets can be sent anytime. Replies come to your email; we do not have set support hours or a fixed response time yet. For account changes (email, password, billing, suspension) we can only act after you log in or reply from your account email, so a ticket alone cannot change your account.' },
 ];
 // Duplicate guard (jan audit): a question repeated in the list above must
 // never render twice on /faq, the homepage, or in JSON-LD — first wins.

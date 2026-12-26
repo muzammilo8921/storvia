@@ -20,7 +20,7 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
    // No exact stock even here: panel needs availability only, and
    // exact counts are seller-private if this DTO is ever reused wider.
    product:a.product?{id:a.product.id,title:a.product.title,
-    inStock:a.product.stock>0,image:a.product.image||''}:null})),
+    inStock:!!a.product.inStock,image:a.product.image||''}:null})),
   pending:d.pending,notified:d.notified,
   demand:(d.demand||[]).map((x:any)=>({productId:x.productId,
    variantId:x.variantId||'',variantTitle:x.variantTitle||'',

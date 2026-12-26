@@ -49,7 +49,10 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string,reso
  else if(resource==='orders'){data=await prisma.order.findMany({where:{storeId:sid},include:{items:true},orderBy:{createdAt:'desc'},...page});
    // Gift-card code on an order is spendable bearer money (giftcards list is
    // owner/admin above) — plain staff fulfil orders without seeing it.
-   if(!isOwnerAdmin(ctx.role))data=data.map((o:any)=>({...o,giftCardCode:'',checkoutKey:null,paymentRef:''}));}
+   // checkoutKey is a replay bearer (legacy rows are plaintext): never
+   // shipped to any dashboard role, owner/admin included.
+   data=data.map((o:any)=>({...o,checkoutKey:null,
+    ...(isOwnerAdmin(ctx.role)?{}:{giftCardCode:'',paymentRef:''})}));}
  else if(resource==='customers')data=await prisma.customer.findMany({where:{storeId:sid},include:{_count:{select:{orders:true}}},orderBy:{createdAt:'desc'},...page});
  else if(resource==='discounts')data=await prisma.discount.findMany({where:{storeId:sid}});
  else if(resource==='giftcards')data=await prisma.giftCard.findMany({where:{storeId:sid}});

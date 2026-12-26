@@ -34,7 +34,9 @@ function isPrivateIp(ip:string):boolean{
 async function assertPublicHost(host:string){
   let addrs:{address:string}[]=[];
   try{addrs=await lookup(host,{all:true});}catch{return;}
-  if(addrs.length&&addrs.every(a=>isPrivateIp(a.address)))
+  // ANY private answer refuses: mixed public+private DNS is rebinding
+  // bait — the SMTP client may pick the private address.
+  if(addrs.length&&addrs.some(a=>isPrivateIp(a.address)))
     throw new Error('Enter a valid public SMTP host.');
 }
 function transport(host:string,port:number,username:string,password:string){
@@ -68,6 +70,11 @@ export async function saveStoreMail(storeId:string,input:any){
   const replyTo=String(input.replyTo||'').trim().toLowerCase();
   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(username)||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fromEmail)
     ||(replyTo&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(replyTo))) throw new Error('Enter valid email addresses.');
+  // Sender-domain binding: From must be on the authenticated account's
+  // domain. A seller SMTP login must never send as another domain
+  // (bank/platform/brand spoofing) just because a provider allows it.
+  if(fromEmail.split('@')[1]!==username.split('@')[1])
+    throw new Error('From email must use the same domain as your mail login.');
   const existing=await (prisma as any).storeEmailConnection.findUnique({where:{storeId}});
   const password=String(input.appPassword||'').replace(/\s+/g,'')
     ||(existing?.encryptedPassword?String(decryptCredentials(existing.encryptedPassword)?.password||''):'');
@@ -116,7 +123,12 @@ export async function sendViaStoreMail(storeId:string,to:string,subject:string,h
   if(!cred?.password){downUntil.set(storeId,Date.now()+5*60_000);
     throw Object.assign(new Error('Saved mail password could not be read. Reconnect your mail.'),{code:'STORE_MAIL_UNREADABLE'});}
   const t=transport(row.host,row.port,row.username,cred.password);
-  const fromAddr=(row.host==='smtp.gmail.com'&&row.fromEmail.toLowerCase()!==row.username.toLowerCase())?row.username:row.fromEmail;
+  // Legacy rows saved before the domain binding: fall back to the
+  // authenticated address rather than sending as a foreign domain.
+  const fromAddr=(String(row.fromEmail||'').toLowerCase().split('@')[1]
+    !==String(row.username||'').toLowerCase().split('@')[1]
+    ||(row.host==='smtp.gmail.com'&&row.fromEmail.toLowerCase()!==row.username.toLowerCase()))
+    ?row.username:row.fromEmail;
   try{
     await t.sendMail({from:row.fromName?`"${sanitizeHeaderValue(row.fromName,80)}" <${fromAddr}>`:fromAddr,
       replyTo:row.replyTo||undefined,to,subject:sanitizeHeaderValue(subject,300),html,text,headers});

@@ -1,7 +1,7 @@
 import {prisma} from '@/lib/prisma';import {OwnerAction,OwnerForm} from '@/components/owner';import {money} from '@/lib/utils';import {ensureDefaultPlans,planFeatures} from '@/lib/plans';import {PlanAssignPanel} from '@/components/plan-assign';import {OwnerPlanMix} from '@/components/owner-plan-mix';
 export const dynamic='force-dynamic';
 const FIELDS=[
- {name:'name',label:'Plan name (slug)',placeholder:'growth'},
+ {name:'name',label:'Plan name',placeholder:'growth'},
  {name:'price',label:'Price / month (Rs)',type:'number'},
  {name:'features',label:'One line',placeholder:'Everything included. For growing stores.'},
 ];

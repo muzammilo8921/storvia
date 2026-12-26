@@ -20,4 +20,4 @@
 
 /* Search results in flow: never cover the status strip. */
 .auth-glass.inner-shell .help-results{position:static;margin-top:10px;box-shadow:none}
-.auth-glass.inner-shell .suspended-note{margin:14px 0 0;font-size:14px;color:#5b6650}
+.auth-glass.inner-shell .suspended-note{margin:18px 2px 0;font-size:14px;color:#5b6650}

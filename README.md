@@ -1,6 +1,6 @@
 # Storvia
 
-Your own store platform — like Shopify, but yours. Landing page, email OTP signup/login,
+Your own store platform. Landing page, email OTP signup/login,
 store onboarding, full dashboard (products, variants, collections, orders, customers,
 discounts, gift cards, newsletter + campaigns, pages/blog, reviews, theme editor with live
 preview, settings, staff), and a themed storefront (sections home, shop search/filter/sort,
@@ -46,7 +46,7 @@ npm run dev
 5. Click **Start free month** → sign up. In production the email code is never
    shown on screen; locally (development only) it may be printed in the terminal.
 6. Create your store, open the dashboard,
-   then **View store** to see your shop at `/s/your-store-name`. Try checkout with code `WELCOME10`.
+   then **View store** to see your shop at `/s/your-store-name`.
 
 To stop: press `Ctrl + C` in the terminal. To run again later: `npm run dev`.
 
@@ -73,7 +73,12 @@ OWNER_BOOTSTRAP_TOKEN=""
 ```
 
 3. First owner setup: open `/owner-login`, choose **Set up owner**, enter the owner email, a password you set, and the `OWNER_BOOTSTRAP_TOKEN` value, then enter the emailed code. After that, remove `OWNER_BOOTSTRAP_TOKEN` from env and just log in normally.
-4. Restart `npm run dev`. Now OTP codes, order confirmations, staff invites and
+4. Sender domain: `SMTP_FROM` must be the `SMTP_USER` address (the app
+   falls back to it otherwise); store mail likewise only sends From the
+   seller login's own domain — no sending as another brand/domain.
+   New stores get a `WELCOME10` discount seeded **inactive**; the seller
+   enables it deliberately in Dashboard → Discounts.
+5. Restart `npm run dev`. Now OTP codes, order confirmations, staff invites and
    newsletter campaigns are sent as real email. (In production the OTP is never shown on screen.)
 
 ## Go live (Vercel + Postgres)
@@ -88,6 +93,15 @@ same locally and in production):
 4. Add your custom domain in Vercel → Settings → Domains.
 
 ## Notes
+
+- **Trust:** Storvia will never ask for a password or login code by email,
+  WhatsApp, call or support ticket. Before signing in, check the address
+  bar spelling — lookalike sites copy the name/logo to steal codes. The
+  official address is the one the owner publishes; a similar-looking
+  `*.vercel.app` address is not proof it is Storvia.
+- **Repo visibility:** this README and the code map the platform's routes
+  and security design. Keep the repository private unless the owner
+  deliberately decides to publish it.
 
 - Passwords are bcrypt-hashed; OTP codes are stored only as hashes (10-min expiry, max 5 tries).
 - Sessions are JWTs in an httpOnly cookie. `/dashboard` is protected by middleware.

@@ -53,10 +53,10 @@ export default async function Page({params}: {params: Promise<{storeSlug: string
      next: s.customDomain && s.domainStatus !== 'active' ? 'Next: finish the DNS steps in Domains — pending is not live yet.' : '',
      line: s.customDomain ? `${s.customDomain} — ${s.domainStatus || 'pending'}` : 'Apna domain lagayein, SSL khud lag jayega.',
      href: `${base}/settings/domains`, btn: 'Manage'},
-    {icon: '🔑', title: 'API & webhooks',
+    {icon: '🔑', title: 'API & order updates',
      state: connectionLabel({set: apiKeys > 0}),
      next: apiKeys ? 'Next: make one test call from Developer.' : '',
-     line: apiKeys ? `${apiKeys} API key bani hai.` : 'Developer ke liye API key aur webhooks yahin se.',
+     line: apiKeys ? `${apiKeys} API key bani hai.` : 'Developer ke liye API key aur order updates yahin se.',
      href: `${base}/settings/developer`, btn: 'Manage'},
   ];
   const chip = (tone: string): React.CSSProperties => ({

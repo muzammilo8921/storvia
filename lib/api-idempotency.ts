@@ -87,7 +87,8 @@ export async function claimIdempotency(args:{storeId:string;apiKeyId:string;key:
   // 500 the replay or be served verbatim: conflict, retry with new key
   // only after checking whether the original resource was created.
   const st=row.responseStatus;
-  let bodyOk=false;try{bodyOk=typeof row.responseBody==='string'&&!!JSON.parse(row.responseBody)}catch{bodyOk=false}
+  let bodyOk=false;try{const v=typeof row.responseBody==='string'?JSON.parse(row.responseBody):null;
+   bodyOk=!!v&&typeof v==='object'&&!Array.isArray(v)}catch{bodyOk=false}
   if(Number.isInteger(st)&&st>=200&&st<=599&&bodyOk)
    return{kind:'replay',status:st,body:row.responseBody};
   return{kind:'conflict',status:409,

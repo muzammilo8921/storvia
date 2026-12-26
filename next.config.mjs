@@ -1,5 +1,19 @@
 /** @type {import('next').NextConfig} */
 const nextConfig={
+ // Guessed/bookmarked platform URLs land on the real homepage sections
+ // instead of a 404 (there is no separate /pricing page).
+ async redirects(){return[
+  {source:'/pricing',destination:'/#pricing',permanent:false},
+  {source:'/plans',destination:'/#pricing',permanent:false},
+  {source:'/features',destination:'/#features',permanent:false},
+  {source:'/themes',destination:'/#themes',permanent:false},
+  {source:'/apps',destination:'/#apps',permanent:false},
+  {source:'/help',destination:'/support',permanent:false},
+  {source:'/contact',destination:'/support',permanent:false},
+  {source:'/refunds',destination:'/refund',permanent:false},
+  {source:'/terms-of-service',destination:'/terms',permanent:false},
+  {source:'/privacy-policy',destination:'/privacy',permanent:false},
+ ]},
  compress:true,poweredByHeader:false,reactStrictMode:true,
  images:{formats:['image/avif','image/webp'],minimumCacheTTL:86400,deviceSizes:[360,640,750,828,1080,1200,1920],imageSizes:[64,96,128,256,384],remotePatterns:[] /* no remote image optimizer: /_next/image?url= must not fetch arbitrary/internal URLs (SSRF); merchant images render via <img> */},
  async headers(){return[{source:'/:path*',headers:[

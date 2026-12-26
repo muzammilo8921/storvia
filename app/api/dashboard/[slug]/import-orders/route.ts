@@ -6,7 +6,7 @@ import { isOwnerAdmin, assertStoreWritable } from '@/lib/tenant';
 import { parseOrderCsv, ORDER_IMPORT_MAX_BYTES } from '@/lib/order-csv';
 import {jsonRoute} from '@/lib/api-error';
 import {readTextCapped} from '@/lib/capped-body';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 
 export const dynamic = 'force-dynamic';
 
@@ -68,7 +68,17 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
   const sid = ctx.store.id;
-  const suffixed = (number: string) => `${number}-${slug}`.slice(0, 80);
+  // Deterministic rename target. When number+slug would overflow the
+  // 80-char cap, plain truncation cuts the slug tail and two stores
+  // sharing a slug prefix collide on one target — keep a slug hash so
+  // targets stay distinct per store (unchanged when it already fits).
+  const suffixed = (number: string) => {
+    const full = `${number}-${slug}`;
+    if (full.length <= 80) return full;
+    const h = createHash('sha256').update(slug).digest('hex').slice(0, 8);
+    const keep = Math.max(0, 80 - number.length - h.length - 2);
+    return `${number}-${slug.slice(0, keep)}-${h}`.slice(0, 80);
+  };
   // Within-file duplicates: the parser groups line-item rows by number,
   // but guard again here so a repeated number can never create twice.
   const seenInFile = new Set<string>();

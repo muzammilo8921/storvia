@@ -1,7 +1,7 @@
 import '../storefront-polish.css';
 
 import Link from 'next/link';import {getStore} from '@/lib/store';import {PurchaseEvent} from '@/components/pixels';import {prisma} from '@/lib/prisma';import {parseCheckoutSettings} from '@/lib/checkout-settings';import {TaxIdLine} from '@/components/tax-id-line';import {PaymentRetryForm} from '@/components/payment-retry';import {verifyOrderProof} from '@/lib/order-proof';
-import {cookies} from 'next/headers';
+import {cookies} from 'next/headers';import {whatsappConfig} from '@/lib/whatsapp';import {hasApp} from '@/lib/apps';
 import {LOCALE_COOKIE,resolveStoreLocale,t} from '@/lib/i18n';
 export const metadata={title:'Order confirmation',robots:{index:false,follow:false}};
 const fmt=(n:number,currency='Rs')=>/^(rs|pkr)$/i.test(String(currency||'').trim())?Math.round(Number(n||0)).toLocaleString('en-US'):(Math.round(Number(n||0)*100)/100).toLocaleString('en-US',{maximumFractionDigits:2});
@@ -65,7 +65,10 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    {ord.email&&<>Update is email par jayegi: <b>{String(ord.email).replace(/^(.).*(@.*)$/,'$1•••$2')}</b></>}
    {ord.phone&&<> · Rider call karega: <b dir="ltr">•••{String(ord.phone).replace(/[^0-9]/g,'').slice(-4)}</b></>}
    {ord.city&&<> · {ord.city}</>}
-   <br/>Number ya address ghalat hai to store ko foran WhatsApp / call par bata dein — parcel nikalne se pehle theek ho jayega.</p>}
+   <br/>Number ya address ghalat hai to store ko foran bata dein — parcel nikalne se pehle theek ho jayega.
+   {store&&hasApp(store as any,'whatsapp')&&whatsappConfig(store.settingsObj).number&&<> {' '}
+    <a href={`https://wa.me/${whatsappConfig(store.settingsObj).number}?text=${encodeURIComponent(`Assalamualaikum, mere order ${ord.number} mein correction hai: `)}`}
+     target="_blank" rel="noreferrer" style={{fontWeight:800,color:'#15803d',display:'inline-flex',alignItems:'center',minHeight:44}}>WhatsApp par correction bhej dein</a></>}</p>}
   <div style={{textAlign:'start',margin:'20px auto',maxWidth:440}}>
    {ord.items.map(i=><div key={i.id} className="row" style={{justifyContent:'space-between',gap:12,flexWrap:'wrap'}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity}</span><b>{currency} {fmt(i.price*i.quantity,currency)}</b></div>)}
    <hr/>
@@ -90,13 +93,13 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
   </div>
   {state!=='placed'?null:bank
    ?<>{bankDetails&&<div className="success" style={{textAlign:'start',whiteSpace:'pre-line',overflowWrap:'anywhere',maxWidth:440,margin:'0 auto'}}><b>Please transfer {currency} {fmt(ord.total,currency)} to:</b>{'\n'}{bankDetails}{'\n'}Use order number {ord.number} as the payment reference.</div>}<p className="muted">Your order is confirmed once we receive the transfer.</p></>
-   :ord.paymentMethod==='cod'?<><p className="muted">Pay {currency} {fmt(ord.total,currency)} in cash when your order arrives.</p>{(store?.settingsObj as any)?.codInstructions&&<p className="muted" style={{whiteSpace:'pre-line',overflowWrap:'anywhere'}}>{String((store!.settingsObj as any).codInstructions)}</p>}</>:<p className="muted">{(ord as any).paymentStatus==='paid'?'Payment received. Thank you!':'Payment is being confirmed. We will email you once it clears.'}</p>}
-  {state==='placed'&&<p className="muted">We will contact you to confirm. Track your order anytime with your order number and email.</p>}
+   :ord.paymentMethod==='cod'?<><p className="muted">Parcel milne par rider ko <b>{currency} {fmt(ord.total,currency)}</b> cash dein — is se zyada nahi. Khulay paisay ready rakhein.</p>{(store?.settingsObj as any)?.codInstructions&&<p className="muted" style={{whiteSpace:'pre-line',overflowWrap:'anywhere'}}>{String((store!.settingsObj as any).codInstructions)}</p>}</>:<p className="muted">{(ord as any).paymentStatus==='paid'?'Payment received. Thank you!':'Payment is being confirmed. We will email you once it clears.'}</p>}
+  {state==='placed'&&<p className="muted">Store call / WhatsApp par order confirm kar sakta hai — phone paas rakhein. Order number aur email se kabhi bhi track kar sakte hain.</p>}
   {state==='awaiting'&&<p className="muted">Track your order anytime with your order number and email.</p>}
   {(state==='awaiting'||state==='failed')&&<><PaymentRetryForm slug={storeSlug} initialNumber={ord.number} initialEmail={String(ord.email||'')}/>
   <p className="muted" style={{fontSize:13}}>Paisay kat chuke hain lekin yahan pending hai? Dobara pay na karein — kuch minute baad track karein, ya store ko payment ka screenshot WhatsApp kar dein. COD par switch karna hai to bhi store se keh dein; yahan se method change nahi hota.</p></>}
   <div className="row" style={{justifyContent:'center',marginTop:20}}>
-   <Link className="btn" href={`/s/${storeSlug}/track`}>{t('trackOrder',locale)}</Link>
+   <Link className="btn" href={`/s/${storeSlug}/track?order=${encodeURIComponent(ord.number)}`}>{t('trackOrder',locale)}</Link>
    <Link className="btn secondary" href={`/s/${storeSlug}/shop`}>{t('continueShopping',locale)}</Link>
   </div>
  </div>

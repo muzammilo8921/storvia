@@ -48,7 +48,7 @@ export function DeveloperSettings({slug}:{slug:string}){
   </section>
 
   <section className="card" style={{marginTop:20}}>
-   <h3 style={{marginTop:0}}>Order updates (webhooks)</h3>
+   <h3 style={{marginTop:0}}>Order updates</h3>
    <p className="muted">For your developer: Storvia sends order updates to your server address below, signed (<code>X-Storvia-Signature: t=…,v1=HMAC-SHA256</code>) with retries. Your server must reply with a success code (2xx).</p>
    {d.webhooks.map((w:any)=><div key={w.id} className="row" style={{justifyContent:'space-between',gap:10,flexWrap:'wrap',padding:'8px 0',borderTop:'1px solid var(--border,#e5e7eb)'}}>
     <span style={{wordBreak:'break-all'}}><b>{w.url}</b><br/><span className="muted">{w.events.join(', ')} · {w.active?'active':'disabled'}{w.failureCount?` · ${w.failureCount} failures`:''}</span></span>

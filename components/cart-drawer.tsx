@@ -126,7 +126,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
     update(items.filter((_,k)=>k!==idx));
     setRemoved({item,index:idx});
     window.clearTimeout(undoTimer.current);
-    undoTimer.current=window.setTimeout(()=>setRemoved(null),6000);
+    undoTimer.current=window.setTimeout(()=>setRemoved(null),9000);
   }
   function undo(){
     if(!removed)return;
@@ -176,8 +176,8 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
       description={count?'Review items, adjust quantities, then check out.':undefined}
       footer={count>0?<div className={styles.foot}>
         <div className={styles.totalRow}><span>{t('subtotal')}</span><b key={total} className={styles.total}>{fmt(total)}</b></div>
-        <p className={styles.note}>Shipping, discounts and gift cards at checkout.</p>
-        <Link className={styles.checkout} href={`/s/${slug}/checkout`} onClick={()=>setOpen(false)}>{t('checkout')}</Link>
+        <p className={styles.note}>Delivery charges checkout par add honge — kul rakam wahan saaf dikhegi.</p>
+        <Link className={styles.checkout} href={`/s/${slug}/checkout`} onClick={()=>setOpen(false)}>{t('checkout')} · {fmt(total)}</Link>
         {/* Trust pills at the pay decision (r4-095, compact reuse of r3-095).
             No trackHref here: a link badge would navigate without closing
             the drawer; checkout page already carries the track badge. */}

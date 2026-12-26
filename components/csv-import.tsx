@@ -167,7 +167,7 @@ export function CsvImport({ slug, kind, template }: {
               <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
                 <input type="checkbox" checked={partial} disabled={busy}
                   onChange={e => repreview({ partial: e.target.checked })} />
-                Only columns in file
+                Sirf file wale columns update (price/stock CSV ke liye)
               </label>
             )}
             {kind === 'orders' && (

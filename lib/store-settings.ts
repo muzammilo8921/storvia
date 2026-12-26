@@ -8,6 +8,7 @@ import {pixelIdError,PIXEL_FIELDS} from './pixel-ids';
 import {normalizeCodSettings,validateCodSettings,type CodSettings} from './cod-settings';
 import {normalizeTaxSettings,validateTaxSettings,type TaxRegionRate} from './tax-settings';
 import {normalizeReturnSettings,type ReturnSettings} from './returns';
+import {normalizeWhatsAppNumber} from './whatsapp';
 
 // Same catalogue as the signup category dropdown (+ legacy values).
 export const STORE_CATEGORIES=[...STORE_CATEGORY_KEYS,...LEGACY_STORE_CATEGORIES] as unknown as readonly [string,...string[]];
@@ -80,7 +81,9 @@ export function parseStoreSettings(json:string|null|undefined):StoreSettings{
 export function validateStoreSettings(s:StoreSettings):string|null{
  if(s.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email))return 'Enter a valid store email.';
  if(s.phone&&s.phone.replace(/[^0-9]/g,'').length<7)return 'Enter a valid phone number.';
- if(s.whatsapp&&s.whatsapp.replace(/[^0-9]/g,'').length<7)return 'Enter a valid WhatsApp number (with country code).';
+ // Same rule as the WhatsApp app route: a landline/short number saved
+ // here silently killed the button with no warning to the seller.
+ if(s.whatsapp&&!normalizeWhatsAppNumber(s.whatsapp))return 'Enter a valid WhatsApp number (with country code, e.g. 923001234567).';
  for(const[k,label]of[['instagramUrl','Instagram'],['facebookUrl','Facebook'],['tiktokUrl','TikTok']]as const){
   const v=s[k] as string;if(v&&!/^https:\/\/(www\.)?[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i.test(v))return `${label} link must be a full https:// URL.`;}
  for(const f of PIXEL_FIELDS){const e=pixelIdError(f.key,s[f.key]);if(e)return e;}

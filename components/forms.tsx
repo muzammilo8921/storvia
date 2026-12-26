@@ -32,7 +32,7 @@ function SuspendedSupport(){return <p className="muted" style={{textAlign:'cente
 const CODE_HINT='Expires in 10 minutes. Check spam/junk if it is not in your inbox. Never share this code — Storvia will never ask for it by email, WhatsApp, call or support ticket.';
 function IntentChip({intent}:{intent:AuthIntent}){
  const label=intentLabel(intent);if(!label)return null;
- return <p className="success" role="status" style={{textAlign:'center'}}>{label}</p>;
+ return <p className="success" role="status" style={{textAlign:'center'}}>{label} — preselected for you. You can change it later.</p>;
 }
 
 export {NewsletterForm} from './newsletter-form';

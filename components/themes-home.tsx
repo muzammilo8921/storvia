@@ -219,7 +219,7 @@ export function ThemesHome(props:Props){
       </button>
       {actions(p)}
      </div>})}
-    {drafts.length>0&&<><div className={styles.group}>Drafts — not live</div>
+    {drafts.length>0&&<><div className={styles.group+' '+styles.groupDraft}>Drafts — not live</div>
      {drafts.map((d:any)=><div key={d.id} className={styles.item+' '+styles.draftItem}>
       <span className={styles.itemMain}><span className={styles.draftIcon}>◐</span>
        <span className={styles.itemText}><b>{d.name}</b><span className={styles.desc}>Draft — shoppers do not see this</span></span></span>
@@ -230,8 +230,8 @@ export function ThemesHome(props:Props){
         onClick={()=>activateDraft(d)}>{busy===d.id?'Activating…':'Activate'}</button>
       </span>
      </div>)}</>}
-    {(library?.snapshots?.length>0)&&<><div className={styles.group}>Backups — saved before each change</div>
-     {library.snapshots.map((snap:any)=><div key={snap.id} className={styles.item+' '+styles.draftItem}>
+    {(library?.snapshots?.length>0)&&<><div className={styles.group+' '+styles.groupBackup}>Backups — saved before each change</div>
+     {library.snapshots.map((snap:any)=><div key={snap.id} className={styles.item+' '+styles.draftItem+' '+styles.backupItem}>
       <span className={styles.itemMain}><span className={styles.draftIcon}>↺</span>
        <span className={styles.itemText}><b>{snap.name||'Backup'}</b>
         <span className={styles.desc}>Backup · {new Date(snap.createdAt).toLocaleDateString()}</span></span></span>
@@ -252,9 +252,12 @@ export function ThemesHome(props:Props){
      :'Preview only — shoppers still see your live theme. Activate makes this one live.'}</p>
     {sel.key!==activeKey&&canManage&&<p className={styles.note} style={{margin:'0 0 10px'}}>
       Not live yet. Activate it first — then Customize appears here.</p>}
+    {!canManage&&<p className={styles.note} style={{margin:'0 0 10px'}}>
+      Owner/admin only — you can view themes, not change them.</p>}
     <img className={styles.preview}
      src={(sel as any).custom&&live.theme?.heroImage?live.theme.heroImage:themeImage(sel.key).src}
      width={1200} height={800} alt={`${sel.name} theme preview`}/>
+    <p className={styles.note} style={{margin:'8px 0 0'}}>Theme picture — your products and text stay yours. Activate, then Customize to edit it live.</p>
    </>}
   </main>
  </div>;

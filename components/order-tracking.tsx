@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { TrackedOrder } from '@/lib/order-tracking';
 import { CustomerReturn } from './customer-return';
+import { emailTypoFix } from './storefront';
 
 const glass: React.CSSProperties = {
   background: 'rgba(255,255,255,.72)', backdropFilter: 'blur(18px) saturate(1.4)',
@@ -14,7 +15,7 @@ const glass: React.CSSProperties = {
 const fmt = (c: string, n: number) => /^(rs|pkr)$/i.test(String(c||'').trim()) ? `Rs ${Math.round(Number(n||0)).toLocaleString()}` : `${c} ${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 const when = (iso: string) => { try { return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); } catch { return iso; } };
 
-export default function OrderTracking({ slug, storeName, initialNumber = '' }: { slug: string; storeName?: string; initialNumber?: string }) {
+export default function OrderTracking({ slug, storeName, initialNumber = '', whatsappNumber = '' }: { slug: string; storeName?: string; initialNumber?: string; whatsappNumber?: string }) {
   const [form, setForm] = useState({ number: initialNumber, email: '' });
   const [order, setOrder] = useState<TrackedOrder | null>(null);
   const [err, setErr] = useState('');
@@ -152,6 +153,9 @@ export default function OrderTracking({ slug, storeName, initialNumber = '' }: {
           <label htmlFor="sv-track-email">Email</label>
           <input id="sv-track-email" name="email" className="input" type="email" required autoComplete="email" inputMode="email" spellCheck={false} autoFocus={!!initialNumber} placeholder="you@example.com" value={form.email}
             onChange={(e) => setForm({ ...form, email: e.target.value })} />
+          {emailTypoFix(form.email) && <p role="status" style={{ margin: '6px 0 0', fontSize: 14 }}>Kya aapka matlab{' '}
+            <button type="button" style={{ background: 'none', border: 0, padding: '10px 2px', minHeight: 44, color: '#4d7c0f', fontWeight: 800, cursor: 'pointer', textDecoration: 'underline' }}
+              onClick={() => setForm({ ...form, email: emailTypoFix(form.email) })}>{emailTypoFix(form.email)}</button> tha? Tap karke theek kar lein.</p>}
           <label className="row" style={{ gap: 8, alignItems: 'center', minHeight: 48, cursor: 'pointer' }}>
             <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)}
               style={{ width: 20, height: 20, flex: 'none' }} />
@@ -163,6 +167,8 @@ export default function OrderTracking({ slug, storeName, initialNumber = '' }: {
           <p className="muted" style={{ fontSize: 13 }}>
             Email yaad nahi? Order confirmation wali email / WhatsApp message check karein — wahan order number bhi hota hai.
             Sirf phone number se tracking abhi nahi hoti; phir bhi na mile to store se rabta karein, wo phone se order dhoond dein ge.
+            {whatsappNumber && <> {' '}<a href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Assalamualaikum, mera order track nahi ho raha. Order number: ${form.number || '-'} (email yaad nahi). Mera phone number yehi hai.`)}`}
+              target="_blank" rel="noreferrer" style={{ fontWeight: 800, color: '#15803d', display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>WhatsApp par order number bhej kar pooch lein</a></>}
           </p>
         </form>
 
@@ -233,7 +239,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '' }: {
             {order.tax > 0 && <p className="row between" style={{ margin: '6px 0' }}><span>Tax</span><span>{fmt(order.currency, order.tax)}</span></p>}
             <p className="row between" style={{ margin: '8px 0' }}><b>Total ({order.paymentLabel})</b><b>{fmt(order.currency, order.total)}</b></p>
             {order.paymentMethod === 'cod' && !cancelled && order.status !== 'delivered' &&
-              <p className="muted">Please keep {fmt(order.currency, order.total)} ready — you pay in cash when your order arrives.</p>}
+              <p className="muted">Parcel milne par rider ko {fmt(order.currency, order.total)} cash dein — khulay paisay ready rakhein, is se zyada nahi dena.</p>}
 
             <div className="row" style={{ marginTop: 18, flexWrap: 'wrap' }}>
               <button type="button" className="btn secondary small" disabled={busy} onClick={() => lookup(undefined, false, true)}>Refresh status</button>

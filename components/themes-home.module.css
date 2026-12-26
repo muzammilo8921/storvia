@@ -42,7 +42,8 @@
 .activate:disabled{cursor:default}
 @media (max-width:820px){
  .item.isActive{order:-1}
- .item:not(.isActive){order:1}.group{order:2}.draftItem{order:3}
+ .item:not(.isActive):not(.draftItem){order:1}.list .groupDraft{order:2}.list .draftItem{order:3}.list .groupBackup{order:4}.list .backupItem{order:5}
+ .item.isActive{flex-wrap:wrap}.item.isActive .itemMain{flex:1 1 100%}.item.isActive .activate,.item.isActive .customize{flex:1 1 0}
  .item{gap:6px;padding:6px 4px}
  .itemMain{gap:8px;padding:4px 2px}
  .itemMain img,.draftIcon{width:42px;height:32px}

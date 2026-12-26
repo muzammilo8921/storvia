@@ -165,13 +165,17 @@ export function signPaymentRetryToken(storeSlug:string,orderNumber:string,expire
 }
 export function verifyPaymentRetryToken(token:string,storeSlug:string,orderNumber:string):boolean{
   try{
-    const [payload,sig]=String(token||'').split('.');
+    const parts=String(token||'').split('.');
+    if(parts.length!==2)return false; // canonical form only
+    const [payload,sig]=parts;
     if(!payload||!sig)return false;
     const expected=createHmac('sha256',encKey()).update('retry:'+payload).digest('base64url');
     const a=Buffer.from(sig),b=Buffer.from(expected);
     if(a.length!==b.length||!timingSafeEqual(a,b))return false;
     const d=JSON.parse(Buffer.from(payload,'base64url').toString('utf8'));
-    return d.s===storeSlug&&d.o===orderNumber&&Number(d.e)>Date.now();
+    const exp=Number(d.e);
+    return d.s===storeSlug&&d.o===orderNumber&&Number.isFinite(exp)
+      &&exp>Date.now()&&exp<=Date.now()+31*86400_000;
   }catch{return false}
 }
 

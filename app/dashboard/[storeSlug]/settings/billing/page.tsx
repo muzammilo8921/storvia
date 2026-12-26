@@ -13,7 +13,12 @@ const day=(d:Date)=>d.toLocaleDateString('en-GB',{day:'numeric',month:'short',ye
 export default async function Page({params,searchParams}:
  {params:Promise<{storeSlug:string}>;searchParams:Promise<{paid?:string}>}){
  const {storeSlug}=await params;const {paid}=await searchParams;
- const ctx=await requireStore(storeSlug);if(!ctx)return null;
+ const ctx=await requireStore(storeSlug);
+ if(!ctx)return <div className="card" role="alert" style={{padding:20,maxWidth:560}}>
+  <h1 style={{marginTop:0}}>Billing</h1>
+  <p><b>Billing abhi nahi khul rahi.</b> Login khatam ho gaya hai ya is store ki access nahi hai.
+  Aapki store aur data safe hain — dobara login karein.</p>
+  <p style={{marginBottom:0}}><a className="btn" style={{minHeight:48,display:'inline-flex',alignItems:'center'}} href="/login">Login again</a></p></div>;
  const rec=planRecordFromStore(ctx.store as any);
  const access=getPlanAccess(rec);
  const deletion=dataDeletionDate(rec);
@@ -38,18 +43,16 @@ export default async function Page({params,searchParams}:
  const hosted=!!stripe&&!(stripe.secretKey||'').includes('_test_');
  return <div>
   <h1>Billing</h1>
-  <p className="muted">Everything included. Free for 1 month, then paid. Both plans include exactly the same features and limits; Growth costs less.</p>
-  <p className="card" role="status" style={{fontWeight:700}}>{planLine}</p>
+  <p className="muted">Free for 1 month, then paid. Dono plans mein sab kuch same hai — Growth sasta hai.</p>
+  <p className="card" role="status" style={{fontWeight:700,fontSize:16}}>{planLine}</p>
   {businessCountry==='PK'&&<section className="card" aria-label="Paying from Pakistan" style={{borderColor:'rgba(217,119,6,.55)'}}>
    <h2 style={{marginTop:0}}>Paying from Pakistan</h2>
-   <p style={{marginBottom:0}}>Plan payment runs through Stripe, which does not onboard
-   Pakistan-registered businesses as the account holder, and no Pakistan plan-payment
-   method (bank transfer, JazzCash or Easypaisa) is connected yet.
-   {hosted?' Card payment below is the only way to pay right now.'
-     :' That is why the pay buttons below are unavailable right now.'}
-   {' '}This decision is still open with the Storvia owner — we will not invent a method
-   or charge you another way. Your store and free month above are unaffected;
-   if your free month is ending, contact support before it runs out.</p>
+   <p style={{marginBottom:0}}>Pakistan se plan payment ka tareeqa abhi connected nahi hai
+   (bank / JazzCash / Easypaisa — faisla owner ke paas pending hai).
+   {hosted?' Abhi sirf card payment neeche available hai.'
+     :' Isi liye neeche pay buttons abhi band hain.'}
+   {' '}Aapki store aur free month par iska koi asar nahi.
+   Free month khatam honay wala ho to pehle support se rabta karein.</p>
   </section>}
   {access.banner&&<p className="card" role="status">{access.banner}
    {access.level==='paused'&&deletion?` Data kept until ${day(deletion)}.`:' Data kept 90 days after pause.'}</p>}
@@ -63,7 +66,7 @@ export default async function Page({params,searchParams}:
     <div className="card" key={planId}>
      <h2 style={{marginTop:0,textTransform:'capitalize'}}>{planId}</h2>
      <div className="price">{fmt(PLAN_PRICES[planId].amountMinor,PLAN_PRICES[planId].currency)}<span className="muted" style={{fontSize:15}}>/month</span></div>
-     <p className="muted">{planId==='growth'?'Everything included. For growing stores.':'Everything included.'}</p>
+     <p className="muted">Sab features included{subscribed&&currentPlan===planId?' · ye aapka plan hai':''}.</p>
      <BillingActions slug={storeSlug} planId={planId} hosted={hosted} current={subscribed&&currentPlan===planId} subscribed={subscribed}
       priceLabel={`${fmt(PLAN_PRICES[planId].amountMinor,PLAN_PRICES[planId].currency)}/month`}/>
     </div>))}
@@ -77,7 +80,7 @@ export default async function Page({params,searchParams}:
    <a className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${storeSlug}/export-all`}>All data JSON</a>
   </p>
   <h2 style={{marginTop:28}}>Invoices</h2>
-  {invoices.length===0?<p className="muted">None yet.</p>:
+  {invoices.length===0?<p className="muted">Abhi koi invoice nahi — pehli payment ke baad yahan ayegi.</p>:
    <div className="card" style={{overflowX:'visible'}}><table className="table">
     <thead><tr><th>Number</th><th>Plan</th><th>Amount</th><th>Period</th></tr></thead>
     <tbody>{invoices.map((i:any)=><tr key={i.id}><td><a href={`/dashboard/${storeSlug}/settings/billing/invoice/${i.id}`}>{i.number}</a></td>

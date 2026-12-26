@@ -30,7 +30,8 @@ const CATEGORIES:[string,string,string][]=[
 
 function StatusStrip({guest}:{guest?:boolean}){
   return <div className="inner-status">
-    <span><span className="inner-dot" aria-hidden="true"/><b>Status:</b> Support open</span>
+    <span><span className="inner-dot" aria-hidden="true"/><b>Tickets:</b> open anytime</span>
+    <span><b>Replies:</b> by email — no set hours or fixed response time yet</span>
     {guest&&<span><b>Ticket:</b> no login needed</span>}
   </div>;
 }
@@ -63,13 +64,16 @@ export default async function Page(){
         <h1 className="inner-title">How can we help?</h1>
         <p className="inner-sub">Search answers, or open a ticket.</p>
         <HelpSearch/>
-        <p className="suspended-note">Suspended or can’t log in? {supportEmail
-          ? <>Email <a className="inner-link" href={`mailto:${supportEmail}?subject=${encodeURIComponent('Storvia account suspended')}`}>{supportEmail}</a> from your account email.</>
-          : <>See the <Link className="inner-link" href="/faq#faq-my-account-is-suspended-what-do-i-do-">suspended-account answer</Link>, or open a ticket below.</>}</p>
         <StatusStrip guest/>
       </section>
 
       <Categories/>
+
+      {/* Suspended-account route sits lower (by the ticket form it points
+          to), not as the first thing every visitor reads under search. */}
+      <p className="suspended-note">Suspended or can’t log in? {supportEmail
+        ? <>Email <a className="inner-link" href={`mailto:${supportEmail}?subject=${encodeURIComponent('Storvia account suspended')}`}>{supportEmail}</a> from your account email.</>
+        : <>See the <Link className="inner-link" href="/faq#faq-my-account-is-suspended-what-do-i-do-">suspended-account answer</Link>, or open a ticket below.</>}</p>
 
       <div className="help-cols">
         <section className="inner-panel" id="ticket" style={{scrollMarginTop:96}}>

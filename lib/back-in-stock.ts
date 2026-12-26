@@ -165,7 +165,7 @@ export async function listStockAlerts(storeId:string){
    variantId:a.variantId||'',variantTitle:a.variantTitle||'',
    createdAt:a.createdAt,notifiedAt:a.notifiedAt||null,
    product:a.product?{id:a.product.id,title:a.product.title,
-    stock:a.product.stock,image:a.product.image||''}:null,
+    inStock:a.product.stock>0,image:a.product.image||''}:null,
   })),
   pending:pendingCount,
   notified:notifiedCount,
