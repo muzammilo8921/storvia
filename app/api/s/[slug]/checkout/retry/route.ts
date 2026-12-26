@@ -72,7 +72,10 @@ export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
  const url=new URL(req.url);
  const orderNumber=String(url.searchParams.get('order')||'').trim().slice(0,80);
  const token=String(url.searchParams.get('token')||'').slice(0,2000);
- if(await sharedRateLimited(req,'payment-retry:'+slug,orderNumber||'none',20,3600_000))
+ // Key by order+IP (shared limiter adds the IP bucket): an order-only
+ // bucket let anyone burn 20 hits and lock the real buyer out of their
+ // signed retry link for an hour. The token itself is the proof.
+ if(await sharedRateLimited(req,'payment-retry:'+slug,(orderNumber||'none')+'|'+trustedClientIp(req.headers),20,3600_000))
   return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
  const authorized=!!orderNumber&&verifyPaymentRetryToken(token,slug,orderNumber);
  const r:any=await retry(req,slug,orderNumber,authorized);
@@ -111,9 +114,11 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  // Rate-limit on BOTH identities (plus the shared per-IP bucket inside
  // sharedRateLimited): rotating emails cannot brute-force order numbers,
  // and rotating order numbers cannot hammer one victim email.
+ // No order-only bucket: rotating emails could burn it and lock the
+ // real buyer out. Email+IP and the per-email ceiling already bound
+ // phone guessing for the one email that can authorize this order.
  if(await sharedRateLimited(req,'payment-retry:'+slug,email+'|'+trustedClientIp(req.headers),10,3600_000)
-  ||await sharedRateLimited(req,'payment-retry-email:'+slug,email,30,3600_000)
-  ||await sharedRateLimited(req,'payment-retry-order:'+slug,orderNumber,10,3600_000))
+  ||await sharedRateLimited(req,'payment-retry-email:'+slug,email,30,3600_000))
   return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
  const phone=typeof body?.phone==='string'
   ?body.phone.replace(/\D/g,'').slice(0,30):'';

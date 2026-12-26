@@ -12,7 +12,9 @@ export function makeOrderProof(storeId: string, orderId: string): string {
   return `${payload}.${createHmac('sha256', 'order-proof:' + secret()).update(payload).digest('base64url')}`;
 }
 export function verifyOrderProof(token: string, storeId: string, orderId: string): boolean {
-  const [payload, sig] = String(token || '').split('.');
+  const parts = String(token || '').split('.');
+  if (parts.length !== 2) return false; // canonical form only, no trailing segments
+  const [payload, sig] = parts;
   if (!payload || !sig) return false;
   let expect: string;
   try { expect = createHmac('sha256', 'order-proof:' + secret()).update(payload).digest('base64url'); }
@@ -21,6 +23,8 @@ export function verifyOrderProof(token: string, storeId: string, orderId: string
   if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
   try {
     const d = JSON.parse(Buffer.from(payload, 'base64url').toString());
-    return d.s === storeId && d.o === orderId && Number(d.e) >= Date.now();
+    const exp = Number(d.e);
+    return d.s === storeId && d.o === orderId && Number.isFinite(exp)
+      && exp >= Date.now() && exp <= Date.now() + 31 * 86400_000;
   } catch { return false; }
 }

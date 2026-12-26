@@ -10,6 +10,9 @@ async function POSTHandler(req:Request){const o=await requireOwner();if(!o)retur
  if(!rateLimit('owner-cron:'+o.id,10,3600_000))return NextResponse.json({error:'Too many runs. Try later.'},{status:429});
  const okPw=!!(o as any).passwordHash&&await bcrypt.compare(String(body?.password||''),(o as any).passwordHash);
  if(!okPw)return NextResponse.json({error:'Enter your owner password to run this job.'},{status:401});
+ const {assertOwnerFresh}=await import('@/lib/owner-admin');
+ const stale=await assertOwnerFresh(o);
+ if(stale&&!stale.ok)return NextResponse.json({error:stale.error},{status:stale.status});
  try{
   let result:any;
   if(job==='webhooks'){const {retryDueWebhooks}=await import('@/lib/webhooks-out');result=await retryDueWebhooks(50);}

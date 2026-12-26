@@ -13,6 +13,9 @@ export const dynamic='force-dynamic';
 async function GETHandler(){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
+ const {assertOwnerFresh}=await import('@/lib/owner-admin');
+ const stale=await assertOwnerFresh(owner);
+ if(stale&&!stale.ok)return NextResponse.json({error:stale.error},{status:stale.status});
  const db:any=prisma;
  const [pending,payments,invoices,audit,providers,stores]=await Promise.all([
   db.payment.findMany({where:{status:'pending'},orderBy:{createdAt:'asc'},take:100,

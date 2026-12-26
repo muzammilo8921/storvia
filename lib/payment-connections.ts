@@ -43,13 +43,14 @@ export function decryptCredentials(blob:string):Record<string,string>|null{
   }catch{return null}
 }
 
-export interface ConnectionStatus{provider:string;status:string;mode:string;publicLabel:string;hasCredentials:boolean;updatedAt:string|null}
+export interface ConnectionStatus{provider:string;status:string;mode:string;publicLabel:string;hasCredentials:boolean;updatedAt:string|null;lastVerifiedAt:string|null}
 /** Masked statuses only — safe for the browser. */
 export async function connectionStatuses(storeId:string):Promise<ConnectionStatus[]>{
   const rows=await (prisma as any).storePaymentConnection.findMany({where:{storeId}});
   return rows.map((r:any)=>({provider:r.provider,status:r.status,mode:r.mode,
     publicLabel:r.publicLabel||'',hasCredentials:!!r.encryptedCredentials,
-    updatedAt:r.updatedAt?new Date(r.updatedAt).toISOString():null}));
+    updatedAt:r.updatedAt?new Date(r.updatedAt).toISOString():null,
+    lastVerifiedAt:r.lastVerifiedAt?new Date(r.lastVerifiedAt).toISOString():null}));
 }
 /** Fields that must all be present before a provider may take money.
  *  A half-saved connection (e.g. Stripe secret without webhook secret)

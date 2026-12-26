@@ -26,7 +26,11 @@ async function POSTHandler(req: Request) {
     const email = clean(b0.email, 200).toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({error:'Add a valid email.'},{status:400});
     if (b0.website) return NextResponse.json({ok:true},{status:201});
-    if (!rateLimit(`support-guest:${clientIp(req.headers)}:${email}`, 5, 3600_000))
+    // Durable layered caps: IP+email alone let rotating emails flood
+    // guest tickets (and impersonate inboxes) from one source.
+    const {sharedRateLimited}=await import('@/lib/auth-guard');
+    if (await sharedRateLimited(null,'support-guest-ip',clientIp(req.headers),20,3600_000)
+      || await sharedRateLimited(null,'support-guest-email',email,5,3600_000))
       return NextResponse.json({error:'Too many tickets this hour. Please wait.'},{status:429});
     const subject=clean(b0.subject,160), body=clean(b0.body,5000);
     if (subject.length<3||body.length<5) return NextResponse.json({error:'Add a subject and describe the issue.'},{status:400});

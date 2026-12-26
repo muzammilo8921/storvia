@@ -608,3 +608,7 @@
 .sv-home .sv-dash-bar .url{flex:0 1 auto;min-width:0}
 .sv-home .sv-hero .sv-f1{top:-54px}
 @media(max-width:820px){.sv-home .sv-hero .sv-f1{top:-46px}}
+
+/* dec27-human4: Features heading has no sub-line now; close the gap
+   before the card grid (was sized for heading + sub). */
+.sv-home #features .sv-grid{margin-top:36px}

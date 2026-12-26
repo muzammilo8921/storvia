@@ -508,3 +508,20 @@
 .sv-storefront.theme-studio .store-hero h1,
 .sv-storefront.theme-studio .store-hero p{color:#111}
 @media(max-width:640px){.sv-storefront.theme-studio .store-hero .content{margin:14px;padding:20px}}
+
+/* jan human4: Studio ft-home hero was plain white text + black button
+   (ft-hero-copy/ft-btn had per-theme rules for 6 presets, none for
+   Studio) — same as Minimal. White showroom card, yellow top rule,
+   blue pill button: unmistakably Studio on the full-theme home too. */
+.sv-storefront.theme-studio .ft-hero-copy{background:#fff;color:#111;
+ border-top:6px solid #ffdb00;max-width:600px;margin:clamp(16px,4vw,48px);
+ padding:clamp(24px,4vw,44px);box-shadow:0 24px 60px -24px rgba(0,0,0,.45)}
+.sv-storefront.theme-studio .ft-hero-copy h1,
+.sv-storefront.theme-studio .ft-hero-copy p{color:#111!important;text-shadow:none}
+.sv-storefront.theme-studio .ft-kicker{color:#0058a3!important;font-weight:900;text-shadow:none}
+.sv-storefront.theme-studio .ft-btn{background:#0058a3;color:#fff;
+ border-radius:999px;font-weight:800}
+.sv-storefront.theme-studio .ft-btn-ghost{background:#fff;color:#111;
+ border:1px solid #111}
+.sv-storefront.theme-studio .ft-head h2{font-weight:900;letter-spacing:-.03em}
+@media(max-width:640px){.sv-storefront.theme-studio .ft-hero-copy{margin:14px;padding:20px}}

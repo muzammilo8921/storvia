@@ -2,8 +2,9 @@ import { prisma } from '@/lib/prisma';
 import { getPlanAccess, planRecordFromStore } from '@/lib/plan-state';
 
 // Owner dashboard KPIs — real aggregates from the database (no demo data).
-// Revenue always excludes cancelled orders, everywhere, consistently.
-const LIVE = { status: { not: 'cancelled' } } as const;
+// Revenue excludes orders that never kept money — cancelled, refunded,
+ // returned and drafts — matching the seller dashboard definition.
+const LIVE: { status: { notIn: string[] } } = { status: { notIn: ['cancelled', 'refunded', 'returned', 'draft'] } };
 const DAY = 86400000;
 
 export type OwnerKpis = Awaited<ReturnType<typeof getOwnerKpis>>;
@@ -35,7 +36,7 @@ export async function getOwnerKpis(now = new Date()) {
     prisma.store.count({ where: { status: 'suspended' } }),
     // Live/trial/paused are computed below from plan dates + storeOpen —
     // a raw planStatus count calls expired trials and closed stores "live".
-    prisma.store.findMany({ select: { status: true, settings: true, planStatus: true,
+    prisma.store.findMany({ select: { status: true, settings: true, plan: true, planStatus: true,
       trialStartedAt: true, currentPeriodEndsAt: true, paymentPending: true,
       paymentPendingSince: true, pausedAt: true } as any }).catch(() => [] as any[]),
     prisma.supportTicket.count({ where: { status: 'open' } }).catch(() => 0),
@@ -82,23 +83,35 @@ export async function getOwnerKpis(now = new Date()) {
     let open = true;
     try { open = JSON.parse(st.settings || '{}').storeOpen !== false; } catch {}
     if (planLive && open) storesLive++;
-    if (st.planStatus === 'trialing' && access?.level === 'full') storesTrial++;
+    // Legacy trialing rows with no plan dates are in their free month
+    // (seller home says so) — count them too, not just dated trials.
+    if (st.planStatus === 'trialing' && (!gate || access?.level === 'full')) storesTrial++;
     if (access && !access.storefrontLive) billingPaused++;
   }
   const revenue = revAll._sum.total ?? 0;
   const revenue30 = rev30._sum.total ?? 0;
   const revenuePrev30 = revPrev30._sum.total ?? 0;
-  const liveOrders = byStatus.filter(s => s.status !== 'cancelled')
+  const liveOrders = byStatus.filter(s => !['cancelled','refunded','returned','draft'].includes(s.status))
     .reduce((a, s) => a + s._count._all, 0);
 
   // Estimated MRR: each store's plan name matched (case-insensitive) to Plan.price.
   const priceByPlan = new Map(plans.map(p => [p.name.toLowerCase(), p.price]));
+  // MRR counts only stores actually paying now (planStatus active on a
+  // priced plan). Trialing / paused / cancelled / suspended stores on a
+  // paid plan name are not revenue yet — counting them inflated MRR.
+  const payingByPlan = new Map<string, number>();
+  for (const st of storeRows as any[]) {
+    if (st.status !== 'active' || st.planStatus !== 'active') continue;
+    const key = (st.plan || 'free').toLowerCase();
+    if ((priceByPlan.get(key) ?? 0) > 0) payingByPlan.set(key, (payingByPlan.get(key) ?? 0) + 1);
+  }
   const planRows = byPlan.map(r => {
     const price = priceByPlan.get((r.plan || 'free').toLowerCase()) ?? 0;
-    return { plan: r.plan || 'free', stores: r._count._all, price, mrr: price * r._count._all };
+    const paying = payingByPlan.get((r.plan || 'free').toLowerCase()) ?? 0;
+    return { plan: r.plan || 'free', stores: r._count._all, paying, price, mrr: price * paying };
   }).sort((a, b) => b.mrr - a.mrr || b.stores - a.stores);
   const mrr = planRows.reduce((a, r) => a + r.mrr, 0);
-  const paidStores = planRows.filter(r => r.price > 0).reduce((a, r) => a + r.stores, 0);
+  const paidStores = planRows.reduce((a, r) => a + r.paying, 0);
 
   const days = [...Array(7)].map((_, i) => new Date(startToday.getTime() - (6 - i) * DAY));
   const dayTotals = days.map(d => last7Orders

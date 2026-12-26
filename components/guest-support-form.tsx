@@ -49,7 +49,7 @@ export function GuestSupportForm(){
   <label htmlFor="guest-body">Message</label>
   <textarea id="guest-body" className="input" required minLength={5} maxLength={5000} rows={5}
    aria-describedby="guest-body-hint" placeholder="Describe the issue" value={f.body} onChange={set('body')}/>
-  <p className="field-hint" id="guest-body-hint">Never share your password or login code — Storvia will never ask for them. Use your account email for account or billing help; changes are only made after login or a reply from that email.</p>
+  <p className="field-hint" id="guest-body-hint">Never share your password or login code — Storvia will never ask for them.</p>
   <input tabIndex={-1} autoComplete="off" aria-hidden="true" style={{display:'none'}} value={f.website} onChange={set('website')}/>
   <button className="btn" disabled={busy}>{busy?'Sending…':'Send ticket'}</button>
   {msg&&<p className={`guest-msg ${ok?'ok':'err'}`} role={ok?'status':'alert'}>{msg}</p>}

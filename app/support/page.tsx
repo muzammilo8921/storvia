@@ -30,7 +30,7 @@ const CATEGORIES:[string,string,string][]=[
 
 function StatusStrip({guest}:{guest?:boolean}){
   return <div className="inner-status">
-    <span><b>Tickets</b> open anytime{guest?' · no login needed':''} · replies by email — no set hours or fixed response time yet</span>
+    <span>{guest?'No login needed · replies by email':'Replies by email'}</span>
   </div>;
 }
 
@@ -54,7 +54,7 @@ export default async function Page(){
     <header className="inner-header"><div className="inner-container inner-header-in"><Logo/>
       <div className="row">
         <Link className="btn secondary small" href="/login?next=%2Fsupport">Login</Link>
-        <Link className="btn small" href="/signup">Sign up</Link>
+        <Link className="btn secondary small" href="/signup">Sign up</Link>
       </div></div></header>
     <main className="inner-container inner-main">
       <section className="inner-panel">
@@ -109,7 +109,7 @@ export default async function Page(){
         <StatusStrip/>
       </section>
       <Categories/>
-      <section style={{marginTop:22}} aria-label="Your tickets">
+      <section id="ticket" style={{marginTop:22,scrollMarginTop:96}} aria-label="Your tickets">
         <SupportTickets mode="user" stores={stores}/>
       </section>
     </main>

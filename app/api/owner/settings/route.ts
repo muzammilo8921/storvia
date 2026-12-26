@@ -46,6 +46,9 @@ async function reauth(owner: any, password: unknown) {
   if (!rateLimit('owner-settings:' + owner.id, 20, 3600_000))
     return 'Too many attempts. Try again later.';
   const ok = await bcrypt.compare(String(password || ''), owner.passwordHash || '');
+  if (ok) { const { assertOwnerFresh } = await import('@/lib/owner-admin');
+    const stale = await assertOwnerFresh(owner);
+    if (stale && !stale.ok) return stale.error; }
   return ok ? '' : 'Enter your password to continue.';
 }
 

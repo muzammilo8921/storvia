@@ -29,9 +29,15 @@ async function GETHandler(_req: Request, { params }: { params: Promise<{ slug: s
   ]);
   const tiers: Record<string, number> = {};
   for (const c of tierRows) tiers[tierFor(c.points)] = (tiers[tierFor(c.points)] || 0) + 1;
+  // Plain staff see aggregates, not shopper emails (same bar as
+  // abandoned/back-in-stock lists): mask top/ledger addresses for them.
+  const admin = ['owner', 'admin'].includes(ctx.role);
+  const mask = (e: string) => admin ? e : String(e || '').replace(/^(.).*(@.*)$/, '$1•••$2');
   return NextResponse.json({ ok: true, enabled: loyaltyEnabled(ctx.store as any), config: cfg,
-    outstandingPoints: outstanding, liability: outstanding * cfg.pointValue, holders, tiers, ledger,
-    top: top.map(c => ({ ...c, tier: tierFor(c.points) })) });
+    outstandingPoints: outstanding, liability: outstanding * cfg.pointValue, holders, tiers,
+    ledger: (ledger as any[]).map((l: any) => ({ ...l,
+      customer: l.customer ? { ...l.customer, email: mask(l.customer.email) } : l.customer })),
+    top: top.map(c => ({ ...c, email: mask(c.email), tier: tierFor(c.points) })) });
 }
 const Adjust = z.object({ customerId: z.string().min(1), delta: z.number().int().refine(n => n !== 0 && Math.abs(n) <= 1_000_000),
   reason: z.string().max(200).optional().default('') });

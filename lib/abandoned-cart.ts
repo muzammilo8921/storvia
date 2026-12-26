@@ -43,7 +43,8 @@ export function verifyRecoveryToken(token: string): { cartId: string; storeId: s
     const d = JSON.parse(Buffer.from(payload, 'base64url').toString());
     // Expiry must be a finite future timestamp: a missing/NaN e must never
     // read as "not expired" (NaN < now is false).
-    if (!d.c || !d.s || !Number.isFinite(Number(d.e)) || Number(d.e) < Date.now()) return null;
+    if (!d.c || !d.s || !Number.isFinite(Number(d.e)) || Number(d.e) < Date.now()
+      || Number(d.e) > Date.now() + 31 * 86400_000) return null;
     return { cartId: String(d.c), storeId: String(d.s) };
   } catch { return null; }
 }

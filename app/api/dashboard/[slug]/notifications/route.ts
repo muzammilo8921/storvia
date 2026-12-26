@@ -26,12 +26,18 @@ async function ctx(slug: string) {
 async function GETHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const { error, c } = await ctx(slug); if (error) return error;
-  const status = new URL(req.url).searchParams.get('status') || '';
+  const sp = new URL(req.url).searchParams;
+  const status = sp.get('status') || '';
+  const per = [10,20,25,50,100].includes(Number(sp.get('per'))) ? Number(sp.get('per')) : 25;
+  const page = Math.max(1, Math.floor(Number(sp.get('page'))) || 1);
   const where: any = { storeId: c!.store.id };
   if (['sent', 'failed', 'dev', 'skipped', 'suppressed'].includes(status)) where.status = status;
-  const [log, suppressions, counts] = await Promise.all([
-    (prisma as any).emailLog.findMany({ where, orderBy: { createdAt: 'desc' }, take: 100 }),
+  const [log, logTotal, suppressions, suppressionTotal, counts] = await Promise.all([
+    (prisma as any).emailLog.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (page - 1) * per, take: per }),
+    (prisma as any).emailLog.count({ where }).catch(() => 0),
     (prisma as any).emailSuppression.findMany({ where: { storeId: c!.store.id }, orderBy: { createdAt: 'desc' }, take: 200 }),
+    (prisma as any).emailSuppression.count({ where: { storeId: c!.store.id } }).catch(() => 0),
     (prisma as any).emailLog.groupBy({ by: ['status'], where: { storeId: c!.store.id }, _count: true }).catch(() => []),
   ]);
   return NextResponse.json({
@@ -42,6 +48,7 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
     suppressions: suppressions.map((r: any) => ({ id: r.id, email: r.email,
       reason: r.reason, source: r.source || '', createdAt: r.createdAt })),
     counts: Object.fromEntries(counts.map((r: any) => [r.status, r._count])),
+    logTotal, logPage: page, logPer: per, suppressionTotal,
     messaging: messagingFromSettings(parseJSON<any>(c!.store.settings, {})),
     messagingStatus: MESSAGING_STATUS,
   }, { headers: { 'Cache-Control': 'no-store' } });

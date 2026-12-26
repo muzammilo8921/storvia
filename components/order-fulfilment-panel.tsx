@@ -93,7 +93,7 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
         <p className="muted" style={{ fontSize: 13 }}>{editBlock}</p>}
 
       {isCod && (
-        <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: 12 }}>
+        <div id="cod-confirmation" style={{ borderTop: '1px solid #e5e7eb', paddingTop: 12, scrollMarginTop: 90 }}>
           <b>Cash on delivery</b>{' '}
           <span className="muted" style={{ fontSize: 13 }}>
             {cod.confirmed

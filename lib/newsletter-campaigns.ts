@@ -176,8 +176,11 @@ export async function resolveAudience(audience: Audience): Promise<string[]> {
   if (audience === 'storeOwners' || audience === 'freePlan' || audience === 'paidPlan') {
     const where: any = { status: 'active',
       owner: { status: 'active', emailVerifiedAt: { not: null } } };
-    if (audience === 'freePlan') where.plan = 'free';
-    if (audience === 'paidPlan') where.plan = { not: 'free' };
+    // Store.plan is 'trial' for new/free stores (never 'free' on create),
+    // so the old equality missed them and not-'free' counted trial stores
+    // as paid. Paid = known paid plans only; unknown values fail closed.
+    if (audience === 'freePlan') where.plan = { in: ['free', 'trial'] };
+    if (audience === 'paidPlan') where.plan = { in: ['growth', 'pro'] };
     const stores = await page(c => prisma.store.findMany({ where,
       select: { id: true, owner: { select: { email: true } } },
       orderBy: { id: 'asc' }, take: 5000, ...cur(c) }));

@@ -13,6 +13,8 @@ const glass: React.CSSProperties = {
   borderRadius: 24, boxShadow: '0 24px 60px rgba(30,27,75,.14)', padding: 'clamp(18px,5vw,28px)',
 };
 const fmt = (c: string, n: number) => /^(rs|pkr)$/i.test(String(c||'').trim()) ? `Rs ${Math.round(Number(n||0)).toLocaleString()}` : `${c} ${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+const STATUS_ROMAN:Record<string,string>={pending:'Order mil gaya — store confirm karega',confirmed:'Confirm ho gaya',processing:'Pack ho raha hai',shipped:'Parcel nikal gaya hai',delivered:'Mil gaya',cancelled:'Cancel ho gaya',refunded:'Paisay wapas ho gaye',partially_refunded:'Kuch paisay wapas hue',returned:'Wapas ho gaya',awaiting_payment:'Payment ka intezar hai',failed:'Payment nahi hui',draft:'Order confirm nahi hua'};
+const STEP_ROMAN:Record<string,string>={pending:'Order mila',confirmed:'Confirm',processing:'Packing',shipped:'Nikal gaya',delivered:'Mil gaya',cancelled:'Cancel'};
 const when = (iso: string) => { try { return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); } catch { return iso; } };
 
 export default function OrderTracking({ slug, storeName, initialNumber = '', whatsappNumber = '' }: { slug: string; storeName?: string; initialNumber?: string; whatsappNumber?: string }) {
@@ -67,7 +69,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
       if (seq === reqSeq.current) { // a newer lookup supersedes this one
         if (r.ok && d.order) {
           if (prevStatus.current && prevStatus.current !== d.order.status)
-            setStatusFlash(`Good news — your order is now ${d.order.statusLabel}.`);
+            setStatusFlash(`Khushkhabri — order ki halat badal gayi: ${STATUS_ROMAN[d.order.status]||d.order.statusLabel}.`);
           prevStatus.current = d.order.status;
           if (!silent && !useSaved) { creds.current = { number: form.number.trim(), contact: form.contact.trim() };
             try { if (remember) localStorage.setItem(`storvia-track-${slug}`,
@@ -89,7 +91,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
       }
     } catch {
       if (seq === reqSeq.current) {
-        if (keepOnFail) setStale(true); else setErr('Network error — please try again.');
+        if (keepOnFail) setStale(true); else setErr('Internet ka masla hai — dobara try karein. Order number aur number yahin likha rahega.');
       }
     }
     if (seq === reqSeq.current) { busyRef.current = false; setBusy(false); }
@@ -178,7 +180,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
             <span>Is phone par yaad rakhein <span className="muted">(shared phone hai to tick na karein)</span></span>
           </label>
           <button className="btn" disabled={busy || retryIn > 0} style={{ marginTop: 10, width: '100%', justifyContent: 'center', minHeight: 56, fontSize: 16 }}>
-            {busy ? 'Looking up…' : retryIn > 0 ? `Dobara try karein ${Math.floor(retryIn / 60)}:${String(retryIn % 60).padStart(2, '0')} baad` : 'Track order'}
+            {busy ? 'Dhoond rahe hain…' : retryIn > 0 ? `Dobara try karein ${Math.floor(retryIn / 60)}:${String(retryIn % 60).padStart(2, '0')} baad` : 'Track order'}
           </button>
           <p className="muted" style={{ fontSize: 13 }}>
             Email nahi diya tha (COD)? Koi baat nahi — order number + wahi mobile number likhein jo checkout par diya tha.
@@ -211,24 +213,24 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
                   {copied ? '✓ Copied' : 'Copy'}
                 </button>
               </span>
-              <span className="pill" style={cancelled ? { background: '#fee2e2', color: '#991b1b' } : undefined}>{order.statusLabel}</span>
+              <span className="pill" style={cancelled ? { background: '#fee2e2', color: '#991b1b' } : undefined}>{STATUS_ROMAN[order.status]||order.statusLabel}</span>
             </div>
             {live && !stale && (
               <p className="muted" style={{ margin: '8px 0 0', fontSize: 13, display: 'flex', alignItems: 'center', gap: 7 }}>
                 <span className="sv-track-dot" aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: '#16a34a', display: 'inline-block' }} />
-                Live — this page refreshes itself{lastChecked ? ` · last checked ${lastChecked.toLocaleTimeString(undefined, { timeStyle: 'short' })}` : ''}
+                Live hai — ye page khud refresh hota rahega{lastChecked ? ` · aakhri check ${lastChecked.toLocaleTimeString(undefined, { timeStyle: 'short' })}` : ''}
               </p>
             )}
             {stale && (
               <p role="status" style={{ margin: '8px 0 0', fontSize: 13, display: 'flex', alignItems: 'center', gap: 7, color: '#92400e' }}>
                 <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: '#d97706', display: 'inline-block', flex: '0 0 auto' }} />
-                {rateLimited ? 'Too many checks just now — ' : 'Couldn\u2019t refresh just now — '}showing the last known status{lastChecked ? ` from ${lastChecked.toLocaleTimeString(undefined, { timeStyle: 'short' })}` : ''}. {live ? 'We\u2019ll keep trying automatically.' : 'Tap Refresh status to try again in a few minutes.'}
+                {rateLimited ? 'Bohat zyada check ho gaya — ' : 'Abhi refresh nahi ho saka — '}aakhri maloom halat dikha rahe hain{lastChecked ? ` (${lastChecked.toLocaleTimeString(undefined, { timeStyle: 'short' })})` : ''}. {live ? 'Khud dobara try karte rahenge.' : 'Kuch minute baad Refresh dabayein.'}
               </p>
             )}
             {order.statusHint && <p className="muted" style={{ margin: '6px 0 0' }}>{order.statusHint}</p>}
             <p className="muted" style={{ margin: '4px 0 0' }}>
-              Placed {when(order.createdAt)}{order.updatedAt !== order.createdAt ? ` · Updated ${when(order.updatedAt)}` : ''}
-              {order.city ? ` · Delivering to ${order.city}` : ''}
+              Order diya: {when(order.createdAt)}{order.updatedAt !== order.createdAt ? ` · Aakhri tabdeeli: ${when(order.updatedAt)}` : ''}
+              {order.city ? ` · Delivery: ${order.city}` : ''}
             </p>
 
             {/* Status timeline: Placed → Confirmed → Shipped → Delivered (or Cancelled) */}
@@ -242,7 +244,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
                     <span aria-hidden style={{ position: 'relative', display: 'inline-flex', width: 28, height: 28, borderRadius: '50%', alignItems: 'center', justifyContent: 'center', background: done || bad ? color : '#fff', border: `3px solid ${color}`, color: '#fff', fontSize: 14, fontWeight: 800, boxShadow: cur ? `0 0 0 5px ${color}33` : undefined }}>
                       {done ? '✓' : bad ? '✕' : ''}
                     </span>
-                    <div style={{ marginTop: 8, fontSize: 13, fontWeight: cur || done || bad ? 700 : 400, color: bad ? '#991b1b' : undefined }}>{s.label}</div>
+                    <div style={{ marginTop: 8, fontSize: 13, fontWeight: cur || done || bad ? 700 : 400, color: bad ? '#991b1b' : undefined, overflowWrap: 'anywhere' }}>{STEP_ROMAN[s.status]||s.label}</div>
                   </li>
                 );
               })}
@@ -253,7 +255,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
               </div>
             )}
 
-            <h3 style={{ marginBottom: 4 }}>Items</h3>
+            <h3 style={{ marginBottom: 4 }}>Cheezein</h3>
             {order.items.map((i, idx) => (
               <p key={idx} className="row between sv-track-item sv-track-in" style={{ margin: '8px 0', animationDelay: `${0.15 + idx * 0.07}s` }}>
                 <span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant ? ` (${i.variant})` : ''} × {i.quantity}</span>
@@ -265,14 +267,14 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
             {order.discount > 0 && <p className="row between" style={{ margin: '6px 0' }}><span>Discount</span><span>−{fmt(order.currency, order.discount)}</span></p>}
             {order.shipping > 0 && <p className="row between" style={{ margin: '6px 0' }}><span>Shipping</span><span>{fmt(order.currency, order.shipping)}</span></p>}
             {order.tax > 0 && <p className="row between" style={{ margin: '6px 0' }}><span>Tax</span><span>{fmt(order.currency, order.tax)}</span></p>}
-            <p className="row between" style={{ margin: '8px 0' }}><b>Total ({order.paymentLabel})</b><b>{fmt(order.currency, order.total)}</b></p>
+            <p className="row between" style={{ margin: '8px 0', gap: 12, flexWrap: 'wrap' }}><b>Kul rakam — Total ({order.paymentLabel})</b><b>{fmt(order.currency, order.total)}</b></p>
             {order.paymentMethod === 'cod' && !cancelled && order.status !== 'delivered' &&
               <p className="muted">Parcel milne par rider ko {fmt(order.currency, order.total)} cash dein — khulay paisay ready rakhein, is se zyada nahi dena.</p>}
 
             <div className="row" style={{ marginTop: 18, flexWrap: 'wrap' }}>
-              <button type="button" className="btn secondary small" disabled={busy} onClick={() => lookup(undefined, false, true)}>Refresh status</button>
-              <button type="button" className="btn secondary small" disabled={busy} onClick={trackAnother}>Track another order</button>
-              <Link className="btn secondary small" href={`/s/${slug}/shop`}>Continue shopping</Link>
+              <button type="button" className="btn secondary small" style={{minHeight:48}} disabled={busy} onClick={() => lookup(undefined, false, true)}>Refresh karein</button>
+              <button type="button" className="btn secondary small" style={{minHeight:48}} disabled={busy} onClick={trackAnother}>Doosra order track karein</button>
+              <Link className="btn secondary small" href={`/s/${slug}/shop`}>Shopping jaari rakhein</Link>
             </div>
             <CustomerReturn slug={slug} number={order.number}
               email={(creds.current?.contact || form.contact).includes('@') ? (creds.current?.contact || form.contact) : ''}

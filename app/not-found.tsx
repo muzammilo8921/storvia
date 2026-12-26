@@ -29,7 +29,6 @@ export default function NotFound() {
           </p>
           <div className="sv-ctas" style={{ justifyContent: 'center', marginTop: 28 }}>
             <Link className="sv-btn" href="/">Back to home</Link>
-            <Link className="sv-btn ghost" href="/signup">Create a store</Link>
           </div>
         </div>
       </section>

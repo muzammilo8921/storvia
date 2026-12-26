@@ -24,7 +24,7 @@ export function HomeFooter({user,base=''}:{user:boolean;base?:string}){
       <img src="/logo-96.webp" alt="" width={34} height={34} loading="lazy" decoding="async"/><span>Storvia</span>
      </Link>
      <p className={s.tag}>Build your store. Own your future.</p>
-     <p className={s.tag}>Storvia will never ask for your password or login code — by email, WhatsApp or support ticket. Check the address bar spelling before you sign in.</p>
+     <p className={s.tag}>Storvia never asks for your password or login code.</p>
     </div>
     {cols.map((col,ci)=><nav key={col.title} aria-label={col.title} className={s.col}>
      <h3>{col.title}</h3>

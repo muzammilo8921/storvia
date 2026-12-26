@@ -23,11 +23,15 @@ export default async function Page({params}: {params: Promise<{storeSlug: string
   const mail: any = mailRow; const mailOk = !!mail && (mail.hasPassword || mail.provider !== 'smtp');
   const pixels = ['metaPixelId', 'tiktokPixelId', 'gaId', 'gtmId'].filter(k => s[k]).length;
   const base = `/dashboard/${storeSlug}`;
-  const payOk = payments.map((p: any) => p.lastVerifiedAt).filter(Boolean).sort().pop();
+  const payVerified = payments.filter((p: any) => p.lastVerifiedAt).length;
+  // "Connected" only when EVERY saved method is verified — one verified
+  // method must not cover an untested second one.
+  const payOk = payments.length && payVerified === payments.length
+    ? payments.map((p: any) => p.lastVerifiedAt).sort().pop() : null;
   const cards = [
     {icon: '💳', title: 'Payment methods',
      state: connectionLabel({set: payments.length > 0, lastOkAt: payOk}),
-     next: payments.length && !payOk ? 'Next: place a small test order / run Test in Payments — until then this is not proven.' : '',
+     next: payments.length && !payOk ? `Next: ${payVerified} of ${payments.length} verified — run Test in Payments / place a small test order for the rest.` : '',
      line: payments.length ? `${payments.length} method laga hai — ${payments.map((p: any) => p.provider).join(', ')}`
        : 'Abhi koi online method nahi. Country ke hisab se list se chunein.',
      href: `${base}/settings/payments`, btn: 'Add / manage'},
@@ -48,8 +52,9 @@ export default async function Page({params}: {params: Promise<{storeSlug: string
      line: s.whatsapp ? `WhatsApp button ${s.whatsapp} par khulta hai.` : 'Number lagayein, store par WhatsApp button aa jayega.',
      href: `${base}/settings`, btn: 'Manage'},
     {icon: '🌐', title: 'Custom domain',
-     state: connectionLabel({set: !!s.customDomain,
-       lastOkAt: s.domainStatus === 'active' || s.domainStatus === 'verified' ? (s.domainVerifiedAt || null) : null}),
+     state: s.customDomain && (s.domainStatus === 'active' || s.domainStatus === 'verified')
+       ? {label: s.domainVerifiedAt ? `Connected · last ok ${new Date(s.domainVerifiedAt).toLocaleDateString(undefined,{day:'numeric',month:'short'})}` : 'Connected · domain live', tone: 'ok' as const}
+       : connectionLabel({set: !!s.customDomain}),
      next: s.customDomain && s.domainStatus !== 'active' ? 'Next: finish the DNS steps in Domains — pending is not live yet.' : '',
      line: s.customDomain ? `${s.customDomain} — ${s.domainStatus || 'pending'}` : 'Apna domain lagayein, SSL khud lag jayega.',
      href: `${base}/settings/domains`, btn: 'Manage'},

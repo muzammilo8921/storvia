@@ -1,7 +1,9 @@
 'use client';
 // Notifications centre: email send log, suppression list, honest
 // SMS/WhatsApp preferences. Mounted under Settings → Notifications.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { PanelPagination } from './panel-pagination';
+import { humanError, NETWORK_ERROR } from '@/lib/human-status';
 
 const STATUS_LABEL: Record<string, string> = {
   sent: '✅ Sent', failed: '❌ Failed', dev: '🧪 Dev (not delivered)',
@@ -16,24 +18,37 @@ export function NotificationsCenter({ slug }: { slug: string }) {
   const [reason, setReason] = useState('manual');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [page, setPage] = useState(1); const [per, setPer] = useState(25);
+  const [snap, setSnap] = useState('');
+  const snapInit = useRef(false);
 
-  const load = async (status = filter) => {
-    const r = await fetch(status ? `${api}?status=${status}` : api);
-    const d = await r.json().catch(() => null);
-    if (r.ok && d) setData(d); else setMsg(d?.error || 'Could not load notifications.');
+  const load = async (status = filter, pg = page, pp = per) => {
+    try {
+      const qs = new URLSearchParams({ page: String(pg), per: String(pp), ...(status ? { status } : {}) });
+      const r = await fetch(`${api}?${qs}`);
+      const d = await r.json().catch(() => null);
+      if (r.ok && d) { setData(d);
+        if (!snapInit.current) { snapInit.current = true; setSnap(JSON.stringify(d.messaging)); } }
+      else setMsg(humanError({ status: r.status, server: d?.error, action: 'Load', dataSafe: 'Nothing was changed.' }));
+    } catch { setMsg(NETWORK_ERROR('Load')); }
   };
-  useEffect(() => { load(''); /* eslint-disable-next-line */ }, []);
+  useEffect(() => { load('', 1, 25); /* eslint-disable-next-line */ }, []);
   const post = async (body: any, okMsg: string) => {
+    if (busy) return null;
     setBusy(true); setMsg('');
-    const r = await fetch(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const d = await r.json().catch(() => null);
-    setBusy(false);
-    if (!r.ok) { setMsg(d?.error || 'Could not save.'); return null; }
-    setMsg(okMsg); await load(); return d;
+    try {
+      const r = await fetch(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const d = await r.json().catch(() => null);
+      if (!r.ok) { setMsg(humanError({ status: r.status, server: d?.error, action: 'Save', dataSafe: 'Your saved notification settings are unchanged.' })); return null; }
+      if (body.action === 'messaging') setSnap(JSON.stringify(body.action ? { smsOrderUpdates: body.smsOrderUpdates, whatsappOrderUpdates: body.whatsappOrderUpdates, whatsappCodConfirm: body.whatsappCodConfirm, senderId: String(body.senderId||'').trim() } : body));
+      setMsg(d?.message || okMsg); await load(); return d;
+    } catch { setMsg(NETWORK_ERROR('Save')); return null; }
+    finally { setBusy(false); }
   };
   if (!data) return <p className="muted">{msg || 'Loading send log…'}</p>;
   const m = data.messaging;
   const setM = (patch: any) => setData({ ...data, messaging: { ...m, ...patch } });
+  const dirty = snap !== '' && JSON.stringify(m) !== snap;
 
   return <div style={{ display: 'grid', gap: 18, marginTop: 18 }}>
     {msg && <p role="status">{msg}</p>}
@@ -46,7 +61,7 @@ export function NotificationsCenter({ slug }: { slug: string }) {
         {['', 'sent', 'failed', 'skipped', 'suppressed'].map(s =>
           <button key={s || 'all'} className="btn small" disabled={busy}
             style={filter === s ? { fontWeight: 800 } : undefined}
-            onClick={() => { setFilter(s); load(s); }}>{s ? STATUS_LABEL[s] : 'All'}</button>)}
+            onClick={() => { setFilter(s); setPage(1); load(s, 1, per); }}>{s ? STATUS_LABEL[s] : 'All'}</button>)}
       </div>
       {data.log.length === 0 ? <p className="muted">No emails yet. Order and newsletter emails will appear here.</p> :
         <div style={{ overflowX:'visible' }}><table>
@@ -57,6 +72,8 @@ export function NotificationsCenter({ slug }: { slug: string }) {
             <td>{l.toEmail}</td>
             <td>{STATUS_LABEL[l.status] || l.status}{l.error && <><br /><small className="muted">{l.error}</small></>}</td>
           </tr>)}</tbody></table></div>}
+      <PanelPagination page={page} perPage={per} total={data.logTotal ?? data.log.length} label="Email send log"
+        onSelect={(pg, pp) => { setPage(pg); setPer(pp); load(filter, pg, pp); }} />
     </section>
 
     <section className="card" style={{ padding: 18 }}>
@@ -74,6 +91,8 @@ export function NotificationsCenter({ slug }: { slug: string }) {
           onClick={async () => { if (await post({ action: 'suppress', email: email.trim(), reason }, 'Added to suppression list.')) setEmail(''); }}>
           Suppress</button>
       </div>
+      {(data.suppressionTotal ?? data.suppressions.length) > data.suppressions.length &&
+        <p className="muted" role="status">Showing latest {data.suppressions.length} of {data.suppressionTotal} suppressed addresses.</p>}
       {data.suppressions.length === 0 ? <p className="muted">Nobody suppressed yet.</p> :
         <table><tbody>{data.suppressions.map((s: any) => <tr key={s.id}>
           <td>{s.email}</td><td>{s.reason}{s.source ? ` · ${s.source}` : ''}</td>
@@ -101,9 +120,14 @@ export function NotificationsCenter({ slug }: { slug: string }) {
         <input className="input" maxLength={20} value={m.senderId} placeholder="e.g. MYSTORE"
           onChange={e => setM({ senderId: e.target.value })} />
       </div>
-      <button className="btn" style={{ marginTop: 16 }} disabled={busy}
-        onClick={() => post({ action: 'messaging', ...m }, 'Preferences saved. Nothing will send until a provider is connected.')}>
-        Save preferences</button>
+      <div className="row" style={{ marginTop: 16, gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+        <button className="btn" disabled={busy || !dirty}
+          onClick={() => post({ action: 'messaging', ...m }, 'Preferences saved. Nothing will send until a provider is connected.')}>
+          {busy ? 'Saving…' : dirty ? 'Save preferences' : 'Saved ✓'}</button>
+        <span role="status" style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13.5, fontWeight: 650 }}>
+          <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 99, background: busy || dirty ? '#f59e0b' : '#22c55e' }} />
+          {busy ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'}</span>
+      </div>
       <p className="muted">WhatsApp chat button: <a href={`/dashboard/${slug}/apps`}>Apps</a> ·
         Email wording &amp; store mail: <a href={`/dashboard/${slug}/email-templates`}>Email templates</a></p>
     </section>

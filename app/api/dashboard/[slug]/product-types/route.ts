@@ -41,7 +41,9 @@ async function GETHandler(_req: Request, {params}: {params: Promise<{slug: strin
   const bundleAvailability: Record<string, number | null> = {};
   for (const p of products as any[]) if (normalizeKind(p.kind) === 'bundle')
     bundleAvailability[p.id] = (await bundleStock(sid, p.id)).available;
-  return NextResponse.json({products, assets, bundleItems, plans, subscriptions: subs,
+  // tokenHash is manage-link revocation state: never ship it, even to admins.
+  const subsDto = (subs as any[]).map((s: any) => { const { tokenHash, ...rest } = s; return rest; });
+  return NextResponse.json({products, assets, bundleItems, plans, subscriptions: subsDto,
     membershipPlans, memberships, preorders, grants, bundleAvailability});
 }
 

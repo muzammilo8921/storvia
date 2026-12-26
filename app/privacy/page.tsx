@@ -19,7 +19,7 @@ const SECTIONS:[string,string][]=[
  ['Payments','Plan payments (Growth Rs 1,499/month or Pro Rs 3,499/month after your free first month, in Settings → Billing) and your customers’ online payments go through the connected payment provider. Card details are entered on the provider’s page — Storvia does not store card numbers.'],
  ['Cookies & local storage','We use a login cookie to keep you signed in, a language cookie (English/Urdu), and browser storage for things like your cart and theme drafts. Store owners may add their own Meta/TikTok/Google pixels to their storefront; those providers’ policies then apply on that store.'],
  ['Who we share with','Only the services needed to run Storvia: hosting and database providers, email delivery, and the payment provider you or we connect. Delivery details are shared with the courier delivering an order. We share data with authorities only when legally required.'],
- ['Keeping & deleting data','Your store data stays yours. If a trial or plan ends without payment, your store is paused after a 7-day grace — data is kept for 90 days after the pause so you can return, then may be deleted. Ask support to export or delete your account data; some records (for example payment records) may be kept where the law requires.'],
+ ['Keeping & deleting data','Your store data stays yours. If a trial or plan ends without payment, your store is paused after a 7-day grace period — data is kept for 90 days after the pause so you can return, then may be deleted. Ask support to export or delete your account data; some records (for example payment records) may be kept where the law requires.'],
  ['Your rights','Contact us through Support to see, correct, export or delete the personal data we hold about you. For data a seller holds about you as their customer, contact that store — or ask us and we will point you to them.'],
 ];
 
@@ -28,7 +28,7 @@ export default function Page(){
   <header className="inner-header"><div className="inner-container inner-header-in"><Logo/>
    <div className="row">
     <Link className="btn secondary small" href="/login">Login</Link>
-    <Link className="btn small" href="/signup">Start free month</Link>
+    <Link className="btn small" href="/signup">Sign up</Link>
    </div></div></header>
   <main className="inner-container inner-main">
    <section className="inner-panel">

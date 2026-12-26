@@ -146,7 +146,7 @@ export function ShopifyImport({slug,onDone,onImported}:{slug:string;onDone:()=>v
    {report.themeName?`: “${report.themeName}”`:''}
    {(report.mapped?.length??0)>0?` · ${report.mapped.length} sections mapped`:''}
    {(report.unmapped?.length??0)>0?` · not converted: ${report.unmapped.join(', ')}`:''}
-   {report.colorsApplied?' · colours applied':''}{report.fontApplied?' · font applied':''}. Preview it, then Publish.
+   {report.colorsApplied?' · colours applied':''}{report.fontApplied?' · font applied':''}. Preview it, then Make Live.
    {report.report?.notes?.length>0&&<ul style={{margin:'8px 0 0',paddingLeft:18}}>
     {report.report.notes.map((n:string,i:number)=><li key={i}>{n}</li>)}</ul>}</div>}
   <input type="file" accept=".zip" disabled={busy} aria-label="Upload a Shopify theme zip" onChange={async e=>{

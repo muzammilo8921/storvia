@@ -41,6 +41,7 @@ const GROUPS:{title:string;items:Item[]}[]=[
 export function SettingsNav({slug}:{slug:string}){
   const pathname=usePathname()||'';
   const [q,setQ]=useState('');
+  const [open,setOpen]=useState(false); // mobile/tablet: tabs collapsed so page content is first, not a 16-tab wall
   const base=`/dashboard/${slug}`;
   const query=q.trim().toLowerCase();
   const groups=GROUPS
@@ -49,12 +50,23 @@ export function SettingsNav({slug}:{slug:string}){
     .filter(g=>g.items.length);
   const empty=groups.length===0;
   const first=groups[0]?.items[0];
-  return <aside className="set-side">
+  const expanded=open||!!query;
+  return <aside className={`set-side${expanded?' set-open':' set-closed'}`}>
     <style>{`
      .set-groupwrap{display:block}
-     @media(max-width:1180px){.set-groupwrap{display:contents}}
+     .set-toggle{display:none}
+     @media(max-width:1180px){
+      .set-groupwrap{display:contents}
+      .set-toggle{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;
+       border-radius:999px;border:1px solid rgba(101,163,13,.45);background:#fff;
+       font:inherit;font-weight:800;cursor:pointer;margin:0 0 8px}
+      .set-closed .set-nav .set-link:not(.on){display:none}
+      .set-closed .set-search{display:none}
+     }
     `}</style>
     <h2>Settings</h2>
+    <button type="button" className="set-toggle" aria-expanded={expanded}
+      onClick={()=>setOpen(v=>!v)}>{expanded?'Hide settings tabs':'All settings tabs'} {expanded?'▴':'▾'}</button>
     <input className="input set-search" type="search" aria-label="Search settings tabs" placeholder="Search settings — e.g. delivery, bank, phone…"
       value={q} onChange={e=>setQ(e.target.value)}
       onKeyDown={e=>{if(e.key==='Escape')setQ('');

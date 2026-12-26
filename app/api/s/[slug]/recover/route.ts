@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { rateLimit } from '@/lib/auth';
+import { sharedRateLimited } from '@/lib/auth-guard';
+import { trustedClientIp } from '@/lib/auth-edge';
 import { parseCartItems, verifyRecoveryToken } from '@/lib/abandoned-cart';
 import {jsonRoute} from '@/lib/api-error';
 import {liveProductWhere} from '@/lib/products';
@@ -14,7 +15,11 @@ export const dynamic = 'force-dynamic';
 async function GETHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const token = new URL(req.url).searchParams.get('t') || '';
-  if (!rateLimit('recover:' + slug + ':' + token.slice(0, 24), 30, 3600_000))
+  // Shared limiter: token-prefix key alone let rotating forged tokens
+  // mint fresh buckets; the limiter's per-IP bucket bounds the flood,
+  // and keying by token+IP keeps one holder from locking out another.
+  if (await sharedRateLimited(req, 'recover:' + slug,
+    token.slice(0, 24) + '|' + trustedClientIp(req.headers), 30, 3600_000))
     return NextResponse.json({ error: 'Too many attempts.' }, { status: 429 });
   const v = verifyRecoveryToken(token);
   if (!v) return NextResponse.json({ error: 'This recovery link is invalid or expired.' }, { status: 400 });

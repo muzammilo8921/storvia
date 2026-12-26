@@ -274,7 +274,9 @@ export function makePreviewToken(storeId:string,themeId:string,version:number){
 export function verifyPreviewToken(token:string):
  {storeId:string;themeId:string;version:number}|null{
  try{
-  const [bodyB64,sig]=String(token||'').split('.');
+  const parts=String(token||'').split('.');
+  if(parts.length!==2)return null; // canonical form only
+  const [bodyB64,sig]=parts;
   if(!bodyB64||!sig)return null;
   const body=Buffer.from(bodyB64,'base64url').toString('utf8');
   const expected=createHmac('sha256',authSecret())
@@ -282,8 +284,11 @@ export function verifyPreviewToken(token:string):
   const a=Buffer.from(sig),b=Buffer.from(expected);
   if(a.length!==b.length||!timingSafeEqual(a,b))return null;
   const [storeId,themeId,version,exp]=body.split('.');
-  if(!storeId||!themeId||Number(exp)<Date.now())return null;
-  return{storeId,themeId,version:Number(version)};
+  const expN=Number(exp),verN=Number(version);
+  if(!storeId||!themeId||!Number.isFinite(expN)||expN<Date.now()
+   ||expN>Date.now()+(PREVIEW_TOKEN_DAYS+1)*24*3600_000
+   ||!Number.isInteger(verN)||verN<0)return null;
+  return{storeId,themeId,version:verN};
  }catch{return null;}
 }
 /** Draft payload for a preview token, or null (wrong store/expired/revoked). */

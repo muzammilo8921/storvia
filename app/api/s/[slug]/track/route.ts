@@ -26,7 +26,9 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const phone = p.data.phone || (!contact.includes('@') ? contact : '');
   if (!email && !phone)
     return NextResponse.json({ error: 'Order number aur email ya mobile number likhein.' }, { status: 400 });
-  const identity = email || ('phone:' + phone.replace(/\D/g, ''));
+  // Normalize phone identity (03xx / +923xx / 923xx are one person):
+  // format rotation must not mint fresh rate-limit buckets.
+  const identity = email || ('phone:' + phone.replace(/\D/g, '').slice(-10));
   // Per identity+IP strict, per-identity global ceiling higher:
   // identity-only let an attacker burn a victim's 20 tries and lock
   // them out of tracking their own order (429 victim lockout).
@@ -42,7 +44,9 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const order = found && (email || (digits(found.phone || '') && digits(found.phone) === digits(phone))) ? found : null;
   // Same message whether the number or the contact is wrong (no enumeration).
   if (!order) return NextResponse.json({ error: 'Order nahi mila. Order number aur checkout wala email / mobile number check kar lein.' }, { status: 404 });
-  return NextResponse.json({ order: toTrackedOrder(order, store.themeObj?.currency || 'Rs') });
+  // Order's own currency (market orders), never the store default.
+  return NextResponse.json({ order: toTrackedOrder(order,
+    (order as any).currency === 'PKR' ? 'Rs' : ((order as any).currency || store.themeObj?.currency || 'Rs')) });
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const POST=jsonRoute(POSTHandler);

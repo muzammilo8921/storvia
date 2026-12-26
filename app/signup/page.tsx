@@ -21,6 +21,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{next?:s
  // and a DB hiccup never locks anyone out of it.
  const user=await getUser();
  if(user){
+  if(user.role==='OWNER')redirect('/owner');
   if(intent.theme||intent.plan)redirect(onboardingPath(intent));
   redirect(safeInternalPath(sp.next));
  }

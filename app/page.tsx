@@ -30,7 +30,7 @@ const d=(ms:number)=>({'--d':`${ms}ms`} as React.CSSProperties);
 const FEATURES:[string,string][]=[
  ['Products','Variants, stock, collections, search.'],
  ['Orders','COD checkout, tracking, fulfilment.'],
- ['Themes','Colors, fonts, sections. Live preview.'],
+ ['Themes','Colours, fonts, sections. Live preview.'],
  ['Discounts','Codes, gift cards, offers.'],
  ['Analytics','Sales, orders, top products.'],
  ['WhatsApp','WhatsApp chat on your storefront.'],
@@ -42,7 +42,7 @@ const STEPS:[string,number,number,string,string][]=[
 ];
 // Identical on both plans (Muzammil decision): same list, same limits.
 // Growth is recommended only because it costs less; Pro stays listed.
-const INCLUDED=['All themes & apps','COD + online payments','Discounts & newsletter','Staff accounts'];
+const INCLUDED=['All themes & apps','COD + your own payment provider','Discounts & newsletter','Staff accounts'];
 
 export default function Home(){
  const user=false;
@@ -133,7 +133,6 @@ export default function Home(){
    <div className="sv-center">
     <span className="sv-eyebrow"><i aria-hidden="true"/>Features</span>
     <h2 id="features-title">Everything, <em>built in</em></h2>
-    <p className="sv-sub">Sab kuch ek hi jagah — alag plugin nahi lagana.</p>
    </div>
    <div className="sv-grid sv-g3">
     {FEATURES.map(([title,text],i)=><article className="sv-card" key={title} data-tilt>
@@ -147,7 +146,7 @@ export default function Home(){
    <div className="sv-center">
     <span className="sv-eyebrow"><i aria-hidden="true"/>Themes</span>
     <h2>A look for <em>every brand</em></h2>
-    <p className="sv-sub">All {THEME_PRESETS.length} themes included. Preview one, then make it yours.</p>
+    <p className="sv-sub">Preview one, then make it yours.</p>
    </div>
    <ThemeStore themes={themes} categories={THEME_CATEGORIES} user={!!user}/>
   </div></section>
@@ -157,7 +156,7 @@ export default function Home(){
    <div className="sv-center" data-reveal>
     <span className="sv-eyebrow"><i aria-hidden="true"/>Apps</span>
     <h2 id="apps-title">Apps, <em>included</em></h2>
-    <p className="sv-sub">Turn on in your panel. No extra cost.</p>
+    <p className="sv-sub">Included in every plan. Turn on in your panel.</p>
    </div>
    <HomeApps apps={APP_CATALOG.map(a=>({key:a.key,name:a.name,icon:a.icon,
     category:a.category,
@@ -208,7 +207,7 @@ export default function Home(){
       {user?'Open dashboard':`Start free with ${p.name}`} <span aria-hidden="true">→</span></Link>
     </article>)}
    </div>
-   <p className="sv-plan-terms">Month 1 free, no card. After that, plan payment is by card (Stripe) in Settings → Billing. Cancel anytime there; store stays live to period end.</p>
+   <p className="sv-plan-terms">After the free month, pay by card (Stripe) in Settings → Billing. Cancel anytime there; store stays live to period end.</p>
   </div></section>
 
   {/* 8 FAQ (4, compact: no search/pills on homepage) */}

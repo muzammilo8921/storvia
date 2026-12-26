@@ -16,7 +16,7 @@ export function FeatureCenter({audience, slug, initialCat = 'all'}:
   const [q, setQ] = useState('');
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [pins, setPins] = useState<string[]>([]);
-  const [limit, setLimit] = useState(60);
+  const [limit, setLimit] = useState(24);
   const pinKey = `storvia-feature-pins-${audience}`;
 
   useEffect(() => {
@@ -35,7 +35,7 @@ export function FeatureCenter({audience, slug, initialCat = 'all'}:
     return next;
   });
 
-  useEffect(() => { setLimit(60); }, [q, cat, pinnedOnly]);
+  useEffect(() => { setLimit(24); }, [q, cat, pinnedOnly]);
   const query = q.trim().toLowerCase();
   const visible = useMemo(() => all.filter(f =>
     (cat === 'all' || f.category === cat) &&
@@ -50,11 +50,9 @@ export function FeatureCenter({audience, slug, initialCat = 'all'}:
   return (
     <div style={{opacity: 1, visibility: 'visible', animation: 'none', minWidth: 0}}>
       <p className="muted" style={{margin: '4px 0 14px', maxWidth: 720}}>
-        Find anything in your {audience === 'all' ? 'seller panel and owner portal' : 'store'}.
-        Search, pick a category, or pin {'★'} the ones you use often — <b>Open</b> takes you
-        to the page where that setting actually lives. ({all.length} entries
-        {audience === 'all' ? ` = ${FEATURES.filter(f => f.audience === 'seller').length} seller + ${FEATURES.filter(f => f.audience === 'owner').length} owner` : ''};
-        an index, not {all.length} separate screens.)
+        Search or pick a category, pin {'★'} what you use often — <b>Open</b> goes
+        to the page where it lives. ({all.length} entries
+        {audience === 'all' ? ` = ${FEATURES.filter(f => f.audience === 'seller').length} seller + ${FEATURES.filter(f => f.audience === 'owner').length} owner` : ''}.)
       </p>
       <noscript><p className="card" role="status">Search and pinning need JavaScript,
         but every feature below is listed and its Open link works without it.</p></noscript>
@@ -114,7 +112,7 @@ export function FeatureCenter({audience, slug, initialCat = 'all'}:
       {visible.length > shown.length && (
         <div style={{marginTop: 14, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center'}}>
           <button type="button" className="btn secondary" style={{minHeight: 48}}
-            onClick={() => setLimit(l => l + 60)}>
+            onClick={() => setLimit(l => l + 24)}>
             Show more · {visible.length - shown.length} left</button>
           <span className="muted" role="status">{shown.length} of {visible.length} shown</span>
         </div>

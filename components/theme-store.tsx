@@ -249,7 +249,7 @@ export function ThemeStore({themes,categories,user}:
      {c}<span aria-hidden="true">{n}</span></button>;})}
   </div>
   <p className="sv-tstore-count" role="status">
-   {visible.length} of {themes.length} themes · all included in every plan</p>
+   {cat==='All'?`All ${themes.length} themes · included in every plan`:`${visible.length} of ${themes.length} themes`}</p>
 
   <div className="sv-tstore-grid">
    {themes.map(t=>{
@@ -268,7 +268,7 @@ export function ThemeStore({themes,categories,user}:
      <div className="sv-tcard-body">
       <div className="sv-tcard-head">
        <h3><span className="sv-tcard-dot" style={{background:t.accent}} aria-hidden="true"/>{t.name}</h3>
-       <span className="sv-tcard-free">Included in plan</span>
+       <span className="sv-tcard-free">Included</span>
       </div>
       <p className="sv-tcard-style">{t.style} · {t.category}</p>
       <p className="sv-tcard-desc">{t.desc}</p>
@@ -287,7 +287,7 @@ export function ThemeStore({themes,categories,user}:
     <div className="sv-tmodal-head">
      <div>
       <h3 id="sv-tmodal-title">{open.name}</h3>
-      <p>{open.style} · {open.category} · Included in plan</p>
+      <p>{open.style} · {open.category} · Included</p>
       <p id="sv-tmodal-sample" className="sv-tmodal-sample">
        Sample preview — not a live store.</p>
      </div>

@@ -373,15 +373,18 @@ const cursorArgs = (cursor?: string): any =>
 export async function customerFacts(storeId: string): Promise<CustomerFacts[]> {
   const [customers, orders] = await Promise.all([
     pageAll(c => prisma.customer.findMany({ where: { storeId },
-      select: { id: true, email: true }, orderBy: { id: 'asc' }, take: 5000, ...cursorArgs(c) })),
+      select: { id: true, email: true, status: true } as any, orderBy: { id: 'asc' }, take: 5000, ...cursorArgs(c) })),
     pageAll(c => prisma.order.findMany({
-      where: { storeId, status: { notIn: PAID_EXCLUDED } },
+      // Draft/failed/awaiting-payment orders are not buyers: counting them
+      // put fake/abandoned COD into repeat/VIP campaign audiences.
+      where: { storeId, status: { notIn: [...PAID_EXCLUDED, 'draft', 'failed'] },
+        paymentStatus: { notIn: ['awaiting_payment', 'failed', 'expired'] } } as any,
       select: { id: true, email: true, total: true, createdAt: true },
       orderBy: { id: 'asc' }, take: 5000, ...cursorArgs(c),
     })),
   ]);
   const map = new Map<string, CustomerFacts>();
-  for (const c of customers) map.set(norm(c.email), { email: norm(c.email), paidOrders: 0, totalSpent: 0, lastOrderAt: null });
+  for (const c of customers as any[]) map.set(norm(c.email), { email: norm(c.email), paidOrders: 0, totalSpent: 0, lastOrderAt: null, blocked: c.status === 'blocked' });
   for (const o of orders) {
     const e = norm(o.email);
     const f = map.get(e) || { email: e, paidOrders: 0, totalSpent: 0, lastOrderAt: null };
@@ -399,7 +402,8 @@ export async function resolveSegmentRecipients(storeId: string, seg: SegmentId):
     orderBy: { id: 'asc' }, take: 5000, ...cursorArgs(c),
   }));
   const emails = subs.map(s => s.email);
-  if (seg === 'all') return segmentRecipients(seg, emails, []);
+  // Facts even for 'all': blocked-customer exclusion needs them.
+  if (seg === 'all') return segmentRecipients(seg, emails, await customerFacts(storeId));
   return segmentRecipients(seg, emails, await customerFacts(storeId));
 }
 

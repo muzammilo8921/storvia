@@ -13,6 +13,7 @@ export const isSegmentId = (v: unknown): v is SegmentId => SEGMENTS.some(s => s.
 
 export interface CustomerFacts {
   email: string; paidOrders: number; totalSpent: number; lastOrderAt: Date | string | null;
+  blocked?: boolean;
 }
 const DAY = 86400_000;
 /** Paid = not cancelled/refunded/returned — the one definition everywhere. */
@@ -36,9 +37,12 @@ export function inSegment(seg: SegmentId, f: CustomerFacts, now = Date.now()): b
  *  are also customers in that segment. Pending/unsubscribed never included
  *  because callers pass only status='subscribed' emails. */
 export function segmentRecipients(seg: SegmentId, subscribedEmails: string[], facts: CustomerFacts[], now = Date.now()): string[] {
-  const subs = [...new Set(subscribedEmails.map(e => e.toLowerCase().trim()).filter(e => e.includes('@')))];
-  if (seg === 'all') return subs;
   const byEmail = new Map(facts.map(f => [f.email.toLowerCase().trim(), f]));
+  // Seller-blocked customers are out of every campaign audience, even
+  // while still subscribed (blocklist beats marketing consent).
+  const subs = [...new Set(subscribedEmails.map(e => e.toLowerCase().trim()).filter(e => e.includes('@')))]
+    .filter(e => !byEmail.get(e)?.blocked);
+  if (seg === 'all') return subs;
   return subs.filter(e => { const f = byEmail.get(e); return !!f && inSegment(seg, f, now); });
 }
 

@@ -16,8 +16,21 @@ export function OrderNextAction({slug,id,status,paymentMethod,paymentStatus,ship
  const [busy,setBusy]=useState(false);const [err,setErr]=useState('');const [msg,setMsg]=useState('');
  const next=orderNextAction(status,{shippingMethod,hasCourier});
  const verify=verificationMeaning({method:paymentMethod,paymentStatus,status,codConfirmed});
+ // COD not yet confirmed with the customer: checking IS the next step.
+ // The big button goes there first; confirming/dispatching anyway stays
+ // available, smaller, so the two never read as equal choices.
+ const codCheckFirst=!!verify&&(paymentMethod||'cod').toLowerCase()==='cod'&&!codConfirmed
+  &&['pending','confirmed'].includes(status)&&!!next.label;
 
  async function act(){
+  if(!next.action||busy)return;
+  if(codCheckFirst){
+   document.getElementById('cod-confirmation')?.scrollIntoView({behavior:'smooth',block:'start'});
+   return;
+  }
+  await doAct();
+ }
+ async function doAct(){
   if(!next.action||busy)return;
   if(next.action==='courier'){
    document.getElementById('courier-booking')?.scrollIntoView({behavior:'smooth',block:'start'});
@@ -49,7 +62,10 @@ export function OrderNextAction({slug,id,status,paymentMethod,paymentStatus,ship
   {verify&&line('Check first',verify)}
   {next.label&&<button type="button" className="btn" disabled={busy} onClick={act}
    style={{marginTop:14,width:'100%',minHeight:54,justifyContent:'center',fontSize:16,fontWeight:800}}>
-   {busy?'Updating…':next.label}</button>}
+   {busy?'Updating…':codCheckFirst?'Call / WhatsApp customer first ↓':next.label}</button>}
+  {codCheckFirst&&<button type="button" className="btn secondary" disabled={busy} onClick={doAct}
+   style={{marginTop:8,width:'100%',minHeight:44,justifyContent:'center'}}>
+   {next.label} without calling</button>}
   {msg&&<p role="status" style={{marginTop:10,color:'#166534',fontWeight:700}}>{msg}</p>}
   {err&&<p role="alert" style={{marginTop:10,color:'#991b1b',fontWeight:700}}>{err}</p>}
  </section>;

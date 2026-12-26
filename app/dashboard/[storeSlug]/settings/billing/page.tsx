@@ -43,7 +43,7 @@ export default async function Page({params,searchParams}:
  const hosted=!!stripe&&!(stripe.secretKey||'').includes('_test_');
  return <div>
   <h1>Billing</h1>
-  <p className="muted">First month free, then choose a plan. Both plans include every feature — the difference today is only the price.</p>
+  <p className="muted">First month free — no card. Then pick a plan to stay Live. Growth and Pro include the same features today; only the price differs, so Growth is enough for most stores.</p>
   <p className="card" role="status" style={{fontWeight:700,fontSize:16}}>{planLine}</p>
   {businessCountry==='PK'&&<section className="card" aria-label="Paying from Pakistan" style={{borderColor:'rgba(217,119,6,.55)'}}>
    <h2 style={{marginTop:0}}>Paying from Pakistan</h2>
@@ -61,6 +61,7 @@ export default async function Page({params,searchParams}:
    Your store stays live while we verify.</p>}
   {paid==='confirming'&&<p className="card" role="status">Payment received. Confirming… your store stays live.</p>}
   {paid==='cancelled'&&<p className="card" role="status">Payment cancelled. Your store is unchanged.</p>}
+  <p className="muted" role="status" style={{margin:'14px 0 0'}}><b>What happens next:</b> 1. Pick a plan below. 2. Pay by card (when connected). 3. Your store stays Live — cancel anytime, it stays Live until the paid period ends.</p>
   <div className="grid grid3" style={{marginTop:18}}>
    {(['growth','pro'] as const).map(planId=>(
     <div className="card" key={planId}>

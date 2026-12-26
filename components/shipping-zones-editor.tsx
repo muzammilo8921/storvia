@@ -4,6 +4,7 @@ import {normalizeZones,normalizePickupLocations,validateZones} from '@/lib/shipp
 import type {ShippingZone,ShippingRate,PickupLocation} from '@/lib/shipping-zones';
 import CustomSelect from './custom-select';
 import {CountrySelect} from './country-select';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 
 const uid=(p:string)=>p+'-'+Math.random().toString(36).slice(2,9);
 const newRate=():ShippingRate=>({id:uid('rate'),name:'Standard',kind:'ship',price:250,perKg:0,perItem:0,freeOver:0,minOrder:0,maxOrder:0,minWeightKg:0,maxWeightKg:0,estimate:'2-4 business days',info:'',active:true});
@@ -50,10 +51,14 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
  async function save(){
   if(validationError){setMsg(validationError);return;}
   setBusy(true);setMsg('');
-  const r=await fetch(`/api/dashboard/${slug}/shipping-zones`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({zones,pickupLocations:pickup,shippingUncovered:uncovered,shippingHidePaidWhenFree:hidePaid})});
-  const d=await r.json().catch(()=>({}));
-  setBusy(false);setMsg(r.ok?'Saved. Checkout now charges these zone rates.':(d.error||'Could not save.'));
-  if(r.ok){const saved=d.zones||zones;const sp=d.pickupLocations||pickup;setZones(saved);setPickup(sp);setBaseline(JSON.stringify({zones:saved,pickup:sp,uncovered,hidePaid}));}
+  try{
+   const r=await fetch(`/api/dashboard/${slug}/shipping-zones`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({zones,pickupLocations:pickup,shippingUncovered:uncovered,shippingHidePaidWhenFree:hidePaid})});
+   const d=await r.json().catch(()=>({}));
+   setMsg(r.ok?'Saved. Checkout now charges these zone rates.'
+     :humanError({status:r.status,server:d.error,action:'Shipping save',dataSafe:'Your saved zones are unchanged — checkout still uses them.'}));
+   if(r.ok){const saved=d.zones||zones;const sp=d.pickupLocations||pickup;setZones(saved);setPickup(sp);setBaseline(JSON.stringify({zones:saved,pickup:sp,uncovered,hidePaid}));}
+  }catch{setMsg(NETWORK_ERROR('Shipping save')+' Your saved zones are unchanged.')}
+  finally{setBusy(false)}
  }
  async function runQuote(){
   if(quoting)return;
@@ -135,10 +140,12 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
    ⚠ {validationError} Fix this to save.</p>}
   <div style={{display:'flex',gap:10,flexWrap:'wrap'}}>
    <button className="btn" onClick={()=>setZones(z=>[...z,newZone()])}>+ Add zone</button>
-   <button className="btn primary" disabled={busy||!!validationError}
+   <button className="btn primary" disabled={busy||!dirty||!!validationError}
     title={validationError||undefined} aria-describedby={validationError?'shipping-validation':undefined}
-    onClick={save}>{busy?'Saving…':'Save shipping'}</button>
-   {dirty&&!busy&&<span style={{alignSelf:'center',fontSize:13}} role="status">● Unsaved changes</span>}
+    onClick={save}>{busy?'Saving…':dirty?'Save shipping':'Saved ✓'}</button>
+   <span style={{alignSelf:'center',fontSize:13.5,fontWeight:650,display:'inline-flex',alignItems:'center',gap:7}} role="status">
+    <span aria-hidden="true" style={{width:9,height:9,borderRadius:99,background:busy||dirty?'#f59e0b':'#22c55e'}}/>
+    {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>
    {msg&&<span style={{alignSelf:'center'}} role="status" aria-live="polite">{msg}</span>}
   </div>
   <section className="card" style={{display:'grid',gap:10}}>

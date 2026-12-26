@@ -1,7 +1,7 @@
 
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {makeOrderProof} from '@/lib/order-proof';
-import {isPurchasable} from '@/lib/product-options';import {parseJSON,defaultSettings,escapeHtml} from '@/lib/utils';import {sendMail} from '@/lib/mailer';import {logActivity} from '@/lib/auth';import {sharedRateLimited} from '@/lib/auth-guard';import {trustedClientIp} from '@/lib/auth-edge';import {assessCheckoutRisk} from '@/lib/fraud';import {hasApp} from '@/lib/apps';import {randomBytes,createHash} from 'node:crypto';import {paymentLabel} from '@/lib/checkout-payment';import {marketsFromSettings,marketForCountry,methodAvailability,toMarketMinor,minorToMajor,currencyExponent,countryName} from '@/lib/markets';import {connectedProviderIds} from '@/lib/payment-connections';
+import {isPurchasable} from '@/lib/product-options';import {parseJSON,defaultSettings,escapeHtml} from '@/lib/utils';import {sendMail} from '@/lib/mailer';import {logActivity} from '@/lib/auth';import {sharedRateLimited} from '@/lib/auth-guard';import {trustedClientIp} from '@/lib/auth-edge';import {assessCheckoutRisk,normalizePhone} from '@/lib/fraud';import {hasApp} from '@/lib/apps';import {randomBytes,createHash} from 'node:crypto';import {paymentLabel} from '@/lib/checkout-payment';import {marketsFromSettings,marketForCountry,methodAvailability,toMarketMinor,minorToMajor,currencyExponent,countryName} from '@/lib/markets';import {connectedProviderIds} from '@/lib/payment-connections';
 import {createPaymentSessionForOrder,releaseOrderReservation,releaseExpiredReservations,reservationExpiresAt,isReservationExpired} from '@/lib/payment-reservation';import {notificationsFromSettings} from '@/lib/notifications-settings';import {pickOption,normalizeZones,normalizePickupLocations} from '@/lib/shipping-zones';import {shippingOptionsFor,optionFeeMinor} from '@/lib/checkout-shipping';import {sendStoreTemplate} from '@/lib/email-templates';import {normalizeCodSettings,codEligibilityError,codFeeFor} from '@/lib/cod-settings';import {computeTax,taxSettingsForMarket} from '@/lib/tax-settings';import {parseCheckoutSettings,validateCheckoutSubmission,tipMinorFor} from '@/lib/checkout-settings';import {normalizeCode,isExpired,resolveDiscounts,discountTitle} from '@/lib/discounts';import {normalizeGiftCode} from '@/lib/gift-cards';import {assertStoreSellable} from '@/lib/tenant';
 import {emitWebhook,orderWebhookData} from '@/lib/webhooks-out';import {sendPurchaseCapiForPaidOrder} from '@/lib/meta-pixel';import {liveProductWhere} from '@/lib/products';import {adjustStock,InvError} from '@/lib/inventory-service';
 import {loyaltyEnabled,loyaltyConfig,quoteRedemption,redeemPoints,earnPointsTx,pointsForAmount} from '@/lib/loyalty';
@@ -52,6 +52,16 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // Seller-blocked customer (fraud blocklist): no new orders under that email.
  const blocked=d.email?await prisma.customer.findUnique({where:{storeId_email:{storeId:store.id,email:d.email}},select:{status:true} as any}):null;
  if((blocked as any)?.status==='blocked')return NextResponse.json({error:'This store cannot accept your order. Contact the store.'},{status:403});
+ // Blocklist is by person, not inbox: email-optional COD (or a fresh
+ // email) with the blocked customer's mobile must not walk around it.
+ // Suffix query + exact normalized compare (03xx == +923xx), no fuzzy hit.
+ const blockedPhone=normalizePhone(d.phone);
+ if(blockedPhone.length>=10){
+  const rows=await prisma.customer.findMany({where:{storeId:store.id,status:'blocked',
+   phone:{contains:blockedPhone.slice(-9)}},select:{phone:true},take:50} as any).catch(()=>[] as any[]);
+  if((rows as any[]).some((r:any)=>normalizePhone(r.phone)===blockedPhone))
+   return NextResponse.json({error:'This store cannot accept your order. Contact the store.'},{status:403});
+ }
  const sellable=assertStoreSellable(store as any,settings);
  if(!sellable.ok)return NextResponse.json({error:sellable.error},{status:sellable.status});
  // Idempotency (parity A4): a retried submit (double-tap, network retry,

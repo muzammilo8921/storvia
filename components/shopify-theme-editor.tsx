@@ -702,7 +702,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    confirmLabel:'Open draft'}))return;
   if(!await saveBeforeSwitch())return;
   loadServerTheme(d);setThemesOpen(false);
-  setBar({msg:`Editing draft “${d.name}” — Publish to make it live. Your live store is unchanged.`});
+  setBar({msg:`Editing Draft “${d.name}” — Make Live when ready. Your Live store is unchanged.`});
  }
  async function publishDraft(d:ServerTheme){
   if(!requirePw('publish'))return;
@@ -800,7 +800,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    if(!r.ok)throw new Error(data.error||'Restore failed.');
    setDrafts(prev=>[data.theme,...prev]);setThemesOpen(false);
    loadServerTheme(data.theme);
-   setBar({msg:`Backup restored as draft “${data.theme.name}” — Publish to make it live.`});
+   setBar({msg:`Backup restored as Draft “${data.theme.name}” — Make Live when ready. Live store unchanged.`});
   }catch(e:any){setBar({msg:e?.message||'Restore failed.',err:true});}
   finally{setLibBusy(false);}
  }
@@ -1293,10 +1293,10 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    <div className={styles.toggle} role="group" aria-label="Preview device">
     <button type="button" aria-pressed={device==='desktop'}
      className={device==='desktop'?styles.on:''} onClick={()=>setDevice('desktop')}>
-     <I d={ICON.monitor} size={15}/> Desktop</button>
+     <I d={ICON.monitor} size={15}/><span>Desktop</span></button>
     <button type="button" aria-pressed={device==='mobile'}
      className={device==='mobile'?styles.on:''} onClick={()=>setDevice('mobile')}>
-     <I d={ICON.phone} size={15}/> Mobile</button>
+     <I d={ICON.phone} size={15}/><span>Mobile</span></button>
    </div>
    <button type="button" className={styles.iconBtn} aria-label="Undo" title="Undo (Ctrl+Z)"
     disabled={!past.current.length} onClick={undo}><I d={ICON.undo} size={16}/></button>
@@ -1595,7 +1595,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
        {' '}<span className={styles.badge}>Live — shoppers see this</span>
        {activeId&&<span className={styles.badgeDraft+' '+styles.badge}> editing a draft</span>}</span>
       <span className={styles.rowSub}>{sections.length} sections in the editor now
-       {liveTheme?.publishedAt?` · published ${new Date(liveTheme.publishedAt).toLocaleDateString()}`:''}</span>
+       {liveTheme?.publishedAt?` · made Live ${new Date(liveTheme.publishedAt).toLocaleDateString()}`:''}</span>
      </span>
      <span className={styles.themeBtns}>
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`} disabled={libBusy}

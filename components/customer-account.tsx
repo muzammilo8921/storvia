@@ -17,7 +17,7 @@ type Customer={name:string;email:string;phone:string;address:string;city:string;
 type Address={id:string;label:string;name:string;phone:string;line:string;city:string;country:string;isDefault:boolean;landmark?:string};
 const STATUS:Record<string,string>={pending:'Pending',confirmed:'Confirmed',processing:'Processing',shipped:'Shipped',delivered:'Delivered',cancelled:'Cancelled',refunded:'Refunded',partially_refunded:'Partially refunded',returned:'Returned'};
 
-export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyaltyEnabled}:{slug:string;storeName:string;currency:string;wishlistEnabled?:boolean;loyaltyEnabled?:boolean}){
+export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyaltyEnabled,whatsappNumber=''}:{slug:string;storeName:string;currency:string;wishlistEnabled?:boolean;loyaltyEnabled?:boolean;whatsappNumber?:string}){
  const api=`/api/s/${slug}/account`;
  const [loading,setLoading]=useState(true);
  const [customer,setCustomer]=useState<Customer|null>(null);
@@ -74,7 +74,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
   const d=await post({action:'request-otp',email});if(!d)return;
   // Resend re-sends the same code while valid; 30s anti-bomb gap (lib/auth).
   setStep('code');setCooldown(Math.max(1,Math.ceil(d.retryAfterSeconds||30)));
-  setMsg(d.devOtp?`Dev code: ${d.devOtp}`:(d.cooldown?'Your code was already sent and is still valid.':'We emailed you a 6-digit code. It expires in 10 minutes.'));}
+  setMsg(d.devOtp?`Dev code: ${d.devOtp}`:(d.cooldown?'Code pehle hi bheja gaya tha aur abhi bhi chalta hai — wahi code likhein, naya nahi aayega.':'Email par 6-digit code bhej diya hai. 10 minute mein khatam ho jayega — spam / promotions folder bhi check kar lein.'));}
  async function verify(e:React.FormEvent){e.preventDefault();
   const d=await post({action:'verify',email,code,name:name||undefined});if(d)apply(d);}
  async function addressAction(body:any){const d=await post(body);if(d){apply(d);setAddrForm(null);setMsg('Address saved.');}}
@@ -125,11 +125,14 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
      </form>
    : <form onSubmit={verify} style={{display:'grid',gap:12}}>
       <p className="muted" style={{margin:0}}>Code sent to <b>{email}</b></p>
-      <input className="input otp-input" inputMode="numeric" pattern="[0-9]{6}" title="Enter the 6-digit code from your email" aria-label="6-digit code" autoFocus required placeholder="6-digit code" value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} autoComplete="one-time-code"/>
+      <input className="input otp-input" inputMode="numeric" enterKeyHint="done" maxLength={6} pattern="[0-9]{6}" title="Enter the 6-digit code from your email" aria-label="6-digit code" autoFocus required placeholder="6-digit code" value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} autoComplete="one-time-code"/>
       <input className="input" aria-label="Your name (new customers)" placeholder="Your name (new customers)" value={name} onChange={e=>setName(e.target.value)} autoComplete="name"/>
       <button className="btn" disabled={busy||code.length!==6}>{busy?'Checking…':'Sign in'}</button>
       <button type="button" className={`btn ${styles.ghost}`} onClick={()=>{setStep('email');setCode('');setCooldown(0);}}>Use a different email</button>
-      <button type="button" className={`btn ${styles.ghost}`} disabled={busy||cooldown>0} onClick={requestOtp}>{cooldown>0?`Resend code in ${cooldown>60?`${Math.floor(cooldown/60)}:${String(cooldown%60).padStart(2,'0')}`:`${cooldown}s`}`:'Resend code'}</button>
+      <button type="button" className={`btn ${styles.ghost}`} disabled={busy||cooldown>0} onClick={requestOtp}>{cooldown>0?`Dobara code bhejein ${cooldown>60?`${Math.floor(cooldown/60)}:${String(cooldown%60).padStart(2,'0')}`:`${cooldown}s`} baad`:'Code dobara bhejein (wahi code aayega)'}</button>
+      <p className="muted" style={{margin:0,fontSize:14}}>Code nahi aaya? Email ki spelling check karein, spam / promotions dekhein, phir resend karein — 10 minute tak wahi code chalta hai. Code kisi ko na batayein, store bhi kabhi nahi maangega.
+      {whatsappNumber&&<> Phir bhi na aaye to <a href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Assalamualaikum, account ka code email par nahi aa raha. Mera email: ${email||'-'}`)}`} target="_blank" rel="noreferrer" style={{fontWeight:800,color:'#15803d',display:'inline-flex',alignItems:'center',minHeight:44}}>WhatsApp par store se pooch lein</a> (code wahan bhi na bhejein).</>}
+      {' '}Order dekhna hai aur account nahi khul raha? <Link href={`/s/${slug}/track`} style={{display:'inline-flex',alignItems:'center',minHeight:44}}>Order number + mobile se track kar lein</Link> — account zaroori nahi.</p>
      </form>}
   {msg&&<p role="status" aria-live="polite" style={{marginBottom:0}}>{msg}</p>}
   <p className="muted" style={{marginBottom:0}}>Just checking one order? <Link href={`/s/${slug}/track`} style={{display:'inline-flex',alignItems:'center',minHeight:44}}>Track it here</Link>.</p>

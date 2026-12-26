@@ -66,7 +66,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   if(action==='test'){
     const existing=await getCredentials(c!.store.id,provider).catch(()=>null);
     if(!existing)return NextResponse.json({error:'Save keys first, then test.'},{status:400});
-    if(provider==='stripe'){try{const r=await fetch('https://api.stripe.com/v1/balance',{headers:{Authorization:`Bearer ${existing.secretKey}`}});return NextResponse.json({ok:r.ok,message:r.ok?'Stripe keys verified.':'Stripe rejected these keys.'});}catch{return NextResponse.json({ok:false,message:'Could not reach Stripe.'});}}
+    if(provider==='stripe'){try{const r=await fetch('https://api.stripe.com/v1/balance',{headers:{Authorization:`Bearer ${existing.secretKey}`}});
+      if(!r.ok)return NextResponse.json({ok:false,message:'Stripe rejected these keys — check you pasted the right secret key. Nothing was changed.'});
+      const now=new Date();await db.updateMany({where:{storeId:c!.store.id,provider},data:{status:'connected',lastVerifiedAt:now}});
+      return NextResponse.json({ok:true,status:'connected',lastVerifiedAt:now.toISOString(),message:'Stripe keys verified with Stripe.'});
+     }catch{return NextResponse.json({ok:false,message:'Could not reach Stripe — try again in a moment. Nothing was changed.'});}}
     return NextResponse.json({ok:true,message:'Keys saved and complete. Live proof comes from the first verified webhook.'});
   }
   if(action!=='save')return NextResponse.json({error:'Unknown action.'},{status:400});
@@ -102,7 +106,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   await db.upsert({
     where:{storeId_provider:{storeId:c!.store.id,provider}},
     create:{storeId:c!.store.id,provider,status:'keys_saved',mode,encryptedCredentials:encrypted,publicLabel},
-    update:{mode,encryptedCredentials:encrypted,publicLabel,lastVerifiedAt:null},
+    update:{status:'keys_saved',mode,encryptedCredentials:encrypted,publicLabel,lastVerifiedAt:null},
   });
   await logActivity(c!.user.email,'store.payments.keys',`${slug} ${provider} ${mode}`);
   return NextResponse.json({ok:true,provider,status:'keys_saved',mode,publicLabel,liveCheckout:PROVIDER_META[provider].liveCheckout});

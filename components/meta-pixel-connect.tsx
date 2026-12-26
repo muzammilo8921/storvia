@@ -5,6 +5,7 @@
 import {useEffect,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {useConfirm} from './modal-drawer';import {toast} from './toast';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 type St={connected:boolean;pixelId:string;pixelName:string;capiConfigured:boolean;capiTokenMasked:string;testEventCode:string;connectedAt:string};
 export function MetaPixelConnect({slug}:{slug:string}){
  const router=useRouter();const confirmDialog=useConfirm();
@@ -30,8 +31,8 @@ export function MetaPixelConnect({slug}:{slug:string}){
     // Inline message keeps the long guidance; toast is the short confirmation
     // visible even when the card's message area is scrolled out of view.
     toast.success(label==='off'?'Meta Pixel disconnected.':label==='test'?'Test event sent — check Events Manager.':token.trim()?'Meta Pixel connected and verified with Meta.':'Pixel ID saved — not tested yet. Send a test event to prove it.');}
-   else{setErr(d.error||'Failed.');toast.error(d.error||'Pixel action failed.');}
-  }catch{setErr('Network error.');toast.error('Network error — pixel not changed.')}
+   else{const m=humanError({status:r.status,server:d.error,action:'Pixel change',dataSafe:'Your saved pixel setup is unchanged.'});setErr(m);toast.error(m);}
+  }catch{const m=NETWORK_ERROR('Pixel change');setErr(m);toast.error(m)}
   setBusy('');
  }
  const valid=/^\d{10,20}$/.test(pixelId.trim());

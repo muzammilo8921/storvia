@@ -1,12 +1,14 @@
 'use client';
 import {useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
+import {PanelPagination} from './panel-pagination';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 /** Redirects manager (FEATURE-PARITY §12): old -> new address, 301/302,
  * CSV import/export, hit counts, 404 monitor with one-click redirect. */
 type Redirect={id:string;fromPath:string;toPath:string;statusCode:number;hits:number;lastHitAt?:string|null};
 type NotFound={id:string;path:string;hits:number;referrer:string;lastHitAt:string};
-export function RedirectsManager({slug,initial,notFound,canEdit}:
- {slug:string;initial:Redirect[];notFound:NotFound[];canEdit:boolean}){
+export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,notFoundTotal}:
+ {slug:string;initial:Redirect[];notFound:NotFound[];canEdit:boolean;redirectTotal?:number;notFoundTotal?:number}){
  const router=useRouter();
  const [rows,setRows]=useState(initial);
  const [fromPath,setFromPath]=useState('');const [toPath,setToPath]=useState('');
@@ -14,36 +16,51 @@ export function RedirectsManager({slug,initial,notFound,canEdit}:
  const [editing,setEditing]=useState<string|null>(null);
  const [err,setErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
  const [importErrors,setImportErrors]=useState<string[]>([]);
+ const [page,setPage]=useState(1);const [per,setPer]=useState(25);
+ const total=redirectTotal??rows.length;
+ const shown=rows.slice((page-1)*per,page*per);
  const fileRef=useRef<HTMLInputElement>(null);
  async function refresh(){
-  const r=await fetch(`/api/dashboard/${slug}/redirects`);
-  const d=await r.json().catch(()=>({}));
-  if(r.ok)setRows(d.data.redirects);
+  try{const r=await fetch(`/api/dashboard/${slug}/redirects`);
+   const d=await r.json().catch(()=>({}));
+   if(r.ok)setRows(d.data.redirects);
+   else setErr(humanError({status:r.status,server:d.error,action:'Refresh',dataSafe:'Your saved redirects are unchanged.'}));
+  }catch{setErr(NETWORK_ERROR('Refresh'))}
   router.refresh();
  }
  async function save(){
+  if(busy)return;
   setBusy(true);setErr('');setMsg('');
-  const r=await fetch(editing?`/api/dashboard/${slug}/redirects/${editing}`:`/api/dashboard/${slug}/redirects`,
-   {method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({fromPath,toPath,statusCode})});
-  const d=await r.json().catch(()=>({}));setBusy(false);
-  if(r.ok){setMsg(editing?'Redirect updated.':'Redirect added — the old address now forwards.');
-   setFromPath('');setToPath('');setEditing(null);refresh()}
-  else setErr(d.error||'Failed to save');
+  try{
+   const r=await fetch(editing?`/api/dashboard/${slug}/redirects/${editing}`:`/api/dashboard/${slug}/redirects`,
+    {method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},
+     body:JSON.stringify({fromPath,toPath,statusCode})});
+   const d=await r.json().catch(()=>({}));
+   if(r.ok){setMsg(editing?'Redirect updated.':'Redirect added — the old address now forwards.');
+    setFromPath('');setToPath('');setEditing(null);refresh()}
+   else setErr(humanError({status:r.status,server:d.error,action:'Redirect save',dataSafe:'Your saved redirects are unchanged.'}));
+  }catch{setErr(NETWORK_ERROR('Redirect save'))}
+  finally{setBusy(false)}
  }
  async function del(row:Redirect){
   if(!confirm(`Delete redirect ${row.fromPath} → ${row.toPath}? The old address will show a 404 again.`))return;
-  const r=await fetch(`/api/dashboard/${slug}/redirects/${row.id}`,{method:'DELETE'});
-  if(r.ok)refresh();else setErr('Delete failed');
+  try{const r=await fetch(`/api/dashboard/${slug}/redirects/${row.id}`,{method:'DELETE'});
+   const d=await r.json().catch(()=>({}));
+   if(r.ok)refresh();
+   else setErr(humanError({status:r.status,server:d.error,action:'Delete redirect',dataSafe:'The redirect is still saved.'}));
+  }catch{setErr(NETWORK_ERROR('Delete redirect'))}
  }
  async function importCsv(file:File){
   setBusy(true);setErr('');setImportErrors([]);
-  const csv=await file.text();
-  const r=await fetch(`/api/dashboard/${slug}/redirects`,{method:'POST',
-   headers:{'Content-Type':'application/json'},body:JSON.stringify({csv})});
-  const d=await r.json().catch(()=>({}));setBusy(false);
-  if(r.ok){setMsg(`Imported ${d.saved} redirect(s).`);setImportErrors(d.errors||[]);refresh()}
-  else setErr(d.error||'Import failed');
+  try{
+   const csv=await file.text();
+   const r=await fetch(`/api/dashboard/${slug}/redirects`,{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({csv})});
+   const d=await r.json().catch(()=>({}));
+   if(r.ok){setMsg(`Imported ${d.saved} redirect(s).`);setImportErrors(d.errors||[]);refresh()}
+   else setErr(humanError({status:r.status,server:d.error,action:'Import',dataSafe:'Your saved redirects are unchanged.'}));
+  }catch{setErr(NETWORK_ERROR('Import'))}
+  finally{setBusy(false)}
  }
  return <div>
   {msg&&<div className="success">{msg}</div>}
@@ -77,13 +94,16 @@ export function RedirectsManager({slug,initial,notFound,canEdit}:
   <div className="card" style={{padding:8,overflowX:'visible',marginBottom:24}}>
    {rows.length===0?<p className="muted" style={{padding:16}}>No redirects yet. Add one when you move a page, or import your old Shopify/WordPress URLs.</p>:
    <table><thead><tr><th>Old address</th><th>New address</th><th>Type</th><th>Hits</th><th>Actions</th></tr></thead>
-   <tbody>{rows.map(r=><tr key={r.id}>
+   <tbody>{shown.map(r=><tr key={r.id}>
     <td><code>{r.fromPath}</code></td><td><code>{r.toPath}</code></td>
     <td><span className="pill">{r.statusCode}</span></td><td>{r.hits}</td>
     <td>{canEdit&&<div className="row" style={{gap:6}}>
      <button className="btn secondary small" onClick={()=>{setEditing(r.id);setFromPath(r.fromPath);setToPath(r.toPath);setStatusCode(r.statusCode);window.scrollTo({top:0,behavior:'smooth'})}}>Edit</button>
      <button className="btn danger small" onClick={()=>del(r)}>Delete</button>
     </div>}</td></tr>)}</tbody></table>}
+   {rows.length>0&&<PanelPagination page={page} perPage={per} total={rows.length} label="Redirects"
+     onSelect={(pg,pp)=>{setPage(pg);setPer(pp)}}/>}
+   {total>rows.length&&<p className="muted" role="status" style={{padding:'0 16px'}}>Loaded first {rows.length} of {total} redirects — export CSV for the full list.</p>}
   </div>
   <h2>404s — missing addresses visitors tried</h2>
   <div className="card" style={{padding:8,overflowX:'visible'}}>
@@ -95,6 +115,7 @@ export function RedirectsManager({slug,initial,notFound,canEdit}:
     <td>{canEdit&&<button className="btn secondary small"
      onClick={()=>{setEditing(null);setFromPath(n.path);setToPath('');window.scrollTo({top:0,behavior:'smooth'})}}>
      Redirect…</button>}</td></tr>)}</tbody></table>}
+   {(notFoundTotal??notFound.length)>notFound.length&&<p className="muted" role="status" style={{padding:'0 16px'}}>Showing latest {notFound.length} of {notFoundTotal} missing addresses.</p>}
   </div>
  </div>;
 }

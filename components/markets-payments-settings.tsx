@@ -1,7 +1,7 @@
 'use client';
 // Markets + Payments settings. Minimal text, white glass + lime (global
 // .card/.btn/.input), custom dropdowns anchored below their trigger.
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import CustomSelect from './custom-select';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
@@ -18,6 +18,10 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
   const [biz,setBiz]=useState(biz0);
   const [markets,setMarkets]=useState<Market[]>(markets0);
   const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
+  const [snap,setSnap]=useState(()=>JSON.stringify({biz:biz0,markets:markets0}));
+  const dirty=JSON.stringify({biz,markets})!==snap;
+  useEffect(()=>{if(!dirty)return;const w=(e:BeforeUnloadEvent)=>e.preventDefault();
+    window.addEventListener('beforeunload',w);return()=>window.removeEventListener('beforeunload',w)},[dirty]);
   const eligible=providersForBusinessCountry(biz);
   const patch=(i:number,p:Partial<Market>)=>setMarkets(ms=>ms.map((m,k)=>k===i?{...m,...p}:m));
   const major=(m:Market,minor:number|null)=>minor==null?'':String(minor/10**currencyExponent(m.currency));
@@ -36,7 +40,7 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
       const r=await fetch(`/api/dashboard/${slug}/markets`,{method:'POST',
         headers:{'Content-Type':'application/json'},body:JSON.stringify({businessCountry:biz,markets})});
       const d=await r.json().catch(()=>({}));
-      if(r.ok){setMarkets(d.markets);setMsg('Saved.');router.refresh();}
+      if(r.ok){setMarkets(d.markets);setSnap(JSON.stringify({biz,markets:d.markets}));setMsg('Saved — markets are live at checkout.');router.refresh();}
       else setErr(humanError({status:r.status,server:d.error}));
     }catch{setErr(NETWORK_ERROR())}
     setBusy(false);
@@ -133,14 +137,17 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
     </section>)}
     <div className="row" style={{marginTop:20,gap:12}}>
       <button type="button" className="btn secondary" onClick={addMarket}>Add market</button>
-      <button type="button" className="btn" disabled={busy||markets.some(m=>!isValidExchangeRate(m.exchangeRate??1))} onClick={save}>{busy?'Saving…':'Save markets'}</button>
+      <button type="button" className="btn" disabled={busy||!dirty||markets.some(m=>!isValidExchangeRate(m.exchangeRate??1))} onClick={save}>{busy?'Saving…':dirty?'Save markets':'Saved ✓'}</button>
+      <span role="status" style={{alignSelf:'center',display:'inline-flex',alignItems:'center',gap:7,fontSize:13.5,fontWeight:650}}>
+        <span aria-hidden="true" style={{width:9,height:9,borderRadius:99,background:busy||dirty?'#f59e0b':'#22c55e'}}/>
+        {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>
     </div>
   </div>;
 }
 
 interface ProviderRow{provider:ProviderId;label:string;unavailableReason:string|null;keysUnavailableReason?:string|null;
   liveCheckout:boolean;fields:{key:string;label:string;secret:boolean}[];
-  status:string;mode:string;publicLabel:string;hasCredentials:boolean}
+  status:string;mode:string;publicLabel:string;hasCredentials:boolean;lastVerifiedAt?:string|null}
 export function PaymentsSettings({slug,businessCountry,providers:initial,codEnabled,bankTransferEnabled,bankReady,onlineOffered=[]}:{
   slug:string;businessCountry:string;providers:ProviderRow[];
   codEnabled:boolean;bankTransferEnabled:boolean;bankReady:boolean;
@@ -161,9 +168,12 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({provider,action,credentials:creds,mode,force})});
       const d=await r.json().catch(()=>({}));
-      if(r.ok){
+      if(r.ok&&d.ok===false){setErr(d.message||'Test did not pass — nothing was changed.');}
+      else if(r.ok){
         setProviders(ps=>ps.map(p=>p.provider===provider
-          ?{...p,status:d.status,mode:d.mode||p.mode,publicLabel:d.publicLabel||'',hasCredentials:action!=='disconnect'}:p));
+          ?{...p,status:d.status||p.status,mode:d.mode||p.mode,publicLabel:d.publicLabel??p.publicLabel,
+            hasCredentials:action!=='disconnect',
+            lastVerifiedAt:action==='disconnect'?null:action==='save'?null:(d.lastVerifiedAt??p.lastVerifiedAt??null)}:p));
         setCreds({});setSel(null);setBox(false);
         setMsg(action==='test'?(d.message||'Test done.'):action==='save'
           ?(PROVIDER_META[provider].liveCheckout
@@ -216,12 +226,12 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
           No way to pay is on — shoppers cannot finish checkout. Turn on at least one above.</p>}
       <div className="row between" style={{flexWrap:'wrap',gap:10,marginTop:16,paddingTop:14,borderTop:'1px solid rgba(101,163,13,.25)'}}>
         <h4 style={{margin:0}}>Online methods · {countryName(businessCountry)}</h4>
-        <button type="button" className="btn" onClick={()=>{setBox(true);setSel(null);setQ('');}}>＋ Add payment method</button>
+        {onlineOffered.length>0&&<button type="button" className="btn" onClick={()=>{setBox(true);setSel(null);setQ('');}}>＋ Add another method</button>}
       </div>
       <p className="muted">Live at checkout: Safepay, PayFast, Stripe (where available), COD, bank transfer. Others are keys-ready — save keys now, shoppers see them only when checkout goes live.</p>
       <div style={{display:'grid',gap:8}}>
         {connected.map(p=><div key={p.provider} className="row between" style={{flexWrap:'wrap',gap:8}}>
-          <span><b>{p.label}</b> <span className="muted">{p.mode==='test'?'test keys · not at checkout':p.liveCheckout?'keys saved · offer in Markets':'keys saved · checkout not live yet'}</span></span>
+          <span><b>{p.label}</b> <span className="muted">{p.lastVerifiedAt?`Connected · verified ${new Date(p.lastVerifiedAt).toLocaleDateString()}`:p.mode==='test'?'Set · Not tested — test keys, not at checkout':p.liveCheckout?'Set · Not tested — offer in Markets, first verified payment proves it':'Set · Not tested — checkout not live yet'}</span></span>
           <span className="row" style={{gap:8}}>
             <button type="button" className="btn secondary small" onClick={()=>{setSel(p);setBox(true);setCreds({});setMode(p.mode==='test'?'test':'live');}}>Update keys</button>
             <button type="button" className="btn secondary small" disabled={busy===p.provider} onClick={()=>act(p.provider,'test')}>Test</button>
@@ -229,7 +239,6 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
           </span></div>)}
         {!connected.length&&<p className="muted" style={{margin:0}}>No online method yet.</p>}
       </div>
-      <a className="btn secondary small" style={{marginTop:12,minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/dashboard/${slug}/settings#settings-payments`}>COD / bank settings</a>
     </section>
 
     {box&&<div role="dialog" aria-modal="true" aria-label="Add payment method"

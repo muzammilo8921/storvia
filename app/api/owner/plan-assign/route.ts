@@ -22,6 +22,9 @@ const S=z.object({plan:z.string().trim().min(1).max(60),
 async function POSTHandler(req:Request){
  const o=await owner();
  if(!o)return NextResponse.json({error:'Owner only.'},{status:403});
+ const {assertOwnerFresh}=await import('@/lib/owner-admin');
+ const stale=await assertOwnerFresh(o);
+ if(stale&&!stale.ok)return NextResponse.json({error:stale.error},{status:stale.status});
  const p=S.safeParse(await req.json().catch(()=>null));
  if(!p.success)return NextResponse.json({error:'Invalid input: a plan and a store are required.'},{status:400});
  const d=p.data;

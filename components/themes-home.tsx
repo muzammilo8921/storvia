@@ -31,6 +31,10 @@ export function ThemesHome(props:Props){
  const [busy,setBusy]=useState('');const [pw,setPw]=useState('');
  const [err,setErr]=useState('');
  const fileRef=useRef<HTMLInputElement>(null);
+ const pwRef=useRef<HTMLInputElement>(null);
+ /* Mobile: password sits below the preview, so a missing-password
+    Activate must take the seller to the field, not just error above. */
+ function needPw(){setErr('Enter your password to Activate — we took you to the field. Then tap Activate again.');toast.error('Enter your password to Activate this theme.');pwRef.current?.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>pwRef.current?.focus({preventScroll:true}),350);}
  /* Active theme may be custom/imported or owner-disabled, so it is not in
     the picker list: still show it (first) with its Customize button. */
  const activeEntry=activeKey&&!presets.some((p:any)=>p.key===activeKey)
@@ -62,7 +66,7 @@ export function ThemesHome(props:Props){
  }
  async function activatePreset(p:any){
   if(busy||!canManage||p.key===activeKey)return;
-  if(!pw){setErr('Enter your password under Themes first, then tap Activate again.');toast.error('Enter your password to Activate this theme.');return;}
+  if(!pw){needPw();return;}
   if(!await confirmDialog({title:`Activate ${p.name}?`,
    description:'Shoppers will see this theme right away. Your sections stay, and a backup of the current Live theme is saved first — you can restore it from Backups.',
    confirmLabel:'Activate'}))return;
@@ -92,7 +96,7 @@ export function ThemesHome(props:Props){
  }
  async function activateDraft(d:any){
   if(busy||!canManage)return;
-  if(!pw){setErr('Enter your password under Themes first, then tap Activate again.');toast.error('Enter your password to Activate this theme.');return;}
+  if(!pw){needPw();return;}
   if(!await confirmDialog({title:`Activate “${d.name}”?`,
    description:'Shoppers will see this draft right away. A backup of the current Live theme is saved first — you can restore it from Backups.',
    confirmLabel:'Activate'}))return;
@@ -200,7 +204,7 @@ export function ThemesHome(props:Props){
     <b>1.</b> Activate a theme &nbsp;·&nbsp; <b>2.</b> Customize the active one</p>
    {canManage&&<><label htmlFor="themes-pw" className={styles.note}
      style={{display:'block',margin:'0 4px 4px'}}>Password — only to activate</label>
-    <input id="themes-pw" type="password" autoComplete="current-password" value={pw}
+    <input ref={pwRef} id="themes-pw" type="password" autoComplete="current-password" value={pw}
      onChange={e=>setPw(e.target.value)} placeholder="Password to activate"
      aria-label="Password to activate a theme"
      style={{width:'100%',boxSizing:'border-box',minHeight:44,margin:'0 0 10px',padding:'10px 12px',borderRadius:12,border:'1px solid rgba(63,98,18,.35)',font:'inherit',fontSize:16}}/></>}
@@ -249,15 +253,13 @@ export function ThemesHome(props:Props){
     </div>
     <p className={styles.statusLine} role="status">{sel.key===activeKey
      ?'● Live — shoppers see this theme now. Customize edits a Draft first; Make Live applies it.'
-     :'Draft preview — shoppers still see your Live theme. Activate makes this one Live.'}</p>
-    {sel.key!==activeKey&&canManage&&<p className={styles.note} style={{margin:'0 0 10px'}}>
-      Not Live yet. Activate it first — then Customize appears here.</p>}
+     :'Not Live — shoppers still see your Live theme. Activate makes this one Live, then Customize appears.'}</p>
     {!canManage&&<p className={styles.note} style={{margin:'0 0 10px'}}>
       Owner/admin only — you can view themes, not change them.</p>}
     <img className={styles.preview}
      src={(sel as any).custom&&live.theme?.heroImage?live.theme.heroImage:themeImage(sel.key).src}
      width={1200} height={800} alt={`${sel.name} theme preview`}/>
-    <p className={styles.note} style={{margin:'8px 0 0'}}>Theme picture — your products and text stay yours. Activate, then Customize to edit it.</p>
+    <p className={styles.note} style={{margin:'8px 0 0'}}>Theme picture — your products and text stay yours.{sel.key===activeKey?'':' Activate it, then Customize to edit it.'}</p>
    </>}
   </main>
  </div>;

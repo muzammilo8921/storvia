@@ -18,7 +18,8 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
   liveCheckout:PROVIDER_META[p].liveCheckout,
   fields:(CREDENTIAL_FIELDS[p]||[]).map(f=>({key:f.key,label:f.label,secret:f.secret})),
   status:byProvider[p]?.status||'ready',mode:byProvider[p]?.mode||'live',
-  publicLabel:byProvider[p]?.publicLabel||'',hasCredentials:!!byProvider[p]?.hasCredentials}));
+  publicLabel:byProvider[p]?.publicLabel||'',hasCredentials:!!byProvider[p]?.hasCredentials,
+  lastVerifiedAt:byProvider[p]?.lastVerifiedAt||null}));
  // Online methods shoppers can actually pick: offered in an active market
  // AND connected with live keys for a live-checkout provider.
  const offered=new Set(markets.filter(m=>m.active!==false).flatMap(m=>m.paymentMethods));

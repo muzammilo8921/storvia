@@ -74,3 +74,8 @@
 .auth :global(.sv-phone) :global(.sv-select-wrap){width:auto;flex:none}
 .wrap :global(.sv-phone)>input,
 .auth :global(.sv-phone)>input{flex:1;min-width:0}
+
+/* Human POV: auth controls thumb-size, no sideways scroll on 360px. */
+.auth :global(.btn){min-height:52px;justify-content:center;white-space:normal;text-align:center}
+.auth :global(.input){min-height:52px;max-width:100%;box-sizing:border-box;font-size:16px}
+.wrap :global(.btn){min-height:44px}

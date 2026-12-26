@@ -6,6 +6,7 @@ import CustomSelect from './custom-select';
 import {useState} from 'react';import {useRouter} from 'next/navigation';
 import {CountdownTimer} from './countdown-timer';
 import type {CountdownConfig} from '@/lib/countdown';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 export function CountdownSettings({slug,initial}:{slug:string;initial:CountdownConfig}){
  const router=useRouter();
  const [message,setMessage]=useState(initial.message);
@@ -14,14 +15,20 @@ export function CountdownSettings({slug,initial}:{slug:string;initial:CountdownC
  const [link,setLink]=useState(initial.link);
  const [evergreen,setEvergreen]=useState(initial.evergreen);
  const [busy,setBusy]=useState(false);const [msg,setMsg]=useState('');const [err,setErr]=useState('');
+ const current={message,endsAt,expiredText,link,evergreen};
+ const [snap,setSnap]=useState(()=>JSON.stringify({message:initial.message,endsAt:(initial.endsAt||'').slice(0,16),expiredText:initial.expiredText,link:initial.link,evergreen:initial.evergreen}));
+ const dirty=JSON.stringify(current)!==snap;
  async function save(){
+  if(busy||!dirty)return;
   setBusy(true);setMsg('');setErr('');
-  const r=await fetch(`/api/dashboard/${slug}/countdown`,{method:'POST',
-   headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({message,endsAt,expiredText,link,evergreen})});
-  const d=await r.json().catch(()=>({}));setBusy(false);
-  if(r.ok){setMsg('Countdown saved — it is live on your storefront.');router.refresh()}
-  else setErr(d.error||'Could not save countdown settings.');
+  try{
+   const r=await fetch(`/api/dashboard/${slug}/countdown`,{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify(current)});
+   const d=await r.json().catch(()=>({}));
+   if(r.ok){setSnap(JSON.stringify(current));setMsg('Countdown saved — it is live on your storefront.');router.refresh()}
+   else setErr(humanError({status:r.status,server:d.error,action:'Countdown save',dataSafe:'Your saved countdown is unchanged.'}));
+  }catch{setErr(NETWORK_ERROR('Countdown save'))}
+  finally{setBusy(false)}
  }
  return <div className="card" style={{marginTop:24}}>
   <h3 style={{marginTop:0}}>Announcement Countdown settings</h3>
@@ -46,7 +53,10 @@ export function CountdownSettings({slug,initial}:{slug:string;initial:CountdownC
      <option value="no">No — stop at the end date</option></CustomSelect></div>
   </div>
   <div className="row" style={{marginTop:16,gap:16,alignItems:'center',flexWrap:'wrap'}}>
-   <button className="btn small" disabled={busy} onClick={save}>{busy?'Saving…':'Save countdown'}</button>
+   <button className="btn small" disabled={busy||!dirty} onClick={save}>{busy?'Saving…':dirty?'Save countdown':'Saved ✓'}</button>
+   <span role="status" style={{display:'inline-flex',alignItems:'center',gap:7,fontSize:13.5,fontWeight:650}}>
+    <span aria-hidden="true" style={{width:9,height:9,borderRadius:99,background:busy||dirty?'#f59e0b':'#22c55e'}}/>
+    {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>
    <span className="muted">Preview: {message||'Sale ends soon — order today!'}{' '}
     <CountdownTimer endsAt={endsAt} evergreen={evergreen} variant="bar" expiredText={expiredText||'Offer ended'}/></span>
   </div>

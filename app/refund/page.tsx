@@ -9,7 +9,7 @@ export const metadata=buildMetadata({title:'Refunds & cancellation',description:
 const SECTIONS:[string,string][]=[
  ['Customer orders','Each store on Storvia sells its own products and collects its own payments (cash on delivery, bank transfer, or its own connected payment provider). Refunds, returns and exchanges for an order are handled by that store under its own policy — contact the store you ordered from, using the contact details on its storefront or your order confirmation.'],
  ['Store plans','Every store starts with a free first month — no card needed, and no free-forever plan. After that, Growth is Rs 1,499/month and Pro is Rs 3,499/month (identical features on both), paid by card through Stripe in Settings → Billing. A paid plan renews monthly until you cancel it in Settings → Billing; cancelling takes effect at the end of the paid period and your store stays live until then. If a plan ends without payment, your store is paused after the 7-day grace period and your data is kept for 90 days so you can return.'],
- ['Plan billing questions','If you believe a plan payment was taken in error — for example a duplicate charge — contact support with your store link and payment date, and it will be checked. Do not share card details or login codes in your message.'],
+ ['Plan billing questions','If you believe a plan payment was taken in error — for example a duplicate charge — contact support with your store link and payment date, and we will check it. Do not share card details or login codes in your message.'],
 ];
 
 export default function Page(){
@@ -17,7 +17,7 @@ export default function Page(){
   <header className="inner-header"><div className="inner-container inner-header-in"><Logo/>
    <div className="row">
     <Link className="btn secondary small" href="/login">Login</Link>
-    <Link className="btn small" href="/signup">Start free month</Link>
+    <Link className="btn small" href="/signup">Sign up</Link>
    </div></div></header>
   <main className="inner-container inner-main">
    <section className="inner-panel">

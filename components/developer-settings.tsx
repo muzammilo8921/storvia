@@ -2,6 +2,7 @@
 // Settings → Developer: API keys (shown once) + signed webhooks + delivery log.
 import {useEffect,useState} from 'react';
 import {toast} from './toast';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 export function DeveloperSettings({slug}:{slug:string}){
  const api=`/api/dashboard/${slug}/developer`;
  const [d,setD]=useState<any>(null);const [err,setErr]=useState('');const [busy,setBusy]=useState('');
@@ -15,11 +16,11 @@ export function DeveloperSettings({slug}:{slug:string}){
   setBusy(method+qs);setErr('');
   try{const r=await fetch(api+qs,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
    const j=await r.json().catch(()=>({}));
-   if(!r.ok){setErr(j.error||'Failed.');toast.error(j.error||'Failed.');}
+   if(!r.ok){const m=humanError({status:r.status,server:j.error,action:'Developer change',dataSafe:'Your existing keys and order updates are unchanged.'});setErr(m);toast.error(m);}
    else{if(j.key)setOnce(`API key (copy now, shown once):\n${j.key}`);
     if(j.secret)setOnce(`Order-updates signing secret (copy now, shown once):\n${j.secret}`);
     toast.success(j.message||'Done.');await load();}
-  }catch{setErr('Network error.')}
+  }catch{setErr(NETWORK_ERROR('Developer change'))}
   setBusy('');
  }
  const toggle=(list:string[],set:(v:string[])=>void,v:string)=>set(list.includes(v)?list.filter(x=>x!==v):[...list,v]);

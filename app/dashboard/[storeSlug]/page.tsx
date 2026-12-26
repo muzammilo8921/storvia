@@ -53,10 +53,8 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  // cancelled / trial ending within 7 days). Zero/none = hidden.
  const store=ctx.store as any;
  const trialEnd=store.trialStartedAt?new Date(store.trialStartedAt).getTime()+30*864e5:null;
- const billing=['past_due','paused','cancelled'].includes(store.planStatus)
-  ?store.planStatus.replace('_',' ')
-  :(store.planStatus==='trialing'&&trialEnd&&trialEnd-Date.now()<7*864e5
-    ?`trial ends ${new Date(trialEnd).toLocaleDateString()}`:'');
+ const billing=(store.planStatus==='trialing'&&trialEnd&&trialEnd>Date.now()&&trialEnd-Date.now()<7*864e5
+    ?`free month ends ${new Date(trialEnd).toLocaleDateString()}`:'');
  // Live or not, why, and the one fix — mirrors the storefront gate
  // (legacy stores with no plan dates are not paused by the plan clock).
  const access=getPlanAccess(planRecordFromStore(store));
@@ -65,11 +63,11 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
   storeOpen:settings.storeOpen!==false,planStatus:store.planStatus,
   planLive:planGateApplies?access.storefrontLive:true,
   planLevel:planGateApplies?access.level:'full',
-  daysLeft:access.daysLeft,graceDaysLeft:access.graceDaysLeft,
+  daysLeft:planGateApplies?access.daysLeft:null,graceDaysLeft:planGateApplies?access.graceDaysLeft:null,productCount:products,
   paymentPending:!!store.paymentPending});
  // Checklist: incomplete items only, each one tap to fix.
  const checklist=[
-  ...(products===0?[{label:'Add a product',href:`${base}/products`}]:[]),
+  ...(products===0&&liveView.fixLabel!=='Add a product'?[{label:'Add a product',href:`${base}/products`}]:[]),
   ...(!String(store.description||'').trim()?[{label:'Add store description',href:`${base}/settings`}]:[]),
   ...(!settings.email&&!settings.phone?[{label:'Add contact email / phone',href:`${base}/settings`}]:[]),
   ...(settings.bankTransferEnabled&&!String(settings.bankDetails||'').trim()
@@ -81,7 +79,6 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
   ...(unfulfilled>0?[{label:`Unfulfilled · ${unfulfilled}`,href:`${base}/orders`}]:[]),
   ...(low>0?[{label:`Low stock · ${low}`,href:`${base}/inventory?status=low`}]:[]),
   ...(billing?[{label:`Billing · ${billing}`,href:`${base}/settings/billing`}]:[]),
-  ...(checklist.length?[{label:`Setup · ${checklist.length} left`,href:'#setup'}]:[]),
  ];
  const numbers=[
   {label:'Today sales',value:money(todayAgg._sum.total??0,settings.currency)},

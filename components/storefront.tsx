@@ -210,8 +210,8 @@ export function ReviewForm({slug,productId}:{slug:string;productId:string}){
 export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug:string;currency:string;freeOver?:number;accent?:string;showCartNote?:boolean}){
  const {t}=useLocale();
  const fmtAmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;const [items,setItems]=useState<CartItem[]>([]);const [notice,setNotice]=useState('');const [cartNote,setCartNoteState]=useState('');
- const [undo,setUndo]=useState<{items:CartItem[];label:string}|null>(null);const undoTimer=useRef<any>(null);
- function removeWithUndo(next:CartItem[],label:string){setUndo({items,label});update(next);
+ const [undo,setUndo]=useState<{items:CartItem[];label:string;note?:string}|null>(null);const undoTimer=useRef<any>(null);
+ function removeWithUndo(next:CartItem[],label:string,note?:string){setUndo({items,label,note});update(next);
   clearTimeout(undoTimer.current);undoTimer.current=setTimeout(()=>setUndo(null),9000)}
  useEffect(()=>{setCartNoteState(getCartNote(slug))},[slug]);
  useEffect(()=>{setItems(getCart(slug))},[slug]);
@@ -222,9 +222,9 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
   fetch(`/api/s/${slug}/cart`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:cur.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))})})
   .then(r=>r.ok?r.json():null).then(d=>{if(!live||!d?.lines)return;const notes:string[]=[];const next:CartItem[]=[];
    d.lines.forEach((l:any,idx:number)=>{const old=cur[idx];
-    if(!l.available){notes.push(l.reason==='members_only'?'A members-only item was removed — sign in with your member account to buy it.':`"${old.title||'An item'}" was removed (${l.reason==='out_of_stock'?'out of stock':'no longer available'}).`);return}
-    if(l.price!==old.price)notes.push(`Price of "${l.title}" updated to ${fmtAmt(l.price)}.`);
-    if(l.quantity<old.quantity)notes.push(`Quantity of "${l.title}" was adjusted to what is available.`);
+    if(!l.available){notes.push(l.reason==='members_only'?'Members-only item cart se hata diya — member account se sign in karke khareedein.':`"${old.title||'Ek item'}" cart se hata diya (${l.reason==='out_of_stock'?'stock khatam ho gaya':'ab available nahi hai'}).`);return}
+    if(l.price!==old.price)notes.push(`"${l.title}" ki qeemat badal kar ${fmtAmt(l.price)} ho gayi hai — kul rakam check kar lein.`);
+    if(l.quantity<old.quantity)notes.push(`"${l.title}" ki quantity available stock ke mutabiq ${l.quantity} kar di hai.`);
     next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false})});
    if(JSON.stringify(next)!==JSON.stringify(cur)){setItems(next);setCart(slug,next)}
    if(notes.length)setNotice(notes.join(' '))}).catch(()=>{});
@@ -235,7 +235,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
  const undoBar=undo&&<div role="status" className="row between" style={{gap:12,flexWrap:'wrap',background:'#111827',color:'#fff',borderRadius:14,padding:'10px 14px',marginBottom:16}}>
    <span style={{overflowWrap:'anywhere'}}>{undo.label}</span>
    <button type="button" className="btn small" style={{minHeight:44,background:'#a3e635',color:'#111827'}}
-    onClick={()=>{update(undo.items);setUndo(null)}}>Undo · Wapas lao</button></div>;
+    onClick={()=>{update(undo.items);if(undo.note!==undefined){setCartNote(slug,undo.note);setCartNoteState(undo.note)}setUndo(null)}}>Undo · Wapas lao</button></div>;
  if(items.length===0)return <EmptyState kind="cart" title={t('cartEmpty')} action={{label:t('shopNow'),href:`/s/${slug}/shop`}}>{undoBar}{notice&&<div className="error" style={{marginBottom:16}}>{notice}</div>}{freeOver!==undefined&&<div style={{width:'100%',maxWidth:440,textAlign:'start'}}><FreeShippingBar total={0} over={freeOver} currency={currency} accent={accent}/></div>}</EmptyState>;
  return <div>{undoBar}{notice&&<div className="error" style={{marginBottom:16}}>{notice}</div>}
  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))',alignItems:'start'}}>
@@ -249,7 +249,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
     <b>{fmtAmt(i.price*i.quantity)}</b>
     <button className="btn secondary small sv-remove" style={{minHeight:44}} onClick={()=>removeWithUndo(items.filter((_,j)=>j!==idx),`"${i.title}" cart se hata diya.`)}>{t('remove')}</button>
    </div></div>)}
-   <button className="btn secondary small" style={{marginTop:14,minHeight:44}} onClick={()=>{removeWithUndo([],'Cart khaali kar diya.');setCartNote(slug,'');setCartNoteState('')}}>{t('clearCart')}</button>
+   <button className="btn secondary small" style={{marginTop:14,minHeight:44}} onClick={()=>{removeWithUndo([],'Cart khaali kar diya.',cartNote);setCartNote(slug,'');setCartNoteState('')}}>{t('clearCart')}</button>
   </div>
   <div className="card"><h3 style={{marginTop:0}}>{t('summary')}</h3>
    {freeOver!==undefined&&<FreeShippingBar total={total} over={freeOver} currency={currency} accent={accent}/>}
@@ -442,11 +442,11 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
      </div></div>}
    {!checkoutOpen&&<div className="error">{t('checkoutClosed')}</div>}
    <div className="form-grid">
-    <div><label htmlFor="co-name">{t('name')}</label><input id="co-name" className="input" required autoComplete="name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></div>
-    <div style={{minWidth:0}}><label htmlFor="co-phone">{t('phone')}{co.requirePhone?'':` (${t('optional')})`} <span className="muted" style={{fontWeight:400}}>(rider isi par call karega)</span></label><PhoneInput id="co-phone" required={co.requirePhone} defaultCountry={market?.country||'PK'} value={form.phone} onChange={phone=>setForm({...form,phone})}/>
+    <div style={{minWidth:0}}><label htmlFor="co-phone">{t('phone')}{co.requirePhone||pay==='cod'?'':` (${t('optional')})`} <span className="muted" style={{fontWeight:400}}>(pehle mobile number — rider / store isi par call karega{pay==='cod'?', email na ho to yehi pehchan hai':''})</span></label><PhoneInput id="co-phone" required={co.requirePhone||pay==='cod'} defaultCountry={market?.country||'PK'} value={form.phone} onChange={phone=>setForm({...form,phone})}/>
      {form.phone&&(()=>{const rb=phoneReadback(form.phone);return rb.warn
       ?<p role="alert" style={{margin:'6px 0 0',fontSize:14,color:'#b45309',fontWeight:600}}>{rb.warn}</p>
       :<p role="status" style={{margin:'6px 0 0',fontSize:14}}>Number check kar lein: <b dir="ltr">{rb.display}</b></p>})()}</div>
+    <div><label htmlFor="co-name">{t('name')}</label><input id="co-name" className="input" required autoComplete="name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></div>
     <div><label htmlFor="co-email">{t('email')} <span className="muted" style={{fontWeight:400}}>{pay==='cod'?'(optional — email nahi hai to khaali chhor dein, tracking mobile number se hogi)':'(order ki update ke liye zaroori)'}</span></label><input id="co-email" className="input" type="email" required={pay!=='cod'} autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false} placeholder={pay==='cod'?'Email hai to likhein, warna khaali chhor dein':'name@gmail.com'} value={form.email} onChange={e=>setForm({...form,email:e.target.value})}
      onBlur={e=>{if(abandonedApp&&e.target.value.trim())captureAbandoned(slug,e.target.value.trim(),items)}}/>
      {pay==='cod'&&!form.email.trim()&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>Email ke baghair order ho jayega — koi farzi email nahi banega. Order number note kar lein; tracking order number + mobile number se hogi, store call/WhatsApp par confirm karega.</p>}

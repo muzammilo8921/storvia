@@ -6,6 +6,7 @@ import {PhoneInput} from './country-select';
 // POST /api/dashboard/[slug]/whatsapp (merges into Store.settings).
 import {useState} from 'react';import {useRouter} from 'next/navigation';
 import {normalizeWhatsAppNumber,whatsappChatLink,whatsappNumberWarning,type WhatsAppConfig} from '@/lib/whatsapp';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:WhatsAppConfig;storeName:string}){
  const router=useRouter();
  const [number,setNumber]=useState(initial.number);
@@ -18,6 +19,9 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
  const [delaySeconds,setDelaySeconds]=useState(initial.delaySeconds);
  const [hideOnCheckout,setHideOnCheckout]=useState(initial.hideOnCheckout);
  const [busy,setBusy]=useState(false);const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [warn,setWarn]=useState('');
+ const [snap,setSnap]=useState(()=>JSON.stringify(initial));
+ const current={number,label,greeting,message,agentName,position,showLabel,delaySeconds,hideOnCheckout};
+ const dirty=JSON.stringify(current)!==snap;
  const valid=normalizeWhatsAppNumber(number);
  const testLink=whatsappChatLink(number,message.replaceAll('{store}',storeName).replaceAll('{page}',''));
  async function save(){
@@ -27,11 +31,11 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({number,label,greeting,message,agentName,position,showLabel,delaySeconds,hideOnCheckout})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setWarn(d.warning||'');setMsg(number.trim()
+   if(r.ok){setSnap(JSON.stringify(current));setWarn(d.warning||'');setMsg(number.trim()
      ?'Saved — live on your store.'
      :'Saved — button off.');router.refresh()}
-   else setErr(d.error||'Could not save WhatsApp settings.');
-  }catch{setErr('Network error — WhatsApp settings were not saved.');}
+   else setErr(humanError({status:r.status,server:d.error,action:'WhatsApp save',dataSafe:'Your saved WhatsApp button is unchanged.'}));
+  }catch{setErr(NETWORK_ERROR('WhatsApp save'))}
   finally{setBusy(false);}
  }
  // Compact by default (jan: card too long): collapsed summary, then only
@@ -77,7 +81,10 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
     placeholder="Assalam-o-Alaikum! I have a question about {store}."/>
   </details>
   <div className="row" style={{marginTop:16,gap:16,alignItems:'center',flexWrap:'wrap'}}>
-   <button className="btn small" disabled={busy||(!!number.trim()&&!valid)} onClick={save}>{busy?'Saving…':'Save'}</button>
+   <button className="btn small" disabled={busy||!dirty||(!!number.trim()&&!valid)} onClick={save}>{busy?'Saving…':dirty?'Save WhatsApp':'Saved ✓'}</button>
+   <span role="status" style={{display:'inline-flex',alignItems:'center',gap:7,fontSize:13.5,fontWeight:650}}>
+    <span aria-hidden="true" style={{width:9,height:9,borderRadius:99,background:busy||dirty?'#f59e0b':'#22c55e'}}/>
+    {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>
    {testLink&&<a href={testLink} target="_blank" rel="noreferrer"
      style={{background:'#25d366',color:'#fff',fontWeight:700,padding:'10px 16px',borderRadius:999,textDecoration:'none'}}>
      {showLabel?(label||'WhatsApp us'):'💬'} · test chat</a>}

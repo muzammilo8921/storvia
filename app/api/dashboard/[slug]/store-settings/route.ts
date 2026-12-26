@@ -12,6 +12,7 @@ import {STORE_CATEGORIES,normalizeStoreSettings,parseStoreSettings,validateStore
 import {jsonRoute} from '@/lib/api-error';
 import {updateStoreSettingsCas} from '@/lib/store-settings-cas';
 import {mergeSettingsBlob} from '@/lib/tenant';
+import {whatsappNumberWarning} from '@/lib/whatsapp';
 
 const Body=z.object({
  // No defaults: omitted = keep stored. A partial save must never wipe
@@ -76,7 +77,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(!r.ok)return NextResponse.json({error:r.error},{status:r.status});
  const settings=r.value!;
  await logActivity(c!.user.email,'store.settings',`${slug} open=${settings.storeOpen} currency=${settings.currency}`,c!.store.id);
- return NextResponse.json({ok:true,settings:redactStoreSettings(settings)});
+ // Same typo warning as the WhatsApp app route: saving the number here
+ // must not silently skip the sequential/different-from-phone check.
+ return NextResponse.json({ok:true,settings:redactStoreSettings(settings),
+  warning:settings.whatsapp?whatsappNumberWarning(settings.whatsapp,String(settings.phone||'')):null});
 }
 // Danger zone: only the store owner (not admin/staff, not platform owner via
 // another store) may delete, and only by typing the exact slug. Cascades in schema.

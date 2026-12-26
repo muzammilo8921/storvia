@@ -32,8 +32,8 @@ function SuspendedSupport(){return <p className="muted" style={{textAlign:'cente
 const CODE_HINT='Expires in 10 minutes. Check spam/junk if it is not in your inbox. Never share this code — Storvia will never ask for it by email, WhatsApp, call or support ticket.';
 function IntentChip({intent}:{intent:AuthIntent}){
  const parts:string[]=[];const t=themeName(intent.theme);const p=planName(intent.plan);
- if(t)parts.push(`${t} theme preselected — change it in setup`);
- if(p)parts.push(intent.plan==='free'?'1 month free first':`${p} plan noted — 1 month free first, buy later in Settings → Billing`);
+ if(t)parts.push(`${t} theme preselected`);
+ if(p)parts.push(intent.plan==='free'?'Free first month':`${p} plan noted`);
  if(!parts.length)return null;
  return <p className="success" role="status" style={{textAlign:'center',overflowWrap:'break-word'}}>{parts.join(' · ')}.</p>;
 }
@@ -56,7 +56,7 @@ export function SignupForm({intent={}}:{intent?:AuthIntent}){
   cd.start(d.retryAfterSeconds);if(!r.ok){setErr(d.error||'Could not send the code.');return}
   setMsg('If this email can register, the same code was sent again.')}
  return <div className="auth-wrap"><div className="card auth-card">
-  <Logo/><h1>Create account</h1><p className="muted">Start selling in minutes.</p><IntentChip intent={intent}/>
+  <Logo/><h1>Create account</h1><p className="muted">Free first month. No card needed.</p><IntentChip intent={intent}/>
   {(err||f.formError)&&<div className="error" role="alert">{err||f.formError}</div>}{suspended&&<SuspendedSupport/>}{msg&&<div className="success" role="status">{msg}</div>}
   {step===1?<form noValidate onSubmit={signup}>
    <label htmlFor="signup-name">Name</label><input id="signup-name" className="input" required autoComplete="name" {...f.inputProps('name')}/><FieldError error={f.errors.name} id="name-error"/>

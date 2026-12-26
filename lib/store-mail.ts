@@ -81,6 +81,11 @@ export async function saveStoreMail(storeId:string,input:any){
   const SHARED=new Set(['gmail.com','googlemail.com','outlook.com','hotmail.com','live.com','yahoo.com','ymail.com','icloud.com','me.com','aol.com','proton.me','protonmail.com']);
   if(SHARED.has(username.split('@')[1])&&fromEmail!==username)
     throw new Error('From email must be your own mail login address for Gmail/Outlook/Yahoo-style accounts.');
+  // Reply-To is where shoppers send order details/codes: same binding,
+  // else a seller login could route replies to a foreign lookalike inbox.
+  if(replyTo&&(replyTo.split('@')[1]!==username.split('@')[1]
+    ||(SHARED.has(username.split('@')[1])&&replyTo!==username)))
+    throw new Error('Reply-to email must use the same domain as your mail login.');
   // Display-name impersonation: inbox shows the name first.
   if(/storvia|official|security team|billing team|support team|account team/i.test(String(input.fromName||'')))
     throw new Error('Sender name cannot claim to be Storvia or an official/security/billing team. Use your store name.');
@@ -144,7 +149,12 @@ export async function sendViaStoreMail(storeId:string,to:string,subject:string,h
     ?'':row.fromName;
   try{
     await t.sendMail({from:fromName?`"${sanitizeHeaderValue(fromName,80)}" <${fromAddr}>`:fromAddr,
-      replyTo:row.replyTo||undefined,to,subject:sanitizeHeaderValue(subject,300),html,text,headers});
+      // Legacy rows: a foreign-domain Reply-To is dropped, never honoured.
+      replyTo:(row.replyTo&&String(row.replyTo).toLowerCase().split('@')[1]
+        ===String(row.username||'').toLowerCase().split('@')[1]
+        &&!(SHARED.has(String(row.username||'').toLowerCase().split('@')[1])
+          &&String(row.replyTo).toLowerCase()!==String(row.username).toLowerCase()))
+        ?row.replyTo:undefined,to,subject:sanitizeHeaderValue(subject,300),html,text,headers});
   }catch(e:any){
     // Recipient rejection is about the address, not the connection —
     // don't trip the breaker for one bad mailbox.

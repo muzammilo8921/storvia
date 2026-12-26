@@ -34,6 +34,11 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
   variants:(dto.variants||[]).filter((v:any)=>v&&v.id&&typeof v.price==='number')
    .map((v:any)=>({...v,stock:v.stock>0||v.trackStock===false?99:0}))};
  const buyable=qv.variants.length?qv.variants.some((v:any)=>isPurchasable(v)):product.stock>0;
+ // Variant prices differ: card must not promise the base price for every
+ // size/option — show the cheapest purchasable price as "se shuru".
+ const purchasablePrices=qv.variants.filter((v:any)=>isPurchasable(v)).map((v:any)=>v.price);
+ const minPrice=purchasablePrices.length?Math.min(...purchasablePrices):product.price;
+ const priceRange=purchasablePrices.length>1&&Math.max(...purchasablePrices)>minPrice;
  const cardAlt=parseMedia(product.media).find((m:any)=>m.kind==='image')?.alt||product.title;
  return <div className="product-card" style={{position:'relative'}}>
   {wishlist&&<span style={{position:'absolute',top:10,right:10,zIndex:2}}><WishlistHeart slug={slug} product={qv}/></span>}
@@ -46,9 +51,10 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
    {product.shortDescription&&<div className="muted" style={{marginTop:4,fontSize:13}}>{product.shortDescription}</div>}
    {count>0&&<div className="muted" style={{marginTop:4}}><span className="stars">{'★'.repeat(Math.round(avg))}{'☆'.repeat(5-Math.round(avg))}</span> {Number(avg).toFixed(1)} ({count})</div>}
    <div className="row" style={{marginTop:8,flexWrap:'wrap',gap:8,alignItems:'baseline'}}>
-    <b style={{color:accent||'#6d28d9'}}>{fmtPrice(product.price,currency)}</b>
-    {product.compareAt&&product.compareAt>product.price&&<s className="muted">{fmtPrice(product.compareAt,currency)}</s>}
-    {!buyable&&<span className="pill">Sold out</span>}
+    <b style={{color:accent||'#6d28d9'}}>{fmtPrice(minPrice,currency)}{priceRange&&<span style={{fontWeight:600}}> se shuru</span>}</b>
+    {!priceRange&&product.compareAt&&product.compareAt>minPrice&&<s className="muted">{fmtPrice(product.compareAt,currency)}</s>}
+    {priceRange&&<span className="muted" style={{fontSize:13}}>size / option par qeemat badal sakti hai</span>}
+    {!buyable&&<span className="pill">Sold out — stock khatam</span>}
    </div>
   </div>
   </Link>

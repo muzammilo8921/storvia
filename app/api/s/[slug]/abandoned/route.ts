@@ -55,14 +55,11 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   // nothing stored (same sellability gate as checkout).
   if (!store || store.status !== 'active' || !hasApp(store as any, 'abandoned')
     || !assertStoreSellable(store as any).ok) return ok();
-  // Per-email (per store) and per-store caps: rotating victim emails from
-  // many IPs still hits the store ceiling; hammering one victim hits theirs.
-  if (await sharedRateLimited(null, 'abandoned-email:' + slug, email, 20, 3600_000)) return ok();
+  // Per-store cap up front. Per-email/victim caps are charged at WRITE
+  // time below (after session/suppression/verified/existing checks):
+  // charging them here let anyone burn a victim's hourly budget with
+  // captures that store nothing, blocking the victim's own real cart.
   if (await sharedRateLimited(null, 'abandoned-store', store.id, 1000, 3600_000)) return ok();
-  // Cross-store victim cap: planting one victim's email on many stores
-  // (each under its per-store cap) would queue a recovery mail from
-  // every store. A real shopper abandons a handful of carts an hour.
-  if (await sharedRateLimited(null, 'abandoned-victim', email, 10, 3600_000)) return ok();
 
   // A signed-in customer session is verified identity for THIS store: it
   // may only capture for its own email, never plant a cart on a victim's.
@@ -150,6 +147,11 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     } catch { return ok(); }
     if (verified) return ok();
   }
+  // Write-time victim caps (see above): only a capture that can actually
+  // create/refresh a cart counts against the email. Cross-store cap stops
+  // planting one victim on many stores, each under its per-store cap.
+  if (await sharedRateLimited(null, 'abandoned-email:' + slug, email, 20, 3600_000)) return ok();
+  if (await sharedRateLimited(null, 'abandoned-victim', email, 10, 3600_000)) return ok();
   const existing = await prisma.abandonedCart.findUnique({
     where: { storeId_email: { storeId: store.id, email } },
   });

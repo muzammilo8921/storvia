@@ -90,9 +90,9 @@ export default async function Page() {
   const cards: [string, string, string][] = [
     ['Revenue (all stores)', money(k.revenue), `Today: ${money(k.revenueToday)}`],
     ['Revenue — last 30 days', money(k.revenue30), delta],
-    ['MRR (plans)', money(k.mrr), `${k.paidStores} paid store${k.paidStores === 1 ? '' : 's'}`],
+    ['MRR (paying now)', money(k.mrr), `${k.paidStores} store${k.paidStores === 1 ? '' : 's'} paying now`],
     ['Users', String(k.users), `+${k.usersNew7} this week · ${k.usersSuspended} suspended`],
-    ['Stores', String(k.stores), `${k.storesLive} live · ${k.storesTrial} on free month · ${k.storesSuspended} suspended`],
+    ['Stores', String(k.stores), `+${k.storesNew7} this week`],
     ['Subscribers', String(k.subscribers), 'Newsletter list'],
   ];
   // Needs-attention actions (zero hidden) + incomplete-only setup
@@ -150,7 +150,7 @@ export default async function Page() {
       <div className="card ov-rise" style={{ animationDelay: '700ms' }}><div className="ov-cardhead"><h3>Plans &amp; orders by status</h3><Link href="/owner/plans" className="ov-link ov-viewall">Manage plans →</Link></div>
         {k.planRows.length === 0 ? <p className="muted">No stores yet — plans fill in when the first seller joins. <Link href="/owner/plans" className="ov-link">Check plans →</Link></p> : <table><tbody>
           {k.planRows.map(r => <tr key={r.plan}><td><span className="pill">{r.plan}</span></td>
-            <td>{r.stores} stores</td><td>{r.price > 0 ? `${money(r.price)}/mo · MRR ${money(r.mrr)}` : 'Free'}</td></tr>)}
+            <td>{r.stores} stores{r.price > 0 ? ` · ${r.paying} paying` : ''}</td><td>{r.price > 0 ? `${money(r.price)}/mo · MRR ${money(r.mrr)}` : 'Free'}</td></tr>)}
         </tbody></table>}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
           {k.statusRows.map(s => <span className="pill" key={s.status}>{s.status}: {s.count} · {money(s.total)}</span>)}

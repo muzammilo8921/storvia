@@ -51,6 +51,11 @@ async function reauth(owner: any, password: string) {
   if (await sharedRateLimited(null, 'owner-campaign-reauth', owner.id, 20, 3600_000))
     return NextResponse.json({ error: 'Too many attempts. Try again later.' }, { status: 429 });
   const ok = !!owner.passwordHash && await bcrypt.compare(password || '', owner.passwordHash);
+  if (ok) { // stale-bind: demoted/suspended/reset since snapshot must not blast
+    const { assertOwnerFresh } = await import('@/lib/owner-admin');
+    const stale = await assertOwnerFresh(owner);
+    if (stale && !stale.ok) return NextResponse.json({ error: stale.error }, { status: stale.status });
+  }
   return ok ? null
     : NextResponse.json({ error: 'Enter your owner password to confirm this action.' }, { status: 401 });
 }

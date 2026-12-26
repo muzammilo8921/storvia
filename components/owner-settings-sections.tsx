@@ -2,6 +2,7 @@
 import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {toast} from './toast';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 
 /* Owner → Settings sections: Payments, Email/OTP, Owners.
    Secrets are write-only here: fields start blank, are never prefilled,
@@ -14,10 +15,15 @@ const row: React.CSSProperties = {display: 'flex', gap: 8, flexWrap: 'wrap', ali
 const grid2: React.CSSProperties = {display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(220px,100%),1fr))', gap: 10};
 
 async function post(url: string, body: any) {
-  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(body)});
+  let r: Response;
+  try {
+    r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body)});
+  } catch { throw new Error(NETWORK_ERROR('Owner settings save')); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || d.mailDetail || 'Could not save.');
+  if (!r.ok) throw new Error(humanError({status: r.status, server: d.error || d.mailDetail,
+    action: 'Owner settings save', permissionFrom: 'an owner account',
+    dataSafe: 'Your previously saved owner settings are unchanged.'}));
   return d;
 }
 

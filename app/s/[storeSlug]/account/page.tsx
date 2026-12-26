@@ -3,6 +3,7 @@ import {notFound} from 'next/navigation';
 import {getStore} from '@/lib/store';
 import {CustomerAccount} from '@/components/customer-account';
 import {hasApp} from '@/lib/apps';
+import {whatsappConfig} from '@/lib/whatsapp';
 export const dynamic='force-dynamic';
 export async function generateMetadata({params}:{params:Promise<{storeSlug:string}>}){
  const {storeSlug}=await params;const store=await getStore(storeSlug);
@@ -13,5 +14,6 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  if(!store)notFound();
  return <CustomerAccount slug={storeSlug} storeName={store.name}
   currency={(store.settingsObj as any).currency||store.themeObj.currency||'Rs'}
-  wishlistEnabled={hasApp(store as any,'wishlist')} loyaltyEnabled={hasApp(store as any,'loyalty')}/>;
+  wishlistEnabled={hasApp(store as any,'wishlist')} loyaltyEnabled={hasApp(store as any,'loyalty')}
+  whatsappNumber={hasApp(store as any,'whatsapp')?whatsappConfig(store.settingsObj).number:''}/>;
 }

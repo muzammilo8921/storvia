@@ -44,13 +44,13 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
   :state==='draft'?'Order not confirmed'
   :state==='refunded'?'Order refunded'
   :state==='partially_refunded'?'Order partially refunded':'Order returned';
- const stateNote=state==='cancelled'?'This order was cancelled and will not be fulfilled. No payment is due — if you already paid, the store will refund you.'
-  :state==='failed'?'Your payment did not go through, so this order is not confirmed. Please try placing your order again, or contact the store.'
-  :state==='awaiting'?'We have your order, but payment has not been confirmed yet. If you just paid, give it a few minutes — we will email you once it clears. Please do not pay twice.'
-  :state==='draft'?'This order has not been placed yet. Please contact the store if you were expecting a confirmation.'
-  :state==='refunded'?'This order was refunded.'
-  :state==='partially_refunded'?'Part of this order was refunded.'
-  :state==='returned'?'This order was returned.':'';
+ const stateNote=state==='cancelled'?'Ye order cancel ho gaya hai, parcel nahi aayega. Paisay dene nahi hain — pehle de diye thay to store wapas karega.'
+  :state==='failed'?'Payment nahi hui, is liye order confirm nahi hai. Dobara order karein ya store se rabta karein — paisay kat gaye hon to dobara pay na karein, pehle store ko screenshot bhejein.'
+  :state==='awaiting'?'Order mil gaya hai, payment abhi confirm nahi hui. Abhi pay kiya hai to kuch minute rukain — clear hote hi update milegi. Dobara pay bilkul na karein.'
+  :state==='draft'?'Ye order abhi confirm nahi hua. Confirmation ki umeed thi to store se rabta karein.'
+  :state==='refunded'?'Is order ke paisay wapas ho gaye hain.'
+  :state==='partially_refunded'?'Is order ke kuch paisay wapas hue hain.'
+  :state==='returned'?'Ye order wapas ho gaya hai.':'';
  // Seller's thank-you message (dashboard checkout settings). The checkout API
  // already returns it, but CheckoutForm discards it on redirect, so read it
  // from store settings here — also correct on refresh / direct link.
@@ -92,10 +92,10 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    <div className="row" style={{justifyContent:'space-between',gap:12,flexWrap:'wrap'}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{t('total',locale)} ({ord.paymentMethod==='bank_transfer'?t('bankTransfer',locale):ord.paymentMethod==='cod'?t('cashOnDelivery',locale):ord.paymentMethod})</span><b>{currency} {fmt(ord.total,currency)}</b></div>
   </div>
   {state!=='placed'?null:bank
-   ?<>{bankDetails&&<div className="success" style={{textAlign:'start',whiteSpace:'pre-line',overflowWrap:'anywhere',maxWidth:440,margin:'0 auto'}}><b>Please transfer {currency} {fmt(ord.total,currency)} to:</b>{'\n'}{bankDetails}{'\n'}Use order number {ord.number} as the payment reference.</div>}<p className="muted">Your order is confirmed once we receive the transfer.</p></>
-   :ord.paymentMethod==='cod'?<><p className="muted">Parcel milne par rider ko <b>{currency} {fmt(ord.total,currency)}</b> cash dein — is se zyada nahi. Khulay paisay ready rakhein.</p>{(store?.settingsObj as any)?.codInstructions&&<p className="muted" style={{whiteSpace:'pre-line',overflowWrap:'anywhere'}}>{String((store!.settingsObj as any).codInstructions)}</p>}</>:<p className="muted">{(ord as any).paymentStatus==='paid'?'Payment received. Thank you!':'Payment is being confirmed. We will email you once it clears.'}</p>}
+   ?<>{bankDetails&&<div className="success" style={{textAlign:'start',whiteSpace:'pre-line',overflowWrap:'anywhere',maxWidth:440,margin:'0 auto'}}><b>{currency} {fmt(ord.total,currency)} is account mein transfer karein:</b>{'\n'}{bankDetails}{'\n'}Payment reference mein order number {ord.number} zaroor likhein, warna store ko pata nahi chalega paisay kis order ke hain.</div>}<p className="muted">Transfer milte hi order confirm ho jayega. Screenshot store ko WhatsApp kar dein to jaldi confirm hoga.</p></>
+   :ord.paymentMethod==='cod'?<><p className="muted">Parcel milne par rider ko <b>{currency} {fmt(ord.total,currency)}</b> cash dein — is se zyada nahi. Khulay paisay ready rakhein.</p>{(store?.settingsObj as any)?.codInstructions&&<p className="muted" style={{whiteSpace:'pre-line',overflowWrap:'anywhere'}}>{String((store!.settingsObj as any).codInstructions)}</p>}</>:<p className="muted">{(ord as any).paymentStatus==='paid'?'Payment mil gayi hai. Shukriya!':'Payment confirm ho rahi hai — clear hote hi update milegi. Dobara pay na karein.'}</p>}
   {state==='placed'&&<p className="muted">Store call / WhatsApp par order confirm kar sakta hai — phone paas rakhein. Order number note kar lein — order number + email ya mobile number se kabhi bhi track kar sakte hain.</p>}
-  {state==='awaiting'&&<p className="muted">Track anytime with your order number + email ya mobile number.</p>}
+  {state==='awaiting'&&<p className="muted">Order number + email ya mobile number se kabhi bhi track kar sakte hain.</p>}
   {(state==='awaiting'||state==='failed')&&<><PaymentRetryForm slug={storeSlug} initialNumber={ord.number} initialEmail={String(ord.email||'')}/>
   <p className="muted" style={{fontSize:13}}>Paisay kat chuke hain lekin yahan pending hai? Dobara pay na karein — kuch minute baad track karein, ya store ko payment ka screenshot WhatsApp kar dein. COD par switch karna hai to bhi store se keh dein; yahan se method change nahi hota.</p></>}
   {state==='placed'&&<ConfirmationActions orderNumber={ord.number}/>}

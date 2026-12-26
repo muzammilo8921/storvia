@@ -17,11 +17,14 @@ export function FaqTools({ rootId }: { rootId: string }) {
 
     const apply = () => {
       const q = (search?.value ?? '').trim().toLowerCase();
+      // Word-by-word, not exact phrase: "free month" / "pay plan" must
+      // match answers that never contain that exact phrase.
+      const words = q.split(/[^a-z0-9]+/).filter(w => w.length > 2);
       const cat = select?.value ?? 'All';
       let shown = 0;
       for (const item of items) {
         const hit = (cat === 'All' || item.dataset.cat === cat) &&
-          (!q || (item.textContent ?? '').toLowerCase().includes(q));
+          (!words.length || words.every(w => (item.textContent ?? '').toLowerCase().includes(w)));
         item.hidden = !hit;
         if (hit) shown++;
       }

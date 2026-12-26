@@ -40,6 +40,8 @@ export function storeLiveView(input: {
   daysLeft?: number | null;
   graceDaysLeft?: number | null;
   paymentPending?: boolean;
+  /** 0 = link works but nothing to buy yet — never say "can order". */
+  productCount?: number;
 }): StoreLiveView {
   const base = `/dashboard/${input.slug}`;
   if (input.status && input.status !== 'active' && input.status !== 'suspended') return {
@@ -69,6 +71,13 @@ export function storeLiveView(input: {
       : `Shoppers can order, but your free month has ended. Choose a plan within ${days(input.graceDaysLeft ?? 0)} to stay live.`,
     fixLabel: input.paymentPending ? null : 'Choose a plan',
     fixHref: input.paymentPending ? null : `${base}/settings/billing`,
+  };
+  if (input.productCount === 0) return {
+    live: true, label: '● Live · empty',
+    reason: input.planStatus === 'trialing'
+      ? `Your link works, but there is no product yet — shoppers cannot order until you add one.${input.daysLeft != null ? ` Free month: ${days(input.daysLeft)} left.` : ''}`
+      : 'Your link works, but there is no product yet — shoppers cannot order until you add one.',
+    fixLabel: 'Add a product', fixHref: `${base}/products`,
   };
   if (input.planStatus === 'trialing') return {
     live: true, label: '● Live',

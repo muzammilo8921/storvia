@@ -27,3 +27,11 @@
    panel removal. */
 .auth-glass.inner-shell .inner-status{flex-wrap:wrap;overflow-wrap:break-word}
 .auth-glass.inner-shell .help-cols{grid-template-columns:minmax(0,1fr)}
+
+/* dec27-human4 (Zohaib public/mobile): signed-in header one row at
+   360px — own email hidden on phones (Dashboard/Logout stay, no wrap
+   into a tall sticky header, no side scroll). */
+@media(max-width:560px){
+ .auth-glass.inner-shell .inner-email{display:none}
+ .auth-glass.inner-shell .inner-header .btn.small{white-space:nowrap}
+}

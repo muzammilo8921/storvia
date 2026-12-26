@@ -497,3 +497,11 @@
  .sv-tstore-filters button span{padding:1px 6px;font-size:11px}
  .sv-tcard-actions .sv-btn{white-space:normal;overflow-wrap:break-word}
 }
+
+/* dec27-human4 (Zohaib public/mobile): modal primary CTA one full row
+   on phones (was squeezed beside Prev/Next, label wrapping); Prev/Next
+   share the row below it. Badge/preview unchanged. */
+@media(max-width:640px){
+ .sv-tmodal-foot>a.sv-btn{flex:1 1 100%;order:1;min-height:52px}
+ .sv-tmodal-foot>button.sv-btn{flex:1 1 40%;order:2}
+}
