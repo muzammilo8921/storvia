@@ -46,7 +46,7 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
   const [editing,setEditing]=useState<string|null>(null); // key, 'new', or null
   const [form,setForm]=useState<any>(blank);
   const [assignStore,setAssignStore]=useState<Record<string,string>>({});
-  const [q,setQ]=useState('');const [filter,setFilter]=useState<'all'|'enabled'|'custom'|'default'|'used'>('all');
+  const [q,setQ]=useState('');const [selected,setSelected]=useState<string>('');const [filter,setFilter]=useState<'all'|'enabled'|'custom'|'default'|'used'>('all');
   const editorRef=useRef<HTMLDivElement>(null);const nameRef=useRef<HTMLInputElement>(null);
   // The editor sits above the grid, so Edit on a card far down the page opened
   // it off-screen and looked like nothing happened. Bring it into view and
@@ -137,30 +137,51 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
       </div>
     </div>}
 
-    <div className="grid" style={{gridTemplateColumns:'repeat(auto-fill,minmax(min(330px,100%),1fr))',gap:16,marginTop:18}}>
-      {shown.map((t,i)=><div key={t.key} className="card ot-glass ot-card" style={{opacity:t.enabled?1:.62,animationDelay:`${Math.min(i,11)*55}ms`}}>
-        <div className="row" style={{gap:6,flexWrap:'wrap'}}>
-          <span className="pill">{t.builtin?'built-in':'custom'}</span>
-          <span className="pill">{t.enabled?'enabled':'disabled'}</span>
-          {t.isDefault&&<span className="pill" style={{background:'#fef3c7',borderColor:'#f59e0b'}}>★ default</span>}
-          <span className="pill">{t.usage} store{t.usage===1?'':'s'}</span><span className="pill">default v{t.version||1}</span>
+    {(()=>{const sel=shown.find(t=>t.key===selected)||shown.find(t=>t.isDefault)||shown[0];return shown.length>0&&sel&&<div style={{display:'grid',gridTemplateColumns:'minmax(0,300px) minmax(0,1fr)',gap:16,marginTop:18,alignItems:'start'}} className="ot-themes-wrap">
+      <aside aria-label="Themes" className="card ot-glass" style={{padding:12,position:'sticky',top:12,maxHeight:'calc(100dvh - 24px)',overflow:'auto',minWidth:0}}>
+        <h2 style={{margin:'2px 4px 10px',fontSize:18}}>Themes</h2>
+        <div style={{display:'grid',gap:6}}>
+        {shown.map(t=><div key={t.key} style={{display:'flex',alignItems:'center',gap:8,padding:6,borderRadius:14,minWidth:0,border:t.isDefault?'1px solid #65a30d':'1px solid transparent',background:sel.key===t.key?'#f7fee7':'transparent'}}>
+          <button type="button" aria-pressed={sel.key===t.key} onClick={()=>setSelected(t.key)} style={{flex:1,minWidth:0,display:'flex',alignItems:'center',gap:10,background:'none',border:0,cursor:'pointer',textAlign:'left',color:'inherit',font:'inherit',minHeight:44,padding:4}}>
+            <span style={{width:34,height:34,flex:'none',borderRadius:9,background:`linear-gradient(135deg,${t.theme.primary},${t.theme.accent})`}}/>
+            <span style={{display:'grid',gap:2,minWidth:0}}><b style={{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{t.name}</b>
+            {t.isDefault?<span style={{fontSize:12,fontWeight:800,color:'#3f6212'}}>● Active (default)</span>
+             :<span style={{fontSize:12,opacity:.65}}>{t.enabled?'Enabled':'Disabled'} · {t.usage} store{t.usage===1?'':'s'}</span>}</span>
+          </button>
+          {t.isDefault
+           ?<button type="button" className="btn" style={{minHeight:44,borderRadius:999,background:'#65a30d',color:'#fff',fontWeight:800,padding:'8px 16px'}} onClick={()=>startEdit(t)}>Customize</button>
+           :t.enabled&&<button type="button" className="ot-btn" style={{minHeight:44,borderRadius:999}} disabled={!!busy} onClick={()=>act('setDefault',{key:t.key},'def'+t.key)}>{busy==='def'+t.key?'Activating…':'Activate'}</button>}
+        </div>)}
         </div>
-        <h2 style={{margin:'10px 0 2px'}}>{t.name}</h2>
-        <p className="muted" title={t.desc||undefined} style={{margin:'4px 0 8px',display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{t.desc||'—'}</p>
-        <div className="row" style={{gap:6,margin:'2px 0 10px'}}>{(['primary','accent','background','text'] as const).map(k=><span key={k} className="ot-swatch" title={`${k}: ${t.theme[k]}`} style={{background:t.theme[k]}}/>) }<code style={{fontSize:11.5,alignSelf:'center'}}>{t.theme.primary} · {t.theme.accent}</code></div>
-        <Preview t={t.theme}/>
+      </aside>
+      <main className="card ot-glass" style={{padding:16,minWidth:0,opacity:sel.enabled?1:.75}}>
+        <div className="row" style={{gap:12,flexWrap:'wrap',alignItems:'center',marginBottom:12}}>
+          <div style={{flex:1,minWidth:'min(220px,100%)'}}><h2 style={{margin:0,fontSize:24}}>{sel.name}</h2>
+          <p className="muted" style={{margin:'2px 0 0'}}>{sel.desc||'—'}</p></div>
+          {sel.isDefault
+           ?<><span style={{fontWeight:800,color:'#3f6212'}}>● Active</span>
+             <button type="button" className="btn" style={{minHeight:48,borderRadius:999,background:'#65a30d',color:'#fff',fontWeight:800,padding:'10px 22px'}} onClick={()=>startEdit(sel)}>Customize</button></>
+           :sel.enabled&&<button type="button" className="ot-btn" style={{minHeight:48,borderRadius:999,padding:'10px 22px',fontWeight:800}} disabled={!!busy} onClick={()=>act('setDefault',{key:sel.key},'def'+sel.key)}>{busy==='def'+sel.key?'Activating…':'Activate'}</button>}
+        </div>
+        <Preview t={sel.theme}/>
         <div className="row" style={{gap:6,flexWrap:'wrap',marginTop:12}}>
-          <button className="ot-btn" onClick={()=>startEdit(t)}>Edit</button>
-          <button className="ot-btn" disabled={!!busy} onClick={()=>act('duplicate',{key:t.key},'dup'+t.key)}>Duplicate</button>
-          {!t.isDefault&&t.enabled&&<button className="ot-btn" disabled={!!busy} onClick={()=>act('setDefault',{key:t.key},'def'+t.key)}>Set default</button>}
-          <button className="ot-btn" disabled={!!busy||(t.enabled&&t.isDefault)} title={t.enabled&&t.isDefault?'The default theme cannot be disabled — set another default first':undefined} onClick={()=>act('toggle',{key:t.key,enabled:!t.enabled},'tog'+t.key)}>{t.enabled?'Disable':'Enable'}</button>
-          {t.builtin&&<button className="ot-btn" disabled={!!busy} onClick={async()=>{if(await confirm({title:`Reset “${t.name}” to its built-in defaults?`,description:'Any edits you made to this built-in theme will be discarded. Stores already using it keep their current look until the theme is applied again.',confirmLabel:'Reset theme',danger:true}))act('reset',{key:t.key},'res'+t.key)}}>Reset</button>}
-          {!t.builtin&&<button className="ot-btn ot-danger" disabled={!!busy||t.isDefault||t.usage>0} title={t.isDefault?'Set another default before deleting this theme':t.usage>0?`${t.usage} store${t.usage===1?'':'s'} still use this theme — re-assign them first, or disable it`:undefined} onClick={async()=>{if(await confirm({title:`Delete custom theme “${t.name}”?`,description:'This theme disappears from the catalog and pickers. This cannot be undone.',confirmLabel:'Delete theme',danger:true}))act('delete',{key:t.key},'del'+t.key)}}>Delete</button>}
+          <span className="pill">{sel.builtin?'built-in':'custom'}</span>
+          <span className="pill">{sel.enabled?'enabled':'disabled'}</span>
+          <span className="pill">{sel.usage} store{sel.usage===1?'':'s'}</span>
+          <span className="pill">default v{sel.version||1}</span>
+          {(['primary','accent','background','text'] as const).map(k=><span key={k} className="ot-swatch" title={`${k}: ${sel.theme[k]}`} style={{background:sel.theme[k]}}/>)}
         </div>
-        {(t.isDefault||(!t.builtin&&t.usage>0))&&<p className="muted" style={{fontSize:12.5,marginTop:8}}>{t.isDefault?'★ Default theme — set another default before disabling'+(t.builtin?'.':' or deleting.') : `${t.usage} store${t.usage===1?'':'s'} still use this theme — re-assign them before deleting, or disable it instead.`}</p>}        {stores.filter(s=>s.preset===t.key).length>0&&<p className="muted" style={{fontSize:12.5,marginTop:8}}>
-          Used by: {stores.filter(s=>s.preset===t.key).slice(0,6).map(s=>s.name).join(', ')}{stores.filter(s=>s.preset===t.key).length>6?'…':''}</p>}
-      </div>)}
-    </div>
+        <div className="row" style={{gap:6,flexWrap:'wrap',marginTop:12}}>
+          <button className="ot-btn" disabled={!!busy} onClick={()=>act('duplicate',{key:sel.key},'dup'+sel.key)}>Duplicate</button>
+          <button className="ot-btn" disabled={!!busy||(sel.enabled&&sel.isDefault)} title={sel.enabled&&sel.isDefault?'The active theme cannot be disabled — activate another first':undefined} onClick={()=>act('toggle',{key:sel.key,enabled:!sel.enabled},'tog'+sel.key)}>{sel.enabled?'Disable':'Enable'}</button>
+          {sel.builtin&&<button className="ot-btn" disabled={!!busy} onClick={async()=>{if(await confirm({title:`Reset “${sel.name}” to its built-in defaults?`,description:'Any edits you made to this built-in theme will be discarded. Stores already using it keep their current look until the theme is applied again.',confirmLabel:'Reset theme',danger:true}))act('reset',{key:sel.key},'res'+sel.key)}}>Reset</button>}
+          {!sel.builtin&&<button className="ot-btn ot-danger" disabled={!!busy||sel.isDefault||sel.usage>0} onClick={async()=>{if(await confirm({title:`Delete custom theme “${sel.name}”?`,description:'This theme disappears from the catalog and pickers. This cannot be undone.',confirmLabel:'Delete theme',danger:true}))act('delete',{key:sel.key},'del'+sel.key)}}>Delete</button>}
+        </div>
+        {stores.filter(x=>x.preset===sel.key).length>0&&<p className="muted" style={{fontSize:12.5,marginTop:8}}>
+          Used by: {stores.filter(x=>x.preset===sel.key).slice(0,6).map(x=>x.name).join(', ')}{stores.filter(x=>x.preset===sel.key).length>6?'…':''}</p>}
+      </main>
+    </div>})()}
+    <style>{`@media (max-width:820px){.ot-themes-wrap{grid-template-columns:minmax(0,1fr)!important}.ot-themes-wrap>aside{position:static!important;max-height:none!important;order:2}.ot-themes-wrap>main{order:1}}`}</style>
     {shown.length===0&&<p className="muted" style={{marginTop:18}}>No themes match. <button className="ot-btn" onClick={()=>{setQ('');setFilter('all')}}>Clear search & filters</button></p>}
   </div>;
 }

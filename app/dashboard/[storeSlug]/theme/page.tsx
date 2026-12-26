@@ -4,13 +4,13 @@ import {parseJSON,defaultTheme,defaultSections} from '@/lib/utils';
 import {normalizeHeaderFooter} from '@/lib/header-footer';
 import {sanitizeColorsFonts} from '@/lib/theme-editor';
 import {prisma} from '@/lib/prisma';
-import {ShopifyThemeEditor} from '@/components/shopify-theme-editor';
+import {ThemesHome} from '@/components/themes-home';
 import {ThemeUpdateBanner} from '@/components/theme-update-banner';
 import {getEnabledThemePresets} from '@/lib/owner-themes';
 import {listThemes,serializeTheme} from '@/lib/theme-drafts';
 import '../../../theme-editor-glass.css';
 export const dynamic='force-dynamic';
-export const metadata={title:'Theme editor'};
+export const metadata={title:'Themes'};
 export default async function Page({params}:{params:Promise<{storeSlug:string}>}){
  const {storeSlug}=await params;
  const ctx=await requireStore(storeSlug);
@@ -34,7 +34,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
    include:{_count:{select:{products:{where:{status:'active'}}}}}}),
   getEnabledThemePresets().catch(()=>[]),
  ]);
- return <><ThemeUpdateBanner slug={storeSlug}/><ShopifyThemeEditor slug={storeSlug} storeName={ctx.store.name}
+ return <><ThemeUpdateBanner slug={storeSlug}/><ThemesHome slug={storeSlug} storeName={ctx.store.name}
   storeDescription={ctx.store.description||ctx.store.category}
   initialTheme={theme} initialSections={sections}
   initialHeader={header} initialFooter={footer} presets={presets} initialLibrary={library as any}
