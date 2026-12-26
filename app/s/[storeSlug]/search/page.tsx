@@ -70,7 +70,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
   <form className="card" style={{marginBottom:16}} action={`/s/${storeSlug}/search`} role="search">
    {sale&&<input type="hidden" name="sale" value="1"/>}{stockOnly&&<input type="hidden" name="stock" value="1"/>}{view==='list'&&<input type="hidden" name="view" value="list"/>}
    <div className="row">
-   <input className="input" type="search" name="q" placeholder="Search products, SKU, collections…" defaultValue={q} autoFocus maxLength={100} enterKeyHint="search" autoComplete="off" aria-label="Search this store" style={{flex:2,minWidth:200}}/>
+   <input className="input" type="search" name="q" placeholder="Search products and collections…" defaultValue={q} autoFocus maxLength={100} enterKeyHint="search" autoComplete="off" aria-label="Search this store" style={{flex:2,minWidth:200}}/>
    <CustomSelect className="input" name="collection" defaultValue={collection} aria-label="Filter by collection" style={{flex:1,minWidth:160}}>
     <option value="">All collections</option>{collections.map(c=><option key={c.id} value={c.slug}>{c.title}</option>)}</CustomSelect>
    <CustomSelect className="input" name="sort" defaultValue={sort} aria-label="Sort results" style={{flex:1,minWidth:160}}>
@@ -99,7 +99,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    {minRating!==undefined&&<Link style={pill} href={href({rating:undefined})} aria-label="Remove rating filter">{minRating}★ &amp; up ×</Link>}
   </nav>}
   {!q.trim()?<EmptyState kind="search" headingLevel={2} title="What are you looking for?"
-    description="Search by product name, SKU or collection."
+    description="Search by product name or collection."
     secondaryAction={{label:'Browse all products',href:`/s/${storeSlug}/shop`}}/>
   :filtered.length===0?<>
     <div style={{marginBottom:24}}><EmptyState kind="search" headingLevel={2}

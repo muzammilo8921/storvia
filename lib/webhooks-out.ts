@@ -53,6 +53,20 @@ const isPrivateIp=(ip:string)=>{
    ||(a===192&&b===0)||(a===198&&b===51)||(a===203&&b===0)}
  return ip==='::1'||ip==='::'||/^f[cd]/i.test(ip)||/^fe[89ab]/i.test(ip)||/^ff/i.test(ip)};
 async function attempt(delivery:any,sub:any):Promise<boolean>{
+ // Fresh subscription state: a sub auto-disabled/deleted/rotated since the
+ // caller loaded it must not be sent to with stale url/secret/counts.
+ const fresh=await (prisma as any).webhookSubscription.findUnique({where:{id:sub.id}}).catch(()=>null);
+ if(!fresh||!fresh.active)return false;
+ sub=fresh;
+ // Claim CAS: exactly one worker (emit vs cron retry vs concurrent retry)
+ // may send a delivery. `attempts` is the version; a stale 'sending' row
+ // (worker died mid-send) is reclaimable only by matching its updatedAt,
+ // which the winning claim bumps — so two reclaimers cannot both win.
+ const claim=await (prisma as any).webhookDelivery.updateMany({
+  where:{id:delivery.id,status:delivery.status,attempts:delivery.attempts,
+   ...(delivery.status==='sending'?{updatedAt:delivery.updatedAt}:{})},
+  data:{status:'sending'}}).catch(()=>({count:0}));
+ if(!claim.count)return false;
  const body=delivery.payload;
  const secret=webhookSecretOf(sub.secret);
  let code:number|null=null,error='';
@@ -87,19 +101,43 @@ async function attempt(delivery:any,sub:any):Promise<boolean>{
   if(code<200||code>=300)error=`HTTP ${code}`;
  }catch(e:any){error=e?.message==='PRIVATE_HOST'?'Webhook host resolves to a private address (blocked)':e?.message==='NO_SECRET'?'Webhook secret missing — rotate it in Settings → Developer':e?.message==='TIMEOUT'||e?.name==='AbortError'?'Timed out after 6s':'Could not reach webhook URL'}
  const attempts=delivery.attempts+1, ok=!error;
- await (prisma as any).webhookDelivery.update({where:{id:delivery.id},data:{
+ // Finalize only the row we claimed (status+attempts still ours).
+ await (prisma as any).webhookDelivery.updateMany({
+  where:{id:delivery.id,status:'sending',attempts:delivery.attempts},data:{
   attempts,lastStatusCode:code,lastError:error.slice(0,300),
   status:ok?'delivered':attempts>=MAX_ATTEMPTS?'dead':'failed',
   deliveredAt:ok?new Date():null,nextAttemptAt:ok||attempts>=MAX_ATTEMPTS?null:new Date(Date.now()+backoffMs(attempts))}}).catch(()=>{});
- await (prisma as any).webhookSubscription.update({where:{id:sub.id},data:ok
-  ?{failureCount:0,lastDeliveredAt:new Date()}
-  :{failureCount:{increment:1},lastFailedAt:new Date(),
-    // Stop hammering a dead endpoint; seller re-enables in Settings → Developer.
-    ...(sub.failureCount+1>=25?{active:false}:{})}}).catch(()=>{});
+ if(ok){
+  await (prisma as any).webhookSubscription.updateMany({where:{id:sub.id},
+   data:{failureCount:0,lastDeliveredAt:new Date()}}).catch(()=>{});
+ }else{
+  // Atomic increment, then decide auto-disable from the RETURNED count —
+  // never from the stale in-memory sub.failureCount (concurrent failures
+  // each saw the same value and the >=25 disable never fired).
+  const updated=await (prisma as any).webhookSubscription.update({where:{id:sub.id},
+   data:{failureCount:{increment:1},lastFailedAt:new Date()}}).catch(()=>null);
+  if(updated&&updated.failureCount>=25)
+   // Stop hammering a dead endpoint; seller re-enables in Settings → Developer.
+   await (prisma as any).webhookSubscription.updateMany({
+    where:{id:sub.id,active:true,failureCount:{gte:25}},data:{active:false}}).catch(()=>{});
+ }
  return ok;
 }
+const SECRET_KEY=/(token|secret|password|passwd|api[_-]?key|private|credential|authorization|giftcardcode|checkoutkey|paymentref)/i;
+function stripSecretKeys(v:any):any{
+ if(Array.isArray(v))return v.map(stripSecretKeys);
+ if(v&&typeof v==='object'&&!(v instanceof Date)){
+  const out:Record<string,any>={};
+  for(const[k,val]of Object.entries(v))if(!SECRET_KEY.test(k))out[k]=stripSecretKeys(val);
+  return out;
+ }
+ return v;
+}
+const MAX_PAYLOAD_BYTES=65_536;
 /** Queue + immediately try delivery to every active matching subscription.
- *  Never throws into checkout/dashboard paths. Payload must not carry secrets. */
+ *  Never throws into checkout/dashboard paths. Secret-shaped keys are
+ *  stripped from the payload (callers pass whole rows) and oversized
+ *  payloads degrade to an id-only stub instead of bloating the delivery log. */
 export async function emitWebhook(storeId:string,event:string,data:any,onlySubscriptionId?:string){
  try{
   const subs=await (prisma as any).webhookSubscription.findMany(
@@ -109,23 +147,44 @@ export async function emitWebhook(storeId:string,event:string,data:any,onlySubsc
   const matching=onlySubscriptionId?subs
    :subs.filter((s:any)=>{const e=parseEvents(s.events);return e.includes('*')||e.includes(event)});
   let sent=0;
+  const cleanData=stripSecretKeys(data);
   for(const sub of matching){
-   const payload=JSON.stringify({id:'evt_'+randomBytes(12).toString('base64url'),type:event,
-    createdAt:new Date().toISOString(),storeId,data});
+   let payload=JSON.stringify({id:'evt_'+randomBytes(12).toString('base64url'),type:event,
+    createdAt:new Date().toISOString(),storeId,data:cleanData});
+   if(Buffer.byteLength(payload)>MAX_PAYLOAD_BYTES)
+    payload=JSON.stringify({id:'evt_'+randomBytes(12).toString('base64url'),type:event,
+     createdAt:new Date().toISOString(),storeId,
+     data:{id:cleanData?.id??null,truncated:true}});
    const d=await (prisma as any).webhookDelivery.create({data:{storeId,subscriptionId:sub.id,event,payload}});
    if(await attempt(d,sub))sent++;
   }
   return{queued:matching.length,sent};
  }catch{return{queued:0,sent:0}}
 }
-/** Retry due deliveries (cron). Bounded batch. */
+/** Retry due deliveries (cron). Bounded batch. Also recovers deliveries
+ *  orphaned in 'pending' (process died between create and first attempt)
+ *  and stale 'sending' claims (worker died mid-send); the claim CAS in
+ *  attempt() makes concurrent cron runs safe. Terminal deliveries older
+ *  than 90 days are pruned in bounded batches (payloads carry customer
+ *  PII and must not accumulate forever). */
 export async function retryDueWebhooks(limit=50){
+ const now=new Date();
  const due=await (prisma as any).webhookDelivery.findMany({
-  where:{status:'failed',nextAttemptAt:{lte:new Date()}},include:{subscription:true},
+  where:{OR:[
+   {status:'failed',nextAttemptAt:{lte:now}},
+   {status:'pending',createdAt:{lt:new Date(now.getTime()-5*60_000)}},
+   {status:'sending',updatedAt:{lt:new Date(now.getTime()-10*60_000)}},
+  ]},include:{subscription:true},
   orderBy:{nextAttemptAt:'asc'},take:limit}).catch(()=>[]);
  let delivered=0;
  for(const d of due){if(!d.subscription.active)continue;if(await attempt(d,d.subscription))delivered++}
- return{retried:due.length,delivered};
+ const stale=await (prisma as any).webhookDelivery.findMany({
+  where:{status:{in:['delivered','dead']},
+   createdAt:{lt:new Date(now.getTime()-90*24*3600_000)}},
+  select:{id:true},take:1000}).catch(()=>[]);
+ if(stale.length)await (prisma as any).webhookDelivery.deleteMany({
+  where:{id:{in:stale.map((s:any)=>s.id)}}}).catch(()=>{});
+ return{retried:due.length,delivered,pruned:stale.length};
 }
 export const orderWebhookData=(o:any)=>({id:o.id,number:o.number,status:o.status,paymentStatus:o.paymentStatus,
  paymentMethod:o.paymentMethod,currency:o.currency,subtotal:o.subtotal,discount:o.discount,shipping:o.shipping,

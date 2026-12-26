@@ -40,10 +40,21 @@ export function rowsToCsv(rows: Row[], columns: string[]): string {
   return '\uFEFF' + lines.join('\r\n') + '\r\n';
 }
 
+/** Optional extra resources. The export route should fetch and pass these
+ *  (store-scoped, capped like the core sets); anything not passed is listed
+ *  in manifest.json `excluded` with a reason instead of being silently
+ *  omitted. Menus/shipping/domains/wishlist are also derived below from
+ *  store.theme/settings/customers when not passed explicitly. */
+export type ExportExtras = Partial<Record<
+  'redirects' | 'giftCards' | 'giftCardLedger' | 'loyaltyLedger' |
+  'supportTickets' | 'supportMessages' | 'menus' | 'shippingZones' |
+  'domains' | 'wishlist', Row[]>>;
+
 export type ExportData = {
   store: Row;
   products: Row[]; collections: Row[]; orders: Row[]; customers: Row[];
   discounts: Row[]; pages: Row[]; posts: Row[]; subscribers: Row[]; reviews: Row[];
+  extras?: ExportExtras;
   /** resource → true when the fetch cap was hit (more rows exist). */
   truncated: Record<string, boolean>;
   caps: Record<string, number>;
@@ -55,13 +66,83 @@ const COLUMNS: Record<string, string[]> = {
   collections: ['id', 'title', 'slug', 'description', 'image', 'createdAt'],
   orders: ['id', 'number', 'name', 'email', 'phone', 'address', 'city', 'status', 'paymentMethod', 'paymentStatus', 'currency', 'marketCountry', 'subtotal', 'discount', 'shipping', 'tax', 'total', 'discountCode', 'note', 'createdAt', 'updatedAt'],
   'order-items': ['id', 'orderId', 'orderNumber', 'productId', 'title', 'variant', 'price', 'quantity', 'lineTotal'],
-  customers: ['id', 'name', 'email', 'phone', 'address', 'city', 'tags', 'note', 'points', 'createdAt'],
+  customers: ['id', 'name', 'email', 'phone', 'address', 'city', 'tags', 'note', 'points', 'status', 'wishlist', 'createdAt'],
   discounts: ['id', 'code', 'type', 'value', 'minOrder', 'usageLimit', 'usedCount', 'active', 'expiresAt', 'createdAt'],
   pages: ['id', 'title', 'slug', 'body', 'published', 'createdAt'],
   posts: ['id', 'title', 'slug', 'excerpt', 'body', 'image', 'published', 'createdAt'],
   subscribers: ['id', 'email', 'status', 'createdAt'],
   reviews: ['id', 'productId', 'authorName', 'authorEmail', 'rating', 'title', 'body', 'status', 'createdAt'],
+  // Extras. Gift cards deliberately have NO code column (bearer money);
+  // support tickets have no internalNote and messages no internal rows.
+  redirects: ['id', 'fromPath', 'toPath', 'statusCode', 'hits', 'lastHitAt', 'createdAt'],
+  'gift-cards': ['id', 'balance', 'initial', 'currency', 'recipientEmail', 'recipientName', 'active', 'expiresAt', 'createdAt'],
+  'gift-card-ledger': ['id', 'giftCardId', 'orderId', 'delta', 'balanceAfter', 'reason', 'createdAt'],
+  'loyalty-ledger': ['id', 'customerId', 'orderId', 'delta', 'balanceAfter', 'reason', 'createdAt'],
+  'support-tickets': ['id', 'userEmail', 'userName', 'subject', 'category', 'priority', 'status', 'createdAt', 'updatedAt'],
+  'support-messages': ['id', 'ticketId', 'authorEmail', 'authorRole', 'body', 'createdAt'],
+  menus: ['id', 'name', 'location', 'items'],
+  'shipping-zones': ['id', 'name', 'countries', 'rates', 'active'],
+  domains: ['domain', 'status'],
+  wishlist: ['customerId', 'customerEmail', 'productId', 'savedPrice', 'addedAt'],
 };
+
+const EXTRA_FILES: Record<string, string> = {
+  redirects: 'redirects', giftCards: 'gift-cards', giftCardLedger: 'gift-card-ledger',
+  loyaltyLedger: 'loyalty-ledger', supportTickets: 'support-tickets',
+  supportMessages: 'support-messages', menus: 'menus',
+  shippingZones: 'shipping-zones', domains: 'domains', wishlist: 'wishlist',
+};
+
+/** Strip fields that must never leave in an export even when the route
+ *  passes whole rows: gift-card codes, platform-internal support notes. */
+function sanitizeExtra(name: string, rows: Row[]): Row[] {
+  if (name === 'giftCards')
+    return rows.map(({code, ...r}) => r);
+  if (name === 'supportTickets')
+    return rows.map(({internalNote, assignedTo, userId, ...r}) => r);
+  if (name === 'supportMessages')
+    return rows.filter((r) => r.internal !== true)
+      .map(({internal, authorId, ...r}) => r);
+  return rows;
+}
+
+const asArray = (v: any): Row[] => (Array.isArray(v) ? v : []);
+const asObject = (v: any): Row =>
+  v && typeof v === 'object' && !Array.isArray(v) ? v
+  : (() => { try { const p = JSON.parse(String(v || '{}')); return p && typeof p === 'object' ? p : {}; } catch { return {}; } })();
+
+/** Derive what already rides along in store.theme/settings/customers so a
+ *  route that only fetches the core sets still exports menus, shipping,
+ *  domains and wishlists as named, countable sections. */
+function derivedExtras(data: ExportData): ExportExtras {
+  const theme = asObject(data.store.theme);
+  const settings = asObject(data.store.settings);
+  const out: ExportExtras = {};
+  const menus = asArray(theme.menus);
+  if (menus.length) out.menus = menus.map((m: Row, i: number) => ({
+    id: m.id || `menu-${i + 1}`, name: m.name || m.title || '', location: m.location || '',
+    items: m.items ?? m.links ?? [],
+  }));
+  const zones = asArray(settings.shippingZones);
+  if (zones.length) out.shippingZones = zones.map((z: Row, i: number) => ({
+    id: z.id || `zone-${i + 1}`, name: z.name || '', countries: z.countries ?? [],
+    rates: z.rates ?? [], active: z.active !== false,
+  }));
+  if (settings.customDomain)
+    out.domains = [{domain: String(settings.customDomain), status: String(settings.domainStatus || 'pending')}];
+  const wishlist: Row[] = [];
+  for (const c of data.customers) {
+    let items: any[] = [];
+    try { items = Array.isArray(c.wishlist) ? c.wishlist : JSON.parse(String(c.wishlist || '[]')); } catch { items = []; }
+    for (const it of asArray(items)) wishlist.push({
+      customerId: c.id, customerEmail: c.email,
+      productId: it.productId || it.id || '', savedPrice: it.savedPrice ?? it.price ?? '',
+      addedAt: it.addedAt || '',
+    });
+  }
+  if (wishlist.length) out.wishlist = wishlist;
+  return out;
+}
 
 /** Build every file in the export zip. Gift-card codes are bearer money and
  *  are deliberately excluded (noted in the manifest). */
@@ -72,11 +153,16 @@ export function buildExportFiles(data: ExportData, exportedAt = new Date()): Exp
     (Array.isArray(o.items) ? o.items : []).map((i: Row) => ({
       ...i, orderNumber: o.number, lineTotal: Math.round(i.price * i.quantity * 100) / 100,
     })));
+  const extras: ExportExtras = {...derivedExtras(data), ...(data.extras || {})};
+  const extraSets: Record<string, Row[]> = {};
+  for (const [name, file] of Object.entries(EXTRA_FILES))
+    if (extras[name as keyof ExportExtras])
+      extraSets[file] = sanitizeExtra(name, extras[name as keyof ExportExtras]!);
   const sets: Record<string, Row[]> = {
     products: data.products, variants, collections: data.collections,
     orders: data.orders, 'order-items': orderItems, customers: data.customers,
     discounts: data.discounts, pages: data.pages, posts: data.posts,
-    subscribers: data.subscribers, reviews: data.reviews,
+    subscribers: data.subscribers, reviews: data.reviews, ...extraSets,
   };
   // products.csv / orders.csv use the re-importable migration format
   // (one row per variant / line item); the rest are plain table dumps.
@@ -90,11 +176,29 @@ export function buildExportFiles(data: ExportData, exportedAt = new Date()): Exp
   }));
   const counts = Object.fromEntries(Object.entries(sets).map(([k, v]) => [k, v.length]));
   const truncated = Object.entries(data.truncated).filter(([, v]) => v).map(([k]) => k);
+  // Honest manifest: every known resource is either in `included` (with its
+  // file) or in `excluded` with the reason — never silently missing.
+  const included = [
+    ...Object.keys(sets).map((k) => `${k}.csv`),
+    'store.json (store, theme, sections, settings, apps + all sets above)',
+  ];
+  const excluded: string[] = [
+    'gift card codes (bearer money — balances/ledger exported without codes)',
+    'passwords, tokens, API keys, payment/webhook/email credentials, domain verification token',
+    'platform-internal support notes and internal support messages',
+    'staff accounts and customer login/session data',
+  ];
+  for (const name of Object.keys(EXTRA_FILES))
+    if (!extras[name as keyof ExportExtras])
+      excluded.push(`${name} (not fetched by the export route for this export)`);
   const storeJson = JSON.stringify(stripSecrets({
       exportedAt: exportedAt.toISOString(), store: data.store,
       products: data.products, collections: data.collections, orders: data.orders,
       customers: data.customers, discounts: data.discounts, pages: data.pages,
       posts: data.posts, subscribers: data.subscribers, reviews: data.reviews,
+      ...Object.fromEntries(Object.entries(extraSets).map(([file, rows]) => [
+        Object.keys(EXTRA_FILES).find((n) => EXTRA_FILES[n] === file), rows,
+      ])),
     }), null, 2);
   files.push({ name: 'store.json', content: storeJson });
   files.push({
@@ -102,13 +206,14 @@ export function buildExportFiles(data: ExportData, exportedAt = new Date()): Exp
     content: JSON.stringify({
       exportedAt: exportedAt.toISOString(),
       store: { name: data.store.name, slug: data.store.slug },
-      counts, caps: data.caps, truncated,
+      counts, caps: data.caps, truncated, included, excluded,
       // SHA-256 of store.json exactly as written — verify before trusting a restore/import.
       storeJsonSha256: sha256Hex(storeJson),
-      excluded: ['gift card codes (bearer money)', 'passwords, tokens and API keys'],
       note: truncated.length
         ? `Export hit the row cap for: ${truncated.join(', ')}. Those CSVs are partial (newest rows first where dated).`
-        : 'Complete export — no row caps hit.',
+        : excluded.some((e) => e.includes('not fetched'))
+          ? 'No row caps hit, but some resources were not fetched — see excluded.'
+          : 'Complete export — no row caps hit.',
     }, null, 2),
   });
   files.push({
@@ -122,12 +227,18 @@ export function buildExportFiles(data: ExportData, exportedAt = new Date()): Exp
       'orders.csv                    orders, re-importable (one row per line item)',
       'order-items.csv               line-item table dump',
       'customers.csv, collections.csv, discounts.csv, pages.csv, posts.csv,',
-      'subscribers.csv, reviews.csv  the rest of the store',
-      'store.json                    everything above as one JSON document',
-      'manifest.json                 row counts, caps and anything truncated',
+      'subscribers.csv, reviews.csv  the rest of the core store data',
+      ...(Object.keys(extraSets).length
+        ? [`${Object.keys(extraSets).map((k) => `${k}.csv`).join(', ')}`]
+        : []),
+      'store.json                    store + theme/sections/settings/apps and',
+      '                              everything above as one JSON document',
+      'manifest.json                 row counts, caps, included/excluded lists',
       '',
-      'Gift-card codes and secrets are never exported.',
-      truncated.length ? `WARNING: partial export, caps hit for ${truncated.join(', ')}.` : 'Complete export.',
+      'Gift-card codes, internal support notes and secrets are never exported.',
+      ...excluded.filter((e) => e.includes('not fetched'))
+        .map((e) => `Not included: ${e}`),
+      truncated.length ? `WARNING: partial export, caps hit for ${truncated.join(', ')}.` : 'No row caps hit.',
     ].join('\n') + '\n',
   });
   return files;

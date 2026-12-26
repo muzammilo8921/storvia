@@ -1,6 +1,9 @@
 import {createHash} from 'node:crypto';
 import {prisma} from './prisma';
-import {clientIp,rateLimit,trustedHost} from './rate-limit';
+import {rateLimit,trustedHost} from './rate-limit';
+import {trustedClientIp} from './auth-edge';
+/** Rate-limit IP from a trusted header only (see lib/auth-edge). */
+export const requestIp=(req:Request)=>trustedClientIp(req.headers);
 
 /**
  * Shared (DB-backed) rate limiting + same-origin CSRF check.
@@ -53,7 +56,7 @@ async function hitBucket(action:string,identity:string,limit:number,windowMs:num
  */
 export async function sharedRateLimited(req:Request|null,action:string,identity:string,limit:number,windowMs:number):Promise<boolean>{
  if(!req)return !(await hitBucket(action,identity,limit,windowMs));
- const ip=clientIp(req.headers);
+ const ip=trustedClientIp(req.headers);
  const [byIdentity,byIp]=await Promise.all([
   hitBucket(action,identity,limit,windowMs),
   hitBucket(`${action}:ip`,ip,Math.max(limit*3,20),windowMs),
@@ -76,10 +79,20 @@ export async function authRateLimited(req:Request,action:string,identity:string,
  * declared trusted proxy / Vercel (lib/rate-limit.ts).
  */
 export function sameOriginOk(req:Request):boolean{
- if(req.headers.get('sec-fetch-site')==='cross-site')return false;
- const origin=req.headers.get('origin');
- if(!origin)return true;
+ const sfs=req.headers.get('sec-fetch-site');
+ if(sfs==='cross-site')return false;
  const host=trustedHost(req.headers);
- if(!host)return false;
- try{return new URL(origin).host===host}catch{return false}
+ const origin=req.headers.get('origin');
+ if(origin){
+  if(!host)return false;
+  try{return new URL(origin).host===host}catch{return false}
+ }
+ // No Origin: browsers send Origin on every POST fetch/form, so a
+ // same-site Sec-Fetch-Site or a foreign Referer here means a browser
+ // request whose Origin was stripped — treat as cross-origin. Truly
+ // header-less non-browser clients carry no ambient cookie authority.
+ if(sfs==='same-site')return false;
+ const referer=req.headers.get('referer');
+ if(referer&&host){try{return new URL(referer).host===host}catch{return false}}
+ return true;
 }

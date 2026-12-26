@@ -1,8 +1,9 @@
 import {NextResponse} from 'next/server';
 import type {NextRequest} from 'next/server';
 import {jwtVerify} from 'jose';
-import {SESSION_COOKIE,sessionSecretOrNull,sessionVerifyOptions,validSessionClaims} from './lib/session-security';
-import {checkRateLimit,classifyApiRateLimit,clientIp,rateLimitHeaders,trustedHost} from './lib/rate-limit';
+import {sessionSecretOrNull,sessionVerifyOptions,validSessionClaims} from './lib/session-security';
+import {checkRateLimit,classifyApiRateLimit,rateLimitHeaders,trustedHost} from './lib/rate-limit';
+import {SESSION_COOKIE_EFFECTIVE,SESSION_COOKIE_LEGACY,sessionCookieAttrs,readSessionToken,trustedClientIp} from './lib/auth-edge';
 
 // CSRF: cookie-authenticated mutations must be same-origin (defense in depth
 // on top of SameSite=Lax). Webhooks (signed) and cron (secret-gated) are
@@ -12,19 +13,65 @@ import {checkRateLimit,classifyApiRateLimit,clientIp,rateLimitHeaders,trustedHos
 function crossSiteMutation(req:NextRequest):boolean{
  const write=!['GET','HEAD','OPTIONS'].includes(req.method);
  if(!write)return false;
+ // Only signed webhooks and secret-gated cron are exempt: both verify a
+ // signature/secret server-side and carry no ambient cookie authority.
+ // (/api/owner/cron is cookie-authenticated and is NOT exempt.)
  if(req.nextUrl.pathname.startsWith('/api/webhooks/')||req.nextUrl.pathname.startsWith('/api/cron/'))return false;
- if(req.headers.get('sec-fetch-site')==='cross-site')return true;
- const origin=req.headers.get('origin');
- if(!origin)return false;
+ const sfs=req.headers.get('sec-fetch-site');
+ if(sfs==='cross-site')return true;
  const host=trustedHost(req.headers);
- if(!host)return true;
- try{return new URL(origin).host!==host}catch{return true}
+ const origin=req.headers.get('origin');
+ if(origin){
+  if(!host)return true;
+  try{return new URL(origin).host!==host}catch{return true}
+ }
+ // Browsers always send Origin on POST fetch/form. No Origin + a
+ // same-site Sec-Fetch-Site or foreign Referer = stripped-Origin browser
+ // request; header-less non-browser clients (no ambient cookie
+ // authority, e.g. one-click unsubscribe / API-key calls) still pass.
+ if(sfs==='same-site')return true;
+ const referer=req.headers.get('referer');
+ if(referer&&host){try{return new URL(referer).host!==host}catch{return true}}
+ return false;
+}
+// Auth/dashboard/owner responses (API + pages) must never be stored by
+// browsers or shared caches. next.config sets this for the API prefixes
+// too; middleware is the guarantee for pages, redirects and errors.
+const SENSITIVE_API=/^\/api\/(auth|dashboard|owner)(\/|$)/;
+const SENSITIVE_PAGE=/^\/(dashboard|owner|onboarding)(\/|$)/;
+function noStore(res:NextResponse,path:string):NextResponse{
+ if(SENSITIVE_API.test(path)||SENSITIVE_PAGE.test(path))
+  res.headers.set('cache-control','private, no-store');
+ return res;
+}
+// Upgrade a valid pre-__Host- legacy session cookie in place (platform
+// host only — never set a session cookie on a seller's custom domain):
+// same token, __Host- name, legacy cleared. Signature/claims are
+// verified here; DB revocation (tokenVersion) is still enforced by
+// getUser, so upgrading a revoked token grants nothing.
+async function upgradeLegacyCookie(req:NextRequest,res:NextResponse):Promise<NextResponse>{
+ if(SESSION_COOKIE_EFFECTIVE===SESSION_COOKIE_LEGACY)return res;
+ if(req.cookies.get(SESSION_COOKIE_EFFECTIVE)?.value)return res;
+ const legacy=req.cookies.get(SESSION_COOKIE_LEGACY)?.value;
+ if(!legacy||legacy.length>4096)return res;
+ const host=(trustedHost(req.headers)||'').split(':')[0].toLowerCase();
+ if(!host||!isPlatformHost(host))return res;
+ const secret=sessionSecretOrNull();
+ if(!secret)return res;
+ try{
+  const {payload}=await jwtVerify(legacy,secret,sessionVerifyOptions);
+  if(!validSessionClaims(payload as any))return res;
+  const role=typeof (payload as any).role==='string'?(payload as any).role:null;
+  res.cookies.set(SESSION_COOKIE_EFFECTIVE,legacy,sessionCookieAttrs(undefined,role));
+  res.cookies.set(SESSION_COOKIE_LEGACY,'',sessionCookieAttrs(0,role));
+ }catch{/* invalid legacy token: leave it, getUser rejects it */}
+ return res;
 }
 
 // Custom-domain / store-subdomain serving (jan batch 11, parity 17 B13-B15):
 // a verified domain (or <slug>.<platform domain>) rewrites to /s/<slug>[/...].
 // Resolution goes through /api/domains/resolve (Node runtime + Prisma;
-// middleware is edge), cached 5 min positive / 60 s negative. Only verified
+// middleware is edge), cached 30 s positive / 15 s negative (disconnect/change stops serving the old tenant fast). Only verified
 // domains resolve — an unverified claim can never hijack traffic, and an
 // UNKNOWN host gets a plain 404, never the platform homepage or another
 // store. A lookup failure is 503 (retry), distinct from unknown.
@@ -72,7 +119,7 @@ async function slugForRequestHost(req:NextRequest,host:string):Promise<{slug:str
  if(failed)return{slug:null,failed:true}; // never cache failures
  const slug=typeof data?.slug==='string'?data.slug:null;
  if(domainCache.size>500)domainCache.clear();
- domainCache.set(host,{slug,expires:Date.now()+(slug?300_000:60_000)});
+ domainCache.set(host,{slug,expires:Date.now()+(slug?30_000:15_000)});
  return{slug,failed:false};
 }
 async function liveDomainForRequestSlug(req:NextRequest,slug:string):Promise<string|null>{
@@ -82,7 +129,7 @@ async function liveDomainForRequestSlug(req:NextRequest,slug:string):Promise<str
  if(failed)return null; // canonical redirect is best-effort, serving is not
  const domain=typeof data?.domain==='string'?data.domain:null;
  if(liveDomainCache.size>500)liveDomainCache.clear();
- liveDomainCache.set(slug,{domain,expires:Date.now()+(domain?300_000:60_000)});
+ liveDomainCache.set(slug,{domain,expires:Date.now()+(domain?30_000:15_000)});
  return domain;
 }
 const plain=(status:number,text:string)=>new NextResponse(text,{status,headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'}});
@@ -119,17 +166,21 @@ function redirectResponse(req:NextRequest,prefix:string,r:{to:string,code:number
 
 export async function middleware(req:NextRequest){
  const path=req.nextUrl.pathname;
+ // CSRF on every non-GET/HEAD/OPTIONS path (API + page POSTs), except
+ // signed webhooks / secret-gated cron (see crossSiteMutation).
+ if(crossSiteMutation(req))
+  return noStore(NextResponse.json({error:'Cross-site request blocked.'},{status:403}),path);
  if(path.startsWith('/api/')){
-  if(crossSiteMutation(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
   // Baseline per-IP rate limit for every API route (strict per-email/user
   // limits still apply inside sensitive routes via lib/auth.ts rateLimit).
+  // IP comes from a trusted header only (lib/auth-edge trustedClientIp).
   const rule=classifyApiRateLimit(path,req.method);
-  if(!rule)return NextResponse.next();
-  const r=checkRateLimit(`api:${rule.bucket}:${clientIp(req.headers)}`,rule.limit,rule.windowMs);
-  if(!r.allowed)return NextResponse.json({error:'Too many requests. Please try again later.'},{status:429,headers:rateLimitHeaders(r)});
+  if(!rule)return noStore(await upgradeLegacyCookie(req,NextResponse.next()),path);
+  const r=checkRateLimit(`api:${rule.bucket}:${trustedClientIp(req.headers)}`,rule.limit,rule.windowMs);
+  if(!r.allowed)return noStore(NextResponse.json({error:'Too many requests. Please try again later.'},{status:429,headers:rateLimitHeaders(r)}),path);
   const res=NextResponse.next();
   for(const[k,v]of Object.entries(rateLimitHeaders(r)))res.headers.set(k,v);
-  return res;
+  return noStore(await upgradeLegacyCookie(req,res),path);
  }
  // Platform pages on a custom domain redirect to the platform host
  // BEFORE auth handling, so login/session cookies never land on the
@@ -143,15 +194,15 @@ export async function middleware(req:NextRequest){
   }
  }
  if(path==='/dashboard'||path.startsWith('/dashboard/')||path==='/onboarding'||path.startsWith('/onboarding/')||path==='/owner'||path.startsWith('/owner/')){
-  const token=req.cookies.get(SESSION_COOKIE)?.value;
+  const token=readSessionToken(n=>req.cookies.get(n)?.value);
   let ok=false;
   const secret=sessionSecretOrNull(); // null in prod without strong AUTH_SECRET => fail closed
   if(token&&token.length<=4096&&secret){try{const {payload}=await jwtVerify(token,secret,sessionVerifyOptions);ok=validSessionClaims(payload as any)}catch{}}
-  if(!ok){const isOwnerPath=path==='/owner'||path.startsWith('/owner/');const url=new URL(isOwnerPath?'/owner-login':'/login',req.url);if(!isOwnerPath)url.searchParams.set('next',path);return NextResponse.redirect(url)}
+  if(!ok){const isOwnerPath=path==='/owner'||path.startsWith('/owner/');const url=new URL(isOwnerPath?'/owner-login':'/login',req.url);if(!isOwnerPath)url.searchParams.set('next',path);return noStore(NextResponse.redirect(url),path)}
   // Server layouts gate sensitive pages by path; overwrite any client-sent
   // x-pathname so it can never be spoofed.
   const reqHeaders=new Headers(req.headers);reqHeaders.set('x-pathname',path);
-  return NextResponse.next({request:{headers:reqHeaders}});
+  return noStore(await upgradeLegacyCookie(req,NextResponse.next({request:{headers:reqHeaders}})),path);
  }
  const getHead=req.method==='GET'||req.method==='HEAD';
  const host=(trustedHost(req.headers)||'').split(':')[0].toLowerCase();
@@ -169,7 +220,7 @@ export async function middleware(req:NextRequest){
  // custom domain (no duplicate-content split). A session cookie means the
  // seller is previewing — keep them on the platform address.
  const storeMatch=getHead?path.match(/^\/s\/([a-z0-9-]+)(\/.*)?$/):null;
- if(storeMatch&&!customHost&&!req.cookies.get(SESSION_COOKIE)?.value){
+ if(storeMatch&&!customHost&&!readSessionToken(n=>req.cookies.get(n)?.value)){
   const domain=await liveDomainForRequestSlug(req,storeMatch[1]);
   if(domain&&/^[a-z0-9.-]+$/.test(domain)){
    const rest=storeMatch[2]&&storeMatch[2]!=='/'?storeMatch[2]:'/';
@@ -206,6 +257,6 @@ export async function middleware(req:NextRequest){
   url.pathname=ownMatch?path:`/s/${slug}${path==='/'?'':path}`;
   return NextResponse.rewrite(url);
  }
- return NextResponse.next();
+ return noStore(await upgradeLegacyCookie(req,NextResponse.next()),path);
 }
 export const config={matcher:['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:webp|png|jpg|jpeg|gif|svg|ico|css|js|map|txt|xml|json|woff2?)$).*)','/sitemap.xml','/robots.txt']};

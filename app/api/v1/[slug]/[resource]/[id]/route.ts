@@ -32,7 +32,11 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string;re
  if(resource!=='orders'&&resource!=='products')return err('Only orders and products can be updated via API.',405);
  const a=await auth(req,slug,resource,resource==='orders'?'write:orders':'write:products');
  if('error' in a)return a.error;
- const sid=a.ctx.store.id,body=await req.json().catch(()=>({}));
+ const sid=a.ctx.store.id;
+ const rawBody=await req.json().catch(()=>null);
+ if(!rawBody||typeof rawBody!=='object'||Array.isArray(rawBody))
+  return err('Request body must be a JSON object.');
+ const body=rawBody;
  if(resource==='orders'){
   const status=String(body.status||'');
   if(!['pending','confirmed','shipped','delivered','cancelled'].includes(status))

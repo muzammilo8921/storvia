@@ -77,11 +77,30 @@ async function writeLedger(tx: any, e: { storeId: string; customerId: string; or
   catch { /* ledger table may lag schema push; balance is the source of truth */ }
 }
 
-/** Award points inside checkout's transaction (or standalone). Ledger-backed. */
+/** Serialize money moves per key inside a tx (no unique index exists on the
+ *  ledger, so check-then-write needs the lock to be race-free on Postgres). */
+async function lockKey(tx: any, key: string) {
+  if (String(process.env.DATABASE_URL || '').startsWith('postgres'))
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+}
+async function ledgerRows(db: any, where: any) {
+  return db.loyaltyLedger.findMany({ where, select: { id: true, delta: true, reason: true, note: true } });
+}
+
+/** Award points inside checkout's transaction (or standalone). Ledger-backed.
+ *  With an orderId this is idempotent: a second call for the same order
+ *  credits nothing (earn ledger row is the marker, lock makes it atomic). */
 export async function earnPointsTx(tx: any, storeId: string, customerId: string,
   orderTotal: number, cfg = DEFAULT_LOYALTY, orderId?: string) {
   const pts = pointsForAmount(orderTotal, cfg);
   if (pts <= 0) return 0;
+  if (orderId) {
+    await lockKey(tx, 'loyalty-order:' + orderId);
+    try {
+      const done = await ledgerRows(tx, { orderId, reason: { in: ['earn', 'refund_clawback'] } });
+      if (done.length) return 0;
+    } catch { return 0; } // cannot prove once-only: do not credit
+  }
   const c = await tx.customer.update({ where: { id: customerId },
     data: { points: { increment: pts } }, select: { points: true } });
   await writeLedger(tx, { storeId, customerId, orderId, delta: pts, balanceAfter: c.points, reason: 'earn' });
@@ -91,6 +110,34 @@ export async function earnPoints(customerId: string, orderTotal: number, cfg = D
   const pts = pointsForAmount(orderTotal, cfg);
   if (pts > 0) await prisma.customer.update({ where: { id: customerId }, data: { points: { increment: pts } } });
   return pts;
+}
+
+/** Credit an order's PENDING earn (loyaltyPointsEarned recorded at checkout)
+ *  once it is actually paid or delivered. Call from the payment webhook and
+ *  the dashboard delivered/confirmed transition. Idempotent per order and
+ *  a no-op for cancelled/refunded/returned or still-unpaid orders, and for
+ *  orders whose pending earn was voided by a cancellation. */
+export async function awardOrderLoyaltyEarn(orderId: string, tx?: any) {
+  const run = async (t: any) => {
+    await lockKey(t, 'loyalty-order:' + orderId);
+    const order = await t.order.findUnique({ where: { id: orderId },
+      select: { id: true, storeId: true, customerId: true, status: true,
+        paymentStatus: true, loyaltyPointsEarned: true } }).catch(() => null);
+    const pts = Math.max(0, Math.floor(order?.loyaltyPointsEarned || 0));
+    if (!order?.customerId || pts <= 0) return 0;
+    if (['cancelled', 'refunded', 'returned'].includes(order.status)) return 0;
+    if (!(order.paymentStatus === 'paid' || order.status === 'delivered')) return 0;
+    let rows: any[];
+    try { rows = await ledgerRows(t, { orderId, reason: { in: ['earn', 'refund_clawback'] } }); }
+    catch { return 0; } // no ledger = cannot prove once-only
+    if (rows.length) return 0; // already credited, or pending earn voided
+    const c = await t.customer.update({ where: { id: order.customerId },
+      data: { points: { increment: pts } }, select: { points: true } });
+    await writeLedger(t, { storeId: order.storeId, customerId: order.customerId,
+      orderId, delta: pts, balanceAfter: c.points, reason: 'earn', note: 'order_paid' });
+    return pts;
+  };
+  return tx ? run(tx) : prisma.$transaction(run);
 }
 
 /**
@@ -113,51 +160,69 @@ export async function redeemPoints(tx: any, customerId: string, points: number,
   return pts;
 }
 
-/** Cancel/refund reversal: restore redeemed points, claw back earned ones
- *  (floored at 0 — points already spent elsewhere are not clawed into debt).
- *  Idempotent per order via ledger reason check. */
+/** Cancel/refund reversal: restore redeemed points; claw back earned ones
+ *  ONLY if they were actually credited (earn ledger row exists). Pending
+ *  earn (unpaid COD/bank/online/gift at checkout) is voided, never clawed
+ *  from the customer's existing balance. Idempotent per order: advisory
+ *  lock + reversal markers checked inside the same transaction. */
 export async function reverseOrderLoyalty(order: { id: string; storeId: string; customerId: string | null;
   loyaltyPointsRedeemed?: number; loyaltyPointsEarned?: number }, tx?: any) {
-  const db = tx || prisma;
   const redeemed = Math.max(0, order.loyaltyPointsRedeemed || 0);
   const earned = Math.max(0, order.loyaltyPointsEarned || 0);
   if (!order.customerId || (!redeemed && !earned)) return { restored: 0, clawedBack: 0 };
-  try {
-    const done = await db.loyaltyLedger.findFirst({
-      where: { orderId: order.id, reason: { in: ['cancel_restore', 'refund_clawback'] } }, select: { id: true } });
-    if (done) return { restored: 0, clawedBack: 0 };
-  } catch { /* ledger unavailable: still reverse the balance once */ }
   const run = async (t: any) => {
+    await lockKey(t, 'loyalty-order:' + order.id);
+    let rows: any[] = []; let ledgerOk = true;
+    try { rows = await ledgerRows(t, { orderId: order.id,
+      reason: { in: ['earn', 'cancel_restore', 'refund_clawback'] } }); }
+    catch { ledgerOk = false; }
+    if (rows.some(r => r.reason === 'cancel_restore' || r.reason === 'refund_clawback'))
+      return { restored: 0, clawedBack: 0 }; // already reversed
+    const credited = ledgerOk && rows.some(r => r.reason === 'earn');
     const c = await t.customer.findFirst({ where: { id: order.customerId!, storeId: order.storeId },
       select: { id: true, points: true } });
     if (!c) return { restored: 0, clawedBack: 0 };
-    const clawedBack = Math.min(earned, c.points + redeemed);
-    const next = Math.max(0, c.points + redeemed - earned);
+    // Floored at 0: points already spent elsewhere are not clawed into debt.
+    const clawedBack = credited ? Math.min(earned, c.points + redeemed) : 0;
+    const next = Math.max(0, c.points + redeemed - (credited ? earned : 0));
     await t.customer.update({ where: { id: c.id }, data: { points: next } });
     if (redeemed) await writeLedger(t, { storeId: order.storeId, customerId: c.id, orderId: order.id,
       delta: redeemed, balanceAfter: next, reason: 'cancel_restore' });
     if (earned) await writeLedger(t, { storeId: order.storeId, customerId: c.id, orderId: order.id,
-      delta: -clawedBack, balanceAfter: next, reason: 'refund_clawback' });
+      delta: -clawedBack, balanceAfter: next, reason: 'refund_clawback',
+      note: credited ? 'credited' : 'pending_void' });
     return { restored: redeemed, clawedBack };
   };
   return tx ? run(tx) : prisma.$transaction(run);
 }
 
-/** Un-cancel: spend the redeemed points again and re-award earned ones.
+/** Un-cancel: spend the redeemed points again; re-award earned ones ONLY
+ *  if they had been credited before the reversal. Pending earn stays
+ *  pending (credited later by awardOrderLoyaltyEarn on paid/delivered).
+ *  No reversal marker = nothing to reapply (never double-spend/double-earn).
  *  Throws Error('LOYALTY') if the balance no longer covers redemption. */
 export async function reapplyOrderLoyalty(tx: any, order: { id: string; storeId: string;
   customerId: string | null; loyaltyPointsRedeemed?: number; loyaltyPointsEarned?: number }) {
   const redeemed = Math.max(0, order.loyaltyPointsRedeemed || 0);
   const earned = Math.max(0, order.loyaltyPointsEarned || 0);
   if (!order.customerId || (!redeemed && !earned)) return;
+  await lockKey(tx, 'loyalty-order:' + order.id);
+  let rows: any[];
+  try { rows = await ledgerRows(tx, { orderId: order.id,
+    reason: { in: ['earn', 'cancel_restore', 'refund_clawback'] } }); }
+  catch { throw new Error('LOYALTY'); } // cannot prove state: fail closed
+  const markers = rows.filter(r => r.reason !== 'earn');
+  if (!markers.length) return; // never reversed: nothing to undo
+  const wasCredited = rows.some(r => r.reason === 'earn');
   if (redeemed) await redeemPoints(tx, order.customerId, redeemed, { storeId: order.storeId, orderId: order.id });
-  if (earned) {
+  if (earned && wasCredited) {
     const c = await tx.customer.update({ where: { id: order.customerId },
       data: { points: { increment: earned } }, select: { points: true } });
     await writeLedger(tx, { storeId: order.storeId, customerId: order.customerId, orderId: order.id,
       delta: earned, balanceAfter: c.points, reason: 'earn', note: 'order reactivated' });
   }
-  // Clear the reversal marker so a later cancel can reverse again.
+  // Clear the reversal marker so a later cancel can reverse again. When the
+  // earn was only pending, clearing pending_void re-arms awardOrderLoyaltyEarn.
   try { await tx.loyaltyLedger.deleteMany({ where: { orderId: order.id,
     reason: { in: ['cancel_restore', 'refund_clawback'] } } }); } catch {}
 }
@@ -170,35 +235,44 @@ export async function loyaltyHistory(storeId: string, customerId: string, take =
   } catch { return []; }
 }
 
-/** Merchant manual adjustment (positive grant / negative clawback), floored at 0. */
+/** Merchant manual adjustment (positive grant / negative clawback), floored
+ *  at 0. Transaction + per-customer lock: concurrent adjustments/reversals
+ *  cannot lose updates or write a stale balanceAfter. */
 export async function adjustPoints(storeId: string, customerId: string, delta: number) {
   const d = Math.trunc(delta);
   if (!d || Math.abs(d) > 1_000_000) throw new Error('Invalid adjustment');
-  const c = await prisma.customer.findFirst({ where: { id: customerId, storeId }, select: { id: true, points: true } });
-  if (!c) throw new Error('Customer not found in this store');
-  const next = Math.max(0, c.points + d);
-  await prisma.customer.update({ where: { id: c.id }, data: { points: next } });
-  await writeLedger(prisma, { storeId, customerId: c.id, delta: next - c.points,
-    balanceAfter: next, reason: 'adjust' });
-  return { before: c.points, after: next, applied: next - c.points, tier: tierFor(next) };
+  return prisma.$transaction(async (tx: any) => {
+    await lockKey(tx, 'loyalty-customer:' + customerId);
+    const c = await tx.customer.findFirst({ where: { id: customerId, storeId }, select: { id: true, points: true } });
+    if (!c) throw new Error('Customer not found in this store');
+    const next = Math.max(0, c.points + d);
+    await tx.customer.update({ where: { id: c.id }, data: { points: next } });
+    await writeLedger(tx, { storeId, customerId: c.id, delta: next - c.points,
+      balanceAfter: next, reason: 'adjust' });
+    return { before: c.points, after: next, applied: next - c.points, tier: tierFor(next) };
+  });
 }
 
 /** Review incentive: award once per review to a verified buyer with a
- *  customer record. Ledger note carries the review id (idempotency key). */
+ *  customer record. Ledger note carries the review id (idempotency key);
+ *  lock + tx make the once-only check atomic. */
 export async function awardReviewPoints(storeId: string, email: string, reviewId: string, points: number) {
   const pts = Math.floor(points);
   if (pts <= 0 || !email) return 0;
   const c = await prisma.customer.findUnique({
     where: { storeId_email: { storeId, email: email.toLowerCase().trim() } }, select: { id: true } });
   if (!c) return 0;
-  try {
-    const done = await (prisma as any).loyaltyLedger.findFirst({
-      where: { storeId, customerId: c.id, reason: 'review', note: reviewId }, select: { id: true } });
-    if (done) return 0;
-  } catch { return 0; } // no ledger = cannot prove once-only; don't award
-  const upd = await prisma.customer.update({ where: { id: c.id },
-    data: { points: { increment: pts } }, select: { points: true } });
-  await writeLedger(prisma, { storeId, customerId: c.id, delta: pts,
-    balanceAfter: upd.points, reason: 'review', note: reviewId });
-  return pts;
+  return prisma.$transaction(async (tx: any) => {
+    await lockKey(tx, 'loyalty-review:' + reviewId);
+    try {
+      const done = await tx.loyaltyLedger.findFirst({
+        where: { storeId, customerId: c.id, reason: 'review', note: reviewId }, select: { id: true } });
+      if (done) return 0;
+    } catch { return 0; } // no ledger = cannot prove once-only; don't award
+    const upd = await tx.customer.update({ where: { id: c.id },
+      data: { points: { increment: pts } }, select: { points: true } });
+    await writeLedger(tx, { storeId, customerId: c.id, delta: pts,
+      balanceAfter: upd.points, reason: 'review', note: reviewId });
+    return pts;
+  });
 }

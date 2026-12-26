@@ -1,5 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
-import {prisma} from '@/lib/prisma';import {issueOtp,verifyOtp,mailReady} from '@/lib/auth';import {codeSendCapped} from '@/lib/auth-enumeration';
+import {prisma} from '@/lib/prisma';import {issueOtp,verifyOtp,mailReady} from '@/lib/auth';import {codeSendCapped} from '@/lib/auth-enumeration';import {requestIp} from '@/lib/auth-guard';
 import {customerOtpPurpose,setCustomerSession,clearCustomerSession,getCustomerSession,publicCustomer} from '@/lib/customer-account';
 import {listAddresses,syncDefaultAddress,logCustomerEvent} from '@/lib/customer-crm';
 import {PAID_EXCLUDED} from '@/lib/customer-segments';
@@ -274,7 +274,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   }catch{return NextResponse.json({error:'The code email could not be sent. Try again later.'},{status:502})}
  }
  // verify
- if(!await verifyOtp(email,customerOtpPurpose(store.id),(p.data as any).code))
+ if(!await verifyOtp(email,customerOtpPurpose(store.id),(p.data as any).code,requestIp(req)))
   return NextResponse.json({error:'Wrong or expired code.'},{status:400});
  const customer=await prisma.customer.upsert({
   where:{storeId_email:{storeId:store.id,email}},

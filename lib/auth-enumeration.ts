@@ -1,5 +1,5 @@
 import {NextResponse} from 'next/server';
-import {sharedRateLimited} from './auth-guard';
+import {sharedRateLimited,requestIp} from './auth-guard';
 import {mailErrorCode} from './mailer';
 
 /**
@@ -35,7 +35,7 @@ const FLOOR_MS=500;
 export async function genericCodeResponse(startedAt:number,devOtp?:string){
  const wait=FLOOR_MS-(Date.now()-startedAt);
  if(wait>0)await new Promise(r=>setTimeout(r,wait));
- return NextResponse.json({...AUTH_CODE_GENERIC,...(devOtp?{devOtp}:{})});
+ return NextResponse.json({...AUTH_CODE_GENERIC,...(devOtp?{devOtp}:{})},{headers:{'cache-control':'private, no-store'}});
 }
 
 /** Uniform mail-unavailable answer (same for every email, checked before
@@ -43,19 +43,23 @@ export async function genericCodeResponse(startedAt:number,devOtp?:string){
 export function mailUnavailableResponse(){
  return NextResponse.json(
   {error:'Email sending is unavailable right now, so a code cannot be sent. Try again later.'},
-  {status:502});
+  {status:502,headers:{'cache-control':'private, no-store'}});
 }
 
 /**
- * Silent IP+email cap on code emails: 20/hour per email, 60/hour per IP
+ * Silent cap on code emails: 20/hour per email+IP pair, 60/hour per IP
  * (sharedRateLimited adds the IP bucket), shared across signup/forgot/
- * resend so rotating endpoints cannot bomb one inbox. Returns true when
- * sending must be skipped — the caller still answers generically, with
- * no lockout wording (Muzammil's rule). Legit resends of the same code
- * inside its 10-minute life are far below this cap.
+ * resend so rotating endpoints cannot bomb one inbox from one IP.
+ * Deliberately NOT a per-email-only cap: that let an attacker exhaust
+ * the victim's hourly budget and lock them out of a genuine resend
+ * (victim lockout). Pair-keyed, the attacker only exhausts their own
+ * pair; the victim on another IP still gets the same 10-minute code
+ * re-sent (Muzammil's rule, no lockout wording ever). Inbox flooding
+ * from many IPs stays bounded by issueOtp's 30s same-code resend gap.
+ * Returns true when sending must be skipped — generic answer either way.
  */
 export async function codeSendCapped(req:Request,email:string):Promise<boolean>{
- const capped=await sharedRateLimited(req,'auth-code-send',email,20,3600_000)
+ const capped=await sharedRateLimited(req,'auth-code-send',`${email}|${requestIp(req)}`,20,3600_000)
   .catch(()=>false);
  if(capped)console.error('[auth-code] silent send cap hit (no mail sent, generic answer returned)');
  return capped;

@@ -79,11 +79,11 @@ export function HomeNav({user}:{user:boolean}){
    document.removeEventListener('pointerdown',onDown);
    window.removeEventListener('resize',onResize);};
  },[open]);
- const links:[string,string][]=[['Features','#features'],['Themes','#themes'],['Apps','#apps'],['How','#how'],['Pricing','#pricing'],['FAQ','#faq']];
+ const links:[string,string][]=[['Features','#features'],['Themes','#themes'],['How','#how'],['Pricing','#pricing'],['FAQ','#faq']];
  return <header className="sv-navwrap" ref={navRef}><div className="sv-nav">
   <Link href="/" className="sv-logo" aria-label="Storvia home"><img src="/logo-96.webp" alt="" width={34} height={34} decoding="async"/><span>Storvia</span></Link>
   <nav className="sv-links" aria-label="Main">{links.map(([l,h])=><a key={h} href={h}>{l}</a>)}
-   <Link href="/docs">Developers</Link><Link href="/blog">Blog</Link></nav>
+   </nav>
   <div className="sv-navcta">
    {user?<Link className="sv-btn" href="/dashboard">Dashboard</Link>
     :<><Link className="sv-btn ghost" href="/login">Login</Link>
@@ -94,7 +94,7 @@ export function HomeNav({user}:{user:boolean}){
   </div>
   {open&&<nav className="sv-mobile" id="sv-mobile-menu" aria-label="Mobile">
    {links.map(([l,h])=><a key={h} href={h} onClick={()=>setOpen(false)}>{l}</a>)}
-   <Link href="/docs" onClick={()=>setOpen(false)}>Developers</Link><Link href="/blog" onClick={()=>setOpen(false)}>Blog</Link>
+   
    {!user&&<Link href="/login" onClick={()=>setOpen(false)}>Login</Link>}
    <Link className="sv-btn" href={user?'/dashboard':'/signup'} onClick={()=>setOpen(false)}>{user?'Dashboard':'Start free month'}</Link>
   </nav>}

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { rateLimit } from '@/lib/auth';
+import { rateLimit } from '@/lib/auth';import { requestIp } from '@/lib/auth-guard';
 import { requestDoubleOptIn } from '@/lib/marketing';
 import {jsonRoute} from '@/lib/api-error';
 
@@ -17,10 +17,12 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const p = z.object({ email: z.string().email() }).safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: 'Invalid email.' }, { status: 400 });
   const email = p.data.email.toLowerCase().trim();
+  if (!rateLimit('subscribe-ip:' + requestIp(req), 30, 3600_000)) return NextResponse.json({ ok: true, pending: true });
   if (!rateLimit('subscribe:' + slug + ':' + email, 5, 3600_000)) return NextResponse.json({ ok: true, pending: true });
   try {
-    const r = await requestDoubleOptIn({ store: store as any, email });
-    return NextResponse.json({ ok: true, pending: r.pending, alreadySubscribed: r.alreadySubscribed });
+    await requestDoubleOptIn({ store: store as any, email });
+    // Uniform response: already-subscribed is a subscription-status oracle.
+    return NextResponse.json({ ok: true, pending: true });
   } catch {
     return NextResponse.json(
       { error: 'We could not send the confirmation email right now. Please try again later.' }, { status: 502 });

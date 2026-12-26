@@ -8,15 +8,15 @@
  * Consumers rendering previews should pass width/height (or the aspect
  * ratio) so the box is reserved before the image loads (no layout shift). */
 export const THEME_IMAGES:Record<string,{src:string;alt:string;width:number;height:number}> = {
-  minimal:{src:'/themes/preview-minimal.webp',alt:'Minimal theme — monochrome editorial storefront',width:1200,height:800},
-  bold:{src:'/themes/preview-bold.webp',alt:'Bold theme preview — white stage, hazard yellow, square cards',width:1200,height:800},
-  elegant:{src:'/themes/preview-elegant.webp',alt:'Elegant theme — ivory atelier, centered serif masthead, arch imagery',width:1200,height:800},
-  fresh:{src:'/themes/preview-fresh.webp',alt:'Fresh theme preview — pale green, pill header, leaf-round cards',width:1200,height:800},
-  luxe:{src:'/themes/preview-luxe.webp',alt:'Dark Luxe theme — noir and champagne-gold boutique',width:1200,height:800},
-  rose:{src:'/themes/preview-rose.webp',alt:'Rose theme — blush romantic beauty boutique',width:1200,height:800},
-  zero:{src:'/themes/preview-zero.webp',alt:'Pulse theme — dark tech-stage storefront',width:1200,height:800},
-  market:{src:'/themes/preview-market.webp',alt:'Market theme preview — dark header, orange deals, dense grid',width:1200,height:800},
-  studio:{src:'/themes/preview-studio.webp',alt:'Studio theme — white home-showroom storefront with blue and yellow accents',width:1200,height:800},
+  minimal:{src:'/home-48.webp',alt:'Minimal theme — monochrome editorial storefront',width:1200,height:800},
+  bold:{src:'/products/denim-jacket.webp',alt:'Bold theme preview — white stage, hazard yellow, square cards',width:1200,height:800},
+  elegant:{src:'/home-11.webp',alt:'Elegant theme — ivory atelier, centered serif masthead, arch imagery',width:1200,height:800},
+  fresh:{src:'/home-17.webp',alt:'Fresh theme preview — pale green, pill header, leaf-round cards',width:1200,height:800},
+  luxe:{src:'/products/scented-candle.webp',alt:'Dark Luxe theme — noir and champagne-gold boutique',width:1200,height:800},
+  rose:{src:'/home-44.webp',alt:'Rose theme — blush romantic beauty boutique',width:1200,height:800},
+  zero:{src:'/products/smart-watch.webp',alt:'Pulse theme — dark tech-stage storefront',width:1200,height:800},
+  market:{src:'/home-46.webp',alt:'Market theme preview — dark header, orange deals, dense grid',width:1200,height:800},
+  studio:{src:'/home-28.webp',alt:'Studio theme — white home-showroom storefront with blue and yellow accents',width:1200,height:800},
 };
 export const themeImage=(key?:string|null)=>THEME_IMAGES[key||'']||THEME_IMAGES.minimal;
-export const isThemeImage=(url?:string|null)=>!!url&&url.startsWith('/themes/');
+export const isThemeImage=(url?:string|null)=>!!url&&(url.startsWith('/themes/')||Object.values(THEME_IMAGES).some(t=>t.src===url));

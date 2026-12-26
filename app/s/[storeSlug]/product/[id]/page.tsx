@@ -8,6 +8,9 @@ import {optionsForProduct,isPurchasable} from '@/lib/product-options';
 import {loyaltyConfig,pointsForAmount} from '@/lib/loyalty';import {getCustomerSession} from '@/lib/customer-account';import {activeMembership} from '@/lib/product-types-server';
 import {JsonLd} from '@/components/json-ld';import {Breadcrumbs} from '@/components/breadcrumbs';import {buildMetadata,productJsonLd,breadcrumbJsonLd,metaDescription} from '@/lib/seo';
 export const dynamic='force-dynamic';
+// Rs/PKR prices display as whole rupees (no paisa decimals) storefront-wide.
+const fmtPrice=(n:number,currency:string)=>/^(rs|pkr)$/i.test(String(currency||'').trim())
+ ?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:money(n,currency);
 /** Param is slug (canonical), id (legacy links) or an old slug (redirect). */
 async function resolveProduct(storeId:string,param:string,include?:any){
  const bySlug=await prisma.product.findFirst({where:{storeId,slug:param},...(include?{include}:{})});
@@ -84,8 +87,8 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
     {product.collection&&<Link className="pill" href={`/s/${storeSlug}/collections/${encodeURIComponent(product.collection.slug)}`}>{product.collection.title}</Link>}
     <h1 style={{fontSize:'clamp(27px,7vw,40px)',lineHeight:1.12,overflowWrap:'anywhere',letterSpacing:-1,margin:'12px 0'}}>{product.title}</h1>
     {reviewsOn&&product.reviews.length>0&&<p><a href="#reviews" style={{color:'inherit',textDecoration:'none'}}><Stars n={avg}/> <span className="muted">{avg.toFixed(1)} ({product.reviews.length} reviews)</span></a></p>}
-    <div className="row"><span style={{fontSize:30,fontWeight:800,color:t.accent}}>{vRange.max>vRange.min?`${money(vRange.min,currency)} – ${money(vRange.max,currency)}`:money(vRange.min,currency)}</span>
-    {product.compareAt&&product.compareAt>vRange.min&&<s className="muted" style={{fontSize:20}}>{money(product.compareAt,currency)}</s>}
+    <div className="row"><span style={{fontSize:30,fontWeight:800,color:t.accent}}>{vRange.max>vRange.min?`${fmtPrice(vRange.min,currency)} – ${fmtPrice(vRange.max,currency)}`:fmtPrice(vRange.min,currency)}</span>
+    {product.compareAt&&product.compareAt>vRange.min&&<s className="muted" style={{fontSize:20}}>{fmtPrice(product.compareAt,currency)}</s>}
     {realVariants&&<span className="pill">{product.variants.length} variants</span>}</div>
     {(product as any).shortDescription&&<p style={{lineHeight:1.7,fontWeight:600}}>{(product as any).shortDescription}</p>}
     {((product as any).vendor||(product as any).productType)&&<p className="muted">{[(product as any).vendor,(product as any).productType].filter(Boolean).join(' \u00b7 ')}</p>}
@@ -107,7 +110,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
      <ProductShare title={product.title} storeName={store.name}/>
      {appsOn('loyalty')&&pointsForAmount(vRange.min,loyaltyConfig(store as any))>0&&<span className="pill">Earn {pointsForAmount(vRange.min,loyaltyConfig(store as any))} loyalty points</span>}
     </div>
-    {appsOn('backinstock')&&(!anyBuyable||anySoldOutVariant)&&<BackInStockForm slug={storeSlug} productId={product.id} variants={JSON.parse(JSON.stringify(product.variants))}/>}
+    {appsOn('backinstock')&&(!anyBuyable||anySoldOutVariant)&&<BackInStockForm slug={storeSlug} productId={product.id} variants={(product.variants||[]).map((v:any)=>({id:v.id,title:v.title,active:v.active,trackStock:v.trackStock,stock:v.stock,backorder:v.backorder}))}/>}
     {appsOn('quickbuy')&&<StickyBuyBar slug={storeSlug} currency={currency} accent={t.accent} product={publicProduct(product)}/>}
    </div>
   </div>

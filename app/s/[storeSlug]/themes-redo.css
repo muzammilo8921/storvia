@@ -337,3 +337,69 @@
     Account/Cart onto their own row (wrap uses basis, not shrunk size) */
  .sv-storefront .header .logo{flex:1 1 0}
 }
+
+/* ===== Slice 7 completion: Market ≠ Pulse ≠ Studio (geometry, not colour) =====
+   Audit: header/hero/card/footer already differed for Minimal/Bold/
+   Elegant/Fresh/Luxe/Rose. Worst remaining pairs were Market/Studio
+   (both light, dense grids) and Pulse vs Bold/Luxe (all dark heroes).
+   Completed here with layout only — themes-distinct.css (loaded after)
+   keeps its colour/type treatments; these rules set geometry it does
+   not: section banding, shop-grid density, tile spans/ratios, footer
+   form, hero height/alignment for both home renderers (.sv-store-home
+   section home and .ft-home full-theme home).
+   Market = inset white deal-cards on grey, short hero, 5-up square
+            compact tiles everywhere (home + shop), orange deal footer.
+   Pulse  = full-bleed black stage, tall centered hero, floating pill
+            header, 4-up wide 16/10 tiles (first spans 2), lime footer.
+   Studio = grey room bands, white room-card hero copy, 4-up flat room
+            tiles (first spans 2, 2:1 room set), yellow-tag prices,
+            light footer with yellow top rule. */
+.sv-storefront.theme-market .sv-store-home>section:not(.store-hero),
+.sv-storefront.theme-market .sv-store-home>div{background:#fff;margin:14px clamp(10px,2.5vw,32px);
+ border-radius:14px;padding:clamp(24px,3.5vw,44px) clamp(16px,3vw,40px)}
+.sv-storefront.theme-market .store-hero{min-height:min(58svh,520px)}
+.sv-storefront.theme-market .ft-hero{min-height:min(58vh,520px)}
+.sv-storefront.theme-market .ft-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.sv-storefront.theme-market .grid4{grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.sv-storefront.theme-market .product-card img{aspect-ratio:1/1}
+.sv-storefront.theme-market .footer{border-top:6px solid #f26d21;text-align:left}
+.sv-storefront.theme-market .footer .container{max-width:1440px}
+
+.sv-storefront.theme-zero .store-hero{min-height:min(96svh,920px);justify-content:center}
+.sv-storefront.theme-zero .ft-hero{min-height:min(96vh,920px);text-align:center}
+.sv-storefront.theme-zero .ft-hero-copy{margin-inline:auto;text-align:center}
+.sv-storefront.theme-zero .ft-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.sv-storefront.theme-zero .ft-grid>.product-card:first-child{grid-column:span 2}
+.sv-storefront.theme-zero .grid4{grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.sv-storefront.theme-zero .grid4>.product-card:first-child{grid-column:span 2}
+.sv-storefront.theme-zero .product-card img{aspect-ratio:16/10}
+.sv-storefront.theme-zero .sv-store-home>section:not(.store-hero){background:#070807}
+.sv-storefront.theme-zero .footer{border-top:1px solid #2b3a22;text-align:center}
+.sv-storefront.theme-zero .footer .container{max-width:1100px;margin-inline:auto}
+
+.sv-storefront.theme-studio .sv-store-home>section:not(.store-hero),
+.sv-storefront.theme-studio .sv-store-home>div{background:#fff}
+.sv-storefront.theme-studio .sv-store-home>section:nth-of-type(even):not(.store-hero){background:#f5f5f5}
+.sv-storefront.theme-studio .store-hero{min-height:min(84svh,780px)}
+.sv-storefront.theme-studio .ft-hero{min-height:min(84vh,780px)}
+.sv-storefront.theme-studio .ft-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.sv-storefront.theme-studio .ft-grid>.product-card:first-child{grid-column:span 2}
+.sv-storefront.theme-studio .grid4{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.sv-storefront.theme-studio .grid4>.product-card:first-child{grid-column:span 2}
+.sv-storefront.theme-studio .product-card img{aspect-ratio:4/3}
+.sv-storefront.theme-studio .grid4>.product-card:first-child img,
+.sv-storefront.theme-studio .ft-grid>.product-card:first-child img{aspect-ratio:2/1}
+.sv-storefront.theme-studio .announce{text-align:left;padding-inline:clamp(16px,4vw,56px)}
+.sv-storefront.theme-studio .footer{text-align:left}
+.sv-storefront.theme-studio .input{border-radius:999px}
+@media(max-width:1100px){
+ .sv-storefront.theme-market .grid4,.sv-storefront.theme-market .ft-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .sv-storefront.theme-zero .grid4,.sv-storefront.theme-zero .ft-grid,
+ .sv-storefront.theme-studio .grid4,.sv-storefront.theme-studio .ft-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:720px){
+ .sv-storefront.theme-market .grid4,.sv-storefront.theme-market .ft-grid,
+ .sv-storefront.theme-zero .grid4,.sv-storefront.theme-zero .ft-grid,
+ .sv-storefront.theme-studio .grid4,.sv-storefront.theme-studio .ft-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px}
+ .sv-storefront.theme-market .sv-store-home>section:not(.store-hero){margin:10px;border-radius:10px}
+}

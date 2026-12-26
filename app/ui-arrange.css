@@ -124,3 +124,73 @@
 .owner-payment-card>div:last-child{margin-top:auto!important;padding-top:12px}
 @media(max-width:1100px){.owner-payments-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.owner-payments-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* ===== Slice 8/9 panels (Adaa): uniform pagination / empty / pills ===== */
+
+/* Pagination: one look everywhere (nav.row prev/next, orders .pager,
+   numbered Pagination module keeps its own). Prev/next never shrink
+   below tap size; the "Page x of y · showing a–b of n" line wraps
+   between them; on phones prev/next share the row, count line below. */
+.dash .main nav[aria-label$="pages"],.dash .main .pager{
+ display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-top:16px}
+.dash .main nav[aria-label$="pages"]>.btn,.dash .main .pager>.btn{flex:none;min-height:44px}
+.dash .main nav[aria-label$="pages"]>.muted,.dash .main .pager>.muted{
+ font-size:13.5px;overflow-wrap:anywhere}
+@media(max-width:560px){
+ .dash .main nav[aria-label$="pages"]>.btn,.dash .main .pager>.btn{flex:1 1 calc(50% - 5px)}
+ .dash .main nav[aria-label$="pages"]>.muted,.dash .main .pager>.muted{
+  order:3;flex:1 1 100%;text-align:center}
+}
+
+/* Empty states: bare "No X yet." lines and colspan empty rows get the
+   same quiet centred treatment as the EmptyState component; error
+   (.error) stays visually distinct — red, left-aligned, never centred. */
+.dash .main .card>p.muted:only-child,.dash .main .card>div>p.muted:only-child{
+ text-align:center;padding:22px 12px;margin:0;font-size:14.5px}
+.dash .main td[colspan].muted{text-align:center;padding:22px 12px}
+.dash .main .error{text-align:left;overflow-wrap:anywhere}
+.dash .main .success{overflow-wrap:anywhere}
+
+/* Status pills: colour by meaning wherever data-status is set; text
+   always present (never colour-only). */
+.dash .pill[data-status]{text-transform:capitalize}
+.dash .pill[data-status="pending"],.dash .pill[data-status="processing"],
+.dash .pill[data-status="trial"],.dash .pill[data-status="paused"],
+.dash .pill[data-status="draft"],.dash .pill[data-status="open"]{
+ background:#fef3c7;color:#92400e;border-color:#fcd34d}
+.dash .pill[data-status="paid"],.dash .pill[data-status="active"],
+.dash .pill[data-status="delivered"],.dash .pill[data-status="completed"],
+.dash .pill[data-status="fulfilled"],.dash .pill[data-status="published"],
+.dash .pill[data-status="approved"]{
+ background:#dcfce7;color:#166534;border-color:#86efac}
+.dash .pill[data-status="cancelled"],.dash .pill[data-status="refunded"],
+.dash .pill[data-status="failed"],.dash .pill[data-status="suspended"],
+.dash .pill[data-status="rejected"],.dash .pill[data-status="closed"]{
+ background:#fee2e2;color:#991b1b;border-color:#fca5a5}
+.dash .pill[data-status="shipped"]{background:#dbeafe;color:#1e40af;border-color:#93c5fd}
+
+/* Minimal text: no explanation paragraph under a button/action row.
+   Short muted line after a lone button is capped to one quiet line;
+   long helper copy inside forms (label+input) is untouched. */
+.dash .main .btn+p.muted,.dash .main button+p.muted,
+.dash .main .row:has(>.btn)+p.muted{
+ font-size:13px;margin:6px 0 0;max-width:560px;line-height:1.4}
+.dash .main h1+p.muted{max-width:640px}
+
+/* One-row control rows: page-head + toolbar rows keep title left,
+   actions right on desktop; wrap (never scroll) when space runs out.
+   Search inputs shrink before buttons do. */
+.dash .main .row:has(>h1),.dash .main .row:has(>h2){justify-content:space-between}
+.dash .main .row>input[type="search"],.dash .main .row>input.input{
+ flex:1 1 180px;min-width:0}
+.dash .main .row>.btn,.dash .main .row>button{flex:none}
+@media(max-width:640px){
+ .dash .main .row:has(>h1)>h1{flex:1 1 100%}
+ .dash .main .row>input[type="search"]{flex:1 1 100%}
+}
+
+/* KPI / action cards: number + label + one action, no paragraph.
+   Action pins to the card foot so a row of cards aligns. */
+.dash .main .kpi{display:flex;flex-direction:column;gap:2px}
+.dash .main .kpi .btn,.dash .main .kpi a.btn{margin-top:auto;align-self:flex-start}
+.dash .main .kpi p{margin:2px 0 0;font-size:13px}

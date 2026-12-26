@@ -11,8 +11,8 @@ their hosted pages when the merchant account enables them; PayFast PKR only, Saf
 PKR/USD); Stripe hosted checkout for supported-country sellers (not Pakistan).
 Direct JazzCash/Easypaisa/Raast adapters are keys-saved only, not live. Credentials
 are AES-256-GCM encrypted, never returned to the browser; orders/plans change only
-from signed, idempotent webhooks. Owner plan billing: same Safepay/PayFast/Stripe
-provider connect in Owner → Billing, bank/manual fallback.
+from signed, idempotent webhooks. Owner plan billing: Stripe only (Owner → Settings →
+Payments); sellers connect their own checkout providers per country in their panel.
 Also: markets (per-country currency/shipping/payments), custom domains, shipping zones,
 email templates, header/footer + menu editors, analytics (funnel/cohorts), customer
 accounts, support tickets. All features on all plans; free = 1-month trial, then paid.
@@ -22,7 +22,7 @@ suspend/activate/delete, plans, announcements, platform newsletter, system setti
 **Apps marketplace** (install/uninstall really turns features on/off: reviews, wishlist, loyalty,
 abandoned-cart email, free-shipping bar, recently viewed, countdown, WhatsApp, back-in-stock, sticky buy),
 **Pixel connect** (Meta / TikTok / GA4 / GTM per store, Purchase event on confirmation),
-**6 full themes** + custom section builder (sanitized HTML + scoped CSS) + **Shopify theme .zip import**
+**9 full themes** + custom section builder (sanitized HTML + scoped CSS) + **Shopify theme .zip import**
 (converts sections/settings/colors; Liquid itself cannot run), CSV exports, and
 **Developer Docs** at `/docs` + developer blog post at `/blog`.
 

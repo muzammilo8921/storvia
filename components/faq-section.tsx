@@ -16,6 +16,9 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
   // /support redirects anonymous visitors to plain /login, losing the
   // destination; send them via login?next= so they land on support after.
   const supportHref = '/support'; // public pre-sales page; tickets after login
+  // Compact (homepage, limit set): 4 questions only — no search, no
+  // category pills, no per-question category/copy-link clutter.
+  const compact = !!limit;
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState<FaqCategory | 'All'>('All');
   const [open, setOpen] = useState<string | null>(FAQS[0]?.q ?? null);
@@ -66,16 +69,18 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
     <section className={`section ${styles.section}`} id="faq">
       <div className="container" style={{ maxWidth: 820 }}>
         <Heading className={styles.heading}>{heading}</Heading>
-        <p className="sub">Everything about starting, running and growing your Storvia store.</p>
-        {showSearch && (
+        {!compact && <p className="sub">Everything about starting, running and growing your Storvia store.</p>}
+        {showSearch && !compact && (
           <>
             <input className={`input ${styles.search}`} type="search" value={query} onChange={e => setQuery(e.target.value)}
               onKeyDown={e => { if (e.key === 'Escape' && query) setQuery(''); }}
               placeholder="Search questions…" aria-label="Search frequently asked questions"
               style={{ marginBottom: 16 }} />
-            <div className="row" role="group" aria-label="Filter questions by category" style={{ marginBottom: 20 }}>
+            <div role="group" aria-label="Filter questions by category"
+              style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 20 }}>
               {(['All', ...FAQ_CATEGORIES] as const).map(c => (
                 <button key={c} type="button" aria-pressed={cat === c}
+                  style={{ flex: '1 1 110px', minHeight: 44, whiteSpace: 'nowrap' }}
                   className={`btn small ${styles.filter}${cat === c ? '' : ' secondary'}`} onClick={() => setCat(c)}>{c}</button>
               ))}
             </div>
@@ -100,21 +105,21 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
                     style={{ width: '100%', display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'center',
                       background: 'none', border: 0, cursor: 'pointer', textAlign: 'left', padding: '18px 22px',
                       font: 'inherit', fontWeight: 700, fontSize: 16, color: '#111827' }}>
-                    <span>{f.q} <span className="pill" style={{ marginLeft: 8 }}>{f.category}</span></span>
+                    <span>{f.q}{!compact && <span className="pill" style={{ marginLeft: 8 }}>{f.category}</span>}</span>
                     <span aria-hidden style={{ color: '#65a30d', fontSize: 22, lineHeight: 1, transform: isOpen ? 'rotate(45deg)' : 'none', transition: 'transform .2s' }}>+</span>
                   </button>
                   <div id={id} role="region" aria-labelledby={`${id}-btn`}
                     className={`${styles.panel}${isOpen ? ` ${styles.panelOpen}` : ''}`}>
                     <div className={styles.panelInner}>
                       <div className="muted" style={{ padding: '0 22px 20px', lineHeight: 1.75 }}>{f.a}
-                        <div style={{ marginTop: 12 }}>
+                        {!compact && <div style={{ marginTop: 12 }}>
                           <button type="button" className={styles.copyLink} onClick={() => copyLink(f.q)}
                             aria-label={`Copy link to: ${f.q}`}>
                             {copied === f.q ? 'Link copied ✓'
                               : copied === `!${f.q}` ? 'Link is in the address bar'
                               : 'Copy link to this answer'}
                           </button>
-                        </div>
+                        </div>}
                       </div>
                     </div>
                   </div>
@@ -125,8 +130,8 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
           <p style={{ textAlign: 'center', marginTop: 24 }}>
             <Link className="btn secondary" href="/faq">See all {FAQS.length} questions</Link></p>
         )}
-        <p className="muted" style={{ textAlign: 'center', marginTop: 16 }}>
-          Still stuck? <Link href={supportHref} style={{ color: '#65a30d', fontWeight: 600 }}>Open a support ticket</Link> and we will reply there.</p>
+        {!compact && <p className="muted" style={{ textAlign: 'center', marginTop: 16 }}>
+          Still stuck? <Link href={supportHref} style={{ color: '#65a30d', fontWeight: 600 }}>Open a support ticket</Link> and we will reply there.</p>}
       </div>
     </section>
   );

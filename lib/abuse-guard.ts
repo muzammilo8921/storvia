@@ -1,6 +1,6 @@
 import {createHmac} from 'node:crypto';
 import {prisma} from './prisma';
-import {clientIp} from './rate-limit';
+import {trustedClientIp} from './auth-edge';
 // Privacy-safe anti-abuse: only HMAC hashes of canonical email / IP are stored,
 // never the raw values. Keyed by AUTH_SECRET so hashes aren't reversible by
 // dictionary attack if the table leaks. AUTH_SECRET is REQUIRED (>=32 chars,
@@ -83,7 +83,7 @@ export function canonicalIpPrefix(raw:string|null|undefined):string|null{
  return `${nums.slice(0,4).map(n=>n.toString(16)).join(':')}::/64`;
 }
 export const ipGuardHash=(req:Request)=>{
- const prefix=canonicalIpPrefix(clientIp(req.headers));
+ const prefix=canonicalIpPrefix(trustedClientIp(req.headers));
  return prefix?hashGuard('ip',prefix):null;
 };
 // Self-healing DDL (same pattern as lib/support-tickets.ts): the Vercel

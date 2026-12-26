@@ -12,10 +12,13 @@ import {STORE_CATEGORIES,normalizeStoreSettings,parseStoreSettings,validateStore
 import {jsonRoute} from '@/lib/api-error';
 
 const Body=z.object({
- name:z.string().trim().min(2).max(80),
- category:z.enum(STORE_CATEGORIES).optional().default('General'),
- description:z.string().max(5000).optional().default(''),
+ // No defaults: omitted = keep stored. A partial save must never wipe
+ // description/category/name back to ''/'General'.
+ name:z.string().trim().min(2).max(80).optional(),
+ category:z.enum(STORE_CATEGORIES).optional(),
+ description:z.string().max(5000).optional(),
  settings:z.record(z.unknown()),
+ clearFields:z.array(z.string().max(60)).max(50).optional(),
 });
 async function ctx(slug:string){
  const c=await requireStore(slug);
@@ -37,6 +40,14 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // Merge over stored blob first (preserves other features' keys), then normalize.
  const stored=parseJSON<any>(c!.store.settings,{});
  const incoming={...(p.data.settings as any)};for(const k of SECRET_SETTINGS_KEYS)delete incoming[k];delete incoming.metaPixelId;
+ // Partial-save guard: blank/null incoming values never wipe stored email,
+ // phone, address, pixels, currency, shipping/tax numbers etc. Explicit
+ // clearing goes through clearFields:[...] so intent is unambiguous.
+ const clear=new Set(p.data.clearFields||[]);
+ for(const k of Object.keys(incoming)){
+  if(incoming[k]===undefined){delete incoming[k];continue;}
+  if((incoming[k]===''||incoming[k]===null)&&stored[k]!==undefined&&stored[k]!==''&&stored[k]!==null&&!clear.has(k))delete incoming[k];
+ }
  const settings=normalizeStoreSettings({...stored,...incoming});
  // WhatsApp number set here turns the button back on; explicitly clearing a
  // previously-set number turns it off (whatsappOff beats the phone fallback).
@@ -49,7 +60,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const theme=parseJSON<any>(c!.store.theme,{});
  const themeObj=(theme&&typeof theme==='object'&&!Array.isArray(theme))?theme:{};
  await prisma.store.update({where:{id:c!.store.id},data:{
-  name:p.data.name,category:p.data.category,description:p.data.description,
+  ...(p.data.name!==undefined?{name:p.data.name}:{}),
+  ...(p.data.category!==undefined?{category:p.data.category}:{}),
+  ...(p.data.description!==undefined?{description:p.data.description}:{}),
   settings:JSON.stringify(settings),
   theme:JSON.stringify({...themeObj,currency:settings.currency}),
  }});

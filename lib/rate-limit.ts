@@ -121,7 +121,8 @@ export function clientIp(headers: Headers): string {
       || normalizeIp(headers.get('x-real-ip')) || lastForwardedFor(headers) || 'local';
   if (mode === '1')
     return normalizeIp(headers.get('x-real-ip')) || lastForwardedFor(headers) || 'local';
-  return lastForwardedFor(headers) || 'local';
+  // No trusted proxy declared: forged XFF must not mint fresh rate buckets.
+  return process.env.NODE_ENV==='production'?'direct':(lastForwardedFor(headers)||'local');
 }
 
 /** Host for CSRF/domain routing: x-forwarded-host only when a trusted proxy

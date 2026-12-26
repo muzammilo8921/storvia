@@ -9,29 +9,66 @@ import {sendOtpMail,smtpConfigured,mailReady,MailNotConfiguredError} from './mai
 export {smtpConfigured,mailReady,MailNotConfiguredError};
 import {randomUUID} from 'node:crypto';
 import {normalizeRole,isInviteExpired} from './staff-roles';
-import {SESSION_COOKIE,SESSION_ISSUER,SESSION_AUDIENCE,SESSION_MAX_AGE_SECONDS,authSecret,sessionSecret,sessionVerifyOptions,sessionCookieOptions,validSessionClaims} from './session-security';
+import {SESSION_ISSUER,SESSION_AUDIENCE,SESSION_MAX_AGE_SECONDS,authSecret,sessionSecret,sessionVerifyOptions,validSessionClaims} from './session-security';
+import {SESSION_COOKIE_EFFECTIVE,SESSION_COOKIE_LEGACY,sessionCookieAttrs,readSessionToken} from './auth-edge';
 const secret=sessionSecret;
-export async function createSession(user:{id:string;email:string;tokenVersion:number}){
- const token=await new SignJWT({email:user.email.toLowerCase(),tv:user.tokenVersion}).setProtectedHeader({alg:'HS256',typ:'JWT'}).setSubject(user.id).setJti(randomUUID()).setIssuer(SESSION_ISSUER).setAudience(SESSION_AUDIENCE).setIssuedAt().setExpirationTime(`${SESSION_MAX_AGE_SECONDS}s`).sign(secret());
+export async function createSession(user:{id:string;email:string;tokenVersion:number;role?:string|null}){
+ // role claim is ONLY used to pick cookie SameSite (Strict for owner) in
+ // middleware upgrades; authorization always re-reads role from the DB.
+ const token=await new SignJWT({email:user.email.toLowerCase(),tv:user.tokenVersion,role:user.role||'USER'}).setProtectedHeader({alg:'HS256',typ:'JWT'}).setSubject(user.id).setJti(randomUUID()).setIssuer(SESSION_ISSUER).setAudience(SESSION_AUDIENCE).setIssuedAt().setExpirationTime(`${SESSION_MAX_AGE_SECONDS}s`).sign(secret());
  const c=await cookies();
- c.set(SESSION_COOKIE,token,sessionCookieOptions());
+ c.set(SESSION_COOKIE_EFFECTIVE,token,sessionCookieAttrs(SESSION_MAX_AGE_SECONDS,user.role));
+ // Drop any pre-__Host- legacy cookie so it can never shadow the new one.
+ if(SESSION_COOKIE_LEGACY!==SESSION_COOKIE_EFFECTIVE)c.set(SESSION_COOKIE_LEGACY,'',sessionCookieAttrs(0,user.role));
 }
-export async function clearSession(){const c=await cookies();c.set(SESSION_COOKIE,'',sessionCookieOptions(0))} // overwrite with identical attrs so browsers actually drop it
+export async function clearSession(){
+ const c=await cookies();
+ // Overwrite with identical attrs so browsers actually drop both names.
+ c.set(SESSION_COOKIE_EFFECTIVE,'',sessionCookieAttrs(0));
+ if(SESSION_COOKIE_LEGACY!==SESSION_COOKIE_EFFECTIVE)c.set(SESSION_COOKIE_LEGACY,'',sessionCookieAttrs(0));
+}
+/**
+ * Logout revocation: bump tokenVersion so the presented JWT (and every
+ * other session minted at the same version) replays as 401/null in
+ * getUser, instead of merely clearing the cookie client-side. The bump
+ * is conditional on the token's tv still being current, so replaying an
+ * already-revoked token cannot kill a newer session. Works even for a
+ * suspended/unverified account's token (getUser would return null, but
+ * the token must still die). Throws on DB failure — callers must NOT
+ * claim logout succeeded then; the cookie is left in place for retry.
+ * Returns false when there was no valid token to revoke (idempotent).
+ */
+export async function revokeCurrentSession():Promise<boolean>{
+ const c=await cookies();
+ const token=readSessionToken(n=>c.get(n)?.value);
+ if(!token||token.length>4096)return false;
+ let payload:any;
+ try{payload=(await jwtVerify(token,secret(),sessionVerifyOptions)).payload}catch{return false}
+ if(!validSessionClaims(payload))return false;
+ await prisma.user.updateMany({where:{id:String(payload.sub),tokenVersion:payload.tv},
+  data:{tokenVersion:{increment:1}}});
+ return true;
+}
 export async function getUser(){
  try{
-  const c=await cookies();const token=c.get(SESSION_COOKIE)?.value;if(!token||token.length>4096)return null;
+  const c=await cookies();const token=readSessionToken(n=>c.get(n)?.value);if(!token||token.length>4096)return null;
   const {payload}=await jwtVerify(token,secret(),sessionVerifyOptions);
   if(!validSessionClaims(payload as any))return null;
   await ensureDashboardSchemaSafe('getUser');
   const user=await prisma.user.findUnique({where:{id:String(payload.sub)}})
-   .catch(async(e)=>{ // lagging live schema: legacy narrow select + defaults
-    console.error('[auth] user select failed, legacy fallback:',e instanceof Error?e.message:e);
-    const rows=await prisma.user.findUnique({where:{id:String(payload.sub)},
-     select:{id:true,email:true,name:true,emailVerifiedAt:true,role:true,createdAt:true} as any})
-     .catch(()=>null) as any;
-    return rows?{status:'active',tokenVersion:0,updatedAt:rows.createdAt,...rows}:null;});
+   .catch(async(e)=>{ // lagging live schema: narrow select of REAL columns only.
+    // FAIL CLOSED: status/tokenVersion are read from the DB, never
+    // synthesized — inventing status:'active'/tokenVersion:0 here would
+    // resurrect suspended accounts and tokens revoked by logout/reset
+    // (their tv no longer matches the bumped DB value, but would match
+    // a fabricated 0). If even the narrow select fails, return null.
+    console.error('[auth] user select failed, narrow fallback:',e instanceof Error?e.message:e);
+    return prisma.user.findUnique({where:{id:String(payload.sub)},
+     select:{id:true,email:true,name:true,emailVerifiedAt:true,role:true,
+      status:true,tokenVersion:true,createdAt:true,updatedAt:true} as any})
+     .catch(()=>null) as any;});
   if(!user||!user.emailVerifiedAt||user.tokenVersion!==payload.tv||user.email.toLowerCase()!==String(payload.email).toLowerCase())return null;
-  if((user as any).status==='suspended')return null;
+  if((user as any).status!=='active')return null; // suspended/unknown/missing: fail closed
   return user; // no email-match promotion / self-heal: role in DB is the truth
  }catch{return null}
 }
@@ -184,11 +221,19 @@ export async function issueOtp(email:string,purpose:string):Promise<IssueOtpResu
  }
 }
 
-const otpBudgetKey=(email:string,purpose:string)=>createHash('sha256').update(`otp-budget:${email}:${purpose}`).digest('hex');
+// Wrong-guess budget is keyed by IP+email+purpose, NEVER email alone:
+// an email-only budget let any attacker lock the victim out of their own
+// correct code by submitting wrong guesses (progressive delay applied to
+// everyone). Per-IP, the attacker's guesses only throttle the attacker's
+// IP; the genuine user on another IP enters the same 10-minute code with
+// no lockout (Muzammil's rule). Same-IP (shared NAT) is the residual case,
+// and even there the delay is seconds-to-a-minute, never a lockout message,
+// and a correct code is accepted once the short delay passes.
+const otpBudgetKey=(email:string,purpose:string,ip:string)=>createHash('sha256').update(`otp-budget:${ip}:${email}:${purpose}`).digest('hex');
 const otpDelayMs=(fails:number)=>fails<5?0:Math.min(60000,2000*2**(fails-5));
-async function claimOtpSlot(email:string,purpose:string):Promise<boolean>{
+async function claimOtpSlot(email:string,purpose:string,ip:string):Promise<boolean>{
  try{
-  const key=otpBudgetKey(email,purpose);const now=new Date();
+  const key=otpBudgetKey(email,purpose,ip);const now=new Date();
   const rows:any[]=await prisma.$queryRawUnsafe(
    `INSERT INTO "OtpVerifyBudget" ("keyHash","fails","nextAttemptAt","expiresAt") VALUES ($1,0,$2,$3)
     ON CONFLICT ("keyHash") DO UPDATE SET
@@ -202,19 +247,28 @@ async function claimOtpSlot(email:string,purpose:string):Promise<boolean>{
   return true;
  }catch(e){console.error('[otp] budget ledger failed, per-code cap only:',e instanceof Error?e.message:e);return true;}
 }
-async function recordOtpFail(email:string,purpose:string){
- try{await prisma.$executeRawUnsafe('UPDATE "OtpVerifyBudget" SET "fails"="fails"+1,"lastFailAt"=$1,"expiresAt"=$2 WHERE "keyHash"=$3',new Date(),new Date(Date.now()+3600_000),otpBudgetKey(email,purpose));}catch{}
+async function recordOtpFail(email:string,purpose:string,ip:string){
+ try{await prisma.$executeRawUnsafe('UPDATE "OtpVerifyBudget" SET "fails"="fails"+1,"lastFailAt"=$1,"expiresAt"=$2 WHERE "keyHash"=$3',new Date(),new Date(Date.now()+3600_000),otpBudgetKey(email,purpose,ip));}catch{}
 }
-async function resetOtpBudget(email:string,purpose:string){
- try{await prisma.$executeRawUnsafe('DELETE FROM "OtpVerifyBudget" WHERE "keyHash"=$1',otpBudgetKey(email,purpose));}catch{}
+async function resetOtpBudget(email:string,purpose:string,ip:string){
+ try{await prisma.$executeRawUnsafe('DELETE FROM "OtpVerifyBudget" WHERE "keyHash"=$1',otpBudgetKey(email,purpose,ip));}catch{}
 }
-export async function verifyOtp(email:string,purpose:string,code:string){
+export async function verifyOtp(email:string,purpose:string,code:string,ip='noip'){
  if(!/^\d{6}$/.test(String(code||'')))return false; // malformed never touches DB/attempts
  email=email.toLowerCase().trim();
+ ip=String(ip||'noip').slice(0,64);
  await ensureOtpColumns(); // Prisma selects codeEnc/lastSentAt; live DB may lag schema
  const rec=await prisma.otpCode.findFirst({where:{email,purpose,usedAt:null},orderBy:{createdAt:'desc'}});
- if(!rec||rec.expiresAt<new Date())return false;
- if(!(await claimOtpSlot(email,purpose)))return false; // progressive delay, generic message, no lockout
+ if(!rec||rec.expiresAt<new Date()){
+  // Dummy verify: same HMAC + constant-time compare as a real check, so
+  // "no code/account" is not trivially distinguishable by timing from
+  // "wrong code" (enumeration defence for reset/otp-login step 2).
+  const dummy=Buffer.from(hashCode(email,purpose,'000000'));
+  const actual=Buffer.from(hashCode(email,purpose,code));
+  void (dummy.length===actual.length&&timingSafeEqual(dummy,actual));
+  return false;
+ }
+ if(!(await claimOtpSlot(email,purpose,ip)))return false; // per-IP progressive delay, generic message, no victim lockout
  // Atomically claim one verify attempt (cap per 10-min code prevents guessing;
  // generous so a real user is never locked out by typos)
  const claimed=await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null,attempts:{lt:OTP_MAX_VERIFY_ATTEMPTS}},data:{attempts:{increment:1}}});
@@ -224,12 +278,12 @@ export async function verifyOtp(email:string,purpose:string,code:string){
  if(!ok){
   // Burn the code at the attempt cap so it cannot sit live until expiry;
   // the next request then mints a fresh code (no lockout message).
-  await recordOtpFail(email,purpose);
+  await recordOtpFail(email,purpose,ip);
   if(rec.attempts+1>=OTP_MAX_VERIFY_ATTEMPTS)await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null},data:{usedAt:new Date()}}).catch(()=>{});
   return false;
  }
  const used=await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null},data:{usedAt:new Date()}});
- if(used.count===1)await resetOtpBudget(email,purpose);
+ if(used.count===1)await resetOtpBudget(email,purpose,ip);
  return used.count===1;
 }
 
@@ -244,8 +298,12 @@ export async function requireStoreRole(slug:string,roles:string[]){
  return ctx&&roles.includes(ctx.role)?ctx:null;
 }
 export async function requireOwner(){
- const user=await getUser();if(!user)return null; // OWNER role in DB only; email match grants nothing
- if(isOwnerUserLike(user as any))return user;
+ const user=await getUser();if(!user)return null;
+ // OWNER role in DB + verified + active (getUser enforces verified/active/
+ // tokenVersion). Email match alone grants nothing. Additional owners are
+ // granted only by the primary OWNER_EMAIL owner (user.makeOwner) and
+ // removed by them (user.removeOwner, token bump) — role is the truth.
+ if(isOwnerUserLike(user as any)&&(user as any).emailVerifiedAt&&(user as any).status==='active')return user;
  return null;
 }
 export async function isOwnerUser(user:any){

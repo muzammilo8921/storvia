@@ -20,6 +20,7 @@ async function call(method:string,path:string,body?:unknown):Promise<{status:num
  const r=await fetch(`${API}${path}${team?`${path.includes('?')?'&':'?'}teamId=${encodeURIComponent(team)}`:''}`,{
   method,
   headers:{authorization:`Bearer ${c.vercelToken}`,'content-type':'application/json'},
+  signal:AbortSignal.timeout(10_000),
   ...(body!==undefined?{body:JSON.stringify(body)}:{}),
  });
  return{status:r.status,data:await r.json().catch(()=>null)};

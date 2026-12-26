@@ -7,13 +7,20 @@ export const runtime='nodejs';
 export const dynamic='force-dynamic';
 // Middleware-only redirect lookup: ?store=<slug>&path=<store-relative>.
 // Public by nature (the redirect target is where visitors are sent).
-// Hit counting is fire-and-forget and never blocks the redirect.
+// Hit counting is validated + deduped so the public GET cannot poison a
+// seller's redirect stats: at most one counted hit per IP per redirect
+// per minute, and a per-redirect ceiling per minute. Counting is
+// fire-and-forget and never blocks the redirect.
+const ALLOWED_STATUS=new Set([301,302,307,308]);
 async function GETHandler(req:Request){
- if(!checkRateLimit(`resolve-redirects:${clientIp(req.headers)}`,1200,60_000).allowed)
+ const ip=clientIp(req.headers);
+ if(!checkRateLimit(`resolve-redirects:${ip}`,1200,60_000).allowed)
   return NextResponse.json({redirect:null},{status:429});
  const u=new URL(req.url);
  const store=(u.searchParams.get('store')||'').slice(0,80);
- const path=normalizePath(u.searchParams.get('path')||'/',store);
+ const rawPath=u.searchParams.get('path')||'/';
+ if(rawPath.length>600)return NextResponse.json({redirect:null});
+ const path=normalizePath(rawPath,store);
  if(!/^[a-z0-9-]+$/.test(store)||!path||path==='/')
   return NextResponse.json({redirect:null});
  try{
@@ -23,13 +30,24 @@ async function GETHandler(req:Request){
   // Legacy rows saved before validation must not become an open redirect:
   // '/\\evil.com', '//evil.com' and control-char tricks ('/\t/evil.com' —
   // URL parsing strips tabs/newlines) all resolve protocol-relative.
-  // Only store-relative paths and explicit https targets may be served.
+  // Only store-relative paths and explicit https targets may be served,
+  // and only with a real redirect status code.
   const to=String(row?.toPath||'');
-  if(!row||to.includes('\\')||/%5c/i.test(to)||/[\u0000-\u0020\u007f]/.test(to)
+  if(!row||!ALLOWED_STATUS.has(row.statusCode)
+     ||to.includes('\\')||/%5c/i.test(to)||/[\u0000-\u0020\u007f]/.test(to)
      ||!(to.startsWith('/')&&!to.startsWith('//'))&&!/^https:\/\/[^\s]+$/i.test(to))
     return NextResponse.json({redirect:null});
-  prisma.urlRedirect.update({where:{id:row.id},
-   data:{hits:{increment:1},lastHitAt:new Date()}}).catch(()=>{});
+  // Counted hit = middleware resolve (x-storvia-resolve marker; direct
+  // public GETs never count), deduped per IP and under a per-redirect
+  // ceiling. The marker is spoofable, so dedupe+ceiling are the real
+  // bound: one caller can add at most 1/min, everyone at most 600/min.
+  // Middleware caches resolves 60s/instance, so hits were already a
+  // sample, not an exact visitor count.
+  if(req.headers.get('x-storvia-resolve')==='1'
+     &&checkRateLimit(`resolve-hit:${row.id}:${ip}`,1,60_000).allowed
+     &&checkRateLimit(`resolve-hit-all:${row.id}`,600,60_000).allowed)
+   prisma.urlRedirect.update({where:{id:row.id},
+    data:{hits:{increment:1},lastHitAt:new Date()}}).catch(()=>{});
   return NextResponse.json({redirect:{toPath:row.toPath,statusCode:row.statusCode}},
    {headers:{'Cache-Control':'public, max-age=60, stale-while-revalidate=300'}});
  }catch{return NextResponse.json({redirect:null})}

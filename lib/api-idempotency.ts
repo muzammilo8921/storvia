@@ -53,7 +53,7 @@ export const hashIdempotencyKey=(k:string)=>createHash('sha256').update(k).diges
 export const hashRequestBody=(body:string)=>createHash('sha256').update(body).digest('hex');
 
 export type IdempotencyClaim=
- |{kind:'claimed';id:string;keyHash:string}
+ |{kind:'claimed';id:string;keyHash:string;epoch:number}
  |{kind:'replay';status:number;body:string}
  |{kind:'conflict';error:string;status:number};
 
@@ -66,12 +66,13 @@ export async function claimIdempotency(args:{storeId:string;apiKeyId:string;key:
  // Expired keys are reusable (24h window, Stripe-style).
  await db.deleteMany({where:{storeId:args.storeId,apiKeyId:args.apiKeyId,keyHash,
   expiresAt:{lt:new Date()}}}).catch(()=>{});
- const id=randomUUID();
+ const id=randomUUID();const epoch=Date.now();
  try{
   await db.create({data:{id,storeId:args.storeId,apiKeyId:args.apiKeyId,keyHash,
    method:'POST',resource:args.resource,requestHash:args.requestHash,
-   status:'in_progress',expiresAt:new Date(Date.now()+IDEMPOTENCY_TTL_MS)}});
-  return{kind:'claimed',id,keyHash};
+   status:'in_progress',createdAt:new Date(epoch),
+   expiresAt:new Date(epoch+IDEMPOTENCY_TTL_MS)}});
+  return{kind:'claimed',id,keyHash,epoch};
  }catch(e:any){
   if(e?.code!=='P2002')throw e;
  }
@@ -83,16 +84,58 @@ export async function claimIdempotency(args:{storeId:string;apiKeyId:string;key:
    error:'This Idempotency-Key was already used with a different request. Use a new key for a new request.'};
  if(row.status==='completed'&&row.responseStatus)
   return{kind:'replay',status:row.responseStatus,body:row.responseBody};
+ // Stale in-progress takeover: POST handlers commit the created
+ // order/product AND this row's completion in ONE transaction, so an
+ // in-progress row older than any plausible request means the first
+ // attempt crashed before committing — nothing was created (orders are
+ // additionally guarded by checkoutKey). Atomically re-claim the SAME row
+ // (one winner only) so the retry can proceed instead of 409-ing for 24h.
+ // If the original is somehow still running, its in-transaction
+ // completion will find the row no longer in its claimed state / the
+ // retry's will, and the losing transaction rolls back (no duplicate).
+ const STALE_MS=5*60_000;
+ if(row.status==='in_progress'&&Date.now()-new Date(row.createdAt).getTime()>STALE_MS){
+  const epoch=Date.now();
+  const won=await db.updateMany({where:{id:row.id,status:'in_progress',
+    createdAt:{lt:new Date(epoch-STALE_MS)}},
+   data:{createdAt:new Date(epoch)}}).catch(()=>({count:0}));
+  if(won.count===1)return{kind:'claimed',id:row.id,keyHash,epoch};
+ }
  return{kind:'conflict',status:409,
   error:'A request with this Idempotency-Key is still being processed (or did not finish). Retry with the same key; do not send a new key for the same order.'};
 }
 
 /** Store the final response for replay. 5xx is NOT stored: the claim is
- *  released so the client can retry the same key after a server error. */
-export async function completeIdempotency(id:string,status:number,body:string):Promise<void>{
+ *  released so the client can retry the same key after a server error.
+ *  Returns whether the response was durably stored. */
+export async function completeIdempotency(id:string,status:number,body:string,epoch?:number):Promise<boolean>{
  const db=(prisma as any).apiIdempotencyKey;
- if(status>=500){await db.deleteMany({where:{id}}).catch(()=>{});return}
- await db.updateMany({where:{id,status:'in_progress'},
-  data:{status:'completed',responseStatus:status,responseBody:body.slice(0,200_000)}})
-  .catch((e:any)=>console.error('[api-idempotency] store response failed:',e instanceof Error?e.message:e));
+ const owned={id,status:'in_progress',...(epoch?{createdAt:new Date(epoch)}:{})};
+ if(status>=500){await db.deleteMany({where:owned}).catch(()=>{});return false}
+ for(let attempt=0;attempt<2;attempt++){
+  try{
+   const r=await db.updateMany({where:owned,
+    data:{status:'completed',responseStatus:status,responseBody:body.slice(0,200_000)}});
+   if(r.count===1)return true;
+   // Already completed (a takeover/retry finished first): its stored
+   // response is the replayable one; do not overwrite it.
+   const row=await db.findUnique({where:{id},select:{status:true}}).catch(()=>null);
+   return row?.status==='completed';
+  }catch(e:any){
+   console.error('[api-idempotency] store response failed:',e instanceof Error?e.message:e);
+  }
+ }
+ return false;
+}
+
+/** Complete the claim INSIDE the transaction that creates the
+ *  order/product. Commit is atomic: either both the resource and the
+ *  replayable response exist, or neither does — a crash can never leave
+ *  a created resource whose retry duplicates it or 409s forever.
+ *  Throws (rolling the transaction back) if the claim is no longer
+ *  in-progress, e.g. a stale-takeover retry already completed it. */
+export async function completeIdempotencyTx(tx:any,id:string,status:number,body:string,epoch?:number):Promise<void>{
+ const r=await tx.apiIdempotencyKey.updateMany({where:{id,status:'in_progress',...(epoch?{createdAt:new Date(epoch)}:{})},
+  data:{status:'completed',responseStatus:status,responseBody:body.slice(0,200_000)}});
+ if(r.count!==1)throw new Error('IDEMPOTENCY_CLAIM_LOST');
 }

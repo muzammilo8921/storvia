@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { UPLOAD_MIME_BY_EXT } from '@/lib/product-images';
 import { verifyImage } from '@/lib/image-verify';
@@ -13,40 +14,69 @@ const headers=(mime:string,len:number)=>({
   'X-Content-Type-Options':'nosniff',
   'Content-Security-Policy':"default-src 'none'; sandbox",
 });
+const notFound=()=>new Response('Not found',{status:404,
+  headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+
+/** AVIF structural verification cannot strip metadata boxes, so an AVIF
+ *  carrying an Exif/XMP item is refused outright rather than served with
+ *  possible GPS/location data. (Other formats are stripped by
+ *  verifyImage: JPEG APP1/APP13/COM, PNG eXIf/text, WebP EXIF/XMP.) */
+function avifHasMetadata(b:Uint8Array):boolean{
+  const s=Buffer.from(b).toString('latin1');
+  return s.includes('Exif')||s.includes('application/rdf+xml');
+}
+
+/** Serve ONLY verified, metadata-stripped bytes whose sniffed type matches
+ *  the claimed extension; any mismatch is a uniform 404. Legacy rows/files
+ *  predate verification, so stored bytes are never trusted as-is. */
+function serveVerified(raw:Uint8Array,ext:string){
+  const verified=verifyImage(raw);
+  if(!verified.ok||verified.sniffed.ext!==ext)return notFound();
+  if(ext==='avif'&&avifHasMetadata(verified.bytes))return notFound();
+  return new Response(verified.bytes as any,
+    {headers:headers(UPLOAD_MIME_BY_EXT[ext],verified.bytes.length)});
+}
 
 // Serves durable uploads: /api/uploads/<id>.<ext> from Postgres
 // (lib/uploads.ts; Vercel Blob uploads return their CDN URL directly and
 // never hit this route). Legacy /api/uploads/<storeId>/<name> local files
 // are still read when present. Strict segment whitelists make path
-// traversal impossible; content type comes from the sniffed type recorded
-// at upload time, never the request.
+// traversal impossible; content type comes from the sniffed type, never
+// the request.
 async function GETHandler(_req: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const { path: parts } = await params;
-  if (!Array.isArray(parts)) return new Response('Not found', { status: 404 });
+  if (!Array.isArray(parts)) return notFound();
   if (parts.length === 1) {
     const m = /^([A-Za-z0-9_-]+)\.(png|jpg|gif|webp|avif)$/.exec(parts[0] || '');
-    if (!m) return new Response('Not found', { status: 404 });
+    if (!m) return notFound();
     const row = await (prisma as any).uploadedImage.findUnique({ where: { id: m[1] } }).catch(() => null);
-    // Only verified, ready, DB-backed rows serve. Quarantined/pending rows
-    // and Blob rows (empty data, CDN url) are never served from here.
-    if (!row || row.ext !== m[2] || (row.status && row.status !== 'ready') || (row.storage && row.storage !== 'db'))
-      return new Response('Not found', { status: 404 });
+    // ONLY explicitly ready + DB-backed rows serve. Legacy rows with null/
+    // empty status or storage (pre-verification era) previously slipped
+    // through `(row.status && row.status!=='ready')` and served raw bytes
+    // including EXIF/GPS. Null is not ready: fail closed with 404.
+    if (!row || row.ext !== m[2] || row.status !== 'ready' || row.storage !== 'db')
+      return notFound();
+    // Recorded mime must agree with the extension; disagreement means the
+    // row is corrupt/tampered — uniform 404, never guess a content type.
+    if (row.mime && row.mime !== UPLOAD_MIME_BY_EXT[row.ext]) return notFound();
     const data = new Uint8Array(row.data);
-    if (!data.length) return new Response('Not found', { status: 404 });
-    return new Response(data as any, { headers: headers(UPLOAD_MIME_BY_EXT[row.ext] || row.mime, data.length) });
+    if (!data.length) return notFound();
+    if (row.size && row.size !== data.length) return notFound();
+    if (row.sha256 && createHash('sha256').update(data).digest('hex') !== row.sha256)
+      return notFound();
+    // Re-verify + strip on serve: even a ready row whose bytes somehow
+    // carry EXIF/XMP/comments (legacy import, manual DB edit) is served
+    // cleaned, and a sniffed-type mismatch is 404.
+    return serveVerified(data, m[2]);
   }
-  if (parts.length !== 2) return new Response('Not found', { status: 404 });
+  if (parts.length !== 2) return notFound();
   const [storeId, name] = parts;
   const m = /^[a-z0-9]+-[a-f0-9]+\.(png|jpg|gif|webp|avif)$/.exec(name || '');
-  if (!/^[A-Za-z0-9_-]+$/.test(storeId || '') || !m) return new Response('Not found', { status: 404 });
+  if (!/^[A-Za-z0-9_-]+$/.test(storeId || '') || !m) return notFound();
   try {
-    // Legacy local files predate verification: serve only if they still
-    // pass structural verification, and serve the metadata-stripped bytes.
     const raw = new Uint8Array(await readFile(path.join(process.cwd(), 'uploads', storeId, name)));
-    const verified = verifyImage(raw);
-    if (!verified.ok || verified.sniffed.ext !== m[1]) return new Response('Not found', { status: 404 });
-    return new Response(verified.bytes as any, { headers: headers(UPLOAD_MIME_BY_EXT[m[1]], verified.bytes.length) });
-  } catch { return new Response('Not found', { status: 404 }); }
+    return serveVerified(raw, m[1]);
+  } catch { return notFound(); }
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

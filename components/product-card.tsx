@@ -7,6 +7,9 @@ import {QuickView} from './quick-view';
 import {isProductListed} from '@/lib/products';
 import {productRating} from '@/lib/catalog';
 import {isPurchasable,featuredImage,parseMedia} from '@/lib/product-options';
+// Rs/PKR prices display as whole rupees (no paisa decimals) on cards.
+const fmtPrice=(n:number,currency:string)=>/^(rs|pkr)$/i.test(String(currency||'').trim())
+ ?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:money(n,currency);
 export function ProductCard({slug,product,currency,accent,wishlist,reviews,quickView=true}:{slug:string;product:any;currency:string;accent?:string;wishlist?:boolean;reviews?:boolean;quickView?:boolean}){
  // Listing surfaces only: unlisted/hidden/scheduled/archived never render as cards.
  if(product.status&&!isProductListed(product))return null;
@@ -41,9 +44,9 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
    <b>{product.title}</b>
    {product.shortDescription&&<div className="muted" style={{marginTop:4,fontSize:13}}>{product.shortDescription}</div>}
    {count>0&&<div className="muted" style={{marginTop:4}}><span className="stars">{'★'.repeat(Math.round(avg))}{'☆'.repeat(5-Math.round(avg))}</span> {Number(avg).toFixed(1)} ({count})</div>}
-   <div className="row" style={{marginTop:8}}>
-    <b style={{color:accent||'#6d28d9'}}>{money(product.price,currency)}</b>
-    {product.compareAt&&product.compareAt>product.price&&<s className="muted">{money(product.compareAt,currency)}</s>}
+   <div className="row" style={{marginTop:8,flexWrap:'wrap',gap:8,alignItems:'baseline'}}>
+    <b style={{color:accent||'#6d28d9'}}>{fmtPrice(product.price,currency)}</b>
+    {product.compareAt&&product.compareAt>product.price&&<s className="muted">{fmtPrice(product.compareAt,currency)}</s>}
     {!buyable&&<span className="pill">Sold out</span>}
    </div>
   </div>

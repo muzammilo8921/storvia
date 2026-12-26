@@ -10,8 +10,11 @@ async function POSTHandler(req: Request) {
   if (!p.success) return NextResponse.json({ error: 'Invalid confirmation link.' }, { status: 400 });
   if (!rateLimit('newsletter-confirm:' + clientIp(req.headers), 30, 3600_000))
     return NextResponse.json({ error: 'Too many attempts. Try again later.' }, { status: 429 });
+  // Single scope: platform tokens only (expectedStoreId ''). Failure is
+  // one canned message — invalid vs expired vs unsubscribed is not
+  // distinguished for the caller.
   const r = await confirmSubscription(p.data.token, '');
-  if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
+  if (!r.ok) return NextResponse.json({ error: 'This confirmation link is invalid or expired. Subscribe again to get a new one.' }, { status: 400 });
   return NextResponse.json({ ok: true, already: r.already });
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.

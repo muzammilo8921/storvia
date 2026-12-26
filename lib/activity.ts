@@ -31,6 +31,86 @@ export function actionLabel(action: string): string {
   return action.replace(/[._]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 
+// ---- PII masking -----------------------------------------------------------
+// `detail` is free text written by ~68 emitters and routinely interpolates
+// customer emails/names/phones. It is masked on every read path in this
+// module (query + CSV); `actor` is a structured account identifier on an
+// owner-only surface and is kept so audit rows stay attributable. New
+// emitters should build detail with activityDetail() (structured key=value,
+// sensitive keys masked at write time) instead of interpolating raw PII —
+// lib/auth.ts logActivity() should also run maskPii() before insert.
+const SENSITIVE_KEY = /^(e-?mail|phone|mobile|name|customer|address|city|postal|zip|token|secret|password|otp|code|card|iban|account|ip|referrer|note|message)$/i;
+
+export function maskPii(text: unknown): string {
+  let s = String(text ?? '');
+  // key=value / key: value pairs with a sensitive key.
+  s = s.replace(/\b([A-Za-z][A-Za-z0-9_-]*)=([^\s,;]+)/g,
+    (m, k, v) => (SENSITIVE_KEY.test(k) ? `${k}=***` : m));
+  // Emails keep first letter + domain (enough to tell staff domains apart).
+  s = s.replace(/\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g, '$1***@$2');
+  // Bearer/secret-shaped strings.
+  s = s.replace(/\b(?:whsec|sk|rk|pk)_[A-Za-z0-9_-]{6,}\b/g, '***')
+       .replace(/\bBearer\s+[A-Za-z0-9._-]+/gi, 'Bearer ***');
+  // IPv4.
+  s = s.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '***.***.***.***');
+  // Phone / card / account digit runs: >=10 digits (dates and order numbers
+  // stay readable), separators allowed between digits.
+  s = s.replace(/\+?\d(?:[\s-]?\d){6,}/g, (m) =>
+    m.replace(/\D/g, '').length >= 10 ? '***' : m);
+  // URL query strings can carry tokens/emails; keep scheme+host+path only.
+  s = s.replace(/(https?:\/\/[^\s?#]+)\?[^\s]*/g, '$1?…');
+  return s;
+}
+
+/** Structured detail builder: `activityDetail({store: slug, order: number,
+ *  email})` → "store=x order=1001 email=***". Values are single-line,
+ *  length-capped, and sensitive keys are masked before they are stored. */
+export function activityDetail(fields: Record<string, unknown>): string {
+  return Object.entries(fields)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => `${k}=${SENSITIVE_KEY.test(k) ? '***' : String(v).replace(/[\s=]+/g, '_').slice(0, 80)}`)
+    .join(' ').slice(0, 500);
+}
+
+// ---- Retention -------------------------------------------------------------
+// Hard cap so the log cannot grow (and retain PII) forever: rows older than
+// ACTIVITY_RETENTION_DAYS or beyond the newest ACTIVITY_MAX_ROWS are pruned.
+// Triggered opportunistically (at most once/day/instance) from queryActivity
+// since there is no cron wiring in this module; pruneActivityLog() is also
+// exported for the owner route / a scheduler to call directly.
+export const ACTIVITY_RETENTION_DAYS = 365;
+export const ACTIVITY_MAX_ROWS = 500_000;
+let lastPruneAt = 0;
+
+export async function pruneActivityLog(
+  days = ACTIVITY_RETENTION_DAYS, maxRows = ACTIVITY_MAX_ROWS,
+): Promise<{deleted: number}> {
+  const cutoff = new Date(Date.now() - days * 24 * 3600 * 1000);
+  let deleted = 0;
+  const old = await prisma.activityLog.deleteMany({where: {createdAt: {lt: cutoff}}});
+  deleted += old.count;
+  const total = await prisma.activityLog.count();
+  if (total > maxRows) {
+    // Oldest row still inside the cap = the (maxRows)th newest.
+    const boundary = await prisma.activityLog.findMany({
+      orderBy: {createdAt: 'desc'}, skip: maxRows - 1, take: 1, select: {createdAt: true},
+    });
+    if (boundary.length) {
+      const excess = await prisma.activityLog.deleteMany(
+        {where: {createdAt: {lt: boundary[0].createdAt}}});
+      deleted += excess.count;
+    }
+  }
+  return {deleted};
+}
+
+function maybePruneActivity() {
+  const now = Date.now();
+  if (now - lastPruneAt < 24 * 3600 * 1000) return;
+  lastPruneAt = now;
+  pruneActivityLog().catch(() => {});
+}
+
 export interface ActivityFilter {
   q?: string; action?: string; category?: string; actor?: string;
   from?: string; to?: string; page?: number; pageSize?: number;
@@ -69,6 +149,7 @@ export function activityWhere(f: ActivityFilter): any {
 }
 
 export async function queryActivity(f: ActivityFilter) {
+  maybePruneActivity();
   const pageSize = Math.min(200, Math.max(1, f.pageSize || 50));
   const page = Math.max(1, f.page || 1);
   const where = activityWhere(f);
@@ -79,7 +160,10 @@ export async function queryActivity(f: ActivityFilter) {
       skip: (page - 1) * pageSize, take: pageSize,
     }),
   ]);
-  return {logs, total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize))};
+  return {
+    logs: logs.map(l => ({...l, detail: maskPii(l.detail)})),
+    total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)),
+  };
 }
 
 export async function activityStats() {
@@ -103,7 +187,7 @@ export async function activityStats() {
 export function activityToCsv(logs: {id: string; createdAt: Date; actor: string; action: string; detail: string}[]): string {
   const rows = [['id', 'created_at', 'actor', 'action', 'category', 'detail'].join(',')];
   for (const l of logs)
-    rows.push([l.id, l.createdAt.toISOString(), l.actor, l.action, categoryOf(l.action), l.detail].map(csvCell).join(','));
+    rows.push([l.id, l.createdAt.toISOString(), l.actor, l.action, categoryOf(l.action), maskPii(l.detail)].map(csvCell).join(','));
   return rows.join('\n');
 }
 

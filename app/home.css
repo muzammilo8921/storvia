@@ -464,3 +464,59 @@
 .sv-browser img{width:100%;height:auto;display:block}
 .sv-showcase .sv-theme-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:12px;margin-top:18px}
 @media(max-width:900px){.sv-showcase{grid-template-columns:1fr}.sv-showcase-side{position:static}}
+
+/* --- slice5 professional pass: 8 sections, solid nav, no h-scroll --- */
+.sv-home{overflow-x:clip;max-width:100%}
+.sv-home img,.sv-home svg{max-width:100%}
+.sv-home .sv-wrap{min-width:0}
+.sv-home .sv-grid>*,.sv-home .sv-steps>*,.sv-home .sv-plans>*,
+.sv-home .sv-stats>*,.sv-home .sv-kpis>*{min-width:0}
+.sv-home h2{font-size:clamp(32px,4.5vw,48px)}
+.sv-home .sv-sub{font-size:17px}
+/* Nav (markup in home-client.tsx, outside this slice): solid, strong
+   blur, no text bleed; fewer links — hide Apps (section removed),
+   Developers, Blog. Owner of home-client should drop them at source. */
+.sv-home .sv-nav{background:rgba(255,255,255,.97)!important;
+ backdrop-filter:blur(28px) saturate(1.4);-webkit-backdrop-filter:blur(28px) saturate(1.4)}
+.sv-home .sv-mobile{background:#fff!important}
+.sv-home .sv-links a:nth-child(3),.sv-home .sv-links a:nth-child(7),
+.sv-home .sv-links a:nth-child(8),
+.sv-home .sv-mobile a:nth-child(3),.sv-home .sv-mobile a:nth-child(7),
+.sv-home .sv-mobile a:nth-child(8){display:none}
+/* proof */
+.sv-home .sv-proof{overflow:clip;padding-top:28px!important}
+.sv-home .sv-stats{margin-top:28px}
+/* features: compact cards */
+.sv-home #features .sv-card{padding:26px}
+.sv-home #features .sv-ico{width:56px;height:56px;margin-bottom:14px}
+/* how */
+.sv-home .sv-steps{list-style:none;padding:0}
+.sv-home .sv-step h3{margin:0 0 6px;font-size:20px}
+.sv-home .sv-step p{margin:0;color:var(--mut);line-height:1.6}
+/* pricing: two cards only, centred */
+.sv-home .sv-plans2{grid-template-columns:repeat(2,minmax(0,1fr));
+ max-width:880px;margin-left:auto;margin-right:auto}
+/* final */
+.sv-final{text-align:center;padding:clamp(44px,6vw,72px) 24px;border-radius:36px;
+ background:linear-gradient(160deg,#ffffff,rgba(247,254,231,.92));
+ border:1px solid var(--line);box-shadow:var(--shadow),inset 0 1px 0 #fff}
+.sv-final h2{margin-top:0}
+.sv-final .sv-sub{margin:0 auto}
+.sv-final .sv-ctas{margin-top:28px}
+/* footer: brand + 3 columns */
+.sv-home .sv-foot-grid2{grid-template-columns:1.7fr repeat(3,minmax(0,1fr))}
+@media(max-width:1024px) and (min-width:641px){
+ .sv-home .sv-g3{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .sv-home .sv-steps{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:820px){
+ .sv-home .sv-foot-grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .sv-home .sv-plans2{grid-template-columns:1fr;max-width:520px}
+}
+@media(max-width:520px){
+ .sv-home .sv-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ .sv-home .sv-stat{padding:20px 12px}
+ .sv-final{padding:36px 20px;border-radius:28px}
+}
+/* feature cards: no hover "Included" pill restating the section */
+.sv-home #features .sv-card:not(.big)::after{display:none}

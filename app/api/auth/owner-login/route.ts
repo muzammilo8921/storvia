@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';
 import {createSession,issueOtp,verifyOtp,logActivity,isOwnerEmail,ownerEmail,verifyBootstrapToken} from '@/lib/auth';
-import {authRateLimited,sameOriginOk} from '@/lib/auth-guard';
+import {authRateLimited,sameOriginOk,requestIp} from '@/lib/auth-guard';
 import {jsonRoute} from '@/lib/api-error';
 
 /**
@@ -86,7 +86,7 @@ async function POSTHandler(req:Request){
 
  if(action==='verify'){
   if(!p.data.code)return NextResponse.json({error:'Enter the 6-digit code.'},{status:400});
-  if(!pendingBootstrap||!user||!(await verifyOtp(owner,'verify',p.data.code)))
+  if(!pendingBootstrap||!user||!(await verifyOtp(owner,'verify',p.data.code,requestIp(req))))
    return NextResponse.json({error:'Invalid or expired code.'},{status:400});
   const verified=await prisma.user.update({where:{id:user.id},
    data:{emailVerifiedAt:new Date(),role:'OWNER',status:'active',ownerBootstrapPendingAt:null} as any}).catch(()=>null);

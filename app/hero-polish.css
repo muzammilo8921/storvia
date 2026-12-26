@@ -163,3 +163,7 @@
  .sv-home .sv-hero .sv-order:hover,
  .sv-home .sv-hero .sv-side a:hover{transform:none}
 }
+
+/* slice5: eyebrow/chips removed — hero starts at the headline */
+.sv-home .sv-hero{padding-top:clamp(36px,6vw,64px)!important}
+.sv-home .sv-hero h1{margin-top:0}

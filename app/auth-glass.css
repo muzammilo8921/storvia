@@ -244,3 +244,157 @@
 .auth-glass .auth-card .row:has(>button[aria-pressed])>button::after{content:none}
 @media(prefers-reduced-motion:reduce){
   .auth-glass .btn:not(.secondary):not(:disabled)::after{display:none}}
+
+/* ===== Slice 6: ONE inner-page shell (support / legal / auth) =====
+   Same background, container, header, glass panel and form style on every
+   inner page. Container matches the homepage (1180px); auth forms share one
+   440px column (login = signup = forgot = owner). No page invents its own
+   width, card, label, input or button style. */
+.auth-glass{--inner-max:1180px;--form-max:440px;box-sizing:border-box}
+.auth-glass *,.auth-glass *::before,.auth-glass *::after{box-sizing:border-box}
+.auth-glass .auth-card{max-width:var(--form-max)}
+
+/* readable labels + pill-glass fields, identical on every form */
+.auth-glass label{margin:16px 0 7px;color:#2e3d1f;font-size:13px;font-weight:800;letter-spacing:.06em}
+.auth-glass .input,.auth-glass select.input,.auth-glass textarea.input{
+  min-height:50px;padding:12px 18px;border-radius:999px;font-size:16px;color:var(--ink)}
+.auth-glass textarea.input{border-radius:24px;line-height:1.55;resize:vertical}
+.auth-glass .input::placeholder{color:#7c8770}
+/* focus is brand lime, never the old global purple/gold */
+.auth-glass .input:focus,.auth-glass select.input:focus,.auth-glass textarea.input:focus{
+  outline:none;border-color:var(--lime);background:#fff;
+  box-shadow:0 0 0 4px rgba(163,230,53,.45),0 8px 24px rgba(101,163,13,.14)}
+.auth-glass .auth-card .input:focus-visible,.auth-glass .inner-panel .input:focus-visible,
+.auth-glass a:focus-visible,.auth-glass button:focus-visible{
+  outline:3px solid var(--lime-deep);outline-offset:2px}
+.auth-glass .btn{min-height:50px}
+/* disabled stays readable — dimmed, not washed out */
+.auth-glass .btn:disabled{opacity:.78;filter:saturate(.85);color:#24350a;cursor:not-allowed}
+.auth-glass .btn.secondary:disabled{opacity:.85;color:#3f4a34}
+
+/* ---- page shell: support + legal (auth keeps the centred form column) ---- */
+.auth-glass.inner-shell{display:block;padding:0;overflow-x:clip}
+.inner-container{width:100%;max-width:var(--inner-max);margin:0 auto;padding-inline:20px}
+.inner-header{position:sticky;top:0;z-index:50;
+  background:linear-gradient(155deg,rgba(255,255,255,.88),rgba(255,251,235,.78));
+  -webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);
+  border-bottom:1px solid rgba(201,162,39,.20)}
+.inner-header-in{display:flex;align-items:center;justify-content:space-between;gap:14px;
+  min-height:66px;padding-block:10px;flex-wrap:wrap}
+.inner-header .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.inner-header .btn.small{min-height:42px;padding:9px 18px}
+.inner-email{color:var(--muted);font-size:14px;overflow-wrap:anywhere}
+.inner-main{padding-block:36px 64px}
+.inner-eyebrow{margin:0 0 8px;color:var(--lime-deep);font-size:12px;font-weight:800;
+  letter-spacing:.14em;text-transform:uppercase}
+.inner-title{margin:0;font-size:clamp(30px,4.4vw,44px);line-height:1.1;letter-spacing:-.8px;color:var(--ink)}
+.inner-sub{margin:10px 0 0;color:var(--ink-soft);font-size:16.5px;line-height:1.6;max-width:65ch}
+.inner-panel{position:relative;border-radius:28px;padding:clamp(22px,3.4vw,38px);
+  background:linear-gradient(165deg,rgba(255,255,255,.88),rgba(255,255,255,.66) 48%,rgba(255,251,235,.76));
+  border:1px solid rgba(255,255,255,.95);
+  -webkit-backdrop-filter:blur(22px) saturate(1.5);backdrop-filter:blur(22px) saturate(1.5);
+  box-shadow:0 24px 64px var(--warm-shadow),0 10px 30px rgba(101,163,13,.09),
+             0 0 0 1px rgba(201,162,39,.13),inset 0 1px 0 #fff}
+.inner-panel h2{margin:0;font-size:21px;letter-spacing:-.3px;color:var(--ink)}
+.inner-panel .muted{color:var(--muted);line-height:1.6}
+.inner-link{color:var(--lime-deep)!important;font-weight:800}
+.inner-btn-block{width:100%;justify-content:center;margin-top:20px}
+.inner-foot{margin-top:26px;text-align:center;color:var(--muted);font-size:14.5px}
+.inner-foot a{padding:6px 2px}
+.inner-foot a[aria-current="page"]{color:var(--ink)!important;text-decoration:underline;text-underline-offset:4px}
+
+/* status / response strip */
+.inner-status{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:20px;padding-top:16px;
+  border-top:1px solid rgba(201,162,39,.22);font-size:14px;color:var(--ink-soft)}
+.inner-status b{color:var(--ink)}
+.inner-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;
+  background:var(--lime);box-shadow:0 0 0 4px rgba(163,230,53,.35)}
+
+/* help-center search + categories */
+.help-search{position:relative;margin-top:22px;max-width:680px}
+.help-search .input{width:100%;min-height:56px;padding-inline:22px;font-size:16.5px;
+  background:rgba(255,255,255,.94);box-shadow:0 12px 32px rgba(120,100,40,.12),inset 0 1px 0 #fff}
+.help-results{position:absolute;left:0;right:0;top:calc(100% + 8px);z-index:20;margin:0;padding:8px;
+  list-style:none;border-radius:22px;background:rgba(255,255,255,.97);
+  border:1px solid rgba(201,162,39,.25);box-shadow:0 24px 56px rgba(120,100,40,.20)}
+.help-results a{display:flex;justify-content:space-between;gap:14px;align-items:center;
+  padding:11px 14px;border-radius:14px;color:var(--ink)!important;font-weight:650}
+.help-results a:hover{background:rgba(247,254,231,.95);text-decoration:none}
+.help-results small{flex:none;color:var(--lime-deep);font-size:12px;font-weight:800;
+  letter-spacing:.05em;text-transform:uppercase}
+.help-cats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));
+  gap:14px;margin-top:22px}
+.help-cat{display:flex;justify-content:space-between;gap:16px;align-items:center;min-width:0;
+  padding:20px 22px;border-radius:22px;color:var(--ink)!important;
+  background:linear-gradient(165deg,rgba(255,255,255,.88),rgba(255,251,235,.70));
+  border:1px solid rgba(255,255,255,.95);box-shadow:0 14px 36px rgba(120,100,40,.10),
+  0 0 0 1px rgba(201,162,39,.12),inset 0 1px 0 #fff;
+  transition:transform .22s var(--ease),box-shadow .25s ease}
+.help-cat:hover{text-decoration:none;transform:translateY(-2px);
+  box-shadow:0 20px 44px rgba(120,100,40,.14),0 0 0 1px rgba(101,163,13,.30),inset 0 1px 0 #fff}
+.help-cat b{display:block;font-size:16.5px}
+.help-cat span{display:block;margin-top:3px;color:var(--muted);font-size:14px;line-height:1.5;font-weight:500}
+.help-cat i{flex:none;font-style:normal;color:var(--lime-deep);font-size:20px;font-weight:800}
+.help-cols{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:18px;margin-top:18px;align-items:start}
+.help-side{display:grid;gap:18px;min-width:0}
+.help-side .inner-panel{padding:24px}
+.help-side p{margin:8px 0 0}
+
+/* guest ticket form: same labelled pill-glass fields as signup */
+.guest-form{display:grid;gap:0}
+.guest-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+.guest-grid>div{min-width:0}
+.guest-form .btn{justify-self:start;min-width:min(220px,100%);margin-top:22px;padding-inline:30px}
+.guest-msg{margin:16px 0 0;padding:12px 16px;border-radius:16px;font-size:14.5px;font-weight:650}
+.guest-msg.ok{background:rgba(247,254,231,.95);color:#3f6212;border:1px solid rgba(163,230,53,.65)}
+.guest-msg.err{background:rgba(254,242,242,.95);color:#b91c1c;border:1px solid rgba(248,113,113,.55)}
+
+/* legal: index rail + reading column inside the same 1180 container */
+.legal-meta{display:inline-flex;align-items:center;gap:8px;margin-top:16px;padding:7px 14px;
+  border-radius:999px;background:rgba(247,254,231,.9);border:1px solid rgba(101,163,13,.35);
+  color:#3f6212;font-size:13.5px;font-weight:800}
+.legal-layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:clamp(22px,4vw,52px);margin-top:8px}
+.legal-nav{position:sticky;top:96px;align-self:start;display:grid;gap:2px}
+.legal-nav a{padding:8px 12px;border-radius:12px;color:var(--ink-soft)!important;font-weight:650;font-size:14.5px}
+.legal-nav a:hover{background:rgba(247,254,231,.95);color:var(--lime-deep)!important;text-decoration:none}
+.legal-body{min-width:0;max-width:74ch}
+.legal-body section{padding:20px 0;border-top:1px solid rgba(201,162,39,.20);scroll-margin-top:96px}
+.legal-body section:first-child{border-top:0;padding-top:4px}
+.legal-body h2{font-size:18px;margin:0 0 6px}
+.legal-body p{margin:0;color:var(--ink-soft);line-height:1.75;overflow-wrap:anywhere}
+
+/* auth cards: compact enough that login fits one phone screen */
+.auth-glass{padding:24px 20px}
+.auth-glass .auth-card{padding:30px 32px 24px}
+.auth-glass .auth-card h1{margin:14px 0 4px;font-size:29px}
+.auth-glass .auth-card .muted{margin:0}
+@media(max-height:800px){
+  .auth-glass,.auth-glass.auth-wrap{padding:14px}
+  .auth-glass .auth-card{padding:22px 26px 18px}
+  .auth-glass .auth-card h1{margin-top:10px;font-size:26px}
+  .auth-glass label{margin-top:12px}
+  .auth-glass .input,.auth-glass select.input{min-height:48px;padding-block:10px}
+  .auth-glass .btn{min-height:48px}
+}
+@media(max-width:860px){
+  .help-cols{grid-template-columns:minmax(0,1fr)}
+  .legal-layout{grid-template-columns:minmax(0,1fr)}
+  .legal-nav{position:static;display:flex;flex-wrap:wrap;gap:6px}
+  .legal-nav a{border:1px solid rgba(101,163,13,.30);background:rgba(255,255,255,.75);border-radius:999px;padding:7px 13px}
+}
+@media(max-width:560px){
+  .inner-container{padding-inline:14px}
+  .inner-main{padding-block:24px 48px}
+  .inner-header-in{min-height:60px}
+  .inner-header .btn.small{padding:8px 14px}
+  .guest-grid{grid-template-columns:minmax(0,1fr)}
+  .guest-form .btn{justify-self:stretch}
+  .help-results a{align-items:flex-start;flex-direction:column;gap:2px}
+  .auth-glass .auth-card{padding:24px 20px 20px}
+}
+@media(prefers-reduced-motion:reduce){.help-cat{transition:none}.help-cat:hover{transform:none}}
+/* signed-in ticket cards join the same glass panel family */
+.auth-glass.inner-shell .card{border-radius:22px;border:1px solid rgba(255,255,255,.95);
+  background:linear-gradient(165deg,rgba(255,255,255,.88),rgba(255,251,235,.72));
+  box-shadow:0 14px 36px rgba(120,100,40,.10),0 0 0 1px rgba(201,162,39,.12),inset 0 1px 0 #fff;
+  max-width:100%;min-width:0}

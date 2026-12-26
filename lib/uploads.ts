@@ -2,6 +2,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {prisma} from './prisma';
 import {platformIntegrations} from './platform-integrations';
 import type {SniffedImage} from './product-images';
+import {verifyImage} from './image-verify';
 
 /**
  * Durable image storage + quota (jan uploads-object-storage spec).
@@ -85,6 +86,15 @@ export type StoredUpload={url:string;storage:'blob'|'db';id:string;width:number;
  *  seller-safe message on config/storage failure; the reserved row is
  *  removed again so a failed upload never eats quota. */
 export async function storeVerifiedImage(storeId:string,bytes:Uint8Array,sniffed:SniffedImage,width:number,height:number,stripped:string[]):Promise<StoredUpload>{
+ // Defense in depth: never trust the caller to have verified/stripped.
+ // Re-run structural verification here so EXIF/GPS/XMP can never reach
+ // storage (DB or Blob) through a future call site that forgets, and a
+ // sniffed-type mismatch fails the upload instead of being stored.
+ const reverified=verifyImage(bytes);
+ if(!reverified.ok||reverified.sniffed.ext!==sniffed.ext)
+  throw new Error('Image could not be verified. Re-export it and upload again.');
+ bytes=reverified.bytes;width=reverified.width;height=reverified.height;
+ stripped=[...new Set([...stripped,...reverified.stripped])];
  const cfg=await storageConfig();
  if(cfg.backend==='unavailable'||(cfg.backend==='blob'&&!cfg.blobConfigured))throw new Error(cfg.detail);
  const sha256=createHash('sha256').update(bytes).digest('hex');

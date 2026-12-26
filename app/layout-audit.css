@@ -162,3 +162,29 @@
    each card mostly empty. 260px keeps two-up there, more when wider. */
 .owner-payments-grid{grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}
 @media(max-width:640px){.owner-payments-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* ===== Slice 8/9 panels (Adaa): sticky table heads, even rows ===== */
+/* Long panel tables: header sticks under the viewport top while the
+   page scrolls (desktop/tablet table layout only; phones use the
+   card list in no-hscroll.css). Opaque head so rows never show
+   through; overflow-x:clip on body keeps sticky working. */
+@media(min-width:701px){
+ .dash .main thead th{
+  position:sticky;top:0;z-index:5;background:#f4f9e8;
+  box-shadow:0 1px 0 rgba(132,204,22,.45)}
+ .dash .main tbody tr{transition:background .14s}
+ .dash .main tbody tr:hover{background:rgba(236,252,203,.45)}
+}
+/* Duplicate-control guard: a second identical filter/search card
+   stacked directly after the first (same job twice) collapses its
+   extra top margin so the pair reads as one block — actual removal
+   is page logic (reported), CSS never hides a working control here. */
+.dash .main form.card+form.card,.dash .main .sv-filter-row+.sv-filter-row{margin-top:8px}
+/* Save-state consistency: form action rows sit in one place — end of
+   form, actions right on desktop, full-width stacked on phones. */
+.dash .main form .row:has(>button[type="submit"]),
+.dash .main form .row:has(>.btn[type="submit"]){justify-content:flex-end}
+@media(max-width:560px){
+ .dash .main form .row:has(>button[type="submit"])>*,
+ .dash .main form .row:has(>.btn[type="submit"])>*{flex:1 1 100%}
+}

@@ -17,14 +17,27 @@ import {confirmProviderRefund} from '@/lib/returns-server';
 import {activatePurchases} from '@/lib/product-types-server';
 import {claimWebhookEvent,markWebhookEvent} from '@/lib/payment-webhook-claim';
 import {logActivity} from '@/lib/auth';
+import {awardOrderLoyaltyEarn} from '@/lib/loyalty';
+import {sendPurchaseCapiForPaidOrder} from '@/lib/meta-pixel';
+import {parseJSON} from '@/lib/utils';
+import {checkRateLimit,clientIp} from '@/lib/rate-limit';
 import {jsonRoute} from '@/lib/api-error';
 
 const LIVE=['stripe','safepay','payfast'];
+
+// Every pre-signature failure returns this one response. Distinct
+// order-not-found / store-not-found / provider-mismatch / not-configured /
+// bad-signature replies were an unauthenticated enumeration oracle (order
+// numbers are per-store sequential, e.g. PayFast basket = bare number).
+const uniformReject=()=>NextResponse.json({error:'Invalid webhook.'},
+  {status:401,headers:{'Cache-Control':'no-store'}});
 
 async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string}>}){
   const{provider}=await params;
   if(!LIVE.includes(provider))
     return NextResponse.json({error:'Direct wallet webhooks are not live. Use Safepay or PayFast.'},{status:501});
+  if(!checkRateLimit(`pay-webhook:${provider}:${clientIp(req.headers)}`,600,60_000).allowed)
+    return NextResponse.json({error:'Too many requests.'},{status:429,headers:{'Retry-After':'60'}});
   if(Number(req.headers.get('content-length')||0)>262_144)
     return NextResponse.json({error:'Payload too large'},{status:413});
   const raw=await req.text();
@@ -97,48 +110,103 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
     eventId=`${orderNumber}:${errCode}`;
     body.__errCode=errCode;
     body.__hash=String(get('validation_hash','VALIDATION_HASH','validationHash')||'');
-    if(!orderNumber||!errCode)return NextResponse.json({error:'Missing event fields'},{status:400});
+    if(!orderNumber||!errCode)return uniformReject();
   }
+  if(!eventId)return uniformReject();
 
-  // Resolve order/store BEFORE recording the event, so a bad delivery can
-  // be retried by the provider instead of being swallowed as a duplicate.
-  let order:any=null;
+  // Store-bound resolution. Order numbers are only unique per store and
+  // PayFast's basket_id is the bare number (no store binding in the IPN),
+  // so a bare-number/tracker lookup must NEVER pick an arbitrary store:
+  // collect every candidate order (provider method always required;
+  // store slug / tracker / number must all agree when present), then let
+  // the signature decide — exactly one candidate store's credentials may
+  // verify. Zero (unknown order, wrong provider, unconfigured, bad
+  // signature) and >1 (ambiguous: same merchant/secret reused across
+  // stores with the same basket) both get the uniform rejection.
+  // NOTE: the durable fix is a store-bound unique basket/ref at checkout
+  // creation (lib/payment-reservation.ts, outside this slice); until then
+  // candidate verification is capped at the 50 most recently updated
+  // matches, which covers any order still awaiting payment.
+  type Cand={order:any;store:any;conn?:any};
+  let candidates:Cand[]=[];
   if(refundStatus&&refundRef&&provider!=='safepay'){
-    const row=await (prisma as any).refund.findFirst({where:{providerRef:refundRef},include:{store:true,order:true}});
-    if(row){storeSlug=row.store.slug;orderNumber=row.order.number;order=row.order;}
+    const rows=await (prisma as any).refund.findMany({
+      where:{providerRef:refundRef},include:{store:true,order:true},take:25});
+    candidates=rows.filter((r:any)=>r.store&&r.order)
+      .map((r:any)=>({order:r.order,store:r.store}));
+    if(storeSlug)candidates=candidates.filter(c=>c.store.slug===storeSlug);
+    if(orderNumber)candidates=candidates.filter(c=>c.order.number===orderNumber);
+    // Refund initiated outside Storvia may have no Refund row yet: fall
+    // back to the metadata store+number pair (both required, still
+    // signature-bound below) so the provider retry is not a dead end.
+    if(!candidates.length&&storeSlug&&orderNumber){
+      const o=await prisma.order.findFirst({
+        where:{number:orderNumber,store:{slug:storeSlug}}});
+      if(o){
+        const s=await prisma.store.findUnique({where:{id:o.storeId}});
+        if(s)candidates=[{order:o,store:s}];
+      }
+    }
+  }else{
+    const where:any={paymentMethod:provider};
+    if(tracker)where.paymentRef=tracker;
+    else if(orderNumber){
+      where.number=orderNumber;
+      // PayFast binds paymentRef=order number at checkout; requiring it
+      // narrows bare-basket matches to orders actually sent to PayFast.
+      if(provider==='payfast')where.paymentRef=orderNumber;
+    }else return uniformReject();
+    if(tracker&&orderNumber)where.number=orderNumber;
+    if(storeSlug)where.store={slug:storeSlug};
+    const orders=await prisma.order.findMany({
+      where,orderBy:{updatedAt:'desc'},take:50});
+    const stores=await prisma.store.findMany({
+      where:{id:{in:[...new Set(orders.map(o=>o.storeId))]}}});
+    const byId=new Map(stores.map(s=>[s.id,s]));
+    candidates=orders.filter(o=>byId.has(o.storeId))
+      .map(o=>({order:o,store:byId.get(o.storeId)}));
   }
-  if(!order&&tracker)
-    order=await prisma.order.findFirst({where:{paymentRef:tracker,paymentMethod:provider}});
-  if(!order&&orderNumber){
-    order=storeSlug
-      ?await prisma.order.findFirst({where:{number:orderNumber,store:{slug:storeSlug}}})
-      :await prisma.order.findFirst({where:{number:orderNumber}});
-  }
-  if(!eventId)return NextResponse.json({error:'Missing event fields'},{status:400});
-  if(!order&&!refundStatus)return NextResponse.json({error:'Order not found'},{status:404});
-  const store=order
-    ?await prisma.store.findUnique({where:{id:order.storeId}})
-    :await prisma.store.findUnique({where:{slug:storeSlug}});
-  if(!store)return NextResponse.json({error:'Store not found'},{status:404});
-  if(order&&order.paymentMethod!==provider)
-    return NextResponse.json({error:'Provider mismatch'},{status:400});
+  if(!candidates.length)return uniformReject();
 
   // Complete credentials only (webhook secret included): a half-saved
-  // connection must never verify events.
-  const conn=await getConnection(store.id,provider);
-  if(!conn)return NextResponse.json({error:'Webhook not configured'},{status:503});
-  if(conn.mode==='test'){await logActivity('system','payment.test_mode_ignored',`${store.slug} ${provider} sandbox event ignored`).catch(()=>{});return NextResponse.json({ok:true,ignored:'test_mode'});}
-  if(provider==='stripe'&&body?.livemode===false)return NextResponse.json({ok:true,ignored:'test_mode'});
-  const creds=conn.creds;
-  let ok=false;
-  if(provider==='stripe')
-    ok=verifyStripeSignature(raw,req.headers.get('stripe-signature')||'',creds.webhookSecret||'');
-  else if(provider==='safepay')
-    ok=verifySafepaySignature(raw,req.headers.get('x-sfpy-signature')||'',creds.webhookSecret||'');
-  else
-    ok=verifyPayFastHash({basketId:orderNumber,securedKey:creds.securedKey||'',
-      merchantId:creds.merchantId||'',errCode:body.__errCode,hash:body.__hash});
-  if(!ok)return NextResponse.json({error:'Bad signature'},{status:401});
+  // connection must never verify events. Test-mode is revealed only after
+  // a signature verifies against that store's own secret.
+  const verified:Cand[]=[];
+  let testModeStore:any=null;
+  const seenStores=new Set<string>();
+  for(const c of candidates){
+    if(seenStores.has(c.store.id))continue;
+    seenStores.add(c.store.id);
+    const conn=await getConnection(c.store.id,provider);
+    if(!conn)continue;
+    const creds=conn.creds;
+    let ok=false;
+    if(provider==='stripe')
+      ok=verifyStripeSignature(raw,req.headers.get('stripe-signature')||'',creds.webhookSecret||'');
+    else if(provider==='safepay')
+      ok=verifySafepaySignature(raw,req.headers.get('x-sfpy-signature')||'',creds.webhookSecret||'');
+    else
+      ok=verifyPayFastHash({basketId:c.order.number,securedKey:creds.securedKey||'',
+        merchantId:creds.merchantId||'',errCode:body.__errCode,hash:body.__hash});
+    if(!ok)continue;
+    if(conn.mode==='test'||(provider==='stripe'&&body?.livemode===false)){
+      testModeStore=c.store;continue;
+    }
+    verified.push({...c,conn});
+  }
+  if(!verified.length&&testModeStore){
+    await logActivity('system','payment.test_mode_ignored',`${testModeStore.slug} ${provider} sandbox event ignored`).catch(()=>{});
+    return NextResponse.json({ok:true,ignored:'test_mode'});
+  }
+  if(verified.length!==1){
+    if(verified.length>1)
+      await logActivity('system','payment.webhook_ambiguous',
+        `${provider} ref matched ${verified.length} stores with verifying credentials — rejected, no order credited`).catch(()=>{});
+    return uniformReject();
+  }
+  const order=verified[0].order;
+  const store=verified[0].store;
+  storeSlug=store.slug;orderNumber=order.number;
   if(provider==='payfast'&&paid&&(!providerTxnRef||amountMinor<0))
     return NextResponse.json({error:'Missing transaction fields'},{status:400});
 
@@ -193,6 +261,19 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
         await (prisma as any).storePaymentConnection.updateMany({
           where:{storeId:store.id,provider},
           data:{status:'connected',lastVerifiedAt:new Date()}});
+        // Loyalty earn + Meta CAPI Purchase (slice-1 wiring): both
+        // self-gate on paid/delivered and are idempotent, and neither may
+        // fail the webhook — a throw here would make the provider retry a
+        // payment that is already credited.
+        try{await awardOrderLoyaltyEarn(order.id);}catch{}
+        try{
+          const items=await (prisma as any).orderItem.findMany({
+            where:{orderId:order.id},select:{productId:true}}).catch(()=>[]);
+          await sendPurchaseCapiForPaidOrder(
+            parseJSON<any>(store.settings,{}),
+            {...order,paymentStatus:'paid',
+             productIds:items.map((i:any)=>i.productId).filter(Boolean)});
+        }catch{}
       }else if(order.paymentStatus==='paid'&&!['cancelled','refunded','returned'].includes(order.status)){
         await activatePurchases(order.id,{paid:true,
           origin:process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin});

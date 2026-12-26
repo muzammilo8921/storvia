@@ -31,7 +31,7 @@ export function CartCount({slug}:{slug:string}){
  return <span>{t('cart')}{n?` (${n})`:''}</span>
 }
 export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;currency?:string}){
- const router=useRouter();const {t}=useLocale();
+ const router=useRouter();const {t,locale}=useLocale();
  const variants=(product.variants||[]).filter((v:any)=>v.active!==false)
    .sort((a:any,b:any)=>(a.position||0)-(b.position||0));
  const realVariants=variants.length>1;
@@ -62,7 +62,7 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
  const cap=['digital','membership'].includes(kind)||isPreorder?99:(variant?purchasableCap(variant):Math.min(99,Math.max(0,stock)));
  const buyable=['digital','membership'].includes(kind)||isPreorder?true:(variant?isPurchasable(variant):stock>0);
  const backorder=buyable&&variant&&variant.trackStock!==false&&stock<=0;
- const fmt=(n:number)=>`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
+ const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
  function choose(v:any){
   if(!v)return;
   setVariantId(v.id);setQty(1);setMsg('');
@@ -142,7 +142,7 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
    <button className="btn" disabled={!buyable} onClick={()=>add(false)}>{!buyable?t('soldOut'):t('addToCart')}</button>
    <button className="btn secondary" disabled={!buyable} onClick={()=>add(true)}>{t('buyNow')}</button>
   </div>
-  <p className="muted"><b>{fmt(price)}</b>{compareAt&&compareAt>price&&<> <s>{fmt(compareAt)}</s> <span className="pill">{Math.round((1-price/compareAt)*100)}% off</span></>}{realVariants&&variant?` · ${variant.title}`:''} · {backorder?'Available on backorder':buyable?(variant?.trackStock===false?t('inStock',{n:stock>0?stock:99}):stock<=5?t('onlyLeft',{n:stock}):t('inStock',{n:stock})):t('outOfStock')}{variant?.sku?` · SKU ${variant.sku}`:''}</p>
+  <p className="muted"><b>{fmt(price)}</b>{compareAt&&compareAt>price&&<> <s>{fmt(compareAt)}</s> <span className="pill">{Math.round((1-price/compareAt)*100)}% off</span></>}{realVariants&&variant?` · ${variant.title}`:''} · {backorder?'Available on backorder':buyable?(locale==='ur'?'اسٹاک میں ہے':'In stock'):t('outOfStock')}</p>
   {msg&&<div className="success" role="status">{msg} <Link href={`/s/${slug}/cart`} style={{fontWeight:700}}>{t('viewCart')}</Link></div>}
  </div>
 }
@@ -165,7 +165,8 @@ export function ReviewForm({slug,productId}:{slug:string;productId:string}){
  </form>
 }
 export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug:string;currency:string;freeOver?:number;accent?:string;showCartNote?:boolean}){
- const {t}=useLocale();const [items,setItems]=useState<CartItem[]>([]);const [notice,setNotice]=useState('');const [cartNote,setCartNoteState]=useState('');
+ const {t}=useLocale();
+ const fmtAmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;const [items,setItems]=useState<CartItem[]>([]);const [notice,setNotice]=useState('');const [cartNote,setCartNoteState]=useState('');
  useEffect(()=>{setCartNoteState(getCartNote(slug))},[slug]);
  useEffect(()=>{setItems(getCart(slug))},[slug]);
  // Revalidate stored cart against the server: refresh price/title/image, clamp
@@ -176,8 +177,8 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
   .then(r=>r.ok?r.json():null).then(d=>{if(!live||!d?.lines)return;const notes:string[]=[];const next:CartItem[]=[];
    d.lines.forEach((l:any,idx:number)=>{const old=cur[idx];
     if(!l.available){notes.push(`"${old.title||'An item'}" was removed (${l.reason==='out_of_stock'?'out of stock':'no longer available'}).`);return}
-    if(l.price!==old.price)notes.push(`Price of "${l.title}" updated to ${currency} ${l.price.toLocaleString()}.`);
-    if(l.quantity<old.quantity)notes.push(`Only ${l.stock} of "${l.title}" in stock, quantity adjusted.`);
+    if(l.price!==old.price)notes.push(`Price of "${l.title}" updated to ${fmtAmt(l.price)}.`);
+    if(l.quantity<old.quantity)notes.push(`Quantity of "${l.title}" was adjusted to what is available.`);
     next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false})});
    if(JSON.stringify(next)!==JSON.stringify(cur)){setItems(next);setCart(slug,next)}
    if(notes.length)setNotice(notes.join(' '))}).catch(()=>{});
@@ -190,12 +191,12 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))',alignItems:'start'}}>
   <div className="card">{items.map((i,idx)=><div key={i.productId+':'+(i.variantId||'')} className="row between" style={{borderBottom:'1px solid #f0eef7',padding:'14px 0',flexWrap:'wrap',gap:10}}>
    <div className="row">{i.image&&<img src={i.image} alt={i.title} style={{width:64,height:64,objectFit:'cover',borderRadius:12}}/>}
-   <div><b>{i.title}</b>{i.variant&&<div className="muted">{i.variant}</div>}{i.planLabel&&<div className="muted">{i.planLabel}</div>}<div className="muted">{currency} {i.price.toLocaleString()}</div></div></div>
+   <div style={{minWidth:0,overflowWrap:'anywhere'}}><b>{i.title}</b>{i.variant&&<div className="muted">{i.variant}</div>}{i.planLabel&&<div className="muted">{i.planLabel}</div>}<div className="muted">{fmtAmt(i.price)}</div></div></div>
    <div className="row">
     <button className="btn secondary small" aria-label={t('decreaseQuantity')} onClick={()=>{const a=[...items];if(a[idx].quantity<=1)update(items.filter((_,k)=>k!==idx));else{a[idx]={...a[idx],quantity:a[idx].quantity-1};update(a)}}}>-</button>
     <input aria-label={t('quantityOf',{title:i.title})} className="input" type="number" min={1} max={99} value={i.quantity} style={{width:64,textAlign:'center'}} onChange={e=>{const a=[...items];a[idx]={...a[idx],quantity:Math.min(99,Math.max(1,Number(e.target.value)||1))};update(a)}}/>
     <button className="btn secondary small" aria-label={t('increaseQuantity')} onClick={()=>{const a=[...items];a[idx]={...a[idx],quantity:Math.min(99,a[idx].quantity+1)};update(a)}}>+</button>
-    <b>{currency} {(i.price*i.quantity).toLocaleString()}</b>
+    <b>{fmtAmt(i.price*i.quantity)}</b>
     <button className="btn danger small" onClick={()=>update(items.filter((_,j)=>j!==idx))}>{t('remove')}</button>
    </div></div>)}
    <button className="btn secondary small" style={{marginTop:14}} onClick={()=>{update([]);setCartNote(slug,'');setCartNoteState('')}}>{t('clearCart')}</button>
@@ -203,7 +204,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
   <div className="card"><h3 style={{marginTop:0}}>{t('summary')}</h3>
    {freeOver!==undefined&&<FreeShippingBar total={total} over={freeOver} currency={currency} accent={accent}/>}
    <p className="row between"><span>{t('items')}</span><b>{items.reduce((a,i)=>a+i.quantity,0)}</b></p>
-   <p className="row between"><span>{t('subtotal')}</span><b><bdi>{currency} {total.toLocaleString()}</bdi></b></p>
+   <p className="row between"><span>{t('subtotal')}</span><b><bdi>{fmtAmt(total)}</bdi></b></p>
    {showCartNote&&<><label htmlFor="cart-note">Order note (optional)</label>
    <textarea id="cart-note" className="input" rows={2} maxLength={500} placeholder="Delivery instructions or a message for the store" value={cartNote}
     onChange={e=>{setCartNoteState(e.target.value);setCartNote(slug,e.target.value)}}/></>}
@@ -297,7 +298,7 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
  const beforeGift=Math.max(0,discounted+shipNet+(taxQuote?.addedToTotal||0)+feeNow+tipNow+wrapNow-loyaltyNow);
  const giftNow=Math.min(conv(appliedGift?.applied||0),beforeGift);
  const exactTotal=Math.max(0,beforeGift-giftNow);
- const money=(n:number)=>`${displayCurrency} ${Number(n).toLocaleString(undefined,{maximumFractionDigits:2})}`;
+ const money=(n:number)=>/^(rs|pkr)$/i.test(String(displayCurrency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${displayCurrency} ${Number(n).toLocaleString(undefined,{maximumFractionDigits:2})}`;
  const codBlocked=isCodBlocked({pay:pay as any,subtotal:baseTotal,discount:appliedDisc?.discount||0,codMinOrder,codMaxOrder});
  if(items===null)return <div className="card" aria-busy="true">{t('loadingCart')}</div>;
  if(items.length===0)return <EmptyState kind="cart" title={t('cartEmpty')} action={{label:t('shopNow'),href:`/s/${slug}/shop`}}/>;
@@ -389,7 +390,7 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
         <input type="radio" name="pay" checked={pay===a.provider}
           onChange={()=>setPay(a.provider)}/>
         <span>{a.label}{a.provider==='cod'&&codFee>0?` (COD fee ${money(conv(codFee))})`:''}</span></label>)
-    :<>{codEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer'}}><input type="radio" name="pay" checked={pay==='cod'} onChange={()=>setPay('cod')}/> {t('cashOnDelivery')}{codFee>0?` (COD fee ${currency} ${codFee.toLocaleString()})`:''}</label>}
+    :<>{codEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer'}}><input type="radio" name="pay" checked={pay==='cod'} onChange={()=>setPay('cod')}/> {t('cashOnDelivery')}{codFee>0?` (COD fee ${money(codFee)})`:''}</label>}
     {bankTransferEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer'}}><input type="radio" name="pay" checked={pay==='bank_transfer'} onChange={()=>setPay('bank_transfer')}/> {t('bankTransfer')}</label>}</>}
     {pay==='cod'&&codInstructions&&<div className="success" style={{whiteSpace:'pre-line'}}>{codInstructions}</div>}
     {codBlocked&&<div className="error">Cash on Delivery is available{codMinOrder>0?` on orders of ${money(conv(codMinOrder))} or more`:''}{codMaxOrder>0?` up to ${money(conv(codMaxOrder))}`:''}.</div>}
@@ -401,7 +402,7 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
   </form>
   <div className="card"><h3 style={{marginTop:0}}>{t('yourOrder')}</h3>
    {freeOver!==undefined&&barOver!==undefined&&<FreeShippingBar total={discounted} over={conv(barOver)} currency={displayCurrency} accent={accent}/>}
-   {items.map((i,idx)=><p key={idx} className="row between"><span>{i.title}{i.variant?` (${i.variant})`:''}{i.planLabel?` — ${i.planLabel}`:''} × {i.quantity}</span><b>{money(conv(i.price)*i.quantity)}</b></p>)}
+   {items.map((i,idx)=><p key={idx} className="row between" style={{gap:12,flexWrap:'wrap'}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''}{i.planLabel?` — ${i.planLabel}`:''} × {i.quantity}</span><b>{money(conv(i.price)*i.quantity)}</b></p>)}
    <hr style={{borderColor:'#f0eef7'}}/><p className="row between"><span>{t('subtotal')}</span><b><bdi>{money(total)}</bdi></b></p>
    {appliedDisc&&(appliedDisc.applied?.length?appliedDisc.applied.map((a,i)=><p key={i} className="row between" style={{color:'#65a30d'}}><span>{t('discount')} ({a.code||a.title})</span><b>− {money(conv(a.amount+a.shippingAmount))}</b></p>):<p className="row between" style={{color:'#65a30d'}}><span>{t('discount')} ({appliedDisc.code||appliedDisc.title||'automatic'})</span><b>− {money(conv(appliedDisc.discount+(appliedDisc.shippingDiscount||0)))}</b></p>)}
    {appliedLoyalty&&<p className="row between" style={{color:'#65a30d'}}><span>Loyalty points ({appliedLoyalty.points})</span><b>− {money(loyaltyNow)}</b></p>}

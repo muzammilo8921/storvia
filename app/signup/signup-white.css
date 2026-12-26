@@ -126,3 +126,13 @@
   .signup-white .pw-seg{transition:none}
   .signup-white .pw-meter[data-score="4"] .pw-seg.on{transform:none}
 }
+
+/* ---- slice 6: minimal text — journey line removed; same compact card,
+   labels, pill fields, focus and disabled states as login (auth-glass) ---- */
+.signup-white .auth-card::after{content:none}
+.signup-white .auth-card p.muted{margin:14px 0 0}
+.signup-white .auth-card p.muted a{padding:6px 2px}
+@media(max-height:800px){
+  .signup-white .auth-card .logo img{width:34px;height:34px}
+  .signup-white .auth-card p.muted{margin-top:11px}
+}

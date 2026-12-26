@@ -1,7 +1,8 @@
 import {NextResponse} from 'next/server';
 import {sendStoreTemplate} from '@/lib/email-templates';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';import {slugify} from '@/lib/utils';import {parseVariants,variantPriceRange,totalVariantStock} from '@/lib/variants';import {isValidProductImageUrl} from '@/lib/product-images';import {notifyBackInStockSafe} from '@/lib/back-in-stock';
-import {reverseOrderLoyalty,reapplyOrderLoyalty} from '@/lib/loyalty';
+import {reverseOrderLoyalty,reapplyOrderLoyalty,awardOrderLoyaltyEarn} from '@/lib/loyalty';
+import {sendPurchaseCapiForPaidOrder} from '@/lib/meta-pixel';
 import {normalizeCode,withDiscountScope,discountFromForm,discountToForm} from '@/lib/discounts';import {normalizeGiftCode} from '@/lib/gift-cards';import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 import {canManageStaff,inviteExpiry} from '@/lib/staff-roles';
 import {emitWebhook,orderWebhookData,productWebhookData} from '@/lib/webhooks-out';import {sanitizeHtml} from '@/lib/sanitize';import {normalizeTags,htmlToText,parseIdList,normalizeIdList} from '@/lib/products';
@@ -145,7 +146,7 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
    data.replyAt=data.reply?new Date():null;}
  if(resource==='customers'&&data.status&&!['active','blocked'].includes(data.status))return err('Bad status');
  if(resource==='customers'&&'tags' in data)data.tags=JSON.stringify(normalizeCustomerTags(data.tags));
- if(resource==='subscribers'&&data.status&&!['subscribed','unsubscribed'].includes(data.status))return err('Bad status');
+ if(resource==='subscribers'&&data.status!=='unsubscribed'&&data.status!=='subscribed')return err('Bad status');
  if(resource==='subscribers'&&data.status==='subscribed')return err('Subscribers confirm by email; status cannot be set to subscribed manually.',409);
  if('image' in data&&['products','collections','posts'].includes(resource)&&!isValidProductImageUrl(data.image))return err('Image must be an uploaded file, an http(s) image URL, or a path starting with /.');
  if(data.role&&!['admin','staff'].includes(data.role))return err('Bad role');
@@ -302,6 +303,11 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
          await logActivity(ctx.user.email,'order.activation_failed',`${slug} ${existing.number} ${e?.message||''}`).catch(()=>{});}
      }
      if(to==='cancelled')await revokePurchases(id).catch(()=>{});
+    // Pending loyalty earn + Meta CAPI fire only once paid/delivered (helpers self-gate, idempotent).
+    if(['confirmed','delivered'].includes(to)){
+      await awardOrderLoyaltyEarn(id).catch(()=>{});
+      try{const items=parseJSON<any[]>(existing.items,[]);await sendPurchaseCapiForPaidOrder(parseJSON<any>(ctx.store.settings,{}),{...updated,status:to,productIds:Array.isArray(items)?items.map((i:any)=>i.productId||i.id).filter(Boolean):[]});}catch{}
+    }
      const key:any=({confirmed:'order_confirmation',ready_for_pickup:'order_ready_pickup',shipped:'order_shipped',delivered:'order_delivered',cancelled:'order_cancelled'} as any)[to];
      emitWebhook(ctx.store.id,'order.updated',orderWebhookData({...updated,items:existing.items})).catch(()=>{});
      const notifOff=key==='order_confirmation'&&!notificationsFromSettings(parseJSON<any>(ctx.store.settings,{})).orderConfirmation;

@@ -69,3 +69,20 @@
   .login-white .otp-input:valid{transform:none}
   .login-white .auth-card::after{animation:none}
 }
+
+/* ---- slice 6: fit one phone screen, readable labels, brand focus ----
+   The reassurance line under the card is gone (minimal text); spacing is
+   tightened so Forgot password + Sign up stay visible without scrolling
+   on short phones. Labels/focus/disabled come from auth-glass.css. */
+.login-white .auth-card::after{content:none}
+.login-white .auth-card .row:has(>button[aria-pressed]){margin:14px 0 2px!important}
+.login-white .auth-card .row:has(>button[aria-pressed])>button{min-height:44px}
+.login-white .auth-card form+p,.login-white .auth-card p.muted{margin:14px 0 0}
+.login-white .auth-card p.muted+p.muted{margin-top:8px}
+.login-white .auth-card p.muted a{padding:6px 2px}
+@media(max-height:800px){
+  .login-white .auth-card .logo img{width:34px;height:34px}
+  .login-white .auth-card .row:has(>button[aria-pressed]){margin-top:12px!important}
+  .login-white .auth-card form+p,.login-white .auth-card p.muted{margin-top:11px}
+  .login-white .auth-card p.muted+p.muted{margin-top:6px}
+}

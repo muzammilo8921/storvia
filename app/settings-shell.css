@@ -36,3 +36,34 @@
  .set-search{margin-bottom:8px}
  .set-link small{display:none!important}
 }
+
+/* ===== Slice 8/9 panels (Adaa): settings left-tabs tidy ===== */
+/* Duplicate control removed: owner Features rendered category links
+   in the settings rail AND the same categories as a tablist in the
+   content (components/feature-center.tsx). One job, one control —
+   keep the in-content tablist (sits with search), hide the rail copy.
+   Seller settings has a single nav, unaffected. */
+.set-side .set-nav~.set-group,.set-side .set-nav~.set-nav{display:none}
+/* Rail: one line per tab, status/count pinned right, hint quiet.
+   Long labels wrap inside the tab, never widen the rail. */
+.set-link{min-height:44px}
+.set-link>span:nth-child(2){min-width:0;overflow-wrap:anywhere}
+.set-link small{line-height:1.3}
+.set-link:focus-visible{outline:2px solid #65a30d;outline-offset:2px}
+.set-side .set-search{min-height:44px}
+/* Content column: forms/cards full width, no dead side space. */
+.set-main .card{width:100%;max-width:none}
+.set-main h1{margin:0 0 4px}
+.set-main h1+p.muted{margin:0 0 14px;max-width:640px}
+/* Feature-center tablist + search row wrap as one tidy block. */
+.set-main [role="tablist"],.dash .main [role="tablist"]{gap:6px}
+.set-main [role="tablist"]>*{min-height:44px}
+@media(max-width:1180px){
+ /* collapsed rail = wrapped tab chips, two-up on phones */
+ .set-link{flex:1 1 150px}
+}
+@media(max-width:480px){
+ .set-link{flex:1 1 calc(50% - 3px);padding:8px 6px;font-size:13.5px}
+ .set-link .n{margin-left:4px}
+ .set-side{padding:10px;border-radius:16px}
+}

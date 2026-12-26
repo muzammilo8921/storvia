@@ -16,13 +16,35 @@ const SECTIONS:[string,string][]=[
 ];
 
 export default function Page(){
- return <div className="auth-wrap auth-glass"><div className="card auth-card" style={{maxWidth:640,textAlign:'left'}}>
-  <Logo/><h1>Terms</h1>
-  <p className="muted" style={{margin:'4px 0 0'}}>Effective 26 December 2026</p>
-  {SECTIONS.map(([title,body])=><section key={title} style={{marginTop:18}}>
-   <h2 style={{fontSize:17,margin:'0 0 4px'}}>{title}</h2>
-   <p className="muted" style={{margin:0}}>{body}</p>
-  </section>)}
-  <p className="muted" style={{textAlign:'center',marginTop:24}}><Link href="/refund" style={{color:'#4d7c0f',fontWeight:700}}>Refunds</Link>{' · '}<Link href="/privacy" style={{color:'#4d7c0f',fontWeight:700}}>Privacy</Link>{' · '}<Link href="/support" style={{color:'#4d7c0f',fontWeight:700}}>Support</Link>{' · '}<Link href="/signup" style={{color:'#4d7c0f',fontWeight:700}}>Start free month</Link></p>
- </div></div>;
+ return <div className="auth-glass inner-shell">
+  <header className="inner-header"><div className="inner-container inner-header-in"><Logo/>
+   <div className="row">
+    <Link className="btn secondary small" href="/login">Login</Link>
+    <Link className="btn small" href="/signup">Start free month</Link>
+   </div></div></header>
+  <main className="inner-container inner-main">
+   <section className="inner-panel">
+    <p className="inner-eyebrow">Storvia</p>
+    <h1 className="inner-title">Terms</h1>
+    <p className="inner-sub">The rules for selling on Storvia.</p>
+    <p className="legal-meta">Effective 26 December 2026</p>
+    <div className="legal-layout">
+     <nav className="legal-nav" aria-label="On this page">
+     <a href="#your-store">Your store</a>
+     <a href="#free-trial-plans">Free trial & plans</a>
+     <a href="#payments">Payments</a>
+     <a href="#account-safety">Account safety</a>
+     <a href="#fair-use">Fair use</a>
+     <a href="#your-data">Your data</a>
+     </nav>
+     <div className="legal-body">
+      {SECTIONS.map(([title,body])=><section key={title} id={title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')}>
+       <h2>{title}</h2><p>{body}</p>
+      </section>)}
+     </div>
+    </div>
+   </section>
+   <p className="inner-foot"><Link href="/terms" aria-current="page">Terms</Link>{' · '}<Link href="/privacy">Privacy</Link>{' · '}<Link href="/refund">Refunds</Link>{' · '}<Link href="/support">Support</Link></p>
+  </main>
+ </div>;
 }

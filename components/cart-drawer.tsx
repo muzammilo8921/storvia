@@ -103,7 +103,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
         d.lines.forEach((l:any,idx:number)=>{const old=cur[idx];if(!old)return;
           if(!l.available){notes.push(`"${old.title||'An item'}" was removed (${l.reason==='out_of_stock'?'out of stock':'no longer available'}).`);return;}
           if(l.price!==old.price)notes.push(`Price of "${l.title}" updated to ${fmtRef.current(l.price)}.`);
-          if(l.quantity<old.quantity)notes.push(`Only ${l.stock} of "${l.title}" in stock, quantity adjusted.`);
+          if(l.quantity<old.quantity)notes.push(`Quantity of "${l.title}" was adjusted to what is available.`);
           next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false});});
         if(JSON.stringify(next)!==JSON.stringify(cur)){setItems(next);setCart(slug,next);}
         if(notes.length)setNotice(notes.join(' '));
@@ -113,7 +113,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
 
   const count=useMemo(()=>items.reduce((a,i)=>a+i.quantity,0),[items]);
   const total=useMemo(()=>items.reduce((a,i)=>a+i.price*i.quantity,0),[items]);
-  const fmt=(n:number)=>`${displayCurrency} ${conv(n).toLocaleString(undefined,{maximumFractionDigits:2})}`;
+  const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(displayCurrency||'').trim())?`Rs ${Math.round(conv(n)).toLocaleString()}`:`${displayCurrency} ${conv(n).toLocaleString(undefined,{maximumFractionDigits:2})}`;
   const fmtRef=useRef(fmt);fmtRef.current=fmt;
 
   function update(next:CartItem[]){setItems(next);setCart(slug,next);}

@@ -8,7 +8,7 @@
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {authenticateApiKey,hasScope,apiResourceDto,apiOrderDto,apiProductDto,type ApiScope} from '@/lib/api-keys';
-import {claimIdempotency,completeIdempotency,idempotencyKeyError,hashRequestBody} from '@/lib/api-idempotency';
+import {claimIdempotency,completeIdempotency,completeIdempotencyTx,idempotencyKeyError,hashRequestBody} from '@/lib/api-idempotency';
 import {assertStoreWritable,assertStoreSellable} from '@/lib/tenant';
 import {emitWebhook,orderWebhookData,productWebhookData} from '@/lib/webhooks-out';
 import {slugify,parseJSON,defaultSettings} from '@/lib/utils';
@@ -72,14 +72,14 @@ const err=(m:string,st=400)=>({status:st,body:{error:m}});
  *  pending, payment pending (collect in dashboard/checkout as usual).
  *  checkoutKey carries the idempotency hash, so even a crash between
  *  order-create and response-store cannot duplicate on retry. */
-async function createApiOrder(ctx:any,d:z.infer<typeof OrderBody>,keyHash:string){
+async function createApiOrder(ctx:any,d:z.infer<typeof OrderBody>,keyHash:string,claimId:string,epoch:number){
  const sid=ctx.store.id;
  const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};
  const sellable=assertStoreSellable(ctx.store,settings);
  if(!sellable.ok)return err(sellable.error,sellable.status);
  const checkoutKey=`api:${ctx.key.id}:${keyHash}`;
  const prior=await prisma.order.findFirst({where:{storeId:sid,checkoutKey} as any,include:{items:true}});
- if(prior)return{status:201,body:{ok:true,data:apiOrderDto(prior),duplicate:true}};
+ if(prior)return{status:201,body:{ok:true,data:apiOrderDto(prior)}};
  const merged=new Map<string,any>();
  for(const i of d.items){const k=i.productId+':'+(i.variantId||'');const m=merged.get(k);
   if(m)m.quantity+=i.quantity;else merged.set(k,{...i});}
@@ -89,7 +89,7 @@ async function createApiOrder(ctx:any,d:z.infer<typeof OrderBody>,keyHash:string
   if(!prod)return err('A product is unavailable.');
   if(!item.variantId&&prod.variants.length>1)return err(`Choose a variant for ${prod.title}.`);
   const variant=item.variantId?prod.variants.find((v:any)=>v.id===item.variantId):prod.variants[0];
-  if(item.variantId&&!variant)return err('A product variant is unavailable.');
+  if(item.variantId&&!variant)return err('A product is unavailable.');
   const stock=variant?variant.stock:prod.stock;
   if(stock<item.quantity)return err(`Not enough stock for ${prod.title} (${stock} left).`);
   lines.push({productId:prod.id,variantId:variant?.id||null,title:prod.title,
@@ -98,57 +98,95 @@ async function createApiOrder(ctx:any,d:z.infer<typeof OrderBody>,keyHash:string
  }
  const subtotal=Math.round(lines.reduce((s,l)=>s+l.price*l.quantity,0)*100)/100;
  const number='API-'+Date.now().toString(36).toUpperCase()+randomBytes(3).toString('hex').toUpperCase();
- try{
-  const order=await prisma.$transaction(async(tx:any)=>{
-   for(const l of lines){
-    if(l.variantId){
-     const r=await tx.variant.updateMany({where:{id:l.variantId,stock:{gte:l.quantity}},data:{stock:{decrement:l.quantity}}});
-     if(!r.count)throw new Error('STOCK:'+l.title);
-     const vars=await tx.variant.findMany({where:{productId:l.productId},select:{stock:true}});
-     await tx.product.update({where:{id:l.productId},data:{stock:vars.reduce((s:number,v:any)=>s+Math.max(0,v.stock),0)}});
-    }else{
-     const r=await tx.product.updateMany({where:{id:l.productId,stock:{gte:l.quantity}},data:{stock:{decrement:l.quantity}}});
-     if(!r.count)throw new Error('STOCK:'+l.title);
+ // Create + idempotency completion commit atomically (see
+ // lib/api-idempotency.ts): a crash/retry can never duplicate the order,
+ // and the replayed response is byte-identical to this one. One retry on
+ // P2002 covers the customer-upsert / order-number race (the failed
+ // transaction rolled its stock decrements back).
+ for(let attempt=0;attempt<2;attempt++){
+  try{
+   const done=await prisma.$transaction(async(tx:any)=>{
+    for(const l of lines){
+     if(l.variantId){
+      const r=await tx.variant.updateMany({where:{id:l.variantId,stock:{gte:l.quantity}},data:{stock:{decrement:l.quantity}}});
+      if(!r.count)throw new Error('STOCK:'+l.title);
+      const vars=await tx.variant.findMany({where:{productId:l.productId},select:{stock:true}});
+      await tx.product.update({where:{id:l.productId},data:{stock:vars.reduce((s:number,v:any)=>s+Math.max(0,v.stock),0)}});
+     }else{
+      const r=await tx.product.updateMany({where:{id:l.productId,stock:{gte:l.quantity}},data:{stock:{decrement:l.quantity}}});
+      if(!r.count)throw new Error('STOCK:'+l.title);
+     }
     }
-   }
-   const customer=await tx.customer.upsert({where:{storeId_email:{storeId:sid,email:d.email}},
-    update:{name:d.name,...(d.phone?{phone:d.phone}:{})},
-    create:{storeId:sid,name:d.name,email:d.email,phone:d.phone,address:d.address,city:d.city}});
-   return tx.order.create({data:{storeId:sid,customerId:customer.id,channel:'api',number,
-    email:d.email,name:d.name,phone:d.phone,address:d.address,city:d.city,
-    province:d.province,postalCode:d.postalCode,status:'pending',
-    paymentMethod:'cod',paymentStatus:'pending',currency:settings.currency||'Rs',
-    subtotal,discount:0,shipping:0,tax:0,total:subtotal,checkoutKey,
-    note:[`API order (key ${ctx.key.prefix}…)`,d.note].filter(Boolean).join(' · '),
-    items:{create:lines.map(l=>({productId:l.productId,title:l.title,variant:l.variant,price:l.price,quantity:l.quantity}))}},
-    include:{items:true}});
-  });
-  emitWebhook(sid,'order.created',orderWebhookData(order)).catch(()=>{});
-  return{status:201,body:{ok:true,data:apiOrderDto(order)}};
- }catch(e:any){
-  if(String(e?.message||'').startsWith('STOCK:'))
-   return err(`Not enough stock for ${String(e.message).slice(6)}.`);
-  // Lost a race with our own retry: the first order is the order.
-  const again=await prisma.order.findFirst({where:{storeId:sid,checkoutKey} as any,include:{items:true}}).catch(()=>null);
-  if(again)return{status:201,body:{ok:true,data:apiOrderDto(again),duplicate:true}};
-  throw e;
+    const customer=await tx.customer.upsert({where:{storeId_email:{storeId:sid,email:d.email}},
+     update:{name:d.name,...(d.phone?{phone:d.phone}:{})},
+     create:{storeId:sid,name:d.name,email:d.email,phone:d.phone,address:d.address,city:d.city}});
+    const order=await tx.order.create({data:{storeId:sid,customerId:customer.id,channel:'api',number,
+     email:d.email,name:d.name,phone:d.phone,address:d.address,city:d.city,
+     province:d.province,postalCode:d.postalCode,status:'pending',
+     paymentMethod:'cod',paymentStatus:'pending',currency:settings.currency||'Rs',
+     subtotal,discount:0,shipping:0,tax:0,total:subtotal,checkoutKey,
+     note:[`API order (key ${ctx.key.prefix}…)`,d.note].filter(Boolean).join(' · '),
+     items:{create:lines.map(l=>({productId:l.productId,title:l.title,variant:l.variant,price:l.price,quantity:l.quantity}))}},
+     include:{items:true}});
+    const body={ok:true,data:apiOrderDto(order)};
+    await completeIdempotencyTx(tx,claimId,201,JSON.stringify(body),epoch);
+    return{order,body};
+   });
+   emitWebhook(sid,'order.created',orderWebhookData(done.order)).catch(()=>{});
+   return{status:201,body:done.body,completed:true};
+  }catch(e:any){
+   if(String(e?.message||'').startsWith('STOCK:'))
+    return err(`Not enough stock for ${String(e.message).slice(6)}.`);
+   // Lost a race with our own retry: the first order is the order, and
+   // its stored response is the identical replay.
+   const again=await prisma.order.findFirst({where:{storeId:sid,checkoutKey} as any,include:{items:true}}).catch(()=>null);
+   if(again)return{status:201,body:{ok:true,data:apiOrderDto(again)}};
+   if(e?.code==='P2002'&&attempt===0)continue;
+   // Product/variant deleted (or otherwise vanished) between the check
+   // above and the write: same uniform 400 as unknown/cross-tenant ids,
+   // never a 500 that distinguishes the cases.
+   if(e?.code==='P2003'||e?.code==='P2025')return err('A product is unavailable.');
+   throw e;
+  }
  }
+ return err('Could not complete the request. Retry with the same Idempotency-Key.',500);
 }
-
-async function createApiProduct(ctx:any,d:z.infer<typeof ProductBody>){
+async function createApiProduct(ctx:any,d:z.infer<typeof ProductBody>,claimId:string,epoch:number){
  const sid=ctx.store.id;
  const writable=assertStoreWritable(ctx.store);
  if(!writable.ok)return err(writable.error,writable.status);
  if(d.image&&!isValidProductImageUrl(d.image))return err('image must be a valid https image URL.');
- let slug=slugify(d.slug||d.title);const base=slug;let i=2;
- while(await prisma.product.findFirst({where:{storeId:sid,slug},select:{id:true}}))slug=`${base}-${i++}`;
- const prod=await prisma.product.create({data:{storeId:sid,slug,title:d.title,
-  description:d.description,price:d.price,compareAt:d.compareAt??null,
-  stock:d.stock,sku:d.sku,image:d.image,status:d.status},include:{variants:true}});
- emitWebhook(sid,'product.created',productWebhookData(prod)).catch(()=>{});
- return{status:201,body:{ok:true,data:apiProductDto(prod)}};
+ // Slug allocation + create + idempotency completion in ONE transaction
+ // (per-store advisory lock serializes slug choice): concurrent creates
+ // cannot collide on @@unique([storeId,slug]) into a 500, and a crash or
+ // retry can never create a duplicate product — either the product and
+ // its replayable 201 response both commit, or neither does.
+ let done:any;
+ try{done=await prisma.$transaction(async(tx:any)=>{
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'api-product-slug:'+sid}))`;
+  let slug=slugify(d.slug||d.title);const base=slug;let i=2;
+  while(await tx.product.findFirst({where:{storeId:sid,slug},select:{id:true}}))slug=`${base}-${i++}`;
+  const prod=await tx.product.create({data:{storeId:sid,slug,title:d.title,
+   description:d.description,price:d.price,compareAt:d.compareAt??null,
+   stock:d.stock,sku:d.sku,image:d.image,status:d.status},include:{variants:true}});
+  const body={ok:true,data:apiProductDto(prod)};
+  await completeIdempotencyTx(tx,claimId,201,JSON.stringify(body),epoch);
+  return{prod,body};
+ });}catch(e:any){
+  // A takeover retry already created+completed: replay its stored
+  // response identically instead of 500-ing (which must never delete
+  // the winner's claim and reopen duplicate creation).
+  if(String(e?.message||'')==='IDEMPOTENCY_CLAIM_LOST'){
+   const row=await (prisma as any).apiIdempotencyKey.findUnique({where:{id:claimId}}).catch(()=>null);
+   if(row?.status==='completed'&&row.responseStatus)
+    return{status:row.responseStatus,body:JSON.parse(row.responseBody),completed:true};
+   return err('A request with this Idempotency-Key is still being processed. Retry with the same key.',409);
+  }
+  throw e;
+ }
+ emitWebhook(sid,'product.created',productWebhookData(done.prod)).catch(()=>{});
+ return{status:201,body:done.body,completed:true};
 }
-
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string;resource:string}>}){
  const{slug,resource}=await params;
  if(resource!=='orders'&&resource!=='products')
@@ -168,16 +206,19 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string;res
   return new NextResponse(claim.body,{status:claim.status,
    headers:{'content-type':'application/json','Idempotency-Replayed':'true'}});
  if(claim.kind==='conflict')return NextResponse.json({error:claim.error},{status:claim.status});
- let result:{status:number;body:any};
- try{
-  const parsed=JSON.parse(raw||'{}');
+ let result:{status:number;body:any;completed?:boolean};
+ let parsed:any=null;
+ try{parsed=JSON.parse(raw||'{}')}catch{parsed=null}
+ if(parsed===null||typeof parsed!=='object'||Array.isArray(parsed))
+  result=err('Request body must be a JSON object.');
+ else try{
   if(resource==='orders'){
    const p=OrderBody.safeParse(parsed);
-   result=p.success?await createApiOrder(a.ctx,p.data,claim.keyHash)
+   result=p.success?await createApiOrder(a.ctx,p.data,claim.keyHash,claim.id,claim.epoch)
     :err(p.error.issues[0]?.message||'Check the order details.');
   }else{
    const p=ProductBody.safeParse(parsed);
-   result=p.success?await createApiProduct(a.ctx,p.data)
+   result=p.success?await createApiProduct(a.ctx,p.data,claim.id,claim.epoch)
     :err(p.error.issues[0]?.message||'Check the product details.');
   }
  }catch(e){
@@ -185,7 +226,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string;res
   result=err('Could not complete the request. Retry with the same Idempotency-Key.',500);
  }
  const body=JSON.stringify(result.body);
- await completeIdempotency(claim.id,result.status,body);
+ // 201 creates already stored this exact body in their transaction;
+ // every other outcome is stored now so a retry replays it identically
+ // (5xx releases the claim instead — see completeIdempotency).
+ if(!result.completed)await completeIdempotency(claim.id,result.status,body,claim.epoch);
  return new NextResponse(body,{status:result.status,headers:{'content-type':'application/json'}});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.

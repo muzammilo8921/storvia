@@ -32,3 +32,35 @@
 .ol-alt a:hover{text-decoration:underline}
 @media (max-width:480px){.ol-card{padding:30px 22px 24px;border-radius:24px}.ol-card h1{font-size:26px}}
 @media (prefers-reduced-motion:reduce){.ol-orb,.ol-card{animation:none}}
+
+/* ---- slice 6: owner login = same shell/form as seller login ----
+   Same 440px column, card padding/radius, labels, pill-glass fields,
+   brand-lime focus and readable disabled state (values mirror
+   app/auth-glass.css; .ol-* markup is in components/owner-login-form). */
+.ol-wrap{padding:24px 20px;overflow-x:clip;box-sizing:border-box}
+.ol-wrap *,.ol-wrap *::before,.ol-wrap *::after{box-sizing:border-box}
+.ol-card{max-width:440px;padding:30px 32px 24px;border-radius:28px}
+.ol-card h1{font-size:29px;margin:8px 0 6px;letter-spacing:-.7px;color:#1c2417}
+.ol-card label{margin:16px 0 7px;color:#2e3d1f;font-size:13px;font-weight:800;
+ letter-spacing:.06em;text-transform:uppercase}
+.ol-input{min-height:50px;padding:12px 18px;border-radius:999px;font-size:16px;color:#1c2417;
+ background:rgba(255,255,255,.88);border:1px solid rgba(28,36,23,.13)}
+.ol-input::placeholder{color:#7c8770}
+.ol-input:focus{border-color:#65a30d;background:#fff;
+ box-shadow:0 0 0 4px rgba(163,230,53,.45),0 8px 24px rgba(101,163,13,.14)}
+.ol-wrap :focus-visible{outline:3px solid #4d7c0f;outline-offset:2px}
+.ol-btn{min-height:50px;margin-top:20px;padding:13px 24px}
+.ol-btn:disabled{opacity:.78;filter:saturate(.85);color:#24350a;cursor:not-allowed}
+.ol-ghost{min-height:50px}
+.ol-ghost:disabled{opacity:.88;color:#3f4a34;cursor:not-allowed}
+.ol-alt{margin-top:14px}
+.ol-alt a{padding:6px 2px}
+@media(max-height:800px){
+ .ol-wrap{padding:14px}
+ .ol-card{padding:22px 26px 18px}
+ .ol-logo{width:40px;height:40px}
+ .ol-card h1{font-size:26px}
+ .ol-card label{margin-top:12px}
+ .ol-input,.ol-btn,.ol-ghost{min-height:48px}
+}
+@media(max-width:560px){.ol-card{padding:24px 20px 20px}}

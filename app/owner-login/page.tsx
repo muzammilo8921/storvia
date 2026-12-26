@@ -1,3 +1,4 @@
+import '../auth-glass.css';
 import './owner-login.css';
 import {redirect} from 'next/navigation';
 import {OwnerLoginForm} from '@/components/owner-login-form';

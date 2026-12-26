@@ -1,7 +1,7 @@
 
 import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {verifyOtp,createSession,logActivity} from '@/lib/auth';
-import {sameOriginOk} from '@/lib/auth-guard';import {isSuspended,SUSPENDED_MESSAGE} from '@/lib/suspension';
+import {sameOriginOk,requestIp} from '@/lib/auth-guard';import {isSuspended,SUSPENDED_MESSAGE} from '@/lib/suspension';
 import {isSignupOpen} from '@/lib/owner-settings';
 import {isOwnerEmail} from '@/lib/owner-role';
 import {jsonRoute} from '@/lib/api-error';
@@ -42,7 +42,7 @@ async function POSTHandler(req:Request){
   if(!(await isSignupOpen()))
    return NextResponse.json({error:'Signups are currently closed.'},{status:403});
  }
- if(!(await verifyOtp(email,'verify',code)))return NextResponse.json({error:'Invalid or expired code.'},{status:400});
+ if(!(await verifyOtp(email,'verify',code,requestIp(req))))return NextResponse.json({error:'Invalid or expired code.'},{status:400});
  // Code proven: now, and only now, user data is saved.
  if(legacyOwner){
   const user=await prisma.user.update({where:{email},data:{emailVerifiedAt:new Date()}}).catch(()=>null);

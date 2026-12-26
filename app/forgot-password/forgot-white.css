@@ -60,3 +60,12 @@
 /* resend countdown is a wait, not a busy state: no auth-glass busy shimmer */
 .forgot-white .btn.secondary.forgot-resend:disabled{opacity:.75;filter:none}
 .forgot-white .btn.secondary.forgot-resend:disabled::after{animation:none;background:none}
+
+/* ---- slice 6: same compact card + readable disabled as login/signup ---- */
+.forgot-white .forgot-steps{margin-top:14px}
+.forgot-white .auth-card p.muted{margin:12px 0 0}
+.forgot-white .btn.secondary.forgot-resend:disabled{opacity:.88;color:#3f4a34}
+@media(max-height:800px){
+  .forgot-white .auth-card .logo img{width:34px;height:34px}
+  .forgot-white .forgot-steps{margin-top:10px}
+}

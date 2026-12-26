@@ -217,3 +217,18 @@ h1,h2,h3,p,td,th,li,a,span{overflow-wrap:break-word}
 
 /* Dec 26 mobile checklist: signup terms checkbox rendered 18px at 390px. */
 @media(max-width:640px){input[type="checkbox"],input[type="radio"]{width:22px;height:22px;flex:none}}
+
+/* ===== Slice 8/9 panels (Adaa): small-phone panel finish ===== */
+@media(max-width:480px){
+ /* KPI/action cards two-up, numbers never overflow the tile */
+ .dash .main .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .dash .main .kpi b{font-size:21px;overflow-wrap:anywhere}
+ .dash .main .kpi .btn{width:100%;justify-content:center}
+ /* content clears the home indicator; nav bar already sticky-safe */
+ .dash .main{padding-bottom:calc(36px + env(safe-area-inset-bottom,0px))}
+}
+@media(max-width:360px){
+ .dash .main h1{font-size:21px}
+ .dash .main .btn{padding-left:12px;padding-right:12px}
+ .dash .main input.input,.dash .main select.input{padding-left:10px;padding-right:10px}
+}

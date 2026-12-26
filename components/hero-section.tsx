@@ -46,7 +46,7 @@ export function HeroSection({ section, theme, storeSlug }: { section: any; theme
     <section
       className="store-hero"
       style={{
-        marginBottom: 44,
+        marginBottom: 44, maxWidth: '100%', overflow: 'hidden',
         minHeight: HEIGHTS[set.height] || (isHero ? undefined : '300px'),
         ...(image ? {} : { background: `linear-gradient(120deg, ${theme.primary || '#111827'}, ${theme.accent || '#6d28d9'})` }),
         ...(align ? { justifyContent: align === 'center' ? 'center' : align === 'right' ? 'flex-end' : 'flex-start' } : {}),
@@ -64,8 +64,8 @@ export function HeroSection({ section, theme, storeSlug }: { section: any; theme
             {set.eyebrow}
           </span>
         )}
-        <h1>{title}</h1>
-        {text && <p style={{ fontSize: 18, maxWidth: 560, ...(align === 'center' ? { marginLeft: 'auto', marginRight: 'auto' } : {}) }}>{text}</p>}
+        <h1 style={{ overflowWrap: 'break-word' }}>{title}</h1>
+        {text && <p style={{ fontSize: 18, maxWidth: 'min(560px, 100%)', overflowWrap: 'break-word', ...(align === 'center' ? { marginLeft: 'auto', marginRight: 'auto' } : {}) }}>{text}</p>}
         {(set.hideButton !== '1' || secText) && (
           <div className="row" style={{ gap: 12, flexWrap: 'wrap', ...(align === 'center' ? { justifyContent: 'center' } : align === 'right' ? { justifyContent: 'flex-end' } : {}) }}>
             {set.hideButton !== '1' && <Link className="btn" href={safeHref(set.buttonLink, shop)} style={{ background: theme.accent }}>{btnText}</Link>}

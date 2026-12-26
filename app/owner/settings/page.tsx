@@ -29,7 +29,7 @@ const TABS = [
   {id: 'password', label: 'My password', icon: '🔐', hint: 'Change your owner password'},
   {id: 'integrations', label: 'Integrations', icon: '🔌', hint: 'Vercel, storage, site — panel se'},
   {id: 'cron', label: 'Scheduled jobs', icon: '⏰', hint: 'Cron status, run now'},
-  {id: 'features', label: 'Features', icon: '✨', hint: 'Har feature, tab wise'},
+  {id: 'features', label: 'Features', icon: '✨', hint: 'Indexed outcomes, tab wise'},
 ];
 
 export default async function Page({searchParams}: {searchParams: Promise<{tab?: string; cat?: string}>}) {
@@ -56,7 +56,7 @@ export default async function Page({searchParams}: {searchParams: Promise<{tab?:
     owners: String(owners.length),
     password: '',
     integrations: [integrations?.vercel?.configured, integrations?.blob?.configured, integrations?.site?.siteUrl].filter(Boolean).length + '/3',
-    cron: cronJobs.some((j:any)=>!j.secretConfigured)?'Secret missing':'OK',features: '1000',
+    cron: cronJobs.some((j:any)=>!j.secretConfigured)?'Secret missing':'OK',features: '1000 indexed',
   };
   return (
     <div className="set-shell">

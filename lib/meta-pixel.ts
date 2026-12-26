@@ -46,23 +46,53 @@ export async function verifyMetaPixel(pixelId:string,token:string){
 }
 export type CapiEvent={eventName:string;eventId?:string;eventSourceUrl?:string;value?:number;currency?:string;
  email?:string;phone?:string;contentIds?:string[];orderId?:string;testEventCode?:string};
-/** Send one server-side Conversions API event. No-op result when not configured. */
+/** Send one server-side Conversions API event. No-op result when not configured.
+ *  Hardening: Purchase requires a dedupe eventId; hash fields are only sent
+ *  when well-formed (callers must still only pass VERIFIED email/phone —
+ *  a bare checkout email is unverified and must not be hashed to Meta);
+ *  content ids are deduped/capped; value must be finite and non-negative. */
 export async function sendCapiEvent(settings:any,ev:CapiEvent){
  const st=metaStatus(settings);const token=getMetaCapiToken(settings);
  if(!st.connected||!st.capiConfigured)return{ok:false,skipped:true,error:'Meta CAPI not configured'};
+ const eventId=String(ev.eventId||'').trim().slice(0,100);
+ if(ev.eventName==='Purchase'&&!eventId)return{ok:false,skipped:true,error:'Purchase requires a dedupe eventId'};
+ if(ev.value!=null&&(!Number.isFinite(Number(ev.value))||Number(ev.value)<0))
+  return{ok:false,skipped:true,error:'Invalid event value'};
  const user_data:Record<string,string[]>={};
- if(ev.email)user_data.em=[sha256(ev.email)];
- if(ev.phone){const p=ev.phone.replace(/\D/g,'');if(p)user_data.ph=[sha256(p)];}
+ const email=String(ev.email||'').trim().toLowerCase();
+ if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))user_data.em=[sha256(email)];
+ if(ev.phone){let ph=ev.phone.replace(/\D/g,'');if(ph.startsWith('00'))ph=ph.slice(2);
+  if(ph.length>=7&&ph.length<=15)user_data.ph=[sha256(ph)];}
  const custom_data:Record<string,unknown>={};
  if(ev.value!=null){custom_data.value=Number(ev.value);custom_data.currency=metaCurrency(ev.currency);}
- if(ev.contentIds?.length){custom_data.content_ids=ev.contentIds;custom_data.content_type='product';}
- if(ev.orderId)custom_data.order_id=ev.orderId;
+ const ids=[...new Set((ev.contentIds||[]).map(x=>String(x).slice(0,100)).filter(Boolean))].slice(0,100);
+ if(ids.length){custom_data.content_ids=ids;custom_data.content_type='product';}
+ if(ev.orderId)custom_data.order_id=String(ev.orderId).slice(0,100);
  const body:any={data:[{event_name:ev.eventName,event_time:Math.floor(Date.now()/1000),
-  event_id:ev.eventId||undefined,action_source:'website',event_source_url:ev.eventSourceUrl||undefined,
+  event_id:eventId||undefined,action_source:'website',event_source_url:ev.eventSourceUrl||undefined,
   user_data,custom_data}]};
  const code=ev.testEventCode||st.testEventCode;
  if(code&&validTestEventCode(code))body.test_event_code=code.toUpperCase();
  const r=await graph(`${st.pixelId}/events`,
   {method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify(body)});
  return{ok:r.ok,skipped:false,error:r.ok?'':(r.error||'Meta rejected the event'),eventsReceived:r.data?.events_received};
+}
+/** Fire Purchase for an order that has just become paid (payment webhook) or
+ *  delivered/collected (COD dashboard transition). Never for unpaid,
+ *  cancelled, refunded or returned orders. Same dedupe eventId as checkout's
+ *  paid-in-full path and the browser pixel, so Meta counts it once.
+ *  Email is included only when the caller verified it (signed-in session);
+ *  phone is never taken from the order (unverified at checkout). */
+export async function sendPurchaseCapiForPaidOrder(settings:any,order:{
+ number:string;total:number;currency?:string;status?:string;paymentStatus?:string;
+ email?:string;emailVerified?:boolean;productIds?:string[];eventSourceUrl?:string}){
+ if(!order?.number)return{ok:false,skipped:true,error:'No order'};
+ if(['cancelled','refunded','returned'].includes(String(order.status||'')))
+  return{ok:false,skipped:true,error:'Order not purchasable'};
+ if(!(order.paymentStatus==='paid'||order.status==='delivered'))
+  return{ok:false,skipped:true,error:'Order not paid yet'};
+ return sendCapiEvent(settings,{eventName:'Purchase',eventId:'purchase-'+order.number,
+  value:order.total,currency:order.currency,orderId:order.number,
+  ...(order.emailVerified&&order.email?{email:order.email}:{}),
+  contentIds:order.productIds||[],eventSourceUrl:order.eventSourceUrl});
 }

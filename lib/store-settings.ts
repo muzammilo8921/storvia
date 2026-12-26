@@ -39,7 +39,7 @@ export const defaultStoreSettings:StoreSettings={
  seoTitle:'',seoDescription:'',ogImage:'',googleVerification:'',bingVerification:'',instagramUrl:'',facebookUrl:'',tiktokUrl:'',
  returns:normalizeReturnSettings(undefined),
 };
-const num=(v:any,fallback:number,min:number,max:number)=>{const n=Number(v);return Number.isFinite(n)?Math.min(max,Math.max(min,n)):fallback};
+const num=(v:any,fallback:number,min:number,max:number)=>{if(v===''||v===null||v===undefined||typeof v==='boolean')return fallback;const n=Number(v);return Number.isFinite(n)?Math.min(max,Math.max(min,n)):fallback};
 const str=(v:any,max:number)=>typeof v==='string'?v.slice(0,max):'';
 const bool=(v:any,fallback:boolean)=>typeof v==='boolean'?v:fallback;
 

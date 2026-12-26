@@ -295,8 +295,8 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
   }
   if (kind === 'bxgy') {
     const b = parseObj(d.bxgy);
-    const buyQty = Math.max(1, Math.floor(Number(b.buyQty) || 1));
-    const getQty = Math.max(1, Math.floor(Number(b.getQty) || 1));
+    const buyQty = Math.min(99, Math.max(1, Math.floor(Number(b.buyQty) || 1)));
+    const getQty = Math.min(99, Math.max(1, Math.floor(Number(b.getQty) || 1)));
     const buyIds = idList(b.buyProductIds), buyCols = idList(b.buyCollectionIds);
     const getIds = idList(b.getProductIds), getCols = idList(b.getCollectionIds);
     const buyLines = lines.filter(l => inScope(l, buyIds, buyCols) && !scope.excludeProductIds.includes(l.productId));
@@ -304,14 +304,37 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
     const getLines = (getIds.length || getCols.length)
       ? lines.filter(l => inScope(l, getIds, getCols) && !scope.excludeProductIds.includes(l.productId))
       : buyLines;
-    const buyUnits = buyLines.reduce((a, l) => a + l.quantity, 0);
-    const samePool = getLines === buyLines ||
-      (buyLines.length === getLines.length && buyLines.every(l => getLines.includes(l)));
-    // Same pool: each set consumes buy+get units (buy 2 get 1 needs 3 in cart).
-    // Different pool: every full buy set earns getQty discounted get-units.
-    const sets = samePool ? Math.floor(buyUnits / (buyQty + getQty)) : Math.floor(buyUnits / buyQty);
+    // Reserve buy units first: a unit counted toward "buy" can never also
+    // be the discounted "get" unit, even when the pools partially overlap
+    // (buy A, get A-or-B with only A in cart must not make A free).
+    const qtyOf = (l: CartLine) => Math.min(4950, Math.max(0, Math.floor(l.quantity || 0)));
+    const buySet = new Set(buyLines), getSet = new Set(getLines);
+    const buyUnits = buyLines.reduce((a, l) => a + qtyOf(l), 0);
+    const getUnitCount = getLines.reduce((a, l) => a + qtyOf(l), 0);
+    const unionUnits = lines.filter(l => buySet.has(l) || getSet.has(l))
+      .reduce((a, l) => a + qtyOf(l), 0);
+    const sets = Math.max(0, Math.min(
+      Math.floor(buyUnits / buyQty),
+      Math.floor(getUnitCount / getQty),
+      Math.floor(unionUnits / (buyQty + getQty))));
+    // Reserve buyQty*sets units, preferring units outside the get pool,
+    // then the priciest overlapping units (cheapest get-items discounted).
+    let toReserve = sets * buyQty;
+    const reserved = new Map<CartLine, number>();
+    const reserveFrom = (pool: CartLine[]) => {
+      for (const l of pool) {
+        if (toReserve <= 0) break;
+        const take = Math.min(qtyOf(l), toReserve);
+        if (take > 0) { reserved.set(l, (reserved.get(l) || 0) + take); toReserve -= take; }
+      }
+    };
+    reserveFrom(buyLines.filter(l => !getSet.has(l)));
+    reserveFrom(buyLines.filter(l => getSet.has(l)).sort((x, y) => y.price - x.price));
     const getUnits: { productId: string; price: number }[] = [];
-    for (const l of getLines) for (let i = 0; i < l.quantity; i++) getUnits.push({ productId: l.productId, price: l.price });
+    for (const l of getLines) {
+      const free = qtyOf(l) - (reserved.get(l) || 0);
+      for (let i = 0; i < free; i++) getUnits.push({ productId: l.productId, price: l.price });
+    }
     getUnits.sort((x, y) => x.price - y.price); // cheapest get-items discounted (Shopify)
     const discounted = getUnits.slice(0, Math.min(getUnits.length, sets * getQty));
     if (!discounted.length)

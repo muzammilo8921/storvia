@@ -113,3 +113,80 @@ td .row{flex-wrap:wrap}
   .bars,.rev-bars{gap:4px}
   .bar-wrap,.rev-bar-wrap{font-size:11px}
 }
+
+/* ===== Slice 8/9 panels (Adaa, 26 Dec 2026) =====
+   Mobile nav was a sticky 42dvh wall: ~37 seller links as 118px chips
+   permanently eating 42% of the screen while content scrolled under it.
+   CSS-only interim until a bottom-nav/drawer lands in the sidebar
+   components (logic, reported): 3 compact columns, smaller type/padding,
+   cap ~30dvh, logo one slim row, foot actions same grid. Every link
+   stays reachable by scrolling inside the bar; nothing side-scrolls. */
+@media(max-width:820px){
+ .dash .ssb,.dash .osb{
+  max-height:min(30dvh,252px);gap:4px;padding:8px;margin:8px 8px 0;
+  border-radius:18px;overscroll-behavior:contain;scrollbar-width:thin;
+  box-shadow:0 14px 34px rgba(101,163,13,.18),inset 0 -14px 14px -14px rgba(101,163,13,.35)}
+ .dash .ssb .ssb-logo,.dash .osb .osb-logo{
+  flex:1 1 100%;padding:2px 4px;font-size:16px;gap:8px;min-height:36px;
+  justify-content:flex-start;text-align:left}
+ .dash .ssb .ssb-logo img,.dash .osb .osb-logo img{width:26px;height:26px;border-radius:8px}
+ .dash .ssb nav a,.dash .osb nav a,.dash .ssb .ssb-foot a,.dash .osb .osb-foot a,
+ .dash .ssb .ssb-foot button,.dash .osb .osb-foot button{
+  flex:1 1 calc(25% - 4px);min-width:0;min-height:44px;padding:7px 6px;
+  font-size:13px;line-height:1.2;gap:6px;border-radius:12px;
+  white-space:normal;text-align:center;justify-content:center}
+ .dash .ssb nav a svg,.dash .osb nav a svg,
+ .dash .ssb .ssb-foot a svg,.dash .osb .osb-foot a svg{width:16px;height:16px;flex:none}
+ .dash .ssb .ssb-label,.dash .osb .osb-label{overflow-wrap:anywhere}
+ .dash .ssb .ssb-count,.dash .osb .osb-count{margin-inline-start:2px;padding:2px 6px;font-size:10.5px}
+ /* active page stays visible/scannable in the compact grid */
+ .dash .ssb nav a.ssb-active,.dash .osb nav a.osb-active{outline:2px solid #65a30d;outline-offset:-2px}
+}
+@media(max-width:480px){
+ .dash .ssb nav a,.dash .osb nav a,.dash .ssb .ssb-foot a,.dash .osb .osb-foot a,
+ .dash .ssb .ssb-foot button,.dash .osb .osb-foot button{flex-basis:calc(33.333% - 4px)}
+}
+@media(max-width:360px){
+ .dash .ssb,.dash .osb{margin:6px 6px 0;padding:7px}
+ .dash .ssb nav a,.dash .osb nav a{font-size:12.5px;padding:6px 4px}
+ .dash .main{padding-left:10px;padding-right:10px}
+ .dash .main .card{padding:14px 12px;border-radius:16px}
+}
+
+/* Long emails / ids / SKUs / URLs wrap inside their cell at every width —
+   never widen the table, never side-scroll. */
+.dash .main td a,.dash .main td code,.dash .main td .muted,
+.dash .main td [class*="email"],.dash .main td [class*="id"]{overflow-wrap:anywhere;word-break:break-word}
+.dash .main td a[href^="mailto:"]{overflow-wrap:anywhere}
+.dash .main table{table-layout:auto}
+.dash .main th{overflow-wrap:anywhere}
+
+/* Phone table = card list: each record a separated card, title first,
+   fields stacked, actions full-width row at the card foot. */
+@media(max-width:700px){
+ :is(.dash,.card) table:not(.sv-compare-table):not([style*="border-collapse"]) tbody tr,
+ :is(.dash,.card) table:not(.sv-compare-table):not([style*="border-collapse"]) tfoot tr{
+  background:rgba(255,255,255,.62);border:1px solid rgba(190,242,100,.75);
+  border-radius:14px;padding:10px 12px;margin:0 0 10px;
+  box-shadow:0 4px 14px rgba(101,163,13,.07)}
+ :is(.dash,.card) table:not(.sv-compare-table):not([style*="border-collapse"]) td{
+  padding:2px 0!important;font-size:14px;line-height:1.45}
+ :is(.dash,.card) table:not(.sv-compare-table):not([style*="border-collapse"]) td:first-child{
+  font-size:15px;padding-bottom:4px!important}
+ :is(.dash,.card) table:not(.sv-compare-table):not([style*="border-collapse"]) td[colspan]{
+  text-align:center;padding:18px 8px!important;font-weight:500}
+ :is(.dash,.card) table:not(.sv-compare-table):not([style*="border-collapse"]) td .row{gap:6px}
+ :is(.dash,.card) table:not(.sv-compare-table):not([style*="border-collapse"]) td .btn,
+ :is(.dash,.card) table:not(.sv-compare-table):not([style*="border-collapse"]) td button{
+  min-height:44px;flex:1 1 auto}
+}
+
+/* Filter chips / tablists / pagination: wrap, never a sideways strip. */
+.dash .main .chips,.dash .main .pill-row,.dash .main [role="tablist"],
+.dash .main nav[aria-label$="pages"],.dash .main nav[aria-label="Pagination"]{
+ flex-wrap:wrap;overflow-x:visible;max-width:100%}
+.dash .main .chips>*,.dash .main .pill-row>*{min-width:0;max-width:100%}
+@media(max-width:480px){
+ .dash .main .chips .pill,.dash .main .pill-row .pill,
+ .dash .main [role="tablist"]>*{flex:1 1 calc(50% - 4px);justify-content:center;text-align:center}
+}

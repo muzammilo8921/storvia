@@ -1,33 +1,56 @@
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
 import { rateLimit } from '@/lib/auth';
 import { clientIp } from '@/lib/rate-limit';
 import { applyUnsubscribe } from '@/lib/marketing';
 import {jsonRoute} from '@/lib/api-error';
 
-// Platform unsubscribe: signed token (owner-campaign footer + RFC 8058
-// one-click ?t=) or bare email. Creates a suppression row so owner campaigns
-// to registered-user audiences honour it too.
+// Platform unsubscribe — signed token, single scope (platform list only;
+// applyUnsubscribe rejects a token minted for any store list, and vice
+// versa). The token is accepted in the POST body only: a bare token in a
+// URL mutating on GET is prefetched by mail scanners and leaks via logs /
+// referrers, and a bare email let anyone unsubscribe anyone. The one
+// exception is RFC 8058 one-click, where mail clients POST
+// `List-Unsubscribe=One-Click` (form body) to the List-Unsubscribe URL —
+// still a POST, still the signed single-scope token.
+// NOTE: app/api/s/[slug]/unsubscribe/route.ts needs the same treatment
+// (outside this slice).
+
+// GET never mutates and never validates the token (no validity oracle):
+// it only tells the caller a confirmation POST is required. Humans land
+// on /newsletter/unsubscribe, which POSTs after an explicit tap.
+async function GETHandler() {
+  return NextResponse.json(
+    { ok: true, confirmRequired: true,
+      message: 'Open the unsubscribe page from your email and confirm to unsubscribe.' },
+    { headers: { 'Cache-Control': 'no-store' } });
+}
+
 async function POSTHandler(req: Request) {
-  const queryToken = new URL(req.url).searchParams.get('t') || '';
-  const body: any = await req.json().catch(() => ({}));
-  const token = String(body?.token || queryToken || '');
-  if (token) {
-    if (!rateLimit('newsletter-unsubscribe-token:' + clientIp(req.headers), 60, 3600_000)) return NextResponse.json({ ok: true });
-    const r = await applyUnsubscribe({ storeId: null, token });
-    if (!r.ok) return NextResponse.json({ error: 'This unsubscribe link is invalid or expired.' }, { status: 400 });
-    return NextResponse.json({ ok: true });
-  }
-  const p = z.object({ email: z.string().email() }).safeParse(body);
-  if (!p.success) return NextResponse.json({ error: 'Invalid email.' }, { status: 400 });
-  const email = p.data.email.toLowerCase().trim();
-  // Bare-email unsubscribe is unauthenticated by design (storefront form);
-  // cap per IP so one caller cannot bulk-unsubscribe a whole list.
   const ip = clientIp(req.headers);
-  if (!rateLimit('newsletter-unsubscribe-ip:' + ip, 20, 3600_000)) return NextResponse.json({ ok: true });
-  if (!rateLimit('newsletter-unsubscribe:' + email, 5, 3600_000)) return NextResponse.json({ ok: true });
-  await applyUnsubscribe({ storeId: null, email });
+  if (!rateLimit('newsletter-unsubscribe-ip:' + ip, 60, 3600_000))
+    return NextResponse.json({ ok: true });
+  const contentType = req.headers.get('content-type') || '';
+  let token = '';
+  if (contentType.includes('application/x-www-form-urlencoded') ||
+      contentType.includes('multipart/form-data')) {
+    // RFC 8058 one-click: token rides the List-Unsubscribe URL, the form
+    // body must carry the one-click marker.
+    const form = await req.formData().catch(() => null);
+    if (String(form?.get('List-Unsubscribe') || '') !== 'One-Click')
+      return NextResponse.json({ error: 'This unsubscribe link is invalid or expired.' }, { status: 400 });
+    token = new URL(req.url).searchParams.get('t') || '';
+  } else {
+    const body: any = await req.json().catch(() => ({}));
+    token = String(body?.token || '');
+  }
+  if (!token || token.length > 2000)
+    return NextResponse.json(
+      { error: 'Use the unsubscribe link in one of our emails to unsubscribe.' },
+      { status: 400 });
+  const r = await applyUnsubscribe({ storeId: null, token });
+  if (!r.ok) return NextResponse.json({ error: 'This unsubscribe link is invalid or expired.' }, { status: 400 });
   return NextResponse.json({ ok: true });
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
+export const GET=jsonRoute(GETHandler);
 export const POST=jsonRoute(POSTHandler);

@@ -33,9 +33,13 @@ export async function authenticateApiKey(req:Request,slug?:string):Promise<{ctx:
  // Constant-time belt-and-braces on top of the indexed hash lookup.
  const a=Buffer.from(key.keyHash),b=Buffer.from(hashApiKey(raw));
  if(a.length!==b.length||!timingSafeEqual(a,b))return fail('Invalid API key.',401);
- if(key.revokedAt)return fail('This API key was revoked.',401);
- if(key.expiresAt&&key.expiresAt<new Date())return fail('This API key has expired.',401);
- if(slug&&key.store.slug!==slug)return fail('This API key belongs to a different store.',403);
+ // Uniform failures: revoked/expired/nonexistent keys are
+ // indistinguishable, and a slug that is not this key's store — whether
+ // it exists or not — is a plain 404. Nothing here enumerates valid keys
+ // or store slugs. (All failures count toward the per-IP flood cap.)
+ if(key.revokedAt)return fail('Invalid API key.',401);
+ if(key.expiresAt&&key.expiresAt<new Date())return fail('Invalid API key.',401);
+ if(slug&&key.store.slug!==slug)return fail('Not found.',404);
  if(key.store.status==='suspended'||key.store.owner?.status==='suspended')
   return{error:'This store is temporarily unavailable.',status:403};
  // Throttled last-used stamp (at most ~1 write/minute/key).
