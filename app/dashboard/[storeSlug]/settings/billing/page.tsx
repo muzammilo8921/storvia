@@ -43,20 +43,20 @@ export default async function Page({params,searchParams}:
  const hosted=!!stripe&&!(stripe.secretKey||'').includes('_test_');
  return <div>
   <h1>Billing</h1>
-  <p className="muted">Free for 1 month, then paid. Dono plans mein sab kuch same hai — Growth sasta hai.</p>
+  <p className="muted">First month free, then choose a plan. Both plans include every feature — the difference today is only the price.</p>
   <p className="card" role="status" style={{fontWeight:700,fontSize:16}}>{planLine}</p>
   {businessCountry==='PK'&&<section className="card" aria-label="Paying from Pakistan" style={{borderColor:'rgba(217,119,6,.55)'}}>
    <h2 style={{marginTop:0}}>Paying from Pakistan</h2>
-   <p style={{marginBottom:0}}>Pakistan se plan payment ka tareeqa abhi connected nahi hai
-   (bank / JazzCash / Easypaisa — faisla owner ke paas pending hai).
-   {hosted?' Abhi sirf card payment neeche available hai.'
-     :' Isi liye neeche pay buttons abhi band hain.'}
-   {' '}Aapki store aur free month par iska koi asar nahi.
-   Free month khatam honay wala ho to pehle support se rabta karein.</p>
+   <p style={{marginBottom:0}}>Plan payment from Pakistan is not connected yet
+   (bank / JazzCash / Easypaisa is still being decided).
+   {hosted?' Card payment below is the only way to pay right now.'
+     :' That is why the pay buttons below are off.'}
+   {' '}Your store and free month are not affected. If your free month is
+   about to end, contact support before it ends.</p>
   </section>}
   {access.banner&&<p className="card" role="status">{access.banner}
    {access.level==='paused'&&deletion?` Data kept until ${day(deletion)}.`:' Data kept 90 days after pause.'}</p>}
-  {pending&&<p className="card" role="status">Payment confirming: {pending.planId} plan
+  {pending&&<p className="card" role="status">Payment confirming: {pending.planId==='growth'?'Growth':pending.planId==='pro'?'Pro':pending.planId} plan
    {pending.manualReference?` · Ref ${pending.manualReference}`:''} · sent {day(new Date(pending.createdAt))}.
    Your store stays live while we verify.</p>}
   {paid==='confirming'&&<p className="card" role="status">Payment received. Confirming… your store stays live.</p>}
@@ -66,11 +66,21 @@ export default async function Page({params,searchParams}:
     <div className="card" key={planId}>
      <h2 style={{marginTop:0,textTransform:'capitalize'}}>{planId}</h2>
      <div className="price">{fmt(PLAN_PRICES[planId].amountMinor,PLAN_PRICES[planId].currency)}<span className="muted" style={{fontSize:15}}>/month</span></div>
-     <p className="muted">Sab features included{subscribed&&currentPlan===planId?' · ye aapka plan hai':''}.</p>
+     <p className="muted">Every feature included{subscribed&&currentPlan===planId?' · this is your plan':''}. Cancel anytime — your store stays Live until the paid period ends.</p>
      <BillingActions slug={storeSlug} planId={planId} hosted={hosted} current={subscribed&&currentPlan===planId} subscribed={subscribed}
       priceLabel={`${fmt(PLAN_PRICES[planId].amountMinor,PLAN_PRICES[planId].currency)}/month`}/>
     </div>))}
   </div>
+  <h2 style={{marginTop:28}}>Invoices</h2>
+  {invoices.length===0?<p className="muted">No invoices yet — your first invoice appears here after your first payment.</p>:
+   <div className="card" style={{padding:8}}>{invoices.map((i:any)=>
+    <div key={i.id} style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',padding:'12px 10px',borderBottom:'1px solid rgba(0,0,0,.07)'}}>
+     <span style={{minWidth:0}}><a href={`/dashboard/${storeSlug}/settings/billing/invoice/${i.id}`}
+      style={{fontWeight:800}}>{i.number}</a>
+      <span className="muted" style={{display:'block',fontSize:13,textTransform:'capitalize'}}>
+       {i.planId} · {day(new Date(i.periodStartsAt))} – {day(new Date(i.periodEndsAt))}</span></span>
+     <b>{fmt(i.amountMinor,i.currency)}</b>
+    </div>)}</div>}
   <h2 style={{marginTop:28}}>Export data</h2>
   <p style={{display:'flex',gap:8,flexWrap:'wrap'}}>
    <a className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${storeSlug}/export-products`}>Products CSV</a>
@@ -79,13 +89,5 @@ export default async function Page({params,searchParams}:
    <a className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${storeSlug}/export-all?format=zip`}>All data ZIP (CSVs + JSON)</a>
    <a className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${storeSlug}/export-all`}>All data JSON</a>
   </p>
-  <h2 style={{marginTop:28}}>Invoices</h2>
-  {invoices.length===0?<p className="muted">Abhi koi invoice nahi — pehli payment ke baad yahan ayegi.</p>:
-   <div className="card" style={{overflowX:'visible'}}><table className="table">
-    <thead><tr><th>Number</th><th>Plan</th><th>Amount</th><th>Period</th></tr></thead>
-    <tbody>{invoices.map((i:any)=><tr key={i.id}><td><a href={`/dashboard/${storeSlug}/settings/billing/invoice/${i.id}`}>{i.number}</a></td>
-     <td style={{textTransform:'capitalize'}}>{i.planId}</td><td>{fmt(i.amountMinor,i.currency)}</td>
-     <td>{day(new Date(i.periodStartsAt))} – {day(new Date(i.periodEndsAt))}</td></tr>)}</tbody>
-   </table></div>}
- </div>;
+</div>;
 }

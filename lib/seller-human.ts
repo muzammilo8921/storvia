@@ -42,6 +42,11 @@ export function storeLiveView(input: {
   paymentPending?: boolean;
 }): StoreLiveView {
   const base = `/dashboard/${input.slug}`;
+  if (input.status && input.status !== 'active' && input.status !== 'suspended') return {
+    live: false, label: 'Not live',
+    reason: 'This store is not switched on yet, so shoppers cannot open it or order. Your data is safe.',
+    fixLabel: 'Contact support', fixHref: '/support',
+  };
   if (input.status === 'suspended') return {
     live: false, label: 'Not live',
     reason: 'Storvia has suspended this store, so shoppers cannot open it. Your data is safe.',

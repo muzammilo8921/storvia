@@ -7,11 +7,11 @@ import Link from 'next/link';
 import type {StoreLiveView} from '@/lib/seller-human';
 
 export function StoreLiveCard({view,storePath,storeUrl}:{view:StoreLiveView;storePath:string;storeUrl:string}){
- const [copied,setCopied]=useState(false);
+ const [copied,setCopied]=useState(false);const [copyErr,setCopyErr]=useState(false);
  async function copy(){
-  try{await navigator.clipboard.writeText(storeUrl);setCopied(true);
+  try{await navigator.clipboard.writeText(storeUrl);setCopyErr(false);setCopied(true);
    setTimeout(()=>setCopied(false),2000);}
-  catch{/* clipboard blocked: the link text stays selectable */}
+  catch{setCopyErr(true)}
  }
  return <section className={`card so-live${view.live?'':' so-live-off'}`} aria-label="Store status">
   <div className="so-live-main">
@@ -22,7 +22,7 @@ export function StoreLiveCard({view,storePath,storeUrl}:{view:StoreLiveView;stor
   <div className="so-live-actions">
    {view.fixLabel&&view.fixHref&&<Link className="btn so-live-btn" href={view.fixHref}>{view.fixLabel}</Link>}
    <button type="button" className="btn secondary so-live-btn" onClick={copy}>
-    {copied?'Copied ✓':'Copy store link'}</button>
+    {copied?'Copied ✓':copyErr?'Copy failed — long-press the link':'Copy store link'}</button>
    <a className="btn secondary so-live-btn" href={storePath} target="_blank" rel="noreferrer">View store</a>
   </div>
  </section>;

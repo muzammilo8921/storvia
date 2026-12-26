@@ -72,3 +72,15 @@
   transition: transform .2s; }
 .details[open ] .plus { transform: rotate(45deg); }
 @media (prefers-reduced-motion: reduce) { .plus { transition: none; } }
+
+/* dec26-human3: category pill never wraps alone under the question —
+   question text wraps in its own column, pill + plus stay one row. */
+.question > span:first-child { min-width: 0; overflow-wrap: break-word; }
+.question :global(.pill) { white-space: nowrap; vertical-align: 2px; }
+@media (max-width: 560px) {
+  .question { padding: 16px 18px; gap: 10px; }
+  .question :global(.pill) { margin-left: 6px !important; font-size: 11px; }
+}
+
+.question { align-items: flex-start; }
+.question > span:nth-child(2) { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; }

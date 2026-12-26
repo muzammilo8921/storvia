@@ -1,6 +1,6 @@
 import '../storefront-polish.css';
 
-import Link from 'next/link';import {getStore} from '@/lib/store';import {PurchaseEvent} from '@/components/pixels';import {prisma} from '@/lib/prisma';import {parseCheckoutSettings} from '@/lib/checkout-settings';import {TaxIdLine} from '@/components/tax-id-line';import {PaymentRetryForm} from '@/components/payment-retry';import {verifyOrderProof} from '@/lib/order-proof';
+import Link from 'next/link';import {getStore} from '@/lib/store';import {PurchaseEvent} from '@/components/pixels';import {prisma} from '@/lib/prisma';import {parseCheckoutSettings} from '@/lib/checkout-settings';import {TaxIdLine} from '@/components/tax-id-line';import {PaymentRetryForm} from '@/components/payment-retry';import {ConfirmationActions} from '@/components/confirmation-actions';import {verifyOrderProof} from '@/lib/order-proof';
 import {cookies} from 'next/headers';import {whatsappConfig} from '@/lib/whatsapp';import {hasApp} from '@/lib/apps';
 import {LOCALE_COOKIE,resolveStoreLocale,t} from '@/lib/i18n';
 export const metadata={title:'Order confirmation',robots:{index:false,follow:false}};
@@ -18,7 +18,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
  const currency=(ord as any)?.currency?((ord as any).currency==='PKR'?'Rs':(ord as any).currency):(store?.themeObj.currency||'Rs');
  if(!ord)return <div className="card" style={{textAlign:'center',padding:'clamp(24px,6vw,56px) clamp(16px,5vw,56px)',maxWidth:640,margin:'30px auto'}}>
   <h1>Ye link kaam nahi kar raha</h1>
-  <p className="muted">Order is link se nahi mila — link purana / expire ho sakta hai, ya order number adhoora copy hua hai. Agar order ho gaya tha to confirmation email mein order number hoga, us se track kar lein. Track kiye baghair dobara order ya dobara payment na karein.</p>
+  <p className="muted">Order is link se nahi mila — link purana / expire ho sakta hai, ya order number adhoora copy hua hai. Agar order ho gaya tha to order number se track kar lein (email ya mobile number ke saath). Track kiye baghair dobara order ya dobara payment na karein.</p>
   <div className="row" style={{justifyContent:'center',marginTop:20,flexWrap:'wrap',gap:10}}>
    <Link className="btn" style={{minHeight:52,alignItems:'center'}} href={`/s/${storeSlug}/track`}>{t('trackOrder',locale)}</Link>
    <Link className="btn secondary" style={{minHeight:52,alignItems:'center'}} href={`/s/${storeSlug}/shop`}>{t('continueShopping',locale)}</Link>
@@ -94,10 +94,11 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
   {state!=='placed'?null:bank
    ?<>{bankDetails&&<div className="success" style={{textAlign:'start',whiteSpace:'pre-line',overflowWrap:'anywhere',maxWidth:440,margin:'0 auto'}}><b>Please transfer {currency} {fmt(ord.total,currency)} to:</b>{'\n'}{bankDetails}{'\n'}Use order number {ord.number} as the payment reference.</div>}<p className="muted">Your order is confirmed once we receive the transfer.</p></>
    :ord.paymentMethod==='cod'?<><p className="muted">Parcel milne par rider ko <b>{currency} {fmt(ord.total,currency)}</b> cash dein — is se zyada nahi. Khulay paisay ready rakhein.</p>{(store?.settingsObj as any)?.codInstructions&&<p className="muted" style={{whiteSpace:'pre-line',overflowWrap:'anywhere'}}>{String((store!.settingsObj as any).codInstructions)}</p>}</>:<p className="muted">{(ord as any).paymentStatus==='paid'?'Payment received. Thank you!':'Payment is being confirmed. We will email you once it clears.'}</p>}
-  {state==='placed'&&<p className="muted">Store call / WhatsApp par order confirm kar sakta hai — phone paas rakhein. Order number aur email se kabhi bhi track kar sakte hain.</p>}
-  {state==='awaiting'&&<p className="muted">Track your order anytime with your order number and email.</p>}
+  {state==='placed'&&<p className="muted">Store call / WhatsApp par order confirm kar sakta hai — phone paas rakhein. Order number note kar lein — order number + email ya mobile number se kabhi bhi track kar sakte hain.</p>}
+  {state==='awaiting'&&<p className="muted">Track anytime with your order number + email ya mobile number.</p>}
   {(state==='awaiting'||state==='failed')&&<><PaymentRetryForm slug={storeSlug} initialNumber={ord.number} initialEmail={String(ord.email||'')}/>
   <p className="muted" style={{fontSize:13}}>Paisay kat chuke hain lekin yahan pending hai? Dobara pay na karein — kuch minute baad track karein, ya store ko payment ka screenshot WhatsApp kar dein. COD par switch karna hai to bhi store se keh dein; yahan se method change nahi hota.</p></>}
+  {state==='placed'&&<ConfirmationActions orderNumber={ord.number}/>}
   <div className="row" style={{justifyContent:'center',marginTop:20}}>
    <Link className="btn" href={`/s/${storeSlug}/track?order=${encodeURIComponent(ord.number)}`}>{t('trackOrder',locale)}</Link>
    <Link className="btn secondary" href={`/s/${storeSlug}/shop`}>{t('continueShopping',locale)}</Link>

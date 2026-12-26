@@ -5,8 +5,8 @@ import { useEffect, useState } from 'react';
 import CustomSelect from './custom-select';
 import { RETURN_REASONS } from '@/lib/returns';
 
-export function CustomerReturn({ slug, number, email, items, status, initialCases }: {
-  slug: string; number: string; email: string;
+export function CustomerReturn({ slug, number, email = '', phone = '', items, status, initialCases }: {
+  slug: string; number: string; email?: string; phone?: string;
   items: { id: string; title: string; variant: string; quantity: number }[]; status: string;
   /** Account page passes cases it already loaded — no per-order fetch. */
   initialCases?: any[];
@@ -24,7 +24,7 @@ export function CustomerReturn({ slug, number, email, items, status, initialCase
 
   async function loadCases() {
     const r = await fetch(`/api/s/${slug}/returns`, { method: 'PUT',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number, email }) });
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number, ...(email ? { email } : {}), ...(phone ? { phone } : {}) }) });
     if (r.ok) { const d = await r.json(); setCases(d.cases || []); }
   }
   useEffect(() => { if (!initialCases) loadCases(); }, [number]); // eslint-disable-line
@@ -39,7 +39,7 @@ export function CustomerReturn({ slug, number, email, items, status, initialCase
     try {
       const r = await fetch(`/api/s/${slug}/returns`, { method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ number, email, kind, outcome, reasonCode, reasonNote, photoUrl, lines }) });
+        body: JSON.stringify({ number, ...(email ? { email } : {}), ...(phone ? { phone } : {}), kind, outcome, reasonCode, reasonNote, photoUrl, lines }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setErr(d.error || 'Could not send your request.'); return; }
       setMsg(`Request ${d.case.number} bhej di gayi hai. Store check karke email / WhatsApp par bata dega — parcel abhi wapas na bhejein, pehle store ki hidayat ka intezar karein.`);

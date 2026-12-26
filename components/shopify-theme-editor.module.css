@@ -341,3 +341,12 @@ textarea.input{resize:vertical;line-height:1.55}
  .themeName>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .themeName small{max-width:150px}
 }
+
+/* jan human3: bottom thumb bar fits 360px with Make Live label —
+   password + Save draft + Make Live must not overlap. */
+@media(max-width:760px){
+ .pwInput{left:10px;right:10px;width:auto;box-sizing:border-box;bottom:calc(64px + env(safe-area-inset-bottom))}
+ .saveBtn{right:122px;padding:0 12px}
+ .publishBtn{padding:0 12px}
+ .miniBtn{min-width:36px;min-height:44px}
+}

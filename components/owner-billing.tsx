@@ -5,21 +5,21 @@ const fmt=(m:number,c='PKR')=>formatMoney(m,c); // currency-exponent aware, not 
 const day=(d:string)=>new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
 export function OwnerBilling(){
  const [d,setD]=useState<any>(null);const [msg,setMsg]=useState('');const [busy,setBusy]=useState('');
- const load=()=>fetch('/api/owner/billing').then(r=>r.ok?r.json():null).then(setD).catch(()=>{});
+ const [loadErr,setLoadErr]=useState(false);const load=()=>{setLoadErr(false);fetch('/api/owner/billing').then(r=>r.ok?r.json():Promise.reject()).then(setD).catch(()=>setLoadErr(true))};
  useEffect(()=>{load()},[]);
  async function act(body:any,key:string){
   setBusy(key);setMsg('');
   try{const r=await fetch('/api/owner/billing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    const j=await r.json().catch(()=>({}));setMsg(r.ok?(j.message||'Saved.'):(j.error||'Could not save.'));
    if(r.ok){await load();}}
-  catch{setMsg('Network error. Try again.')}
+  catch{setMsg('That did not go through — connection problem. Nothing was changed; check your internet and try again.')}
   setBusy('');
  }
- if(!d)return <p className="muted">Loading…</p>;
+ if(!d)return loadErr?<div className="error" role="alert">Billing could not load — nothing was changed. <button type="button" className="btn small secondary" onClick={load}>Try again</button></div>:<p className="muted">Loading…</p>;
  return <div>
   {msg&&<p className="card" role="status">{msg}</p>}
   <h2>Pending plan payments ({d.pending.length})</h2>
-  {d.pending.length===0?<p className="muted">None.</p>:<div className="card" style={{overflowX:'visible'}}>
+  {d.pending.length===0?<p className="muted">No plan payment is waiting for checking. New ones appear here.</p>:<div className="card" style={{overflowX:'visible'}}>
    <table className="table"><thead><tr><th>Store</th><th>Plan</th><th>Amount</th><th>Reference</th><th>Since</th><th>Live while pending until</th><th></th></tr></thead>
    <tbody>{d.pending.map((p:any)=><tr key={p.id}>
     <td><b>{p.store?.name}</b><br/><span className="muted">/s/{p.store?.slug} · {p.store?.owner?.email}</span></td>
@@ -34,9 +34,9 @@ export function OwnerBilling(){
     </td></tr>)}</tbody></table></div>}
   <h2 style={{marginTop:28}}>Stripe</h2>
   {(()=>{const s=(d.providers||[]).find((p:any)=>p.id==='stripe');return <div className="card" style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',width:'100%',boxSizing:'border-box'}}>
-   <span><b>Stripe</b> <span className="pill">{s?.connected?`Connected (${s.source}${s.mode==='test'?' · test':''})`:'Not connected'}</span>
+   <span><b>Stripe</b> <span className="pill">{s?.connected?`Keys saved · Not tested (${s.source}${s.mode==='test'?' · test':''})`:'Not set'}</span>
    <span className="muted" style={{display:'block',fontSize:13,marginTop:4}}>Subscription payments sirf Stripe se. Seller ke payment methods unke apne panel mein hain.</span></span>
-   <a className="btn small" href="/owner/settings?tab=payments">{s?.connected?'Stripe settings':'Stripe connect karein'}</a>
+   <a className="btn small" href="/owner/settings?tab=payments">{s?.connected?'Stripe settings':'Stripe keys lagayein'}</a>
   </div>})()}
   <h2 style={{marginTop:28}}>Stores — trial &amp; plan</h2>
   <div className="card" style={{overflowX:'visible'}}><table className="table">

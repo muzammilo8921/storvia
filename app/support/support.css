@@ -21,3 +21,9 @@
 /* Search results in flow: never cover the status strip. */
 .auth-glass.inner-shell .help-results{position:static;margin-top:10px;box-shadow:none}
 .auth-glass.inner-shell .suspended-note{margin:18px 2px 0;font-size:14px;color:#5b6650}
+
+/* dec26-human3: honest one-line status (no live dot, no repeated
+   no-login line); ticket form full width after duplicate login
+   panel removal. */
+.auth-glass.inner-shell .inner-status{flex-wrap:wrap;overflow-wrap:break-word}
+.auth-glass.inner-shell .help-cols{grid-template-columns:minmax(0,1fr)}

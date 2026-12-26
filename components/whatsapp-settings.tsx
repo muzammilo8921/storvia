@@ -5,7 +5,7 @@ import {PhoneInput} from './country-select';
 // dashboard Apps page while installed. Saves via
 // POST /api/dashboard/[slug]/whatsapp (merges into Store.settings).
 import {useState} from 'react';import {useRouter} from 'next/navigation';
-import {normalizeWhatsAppNumber,whatsappChatLink,type WhatsAppConfig} from '@/lib/whatsapp';
+import {normalizeWhatsAppNumber,whatsappChatLink,whatsappNumberWarning,type WhatsAppConfig} from '@/lib/whatsapp';
 export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:WhatsAppConfig;storeName:string}){
  const router=useRouter();
  const [number,setNumber]=useState(initial.number);
@@ -17,7 +17,7 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
  const [showLabel,setShowLabel]=useState(initial.showLabel);
  const [delaySeconds,setDelaySeconds]=useState(initial.delaySeconds);
  const [hideOnCheckout,setHideOnCheckout]=useState(initial.hideOnCheckout);
- const [busy,setBusy]=useState(false);const [msg,setMsg]=useState('');const [err,setErr]=useState('');
+ const [busy,setBusy]=useState(false);const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [warn,setWarn]=useState('');
  const valid=normalizeWhatsAppNumber(number);
  const testLink=whatsappChatLink(number,message.replaceAll('{store}',storeName).replaceAll('{page}',''));
  async function save(){
@@ -27,7 +27,7 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({number,label,greeting,message,agentName,position,showLabel,delaySeconds,hideOnCheckout})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setMsg(number.trim()
+   if(r.ok){setWarn(d.warning||'');setMsg(number.trim()
      ?'Saved — live on your store.'
      :'Saved — button off.');router.refresh()}
    else setErr(d.error||'Could not save WhatsApp settings.');
@@ -47,6 +47,7 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
    <label>WhatsApp number</label>
    <PhoneInput format="digits" value={number} onChange={setNumber}/>
    <p className="muted" style={{margin:'4px 0 0'}}>{number?(valid?`Chats open to +${valid}.`:'Number not valid yet.'):'Empty = off.'}</p>
+   {(warn||whatsappNumberWarning(number))&&<p role="alert" style={{margin:'8px 0 0',padding:'10px 12px',borderRadius:10,background:'#fef3c7',color:'#92400e',fontWeight:600}}>{warn||whatsappNumberWarning(number)}</p>}
   </div>
   <details style={{marginTop:14}}>
    <summary style={{cursor:'pointer',fontWeight:700}}>More options</summary>

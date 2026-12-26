@@ -53,7 +53,10 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string,reso
    // shipped to any dashboard role, owner/admin included.
    data=data.map((o:any)=>({...o,checkoutKey:null,
     ...(isOwnerAdmin(ctx.role)?{}:{giftCardCode:'',paymentRef:''})}));}
- else if(resource==='customers')data=await prisma.customer.findMany({where:{storeId:sid},include:{_count:{select:{orders:true}}},orderBy:{createdAt:'desc'},...page});
+ else if(resource==='customers'){data=await prisma.customer.findMany({where:{storeId:sid},include:{_count:{select:{orders:true}}},orderBy:{createdAt:'desc'},...page});
+   // tokenVersion is session-revocation state, never shipped; plain
+   // staff fulfil without internal note/wishlist.
+   data=data.map((c:any)=>({...c,tokenVersion:undefined,...(isOwnerAdmin(ctx.role)?{}:{note:'',wishlist:'[]'})}));}
  else if(resource==='discounts')data=await prisma.discount.findMany({where:{storeId:sid}});
  else if(resource==='giftcards')data=await prisma.giftCard.findMany({where:{storeId:sid}});
  else if(resource==='subscribers')data=await prisma.subscriber.findMany({where:{storeId:sid},orderBy:{createdAt:'desc'},...page});
@@ -66,7 +69,7 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string,reso
    const [counts,pending]=await Promise.all([m.segmentCounts(sid),
      prisma.subscriber.count({where:{storeId:sid,status:'pending'}})]);
    data={automations:m.parseMarketingConfig(ctx.store.settings),segments:m.SEGMENTS,segmentCounts:counts,
-     pending,campaignsToday:await m.campaignsSentToday(slug),
+     pending,campaignsToday:await m.campaignsSentToday(slug,sid),
      caps:{maxRecipients:STORE_CAMPAIGN_MAX_RECIPIENTS,maxPerDay:STORE_CAMPAIGN_MAX_PER_DAY}};}
  else if(resource==='apps')data=installedApps(ctx.store as any);
  else if(resource==='plan-usage'){const [products,staff,orders]=await Promise.all([prisma.product.count({where:{storeId:sid}}),prisma.staff.count({where:{storeId:sid}}),prisma.order.count({where:{storeId:sid}})]);

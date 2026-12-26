@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
-import {getCart,setCart} from './storefront';
+import {getCart,setCart,phoneReadback,emailTypoFix} from './storefront';
 import {mergeWishlistWithAccount,setWishlist,getWishlist,wishSyncedKey} from './wishlist';
 import {CustomerReturn} from './customer-return';
 import Link from 'next/link';
@@ -14,7 +14,7 @@ type Wish={productId:string;title:string;price:number;savedPrice:number;image:st
 type Download={orderItemId:string;orderNumber:string;title:string;fileName:string;downloadsUsed:number;downloadLimit:number;remaining:number|null;expiresAt:string|null;expired:boolean;canDownload:boolean};
 type Order={id:string;number:string;status:string;paymentMethod:string;paymentStatus?:string;currency?:string;total:number;discount:number;shipping:number;tax?:number;discountCode?:string|null;createdAt:string;items:Item[]};
 type Customer={name:string;email:string;phone:string;address:string;city:string;points:number};
-type Address={id:string;label:string;name:string;phone:string;line:string;city:string;country:string;isDefault:boolean};
+type Address={id:string;label:string;name:string;phone:string;line:string;city:string;country:string;isDefault:boolean;landmark?:string};
 const STATUS:Record<string,string>={pending:'Pending',confirmed:'Confirmed',processing:'Processing',shipped:'Shipped',delivered:'Delivered',cancelled:'Cancelled',refunded:'Refunded',partially_refunded:'Partially refunded',returned:'Returned'};
 
 export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyaltyEnabled}:{slug:string;storeName:string;currency:string;wishlistEnabled?:boolean;loyaltyEnabled?:boolean}){
@@ -118,8 +118,10 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
   <p className="muted">Sign in to {storeName} with an emailed code — no password. New here? It creates your account.</p>
   {step==='email'
    ? <form onSubmit={requestOtp} style={{display:'grid',gap:12}}>
-      <input className="input" type="email" required aria-label="Email" placeholder="you@example.com" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email"/>
+      <input className="input" type="email" required aria-label="Email" placeholder="you@example.com" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false}/>
+      {emailTypoFix(email)&&<p role="status" style={{margin:0,fontSize:14}}>Kya aapka matlab <button type="button" style={{background:'none',border:0,padding:'10px 2px',minHeight:44,color:'#4d7c0f',fontWeight:800,cursor:'pointer',textDecoration:'underline'}} onClick={()=>setEmail(emailTypoFix(email))}>{emailTypoFix(email)}</button> tha?</p>}
       <button className="btn" disabled={busy}>{busy?'Sending…':'Email me a code'}</button>
+      <p className="muted" style={{margin:0,fontSize:14}}>Account sirf email se banta hai. Email nahi hai? COD order email ke baghair ho sakta hai, aur tracking order number + mobile number se hogi — account zaroori nahi.</p>
      </form>
    : <form onSubmit={verify} style={{display:'grid',gap:12}}>
       <p className="muted" style={{margin:0}}>Code sent to <b>{email}</b></p>
@@ -241,22 +243,25 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
       <span className="muted">{[a.name,a.line,a.city,a.country,a.phone].filter(Boolean).join(' · ')}</span></span>
      <span className="row" style={{gap:6}}>
       {!a.isDefault&&<button className={`btn ${styles.ghost}`} disabled={busy} onClick={()=>addressAction({action:'address-default',addressId:a.id})}>Make default</button>}
-      <button className={`btn ${styles.ghost}`} onClick={()=>setAddrForm({...a})}>Edit</button>
+      <button className={`btn ${styles.ghost}`} onClick={()=>{const m=String(a.line||'').split(' — Landmark: ');setAddrForm({...a,line:m[0],landmark:m.slice(1).join(' — Landmark: ')});}}>Edit</button>
       <button className={`btn ${styles.ghost}`} disabled={busy} onClick={()=>addressAction({action:'address-delete',addressId:a.id})}>Delete</button>
      </span>
     </div>)}
    </div>
    {!addrForm&&<button className="btn" style={{marginTop:14}} onClick={()=>setAddrForm({label:'Home',name:customer.name,phone:customer.phone,line:'',city:'',country:'',isDefault:addresses.length===0})}>+ Add address</button>}
    {addrForm&&<form style={{display:'grid',gap:12,marginTop:14}} onSubmit={e=>{e.preventDefault();
-     const {id,...address}=addrForm;
+     const {id,landmark,...rest}=addrForm;
+     const address={...rest,line:(String(rest.line||'').trim()+(landmark?.trim()?` — Landmark: ${landmark.trim()}`:'')).slice(0,500)};
      addressAction(id?{action:'address-update',addressId:id,address}:{action:'address-add',address});}}>
     <div className="form-grid">
      {(['label','name','city'] as const).map(k=><label key={k} style={{textTransform:'capitalize'}}>{k}
       <input className="input" value={addrForm[k]||''} onChange={e=>setAddrForm({...addrForm,[k]:e.target.value})}/></label>)}
-     <div style={{minWidth:0}}><label>Phone</label><PhoneInput value={addrForm.phone||''} onChange={v=>setAddrForm({...addrForm,phone:v})}/></div>
+     <div style={{minWidth:0}}><label>Phone (rider isi par call karega)</label><PhoneInput value={addrForm.phone||''} onChange={v=>setAddrForm({...addrForm,phone:v})}/>
+      {addrForm.phone&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>{phoneReadback(addrForm.phone).warn||<>Number check kar lein: <b dir="ltr">{phoneReadback(addrForm.phone).display}</b></>}</p>}</div>
      <div><label>Country</label><CountrySelect valueMode="name" value={addrForm.country||'Pakistan'} onChange={v=>setAddrForm({...addrForm,country:v})}/></div>
     </div>
-    <label>Address line<input className="input" required value={addrForm.line||''} onChange={e=>setAddrForm({...addrForm,line:e.target.value})} autoComplete="street-address"/></label>
+    <label>Address line<input className="input" required placeholder="Ghar / flat no., gali, mohalla, area" value={addrForm.line||''} onChange={e=>setAddrForm({...addrForm,line:e.target.value})} autoComplete="street-address"/></label>
+    <label>Qareebi mashhoor jagah / landmark (optional)<input className="input" maxLength={120} placeholder="Masalan: masjid, school ya bazaar ke paas" value={addrForm.landmark||''} onChange={e=>setAddrForm({...addrForm,landmark:e.target.value})}/></label>
     <label className="row" style={{gap:8,minHeight:44}}><input type="checkbox" checked={!!addrForm.isDefault}
      onChange={e=>setAddrForm({...addrForm,isDefault:e.target.checked})}/> Default address</label>
     <div className="row" style={{gap:8}}>
@@ -269,7 +274,8 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    <h2 style={{marginTop:0}}>Profile &amp; delivery address</h2>
    <form onSubmit={saveProfile} className="form-grid" style={{display:'grid',gap:12}}>
     <label>Name<input className="input" required value={form.name} onChange={e=>setForm({...form,name:e.target.value})} autoComplete="name"/></label>
-    <div style={{minWidth:0}}><label>Phone</label><PhoneInput value={form.phone} onChange={v=>setForm({...form,phone:v})}/></div>
+    <div style={{minWidth:0}}><label>Phone (rider isi par call karega)</label><PhoneInput value={form.phone} onChange={v=>setForm({...form,phone:v})}/>
+     {form.phone&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>{phoneReadback(form.phone).warn||<>Number check kar lein: <b dir="ltr">{phoneReadback(form.phone).display}</b></>}</p>}</div>
     <label>Address<input className="input" value={form.address} onChange={e=>setForm({...form,address:e.target.value})} autoComplete="street-address"/></label>
     <label>City<input className="input" value={form.city} onChange={e=>setForm({...form,city:e.target.value})} autoComplete="address-level2"/></label>
     <div><button className="btn" disabled={busy||!dirty}>{busy?'Saving…':'Save profile'}</button>{dirty&&<span className={styles.dirty}><span className={styles.dot}/>Unsaved changes</span>}</div>

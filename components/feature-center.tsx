@@ -4,7 +4,7 @@
 // module page. Counting: each entry is one distinct named outcome,
 // counted once (see lib/features-catalog.ts). Owner portal indexes
 // 1000 = 800 seller + 200 owner; seller panel indexes its 800.
-import {useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import Link from 'next/link';
 import {FEATURE_CATEGORIES, FEATURES, featureHref, type FeatureAudience} from '@/lib/features-catalog';
 
@@ -16,18 +16,8 @@ export function FeatureCenter({audience, slug, initialCat = 'all'}:
   const [q, setQ] = useState('');
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [pins, setPins] = useState<string[]>([]);
+  const [limit, setLimit] = useState(60);
   const pinKey = `storvia-feature-pins-${audience}`;
-  const tabIds = ['all', ...cats.map(c => c.id)];
-  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const onTabKey = (e: ReactKeyboardEvent, j: number) => {
-    const last = tabIds.length - 1; let n: number | null = null;
-    if (e.key === 'ArrowRight') n = j === last ? 0 : j + 1;
-    else if (e.key === 'ArrowLeft') n = j === 0 ? last : j - 1;
-    else if (e.key === 'Home') n = 0;
-    else if (e.key === 'End') n = last;
-    if (n === null) return;
-    e.preventDefault(); setCat(tabIds[n]); tabRefs.current[n]?.focus();
-  };
 
   useEffect(() => {
     try {
@@ -52,7 +42,6 @@ export function FeatureCenter({audience, slug, initialCat = 'all'}:
     (!pinnedOnly || pins.includes(f.id)) &&
     (!query || `${f.name} ${f.categoryLabel}`.toLowerCase().includes(query))),
   [all, cat, pinnedOnly, pins, query]);
-  const [limit, setLimit] = useState(60);
   const shown = visible.slice(0, limit);
   const perCat = cats[0]?.items.length ?? 0;
 
@@ -60,52 +49,48 @@ export function FeatureCenter({audience, slug, initialCat = 'all'}:
   // visible in SSR and first paint even if JS/hydration is slow.
   return (
     <div style={{opacity: 1, visibility: 'visible', animation: 'none', minWidth: 0}}>
-      <p className="muted" style={{margin: '4px 0 14px'}}>
-        {audience === 'all'
-          ? <>{all.length} indexed outcomes = {FEATURES.filter(f => f.audience === 'seller').length} seller + {FEATURES.filter(f => f.audience === 'owner').length} owner · {cats.length} categories × {perCat} distinct
-              index entries, har ek sirf ek dafa counted — ye alag-alag verified controls ka count nahi hai.
-              Seller wale outcomes store select karke khulte hain.</>
-          : <>{all.length} indexed outcomes · {cats.length} categories × {perCat} distinct index entries,
-              har ek sirf ek dafa counted — ye alag-alag verified controls ka count nahi hai.</>}
-        {' '}Search, pin, Open — asal control linked page par hai.
+      <p className="muted" style={{margin: '4px 0 14px', maxWidth: 720}}>
+        Find anything in your {audience === 'all' ? 'seller panel and owner portal' : 'store'}.
+        Search, pick a category, or pin {'★'} the ones you use often — <b>Open</b> takes you
+        to the page where that setting actually lives. ({all.length} entries
+        {audience === 'all' ? ` = ${FEATURES.filter(f => f.audience === 'seller').length} seller + ${FEATURES.filter(f => f.audience === 'owner').length} owner` : ''};
+        an index, not {all.length} separate screens.)
       </p>
-      <div style={{display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12}}>
-        <input className="input" type="search" aria-label="Search features"
-          placeholder={`Search ${all.length} outcomes…`} value={q}
-          onChange={e => setQ(e.target.value)} style={{maxWidth: 340, flex: '1 1 220px'}} />
-        <button type="button" className="btn" aria-pressed={pinnedOnly}
-          onClick={() => setPinnedOnly(v => !v)}
-          style={pinnedOnly ? {background: '#a3e635', color: '#1a2e05'} : undefined}>
+      <noscript><p className="card" role="status">Search and pinning need JavaScript,
+        but every feature below is listed and its Open link works without it.</p></noscript>
+      {all.length === 0 && <div className="card" role="alert" style={{padding: 16, marginBottom: 12}}>
+        <b>Features could not load.</b>
+        <p className="muted" style={{margin: '6px 0 10px'}}>Your store and data are safe. Reload this page — if it stays empty, contact support.</p>
+        <button type="button" className="btn" style={{minHeight: 48}}
+          onClick={() => window.location.reload()}>Reload page</button>
+      </div>}
+      <div style={{display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end', marginBottom: 14}}>
+        <label style={{flex: '1 1 220px', maxWidth: 360, margin: 0}}>Search
+          <input className="input" type="search" aria-label="Search features"
+            placeholder="e.g. discount, shipping, theme…" value={q}
+            onChange={e => setQ(e.target.value)} style={{minHeight: 48}} /></label>
+        <label style={{flex: '1 1 200px', maxWidth: 320, margin: 0}}>Category
+          <select className="input" aria-label="Feature category" value={cat}
+            onChange={e => setCat(e.target.value)} style={{minHeight: 48}}>
+            <option value="all">All categories · {all.length}</option>
+            {cats.map(c => <option key={c.id} value={c.id}>
+              {c.label} · {c.items.length}{audience === 'all' ? ` · ${c.audience === 'seller' ? 'Seller' : 'Owner'}` : ''}
+            </option>)}
+          </select></label>
+        <button type="button" className={pinnedOnly ? 'btn' : 'btn secondary'} aria-pressed={pinnedOnly}
+          onClick={() => setPinnedOnly(v => !v)} style={{minHeight: 48}}>
           ★ Pinned ({pins.length})
         </button>
-        <span className="muted" role="status">{visible.length} outcomes</span>
-      </div>
-      <div style={{display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16}} role="tablist" aria-label="Feature categories">
-        <button type="button" role="tab" id="sv-feat-tab-all" aria-controls="sv-feat-panel"
-          aria-selected={cat === 'all'} tabIndex={cat === 'all' ? 0 : -1} className="btn"
-          ref={el => { tabRefs.current[0] = el; }}
-          onClick={() => setCat('all')} onKeyDown={e => onTabKey(e, 0)}
-          style={cat === 'all' ? {background: '#a3e635', color: '#1a2e05'} : undefined}>
-          All · {all.length}
-        </button>
-        {cats.map((c, j) => (
-          <button key={c.id} type="button" role="tab" id={`sv-feat-tab-${c.id}`}
-            aria-controls="sv-feat-panel" aria-selected={cat === c.id}
-            tabIndex={cat === c.id ? 0 : -1} className="btn"
-            ref={el => { tabRefs.current[j + 1] = el; }}
-            onClick={() => setCat(c.id)} onKeyDown={e => onTabKey(e, j + 1)}
-            style={cat === c.id ? {background: '#a3e635', color: '#1a2e05'} : undefined}>
-            <span aria-hidden>{c.icon}</span> {c.label} · {c.items.length}
-          </button>
-        ))}
+        <span className="muted" role="status" style={{paddingBottom: 12}}>
+          {visible.length === all.length ? `${all.length} features` : `${visible.length} of ${all.length} features`}</span>
       </div>
       {shown.length === 0 && <div className="card" role="status" style={{padding: 16}}>
-        <b>Koi feature match nahi hua.</b>
-        <p className="muted" style={{margin: '6px 0 10px'}}>Search ya tab badal kar dekhein — kuch kharab nahi hai.</p>
+        <b>No feature matches that.</b>
+        <p className="muted" style={{margin: '6px 0 10px'}}>Try a shorter search, another category, or turn Pinned off. Nothing is broken.</p>
         <button type="button" className="btn secondary" style={{minHeight: 44}}
           onClick={() => { setQ(''); setCat('all'); setPinnedOnly(false); }}>Show all features</button>
       </div>}
-      <div role="tabpanel" id="sv-feat-panel" aria-labelledby={`sv-feat-tab-${cat}`}
+      <div aria-label="Feature list"
         style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(min(230px,100%),1fr))', gap: 10}}>
         {shown.map(f => (
           <div key={f.id} className="card" style={{padding: 14, display: 'flex', flexDirection: 'column', gap: 8}}>
@@ -113,7 +98,7 @@ export function FeatureCenter({audience, slug, initialCat = 'all'}:
               <strong style={{fontSize: 14}}>{f.name}</strong>
               <button type="button" aria-label={pins.includes(f.id) ? `Unpin ${f.name}` : `Pin ${f.name}`}
                 aria-pressed={pins.includes(f.id)} onClick={() => togglePin(f.id)}
-                style={{background: 'none', border: 'none', cursor: 'pointer', fontSize: 16,
+                style={{background: 'none', border: 'none', cursor: 'pointer', fontSize: 18, minWidth: 44, minHeight: 44, margin: -8,
                   color: pins.includes(f.id) ? '#4d7c0f' : '#5b6472'}}>
                 {pins.includes(f.id) ? '★' : '☆'}
               </button>
@@ -121,8 +106,8 @@ export function FeatureCenter({audience, slug, initialCat = 'all'}:
             <span className="muted" style={{fontSize: 12}}>
               {f.categoryLabel} · {f.audience === 'seller' ? 'Seller panel' : 'Owner portal'}
             </span>
-            <Link href={featureHref(f, slug)} className="btn" aria-label={`Open: ${f.name}`}
-              style={{marginTop: 'auto', textAlign: 'center'}}>Open</Link>
+            <Link href={featureHref(f, slug)} className="btn secondary" aria-label={`Open: ${f.name}`}
+              style={{marginTop: 'auto', textAlign: 'center', minHeight: 44}}>Open →</Link>
           </div>
         ))}
       </div>

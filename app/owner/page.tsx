@@ -97,13 +97,10 @@ export default async function Page() {
   ];
   // Needs-attention actions (zero hidden) + incomplete-only setup
   // checklist, mirroring the seller dashboard home.
+  // Only what the answers row above does not already show — no duplicate banner.
   const actions = [
     ...(k.ordersPending > 0 ? [{ label: `Pending orders · ${k.ordersPending}`, href: '/owner/orders?status=pending' }] : []),
     ...(k.usersSuspended > 0 ? [{ label: `Suspended users · ${k.usersSuspended}`, href: '/owner/users?status=suspended' }] : []),
-    ...(k.storesSuspended > 0 ? [{ label: `Suspended stores · ${k.storesSuspended}`, href: '/owner/stores?status=suspended' }] : []),
-    ...(k.openTickets > 0 ? [{ label: `Open tickets · ${k.openTickets}`, href: '/owner/support' }] : []),
-    ...(k.billingPending > 0 ? [{ label: `Payments to check · ${k.billingPending}`, href: '/owner/billing' }] : []),
-    ...(k.billingPaused > 0 ? [{ label: `Paused for billing · ${k.billingPaused}`, href: '/owner/billing' }] : []),
   ];
   // The five questions owner opens this page for — answered first, tappable.
   const answers = [

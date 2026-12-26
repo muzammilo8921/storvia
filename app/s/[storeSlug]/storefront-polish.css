@@ -42,3 +42,13 @@
 .sv-storefront .sv-phone{display:flex;gap:8px;max-width:100%}
 .sv-storefront .sv-phone .sv-select-wrap{width:auto;flex:none}
 .sv-storefront .sv-phone>input{flex:1;min-width:0}
+
+/* 360px phones (human POV): nothing may force sideways scroll — inputs and
+   selects shrink, long words/URLs wrap, images never exceed the card. */
+.sv-storefront img,.sv-checkout img{max-width:100%;height:auto}
+.sv-storefront .input,.sv-checkout .input{max-width:100%;min-width:0;box-sizing:border-box}
+.sv-storefront .card,.sv-checkout .card{overflow-wrap:anywhere}
+@media(max-width:400px){
+  .sv-storefront .btn,.sv-checkout .btn{white-space:normal;text-align:center}
+  .sv-storefront .form-grid,.sv-checkout .form-grid{grid-template-columns:minmax(0,1fr)}
+}

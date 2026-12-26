@@ -498,3 +498,13 @@
 .sv-storefront.theme-studio .ft-cat span{background:#0058a3;color:#fff;
  border-radius:2px;font-weight:800;backdrop-filter:none}
 .sv-storefront.theme-studio .store-hero .content{border-top:6px solid #ffdb00}
+
+/* jan human3: Studio hero is a white showroom card on the photo
+   (real hero markup: img.bg + shade + .content — content was plain
+   white text over the photo, same as every other theme). */
+.sv-storefront.theme-studio .store-hero .content{background:#fff;color:#111;
+ border-top:6px solid #ffdb00;max-width:620px;margin:24px;
+ padding:28px;box-shadow:0 24px 60px -24px rgba(0,0,0,.45)}
+.sv-storefront.theme-studio .store-hero h1,
+.sv-storefront.theme-studio .store-hero p{color:#111}
+@media(max-width:640px){.sv-storefront.theme-studio .store-hero .content{margin:14px;padding:20px}}

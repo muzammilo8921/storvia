@@ -19,7 +19,7 @@ export function GuestSupportForm(){
    const r=await fetch('/api/support',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(f)});
    const d=await r.json().catch(()=>({}));
    setOk(r.ok);
-   setMsg(r.ok?'Ticket sent. We will reply to your email.':(d.error||'Could not send. Try again.'));
+   setMsg(r.ok?'Ticket sent. Replies go to your email — no fixed response time yet.':(d.error||'Could not send. Try again.'));
    if(r.ok)setF({name:'',email:'',category:'other',subject:'',body:'',storeSlug:'',website:''});
   }catch{setOk(false);setMsg('Network error — nothing was sent. Try again.')}
   setBusy(false);}

@@ -7,7 +7,7 @@ import {clearDeletedAccountBlocks} from '@/lib/abuse-guard';
 import {validateSetting} from '@/lib/owner-settings';
 import {jsonRoute} from '@/lib/api-error';
 import bcrypt from 'bcryptjs';import {rateLimit} from '@/lib/auth';
-import {makePlatformOwner,removePlatformOwner} from '@/lib/owner-admin';
+import {makePlatformOwner,removePlatformOwner,assertOwnerFresh} from '@/lib/owner-admin';
 
 // Owner blast with marketing compliance: suppression honoured (recipient-
 // scoped, fail-closed), hard recipient cap (refuse, never truncate),
@@ -69,6 +69,10 @@ async function POSTHandler(req:Request){
   if(!rateLimit('owner-reauth:'+owner.id,20,3600_000))return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
   const okPw=!!(owner as any).passwordHash&&await bcrypt.compare(d.password||'',(owner as any).passwordHash);
   if(!okPw)return NextResponse.json({error:'Enter your owner password to confirm this action.'},{status:401});
+  // Reauth was against a snapshot: demoted/suspended/reset since
+  // requireOwner must not proceed (make/remove re-check in-tx too).
+  const stale=await assertOwnerFresh(owner);
+  if(stale&&!stale.ok)return NextResponse.json({error:stale.error},{status:stale.status});
  }
  try{
   switch(d.action){

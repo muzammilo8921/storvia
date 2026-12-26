@@ -9,7 +9,7 @@ import {useValidatedForm, FieldError} from './form-validation';
 import {signupSchema} from '@/lib/validation';
 import {SignupPasswordStrength} from './signup-password-strength';
 import {LoginPasswordField} from './login-password-field';
-import {intentLabel,intentQuery,onboardingPath,type AuthIntent} from '@/lib/auth-intent';
+import {intentQuery,onboardingPath,planName,themeName,type AuthIntent} from '@/lib/auth-intent';
 import {safeInternalPath} from '@/lib/sanitize';
 import {STORE_CATEGORY_OPTIONS} from '@/lib/store-categories';
 
@@ -31,8 +31,11 @@ function useCooldown(){
 function SuspendedSupport(){return <p className="muted" style={{textAlign:'center',marginTop:10}}><Link href="/support" style={{color:'#4d7c0f',fontWeight:700}}>Contact support to restore access</Link></p>}
 const CODE_HINT='Expires in 10 minutes. Check spam/junk if it is not in your inbox. Never share this code — Storvia will never ask for it by email, WhatsApp, call or support ticket.';
 function IntentChip({intent}:{intent:AuthIntent}){
- const label=intentLabel(intent);if(!label)return null;
- return <p className="success" role="status" style={{textAlign:'center'}}>{label} — preselected for you. You can change it later.</p>;
+ const parts:string[]=[];const t=themeName(intent.theme);const p=planName(intent.plan);
+ if(t)parts.push(`${t} theme preselected — change it in setup`);
+ if(p)parts.push(intent.plan==='free'?'1 month free first':`${p} plan noted — 1 month free first, buy later in Settings → Billing`);
+ if(!parts.length)return null;
+ return <p className="success" role="status" style={{textAlign:'center',overflowWrap:'break-word'}}>{parts.join(' · ')}.</p>;
 }
 
 export {NewsletterForm} from './newsletter-form';

@@ -13,6 +13,7 @@ import { toast } from './toast';
 import { money } from '@/lib/utils';
 import { ORDER_STATUSES, ordersCsv } from '@/lib/orders-list';
 import { paymentMethodLabel } from '@/lib/order-detail';
+import { orderNextAction } from '@/lib/seller-human';
 import styles from '../app/dashboard/[storeSlug]/orders/orders.module.css';
 
 export type OrderRow = {
@@ -120,7 +121,10 @@ export default function OrdersTable({ slug, rows, currency, canExport }: {
                 <td>{paymentMethodLabel(o.paymentMethod)}</td>
                 <td>{o.status === 'draft'
                   ? <span className="pill" style={{ background: '#e5e7eb', color: '#374151' }}>Draft</span>
-                  : <OrderStatusSelect slug={slug} id={o.id} status={o.status} number={o.number} />}</td>
+                  : <OrderStatusSelect slug={slug} id={o.id} status={o.status} number={o.number} />}
+                  {(()=>{const n=o.status==='draft'?'Open to convert':orderNextAction(o.status).label;
+                    return n?<div style={{marginTop:4}}><Link href={`${base}/${o.id}`}
+                      style={{fontSize:12.5,fontWeight:700,color:'#4d7c0f'}}>Next: {n} →</Link></div>:null})()}</td>
                 <td className={styles.total}>{money(o.total, currency)}</td>
                 <td className={styles.date} title={d.toLocaleString()}>
                   {d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}

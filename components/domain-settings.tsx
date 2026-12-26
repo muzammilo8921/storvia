@@ -26,7 +26,7 @@ export function DomainSettings({slug}:{slug:string}){
     {avail&&<p className="muted">{avail.available?`✓ /s/${avail.slug} is available`:(avail.error+(avail.suggestions?.length?' Try: '+avail.suggestions.join(', '):''))}</p>}
     <label style={{display:'block',marginTop:16}}>Custom domain</label>
     <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input value={domain} onChange={e=>setDomain(e.target.value)} placeholder="shop.yourbrand.com" style={{flex:1,minWidth:180}}/>
-      <button disabled={busy||!domain.trim()||domain.trim().toLowerCase()===state.customDomain} onClick={()=>act({action:'set-domain',domain})}>{domain.trim().toLowerCase()===state.customDomain&&state.customDomain?'Connected':'Connect'}</button>
+      <button disabled={busy||!domain.trim()||domain.trim().toLowerCase()===state.customDomain} onClick={()=>act({action:'set-domain',domain})}>{domain.trim().toLowerCase()===state.customDomain&&state.customDomain?(state.live?'Live ✓':'Saved · DNS pending'):'Connect'}</button>
       {state.customDomain&&<><button disabled={busy} onClick={()=>act({action:'verify-domain'})}>Verify DNS</button>
       <button disabled={busy} onClick={()=>{if(confirm(`Remove ${state.customDomain}? It will stop serving your store.`))act({action:'remove-domain'})}}>Remove</button></>}</div>
     {!state.live&&state.instructions?.length>0&&<div className="muted" style={{marginTop:12}}><b>Add these DNS records at your registrar:</b>

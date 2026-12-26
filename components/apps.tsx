@@ -105,7 +105,7 @@ export function AbandonedList({slug,carts,currency}:{slug:string;carts:any[];cur
      :body.action==='sendAll'?`Recovery emails sent: ${d.sent}${d.failed?`, failed: ${d.failed}`:''}`
      :body.action==='dismiss'?'Cart dismissed.':'Recovery email sent.';
     setMsg(m);(d.dev?toast.warning:toast.success)(m);router.refresh()}
-   else toast.error(d.error||'That did not work. Please try again.');
+   else toast.error(humanError({status:r.status,server:d.error,action:'Recovery email',dataSafe:'Nothing was sent or changed.'}));
   }catch{toast.error('Network error — nothing was sent or changed. Check your connection and try again.')}
   finally{setBusy('')}
  }

@@ -421,16 +421,21 @@ export interface CampaignInput {
 }
 const startOfUtcDay = () => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); return d; };
 
-export async function campaignsSentToday(slug: string): Promise<number> {
+export async function campaignsSentToday(slug: string, storeId?: string): Promise<number> {
   // No .catch(() => 0): a failed count read as "0 sent today" and the
   // daily cap silently opened. Fail closed.
   // Claim rows and final send logs describe the same campaigns (legacy
   // sends have only the final log): budget used is the max, not the sum.
   const [claims, finals] = await Promise.all([
+    // Count by storeId when known: detail is slug-keyed, so renaming
+    // the slug reset the daily cap. Legacy rows without storeId still
+    // count via the slug detail (max of both, never sum).
     prisma.activityLog.count({ where: { action: 'store.campaign.claim',
-      detail: { startsWith: `${slug} ` }, createdAt: { gte: startOfUtcDay() } } }),
+      ...(storeId ? { OR: [{ storeId }, { detail: { startsWith: `${slug} ` } }] }
+        : { detail: { startsWith: `${slug} ` } }), createdAt: { gte: startOfUtcDay() } } }),
     prisma.activityLog.count({ where: { action: 'store.campaign',
-      detail: { startsWith: `${slug} ` }, createdAt: { gte: startOfUtcDay() } } }),
+      ...(storeId ? { OR: [{ storeId }, { detail: { startsWith: `${slug} ` } }] }
+        : { detail: { startsWith: `${slug} ` } }), createdAt: { gte: startOfUtcDay() } } }),
   ]);
   return Math.max(claims, finals);
 }
@@ -450,7 +455,8 @@ async function claimStoreCampaignSlot(
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-campaign-cap:${store.id}:${kind}`}))`;
     const counts = await Promise.all(actions.map((action: string) =>
       tx.activityLog.count({ where: { action,
-        detail: { startsWith: `${store.slug} ` }, createdAt: { gte: startOfUtcDay() } } })));
+        OR: [{ storeId: store.id }, { detail: { startsWith: `${store.slug} ` } }],
+        createdAt: { gte: startOfUtcDay() } } })));
     const used = Math.max(...counts);
     if (used >= limit) return false;
     await tx.activityLog.create({ data: {
@@ -600,7 +606,8 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
       }
     }
     await logActivity(actorEmail, 'store.campaign',
-      `${store.slug} segment=${input.segment} sent=${sent} queued=${queued} failed=${failed} suppressed=${suppressedCount + skippedSuppressed} alreadySent=${skippedAlready} recipients=${recipients.length}`);
+      `${store.slug} segment=${input.segment} sent=${sent} queued=${queued} failed=${failed} suppressed=${suppressedCount + skippedSuppressed} alreadySent=${skippedAlready} recipients=${recipients.length}`,
+      { storeId: store.id });
     if (lockLost) return { ok: false as const, status: 409,
       error: 'Another send took over this campaign; this run stopped part-way. Already-mailed recipients are skipped on retry.',
       sent, queued, failed, dev, suppressed: suppressedCount + skippedSuppressed,

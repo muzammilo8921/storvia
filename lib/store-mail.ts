@@ -75,6 +75,15 @@ export async function saveStoreMail(storeId:string,input:any){
   // (bank/platform/brand spoofing) just because a provider allows it.
   if(fromEmail.split('@')[1]!==username.split('@')[1])
     throw new Error('From email must use the same domain as your mail login.');
+  // Shared mailbox domains: same-domain is not ownership — a Gmail
+  // login must not send as another Gmail address (victim/brand spoof
+  // where a provider honours the From). Own-domain aliases stay allowed.
+  const SHARED=new Set(['gmail.com','googlemail.com','outlook.com','hotmail.com','live.com','yahoo.com','ymail.com','icloud.com','me.com','aol.com','proton.me','protonmail.com']);
+  if(SHARED.has(username.split('@')[1])&&fromEmail!==username)
+    throw new Error('From email must be your own mail login address for Gmail/Outlook/Yahoo-style accounts.');
+  // Display-name impersonation: inbox shows the name first.
+  if(/storvia|official|security team|billing team|support team|account team/i.test(String(input.fromName||'')))
+    throw new Error('Sender name cannot claim to be Storvia or an official/security/billing team. Use your store name.');
   const existing=await (prisma as any).storeEmailConnection.findUnique({where:{storeId}});
   const password=String(input.appPassword||'').replace(/\s+/g,'')
     ||(existing?.encryptedPassword?String(decryptCredentials(existing.encryptedPassword)?.password||''):'');
@@ -125,12 +134,16 @@ export async function sendViaStoreMail(storeId:string,to:string,subject:string,h
   const t=transport(row.host,row.port,row.username,cred.password);
   // Legacy rows saved before the domain binding: fall back to the
   // authenticated address rather than sending as a foreign domain.
+  const SHARED=new Set(['gmail.com','googlemail.com','outlook.com','hotmail.com','live.com','yahoo.com','ymail.com','icloud.com','me.com','aol.com','proton.me','protonmail.com']);
   const fromAddr=(String(row.fromEmail||'').toLowerCase().split('@')[1]
     !==String(row.username||'').toLowerCase().split('@')[1]
-    ||(row.host==='smtp.gmail.com'&&row.fromEmail.toLowerCase()!==row.username.toLowerCase()))
+    ||SHARED.has(String(row.username||'').toLowerCase().split('@')[1])
+      &&row.fromEmail.toLowerCase()!==row.username.toLowerCase())
     ?row.username:row.fromEmail;
+  const fromName=/storvia|official|security team|billing team|support team|account team/i.test(String(row.fromName||''))
+    ?'':row.fromName;
   try{
-    await t.sendMail({from:row.fromName?`"${sanitizeHeaderValue(row.fromName,80)}" <${fromAddr}>`:fromAddr,
+    await t.sendMail({from:fromName?`"${sanitizeHeaderValue(fromName,80)}" <${fromAddr}>`:fromAddr,
       replyTo:row.replyTo||undefined,to,subject:sanitizeHeaderValue(subject,300),html,text,headers});
   }catch(e:any){
     // Recipient rejection is about the address, not the connection —

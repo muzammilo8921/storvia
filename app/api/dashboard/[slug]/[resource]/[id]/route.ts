@@ -42,6 +42,14 @@ const STAFF_FIELDS:any={
  reviews:['status','reply'],
 };
 const err=(m:string,s=400)=>NextResponse.json({error:m},{status:s});
+// Response DTO: list route strips these, PATCH returned the raw row —
+// plain staff could read giftCardCode (spendable), paymentRef and the
+// checkoutKey replay bearer (legacy plaintext) by saving an order note.
+const dto=(resource:string,row:any,admin:boolean)=>{
+ if(!row||typeof row!=='object')return row;
+ if(resource==='orders')return{...row,checkoutKey:null,...(admin?{}:{giftCardCode:'',paymentRef:''})};
+ if(resource==='customers')return{...row,tokenVersion:undefined,...(admin?{}:{note:'',wishlist:'[]'})};
+ return row;};
 
 /** Restock (dir=+1) or re-decrement (dir=-1) every line of an order inside tx.
  *  Variant matched by title (order items store the variant title); product
@@ -318,7 +326,7 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
      emitWebhook(ctx.store.id,'order.updated',orderWebhookData({...updated,items:existing.items})).catch(()=>{});
      const notifOff=key==='order_confirmation'&&!notificationsFromSettings(parseJSON<any>(ctx.store.settings,{})).orderConfirmation;
      if(key&&existing.email&&!notifOff){const {latestBooking,trackingInfoText}=await import('@/lib/notifications-center');const booking=to==='shipped'?await latestBooking(existing.id):null;sendStoreTemplate(ctx.store,key,existing.email,{customer_name:existing.name,order_number:existing.number,order_total:`${existing.currency||'Rs'} ${existing.total}`,payment_method:existing.paymentMethod,tracking_info:trackingInfoText(booking)},{idempotencyKey:to==='shipped'?`order:${id}:shipped:${booking?.trackingNumber||''}`:`order:${id}:status:${to}`}).catch(()=>{});}
-     return NextResponse.json({ok:true,data:updated,...(activationWarning?{warning:activationWarning}:{})});
+     return NextResponse.json({ok:true,data:dto(resource,updated,admin),...(activationWarning?{warning:activationWarning}:{})});
    }
 
    if(resource==='products'&&typeof body.variants==='string'&&!admin)return err('Owner/admin only for variants.',403);
@@ -333,7 +341,7 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
        await tx.giftCardLedger.create({data:{storeId:ctx.store.id,giftCardId:id,delta,balanceAfter:data.balance,reason:'adjust',note:`Adjusted by ${ctx.user.email}`}});
        return card});
      await logActivity(ctx.user.email,'giftcards.adjust',`${slug} ${id} delta=${delta} balance=${data.balance}`);
-     return NextResponse.json({ok:true,data:updated});
+     return NextResponse.json({ok:true,data:dto(resource,updated,admin)});
    }
    const slugChanged=['pages','posts'].includes(resource)&&data.slug&&existing.slug&&data.slug!==existing.slug;
    if(slugChanged){
@@ -381,7 +389,7 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
        .map(k=>resource==='staff'||k==='price'||k==='stock'?`${k}: ${(existing as any)[k]??''}->${data[k]}`:k).join(', ');
      if(diff)await logActivity(ctx.user.email,`${resource}.update`,`${slug} ${id} ${diff}${body.revokeSessions?' revokeSessions':''}`,{storeId:ctx.store.id,resource,resourceId:id});
    }
-   return NextResponse.json({ok:true,data:updated});
+   return NextResponse.json({ok:true,data:dto(resource,updated,admin)});
  }catch(e:any){
    if(String(e.message||'').startsWith('STOCK:'))return err(`Not enough stock to reactivate: ${e.message.slice(6)}.`,409);
    if(e.message==='DISCOUNT_USED_UP')return err('Discount code usage limit is used up; cannot reactivate.',409);

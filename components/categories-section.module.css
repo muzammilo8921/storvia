@@ -26,3 +26,16 @@
 @media(max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:540px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.body{padding:12px 14px 14px}.body b{font-size:15px}.desc{display:none}}
 @media(prefers-reduced-motion:reduce){.card,.media img,.go{animation:none;transition:none}.card:hover{transform:none}.card:hover .media img{transform:none}}
+
+/* jan human3: Studio room tiles — flat, blue label bar, yellow count tag.
+   (Module glass cards otherwise read identical under every theme.) */
+:global(.theme-studio) .card{background:#fff;border:1px solid #dfdfdf;border-radius:4px;
+ box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+:global(.theme-studio) .body{background:#0058a3;color:#fff}
+:global(.theme-studio) .desc{color:rgba(255,255,255,.85)}
+:global(.theme-studio) .count{background:#ffdb00;color:#111;border:0;border-radius:2px;
+ box-shadow:2px 2px 0 #111}
+:global(.theme-studio) .go{color:#fff}
+
+/* jan human3: count + Shop link wrap instead of clipping on phones */
+.meta{flex-wrap:wrap}.count{white-space:nowrap}

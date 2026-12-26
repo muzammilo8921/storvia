@@ -60,7 +60,7 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
  const [variantId,setVariantId]=useState(initial?.id||'');
  const [selection,setSelection]=useState<Record<string,string>>(
    initial&&options.length?optionValuesFor(initial,options):{});
- const [qty,setQty]=useState(1);const [msg,setMsg]=useState('');const addLock=useRef(0);
+ const [qty,setQty]=useState(1);const [msg,setMsg]=useState('');const [variantMsg,setVariantMsg]=useState('');const addLock=useRef(0);
  const [typeInfo,setTypeInfo]=useState<any>(null);const [planId,setPlanId]=useState('');
  useEffect(()=>{let live=true;
   fetch(`/api/s/${slug}/product-types?productId=${product.id}`).then(r=>r.ok?r.json():null)
@@ -96,8 +96,12 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
   let match=findVariant(variants,options,next);
   if(!match||!isPurchasable(match)){
     const carrying=variants.filter((v:any)=>optionValuesFor(v,options)[axis]===value);
-    match=carrying.find((v:any)=>isPurchasable(v))||carrying[0]||match;
-  }
+    const alt=carrying.find((v:any)=>isPurchasable(v))||carrying[0]||match;
+    // Never silently swap the shopper's combination: say what changed.
+    if(alt&&alt!==match)setVariantMsg(`"${value}" is combination mein available nahi hai — "${alt.title}" select kar diya hai. Order se pehle check kar lein.`);
+    else if(match&&!isPurchasable(match))setVariantMsg(`"${match.title}" sold out hai — doosra option chunein.`);
+    match=alt;
+  } else setVariantMsg('');
   if(match)choose(match);else setSelection(next);
  }
  function add(goCheckout=false){
@@ -138,7 +142,8 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
   :realVariants&&<><label>{t('variant')}</label><div className="row" style={{flexWrap:'wrap',gap:8}}>{variants.map((v:any)=>
    <button key={v.id} type="button" disabled={!isPurchasable(v)} aria-pressed={v.id===variantId}
     className={v.id===variantId?'btn small':'btn secondary small'}
-    style={{maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere',textAlign:'start',...(!isPurchasable(v)?{opacity:.45,textDecoration:'line-through',cursor:'not-allowed'}:{})}} onClick={()=>choose(v)}>{v.title}{!isPurchasable(v)?` — ${t('soldOut')}`:''}</button>)}</div></>}
+    style={{maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere',textAlign:'start',...(!isPurchasable(v)?{opacity:.45,textDecoration:'line-through',cursor:'not-allowed'}:{})}} onClick={()=>{setVariantMsg('');choose(v)}}>{v.title}{new Set(variants.map((x:any)=>x.price)).size>1?` · ${fmt(v.price)}`:''}{!isPurchasable(v)?` — ${t('soldOut')}`:isPurchasable(v)&&v.trackStock!==false&&v.stock>0&&v.stock<=5?` · sirf ${v.stock} bache`:''}</button>)}</div></>}
+  {variantMsg&&<p role="status" style={{margin:'10px 0 0',fontSize:14,color:'#b45309',fontWeight:600}}>{variantMsg}</p>}
   {(kind!=='physical'||isPreorder||typeInfo?.memberOnly)&&<p className="row" style={{gap:6,flexWrap:'wrap',marginTop:14}}>
    {kind==='digital'&&<span className="pill">Instant download</span>}
    {kind==='bundle'&&<span className="pill">Bundle</span>}
@@ -162,7 +167,12 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
    {realVariants&&<><span className="muted">Selected:</span> <b style={{overflowWrap:'anywhere'}}>{variant?.title}</b> · </>}
    <b>{fmt(price)}</b>{compareAt>price&&<> <s className="muted">{fmt(compareAt)}</s></>}
    {qty>1&&<> · {qty} × {fmt(price)} = <b>{fmt(price*qty)}</b></>}
-   {' · '}{buyable?<span style={{color:'#15803d',fontWeight:700}}>In stock</span>:<span style={{color:'#b91c1c',fontWeight:700}}>{t('soldOut')} — doosra option chunein</span>}
+   {' · '}{!buyable?<span style={{color:'#b91c1c',fontWeight:700}}>{t('soldOut')} — doosra option chunein</span>
+    :backorder?<span style={{color:'#b45309',fontWeight:700}}>Stock khatam hai, backorder par milega — delivery mein waqt lagega</span>
+    :cap>0&&cap<=5&&!['digital','membership'].includes(kind)&&!isPreorder?<span style={{color:'#b45309',fontWeight:700}}>Sirf {cap} bache hain</span>
+    :<span style={{color:'#15803d',fontWeight:700}}>In stock</span>}
+   {compareAt>price&&price>0&&<span className="muted"> · {Math.round((1-price/compareAt)*100)}% kam</span>}
+   {qty>=qtyMax&&buyable&&cap>0&&cap<99&&<span className="muted"> · Is se zyada quantity available nahi hai</span>}
   </p>}
   <div className="row sv-buy-row" style={{marginTop:18,alignItems:'stretch',flexWrap:'wrap',gap:10}}>
    <div className="row" style={{gap:0,flex:'none'}} role="group" aria-label={t('quantity')}>
@@ -303,11 +313,20 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
    window.addEventListener('pagehide',save);
    return()=>{clearTimeout(id);document.removeEventListener('visibilitychange',onHide);
     window.removeEventListener('pagehide',save)}},[form,landmark,pay,draftKey]);
- function clearDraft(){try{localStorage.removeItem(draftKey)}catch{}setDraftNote('');
+ function clearDraft(){try{localStorage.removeItem(draftKey);localStorage.removeItem(pendingKey)}catch{}idemRef.current={key:'',sig:''};setInterrupted(false);setDraftNote('');
   setLandmark('');setForm({name:prefill?.name||'',email:prefill?.email||'',phone:prefill?.phone||'',company:'',address:prefill?.address||'',city:prefill?.city||'',province:'',postalCode:'',note:'',discountCode:'',giftCardCode:''})}
  const [tipPercent,setTipPercent]=useState(0);const [tipCustom,setTipCustom]=useState('');
  const [giftWrap,setGiftWrap]=useState(false);const [giftMessage,setGiftMessage]=useState('');
  const idemRef=useRef<{key:string;sig:string}>({key:'',sig:''});
+ const [priceConsent,setPriceConsent]=useState('');
+ const [interrupted,setInterrupted]=useState(false);
+ const pendingKey=`storvia-checkout-pending-${slug}`;
+ // Interrupted checkout: a submit whose response never arrived (tab killed,
+ // network drop, payment app switch) keeps its idempotency key on this
+ // phone, so resubmitting replays the SAME order instead of duplicating it.
+ useEffect(()=>{try{const d=JSON.parse(localStorage.getItem(pendingKey)||'null');
+   if(d?.key&&d?.sig&&Date.now()-(d.at||0)<2*3600_000){idemRef.current={key:d.key,sig:d.sig};setInterrupted(true)}
+   else if(d)localStorage.removeItem(pendingKey)}catch{}},[slug]); // eslint-disable-line
  useEffect(()=>{const n=getCartNote(slug);if(n)setForm(f=>f.note?f:{...f,note:n})},[slug]);const [appliedDisc,setAppliedDisc]=useState<AppliedDiscount|null>(null);const [appliedGift,setAppliedGift]=useState<AppliedGiftCard|null>(null);const [appliedLoyalty,setAppliedLoyalty]=useState<AppliedLoyalty|null>(null);
  useEffect(()=>{setItems(getCart(slug))},[slug]);
  // Stale checkout (jan P0): emptying/changing the cart elsewhere (drawer,
@@ -330,7 +349,12 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
    const next:CartItem[]=[];
    d.lines.forEach((l:any)=>{if(l.available)next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false})});
    if(JSON.stringify(next)!==JSON.stringify(cur)){setItems(next);setCart(slug,next);
-    if(next.length<cur.length)setErr('Some items were removed — they are no longer available.')}}).catch(()=>{});
+    const oldSub=cur.reduce((a,i)=>a+i.price*i.quantity,0),newSub=next.reduce((a,i)=>a+i.price*i.quantity,0);
+    const fmt0=(n:number)=>`${currency} ${Math.round(n).toLocaleString()}`;
+    setPriceConsent(next.length<cur.length
+      ?`Kuch items ab available nahi hain aur cart se hata diye gaye hain. Naya subtotal ${fmt0(newSub)} hai (pehle ${fmt0(oldSub)} tha).`
+      :`Qeemat / quantity badal gayi hai. Naya subtotal ${fmt0(newSub)} hai (pehle ${fmt0(oldSub)} tha). Order sirf aapki manzoori ke baad hoga.`);
+   }}).catch(()=>{});
   return()=>{live=false}},[slug]);
  const total=(items??[]).reduce((a,i)=>a+conv(i.price)*i.quantity,0);
  const baseTotal=(items??[]).reduce((a,i)=>a+i.price*i.quantity,0);
@@ -373,7 +397,7 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
   <form className="card" onSubmit={async e=>{e.preventDefault();if(busyRef.current)return;busyRef.current=true;
    const fresh=getCart(slug);
    if(!fresh.length){busyRef.current=false;setItems([]);return}
-   if(JSON.stringify(fresh)!==JSON.stringify(items)){busyRef.current=false;setItems(fresh);setAppliedDisc(null);setAppliedGift(null);setAppliedLoyalty(null);setErr('Your cart changed — please review the updated total.');return}
+   if(JSON.stringify(fresh)!==JSON.stringify(items)){busyRef.current=false;setItems(fresh);setAppliedDisc(null);setAppliedGift(null);setAppliedLoyalty(null);setPriceConsent('Cart badal gaya hai — nayi kul rakam check karke manzoori dein, phir order karein.');return}
    setBusy(true);setErr('');
    // Stale guard at submit (not just on entry): price/stock/availability may
    // have changed while this page sat open. Never place an order at a total
@@ -385,7 +409,10 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
       if(l.price!==fresh[idx].price||l.quantity!==fresh[idx].quantity)changed=true;
       next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false})});
      if(changed){setItems(next);setCart(slug,next);setAppliedDisc(null);setAppliedGift(null);setAppliedLoyalty(null);setBusy(false);
-      busyRef.current=false;setErr(next.length?'Prices or stock changed — please review the updated total before placing your order.':'Some items are no longer available and were removed from your cart.');return}}
+      busyRef.current=false;
+      const oldSub=fresh.reduce((a,i)=>a+i.price*i.quantity,0),newSub=next.reduce((a,i)=>a+i.price*i.quantity,0);
+      setPriceConsent(next.length?`Order karte waqt qeemat / stock badal gaya. Naya subtotal ${money(newSub)} hai (pehle ${money(oldSub)} tha) — kul rakam neeche dobara check karke manzoori dein, phir order karein.`:'Kuch items ab available nahi hain aur cart se hata diye gaye hain.');
+      setErr('');return}}
    }catch{/* offline: server checkout still recomputes and rejects stale lines */}
    // Idempotency key: stable across retries of this exact payload, fresh
    // when cart/email/payment/extras change so a new order is never swallowed.
@@ -394,15 +421,25 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
    // an idempotent replay of the old details.
    const sig=JSON.stringify([items.map(i=>[i.productId,i.variantId||'',i.sellingPlanId||'',i.quantity,i.price]),form,landmark,pay,market?.country||'',exactTotal,tipPercent,tipCustomMinor,giftWrap,giftMessage,shipOpt?.id||'',co.showCartNote?getCartNote(slug):'',appliedLoyalty?.points||0]);
    if(idemRef.current.sig!==sig)idemRef.current={key:(typeof globalThis.crypto?.randomUUID==='function'?crypto.randomUUID():`ck-${Date.now()}-${Math.random().toString(36).slice(2,12)}`),sig};
+   try{localStorage.setItem(pendingKey,JSON.stringify({key:idemRef.current.key,sig,at:Date.now()}))}catch{}
    try{const r=await fetch(`/api/s/${slug}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,email:form.email.trim(),address:(form.address.trim()+(landmark.trim()?` — Landmark: ${landmark.trim()}`:'')).slice(0,500),cartNote:co.showCartNote?getCartNote(slug):'',idempotencyKey:idemRef.current.key,tipPercent:co.tipEnabled?tipPercent:0,tipCustomMinor:co.tipEnabled&&!tipPercent?tipCustomMinor:0,giftWrap:co.giftWrapEnabled&&giftWrap,giftMessage:co.giftMessageEnabled?giftMessage:'',discountCodes:form.discountCode.split(',').map((c:string)=>c.trim()).filter(Boolean),giftCardCodes:form.giftCardCode.split(',').map((c:string)=>c.trim()).filter(Boolean),loyaltyPoints:appliedLoyalty?.points||0,shippingOptionId:shipOpt?.id||'',locale,termsAccepted:terms,marketingOptIn:mkt,paymentMethod:pay,marketCountry:market?.country||'',country:market?countryName(market.country):'',items:items.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok&&d.paymentForm){try{localStorage.removeItem(draftKey)}catch{}setCart(slug,[]);const f=document.createElement('form');f.method='POST';f.action=d.paymentForm.action;for(const [k,v] of Object.entries(d.paymentForm.fields||{})){const i=document.createElement('input');i.type='hidden';i.name=k;i.value=String(v);f.appendChild(i)}document.body.appendChild(f);f.submit();return}
-   if(r.ok&&d.redirectUrl){try{localStorage.removeItem(draftKey)}catch{}setCart(slug,[]);window.location.href=d.redirectUrl;return} if(r.ok){try{localStorage.removeItem(draftKey)}catch{}setCart(slug,[]);setCartNote(slug,'');router.push(`/s/${slug}/confirmation?order=${d.number}${d.proof?`&proof=${encodeURIComponent(d.proof)}`:''}`)}else{busyRef.current=false;setBusy(false);setErr(d.error||'Checkout failed')}}
-   catch{busyRef.current=false;setBusy(false);setErr('Network error — your order was not placed. Check your connection and try again.')}}}>
+   if(r.ok&&d.paymentForm){try{localStorage.removeItem(draftKey);localStorage.removeItem(pendingKey)}catch{}setCart(slug,[]);const f=document.createElement('form');f.method='POST';f.action=d.paymentForm.action;for(const [k,v] of Object.entries(d.paymentForm.fields||{})){const i=document.createElement('input');i.type='hidden';i.name=k;i.value=String(v);f.appendChild(i)}document.body.appendChild(f);f.submit();return}
+   if(r.ok&&d.redirectUrl){try{localStorage.removeItem(draftKey);localStorage.removeItem(pendingKey)}catch{}setCart(slug,[]);window.location.href=d.redirectUrl;return} if(r.ok){try{localStorage.removeItem(draftKey);localStorage.removeItem(pendingKey)}catch{}setCart(slug,[]);setCartNote(slug,'');router.push(`/s/${slug}/confirmation?order=${d.number}${d.proof?`&proof=${encodeURIComponent(d.proof)}`:''}`)}else{try{localStorage.removeItem(pendingKey)}catch{}setInterrupted(false);busyRef.current=false;setBusy(false);setErr(d.error||'Checkout failed')}}
+   catch{busyRef.current=false;setBusy(false);setInterrupted(true);setErr('Connection toot gaya — order ho bhi sakta hai aur nahi bhi. Dobara wahi button dabayein: wahi order check hoga, duplicate order nahi banega. Details badal kar naya order na karein jab tak ye clear na ho.')}}}>
    <h2 style={{marginTop:0}}>{t('yourDetails')}</h2>
    <p className="muted" style={{marginTop:0}}>Account zaroori nahi — guest checkout hai. Details sirf delivery ke liye hain.</p>
    {draftNote&&<div className="success" role="status">{draftNote}{' '}
     <button type="button" onClick={clearDraft} style={{background:'none',border:0,color:'inherit',fontWeight:700,textDecoration:'underline',cursor:'pointer',minHeight:44,padding:'0 4px'}}>Clear kar dein</button></div>}{co.checkoutNotice&&<div className="success">{co.checkoutNotice}</div>}{err&&<div className="error" role="alert" aria-live="polite">{err}</div>}
+   {interrupted&&<div className="error" role="alert" style={{background:'#fffbeb',borderColor:'#f59e0b',color:'#92400e'}}>
+     <b>Pichla order adhoora reh gaya tha.</b> Agar order ho chuka tha to dobara submit karne par wahi order milega — duplicate nahi banega. Pehle details waisi hi rakhein aur order button dabayein; order number mil jaye to track kar lein.
+     <button type="button" onClick={()=>setInterrupted(false)} style={{background:'none',border:0,color:'inherit',fontWeight:800,textDecoration:'underline',cursor:'pointer',minHeight:44,padding:'0 6px'}}>Samajh gaya</button></div>}
+   {priceConsent&&<div className="error" role="alert" style={{background:'#fffbeb',borderColor:'#f59e0b',color:'#92400e'}}>
+     <b>Qeemat badal gayi hai — aapki manzoori chahiye.</b> {priceConsent}
+     <div className="row" style={{gap:8,flexWrap:'wrap',marginTop:6}}>
+      <button type="button" className="btn small" style={{minHeight:48}} onClick={()=>setPriceConsent('')}>Nayi qeemat manzoor hai</button>
+      <Link className="btn secondary small" style={{minHeight:48}} href={`/s/${slug}/cart`}>Cart dekhein</Link>
+     </div></div>}
    {!checkoutOpen&&<div className="error">{t('checkoutClosed')}</div>}
    <div className="form-grid">
     <div><label htmlFor="co-name">{t('name')}</label><input id="co-name" className="input" required autoComplete="name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></div>
@@ -410,8 +447,9 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
      {form.phone&&(()=>{const rb=phoneReadback(form.phone);return rb.warn
       ?<p role="alert" style={{margin:'6px 0 0',fontSize:14,color:'#b45309',fontWeight:600}}>{rb.warn}</p>
       :<p role="status" style={{margin:'6px 0 0',fontSize:14}}>Number check kar lein: <b dir="ltr">{rb.display}</b></p>})()}</div>
-    <div><label htmlFor="co-email">{t('email')} <span className="muted" style={{fontWeight:400}}>{pay==='cod'?'(COD par bhi order tracking isi se hogi — spam nahi bhejte)':'(order ki update ke liye)'}</span></label><input id="co-email" className="input" type="email" required autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false} placeholder="name@gmail.com" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}
-     onBlur={e=>{if(abandonedApp)captureAbandoned(slug,e.target.value.trim(),items)}}/>
+    <div><label htmlFor="co-email">{t('email')} <span className="muted" style={{fontWeight:400}}>{pay==='cod'?'(optional — email nahi hai to khaali chhor dein, tracking mobile number se hogi)':'(order ki update ke liye zaroori)'}</span></label><input id="co-email" className="input" type="email" required={pay!=='cod'} autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false} placeholder={pay==='cod'?'Email hai to likhein, warna khaali chhor dein':'name@gmail.com'} value={form.email} onChange={e=>setForm({...form,email:e.target.value})}
+     onBlur={e=>{if(abandonedApp&&e.target.value.trim())captureAbandoned(slug,e.target.value.trim(),items)}}/>
+     {pay==='cod'&&!form.email.trim()&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>Email ke baghair order ho jayega — koi farzi email nahi banega. Order number note kar lein; tracking order number + mobile number se hogi, store call/WhatsApp par confirm karega.</p>}
      {emailTypoFix(form.email)&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>Kya aapka matlab{' '}
       <button type="button" style={{background:'none',border:0,padding:'10px 2px',minHeight:44,color:'#4d7c0f',fontWeight:800,cursor:'pointer',textDecoration:'underline'}}
        onClick={()=>setForm({...form,email:emailTypoFix(form.email)})}>{emailTypoFix(form.email)}</button> tha? Tap karke theek kar lein.</p>}</div>
@@ -502,14 +540,15 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
      <b>Order se pehle check kar lein</b>
      <p style={{margin:'8px 0 0',overflowWrap:'anywhere'}}>{form.name}{form.phone&&<> · <b dir="ltr">{phoneReadback(form.phone).display}</b></>}</p>
      <p className="muted" style={{margin:'4px 0 0',overflowWrap:'anywhere'}}>{[form.address,landmark&&`Landmark: ${landmark}`,form.city].filter(Boolean).join(', ')}</p>
+     <p className="muted" style={{margin:'4px 0 0',overflowWrap:'anywhere'}}>{form.email.trim()?`Email: ${form.email.trim()}`:'Email nahi diya — tracking mobile number se hogi.'}</p>
      <p style={{margin:'4px 0 0'}}>{pay==='cod'?<>Rider ko dene hain: <b>{money(exactTotal)}</b></>:<>Kul rakam (total): <b>{money(exactTotal)}</b></>}</p>
      <div className="row" style={{gap:8,flexWrap:'wrap',marginTop:6}}>
-      {[['co-name','Naam badlein'],['co-phone','Number badlein'],['co-address','Address badlein'],['co-city','City badlein']].map(([id,label])=>
+      {[['co-name','Naam badlein'],['co-phone','Number badlein'],['co-email','Email badlein'],['co-address','Address badlein'],['co-city','City badlein']].map(([id,label])=>
        <button key={id} type="button" className="btn secondary small" style={{minHeight:44}}
         onClick={()=>{const el=document.getElementById(id);el?.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>el?.focus(),350)}}>{label}</button>)}
      </div></div>}
    <p className="muted" style={{fontSize:13}}>Order karne par store aapko call / WhatsApp par confirm kar sakta hai. Marketing messages sirf tab, jab aap upar wala box khud tick karein.</p>
-   <button className="btn sv-place-order" style={{width:'100%',justifyContent:'center',minHeight:58,fontSize:16}} disabled={busy||!checkoutOpen||codBlocked||noDelivery||(co.termsRequired&&!terms)}>{busy?t('placingOrder'):pay==='cod'?t('placeOrderPayOnDelivery',{amount:money(exactTotal)}):t('placeOrderAmount',{amount:money(exactTotal)})}</button>
+   <button className="btn sv-place-order" style={{width:'100%',justifyContent:'center',minHeight:58,fontSize:16}} disabled={busy||!!priceConsent||!checkoutOpen||codBlocked||noDelivery||(co.termsRequired&&!terms)}>{busy?t('placingOrder'):priceConsent?'Pehle nayi qeemat ki manzoori dein':pay==='cod'?t('placeOrderPayOnDelivery',{amount:money(exactTotal)}):t('placeOrderAmount',{amount:money(exactTotal)})}</button>
   </form>
   <div className="card"><h3 style={{marginTop:0}}>{t('yourOrder')}</h3>
    {freeOver!==undefined&&barOver!==undefined&&<FreeShippingBar total={discounted} over={conv(barOver)} currency={displayCurrency} accent={accent}/>}

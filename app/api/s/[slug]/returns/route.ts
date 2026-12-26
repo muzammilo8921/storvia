@@ -58,6 +58,11 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     return NextResponse.json({ error: 'Enter your order number, email or phone, and choose items.' }, { status: 400 });
   const v: any = await verifiedOrder(slug, p.data.number, p.data.email, p.data.phone);
   if (v.error) return v.error;
+  // Suspended store: status lookup (PUT) stays, but no new case is
+  // created into a store whose seller cannot act on it. Verified-order
+  // first, so this is not an existence oracle.
+  if (v.store.status !== 'active')
+    return NextResponse.json({ error: 'This store is temporarily unavailable. Contact support for help with your order.' }, { status: 403 });
   try {
     const created = await createReturnCase({ store: v.store, orderId: v.order.id,
       createdBy: 'customer', kind: p.data.kind, outcome: p.data.outcome,

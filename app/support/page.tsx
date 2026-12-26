@@ -30,9 +30,7 @@ const CATEGORIES:[string,string,string][]=[
 
 function StatusStrip({guest}:{guest?:boolean}){
   return <div className="inner-status">
-    <span><span className="inner-dot" aria-hidden="true"/><b>Tickets:</b> open anytime</span>
-    <span><b>Replies:</b> by email — no set hours or fixed response time yet</span>
-    {guest&&<span><b>Ticket:</b> no login needed</span>}
+    <span><b>Tickets</b> open anytime{guest?' · no login needed':''} · replies by email — no set hours or fixed response time yet</span>
   </div>;
 }
 
@@ -78,16 +76,9 @@ export default async function Page(){
       <div className="help-cols">
         <section className="inner-panel" id="ticket" style={{scrollMarginTop:96}}>
           <h2>Open a ticket</h2>
-          <p className="muted" style={{margin:'6px 0 0'}}>No login needed. Replies go to your email. Account changes need login, or a reply from your account email.</p>
+          <p className="muted" style={{margin:'6px 0 0'}}>Account changes need login, or a reply from your account email.</p>
           <GuestSupportForm/>
         </section>
-        <div className="help-side">
-          <section className="inner-panel">
-            <h2>Have an account?</h2>
-            <p className="muted">See your tickets in one place.</p>
-            <p><Link className="btn secondary small" href="/login?next=%2Fsupport">Login and see tickets</Link></p>
-          </section>
-        </div>
       </div>
 
       <p className="inner-foot">

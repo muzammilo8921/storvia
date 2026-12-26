@@ -196,7 +196,11 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
          state:onlineOffered.length?`On — ${onlineOffered.join(', ')} at checkout.`
            :connected.some(p=>p.liveCheckout&&p.mode!=='test')
              ?'Keys saved, but not offered yet — turn it on in Markets so shoppers can use it.'
-             :'Not set up — shoppers cannot pay online yet.',
+             :connected.some(p=>p.mode==='test')
+               ?'Test keys saved only — shoppers cannot pay online yet. Add live keys.'
+               :connected.length
+                 ?'Keys saved, but checkout is not live for that method yet — shoppers cannot pay online with it.'
+                 :'Not set up — shoppers cannot pay online yet.',
          action:onlineOffered.length?null:(connected.some(p=>p.liveCheckout&&p.mode!=='test')?'Open Markets':'Add online payment'),
          href:connected.some(p=>p.liveCheckout&&p.mode!=='test')&&!onlineOffered.length?`/dashboard/${slug}/settings/markets`:null},
       ] as const).map(r=><div key={r.label} className="row between" style={{flexWrap:'wrap',gap:8,padding:'10px 0',borderTop:'1px solid rgba(101,163,13,.25)'}}>
@@ -210,16 +214,12 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
       {!codEnabled&&!(bankTransferEnabled&&bankReady)&&!onlineOffered.length&&
         <p role="alert" style={{color:'#991b1b',fontWeight:700,marginBottom:0}}>
           No way to pay is on — shoppers cannot finish checkout. Turn on at least one above.</p>}
-    </section>
-    <section className="card" style={card}>
-      <div className="row between" style={{flexWrap:'wrap',gap:10}}>
-        <h3 style={{margin:0}}>Payment methods · {countryName(businessCountry)}</h3>
+      <div className="row between" style={{flexWrap:'wrap',gap:10,marginTop:16,paddingTop:14,borderTop:'1px solid rgba(101,163,13,.25)'}}>
+        <h4 style={{margin:0}}>Online methods · {countryName(businessCountry)}</h4>
         <button type="button" className="btn" onClick={()=>{setBox(true);setSel(null);setQ('');}}>＋ Add payment method</button>
       </div>
       <p className="muted">Live at checkout: Safepay, PayFast, Stripe (where available), COD, bank transfer. Others are keys-ready — save keys now, shoppers see them only when checkout goes live.</p>
       <div style={{display:'grid',gap:8}}>
-        <div className="row between"><span>Cash on Delivery</span><span className="pill">{codEnabled?'On':'Off'}</span></div>
-        <div className="row between"><span>Bank transfer</span><span className="pill">{bankTransferEnabled?(bankReady?'On':'Details missing'):'Off'}</span></div>
         {connected.map(p=><div key={p.provider} className="row between" style={{flexWrap:'wrap',gap:8}}>
           <span><b>{p.label}</b> <span className="muted">{p.mode==='test'?'test keys · not at checkout':p.liveCheckout?'keys saved · offer in Markets':'keys saved · checkout not live yet'}</span></span>
           <span className="row" style={{gap:8}}>

@@ -116,10 +116,10 @@ function ColorField({label,value,onChange,clearable}:{label:string;value:string;
  const valid=/^#[0-9a-fA-F]{6}$/.test(value||'');
  return <F label={label}><div className={styles.colorRow}>
   <input type="color" aria-label={label} value={valid?value:'#ffffff'} onChange={e=>onChange(e.target.value)}/>
-  <input className={styles.input} placeholder={clearable?'Theme default':'#111827'} value={value||''}
+  <input className={styles.input} aria-label={`${label} hex value`} placeholder={clearable?'Theme default':'#111827'} value={value||''}
    onChange={e=>onChange(e.target.value)}/>
   {clearable&&value&&<button type="button" className={`${styles.btn} ${styles.btnGhost}`}
-   style={{height:38,padding:'0 12px'}} onClick={()=>onChange('')}>Clear</button>}
+   style={{height:44,padding:'0 12px'}} onClick={()=>onChange('')}>Clear</button>}
  </div></F>;
 }
 function SegField({label,value,options,onChange}:{label:string;value:string;
@@ -179,14 +179,14 @@ function ImageField({slug,label,hint,value,onChange,ariaLabel}:{slug:string;labe
    onBlur={e=>{const v=e.target.value.trim();if(v!==e.target.value)onChange(v);}}/>
   <div style={{display:'flex',gap:6,marginTop:6,flexWrap:'wrap'}}>
    <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
-    style={{height:34,padding:'0 12px'}} disabled={busy}
+    style={{height:44,padding:'0 12px'}} disabled={busy}
     onClick={()=>fileRef.current?.click()}>{busy?'Uploading…':'Upload image'}</button>
    <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
-    style={{height:34,padding:'0 12px'}} aria-expanded={open}
+    style={{height:44,padding:'0 12px'}} aria-expanded={open}
     onClick={()=>{setOpen(!open);if(!open&&recent===null)loadRecent();}}>
     {open?'Hide uploads':'Pick from uploads'}</button>
    {value&&<button type="button" className={`${styles.btn} ${styles.btnGhost}`}
-    style={{height:34,padding:'0 12px'}} onClick={()=>onChange('')}>Clear</button>}
+    style={{height:44,padding:'0 12px'}} onClick={()=>onChange('')}>Clear</button>}
   </div>
   <input ref={fileRef} type="file" accept={PRODUCT_IMAGE_ACCEPT} hidden
    onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)upload(f);}}/>
@@ -466,7 +466,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    savedSnapshotRef.current=snapshotJson;lastRowRef.current=row;
    setSaved(snapshotJson);setSaveState('saved');setDetached(false);
    setSavedAt(new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));
-   if(manual)setBar({msg:'Draft saved to your account — your live store is unchanged until you Publish.'});
+   if(manual)setBar({msg:'Draft saved — your Live store is unchanged until Make Live.'});
    return row;
   }catch(e:any){
    setSaveState('error');
@@ -495,7 +495,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     failing after a confirm with a generic toast. */
  function requirePw(action:string):boolean{
   if(pw)return true;
-  setBar({msg:`Enter your password to ${action} — the password field is in the top bar${themesOpen?' and above the draft list':''}. Nothing was ${action==='publish'?'published':'deleted'}.`,err:true});
+  setBar({msg:`Enter your password to ${action==='publish'?'Make Live':action} — the password field is in the top bar${themesOpen?' and above the draft list':''}. Nothing was ${action==='publish'?'made Live':'deleted'}.`,err:true});
   setTimeout(()=>{const els=[...document.querySelectorAll<HTMLInputElement>('[data-editor-pw]')];
    els[els.length-1]?.focus();},60);
   return false;
@@ -505,9 +505,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   if(busy)return;
   if(!publish){setBusy('save');await saveDraft(true);setBusy('');return;}
   if(!requirePw('publish'))return;
-  if(!await confirmDialog({title:'Publish this theme?',
-   description:'This draft becomes your live storefront right away. The current live theme is backed up and kept as a draft, so you can switch back anytime.',
-   confirmLabel:'Publish'}))return;
+  if(!await confirmDialog({title:'Make this theme Live?',
+   description:'This Draft becomes your Live storefront right away. The current Live theme is backed up and kept as a Draft, so you can switch back anytime.',
+   confirmLabel:'Make Live'}))return;
   setBusy('publish');
   try{
    // Save first (queues behind any in-flight autosave): publishing with a
@@ -520,7 +520,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      body:JSON.stringify({payload:docPayload(snapshot),password:pw,
       baseVersion:activeRef.current.version})});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok)throw new Error(d.error||'Publish failed — your live store is unchanged.');
+   if(!r.ok)throw new Error(d.error||'Make Live failed — your Live store is unchanged.');
    const row=d.theme as ServerTheme;
    activeRef.current={id:null,version:0};setActiveId(null);setDetached(false);
    setLiveTheme(row);savedSnapshotRef.current=JSON.stringify(snapshot);setSaved(JSON.stringify(snapshot));
@@ -528,11 +528,11 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    await refreshLibrary();onPublished?.(docPayload(snapshot));
    const editedDuring=JSON.stringify(docRef.current)!==JSON.stringify(snapshot);
    setBar({msg:(d.previousKeptAsDraft===false
-    ?'Published — your storefront is live with this theme. Draft library is full, so the previous theme is in Backups instead of Drafts.'
-    :'Published — your storefront is live with this theme. Previous theme kept as a draft.')
+    ?'Live now — shoppers see this theme. Draft list is full, so the previous theme is in Backups instead of Drafts.'
+    :'Live now — shoppers see this theme. Previous theme kept as a Draft.')
     +(editedDuring?' Edits you made while publishing were not included — they autosave as a new draft.':'')});
    router.refresh();
-  }catch(e:any){setBar({msg:e?.message||'Publish failed.',err:true});}
+  }catch(e:any){setBar({msg:e?.message||'Make Live failed.',err:true});}
   finally{setBusy('');}
  }
  /* Autosave: 1.6s after the last edit, to the server draft only. */
@@ -697,8 +697,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   setPanel(null);bump(x=>x+1);
  }
  async function previewDraft(d:ServerTheme){
-  if(dirty&&!await confirmDialog({title:`Open draft “${d.name}” in the editor?`,
-   description:'It replaces what is in the editor now. Your current edits are autosaved to their own draft first. Nothing goes live until you Publish.',
+  if(dirty&&!await confirmDialog({title:`Open Draft “${d.name}” in the editor?`,
+   description:'It replaces what is in the editor now. Your current edits are autosaved to their own draft first. Nothing goes Live until Make Live.',
    confirmLabel:'Open draft'}))return;
   if(!await saveBeforeSwitch())return;
   loadServerTheme(d);setThemesOpen(false);
@@ -708,23 +708,23 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   if(!requirePw('publish'))return;
   if(activeRef.current.id===d.id){setThemesOpen(false);await persist(true);return;}
   if(!await saveBeforeSwitch())return; // never lose unsaved edits
-  if(!await confirmDialog({title:`Publish “${d.name}”?`,
-   description:'This draft becomes your live storefront theme right away. The current live theme is backed up and kept as a draft.',
-   confirmLabel:'Publish'}))return;
+  if(!await confirmDialog({title:`Make “${d.name}” Live?`,
+   description:'This Draft becomes your Live storefront theme right away. The current Live theme is backed up and kept as a Draft.',
+   confirmLabel:'Make Live'}))return;
   setBusy('publish');
   try{
    const r=await fetch(`/api/dashboard/${apiSlug}/themes/${d.id}/publish`,
     {method:'POST',headers:{'Content-Type':'application/json'},
      body:JSON.stringify({password:pw})});
    const data=await r.json().catch(()=>({}));
-   if(!r.ok)throw new Error(data.error||'Publish failed.');
+   if(!r.ok)throw new Error(data.error||'Make Live failed.');
    setThemesOpen(false);await refreshLibrary();
    loadServerTheme(data.theme);onPublished?.(data.theme?.payload||d.payload);
    setBar({msg:data.previousKeptAsDraft===false
-    ?`Published “${d.name}” — it is live now. Draft library is full, so the previous theme is in Backups instead of Drafts.`
-    :`Published “${d.name}” — it is live now. Previous theme kept as a draft.`});
+    ?`Live now: “${d.name}” — shoppers see it. Draft list is full, so the previous theme is in Backups instead of Drafts.`
+    :`Live now: “${d.name}” — shoppers see it. Previous theme kept as a Draft.`});
    router.refresh();
-  }catch(e:any){setBar({msg:e?.message||'Publish failed.',err:true});}
+  }catch(e:any){setBar({msg:e?.message||'Make Live failed.',err:true});}
   finally{setBusy('');}
  }
  async function createServerDraft(name:string,payload:any,load=false){
@@ -750,10 +750,10 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  }
  async function deleteServerDraft(d:ServerTheme){
   if(!requirePw('delete'))return;
-  if(!await confirmDialog({title:`Delete draft “${d.name}”?`,
+  if(!await confirmDialog({title:`Delete Draft “${d.name}”?`,
    description:activeRef.current.id===d.id
-    ?'This is the draft open in the editor. It is removed from your account; the editor content stays on screen (not live) and your next edit starts a new draft.'
-    :'Removed from your account. Your live theme is unchanged.',
+    ?'This is the draft open in the editor. It is removed from your account; the editor content stays on screen (not Live) and your next edit starts a new Draft.'
+    :'Removed from your account. Your Live theme is unchanged.',
    confirmLabel:'Delete draft',danger:true}))return;
   const r=await fetch(`/api/dashboard/${apiSlug}/themes/${d.id}`,
    {method:'DELETE',headers:{'Content-Type':'application/json'},
@@ -762,7 +762,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    setDrafts(prev=>prev.filter(x=>x.id!==d.id));
    if(activeRef.current.id===d.id){activeRef.current={id:null,version:0};
     setActiveId(null);setDetached(true);setSaveState('saved');
-    setBar({msg:`Draft “${d.name}” deleted. What is in the editor is not live — your next edit starts a new draft, or Publish to go live.`});
+    setBar({msg:`Draft “${d.name}” deleted. What is in the editor is not Live — your next edit starts a new Draft, or Make Live to apply it.`});
     return;}
    setBar({msg:`Draft “${d.name}” deleted.`});
   }else{const dd=await r?.json().catch(()=>null);setBar({msg:dd?.error||'Could not delete that draft.',err:true});}
@@ -817,7 +817,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      header:r.header||docRef.current.header,
      footer:r.footer||docRef.current.footer},true);
    setThemesOpen(false);setImportText('');
-   setBar({msg:`Imported “${row.name}” from ${source} as a server draft — Publish to go live.${r.notes.length?' '+r.notes.join(' '):''}`});
+   setBar({msg:`Imported “${row.name}” from ${source} as a server draft — Make Live to apply it.${r.notes.length?' '+r.notes.join(' '):''}`});
    return true;
   }catch(e:any){setImportErr(e?.message||'Import failed.');return false;}
  }
@@ -826,7 +826,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   if(!/\.zip$/i.test(file.name)){setImportErr('Upload a .zip file.');return}
   if(file.size>25*1024*1024){setImportErr('Theme zip is too large (max 25 MB).');return}
   if(!await confirmDialog({title:'Upload this theme .zip?',
-   description:'Storvia or Shopify theme zip — added as a server draft for preview. Your live theme stays until you Publish.',
+   description:'Storvia or Shopify theme zip — added as a server draft for preview. Your Live theme stays until Make Live.',
    confirmLabel:'Upload zip'}))return;
   setZipBusy(true);setImportErr('');
   try{
@@ -837,9 +837,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    if(d.storviaTheme){await importThemeData(d.storviaTheme,'theme .zip');
     const notes=[...(d.unmapped?.length?[`not converted: ${d.unmapped.join(', ')}`]:[]),
      ...(d.report?.notes||[])];
-    if(notes.length)setBar({msg:`Draft ready. ${notes.join(' ')} Preview, then Publish.`});}
+    if(notes.length)setBar({msg:`Draft ready. ${notes.join(' ')} Preview, then Make Live.`});}
    else setImportErr(d.error||d.message
-    ||'That zip did not contain a usable theme (no Storvia theme.json and no convertible Shopify sections). Your live theme is unchanged.');
+    ||'That zip did not contain a usable theme (no Storvia theme.json and no convertible Shopify sections). Your Live theme is unchanged.');
   }catch(e:any){setImportErr(e?.message||'Theme zip import failed.');}
   finally{setZipBusy(false);}
  }
@@ -957,7 +957,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   </>;
 
   if(panel.kind==='theme')return <>
-   {head('Theme settings','Colours, fonts and shape for the whole store. Everything previews live.')}
+   {head('Theme settings','Colours, fonts and shape for the whole store. Everything previews as you type.')}
    <F label="Theme name"><input className={styles.input} maxLength={80}
     placeholder={themeLabel} value={theme.themeName||''}
     onChange={e=>setTheme('themeName',e.target.value)}/></F>
@@ -980,8 +980,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    <ImageField slug={slug} label="Store hero image" value={theme.heroImage||''}
     onChange={v=>setTheme('heroImage',v)}/>
    {liveTheme?.publishedAt&&<div className={styles.railNote} style={{marginTop:16}}>
-    Live theme last published {new Date(liveTheme.publishedAt).toLocaleString()}.
-    Edits here autosave to a draft — Publish to go live.</div>}
+    Live theme last made Live {new Date(liveTheme.publishedAt).toLocaleString()}.
+    Edits here autosave to a Draft — Make Live applies them.</div>}
    <div style={{marginTop:18}}><ShopifyImport slug={slug} onDone={()=>router.refresh()} onImported={(t,src)=>importThemeData(t,src)}/></div>
   </>;
 
@@ -1155,6 +1155,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    {(BLOCK_TYPES as readonly string[]).includes(s.type)&&<div style={{marginTop:16}}>
     <div className={styles.groupLabel} style={{margin:'0 0 8px'}}>
      <span>Blocks</span><span>{blocksOf(s).length}/{MAX_BLOCKS}</span></div>
+    {blocksOf(s).length===0&&<p className={styles.hint} style={{margin:'0 0 8px'}}>No blocks yet — add one below. Blocks are the rows/cards inside this section.</p>}
     {blocksOf(s).map((b,bi)=><div key={b.id} className={styles.libBox}
       style={{marginBottom:8,opacity:b.enabled?1:.5}}>
      <div style={{display:'flex',gap:4,alignItems:'center'}}>
@@ -1162,26 +1163,26 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
         textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
        {b.title||`Block ${bi+1}`}</b>
       <button type="button" className={styles.miniBtn} disabled={bi===0}
-       aria-label="Move block up" onClick={()=>{const a=[...blocksOf(s)];
+       aria-label={`Move block ${bi+1} up`} onClick={()=>{const a=[...blocksOf(s)];
         [a[bi-1],a[bi]]=[a[bi],a[bi-1]];setBlocks(s,a);}}>
        <I d={ICON.up} size={14}/></button>
       <button type="button" className={styles.miniBtn}
-       disabled={bi===blocksOf(s).length-1} aria-label="Move block down"
+       disabled={bi===blocksOf(s).length-1} aria-label={`Move block ${bi+1} down`}
        onClick={()=>{const a=[...blocksOf(s)];
         [a[bi+1],a[bi]]=[a[bi],a[bi+1]];setBlocks(s,a);}}>
        <I d={ICON.down} size={14}/></button>
       <button type="button" className={styles.miniBtn}
        disabled={blocksOf(s).length>=MAX_BLOCKS}
-       aria-label="Duplicate block" title="Duplicate block"
+       aria-label={`Duplicate block ${bi+1}`} title="Duplicate block"
        onClick={()=>{const a=[...blocksOf(s)];
         a.splice(bi+1,0,{...b,id:newId('blk')});setBlocks(s,a);}}>
        <I d={ICON.copy} size={14}/></button>
       <button type="button" className={styles.miniBtn}
-       aria-label={b.enabled?'Hide block':'Show block'}
+       aria-label={`${b.enabled?'Hide':'Show'} block ${bi+1}`}
        onClick={()=>patchBlock(s,b.id,{enabled:!b.enabled},false)}>
        <I d={b.enabled?ICON.eye:ICON.eyeOff} size={15}/></button>
       <button type="button" className={`${styles.miniBtn} ${styles.miniBtnDanger}`}
-       aria-label="Delete block"
+       aria-label={`Delete block ${bi+1}`}
        onClick={()=>setBlocks(s,blocksOf(s).filter(x=>x.id!==b.id))}>
        <I d={ICON.trash} size={14}/></button>
      </div>
@@ -1281,13 +1282,13 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       :'Live — shoppers see this'}</small></span>
     {dirty&&<span className={styles.dot} role="status" aria-label="Unsaved changes"/>}
     <span className={`${styles.badge} ${(activeId||detached)?styles.badgeDraft:''}`}>
-     {(activeId||detached)?'Draft — not live':'Live'}</span>
+     {(activeId||detached)?'Draft':'Live'}</span>
    </div>
    <span className={styles.spacer}/>
    <span className={styles.templateSelect} title="Sections edit your store home page">Home page</span>
    <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
     onClick={()=>{setImportErr('');setThemesOpen(true);}}
-    title="Theme library: drafts, import, export, publish">
+    title="Theme library: Drafts, import, export, Make Live">
     <I d={TYPE_ICON.collections} size={15}/> Themes{drafts.length?` (${drafts.length})`:''}</button>
    <div className={styles.toggle} role="group" aria-label="Preview device">
     <button type="button" aria-pressed={device==='desktop'}
@@ -1302,7 +1303,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    <button type="button" className={styles.iconBtn} aria-label="Redo" title="Redo (Ctrl+Shift+Z)"
     disabled={!future.current.length} onClick={redo}><I d={ICON.redo} size={16}/></button>
    <a className={`${styles.iconBtn} ${styles.hideSmall}`} href={`/s/${slug}`} target="_blank" rel="noreferrer"
-    aria-label="View live store" title="View live store"><I d={ICON.external} size={16}/></a>
+    aria-label="View Live store" title="View Live store"><I d={ICON.external} size={16}/></a>
    {dirty&&<button type="button" className={`${styles.btn} ${styles.btnGhost}`}
     disabled={!!busy} onClick={discard}>Discard</button>}
    {saveState==='error'&&<button type="button" className={`${styles.btn} ${styles.btnGhost}`}
@@ -1310,17 +1311,17 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     title="Keep every edit and save them as a brand-new draft (use if this draft was deleted or changed elsewhere)">
     Save as new draft</button>}
    <button type="button" className={`${styles.btn} ${styles.btnSave} ${styles.saveBtn}`}
-    disabled={!!busy} onClick={()=>persist(false)} title="Save draft to your account (Ctrl+S). Live store changes only on Publish.">
+    disabled={!!busy} onClick={()=>persist(false)} title="Save Draft to your account (Ctrl+S). Live store changes only on Make Live.">
     {busy==='save'||saveState==='saving'?'Saving…':<><I d={ICON.check} size={15}/> Save draft</>}</button>
    <input type="password" data-editor-pw autoComplete="current-password" value={pw}
     onChange={e=>setPw(e.target.value)} placeholder="Password"
-    aria-label="Password to publish or delete a theme"
+    aria-label="Password to Make Live or delete a theme"
     className={styles.pwInput}
     style={{minHeight:42,boxSizing:'border-box',padding:'9px 12px',borderRadius:12,border:'1px solid rgba(101,163,13,.45)',font:'inherit',fontSize:16}}/>
    <button type="button" className={`${styles.btn} ${styles.btnPublish} ${styles.publishBtn}`}
     disabled={!!busy} onClick={()=>persist(true)}
-    title="Make this draft live on your store">
-    {busy==='publish'?'Publishing…':'Publish live'}</button>
+    title="Make this Draft Live on your store">
+    {busy==='publish'?'Making Live…':'Make Live'}</button>
   </div>
 
   <div className={styles.body}>
@@ -1525,7 +1526,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       onClick={()=>setPicker(false)}><I d={ICON.x} size={16}/></button>
     </div>
     <div style={{position:'relative'}}>
-     <input className={styles.input} type="search" autoFocus value={pickerQ}
+     <input className={styles.input} type="search" value={pickerQ}
       onChange={e=>setPickerQ(e.target.value)} aria-label="Search section types"
       placeholder="Search sections — hero, faq, logos, sale…"
       style={{paddingLeft:38}}/>
@@ -1576,14 +1577,14 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     onClick={e=>e.stopPropagation()}>
     <div className={styles.inspHead}>
      <div style={{flex:1}}><h2>Themes</h2>
-      <p>Drafts are saved to your account. Your live store changes only when you Publish.</p></div>
+      <p>Drafts are saved to your account. Shoppers see a Draft only after Make Live.</p></div>
      <button type="button" className={styles.iconBtn} aria-label="Close theme library"
       onClick={()=>setThemesOpen(false)}><I d={ICON.x} size={16}/></button>
     </div>
     {importErr&&<div className={styles.warnBox} role="alert">{importErr}</div>}
     <input type="password" data-editor-pw autoComplete="current-password" value={pw}
-     onChange={e=>setPw(e.target.value)} placeholder="Password to publish / delete"
-     aria-label="Password to publish or delete a theme"
+     onChange={e=>setPw(e.target.value)} placeholder="Password to Make Live / delete"
+     aria-label="Password to Make Live or delete a theme"
      style={{width:'100%',boxSizing:'border-box',minHeight:44,margin:'10px 0 4px',padding:'10px 12px',borderRadius:12,border:'1px solid rgba(101,163,13,.45)',font:'inherit',fontSize:16}}/>
 
     <div className={styles.groupLabel}><span>Current theme</span></div>
@@ -1630,7 +1631,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
        onClick={()=>previewDraft(d)}>Open in editor</button>
       <button type="button" className={`${styles.btn} ${styles.btnPublish}`}
-       disabled={!!busy} onClick={()=>publishDraft(d)}>Publish live</button>
+       disabled={!!busy} onClick={()=>publishDraft(d)}>Make Live</button>
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
        onClick={()=>copyPreviewLink(d)}>Preview link</button>
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`} disabled={libBusy}
@@ -1645,11 +1646,11 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
 
     {snapshots.length>0&&<>
      <div className={styles.groupLabel}><span>Backups</span>
-      <span>auto-saved before each publish · newest {snapshots.length}</span></div>
+      <span>auto-saved before each Make Live · newest {snapshots.length}</span></div>
      {snapshots.map(snap=><div key={snap.id} className={styles.themeRow}>
       <span className={styles.rowIcon}><I d={ICON.undo} size={16}/></span>
       <span style={{flex:1,minWidth:0}}>
-       <span className={styles.rowTitle}>{snap.name||'Previous live theme'}</span>
+       <span className={styles.rowTitle}>{snap.name||'Previous Live theme'}</span>
        <span className={styles.rowSub}>Backup · {new Date(snap.createdAt).toLocaleString()}</span>
       </span>
       <span className={styles.themeBtns}>
@@ -1689,7 +1690,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     </div>
     <p className={styles.hintText}>Zip imports become server drafts (max 25 MB). Liquid cannot run here — sections are converted and anything unmapped is reported.</p>
     <F label="Or paste theme JSON (from any AI)"
-     hint="Saved as a draft to your account. Publish to go live.">
+     hint="Saved as a Draft to your account. Make Live applies it.">
      <textarea className={styles.input} rows={6} value={importText}
       placeholder={'{\n  "name": "My Theme",\n  "theme": { "primary": "#111827", "accent": "#65a30d", … },\n  "sections": [ { "type": "hero", "title": "Welcome", … } ]\n}'}
       onChange={e=>{setImportText(e.target.value);if(importErr)setImportErr('');}}/></F>

@@ -590,3 +590,21 @@
 .sv-home .sv-plan-terms{margin:0 0 14px;font-size:13.5px;line-height:1.55;color:#414f36}
 .sv-home .sv-ctas{animation:none;opacity:1}
 .sv-home .sv-btn:not(.ghost){background:linear-gradient(135deg,#a3e635,#65a30d);color:#14240a}
+
+/* dec26-human3 (Zohaib public/mobile): Recommended badge centred, never
+   cut — global .sv-pop pop animation replaced translateX(-50%) with
+   scale(), shifting the badge half its width right on every screen. */
+.sv-home .sv-plan .sv-pop{animation:none;transform:translateX(-50%);
+ left:50%;max-width:calc(100% - 24px);text-align:center;z-index:2}
+.sv-home .sv-plans2{margin-top:56px}
+/* Pricing terms once under both cards (was repeated in each card +
+   a second Stripe line), centred and wrapping inside the column. */
+.sv-home .sv-plan-terms{max-width:720px;margin:20px auto 0;text-align:center;
+ overflow-wrap:break-word;text-wrap:pretty}
+/* Dashboard preview bar complete: dots never shrink, label pill stays
+   visible and ellipsizes inside the bar; order float sits above the
+   bar instead of covering its dots/label. */
+.sv-home .sv-dash-bar i{flex:none}
+.sv-home .sv-dash-bar .url{flex:0 1 auto;min-width:0}
+.sv-home .sv-hero .sv-f1{top:-54px}
+@media(max-width:820px){.sv-home .sv-hero .sv-f1{top:-46px}}

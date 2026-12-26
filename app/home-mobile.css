@@ -62,3 +62,15 @@
  .sv-home .sv-plan{padding:26px 22px}
  .sv-home .sv-price{font-size:38px}
 }
+
+/* dec26-human3: preview-bar label was display:none on phones
+   (hero-polish span:last-child hid the only label span). Show it,
+   one row, ellipsized — never cut, never side-scroll. */
+@media(max-width:520px){
+ .sv-home .sv-dash-bar{padding:12px 14px;gap:6px}
+ .sv-home .sv-hero .sv-dash-bar span.url:last-child{display:block}
+ .sv-home .sv-hero .sv-dash-bar .url{margin:0 0 0 auto;max-width:72%;
+  padding:5px 12px;font-size:12px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+ .sv-home .sv-plan .sv-pop{font-size:11px;padding:6px 14px}
+}

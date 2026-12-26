@@ -315,7 +315,7 @@ export function OwnerIntegrationsSection({initial}: {initial: any}) {
     <section className="card" style={{marginTop: 14}}>
       <div style={{...row, justifyContent: 'space-between'}}>
         <b>{title}</b>
-        <span style={chip(ok)}>{ok ? 'Connected' : 'Not set'}{source === 'env' ? ' · server se' : source === 'saved' ? ' · panel se' : ''}</span>
+        <span style={chip(ok)}>{ok ? 'Set · Not tested' : 'Not set'}{source === 'env' ? ' · server se' : source === 'saved' ? ' · panel se' : ''}</span>
       </div>
       <div style={{display: 'grid', gap: 8, marginTop: 10}}>{children}</div>
       <div style={{...row, marginTop: 12}}>

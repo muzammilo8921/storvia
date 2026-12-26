@@ -235,7 +235,8 @@ export async function runProductTypeSweeps(limit = 50, origin = '') {
     }
     const store = await prisma.store.findUnique({where: {id: sub.storeId}});
     const prod: any = await prisma.product.findFirst({where: {id: sub.productId, storeId: sub.storeId}, include: {variants: true}});
-    if (!store || !prod || prod.status !== 'active') {
+    // Suspended/closed store: no renewal order, stock move or mail.
+    if (!store || store.status !== 'active' || !prod || prod.status !== 'active') {
       await db.customerSubscription.update({where: {id: sub.id}, data: {status: 'on_hold'}}).catch(() => null);
       continue;
     }
@@ -308,6 +309,7 @@ export async function runProductTypeSweeps(limit = 50, origin = '') {
   for (const r of preorders) {
     const store = await prisma.store.findUnique({where: {id: r.storeId}});
     const prod = await prisma.product.findFirst({where: {id: r.productId, storeId: r.storeId}});
+    if (!store || store.status !== 'active') continue; // suspended: hold, don't release/mail
     await db.preorderReservation.update({where: {id: r.id}, data: {status: 'released', notifiedAt: now}});
     released++;
     if (store) await mail(r.email, `Pre-order released — ${store.name}`,

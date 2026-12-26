@@ -46,6 +46,19 @@ async function assertPrimaryFresh(tx: any, actor: any): Promise<OwnerAdminResult
   return null;
 }
 
+/** Fresh-owner re-check for sensitive actions: requireOwner + password
+ * reauth read a snapshot; if the actor was demoted/suspended/reset
+ * (tokenVersion bump) between that read and the write, the snapshot
+ * must not still act. Call immediately before the mutation. */
+export async function assertOwnerFresh(actor:any):Promise<OwnerAdminResult|null>{
+ const fresh:any=await prisma.user.findUnique({where:{id:actor?.id}}).catch(()=>null);
+ if(!fresh||!isOwnerUserLike(fresh)
+  ||fresh.email.toLowerCase()!==String(actor.email||'').toLowerCase()
+  ||(actor.tokenVersion!==undefined&&fresh.tokenVersion!==actor.tokenVersion)
+  ||(actor.passwordHash&&fresh.passwordHash!==actor.passwordHash))
+  return fail(403,'Your owner session changed. Sign in again and retry.');
+ return null;
+}
 export async function makePlatformOwner(actor: any, targetId: string): Promise<OwnerAdminResult> {
   const denied = assertPrimary(actor);
   if (denied) return denied;

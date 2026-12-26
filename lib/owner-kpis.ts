@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma';
+import { getPlanAccess, planRecordFromStore } from '@/lib/plan-state';
 
 // Owner dashboard KPIs — real aggregates from the database (no demo data).
 // Revenue always excludes cancelled orders, everywhere, consistently.
@@ -15,8 +16,8 @@ export async function getOwnerKpis(now = new Date()) {
 
   const [
     users, usersNew7, usersSuspended,
-    stores, storesActive, storesNew7, storesSuspended, storesTrial, storesLive,
-    openTickets, billingPending, billingPaused,
+    stores, storesActive, storesNew7, storesSuspended, storeRows,
+    openTickets, billingPending, _billingPausedRaw,
     products, subscribers,
     revAll, rev30, revPrev30, revToday,
     ordersTotal, orders30, ordersPending,
@@ -32,11 +33,14 @@ export async function getOwnerKpis(now = new Date()) {
     // Human home counts: suspended is its own status (not "not active"),
     // live = open to customers now, trial = inside the free month.
     prisma.store.count({ where: { status: 'suspended' } }),
-    prisma.store.count({ where: { status: 'active', planStatus: 'trialing' } }),
-    prisma.store.count({ where: { status: 'active', planStatus: { in: ['trialing', 'active', 'past_due'] } } }),
+    // Live/trial/paused are computed below from plan dates + storeOpen —
+    // a raw planStatus count calls expired trials and closed stores "live".
+    prisma.store.findMany({ select: { status: true, settings: true, planStatus: true,
+      trialStartedAt: true, currentPeriodEndsAt: true, paymentPending: true,
+      paymentPendingSince: true, pausedAt: true } as any }).catch(() => [] as any[]),
     prisma.supportTicket.count({ where: { status: 'open' } }).catch(() => 0),
     (prisma as any).payment.count({ where: { status: 'pending' } }).catch(() => 0),
-    prisma.store.count({ where: { status: 'active', planStatus: 'paused' } }),
+    Promise.resolve(0), // billingPaused computed from storeRows below
     prisma.product.count(),
     prisma.subscriber.count({ where: { storeId: null, status: 'subscribed' } }),
     prisma.order.aggregate({ where: LIVE, _sum: { total: true } }),
@@ -67,6 +71,20 @@ export async function getOwnerKpis(now = new Date()) {
     }),
   ]);
 
+  // Mirror the storefront gate: active + not closed by seller + plan live
+  // (legacy stores with no plan dates are not paused by the plan clock).
+  let storesLive = 0, storesTrial = 0, billingPaused = 0;
+  for (const st of storeRows as any[]) {
+    if (st.status !== 'active') continue;
+    const gate = st.planStatus === 'paused' || st.trialStartedAt || st.currentPeriodEndsAt;
+    const access = gate ? getPlanAccess(planRecordFromStore(st), now) : null;
+    const planLive = access ? access.storefrontLive : true;
+    let open = true;
+    try { open = JSON.parse(st.settings || '{}').storeOpen !== false; } catch {}
+    if (planLive && open) storesLive++;
+    if (st.planStatus === 'trialing' && access?.level === 'full') storesTrial++;
+    if (access && !access.storefrontLive) billingPaused++;
+  }
   const revenue = revAll._sum.total ?? 0;
   const revenue30 = rev30._sum.total ?? 0;
   const revenuePrev30 = revPrev30._sum.total ?? 0;

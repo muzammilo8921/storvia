@@ -262,7 +262,7 @@ export function ThemeStore({themes,categories,user}:
       <button type="button" className="sv-tcard-open"
        aria-label={`Preview the ${t.name} theme (sample preview)`}
        onClick={e=>openPreview(t,e.currentTarget)}>
-       <span className="sv-tcard-hover" aria-hidden="true">Preview theme</span>
+       <span className="sv-tcard-hover" aria-hidden="true">Preview</span>
       </button>
      </div>
      <div className="sv-tcard-body">
@@ -273,8 +273,6 @@ export function ThemeStore({themes,categories,user}:
       <p className="sv-tcard-style">{t.style} · {t.category}</p>
       <p className="sv-tcard-desc">{t.desc}</p>
       <div className="sv-tcard-actions">
-       <button type="button" className="sv-btn ghost"
-        onClick={e=>openPreview(t,e.currentTarget)}>Preview</button>
        <Link className="sv-btn" href={useHref(t)}>Start free with {t.name}</Link>
       </div>
      </div>

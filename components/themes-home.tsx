@@ -62,9 +62,9 @@ export function ThemesHome(props:Props){
  }
  async function activatePreset(p:any){
   if(busy||!canManage||p.key===activeKey)return;
-  if(!pw){setErr('Enter your password under Themes first, then tap Activate again.');toast.error('Enter your password to make this theme live.');return;}
+  if(!pw){setErr('Enter your password under Themes first, then tap Activate again.');toast.error('Enter your password to Activate this theme.');return;}
   if(!await confirmDialog({title:`Activate ${p.name}?`,
-   description:'Shoppers will see this theme right away. Your sections stay, and a backup of the current live theme is saved first — you can restore it from Backups.',
+   description:'Shoppers will see this theme right away. Your sections stay, and a backup of the current Live theme is saved first — you can restore it from Backups.',
    confirmLabel:'Activate'}))return;
   setBusy(p.key);setErr('');
   try{
@@ -85,23 +85,23 @@ export function ThemesHome(props:Props){
    const pub=await publishDraftId(d.theme.id);
    applyLive(pub.theme?.payload||payload);
    await refreshLibrary(); // previous live is now a draft in the list
-   toast.success(`${p.name} is now live — shoppers see it.`);
+   toast.success(`${p.name} is now Live — shoppers see it.`);
    router.refresh();
   }catch(e:any){setErr(e?.message||'Activate failed.');toast.error(e?.message||'Activate failed.')}
   finally{setBusy('')}
  }
  async function activateDraft(d:any){
   if(busy||!canManage)return;
-  if(!pw){setErr('Enter your password under Themes first, then tap Activate again.');toast.error('Enter your password to make this theme live.');return;}
+  if(!pw){setErr('Enter your password under Themes first, then tap Activate again.');toast.error('Enter your password to Activate this theme.');return;}
   if(!await confirmDialog({title:`Activate “${d.name}”?`,
-   description:'Shoppers will see this draft right away. A backup of the current live theme is saved first — you can restore it from Backups.',
+   description:'Shoppers will see this draft right away. A backup of the current Live theme is saved first — you can restore it from Backups.',
    confirmLabel:'Activate'}))return;
   setBusy(d.id);setErr('');
   try{
    const pub=await publishDraftId(d.id);
    applyLive(pub.theme?.payload||d.payload);
    await refreshLibrary();
-   toast.success(`“${d.name}” is now live — shoppers see it.`);
+   toast.success(`“${d.name}” is now Live — shoppers see it.`);
    router.refresh();
   }catch(e:any){setErr(e?.message||'Activate failed.');toast.error(e?.message||'Activate failed.')}
   finally{setBusy('')}
@@ -115,7 +115,7 @@ export function ThemesHome(props:Props){
    if(!r.ok)throw new Error(data.error||'Preview link failed.');
    const url=window.location.origin+data.url;
    try{await navigator.clipboard.writeText(url);
-    toast.success('Preview link copied — anyone with it can view this draft for 7 days. Shoppers still see the live theme.');}
+    toast.success('Preview link copied — anyone with it can view this draft for 7 days. Shoppers still see the Live theme.');}
    catch{setErr('Copy this preview link: '+url);}
   }catch(e:any){setErr(e?.message||'Preview link failed.');toast.error(e?.message||'Preview link failed.')}
   finally{setBusy('')}
@@ -123,7 +123,7 @@ export function ThemesHome(props:Props){
  async function restoreBackup(snap:any){
   if(busy||!canManage)return;
   if(!await confirmDialog({title:`Restore “${snap.name||'backup'}”?`,
-   description:'It comes back as a draft. Your live theme does not change until you Activate the draft.',
+   description:'It comes back as a draft. Your Live theme does not change until you Activate the draft.',
    confirmLabel:'Restore as draft'}))return;
   setBusy('restore-'+snap.id);setErr('');
   try{
@@ -146,7 +146,7 @@ export function ThemesHome(props:Props){
    const r=await fetch(`/api/dashboard/${props.slug}/theme-import`,{method:'POST',body:fd});
    const d=await r.json().catch(()=>({}));
    if(!r.ok)throw new Error(d.error||'Import failed.');
-   toast.success('Theme imported as a draft — shoppers still see the live theme. Preview it, then Activate.');
+   toast.success('Theme imported as a draft — shoppers still see the Live theme. Preview it, then Activate.');
    await refreshLibrary();
    router.refresh();
   }catch(e:any){setErr(e?.message||'Import failed.')}
@@ -174,11 +174,11 @@ export function ThemesHome(props:Props){
   const isActive=p.key===activeKey;
   return <>
    {isActive
-    ?<button type="button" className={big?styles.activateBig:styles.activate}
-      disabled aria-disabled="true">✓ Active</button>
+    ?(big?<button type="button" className={styles.activateBig}
+      disabled aria-disabled="true">✓ Active</button>:null)
     :<button type="button" className={big?styles.activateBig:styles.activate}
       disabled={!!busy||!canManage}
-      title="Make this theme live on your store"
+      title="Make this theme Live on your store"
       onClick={()=>activatePreset(p)}>
       {busy===p.key?'Activating…':'Activate'}</button>}
    {isActive&&canManage&&<button type="button"
@@ -219,7 +219,7 @@ export function ThemesHome(props:Props){
       </button>
       {actions(p)}
      </div>})}
-    {drafts.length>0&&<><div className={styles.group+' '+styles.groupDraft}>Drafts — not live</div>
+    {drafts.length>0&&<><div className={styles.group+' '+styles.groupDraft}>Drafts — shoppers do not see these</div>
      {drafts.map((d:any)=><div key={d.id} className={styles.item+' '+styles.draftItem}>
       <span className={styles.itemMain}><span className={styles.draftIcon}>◐</span>
        <span className={styles.itemText}><b>{d.name}</b><span className={styles.desc}>Draft — shoppers do not see this</span></span></span>
@@ -248,16 +248,16 @@ export function ThemesHome(props:Props){
      {actions(sel,true)}
     </div>
     <p className={styles.statusLine} role="status">{sel.key===activeKey
-     ?'● Live — shoppers see this theme now. Customize changes it after you publish.'
-     :'Preview only — shoppers still see your live theme. Activate makes this one live.'}</p>
+     ?'● Live — shoppers see this theme now. Customize edits a Draft first; Make Live applies it.'
+     :'Draft preview — shoppers still see your Live theme. Activate makes this one Live.'}</p>
     {sel.key!==activeKey&&canManage&&<p className={styles.note} style={{margin:'0 0 10px'}}>
-      Not live yet. Activate it first — then Customize appears here.</p>}
+      Not Live yet. Activate it first — then Customize appears here.</p>}
     {!canManage&&<p className={styles.note} style={{margin:'0 0 10px'}}>
       Owner/admin only — you can view themes, not change them.</p>}
     <img className={styles.preview}
      src={(sel as any).custom&&live.theme?.heroImage?live.theme.heroImage:themeImage(sel.key).src}
      width={1200} height={800} alt={`${sel.name} theme preview`}/>
-    <p className={styles.note} style={{margin:'8px 0 0'}}>Theme picture — your products and text stay yours. Activate, then Customize to edit it live.</p>
+    <p className={styles.note} style={{margin:'8px 0 0'}}>Theme picture — your products and text stay yours. Activate, then Customize to edit it.</p>
    </>}
   </main>
  </div>;

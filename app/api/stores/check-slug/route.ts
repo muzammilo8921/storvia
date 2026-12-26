@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
-import {getUser} from '@/lib/auth';
+import {getUser,rateLimit} from '@/lib/auth';
 import {onboardingSlug} from '@/lib/onboarding';
 import {jsonRoute} from '@/lib/api-error';
 
@@ -12,6 +12,9 @@ export const dynamic='force-dynamic';
 async function GETHandler(req:Request){
  const user=await getUser();
  if(!user)return NextResponse.json({error:'Login required'},{status:401});
+ // Auth alone is not a cap: one account could enumerate slugs (each
+ // check can fan out to ~100 suggestion queries) at full speed.
+ if(!rateLimit('check-slug:'+user.id,60,60_000))return NextResponse.json({error:'Too many checks. Wait a minute.'},{status:429});
  const raw=new URL(req.url).searchParams.get('slug')||'';
  if(!raw.trim())return NextResponse.json({error:'Enter a store link.'},{status:400});
  const slug=onboardingSlug(raw,raw);

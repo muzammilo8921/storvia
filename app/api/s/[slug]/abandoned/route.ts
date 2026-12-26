@@ -59,6 +59,10 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   // many IPs still hits the store ceiling; hammering one victim hits theirs.
   if (await sharedRateLimited(null, 'abandoned-email:' + slug, email, 20, 3600_000)) return ok();
   if (await sharedRateLimited(null, 'abandoned-store', store.id, 1000, 3600_000)) return ok();
+  // Cross-store victim cap: planting one victim's email on many stores
+  // (each under its per-store cap) would queue a recovery mail from
+  // every store. A real shopper abandons a handful of carts an hour.
+  if (await sharedRateLimited(null, 'abandoned-victim', email, 10, 3600_000)) return ok();
 
   // A signed-in customer session is verified identity for THIS store: it
   // may only capture for its own email, never plant a cart on a victim's.
@@ -124,6 +128,18 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   // a matching signed-in customer session may. (A bare customer row is NOT
   // verified identity: checkout auto-creates those for any email.)
   if (!verifiedSelf) {
+    // Suppressed/unsubscribed or seller-blocked address: never plant a
+    // cart under it. Send-time suppression stopped the mail, but the
+    // planted row still blocked the victim's own later capture
+    // (first-capture-wins) and showed their email/cart in the dashboard.
+    try {
+      const { blockedBySuppression } = await import('@/lib/notifications-center');
+      if (await blockedBySuppression(store.id, email, 'abandoned_cart')) return ok();
+      const blockedCust = await prisma.customer.findUnique({
+        where: { storeId_email: { storeId: store.id, email } }, select: { status: true } as any,
+      }).catch(() => null);
+      if ((blockedCust as any)?.status === 'blocked') return ok();
+    } catch { return ok(); }
     // Fail CLOSED: a failed verified-identity lookup must not read as
     // "not verified" and allow planting a cart on that email.
     let verified: { id: string } | null;

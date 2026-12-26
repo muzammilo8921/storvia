@@ -7,7 +7,7 @@ import {parseJSON} from './utils';
 export type CheckoutSettings={
  checkoutNotice:string;        // banner shown above the checkout form
  thankYouMessage:string;       // returned on order confirmation
- requirePhone:boolean;         // email is always required (order/customer key)
+ requirePhone:boolean;         // email optional on COD only (phone = identity, never a dummy email)
  companyField:'hidden'|'optional'|'required';
  showOrderNote:boolean;orderNoteRequired:boolean;orderNoteLabel:string;
  allowDiscountCodes:boolean;allowGiftCards:boolean;
@@ -86,7 +86,13 @@ export function validateCheckoutSubmission(s:CheckoutSettings,d:CheckoutSubmissi
  // when the store turned requirePhone off for prepaid orders.
  if(d.paymentMethod==='cod'&&(digits.length<9
   ||/^(\d)\1+$/.test(digits)||digits==='123456789'||digits==='987654321'
-  ||digits.endsWith('123456789')))
+  ||digits.endsWith('123456789')
+  // Sequential / repeating-pattern fakes that passed before
+  // (03001234567, 03123456789, 03003003003) and landlines typed as
+  // COD mobiles (042…, 021…): courier confirmation can never reach them.
+  ||/0123456|1234567|2345678|3456789|9876543|8765432/.test(digits)
+  ||/^(?:92|0)(\d{3})\1+$/.test(digits)
+  ||(/^(?:92|0)/.test(digits)&&!/^(?:923\d{9}|03\d{9})$/.test(digits))))
   return 'Enter a valid mobile number so we can confirm your cash-on-delivery order.';
  if(s.companyField==='required'&&!(d.company||'').trim())return 'Company name is required.';
  if(s.orderNoteRequired&&!(d.note||'').trim())return `${s.orderNoteLabel.replace(/\s*\(optional\)\s*$/i,'')} is required.`;

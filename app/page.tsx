@@ -85,8 +85,7 @@ export default function Home(){
         .map(([icon,label,on]:any)=><span key={label} className={on?'on':''}><Icon name={icon} size={18}/>{label}</span>)}
       </aside>
       <div className="sv-main">
-       <div className="sv-main-head"><div><b>Your store today</b><small>Illustrative example only</small></div>
-        <span className="sv-live"><i aria-hidden="true"/>Illustrative example</span></div>
+       <div className="sv-main-head"><div><b>Your store today</b></div></div>
        <div className="sv-kpis">
         <div className="sv-kpi"><small>Sales</small><b>Rs 84,250</b><span>↗ 12% vs last month</span></div>
         <div className="sv-kpi"><small>Orders</small><b>128</b><span>COD + online</span></div>
@@ -204,13 +203,12 @@ export default function Home(){
      <h3>{p.name}</h3>
      <div className="sv-price">Rs {p.price.toLocaleString('en-PK')}<small>/month</small></div>
      <ul>{p.items.map(x=><li key={x}><span aria-hidden="true">✓</span>{x}</li>)}</ul>
-     <p className="sv-plan-terms">Month 1 free, no card. Card is asked only if you buy after the free month. Cancel anytime in Settings → Billing; store stays live to period end.</p>
      <Link className="sv-plan-link" href={user?'/dashboard':`/signup?plan=${p.slug}`}
       aria-label={user?undefined:`Choose ${p.name}, Rs ${p.price.toLocaleString('en-PK')} per month after the free first month`}>
       {user?'Open dashboard':`Start free with ${p.name}`} <span aria-hidden="true">→</span></Link>
     </article>)}
    </div>
-   <p className="sv-sub" style={{marginTop:18}}>Plan payment is by card (Stripe) in Settings → Billing after the free month.</p>
+   <p className="sv-plan-terms">Month 1 free, no card. After that, plan payment is by card (Stripe) in Settings → Billing. Cancel anytime there; store stays live to period end.</p>
   </div></section>
 
   {/* 8 FAQ (4, compact: no search/pills on homepage) */}

@@ -29,7 +29,7 @@ export function MetaPixelConnect({slug}:{slug:string}){
    if(r.ok){if(d.pixelId!==undefined){setSt(d);setPixelId(d.pixelId||'');setCode(d.testEventCode||'')}setMsg(d.message||'Done.');setToken('');router.refresh();
     // Inline message keeps the long guidance; toast is the short confirmation
     // visible even when the card's message area is scrolled out of view.
-    toast.success(label==='off'?'Meta Pixel disconnected.':label==='test'?'Test event sent — check Events Manager.':'Meta Pixel connected.');}
+    toast.success(label==='off'?'Meta Pixel disconnected.':label==='test'?'Test event sent — check Events Manager.':token.trim()?'Meta Pixel connected and verified with Meta.':'Pixel ID saved — not tested yet. Send a test event to prove it.');}
    else{setErr(d.error||'Failed.');toast.error(d.error||'Pixel action failed.');}
   }catch{setErr('Network error.');toast.error('Network error — pixel not changed.')}
   setBusy('');
@@ -38,8 +38,10 @@ export function MetaPixelConnect({slug}:{slug:string}){
  return <section className="card" style={{marginTop:20}}>
   <h3 style={{marginTop:0}}>Meta (Facebook) Pixel {loading
    ?<span className="muted" style={{fontSize:12}}>Checking…</span>
+   :st?.connected&&st.capiConfigured
+   ?<span className="success" style={{fontSize:12,padding:'2px 10px',borderRadius:99}}>● Connected · verified with Meta</span>
    :st?.connected
-   ?<span className="success" style={{fontSize:12,padding:'2px 10px',borderRadius:99}}>● Connected</span>
+   ?<span className="muted" style={{fontSize:12}}>○ Set · Not tested — send a test event</span>
    :<span className="muted" style={{fontSize:12}}>○ Not connected</span>}</h3>
   <p className="muted" style={{marginTop:-8}}>Connect your Meta Pixel to track storefront visits and sales in Ads Manager.
    Events sent automatically: <b>PageView, ViewContent, AddToCart, InitiateCheckout, Purchase</b>.</p>

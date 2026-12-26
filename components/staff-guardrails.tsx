@@ -7,13 +7,15 @@ import { useRouter } from 'next/navigation';
 import { useConfirm } from '@/components/modal-drawer';
 import { toast } from '@/components/toast';
 
-type Row = { id: string; email: string; role: string; status: string };
+type Row = { id: string; email: string; role: string; status: string; inviteExpiresAt?: string | null };
 
 export function StaffGuardrails({ slug, rows, myRole }: { slug: string; rows: Row[]; myRole: string }) {
   const router = useRouter();
   const confirm = useConfirm();
   const [busy, setBusy] = useState('');
-  const risky = rows.filter((r) => r.status !== 'suspended');
+  const risky = rows; // suspended ex-staff must stay removable here too
+  const expired = (r: Row) => r.status === 'expired'
+    || (r.status === 'invited' && !!r.inviteExpiresAt && new Date(r.inviteExpiresAt).getTime() < Date.now());
   async function call(id: string, method: string, body?: any) {
     const r = await fetch(`/api/dashboard/${slug}/staff/${id}`, {
       method, headers: { 'Content-Type': 'application/json' },
@@ -50,11 +52,13 @@ export function StaffGuardrails({ slug, rows, myRole }: { slug: string; rows: Ro
       {myRole !== 'owner' && ' Only the owner can add or remove admins.'}</p>
     {risky.length > 0 && <div style={{ display: 'grid', gap: 8 }}>
       {risky.map((r) => <div key={r.id} className="row between" style={{ flexWrap: 'wrap', gap: 8, overflowX: 'visible' }}>
-        <span><b>{r.email}</b> <span className="muted">· {r.role} · {r.status}</span></span>
+        <span><b>{r.email}</b> <span className="muted">· {r.role} · {expired(r) ? 'invite expired — no access' : r.status}
+            {r.status === 'invited' && !expired(r) && r.inviteExpiresAt
+              ? ` · expires ${new Date(r.inviteExpiresAt).toLocaleString()}` : ''}</span></span>
         <span className="row" style={{ gap: 8 }}>
           {r.status === 'active' && <button type="button" className="btn secondary small" disabled={!!busy} onClick={() => suspend(r)}>Suspend now</button>}
           <button type="button" className="btn danger small" disabled={!!busy} onClick={() => revoke(r)}>
-            {r.status === 'invited' ? 'Cancel invite' : 'Remove (ex-staff)'}</button>
+            {expired(r) ? 'Remove expired invite' : r.status === 'invited' ? 'Cancel invite' : 'Remove (ex-staff)'}</button>
         </span>
       </div>)}
     </div>}

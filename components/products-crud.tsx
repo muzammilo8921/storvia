@@ -77,8 +77,10 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
     return confirmDialog({
       title: 'Discard unsaved changes?',
       description: editing
-        ? `Your edits to “${editing.title}” have not been saved yet.`
-        : 'This new product has not been saved yet.',
+        ? `Your edits to “${editing.title}” have not been saved yet and are not autosaved.`
+        : autosaved
+          ? 'This new product is autosaved on this device — reopening Add product restores it. Discard only closes the form.'
+          : 'This new product has not been saved yet.',
       confirmLabel: 'Discard changes', danger: true,
     });
   }
@@ -127,7 +129,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
               downloadLimit: Number(form.digitalLimit), expiryDays: Number(form.digitalExpiry) }
           : { action: 'delete', productId });
       const done = editing ? `“${payload.title}” updated.` : `“${payload.title}” added.`;
-      try { localStorage.removeItem(draftKey); } catch {} setAutosaved('');
+      if (!editing) { try { localStorage.removeItem(draftKey); } catch {} setAutosaved(''); }
       setShow(false); setMsg(done); toast.success(done);
       router.refresh();
     } catch (ex: any) { setErr(ex.message); toast.error(ex.message); } finally { setBusy(''); }
@@ -216,7 +218,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
   return <div className="sv-products">
     <div className="row sv-stats" style={{ margin: '14px 0', flexWrap:'wrap', overflowX:'visible', width: '100%', paddingBottom: 2 }}>
       {[`${stats.total} products`, `${stats.active} active`, `${stats.draft} draft`, `${stats.archived} archived`, `${stats.featured} featured`,
-        `${stats.lowStock} low stock (≤${LOW_STOCK})`, `${stats.outOfStock} out of stock`,
+        `${stats.lowStock} live low stock (≤${LOW_STOCK})`, `${stats.outOfStock} live out of stock`,
         `Inventory value ${money(stats.inventoryValue)}`].map((s) => <span key={s} className="pill">{s}</span>)}
     </div>
     {msg && <div className="success" role="status" aria-live="polite">{msg}

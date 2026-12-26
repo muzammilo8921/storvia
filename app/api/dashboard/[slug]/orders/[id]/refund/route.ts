@@ -37,7 +37,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       const refunds = await createRefundLedger({ store: ctx!.store, order, actor: ctx!.user.email,
         amountMinor, reason: p.data.reason, idempotencyKey: p.data.idempotencyKey });
       const updated = await (prisma as any).order.findFirst({ where: { id, storeId: ctx!.store.id } });
-      return NextResponse.json({ ok: true, order: updated, refunds });
+      return NextResponse.json({ ok: true, order: updated ? { ...updated, checkoutKey: null } : updated, refunds });
     }
     const created = await createReturnCase({ store: ctx!.store, orderId: id, createdBy: 'seller',
       kind: p.data.kind === 'return' ? 'return' : 'refund_only', outcome: 'refund',
@@ -51,7 +51,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       amountOverrideMinor: amountMinor, restockingFeePercent: 0, returnShippingFeeMinor: 0,
       idempotencyKey: p.data.idempotencyKey });
     const updated = await (prisma as any).order.findFirst({ where: { id, storeId: ctx!.store.id } });
-    return NextResponse.json({ ok: true, order: updated, case: caseDto(settled.case), refunds: settled.refunds });
+    return NextResponse.json({ ok: true, order: updated ? { ...updated, checkoutKey: null } : updated, case: caseDto(settled.case), refunds: settled.refunds });
   } catch (e) { return returnErrorResponse(e); }
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.

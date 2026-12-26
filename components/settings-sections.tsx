@@ -22,6 +22,11 @@ function useSave(slug:string){
   }
   return{msg,err,busy,save};
 }
+const SaveDot=({busy,dirty}:{busy:boolean;dirty:boolean})=>(
+  <span role="status" style={{display:'inline-flex',alignItems:'center',gap:7,marginLeft:12,fontWeight:650,fontSize:13.5}}>
+    <span aria-hidden="true" style={{width:10,height:10,borderRadius:'50%',flex:'none',
+      background:busy||dirty?'#f59e0b':'#22c55e'}}/>
+    {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>);
 const toggle=(label:string,checked:boolean,onChange:(v:boolean)=>void)=>(
   <label style={{display:'flex',gap:10,alignItems:'center',cursor:'pointer',marginTop:12}}>
     <input type="checkbox" checked={checked} style={{width:20,height:20}}
@@ -29,6 +34,8 @@ const toggle=(label:string,checked:boolean,onChange:(v:boolean)=>void)=>(
 
 export function TaxesSettings({slug,initial}:{slug:string;initial:TaxSettings}){
   const [t,setT]=useState<any>({...initial,regionText:regionRatesToText(initial.taxRegionRates)});
+  const [snap,setSnap]=useState(()=>JSON.stringify({...initial,regionText:regionRatesToText(initial.taxRegionRates)}));
+  const dirty=JSON.stringify(t)!==snap;
   const {msg,err,busy,save}=useSave(slug);
   const set=(k:string,v:any)=>setT((p:any)=>({...p,[k]:v}));
   return <div>
@@ -55,16 +62,18 @@ export function TaxesSettings({slug,initial}:{slug:string;initial:TaxSettings}){
           value={t.regionText} onChange={e=>set('regionText',e.target.value)}/>
         <p className="muted">Region = city, province or country. Per-market rate and included/added tax can override this in Markets.</p>
       </>}
-      <button type="button" className="btn" style={{marginTop:18}} disabled={busy}
-        onClick={()=>save({section:'taxes',taxes:{...t,taxPercent:Number(t.taxPercent)||0,
-          taxRegionRates:parseRegionRatesText(t.regionText)}})}>{busy?'Saving…':'Save taxes'}</button>
+      <button type="button" className="btn" style={{marginTop:18}} disabled={busy||!dirty}
+        onClick={async()=>{const d=await save({section:'taxes',taxes:{...t,taxPercent:Number(t.taxPercent)||0,
+          taxRegionRates:parseRegionRatesText(t.regionText)}});if(d)setSnap(JSON.stringify(t))}}>{busy?'Saving…':dirty?'Save taxes':'Saved ✓'}</button>
+      <SaveDot busy={busy} dirty={dirty}/>
     </section>
   </div>;
 }
 
 export function NotificationsSettings({slug,initial}:{
   slug:string;initial:{orderConfirmation:boolean;newOrderSeller:boolean;sellerEmail:string}}){
-  const [n,setN]=useState(initial);
+  const [n,setN]=useState(initial);const [snap,setSnap]=useState(()=>JSON.stringify(initial));
+  const dirty=JSON.stringify(n)!==snap;
   const {msg,err,busy,save}=useSave(slug);
   return <div>
     {msg&&<div className="success" style={{}}>{msg}</div>}
@@ -78,8 +87,9 @@ export function NotificationsSettings({slug,initial}:{
         <input className="input" type="email" value={n.sellerEmail}
           onChange={e=>setN(p=>({...p,sellerEmail:e.target.value}))}/></div>}
       <p className="muted">Email wording: <a href={`/dashboard/${slug}/email-templates`}>Email templates</a>.</p>
-      <button type="button" className="btn" style={{marginTop:8}} disabled={busy}
-        onClick={()=>save({section:'notifications',notifications:n})}>{busy?'Saving…':'Save notifications'}</button>
+      <button type="button" className="btn" style={{marginTop:8}} disabled={busy||!dirty}
+        onClick={async()=>{const d=await save({section:'notifications',notifications:n});if(d)setSnap(JSON.stringify(n))}}>{busy?'Saving…':dirty?'Save notifications':'Saved ✓'}</button>
+      <SaveDot busy={busy} dirty={dirty}/>
     </section>
   </div>;
 }

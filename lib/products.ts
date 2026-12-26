@@ -240,13 +240,27 @@ export function productPayload(f: ProductForm) {
  * product goes live. Critical = warn/confirm before publishing. */
 export function publishChecklist(f: ProductForm) {
   const price = Number(f.price);
+  const variantStock = f.variants.trim()
+    ? f.variants.split('\n').filter(Boolean).reduce((a, l) => a + (Number(l.split('|')[2]) || 0), 0)
+    : null;
+  const stock = variantStock ?? Number(f.stock);
+  const publishAt = f.publishAt ? new Date(f.publishAt) : null;
+  const scheduled = !!publishAt && publishAt.getTime() > Date.now();
   return [
     { key: 'title', label: 'Title added', ok: !!f.title.trim(), critical: true },
     { key: 'price', label: price > 0 ? `Price set (${price.toLocaleString()})` : 'Price is 0 — shoppers can order it free', ok: price > 0, critical: true },
     { key: 'photo', label: f.image.trim() || f.media.length ? 'Photo added' : 'No photo yet', ok: !!(f.image.trim() || f.media.length), critical: false },
-    { key: 'stock', label: Number(f.stock) > 0 ? `Stock ${f.stock}` : 'Stock is 0 — shows out of stock', ok: Number(f.stock) > 0, critical: false },
+    { key: 'stock', label: stock > 0 ? `Stock ${stock}${variantStock != null ? ' (all variants)' : ''}` : 'Stock is 0 — shows out of stock', ok: stock > 0, critical: false },
     { key: 'desc', label: f.descriptionHtml.trim() || f.shortDescription.trim() ? 'Description added' : 'No description yet', ok: !!(f.descriptionHtml.trim() || f.shortDescription.trim()), critical: false },
     { key: 'collection', label: f.collectionId ? 'In a collection' : 'Not in a collection (optional)', ok: !!f.collectionId, critical: false },
+    { key: 'visibility', label: f.visibility === 'hidden' ? 'Hidden — shoppers cannot open it even when published'
+        : f.visibility === 'unlisted' ? 'Unlisted — link only, not in shop/search' : 'Visible in shop + search',
+      ok: f.visibility === 'visible', critical: f.visibility === 'hidden' },
+    { key: 'schedule', label: scheduled ? `Scheduled — goes live ${publishAt!.toLocaleString()}, not now` : 'Publish time reached',
+      ok: !scheduled, critical: false },
+    { key: 'status', label: f.status === 'archived' ? 'In trash (archived) — restore to draft before publishing'
+        : f.status === 'draft' ? 'Draft — hidden until you publish' : 'Published status',
+      ok: f.status === 'active', critical: f.status === 'archived' },
   ];
 }
 export const LOW_STOCK = 5;
@@ -257,9 +271,12 @@ export function productStats(items: ProductLike[]) {
     draft: items.filter((p) => p.status === 'draft').length,
     archived: items.filter((p) => p.status === 'archived').length,
     featured: items.filter((p) => p.featured).length,
-    outOfStock: items.filter((p) => (p.stock ?? 0) <= 0).length,
-    lowStock: items.filter((p) => (p.stock ?? 0) > 0 && (p.stock ?? 0) <= LOW_STOCK).length,
-    inventoryValue: items.reduce((s, p) => s + (Number(p.price) || 0) * Math.max(0, p.stock || 0), 0),
+    // Stock alarms/value count live products only — draft/archived stock
+    // is not sellable and must not inflate or alarm.
+    outOfStock: items.filter((p) => p.status === 'active' && (p.stock ?? 0) <= 0).length,
+    lowStock: items.filter((p) => p.status === 'active' && (p.stock ?? 0) > 0 && (p.stock ?? 0) <= LOW_STOCK).length,
+    inventoryValue: items.filter((p) => p.status !== 'archived')
+      .reduce((s, p) => s + (Number(p.price) || 0) * Math.max(0, p.stock || 0), 0),
   };
 }
 export type ProductFilter = { q: string; status: string; collectionId: string; stock: string; sort: string };

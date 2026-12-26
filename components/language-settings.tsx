@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomSelect from './custom-select';
 import { LOCALES, localeName, type Locale } from '@/lib/i18n';
+import { humanError, NETWORK_ERROR } from '@/lib/human-status';
 
 export function LanguageSettings({ slug, initial }:
   { slug: string; initial: { languages: Locale[]; defaultLanguage: Locale } }) {
@@ -14,6 +15,8 @@ export function LanguageSettings({ slug, initial }:
   const [languages, setLanguages] = useState<Locale[]>(initial.languages);
   const [def, setDef] = useState<Locale>(initial.defaultLanguage);
   const [msg, setMsg] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [snap, setSnap] = useState(() => JSON.stringify({languages: initial.languages, def: initial.defaultLanguage}));
+  const dirty = JSON.stringify({languages, def}) !== snap;
 
   function toggle(l: Locale, on: boolean) {
     const next = on ? [...new Set([...languages, l])] : languages.filter(x => x !== l);
@@ -29,9 +32,9 @@ export function LanguageSettings({ slug, initial }:
         body: JSON.stringify({ section: 'languages', languages, defaultLanguage: def }),
       });
       const d = await r.json().catch(() => ({}));
-      if (r.ok) { setMsg('Saved.'); router.refresh(); }
-      else setErr(d.error || 'Failed to save.');
-    } catch { setErr('Network error — not saved.'); }
+      if (r.ok) { setMsg('Saved.'); setSnap(JSON.stringify({languages, def})); router.refresh(); }
+      else setErr(humanError({status: r.status, server: d.error}));
+    } catch { setErr(NETWORK_ERROR()); }
     setBusy(false);
   }
   return <section className="card" style={{ marginTop: 20 }}>
@@ -54,8 +57,12 @@ export function LanguageSettings({ slug, initial }:
     </div>
     <p className="muted">Shoppers can switch in your store header. Your product names and
       pages stay exactly as you wrote them.</p>
-    <button type="button" className="btn" style={{ marginTop: 10 }} disabled={busy} onClick={save}>
-      {busy ? 'Saving…' : 'Save languages'}
+    <button type="button" className="btn" style={{ marginTop: 10 }} disabled={busy || !dirty} onClick={save}>
+      {busy ? 'Saving…' : dirty ? 'Save languages' : 'Saved ✓'}
     </button>
+    <span role="status" style={{display:'inline-flex',alignItems:'center',gap:7,marginLeft:12,fontWeight:650,fontSize:13.5}}>
+      <span aria-hidden="true" style={{width:10,height:10,borderRadius:'50%',flex:'none',
+        background:busy||dirty?'#f59e0b':'#22c55e'}}/>
+      {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>
   </section>;
 }

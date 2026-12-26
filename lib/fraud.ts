@@ -33,7 +33,7 @@ export function scoreOrderRisk(order: RiskOrderLike, history: RiskOrderLike[], s
   const at = order.createdAt ? new Date(order.createdAt).getTime() : Date.now();
   const prior = history.filter((h) => h.id !== order.id && new Date(h.createdAt || 0).getTime() <= at);
   const samePhone = phone ? prior.filter((h) => normalizePhone(h.phone) === phone) : [];
-  const sameEmail = prior.filter((h) => h.email.toLowerCase() === email);
+  const sameEmail = email ? prior.filter((h) => h.email.toLowerCase() === email) : []; // '' = email-optional COD, not a shared identity
   const related = [...new Map([...samePhone, ...sameEmail].map((h, i) => [h.id || `x${i}`, h])).values()];
 
   const refused = related.filter((h) => ['cancelled', 'returned', 'refunded'].includes(h.status || ''));
@@ -47,7 +47,7 @@ export function scoreOrderRisk(order: RiskOrderLike, history: RiskOrderLike[], s
   if (last24h >= 3) add('velocity-24h', `${last24h} orders from this phone/email in 24 hours`, 'high');
   else if (last7d >= 5) add('velocity-7d', `${last7d} orders from this phone/email in 7 days`, 'medium');
 
-  const emailsForPhone = new Set(samePhone.map((h) => h.email.toLowerCase()));
+  const emailsForPhone = new Set(samePhone.map((h) => h.email.toLowerCase()).filter(Boolean));
   if (phone && emailsForPhone.size >= 3) add('phone-churn', `This phone ordered with ${emailsForPhone.size} different emails`, 'medium');
   const phonesForEmail = new Set(sameEmail.map((h) => normalizePhone(h.phone)).filter(Boolean));
   if (phonesForEmail.size >= 3) add('email-churn', `This email ordered with ${phonesForEmail.size} different phones`, 'medium');
@@ -75,7 +75,7 @@ const HISTORY_SELECT = { id: true, email: true, phone: true, total: true, status
 export async function assessOrdersRisk(storeId: string, orders: RiskOrderLike[]): Promise<Map<string, OrderRisk>> {
   const out = new Map<string, OrderRisk>();
   if (!orders.length) return out;
-  const emails = [...new Set(orders.map((o) => o.email.toLowerCase()))];
+  const emails = [...new Set(orders.map((o) => o.email.toLowerCase()).filter(Boolean))];
   const phones = [...new Set(orders.map((o) => o.phone || '').filter(Boolean))];
   const [history, agg] = await Promise.all([
     prisma.order.findMany({

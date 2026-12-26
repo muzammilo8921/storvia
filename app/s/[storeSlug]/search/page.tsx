@@ -71,22 +71,22 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
   <form className="card" style={{marginBottom:16}} action={`/s/${storeSlug}/search`} role="search">
    {sale&&<input type="hidden" name="sale" value="1"/>}{stockOnly&&<input type="hidden" name="stock" value="1"/>}{view==='list'&&<input type="hidden" name="view" value="list"/>}
    <div className="row">
-   <input className="input" type="search" name="q" placeholder="Product likhein — jaisay kurta, shoes, watch…" defaultValue={q} autoFocus maxLength={100} enterKeyHint="search" autoComplete="off" aria-label="Search this store" style={{flex:2,minWidth:200}}/>
-   <CustomSelect className="input" name="collection" defaultValue={collection} aria-label="Filter by collection" style={{flex:1,minWidth:160}}>
+   <input className="input" type="search" name="q" placeholder="Product likhein — jaisay kurta, shoes, watch…" defaultValue={q} autoFocus maxLength={100} enterKeyHint="search" autoComplete="off" aria-label="Search this store" style={{flex:'2 1 200px',minWidth:'min(200px,100%)'}}/>
+   <CustomSelect className="input" name="collection" defaultValue={collection} aria-label="Filter by collection" style={{flex:'1 1 160px',minWidth:'min(160px,100%)'}}>
     <option value="">All collections</option>{collections.map(c=><option key={c.id} value={c.slug}>{c.title}</option>)}</CustomSelect>
-   <CustomSelect className="input" name="sort" defaultValue={sort} aria-label="Sort results" style={{flex:1,minWidth:160}}>
+   <CustomSelect className="input" name="sort" defaultValue={sort} aria-label="Sort results" style={{flex:'1 1 160px',minWidth:'min(160px,100%)'}}>
     {CATALOG_SORTS.filter(x=>reviewsOn||x.value!=='rating').map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</CustomSelect>
-   <input className="input" type="number" name="min" min={0} inputMode="decimal" aria-label={`Minimum price (${currency})`} placeholder={`Min ${currency}`} defaultValue={price.min??''} style={{flex:1,minWidth:110}}/>
-   <input className="input" type="number" name="max" min={0} inputMode="decimal" aria-label={`Maximum price (${currency})`} placeholder={`Max ${currency}`} defaultValue={price.max??''} style={{flex:1,minWidth:110}}/>
-   {facets.tags.length>0&&<CustomSelect className="input" name="tag" aria-label="Tag" defaultValue={tag} style={{flex:1,minWidth:140}}>
+   <input className="input" type="number" name="min" min={0} inputMode="decimal" aria-label={`Minimum price (${currency})`} placeholder={`Min ${currency}`} defaultValue={price.min??''} style={{flex:'1 1 110px',minWidth:'min(110px,100%)'}}/>
+   <input className="input" type="number" name="max" min={0} inputMode="decimal" aria-label={`Maximum price (${currency})`} placeholder={`Max ${currency}`} defaultValue={price.max??''} style={{flex:'1 1 110px',minWidth:'min(110px,100%)'}}/>
+   {facets.tags.length>0&&<CustomSelect className="input" name="tag" aria-label="Tag" defaultValue={tag} style={{flex:'1 1 140px',minWidth:'min(140px,100%)'}}>
     <option value="">All tags</option>{facets.tags.map(v=><option key={v} value={v}>{v}</option>)}</CustomSelect>}
-   {facets.vendors.length>0&&<CustomSelect className="input" name="vendor" aria-label="Vendor" defaultValue={vendor} style={{flex:1,minWidth:140}}>
+   {facets.vendors.length>0&&<CustomSelect className="input" name="vendor" aria-label="Vendor" defaultValue={vendor} style={{flex:'1 1 140px',minWidth:'min(140px,100%)'}}>
     <option value="">All vendors</option>{facets.vendors.map(v=><option key={v} value={v}>{v}</option>)}</CustomSelect>}
-   {facets.types.length>0&&<CustomSelect className="input" name="type" aria-label="Product type" defaultValue={type} style={{flex:1,minWidth:140}}>
+   {facets.types.length>0&&<CustomSelect className="input" name="type" aria-label="Product type" defaultValue={type} style={{flex:'1 1 140px',minWidth:'min(140px,100%)'}}>
     <option value="">All types</option>{facets.types.map(v=><option key={v} value={v}>{v}</option>)}</CustomSelect>}
-   {reviewsOn&&facets.rated>0&&<CustomSelect className="input" name="rating" aria-label="Minimum rating" defaultValue={minRating?String(minRating):''} style={{flex:1,minWidth:140}}>
+   {reviewsOn&&facets.rated>0&&<CustomSelect className="input" name="rating" aria-label="Minimum rating" defaultValue={minRating?String(minRating):''} style={{flex:'1 1 140px',minWidth:'min(140px,100%)'}}>
     {RATING_FILTERS.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</CustomSelect>}
-   <CustomSelect className="input" name="per" aria-label="Products per page" defaultValue={String(perPage)} style={{flex:1,minWidth:120}}>
+   <CustomSelect className="input" name="per" aria-label="Products per page" defaultValue={String(perPage)} style={{flex:'1 1 120px',minWidth:'min(120px,100%)'}}>
     {PAGE_SIZES.map(n=><option key={n} value={n}>{n} / page</option>)}</CustomSelect>
    <button className="btn" style={{background:t.accent,minHeight:52}}>Search</button>
   </div>

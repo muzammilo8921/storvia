@@ -9,7 +9,7 @@ import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,intervalL
 import {bundleComponents,activeMembership,recordCheckoutPurchases} from '@/lib/product-types-server';
 import {getCustomerSession} from '@/lib/customer-account';
 import {jsonRoute} from '@/lib/api-error';import {readTextCapped} from '@/lib/capped-body';
-const S=z.object({name:z.string().min(2).max(100),email:z.string().email().max(200),phone:z.string().max(30).optional().default(''),company:z.string().max(120).optional().default(''),termsAccepted:z.boolean().optional(),marketingOptIn:z.boolean().optional(),address:z.string().max(500).optional().default(''),city:z.string().max(100).optional().default(''),province:z.string().max(100).optional().default(''),postalCode:z.string().max(20).optional().default(''),country:z.string().max(100).optional().default(''),shippingOptionId:z.string().max(160).optional().default(''),note:z.string().max(500).optional().default(''),cartNote:z.string().max(500).optional().default(''),idempotencyKey:z.string().min(8).max(100).regex(/^[A-Za-z0-9_-]+$/).optional(),tipPercent:z.number().int().min(0).max(100).optional().default(0),tipCustomMinor:z.number().int().min(0).max(100000000).optional().default(0),giftWrap:z.boolean().optional().default(false),giftMessage:z.string().max(300).optional().default(''),
+const S=z.object({name:z.string().min(2).max(100),email:z.string().max(200).optional().default(''),phone:z.string().max(30).optional().default(''),company:z.string().max(120).optional().default(''),termsAccepted:z.boolean().optional(),marketingOptIn:z.boolean().optional(),address:z.string().max(500).optional().default(''),city:z.string().max(100).optional().default(''),province:z.string().max(100).optional().default(''),postalCode:z.string().max(20).optional().default(''),country:z.string().max(100).optional().default(''),shippingOptionId:z.string().max(160).optional().default(''),note:z.string().max(500).optional().default(''),cartNote:z.string().max(500).optional().default(''),idempotencyKey:z.string().min(8).max(100).regex(/^[A-Za-z0-9_-]+$/).optional(),tipPercent:z.number().int().min(0).max(100).optional().default(0),tipCustomMinor:z.number().int().min(0).max(100000000).optional().default(0),giftWrap:z.boolean().optional().default(false),giftMessage:z.string().max(300).optional().default(''),
  discountCode:z.string().max(50).optional().default(''),discountCodes:z.array(z.string().max(50)).max(5).optional().default([]),giftCardCode:z.string().max(50).optional().default(''),loyaltyPoints:z.number().int().min(0).max(1000000).optional().default(0),giftCardCodes:z.array(z.string().max(50)).max(10).optional().default([]),paymentMethod:z.enum(['cod','bank_transfer','safepay','payfast','jazzcash','easypaisa','raast','stripe']).optional(),marketCountry:z.string().max(2).optional().default(''),
  items:z.array(z.object({productId:z.string().min(1).max(100),variantId:z.string().min(1).max(100).optional(),sellingPlanId:z.string().max(100).optional(),quantity:z.number().int().min(1).max(99)})).min(1).max(50)});
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
@@ -22,24 +22,35 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const store=await prisma.store.findUnique({where:{slug}});if(!store)return NextResponse.json({error:'Store not found'},{status:404});
  await releaseExpiredReservations({storeId:store.id,limit:20}).catch(()=>0);
  const p=S.safeParse(parsedBody);if(!p.success)return NextResponse.json({error:'Check checkout details.'},{status:400});
- const d=p.data;const settings={...defaultSettings,...parseJSON<any>(store.settings,{})};
+ const d=p.data;
+ // Email-optional COD (human POV): many COD shoppers have no email. No
+ // dummy/invented email is ever stored — order.email stays '' and the
+ // verified-by-rider mobile is the identity (tracking/returns by phone).
+ // Prepaid/online/digital still need a real email for receipts/delivery.
+ d.email=String(d.email||'').trim().toLowerCase();
+ if(d.email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email))
+  return NextResponse.json({error:'Email theek likhein, ya COD par email khaali chhor dein.'},{status:400});
+ if(!d.email&&d.paymentMethod!=='cod')
+  return NextResponse.json({error:'Is payment method ke liye email chahiye. Cash on Delivery par email ke baghair order ho sakta hai — sirf mobile number dein.'},{status:400});
+ const identity=d.email||('phone:'+String(d.phone||'').replace(/\D/g,''));
+ const settings={...defaultSettings,...parseJSON<any>(store.settings,{})};
  // Loyalty points and membership benefits are spendable value keyed by email:
  // a bare checkout email proves nothing (anyone who knows a member's email
  // could spend their points / take their discount). Both require the
  // signed-in customer session for THIS store matching the checkout email.
  const custSession=await getCustomerSession(store.id).catch(()=>null);
- const emailVerified=!!custSession&&custSession.email.toLowerCase()===d.email.toLowerCase();
+ const emailVerified=!!custSession&&!!d.email&&custSession.email.toLowerCase()===d.email;
  // Rate-limit, blocked-customer and sellable checks run BEFORE any
  // idempotent replay: a replay issues a confirmation proof + payment
  // retry token, so it must not bypass them.
  // Per email+IP strict bucket + higher per-email global cap: spamming a
  // victim's email from one IP cannot lock that email out everywhere,
  // while distributed abuse of one email still hits a ceiling.
- if(await sharedRateLimited(req,'checkout:'+slug,d.email.toLowerCase()+'|'+trustedClientIp(req.headers),10,3600_000)
-  ||await sharedRateLimited(req,'checkout-email:'+slug,d.email.toLowerCase(),30,3600_000))
+ if(await sharedRateLimited(req,'checkout:'+slug,identity+'|'+trustedClientIp(req.headers),10,3600_000)
+  ||await sharedRateLimited(req,'checkout-email:'+slug,identity,30,3600_000))
   return NextResponse.json({error:'Too many orders. Try later.'},{status:429});
  // Seller-blocked customer (fraud blocklist): no new orders under that email.
- const blocked=await prisma.customer.findUnique({where:{storeId_email:{storeId:store.id,email:d.email.toLowerCase()}},select:{status:true} as any});
+ const blocked=d.email?await prisma.customer.findUnique({where:{storeId_email:{storeId:store.id,email:d.email}},select:{status:true} as any}):null;
  if((blocked as any)?.status==='blocked')return NextResponse.json({error:'This store cannot accept your order. Contact the store.'},{status:403});
  const sellable=assertStoreSellable(store as any,settings);
  if(!sellable.ok)return NextResponse.json({error:sellable.error},{status:sellable.status});
@@ -63,7 +74,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  for(const i of d.items){const k=[i.productId,i.variantId||'',i.sellingPlanId||''].join(':');
   mergedItems.set(k,(mergedItems.get(k)||0)+i.quantity)}
  const checkoutFingerprint=createHash('sha256').update(JSON.stringify({
-  name:normStr(d.name),email:d.email.toLowerCase(),
+  name:normStr(d.name),email:d.email,
   phone:String(d.phone||'').replace(/\D/g,''),company:normStr(d.company),
   address:normStr(d.address),city:normStr(d.city),province:normStr(d.province),
   postalCode:normStr(d.postalCode),country:normStr(d.country),
@@ -190,7 +201,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     ||Math.abs(priorTipMinor-wantTipMinor)>(d.tipPercent>0?1:0)) // ±1 minor: stored major amounts are rounded
     return replayConflict();
   }
-  if(String(prior.email||'').toLowerCase()!==d.email.toLowerCase())
+  if(String(prior.email||'').toLowerCase()!==d.email)
    return replayConflict();
   const digits=(v:any)=>String(v||'').replace(/\D/g,'');
   // Exact phone binding (empty must match empty): a short/absent original
@@ -256,8 +267,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   // above; re-read the store default-deny right before minting a
   // proof/retry token so a just-suspended store issues neither.
   const freshStore=await prisma.store.findUnique(
-   {where:{id:store.id},select:{status:true,settings:true}}).catch(()=>null);
-  if(!freshStore||freshStore.status!=='active')
+   {where:{id:store.id}}).catch(()=>null);
+  // Full sellable gate, not status alone: a store closed/paused/
+  // plan-paused since the first check must mint no proof/retry token
+  // (the retry route already re-checked this; replay did not).
+  if(!freshStore||!assertStoreSellable(freshStore as any).ok)
    return NextResponse.json({error:'This store is temporarily unavailable.'},{status:403});
   const unpaidOnline=['stripe','safepay','payfast'].includes(prior.paymentMethod)
    &&['awaiting_payment','failed'].includes(prior.paymentStatus);
@@ -345,9 +359,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    // stock = scarcest component; preorder bypasses stock until release;
    // member-only needs an active membership for the checkout email.
    const kind=normalizeKind((prod as any).kind);const virtual=isVirtualKind(kind);
+   if(!d.email&&(virtual||item.sellingPlanId||(prod as any).memberOnly))
+     return NextResponse.json({error:`${prod.title} ke liye email chahiye (download / membership / subscription email par milti hai). Baaki cheezein COD par email ke baghair order ho sakti hain.`},{status:400});
    const preorder=isPreorder(prod as any)?{releaseAt:(prod as any).preorderReleaseAt,
      ...preorderSplit(basePrice,(prod as any).preorderDepositPercent)}:null;
-   if((prod as any).memberOnly&&!(emailVerified&&await activeMembership(store.id,d.email.toLowerCase())))
+   if((prod as any).memberOnly&&!(emailVerified&&await activeMembership(store.id,d.email)))
      return NextResponse.json({error:emailVerified?`${prod.title} is for members only. Join a membership first.`:`${prod.title} is for members only. Sign in with your member account first.`},{status:403});
    let bundleComps:any[]|null=null;
    if(kind==='bundle'){
@@ -375,13 +391,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // excludeSale/combine all enforced here, same math as the preview endpoint.
  const codes=[...new Set([d.discountCode,...(d.discountCodes||[])].map(normalizeCode).filter(Boolean))].slice(0,5);
  const code=codes[0]||'';
- const emailLc=d.email.toLowerCase();
+ const emailLc=d.email;
  const [enteredDiscs,automaticDiscs,priorOrders,priorRedemptions]=await Promise.all([
    codes.length?prisma.discount.findMany({where:{storeId:store.id,code:{in:codes}}}):Promise.resolve([] as any[]),
    prisma.discount.findMany({where:{storeId:store.id,method:'automatic',active:true}}),
-   prisma.order.count({where:{storeId:store.id,email:emailLc,status:{notIn:['cancelled','refunded','returned']},createdAt:{lt:new Date(Date.now()-120_000)}}}),
+   prisma.order.count({where:{storeId:store.id,...(emailLc?{email:emailLc}:{phone:d.phone}),status:{notIn:['cancelled','refunded','returned']},createdAt:{lt:new Date(Date.now()-120_000)}}}),
    // Per-customer limit counts by email OR phone (Shopify one-per-customer).
-   prisma.discountRedemption.findMany({where:{storeId:store.id,OR:[{email:emailLc},...(d.phone?[{phone:d.phone}]:[])]},select:{discountId:true},take:2000}).catch(()=>[] as any[]),
+   prisma.discountRedemption.findMany({where:{storeId:store.id,OR:[...(emailLc?[{email:emailLc}]:[]),...(d.phone?[{phone:d.phone}]:[])]},select:{discountId:true},take:2000}).catch(()=>[] as any[]),
  ]);
  const customerUses:Record<string,number>={};for(const r of priorRedemptions as any[])customerUses[r.discountId]=(customerUses[r.discountId]||0)+1;
  const enteredDisc=(enteredDiscs as any[])[0]||null;
@@ -455,7 +471,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(d.loyaltyPoints>0){
    if(!loyaltyCfg)return NextResponse.json({error:'Loyalty points are not enabled for this store.'},{status:400});
    if(!emailVerified)return NextResponse.json({error:'Sign in with your account to spend loyalty points.'},{status:401});
-   const existing=await prisma.customer.findUnique({where:{storeId_email:{storeId:store.id,email:d.email.toLowerCase()}},select:{points:true}}).catch(()=>null);
+   const existing=await prisma.customer.findUnique({where:{storeId_email:{storeId:store.id,email:d.email}},select:{points:true}}).catch(()=>null);
    const q=quoteRedemption(existing?.points??0,d.loyaltyPoints,Math.max(0,subtotal-discount),loyaltyCfg);
    if(!q.ok)return NextResponse.json({error:q.error},{status:400});
    loyaltyPts=q.points;loyaltyValue=q.value;
@@ -475,7 +491,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  }
  const giftBaseTotal=giftApplied.reduce((a,g)=>a+(g.base||0),0);
  const loyaltyEarnBase=Math.max(0,subtotal-discount-loyaltyValue-giftBaseTotal);
- if(loyaltyCfg)loyaltyEarn=pointsForAmount(loyaltyEarnBase,loyaltyCfg);
+ if(loyaltyCfg&&emailLc)loyaltyEarn=pointsForAmount(loyaltyEarnBase,loyaltyCfg); // no email = no points account, earn honestly 0
  // Earn is PENDING at checkout: credited only once the order is paid
  // (online webhook / seller confirms bank) or delivered (COD), via
  // awardOrderLoyaltyEarn. Sole exception: already paid in full here
@@ -490,13 +506,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // Signature includes variant + price: ordering a different variant (same price/qty/total)
  // within the window is a new order, not a duplicate of the previous one.
  const sig=lines.map(l=>l.productId+':'+l.variant+':'+minorToMajor(toMarketMinor(l.price,market),market.currency)+':'+l.quantity).sort().join(',');
- const dup=d.idempotencyKey?null:await prisma.order.findFirst({where:{storeId:store.id,email:d.email.toLowerCase(),phone:d.phone,name:d.name,address:d.company?`${d.company}, ${d.address}`:d.address,city:d.city,total,currency:market.currency,paymentMethod,status:{notIn:['cancelled','refunded','returned']},createdAt:{gte:new Date(Date.now()-120_000)}},include:{items:true},orderBy:{createdAt:'desc'}});
+ const dup=d.idempotencyKey?null:await prisma.order.findFirst({where:{storeId:store.id,email:d.email,phone:d.phone,name:d.name,address:d.company?`${d.company}, ${d.address}`:d.address,city:d.city,total,currency:market.currency,paymentMethod,status:{notIn:['cancelled','refunded','returned']},createdAt:{gte:new Date(Date.now()-120_000)}},include:{items:true},orderBy:{createdAt:'desc'}});
  if(dup&&d.phone.trim().length>=7&&dup.items.map(i=>(i.productId||'')+':'+i.variant+':'+i.price+':'+i.quantity).sort().join(',')===sig){
    // Heuristic duplicate (no idempotency key): email+phone+address+cart
    // knowledge is not a secret, so this returns NO order number, total,
    // proof or retry token — it only stops a second order. Proof is only
    // issued on the fingerprinted key-bound replay or the first response.
-   return NextResponse.json({error:'This order was already placed. Check your email for confirmation.',duplicate:true},{status:409});
+   return NextResponse.json({error:d.email?'This order was already placed. Check your email for confirmation.':'Ye order pehle hi ho chuka hai. Order number se track kar lein — dobara order na karein.',duplicate:true},{status:409});
   }
  const risk=await assessCheckoutRisk(store.id,{email:d.email,phone:d.phone,total,paymentMethod,createdAt:new Date()}).catch(()=>null);
  let customer:any=null; // resolved inside the order tx below
@@ -509,9 +525,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    // re-read status inside the tx so a store suspended in between cannot
    // take the order or move stock (direct decrements bypass the
    // inventory-service gate).
-   const freshStore=await tx.store.findUnique({where:{id:store.id},select:{status:true,settings:true}});
-   if(!freshStore||freshStore.status!=='active'
-    ||parseJSON<any>(freshStore.settings,{}).storeOpen===false)
+   const freshStore=await tx.store.findUnique({where:{id:store.id}});
+   if(!freshStore||!assertStoreSellable(freshStore as any).ok)
     throw new Error('STORE_CLOSED');
    // Same-key race: the stored key now embeds the payload fingerprint, so
    // two concurrent submits with the same key but different payloads have
@@ -529,11 +544,14 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    // Customer profile: a bare checkout email proves nothing, so an existing
    // profile is never overwritten unless the signed-in session matches it.
    // Done inside the tx so a failed order leaves no profile changes behind.
-   if(String(process.env.DATABASE_URL||'').startsWith('postgres'))
-     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'customer:'+store.id+':'+emailLc}))`;
-   customer=await tx.customer.findUnique({where:{storeId_email:{storeId:store.id,email:emailLc}}});
-   if(!customer)customer=await tx.customer.create({data:{storeId:store.id,name:d.name,email:emailLc,phone:d.phone,address:d.address,city:d.city}});
-   else if(emailVerified)customer=await tx.customer.update({where:{id:customer.id},data:{name:d.name,...(d.phone.trim()?{phone:d.phone}:{}),...(d.address.trim()?{address:d.address}:{}),...(d.city.trim()?{city:d.city}:{})}});
+   // No email = no invented customer profile; order stands on its phone.
+   if(emailLc){
+    if(String(process.env.DATABASE_URL||'').startsWith('postgres'))
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'customer:'+store.id+':'+emailLc}))`;
+    customer=await tx.customer.findUnique({where:{storeId_email:{storeId:store.id,email:emailLc}}});
+    if(!customer)customer=await tx.customer.create({data:{storeId:store.id,name:d.name,email:emailLc,phone:d.phone,address:d.address,city:d.city}});
+    else if(emailVerified)customer=await tx.customer.update({where:{id:customer.id},data:{name:d.name,...(d.phone.trim()?{phone:d.phone}:{}),...(d.address.trim()?{address:d.address}:{}),...(d.city.trim()?{city:d.city}:{})}});
+   }
    // Conditional decrements: concurrent checkouts cannot oversell stock, reuse a capped discount, or overdraw a gift card
    for(const l of lines){
      if(l.variantId){const fv=await tx.variant.findFirst({where:{id:l.variantId,productId:l.productId},select:{active:true}});
@@ -575,13 +593,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
        // concurrent orders cannot both pass the per-customer limit.
        if(String(process.env.DATABASE_URL||'').startsWith('postgres'))
          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${did+':'+emailLc}))`;
-       const prior=await tx.discountRedemption.count({where:{discountId:did,OR:[{email:emailLc},...(d.phone?[{phone:d.phone}]:[])]}});
+       const prior=await tx.discountRedemption.count({where:{discountId:did,OR:[...(emailLc?[{email:emailLc}]:[]),...(d.phone?[{phone:d.phone}]:[])]}});
        if(prior>=after.perCustomerLimit)throw new Error('DISCOUNT');
      }
    }
    for(const g of giftApplied){if(g.base>0){const r=await tx.giftCard.updateMany({where:{id:g.card.id,storeId:store.id,active:true,balance:{gte:g.base}},data:{balance:{decrement:g.base}}});if(r.count===0)throw new Error('GIFT')}}
    if(loyaltyPts>0)await redeemPoints(tx,customer.id,loyaltyPts,{storeId:store.id});
-   const created=await tx.order.create({data:{storeId:store.id,customerId:customer.id,number,email:d.email.toLowerCase(),name:d.name,phone:d.phone,address:d.company?`${d.company}, ${d.address}`:d.address,city:d.city,province:d.province,postalCode:d.postalCode,shippingMethod:shipOpt.kind,shippingZone:shipOpt.zoneName||'',shippingRate:shipOpt.rateName||'',deliveryEstimate:shipOpt.estimate||'',pickupLocation:shipOpt.pickupLocation?(shipOpt.info?`${shipOpt.pickupLocation} — ${shipOpt.info}`:shipOpt.pickupLocation):'',taxRate:taxQuote.rate,taxLabel:taxQuote.label,taxInclusive:taxQuote.inclusive,subtotal:subtotalMarket,discount:discountMarket+giftUsed,promoDiscount:discountMarket,shippingDiscount:shippingDiscountMarket,giftCardAmount:giftUsed,loyaltyPointsRedeemed:loyaltyPts,loyaltyDiscount:minorToMajor(loyaltyMinor,market.currency),loyaltyPointsEarned:loyaltyEarn,shipping,tax,total,currency:market.currency,marketCountry:market.country,paymentStatus:totalMinor<=0?'paid':onlineMethod?'awaiting_payment':'pending',discountCode:(resolved.applied.find(a=>(a.discount as any).code)?.discount as any)?.code||'',giftCardCode:giftCode,paidMinor:totalMinor+giftMinorTotal+loyaltyMinor,giftCardMinor:giftMinorTotal,codFee,tip,tipMinor,giftWrap:!!(d.giftWrap&&co.giftWrapEnabled),giftWrapFee,giftMessage:co.giftMessageEnabled?d.giftMessage.trim():'',checkoutKey:storedCheckoutKey,paymentRef:'',note:[co.showOrderNote?d.note.trim():'',co.showCartNote&&d.cartNote.trim()&&(!co.showOrderNote||d.cartNote.trim()!==d.note.trim())?`Cart note: ${d.cartNote.trim()}`:'',co.marketingOptInEnabled?(d.marketingOptIn?'Marketing opt-in: yes':'Marketing opt-in: no'):'',...resolved.applied.filter(a=>(a.discount as any).method==='automatic').map(a=>`[Discount: ${discountTitle(a.discount as any)}]`),
+   const created=await tx.order.create({data:{storeId:store.id,customerId:customer?.id||null,number,email:d.email,name:d.name,phone:d.phone,address:d.company?`${d.company}, ${d.address}`:d.address,city:d.city,province:d.province,postalCode:d.postalCode,shippingMethod:shipOpt.kind,shippingZone:shipOpt.zoneName||'',shippingRate:shipOpt.rateName||'',deliveryEstimate:shipOpt.estimate||'',pickupLocation:shipOpt.pickupLocation?(shipOpt.info?`${shipOpt.pickupLocation} — ${shipOpt.info}`:shipOpt.pickupLocation):'',taxRate:taxQuote.rate,taxLabel:taxQuote.label,taxInclusive:taxQuote.inclusive,subtotal:subtotalMarket,discount:discountMarket+giftUsed,promoDiscount:discountMarket,shippingDiscount:shippingDiscountMarket,giftCardAmount:giftUsed,loyaltyPointsRedeemed:loyaltyPts,loyaltyDiscount:minorToMajor(loyaltyMinor,market.currency),loyaltyPointsEarned:loyaltyEarn,shipping,tax,total,currency:market.currency,marketCountry:market.country,paymentStatus:totalMinor<=0?'paid':onlineMethod?'awaiting_payment':'pending',discountCode:(resolved.applied.find(a=>(a.discount as any).code)?.discount as any)?.code||'',giftCardCode:giftCode,paidMinor:totalMinor+giftMinorTotal+loyaltyMinor,giftCardMinor:giftMinorTotal,codFee,tip,tipMinor,giftWrap:!!(d.giftWrap&&co.giftWrapEnabled),giftWrapFee,giftMessage:co.giftMessageEnabled?d.giftMessage.trim():'',checkoutKey:storedCheckoutKey,paymentRef:'',note:[co.showOrderNote?d.note.trim():'',co.showCartNote&&d.cartNote.trim()&&(!co.showOrderNote||d.cartNote.trim()!==d.note.trim())?`Cart note: ${d.cartNote.trim()}`:'',co.marketingOptInEnabled?(d.marketingOptIn?'Marketing opt-in: yes':'Marketing opt-in: no'):'',...resolved.applied.filter(a=>(a.discount as any).method==='automatic').map(a=>`[Discount: ${discountTitle(a.discount as any)}]`),
      ...(memberDiscount>0?[`[Member discount ${member.plan.name}: -${member.plan.discountPercent}%]`]:[]),
      ...lines.filter((l:any)=>l.plan).map((l:any)=>`[Subscription: ${l.title} ${intervalLabel(l.plan.interval,l.plan.intervalCount)}${l.plan.trialDays?`, ${l.plan.trialDays}d trial`:''}]`),
      ...lines.filter((l:any)=>l.preorder).map((l:any)=>`[Pre-order: ${l.title} releases ${new Date(l.preorder.releaseAt).toISOString().slice(0,10)}${l.preorder.balance>0?`, balance ${l.preorder.balance*l.quantity} due at release`:''}]`),
@@ -594,7 +612,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    for(const g of giftApplied){if(g.base<=0)continue;
      const fresh=await tx.giftCard.findFirst({where:{id:g.card.id},select:{balance:true}});
      await tx.giftCardLedger.create({data:{storeId:store.id,giftCardId:g.card.id,orderId:created.id,delta:-g.base,balanceAfter:fresh?Math.round(fresh.balance*100)/100:g.remainingBalance,reason:'redeem',note:number}});}
-   if(loyaltyPaidNow&&loyaltyCfg&&loyaltyEarn>0)await earnPointsTx(tx,store.id,customer.id,
+   if(loyaltyPaidNow&&loyaltyCfg&&loyaltyEarn>0&&customer)await earnPointsTx(tx,store.id,customer.id,
      loyaltyEarnBase,loyaltyCfg,created.id);
    return created;
  })}catch(e:any){
@@ -634,7 +652,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // Address book (§06 C6): remember the checkout address as default if new,
  // so account + next checkout prefill it. Best-effort, never blocks the order.
  try{
-  if(emailVerified&&d.address.trim().length>=5&&d.city.trim().length>=2){
+  if(emailVerified&&customer&&d.address.trim().length>=5&&d.city.trim().length>=2){
   const existingAddr=await prisma.customerAddress.findFirst({where:{customerId:customer.id,line:d.address,city:d.city}});
   if(!existingAddr){
    await prisma.customerAddress.updateMany({where:{customerId:customer.id},data:{isDefault:false}});
@@ -645,8 +663,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   }
   }
  }catch{}
- if(hasApp(store as any,'abandoned'))await prisma.abandonedCart.updateMany({where:{storeId:store.id,email:d.email.toLowerCase()},data:{recovered:true}}).catch(()=>{});
- if(co.marketingOptInEnabled&&d.marketingOptIn){
+ if(d.email&&hasApp(store as any,'abandoned'))await prisma.abandonedCart.updateMany({where:{storeId:store.id,email:d.email},data:{recovered:true}}).catch(()=>{});
+ if(d.email&&co.marketingOptInEnabled&&d.marketingOptIn){
   // Double opt-in only: a checkout checkbox (possibly with someone
   // else's email) must never flip an unsubscribed address back to
   // subscribed or delete its suppression — only a fresh confirm
@@ -656,7 +674,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   // someone else's email must not bypass the confirm-mail caps.
   if(!(await subscribeLimited(req,store.id,d.email).catch(()=>true)))
     await requestDoubleOptIn({store:store as any,email:d.email}).catch(()=>{});}
- await logActivity(d.email,'order.placed',`${slug} ${number} total=${total}`,{storeId:store.id,resource:'orders',resourceId:order.id});
+ await logActivity(d.email||'guest-cod','order.placed',`${slug} ${number} total=${total}`,{storeId:store.id,resource:'orders',resourceId:order.id});
  emitWebhook(store.id,'order.created',orderWebhookData({...order,items:lines})).catch(()=>{});
  // Server-side Meta Purchase ONLY when already paid in full at checkout.
  // COD/bank/online-unpaid fire later on paid/delivered via
@@ -665,9 +683,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // at checkout, so it is never sent.
  if(totalMinor<=0)sendPurchaseCapiForPaidOrder(settings,{number,total,currency:market.currency,status:order.status,paymentStatus:'paid',...(emailVerified?{email:d.email,emailVerified:true}:{}),consent:d.marketingOptIn===true,productIds:[...new Set(lines.map((l:any)=>String(l.productId)))]}).catch((e:any)=>console.error('[checkout] CAPI Purchase failed:',e?.message||e));
  const notif=notificationsFromSettings(settings);
- if(notif.orderConfirmation)await sendStoreTemplate(store,'order_confirmation',d.email,{customer_name:d.name,order_number:number,order_total:`${market.currency} ${total}`,payment_method:paymentLabel(paymentMethod),payment_instructions:paymentMethod==='bank_transfer'&&settings.bankDetails?`Please transfer to:\n${String(settings.bankDetails)}`:onlineMethod&&paymentRetryUrl?`Pay within 2 hours here: ${paymentRetryUrl}`:'',delivery_instructions:shipOpt.kind==='pickup'?`Pickup: ${shipOpt.pickupLocation}${shipOpt.estimate?` — ${shipOpt.estimate}`:''}${shipOpt.info?`\n${shipOpt.info}`:''}`:shipOpt.rateName?`${shipOpt.kind==='local'?'Local delivery':'Delivery'}: ${shipOpt.rateName}${shipOpt.estimate?` — ${shipOpt.estimate}`:''}${shipOpt.info?`\n${shipOpt.info}`:''}`:''},{idempotencyKey:`order:${order.id}:confirmation`}).catch(()=>{});
- if(risk&&risk.level!=='low')await logActivity(d.email,'order.risk',`${slug} ${number} ${risk.level}: ${risk.flags.map(f=>f.code).join(',')}`);
- if(notif.newOrderSeller&&notif.sellerEmail)await sendMail(notif.sellerEmail,`New order ${number} — ${store.name}`,escapeHtml(`Order ${number}: ${market.currency} ${total} (${paymentLabel(paymentMethod)}) from ${d.name}.${risk&&risk.level!=='low'?` Risk check (${risk.level}): ${risk.flags.map(f=>f.label).join('; ')}. Review before dispatch — the order was not blocked automatically.`:''}`),undefined,{storeId:store.id,queue:true,kind:'new_order_alert',idempotencyKey:`order:${order.id}:seller-alert`}).then(async(r:any)=>{const{logEmail}=await import('@/lib/store-mail');await logEmail(store.id,'new_order_alert',notif.sellerEmail,`New order ${number} — ${store.name}`,r?.dev?'dev':r?.sent?'sent':'queued')}).catch(async(e:any)=>{const{logEmail}=await import('@/lib/store-mail');await logEmail(store.id,'new_order_alert',notif.sellerEmail,`New order ${number} — ${store.name}`,'failed',e?.message||'')});
+ if(d.email&&notif.orderConfirmation)await sendStoreTemplate(store,'order_confirmation',d.email,{customer_name:d.name,order_number:number,order_total:`${market.currency} ${total}`,payment_method:paymentLabel(paymentMethod),payment_instructions:paymentMethod==='bank_transfer'&&settings.bankDetails?`Please transfer to:\n${String(settings.bankDetails)}`:onlineMethod&&paymentRetryUrl?`Pay within 2 hours here: ${paymentRetryUrl}`:'',delivery_instructions:shipOpt.kind==='pickup'?`Pickup: ${shipOpt.pickupLocation}${shipOpt.estimate?` — ${shipOpt.estimate}`:''}${shipOpt.info?`\n${shipOpt.info}`:''}`:shipOpt.rateName?`${shipOpt.kind==='local'?'Local delivery':'Delivery'}: ${shipOpt.rateName}${shipOpt.estimate?` — ${shipOpt.estimate}`:''}${shipOpt.info?`\n${shipOpt.info}`:''}`:''},{idempotencyKey:`order:${order.id}:confirmation`}).catch(()=>{});
+ if(risk&&risk.level!=='low')await logActivity(d.email||'guest-cod','order.risk',`${slug} ${number} ${risk.level}: ${risk.flags.map(f=>f.code).join(',')}`);
+ if(notif.newOrderSeller&&notif.sellerEmail)await sendMail(notif.sellerEmail,`New order ${number} — ${store.name}`,escapeHtml(`Order ${number}: ${market.currency} ${total} (${paymentLabel(paymentMethod)}) from ${d.name} (${d.email||('COD, no email — phone '+d.phone)}).${risk&&risk.level!=='low'?` Risk check (${risk.level}): ${risk.flags.map(f=>f.label).join('; ')}. Review before dispatch — the order was not blocked automatically.`:''}`),undefined,{storeId:store.id,queue:true,kind:'new_order_alert',idempotencyKey:`order:${order.id}:seller-alert`}).then(async(r:any)=>{const{logEmail}=await import('@/lib/store-mail');await logEmail(store.id,'new_order_alert',notif.sellerEmail,`New order ${number} — ${store.name}`,r?.dev?'dev':r?.sent?'sent':'queued')}).catch(async(e:any)=>{const{logEmail}=await import('@/lib/store-mail');await logEmail(store.id,'new_order_alert',notif.sellerEmail,`New order ${number} — ${store.name}`,'failed',e?.message||'')});
  return NextResponse.json({ok:true,number,proof:makeOrderProof(store.id,order.id),total,totalMinor,discount:discountMarket,shippingDiscount:shippingDiscountMarket,appliedDiscounts:resolved.applied.map(x=>({code:(x.discount as any).code||'',title:discountTitle(x.discount as any),automatic:(x.discount as any).method==='automatic',amount:x.amount,shippingAmount:x.shippingAmount})),droppedDiscounts:resolved.dropped.filter(x=>codes.includes((x.discount as any).code)).map(x=>({code:(x.discount as any).code,reason:x.reason,message:x.message})),giftCards:giftApplied.map(g=>({code:g.code,applied:g.used,remainingBalance:g.remainingBalance})),giftCardAmount:giftUsed,loyalty:{pointsRedeemed:loyaltyPts,discount:minorToMajor(loyaltyMinor,market.currency),pointsEarned:loyaltyPaidNow?loyaltyEarn:0,pointsPending:loyaltyPaidNow?0:loyaltyEarn},tip,tipMinor,giftWrap:!!(d.giftWrap&&co.giftWrapEnabled),giftWrapFee,giftMessage:co.giftMessageEnabled?d.giftMessage.trim():'',subtotal:subtotalMarket,currency:market.currency,marketCountry:market.country,redirectUrl:redirectUrl||undefined,paymentForm:paymentForm||undefined,paymentRetryUrl:paymentRetryUrl||undefined,paymentExpiresAt:paymentExpiresAt||undefined,paymentMethod,codFee,tax,taxLabel:taxQuote.label,taxRate:taxQuote.rate,taxInclusive:taxQuote.inclusive,shipping,shippingMethod:shipOpt.kind,shippingZone:shipQuote.zoneName,shippingRate:shipQuote.rateName,deliveryEstimate:shipQuote.estimate,pickupLocation:shipOpt.pickupLocation||'',thankYouMessage:co.thankYouMessage});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.

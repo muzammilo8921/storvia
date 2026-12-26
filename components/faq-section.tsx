@@ -56,7 +56,7 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
               className={`card ${styles.item}`} style={{ padding: 0, marginBottom: 12, overflow: 'hidden' }}>
               <details id={id} open={i === 0} className={styles.details}>
                 <summary className={styles.question}>
-                  <span>{f.q}{!compact && <span className="pill" style={{ marginLeft: 8 }}>{f.category}</span>}</span>
+                  {!compact && <span className="pill" style={{ flex: 'none', marginTop: 2 }}>{f.category}</span>}<span>{f.q}</span>
                   <span aria-hidden className={styles.plus}>+</span>
                 </summary>
                 <div className="muted" style={{ padding: '0 22px 20px', lineHeight: 1.75 }}>{f.a}

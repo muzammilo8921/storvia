@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { TrackedOrder } from '@/lib/order-tracking';
 import { CustomerReturn } from './customer-return';
-import { emailTypoFix } from './storefront';
+import { emailTypoFix, phoneReadback } from './storefront';
 
 const glass: React.CSSProperties = {
   background: 'rgba(255,255,255,.72)', backdropFilter: 'blur(18px) saturate(1.4)',
@@ -16,7 +16,7 @@ const fmt = (c: string, n: number) => /^(rs|pkr)$/i.test(String(c||'').trim()) ?
 const when = (iso: string) => { try { return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); } catch { return iso; } };
 
 export default function OrderTracking({ slug, storeName, initialNumber = '', whatsappNumber = '' }: { slug: string; storeName?: string; initialNumber?: string; whatsappNumber?: string }) {
-  const [form, setForm] = useState({ number: initialNumber, email: '' });
+  const [form, setForm] = useState({ number: initialNumber, contact: '' });
   const [order, setOrder] = useState<TrackedOrder | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -24,6 +24,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
   const [statusFlash, setStatusFlash] = useState('');
   const [stale, setStale] = useState(false);
   const [rateLimited, setRateLimited] = useState(false);
+  const [retryIn, setRetryIn] = useState(0); // 429 countdown (manual lookup)
   // After a 429 the 90s auto-refresh must back off, not keep hammering the
   // 20-lookups/15-min limit (two open tabs alone can exhaust it).
   const backoffUntil = useRef(0);
@@ -32,8 +33,8 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
   // Shared phones are common: saving the email is opt-in only.
   useEffect(() => { try {
     const d = JSON.parse(localStorage.getItem(`storvia-track-${slug}`) || 'null');
-    if (d?.email) { setRemember(true);
-      setForm(f => ({ number: f.number || d.number || '', email: d.email })); }
+    if (d?.contact || d?.email) { setRemember(true);
+      setForm(f => ({ number: f.number || d.number || '', contact: d.contact || d.email })); }
   } catch { /* ignore */ } }, [slug]);
   const prevStatus = useRef('');
   const lastFetch = useRef(0);
@@ -45,7 +46,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
   // Credentials that actually matched an order. Auto-refresh / Refresh must
   // reuse these, not whatever the user has since typed into the form —
   // otherwise editing a field silently swaps (or loses) the tracked order.
-  const creds = useRef<{ number: string; email: string } | null>(null);
+  const creds = useRef<{ number: string; contact: string } | null>(null);
 
   async function lookup(e?: React.FormEvent, silent = false, useSaved = false) {
     e?.preventDefault();
@@ -60,7 +61,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
     try {
       const r = await fetch(`/api/s/${slug}/track`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(useSaved || silent ? (creds.current ?? { number: form.number.trim(), email: form.email.trim() }) : { number: form.number.trim(), email: form.email.trim() }),
+        body: JSON.stringify(useSaved || silent ? (creds.current ?? { number: form.number.trim(), contact: form.contact.trim() }) : { number: form.number.trim(), contact: form.contact.trim() }),
       });
       const d = await r.json().catch(() => ({}));
       if (seq === reqSeq.current) { // a newer lookup supersedes this one
@@ -68,16 +69,23 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
           if (prevStatus.current && prevStatus.current !== d.order.status)
             setStatusFlash(`Good news — your order is now ${d.order.statusLabel}.`);
           prevStatus.current = d.order.status;
-          if (!silent && !useSaved) { creds.current = { number: form.number.trim(), email: form.email.trim() };
+          if (!silent && !useSaved) { creds.current = { number: form.number.trim(), contact: form.contact.trim() };
             try { if (remember) localStorage.setItem(`storvia-track-${slug}`,
-              JSON.stringify({ number: form.number.trim(), email: form.email.trim() }));
+              JSON.stringify({ number: form.number.trim(), contact: form.contact.trim() }));
               else localStorage.removeItem(`storvia-track-${slug}`); } catch { /* ignore */ } }
-          setOrder(d.order); setLastChecked(new Date()); setErr(''); setStale(false); setRateLimited(false); backoffUntil.current = 0;
+          setOrder(d.order); setLastChecked(new Date()); setErr(''); setStale(false); setRateLimited(false); setRetryIn(0); backoffUntil.current = 0;
         } else if (keepOnFail) {
           setStale(true);
           if (r.status === 429) { setRateLimited(true); backoffUntil.current = Date.now() + 5 * 60_000; }
         }
-        else { setOrder(null); prevStatus.current = ''; setStale(false); setErr(d.error || 'Order not found. Check the order number and the email you used at checkout.'); }
+        else if (r.status === 429) {
+          // 429 is not "order not found": keep the typed details, count
+          // down, and point at WhatsApp help instead of hammering retry.
+          setRateLimited(true); backoffUntil.current = Date.now() + 5 * 60_000;
+          setRetryIn(Math.min(900, Math.max(30, Number(r.headers.get('Retry-After')) || 60)));
+          setErr('Bohat zyada koshishein ho gayi hain — kuch minute ruk kar dobara try karein. Order number aur number yahin likha rahega, dobara likhna nahi parega.');
+        }
+        else { setOrder(null); prevStatus.current = ''; setStale(false); setErr(d.error || 'Order nahi mila. Order number aur checkout wala email / mobile check kar lein.'); }
       }
     } catch {
       if (seq === reqSeq.current) {
@@ -86,6 +94,12 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
     }
     if (seq === reqSeq.current) { busyRef.current = false; setBusy(false); }
   }
+
+  useEffect(() => {
+    if (retryIn <= 0) return;
+    const id = setInterval(() => setRetryIn(v => Math.max(0, v - 1)), 1000);
+    return () => clearInterval(id);
+  }, [retryIn > 0]); // eslint-disable-line
 
   // Status-change banner is a moment, not a permanent fixture.
   useEffect(() => {
@@ -113,7 +127,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
   function trackAnother() {
     reqSeq.current++; // any in-flight lookup must not resurrect the old order
     creds.current = null; prevStatus.current = ''; backoffUntil.current = 0;
-    setOrder(null); setForm({ number: '', email: '' }); setErr('');
+    setOrder(null); setForm({ number: '', contact: '' }); setErr('');
     setStatusFlash(''); setStale(false); setRateLimited(false); setLastChecked(null);
     document.getElementById('sv-track-number')?.focus();
   }
@@ -143,34 +157,48 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
       <div style={glass}>
         <h1 style={{ textAlign: 'center', margin: '4px 0 6px' }}>Track your order</h1>
         <p className="muted" style={{ textAlign: 'center', marginTop: 0 }}>
-          {storeName ? `${storeName} · ` : ''}Enter your order number and the email you used at checkout.
+          {storeName ? `${storeName} · ` : ''}Order number aur checkout wala email ya mobile number likhein.
         </p>
         <form onSubmit={lookup}>
           {err && <div className="error" role="alert">{err}</div>}
           <label htmlFor="sv-track-number">Order number</label>
           <input id="sv-track-number" name="number" className="input" required placeholder="SV-…" autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus={!initialNumber} value={form.number}
             onChange={(e) => setForm({ ...form, number: e.target.value.replace(/\s+/g, '').toUpperCase() })} />
-          <label htmlFor="sv-track-email">Email</label>
-          <input id="sv-track-email" name="email" className="input" type="email" required autoComplete="email" inputMode="email" spellCheck={false} autoFocus={!!initialNumber} placeholder="you@example.com" value={form.email}
-            onChange={(e) => setForm({ ...form, email: e.target.value })} />
-          {emailTypoFix(form.email) && <p role="status" style={{ margin: '6px 0 0', fontSize: 14 }}>Kya aapka matlab{' '}
+          <label htmlFor="sv-track-contact">Email ya mobile number</label>
+          <input id="sv-track-contact" name="contact" className="input" required autoComplete="email" spellCheck={false} autoFocus={!!initialNumber} placeholder="name@gmail.com ya 0300 1234567" value={form.contact}
+            onChange={(e) => setForm({ ...form, contact: e.target.value })} />
+          {emailTypoFix(form.contact) && <p role="status" style={{ margin: '6px 0 0', fontSize: 14 }}>Kya aapka matlab{' '}
             <button type="button" style={{ background: 'none', border: 0, padding: '10px 2px', minHeight: 44, color: '#4d7c0f', fontWeight: 800, cursor: 'pointer', textDecoration: 'underline' }}
-              onClick={() => setForm({ ...form, email: emailTypoFix(form.email) })}>{emailTypoFix(form.email)}</button> tha? Tap karke theek kar lein.</p>}
+              onClick={() => setForm({ ...form, contact: emailTypoFix(form.contact) })}>{emailTypoFix(form.contact)}</button> tha? Tap karke theek kar lein.</p>}
+          {/^[+0-9][0-9\s().-]*$/.test(form.contact.trim()) && form.contact.replace(/\D/g, '').length >= 10 &&
+            <p role="status" style={{ margin: '6px 0 0', fontSize: 14 }}>Number check kar lein: <b dir="ltr">{phoneReadback(form.contact).display}</b></p>}
           <label className="row" style={{ gap: 8, alignItems: 'center', minHeight: 48, cursor: 'pointer' }}>
             <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)}
               style={{ width: 20, height: 20, flex: 'none' }} />
             <span>Is phone par yaad rakhein <span className="muted">(shared phone hai to tick na karein)</span></span>
           </label>
-          <button className="btn" disabled={busy} style={{ marginTop: 10, width: '100%', justifyContent: 'center', minHeight: 56, fontSize: 16 }}>
-            {busy ? 'Looking up…' : 'Track order'}
+          <button className="btn" disabled={busy || retryIn > 0} style={{ marginTop: 10, width: '100%', justifyContent: 'center', minHeight: 56, fontSize: 16 }}>
+            {busy ? 'Looking up…' : retryIn > 0 ? `Dobara try karein ${Math.floor(retryIn / 60)}:${String(retryIn % 60).padStart(2, '0')} baad` : 'Track order'}
           </button>
           <p className="muted" style={{ fontSize: 13 }}>
-            Email yaad nahi? Order confirmation wali email / WhatsApp message check karein — wahan order number bhi hota hai.
-            Sirf phone number se tracking abhi nahi hoti; phir bhi na mile to store se rabta karein, wo phone se order dhoond dein ge.
-            {whatsappNumber && <> {' '}<a href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Assalamualaikum, mera order track nahi ho raha. Order number: ${form.number || '-'} (email yaad nahi). Mera phone number yehi hai.`)}`}
+            Email nahi diya tha (COD)? Koi baat nahi — order number + wahi mobile number likhein jo checkout par diya tha.
+            Order number yaad nahi? Confirmation email / WhatsApp message check karein.
+            {whatsappNumber && <> {' '}<a href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Assalamualaikum, mera order track nahi ho raha. Order number: ${form.number || '-'} (tracking nahi ho rahi). Mera phone number yehi hai.`)}`}
               target="_blank" rel="noreferrer" style={{ fontWeight: 800, color: '#15803d', display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>WhatsApp par order number bhej kar pooch lein</a></>}
           </p>
         </form>
+        <div style={{ marginTop: 18, border: '1px dashed rgba(100,116,139,.4)', borderRadius: 14, padding: '12px 14px' }}>
+          <b>Order mein masla hai?</b>
+          <p className="muted" style={{ margin: '6px 0 0', fontSize: 14 }}>
+            Address / number ghalat, paisay kat gaye lekin order pending, ya parcel nahi aaya —
+            dobara order ya dobara payment na karein. Store ko order number
+            {form.number ? <> <b>{form.number}</b></> : ''} aur masla bata dein
+            {whatsappNumber ? <>: <a href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Assalamualaikum, mere order ${form.number || '-'} mein masla hai: `)}`}
+              target="_blank" rel="noreferrer" style={{ fontWeight: 800, color: '#15803d', display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>WhatsApp par order help lein</a></>
+            : ' — store ke contact page / confirmation message se rabta karein'}.
+            Payment ka screenshot hai to woh bhi bhej dein, card number kabhi na bhejein.
+          </p>
+        </div>
 
         {order && (
           <div className="sv-track-in" style={{ marginTop: 26 }} aria-live="polite">
@@ -246,7 +274,9 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
               <button type="button" className="btn secondary small" disabled={busy} onClick={trackAnother}>Track another order</button>
               <Link className="btn secondary small" href={`/s/${slug}/shop`}>Continue shopping</Link>
             </div>
-            <CustomerReturn slug={slug} number={order.number} email={creds.current?.email || form.email}
+            <CustomerReturn slug={slug} number={order.number}
+              email={(creds.current?.contact || form.contact).includes('@') ? (creds.current?.contact || form.contact) : ''}
+              phone={(creds.current?.contact || form.contact).includes('@') ? '' : (creds.current?.contact || form.contact)}
               items={order.items} status={order.status} />
           </div>
         )}

@@ -38,6 +38,10 @@ export function normalizeWhatsAppNumber(raw:unknown):string{
  // 92… number that is not exactly 12 digits is a mistyped PK number.
  if(d.length<10||d.length>15)return '';
  if(d.startsWith('92')&&d.length!==12)return '';
+ // Obviously fake subscriber part (923000000000, 923111111111,
+ // repeating 300300300): a dead/stranger wa.me link that looked valid.
+ const sub=d.startsWith('92')?d.slice(2):d;
+ if(/^(\d)\1+$/.test(sub)||/^(\d{2,4})\1+$/.test(sub))return '';
  return d;
 }
 export function whatsappConfig(settings:any):WhatsAppConfig{
@@ -64,6 +68,19 @@ export function fillWhatsAppMessage(template:string,storeName:string,pageUrl='')
 export function whatsappChatLink(number:string,message=''):string|null{
  const d=normalizeWhatsAppNumber(number);if(!d)return null;
  return `https://wa.me/${d}${message?`?text=${encodeURIComponent(message)}`:''}`;
+}
+/** Non-blocking typo warning: sequential digits or a number that does
+ * not match the store phone are the classic one-digit-off mistake —
+ * shoppers then message a stranger and the seller never sees it. */
+export function whatsappNumberWarning(number:string,storePhone=''):string|null{
+ const d=normalizeWhatsAppNumber(number);if(!d)return null;
+ const sub=d.startsWith('92')?d.slice(2):d;
+ if(/012345|123456|234567|345678|456789|987654|876543/.test(sub))
+  return 'This number looks like a placeholder (sequential digits). Check every digit — shoppers will message this exact number.';
+ const phone=normalizeWhatsAppNumber(storePhone);
+ if(phone&&phone!==d)
+  return 'This WhatsApp number is different from your store phone. Check every digit — shoppers will message this exact number.';
+ return null;
 }
 export function validateWhatsApp(cfg:WhatsAppConfig,rawNumber:string):string|null{
  if(rawNumber.trim()&&!normalizeWhatsAppNumber(rawNumber))

@@ -2,6 +2,7 @@ import {allCurrencies} from './countries';
 import {STORE_CATEGORY_OPTIONS} from './store-categories';
 import {THEME_PRESETS} from './themes';
 import {defaultTheme,slugify,type Theme} from './utils';
+import {isImpersonatingSlug} from './slug-guard';
 
 /** Create-store onboarding: shared (client+server) catalogue & helpers.
  *  No prisma imports here so the wizard component can import it safely. */
@@ -65,7 +66,7 @@ export const isValidCategory=(key?:string|null)=>STORE_CATEGORIES.some(c=>c.key=
 /** Normalised, non-reserved slug candidate for a name/requested slug. */
 export function onboardingSlug(name:string,requested?:string){
  let base=slugify(requested||name);
- if(base.includes('storvia')||/^(official|verified|support|admin|security|billing|payments|helpdesk)(-|$)/.test(base)||/-(official|verified)$/.test(base))base='my-store';
+ if(isImpersonatingSlug(base))base='my-store'; // same typosquat guard as rename
  else if(RESERVED_SLUGS.includes(base))base=`${base}-store`;
  return base;
 }

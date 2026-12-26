@@ -31,8 +31,8 @@ export default function StoreSlugNotFound() {
             This store link may be old or mistyped. Check the address, or start your own store on Storvia.
           </p>
           <div className="sv-ctas" style={{ justifyContent: 'center', marginTop: 28 }}>
-            <Link className="sv-btn" href="/signup">Create your store <span aria-hidden="true">→</span></Link>
-            <Link className="sv-btn ghost" href="/">Storvia home</Link>
+            <Link className="sv-btn" href="/">Storvia home</Link>
+            <Link className="sv-btn ghost" href="/signup">Create your store</Link>
           </div>
         </div>
       </section>

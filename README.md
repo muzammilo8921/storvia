@@ -75,7 +75,9 @@ OWNER_BOOTSTRAP_TOKEN=""
 3. First owner setup: open `/owner-login`, choose **Set up owner**, enter the owner email, a password you set, and the `OWNER_BOOTSTRAP_TOKEN` value, then enter the emailed code. After that, remove `OWNER_BOOTSTRAP_TOKEN` from env and just log in normally.
 4. Sender domain: `SMTP_FROM` must be the `SMTP_USER` address (the app
    falls back to it otherwise); store mail likewise only sends From the
-   seller login's own domain — no sending as another brand/domain.
+   seller login's own domain (Gmail/Outlook/Yahoo-style logins: exactly
+   the login address), and the sender name cannot claim to be Storvia
+   or an official/security/billing team — no sending as another brand.
    New stores get a `WELCOME10` discount seeded **inactive**; the seller
    enables it deliberately in Dashboard → Discounts.
 5. Restart `npm run dev`. Now OTP codes, order confirmations, staff invites and

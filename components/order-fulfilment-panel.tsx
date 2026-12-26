@@ -9,6 +9,7 @@ import { toast } from './toast';
 import { money } from '@/lib/utils';
 import { whatsappChatLink } from '@/lib/whatsapp';
 import { codConfirmMessage, recomputeOrderTotals, type CodState } from '@/lib/order-fulfilment';
+import { humanError, NETWORK_ERROR } from '@/lib/human-status';
 import type { DraftProduct } from './order-draft-create';
 
 export type FulfilmentOrder = {
@@ -61,9 +62,9 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
         body: JSON.stringify({ action, orderId: order.id, ...extra }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(d.error || 'That did not work.'); return false; }
+      if (!r.ok) { setErr(humanError({status: r.status, server: d.error, action: 'Order update', dataSafe: 'Nothing was changed.'})); return false; }
       toast.success(okMsg); router.refresh(); return true;
-    } catch { setErr('Network error — nothing was changed.'); return false; }
+    } catch { setErr(NETWORK_ERROR('Order update') + ' Nothing was changed.'); return false; }
     finally { setBusy(''); }
   }
 
@@ -123,6 +124,9 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
               {outcomeBtn('refused', 'Refused')}
               {outcomeBtn('wrong-number', 'Wrong number')}
             </div>
+            <p className="muted" style={{ fontSize: 12.5, margin: '8px 0 0' }}>
+              Recording an outcome does not confirm or cancel the order itself — use Next step above for that.
+              “Refused / wrong number” = do not dispatch until you have spoken to the customer.</p>
           </>}
         </div>
       )}

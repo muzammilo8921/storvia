@@ -6,7 +6,7 @@ import {assertStoreWritable} from '@/lib/tenant';
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';import {hasApp} from '@/lib/apps';
-import {normalizeWhatsAppNumber,validateWhatsApp,whatsappConfig} from '@/lib/whatsapp';
+import {normalizeWhatsAppNumber,validateWhatsApp,whatsappConfig,whatsappNumberWarning} from '@/lib/whatsapp';
 import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
@@ -57,7 +57,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   data:{settings:JSON.stringify(settings)}});
  await logActivity(ctx.user.email,'store.whatsapp-settings',
   `${slug} ${number?'number-set':'button-off'} position=${d.position}`,ctx.store.id);
- return NextResponse.json({ok:true,config:whatsappConfig(settings)});
+ return NextResponse.json({ok:true,config:whatsappConfig(settings),
+  warning:number?whatsappNumberWarning(number,String(base.phone||'')):null});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

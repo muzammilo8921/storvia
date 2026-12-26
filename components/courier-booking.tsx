@@ -55,6 +55,7 @@ export function CourierBooking({ slug, orderId }: { slug: string; orderId: strin
       setMsg(d.duplicate
         ? '✅ This tracking number is already saved for this order — no duplicate booking or email sent.'
         : `✅ Booking saved${d.shipped ? ', order marked shipped' : ''}${d.emailed ? ', tracking emailed to customer'
+          : d.emailQueued ? ' — tracking email queued, it will send automatically'
           : d.emailSkipped === 'no-customer-email' ? ' — not emailed (order has no email)'
           : d.emailSkipped ? ' — tracking email could not be sent' : ''}.`);
       setForm((f: any) => ({ ...f, trackingNumber: '', trackingUrl: '', note: '' }));
@@ -120,6 +121,9 @@ export function CourierBooking({ slug, orderId }: { slug: string; orderId: strin
     <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
       <input type="checkbox" disabled={!data.hasEmail} checked={data.hasEmail && form.notifyCustomer} onChange={e => setForm({ ...form, notifyCustomer: e.target.checked })} />
       Email tracking to customer{data.hasEmail ? '' : ' (order has no email)'}</label>
+    {!form.trackingNumber.trim() && <p role="status" style={{ color: '#92400e', fontWeight: 650, fontSize: 13.5, marginTop: 12 }}>
+      No tracking number yet — saving now can still mark the order shipped and email the customer
+      without tracking. Add the AWB from your courier slip if you have it.</p>}
     <button className="btn" style={{ marginTop: 14 }} disabled={busy} onClick={book}>
       {busy ? 'Saving…' : latest ? 'Save new booking' : 'Save booking'}</button>
   </div>;

@@ -25,11 +25,11 @@ export default function NotFound() {
             Page not found
           </h1>
           <p className="sv-sub" style={{ margin: '0 auto' }}>
-            That link doesn’t exist. Start your store instead.
+            That link doesn’t exist — check the address.
           </p>
           <div className="sv-ctas" style={{ justifyContent: 'center', marginTop: 28 }}>
-            <Link className="sv-btn" href="/signup">Create a store <span aria-hidden="true">→</span></Link>
-            <Link className="sv-btn ghost" href="/">Back to home</Link>
+            <Link className="sv-btn" href="/">Back to home</Link>
+            <Link className="sv-btn ghost" href="/signup">Create a store</Link>
           </div>
         </div>
       </section>

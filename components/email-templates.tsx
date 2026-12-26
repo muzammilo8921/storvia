@@ -104,7 +104,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
   return <div>
     <div className="card" style={{padding:18,marginBottom:18,display:'grid',gap:12}}>
       <div><b>Connect your store mail</b><div className="muted">Order, newsletter and alert emails send from your own mail. Use an app password — encrypted, never shown again. We verify it before saving, and if your mail ever fails, Storvia platform mail sends instead so orders are not lost.</div></div>
-      {mail&&<p>✅ Connected: <b>{mail.fromEmail}</b> via {mail.provider}{mail.lastVerifiedAt?` · last verified ${new Date(mail.lastVerifiedAt).toLocaleString()}`:''}</p>}
+      {mail&&<p>{mail.lastVerifiedAt?'✅ Connected':'○ Set · Not verified yet — send a test'}: <b>{mail.fromEmail}</b> via {mail.provider}{mail.lastVerifiedAt?` · last verified ${new Date(mail.lastVerifiedAt).toLocaleString()}`:''}</p>}
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(180px,100%),1fr))',gap:10}}>
         <label>Provider<CustomSelect className="input" aria-label="Provider" value={form.provider} onChange={e=>{const v=e.target.value;setForm({...form,provider:v,host:presets[v]?.host||form.host,port:presets[v]?.port||587})}} style={{width:'100%'}}>{Object.entries(presets).map(([k,v]:any)=><option key={k} value={k}>{v.label}</option>)}</CustomSelect></label>
         <label>Email<input value={form.username} onChange={e=>setForm({...form,username:e.target.value,fromEmail:e.target.value})} style={{width:'100%'}} placeholder="you@gmail.com"/></label>

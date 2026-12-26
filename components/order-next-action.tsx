@@ -7,6 +7,7 @@ import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {orderNextAction,orderStatusMeaning,paymentMeaning,verificationMeaning} from '@/lib/seller-human';
 import {OrderStatusPill} from './order-detail-status';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 
 export function OrderNextAction({slug,id,status,paymentMethod,paymentStatus,shippingMethod,hasCourier,codConfirmed}:{
  slug:string;id:string;status:string;paymentMethod:string;paymentStatus:string;
@@ -28,10 +29,10 @@ export function OrderNextAction({slug,id,status,paymentMethod,paymentStatus,ship
     method:'PATCH',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({status:next.action})});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok){setErr(d.error||'Could not update this order. Try again.');return;}
+   if(!r.ok){setErr(humanError({status:r.status,server:d.error,action:'Order update',dataSafe:'The order was not changed.'}));return;}
    setMsg('Done — order updated.');
    router.refresh();
-  }catch{setErr('Network error — the order was not changed. Try again.');}
+  }catch{setErr(NETWORK_ERROR('Order update')+' The order was not changed.');}
   finally{setBusy(false);}
  }
 

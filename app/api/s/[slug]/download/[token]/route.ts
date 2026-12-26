@@ -10,8 +10,10 @@ async function GETHandler(req: Request, {params}: {params: Promise<{slug: string
   const {slug, token} = await params;
   if (await sharedRateLimited(req, 'download:' + slug, token.slice(0, 16), 30, 3600_000))
     return NextResponse.json({error: 'Too many attempts. Try later.'}, {status: 429});
-  const store = await prisma.store.findUnique({where: {slug}, select: {id: true}});
-  if (!store) return NextResponse.json({error: 'Not found'}, {status: 404});
+  const store = await prisma.store.findUnique({where: {slug}, select: {id: true, status: true}});
+  // Suspended store delivers nothing (uniform 404, grant NOT consumed:
+  // check before claimDownload so unsuspension restores the download).
+  if (!store || store.status !== 'active') return NextResponse.json({error: 'Not found'}, {status: 404});
   const hit = await claimDownload(store.id, token);
   // Seller-set file URL: https only, never javascript:/data:/protocol-relative.
   if (hit && !/^https:\/\/[^\s]+$/i.test(hit.url))
