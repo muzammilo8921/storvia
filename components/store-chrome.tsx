@@ -44,7 +44,7 @@ export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEn
    <span key={it.id} style={{marginInlineStart:depth*18}}>{menuLink(it,it.id+'-m')}</span>,
    ...mobileKids(it.children||[],depth+1)]);
  return (
-  <header className="header" style={{...(bg?{background:bg}:{}),color:fg,...(header.sticky?{}:{position:'static' as const})}}>
+  <header className={`header${mobileMenu&&liveMenuItems(mobileMenu.items,menuTargets).length?' has-mobile-menu':''}`} style={{...(bg?{background:bg}:{}),color:fg,...(header.sticky?{}:{position:'static' as const})}}>
    <div className="container header-in" style={centered?{flexDirection:'column',height:'auto',padding:'16px 20px',justifyContent:'center'}:{}}>
     <Link href={`/s/${slug}`} className="logo" style={{color:fg}}>
      {header.logoImage
@@ -74,9 +74,9 @@ export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEn
     {header.showCart&&<CartDrawer slug={slug} currency={theme.currency||'Rs'} accent={theme.accent} freeOver={freeOver} codEnabled={codEnabled} bankTransferEnabled={bankTransferEnabled} markets={markets} showCartNote={showCartNote}/>}
    </div>
    {mobileMenu&&liveMenuItems(mobileMenu.items,menuTargets).length>0&&<>
-    <style>{`.sv-mobile-menu{display:none}@media(max-width:820px){.sv-mobile-menu{display:block}}`}</style>
+    <style>{`.sv-mobile-menu{display:none}@media(max-width:900px){.sv-mobile-menu{display:block}}`}</style>
     <details className="container sv-mobile-menu" style={{paddingBottom:12}}>
-    <summary style={{cursor:'pointer',fontWeight:700}}>☰ {mobileMenu.title}</summary>
+    <summary style={{cursor:'pointer',fontWeight:700,minHeight:44,display:'flex',alignItems:'center'}}>☰ {mobileMenu.title}</summary>
     <div style={{display:'grid',gap:10,paddingTop:12}}>
      {mobileKids(liveMenuItems(mobileMenu.items,menuTargets),0)}
     </div></details></>}
@@ -129,7 +129,11 @@ export function StoreFooter({slug,store,theme,settings,pages,contactEmail='',loc
    {/* Never publish a personal account email: settings.email is seeded from
        the seller account (owner's Gmail included). Layout passes contactEmail
        only when it differs from the account + platform-owner email. */}
-   {footer.showContact&&<p style={{marginTop:16}}>{[settings?.address,settings?.city,settings?.phone,contactEmail].filter(Boolean).join(' · ')}</p>}
+   {footer.showContact&&([settings?.address,settings?.city,settings?.phone,contactEmail].some(Boolean))&&<address style={{marginTop:16,fontStyle:'normal',display:'flex',gap:'4px 14px',flexWrap:'wrap',overflowWrap:'anywhere'}}>
+     {[settings?.address,settings?.city].filter(Boolean).length>0&&<span style={{display:'inline-flex',alignItems:'center',minHeight:44}}>{[settings?.address,settings?.city].filter(Boolean).join(', ')}</span>}
+     {settings?.phone&&<a href={`tel:${String(settings.phone).replace(/[^+0-9]/g,'')}`}>{settings.phone}</a>}
+     {contactEmail&&<a href={`mailto:${contactEmail}`}>{contactEmail}</a>}
+    </address>}
    <p style={{marginTop:10,display:'flex',gap:16,flexWrap:'wrap'}}>
     <Link href={`/s/${slug}/policies`}>{t('policies',locale)}</Link>
     <Link href={`/s/${slug}/track`}>{t('trackOrder',locale)}</Link>

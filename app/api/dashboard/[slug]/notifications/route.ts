@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireStore, logActivity } from '@/lib/auth';
 import { parseJSON } from '@/lib/utils';
+import { updateStoreSettingsCas, presentPatch } from '@/lib/store-settings-cas';
 import {
   addSuppression, removeSuppression, messagingFromSettings,
   MESSAGING_STATUS,
@@ -48,9 +49,11 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('suppress'), email: z.string().email().max(200),
     reason: z.literal('manual').default('manual') }),
   z.object({ action: z.literal('unsuppress'), email: z.string().email().max(200) }),
+  // Presence: omitted messaging fields keep stored values (no defaults
+  // wiping senderId/preferences on a partial save).
   z.object({ action: z.literal('messaging'),
-    smsOrderUpdates: z.boolean(), whatsappOrderUpdates: z.boolean(),
-    whatsappCodConfirm: z.boolean(), senderId: z.string().max(20).default('') }),
+    smsOrderUpdates: z.boolean().optional(), whatsappOrderUpdates: z.boolean().optional(),
+    whatsappCodConfirm: z.boolean().optional(), senderId: z.string().max(20).optional() }),
 ]);
 
 async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
@@ -76,13 +79,19 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       return NextResponse.json({ ok: true });
     }
     // Messaging preferences only — no provider is connected, nothing sends.
-    const stored = parseJSON<any>(c!.store.settings, {});
-    const settings = { ...(stored && typeof stored === 'object' ? stored : {}),
-      messaging: { smsOrderUpdates: d.smsOrderUpdates, whatsappOrderUpdates: d.whatsappOrderUpdates,
-        whatsappCodConfirm: d.whatsappCodConfirm, senderId: d.senderId.trim() } };
-    await prisma.store.update({ where: { id: c!.store.id }, data: { settings: JSON.stringify(settings) } });
+    // Presence merge over fresh stored + CAS write (see store-settings-cas).
+    const patch = presentPatch(d, ['smsOrderUpdates', 'whatsappOrderUpdates',
+      'whatsappCodConfirm', 'senderId']);
+    if (typeof patch.senderId === 'string') patch.senderId = patch.senderId.trim();
+    const r = await updateStoreSettingsCas(c!.store.id, ({ settings: stored }) => {
+      const prev = messagingFromSettings(stored);
+      const messaging = { ...prev, ...patch };
+      return { settings: { ...stored, messaging }, value: messaging };
+    });
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     await logActivity(c!.user.email, 'messaging.preferences', slug);
-    return NextResponse.json({ ok: true, messaging: messagingFromSettings(settings), messagingStatus: MESSAGING_STATUS });
+    return NextResponse.json({ ok: true, messaging: r.value,
+      messagingStatus: MESSAGING_STATUS });
   } catch (e: any) {
     console.error('[notifications]', e instanceof Error ? e.message : e);
     return NextResponse.json({ error: 'Could not save.' }, { status: 400 });

@@ -78,7 +78,7 @@ export default function Home(){
     <div className="sv-float sv-f2" aria-hidden="true">↗ Sales growing<small>Live analytics</small></div>
     <div className="sv-dash" data-tilt role="img" aria-label="Preview of a Storvia store dashboard">
      <div className="sv-dash-bar"><i style={{background:'#fca5a5'}}/><i style={{background:'#fde68a'}}/><i style={{background:'#a3e635'}}/>
-      <span className="url">your-store-name · example</span><span className="sv-demo-tag">Preview</span></div>
+      <span className="url">Dashboard preview</span></div>
      <div className="sv-dash-body">
       <aside className="sv-side" aria-hidden="true">
        <span className="sv-logo"><img src="/logo-96.webp" alt="" width={34} height={34} decoding="async"/>Storvia</span>
@@ -162,6 +162,7 @@ export default function Home(){
    <HomeApps apps={APP_CATALOG.map(a=>({key:a.key,name:a.name,icon:a.icon,
     category:a.category,
     desc:a.key==='whatsapp'?'WhatsApp chat button on your store.'
+     :a.key==='countdown'?'Sale countdown on your storefront.'
      :`${a.desc.split('.')[0].trim()}.`}))}/>
   </div></section>
 
@@ -184,7 +185,7 @@ export default function Home(){
    <div className="sv-center" data-reveal>
     <span className="sv-eyebrow"><i aria-hidden="true"/>Pricing</span>
     <h2>Simple <em>pricing</em></h2>
-    <p className="sv-sub">Free first month, everything included. Growth and Pro have the same features and limits — Growth costs less. No free-forever plan.</p>
+    <p className="sv-sub">Free first month. Same features on both — Growth costs less. No free-forever plan.</p>
    </div>
    <div className="sv-plans sv-plans2">
     {plans.map((p,i)=><article key={p.slug} data-reveal data-tilt style={d(i*120)}
@@ -192,11 +193,10 @@ export default function Home(){
      {p.hot&&<span className="sv-pop">Recommended</span>}
      <h3>{p.name}</h3>
      <div className="sv-price">Rs {p.price.toLocaleString('en-PK')}<small>/month</small></div>
-     <p className="sv-plan-note">{p.hot?'Same features. Lower price.':'Same features as Growth.'}</p>
      <ul>{p.items.map(x=><li key={x}><span aria-hidden="true">✓</span>{x}</li>)}</ul>
      <Link className={`sv-btn${p.hot?'':' ghost'}`} href={user?'/dashboard':`/signup?plan=${p.slug}`}
-      aria-label={user?undefined:`Start free month, then ${p.name} Rs ${p.price.toLocaleString('en-PK')} per month`}>
-      {ctaLabel} <span aria-hidden="true">→</span></Link>
+      aria-label={user?undefined:`Choose ${p.name}, Rs ${p.price.toLocaleString('en-PK')} per month after the free first month`}>
+      {user?'Open dashboard':`Choose ${p.name}`} <span aria-hidden="true">→</span></Link>
     </article>)}
    </div>
   </div></section>

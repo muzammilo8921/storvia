@@ -19,18 +19,17 @@ export const dynamic='force-dynamic';
 
 /* Help-center categories deep-link to the matching FAQ answer / guide. */
 const CATEGORIES:[string,string,string][]=[
- ['Getting started','Create your store, no coding needed.','/faq#faq-how-do-i-create-my-store-on-storvia-'],
+ ['Getting started','Create your store.','/faq#faq-how-do-i-create-my-store-on-storvia-'],
  ['Plans & billing','Free month, plans and paying.','/faq#faq-is-storvia-free-'],
- ['Store & themes','Themes, sections and domains.','/faq#faq-can-i-change-how-my-store-looks-'],
- ['Orders & customers','Payments, discounts and staff.','/faq#faq-how-do-my-customers-pay-me-'],
- ['Account & support','Login, codes and suspended accounts.','/faq#faq-how-is-my-account-secured-'],
- ['Guides','Themes, sections and developer docs.','/docs'],
+ ['Store & themes','Themes and domains.','/faq#faq-can-i-change-how-my-store-looks-'],
+ ['Orders & customers','Payments and discounts.','/faq#faq-how-do-my-customers-pay-me-'],
+ ['Account & support','Login and codes.','/faq#faq-how-is-my-account-secured-'],
+ ['Guides','Developer docs.','/docs'],
 ];
 
 function StatusStrip({guest}:{guest?:boolean}){
   return <div className="inner-status">
     <span><span className="inner-dot" aria-hidden="true"/><b>Status:</b> Support open</span>
-    <span><b>Response:</b> by email{guest?'':' and in your ticket thread'}</span>
     {guest&&<span><b>Ticket:</b> no login needed</span>}
   </div>;
 }
@@ -61,7 +60,7 @@ export default async function Page(){
       <section className="inner-panel">
         <p className="inner-eyebrow">Help center</p>
         <h1 className="inner-title">How can we help?</h1>
-        <p className="inner-sub">Search answers first — or open a ticket below.</p>
+        <p className="inner-sub">Search answers, or open a ticket.</p>
         <HelpSearch/>
         <StatusStrip guest/>
       </section>
@@ -77,7 +76,7 @@ export default async function Page(){
         <div className="help-side">
           <section className="inner-panel">
             <h2>Already selling?</h2>
-            <p className="muted">Log in so we can see your store and help faster. Replies stay in your ticket thread.</p>
+            <p className="muted">Log in for faster help.</p>
             <p><Link className="btn secondary small" href="/login?next=%2Fsupport">Login to open a ticket</Link></p>
           </section>
           <section className="inner-panel">
@@ -92,7 +91,7 @@ export default async function Page(){
       <p className="inner-foot">
         <Link href="/faq">FAQ</Link>{' · '}<Link href="/docs">Guides</Link>{' · '}
         <Link href="/terms">Terms</Link>{' · '}<Link href="/privacy">Privacy</Link>{' · '}
-        <Link href="/refund">Refunds</Link>{' · '}<Link href="/accessibility">Accessibility</Link>
+        <Link href="/refund">Refund</Link>{' · '}<Link href="/accessibility">Accessibility</Link>
       </p>
     </main>
   </div>;
@@ -112,7 +111,7 @@ export default async function Page(){
       <section className="inner-panel">
         <p className="inner-eyebrow">Help center</p>
         <h1 className="inner-title">Support</h1>
-        <p className="inner-sub">Search answers, or open a ticket — we reply right here.</p>
+        <p className="inner-sub">Search answers, or open a ticket.</p>
         <HelpSearch/>
         <StatusStrip/>
       </section>

@@ -771,11 +771,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    <F label="Logo text" hint="Blank uses your store name.">
     <input className={styles.input} maxLength={80} placeholder={storeName}
      value={header.logoText||''} onChange={e=>setHeader('logoText',e.target.value)}/></F>
-   <F label="Logo image URL" hint="Blank uses the logo text.">
-    <input className={styles.input} placeholder="https://…" value={header.logoImage||''}
-     onChange={e=>setHeader('logoImage',e.target.value)}/></F>
-   {header.logoImage&&<img className={styles.thumb} src={header.logoImage} alt="Logo preview"
-    style={{height:70,objectFit:'contain',background:'#fff'}}/>}
+   <ImageField slug={slug} label="Logo image" hint="Blank uses the logo text."
+    value={header.logoImage||''} onChange={v=>setHeader('logoImage',v)}/>
    <RangeField label="Logo width" value={Number(header.logoWidth)||140} min={24} max={320}
     unit="px" onChange={v=>setHeader('logoWidth',v)}/>
    <SegField label="Header style" value={theme.headerStyle||'classic'}

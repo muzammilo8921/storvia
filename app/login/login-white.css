@@ -76,7 +76,8 @@
    on short phones. Labels/focus/disabled come from auth-glass.css. */
 .login-white .auth-card::after{content:none}
 .login-white .auth-card .row:has(>button[aria-pressed]){margin:14px 0 2px!important}
-.login-white .auth-card .row:has(>button[aria-pressed])>button{min-height:44px}
+.login-white .auth-card .row:has(>button[aria-pressed]){display:flex;gap:8px}
+.login-white .auth-card .row:has(>button[aria-pressed])>button{min-height:44px;flex:1 1 0;min-width:0}
 .login-white .auth-card form+p,.login-white .auth-card p.muted{margin:14px 0 0}
 .login-white .auth-card p.muted+p.muted{margin-top:8px}
 .login-white .auth-card p.muted a{padding:6px 2px}

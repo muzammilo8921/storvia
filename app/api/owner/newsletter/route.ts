@@ -1,11 +1,12 @@
 import {jsonRoute,safeErrorMessage} from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireOwner, logActivity } from '@/lib/auth';
+import { requireOwner, logActivity, rateLimit } from '@/lib/auth';
+import bcrypt from 'bcryptjs';
 import { sendMail, mailReady } from '@/lib/mailer';
 import {
   AUDIENCES, audienceCounts, loadCampaigns, mutateCampaigns, newCampaign, publicCampaign,
-  resolveAudience, renderCampaignHtml, renderCampaignText, sendCampaign, processDueCampaigns,
+  resolveAudience, renderCampaignHtml, renderCampaignText, sendCampaign,
   fillCampaignSubject, claimOwnerTestSlot, type Campaign,
 } from '@/lib/newsletter-campaigns';
 import { sharedRateLimited } from '@/lib/auth-guard';
@@ -19,14 +20,28 @@ const S = z.object({
   ctaLabel: z.string().max(80).optional().default(''), ctaUrl: z.string().max(500).optional().default(''),
   audience: z.enum(['platform', 'users', 'storeOwners', 'freePlan', 'paidPlan', 'all']).optional().default('platform'),
   scheduledAt: z.string().max(40).optional().default(''),
+  password: z.string().max(200).optional().default(''),
 });
 
 async function GETHandler() {
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({ error: 'Owner only.' }, { status: 403 });
-  await processDueCampaigns(owner.email).catch(() => 0);
+  // GET never mutates: due scheduled / stale-sending campaigns are sent
+  // by cron (app/api/cron/marketing), not as a side effect of reading
+  // this list — a prefetched or merely opened page must not blast mail.
   const [campaigns, counts] = await Promise.all([loadCampaigns(), audienceCounts()]);
   return NextResponse.json({ campaigns: campaigns.map(publicCampaign), counts, audiences: AUDIENCES, smtpConfigured: await mailReady(), ownerEmail: owner.email });
+}
+
+// Sending (or scheduling) a blast to every user is a sensitive action:
+// password reauth, same as announcement.email / newsletter.send in
+// app/api/owner/route.ts. A hijacked owner session alone cannot blast.
+async function reauth(owner: any, password: string) {
+  if (!rateLimit('owner-campaign-reauth:' + owner.id, 20, 3600_000))
+    return NextResponse.json({ error: 'Too many attempts. Try again later.' }, { status: 429 });
+  const ok = !!owner.passwordHash && await bcrypt.compare(password || '', owner.passwordHash);
+  return ok ? null
+    : NextResponse.json({ error: 'Enter your owner password to confirm this action.' }, { status: 401 });
 }
 
 async function POSTHandler(req: Request) {
@@ -61,6 +76,7 @@ async function POSTHandler(req: Request) {
         return NextResponse.json({ ok: true, campaign: r.campaign });
       }
       case 'schedule': {
+        const denied = await reauth(owner, d.password); if (denied) return denied;
         const when = new Date(d.scheduledAt);
         if (!d.scheduledAt || isNaN(when.getTime()) || when.getTime() <= Date.now())
           return NextResponse.json({ error: 'Pick a future date and time to schedule.' }, { status: 400 });
@@ -125,6 +141,7 @@ async function POSTHandler(req: Request) {
         return NextResponse.json({ ok: true, sentTo: owner.email });
       }
       case 'send': {
+        const denied = await reauth(owner, d.password); if (denied) return denied;
         if (await sharedRateLimited(null, 'owner-campaign-send', owner.email, 10, 3600_000))
           return NextResponse.json({ error: 'Too many send attempts. Try again in an hour.' }, { status: 429 });
         // Persist latest edits first when the client sends them with the send.

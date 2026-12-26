@@ -641,17 +641,45 @@ export async function markRefundPaid(args: { store: any; refundId: string;
   return updated;
 }
 
-/** Webhook confirmation for provider refunds (signed by caller route). */
+/** Webhook confirmation for provider refunds (signed by caller route).
+ *  The providerRef is not always a refund id: Safepay's tracker names the
+ *  original payment, so several partial refunds share one ref. Selection
+ *  must therefore be by ref + provider + amount/currency + live status,
+ *  and exactly one row may match — picking findFirst's arbitrary row
+ *  confirmed (or amount-mismatched) the wrong refund. The paid flip is a
+ *  CAS on pending/processing: the old unconditional update resurrected
+ *  cancelled/failed refunds and raced releaseRefund's decrement. */
 export async function confirmProviderRefund(args: { storeId: string; providerRef: string;
-  status: 'paid' | 'failed'; amountMinor?: number }) {
-  const row = await db.refund.findFirst({ where: { storeId: args.storeId, providerRef: args.providerRef },
-    include: { order: true, store: true } });
-  if (!row) return null;
-  if (row.status === 'paid' || row.status === 'failed') return row; // replay no-op
-  if (args.amountMinor != null && args.amountMinor !== row.amountMinor) return row;
+  status: 'paid' | 'failed'; amountMinor?: number; provider?: string; currency?: string }) {
+  const rows = await db.refund.findMany({
+    where: { storeId: args.storeId, providerRef: args.providerRef, method: 'provider' },
+    include: { order: true, store: true }, orderBy: { createdAt: 'asc' }, take: 26 });
+  if (rows.length > 25) return null; // truncated set: never guess
+  const scoped = rows.filter((r: any) =>
+    !args.provider || !r.provider || r.provider === args.provider);
+  if (!scoped.length) return null;
+  const live = scoped.filter((r: any) => ['pending', 'processing'].includes(r.status));
+  if (!live.length) {
+    // Replay against a terminal row: no-op, report it. A paid event for a
+    // cancelled refund stays cancelled.
+    return scoped.find((r: any) => r.status === args.status) || scoped[0];
+  }
+  const matching = live.filter((r: any) =>
+    (args.amountMinor == null || r.amountMinor === args.amountMinor)
+    && (!args.currency || String(r.currency || '').toUpperCase() === args.currency.toUpperCase()));
+  if (matching.length !== 1) {
+    // 0 = amount/currency mismatch, >1 = ambiguous shared tracker.
+    // Confirm nothing; return a live row so the caller logs the mismatch
+    // with the expected amount instead of acking a silent success.
+    return live[0];
+  }
+  const row = matching[0];
   if (args.status === 'failed') return releaseRefund(row.id, 'failed', 'Provider reported failure.');
-  const updated = await db.refund.update({ where: { id: row.id },
+  const claimed = await db.refund.updateMany({
+    where: { id: row.id, status: { in: ['pending', 'processing'] }, amountMinor: row.amountMinor },
     data: { status: 'paid', paidAt: new Date() } });
+  if (claimed.count === 0) return db.refund.findUnique({ where: { id: row.id }, include: { order: true, store: true } });
+  const updated = await db.refund.findUnique({ where: { id: row.id }, include: { order: true, store: true } });
   mail(row.store, 'refund_issued', row.order,
     { refund_amount: `${row.currency} ${toMajor(row.amountMinor, row.currency)}` });
   return updated;

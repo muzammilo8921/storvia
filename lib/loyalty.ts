@@ -72,9 +72,11 @@ export async function loyaltyBalance(storeId: string, email: string) {
 
 async function writeLedger(tx: any, e: { storeId: string; customerId: string; orderId?: string | null;
   delta: number; balanceAfter: number; reason: string; note?: string }) {
-  try { await tx.loyaltyLedger.create({ data: { storeId: e.storeId, customerId: e.customerId,
-    orderId: e.orderId || null, delta: e.delta, balanceAfter: e.balanceAfter, reason: e.reason, note: e.note || '' } }); }
-  catch { /* ledger table may lag schema push; balance is the source of truth */ }
+  // No swallow: balance + ledger commit or roll back together. A swallowed
+  // ledger failure would leave a credited balance with no once-only marker
+  // (double earn/restore on the next call) and a stranded audit trail.
+  await tx.loyaltyLedger.create({ data: { storeId: e.storeId, customerId: e.customerId,
+    orderId: e.orderId || null, delta: e.delta, balanceAfter: e.balanceAfter, reason: e.reason, note: e.note || '' } });
 }
 
 /** Serialize money moves per key inside a tx (no unique index exists on the
@@ -96,19 +98,12 @@ export async function earnPointsTx(tx: any, storeId: string, customerId: string,
   if (pts <= 0) return 0;
   if (orderId) {
     await lockKey(tx, 'loyalty-order:' + orderId);
-    try {
-      const done = await ledgerRows(tx, { orderId, reason: { in: ['earn', 'refund_clawback'] } });
-      if (done.length) return 0;
-    } catch { return 0; } // cannot prove once-only: do not credit
+    const done = await ledgerRows(tx, { orderId, reason: { in: ['earn', 'refund_clawback'] } });
+    if (done.length) return 0;
   }
   const c = await tx.customer.update({ where: { id: customerId },
     data: { points: { increment: pts } }, select: { points: true } });
   await writeLedger(tx, { storeId, customerId, orderId, delta: pts, balanceAfter: c.points, reason: 'earn' });
-  return pts;
-}
-export async function earnPoints(customerId: string, orderTotal: number, cfg = DEFAULT_LOYALTY) {
-  const pts = pointsForAmount(orderTotal, cfg);
-  if (pts > 0) await prisma.customer.update({ where: { id: customerId }, data: { points: { increment: pts } } });
   return pts;
 }
 
@@ -122,17 +117,19 @@ export async function awardOrderLoyaltyEarn(orderId: string, tx?: any) {
     await lockKey(t, 'loyalty-order:' + orderId);
     const order = await t.order.findUnique({ where: { id: orderId },
       select: { id: true, storeId: true, customerId: true, status: true,
-        paymentStatus: true, loyaltyPointsEarned: true } }).catch(() => null);
+        paymentStatus: true, loyaltyPointsEarned: true } });
     const pts = Math.max(0, Math.floor(order?.loyaltyPointsEarned || 0));
     if (!order?.customerId || pts <= 0) return 0;
-    if (['cancelled', 'refunded', 'returned'].includes(order.status)) return 0;
+    if (['cancelled', 'refunded', 'returned', 'draft'].includes(order.status)) return 0;
+    if (order.paymentStatus === 'refunded') return 0;
     if (!(order.paymentStatus === 'paid' || order.status === 'delivered')) return 0;
-    let rows: any[];
-    try { rows = await ledgerRows(t, { orderId, reason: { in: ['earn', 'refund_clawback'] } }); }
-    catch { return 0; } // no ledger = cannot prove once-only
+    const rows = await ledgerRows(t, { orderId, reason: { in: ['earn', 'refund_clawback'] } });
     if (rows.length) return 0; // already credited, or pending earn voided
-    const c = await t.customer.update({ where: { id: order.customerId },
-      data: { points: { increment: pts } }, select: { points: true } });
+    // Store-scoped credit: a customer id from another store never earns here.
+    const upd = await t.customer.updateMany({ where: { id: order.customerId, storeId: order.storeId },
+      data: { points: { increment: pts } } });
+    if (upd.count === 0) throw new Error('LOYALTY_CUSTOMER');
+    const c = await t.customer.findUnique({ where: { id: order.customerId }, select: { points: true } });
     await writeLedger(t, { storeId: order.storeId, customerId: order.customerId,
       orderId, delta: pts, balanceAfter: c.points, reason: 'earn', note: 'order_paid' });
     return pts;
@@ -172,13 +169,11 @@ export async function reverseOrderLoyalty(order: { id: string; storeId: string; 
   if (!order.customerId || (!redeemed && !earned)) return { restored: 0, clawedBack: 0 };
   const run = async (t: any) => {
     await lockKey(t, 'loyalty-order:' + order.id);
-    let rows: any[] = []; let ledgerOk = true;
-    try { rows = await ledgerRows(t, { orderId: order.id,
-      reason: { in: ['earn', 'cancel_restore', 'refund_clawback'] } }); }
-    catch { ledgerOk = false; }
-    if (rows.some(r => r.reason === 'cancel_restore' || r.reason === 'refund_clawback'))
+    const rows = await ledgerRows(t, { orderId: order.id,
+      reason: { in: ['earn', 'cancel_restore', 'refund_clawback'] } });
+    if (rows.some((r: any) => r.reason === 'cancel_restore' || r.reason === 'refund_clawback'))
       return { restored: 0, clawedBack: 0 }; // already reversed
-    const credited = ledgerOk && rows.some(r => r.reason === 'earn');
+    const credited = rows.some((r: any) => r.reason === 'earn');
     const c = await t.customer.findFirst({ where: { id: order.customerId!, storeId: order.storeId },
       select: { id: true, points: true } });
     if (!c) return { restored: 0, clawedBack: 0 };
@@ -207,13 +202,11 @@ export async function reapplyOrderLoyalty(tx: any, order: { id: string; storeId:
   const earned = Math.max(0, order.loyaltyPointsEarned || 0);
   if (!order.customerId || (!redeemed && !earned)) return;
   await lockKey(tx, 'loyalty-order:' + order.id);
-  let rows: any[];
-  try { rows = await ledgerRows(tx, { orderId: order.id,
-    reason: { in: ['earn', 'cancel_restore', 'refund_clawback'] } }); }
-  catch { throw new Error('LOYALTY'); } // cannot prove state: fail closed
-  const markers = rows.filter(r => r.reason !== 'earn');
+  const rows = await ledgerRows(tx, { orderId: order.id,
+    reason: { in: ['earn', 'cancel_restore', 'refund_clawback'] } });
+  const markers = rows.filter((r: any) => r.reason !== 'earn');
   if (!markers.length) return; // never reversed: nothing to undo
-  const wasCredited = rows.some(r => r.reason === 'earn');
+  const wasCredited = rows.some((r: any) => r.reason === 'earn');
   if (redeemed) await redeemPoints(tx, order.customerId, redeemed, { storeId: order.storeId, orderId: order.id });
   if (earned && wasCredited) {
     const c = await tx.customer.update({ where: { id: order.customerId },
@@ -223,8 +216,10 @@ export async function reapplyOrderLoyalty(tx: any, order: { id: string; storeId:
   }
   // Clear the reversal marker so a later cancel can reverse again. When the
   // earn was only pending, clearing pending_void re-arms awardOrderLoyaltyEarn.
-  try { await tx.loyaltyLedger.deleteMany({ where: { orderId: order.id,
-    reason: { in: ['cancel_restore', 'refund_clawback'] } } }); } catch {}
+  // No swallow: a surviving marker would strand the next cancel's restore
+  // and block awardOrderLoyaltyEarn forever.
+  await tx.loyaltyLedger.deleteMany({ where: { orderId: order.id,
+    reason: { in: ['cancel_restore', 'refund_clawback'] } } });
 }
 
 export async function loyaltyHistory(storeId: string, customerId: string, take = 30) {
@@ -264,11 +259,9 @@ export async function awardReviewPoints(storeId: string, email: string, reviewId
   if (!c) return 0;
   return prisma.$transaction(async (tx: any) => {
     await lockKey(tx, 'loyalty-review:' + reviewId);
-    try {
-      const done = await tx.loyaltyLedger.findFirst({
-        where: { storeId, customerId: c.id, reason: 'review', note: reviewId }, select: { id: true } });
-      if (done) return 0;
-    } catch { return 0; } // no ledger = cannot prove once-only; don't award
+    const done = await tx.loyaltyLedger.findFirst({
+      where: { storeId, customerId: c.id, reason: 'review', note: reviewId }, select: { id: true } });
+    if (done) return 0;
     const upd = await tx.customer.update({ where: { id: c.id },
       data: { points: { increment: pts } }, select: { points: true } });
     await writeLedger(tx, { storeId, customerId: c.id, delta: pts,

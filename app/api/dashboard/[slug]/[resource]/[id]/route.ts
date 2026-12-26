@@ -303,10 +303,16 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
          await logActivity(ctx.user.email,'order.activation_failed',`${slug} ${existing.number} ${e?.message||''}`).catch(()=>{});}
      }
      if(to==='cancelled')await revokePurchases(id).catch(()=>{});
-    // Pending loyalty earn + Meta CAPI fire only once paid/delivered (helpers self-gate, idempotent).
-    if(['confirmed','delivered'].includes(to)){
-      await awardOrderLoyaltyEarn(id).catch(()=>{});
-      try{const items=parseJSON<any[]>(existing.items,[]);await sendPurchaseCapiForPaidOrder(parseJSON<any>(ctx.store.settings,{}),{...updated,status:to,productIds:Array.isArray(items)?items.map((i:any)=>i.productId||i.id).filter(Boolean):[]});}catch{}
+    // Pending loyalty earn + Meta CAPI fire only once paid/delivered
+    // (helpers self-gate, idempotent). Every forward transition retries
+    // them so a failed webhook/earlier attempt cannot strand the earn;
+    // failures surface as a warning, never swallowed.
+    if(['confirmed','ready_for_pickup','shipped','delivered'].includes(to)){
+      try{await awardOrderLoyaltyEarn(id);
+        const items=Array.isArray(existing.items)?existing.items:[];
+        await sendPurchaseCapiForPaidOrder(parseJSON<any>(ctx.store.settings,{}),{...updated,status:to,productIds:items.map((i:any)=>i.productId).filter(Boolean)});
+      }catch(e:any){activationWarning=(activationWarning?activationWarning+' ':'')+'Loyalty/CAPI update failed — save the status again to retry.';
+        await logActivity(ctx.user.email,'order.loyalty_capi_failed',`${slug} ${existing.number} ${e?.message||''}`).catch(()=>{});}
     }
      const key:any=({confirmed:'order_confirmation',ready_for_pickup:'order_ready_pickup',shipped:'order_shipped',delivered:'order_delivered',cancelled:'order_cancelled'} as any)[to];
      emitWebhook(ctx.store.id,'order.updated',orderWebhookData({...updated,items:existing.items})).catch(()=>{});

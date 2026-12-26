@@ -6,6 +6,8 @@ import {PAID_EXCLUDED} from '@/lib/customer-segments';
 import {parseWishlist,mergeWishlist,serializeWishlist,downloadEligible,downloadState,reorderQty,anonymisedOrder,WISHLIST_MAX} from '@/lib/customer-account-features';
 import {jsonRoute} from '@/lib/api-error';
 import {hasApp} from '@/lib/apps';
+import {emailIsMember} from '@/lib/member-access';
+import {liveProductWhere} from '@/lib/products';
 export const dynamic='force-dynamic';
 const PAGE_SIZE=20;
 
@@ -20,13 +22,15 @@ const ownWhere=(store:any,customer:any)=>({storeId:store.id,OR:[{customerId:cust
 async function resolvedWishlist(store:any,customer:any){
  const entries=parseWishlist((customer as any).wishlist);
  if(!entries.length)return[];
- const products=await prisma.product.findMany({where:{storeId:store.id,id:{in:entries.map(e=>e.productId)},status:'active'},
-  select:{id:true,title:true,price:true,image:true,stock:true,slug:true}});
+ const products=await prisma.product.findMany({where:{storeId:store.id,id:{in:entries.map(e=>e.productId)},...liveProductWhere()},
+  select:{id:true,title:true,price:true,image:true,stock:true,slug:true,memberOnly:true}});
  const by=new Map(products.map(p=>[p.id,p]));
  const live=entries.filter(e=>by.has(e.productId));
  if(live.length!==entries.length)
   await prisma.customer.update({where:{id:customer.id},data:{wishlist:serializeWishlist(live)} as any}).catch(()=>{});
- return live.map(e=>{const p=by.get(e.productId)!;
+ // Member-only rows are hidden (not pruned) while membership is inactive.
+ const member=products.some((x:any)=>x.memberOnly)?await emailIsMember(store.id,customer.email):false;
+ return live.filter(e=>member||!(by.get(e.productId) as any).memberOnly).map(e=>{const p=by.get(e.productId)!;
   return {productId:p.id,title:p.title,slug:p.slug,price:p.price,savedPrice:e.savedPrice,image:p.image,stock:p.stock,addedAt:e.addedAt};});
 }
 
@@ -165,8 +169,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    if(!hasApp(store,'wishlist'))return NextResponse.json({ok:true,wishlist:[],disabled:true});
    const incoming=parseWishlist(d.items);
    // Only this store's live products may enter the account wishlist.
-   const valid=incoming.length?await prisma.product.findMany({where:{storeId:store.id,
-    id:{in:incoming.map(e=>e.productId)},status:'active'},select:{id:true,price:true}}):[];
+   const validAll=incoming.length?await prisma.product.findMany({where:{storeId:store.id,
+    id:{in:incoming.map(e=>e.productId)},...liveProductWhere()},select:{id:true,price:true,memberOnly:true}}):[];
+   const member=validAll.some((v:any)=>v.memberOnly)?await emailIsMember(store.id,session.email):false;
+   const valid=validAll.filter((v:any)=>member||!v.memberOnly);
    const priceBy=new Map(valid.map(v=>[v.id,v.price]));
    const clean=incoming.filter(e=>priceBy.has(e.productId))
     .map(e=>({...e,savedPrice:e.savedPrice||priceBy.get(e.productId)||0,
@@ -185,9 +191,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    const products=productIds.length?await prisma.product.findMany({
     where:{storeId:store.id,id:{in:productIds}},include:{variants:true}}):[];
    const by=new Map(products.map(x=>[x.id,x]));
+   const member=products.some((x:any)=>x.memberOnly)?await emailIsMember(store.id,session.email):false;
    const lines:any[]=[];const skipped:any[]=[];
    for(const item of order.items){
     const product=item.productId?by.get(item.productId):null;
+    if((product as any)?.memberOnly&&!member){skipped.push({title:item.title,variant:item.variant,reason:'members_only'});continue;}
     const variants=(product?.variants||[]).filter((v:any)=>v.active!==false);
     const variant=item.variant
      ?variants.find((v:any)=>v.title===item.variant)||null

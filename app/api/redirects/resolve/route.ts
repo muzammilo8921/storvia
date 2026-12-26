@@ -12,17 +12,21 @@ export const dynamic='force-dynamic';
 // per minute, and a per-redirect ceiling per minute. Counting is
 // fire-and-forget and never blocks the redirect.
 const ALLOWED_STATUS=new Set([301,302,307,308]);
+// NO HTTP caching: a deleted/changed redirect must stop applying at once,
+// not after a CDN/browser stale-while-revalidate window.
+const headers={'Cache-Control':'no-store'};
+const json=(body:any,status=200)=>NextResponse.json(body,{status,headers});
 async function GETHandler(req:Request){
  const ip=clientIp(req.headers);
  if(!checkRateLimit(`resolve-redirects:${ip}`,1200,60_000).allowed)
-  return NextResponse.json({redirect:null},{status:429});
+  return json({redirect:null},429);
  const u=new URL(req.url);
  const store=(u.searchParams.get('store')||'').slice(0,80);
  const rawPath=u.searchParams.get('path')||'/';
- if(rawPath.length>600)return NextResponse.json({redirect:null});
+ if(rawPath.length>600)return json({redirect:null});
  const path=normalizePath(rawPath,store);
  if(!/^[a-z0-9-]+$/.test(store)||!path||path==='/')
-  return NextResponse.json({redirect:null});
+  return json({redirect:null});
  try{
   const row=await prisma.urlRedirect.findFirst({
    where:{store:{slug:store},fromPath:path},
@@ -36,7 +40,7 @@ async function GETHandler(req:Request){
   if(!row||!ALLOWED_STATUS.has(row.statusCode)
      ||to.includes('\\')||/%5c/i.test(to)||/[\u0000-\u0020\u007f]/.test(to)
      ||!(to.startsWith('/')&&!to.startsWith('//'))&&!/^https:\/\/[^\s]+$/i.test(to))
-    return NextResponse.json({redirect:null});
+    return json({redirect:null});
   // Counted hit = middleware resolve (x-storvia-resolve marker; direct
   // public GETs never count), deduped per IP and under a per-redirect
   // ceiling. The marker is spoofable, so dedupe+ceiling are the real
@@ -48,9 +52,8 @@ async function GETHandler(req:Request){
      &&checkRateLimit(`resolve-hit-all:${row.id}`,600,60_000).allowed)
    prisma.urlRedirect.update({where:{id:row.id},
     data:{hits:{increment:1},lastHitAt:new Date()}}).catch(()=>{});
-  return NextResponse.json({redirect:{toPath:row.toPath,statusCode:row.statusCode}},
-   {headers:{'Cache-Control':'public, max-age=60, stale-while-revalidate=300'}});
- }catch{return NextResponse.json({redirect:null})}
+  return json({redirect:{toPath:row.toPath,statusCode:row.statusCode}});
+ }catch{return json({redirect:null})}
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

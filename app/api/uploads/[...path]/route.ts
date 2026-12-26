@@ -58,7 +58,7 @@ async function GETHandler(_req: Request, { params }: { params: Promise<{ path: s
       return notFound();
     // Recorded mime must agree with the extension; disagreement means the
     // row is corrupt/tampered — uniform 404, never guess a content type.
-    if (row.mime && row.mime !== UPLOAD_MIME_BY_EXT[row.ext]) return notFound();
+    if (row.mime !== UPLOAD_MIME_BY_EXT[row.ext]) return notFound();
     const data = new Uint8Array(row.data);
     if (!data.length) return notFound();
     if (row.size && row.size !== data.length) return notFound();

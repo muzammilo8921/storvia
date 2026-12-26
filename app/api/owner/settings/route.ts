@@ -8,6 +8,7 @@ import {platformMailStatus, savePlatformMailConfig, clearPlatformMailConfig} fro
 import {platformIntegrationsStatus, savePlatformIntegration, clearPlatformIntegration, testPlatformIntegration} from '@/lib/platform-integrations';
 import {ownerProviderStatuses} from '@/lib/billing-server';
 import {isOwnerEmail} from '@/lib/owner-role';
+import {makePlatformOwner, removePlatformOwner} from '@/lib/owner-admin';
 import {jsonRoute,safeErrorMessage} from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -56,6 +57,11 @@ async function POSTHandler(req: Request) {
   const body = await req.json().catch(() => null);
   try {
     if (body?.action === 'testEmail') {
+      // Owner-only (requireOwner: OWNER role + verified + active) and the
+      // recipient is ALWAYS the signed-in owner's own address — any
+      // client-supplied recipient is ignored, so this can never be used
+      // to mail arbitrary addresses. Added owners are not broken: the
+      // test goes to whichever owner is signed in, not only OWNER_EMAIL.
       const err = await reauth(owner, body.password);
       if (err) return NextResponse.json({error: err}, {status: 401});
       if (!rateLimit('owner-test-email:' + owner.id, 5, 3600_000))
@@ -94,15 +100,13 @@ async function POSTHandler(req: Request) {
       const email = String(body.email || '').toLowerCase().trim();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
         return NextResponse.json({error: 'Enter a valid email.'}, {status: 400});
-      const target: any = await prisma.user.findUnique({where: {email}});
+      const target: any = await prisma.user.findUnique({where: {email}, select: {id: true}});
       if (!target)
         return NextResponse.json({error: 'No account with that email. Ask them to sign up first, then add them here.'}, {status: 404});
-      if (!target.emailVerifiedAt)
-        return NextResponse.json({error: 'That account is not verified yet. They must verify their email first.'}, {status: 400});
-      if (target.status === 'suspended')
-        return NextResponse.json({error: 'That account is suspended. Unsuspend it first.'}, {status: 400});
-      if (target.role !== 'OWNER')
-        await prisma.user.update({where: {id: target.id}, data: {role: 'OWNER', tokenVersion: {increment: 1}} as any});
+      // Cap + verified/active conditional write + token bump, shared
+      // with user.makeOwner (lib/owner-admin.ts).
+      const r = await makePlatformOwner(owner, target.id);
+      if (!r.ok) return NextResponse.json({error: r.error}, {status: r.status});
       await logActivity(owner.email, 'owner.add', email);
       return NextResponse.json({ok: true, owners: await ownersList(), message: `${email} is now an owner.`});
     }
@@ -112,21 +116,11 @@ async function POSTHandler(req: Request) {
       const err = await reauth(owner, body.password);
       if (err) return NextResponse.json({error: err}, {status: 401});
       const id = String(body.id || '');
-      if (!id || id === owner.id)
-        return NextResponse.json({error: 'You cannot remove yourself.'}, {status: 400});
-      const target: any = await prisma.user.findUnique({where: {id}});
-      if (!target || target.role !== 'OWNER')
-        return NextResponse.json({error: 'Owner not found.'}, {status: 404});
-      if (isOwnerEmail(target.email))
-        return NextResponse.json({error: 'The primary owner cannot be removed.'}, {status: 400});
-      const count = await prisma.user.count({where: {role: 'OWNER'} as any});
-      if (count <= 1)
-        return NextResponse.json({error: 'At least one owner must remain.'}, {status: 400});
-      await prisma.user.update({where: {id},
-        data: {role: 'USER', tokenVersion: {increment: 1}} as any});
-      await logActivity(owner.email, 'owner.remove', target.email);
+      const r = await removePlatformOwner(owner, id);
+      if (!r.ok) return NextResponse.json({error: r.error}, {status: r.status});
+      await logActivity(owner.email, 'owner.remove', r.email);
       return NextResponse.json({ok: true, owners: await ownersList(),
-        message: `${target.email} is no longer an owner.`});
+        message: `${r.email} is no longer an owner.`});
     }
     if (body?.action === 'integration.save' || body?.action === 'integration.clear' || body?.action === 'integration.test') {
       const group = String(body.group || '');

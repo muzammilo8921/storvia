@@ -1,8 +1,8 @@
 /* Product page — light white glass panel (improve100 r1-035).
    Isolated CSS module: no globals, no dark styles, safe under parallel edits. */
-.panel{margin:18px 0 4px;padding:16px 18px;border-radius:22px;color:#1f2430;
- background:linear-gradient(155deg,rgba(255,255,255,.88),rgba(255,255,255,.55));
- border:1px solid rgba(255,255,255,.95);
+.panel{margin:18px 0 4px;padding:var(--sv-geo-pad,16px) 18px;border-radius:var(--sv-geo-card,22px);color:var(--sv-geo-ink,#1f2430);text-align:var(--sv-geo-align,left);
+ background:var(--sv-geo-surface,linear-gradient(155deg,rgba(255,255,255,.88),rgba(255,255,255,.55)));
+ border:var(--sv-geo-border,1px solid rgba(255,255,255,.95));
  backdrop-filter:blur(18px) saturate(1.5);-webkit-backdrop-filter:blur(18px) saturate(1.5);
  box-shadow:0 20px 48px rgba(90,80,140,.13),inset 0 1px 0 #fff;
  animation:pgpRise .7s cubic-bezier(.22,1,.36,1) backwards;

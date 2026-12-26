@@ -1,4 +1,4 @@
-import {money} from '@/lib/utils';
+const fmt=(n:number,currency:string)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
 import styles from './product-glass-panel.module.css';
 
 /**
@@ -17,22 +17,22 @@ export function ProductGlassPanel({stock,price,compareAt,currency='Rs',codEnable
   codEnabled?:boolean; bankTransferEnabled?:boolean;
 }){
   const out=stock<=0;
-  const low=!out&&stock<=5;
   const save=compareAt&&compareAt>price?compareAt-price:0;
   const pct=save?Math.round((save/compareAt!)*100):0;
-  const state=out?'out':low?'low':'in';
-  const label=out?'Out of stock':low?`Only ${stock} left — order soon`:'In stock, ready to ship';
+  const state=out?'out':'in';
+  // Availability only — exact stock counts are seller-private.
+  const label=out?'Out of stock':'In stock';
   return (
     <section className={styles.panel} aria-label="Availability and checkout information">
       <div className={`${styles.stock} ${styles[state]}`} role="status">
         <span className={styles.dot} aria-hidden="true"/>
         <span>{label}</span>
-        {pct>0&&<span className={styles.save}>Save {pct}% · {money(save,currency)} off</span>}
+        {pct>0&&<span className={styles.save}>Save {pct}% · {fmt(save,currency)} off</span>}
       </div>
       <ul className={styles.chips}>
-        {codEnabled&&<li><span aria-hidden="true">💵</span> Cash on delivery — pay when it arrives</li>}
-        {bankTransferEnabled&&<li><span aria-hidden="true">🏦</span> Bank transfer accepted</li>}
-        <li><span aria-hidden="true">🔒</span> No card details needed at checkout</li>
+        {codEnabled&&<li>Cash on delivery — pay when it arrives</li>}
+        {bankTransferEnabled&&<li>Bank transfer accepted</li>}
+        <li>No card details needed at checkout</li>
       </ul>
     </section>
   );

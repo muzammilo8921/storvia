@@ -3,7 +3,7 @@ import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
 
 /**
- * Homepage theme store (Shopify theme-store pattern, Storvia original):
+ * Homepage theme store (Storvia original):
  * category filter pills (one row) + large preview cards + preview modal
  * with a desktop/mobile toggle and a Use-theme CTA.
  *
@@ -236,7 +236,7 @@ export function ThemeStore({themes,categories,user}:
  };
 
  const browserBar=<span className="sv-tcard-bar" aria-hidden="true">
-  <i/><i/><i/><em>your-store.storvia</em>
+  <i/><i/><i/><em>Theme preview</em>
   <b className="sv-sample-badge">Sample preview</b></span>;
 
  return <div className="sv-tstore">
@@ -249,8 +249,7 @@ export function ThemeStore({themes,categories,user}:
      {c}<span aria-hidden="true">{n}</span></button>;})}
   </div>
   <p className="sv-tstore-count" role="status">
-   {visible.length} of {themes.length} themes · all included, free first month ·
-   previews are samples with demo products</p>
+   {visible.length} of {themes.length} themes · all included</p>
 
   <div className="sv-tstore-grid">
    {themes.map(t=>{
@@ -261,7 +260,7 @@ export function ThemeStore({themes,categories,user}:
       {MOCKS[t.key]?<ThemeMock themeKey={t.key}/>
        :<img src={t.img} alt="" width={1200} height={800} loading="lazy" decoding="async"/>}
       <button type="button" className="sv-tcard-open"
-       aria-label={`Preview the ${t.name} theme (sample storefront with demo products)`}
+       aria-label={`Preview the ${t.name} theme (sample preview)`}
        onClick={e=>openPreview(t,e.currentTarget)}>
        <span className="sv-tcard-hover" aria-hidden="true">Preview theme</span>
       </button>
@@ -292,8 +291,7 @@ export function ThemeStore({themes,categories,user}:
       <h3 id="sv-tmodal-title">{open.name}</h3>
       <p>{open.style} · {open.category} · Included</p>
       <p id="sv-tmodal-sample" className="sv-tmodal-sample">
-       Sample preview with demo products &amp; prices — not a live store.
-       Scroll to see the full {open.name} layout.</p>
+       Sample preview — not a live store.</p>
      </div>
      <div className="sv-tmodal-tools">
       <div className="sv-tdevice" role="group" aria-label="Preview device">
@@ -312,7 +310,7 @@ export function ThemeStore({themes,categories,user}:
      <div className="sv-tmodal-frame">
       {browserBar}
       <div className="sv-tmodal-scroll" ref={scrollRef} tabIndex={0}
-       aria-label={`${open.name} sample storefront preview, scrollable. Demo products and prices, not a live store.`}>
+       aria-label={`${open.name} sample preview, scrollable. Not a live store.`}>
        {MOCKS[open.key]?<ThemeMock key={open.key+device} themeKey={open.key} full/>
         :<img src={open.img} alt="" width={1200} height={800} decoding="async"/>}
       </div>

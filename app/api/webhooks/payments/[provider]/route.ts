@@ -15,7 +15,7 @@ import {getConnection,verifyStripeSignature,verifySafepaySignature,verifyPayFast
 import {currencyExponent} from '@/lib/markets';
 import {confirmProviderRefund} from '@/lib/returns-server';
 import {activatePurchases} from '@/lib/product-types-server';
-import {claimWebhookEvent,markWebhookEvent} from '@/lib/payment-webhook-claim';
+import {claimWebhookEventFenced,markWebhookEvent} from '@/lib/payment-webhook-claim';
 import {logActivity} from '@/lib/auth';
 import {awardOrderLoyaltyEarn} from '@/lib/loyalty';
 import {sendPurchaseCapiForPaidOrder} from '@/lib/meta-pixel';
@@ -34,8 +34,9 @@ const uniformReject=()=>NextResponse.json({error:'Invalid webhook.'},
 
 async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string}>}){
   const{provider}=await params;
-  if(!LIVE.includes(provider))
-    return NextResponse.json({error:'Direct wallet webhooks are not live. Use Safepay or PayFast.'},{status:501});
+  // Pre-signature failures are uniform 401 — including a provider with no
+  // live adapter: which providers are wired up is not unauthenticated info.
+  if(!LIVE.includes(provider))return uniformReject();
   if(!checkRateLimit(`pay-webhook:${provider}:${clientIp(req.headers)}`,600,60_000).allowed)
     return NextResponse.json({error:'Too many requests.'},{status:429,headers:{'Retry-After':'60'}});
   if(Number(req.headers.get('content-length')||0)>262_144)
@@ -131,7 +132,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
   let candidates:Cand[]=[];
   if(refundStatus&&refundRef&&provider!=='safepay'){
     const rows=await (prisma as any).refund.findMany({
-      where:{providerRef:refundRef},include:{store:true,order:true},take:25});
+      where:{providerRef:refundRef},include:{store:true,order:true},take:26});
+    // Truncated candidate set could hide a second verifying store: fail
+    // closed (uniform) instead of crediting the visible subset.
+    if(rows.length>25)return uniformReject();
     candidates=rows.filter((r:any)=>r.store&&r.order)
       .map((r:any)=>({order:r.order,store:r.store}));
     if(storeSlug)candidates=candidates.filter(c=>c.store.slug===storeSlug);
@@ -159,7 +163,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
     if(tracker&&orderNumber)where.number=orderNumber;
     if(storeSlug)where.store={slug:storeSlug};
     const orders=await prisma.order.findMany({
-      where,orderBy:{updatedAt:'desc'},take:50});
+      where,orderBy:{updatedAt:'desc'},take:51});
+    if(orders.length>50)return uniformReject(); // truncated set: see above
     const stores=await prisma.store.findMany({
       where:{id:{in:[...new Set(orders.map(o=>o.storeId))]}}});
     const byId=new Map(stores.map(s=>[s.id,s]));
@@ -173,11 +178,18 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
   // a signature verifies against that store's own secret.
   const verified:Cand[]=[];
   let testModeStore:any=null;
-  const seenStores=new Set<string>();
+  // Verify per store (one secret per store) but count distinct ORDERS:
+  // two candidate orders in the same store (shared tracker / reused
+  // refund ref) both "verify" under that store's secret, and picking the
+  // first would credit an arbitrary order. >1 verified order = ambiguous.
+  const connByStore=new Map<string,any>();
+  const seenOrders=new Set<string>();
   for(const c of candidates){
-    if(seenStores.has(c.store.id))continue;
-    seenStores.add(c.store.id);
-    const conn=await getConnection(c.store.id,provider);
+    if(seenOrders.has(c.order.id))continue;
+    seenOrders.add(c.order.id);
+    if(!connByStore.has(c.store.id))
+      connByStore.set(c.store.id,await getConnection(c.store.id,provider));
+    const conn=connByStore.get(c.store.id);
     if(!conn)continue;
     const creds=conn.creds;
     let ok=false;
@@ -201,7 +213,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
   if(verified.length!==1){
     if(verified.length>1)
       await logActivity('system','payment.webhook_ambiguous',
-        `${provider} ref matched ${verified.length} stores with verifying credentials — rejected, no order credited`).catch(()=>{});
+        `${provider} ref matched ${verified.length} orders with verifying credentials — rejected, no order credited`).catch(()=>{});
     return uniformReject();
   }
   const order=verified[0].order;
@@ -209,6 +221,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
   storeSlug=store.slug;orderNumber=order.number;
   if(provider==='payfast'&&paid&&(!providerTxnRef||amountMinor<0))
     return NextResponse.json({error:'Missing transaction fields'},{status:400});
+  // A refund event with no refund/tracker ref can never be confirmed;
+  // reject BEFORE the idempotency claim instead of consuming the claim
+  // and leaving the event stuck in 'processing' until it goes stale.
+  if(refundStatus&&!refundRef)
+    return NextResponse.json({error:'Missing refund reference'},{status:400});
 
   // Amount/currency exact-match for a paid event. Stripe/PayFast always
   // send both: missing/invalid/wrong is rejected (never treated as
@@ -231,15 +248,15 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
 
   // Idempotency claim: processed or in-flight = duplicate no-op;
   // failed/stale-processing = exactly one retry wins the CAS claim.
-  const claim=await claimWebhookEvent(`seller:${provider}:${store.id}`,eventId,
+  const {result:claim,fence}=await claimWebhookEventFenced(`seller:${provider}:${store.id}`,eventId,
     refundStatus?'refund.'+refundStatus:paid?'payment.paid':'payment.failed');
   if(claim==='duplicate'){if(paid&&providerTxnRef&&order&&order.paymentRef&&providerTxnRef!==order.paymentRef)await logActivity('system','payment.late_or_duplicate',`${store.slug} ${order.number} ${provider} duplicate txn ${providerTxnRef} — possible double charge, refund needed`).catch(()=>{});return NextResponse.json({ok:true,duplicate:true});}
 
   try{
     if(refundStatus){
-      if(!refundRef)return NextResponse.json({error:'Missing refund reference'},{status:400});
       const refundRow:any=await confirmProviderRefund({storeId:store.id,providerRef:refundRef,
-        status:refundStatus as 'paid'|'failed',
+        status:refundStatus as 'paid'|'failed',provider,
+        currency:currency||undefined,
         amountMinor:Number.isFinite(amountMinor)&&amountMinor>0?amountMinor:undefined});
       if(refundRow&&refundStatus==='paid'&&refundRow.status!=='paid')
         await logActivity('system','payment.refund_amount_mismatch',
@@ -247,12 +264,32 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
     }else if(paid){
       // CAS: only one paid event (session.completed vs async success vs
       // retry session) transitions the order and activates purchases.
-      const won=await prisma.order.updateMany({
-        where:{id:order.id,paymentStatus:{in:['awaiting_payment','failed','pending']},
-          status:{notIn:['cancelled','refunded','returned']}},
-        data:{paymentStatus:'paid',
-          ...(providerTxnRef?{paymentRef:providerTxnRef}:{}),
-          status:order.status==='pending'||order.status==='awaiting_payment'?'processing':order.status} as any});
+      // CAS binds the exact status + paymentRef seen at resolution: the
+      // old write replayed the stale status over a concurrently shipped
+      // order, and credited an order whose checkout session had already
+      // been replaced. On a lost CAS, re-read and retry a bounded number
+      // of times against fresh state; a changed paymentRef means this
+      // event belongs to a superseded session — never credit it.
+      let won={count:0};
+      const boundPaymentRef=order.paymentRef||'';
+      for(let attempt=0;attempt<3&&won.count===0;attempt++){
+        won=await prisma.order.updateMany({
+          where:{id:order.id,paymentStatus:{in:['awaiting_payment','failed','pending']},
+            status:order.status,paymentRef:order.paymentRef||''},
+          data:{paymentStatus:'paid',
+            ...(providerTxnRef?{paymentRef:providerTxnRef}:{}),
+            status:order.status==='pending'||order.status==='awaiting_payment'?'processing':order.status} as any});
+        if(won.count>0)break;
+        const fresh=await prisma.order.findUnique({where:{id:order.id}});
+        if(!fresh)break;
+        Object.assign(order,fresh);
+        if(!['awaiting_payment','failed','pending'].includes(order.paymentStatus))break;
+        if(['cancelled','refunded','returned'].includes(order.status))break;
+        // Session replaced since resolution: stale event for a
+        // superseded session (compare to the ref bound at resolution —
+        // e.g. Stripe's payment_intent never equals the session id).
+        if((order.paymentRef||'')!==boundPaymentRef)break;
+      }
       if(won.count>0){
         // No swallow: if activation fails the webhook errors so the
         // provider retries; grants are idempotent (unique order+asset).
@@ -261,22 +298,28 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
         await (prisma as any).storePaymentConnection.updateMany({
           where:{storeId:store.id,provider},
           data:{status:'connected',lastVerifiedAt:new Date()}});
-        // Loyalty earn + Meta CAPI Purchase (slice-1 wiring): both
-        // self-gate on paid/delivered and are idempotent, and neither may
-        // fail the webhook — a throw here would make the provider retry a
-        // payment that is already credited.
-        try{await awardOrderLoyaltyEarn(order.id);}catch{}
-        try{
-          const items=await (prisma as any).orderItem.findMany({
-            where:{orderId:order.id},select:{productId:true}}).catch(()=>[]);
-          await sendPurchaseCapiForPaidOrder(
-            parseJSON<any>(store.settings,{}),
-            {...order,paymentStatus:'paid',
-             productIds:items.map((i:any)=>i.productId).filter(Boolean)});
-        }catch{}
+        // Loyalty earn + Meta CAPI Purchase: both self-gate on paid and are
+        // idempotent (ledger marker / dedupe eventId). No swallow: a throw
+        // fails the webhook, the provider retries, and the already-paid
+        // branch below re-runs both — earn/CAPI can never strand silently.
+        await awardOrderLoyaltyEarn(order.id);
+        const items=await (prisma as any).orderItem.findMany(
+          {where:{orderId:order.id},select:{productId:true}});
+        await sendPurchaseCapiForPaidOrder(
+          parseJSON<any>(store.settings,{}),
+          {...order,paymentStatus:'paid',
+           productIds:items.map((i:any)=>i.productId).filter(Boolean)});
       }else if(order.paymentStatus==='paid'&&!['cancelled','refunded','returned'].includes(order.status)){
         await activatePurchases(order.id,{paid:true,
           origin:process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin});
+        // Provider retry after a post-credit failure: finish earn + CAPI.
+        await awardOrderLoyaltyEarn(order.id);
+        const items=await (prisma as any).orderItem.findMany(
+          {where:{orderId:order.id},select:{productId:true}});
+        await sendPurchaseCapiForPaidOrder(
+          parseJSON<any>(store.settings,{}),
+          {...order,paymentStatus:'paid',
+           productIds:items.map((i:any)=>i.productId).filter(Boolean)});
       }else{
         // Money arrived for an order that is already paid (second
         // session) or was released after reservation expiry. Never
@@ -292,13 +335,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
         data:{paymentStatus:'failed'} as any});
     }
   }catch(e){
-    await markWebhookEvent(`seller:${provider}:${store.id}`,eventId,'failed');
+    await markWebhookEvent(`seller:${provider}:${store.id}`,eventId,'failed',fence).catch(()=>{});
     // 500 (not a bare throw) so the provider retries; the event row is
     // 'failed', so the retry is reprocessed instead of deduped away.
     console.error('[webhooks/payments] processing failed:',e instanceof Error?e.message:e);
     return NextResponse.json({error:'Webhook processing failed'},{status:500});
   }
-  await markWebhookEvent(`seller:${provider}:${store.id}`,eventId,'processed');
+  await markWebhookEvent(`seller:${provider}:${store.id}`,eventId,'processed',fence);
   return NextResponse.json({ok:true,...(refundStatus?{refund:refundStatus}:{})});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.

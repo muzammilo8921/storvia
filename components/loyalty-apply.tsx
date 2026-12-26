@@ -48,7 +48,7 @@ export function LoyaltyApply({ slug, currency, email, subtotal, onApplied }: {
     <div style={{ marginTop: 18 }}>
       <label>Loyalty points</label>
       <p className="muted" style={{ margin: '4px 0 8px' }}>
-        <Link href={`/s/${slug}/account`}>Sign in</Link> with this email to see and spend your points.
+        <Link href={`/s/${slug}/account`} style={{display:'inline-flex',alignItems:'center',minHeight:44}}>Sign in</Link> with this email to see and spend your points.
       </p>
     </div>
   );
@@ -79,7 +79,7 @@ export function LoyaltyApply({ slug, currency, email, subtotal, onApplied }: {
       </p>
       {applied ? (
         <div className="success" role="status">
-          Using {applied.points} points — {currency} {applied.discount.toLocaleString()} off.{' '}
+          Using {applied.points} points — {/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(applied.discount).toLocaleString()}`:`${currency} ${applied.discount.toLocaleString(undefined,{maximumFractionDigits:2})}`} off.{' '}
           <button type="button" className="btn secondary small"
             onClick={() => { setApplied(null); onApplied(null); }}>Remove</button>
         </div>

@@ -32,6 +32,7 @@ const CSS=`
   min-height:52px;min-width:44px;padding:6px 2px;border:0;border-radius:14px;background:transparent;cursor:pointer;
   color:#4b5a3c;font:inherit;font-size:11.5px;font-weight:650;line-height:1.1;text-decoration:none;text-align:center}
  .pmn a svg,.pmn button svg{flex:none}
+ .pmn a span,.pmn button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .pmn .pmn-on{background:linear-gradient(180deg,#ecfccb,#d9f99d);color:#1a2e05}
  .pmn .pmn-on svg{color:#365314}
  .pmn a:focus-visible,.pmn button:focus-visible,.pmn-sheet a:focus-visible,.pmn-sheet button:focus-visible{
@@ -78,7 +79,13 @@ export function PanelMobileNav({primary,moreGroups,moreTitle,children}:{
  const pathname=usePathname()||'';
  const [open,setOpen]=useState(false);
  const isActive=(i:PanelNavItem)=>i.exact?pathname===i.href:pathname===i.href||pathname.startsWith(i.href+'/');
- const moreActive=moreGroups.some(g=>g.items.some(isActive));
+ const slots=primary.slice(0,4);
+ const primaryHrefs=new Set(slots.map(i=>i.href));
+ const seen=new Set<string>();
+ const more=moreGroups.map(g=>({title:g.title,items:g.items.filter(i=>{
+  if(primaryHrefs.has(i.href)||seen.has(i.href))return false;
+  seen.add(i.href);return true;})})).filter(g=>g.items.length);
+ const moreActive=more.some(g=>g.items.some(isActive));
  // Close on navigation; lock body scroll while the sheet is open.
  useEffect(()=>{setOpen(false)},[pathname]);
  useEffect(()=>{
@@ -99,7 +106,7 @@ export function PanelMobileNav({primary,moreGroups,moreTitle,children}:{
     <div className="pmn-grab" aria-hidden="true"/>
     <div className="pmn-sheet-head"><b>{moreTitle}</b>
      <button type="button" className="pmn-close" onClick={()=>setOpen(false)} aria-label="Close">✕</button></div>
-    {moreGroups.filter(g=>g.items.length).map(g=><div key={g.title}>
+    {more.map(g=><div key={g.title}>
      <h4>{g.title}</h4>
      <nav className="pmn-grid" aria-label={g.title}>{g.items.map(i=>
       <Link key={i.href} href={i.href} className={isActive(i)?'pmn-on':undefined}
@@ -113,7 +120,7 @@ export function PanelMobileNav({primary,moreGroups,moreTitle,children}:{
    </div>
   </>}
   <nav className="pmn" aria-label="Panel">
-   {primary.map(i=><Link key={i.href} href={i.href} className={isActive(i)?'pmn-on':undefined}
+   {slots.map(i=><Link key={i.href} href={i.href} className={isActive(i)?'pmn-on':undefined}
      aria-current={isActive(i)?'page':undefined}
      aria-label={i.badge?`${i.label}, ${i.badge} ${i.badgeLabel||''}`.trim():i.label}>
      <Icon name={i.icon} size={21}/><span>{i.label}</span>{badge(i.badge)}

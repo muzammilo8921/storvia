@@ -60,8 +60,8 @@
 /* nav — floating frosted glass pill */
 .sv-navwrap{position:sticky;top:14px;z-index:70;padding:14px 16px 0}
 .sv-nav{position:relative;max-width:1180px;margin:0 auto;display:flex;align-items:center;gap:22px;
- padding:10px 12px 10px 20px;border-radius:999px;background:rgba(255,255,255,.66);
- border:1px solid var(--line);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5);
+ padding:10px 12px 10px 20px;border-radius:999px;background:#fffdf6;
+ border:1px solid rgba(101,163,13,.3);
  box-shadow:0 18px 46px rgba(120,100,40,.14),inset 0 1px 0 #fff}
 .sv-logo{display:flex;align-items:center;gap:10px;font-weight:900;font-size:21px;letter-spacing:-.03em}
 .sv-logo img{width:38px;height:38px;border-radius:12px;object-fit:cover;box-shadow:0 8px 20px rgba(0,0,0,.16)}
@@ -366,14 +366,14 @@
  background:linear-gradient(115deg,transparent 32%,rgba(255,255,255,.75) 48%,rgba(217,249,157,.45) 54%,transparent 68%);
  background-size:260% 100%;background-position:120% 0;opacity:0;
  transition:background-position 1.1s cubic-bezier(.22,1,.36,1),opacity .35s}
-.sv-home .sv-nav:hover::before{opacity:1;background-position:-60% 0}
+.sv-home .sv-nav:hover::before{opacity:0;background-position:-60% 0}
 .sv-home .sv-nav:hover{box-shadow:0 24px 56px rgba(120,100,40,.2),0 0 0 1px rgba(163,230,53,.35),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(212,175,55,.4)}
 .sv-home .sv-nav>*:not(.sv-mobile){position:relative;z-index:1}
 @supports (animation-timeline:scroll()){
  .sv-home .sv-nav{animation:sv-nav-condense linear both;animation-timeline:scroll(root);animation-range:0 260px}
  @keyframes sv-nav-condense{
-  from{background:rgba(255,255,255,.66);padding-top:10px;padding-bottom:10px}
-  to{background:rgba(255,255,255,.9);padding-top:6px;padding-bottom:6px;
+  from{background:#fffdf6;padding-top:10px;padding-bottom:10px}
+  to{background:#fffdf6;padding-top:6px;padding-bottom:6px;
    box-shadow:0 14px 40px rgba(120,100,40,.22),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(212,175,55,.35)}}}
 .sv-home .sv-logo img{transition:transform .45s cubic-bezier(.22,1,.36,1),box-shadow .45s}
 .sv-home .sv-logo:hover img{transform:rotate(-6deg) scale(1.08);box-shadow:0 12px 26px rgba(101,163,13,.35)}
@@ -473,16 +473,11 @@
 .sv-home .sv-stats>*,.sv-home .sv-kpis>*{min-width:0}
 .sv-home h2{font-size:clamp(32px,4.5vw,48px)}
 .sv-home .sv-sub{font-size:17px}
-/* Nav (markup in home-client.tsx, outside this slice): solid, strong
-   blur, no text bleed; fewer links — hide Apps (section removed),
-   Developers, Blog. Owner of home-client should drop them at source. */
-.sv-home .sv-nav{background:rgba(255,255,255,.97)!important;
- backdrop-filter:blur(28px) saturate(1.4);-webkit-backdrop-filter:blur(28px) saturate(1.4)}
-.sv-home .sv-mobile{background:#fff!important}
-.sv-home .sv-links a:nth-child(3),.sv-home .sv-links a:nth-child(7),
-.sv-home .sv-links a:nth-child(8),
-.sv-home .sv-mobile a:nth-child(3),.sv-home .sv-mobile a:nth-child(7),
-.sv-home .sv-mobile a:nth-child(8){display:none}
+/* Nav: fully opaque shell, no content bleed (slice6: Apps link is
+   live again — the old nth-child hide is gone). */
+.sv-home .sv-nav{background:#fffdf6!important;
+ backdrop-filter:none;-webkit-backdrop-filter:none}
+.sv-home .sv-mobile{background:#fffdf6!important}
 /* proof */
 .sv-home .sv-proof{overflow:clip;padding-top:28px!important}
 .sv-home .sv-stats{margin-top:28px}

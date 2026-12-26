@@ -15,7 +15,8 @@
 @media(max-width:480px){
  .row{gap:6px}
  .word{display:none}
- .showing{font-size:13px}
- .btn{min-width:64px;padding:8px 10px}
- .per select{padding:6px 4px}
+ .showing{font-size:12.5px}
+ .btn{min-width:56px;padding:8px 8px;font-size:13px}
+ .per select{padding:6px 2px;font-size:13px}
 }
+@media(max-width:340px){.row{gap:4px}.btn{min-width:52px;padding:8px 6px}}

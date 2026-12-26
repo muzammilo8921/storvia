@@ -27,8 +27,10 @@ export function OwnerBilling(){
     <td>{p.manualReference||p.providerRef||'—'}</td><td>{day(p.createdAt)}</td>
     <td>{p.store?.paymentPendingSince?day(new Date(new Date(p.store.paymentPendingSince).getTime()+7*86400_000).toISOString()):'—'}</td>
     <td style={{whiteSpace:'nowrap'}}>
-     <button className="btn small" disabled={!!busy} onClick={()=>act({action:'verify',paymentId:p.id},p.id)}>Verify</button>{' '}
-     <button className="btn small secondary" disabled={!!busy} onClick={()=>act({action:'reject',paymentId:p.id},p.id)}>Reject</button>
+     {p.provider==='stripe'
+      ?<button className="btn small" disabled={!!busy} onClick={()=>{const password=prompt('Enter your owner password to verify this Stripe payment:')||'';if(password)act({action:'verify',paymentId:p.id,password},p.id)}}>Verify</button>
+      :<span className="muted">Legacy — Stripe only</span>}{' '}
+     <button className="btn small secondary" disabled={!!busy} onClick={()=>{const password=prompt('Enter your owner password to reject this payment:')||'';if(password)act({action:'reject',paymentId:p.id,password},p.id)}}>Reject</button>
     </td></tr>)}</tbody></table></div>}
   <h2 style={{marginTop:28}}>Stripe</h2>
   {(()=>{const s=(d.providers||[]).find((p:any)=>p.id==='stripe');return <div className="card" style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',width:'100%',boxSizing:'border-box'}}>

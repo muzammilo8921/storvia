@@ -26,6 +26,11 @@ export async function generateMetadata({params}:{params:Promise<{storeSlug:strin
  if(!store)return buildMetadata({title:'Product not found',noindex:true});
  const {product}=await resolveProduct(store.id,id);
  if(!product||!isProductLive(product as any))return buildMetadata({title:`Product not found — ${store.name}`,noindex:true});
+ // Member-only: metadata is public (crawlers/link previews) — no title,
+ // description, image or price may leak through it.
+ if((product as any).memberOnly)return buildMetadata({title:`Members only — ${store.name}`,
+  description:'This product is for store members.',path:`/s/${storeSlug}/product/${product.slug||product.id}`,
+  noindex:true,siteName:store.name});
  const currency=store.themeObj.currency||'Rs';
  return buildMetadata({title:(product as any).seoTitle?.trim()||`${product.title} — ${store.name}`,
   description:metaDescription((product as any).seoDescription||(product as any).shortDescription||product.description)||`Buy ${product.title} at ${store.name}.`,
@@ -44,7 +49,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
  if((product as any).memberOnly){
   const sess=await getCustomerSession(store.id).catch(()=>null);
   const member=sess?await activeMembership(store.id,(sess as any).email||'').catch(()=>null):null;
-  if(!member)return <div className="card" style={{textAlign:'center',padding:56,maxWidth:560,margin:'30px auto'}}>
+  if(!member)return <div className="card" style={{textAlign:'center',padding:'clamp(24px,6vw,56px) clamp(16px,5vw,56px)',maxWidth:560,margin:'30px auto'}}>
    <h1>Members only</h1><p className="muted">This product is for store members. Sign in with your member account to view it.</p>
    <div className="row" style={{justifyContent:'center',marginTop:20}}>
     <Link className="btn" href={`/s/${storeSlug}/account`}>Sign in</Link>
@@ -87,17 +92,16 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
     {product.collection&&<Link className="pill" href={`/s/${storeSlug}/collections/${encodeURIComponent(product.collection.slug)}`}>{product.collection.title}</Link>}
     <h1 style={{fontSize:'clamp(27px,7vw,40px)',lineHeight:1.12,overflowWrap:'anywhere',letterSpacing:-1,margin:'12px 0'}}>{product.title}</h1>
     {reviewsOn&&product.reviews.length>0&&<p><a href="#reviews" style={{color:'inherit',textDecoration:'none'}}><Stars n={avg}/> <span className="muted">{avg.toFixed(1)} ({product.reviews.length} reviews)</span></a></p>}
-    <div className="row"><span style={{fontSize:30,fontWeight:800,color:t.accent}}>{vRange.max>vRange.min?`${fmtPrice(vRange.min,currency)} – ${fmtPrice(vRange.max,currency)}`:fmtPrice(vRange.min,currency)}</span>
+    <div className="row" style={{flexWrap:'wrap',gap:10}}><span style={{fontSize:30,fontWeight:800,color:t.accent}}>{vRange.max>vRange.min?`${fmtPrice(vRange.min,currency)} – ${fmtPrice(vRange.max,currency)}`:fmtPrice(vRange.min,currency)}</span>
     {product.compareAt&&product.compareAt>vRange.min&&<s className="muted" style={{fontSize:20}}>{fmtPrice(product.compareAt,currency)}</s>}
-    {realVariants&&<span className="pill">{product.variants.length} variants</span>}</div>
+    </div>
     {(product as any).shortDescription&&<p style={{lineHeight:1.7,fontWeight:600}}>{(product as any).shortDescription}</p>}
-    {((product as any).vendor||(product as any).productType)&&<p className="muted">{[(product as any).vendor,(product as any).productType].filter(Boolean).join(' \u00b7 ')}</p>}
     {(product as any).descriptionHtml
-      ?<div style={{lineHeight:1.7}} dangerouslySetInnerHTML={{__html:sanitizeHtml((product as any).descriptionHtml)}}/>
+      ?<div style={{lineHeight:1.7,overflowWrap:'anywhere',maxWidth:'100%'}} dangerouslySetInnerHTML={{__html:sanitizeHtml((product as any).descriptionHtml)}}/>
       :<p style={{lineHeight:1.7}}>{product.description}</p>}
     {parseTags((product as any).tags).length>0&&<div className="row" style={{flexWrap:'wrap',gap:6,marginTop:10}}>{parseTags((product as any).tags).map(t=><Link key={t} href={`/s/${storeSlug}/shop?tag=${encodeURIComponent(t)}`} className="pill">{t}</Link>)}</div>}
     {(specOptions.length>0||(product as any).vendor||(product as any).productType||(product as any).weightKg>0)&&
-     <table style={{marginTop:16,borderCollapse:'collapse',fontSize:14}}><tbody>
+     <table style={{marginTop:16,borderCollapse:'collapse',fontSize:14,maxWidth:'100%'}}><tbody>
       {specOptions.map(a=><tr key={a.name}><td className="muted" style={{padding:'4px 16px 4px 0'}}>{a.name}</td><td>{a.values.map(v=>v.value).join(', ')}</td></tr>)}
       {(product as any).vendor&&<tr><td className="muted" style={{padding:'4px 16px 4px 0'}}>Brand</td><td>{(product as any).vendor}</td></tr>}
       {(product as any).productType&&<tr><td className="muted" style={{padding:'4px 16px 4px 0'}}>Type</td><td>{(product as any).productType}</td></tr>}
@@ -105,7 +109,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
      </tbody></table>}
     <ProductGlassPanel stock={anyBuyable?Math.max(vStock,1):0} price={vRange.min} compareAt={product.compareAt} currency={currency} codEnabled={!!store.settingsObj.codEnabled} bankTransferEnabled={!!(store.settingsObj as any).bankTransferEnabled}/>
     <AddToCart slug={storeSlug} currency={currency} product={publicProduct(product)}/>
-    <div className="row" style={{marginTop:14}}>
+    <div className="row" style={{marginTop:14,flexWrap:'wrap'}}>
      {appsOn('wishlist')&&<WishlistButton slug={storeSlug} product={publicProduct(product)}/>}
      <ProductShare title={product.title} storeName={store.name}/>
      {appsOn('loyalty')&&pointsForAmount(vRange.min,loyaltyConfig(store as any))>0&&<span className="pill">Earn {pointsForAmount(vRange.min,loyaltyConfig(store as any))} loyalty points</span>}

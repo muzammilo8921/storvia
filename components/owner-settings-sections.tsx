@@ -82,8 +82,8 @@ export function OwnerPaymentsSection({initial}: {initial: any[]}) {
                 });
                 act({action: 'connect', provider: p.id, values, password: pw}, p.id);
               }}>{p.connected ? 'Update' : 'Connect'}</button>
-              {p.connected && <button type="button" className="btn small secondary" disabled={!!busy}
-                onClick={() => act({action: 'test', provider: p.id}, p.id)}>Test</button>}
+              {p.connected && <button type="button" className="btn small secondary" disabled={!!busy || !pw}
+                onClick={() => act({action: 'test', provider: p.id, password: pw}, p.id)}>Test</button>}
               {p.connected && p.source === 'saved' &&
                 <button type="button" className="btn small secondary" disabled={!!busy || !pw}
                   onClick={() => act({action: 'disconnect', provider: p.id, password: pw}, p.id)}>Disconnect</button>}

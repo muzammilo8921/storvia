@@ -1,5 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
-import {prisma} from '@/lib/prisma';import {getUser,requireStore,rateLimit} from '@/lib/auth';
+import {prisma} from '@/lib/prisma';import {getUser,requireStore,requireOwner,rateLimit} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';import {clientIp} from '@/lib/rate-limit';
 import {slugAvailability,validateSlug,validateDomain,domainOf,domainClaimedByOther,claimExpired,newDomainToken,verifyDomainDns,dnsInstructions,storeSubdomain,domainHosts,domainStatusLine,CNAME_TARGET} from '@/lib/store-domains';
 import {attachDomain,detachDomain,vercelDomainsConfigured} from '@/lib/vercel-domains';
@@ -24,7 +24,34 @@ async function withDomainLock<T>(fn:(tx:any)=>Promise<T>):Promise<T>{
   return prisma.$transaction(async(tx:any)=>{
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'storvia:domain-claim'}))`;
     return fn(tx);
-  });
+  },{maxWait:15_000,timeout:20_000});
+}
+const isLockTimeout=(e:any)=>['P2028','P2034'].includes(e?.code)||/transaction.*(timeout|timed out)|advisory/i.test(String(e?.message||''));
+/** Platform owner is not a store member, so requireStore 404'd them even
+ *  though POST explicitly allows OWNER: load the store directly (verified
+ *  platform owner only, via requireOwner) with owner role. */
+async function platformOwnerCtx(storeSlug:string){
+  if(!storeSlug)return null;
+  const owner=await requireOwner().catch(()=>null);if(!owner)return null;
+  const store=await prisma.store.findUnique({where:{slug:storeSlug}}).catch(()=>null);
+  return store?{user:owner,store,role:'owner' as const}:null;
+}
+/** Detach hosting only when no OTHER store now claims the host (an expired
+ *  claim may have been taken + verified meanwhile; detaching then would
+ *  take the new owner's live domain offline) and this store no longer
+ *  holds a verified/live claim on it. Returns warning notes. */
+async function detachIfOrphaned(domain:string,exceptStoreId:string):Promise<string[]>{
+  const notes:string[]=[];
+  if(!domain)return notes;
+  if(await domainClaimedByOther(domain,exceptStoreId).catch(()=>true))return notes;
+  const self=await prisma.store.findUnique({where:{id:exceptStoreId},select:{settings:true}}).catch(()=>null);
+  const d=self?domainOf(self):null;
+  if(d?.customDomain&&domainHosts(d.customDomain).some(h=>domainHosts(domain).includes(h))
+     &&(d.domainStatus==='verified'||d.domainStatus==='live'))return notes;
+  for(const host of domainHosts(domain)){
+    const r=await detachDomain(host);if(!r.ok)notes.push(r.detail);
+  }
+  return notes;
 }
 async function claimedByOtherTx(tx:any,domain:string,exceptStoreId:string){
   const hosts=new Set(domainHosts(domain));
@@ -40,7 +67,7 @@ async function claimedByOtherTx(tx:any,domain:string,exceptStoreId:string){
  *  a slow verify/SSL poll from resurrecting a removed/changed domain by
  *  writing back a stale settings snapshot (wrong-tenant serving). */
 async function saveDomainIfStillClaimed(storeId:string,domain:string,token:string,patch:Record<string,unknown>):Promise<{settings?:any;error?:string}>{
-  return withDomainLock(async(tx)=>{
+  try{return await withDomainLock(async(tx)=>{
     const fresh=await tx.store.findUnique({where:{id:storeId},select:{settings:true}});
     if(!fresh)return{error:'changed' as const};
     const cur=parseJSON<any>(fresh.settings,{});
@@ -49,7 +76,7 @@ async function saveDomainIfStillClaimed(storeId:string,domain:string,token:strin
     const next={...cur,...patch};
     await tx.store.update({where:{id:storeId},data:{settings:JSON.stringify(next)}});
     return{settings:next};
-  });
+  });}catch(e){if(isLockTimeout(e))return{error:'busy' as const};throw e}
 }
 /** After DNS verification: attach domain + www/apex twin to hosting so SSL
  *  provisions. Returns the settings patch for the resulting state. */
@@ -98,7 +125,7 @@ async function GETHandler(req:Request){
   }
   if(!rateLimit('domain-store:'+clientIp(req.headers),120,60_000))return err('Too many requests. Wait a minute.',429);
   const storeSlug=q.get('store')||'';
-  const ctx=await requireStore(storeSlug).catch(()=>null);
+  const ctx=await requireStore(storeSlug).catch(()=>null)??await platformOwnerCtx(storeSlug);
   // Uniform 404: logged-out, non-member and nonexistent slug are
   // indistinguishable, so this endpoint cannot enumerate store slugs.
   if(!ctx)return err('Not found.',404);
@@ -111,6 +138,7 @@ async function GETHandler(req:Request){
   if(ctx.store.status!=='suspended'&&d.customDomain&&d.domainStatus==='verified'&&d.sslStatus==='provisioning'&&(await vercelDomainsConfigured())){
     const patch=await provisionHosting(d.customDomain);
     const saved=await saveDomainIfStillClaimed(ctx.store.id,d.customDomain,d.domainToken||'',patch);
+    if(!saved.settings&&saved.error!=='busy')await detachIfOrphaned(d.customDomain,ctx.store.id).catch(()=>[]);
     if(saved.settings)settings=saved.settings;
     else{const fresh=await prisma.store.findUnique({where:{id:ctx.store.id},select:{settings:true}}).catch(()=>null);
       if(fresh)settings=parseJSON<any>(fresh.settings,{});}
@@ -124,7 +152,7 @@ async function POSTHandler(req:Request){
   const user=await getUser().catch(()=>null);
   if(!user?.id)return err('Login required.',401);
   const p=Body.safeParse(await req.json().catch(()=>null));if(!p.success)return err('Invalid request.');
-  const ctx=await requireStore(p.data.store).catch(()=>null);
+  const ctx=await requireStore(p.data.store).catch(()=>null)??await platformOwnerCtx(p.data.store);
   if(!ctx)return err('Not found.',404);
   if(ctx.user?.id!==user.id)return err('Login required.',401);
   if(ctx.role!=='owner'&&user.role!=='OWNER')return err('Only the store owner can change its address/domain.',403);
@@ -155,20 +183,21 @@ async function POSTHandler(req:Request){
     // Re-connecting the SAME domain is a no-op: the input is prefilled with
     // it, and resetting a live/verified domain to 'pending' here took a
     // serving store offline until the seller re-verified.
-    const claim=await withDomainLock(async(tx)=>{
+    let claim:any;
+    try{claim=await withDomainLock(async(tx)=>{
       const fresh=await tx.store.findUnique({where:{id:store.id},select:{settings:true}});
       const cur=parseJSON<any>(fresh?.settings||'{}',{});
       if(await claimedByOtherTx(tx,v.domain,store.id))
         return{kind:'conflict' as const,settings:cur,previous:''};
-      if(cur.customDomain===v.domain&&cur.domainToken)
+      if(cur.customDomain===v.domain&&(cur.domainToken||cur.domainStatus==='verified'||cur.domainStatus==='live'))
         return{kind:'unchanged' as const,settings:cur,previous:''};
       const same=cur.customDomain===v.domain;
       const next={...cur,customDomain:v.domain,domainStatus:'pending',domainToken:newDomainToken(),
         domainVerifiedAt:'',domainLiveAt:'',sslStatus:'',domainDetail:'',
         domainClaimedAt:same&&cur.domainClaimedAt?cur.domainClaimedAt:new Date().toISOString()};
       await tx.store.update({where:{id:store.id},data:{settings:JSON.stringify(next)}});
-      return{kind:'ok' as const,settings:next,previous:same?'':(cur.customDomain||'')};
-    });
+      return{kind:'ok' as const,settings:next,previous:same?'':(typeof cur.customDomain==='string'?cur.customDomain:'')};
+    });}catch(e){if(isLockTimeout(e))return err('Another domain change is in progress. Try again in a few seconds.',409);throw e}
     if(claim.kind==='conflict')
       return err('That domain is already connected to another Storvia store.',409);
     if(claim.kind==='unchanged')
@@ -177,41 +206,51 @@ async function POSTHandler(req:Request){
     // Changing domains: the DB claim already moved (resolve stops serving
     // the old host immediately); detach the old host from hosting too so
     // no orphan route/cert lingers. Best-effort with a plain warning.
-    const notes:string[]=[];
-    if(claim.previous)for(const host of domainHosts(claim.previous)){
-      const r=await detachDomain(host);if(!r.ok)notes.push(r.detail);
-    }
+    const notes:string[]=claim.previous?await detachIfOrphaned(claim.previous,store.id):[];
     return NextResponse.json({ok:true,cnameTarget:CNAME_TARGET,
       ...(await domainPayload(store,claim.settings,true)),
       ...(notes.length?{warning:notes.join(' ')}:{})});
   }
   if(p.data.action==='verify-domain'){
-    const d=domainOf(store);if(!d.customDomain)return err('Add a custom domain first.');
+    let d=domainOf(store);const domain=d.customDomain;if(!domain)return err('Add a custom domain first.');
+    if(!d.domainToken){
+      // Legacy claim with no TXT token could never verify (ownership
+      // always false): mint one under the lock, keeping current status.
+      const minted=await saveDomainIfStillClaimed(store.id,domain,'',{domainToken:newDomainToken(),
+        domainClaimedAt:d.domainClaimedAt||new Date().toISOString()});
+      if(minted.settings)d=domainOf({settings:JSON.stringify(minted.settings)});
+    }
     // An expired claim may have been taken by another store meanwhile.
-    if(await domainClaimedByOther(d.customDomain,store.id))
+    if(await domainClaimedByOther(domain,store.id))
       return err('That domain is now connected to another Storvia store.',409);
-    const r=await verifyDomainDns(d.customDomain,d.domainToken||'');
+    const r=await verifyDomainDns(domain,d.domainToken||'');
     if(!r.verified){
       // A live domain stays live on a failed re-check (transient DNS
       // resolver failure must not take the store offline); the detail
       // warns the seller the records no longer check out.
       const keepLive=d.domainStatus==='live';
-      const saved=await saveDomainIfStillClaimed(store.id,d.customDomain,d.domainToken||'',{
+      const saved=await saveDomainIfStillClaimed(store.id,domain,d.domainToken||'',{
         domainStatus:keepLive?'live':r.ownership?'ownership-verified':'pending',
         domainDetail:keepLive?`Still live, but the latest DNS check failed: ${r.detail}`:r.detail});
       if(!saved.settings)return err(saved.error==='conflict'
         ?'That domain is now connected to another Storvia store.'
+        :saved.error==='busy'?'Another domain change is in progress. Try again in a few seconds.'
         :'That domain was changed or removed while verifying. Reload and try again.',409);
       return NextResponse.json({ok:false,ownership:r.ownership,routing:r.routing,...(await domainPayload(store,saved.settings,true))},{status:422});
     }
-    const hosting=await provisionHosting(d.customDomain);
+    const hosting=await provisionHosting(domain);
     // Re-check the claim under the lock before marking verified/live: a
     // concurrent claim/removal during the DNS+hosting round-trip must win.
-    const saved=await saveDomainIfStillClaimed(store.id,d.customDomain,d.domainToken||'',{
+    const saved=await saveDomainIfStillClaimed(store.id,domain,d.domainToken||'',{
       domainVerifiedAt:new Date().toISOString(),...hosting});
-    if(!saved.settings)return err(saved.error==='conflict'
+    if(!saved.settings){
+      // Hosting was attached but the claim moved meanwhile: detach the
+      // orphan unless another store (or this one, live) now holds it.
+      if(saved.error!=='busy')await detachIfOrphaned(domain,store.id).catch(()=>[]);
+      return err(saved.error==='conflict'
       ?'That domain is now connected to another Storvia store.'
-      :'That domain was changed or removed while verifying. Reload and try again.',409);
+      :saved.error==='busy'?'Another domain change is in progress. Try again in a few seconds.'
+      :'That domain was changed or removed while verifying. Reload and try again.',409);}
     const payload=await domainPayload(store,saved.settings,true);
     return NextResponse.json({ok:payload.domainStatus!=='failed',ownership:true,routing:true,...payload},
       {status:payload.domainStatus==='failed'?502:200});
@@ -222,19 +261,17 @@ async function POSTHandler(req:Request){
   // Detaching first left a window where settings still said verified/live
   // for a host no longer attached — and a failed save after detach left
   // the claim in place pointing at nothing.
-  const removed=await withDomainLock(async(tx)=>{
+  let removed:any;
+  try{removed=await withDomainLock(async(tx)=>{
     const fresh=await tx.store.findUnique({where:{id:store.id},select:{settings:true}});
     const cur=parseJSON<any>(fresh?.settings||'{}',{});
-    const previous=cur.customDomain||'';
+    const previous=typeof cur.customDomain==='string'?cur.customDomain:'';
     const next={...cur,customDomain:'',domainStatus:'',domainToken:'',
       domainVerifiedAt:'',domainClaimedAt:'',domainLiveAt:'',sslStatus:'',domainDetail:''};
     await tx.store.update({where:{id:store.id},data:{settings:JSON.stringify(next)}});
     return{previous,settings:next};
-  });
-  const notes:string[]=[];
-  if(removed.previous)for(const host of domainHosts(removed.previous)){
-    const r=await detachDomain(host);if(!r.ok)notes.push(r.detail);
-  }
+  });}catch(e){if(isLockTimeout(e))return err('Another domain change is in progress. Try again in a few seconds.',409);throw e}
+  const notes:string[]=removed.previous?await detachIfOrphaned(removed.previous,store.id):[];
   return NextResponse.json({ok:true,...(await domainPayload(store,removed.settings,true)),
     ...(notes.length?{warning:notes.join(' ')}:{})});
 }

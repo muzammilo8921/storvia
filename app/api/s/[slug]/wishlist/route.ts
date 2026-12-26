@@ -5,6 +5,7 @@ import {hasApp} from '@/lib/apps';
 import {liveProductWhere} from '@/lib/products';
 import {WISH_MAX} from '@/lib/wishlist';
 import {jsonRoute} from '@/lib/api-error';
+import {sessionIsMember} from '@/lib/member-access';
 
 // Fresh-data resolver for the Wishlist app (mirrors recently-viewed).
 // The browser sends the product ids it saved; we return only live products
@@ -24,11 +25,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(!ids.length)return NextResponse.json({products:[]});
  const rows=await prisma.product.findMany({
   where:{storeId:store.id,...liveProductWhere(),id:{in:ids}},
-  select:{id:true,title:true,price:true,compareAt:true,image:true,stock:true,reviewsEnabled:true,
+  select:{id:true,title:true,price:true,compareAt:true,image:true,stock:true,reviewsEnabled:true,memberOnly:true,
    variants:{where:{active:true},orderBy:{position:'asc'},
     select:{id:true,title:true,price:true,compareAt:true,stock:true,image:true,trackStock:true,backorder:true}},
    reviews:{where:{status:'approved'},select:{rating:true}}}});
- const byId=new Map(rows.map(r=>{
+ const visible=(rows as any[]).some(r=>r.memberOnly)&&!(await sessionIsMember(store.id))
+  ?rows.filter((r:any)=>!r.memberOnly):rows;
+ const byId=new Map(visible.map(r=>{
   const ratings=hasApp(store,'reviews')&&(r as any).reviewsEnabled!==false?r.reviews.map(x=>x.rating):[];
   return [r.id,{id:r.id,title:r.title,price:r.price,compareAt:r.compareAt,image:r.image,stock:r.stock,
    variants:r.variants,reviewCount:ratings.length,

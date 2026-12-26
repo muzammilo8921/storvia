@@ -28,7 +28,8 @@ export async function bundleComponents(storeId: string, bundleProductId: string)
       variantId: variant?.id || '', stock: variant ? variant.stock : prod.stock,
       trackStock: variant ? (variant as any).trackStock !== false : true,
       backorder: variant ? String((variant as any).backorder || 'deny') : 'deny',
-      price: variant ? variant.price : prod.price, kind: normalizeKind((prod as any).kind)});
+      price: variant ? variant.price : prod.price, kind: normalizeKind((prod as any).kind),
+      memberOnly: !!(prod as any).memberOnly});
   }
   return out;
 }

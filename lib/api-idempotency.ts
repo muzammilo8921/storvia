@@ -82,8 +82,17 @@ export async function claimIdempotency(args:{storeId:string;apiKeyId:string;key:
  if(row.resource!==args.resource||row.requestHash!==args.requestHash)
   return{kind:'conflict',status:422,
    error:'This Idempotency-Key was already used with a different request. Use a new key for a new request.'};
- if(row.status==='completed'&&row.responseStatus)
-  return{kind:'replay',status:row.responseStatus,body:row.responseBody};
+ if(row.status==='completed'){
+  // Bogus/legacy claim rows (bad status code, non-JSON body) must not
+  // 500 the replay or be served verbatim: conflict, retry with new key
+  // only after checking whether the original resource was created.
+  const st=row.responseStatus;
+  let bodyOk=false;try{bodyOk=typeof row.responseBody==='string'&&!!JSON.parse(row.responseBody)}catch{bodyOk=false}
+  if(Number.isInteger(st)&&st>=200&&st<=599&&bodyOk)
+   return{kind:'replay',status:st,body:row.responseBody};
+  return{kind:'conflict',status:409,
+   error:'A previous request with this Idempotency-Key did not finish cleanly. Check whether it was created, then retry with a new key if needed.'};
+ }
  // Stale in-progress takeover: POST handlers commit the created
  // order/product AND this row's completion in ONE transaction, so an
  // in-progress row older than any plausible request means the first

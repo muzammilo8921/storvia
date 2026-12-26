@@ -30,9 +30,11 @@
  transition:transform .35s cubic-bezier(.22,1,.36,1)}
 .col a:hover,.col a:focus-visible{color:#3f6212;transform:translateX(4px)}
 .col a:hover::after,.col a:focus-visible::after{transform:scaleX(1)}
-.col a:focus-visible,.logo:focus-visible,.top:focus-visible{outline:2px solid #a3c614;outline-offset:3px;border-radius:6px}
+.col a:focus-visible,.logo:focus-visible,.top:focus-visible,.bottom a:focus-visible{outline:2px solid #4d7c0f;outline-offset:3px;border-radius:6px}
 .bottom{position:relative;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;
  margin-top:20px;padding-top:14px;border-top:1px solid rgba(212,175,55,.4);color:#414f36;font-size:14px}
+.bottom a{color:#365314;font-weight:650;padding:8px 2px}
+.bottom a:hover{color:#3f6212;text-decoration:underline;text-underline-offset:3px}
 .motto{font-weight:700;color:#3f6212}
 .top{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:999px;text-decoration:none;
  font-weight:700;color:#3f6212;background:rgba(255,255,255,.75);border:1px solid rgba(212,175,55,.5);

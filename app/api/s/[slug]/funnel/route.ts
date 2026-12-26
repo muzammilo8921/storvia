@@ -4,6 +4,7 @@ import { rateLimit } from '@/lib/auth';
 import { clientIp } from '@/lib/rate-limit';
 import { isFunnelStep, recordFunnelEvent } from '@/lib/analytics-funnel';
 import {jsonRoute} from '@/lib/api-error';
+import {liveProductWhere} from '@/lib/products';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,7 +26,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   let productId: string | undefined;
   if ((body.step === 'product_view' || body.step === 'add_to_cart') && typeof body.productId === 'string') {
     const p = await prisma.product.findFirst({
-      where: { id: body.productId, storeId: store.id }, select: { id: true },
+      where: { id: body.productId, storeId: store.id, ...liveProductWhere(), memberOnly: false }, select: { id: true },
     });
     productId = p?.id; // unknown product: still count the view, drop the id
   }

@@ -40,9 +40,18 @@ export const roleForEmail = (_email?: string | null): 'USER' => 'USER';
 
 type UserLike = {id: string; email: string; role?: string | null; status?: string | null};
 
-/** True only for accounts explicitly granted OWNER in the database. */
-export const isOwnerUserLike = (u?: {email?: string | null; role?: string | null} | null) =>
-  !!u && u.role === 'OWNER';
+/** Hard cap on platform owners (primary + added). Enforced under an
+ *  advisory lock in lib/owner-admin.ts so parallel adds cannot race past it. */
+export const MAX_PLATFORM_OWNERS = 5;
+
+/** True only for a verified, active account explicitly granted OWNER in
+ *  the database. Role alone is never enough: a suspended or unverified
+ *  OWNER row (legacy/imported) gets no owner access or owner bypass. */
+export const isOwnerUserLike = (u?: {
+  email?: string | null; role?: string | null;
+  status?: string | null; emailVerifiedAt?: Date | string | null;
+} | null) =>
+  !!u && u.role === 'OWNER' && u.status === 'active' && !!u.emailVerifiedAt;
 
 /** Kept for call-site compatibility. No self-heal: returns the user as-is. */
 export async function ensureOwnerRole<T extends UserLike>(user: T): Promise<T> {

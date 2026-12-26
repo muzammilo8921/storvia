@@ -12,8 +12,7 @@ import {jsonRoute} from '@/lib/api-error';
 // exception is RFC 8058 one-click, where mail clients POST
 // `List-Unsubscribe=One-Click` (form body) to the List-Unsubscribe URL —
 // still a POST, still the signed single-scope token.
-// NOTE: app/api/s/[slug]/unsubscribe/route.ts needs the same treatment
-// (outside this slice).
+// app/api/s/[slug]/unsubscribe/route.ts mirrors this for store lists.
 
 // GET never mutates and never validates the token (no validity oracle):
 // it only tells the caller a confirmation POST is required. Humans land
@@ -27,8 +26,10 @@ async function GETHandler() {
 
 async function POSTHandler(req: Request) {
   const ip = clientIp(req.headers);
+  // Honest 429, never a fake {ok:true}: telling someone they are
+  // unsubscribed when nothing was recorded keeps mailing them.
   if (!rateLimit('newsletter-unsubscribe-ip:' + ip, 60, 3600_000))
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ error: 'Too many attempts. Try again later.' }, { status: 429 });
   const contentType = req.headers.get('content-type') || '';
   let token = '';
   if (contentType.includes('application/x-www-form-urlencoded') ||

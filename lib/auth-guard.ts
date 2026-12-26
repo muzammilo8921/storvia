@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {prisma} from './prisma';
-import {rateLimit,trustedHost} from './rate-limit';
-import {trustedClientIp} from './auth-edge';
+import {rateLimit} from './rate-limit';
+import {trustedClientIp,sameOriginHeadersOk} from './auth-edge';
 /** Rate-limit IP from a trusted header only (see lib/auth-edge). */
 export const requestIp=(req:Request)=>trustedClientIp(req.headers);
 
@@ -70,29 +70,11 @@ export async function authRateLimited(req:Request,action:string,identity:string,
 }
 
 /**
- * Same-origin check for cookie-authenticated / credential POSTs (defense in
- * depth on top of SameSite=Lax session cookies). Browsers always send Origin
- * on fetch POSTs; a present-but-foreign Origin or Sec-Fetch-Site: cross-site
- * is rejected. Header-less non-browser clients are allowed (no ambient
- * cookie authority to abuse — they must present credentials explicitly).
- * Host comes from trustedHost(): x-forwarded-host is only believed behind a
- * declared trusted proxy / Vercel (lib/rate-limit.ts).
+ * Same-origin check for cookie-authenticated / credential POSTs.
+ * Delegates to the single shared implementation in lib/auth-edge
+ * (scheme+host Origin match, Sec-Fetch-Site, Referer fallback) that
+ * middleware uses for every non-GET/HEAD/OPTIONS path.
  */
 export function sameOriginOk(req:Request):boolean{
- const sfs=req.headers.get('sec-fetch-site');
- if(sfs==='cross-site')return false;
- const host=trustedHost(req.headers);
- const origin=req.headers.get('origin');
- if(origin){
-  if(!host)return false;
-  try{return new URL(origin).host===host}catch{return false}
- }
- // No Origin: browsers send Origin on every POST fetch/form, so a
- // same-site Sec-Fetch-Site or a foreign Referer here means a browser
- // request whose Origin was stripped — treat as cross-origin. Truly
- // header-less non-browser clients carry no ambient cookie authority.
- if(sfs==='same-site')return false;
- const referer=req.headers.get('referer');
- if(referer&&host){try{return new URL(referer).host===host}catch{return false}}
- return true;
+ return sameOriginHeadersOk(req.headers,req.url);
 }

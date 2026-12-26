@@ -120,7 +120,7 @@ async function readEntryCapped(entry:any,cap:number):Promise<ReadResult>{
    bytes:compressed.length};
  }
  return new Promise<ReadResult>(resolve=>{
-  const inflater=createInflateRaw();
+  const inflater=createInflateRaw({chunkSize:16*1024}); // small output chunks: cap trips early
   const chunks:Buffer[]=[];let total=0,crc=0,done=false;
   const finish=(r:ReadResult)=>{if(done)return;done=true;
    try{inflater.destroy()}catch{} resolve(r)};
@@ -139,8 +139,8 @@ async function readEntryCapped(entry:any,cap:number):Promise<ReadResult>{
   });
   // Feed in slices so a bomb is cut off after the first over-cap output
   // chunk instead of after the whole compressed payload is consumed.
-  for(let off=0;off<compressed.length&&!done;off+=64*1024)
-   inflater.write(compressed.subarray(off,off+64*1024));
+  for(let off=0;off<compressed.length&&!done;off+=16*1024)
+   inflater.write(compressed.subarray(off,off+16*1024));
   if(!done)inflater.end();
  });
 }
@@ -184,6 +184,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(!ctx||!['owner','admin'].includes(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  if(!rateLimit('theme-import:'+ctx.store.id,10,3600_000))
   return NextResponse.json({error:'Too many theme imports. Try again in a while.'},{status:429});
+ // Reject before formData() buffers the whole multipart body: declared
+ // length over the zip cap (+ multipart overhead) never gets parsed.
+ // The streamed file-size count below still enforces the real cap.
+ if(Number(req.headers.get('content-length')||0)>MAX_ZIP_BYTES+1024*1024)
+  return NextResponse.json({error:'Theme zip is too large (max 25 MB).'},{status:413});
  const form=await req.formData().catch(()=>null);
  const file=form?.get('file');
  if(!(file instanceof File)||file.size===0)

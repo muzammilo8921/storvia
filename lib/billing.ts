@@ -12,8 +12,9 @@
  * - Owner provider: Stripe subscription ONLY (supported-country entity;
  *   Stripe does not onboard Pakistan-registered businesses — never claim
  *   otherwise). Legacy safepay/payfast/bank_transfer payment rows may
- *   still exist in the DB and be owner-verified/rejected, but no new
- *   owner checkout, connection or webhook is accepted for them.
+ *   still exist in the DB and be owner-rejected, but they can never be
+ *   verified into a plan, and no new owner checkout, connection or
+ *   webhook is accepted for them.
  *
  * This file is the core logic with injected dependencies (db, provider
  * adapters) so it drops into the existing app without guessing its ORM
@@ -206,6 +207,8 @@ export async function handlePaymentWebhook(args: {
   headers: Record<string, string | undefined>;
   now?: Date;
 }): Promise<{ handled: boolean; duplicate?: boolean }> {
+  if (args.adapter.id !== OWNER_BILLING_PROVIDER)
+    throw new Error("Owner billing is Stripe only.");
   const event = await args.adapter.parseWebhook({ rawBody: args.rawBody, headers: args.headers });
   if (!event) return { handled: false };
   // Refunds may omit store/plan metadata (adopted from the original

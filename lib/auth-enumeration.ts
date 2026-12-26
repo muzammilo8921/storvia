@@ -21,19 +21,24 @@ import {mailErrorCode} from './mailer';
  *    The public answer stays the generic one; a uniform "mail not
  *    configured" 502 is returned to everyone alike before any account
  *    lookup when mail cannot work at all in production.
- *  - A small response-time floor blunts the obvious timing difference
- *    between "mail sent" and "nothing sent" (a full mail round-trip can
- *    still take longer; closing that completely needs a mail queue).
+ *  - A response-time floor with jitter blunts the timing difference
+ *    between "mail sent" and "nothing sent": the floor covers a
+ *    typical provider round-trip, and the jitter stops an attacker
+ *    averaging many samples down to the exact floor. Residual: a slow
+ *    SMTP send (>~1.8s) can still exceed it; closing that completely
+ *    needs an async mail queue / waitUntil, which would trade away
+ *    immediate send-failure knowledge for OTP mail.
  */
 export const AUTH_CODE_GENERIC={
  ok:true,
  message:'If this email can receive a code, one will be sent. It expires in 10 minutes.',
  cooldown:false,retryAfterSeconds:30,
 };
-const FLOOR_MS=500;
+const FLOOR_MS=1200;
+const JITTER_MS=600;
 
 export async function genericCodeResponse(startedAt:number,devOtp?:string){
- const wait=FLOOR_MS-(Date.now()-startedAt);
+ const wait=FLOOR_MS+Math.floor(Math.random()*JITTER_MS)-(Date.now()-startedAt);
  if(wait>0)await new Promise(r=>setTimeout(r,wait));
  return NextResponse.json({...AUTH_CODE_GENERIC,...(devOtp?{devOtp}:{})},{headers:{'cache-control':'private, no-store'}});
 }
@@ -59,8 +64,10 @@ export function mailUnavailableResponse(){
  * Returns true when sending must be skipped — generic answer either way.
  */
 export async function codeSendCapped(req:Request,email:string):Promise<boolean>{
+ // Fail closed: if the limiter itself errors, skip the send (generic
+ // answer either way) rather than allowing unthrottled mail.
  const capped=await sharedRateLimited(req,'auth-code-send',`${email}|${requestIp(req)}`,20,3600_000)
-  .catch(()=>false);
+  .catch(()=>true);
  if(capped)console.error('[auth-code] silent send cap hit (no mail sent, generic answer returned)');
  return capped;
 }

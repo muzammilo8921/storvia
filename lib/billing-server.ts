@@ -5,14 +5,14 @@
 // owner needs a supported-country Stripe account — this is stated in the
 // provider label and must never be sold as "works from Pakistan".
 // Legacy safepay/payfast/bank_transfer credentials/payments are ignored
-// for new checkouts (historical pending rows can still be verified or
-// rejected by the owner); no new connection/checkout/webhook accepts them.
-// Plan state changes only from signed webhooks or owner manual
-// verification of a legacy pending row — never from a browser redirect.
+// for new checkouts (historical pending rows can only be rejected by the
+// owner, never verified into a plan); no new connection/checkout/webhook
+// accepts them. Plan state changes only from signed Stripe webhooks (or
+// owner verification of a Stripe pending row) — never a browser redirect.
 import {prisma} from './prisma';
 import {encryptCredentials,decryptCredentials,verifyStripeSignature,expireStripeCheckoutSession,credentialsComplete} from './payment-connections';
 import {planRecordFromStore,trialEndsAt,type PlanRecord} from './plan-state';
-import {claimWebhookEvent,markWebhookEvent} from './payment-webhook-claim';
+import {claimWebhookEventFenced,markWebhookEvent} from './payment-webhook-claim';
 import {sendMail} from './mailer';import {formatMoney} from './markets';import {escapeHtml} from './utils';import {siteUrl} from './site-url';
 import type {BillingDeps,BillingProviderId,NormalizedPaymentEvent,PlanId,ProviderAdapter} from './billing';
 
@@ -108,12 +108,23 @@ export async function sendInvoiceEmail(storeId:string,invoice:any){
  await sendMail(store.owner.email,`Storvia invoice ${invoice.number} — ${store.name}`,
   `<div style="font-family:sans-serif"><h2>Payment received</h2><p>${escapeHtml(text)}</p></div>`,text);
 }
+const webhookClaimFences=new Map<string,number>();
 export const billingDeps:BillingDeps={
  async recordWebhookEvent(provider,event){
-  return claimWebhookEvent(`billing:${provider}`,event.providerEventId,event.type);
+  const claim=await claimWebhookEventFenced(`billing:${provider}`,event.providerEventId,event.type);
+  // Fence this delivery's claim so a stale handler cannot mark the event
+  // over a retry that took the claim over (see payment-webhook-claim).
+  webhookClaimFences.set(`${provider}:${event.providerEventId}`,claim.fence);
+  return claim.result;
  },
- async markWebhookDone(provider,id){await markWebhookEvent(`billing:${provider}`,id,'processed');},
- async markWebhookFailed(provider,id){await markWebhookEvent(`billing:${provider}`,id,'failed');},
+ async markWebhookDone(provider,id){
+  const fence=webhookClaimFences.get(`${provider}:${id}`);
+  webhookClaimFences.delete(`${provider}:${id}`);
+  await markWebhookEvent(`billing:${provider}`,id,'processed',fence);},
+ async markWebhookFailed(provider,id){
+  const fence=webhookClaimFences.get(`${provider}:${id}`);
+  webhookClaimFences.delete(`${provider}:${id}`);
+  await markWebhookEvent(`billing:${provider}`,id,'failed',fence);},
  async getPlanRecord(storeId){
   const store=await prisma.store.findUnique({where:{id:storeId}});
   if(!store)throw new Error('Store not found');
@@ -123,6 +134,7 @@ export const billingDeps:BillingDeps={
   await prisma.store.update({where:{id:storeId},data:storePlanData(rec,planId) as any});
  },
  async applyVerifiedPayment(a){
+  if(a.provider!=='stripe')throw new Error('Owner billing is Stripe only.');
   let invoiceCreated:any=null;
   await prisma.$transaction(async tx=>{
    const db:any=tx;

@@ -24,8 +24,8 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
    glass panel to re-rasterise each frame. Fading keeps the smooth
    enter with fixed chrome stable from frame one. Per-section rise
    still comes from .sv-reveal / .sv-anim-* on inner elements. */
-@keyframes sv-page-in{from{opacity:0}to{opacity:1}}
-.sv-page{animation:sv-page-in 320ms var(--sv-ease) both}
+/* No fade-from-empty: first paint must show content (login/404 audit). */
+.sv-page{opacity:1}
 
 /* ---- Reveal on scroll (components/reveal.tsx adds .is-in) ---- */
 .sv-reveal{opacity:0;transform:translateY(18px);transition:opacity .6s var(--sv-ease),transform .6s var(--sv-ease);transition-delay:var(--sv-delay,0ms)}

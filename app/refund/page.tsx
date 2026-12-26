@@ -38,7 +38,7 @@ export default function Page(){
      </div>
     </div>
    </section>
-   <p className="inner-foot"><Link href="/terms">Terms</Link>{' · '}<Link href="/privacy">Privacy</Link>{' · '}<Link href="/refund" aria-current="page">Refunds</Link>{' · '}<Link href="/support">Support</Link></p>
+   <p className="inner-foot"><Link href="/terms">Terms</Link>{' · '}<Link href="/privacy">Privacy</Link>{' · '}<Link href="/refund" aria-current="page">Refund</Link>{' · '}<Link href="/support">Support</Link>{' · '}<Link href="/accessibility">Accessibility</Link></p>
   </main>
  </div>;
 }

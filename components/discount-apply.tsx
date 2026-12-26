@@ -67,7 +67,7 @@ export function DiscountApply({ slug, currency, items, subtotal, value, onChange
         // Min-order shortfall from the preview endpoint: say exactly how
         // much more to add, so the code feels reachable, not rejected.
         setMsg(d.reason === 'min_order' && d.shortfall > 0
-          ? `${base} Add ${currency} ${Number(d.shortfall).toLocaleString(undefined, { maximumFractionDigits: 2 })} more to use it.`
+          ? `${base} Add ${/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(d.shortfall||0)).toLocaleString()}`:`${currency} ${Number(d.shortfall).toLocaleString(undefined,{maximumFractionDigits:2})}`} more to use it.`
           : base);
       }
     } catch {
@@ -103,7 +103,7 @@ export function DiscountApply({ slug, currency, items, subtotal, value, onChange
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items?.length, subtotal]);
 
-  const fmt = (n: number) => `${currency} ${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  const fmt = (n: number) => /^(rs|pkr)$/i.test(String(currency||'').trim()) ? `Rs ${Math.round(Number(n||0)).toLocaleString()}` : `${currency} ${Number(n||0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
   return (
     <div className={s.wrap}>
       <label htmlFor={`discount-${slug}`}>Discount code</label>
@@ -122,7 +122,7 @@ export function DiscountApply({ slug, currency, items, subtotal, value, onChange
       <div id={`discount-msg-${slug}`} aria-live="polite">
         {applied && state !== 'error' ? (
           <div className={s.ticket} role="status">
-            <span aria-hidden="true">🎟️</span><b>{applied.code || applied.title || 'Discount'}</b>
+            <b>{applied.code || applied.title || 'Discount'}</b>
             <span>{applied.label}</span>
             <span className={s.saving}>− {fmt(applied.discount + (applied.shippingDiscount || 0))}</span>
             {applied.code ? <button type="button" className={s.remove} aria-label={`Remove discount ${applied.code}`}

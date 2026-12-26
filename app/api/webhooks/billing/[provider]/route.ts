@@ -13,8 +13,9 @@ const uniformReject=()=>NextResponse.json({error:'Invalid webhook.'},
  {status:401,headers:{'Cache-Control':'no-store'}});
 async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string}>}){
  const {provider}=await params;
- if(provider!=='stripe')
-  return NextResponse.json({error:'Owner billing is Stripe only.'},{status:410});
+ // Uniform 401 pre-signature, including non-Stripe providers: which
+ // billing providers are wired up is not unauthenticated information.
+ if(provider!=='stripe')return uniformReject();
  if(!checkRateLimit(`billing-webhook:${clientIp(req.headers)}`,300,60_000).allowed)
   return NextResponse.json({error:'Too many requests.'},{status:429,headers:{'Retry-After':'60'}});
  const adapter=await billingAdapter(provider as BillingProviderId).catch(()=>null);
@@ -29,7 +30,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
   const r=await handlePaymentWebhook({adapter,deps:billingDeps,rawBody,headers});
   return NextResponse.json({ok:true,...r});
  }catch(e:any){
-  const bad=String(e?.message||'').includes('signature');
+  // Signature, test-mode and livemode rejections are all uniform 401:
+  // a 500 would make the provider retry a permanently-rejected event
+  // and reveal how owner billing is configured.
+  const bad=/signature|test mode|livemode/i.test(String(e?.message||''));
   if(bad)return uniformReject();
   // Post-signature processing failure: 500 so the provider retries.
   console.error('[webhooks/billing] processing failed:',e instanceof Error?e.message:e);

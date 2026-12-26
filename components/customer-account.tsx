@@ -42,7 +42,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
  // Per-order currency: an order keeps the market currency it was placed in
  // (o.currency from the API), even if the store default later differs.
  // Store-currency money() remains for wishlist/stats (current catalog).
- const money=(n:number,cur?:string)=>`${cur?currencySymbol(cur):currency} ${Number(n||0).toLocaleString()}`;
+ const money=(n:number,cur?:string)=>{const c=cur?currencySymbol(cur):currency;return /^(rs|pkr)$/i.test(String(c||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${c} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`};
  const apply=(d:any)=>{setCustomer(d.customer);setAddresses(d.addresses||[]);setOrders(d.orders||[]);setStats(d.stats||{orders:0,spent:0,points:d.customer?.points||0});
   setWishlistState(d.wishlist||[]);setDownloads(d.downloads||[]);setReturns(d.returns||[]);
   if(d.ordersPage)setOrdersPage(d.ordersPage);if(d.statusCounts)setStatusCounts(d.statusCounts);
@@ -130,7 +130,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
       <button type="button" className={`btn ${styles.ghost}`} disabled={busy||cooldown>0} onClick={requestOtp}>{cooldown>0?`Resend code in ${cooldown>60?`${Math.floor(cooldown/60)}:${String(cooldown%60).padStart(2,'0')}`:`${cooldown}s`}`:'Resend code'}</button>
      </form>}
   {msg&&<p role="status" aria-live="polite" style={{marginBottom:0}}>{msg}</p>}
-  <p className="muted" style={{marginBottom:0}}>Just checking one order? <Link href={`/s/${slug}/track`}>Track it here</Link>.</p>
+  <p className="muted" style={{marginBottom:0}}>Just checking one order? <Link href={`/s/${slug}/track`} style={{display:'inline-flex',alignItems:'center',minHeight:44}}>Track it here</Link>.</p>
  </div>;
 
  const dirty=form.name!==(customer.name||'')||form.phone!==(customer.phone||'')||form.address!==(customer.address||'')||form.city!==(customer.city||'');
@@ -138,7 +138,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
   <div className={styles.card} style={{display:'flex',justifyContent:'space-between',gap:16,flexWrap:'wrap',alignItems:'center'}}>
    <div style={{display:'flex',gap:14,alignItems:'center',minWidth:0}}>
     <div className={styles.avatar} aria-hidden="true">{(customer.name||customer.email||'?').trim().charAt(0).toUpperCase()}</div>
-    <div style={{minWidth:0}}><h1 style={{margin:'0 0 4px'}}>Assalam-o-Alaikum, {customer.name}</h1>
+    <div style={{minWidth:0}}><h1 style={{margin:'0 0 4px',overflowWrap:'anywhere'}}>{customer.name?`Hello, ${customer.name}`:'My account'}</h1>
     <p className="muted" style={{margin:0,overflowWrap:'anywhere'}}>{customer.email}</p></div></div>
    <div style={{display:'flex',gap:10,flexWrap:'wrap'}}>
     <Link className="btn" href={`/s/${slug}/shop`}>Continue shopping</Link>
@@ -173,7 +173,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
       <b>{money(o.total,o.currency)}</b>
      </div>
      <ul style={{margin:'10px 0',paddingLeft:18}}>
-      {o.items.map(i=><li key={i.id}>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity} — {money(i.price*i.quantity,o.currency)}</li>)}
+      {o.items.map(i=><li key={i.id} style={{overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity} — {money(i.price*i.quantity,o.currency)}</li>)}
      </ul>
      <p className="muted" style={{margin:0}}>
       Payment: {o.paymentMethod.toUpperCase()}{o.shipping?` · Shipping ${money(o.shipping,o.currency)}`:''}{o.tax?` · Tax ${money(o.tax,o.currency)}`:''}{o.discount?` · Discount${o.discountCode?` (${o.discountCode})`:''} −${money(o.discount,o.currency)}`:''}
@@ -197,7 +197,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    {!wishlist.length&&<p className="muted">Nothing saved yet. Tap the heart on any product — saved items stay on your account across devices. <Link href={`/s/${slug}/wishlist`}>Open wishlist</Link></p>}
    <div style={{display:'grid',gap:10}}>
     {wishlist.map(w=><div key={w.productId} className="row between" style={{gap:10,flexWrap:'wrap'}}>
-     <span><b>{w.title}</b>{w.stock<=0&&<span className="pill" style={{marginLeft:8}}>Sold out</span>}<br/>
+     <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{w.title}</b>{w.stock<=0&&<span className="pill" style={{marginLeft:8}}>Sold out</span>}<br/>
       <span className="muted">{money(w.price)}{w.savedPrice>w.price?` · price dropped from ${money(w.savedPrice)}`:''}</span></span>
      <span className="row" style={{gap:6}}>
       <Link className={`btn small ${styles.ghost}`} href={`/s/${slug}/product/${w.productId}`}>View</Link>
@@ -211,7 +211,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    {!downloads.length&&<p className="muted">No digital downloads yet. Files from digital products you buy will appear here.</p>}
    <div style={{display:'grid',gap:10}}>
     {downloads.map(d=><div key={d.orderItemId} className="row between" style={{gap:10,flexWrap:'wrap'}}>
-     <span><b>{d.fileName}</b><br/><span className="muted">{d.title} · order #{d.orderNumber}
+     <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{d.fileName}</b><br/><span className="muted">{d.title} · order #{d.orderNumber}
       {d.remaining!==null?` · ${d.remaining} of ${d.downloadLimit} downloads left`:' · unlimited downloads'}
       {d.expiresAt?` · ${d.expired?'expired':'expires'} ${new Date(d.expiresAt).toLocaleDateString()}`:''}</span></span>
      {d.canDownload
@@ -228,7 +228,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
      {c.instructions?<><br/><span className="muted">{c.instructions}</span></>:null}
      {c.declineReason?<><br/><span className="muted">{c.declineReason}</span></>:null}
      {(c.refunds||[]).map((r:any,i:number)=><span key={i}><br/><span className="muted">
-      Refund {r.currency} {(r.amountMinor/100).toLocaleString()} · {String(r.method).replace('_',' ')} · {r.status}
+      Refund {money((r.amountMinor||0)/100,r.currency)} · {String(r.method).replace('_',' ')} · {r.status}
       {r.storeCreditCode?` · code ${r.storeCreditCode}`:''}</span></span>)}
     </p>)}
    </div>
@@ -238,7 +238,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    {!addresses.length&&<p className="muted">No saved addresses yet. Add one and checkout will prefill it.</p>}
    <div style={{display:'grid',gap:10}}>
     {addresses.map(a=><div key={a.id} className="row between" style={{gap:10,flexWrap:'wrap'}}>
-     <span><b>{a.label}</b>{a.isDefault&&<span className="pill" style={{marginLeft:8}}>Default</span>}<br/>
+     <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{a.label}</b>{a.isDefault&&<span className="pill" style={{marginLeft:8}}>Default</span>}<br/>
       <span className="muted">{[a.name,a.line,a.city,a.country,a.phone].filter(Boolean).join(' · ')}</span></span>
      <span className="row" style={{gap:6}}>
       {!a.isDefault&&<button className={`btn ${styles.ghost}`} disabled={busy} onClick={()=>addressAction({action:'address-default',addressId:a.id})}>Make default</button>}
@@ -258,7 +258,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
      <div><label>Country</label><CountrySelect valueMode="name" value={addrForm.country||'Pakistan'} onChange={v=>setAddrForm({...addrForm,country:v})}/></div>
     </div>
     <label>Address line<input className="input" required value={addrForm.line||''} onChange={e=>setAddrForm({...addrForm,line:e.target.value})} autoComplete="street-address"/></label>
-    <label className="row" style={{gap:8}}><input type="checkbox" checked={!!addrForm.isDefault}
+    <label className="row" style={{gap:8,minHeight:44}}><input type="checkbox" checked={!!addrForm.isDefault}
      onChange={e=>setAddrForm({...addrForm,isDefault:e.target.checked})}/> Default address</label>
     <div className="row" style={{gap:8}}>
      <button className="btn" disabled={busy}>{busy?'Saving…':'Save address'}</button>

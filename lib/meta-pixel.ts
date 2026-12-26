@@ -45,7 +45,7 @@ export async function verifyMetaPixel(pixelId:string,token:string){
  return{ok:true as const,name:String(r.data?.name||'')};
 }
 export type CapiEvent={eventName:string;eventId?:string;eventSourceUrl?:string;value?:number;currency?:string;
- email?:string;phone?:string;contentIds?:string[];orderId?:string;testEventCode?:string};
+ email?:string;phone?:string;contentIds?:string[];orderId?:string;testEventCode?:string;consent?:boolean};
 /** Send one server-side Conversions API event. No-op result when not configured.
  *  Hardening: Purchase requires a dedupe eventId; hash fields are only sent
  *  when well-formed (callers must still only pass VERIFIED email/phone —
@@ -59,10 +59,15 @@ export async function sendCapiEvent(settings:any,ev:CapiEvent){
  if(ev.value!=null&&(!Number.isFinite(Number(ev.value))||Number(ev.value)<0))
   return{ok:false,skipped:true,error:'Invalid event value'};
  const user_data:Record<string,string[]>={};
- const email=String(ev.email||'').trim().toLowerCase();
- if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))user_data.em=[sha256(email)];
- if(ev.phone){let ph=ev.phone.replace(/\D/g,'');if(ph.startsWith('00'))ph=ph.slice(2);
-  if(ph.length>=7&&ph.length<=15)user_data.ph=[sha256(ph)];}
+ // Consent gate: hashed personal data (email/phone) is sent only with the
+ // shopper's explicit marketing consent. No consent = event still fires
+ // (merchant-connected pixel), but with no user_data identifiers.
+ if(ev.consent===true){
+  const email=String(ev.email||'').trim().toLowerCase();
+  if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))user_data.em=[sha256(email)];
+  if(ev.phone){let ph=ev.phone.replace(/\D/g,'');if(ph.startsWith('00'))ph=ph.slice(2);
+   if(ph.length>=7&&ph.length<=15)user_data.ph=[sha256(ph)];}
+ }
  const custom_data:Record<string,unknown>={};
  if(ev.value!=null){custom_data.value=Number(ev.value);custom_data.currency=metaCurrency(ev.currency);}
  const ids=[...new Set((ev.contentIds||[]).map(x=>String(x).slice(0,100)).filter(Boolean))].slice(0,100);
@@ -85,14 +90,27 @@ export async function sendCapiEvent(settings:any,ev:CapiEvent){
  *  phone is never taken from the order (unverified at checkout). */
 export async function sendPurchaseCapiForPaidOrder(settings:any,order:{
  number:string;total:number;currency?:string;status?:string;paymentStatus?:string;
- email?:string;emailVerified?:boolean;productIds?:string[];eventSourceUrl?:string}){
+ email?:string;emailVerified?:boolean;consent?:boolean;refundedMinor?:number;
+ productIds?:string[];eventSourceUrl?:string}){
  if(!order?.number)return{ok:false,skipped:true,error:'No order'};
- if(['cancelled','refunded','returned'].includes(String(order.status||'')))
+ if(['cancelled','refunded','returned','draft'].includes(String(order.status||'')))
   return{ok:false,skipped:true,error:'Order not purchasable'};
+ if(order.paymentStatus==='refunded')
+  return{ok:false,skipped:true,error:'Order refunded'};
  if(!(order.paymentStatus==='paid'||order.status==='delivered'))
   return{ok:false,skipped:true,error:'Order not paid yet'};
+ // Value = amount actually paid for this order. order.total is the amount
+ // due after gift-card/loyalty tenders, so gift-card value is already
+ // excluded; net off any partial refund. Nothing paid beyond gift/loyalty
+ // (value 0) fires no Purchase.
+ const exp=({JPY:0,KRW:0,VND:0,KWD:3,BHD:3,OMR:3} as Record<string,number>)[
+  metaCurrency(order.currency)]??2;
+ const value=Math.round((Number(order.total||0)
+  -Math.max(0,Number(order.refundedMinor)||0)/10**exp)*100)/100;
+ if(!Number.isFinite(value)||value<=0)
+  return{ok:false,skipped:true,error:'No paid value (gift/loyalty only)'};
  return sendCapiEvent(settings,{eventName:'Purchase',eventId:'purchase-'+order.number,
-  value:order.total,currency:order.currency,orderId:order.number,
+  value,currency:order.currency,orderId:order.number,consent:order.consent===true,
   ...(order.emailVerified&&order.email?{email:order.email}:{}),
   contentIds:order.productIds||[],eventSourceUrl:order.eventSourceUrl});
 }

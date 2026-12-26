@@ -3,7 +3,7 @@ import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {makeOrderProof} from '@/lib/order-proof';
 import {isPurchasable} from '@/lib/product-options';import {parseJSON,defaultSettings,escapeHtml} from '@/lib/utils';import {sendMail} from '@/lib/mailer';import {logActivity} from '@/lib/auth';import {sharedRateLimited} from '@/lib/auth-guard';import {assessCheckoutRisk} from '@/lib/fraud';import {hasApp} from '@/lib/apps';import {randomBytes,createHash} from 'node:crypto';import {paymentLabel} from '@/lib/checkout-payment';import {marketsFromSettings,marketForCountry,methodAvailability,toMarketMinor,minorToMajor,currencyExponent,countryName} from '@/lib/markets';import {connectedProviderIds} from '@/lib/payment-connections';
 import {createPaymentSessionForOrder,releaseOrderReservation,releaseExpiredReservations,reservationExpiresAt,isReservationExpired} from '@/lib/payment-reservation';import {notificationsFromSettings} from '@/lib/notifications-settings';import {pickOption} from '@/lib/shipping-zones';import {shippingOptionsFor,optionFeeMinor} from '@/lib/checkout-shipping';import {sendStoreTemplate} from '@/lib/email-templates';import {normalizeCodSettings,codEligibilityError,codFeeFor} from '@/lib/cod-settings';import {computeTax,taxSettingsForMarket} from '@/lib/tax-settings';import {parseCheckoutSettings,validateCheckoutSubmission,tipMinorFor} from '@/lib/checkout-settings';import {normalizeCode,isExpired,resolveDiscounts,discountTitle} from '@/lib/discounts';import {normalizeGiftCode} from '@/lib/gift-cards';import {assertStoreSellable} from '@/lib/tenant';
-import {emitWebhook,orderWebhookData} from '@/lib/webhooks-out';import {sendCapiEvent} from '@/lib/meta-pixel';import {liveProductWhere} from '@/lib/products';import {adjustStock,InvError} from '@/lib/inventory-service';
+import {emitWebhook,orderWebhookData} from '@/lib/webhooks-out';import {sendPurchaseCapiForPaidOrder} from '@/lib/meta-pixel';import {liveProductWhere} from '@/lib/products';import {adjustStock,InvError} from '@/lib/inventory-service';
 import {loyaltyEnabled,loyaltyConfig,quoteRedemption,redeemPoints,earnPointsTx,pointsForAmount} from '@/lib/loyalty';
 import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,intervalLabel} from '@/lib/product-types';
 import {bundleComponents,activeMembership,recordCheckoutPurchases} from '@/lib/product-types-server';
@@ -58,9 +58,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   if(String(prior.email||'').toLowerCase()!==d.email.toLowerCase())
    return replayConflict();
   const digits=(v:any)=>String(v||'').replace(/\D/g,'');
-  if(digits(prior.phone).length>=7&&digits(prior.phone)!==digits(d.phone))
-   return replayConflict();
-  if(d.paymentMethod&&d.paymentMethod!==prior.paymentMethod)
+  // Exact phone binding (empty must match empty): a short/absent original
+  // phone is not a free pass for a different phone to claim the proof.
+  if(digits(prior.phone)!==digits(d.phone))return replayConflict();
+  // Method binding is mandatory: omitting it does not skip the check.
+  if(!d.paymentMethod||d.paymentMethod!==prior.paymentMethod)
    return replayConflict();
   const prodIds=[...new Set(d.items.map(i=>i.productId))];
   const prods=await prisma.product.findMany(
@@ -76,12 +78,29 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     if(!v)return replayConflict(); // bogus variant: not this order
     title=prod.variants.length>1?v.title:'';
    }else if(prod.variants.length>1)return replayConflict();
-   const k=i.productId+':'+title;
+   // Selling-plan binding: order items carry no plan id, so the plan is
+   // bound via the [Subscription: title interval] note marker written at
+   // checkout. A trial/plan cart can never replay a one-time order (or
+   // vice versa), and a bogus/mismatched plan id conflicts, never replays.
+   let planMark='';
+   if(i.sellingPlanId){
+    const plan=await (prisma as any).sellingPlan.findFirst(
+     {where:{id:i.sellingPlanId,storeId:store.id,productId:prod.id,active:true}}).catch(()=>null);
+    if(!plan||(plan.variantId&&plan.variantId!==(i.variantId||prod.variants[0]?.id||'')))
+     return replayConflict();
+    planMark='plan:'+intervalLabel(plan.interval,plan.intervalCount);
+    if(!String(prior.note||'').includes(`[Subscription: ${prod.title} ${intervalLabel(plan.interval,plan.intervalCount)}`))
+     return replayConflict();
+   }
+   const k=i.productId+':'+title+':'+planMark;
    incoming.set(k,(incoming.get(k)||0)+i.quantity);
   }
   const original=new Map<string,number>();
   for(const it of prior.items||[]){
-   const k=(it.productId||'')+':'+(it.variant||'');
+   // Mirror the incoming plan marker from the note (see above).
+   const sub=String(prior.note||'').match(
+    new RegExp('\\[Subscription: '+String(it.title||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+' ([^,\\]]+)'));
+   const k=(it.productId||'')+':'+(it.variant||'')+':'+(sub?'plan:'+sub[1].trim():'');
    original.set(k,(original.get(k)||0)+it.quantity);
   }
   if(incoming.size!==original.size
@@ -93,7 +112,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   // order). Release the reservation and free the key so the customer can
   // actually order again with the same checkout instead of hitting 410
   // forever.
-  if(prior.status==='cancelled'||prior.paymentStatus==='expired'
+  if(['cancelled','refunded','returned','draft'].includes(prior.status)
+   ||['expired','refunded'].includes(prior.paymentStatus)
    ||(unpaidOnline&&isReservationExpired(prior))){
    if(unpaidOnline)await releaseOrderReservation(prior.id,'expired').catch(()=>false);
    await prisma.order.updateMany({where:{id:prior.id,
@@ -281,9 +301,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(loyaltyCfg)loyaltyEarn=pointsForAmount(loyaltyEarnBase,loyaltyCfg);
  // Earn is PENDING at checkout: credited only once the order is paid
  // (online webhook / seller confirms bank) or delivered (COD), via
- // awardOrderLoyaltyEarn. Sole exception: already paid in full here with
- // no gift-card tender. Unpaid COD/bank/online and gift-paid orders earn 0 now.
- const loyaltyPaidNow=totalMinor<=0&&giftMinorTotal===0;
+ // awardOrderLoyaltyEarn. Sole exception: already paid in full here
+ // (total due 0 by any tender). Unpaid COD/bank/online earn 0 now.
+ const loyaltyPaidNow=totalMinor<=0; // paid in full by any tender (gift already debited in-tx; earn base above excludes the gift portion)
  // Exact-total invariant: every displayed line, in minor units, once.
  if(totalMinor!==Math.max(0,subtotalMinor-discountMinor+shippingMinor+taxAddedMinor+codFeeMinor+tipMinor+giftWrapMinor-loyaltyMinor-giftMinorTotal))
    return NextResponse.json({error:'Checkout total could not be verified. Refresh and try again.'},{status:500});
@@ -318,6 +338,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    else if(emailVerified)customer=await tx.customer.update({where:{id:customer.id},data:{name:d.name,...(d.phone.trim()?{phone:d.phone}:{}),...(d.address.trim()?{address:d.address}:{}),...(d.city.trim()?{city:d.city}:{})}});
    // Conditional decrements: concurrent checkouts cannot oversell stock, reuse a capped discount, or overdraw a gift card
    for(const l of lines){
+     if(l.variantId){const fv=await tx.variant.findFirst({where:{id:l.variantId,productId:l.productId},select:{active:true}});
+       if(!fv||fv.active===false)throw new Error('STOCK:'+l.title);}
      if(l.bundleComps){for(const c of l.bundleComps){
        if(!c.trackStock||String(c.backorder).startsWith('allow'))continue;
        const need=c.qty*l.quantity;
@@ -430,8 +452,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   // else's email) must never flip an unsubscribed address back to
   // subscribed or delete its suppression — only a fresh confirm
   // token issued after the opt-out clears suppression.
-  const {requestDoubleOptIn}=await import('@/lib/marketing');
-  await requestDoubleOptIn({store:store as any,email:d.email}).catch(()=>{});}
+  const {requestDoubleOptIn,subscribeLimited}=await import('@/lib/marketing');
+  // Same durable caps as the subscribe form: a checkout checkbox with
+  // someone else's email must not bypass the confirm-mail caps.
+  if(!(await subscribeLimited(req,store.id,d.email).catch(()=>true)))
+    await requestDoubleOptIn({store:store as any,email:d.email}).catch(()=>{});}
  await logActivity(d.email,'order.placed',`${slug} ${number} total=${total}`,{storeId:store.id,resource:'orders',resourceId:order.id});
  emitWebhook(store.id,'order.created',orderWebhookData({...order,items:lines})).catch(()=>{});
  // Server-side Meta Purchase ONLY when already paid in full at checkout.
@@ -439,7 +464,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // sendPurchaseCapiForPaidOrder (webhook/dashboard), same dedupe eventId.
  // Hash fields only from a verified session email; phone is never verified
  // at checkout, so it is never sent.
- if(totalMinor<=0)sendCapiEvent(settings,{eventName:'Purchase',eventId:'purchase-'+number,value:total,currency:market.currency,...(emailVerified?{email:d.email}:{}),contentIds:[...new Set(lines.map((l:any)=>String(l.productId)))],orderId:number}).catch(()=>{});
+ if(totalMinor<=0)sendPurchaseCapiForPaidOrder(settings,{number,total,currency:market.currency,status:order.status,paymentStatus:'paid',...(emailVerified?{email:d.email,emailVerified:true}:{}),consent:d.marketingOptIn===true,productIds:[...new Set(lines.map((l:any)=>String(l.productId)))]}).catch((e:any)=>console.error('[checkout] CAPI Purchase failed:',e?.message||e));
  const notif=notificationsFromSettings(settings);
  if(notif.orderConfirmation)await sendStoreTemplate(store,'order_confirmation',d.email,{customer_name:d.name,order_number:number,order_total:`${market.currency} ${total}`,payment_method:paymentLabel(paymentMethod),payment_instructions:paymentMethod==='bank_transfer'&&settings.bankDetails?`Please transfer to:\n${String(settings.bankDetails)}`:onlineMethod&&paymentRetryUrl?`Pay within 2 hours here: ${paymentRetryUrl}`:'',delivery_instructions:shipOpt.kind==='pickup'?`Pickup: ${shipOpt.pickupLocation}${shipOpt.estimate?` — ${shipOpt.estimate}`:''}${shipOpt.info?`\n${shipOpt.info}`:''}`:shipOpt.rateName?`${shipOpt.kind==='local'?'Local delivery':'Delivery'}: ${shipOpt.rateName}${shipOpt.estimate?` — ${shipOpt.estimate}`:''}${shipOpt.info?`\n${shipOpt.info}`:''}`:''},{idempotencyKey:`order:${order.id}:confirmation`}).catch(()=>{});
  if(risk&&risk.level!=='low')await logActivity(d.email,'order.risk',`${slug} ${number} ${risk.level}: ${risk.flags.map(f=>f.code).join(',')}`);

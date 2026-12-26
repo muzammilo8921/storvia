@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import type { AnnouncementView } from '@/lib/announcements';
 import { useConfirm } from './modal-drawer';
 import { toast } from './toast';
+import { EmptyState } from './empty-state';
+import { PanelPagination } from './panel-pagination';
 
 const LEVEL: Record<string, { bg: string; border: string; fg: string; label: string }> = {
   info:     { bg: 'rgba(37,99,235,.10)',  border: 'rgba(37,99,235,.45)',  fg: '#1d4ed8', label: 'Info' },
@@ -111,6 +113,7 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(t); }, []);
   const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1); const [perPage, setPerPage] = useState(20);
   const set = (k: keyof Draft, val: any) => setV(s => ({ ...s, [k]: val }));
   const run = async (fn: () => Promise<any>, ok: string) => {
     setBusy(true); setMsg(''); setErr('');
@@ -169,6 +172,8 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
   };
   const visibleItems = items.filter(a => (filter === 'all' || statusOf(a) === filter) &&
     (!query.trim() || `${a.title} ${a.body}`.toLowerCase().includes(query.trim().toLowerCase())));
+  const curPage = Math.min(page, Math.max(1, Math.ceil(visibleItems.length / perPage)));
+  const pageItems = visibleItems.slice((curPage - 1) * perPage, curPage * perPage);
   return <div><style>{ANN_CSS}</style>
     <form className="card ann-card" style={{ marginTop: 18 }} onSubmit={submit}>
       <h2 style={{ marginTop: 0 }}>{v.id ? 'Edit announcement' : 'New announcement'}</h2>
@@ -209,18 +214,20 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
 
     <div className="row" style={{ marginTop: 18, gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
       {(['all','live','scheduled','expired','hidden'] as const).map(f => (
-        <button key={f} type="button" onClick={() => setFilter(f)} aria-pressed={filter === f}
+        <button key={f} type="button" onClick={() => { setFilter(f); setPage(1); }} aria-pressed={filter === f}
           className="pill ann-chip" style={filter === f
             ? { background: 'rgba(255,255,255,.92)', border: '1px solid rgba(37,99,235,.55)', color: '#1d4ed8', fontWeight: 700, boxShadow: '0 6px 18px rgba(37,99,235,.14)' }
             : { background: 'rgba(255,255,255,.55)', border: '1px solid rgba(148,163,184,.35)' }}>
           {f[0].toUpperCase() + f.slice(1)} ({f === 'all' ? items.length : items.filter(a => statusOf(a) === f).length})
         </button>))}
       <input className="input" style={{ maxWidth: 240, marginLeft: 'auto' }} placeholder="Search announcements…"
-        value={query} onChange={e => setQuery(e.target.value)} aria-label="Search announcements" />
+        value={query} onChange={e => { setQuery(e.target.value); setPage(1); }} aria-label="Search announcements" />
     </div>
     <div style={{ marginTop: 14, display: 'grid', gap: 14 }}>
-      {visibleItems.length === 0 && <div className="card"><p className="muted">{items.length === 0 ? 'No announcements yet.' : 'Nothing matches this filter/search.'}</p></div>}
-      {visibleItems.map(a => <div className="card ann-card" key={a.id}>
+      {visibleItems.length === 0 && <div className="card"><EmptyState compact bare kind="generic" filtered={items.length > 0}
+        title={items.length === 0 ? 'No announcements yet' : 'Nothing matches'}
+        description={items.length === 0 ? 'Publish one above and sellers see it in their panel.' : 'Try another filter or search.'} /></div>}
+      {pageItems.map(a => <div className="card ann-card" key={a.id}>
         <div className="row between"><b>{a.pinned ? '📌 ' : ''}{a.title}</b>
           <span className="pill">{statusOf(a)}{statusHint(a)} · {a.level} · {a.audience}</span></div>
         {a.body && <p className="muted" style={{ whiteSpace: 'pre-wrap' }}>{a.body}</p>}
@@ -247,5 +254,7 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
         </div>
       </div>)}
     </div>
+    <PanelPagination page={curPage} perPage={perPage} total={visibleItems.length} label="Announcements pages"
+      onSelect={(pg, per) => { setPerPage(per); setPage(pg); }} />
   </div>;
 }

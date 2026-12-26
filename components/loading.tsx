@@ -162,12 +162,12 @@ export function PageLoading({ label = 'Loading Storvia…' }: { label?: string }
   return (
     <main className="sv-loading-fade" role="status" aria-busy="true" aria-label={label} style={{
       minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24,
-      background: 'radial-gradient(700px 400px at 50% 0,#ede9fe,transparent),#f8f7fc',
+      background: 'radial-gradient(700px 400px at 50% 0,#ecfccb,transparent),#fffdf6',
     }}>
       <div style={{
-        background: 'rgba(255,255,255,.65)', backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)',
+        background: '#fff',
         border: '1px solid rgba(255,255,255,.7)', borderRadius: 24, padding: '36px 44px',
-        boxShadow: '0 18px 50px rgba(109,40,217,.14)', display: 'grid', justifyItems: 'center', gap: 16,
+        boxShadow: '0 18px 50px rgba(120,100,40,.16)', display: 'grid', justifyItems: 'center', gap: 16,
       }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img className="sv-loading-pulse" src="/logo-192.webp" alt="" width={52} height={52} style={{ borderRadius: 14, objectFit: 'cover', animation: 'sv-load-pulse 1.6s ease-in-out infinite' }} />

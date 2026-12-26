@@ -2,11 +2,10 @@ import {assertStoreWritable} from '@/lib/tenant';
 // Agent 82 — Checkout settings API. Owner/admin only. Merges into
 // Store.settings.checkout, preserving every other feature's keys.
 import {NextResponse} from 'next/server';
-import {prisma} from '@/lib/prisma';
 import {requireStore,logActivity} from '@/lib/auth';
-import {parseJSON} from '@/lib/utils';
 import {normalizeCheckoutSettings,parseCheckoutSettings,validateCheckoutSettings} from '@/lib/checkout-settings';
 import {jsonRoute} from '@/lib/api-error';
+import {updateStoreSettingsCas,presentPatch} from '@/lib/store-settings-cas';
 
 async function ctx(slug:string){
  const c=await requireStore(slug);
@@ -23,12 +22,20 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  const body=await req.json().catch(()=>null);
  if(!body||typeof body!=='object')return NextResponse.json({error:'Invalid input'},{status:400});
- const checkout=normalizeCheckoutSettings((body as any).checkout??body);
- const invalid=validateCheckoutSettings(checkout);
- if(invalid)return NextResponse.json({error:invalid},{status:400});
- const stored=parseJSON<any>(c!.store.settings,{});
- const settings={...(stored&&typeof stored==='object'&&!Array.isArray(stored)?stored:{}),checkout};
- await prisma.store.update({where:{id:c!.store.id},data:{settings:JSON.stringify(settings)}});
+ // Presence only: merge the keys actually sent over the FRESH stored
+ // checkout object, then normalize. The old normalize(body) filled every
+ // omitted field with defaults, so a partial save reset the rest; the
+ // unconditional write also clobbered concurrent settings saves.
+ const patch=presentPatch((body as any).checkout??body);
+ const r=await updateStoreSettingsCas(c!.store.id,({settings:stored})=>{
+  const storedCheckout=stored.checkout&&typeof stored.checkout==='object'&&!Array.isArray(stored.checkout)?stored.checkout:{};
+  const checkout=normalizeCheckoutSettings({...storedCheckout,...patch});
+  const invalid=validateCheckoutSettings(checkout);
+  if(invalid)return{error:invalid};
+  return{settings:{...stored,checkout},value:checkout};
+ });
+ if(!r.ok)return NextResponse.json({error:r.error},{status:r.status});
+ const checkout=r.value!;
  await logActivity(c!.user.email,'store.checkout-settings',
   `${slug} phone=${checkout.requirePhone} discounts=${checkout.allowDiscountCodes} giftCards=${checkout.allowGiftCards} terms=${checkout.termsRequired}`,c!.store.id);
  return NextResponse.json({ok:true,checkout});

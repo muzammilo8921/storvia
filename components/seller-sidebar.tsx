@@ -55,8 +55,7 @@ const GROUPS:Group[]=[
   {path:'policies',label:'Policies',icon:'shield'},
  ]},
  {title:'Manage',items:[
-  {path:'staff',label:'Staff',icon:'shield'},
-  {path:'settings/shipping',label:'Shipping',icon:'cart'},
+  // Staff + Shipping live in Settings left tabs — not duplicated here.
   {path:'settings',label:'Settings',icon:'gear'},
  ]},
 ];

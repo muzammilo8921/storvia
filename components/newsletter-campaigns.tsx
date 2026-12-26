@@ -24,6 +24,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
   const [editing, setEditing] = useState<Campaign | null>(null);
   const [form, setForm] = useState<any>({ name: '', subject: '', preheader: '', body: '', html: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' });
   const [msg, setMsg] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState('');
+  const [password, setPassword] = useState('');
   const stats = useMemo(() => ({
     total: list.length,
     sent: list.filter(c => c.status === 'sent').length,
@@ -37,7 +38,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
     try {
       const r = await fetch('/api/owner/newsletter', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, id: editing?.id || '', ...form, ...extra }),
+        body: JSON.stringify({ action, id: editing?.id || '', ...form, password, ...extra }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setErr(d.error || 'Failed.'); return null; }
@@ -101,7 +102,10 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
         </div>
         <label style={{ display: 'block', marginTop: 14 }}>Schedule for (optional)</label>
         <input className="input" type="datetime-local" value={form.scheduledAt} onChange={set('scheduledAt')} />
-        <p className="muted" style={{ fontSize: 13 }}>Scheduled campaigns send automatically when due the next time this page or the campaigns API is opened.</p>
+        <p className="muted" style={{ fontSize: 13 }}>Scheduled campaigns send automatically by cron when due.</p>
+        <label style={{ display: 'block', marginTop: 14 }}>Owner password (required to schedule or send)</label>
+        <input className="input" type="password" autoComplete="current-password" value={password}
+          onChange={e => setPassword(e.target.value)} placeholder="Confirm with your password" />
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 18 }}>
           <button className="btn secondary" disabled={!!busy} onClick={async () => {
             const d = await call(editing ? 'update' : 'create');
@@ -135,7 +139,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
             <td><b>{c.name}</b><br /><span className="muted">{c.subject}</span>{c.lastError && <><br /><span style={{ color: '#dc2626', fontSize: 13 }}>{c.lastError}</span></>}</td>
             <td>{audiences.find(a => a.id === c.audience)?.label || c.audience}</td>
             <td><span className="pill" style={{ color: statusColor[c.status] || '#6d28d9' }}>{c.status}</span>
-              {c.status === 'sending' && <><br /><span className="muted" style={{ fontSize: 12 }}>If this stays sending, reopen this page — it resumes without mailing anyone twice.</span></>}</td>
+              {c.status === 'sending' && <><br /><span className="muted" style={{ fontSize: 12 }}>If this stays sending, cron resumes it without mailing anyone twice.</span></>}</td>
             <td>{c.recipients || '—'}</td><td>{c.sent || 0} / {c.failed || 0}{c.skipped ? ` · ${c.skipped} skipped` : ''}</td>
             <td>{c.sentAt ? new Date(c.sentAt).toLocaleString() : c.scheduledAt ? `⏰ ${new Date(c.scheduledAt).toLocaleString()}` : new Date(c.createdAt).toLocaleDateString()}</td>
             <td><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

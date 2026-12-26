@@ -123,7 +123,9 @@ export function CsvImport({ slug, kind, template }: {
                   {s.email ? ` · ${s.email}` : ''}
                   {s.variants !== undefined ? ` · ${s.variants} variant(s), ${s.images} image(s)` : ''}
                   {s.items !== undefined ? ` · ${s.items} item(s), ${s.currency} ${Number(s.total).toLocaleString()}` : ''}
-                  {s.exists ? ' · already exists — will be skipped' : ''}
+                  {s.exists ? (kind === 'orders' || policy === 'skip'
+                    ? ' · already exists — will be skipped'
+                    : ' · already exists — will be updated') : ''}
                   {s.savedAs ? ` · saved as ${s.savedAs}` : ''}
                 </span>
               ))}

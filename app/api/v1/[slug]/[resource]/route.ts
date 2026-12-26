@@ -13,6 +13,10 @@ import {assertStoreWritable,assertStoreSellable,requireWritableStore} from '@/li
 import {emitWebhook,orderWebhookData,productWebhookData} from '@/lib/webhooks-out';
 import {slugify,parseJSON,defaultSettings} from '@/lib/utils';
 import {isValidProductImageUrl} from '@/lib/product-images';
+import {liveProductWhere} from '@/lib/products';
+import {isPurchasable} from '@/lib/product-options';
+import {normalizeKind,isVirtualKind} from '@/lib/product-types';
+import {parseCheckoutSettings} from '@/lib/checkout-settings';
 import {randomBytes} from 'node:crypto';
 import {z} from 'zod';
 import {rateLimit} from '@/lib/auth';
@@ -83,18 +87,33 @@ async function createApiOrder(ctx:any,d:z.infer<typeof OrderBody>,keyHash:string
  const merged=new Map<string,any>();
  for(const i of d.items){const k=i.productId+':'+(i.variantId||'');const m=merged.get(k);
   if(m)m.quantity+=i.quantity;else merged.set(k,{...i});}
+ // Same quantity caps as storefront checkout: splitting one item over
+ // duplicate lines must not bypass the per-item cap, and the store's
+ // checkout quantity settings bind API orders too.
+ const checkoutCfg=parseCheckoutSettings(ctx.store.settings);
+ if([...merged.values()].some((i:any)=>i.quantity>Math.min(99,checkoutCfg.maxQuantityPerItem)))
+  return err(`Maximum ${Math.min(99,checkoutCfg.maxQuantityPerItem)} of any one item per order.`);
+ if(checkoutCfg.maxItemsPerOrder>0&&[...merged.values()].reduce((a:number,i:any)=>a+i.quantity,0)>checkoutCfg.maxItemsPerOrder)
+  return err(`Maximum ${checkoutCfg.maxItemsPerOrder} items per order at this store.`);
  const lines:any[]=[];
  for(const item of merged.values()){
-  const prod=await prisma.product.findFirst({where:{id:item.productId,storeId:sid,status:'active'},include:{variants:true}});
-  if(!prod)return err('A product is unavailable.');
-  if(!item.variantId&&prod.variants.length>1)return err(`Choose a variant for ${prod.title}.`);
+  // Uniform 400 for unknown, cross-tenant, hidden/scheduled, inactive
+  // variant, member-only and bundle ids alike: the error must not confirm
+  // that an id exists in this (or another) store, nor leak title/stock.
+  const prod=await prisma.product.findFirst({where:{id:item.productId,storeId:sid,...liveProductWhere()},include:{variants:true}});
+  if(!prod||prod.memberOnly||normalizeKind(prod.kind)==='bundle')return err('A product is unavailable.');
+  if(!item.variantId&&prod.variants.length>1)return err('Choose a variant for each product with variants.');
   const variant=item.variantId?prod.variants.find((v:any)=>v.id===item.variantId):prod.variants[0];
   if(item.variantId&&!variant)return err('A product is unavailable.');
-  const stock=variant?variant.stock:prod.stock;
-  if(stock<item.quantity)return err(`Not enough stock for ${prod.title} (${stock} left).`);
+  if(variant&&variant.active===false)return err('A product is unavailable.');
+  const virtual=isVirtualKind(prod.kind);
+  const trackStock=!virtual&&(variant?variant.trackStock!==false:true);
+  const backorder=variant?String(variant.backorder||'deny'):'deny';
+  if(trackStock&&!(variant?isPurchasable(variant,item.quantity):prod.stock>=item.quantity))
+   return err('Not enough stock for an item in this order.');
   lines.push({productId:prod.id,variantId:variant?.id||null,title:prod.title,
    variant:prod.variants.length>1?(variant?.title||''):'',
-   price:variant?variant.price:prod.price,quantity:item.quantity});
+   price:variant?variant.price:prod.price,quantity:item.quantity,trackStock,backorder});
  }
  const subtotal=Math.round(lines.reduce((s,l)=>s+l.price*l.quantity,0)*100)/100;
  const number='API-'+Date.now().toString(36).toUpperCase()+randomBytes(3).toString('hex').toUpperCase();
@@ -107,18 +126,23 @@ async function createApiOrder(ctx:any,d:z.infer<typeof OrderBody>,keyHash:string
   try{
    const done=await prisma.$transaction(async(tx:any)=>{
     for(const l of lines){
+     if(!l.trackStock)continue; // digital/membership/untracked: no decrement
      if(l.variantId){
-      const r=await tx.variant.updateMany({where:{id:l.variantId,stock:{gte:l.quantity}},data:{stock:{decrement:l.quantity}}});
-      if(!r.count)throw new Error('STOCK:'+l.title);
-      const vars=await tx.variant.findMany({where:{productId:l.productId},select:{stock:true}});
-      await tx.product.update({where:{id:l.productId},data:{stock:vars.reduce((s:number,v:any)=>s+Math.max(0,v.stock),0)}});
+      const allowBack=l.backorder.startsWith('allow');
+      const r=await tx.variant.updateMany({where:{id:l.variantId,active:true,...(allowBack?{}:{stock:{gte:l.quantity}})},data:{stock:{decrement:l.quantity}}});
+      if(!r.count)throw new Error('STOCK');
+      const vars=await tx.variant.findMany({where:{productId:l.productId},select:{stock:true,trackStock:true,active:true}});
+      await tx.product.update({where:{id:l.productId},data:{stock:vars.filter((v:any)=>v.active!==false&&v.trackStock!==false).reduce((s:number,v:any)=>s+Math.max(0,v.stock),0)}});
      }else{
-      const r=await tx.product.updateMany({where:{id:l.productId,stock:{gte:l.quantity}},data:{stock:{decrement:l.quantity}}});
-      if(!r.count)throw new Error('STOCK:'+l.title);
+      const r=await tx.product.updateMany({where:{id:l.productId,storeId:sid,stock:{gte:l.quantity}},data:{stock:{decrement:l.quantity}}});
+      if(!r.count)throw new Error('STOCK');
      }
     }
+    // write:orders is not write:customers: an existing customer profile is
+    // never overwritten by an API order naming their email. The order row
+    // itself carries the submitted name/address for fulfilment.
     const customer=await tx.customer.upsert({where:{storeId_email:{storeId:sid,email:d.email}},
-     update:{name:d.name,...(d.phone?{phone:d.phone}:{})},
+     update:{},
      create:{storeId:sid,name:d.name,email:d.email,phone:d.phone,address:d.address,city:d.city}});
     const order=await tx.order.create({data:{storeId:sid,customerId:customer.id,channel:'api',number,
      email:d.email,name:d.name,phone:d.phone,address:d.address,city:d.city,
@@ -135,12 +159,20 @@ async function createApiOrder(ctx:any,d:z.infer<typeof OrderBody>,keyHash:string
    emitWebhook(sid,'order.created',orderWebhookData(done.order)).catch(()=>{});
    return{status:201,body:done.body,completed:true};
   }catch(e:any){
-   if(String(e?.message||'').startsWith('STOCK:'))
-    return err(`Not enough stock for ${String(e.message).slice(6)}.`);
+   if(String(e?.message||'')==='STOCK')
+    return err('Not enough stock for an item in this order.');
    // Lost a race with our own retry: the first order is the order, and
    // its stored response is the identical replay.
    const again=await prisma.order.findFirst({where:{storeId:sid,checkoutKey} as any,include:{items:true}}).catch(()=>null);
-   if(again)return{status:201,body:{ok:true,data:apiOrderDto(again)}};
+   if(again)return{status:201,body:{ok:true,data:apiOrderDto(again)},completed:true};
+   // Claim taken over (stale retry won): replay its stored 201 if present,
+   // else 409 — never a 500, and never store over the winner's claim.
+   if(String(e?.message||'')==='IDEMPOTENCY_CLAIM_LOST'){
+    const row=await (prisma as any).apiIdempotencyKey.findUnique({where:{id:claimId}}).catch(()=>null);
+    if(row?.status==='completed'&&Number.isInteger(row.responseStatus))
+     try{return{status:row.responseStatus,body:JSON.parse(row.responseBody),completed:true}}catch{/* bogus stored body: 409 below */}
+    return{...err('A request with this Idempotency-Key is still being processed. Retry with the same key.',409),completed:true};
+   }
    if(e?.code==='P2002'&&attempt===0)continue;
    // Product/variant deleted (or otherwise vanished) between the check
    // above and the write: same uniform 400 as unknown/cross-tenant ids,
@@ -178,9 +210,9 @@ async function createApiProduct(ctx:any,d:z.infer<typeof ProductBody>,claimId:st
   // the winner's claim and reopen duplicate creation).
   if(String(e?.message||'')==='IDEMPOTENCY_CLAIM_LOST'){
    const row=await (prisma as any).apiIdempotencyKey.findUnique({where:{id:claimId}}).catch(()=>null);
-   if(row?.status==='completed'&&row.responseStatus)
-    return{status:row.responseStatus,body:JSON.parse(row.responseBody),completed:true};
-   return err('A request with this Idempotency-Key is still being processed. Retry with the same key.',409);
+   if(row?.status==='completed'&&Number.isInteger(row.responseStatus))
+    try{return{status:row.responseStatus,body:JSON.parse(row.responseBody),completed:true}}catch{/* bogus stored body: 409 below */}
+   return{...err('A request with this Idempotency-Key is still being processed. Retry with the same key.',409),completed:true};
   }
   throw e;
  }

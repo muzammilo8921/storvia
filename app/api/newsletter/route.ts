@@ -12,6 +12,8 @@ const Body = z.object({ email: z.string().email().max(254),
   website: z.string().max(200).optional().default('') });
 async function POSTHandler(req: Request) {
   const startedAt = Date.now();
+  if (Number(req.headers.get('content-length') || 0) > 4096)
+    return NextResponse.json({ error: 'Invalid email.' }, { status: 400 });
   const p = Body.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: 'Invalid email.' }, { status: 400 });
   const email = p.data.email.toLowerCase().trim();

@@ -1,5 +1,5 @@
 .trigger{position:absolute;left:10px;top:10px;z-index:2;display:inline-flex;align-items:center;gap:6px;
- min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.75);
+ min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.75);
  background:rgba(255,255,255,.78);-webkit-backdrop-filter:blur(10px) saturate(1.4);backdrop-filter:blur(10px) saturate(1.4);
  box-shadow:0 4px 14px rgba(0,0,0,.14);color:#111827;font-size:13px;font-weight:700;cursor:pointer;
  opacity:0;transform:translateY(4px);touch-action:manipulation;-webkit-tap-highlight-color:transparent;

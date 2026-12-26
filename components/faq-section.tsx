@@ -69,20 +69,16 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
     <section className={`section ${styles.section}`} id="faq">
       <div className="container" style={{ maxWidth: 820 }}>
         <Heading className={styles.heading}>{heading}</Heading>
-        {!compact && <p className="sub">Everything about starting, running and growing your Storvia store.</p>}
         {showSearch && !compact && (
           <>
-            <input className={`input ${styles.search}`} type="search" value={query} onChange={e => setQuery(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Escape' && query) setQuery(''); }}
-              placeholder="Search questions…" aria-label="Search frequently asked questions"
-              style={{ marginBottom: 16 }} />
-            <div role="group" aria-label="Filter questions by category"
-              style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 20 }}>
-              {(['All', ...FAQ_CATEGORIES] as const).map(c => (
-                <button key={c} type="button" aria-pressed={cat === c}
-                  style={{ flex: '1 1 110px', minHeight: 44, whiteSpace: 'nowrap' }}
-                  className={`btn small ${styles.filter}${cat === c ? '' : ' secondary'}`} onClick={() => setCat(c)}>{c}</button>
-              ))}
+            <div className={styles.tools}>
+              <input className={`input ${styles.search}`} type="search" value={query} onChange={e => setQuery(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Escape' && query) setQuery(''); }}
+                placeholder="Search questions…" aria-label="Search frequently asked questions" />
+              <select className={styles.select} value={cat} aria-label="Filter questions by category"
+                onChange={e => setCat(e.target.value as FaqCategory | 'All')}>
+                {(['All', ...FAQ_CATEGORIES] as const).map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
             </div>
             {(query.trim() || cat !== 'All') && (
               <p className={`muted ${styles.count}`} role="status" aria-live="polite">
@@ -94,7 +90,7 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
         )}
         {items.length === 0
           ? <p className="muted" style={{ textAlign: 'center', padding: 24 }}>
-              No questions match “{query}”. <Link href={supportHref} style={{ color: '#65a30d', fontWeight: 600 }}>Ask support instead →</Link></p>
+              No questions match “{query}”. <Link href={supportHref} style={{ color: '#3f6212', fontWeight: 600 }}>Ask support instead →</Link></p>
           : items.map(f => {
               const isOpen = open === f.q, id = faqId(f.q);
               return (
@@ -106,7 +102,7 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
                       background: 'none', border: 0, cursor: 'pointer', textAlign: 'left', padding: '18px 22px',
                       font: 'inherit', fontWeight: 700, fontSize: 16, color: '#111827' }}>
                     <span>{f.q}{!compact && <span className="pill" style={{ marginLeft: 8 }}>{f.category}</span>}</span>
-                    <span aria-hidden style={{ color: '#65a30d', fontSize: 22, lineHeight: 1, transform: isOpen ? 'rotate(45deg)' : 'none', transition: 'transform .2s' }}>+</span>
+                    <span aria-hidden style={{ color: '#3f6212', fontSize: 22, lineHeight: 1, transform: isOpen ? 'rotate(45deg)' : 'none', transition: 'transform .2s' }}>+</span>
                   </button>
                   <div id={id} role="region" aria-labelledby={`${id}-btn`}
                     className={`${styles.panel}${isOpen ? ` ${styles.panelOpen}` : ''}`}>
@@ -131,7 +127,7 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
             <Link className="btn secondary" href="/faq">See all {FAQS.length} questions</Link></p>
         )}
         {!compact && <p className="muted" style={{ textAlign: 'center', marginTop: 16 }}>
-          Still stuck? <Link href={supportHref} style={{ color: '#65a30d', fontWeight: 600 }}>Open a support ticket</Link> and we will reply there.</p>}
+          Still stuck? <Link href={supportHref} style={{ color: '#3f6212', fontWeight: 700 }}>Open a support ticket</Link>.</p>}
       </div>
     </section>
   );

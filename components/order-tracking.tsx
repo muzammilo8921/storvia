@@ -9,9 +9,9 @@ import { CustomerReturn } from './customer-return';
 const glass: React.CSSProperties = {
   background: 'rgba(255,255,255,.72)', backdropFilter: 'blur(18px) saturate(1.4)',
   WebkitBackdropFilter: 'blur(18px) saturate(1.4)', border: '1px solid rgba(255,255,255,.65)',
-  borderRadius: 24, boxShadow: '0 24px 60px rgba(30,27,75,.14)', padding: 28,
+  borderRadius: 24, boxShadow: '0 24px 60px rgba(30,27,75,.14)', padding: 'clamp(18px,5vw,28px)',
 };
-const fmt = (c: string, n: number) => `${c} ${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+const fmt = (c: string, n: number) => /^(rs|pkr)$/i.test(String(c||'').trim()) ? `Rs ${Math.round(Number(n||0)).toLocaleString()}` : `${c} ${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 const when = (iso: string) => { try { return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); } catch { return iso; } };
 
 export default function OrderTracking({ slug, storeName, initialNumber = '' }: { slug: string; storeName?: string; initialNumber?: string }) {
@@ -154,7 +154,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '' }: {
               <span className="row" style={{ gap: 8, alignItems: 'center' }}>
                 <b>Order {order.number}</b>
                 <button type="button" onClick={copyNumber} aria-label="Copy order number"
-                  style={{ border: '1px solid rgba(100,116,139,.35)', background: 'rgba(255,255,255,.7)', borderRadius: 999, padding: '2px 10px', fontSize: 12, cursor: 'pointer', transition: 'all .2s ease' }}>
+                  style={{ border: '1px solid rgba(100,116,139,.35)', background: 'rgba(255,255,255,.7)', borderRadius: 999, padding: '2px 12px', minHeight: 44, fontSize: 12, cursor: 'pointer', transition: 'all .2s ease' }}>
                   {copied ? '✓ Copied' : 'Copy'}
                 </button>
               </span>
@@ -203,7 +203,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '' }: {
             <h3 style={{ marginBottom: 4 }}>Items</h3>
             {order.items.map((i, idx) => (
               <p key={idx} className="row between sv-track-item sv-track-in" style={{ margin: '8px 0', animationDelay: `${0.15 + idx * 0.07}s` }}>
-                <span>{i.title}{i.variant ? ` (${i.variant})` : ''} × {i.quantity}</span>
+                <span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant ? ` (${i.variant})` : ''} × {i.quantity}</span>
                 <span>{fmt(order.currency, i.lineTotal)}</span>
               </p>
             ))}

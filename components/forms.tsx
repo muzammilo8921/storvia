@@ -45,13 +45,13 @@ export function SignupForm({intent={}}:{intent?:AuthIntent}){
  const cd=useCooldown();
  const signup=f.onSubmit(async data=>{if(!terms){setTermsErr('Please accept the Terms to continue.');return}
   f.setValues(data);setBusy(true);setErr('');setSuspended(false);const{r,d}=await post('/api/auth/signup',{...data,termsAccepted:true});setBusy(false);setSuspended(!!d.suspended);
-  if(r.ok){setStep(2);cd.start(d.retryAfterSeconds);setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:'If this email can register, a code was sent. Already have an account? Login instead.')}
+  if(r.ok){setStep(2);cd.start(d.retryAfterSeconds);setMsg('If this email can register, a code was sent. Already have an account? Login instead.')}
   else{if(d.retryAfterSeconds)cd.start(d.retryAfterSeconds);f.applyServerErrors(d)}});
  async function verify(e:any){e.preventDefault();setBusy(true);setErr('');setSuspended(false);const{r,d}=await post('/api/auth/verify',{email:f.values.email,code,name:f.values.name,password:f.values.password,termsAccepted:true});setBusy(false);
   if(r.ok)router.push(d.redirect==='/owner'?'/owner':onboardingPath(intent));else{setSuspended(!!d.suspended);setErr(d.error||'Invalid code')}}
  async function resend(){if(busy||cd.left>0)return;setBusy(true);setErr('');const{r,d}=await post('/api/auth/otp',{email:f.values.email,purpose:'verify'});setBusy(false);
   cd.start(d.retryAfterSeconds);if(!r.ok){setErr(d.error||'Could not send the code.');return}
-  setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:'If this email can register, the same code was sent again.')}
+  setMsg('If this email can register, the same code was sent again.')}
  return <div className="auth-wrap"><div className="card auth-card">
   <Logo/><h1>Create account</h1><p className="muted">Start selling in minutes.</p><IntentChip intent={intent}/>
   {(err||f.formError)&&<div className="error" role="alert">{err||f.formError}</div>}{suspended&&<SuspendedSupport/>}{msg&&<div className="success" role="status">{msg}</div>}
@@ -89,20 +89,20 @@ export function LoginForm({intent={}}:{intent?:AuthIntent}){
   const next=new URLSearchParams(location.search).get('next');
   router.push(next?safeInternalPath(next,safeInternalPath(d?.redirect)):safeInternalPath(d?.redirect))}
  async function login(e:any){e.preventDefault();setBusy(true);setErr('');setSuspended(false);const{r,d}=await post('/api/auth/login',form);setBusy(false);setSuspended(!!d.suspended);
-  if(r.ok)go(d);else if(d.needsVerify){setOtpPurpose('verify');setCode('');setMode('otp');setStep(2);cd.start(d.retryAfterSeconds);setMsg(d.devOtp?`Verify first. Dev OTP: ${d.devOtp}`:(d.cooldown?'Verify your email first. Your code was already sent and is still valid.':'Verify your email first. Code sent.'))}else setErr(d.error||'Failed')}
+  if(r.ok)go(d);else if(d.needsVerify){setOtpPurpose('verify');setCode('');setMode('otp');setStep(2);cd.start(d.retryAfterSeconds);setMsg(d.cooldown?'Verify your email first. Your code was already sent and is still valid.':'Verify your email first. Code sent.')}else setErr(d.error||'Failed')}
  async function requestOtp(e:any){e.preventDefault();setBusy(true);setErr('');setOtpPurpose('login');setCode('');const{r,d}=await post('/api/auth/otp',{email:form.email,purpose:'login'});setBusy(false);
   if(!r.ok){setErr(d.error||'Could not send a code. Try again later.');return}
-  setStep(2);cd.start(d.retryAfterSeconds);setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:'If an account exists, a code was sent.')}
+  setStep(2);cd.start(d.retryAfterSeconds);setMsg('If an account exists, a code was sent.')}
  async function resend(){if(busy||cd.left>0)return;setBusy(true);setErr('');const{r,d}=await post('/api/auth/otp',{email:form.email,purpose:otpPurpose});setBusy(false);
   cd.start(d.retryAfterSeconds);if(!r.ok){setErr(d.error||'Could not send the code.');return}
-  setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'Your code was already sent and is still valid.':'If an account exists, the same code was sent again.'))}
+  setMsg(d.cooldown?'Your code was already sent and is still valid.':'If an account exists, the same code was sent again.')}
  async function verifyOtp(e:any){e.preventDefault();setBusy(true);setErr('');
   // try login OTP, fall back to verify OTP (new accounts)
   let res=await post('/api/auth/otp-login',{email:form.email,code});
   if(!res.r.ok)res=await post('/api/auth/verify',{email:form.email,code});
   setBusy(false);if(res.r.ok)go(res.d);else{setSuspended(!!res.d.suspended);setErr(res.d.error||'Invalid code')}}
  return <div className="auth-wrap"><div className="card auth-card">
-  <Logo/><h1>Welcome back</h1><p className="muted">Login to your dashboard.</p><IntentChip intent={intent}/>
+  <Logo/><h1>Welcome back</h1><IntentChip intent={intent}/>
   {err&&<div className="error" role="alert">{err}</div>}{suspended&&<SuspendedSupport/>}{msg&&<div className="success" role="status">{msg}</div>}
   <div className="row" style={{margin:'16px 0'}}>
    <button type="button" aria-pressed={mode==='password'} className={mode==='password'?'btn small':'btn small secondary'} onClick={()=>{setMode('password');setStep(1);setErr('');setMsg('');setCode('')}}>Password</button>

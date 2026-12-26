@@ -5,6 +5,7 @@ import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,intervalL
 import {bundleStock} from '@/lib/product-types-server';
 import {liveProductWhere} from '@/lib/products';
 import {jsonRoute} from '@/lib/api-error';
+import {sessionIsMember} from '@/lib/member-access';
 // Cart revalidation: the browser cart (localStorage) can hold stale prices/titles
 // or products that were deleted, deactivated or sold out since they were added.
 // POST the cart lines, get back server-truth price/stock/availability per line
@@ -19,9 +20,12 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const ids=[...new Set(p.data.items.map(i=>i.productId))];
  const products=ids.length?await prisma.product.findMany({where:{id:{in:ids},storeId:store.id,...liveProductWhere()},include:{variants:true}}):[];
  const byId=new Map(products.map(pr=>[pr.id,pr]));
+ // Member-only lines reveal nothing (no title/price) to non-members.
+ const member=products.some((pr:any)=>pr.memberOnly)?await sessionIsMember(store.id):false;
  const lines:any[]=[];
  for(const item of p.data.items){
   const prod:any=byId.get(item.productId);
+  if(prod?.memberOnly&&!member){lines.push({productId:item.productId,variantId:item.variantId||null,sellingPlanId:item.sellingPlanId||null,available:false,reason:'members_only',quantity:item.quantity});continue}
   if(!prod){lines.push({productId:item.productId,variantId:item.variantId||null,sellingPlanId:item.sellingPlanId||null,available:false,reason:'unavailable',quantity:item.quantity});continue}
   // No invented variant (mirrors checkout): a multi-variant product with no
   // chosen variant is unavailable, never silently priced as variants[0].
@@ -43,7 +47,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   let planLabel='';
   if(item.sellingPlanId){
     const plan=await (prisma as any).sellingPlan.findFirst({where:{id:item.sellingPlanId,storeId:store.id,productId:prod.id,active:true}}).catch(()=>null);
-    if(!plan){lines.push({productId:prod.id,variantId:variant?.id||null,sellingPlanId:item.sellingPlanId,available:false,reason:'unavailable',quantity:item.quantity});continue}
+    if(!plan||(plan.variantId&&plan.variantId!==(variant?.id||''))){lines.push({productId:prod.id,variantId:variant?.id||null,sellingPlanId:item.sellingPlanId,available:false,reason:'unavailable',quantity:item.quantity});continue}
     price=plan.trialDays>0?0:planPrice(variant?variant.price:prod.price,plan.discountPercent);
     planLabel=`Subscription ${intervalLabel(plan.interval,plan.intervalCount)}${plan.trialDays?` · ${plan.trialDays}d free trial`:''}`;
   }

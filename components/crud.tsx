@@ -83,12 +83,12 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
 }
 export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;label:string;count:number}[]}){
  const [form,setForm]=useState({subject:'',preheader:'',body:'',html:'',ctaLabel:'',ctaUrl:'',segment:'all'});
- const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState('');
+ const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState('');const [password,setPassword]=useState('');
  const opts=segments?.length?segments:[{id:'all',label:'All subscribed',count:0}];
  async function send(mode:'send'|'test'){
   setBusy(mode);setErr('');setMsg('');
   try{
-   const r=await fetch(`/api/dashboard/${slug}/campaign`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,mode})});
+   const r=await fetch(`/api/dashboard/${slug}/campaign`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,mode,password})});
    const d=await r.json().catch(()=>({}));
    if(r.ok)setMsg(mode==='test'?(d.dev?'Test created, but email is not configured yet (nothing delivered).':'Test email sent to you.')
     :`Campaign sent to ${d.sent} of ${d.recipients} recipients.`+(d.failed?` ${d.failed} failed.`:'')+(d.suppressed?` ${d.suppressed} suppressed skipped.`:''));
@@ -111,6 +111,8 @@ export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;l
    <div style={{flex:'1 1 180px'}}><label htmlFor="campaign-cta-label">Button text (optional)</label><input id="campaign-cta-label" className="input" value={form.ctaLabel} onChange={e=>setForm({...form,ctaLabel:e.target.value})}/></div>
    <div style={{flex:'2 1 240px'}}><label htmlFor="campaign-cta-url">Button link</label><input id="campaign-cta-url" className="input" type="url" placeholder="https://…" value={form.ctaUrl} onChange={e=>setForm({...form,ctaUrl:e.target.value})}/></div>
   </div>
+  <label htmlFor="campaign-password" style={{display:'block',marginTop:14}}>Your password (required to send)</label>
+  <input id="campaign-password" className="input" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Confirm with your password"/>
   <div className="row" style={{gap:12,marginTop:16,flexWrap:'wrap',width:'100%'}}>
    <button className="btn" disabled={!!busy}>{busy==='send'?'Sending...':'Send campaign'}</button>
    <button className="btn secondary" type="button" disabled={!!busy} onClick={()=>send('test')}>{busy==='test'?'Sending test...':'Send test to me'}</button>

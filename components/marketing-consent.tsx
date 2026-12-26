@@ -8,14 +8,12 @@ export function MarketingConsent({ mode, apiUrl, backHref, backLabel }: {
   mode: 'confirm' | 'unsubscribe'; apiUrl: string; backHref: string; backLabel: string;
 }) {
   const [token, setToken] = useState('');
-  const [email, setEmail] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     setToken(q.get('t') || '');
-    if (q.get('email')) setEmail(q.get('email') || '');
   }, []);
   const isConfirm = mode === 'confirm';
   async function submit(e: React.FormEvent) {
@@ -24,7 +22,7 @@ export function MarketingConsent({ mode, apiUrl, backHref, backLabel }: {
     try {
       const r = await fetch(apiUrl, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(token ? { token } : { email: email.trim() }),
+        body: JSON.stringify({ token }),
       });
       const d = await r.json().catch(() => ({}));
       if (r.ok) setMsg(isConfirm
@@ -43,13 +41,10 @@ export function MarketingConsent({ mode, apiUrl, backHref, backLabel }: {
         ? 'Tap below to confirm you want to receive these emails.'
         : 'Tap below to stop marketing emails from this list. Order emails still arrive.'}</p>
       {err && <div className="error" role="alert">{err}</div>}
-      {!token && !isConfirm && <>
-        <label htmlFor="consent-email">Email</label>
-        <input id="consent-email" className="input" type="email" required autoComplete="email"
-          value={email} onChange={e => setEmail(e.target.value)} />
-      </>}
-      {isConfirm && !token && <div className="error" role="alert">This link is missing its confirmation code. Subscribe again to get a new email.</div>}
-      <button className="btn" disabled={busy || (isConfirm && !token)}
+      {!token && <div className="error" role="alert">{isConfirm
+        ? 'This link is missing its confirmation code. Subscribe again to get a new email.'
+        : 'This link is missing its unsubscribe code. Use the unsubscribe link in one of our emails.'}</div>}
+      <button className="btn" disabled={busy || !token}
         style={{ marginTop: 16, width: '100%', justifyContent: 'center' }}>
         {busy ? 'Please wait…' : isConfirm ? 'Confirm subscription' : 'Unsubscribe'}
       </button>

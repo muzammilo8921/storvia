@@ -4,6 +4,7 @@ import { requireStore, logActivity, rateLimit } from '@/lib/auth';
 import { isOwnerAdmin, assertStoreWritable } from '@/lib/tenant';
 import { parseOrderCsv, ORDER_IMPORT_MAX_BYTES } from '@/lib/order-csv';
 import {jsonRoute} from '@/lib/api-error';
+import {readTextCapped} from '@/lib/capped-body';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,8 +44,8 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   if (!rateLimit('import-orders:' + ctx.store.id, 10, 3600_000))
     return NextResponse.json({ error: 'Too many imports. Try later.' }, { status: 429 });
 
-  const raw = await req.text().catch(() => '');
-  if (raw.length > ORDER_IMPORT_MAX_BYTES)
+  const raw = await readTextCapped(req, ORDER_IMPORT_MAX_BYTES).catch(() => null);
+  if (raw === null)
     return NextResponse.json({ error: 'CSV is too large (max 2 MB).' }, { status: 413 });
   let csv = raw, preview = false, decrementStock = false, updateRequested = false;
   if (raw.trim().startsWith('{')) {
@@ -113,6 +114,42 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
 
   if (preview) {
     const wouldCreate = plan.filter(p => !p.reason).length;
+    // Conditional stock preview: simulate confirm's conditional
+    // decrements (variant then product, only when stock suffices, in
+    // file order) so shortfalls are visible before confirming.
+    const stockWarnings: string[] = [];
+    if (decrementStock) {
+      const prods = await prisma.product.findMany({
+        where: { storeId: sid },
+        select: { id: true, sku: true, stock: true,
+          variants: { select: { id: true, sku: true, stock: true } } },
+      });
+      const stockBySku = new Map<string, {productId: string; variantId?: string}>();
+      const productStock = new Map(prods.map(x => [x.id, x.stock]));
+      const variantStock = new Map<string, number>();
+      for (const x of prods) {
+        if (x.sku) stockBySku.set(x.sku.toLowerCase(), {productId: x.id});
+        for (const v of x.variants) {
+          variantStock.set(v.id, v.stock);
+          if (v.sku) stockBySku.set(v.sku.toLowerCase(), {productId: x.id, variantId: v.id});
+        }
+      }
+      for (const {row, reason} of plan) {
+        if (reason) continue;
+        for (const i of row.items) {
+          const hit = i.sku ? stockBySku.get(i.sku.toLowerCase()) : undefined;
+          if (!hit) { stockWarnings.push(`Order ${row.number}: no product with SKU "${i.sku || i.title}" — stock not decremented for that item.`); continue; }
+          const vStock = hit.variantId ? (variantStock.get(hit.variantId) ?? 0) : Infinity;
+          const pStock = productStock.get(hit.productId) ?? 0;
+          if (vStock < i.quantity || pStock < i.quantity) {
+            stockWarnings.push(`Order ${row.number}: not enough stock for SKU "${i.sku || i.title}" — stock not decremented for that item.`);
+            continue;
+          }
+          if (hit.variantId) variantStock.set(hit.variantId, vStock - i.quantity);
+          productStock.set(hit.productId, pStock - i.quantity);
+        }
+      }
+    }
     return NextResponse.json({
       ok: true, preview: true, source: parsed.source, totalRows: parsed.totalRows,
       orders: parsed.rows.length, items: parsed.itemCount, grandTotal: parsed.grandTotal,
@@ -126,7 +163,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         exists: !!p.reason, conflict: p.reason || undefined,
         savedAs: p.target !== p.row.number ? p.target : undefined,
       })),
-      errors: parsed.errors.slice(0, 50), warnings: warnings.slice(0, 30),
+      errors: parsed.errors.slice(0, 50), warnings: [...warnings, ...stockWarnings].slice(0, 30),
     });
   }
 
@@ -207,21 +244,24 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         for (const i of row.items) {
           const hit = i.sku ? bySku.get(i.sku.toLowerCase()) : undefined;
           if (!hit) { warnings.push(`Order ${row.number}: no product with SKU "${i.sku || i.title}" — stock not decremented for that item.`); continue; }
-          let decremented = true;
-          if (hit.variantId) {
-            const r = await prisma.variant.updateMany({
-              where: { id: hit.variantId, stock: { gte: i.quantity } },
-              data: { stock: { decrement: i.quantity } },
-            });
-            decremented = r.count > 0;
-          }
-          if (decremented) {
-            const r = await prisma.product.updateMany({
+          // Atomic conditional decrement: variant + product both move
+          // or neither does (a half-decrement would corrupt stock and
+          // contradict the preview simulation).
+          const decremented = await prisma.$transaction(async tx => {
+            if (hit.variantId) {
+              const r = await tx.variant.updateMany({
+                where: { id: hit.variantId, stock: { gte: i.quantity } },
+                data: { stock: { decrement: i.quantity } },
+              });
+              if (!r.count) return false;
+            }
+            const r = await tx.product.updateMany({
               where: { id: hit.productId, stock: { gte: i.quantity } },
               data: { stock: { decrement: i.quantity } },
             });
-            decremented = r.count > 0;
-          }
+            if (!r.count) throw new Error('insufficient-stock');
+            return true;
+          }).catch(() => false);
           if (!decremented)
             warnings.push(`Order ${row.number}: not enough stock for SKU "${i.sku || i.title}" — stock not decremented for that item.`);
         }

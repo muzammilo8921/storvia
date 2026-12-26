@@ -20,6 +20,8 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const { slug } = await params;
   const store = await prisma.store.findUnique({ where: { slug }, select: { id: true, name: true, slug: true, settings: true, apps: true, status: true } });
   if (!store || store.status === 'suspended') return NextResponse.json({ error: 'Store not found' }, { status: 404 });
+  if (Number(req.headers.get('content-length') || 0) > 4096)
+    return NextResponse.json({ error: 'Invalid email.' }, { status: 400 });
   const p = Body.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: 'Invalid email.' }, { status: 400 });
   const email = p.data.email.toLowerCase().trim();
@@ -27,7 +29,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     await subscribeTimingFloor(startedAt);
     return NextResponse.json({ ok: true, pending: true });
   };
-  if (await subscribeLimited(req, slug, email, p.data.website)) return uniform();
+  if (await subscribeLimited(req, store.id, email, p.data.website)) return uniform();
   // Mail work after the response: SMTP variance/failure can neither
   // leak subscription status through timing nor through a 502. The
   // outbox retry owns delivery once queued; failures are logged only.

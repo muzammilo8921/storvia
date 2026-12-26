@@ -62,7 +62,7 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
  const price=variant?variant.price:product.price;
  const stock=variant?variant.stock:product.stock;const buyable=variant?isPurchasable(variant):stock>0;const capQty=variant?purchasableCap(variant):Math.min(99,Math.max(0,stock));
  const compareAt=product.compareAt&&product.compareAt>price?product.compareAt:null;
- const fmt=(n:number)=>`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
+ const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
 
  function add(goCheckout=false){
   if(!buyable)return;
@@ -70,7 +70,7 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
   const found=items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId);
   const cap=Math.max(1,capQty);
   const already=found?found.quantity:0;
-  if(already>=cap){setMsg(`Only ${stock} in stock — all already in your cart.`);return}
+  if(already>=cap){setMsg('All available items are already in your cart.');return}
   if(found)found.quantity=Math.min(cap,found.quantity+qty);
   else items.push({productId:product.id,variantId:variantId||undefined,title:product.title,
    variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:Math.min(cap,qty)});
@@ -97,15 +97,15 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
    {product.image&&<img src={product.image} alt="" style={{width:48,height:48,objectFit:'cover',borderRadius:10,flexShrink:0}}/>}
    <div style={{minWidth:120,flex:'1 1 160px'}}>
     <b style={{display:'block',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{product.title}</b>
-    <span className="row" style={{gap:8}}>
+    <span className="row" style={{gap:8,flexWrap:'wrap'}}>
      <b style={accent?{color:accent}:undefined}>{fmt(price)}</b>
      {compareAt&&<s className="muted">{fmt(compareAt)}</s>}
-     <span className="muted">{buyable?(stock>0&&stock<=5&&variant?.trackStock!==false?`Only ${stock} left`:'In stock'):'Out of stock'}</span>
+     <span className="muted">{buyable?'In stock':'Out of stock'}</span>
     </span>
     {msg&&<span role="status" style={{display:'block',fontSize:13}}>{msg} <Link href={`/s/${slug}/cart`} style={{fontWeight:700}}>View cart</Link></span>}
    </div>
    {realVariants&&<CustomSelect className="input" aria-label="Variant" value={variantId}
-     style={{width:'auto',maxWidth:180}}
+     style={{width:'auto',maxWidth:'min(180px,100%)',minHeight:44}}
      onChange={e=>{setVariantId(e.target.value);setQty(1);setMsg('')}}>
     {variants.map((v:any)=><option key={v.id} value={v.id} disabled={!isPurchasable(v)}>
      {v.title} — {fmt(v.price)}{!isPurchasable(v)?' (Sold out)':''}</option>)}
@@ -122,7 +122,7 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
    <button type="button" className="btn secondary small" disabled={!buyable} onClick={()=>add(true)}>Buy now</button>
    <button type="button" aria-label="Dismiss buy bar" onClick={()=>setDismissed(true)}
     style={{background:'none',border:'none',cursor:'pointer',fontSize:18,lineHeight:1,color:'inherit',
-     padding:4,minWidth:40,minHeight:40,flexShrink:0}}>×</button>
+     padding:4,minWidth:44,minHeight:44,flexShrink:0}}>×</button>
   </div>
  </>;
 }

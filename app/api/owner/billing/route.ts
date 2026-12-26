@@ -48,9 +48,18 @@ async function POSTHandler(req:Request){
  const db:any=prisma;
  try{
   if(p.data.action==='verify'||p.data.action==='reject'){
+   // Money-moving owner actions need password reauth, like connect.
+   if(!rateLimit('owner-billing:'+owner.id,20,3600_000))
+    return NextResponse.json({error:'Too many billing actions. Try again later.'},{status:429});
+   const okPw=await bcrypt.compare(p.data.password,owner.passwordHash||'');
+   if(!okPw)return NextResponse.json({error:'Enter your password to continue.'},{status:401});
    const payment=await db.payment.findUnique({where:{id:p.data.paymentId},include:{store:true}});
    if(!payment||payment.status!=='pending')
     return NextResponse.json({error:'Payment not pending.'},{status:404});
+   // Owner billing is Stripe only: a legacy non-Stripe pending row can
+   // be rejected/cleaned up, never verified into a paid plan.
+   if(p.data.action==='verify'&&payment.provider!=='stripe')
+    return NextResponse.json({error:'Owner billing is Stripe only. This legacy payment cannot be verified — reject it instead.'},{status:400});
    if(p.data.action==='reject'){
     await prisma.$transaction(async tx=>{
      await (tx as any).payment.update({where:{id:payment.id},data:{status:'rejected'}});
@@ -89,7 +98,10 @@ async function POSTHandler(req:Request){
   if(!rateLimit('owner-billing:'+owner.id,20,3600_000))
    return NextResponse.json({error:'Too many billing actions. Try again later.'},{status:429});
   // Test uses saved keys server-side only; nothing is revealed.
+  // Reauth first: a stolen owner session must not probe key validity.
   if(p.data.action==='test'){
+   const okPw=await bcrypt.compare(p.data.password,owner.passwordHash||'');
+   if(!okPw)return NextResponse.json({error:'Enter your password to continue.'},{status:401});
    const r=await testOwnerProvider(p.data.provider);
    await auditBilling('owner',owner.id,null,'billing.provider_tested',{provider:p.data.provider,ok:r.ok});
    return NextResponse.json({ok:r.ok,message:r.message},{status:r.ok?200:400});

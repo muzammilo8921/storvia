@@ -14,7 +14,7 @@ img{max-width:100%}
 
 /* Opaque-enough glass overlays (menus/headers/modals read over photos) */
 .header{background:rgba(255,255,255,.97)}
-.sv-home .sv-nav{background:rgba(255,255,255,.94)}
+.sv-home .sv-nav{background:#fffdf6;backdrop-filter:none;-webkit-backdrop-filter:none}
 .sv-home .sv-mobile{background:#fff!important;opacity:1;z-index:90;
  max-height:calc(100dvh - 112px);overflow-y:auto;overscroll-behavior:contain;
  box-shadow:0 30px 70px rgba(80,70,20,.28)}

@@ -1,6 +1,6 @@
 'use client';
-// Unsubscribe landing: signed footer links (?t=) and bare-email form both
-// POST to the API via the shared consent component.
+// Unsubscribe landing: signed footer link (?t=) POSTs to the API via the
+// shared consent component after an explicit tap. No bare-email form.
 import { useParams } from 'next/navigation';
 import { MarketingConsent } from '@/components/marketing-consent';
 export default function Page() {

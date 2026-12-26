@@ -31,7 +31,7 @@ export function CartCount({slug}:{slug:string}){
  return <span>{t('cart')}{n?` (${n})`:''}</span>
 }
 export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;currency?:string}){
- const router=useRouter();const {t,locale}=useLocale();
+ const router=useRouter();const {t}=useLocale();
  const variants=(product.variants||[]).filter((v:any)=>v.active!==false)
    .sort((a:any,b:any)=>(a.position||0)-(b.position||0));
  const realVariants=variants.length>1;
@@ -137,12 +137,12 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
      {pl.discountPercent?` (−${pl.discountPercent}%)`:''}{pl.trialDays?` · ${pl.trialDays} days free trial`:''}
      <span className="muted" style={{display:'block',fontSize:13}}>Each cycle creates an order you pay for. Pause or cancel anytime.</span></span></label>)}
   </div>}
-  <div className="row" style={{marginTop:18,alignItems:'center'}}>
-   <input aria-label={t('quantity')} className="input" type="number" min={1} max={qtyMax} value={qty} onChange={e=>setQty(Math.min(qtyMax,Math.max(1,Number(e.target.value)||1)))} style={{width:90}}/>
+  <div className="row" style={{marginTop:18,alignItems:'center',flexWrap:'wrap'}}>
+   <input aria-label={t('quantity')} className="input" type="number" min={1} max={qtyMax} value={qty} onChange={e=>setQty(Math.min(qtyMax,Math.max(1,Number(e.target.value)||1)))} style={{width:90,minHeight:44}}/>
    <button className="btn" disabled={!buyable} onClick={()=>add(false)}>{!buyable?t('soldOut'):t('addToCart')}</button>
    <button className="btn secondary" disabled={!buyable} onClick={()=>add(true)}>{t('buyNow')}</button>
   </div>
-  <p className="muted"><b>{fmt(price)}</b>{compareAt&&compareAt>price&&<> <s>{fmt(compareAt)}</s> <span className="pill">{Math.round((1-price/compareAt)*100)}% off</span></>}{realVariants&&variant?` · ${variant.title}`:''} · {backorder?'Available on backorder':buyable?(locale==='ur'?'اسٹاک میں ہے':'In stock'):t('outOfStock')}</p>
+  {(backorder||!buyable)&&<p className="muted" role="status">{backorder?'Available on backorder':t('outOfStock')}</p>}
   {msg&&<div className="success" role="status">{msg} <Link href={`/s/${slug}/cart`} style={{fontWeight:700}}>{t('viewCart')}</Link></div>}
  </div>
 }
@@ -193,9 +193,9 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
    <div className="row">{i.image&&<img src={i.image} alt={i.title} style={{width:64,height:64,objectFit:'cover',borderRadius:12}}/>}
    <div style={{minWidth:0,overflowWrap:'anywhere'}}><b>{i.title}</b>{i.variant&&<div className="muted">{i.variant}</div>}{i.planLabel&&<div className="muted">{i.planLabel}</div>}<div className="muted">{fmtAmt(i.price)}</div></div></div>
    <div className="row">
-    <button className="btn secondary small" aria-label={t('decreaseQuantity')} onClick={()=>{const a=[...items];if(a[idx].quantity<=1)update(items.filter((_,k)=>k!==idx));else{a[idx]={...a[idx],quantity:a[idx].quantity-1};update(a)}}}>-</button>
-    <input aria-label={t('quantityOf',{title:i.title})} className="input" type="number" min={1} max={99} value={i.quantity} style={{width:64,textAlign:'center'}} onChange={e=>{const a=[...items];a[idx]={...a[idx],quantity:Math.min(99,Math.max(1,Number(e.target.value)||1))};update(a)}}/>
-    <button className="btn secondary small" aria-label={t('increaseQuantity')} onClick={()=>{const a=[...items];a[idx]={...a[idx],quantity:Math.min(99,a[idx].quantity+1)};update(a)}}>+</button>
+    <button className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={t('decreaseQuantity')} onClick={()=>{const a=[...items];if(a[idx].quantity<=1)update(items.filter((_,k)=>k!==idx));else{a[idx]={...a[idx],quantity:a[idx].quantity-1};update(a)}}}>-</button>
+    <input aria-label={t('quantityOf',{title:i.title})} className="input" type="number" min={1} max={99} value={i.quantity} style={{width:64,textAlign:'center',minHeight:44}} onChange={e=>{const a=[...items];a[idx]={...a[idx],quantity:Math.min(99,Math.max(1,Number(e.target.value)||1))};update(a)}}/>
+    <button className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={t('increaseQuantity')} onClick={()=>{const a=[...items];a[idx]={...a[idx],quantity:Math.min(99,a[idx].quantity+1)};update(a)}}>+</button>
     <b>{fmtAmt(i.price*i.quantity)}</b>
     <button className="btn danger small" onClick={()=>update(items.filter((_,j)=>j!==idx))}>{t('remove')}</button>
    </div></div>)}
@@ -204,7 +204,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
   <div className="card"><h3 style={{marginTop:0}}>{t('summary')}</h3>
    {freeOver!==undefined&&<FreeShippingBar total={total} over={freeOver} currency={currency} accent={accent}/>}
    <p className="row between"><span>{t('items')}</span><b>{items.reduce((a,i)=>a+i.quantity,0)}</b></p>
-   <p className="row between"><span>{t('subtotal')}</span><b><bdi>{fmtAmt(total)}</bdi></b></p>
+   <p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{t('subtotal')}</span><b><bdi>{fmtAmt(total)}</bdi></b></p>
    {showCartNote&&<><label htmlFor="cart-note">Order note (optional)</label>
    <textarea id="cart-note" className="input" rows={2} maxLength={500} placeholder="Delivery instructions or a message for the store" value={cartNote}
     onChange={e=>{setCartNoteState(e.target.value);setCartNote(slug,e.target.value)}}/></>}
@@ -390,20 +390,20 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
         <input type="radio" name="pay" checked={pay===a.provider}
           onChange={()=>setPay(a.provider)}/>
         <span>{a.label}{a.provider==='cod'&&codFee>0?` (COD fee ${money(conv(codFee))})`:''}</span></label>)
-    :<>{codEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer'}}><input type="radio" name="pay" checked={pay==='cod'} onChange={()=>setPay('cod')}/> {t('cashOnDelivery')}{codFee>0?` (COD fee ${money(codFee)})`:''}</label>}
-    {bankTransferEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer'}}><input type="radio" name="pay" checked={pay==='bank_transfer'} onChange={()=>setPay('bank_transfer')}/> {t('bankTransfer')}</label>}</>}
+    :<>{codEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:44}}><input type="radio" name="pay" checked={pay==='cod'} onChange={()=>setPay('cod')}/> {t('cashOnDelivery')}{codFee>0?` (COD fee ${money(codFee)})`:''}</label>}
+    {bankTransferEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:44}}><input type="radio" name="pay" checked={pay==='bank_transfer'} onChange={()=>setPay('bank_transfer')}/> {t('bankTransfer')}</label>}</>}
     {pay==='cod'&&codInstructions&&<div className="success" style={{whiteSpace:'pre-line'}}>{codInstructions}</div>}
     {codBlocked&&<div className="error">Cash on Delivery is available{codMinOrder>0?` on orders of ${money(conv(codMinOrder))} or more`:''}{codMaxOrder>0?` up to ${money(conv(codMaxOrder))}`:''}.</div>}
     {pay==='bank_transfer'&&bankDetails&&<div className="success" style={{whiteSpace:'pre-line'}}>{bankDetails}</div>}
    </div>
-   {co.marketingOptInEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',marginTop:14}}><input type="checkbox" checked={mkt} onChange={e=>setMkt(e.target.checked)}/> {co.marketingOptInLabel}</label>}
-   {co.termsRequired&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',marginTop:10}}><input type="checkbox" required checked={terms} onChange={e=>setTerms(e.target.checked)}/> {co.termsText}</label>}
+   {co.marketingOptInEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',marginTop:14,minHeight:44}}><input type="checkbox" checked={mkt} onChange={e=>setMkt(e.target.checked)}/> {co.marketingOptInLabel}</label>}
+   {co.termsRequired&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',marginTop:10,minHeight:44}}><input type="checkbox" required checked={terms} onChange={e=>setTerms(e.target.checked)}/> {co.termsText}</label>}
    <button className="btn" style={{width:'100%',justifyContent:'center'}} disabled={busy||!checkoutOpen||codBlocked||noDelivery||(co.termsRequired&&!terms)}>{busy?t('placingOrder'):pay==='cod'?t('placeOrderPayOnDelivery',{amount:money(exactTotal)}):t('placeOrderAmount',{amount:money(exactTotal)})}</button>
   </form>
   <div className="card"><h3 style={{marginTop:0}}>{t('yourOrder')}</h3>
    {freeOver!==undefined&&barOver!==undefined&&<FreeShippingBar total={discounted} over={conv(barOver)} currency={displayCurrency} accent={accent}/>}
    {items.map((i,idx)=><p key={idx} className="row between" style={{gap:12,flexWrap:'wrap'}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''}{i.planLabel?` — ${i.planLabel}`:''} × {i.quantity}</span><b>{money(conv(i.price)*i.quantity)}</b></p>)}
-   <hr style={{borderColor:'#f0eef7'}}/><p className="row between"><span>{t('subtotal')}</span><b><bdi>{money(total)}</bdi></b></p>
+   <hr style={{borderColor:'#f0eef7'}}/><p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{t('subtotal')}</span><b><bdi>{money(total)}</bdi></b></p>
    {appliedDisc&&(appliedDisc.applied?.length?appliedDisc.applied.map((a,i)=><p key={i} className="row between" style={{color:'#65a30d'}}><span>{t('discount')} ({a.code||a.title})</span><b>− {money(conv(a.amount+a.shippingAmount))}</b></p>):<p className="row between" style={{color:'#65a30d'}}><span>{t('discount')} ({appliedDisc.code||appliedDisc.title||'automatic'})</span><b>− {money(conv(appliedDisc.discount+(appliedDisc.shippingDiscount||0)))}</b></p>)}
    {appliedLoyalty&&<p className="row between" style={{color:'#65a30d'}}><span>Loyalty points ({appliedLoyalty.points})</span><b>− {money(loyaltyNow)}</b></p>}
    {appliedGift&&<p className="row between" style={{color:'#65a30d'}}><span>{t('giftCard')} (••{appliedGift.code.slice(-4)})</span><b>− {money(conv(appliedGift.applied))}</b></p>}

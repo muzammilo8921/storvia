@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
-import {money} from '@/lib/utils';
+const money=(n:number,currency:string)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
 import styles from './store-search.module.css';
 /** Highlight each typed term inside a result title (case-insensitive).
  * Multi-word queries ("red shirt") rarely appear verbatim in a title, so
@@ -60,7 +60,7 @@ export function StoreSearch({slug,currency='Rs',accent,fg}:{slug:string;currency
     role="combobox" aria-autocomplete="list" aria-expanded={true} aria-controls="sv-search-panel"
     aria-activedescendant={hi>=0&&items[hi]?`sv-search-opt-${hi}`:undefined}
     autoComplete="off" maxLength={100} enterKeyHint="search"
-    placeholder="Search products…" style={{minWidth:200,maxWidth:280}}
+    placeholder="Search products…" style={{minWidth:0,width:'min(280px,calc(100vw - 96px))',minHeight:44}}
     onChange={e=>{setQ(e.target.value);setData(null);setHi(-1);setErr(false)}} onKeyDown={onKey}/>
    {q&&<button type="button" className={styles.clear} aria-label="Clear search"
      onClick={()=>{setQ('');setData(null);setHi(-1);setErr(false)}}>×</button>}
@@ -76,7 +76,7 @@ export function StoreSearch({slug,currency='Rs',accent,fg}:{slug:string;currency
          onClick={()=>removeRecent(r)}
          style={{flexShrink:0,width:44,height:44,border:'none',borderRadius:999,background:'none',cursor:'pointer',color:'#64748b',fontSize:14,lineHeight:1}}>×</button></div>)}
       <button type="button" onClick={()=>{setRecent([]);try{localStorage.removeItem(key)}catch{}}}
-        style={{textAlign:'left',background:'none',border:'none',cursor:'pointer',padding:'7px 8px',color:accent||'#6d28d9',fontWeight:700}}>Clear recent searches</button></>
+        style={{textAlign:'left',background:'none',border:'none',cursor:'pointer',padding:'7px 8px',minHeight:44,color:accent||'#6d28d9',fontWeight:700}}>Clear recent searches</button></>
      :<div className="muted" style={{padding:8}}>Type at least 2 characters…</div>)
    :err?<div role="alert" style={{padding:8}}>Suggestions are unavailable right now. Press Enter to see full results for “{q.trim()}”.</div>
    :!data?<div aria-label="Searching" aria-busy="true">{[0,1,2].map(i=><div key={i} className={styles.skel}><span className={styles.skelBox}/><span className={styles.skelLine} style={{maxWidth:`${78-i*16}%`}}/></div>)}</div>
@@ -102,7 +102,7 @@ export function StoreSearch({slug,currency='Rs',accent,fg}:{slug:string;currency
        style={{display:'flex',alignItems:'center',minHeight:44,padding:'8px',color:'inherit'}}>Blog: <b>{p.title}</b></Link>)}
      {items.length===0&&<div style={{padding:8}}>No matches for “{q.trim()}”.
        {data.suggestion&&<> Did you mean <button type="button" onClick={()=>go(data.suggestion)}
-         style={{background:'none',border:'none',cursor:'pointer',color:accent||'#6d28d9',fontWeight:700,padding:0}}>{data.suggestion}</button>?</>}</div>}
+         style={{background:'none',border:'none',cursor:'pointer',color:accent||'#6d28d9',fontWeight:700,padding:'0 4px',minHeight:44}}>{data.suggestion}</button>?</>}</div>}
      <button type="button" className={styles.seeAll} onClick={()=>go(q)} style={{background:'none',border:'none',borderTop:'1px solid rgba(0,0,0,.08)',borderRadius:'0 0 10px 10px',
        cursor:'pointer',minHeight:44,padding:'10px 8px',textAlign:'left',color:accent||'#6d28d9',fontWeight:700}}>
        See all results for “{q.trim()}” →</button></>}

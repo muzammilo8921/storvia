@@ -1,5 +1,6 @@
 import {prisma} from './prisma';
 import {hasApp} from './apps';
+import {isProductLive} from './products';
 
 // Back in Stock app: per-product AND per-variant notify-me requests.
 // (Rewritten from raw SQLite SQL — `?` placeholders/DATETIME — which could
@@ -13,14 +14,18 @@ export type SubscribeResult={ok:true;already:boolean}|{ok:false;status:number;er
 
 const sellable=(v:any)=>!!v&&v.active!==false&&(v.trackStock===false||v.stock>0||String(v.backorder||'').startsWith('allow'));
 
-export async function subscribeStockAlert(storeSlug:string,productId:string,emailRaw:string,variantId=''):Promise<SubscribeResult>{
+export async function subscribeStockAlert(storeSlug:string,productId:string,emailRaw:string,variantId='',memberAuthorized=false):Promise<SubscribeResult>{
  const email=emailRaw.toLowerCase().trim();
  const store=await prisma.store.findUnique({where:{slug:storeSlug}});
  if(!store||store.status!=='active')return{ok:false,status:404,error:'Store not found'};
  if(!hasApp(store,'backinstock'))return{ok:false,status:403,error:'Back in Stock app is not installed on this store.'};
  const product=await prisma.product.findFirst({where:{id:productId,storeId:store.id,status:'active'},
   include:{variants:true}});
- if(!product)return{ok:false,status:404,error:'Product not found'};
+ if(!product||!isProductLive(product as any))return{ok:false,status:404,error:'Product not found'};
+ // Member-only: only a signed-in member may subscribe (route checks the
+ // session); a typed email alone never unlocks the product's existence.
+ if((product as any).memberOnly&&!memberAuthorized)
+  return{ok:false,status:404,error:'Product not found'};
  let variantTitle='';
  if(variantId){
   const v=product.variants.find((x:any)=>x.id===variantId);
@@ -57,7 +62,7 @@ export async function unsubscribeStockAlert(storeSlug:string,productId:string,em
 export async function notifyBackInStock(productId:string):Promise<number>{
  const product=await prisma.product.findUnique({where:{id:productId},
   include:{store:true,variants:true}});
- if(!product||product.status!=='active')return 0;
+ if(!product||product.status!=='active'||!isProductLive(product as any))return 0;
  if(!hasApp(product.store,'backinstock'))return 0;
  const anyBuyable=product.variants.length?product.variants.some(sellable):product.stock>0;
  if(!anyBuyable)return 0;
@@ -67,7 +72,13 @@ export async function notifyBackInStock(productId:string):Promise<number>{
  const base=(process.env.NEXT_PUBLIC_APP_URL||process.env.APP_URL||'').replace(/\/$/,'');
  const url=`${base}/s/${product.store.slug}/product/${product.id}`;
  let sent=0;
+ const memberOnly=!!(product as any).memberOnly;
  for(const alert of pending){
+  if(memberOnly){
+   // Product became/stayed member-only: email only current members.
+   const {emailIsMember}=await import('./member-access');
+   if(!(await emailIsMember(product.store.id,alert.email)))continue;
+  }
   if(alert.variantId){
    const v=product.variants.find((x:any)=>x.id===alert.variantId);
    if(!sellable(v))continue; // that variant still sold out — keep waiting
@@ -107,7 +118,15 @@ export async function listStockAlerts(storeId:string){
   demandMap.set(k,d);
  }
  return{
-  alerts,
+  // Explicit DTO: never ship raw rows — no sku/barcode (or any future
+  // product/variant field) can ride along to the dashboard client.
+  alerts:alerts.map((a:any)=>({
+   id:a.id,email:a.email,status:a.status,productId:a.productId,
+   variantId:a.variantId||'',variantTitle:a.variantTitle||'',
+   createdAt:a.createdAt,notifiedAt:a.notifiedAt||null,
+   product:a.product?{id:a.product.id,title:a.product.title,
+    stock:a.product.stock,image:a.product.image||''}:null,
+  })),
   pending:alerts.filter((a:any)=>a.status==='pending').length,
   notified:alerts.filter((a:any)=>a.status==='notified').length,
   demand:[...demandMap.values()].sort((x,y)=>y.waiting-x.waiting),

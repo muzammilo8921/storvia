@@ -70,7 +70,7 @@ async function POSTHandler(req:Request){
  // recreating with the SAME email is allowed any number of times, but the
  // free month never resets — it continues from the original start, and
  // days spent deleted still count toward the original end date.
- const isOwner=(user as any).role==='OWNER';
+ const isOwner=(user as any).role==='OWNER'&&(user as any).status==='active'&&!!(user as any).emailVerifiedAt;
  const eHash=emailGuardHash(user.email),iHash=ipGuardHash(req);
  let trialStart=new Date(),trialResumed=false;
  if(!isOwner){

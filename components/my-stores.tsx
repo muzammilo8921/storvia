@@ -5,6 +5,7 @@ import {useMemo,useState} from 'react';
 import type {MyStore} from '@/lib/my-stores-shared';
 import {filterMyStores,summarizeMyStores} from '@/lib/my-stores-shared';
 import {EmptyState} from '@/components/empty-state';
+import {PanelPagination} from '@/components/panel-pagination';
 
 const glass:React.CSSProperties={background:'rgba(255,255,255,.72)',backdropFilter:'blur(14px)',WebkitBackdropFilter:'blur(14px)',border:'1px solid rgba(255,255,255,.8)',boxShadow:'0 12px 40px rgba(17,24,39,.08)',borderRadius:20};
 const fmtDate=(iso:string)=>{const d=new Date(iso);return isNaN(+d)?'':d.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})};
@@ -14,10 +15,14 @@ const money=(n:number,c='Rs')=>`${c} ${Number(n||0).toLocaleString(undefined,{ma
 export function MyStoresList({stores}:{stores:MyStore[]}){
  const [q,setQ]=useState('');const [role,setRole]=useState('all');const [status,setStatus]=useState('all');
  const [plan,setPlan]=useState('all');const [sort,setSort]=useState('recent');const [copied,setCopied]=useState('');
+ const [page,setPage]=useState(1);const [perPage,setPerPage]=useState(20);
+ const resetPage=<T,>(set:(v:T)=>void)=>(v:T)=>{set(v);setPage(1);};
  const summary=useMemo(()=>summarizeMyStores(stores),[stores]);
  const plans=useMemo(()=>[...new Set(stores.map(s=>s.plan))].sort(),[stores]);
  const statuses=useMemo(()=>[...new Set(stores.map(s=>s.status))].sort(),[stores]);
  const shown=useMemo(()=>filterMyStores(stores,{q,role,status,plan,sort}),[stores,q,role,status,plan,sort]);
+ const curPage=Math.min(page,Math.max(1,Math.ceil(shown.length/perPage)));
+ const pageStores=shown.slice((curPage-1)*perPage,curPage*perPage);
  const copy=async(s:MyStore)=>{try{await navigator.clipboard.writeText(location.origin+s.storefrontUrl);setCopied(s.id);setTimeout(()=>setCopied(''),1800)}catch{setCopied('')}};
 
  if(!stores.length)return <div style={{marginTop:24}}><EmptyState kind="stores" action={{label:'Create store',href:'/onboarding'}}/></div>;
@@ -34,22 +39,21 @@ export function MyStoresList({stores}:{stores:MyStore[]}){
   </div>
 
   <div className="card sv-filter-row" style={{...glass,padding:16,marginTop:20}}>
-   <input className="input" aria-label="Search stores" placeholder="Search…" value={q} onChange={e=>setQ(e.target.value)}/>
-   <CustomSelect className="input" aria-label="Role" value={role} onChange={e=>setRole(e.target.value)}>
+   <input className="input" aria-label="Search stores" placeholder="Search…" value={q} onChange={e=>resetPage(setQ)(e.target.value)}/>
+   <CustomSelect className="input" aria-label="Role" value={role} onChange={e=>resetPage(setRole)(e.target.value)}>
     <option value="all">All roles</option><option value="owner">Owned by me</option><option value="staff">Staff access</option></CustomSelect>
-   <CustomSelect className="input" aria-label="Status" value={status} onChange={e=>setStatus(e.target.value)}>
+   <CustomSelect className="input" aria-label="Status" value={status} onChange={e=>resetPage(setStatus)(e.target.value)}>
     <option value="all">All statuses</option>{statuses.map(s=><option key={s} value={s}>{s}</option>)}</CustomSelect>
-   <CustomSelect className="input" aria-label="Plan" value={plan} onChange={e=>setPlan(e.target.value)}>
+   <CustomSelect className="input" aria-label="Plan" value={plan} onChange={e=>resetPage(setPlan)(e.target.value)}>
     <option value="all">All plans</option>{plans.map(p=><option key={p} value={p}>{p}</option>)}</CustomSelect>
-   <CustomSelect className="input" aria-label="Sort" value={sort} onChange={e=>setSort(e.target.value)}>
+   <CustomSelect className="input" aria-label="Sort" value={sort} onChange={e=>resetPage(setSort)(e.target.value)}>
     <option value="recent">Recently updated</option><option value="name">Name A–Z</option>
     <option value="revenue">Revenue</option><option value="orders">Orders</option>
     <option value="products">Products</option><option value="pending">Pending orders</option><option value="oldest">Oldest first</option></CustomSelect>
   </div>
-  <p className="muted" style={{margin:'14px 2px 0'}}>Showing {shown.length} of {stores.length} store{stores.length===1?'':'s'}</p>
 
-  {!shown.length?<div style={{marginTop:16}}><EmptyState kind="stores" filtered title="No store matches" action={{label:'Clear filters',onClick:()=>{setQ('');setRole('all');setStatus('all');setPlan('all')}}}/></div>
-  :<div className="grid grid3" style={{marginTop:16}}>{shown.map(s=>
+  {!shown.length?<div style={{marginTop:16}}><EmptyState kind="stores" filtered title="No store matches" action={{label:'Clear filters',onClick:()=>{setQ('');setRole('all');setStatus('all');setPlan('all');setPage(1)}}}/></div>
+  :<><div className="grid grid3" style={{marginTop:16}}>{pageStores.map(s=>
    <article key={s.id} className="card" style={{...glass,padding:0,overflow:'hidden',display:'flex',flexDirection:'column'}}>
     <div style={{height:8,background:s.accent}}/>
     <div style={{padding:'20px 22px',display:'flex',flexDirection:'column',gap:10,flex:1}}>
@@ -68,15 +72,13 @@ export function MyStoresList({stores}:{stores:MyStore[]}){
      </div>
      <p style={{margin:0}}><strong>{money(s.revenue,s.currency)}</strong> <span className="muted">revenue · updated {fmtDate(s.updatedAt)}</span></p>
      <div className="row" style={{marginTop:'auto',gap:8}}>
-      <Link className="btn small" href={s.dashboardUrl}>Dashboard</Link>
+      <Link className="btn small" href={s.dashboardUrl}>Dashboard{s.pendingOrders?` · ${s.pendingOrders} pending`:''}</Link>
       <Link className="btn secondary small" href={s.storefrontUrl} target="_blank">View store</Link>
-      <Link className="btn secondary small" href={`${s.dashboardUrl}/orders`}>Orders{s.pendingOrders?` (${s.pendingOrders})`:''}</Link>
-      <Link className="btn secondary small" href={`${s.dashboardUrl}/products`}>Products</Link>
-      {s.role==='owner'&&<><Link className="btn secondary small" href={`${s.dashboardUrl}/theme`}>Theme</Link>
-      <Link className="btn secondary small" href={`${s.dashboardUrl}/settings`}>Settings</Link></>}
       <button className="btn secondary small" onClick={()=>copy(s)}>{copied===s.id?'Copied ✓':'Copy link'}</button>
      </div>
     </div>
-   </article>)}</div>}
+   </article>)}</div>
+  <PanelPagination page={curPage} perPage={perPage} total={shown.length} label="Stores pages"
+   onSelect={(pg,per)=>{setPerPage(per);setPage(pg);}}/></>}
  </div>;
 }

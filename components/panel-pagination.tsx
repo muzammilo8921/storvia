@@ -14,10 +14,13 @@ import {PER_PAGE_OPTIONS,parsePerPage} from './panel-pagination-util';
  * Callers must order by a stable key (createdAt + id tiebreak) so
  * pages never duplicate or skip rows.
  */
-export function PanelPagination({page,perPage,total,hrefTemplate,onSelect,label='Pagination'}:{
+export function PanelPagination({page,perPage,total:rawTotal,hrefTemplate,onSelect,label='Pagination',hidePerPage=false}:{
  page:number;perPage:number;total:number;
  hrefTemplate?:string;onSelect?:(page:number,perPage:number)=>void;label?:string;
+ /** Server list with a fixed page size: no dead per-page control. */
+ hidePerPage?:boolean;
 }){
+ const total=Math.max(0,Math.floor(rawTotal)||0);
  const router=useRouter();
  const pages=Math.max(1,Math.ceil(total/perPage));
  const cur=Math.min(Math.max(1,page),pages);
@@ -39,13 +42,14 @@ export function PanelPagination({page,perPage,total,hrefTemplate,onSelect,label=
   <span className={styles.showing} aria-live="polite">
    <span className={styles.word}>Showing </span><b>{from}–{to}</b> of <b>{total}</b>
   </span>
-  <label className={styles.per}>
+  {!hidePerPage&&<label className={styles.per}>
    <span className={styles.word}>Per page</span>
    <select aria-label="Rows per page" value={perPage}
     onChange={e=>go(1,parsePerPage(e.target.value,perPage))}>
-    {PER_PAGE_OPTIONS.map(n=><option key={n} value={n}>{n}</option>)}
+    {(PER_PAGE_OPTIONS.includes(perPage)?PER_PAGE_OPTIONS:[perPage,...PER_PAGE_OPTIONS])
+     .map(n=><option key={n} value={n}>{n}</option>)}
    </select>
-  </label>
+  </label>}
   {btn(cur-1,'‹ Prev',cur<=1,'Previous page')}
   {btn(cur+1,'Next ›',cur>=pages,'Next page')}
  </nav>;

@@ -10,6 +10,8 @@ import {requireStore,logActivity} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';
 import {STORE_CATEGORIES,normalizeStoreSettings,parseStoreSettings,validateStoreSettings,redactStoreSettings,SECRET_SETTINGS_KEYS} from '@/lib/store-settings';
 import {jsonRoute} from '@/lib/api-error';
+import {updateStoreSettingsCas} from '@/lib/store-settings-cas';
+import {mergeSettingsBlob} from '@/lib/tenant';
 
 const Body=z.object({
  // No defaults: omitted = keep stored. A partial save must never wipe
@@ -37,35 +39,42 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  const p=Body.safeParse(await req.json().catch(()=>null));
  if(!p.success)return NextResponse.json({error:p.error.issues[0]?.message||'Invalid input'},{status:400});
- // Merge over stored blob first (preserves other features' keys), then normalize.
- const stored=parseJSON<any>(c!.store.settings,{});
- const incoming={...(p.data.settings as any)};for(const k of SECRET_SETTINGS_KEYS)delete incoming[k];delete incoming.metaPixelId;
- // Partial-save guard: blank/null incoming values never wipe stored email,
- // phone, address, pixels, currency, shipping/tax numbers etc. Explicit
- // clearing goes through clearFields:[...] so intent is unambiguous.
- const clear=new Set(p.data.clearFields||[]);
- for(const k of Object.keys(incoming)){
-  if(incoming[k]===undefined){delete incoming[k];continue;}
-  if((incoming[k]===''||incoming[k]===null)&&stored[k]!==undefined&&stored[k]!==''&&stored[k]!==null&&!clear.has(k))delete incoming[k];
- }
- const settings=normalizeStoreSettings({...stored,...incoming});
- // WhatsApp number set here turns the button back on; explicitly clearing a
- // previously-set number turns it off (whatsappOff beats the phone fallback).
- // An always-empty field leaves the flag untouched.
- if(settings.whatsapp)settings.whatsappOff=false;
- else if(stored.whatsapp)settings.whatsappOff=true;
- const invalid=validateStoreSettings(settings);
- if(invalid)return NextResponse.json({error:invalid},{status:400});
- // Currency lives in settings AND theme; storefront/cart/checkout read theme.currency.
- const theme=parseJSON<any>(c!.store.theme,{});
- const themeObj=(theme&&typeof theme==='object'&&!Array.isArray(theme))?theme:{};
- await prisma.store.update({where:{id:c!.store.id},data:{
-  ...(p.data.name!==undefined?{name:p.data.name}:{}),
-  ...(p.data.category!==undefined?{category:p.data.category}:{}),
-  ...(p.data.description!==undefined?{description:p.data.description}:{}),
-  settings:JSON.stringify(settings),
-  theme:JSON.stringify({...themeObj,currency:settings.currency}),
- }});
+ // Presence + nested deep-merge + CAS: only keys actually sent merge
+ // over the FRESH stored blob (nested objects like returns/checkout
+ // merge field-by-field instead of replacing with a default-filled
+ // partial), and the write compare-and-swaps on the previous blob so a
+ // concurrent save is re-merged, never clobbered.
+ const r=await updateStoreSettingsCas(c!.store.id,({store:fresh,settings:stored})=>{
+  const incoming={...(p.data.settings as any)};for(const k of SECRET_SETTINGS_KEYS)delete incoming[k];delete incoming.metaPixelId;
+  // Partial-save guard: blank/null incoming values never wipe stored email,
+  // phone, address, pixels, currency, shipping/tax numbers etc. Explicit
+  // clearing goes through clearFields:[...] so intent is unambiguous.
+  const clear=new Set(p.data.clearFields||[]);
+  for(const k of Object.keys(incoming)){
+   if(incoming[k]===undefined){delete incoming[k];continue;}
+   if((incoming[k]===''||incoming[k]===null)&&stored[k]!==undefined&&stored[k]!==''&&stored[k]!==null&&!clear.has(k))delete incoming[k];
+  }
+  const merged=mergeSettingsBlob(JSON.stringify(stored),incoming);
+  const settings=normalizeStoreSettings(merged);
+  // WhatsApp number set here turns the button back on; explicitly clearing a
+  // previously-set number turns it off (whatsappOff beats the phone fallback).
+  // An always-empty field leaves the flag untouched.
+  if(settings.whatsapp)settings.whatsappOff=false;
+  else if(stored.whatsapp)settings.whatsappOff=true;
+  const invalid=validateStoreSettings(settings);
+  if(invalid)return{error:invalid};
+  // Currency lives in settings AND theme; storefront/cart/checkout read theme.currency.
+  const theme=parseJSON<any>(fresh.theme,{});
+  const themeObj=(theme&&typeof theme==='object'&&!Array.isArray(theme))?theme:{};
+  return{settings,value:settings,extra:{
+   ...(p.data.name!==undefined?{name:p.data.name}:{}),
+   ...(p.data.category!==undefined?{category:p.data.category}:{}),
+   ...(p.data.description!==undefined?{description:p.data.description}:{}),
+   theme:JSON.stringify({...themeObj,currency:settings.currency}),
+  }};
+ });
+ if(!r.ok)return NextResponse.json({error:r.error},{status:r.status});
+ const settings=r.value!;
  await logActivity(c!.user.email,'store.settings',`${slug} open=${settings.storeOpen} currency=${settings.currency}`,c!.store.id);
  return NextResponse.json({ok:true,settings:redactStoreSettings(settings)});
 }

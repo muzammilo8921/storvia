@@ -2,6 +2,7 @@
 import CustomSelect from './custom-select';
 import {useCallback, useEffect, useState} from 'react';
 import {EmptyState} from '@/components/empty-state';
+import {PanelPagination} from '@/components/panel-pagination';
 import {toast} from './toast';
 import {useConfirm} from './modal-drawer';
 
@@ -165,13 +166,8 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
           <b>{t.subject}</b>
           <div className="muted" style={{fontSize: 13}}>{owner ? `${t.userName || ''} ${t.userEmail} · ` : ''}{t._count?.messages ?? 0} messages · {when(t.lastReplyAt)}</div>
         </button>)}
-        {owner && total > 0 && <div style={{display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', padding: '10px 8px 4px'}}>
-          <span className="muted" style={{fontSize: 13}}>{total} ticket{total === 1 ? '' : 's'} · page {page} of {pages}</span>
-          <span style={{display: 'flex', gap: 6}}>
-            <button className="btn secondary" disabled={page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))} aria-label="Previous page of tickets">← Prev</button>
-            <button className="btn secondary" disabled={page >= pages} onClick={() => setPage(p => Math.min(pages, p + 1))} aria-label="Next page of tickets">Next →</button>
-          </span>
-        </div>}
+        {owner && <PanelPagination page={Math.min(page, pages)} perPage={50} total={total}
+          label="Tickets pages" hidePerPage onSelect={(pg) => setPage(pg)} />}
       </div>
 
       <div className="card" style={{padding: 18}}>

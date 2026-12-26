@@ -10,6 +10,7 @@ import { normalizeTags, htmlToText } from '@/lib/products';
 import { syncVariants, skuConflict, barcodeConflict } from '@/lib/product-variants-server';
 import { parseOptions } from '@/lib/product-options';
 import {jsonRoute} from '@/lib/api-error';
+import {readTextCapped} from '@/lib/capped-body';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,8 +33,8 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   if (!rateLimit('import-products:' + ctx.store.id, 10, 3600_000))
     return NextResponse.json({ error: 'Too many imports. Try later.' }, { status: 429 });
 
-  const raw = await req.text().catch(() => '');
-  if (raw.length > PRODUCT_IMPORT_MAX_BYTES)
+  const raw = await readTextCapped(req, PRODUCT_IMPORT_MAX_BYTES).catch(() => null);
+  if (raw === null)
     return NextResponse.json({ error: 'CSV is too large (max 2 MB).' }, { status: 413 });
   let csv = raw, preview = false, duplicatePolicy = 'update', partial = false;
   if (raw.trim().startsWith('{')) {
@@ -48,13 +49,13 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
 
   const sid = ctx.store.id;
   const [existing, collections] = await Promise.all([
-    prisma.product.findMany({
+    (prisma.product.findMany as any)({
       where: { storeId: sid },
-      select: { id: true, slug: true, sku: true, variants: { select: { sku: true } } },
+      select: { id: true, slug: true, sku: true, variants: { select: { sku: true, barcode: true } } },
     }),
     prisma.collection.findMany({ where: { storeId: sid }, select: { id: true, title: true, slug: true } }),
   ]);
-  const bySlug = new Map(existing.map(p => [p.slug, p]));
+  const bySlug = new Map(existing.map((p:any) => [p.slug, p]));
   const bySku = new Map<string, (typeof existing)[number]>();
   for (const p of existing) {
     if (p.sku) bySku.set(p.sku.toLowerCase(), p);
@@ -86,11 +87,39 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   });
 
   if (preview) {
+    // Simulate confirm's conditional skips (SKU/barcode conflicts with
+    // other products and with earlier rows in this file) so preview
+    // counts match what confirm will actually do.
+    const skuOwner = new Map<string, string>();
+    const barcodeOwner = new Map<string, string>();
+    for (const p of existing) {
+      if (p.sku) skuOwner.set(p.sku.trim().toLowerCase(), p.id);
+      for (const v of p.variants as any[]) {
+        if (v.sku) skuOwner.set(v.sku.trim().toLowerCase(), p.id);
+        if (v.barcode) barcodeOwner.set(String(v.barcode).trim().toLowerCase(), p.id);
+      }
+    }
+    const claimedSku = new Set<string>(), claimedBarcode = new Set<string>();
+    const conflictErrors: string[] = [];
     let wouldCreate = 0, wouldUpdate = 0, wouldSkip = 0;
     for (const [i, row] of parsed.rows.entries()) {
       if (badRows.has(i)) { wouldSkip++; continue; }
-      if (matchFor(row)) { if (duplicatePolicy === 'skip') wouldSkip++; else wouldUpdate++; }
-      else wouldCreate++;
+      const match = matchFor(row);
+      if (match && duplicatePolicy === 'skip') { wouldSkip++; continue; }
+      const skus = row.variants.map(v => v.sku?.trim().toLowerCase()).filter(Boolean) as string[];
+      const barcodes = row.variants.map(v => v.barcode?.trim().toLowerCase()).filter(Boolean) as string[];
+      const skuHit = skus.find(k => claimedSku.has(k) ||
+        (skuOwner.has(k) && skuOwner.get(k) !== match?.id));
+      const barcodeHit = barcodes.find(k => claimedBarcode.has(k) ||
+        (barcodeOwner.has(k) && barcodeOwner.get(k) !== match?.id));
+      if (skuHit || barcodeHit) {
+        wouldSkip++;
+        conflictErrors.push(`"${row.title}": ${skuHit ? `SKU "${skuHit}"` : `barcode "${barcodeHit}"`} is already used by another product — skipped.`);
+        continue;
+      }
+      skus.forEach(k => claimedSku.add(k));
+      barcodes.forEach(k => claimedBarcode.add(k));
+      if (match) wouldUpdate++; else wouldCreate++;
     }
     return NextResponse.json({
       ok: true, preview: true, source: parsed.source, totalRows: parsed.totalRows,
@@ -102,7 +131,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         variants: r.variants.length, images: r.media.length, collection: r.collection || '',
         exists: !!matchFor(r),
       })),
-      errors: [...parsed.errors, ...imageErrors].slice(0, 50),
+      errors: [...parsed.errors, ...imageErrors, ...conflictErrors].slice(0, 50),
       warnings: parsed.warnings.slice(0, 20),
     });
   }

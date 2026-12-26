@@ -5,6 +5,8 @@ import {prisma} from '@/lib/prisma';
 import {normalizeKind, planPrice} from '@/lib/product-types';
 import {bundleComponents} from '@/lib/product-types-server';
 import {jsonRoute} from '@/lib/api-error';
+import {liveProductWhere} from '@/lib/products';
+import {sessionIsMember} from '@/lib/member-access';
 
 const db = prisma as any;
 async function GETHandler(req: Request, {params}: {params: Promise<{slug: string}>}) {
@@ -17,8 +19,11 @@ async function GETHandler(req: Request, {params}: {params: Promise<{slug: string
     select: {id: true, name: true, description: true, price: true, interval: true, intervalCount: true, discountPercent: true},
   }).catch(() => []);
   if (!productId) return NextResponse.json({membershipPlans});
-  const prod: any = await prisma.product.findFirst({where: {id: productId, storeId: store.id, status: 'active'}});
+  const prod: any = await prisma.product.findFirst({where: {id: productId, storeId: store.id, ...liveProductWhere()}});
   if (!prod) return NextResponse.json({error: 'Product not found'}, {status: 404});
+  // Member-only product details (plans/assets/components) stay gated.
+  if (prod.memberOnly && !(await sessionIsMember(store.id)))
+    return NextResponse.json({error: 'Product not found'}, {status: 404});
   const [plans, assets, components] = await Promise.all([
     db.sellingPlan.findMany({where: {storeId: store.id, productId, active: true}, orderBy: {position: 'asc'}}).catch(() => []),
     db.digitalAsset.findMany({where: {storeId: store.id, productId, active: true},
@@ -32,7 +37,7 @@ async function GETHandler(req: Request, {params}: {params: Promise<{slug: string
       discountPercent: p.discountPercent, trialDays: p.trialDays, minCycles: p.minCycles,
       variantId: p.variantId, price: planPrice(prod.price, p.discountPercent)})),
     assets,
-    components: components.map((c: any) => ({title: c.title, variantTitle: c.variantTitle, qty: c.qty})),
+    components: components.map((c: any) => ({title: c.memberOnly && !prod.memberOnly ? 'Members-only item' : c.title, variantTitle: c.memberOnly && !prod.memberOnly ? '' : c.variantTitle, qty: c.qty})),
     membershipPlans,
   });
 }

@@ -45,17 +45,42 @@ export async function addSuppression(storeId: string, email: string, reason: Sup
   if (!isSuppressionReason(reason)) throw new Error('Unknown suppression reason.');
   const e = normEmail(email);
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error('Enter a valid email.');
-  // Never downgrade bounce/complaint to unsubscribe on a later opt-out.
-  const existing = await suppressionFor(storeId, e);
-  const keep = existing && ['bounce', 'complaint'].includes(existing.reason) && reason === 'unsubscribe';
-  return (prisma as any).emailSuppression.upsert({
-    where: { storeId_email: { storeId, email: e } },
+  const db: any = prisma;
+  const src = source.slice(0, 120);
+  // Never downgrade bounce/complaint to unsubscribe/manual. The old
+  // read-then-upsert raced: an opt-out that read "no row" could upsert
+  // over a bounce written in between, resurrecting a dead address for
+  // fresh-confirm clearing. Conditional updateMany + create-or-retry
+  // makes the no-downgrade rule atomic.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const existing = await suppressionFor(storeId, e);
+    if (!existing) {
+      try {
+        return await db.emailSuppression.create({
+          data: { storeId, email: e, reason, source: src } });
+      } catch (err: any) {
+        if (err?.code === 'P2002') continue; // concurrent writer won; re-read
+        throw err;
+      }
+    }
+    if (['bounce', 'complaint'].includes(existing.reason)
+      && !['bounce', 'complaint'].includes(reason))
+      return existing; // keep the stronger suppression untouched
     // Refresh createdAt on re-suppression: confirm-freshness compares the
     // token's issued-at against this timestamp, so it must mean "when
-    // this suppression last took effect", not first-ever creation.
-    update: keep ? {} : { reason, source: source.slice(0, 120), createdAt: new Date() },
-    create: { storeId, email: e, reason, source: source.slice(0, 120) },
-  });
+    // this suppression last took effect", not first-ever creation. The
+    // reason guard in the WHERE re-checks no-downgrade at write time.
+    const updated = await db.emailSuppression.updateMany({
+      where: { id: existing.id,
+        ...(['bounce', 'complaint'].includes(reason)
+          ? {} : { reason: { notIn: ['bounce', 'complaint'] } }) },
+      data: { reason, source: src, createdAt: new Date() } });
+    if (updated.count === 1) return suppressionFor(storeId, e);
+    // Lost a race (row upgraded/deleted under us): re-read and re-decide.
+  }
+  const final = await suppressionFor(storeId, e);
+  if (final) return final;
+  throw new Error('Suppression could not be recorded.');
 }
 
 export async function removeSuppression(storeId: string, email: string) {

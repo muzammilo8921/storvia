@@ -7,6 +7,7 @@ import {clearDeletedAccountBlocks} from '@/lib/abuse-guard';
 import {validateSetting} from '@/lib/owner-settings';
 import {jsonRoute} from '@/lib/api-error';
 import bcrypt from 'bcryptjs';import {rateLimit} from '@/lib/auth';
+import {makePlatformOwner,removePlatformOwner} from '@/lib/owner-admin';
 
 // Owner blast with marketing compliance: suppression honoured (recipient-
 // scoped, fail-closed), hard recipient cap (refuse, never truncate),
@@ -98,16 +99,17 @@ async function POSTHandler(req:Request){
      await clearDeletedAccountBlocks().catch(()=>{});
      await logActivity(actor,d.action,`${target.email} deleted — email can sign up again, trial resumes (no reset)`);
      return NextResponse.json({ok:true,deleted:target.email});}
-   case 'user.makeOwner':{if(!isOwnerEmail(owner.email))return NextResponse.json({error:'Only the primary owner can add owners.'},{status:403});
-     const t:any=await prisma.user.findUnique({where:{id:d.id}});if(!t)return NextResponse.json({error:'User not found.'},{status:404});
-     if(!t.emailVerifiedAt)return NextResponse.json({error:'That account is not verified yet.'},{status:400});
-     if(t.status==='suspended')return NextResponse.json({error:'That account is suspended.'},{status:400});
-     if(t.role==='OWNER')return NextResponse.json({error:'Already an owner.'},{status:400});
-     await prisma.user.update({where:{id:d.id},data:{role:'OWNER',tokenVersion:{increment:1}} as any});await logActivity(actor,d.action,t.email);break}
-   case 'user.removeOwner':{if(!isOwnerEmail(owner.email))return NextResponse.json({error:'Only the primary owner can remove owners.'},{status:403});if(d.id===owner.id)return NextResponse.json({error:'Cannot remove yourself.'},{status:400});
-     const t=await prisma.user.findUnique({where:{id:d.id}});if(!t)return NextResponse.json({error:'User not found.'},{status:404});
-     if(isOwnerEmail(t.email))return NextResponse.json({error:'The platform owner cannot be demoted.'},{status:400});
-     await prisma.user.update({where:{id:d.id},data:{role:'USER',tokenVersion:{increment:1}} as any});await logActivity(actor,d.action,t.email);break}
+   // Primary-only make/remove with cap + conditional write + token bump
+   // (lib/owner-admin.ts); password reauth already enforced above.
+   case 'user.makeOwner':{
+     const r=await makePlatformOwner(owner,d.id);
+     if(!r.ok)return NextResponse.json({error:r.error},{status:r.status});
+     if(r.already)return NextResponse.json({error:'Already an owner.'},{status:400});
+     await logActivity(actor,d.action,r.email);break}
+   case 'user.removeOwner':{
+     const r=await removePlatformOwner(owner,d.id);
+     if(!r.ok)return NextResponse.json({error:r.error},{status:r.status});
+     await logActivity(actor,d.action,r.email);break}
    case 'store.suspend':case 'store.activate':case 'store.delete':{
      const st=await prisma.store.findUnique({where:{id:d.id}});
      if(!st)return NextResponse.json({error:'Store not found — it may already be deleted.'},{status:404});

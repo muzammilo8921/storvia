@@ -43,7 +43,7 @@
    content (components/feature-center.tsx). One job, one control —
    keep the in-content tablist (sits with search), hide the rail copy.
    Seller settings has a single nav, unaffected. */
-.set-side .set-nav~.set-group,.set-side .set-nav~.set-nav{display:none}
+.set-side .set-nav[aria-label="Feature categories"],.set-side .set-group:has(+.set-nav[aria-label="Feature categories"]){display:none}
 /* Rail: one line per tab, status/count pinned right, hint quiet.
    Long labels wrap inside the tab, never widen the rail. */
 .set-link{min-height:44px}
@@ -67,3 +67,9 @@
  .set-link .n{margin-left:4px}
  .set-side{padding:10px;border-radius:16px}
 }
+
+/* Slice7: minimal left tabs — label + status only, no hint/sub lines. */
+.set-side .set-sub{display:none}
+.set-link small{display:none!important}
+.set-link{padding-block:10px}
+@media(max-width:480px){.set-link{flex-basis:calc(50% - 3px)}}

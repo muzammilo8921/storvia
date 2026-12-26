@@ -388,15 +388,15 @@
    those pages too — not only home. Checkout glass CSS is imported by
    the checkout page after layout CSS, so token consumers below use
    .sv-storefront.theme-* specificity to win without !important. */
-.sv-storefront.theme-minimal{--sv-geo-card:0px;--sv-geo-btn:0px;--sv-geo-input:0px;--sv-geo-border:1px solid #111;--sv-geo-pad:22px;--sv-geo-align:left;--sv-geo-img:0px}
-.sv-storefront.theme-bold{--sv-geo-card:0px;--sv-geo-btn:0px;--sv-geo-input:0px;--sv-geo-border:3px solid #0a0a0a;--sv-geo-pad:20px;--sv-geo-align:left;--sv-geo-img:0px}
-.sv-storefront.theme-elegant{--sv-geo-card:2px;--sv-geo-btn:0px;--sv-geo-input:0px;--sv-geo-border:1px solid #c9b183;--sv-geo-pad:30px;--sv-geo-align:center;--sv-geo-img:999px 999px 4px 4px}
-.sv-storefront.theme-fresh{--sv-geo-card:30px 30px 30px 10px;--sv-geo-btn:999px 999px 999px 10px;--sv-geo-input:999px;--sv-geo-border:2px dashed rgba(132,204,22,.65);--sv-geo-pad:26px;--sv-geo-align:left;--sv-geo-img:24px 24px 24px 8px}
-.sv-storefront.theme-luxe{--sv-geo-card:2px;--sv-geo-btn:0px;--sv-geo-input:0px;--sv-geo-border:1px solid rgba(212,175,55,.45);--sv-geo-pad:30px;--sv-geo-align:center;--sv-geo-img:2px}
-.sv-storefront.theme-rose{--sv-geo-card:30px;--sv-geo-btn:999px;--sv-geo-input:999px;--sv-geo-border:1px solid #f9a8d4;--sv-geo-pad:28px;--sv-geo-align:center;--sv-geo-img:28px}
-.sv-storefront.theme-zero{--sv-geo-card:28px;--sv-geo-btn:999px;--sv-geo-input:999px;--sv-geo-border:1px solid #2b3a22;--sv-geo-pad:26px;--sv-geo-align:left;--sv-geo-img:20px}
-.sv-storefront.theme-market{--sv-geo-card:12px;--sv-geo-btn:8px;--sv-geo-input:8px;--sv-geo-border:1px solid #e3e6ea;--sv-geo-pad:18px;--sv-geo-align:left;--sv-geo-img:8px}
-.sv-storefront.theme-studio{--sv-geo-card:8px;--sv-geo-btn:999px;--sv-geo-input:999px;--sv-geo-border:1px solid #dfdfdf;--sv-geo-pad:24px;--sv-geo-align:left;--sv-geo-img:4px}
+.sv-storefront.theme-minimal{--sv-geo-card:0px;--sv-geo-btn:0px;--sv-geo-input:0px;--sv-geo-border:1px solid #111;--sv-geo-pad:22px;--sv-geo-align:left;--sv-geo-img:0px;--sv-geo-surface:#ffffff;--sv-geo-ink:#111111}
+.sv-storefront.theme-bold{--sv-geo-card:0px;--sv-geo-btn:0px;--sv-geo-input:0px;--sv-geo-border:3px solid #0a0a0a;--sv-geo-pad:20px;--sv-geo-align:left;--sv-geo-img:0px;--sv-geo-surface:#ffffff;--sv-geo-ink:#0a0a0a}
+.sv-storefront.theme-elegant{--sv-geo-card:2px;--sv-geo-btn:0px;--sv-geo-input:0px;--sv-geo-border:1px solid #c9b183;--sv-geo-pad:30px;--sv-geo-align:center;--sv-geo-img:999px 999px 4px 4px;--sv-geo-surface:#fffdf7;--sv-geo-ink:#2b2318}
+.sv-storefront.theme-fresh{--sv-geo-card:30px 30px 30px 10px;--sv-geo-btn:999px 999px 999px 10px;--sv-geo-input:999px;--sv-geo-border:2px dashed rgba(132,204,22,.65);--sv-geo-pad:26px;--sv-geo-align:left;--sv-geo-img:24px 24px 24px 8px;--sv-geo-surface:#ffffff;--sv-geo-ink:#1a2e05}
+.sv-storefront.theme-luxe{--sv-geo-card:2px;--sv-geo-btn:0px;--sv-geo-input:0px;--sv-geo-border:1px solid rgba(212,175,55,.45);--sv-geo-pad:30px;--sv-geo-align:center;--sv-geo-img:2px;--sv-geo-surface:#141416;--sv-geo-ink:#f5f0e6}
+.sv-storefront.theme-rose{--sv-geo-card:30px;--sv-geo-btn:999px;--sv-geo-input:999px;--sv-geo-border:1px solid #f9a8d4;--sv-geo-pad:28px;--sv-geo-align:center;--sv-geo-img:28px;--sv-geo-surface:#ffffff;--sv-geo-ink:#500724}
+.sv-storefront.theme-zero{--sv-geo-card:28px;--sv-geo-btn:999px;--sv-geo-input:999px;--sv-geo-border:1px solid #2b3a22;--sv-geo-pad:26px;--sv-geo-align:left;--sv-geo-img:20px;--sv-geo-surface:#10140d;--sv-geo-ink:#f4f7f0}
+.sv-storefront.theme-market{--sv-geo-card:12px;--sv-geo-btn:8px;--sv-geo-input:8px;--sv-geo-border:1px solid #e3e6ea;--sv-geo-pad:18px;--sv-geo-align:left;--sv-geo-img:8px;--sv-geo-surface:#ffffff;--sv-geo-ink:#17202a}
+.sv-storefront.theme-studio{--sv-geo-card:8px;--sv-geo-btn:999px;--sv-geo-input:999px;--sv-geo-border:1px solid #dfdfdf;--sv-geo-pad:24px;--sv-geo-align:left;--sv-geo-img:4px;--sv-geo-surface:#ffffff;--sv-geo-ink:#111111}
 
 /* product + cart share .card/.btn/.input/.pill: geometry from tokens */
 .sv-storefront[class*="theme-"] .card{border-radius:var(--sv-geo-card)}
@@ -459,3 +459,18 @@
 .sv-storefront.theme-elegant .btn:hover{color:#fff!important}
 .sv-storefront[class*="theme-"] .sv-checkout{background:transparent}
 .sv-storefront.theme-rose .product-body .row b{background:transparent;box-shadow:none}
+
+/* slice8: inner-page geometry depth — product gallery/panel + cart drawer
+   consume --sv-geo-* in their CSS modules; here: footer + checkout inner
+   controls and product-page headings follow the same tokens. */
+.sv-storefront[class*="theme-"] .footer .input{border-radius:var(--sv-geo-input)}
+.sv-storefront[class*="theme-"] .footer .btn{border-radius:var(--sv-geo-btn)}
+.sv-storefront[class*="theme-"] .sv-checkout .pill{border-radius:var(--sv-geo-btn)}
+.sv-storefront.theme-bold .footer{border-top-width:8px}
+.sv-storefront.theme-minimal .footer .container,.sv-storefront.theme-elegant .footer .container{max-width:1100px}
+.sv-storefront.theme-fresh .footer{border-radius:32px 32px 0 0}
+.sv-storefront.theme-rose .footer{border-radius:36px 36px 0 0}
+.sv-storefront.theme-zero .footer{border-top:1px solid #2b3a22}
+@media(max-width:720px){.sv-storefront.theme-fresh .footer,.sv-storefront.theme-rose .footer{border-radius:22px 22px 0 0}}
+.sv-storefront.theme-elegant .footer .btn{color:#e9dcc0!important;border:1px solid #a67c2e}
+.sv-storefront.theme-elegant .footer .btn:hover{background:#a67c2e!important;color:#fff!important}

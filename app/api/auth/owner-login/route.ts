@@ -116,7 +116,7 @@ async function POSTHandler(req:Request){
    return NextResponse.json({error:r.cooldown?'Verify your email first. Your code was already sent and is still valid.':'Verify your email first. Code sent.',needsVerify:true,cooldown:r.cooldown,retryAfterSeconds:r.retryAfterSeconds,...(r.devOtp?{devOtp:r.devOtp}:{})},{status:403});
   }catch{return mailFailed()}
  }
- if(user.role!=='OWNER'||(user as any).status==='suspended')return invalid();
+ if(user.role!=='OWNER'||(user as any).status!=='active')return invalid(); // role+verified+active
  await createSession(user);
  return NextResponse.json({ok:true,redirect:'/owner'});
 }

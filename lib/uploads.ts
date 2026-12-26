@@ -105,10 +105,28 @@ export async function storeVerifiedImage(storeId:string,bytes:Uint8Array,sniffed
  },bytes.length);
  if('error' in reserved)throw new Error(reserved.error);
  const id=reserved.id;
- if(cfg.backend==='db')return{url:`/api/uploads/${id}.${sniffed.ext}`,storage:'db',id,width,height,stripped};
+ if(cfg.backend==='db'){
+  // Read back and verify the ready row actually persisted intact
+  // (status/storage/size/sha) before handing out its URL.
+  const row=await (prisma as any).uploadedImage.findUnique({where:{id},
+   select:{status:true,storage:true,size:true,sha256:true}}).catch(()=>null);
+  if(!row||row.status!=='ready'||row.storage!=='db'||row.size!==bytes.length||row.sha256!==sha256){
+   await (prisma as any).uploadedImage.delete({where:{id}}).catch(()=>{});
+   throw new Error('Upload storage is unavailable right now. Try again in a few minutes.');
+  }
+  return{url:`/api/uploads/${id}.${sniffed.ext}`,storage:'db',id,width,height,stripped};
+ }
+ let blobUrl='';
  try{
   const token=(await platformIntegrations()).blobToken;
   const pathname=`stores/${storeId}/${id}-${randomBytes(8).toString('hex')}.${sniffed.ext}`;
+  // Deterministic public URL (token embeds the blob store id): recorded
+  // on the pending row BEFORE the PUT, so if the PUT succeeds but the
+  // response/ready-update is lost, the object is still tracked and GC /
+  // cleanup can delete it instead of leaking an untracked orphan.
+  const blobStoreId=(token.split('_')[3]||'').toLowerCase();
+  if(blobStoreId)blobUrl=`https://${blobStoreId}.public.blob.vercel-storage.com/${pathname}`;
+  if(blobUrl)await (prisma as any).uploadedImage.update({where:{id},data:{url:blobUrl}}).catch(()=>{});
   const r=await fetch(`https://blob.vercel-storage.com/?pathname=${encodeURIComponent(pathname)}`,{
    method:'PUT',
    headers:{authorization:`Bearer ${token}`,'x-api-version':'10','x-vercel-blob-access':'public',
@@ -121,10 +139,21 @@ export async function storeVerifiedImage(storeId:string,bytes:Uint8Array,sniffed
   let host='';try{host=new URL(url).hostname}catch{/* rejected below */}
   if(!r.ok||!host.endsWith('.public.blob.vercel-storage.com'))
    throw new Error('Object storage upload fail hua. Owner panel > Settings > Integrations mein Blob token check karein, ya hata dein to images database mein save hongi.');
+  blobUrl=url;
   await (prisma as any).uploadedImage.update({where:{id},data:{status:'ready',url}});
   return{url,storage:'blob',id,width,height,stripped};
  }catch(e){
-  await (prisma as any).uploadedImage.delete({where:{id}}).catch(()=>{});
+  // The Blob object may already exist (PUT landed, ready-update failed):
+  // delete the object first; if that fails keep the pending row (with
+  // its URL) so media GC retries instead of leaking an untracked orphan.
+  if(blobUrl){
+   const {blobDeleted}=await deleteUpload({id,storage:'blob',url:blobUrl},
+    {keepRowOnBlobFailure:true}).catch(()=>({blobDeleted:false}));
+   if(blobDeleted===false)
+    await (prisma as any).uploadedImage.update({where:{id},data:{status:'pending',url:blobUrl}}).catch(()=>{});
+  }else{
+   await (prisma as any).uploadedImage.delete({where:{id}}).catch(()=>{});
+  }
   throw e;
  }
 }

@@ -141,15 +141,17 @@ export async function suppressedEmails(storeId: string, onlyEmails?: string[]): 
 async function suppressionSince(storeId: string | null, email: string): Promise<number> {
   let since = 0;
   if (storeId) {
+    // No .catch: a failed lookup read as "no suppression instant" let a
+    // stale confirm token look fresh. Fail closed (throw -> 500/retry).
     const sup = await (prisma as any).emailSuppression.findUnique({
-      where: { storeId_email: { storeId, email } }, select: { createdAt: true } }).catch(() => null);
+      where: { storeId_email: { storeId, email } }, select: { createdAt: true } });
     if (sup?.createdAt) since = Math.max(since, new Date(sup.createdAt).getTime() || 0);
   }
   const log = await prisma.activityLog.findFirst({
     where: { action: 'subscriber.unsubscribe', actor: email,
       ...(storeId ? { storeId } : { storeId: null }) },
     orderBy: { createdAt: 'desc' }, select: { createdAt: true },
-  }).catch(() => null);
+  });
   if (log?.createdAt) since = Math.max(since, new Date(log.createdAt).getTime() || 0);
   return since;
 }
@@ -173,8 +175,10 @@ export async function requestDoubleOptIn(opts: { store: StoreLike | null; email:
     return { alreadySubscribed: false as const, pending: true, dev: false };
   let sup: { reason: string } | null = null;
   if (storeId) {
+    // No .catch: fail closed — a DB error must not send confirm mail to
+    // a bounced/complained address as if it were clean.
     sup = await (prisma as any).emailSuppression.findUnique({
-      where: { storeId_email: { storeId, email } }, select: { reason: true } }).catch(() => null);
+      where: { storeId_email: { storeId, email } }, select: { reason: true } });
     // Bounced/complained/unknown-reason addresses must not keep receiving
     // confirmation mail (re-subscribing hourly burns sender reputation).
     // Answer like a normal pending signup — no address-status oracle.
@@ -192,13 +196,16 @@ export async function requestDoubleOptIn(opts: { store: StoreLike | null; email:
         return { alreadySubscribed: true as const, pending: false };
       if (row && row.status !== 'unsubscribed' && isSubscriberStatus(row.status)
         && row.status !== 'subscribed')
-        await prisma.subscriber.update({ where: { id: row.id }, data: { status: 'pending' } });
+        // CAS on the status just read: a concurrent unsubscribe landing
+        // in between must not be flipped back to pending.
+        await prisma.subscriber.updateMany({
+          where: { id: row.id, status: row.status }, data: { status: 'pending' } });
     }
   } else if (existing.status === 'pending') {
     // Refresh pending only; unsubscribed/subscribed rows keep their status
     // (and therefore their suppression) until a fresh confirm lands.
-    await prisma.subscriber.update({ where: { id: existing.id }, data: { status: 'pending' } })
-      .catch(() => {});
+    await prisma.subscriber.updateMany({
+      where: { id: existing.id, status: 'pending' }, data: { status: 'pending' } });
   }
   const name = opts.store?.name || 'Storvia';
   const url = confirmUrl(opts.store?.slug ?? null, makeConsentToken('confirm', storeId || '', email));
@@ -229,8 +236,10 @@ export async function confirmSubscription(token: string, expectedStoreId: string
   const row = await prisma.subscriber.findFirst({ where: { storeId, email: t.email } });
   if (!row || !isSubscriberStatus(row.status)) return invalid;
   let sup: { reason: string } | null = null;
+  // No .catch: fail closed — treating a failed suppression lookup as
+  // "not suppressed" confirmed (and cleared) suppressed addresses.
   if (storeId) sup = await (prisma as any).emailSuppression.findUnique({
-    where: { storeId_email: { storeId, email: t.email } }, select: { reason: true } }).catch(() => null);
+    where: { storeId_email: { storeId, email: t.email } }, select: { reason: true } });
   if (sup && !isSuppressionReason(sup.reason)) return invalid;
   const suppressed = row.status === 'unsubscribed' || !!sup;
   if (row.status === 'subscribed' && !suppressed) return { ok: true as const, already: true };
@@ -240,10 +249,42 @@ export async function confirmSubscription(token: string, expectedStoreId: string
     if (!t.issuedAt || t.issuedAt <= since)
       return { ok: false as const, error: 'This address is unsubscribed. Subscribe again to re-join.' };
   } else if (row.status !== 'pending') return invalid;
-  await prisma.subscriber.update({ where: { id: row.id }, data: { status: 'subscribed' } });
-  // Fresh confirmed re-opt-in clears unsubscribe/manual suppression only.
-  if (storeId && sup) await (prisma as any).emailSuppression.deleteMany({
-    where: { storeId, email: t.email, reason: { in: [...CONFIRM_CLEARABLE_REASONS] } } }).catch(() => {});
+  // Atomic confirm: CAS the subscriber from the exact status read, and
+  // clear suppression only if it is still the pre-token row (createdAt
+  // before the token was issued). A concurrent unsubscribe landing
+  // between the checks above and this write must win — the old
+  // unconditional update + swallowed deleteMany resurrected it.
+  try {
+    await prisma.$transaction(async (tx: any) => {
+      const flipped = await tx.subscriber.updateMany({
+        where: { id: row.id, status: row.status }, data: { status: 'subscribed' } });
+      if (flipped.count !== 1) throw new Error('CONFIRM_RACE');
+      if (suppressed) {
+        // Re-check the opt-out instant inside the transaction: an
+        // unsubscribe recorded after this token was issued blocks it.
+        const log = await tx.activityLog.findFirst({
+          where: { action: 'subscriber.unsubscribe', actor: t.email,
+            ...(storeId ? { storeId } : { storeId: null }) },
+          orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
+        if (log?.createdAt && new Date(log.createdAt).getTime() >= t.issuedAt)
+          throw new Error('CONFIRM_RACE');
+        if (storeId && sup) {
+          await tx.emailSuppression.deleteMany({
+            where: { storeId, email: t.email,
+              reason: { in: [...CONFIRM_CLEARABLE_REASONS] },
+              createdAt: { lt: new Date(t.issuedAt) } } });
+          const still = await tx.emailSuppression.findUnique({
+            where: { storeId_email: { storeId, email: t.email } },
+            select: { id: true } });
+          if (still) throw new Error('CONFIRM_RACE'); // newer suppression: roll back
+        }
+      }
+    });
+  } catch (e: any) {
+    if (e?.message === 'CONFIRM_RACE')
+      return { ok: false as const, error: 'This address is unsubscribed. Subscribe again to re-join.' };
+    throw e;
+  }
   // Welcome flow (config-gated) + owner alert, only after real confirmation.
   if (storeId) {
     const store = await prisma.store.findUnique({ where: { id: storeId } });
@@ -270,17 +311,21 @@ export async function confirmSubscription(token: string, expectedStoreId: string
   return { ok: true as const, already: false };
 }
 
-/** Apply an unsubscribe (signed token preferred; bare email kept for the
- *  storefront form). Platform unsubscribes create a suppression row so owner
+/** Apply an unsubscribe from a signed token only. There is deliberately
+ *  no bare-email path anywhere in the stack: anyone could unsubscribe
+ *  anyone. Platform unsubscribes create a suppression row so owner
  *  campaigns to user audiences honour them too. */
-export async function applyUnsubscribe(opts: { storeId: string | null; email?: string; token?: string }) {
-  let email = opts.email ? norm(opts.email) : '';
-  if (opts.token) {
-    const t = verifyConsentToken(opts.token, 'unsubscribe');
-    if (!t || t.storeId !== (opts.storeId || '')) return { ok: false as const };
-    email = t.email;
-  }
-  if (!email.includes('@')) return { ok: false as const };
+export async function applyUnsubscribe(opts: { storeId: string | null; token: string }) {
+  const t = verifyConsentToken(opts.token || '', 'unsubscribe');
+  if (!t || t.storeId !== (opts.storeId || '')) return { ok: false as const };
+  const email = t.email;
+  // Record the opt-out instant FIRST, with a direct write that throws on
+  // failure: logActivity swallows errors, and a lost instant let a
+  // confirm token minted before the opt-out clear the suppression.
+  // If this write fails nothing has mutated and the caller retries.
+  await prisma.activityLog.create({ data: {
+    actor: email, action: 'subscriber.unsubscribe',
+    detail: opts.storeId || 'platform', storeId: opts.storeId } });
   const existing = await prisma.subscriber.findFirst({ where: { storeId: opts.storeId, email } });
   if (existing) await prisma.subscriber.update({ where: { id: existing.id }, data: { status: 'unsubscribed' } });
   else {
@@ -288,18 +333,15 @@ export async function applyUnsubscribe(opts: { storeId: string | null; email?: s
     catch { // concurrent unsubscribe/subscribe created it first
       const row = await prisma.subscriber.findFirst({ where: { storeId: opts.storeId, email } });
       if (row) await prisma.subscriber.update({ where: { id: row.id }, data: { status: 'unsubscribed' } });
+      else throw new Error('Unsubscribe could not be recorded.');
     }
   }
   if (opts.storeId) {
     const { addSuppression } = await import('./notifications-center');
     // No catch: partial double-suppression (status flipped, table row
     // missing) must surface so the caller retries and completes both.
-    await addSuppression(opts.storeId, email, 'unsubscribe', opts.token ? 'one-click' : 'unsubscribe-page');
+    await addSuppression(opts.storeId, email, 'unsubscribe', 'one-click');
   }
-  // Record the opt-out instant: a confirm token issued before this must
-  // not clear the suppression (see confirmSubscription freshness check).
-  await logActivity(email, 'subscriber.unsubscribe', opts.storeId || 'platform',
-    opts.storeId ? { storeId: opts.storeId } : undefined).catch(() => {});
   return { ok: true as const, email };
 }
 
@@ -351,9 +393,43 @@ export interface CampaignInput {
 const startOfUtcDay = () => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); return d; };
 
 export async function campaignsSentToday(slug: string): Promise<number> {
-  return prisma.activityLog.count({
-    where: { action: 'store.campaign', detail: { startsWith: `${slug} ` }, createdAt: { gte: startOfUtcDay() } },
-  }).catch(() => 0);
+  // No .catch(() => 0): a failed count read as "0 sent today" and the
+  // daily cap silently opened. Fail closed.
+  // Claim rows and final send logs describe the same campaigns (legacy
+  // sends have only the final log): budget used is the max, not the sum.
+  const [claims, finals] = await Promise.all([
+    prisma.activityLog.count({ where: { action: 'store.campaign.claim',
+      detail: { startsWith: `${slug} ` }, createdAt: { gte: startOfUtcDay() } } }),
+    prisma.activityLog.count({ where: { action: 'store.campaign',
+      detail: { startsWith: `${slug} ` }, createdAt: { gte: startOfUtcDay() } } }),
+  ]);
+  return Math.max(claims, finals);
+}
+
+/** Atomically claim one slot of a store's daily campaign/test budget:
+ *  count + claim-log write inside an advisory-lock transaction, BEFORE
+ *  any mail goes out. The old count -> send -> log sequence let parallel
+ *  sends/tests all pass the count, and a crash before the final log
+ *  erased the send from the budget entirely. Throws on DB failure. */
+async function claimStoreCampaignSlot(
+  store: StoreLike, actorEmail: string, kind: 'send' | 'test',
+): Promise<boolean> {
+  const limit = kind === 'test' ? 5 : STORE_CAMPAIGN_MAX_PER_DAY;
+  const actions = kind === 'test'
+    ? ['store.campaign.test'] : ['store.campaign', 'store.campaign.claim'];
+  return prisma.$transaction(async (tx: any) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-campaign-cap:${store.id}:${kind}`}))`;
+    const counts = await Promise.all(actions.map((action: string) =>
+      tx.activityLog.count({ where: { action,
+        detail: { startsWith: `${store.slug} ` }, createdAt: { gte: startOfUtcDay() } } })));
+    const used = Math.max(...counts);
+    if (used >= limit) return false;
+    await tx.activityLog.create({ data: {
+      actor: actorEmail,
+      action: kind === 'test' ? 'store.campaign.test' : 'store.campaign.claim',
+      detail: `${store.slug} claimed`, storeId: store.id } });
+    return true;
+  });
 }
 
 export async function sendStoreCampaign(store: StoreLike, actorEmail: string, input: CampaignInput) {
@@ -385,14 +461,11 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
   };
 
   if (input.mode === 'test') {
-    const testsToday = await prisma.activityLog.count({
-      where: { action: 'store.campaign.test', detail: { startsWith: `${store.slug} ` }, createdAt: { gte: startOfUtcDay() } },
-    }).catch(() => 0);
-    if (testsToday >= 5) return { ok: false as const, status: 429, error: 'Test limit reached (5 per day).' };
+    if (!(await claimStoreCampaignSlot(store, actorEmail, 'test')))
+      return { ok: false as const, status: 429, error: 'Test limit reached (5 per day).' };
     const m = render(actorEmail);
     try {
       const r: any = await sendMail(actorEmail, `[Test] ${subject}`, m.html, m.text, { storeId: store.id, headers: m.headers });
-      await logActivity(actorEmail, 'store.campaign.test', `${store.slug} to=${actorEmail}`);
       return { ok: true as const, test: true, sent: r?.dev ? 0 : 1, dev: !!r?.dev, recipients: 1 };
     } catch (e: any) { return { ok: false as const, status: 502, error: `Test email failed: ${String(e?.message || e).slice(0, 200)}` }; }
   }
@@ -440,7 +513,7 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
       .digest('hex').slice(0, 24);
     const alreadySent = new Set(((await (prisma as any).emailLog.findMany({
       where: { storeId: store.id, templateKey: campaignKey, status: { in: ['sent', 'queued'] } },
-      select: { toEmail: true }, take: 5000 }).catch(() => [])) as any[])
+      select: { toEmail: true }, take: 5000 })) as any[])
       .map((r: any) => norm(r.toEmail)));
     const pending = recipients.filter(e => !alreadySent.has(norm(e)));
     // Pure re-click of a finished campaign: report, don't consume a daily
@@ -449,8 +522,14 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
       return { ok: true as const, sent: 0, failed: 0, dev: 0, suppressed: suppressedCount,
         alreadySent: recipients.length, recipients: recipients.length, segment: input.segment, lastError: '' };
     const cap = campaignCapCheck(recipients.length, STORE_CAMPAIGN_MAX_RECIPIENTS,
-      await campaignsSentToday(store.slug), STORE_CAMPAIGN_MAX_PER_DAY);
-    if (!cap.ok) return { ok: false as const, status: recipients.length > STORE_CAMPAIGN_MAX_RECIPIENTS ? 413 : 429, error: cap.error! };
+      0, STORE_CAMPAIGN_MAX_PER_DAY);
+    if (!cap.ok) return { ok: false as const, status: 413, error: cap.error! };
+    // Daily budget claimed atomically before the first mail (see
+    // claimStoreCampaignSlot); the send lock alone did not stop a
+    // crash-and-retry from re-spending the same slot.
+    if (!(await claimStoreCampaignSlot(store, actorEmail, 'send')))
+      return { ok: false as const, status: 429,
+        error: `Campaign limit reached (${STORE_CAMPAIGN_MAX_PER_DAY} per day). Try tomorrow.` };
 
     const { logEmail } = await import('./store-mail');
     let sent = 0, queued = 0, failed = 0, dev = 0, skippedAlready = 0, skippedSuppressed = 0, sinceBeat = 0, processed = 0, lastBeatAt = Date.now();

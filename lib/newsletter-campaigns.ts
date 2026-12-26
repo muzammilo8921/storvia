@@ -212,9 +212,15 @@ const startOfUtcDay = () => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); r
 export async function claimOwnerCampaignSlot(actor: string, detail: string): Promise<boolean> {
   return prisma.$transaction(async (tx: any) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('owner-campaign-cap'))`;
-    const used = await tx.activityLog.count({
-      where: { action: { in: ['newsletter.campaign.send', OWNER_CAMPAIGN_CLAIM_ACTION] },
-        createdAt: { gte: startOfUtcDay() } } });
+    // Claim rows and final send logs describe the same campaigns:
+    // budget used is the max of the two counts, never their sum.
+    const [claims, sends] = await Promise.all([
+      tx.activityLog.count({ where: { action: OWNER_CAMPAIGN_CLAIM_ACTION,
+        createdAt: { gte: startOfUtcDay() } } }),
+      tx.activityLog.count({ where: { action: 'newsletter.campaign.send',
+        createdAt: { gte: startOfUtcDay() } } }),
+    ]);
+    const used = Math.max(claims, sends);
     // Campaigns claimed/sent today in the blob also consume budget even
     // before their send log lands (mirrors sendCampaign's CAS check).
     const { list } = await loadRaw();
@@ -267,16 +273,20 @@ export async function sendCampaign(id: string, actor: string) {
     return { error: lastError, smtpConfigured: false, recipients: recipients.length };
   }
   const startOfDay = new Date(); startOfDay.setUTCHours(0, 0, 0, 0);
-  // Shared daily budget: scheduled/manual campaigns AND owner blasts
-  // (announcement/newsletter.send claim slots) count against one cap.
-  // No .catch(() => 0): a failed count must not read as "0 sent today".
-  const sentTodayLog = await prisma.activityLog.count({
-    where: { action: { in: ['newsletter.campaign.send', OWNER_CAMPAIGN_CLAIM_ACTION] },
-      createdAt: { gte: startOfDay } } });
+  // Shared daily budget claimed ATOMICALLY before any mail: campaigns and
+  // owner blasts (announcement/newsletter.send) draw on one cap, and the
+  // old count-then-CAS sequence raced — a blast could claim the last
+  // slot after this campaign counted, and both sent. claimOwnerCampaignSlot
+  // counts claim/send logs + blob sends inside an advisory lock and
+  // writes this campaign's claim row before it returns. Resuming a
+  // same-day stale send already holds its slot; do not claim twice.
+  const resumingSameDay = before.status === 'sending'
+    && new Date(before.heartbeatAt || before.updatedAt || 0) >= startOfDay;
+  if (!resumingSameDay
+    && !(await claimOwnerCampaignSlot(actor, `campaign ${before.id} ${before.name}`.slice(0, 500))))
+    return { error: `Campaign limit reached (${OWNER_CAMPAIGN_MAX_PER_DAY} per day). Try tomorrow.` as const };
 
-  // Atomic claim. The daily cap is re-checked inside the CAS against the
-  // blob itself (campaigns claimed/sent today), closing the race where two
-  // different campaigns both pass an activity-log count taken beforehand.
+  // Atomic claim of the campaign itself (status CAS via the blob).
   const claimId = randomUUID();
   const claim = await mutateCampaigns(list => {
     const c = list.find(x => x.id === id);
@@ -286,11 +296,6 @@ export async function sendCampaign(id: string, actor: string) {
       return { write: false, value: { error: 'Campaign is already sending.' as const } };
     const resuming = c.status === 'sending';
     if (!resuming) {
-      const claimedToday = list.filter(x => x.id !== id
-        && ((x.status === 'sending' && new Date(x.heartbeatAt || 0) >= startOfDay)
-          || (x.sentAt && new Date(x.sentAt) >= startOfDay))).length;
-      if (Math.max(sentTodayLog, claimedToday) >= OWNER_CAMPAIGN_MAX_PER_DAY)
-        return { write: false, value: { error: `Campaign limit reached (${OWNER_CAMPAIGN_MAX_PER_DAY} per day). Try tomorrow.` as const } };
       c.sent = 0; c.failed = 0; c.skipped = 0; c.queued = 0; c.sentTo = [];
     }
     c.status = 'sending'; c.claimId = claimId;
@@ -362,10 +367,11 @@ export async function sendCampaign(id: string, actor: string) {
   return { ok: true as const, campaign: publicCampaign(done) };
 }
 
-/** Lazy scheduler + stuck-send recovery: due scheduled campaigns send, and
- *  abandoned 'sending' campaigns resume, when the owner opens Campaigns,
- *  hits the API, or cron runs. A scheduled campaign that just failed for a
- *  config reason is retried at most every 15 minutes, not on every page load. */
+/** Scheduler + stuck-send recovery, cron-only: due scheduled campaigns
+ *  send, and abandoned 'sending' campaigns resume, when cron runs —
+ *  never as a side effect of a GET page/API read. A scheduled campaign
+ *  that just failed for a config reason is retried at most every
+ *  15 minutes. */
 export async function processDueCampaigns(actor: string) {
   const list = await loadCampaigns(); const now = Date.now(); let processed = 0;
   for (const c of list) {

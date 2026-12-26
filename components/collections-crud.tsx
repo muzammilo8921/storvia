@@ -12,6 +12,7 @@ import { useRouter } from 'next/navigation';
 import { ProductImageField } from '@/components/product-image-field';
 import { SeoFields } from '@/components/seo-fields';
 import { EmptyState } from '@/components/empty-state';
+import { PanelPagination } from '@/components/panel-pagination';
 import { toast } from '@/components/toast';
 import { useConfirm } from '@/components/modal-drawer';
 import {
@@ -31,8 +32,12 @@ export function CollectionsCrud({ slug, items, products }: {
   const [err, setErr] = useState(''); const [busy, setBusy] = useState('');
   const [filter, setFilter] = useState({ q: '', sort: 'newest', only: 'all' });
   const [pq, setPq] = useState('');
+  const [page, setPage] = useState(1); const [perPage, setPerPage] = useState(20);
+  const setFilterPage = (next: typeof filter) => { setFilter(next); setPage(1); };
   const stats = useMemo(() => collectionStats(items, products), [items, products]);
   const visible = useMemo(() => filterCollections(items, filter.q, filter.sort, filter.only), [items, filter]);
+  const curPage = Math.min(page, Math.max(1, Math.ceil(visible.length / perPage)));
+  const pageRows = visible.slice((curPage - 1) * perPage, curPage * perPage);
   const shownProducts = products.filter((p) => !pq.trim() || p.title.toLowerCase().includes(pq.trim().toLowerCase()));
   // Snapshot of the form as opened, so Cancel / switching rows / leaving the
   // page can warn instead of silently discarding edits (incl. bulk product
@@ -137,28 +142,24 @@ export function CollectionsCrud({ slug, items, products }: {
         `${stats.unassigned} products unassigned`].map((s) => <span key={s} className="pill">{s}</span>)}
     </div>
 
-    <div className="card" style={{ padding: 16, marginBottom: 16 }}>
-      <div className="form-grid">
-        <div><label htmlFor="col-search">Search title / slug / description</label>
-          <input id="col-search" className="input" type="search" placeholder="Search collections…" value={filter.q}
-            onChange={(e) => setFilter({ ...filter, q: e.target.value })} /></div>
-        <div><label htmlFor="col-show">Show</label><CustomSelect id="col-show" className="input" value={filter.only}
-          onChange={(e) => setFilter({ ...filter, only: e.target.value })}>
-          <option value="all">All collections</option><option value="with">With products</option>
-          <option value="empty">Empty only</option></CustomSelect></div>
-        <div><label htmlFor="col-sort">Sort</label><CustomSelect id="col-sort" className="input" value={filter.sort}
-          onChange={(e) => setFilter({ ...filter, sort: e.target.value })}>
-          <option value="newest">Newest first</option><option value="title">Title A–Z</option>
-          <option value="products-desc">Most products</option><option value="products-asc">Fewest products</option>
-        </CustomSelect></div>
-      </div>
+    <div className="card sv-filter-row" style={{ padding: 16, marginBottom: 16 }}>
+      <input id="col-search" className="input" type="search" aria-label="Search title, slug or description" placeholder="Search collections…" value={filter.q}
+        onChange={(e) => setFilterPage({ ...filter, q: e.target.value })} />
+      <CustomSelect id="col-show" className="input" aria-label="Show" value={filter.only}
+        onChange={(e) => setFilterPage({ ...filter, only: e.target.value })}>
+        <option value="all">All collections</option><option value="with">With products</option>
+        <option value="empty">Empty only</option></CustomSelect>
+      <CustomSelect id="col-sort" className="input" aria-label="Sort" value={filter.sort}
+        onChange={(e) => setFilterPage({ ...filter, sort: e.target.value })}>
+        <option value="newest">Newest first</option><option value="title">Title A–Z</option>
+        <option value="products-desc">Most products</option><option value="products-asc">Fewest products</option>
+      </CustomSelect>
     </div>
 
-    <div className="row between" style={{ margin: '18px 0' }}>
-      <span className="muted" aria-live="polite">Showing {visible.length} of {items.length}</span>
+    <div className="row" style={{ margin: '18px 0', justifyContent: 'flex-end' }}>
       <div className="row">
         {(filter.q || filter.only !== 'all' || filter.sort !== 'newest') &&
-          <button type="button" className="btn secondary" onClick={() => setFilter({ q: '', sort: 'newest', only: 'all' })}>Clear filters</button>}
+          <button type="button" className="btn secondary" onClick={() => setFilterPage({ q: '', sort: 'newest', only: 'all' })}>Clear filters</button>}
         <button className="btn" disabled={!!busy} onClick={() => open()}>Add collection</button>
       </div>
     </div>
@@ -223,7 +224,7 @@ export function CollectionsCrud({ slug, items, products }: {
       {visible.length === 0
         ? <EmptyState compact bare kind="collections" filtered={items.length > 0} action={items.length ? undefined : { label: 'Add collection', onClick: () => open() }} />
         : <table><thead><tr><th>Image</th><th>Title</th><th>Products</th><th>Storefront</th><th>Actions</th></tr></thead>
-          <tbody>{visible.map((c) => <tr key={c.id}>
+          <tbody>{pageRows.map((c) => <tr key={c.id}>
             <td>{c.image ? <img src={c.image} alt={`${c.title} collection`} loading="lazy" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 10 }} /> : '—'}</td>
             <td><b>{c.title}</b><br /><span className="muted" style={{ fontSize: 12 }}>{c.slug}</span>
               {c.description ? <><br /><span className="muted" style={{ fontSize: 12 }}>{c.description.slice(0, 90)}{c.description.length > 90 ? '…' : ''}</span></> : null}</td>
@@ -235,5 +236,7 @@ export function CollectionsCrud({ slug, items, products }: {
               <button className="btn danger small" disabled={!!busy} aria-label={`Delete ${c.title}`} onClick={() => del(c)}>{busy === `del-${c.id}` ? 'Deleting…' : 'Delete'}</button>
             </div></td></tr>)}</tbody></table>}
     </div>
+    <PanelPagination page={curPage} perPage={perPage} total={visible.length} label="Collections pages"
+      onSelect={(pg, per) => { setPerPage(per); setPage(pg); }} />
   </div>;
 }

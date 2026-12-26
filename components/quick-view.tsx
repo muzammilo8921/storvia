@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {AddToCart} from './storefront';
 import {SafeImage} from './safe-image';
-import {money} from '@/lib/utils';
+const money=(n:number,currency:string)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
 import styles from './quick-view.module.css';
 export type QuickViewProduct={id:string;slug?:string;title:string;price:number;
  compareAt?:number|null;image?:string;stock:number;vendor?:string;

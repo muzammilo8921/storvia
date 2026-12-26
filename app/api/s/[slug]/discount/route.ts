@@ -9,6 +9,8 @@ import {jsonRoute} from '@/lib/api-error';
 import {parseCheckoutSettings} from '@/lib/checkout-settings';
 import {isPreorder,preorderSplit,planPrice} from '@/lib/product-types';
 import {canonicalCountryCode} from '@/lib/countries';
+import {liveProductWhere} from '@/lib/products';
+import {sessionIsMember} from '@/lib/member-access';
 
 // Storefront discount preview: "Apply" at checkout shows the saving before
 // the order is placed. Handles an entered code AND automatic discounts
@@ -40,17 +42,25 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const lines: CartLine[] = [];
   if (p.data.items?.length) {
     for (const item of p.data.items) {
-      const prod = await prisma.product.findFirst({ where: { id: item.productId, storeId: store.id, status: 'active' }, include: { variants: true } });
+      const prod = await prisma.product.findFirst({ where: { id: item.productId, storeId: store.id, ...liveProductWhere() }, include: { variants: true } });
       if (!prod) return NextResponse.json({ error: 'A product is unavailable.' }, { status: 400 });
+      if ((prod as any).memberOnly && !(await sessionIsMember(store.id)))
+        return NextResponse.json({ error: 'A product is unavailable.' }, { status: 400 });
+      if (!item.variantId && prod.variants.length > 1)
+        return NextResponse.json({ error: `Choose a variant for ${prod.title}.` }, { status: 400 });
       const variant = item.variantId ? prod.variants.find(v => v.id === item.variantId) : prod.variants[0];
       if (item.variantId && !variant) return NextResponse.json({ error: 'A product variant is unavailable.' }, { status: 400 });
+      if (variant && (variant as any).active === false)
+        return NextResponse.json({ error: 'A product variant is unavailable.' }, { status: 400 });
       // Same unit price checkout charges: preorder deposit, selling-plan
       // price (trial = 0). Full price here overstated the saving.
       const basePrice = variant ? variant.price : prod.price;
+      if (!Number.isFinite(basePrice) || basePrice < 0)
+        return NextResponse.json({ error: 'A product is unavailable.' }, { status: 400 });
       let price = isPreorder(prod as any) ? preorderSplit(basePrice, (prod as any).preorderDepositPercent).deposit : basePrice;
       if (item.sellingPlanId) {
         const plan = await (prisma as any).sellingPlan.findFirst({ where: { id: item.sellingPlanId, storeId: store.id, productId: prod.id, active: true } }).catch(() => null);
-        if (!plan || (plan.variantId && variant && plan.variantId !== variant.id))
+        if (!plan || (plan.variantId && plan.variantId !== (variant?.id || '')))
           return NextResponse.json({ error: 'That subscription plan is not available.' }, { status: 400 });
         price = plan.trialDays > 0 ? 0 : planPrice(basePrice, plan.discountPercent);
       }

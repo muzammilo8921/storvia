@@ -62,17 +62,26 @@ export type DomainSettings={
  domainVerifiedAt?:string;domainClaimedAt?:string;domainLiveAt?:string;
  sslStatus?:string;domainDetail?:string;
 };
-export const domainOf=(store:{settings:string}):DomainSettings=>{const s=parseJSON<any>(store.settings,{});return{
- customDomain:s.customDomain||'',domainStatus:s.domainStatus||(s.customDomain?'pending':undefined),
- domainToken:s.domainToken||'',domainVerifiedAt:s.domainVerifiedAt||'',
- domainClaimedAt:s.domainClaimedAt||'',domainLiveAt:s.domainLiveAt||'',
- sslStatus:s.sslStatus||'',domainDetail:s.domainDetail||''}};
+export const DOMAIN_SETTINGS_KEYS=['customDomain','domainStatus','domainToken','domainVerifiedAt','domainClaimedAt','domainLiveAt','sslStatus','domainDetail'] as const;
+const strField=(v:unknown)=>typeof v==='string'?v:'';
+export const domainOf=(store:{settings?:string|null}|null|undefined):DomainSettings=>{
+ const raw=parseJSON<any>(store?.settings||'',{});
+ const s=(raw&&typeof raw==='object'&&!Array.isArray(raw))?raw:{};
+ const customDomain=strField(s.customDomain).trim().toLowerCase();
+ const status=strField(s.domainStatus);
+ return{
+ customDomain,
+ domainStatus:(['pending','ownership-verified','verified','live','failed'].includes(status)?status:(customDomain?'pending':undefined)) as DomainStatus|undefined,
+ domainToken:strField(s.domainToken),domainVerifiedAt:strField(s.domainVerifiedAt),
+ domainClaimedAt:strField(s.domainClaimedAt),domainLiveAt:strField(s.domainLiveAt),
+ sslStatus:strField(s.sslStatus),domainDetail:strField(s.domainDetail)}};
 export const newDomainToken=()=>`storvia-verify=${randomBytes(16).toString('hex')}`;
 
 /** Registrable apex: example.com, or example.co.uk / example.com.pk style
  *  (second-level suffix + 2-letter ccTLD). shop.example.com is not apex. */
 const SECOND_LEVEL_SUFFIXES=new Set(['co','com','org','net','ac','gov','edu','sch','mil','ne','or','go','gob','gouv']);
 export function isApexDomain(domain:string):boolean{
+ if(typeof domain!=='string'||!domain)return false;
  const parts=domain.split('.');
  if(parts.length===2)return true;
  return parts.length===3&&parts[2].length===2&&SECOND_LEVEL_SUFFIXES.has(parts[1]);
@@ -80,11 +89,12 @@ export function isApexDomain(domain:string):boolean{
 /** Apex <-> www twin: connecting example.com also claims/serves
  *  www.example.com (and vice versa). Other subdomains have no twin. */
 export function twinDomain(domain:string):string{
+ if(typeof domain!=='string'||!domain)return '';
  if(isApexDomain(domain))return`www.${domain}`;
  if(domain.startsWith('www.')&&isApexDomain(domain.slice(4)))return domain.slice(4);
  return '';
 }
-export const domainHosts=(domain:string)=>[domain,twinDomain(domain)].filter(Boolean);
+export const domainHosts=(domain:unknown):string[]=>typeof domain==='string'&&domain?[domain,twinDomain(domain)].filter(Boolean):[];
 
 /** An unverified claim expires after 7 days so a pending claim cannot
  *  squat a domain forever (parity 17 B11). Verified/live never expire. */
@@ -92,7 +102,11 @@ export const DOMAIN_CLAIM_TTL_MS=7*24*3600_000;
 export function claimExpired(d:DomainSettings,now=Date.now()):boolean{
  if(!d.customDomain||d.domainStatus==='verified'||d.domainStatus==='live')return false;
  const at=Date.parse(d.domainClaimedAt||'');
- return Number.isFinite(at)&&now-at>DOMAIN_CLAIM_TTL_MS;
+ // Legacy unverified claims with no/invalid claim date squatted forever:
+ // they no longer block another store (the holder can still verify if
+ // nobody else claimed it, and re-claiming stamps a fresh date).
+ if(!Number.isFinite(at))return true;
+ return now-at>DOMAIN_CLAIM_TTL_MS;
 }
 
 /** Another store claiming this domain (or its www/apex twin) blocks reuse
@@ -124,10 +138,11 @@ export async function slugForHost(host:string):Promise<string|null>{
  const stores=await prisma.store.findMany({
   where:{OR:candidates.map(c=>({settings:{contains:`"customDomain":"${c}"`}}))},
   select:{slug:true,settings:true}});
- const hit=stores.find(s=>{const d=domainOf(s);
-  return Boolean(d.customDomain)&&domainHosts(d.customDomain as string).includes(h)
-   &&(d.domainStatus==='verified'||d.domainStatus==='live')});
- return hit?.slug||null;
+ const slugs=new Set<string>();
+ for(const st of stores){const d=domainOf(st);
+  if(d.customDomain&&domainHosts(d.customDomain).includes(h)
+   &&(d.domainStatus==='verified'||d.domainStatus==='live'))slugs.add(st.slug);}
+ return slugs.size===1?[...slugs][0]:null;
 }
 /** Live primary domain for a slug (canonical 301 target), or null. Only
  *  'live' (hosting attached + SSL active) redirects — a merely verified
@@ -146,8 +161,11 @@ export type DomainDnsCheck={ownership:boolean;routing:boolean;verified:boolean;d
  *  (apex ALIAS/ANAME/CNAME-flattening). TXT-only used to mark a domain
  *  "verified" that could never receive traffic. */
 export async function verifyDomainDns(domain:string,token:string):Promise<DomainDnsCheck>{
+ domain=typeof domain==='string'?domain.trim().toLowerCase():'';
+ token=typeof token==='string'?token:'';
  let ownership=false,routing=false;
- try{const txt=(await resolveTxt(`_storvia-verify.${domain}`)).map(r=>r.join(''));
+ if(!domain)return{ownership:false,routing:false,verified:false,detail:'No custom domain is connected.'};
+ try{const txt=(await resolveTxt(`_storvia-verify.${domain}`)).map(r=>Array.isArray(r)?r.join(''):'');
   ownership=Boolean(token)&&txt.some(t=>t.trim()===token)}catch{}
  try{const cnames=(await resolveCname(domain)).map(c=>c.toLowerCase().replace(/\.$/,''));
   routing=cnames.includes(CNAME_TARGET)}catch{}
@@ -172,6 +190,8 @@ export async function verifyDomainDns(domain:string,token:string):Promise<Domain
  *  "_storvia-verify" instruction sent subdomain sellers to the wrong name
  *  and they could never verify. */
 export const dnsInstructions=(domain:string,token:string)=>{
+ domain=typeof domain==='string'?domain:'';token=typeof token==='string'?token:'';
+ if(!domain)return[];
  const twin=twinDomain(domain);
  const apexNote='Apex domain: if your registrar rejects CNAME at the root, use its ALIAS/ANAME record with the same value.';
  const rows=[

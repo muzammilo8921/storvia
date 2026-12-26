@@ -10,6 +10,7 @@ import {emitWebhook,productWebhookData} from '@/lib/webhooks-out';
 import {normalizeTags as normalizeCustomerTags} from '@/lib/customer-segments';
 import {prepareOptionsMedia,variantRows,skuConflict,barcodeConflict,parseOptions} from '@/lib/product-variants-server';import {customersExportCsv} from '@/lib/customer-csv';import {loadCrmCustomers,toExportRow} from '@/lib/customer-crm';
 import {jsonRoute} from '@/lib/api-error';
+import bcrypt from 'bcryptjs';
 const str=z.string().max(5000).optional();
 const img=z.string().max(2000).optional().refine(isValidProductImageUrl,{message:'Image must be an uploaded file, an http(s) image URL, or a path starting with /.'});
 const seoFields={slug:z.string().max(120).optional(),
@@ -27,7 +28,7 @@ const schemas:any={
  posts:z.object({title:z.string().min(1).max(200),excerpt:z.string().max(1000).optional(),body:z.string().max(50000).optional(),image:img,imageAlt:z.string().max(200).optional(),authorName:z.string().max(80).optional(),tags:z.string().max(500).optional(),published:z.boolean().default(true),...seoFields}),
  staff:z.object({email:z.string().email(),role:z.enum(['admin','staff']).default('staff')}),
  subscribers:z.object({email:z.string().email()}),
- campaign:z.object({subject:z.string().min(1).max(200),body:z.string().max(10000).optional(),html:z.string().max(120000).optional(),preheader:z.string().max(200).optional(),ctaLabel:z.string().max(60).optional(),ctaUrl:z.string().max(500).optional(),segment:z.enum(['all','new','repeat','vip','no-orders','at-risk','recent-buyers']).optional().default('all'),mode:z.enum(['send','test']).optional().default('send')}),
+ campaign:z.object({subject:z.string().min(1).max(200),body:z.string().max(10000).optional(),html:z.string().max(120000).optional(),preheader:z.string().max(200).optional(),ctaLabel:z.string().max(60).optional(),ctaUrl:z.string().max(500).optional(),segment:z.enum(['all','new','repeat','vip','no-orders','at-risk','recent-buyers']).optional().default('all'),mode:z.enum(['send','test']).optional().default('send'),password:z.string().max(200).optional().default('')}),
  marketing:z.object({action:z.enum(['save','run']).default('save'),automations:z.record(z.object({enabled:z.boolean(),delayHours:z.coerce.number().min(0).max(8760),subject:z.string().max(200).optional(),body:z.string().max(5000).optional()})).optional()}),
  theme:z.object({theme:z.object({primary:z.string().refine(isHexColor,'Primary must be a hex color'),accent:z.string().refine(isHexColor,'Accent must be a hex color'),background:z.string().refine(isHexColor,'Background must be a hex color'),text:z.string().refine(isHexColor,'Text must be a hex color'),buttonText:z.string().refine(isHexColor).optional(),surface:z.string().refine(isHexColor).optional(),muted:z.string().refine(isHexColor).optional(),font:z.string().max(120).refine(isSafeFont,'Invalid font'),headingFont:z.string().max(120).refine(isSafeFont).optional(),bodySize:z.coerce.number().min(12).max(20).optional(),headingSize:z.coerce.number().min(20).max(64).optional(),headingWeight:z.coerce.number().optional(),announcement:z.string().max(600),heroTitle:z.string().max(200),heroText:z.string().max(1000),heroImage:z.string().max(2000),currency:z.string().max(10),preset:z.string().max(40).optional(),headerStyle:z.enum(['classic','dark','centered','minimal']).optional(),cardStyle:z.enum(['soft','sharp','round','flat']).optional(),radius:z.coerce.number().min(0).max(40).optional(),announcementOn:z.boolean().optional(),announcementLink:z.string().max(500).optional(),announcementBg:z.string().max(50).optional(),announcementFg:z.string().max(50).optional(),published:z.boolean().optional(),publishedAt:z.string().max(40).optional(),themeName:z.string().max(80).optional()}).partial(),
   sections:z.array(z.object({id:z.string().max(50),type:z.enum(['hero','featured','collections','products','newsletter','text','custom','banner','richtext','multicolumn','slideshow','testimonials','faq','countdown','featured-collection','logo-list','video','image-with-text','gallery','collapsible','featured-product']),title:z.string().max(200),text:z.string().max(5000).optional(),enabled:z.boolean(),html:z.string().max(20000).optional(),css:z.string().max(10000).optional(),image:z.string().max(2000).optional(),collectionSlug:z.string().max(100).optional(),settings:z.record(z.string().max(2000)).optional().default({}),blocks:z.array(z.object({id:z.string().max(50),title:z.string().max(200).optional(),text:z.string().max(2000).optional(),image:z.string().max(2000).optional(),link:z.string().max(500).optional(),enabled:z.boolean().optional().default(true)})).max(50).optional()})).max(40)}),
@@ -109,6 +110,15 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
     return NextResponse.json({ok:true,dev:r.dev});
   }
   if(resource==='campaign'){
+    // Blast to the whole list = sensitive: password reauth (test mail to
+    // yourself does not need it). A hijacked session alone cannot blast.
+    if(d.mode!=='test'){
+      if(!rateLimit('campaign-reauth:'+ctx.user.id,20,3600_000))
+        return NextResponse.json({error:'Too many attempts. Try again later.'},{status:429});
+      const okPw=!!(ctx.user as any).passwordHash
+        &&await bcrypt.compare(d.password||'',(ctx.user as any).passwordHash);
+      if(!okPw)return NextResponse.json({error:'Enter your password to confirm sending this campaign.'},{status:401});
+    }
     const {sendStoreCampaign}=await import('@/lib/marketing');
     const r=await sendStoreCampaign(ctx.store as any,ctx.user.email,
       {subject:d.subject,preheader:d.preheader,body:d.body,html:d.html,ctaLabel:d.ctaLabel,ctaUrl:d.ctaUrl,segment:d.segment,mode:d.mode});
@@ -124,9 +134,19 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
       await logActivity(ctx.user.email,'store.marketing.run',`${slug} ${JSON.stringify(result)}`);
       return NextResponse.json({ok:true,result});
     }
-    const cfg=m.parseMarketingConfig(JSON.stringify({marketing:{automations:d.automations||{}}}));
-    const merged=mergeSettingsBlob(ctx.store.settings,{marketing:{automations:cfg}});
-    await prisma.store.update({where:{id:sid},data:{settings:JSON.stringify(merged)}});
+    // Presence + CAS: submitted flows/fields merge over the FRESH stored
+    // automations (omitted flow keeps its stored config, not defaults),
+    // and the write compare-and-swaps so concurrent saves re-merge.
+    const {updateStoreSettingsCas}=await import('@/lib/store-settings-cas');
+    let cfg:any=null;
+    const cas=await updateStoreSettingsCas(sid,({settings:stored})=>{
+      const prev=(stored.marketing&&typeof stored.marketing==='object')?stored.marketing:{};
+      const prevAutos=(prev.automations&&typeof prev.automations==='object')?prev.automations:{};
+      const mergedAutos=mergeSettingsBlob(JSON.stringify(prevAutos),d.automations||{});
+      cfg=m.parseMarketingConfig(JSON.stringify({marketing:{automations:mergedAutos}}));
+      return{settings:mergeSettingsBlob(JSON.stringify(stored),{marketing:{automations:cfg}}),value:cfg};
+    });
+    if(!cas.ok)return NextResponse.json({error:cas.error},{status:cas.status});
     await logActivity(ctx.user.email,'store.marketing.save',`${slug} ${Object.entries(cfg).map(([k,v]:any)=>k+'='+(v.enabled?'on':'off')).join(' ')}`);
     return NextResponse.json({ok:true,automations:cfg});
   }
@@ -148,7 +168,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
   if(resource==='settings'){
     for(const k of Object.keys(d.settings))if(d.settings[k]===undefined)delete d.settings[k];
     for(const k of ['metaPixelId','tiktokPixelId','gaId','gtmId']){const v=(d.settings[k]||'').trim();const e=pixelIdError(k,v);if(e)return NextResponse.json({error:e},{status:400});d.settings[k]=v}
-    await prisma.store.update({where:{id:sid},data:{...(d.name?{name:d.name}:{}),...(d.description!==undefined?{description:d.description}:{}),settings:JSON.stringify(mergeSettingsBlob(ctx.store.settings,d.settings))}});return NextResponse.json({ok:true})}
+    const {updateStoreSettingsCas}=await import('@/lib/store-settings-cas');
+    const cas=await updateStoreSettingsCas(sid,({settings:stored})=>({
+      settings:mergeSettingsBlob(JSON.stringify(stored),d.settings),
+      extra:{...(d.name?{name:d.name}:{}),...(d.description!==undefined?{description:d.description}:{})},
+      value:true}));
+    if(!cas.ok)return NextResponse.json({error:cas.error},{status:cas.status});
+    return NextResponse.json({ok:true})}
   if(resource==='products-bulk'){
     const ids=[...new Set(d.ids as string[])];const where={storeId:sid,id:{in:ids}};
     let count=0;
@@ -253,7 +279,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
     const prev=await prisma.subscriber.findUnique({where:{storeId_email:{storeId:sid,email:em}}});
     if(sup||(prev&&prev.status!=='subscribed'&&prev.status!=='pending'))
      return NextResponse.json({error:'That email unsubscribed or bounced. They must subscribe again themselves from your storefront.'},{status:400});
-    const {requestDoubleOptIn}=await import('@/lib/marketing');
+    const {requestDoubleOptIn,subscribeLimited}=await import('@/lib/marketing');
+    // Same durable caps as the public subscribe form: manual add must
+    // not be a confirm-mail bomb bypass around email/IP/list/global caps.
+    if(await subscribeLimited(req,sid,em))
+      return NextResponse.json({error:'Too many confirmation emails. Try again in an hour.'},{status:429});
     await requestDoubleOptIn({store:ctx.store as any,email:em});
     const data=await prisma.subscriber.findUnique({where:{storeId_email:{storeId:sid,email:em}}});
     await logActivity(ctx.user.email,'subscribers.add',`${slug} ${em} pending-confirm`,{storeId:sid,resource:'subscribers',resourceId:data?.id});

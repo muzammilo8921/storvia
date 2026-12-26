@@ -28,7 +28,7 @@ export function FreeShippingBar({total,over,currency,accent,slug}:
  const bar=p.unlocked?'#16a34a':(accent||'#6d28d9');
  return <div style={{marginBottom:16}} data-freeshipping={p.state}>
   <p className="muted" role="status" style={{margin:'0 0 8px',fontWeight:p.unlocked||p.state==='almost'?700:undefined,
-   color:p.unlocked?'#16a34a':undefined}}>{p.unlocked?'🎉 ':''}{msg}</p>
+   color:p.unlocked?'#16a34a':undefined}}>{msg}</p>
   <div role="progressbar" aria-label={msg} aria-valuemin={0} aria-valuemax={100} aria-valuenow={p.percent}
    style={{height:10,background:'#f0eef7',borderRadius:999,overflow:'hidden'}}>
    <div style={{height:'100%',width:p.percent+'%',background:bar,borderRadius:999,

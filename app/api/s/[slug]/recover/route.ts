@@ -3,6 +3,8 @@ import { prisma } from '@/lib/prisma';
 import { rateLimit } from '@/lib/auth';
 import { parseCartItems, verifyRecoveryToken } from '@/lib/abandoned-cart';
 import {jsonRoute} from '@/lib/api-error';
+import {liveProductWhere} from '@/lib/products';
+import {emailIsMember} from '@/lib/member-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,11 +29,13 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
   const ids = [...new Set(stored.map((i) => i.productId).filter(Boolean))] as string[];
   const products = ids.length
     ? await prisma.product.findMany({
-        where: { id: { in: ids }, storeId: store.id, status: 'active' },
+        where: { id: { in: ids }, storeId: store.id, ...liveProductWhere() },
         include: { variants: true },
       })
     : [];
-  const byId = new Map(products.map((x) => [x.id, x]));
+  const member = products.some((x: any) => x.memberOnly)
+    ? await emailIsMember(store.id, cart.email) : false;
+  const byId = new Map(products.filter((x: any) => member || !x.memberOnly).map((x) => [x.id, x]));
   const items = stored.flatMap((i) => {
     if (!i.productId) return []; // legacy capture without ids cannot be restored safely
     const prod = byId.get(i.productId);

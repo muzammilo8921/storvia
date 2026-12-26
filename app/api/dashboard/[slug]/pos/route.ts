@@ -79,9 +79,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    return NextResponse.json({error:`Choose a variant for ${prod.title}.`},{status:400});
   const variant=item.variantId?prod.variants.find((v:any)=>v.id===item.variantId):prod.variants[0];
   if(item.variantId&&!variant)return NextResponse.json({error:'A product variant is unavailable.'},{status:400});
+  if(variant&&(variant as any).active===false)return NextResponse.json({error:'A product variant is unavailable.'},{status:400});
   const stock=variant?variant.stock:prod.stock;
   if(stock<item.quantity)return NextResponse.json({error:`Not enough stock for ${prod.title} (${stock} left).`},{status:400});
   const base=variant?variant.price:prod.price;
+  if(!Number.isFinite(base)||base<0||!Number.isFinite(stock))return NextResponse.json({error:'A product is unavailable.'},{status:400});
   lines.push({productId:prod.id,variantId:variant?.id||null,title:prod.title,
    variant:prod.variants.length>1?(variant?.title||''):'',
    unitPrice:resolveUnitPrice(base,prod.id,priceList),quantity:item.quantity});

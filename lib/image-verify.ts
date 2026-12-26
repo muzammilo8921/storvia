@@ -92,9 +92,12 @@ function verifyJpeg(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
    }
    keep.push(b.subarray(segEnd,j));i=j;continue;
   }
-  // Strip EXIF/XMP (APP1), Photoshop IRB (APP13) and comments: location +
-  // script-carrying metadata never reaches storage.
-  if(marker===0xe1||marker===0xed||marker===0xfe)stripped.push(marker===0xfe?'COM':`APP${marker-0xe0}`);
+  // Strip comments and every APPn metadata segment except APP0 (JFIF),
+  // APP2 (ICC colour profile) and APP14 (Adobe colour transform): EXIF/
+  // XMP (APP1), Photoshop IRB (APP13), Ducky (APP12) etc. can carry GPS/
+  // location or script and must never reach storage (DB or Blob).
+  if(marker===0xfe||(marker>=0xe0&&marker<=0xef&&marker!==0xe0&&marker!==0xe2&&marker!==0xee))
+   stripped.push(marker===0xfe?'COM':`APP${marker-0xe0}`);
   else keep.push(b.subarray(i,segEnd));
   i=segEnd;
  }
@@ -117,10 +120,16 @@ function verifyGif(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
    keep.push(b.subarray(i,i+1));
    return{ok:true,sniffed,width,height,bytes:concat(keep),stripped};
   }
-  if(kind===0x21){ // extension: label + sub-blocks; drop comments (0xFE)
+  if(kind===0x21){ // extension: label + sub-blocks
    if(i+2>b.length)return bad('GIF file is truncated.',sniffed);
    const end=subBlocks(i+2);if(end<0)return bad('GIF file is truncated.',sniffed);
-   if(b[i+1]===0xfe)stripped.push('comment');else keep.push(b.subarray(i,end));
+   const label=b[i+1];
+   // Keep only graphic-control (0xF9) and the looping application ids;
+   // comments (0xFE), plain text (0x01) and other application extensions
+   // (XMP 'XMP DataXMP', ICC, EXIF payloads) are stripped fail-closed.
+   const appId=label===0xff&&i+14<=b.length?ascii(b,i+3,11):'';
+   if(label===0xf9||appId==='NETSCAPE2.0'||appId==='ANIMEXTS1.0')keep.push(b.subarray(i,end));
+   else stripped.push(label===0xfe?'comment':`ext-${label.toString(16)}`);
    i=end;continue;
   }
   if(kind===0x2c){ // image descriptor
@@ -173,6 +182,13 @@ function verifyAvif(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
   i+=len;
  }
  if(i!==b.length||!sawMeta||!sawMdat)return bad('AVIF file is incomplete.',sniffed);
+ // AVIF metadata boxes cannot be stripped structurally here, and Blob
+ // uploads are served from the CDN with no serve-time re-check: an AVIF
+ // carrying an Exif/XMP item is refused outright (fail closed) rather
+ // than stored with possible GPS/location data.
+ const latin=Buffer.from(b).toString('latin1');
+ if(latin.includes('Exif')||latin.includes('application/rdf+xml')||latin.includes('<x:xmpmeta'))
+  return bad('This AVIF carries EXIF/XMP metadata that cannot be stripped safely. Remove metadata or upload JPG/PNG/WebP instead.',sniffed);
  for(let j=0;j+20<=b.length;j++){
   if(ascii(b,j+4,4)==='ispe'&&u32be(b,j)>=20){width=u32be(b,j+12);height=u32be(b,j+16);break}
  }

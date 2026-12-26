@@ -13,7 +13,7 @@ const COLS:{title:string;links:[string,string][]}[]=[
 export function HomeFooter({user,base=''}:{user:boolean;base?:string}){
  const cols=[...COLS,{title:'Account',links:(user
   ?[['Dashboard','/dashboard'],['Support','/support']]
-  :[['Login','/login'],['Start free month','/signup']]) as [string,string][]}];
+  :[['Login','/login'],['Sign up','/signup']]) as [string,string][]}];
  return <footer className={s.footer}>
   <div className={s.panel} data-reveal>
    <span className={s.sheen} aria-hidden="true"/>

@@ -3,7 +3,7 @@ import Link from 'next/link';import {getStore} from '@/lib/store';import {Purcha
 import {cookies} from 'next/headers';
 import {LOCALE_COOKIE,resolveStoreLocale,t} from '@/lib/i18n';
 export const metadata={title:'Order confirmation',robots:{index:false,follow:false}};
-const fmt=(n:number)=> (Math.round(n*100)/100).toLocaleString('en-US',{maximumFractionDigits:2});
+const fmt=(n:number,currency='Rs')=>/^(rs|pkr)$/i.test(String(currency||'').trim())?Math.round(Number(n||0)).toLocaleString('en-US'):(Math.round(Number(n||0)*100)/100).toLocaleString('en-US',{maximumFractionDigits:2});
 export default async function Page({params,searchParams}:{params:Promise<{storeSlug:string}>;searchParams:Promise<any>}){
  const {storeSlug}=await params;const sp=await searchParams;const store=await getStore(storeSlug);const found=sp.order&&store?await prisma.order.findFirst({where:{number:String(sp.order),storeId:store.id},include:{items:true}}).catch(()=>null):null;
  // Proof required: signed link token, or the order's own email. The order
@@ -15,7 +15,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
  // method taken from the URL, which anyone could edit in the address bar.
  const locale=resolveStoreLocale((await cookies()).get(LOCALE_COOKIE)?.value,store?.settingsObj);
  const currency=(ord as any)?.currency?((ord as any).currency==='PKR'?'Rs':(ord as any).currency):(store?.themeObj.currency||'Rs');
- if(!ord)return <div className="card" style={{textAlign:'center',padding:56,maxWidth:640,margin:'30px auto'}}>
+ if(!ord)return <div className="card" style={{textAlign:'center',padding:'clamp(24px,6vw,56px) clamp(16px,5vw,56px)',maxWidth:640,margin:'30px auto'}}>
   <h1>Order not found</h1>
   <p className="muted">We could not find that order. If you just placed it, check your email for the order number, or track it below.</p>
   <div className="row" style={{justifyContent:'center',marginTop:20}}>
@@ -54,37 +54,37 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
  // already returns it, but CheckoutForm discards it on redirect, so read it
  // from store settings here — also correct on refresh / direct link.
  const thankYou=store?parseCheckoutSettings(store.settings).thankYouMessage.trim():'';
- return <div className="card" style={{textAlign:'center',padding:56,maxWidth:640,margin:'30px auto'}}>
+ return <div className="card" style={{textAlign:'center',padding:'clamp(24px,6vw,56px) clamp(16px,5vw,56px)',maxWidth:640,margin:'30px auto'}}>
   <div className="icon" style={{margin:'0 auto 16px',width:64,height:64,borderRadius:20,fontSize:28}}>{state==='placed'?'✓':state==='awaiting'?'…':'!'}</div>
-  {state==='placed'&&<PurchaseEvent order={ord.number} total={ord.total} currency={currency} items={ord.items.map(i=>({item_id:i.productId||i.id,item_name:i.title,price:i.price,quantity:i.quantity}))}/>}<h1>{heading}</h1>
+  {state==='placed'&&(payStatus==='paid'||ord.status==='delivered')&&ord.total>0&&<PurchaseEvent order={ord.number} total={ord.total} currency={currency} items={ord.items.map(i=>({item_id:i.productId||i.id,item_name:i.title,price:i.price,quantity:i.quantity}))}/>}<h1>{heading}</h1>
   {stateNote&&<p className="muted" style={{maxWidth:440,margin:'0 auto'}}>{stateNote}</p>}
   {state==='placed'&&thankYou&&<p className="muted" style={{whiteSpace:'pre-line',maxWidth:440,margin:'0 auto'}}>{thankYou}</p>}
   <p>{t('orderNumber',locale)}: <bdi><b>{ord.number}</b></bdi></p>
   <div style={{textAlign:'start',margin:'20px auto',maxWidth:440}}>
-   {ord.items.map(i=><div key={i.id} className="row" style={{justifyContent:'space-between',gap:12}}><span>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity}</span><b>{currency} {fmt(i.price*i.quantity)}</b></div>)}
+   {ord.items.map(i=><div key={i.id} className="row" style={{justifyContent:'space-between',gap:12}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity}</span><b>{currency} {fmt(i.price*i.quantity,currency)}</b></div>)}
    <hr/>
-   <div className="row" style={{justifyContent:'space-between'}}><span className="muted">{t('subtotal',locale)}</span><span>{currency} {fmt(ord.subtotal)}</span></div>
+   <div className="row" style={{justifyContent:'space-between'}}><span className="muted">{t('subtotal',locale)}</span><span>{currency} {fmt(ord.subtotal,currency)}</span></div>
    {/* Split tenders so the lines sum to the total: ord.discount bundles
        promo+gift, and loyalty was missing entirely. Legacy orders with
        no split fields fall back to the single discount row. */}
-   {(ord as any).promoDiscount>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">{t('discount',locale)}{ord.discountCode?` (${ord.discountCode})`:''}</span><span>−{currency} {fmt((ord as any).promoDiscount)}</span></div>}
-   {(ord as any).giftCardAmount>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">{t('giftCard',locale)}</span><span>−{currency} {fmt((ord as any).giftCardAmount)}</span></div>}
-   {(ord as any).loyaltyDiscount>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">Loyalty points{(ord as any).loyaltyPointsRedeemed?` (${(ord as any).loyaltyPointsRedeemed})`:''}</span><span>−{currency} {fmt((ord as any).loyaltyDiscount)}</span></div>}
-   {ord.discount>0&&!((ord as any).promoDiscount>0)&&!((ord as any).giftCardAmount>0)&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">{t('discount',locale)}</span><span>−{currency} {fmt(ord.discount)}</span></div>}
-   <div className="row" style={{justifyContent:'space-between'}}><span className="muted">{(ord as any).shippingMethod==='pickup'?'Pickup':(ord as any).shippingMethod==='local'?'Local delivery':t('shipping',locale)}{(ord as any).shippingRate?` (${(ord as any).shippingRate})`:''}</span><span>{ord.shipping>0?`${currency} ${fmt(ord.shipping)}`:t('free',locale)}</span></div>
+   {(ord as any).promoDiscount>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">{t('discount',locale)}{ord.discountCode?` (${ord.discountCode})`:''}</span><span>−{currency} {fmt((ord as any).promoDiscount,currency)}</span></div>}
+   {(ord as any).giftCardAmount>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">{t('giftCard',locale)}</span><span>−{currency} {fmt((ord as any).giftCardAmount,currency)}</span></div>}
+   {(ord as any).loyaltyDiscount>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">Loyalty points{(ord as any).loyaltyPointsRedeemed?` (${(ord as any).loyaltyPointsRedeemed})`:''}</span><span>−{currency} {fmt((ord as any).loyaltyDiscount,currency)}</span></div>}
+   {ord.discount>0&&!((ord as any).promoDiscount>0)&&!((ord as any).giftCardAmount>0)&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">{t('discount',locale)}</span><span>−{currency} {fmt(ord.discount,currency)}</span></div>}
+   <div className="row" style={{justifyContent:'space-between'}}><span className="muted">{(ord as any).shippingMethod==='pickup'?'Pickup':(ord as any).shippingMethod==='local'?'Local delivery':t('shipping',locale)}{(ord as any).shippingRate?` (${(ord as any).shippingRate})`:''}</span><span>{ord.shipping>0?`${currency} ${fmt(ord.shipping,currency)}`:t('free',locale)}</span></div>
    {(ord as any).pickupLocation&&<p className="muted" style={{margin:'4px 0'}}>Pickup from {(ord as any).pickupLocation}{(ord as any).deliveryEstimate?` — ${(ord as any).deliveryEstimate}`:''}</p>}
    {!(ord as any).pickupLocation&&(ord as any).deliveryEstimate&&<p className="muted" style={{margin:'4px 0'}}>{t('delivery',locale)}: {(ord as any).deliveryEstimate}</p>}
-   {ord.tax>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">{(ord as any).taxLabel||t('tax',locale)}{(ord as any).taxRate?` (${(ord as any).taxRate}%)`:''}{(ord as any).taxInclusive?' included':''}</span><span>{currency} {fmt(ord.tax)}</span></div>}
-   {(ord as any).codFee>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">{t('codFee',locale)}</span><span>{currency} {fmt((ord as any).codFee)}</span></div>}
-   {(ord as any).giftWrap&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">Gift wrap</span><span>{(ord as any).giftWrapFee>0?`${currency} ${fmt((ord as any).giftWrapFee)}`:t('free',locale)}</span></div>}
-   {(ord as any).tip>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">Tip</span><span>{currency} {fmt((ord as any).tip)}</span></div>}
+   {ord.tax>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">{(ord as any).taxLabel||t('tax',locale)}{(ord as any).taxRate?` (${(ord as any).taxRate}%)`:''}{(ord as any).taxInclusive?' included':''}</span><span>{currency} {fmt(ord.tax,currency)}</span></div>}
+   {(ord as any).codFee>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">{t('codFee',locale)}</span><span>{currency} {fmt((ord as any).codFee,currency)}</span></div>}
+   {(ord as any).giftWrap&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">Gift wrap</span><span>{(ord as any).giftWrapFee>0?`${currency} ${fmt((ord as any).giftWrapFee,currency)}`:t('free',locale)}</span></div>}
+   {(ord as any).tip>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">Tip</span><span>{currency} {fmt((ord as any).tip,currency)}</span></div>}
    {(ord as any).giftMessage&&<p className="muted" style={{margin:'4px 0',whiteSpace:'pre-line'}}>Gift message: {(ord as any).giftMessage}</p>}
    <TaxIdLine settings={store?.settings}/>
-   <div className="row" style={{justifyContent:'space-between'}}><span>{t('total',locale)} ({ord.paymentMethod==='bank_transfer'?t('bankTransfer',locale):ord.paymentMethod==='cod'?t('cashOnDelivery',locale):ord.paymentMethod})</span><b>{currency} {fmt(ord.total)}</b></div>
+   <div className="row" style={{justifyContent:'space-between'}}><span>{t('total',locale)} ({ord.paymentMethod==='bank_transfer'?t('bankTransfer',locale):ord.paymentMethod==='cod'?t('cashOnDelivery',locale):ord.paymentMethod})</span><b>{currency} {fmt(ord.total,currency)}</b></div>
   </div>
   {state!=='placed'?null:bank
-   ?<>{bankDetails&&<div className="success" style={{textAlign:'start',whiteSpace:'pre-line',maxWidth:440,margin:'0 auto'}}><b>Please transfer {currency} {fmt(ord.total)} to:</b>{'\n'}{bankDetails}{'\n'}Use order number {ord.number} as the payment reference.</div>}<p className="muted">Your order is confirmed once we receive the transfer.</p></>
-   :ord.paymentMethod==='cod'?<><p className="muted">Pay {currency} {fmt(ord.total)} in cash when your order arrives.</p>{(store?.settingsObj as any)?.codInstructions&&<p className="muted" style={{whiteSpace:'pre-line'}}>{String((store!.settingsObj as any).codInstructions)}</p>}</>:<p className="muted">{(ord as any).paymentStatus==='paid'?'Payment received. Thank you!':'Payment is being confirmed. We will email you once it clears.'}</p>}
+   ?<>{bankDetails&&<div className="success" style={{textAlign:'start',whiteSpace:'pre-line',maxWidth:440,margin:'0 auto'}}><b>Please transfer {currency} {fmt(ord.total,currency)} to:</b>{'\n'}{bankDetails}{'\n'}Use order number {ord.number} as the payment reference.</div>}<p className="muted">Your order is confirmed once we receive the transfer.</p></>
+   :ord.paymentMethod==='cod'?<><p className="muted">Pay {currency} {fmt(ord.total,currency)} in cash when your order arrives.</p>{(store?.settingsObj as any)?.codInstructions&&<p className="muted" style={{whiteSpace:'pre-line'}}>{String((store!.settingsObj as any).codInstructions)}</p>}</>:<p className="muted">{(ord as any).paymentStatus==='paid'?'Payment received. Thank you!':'Payment is being confirmed. We will email you once it clears.'}</p>}
   {state==='placed'&&<p className="muted">We will contact you to confirm. Track your order anytime with your order number and email.</p>}
   {state==='awaiting'&&<p className="muted">Track your order anytime with your order number and email.</p>}
   <div className="row" style={{justifyContent:'center',marginTop:20}}>

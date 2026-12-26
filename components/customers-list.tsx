@@ -197,7 +197,6 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         </div>
       </div>
       {err && !showForm && <div className="error" role="alert">{err}</div>}
-      <p className={`muted ${styles.resultCount}`} aria-live="polite" style={{ margin: '0 0 10px' }}>{visible.length} of {rows.length} customers shown{segment !== 'all' ? ` · ${SEGMENT_LABELS[segment]}` : ''}{q ? ` · matching “${q}”` : ''}</p>
 
       {showForm && (
         <form className={`card ${styles.formCard}`} onSubmit={save} style={{ marginBottom: 20 }}>

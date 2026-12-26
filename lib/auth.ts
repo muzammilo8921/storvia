@@ -23,12 +23,15 @@ export async function createSession(user:{id:string;email:string;tokenVersion:nu
 }
 export async function clearSession(){
  const c=await cookies();
- // Overwrite with identical attrs so browsers actually drop both names.
- c.set(SESSION_COOKIE_EFFECTIVE,'',sessionCookieAttrs(0));
- if(SESSION_COOKIE_LEGACY!==SESSION_COOKIE_EFFECTIVE)c.set(SESSION_COOKIE_LEGACY,'',sessionCookieAttrs(0));
+ // Overwrite both names (Max-Age=0, same Path=/). Role is unknown at
+ // clear time, so use the fail-safe Strict attrs — deletion matches on
+ // name/path/host, and Strict can never widen a cookie being removed.
+ c.set(SESSION_COOKIE_EFFECTIVE,'',sessionCookieAttrs(0,'OWNER'));
+ if(SESSION_COOKIE_LEGACY!==SESSION_COOKIE_EFFECTIVE)c.set(SESSION_COOKIE_LEGACY,'',sessionCookieAttrs(0,'OWNER'));
 }
 /**
- * Logout revocation: bump tokenVersion so the presented JWT (and every
+ * Logout revocation: bump tokenVersion so every presented JWT (both
+ * cookie names; and every
  * other session minted at the same version) replays as 401/null in
  * getUser, instead of merely clearing the cookie client-side. The bump
  * is conditional on the token's tv still being current, so replaying an
@@ -40,14 +43,28 @@ export async function clearSession(){
  */
 export async function revokeCurrentSession():Promise<boolean>{
  const c=await cookies();
- const token=readSessionToken(n=>c.get(n)?.value);
- if(!token||token.length>4096)return false;
- let payload:any;
- try{payload=(await jwtVerify(token,secret(),sessionVerifyOptions)).payload}catch{return false}
- if(!validSessionClaims(payload))return false;
- await prisma.user.updateMany({where:{id:String(payload.sub),tokenVersion:payload.tv},
-  data:{tokenVersion:{increment:1}}});
- return true;
+ // Revoke every distinct token presented under either cookie name: if
+ // a stale/invalid __Host- cookie shadows a still-valid legacy one,
+ // reading only the first (readSessionToken) would leave the legacy
+ // token replayable after "logout". Each bump is conditional on that
+ // token's tv still being current, so replaying an already-revoked
+ // token cannot kill a newer session. A DB failure throws (cookie
+ // kept for retry); invalid/absent tokens are idempotent no-ops.
+ const names=SESSION_COOKIE_LEGACY!==SESSION_COOKIE_EFFECTIVE
+  ?[SESSION_COOKIE_EFFECTIVE,SESSION_COOKIE_LEGACY]:[SESSION_COOKIE_EFFECTIVE];
+ const seen=new Set<string>();let revoked=false;
+ for(const name of names){
+  const token=c.get(name)?.value;
+  if(!token||token.length>4096||seen.has(token))continue;
+  seen.add(token);
+  let payload:any;
+  try{payload=(await jwtVerify(token,secret(),sessionVerifyOptions)).payload}catch{continue}
+  if(!validSessionClaims(payload))continue;
+  await prisma.user.updateMany({where:{id:String(payload.sub),tokenVersion:payload.tv},
+   data:{tokenVersion:{increment:1}}});
+  revoked=true;
+ }
+ return revoked;
 }
 export async function getUser(){
  try{
@@ -221,70 +238,207 @@ export async function issueOtp(email:string,purpose:string):Promise<IssueOtpResu
  }
 }
 
-// Wrong-guess budget is keyed by IP+email+purpose, NEVER email alone:
-// an email-only budget let any attacker lock the victim out of their own
-// correct code by submitting wrong guesses (progressive delay applied to
-// everyone). Per-IP, the attacker's guesses only throttle the attacker's
-// IP; the genuine user on another IP enters the same 10-minute code with
-// no lockout (Muzammil's rule). Same-IP (shared NAT) is the residual case,
-// and even there the delay is seconds-to-a-minute, never a lockout message,
-// and a correct code is accepted once the short delay passes.
-const otpBudgetKey=(email:string,purpose:string,ip:string)=>createHash('sha256').update(`otp-budget:${ip}:${email}:${purpose}`).digest('hex');
-const otpDelayMs=(fails:number)=>fails<5?0:Math.min(60000,2000*2**(fails-5));
-async function claimOtpSlot(email:string,purpose:string,ip:string):Promise<boolean>{
+// Wrong-guess guessing delay, two buckets, NEVER a lockout message and
+// never a burned correct code (Muzammil's rule: same code for 10 min,
+// no too-many-attempts block; a correct code is accepted once any short
+// delay window passes, and delay denials do not consume attempts):
+//  1. Per IP+email+purpose — an attacker's wrong guesses throttle only
+//     the attacker's IP; the genuine user elsewhere is unaffected.
+//     When the IP is unknown/shared ('direct' = no trusted proxy, so
+//     every user buckets together; 'noip'/'local' likewise) the
+//     schedule is gentler (higher threshold, 15s cap) so a shared
+//     bucket cannot be used to delay everyone for a minute at a time.
+//     A real shared NAT is indistinguishable from one user, so the
+//     residual there is bounded delay (<=60s), never a lockout, and
+//     the per-code attempt cap burns the code after 20 wrong guesses
+//     whoever makes them — the next request then mints a fresh code.
+//  2. Global per email+purpose — rotating IPs does not reset the
+//     delay. Gentle schedule (delay only from the 10th wrong guess,
+//     15s cap) so it cannot be turned into a victim lockout either.
+// The per-code attempt cap (OTP_MAX_VERIFY_ATTEMPTS, atomic increment)
+// is the hard global bound; these buckets only slow guessing down.
+//
+// Fail-closed: if the budget ledger cannot be claimed (DB/table down),
+// verification returns the generic invalid answer instead of guessing
+// unthrottled. Denied claims record nothing, so spamming during a
+// delay window cannot extend it indefinitely.
+type OtpBucket={key:string;threshold:number;baseMs:number;capMs:number};
+function otpBuckets(email:string,purpose:string,ip:string):OtpBucket[]{
+ const key=(scope:string)=>createHash('sha256').update(`otp-budget:${scope}:${email}:${purpose}`).digest('hex');
+ const sharedIp=['direct','noip','local',''].includes(ip);
+ return [
+  {key:key(ip),...(sharedIp?{threshold:10,baseMs:1000,capMs:15000}:{threshold:5,baseMs:2000,capMs:60000})},
+  {key:key('global'),threshold:10,baseMs:1000,capMs:15000},
+ ];
+}
+// Minimum spacing between verify attempts per bucket, claimed
+// atomically in the same upsert that checks the delay window: a
+// concurrent burst cannot all slip through before the delay is set
+// (the old claim-then-set-delay in two statements had that race).
+const OTP_CLAIM_SPACING_MS=250;
+async function claimOtpSlot(buckets:OtpBucket[]):Promise<boolean>{
  try{
-  const key=otpBudgetKey(email,purpose,ip);const now=new Date();
-  const rows:any[]=await prisma.$queryRawUnsafe(
-   `INSERT INTO "OtpVerifyBudget" ("keyHash","fails","nextAttemptAt","expiresAt") VALUES ($1,0,$2,$3)
-    ON CONFLICT ("keyHash") DO UPDATE SET
-      "fails"=CASE WHEN "OtpVerifyBudget"."lastFailAt" < $4 THEN 0 ELSE "OtpVerifyBudget"."fails" END,
-      "nextAttemptAt"=$2,"expiresAt"=$3
-    WHERE "OtpVerifyBudget"."nextAttemptAt" IS NULL OR "OtpVerifyBudget"."nextAttemptAt" <= $5
-    RETURNING "fails"`,key,now,new Date(Date.now()+3600_000),new Date(Date.now()-3600_000),now);
-  if(!rows.length)return false;
-  const delay=otpDelayMs(Number(rows[0].fails||0));
-  if(delay>0)await prisma.$executeRawUnsafe('UPDATE "OtpVerifyBudget" SET "nextAttemptAt"=$1 WHERE "keyHash"=$2',new Date(Date.now()+delay),key).catch(()=>{});
+  for(const b of buckets){
+   const now=new Date();
+   const rows:any[]=await prisma.$queryRawUnsafe(
+    `INSERT INTO "OtpVerifyBudget" ("keyHash","fails","nextAttemptAt","expiresAt") VALUES ($1,0,$2,$3)
+     ON CONFLICT ("keyHash") DO UPDATE SET
+       "fails"=CASE WHEN "OtpVerifyBudget"."lastFailAt" < $4 THEN 0 ELSE "OtpVerifyBudget"."fails" END,
+       "nextAttemptAt"=$2,"expiresAt"=$3
+     WHERE "OtpVerifyBudget"."nextAttemptAt" IS NULL OR "OtpVerifyBudget"."nextAttemptAt" <= $5
+     RETURNING "fails"`,
+     b.key,new Date(now.getTime()+OTP_CLAIM_SPACING_MS),new Date(now.getTime()+3600_000),
+     new Date(now.getTime()-3600_000),now);
+   if(!rows.length)return false; // inside a delay window: generic invalid, nothing recorded
+  }
+  if(Math.random()<0.01) // opportunistic GC of expired budget rows (dummy probes create them too)
+   prisma.$executeRawUnsafe('DELETE FROM "OtpVerifyBudget" WHERE "expiresAt" < $1',new Date()).catch(()=>{});
   return true;
- }catch(e){console.error('[otp] budget ledger failed, per-code cap only:',e instanceof Error?e.message:e);return true;}
+ }catch(e){console.error('[otp] budget ledger failed, failing closed:',e instanceof Error?e.message:e);return false}
 }
-async function recordOtpFail(email:string,purpose:string,ip:string){
- try{await prisma.$executeRawUnsafe('UPDATE "OtpVerifyBudget" SET "fails"="fails"+1,"lastFailAt"=$1,"expiresAt"=$2 WHERE "keyHash"=$3',new Date(),new Date(Date.now()+3600_000),otpBudgetKey(email,purpose,ip));}catch{}
+async function recordOtpFail(buckets:OtpBucket[]){
+ // One atomic UPDATE per bucket: fails+1 and nextAttemptAt pushed to
+ // now+delay(new fails) in the same statement (expressions read the
+ // pre-update row), so concurrent wrong guesses cannot lose increments
+ // or set a shorter delay than the fail count earns.
+ const now=new Date();
+ for(const b of buckets){
+  try{await prisma.$executeRawUnsafe(
+   `UPDATE "OtpVerifyBudget" SET "fails"="fails"+1,"lastFailAt"=$1,"expiresAt"=$2,
+     "nextAttemptAt"=GREATEST(COALESCE("nextAttemptAt",$1),
+       $1+make_interval(secs=>(CASE WHEN "fails"+1<$4 THEN 0
+         ELSE LEAST($6::double precision,$5::double precision*power(2,LEAST("fails"+1-$4,10))) END)/1000.0))
+    WHERE "keyHash"=$3`,
+   now,new Date(now.getTime()+3600_000),b.key,b.threshold,b.baseMs,b.capMs);
+  }catch(e){console.error('[otp] recording guess delay failed:',e instanceof Error?e.message:e)}
+ }
 }
-async function resetOtpBudget(email:string,purpose:string,ip:string){
- try{await prisma.$executeRawUnsafe('DELETE FROM "OtpVerifyBudget" WHERE "keyHash"=$1',otpBudgetKey(email,purpose,ip));}catch{}
+async function resetOtpBudget(buckets:OtpBucket[]){
+ try{await prisma.$executeRawUnsafe('DELETE FROM "OtpVerifyBudget" WHERE "keyHash" IN ($1,$2)',
+  buckets[0].key,buckets[1].key);}catch{}
 }
-export async function verifyOtp(email:string,purpose:string,code:string,ip='noip'){
- if(!/^\d{6}$/.test(String(code||'')))return false; // malformed never touches DB/attempts
+type OtpCheck={proven:true;recId:string;buckets:OtpBucket[]}|{proven:false};
+/**
+ * Check a code WITHOUT consuming it: dummy path, delay claim, atomic
+ * attempt claim, constant-time compare, cap burn. Callers consume
+ * atomically (verifyOtp) or inside their own transaction
+ * (resetPasswordWithOtp), so a downstream failure never burns a
+ * correct code and concurrent correct submissions have exactly one
+ * winner at the consume step.
+ */
+async function checkOtp(email:string,purpose:string,code:string,ip:string):Promise<OtpCheck>{
  email=email.toLowerCase().trim();
  ip=String(ip||'noip').slice(0,64);
- await ensureOtpColumns(); // Prisma selects codeEnc/lastSentAt; live DB may lag schema
- const rec=await prisma.otpCode.findFirst({where:{email,purpose,usedAt:null},orderBy:{createdAt:'desc'}});
- if(!rec||rec.expiresAt<new Date()){
-  // Dummy verify: same HMAC + constant-time compare as a real check, so
-  // "no code/account" is not trivially distinguishable by timing from
-  // "wrong code" (enumeration defence for reset/otp-login step 2).
+ const buckets=otpBuckets(email,purpose,ip);
+ try{await ensureOtpColumns()}catch(e){ // Prisma selects codeEnc/lastSentAt; live DB may lag schema
+  console.error('[otp] schema ensure failed, failing closed:',e instanceof Error?e.message:e);
+  return{proven:false};
+ }
+ const rec=await prisma.otpCode.findFirst({where:{email,purpose,usedAt:null},orderBy:{createdAt:'desc'}})
+  .catch(()=>null);
+ if(!rec||rec.expiresAt<=new Date()){
+  // Dummy verify, indistinguishable in shape from a real wrong guess:
+  // same delay claim, same HMAC + constant-time compare, a no-op
+  // attempt write, same fail recording. "No code/account" must not be
+  // separable from "wrong code" by timing or by delay behaviour
+  // (enumeration defence for reset/otp-login/verify step 2).
+  if(!(await claimOtpSlot(buckets)))return{proven:false};
   const dummy=Buffer.from(hashCode(email,purpose,'000000'));
   const actual=Buffer.from(hashCode(email,purpose,code));
   void (dummy.length===actual.length&&timingSafeEqual(dummy,actual));
-  return false;
+  await prisma.otpCode.updateMany({where:{id:'otp-dummy-nonexistent'},data:{attempts:{increment:1}}}).catch(()=>{});
+  await recordOtpFail(buckets);
+  return{proven:false};
  }
- if(!(await claimOtpSlot(email,purpose,ip)))return false; // per-IP progressive delay, generic message, no victim lockout
- // Atomically claim one verify attempt (cap per 10-min code prevents guessing;
- // generous so a real user is never locked out by typos)
- const claimed=await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null,attempts:{lt:OTP_MAX_VERIFY_ATTEMPTS}},data:{attempts:{increment:1}}});
- if(claimed.count===0)return false;
+ if(!(await claimOtpSlot(buckets)))return{proven:false}; // delay window: generic invalid, attempt not consumed
+ // Atomically claim one verify attempt (cap per 10-min code prevents
+ // guessing; generous so a real user is never locked out by typos).
+ // Expiry is re-checked in the claim so a code expiring mid-request
+ // cannot be accepted on a stale snapshot.
+ const claimed=await prisma.otpCode.updateMany({
+  where:{id:rec.id,usedAt:null,expiresAt:{gt:new Date()},attempts:{lt:OTP_MAX_VERIFY_ATTEMPTS}},
+  data:{attempts:{increment:1}}}).catch(()=>({count:0}));
+ if(claimed.count===0){
+  // Cap reached (possibly concurrently), already consumed, or expired
+  // meanwhile. Burn a cap-reached code based on the LIVE attempt
+  // count — the old snapshot check (rec.attempts+1>=cap) missed under
+  // concurrency and left a dead code that resends kept re-sending
+  // until expiry (a real lockout). Burned => next request mints fresh.
+  const cur=await prisma.otpCode.findUnique({where:{id:rec.id},select:{usedAt:true,attempts:true}}).catch(()=>null);
+  if(cur&&!cur.usedAt&&cur.attempts>=OTP_MAX_VERIFY_ATTEMPTS)
+   await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null},data:{usedAt:new Date()}}).catch(()=>{});
+  if(!cur?.usedAt)await recordOtpFail(buckets); // a concurrent correct consume is not a wrong guess
+  return{proven:false};
+ }
  const expected=Buffer.from(rec.codeHash);const actual=Buffer.from(hashCode(email,purpose,code));
  const ok=expected.length===actual.length&&timingSafeEqual(expected,actual);
  if(!ok){
-  // Burn the code at the attempt cap so it cannot sit live until expiry;
-  // the next request then mints a fresh code (no lockout message).
-  await recordOtpFail(email,purpose,ip);
-  if(rec.attempts+1>=OTP_MAX_VERIFY_ATTEMPTS)await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null},data:{usedAt:new Date()}}).catch(()=>{});
-  return false;
+  await recordOtpFail(buckets);
+  // Burn at the cap (live count, not the stale snapshot) so the code
+  // cannot sit live until expiry; next request mints a fresh one.
+  await prisma.otpCode.updateMany({
+   where:{id:rec.id,usedAt:null,attempts:{gte:OTP_MAX_VERIFY_ATTEMPTS}},
+   data:{usedAt:new Date()}}).catch(()=>{});
+  return{proven:false};
  }
- const used=await prisma.otpCode.updateMany({where:{id:rec.id,usedAt:null},data:{usedAt:new Date()}});
- if(used.count===1)await resetOtpBudget(email,purpose,ip);
+ return{proven:true,recId:rec.id,buckets};
+}
+export async function verifyOtp(email:string,purpose:string,code:string,ip='noip'){
+ if(!/^\d{6}$/.test(String(code||'')))return false; // malformed never touches DB/attempts (routes regex too)
+ const check=await checkOtp(email,purpose,code,ip);
+ if(!check.proven)return false;
+ // Atomic consume: exactly one concurrent correct submission wins.
+ const used=await prisma.otpCode.updateMany({
+  where:{id:check.recId,usedAt:null,expiresAt:{gt:new Date()}},
+  data:{usedAt:new Date()}}).catch(()=>({count:0}));
+ if(used.count===1)await resetOtpBudget(check.buckets);
  return used.count===1;
+}
+export type ResetPasswordResult='ok'|'invalid'|'suspended';
+/**
+ * Password reset with an emailed code, transactional: the code is
+ * consumed, the password changed, tokenVersion bumped (every session
+ * revoked) and all other outstanding codes invalidated in ONE
+ * transaction — or none of it happens. The old flow burned the code
+ * in verifyOtp, then hashed/updated separately: a failure after the
+ * burn stranded the user, and account state (suspended/deleted) was
+ * read before the burn and never re-checked. Here suspension is
+ * classified after code proof (inbox control) WITHOUT consuming the
+ * code, the user update is conditional on still-verified +
+ * not-suspended (a race rolls the consume back, code not burned),
+ * and concurrent correct submissions have exactly one winner.
+ * Every failure before proof is the same 'invalid' (dummy path in
+ * checkOtp); a transaction failure is also 'invalid' with the code
+ * intact for retry, never a 500 that oracles code validity.
+ */
+export async function resetPasswordWithOtp(email:string,code:string,ip:string,passwordHash:string):Promise<ResetPasswordResult>{
+ if(!/^\d{6}$/.test(String(code||'')))return 'invalid';
+ email=email.toLowerCase().trim();
+ const check=await checkOtp(email,'reset',code,ip);
+ if(!check.proven)return 'invalid';
+ try{
+  const outcome=await prisma.$transaction(async(tx)=>{
+   const user=await tx.user.findUnique({where:{email}});
+   if(!user||!user.emailVerifiedAt)return 'invalid' as const;
+   if((user as any).status==='suspended')return 'suspended' as const;
+   const consumed=await tx.otpCode.updateMany({
+    where:{id:check.recId,usedAt:null,expiresAt:{gt:new Date()}},
+    data:{usedAt:new Date()}});
+   if(consumed.count!==1)return 'invalid' as const; // concurrent consume won; nothing else changed
+   const updated=await tx.user.updateMany({
+    where:{id:user.id,email,emailVerifiedAt:{not:null},status:{not:'suspended'}},
+    data:{passwordHash,tokenVersion:{increment:1}}});
+   if(updated.count!==1)throw new Error('reset-user-changed'); // rollback: consume undone, code not burned
+   await tx.otpCode.updateMany({where:{email,usedAt:null},data:{usedAt:new Date()}});
+   return 'ok' as const;
+  });
+  await resetOtpBudget(check.buckets); // correct code: clear guessing delay whatever the outcome
+  return outcome;
+ }catch(e){
+  console.error('[auth] password reset transaction failed, code not burned:',e instanceof Error?e.message:e);
+  await resetOtpBudget(check.buckets);
+  return 'invalid';
+ }
 }
 
 export async function logActivity(actor:string,action:string,detail='',scope?:string|{storeId?:string;resource?:string;resourceId?:string}){

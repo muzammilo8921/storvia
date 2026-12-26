@@ -188,3 +188,13 @@
  .dash .main form .row:has(>button[type="submit"])>*,
  .dash .main form .row:has(>.btn[type="submit"])>*{flex:1 1 100%}
 }
+
+/* ===== Slice7 panels: one row, minimal ===== */
+@media(min-width:1101px){
+ .dash .main .sv-filter-row{flex-wrap:nowrap!important}
+ .dash .main .sv-filter-row>*{min-width:0}
+ .dash .main .sv-filter-row .sv-select-btn,
+ .dash .main .sv-filter-row select.input{text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+}
+.dash .main .sv-stats,.dash .main .chips{gap:6px}
+.dash .main .sv-stats .pill{padding:4px 10px;font-size:12.5px}

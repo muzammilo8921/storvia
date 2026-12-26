@@ -8,11 +8,8 @@
    spacing use cqw container units so the same mock scales from card
    thumbnail to modal desktop/mobile. No horizontal page scroll. */
 .sv-tstore{text-align:left;margin-top:36px;max-width:100%}
-.sv-tstore-filters{display:flex;flex-wrap:nowrap;gap:10px;justify-content:flex-start;
- overflow-x:auto;overflow-y:hidden;max-width:100%;padding:4px 2px 10px;
- scrollbar-width:none;-webkit-overflow-scrolling:touch}
-.sv-tstore-filters::-webkit-scrollbar{display:none}
-@media(min-width:900px){.sv-tstore-filters{justify-content:center}}
+.sv-tstore-filters{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;
+ overflow-x:visible;max-width:100%;padding:4px 2px 10px}
 .sv-tstore-filters button{display:inline-flex;align-items:center;gap:8px;min-height:44px;
  flex:none;white-space:nowrap;
  padding:10px 18px;border-radius:999px;cursor:pointer;font:inherit;font-weight:750;
@@ -28,7 +25,7 @@
 .sv-tmodal button:focus-visible,.sv-tmodal a:focus-visible,
 .sv-tmodal-scroll:focus-visible{
  outline:3px solid rgba(101,163,13,.75);outline-offset:3px}
-.sv-tstore-count{text-align:center;color:#5b6b4c;font-weight:650;margin:10px 0 0}
+.sv-tstore-count{text-align:center;color:#414f36;font-weight:650;margin:10px 0 0}
 
 /* 1 col phone → 2 small → 3 desktop → 4 wide desktop */
 .sv-tstore-grid{display:grid;gap:26px;margin-top:28px;grid-template-columns:1fr}
@@ -53,7 +50,7 @@
 .sv-tcard-bar i{width:8px;height:8px;border-radius:50%;background:#d8e2c8;flex:none}
 .sv-tcard-bar i:first-child{background:#fca5a5}.sv-tcard-bar i:nth-child(2){background:#fde68a}
 .sv-tcard-bar i:nth-child(3){background:#a3e635}
-.sv-tcard-bar em{font-style:normal;font-size:11.5px;font-weight:700;color:#5b6b4c;
+.sv-tcard-bar em{font-style:normal;font-size:11.5px;font-weight:700;color:#414f36;
  background:#f7fee7;border:1px solid rgba(132,204,22,.3);
  border-radius:999px;padding:3px 9px;margin-left:4px;white-space:nowrap;
  min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -74,9 +71,9 @@
  box-shadow:inset 0 0 0 2px rgba(255,255,255,.7),0 2px 8px rgba(0,0,0,.18)}
 .sv-tcard-free{flex:none;font-size:12px;font-weight:850;letter-spacing:.06em;text-transform:uppercase;
  color:#4d7c0f;background:#f7fee7;border:1px solid #bef264;border-radius:999px;padding:5px 11px}
-.sv-tcard-style{margin:0;font-weight:750;color:#65a30d;font-size:13.5px;
+.sv-tcard-style{margin:0;font-weight:750;color:#3f6212;font-size:13.5px;
  letter-spacing:.04em;text-transform:uppercase}
-.sv-tcard-desc{margin:0;color:#5b6b4c;line-height:1.55;display:-webkit-box;
+.sv-tcard-desc{margin:0;color:#414f36;line-height:1.55;display:-webkit-box;
  -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .sv-tcard-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:auto;padding-top:14px}
 .sv-tcard-actions .sv-btn{flex:1 1 auto;justify-content:center;text-align:center}

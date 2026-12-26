@@ -79,7 +79,7 @@ export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [totalDue, appliedBalance]);
 
-  const fmt = (n: number) => `${currency} ${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  const fmt = (n: number) => /^(rs|pkr)$/i.test(String(currency||'').trim()) ? `Rs ${Math.round(Number(n||0)).toLocaleString()}` : `${currency} ${Number(n||0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
   const last4 = applied ? applied.code.slice(-4) : '';
   const usedPct = applied && applied.balance > 0
     ? Math.min(100, Math.round((applied.applied / applied.balance) * 100)) : 0;
@@ -102,7 +102,7 @@ export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApp
         {applied && state !== 'error' ? (
           <div className={s.card} role="status">
             <div className={s.cardTop}>
-              <span aria-hidden="true">🎁</span><b>••{last4}</b>
+              <b>••{last4}</b>
               <span className={s.saving}>− {fmt(applied.applied)}</span>
               <button type="button" className={s.remove} aria-label="Remove gift card"
                 onClick={() => clear()}>×</button>

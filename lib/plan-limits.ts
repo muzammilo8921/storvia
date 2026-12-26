@@ -1,6 +1,6 @@
 import { prisma } from './prisma';
 import { DEFAULT_PLANS, normalizePlanName } from './plans';
-import { isPlatformOwner } from './suspension';
+import { isOwnerUserLike } from './owner-role';
 
 /**
  * Owner plan-limits enforcement (complete100 #010).
@@ -10,9 +10,9 @@ import { isPlatformOwner } from './suspension';
  * checked those limits at creation time. This module is the single gate.
  *
  * Resolution order for a store's product limit:
- *  1. Platform owner (role OWNER or OWNER_EMAIL, default
- *     muzammilhussain7143@gmail.com via lib/suspension) owning the store
- *     -> unlimited, for the owner and for that store's staff.
+ *  1. Platform owner (OWNER role + verified + active; an OWNER_EMAIL
+ *     match alone grants nothing) owning the store -> unlimited, for
+ *     the owner and for that store's staff.
  *  2. Plan row matching Store.plan (case-insensitive). Inactive rows still
  *     govern stores already on them (grandfathered); inactivity only blocks
  *     new assignment. productLimit <= 0 means unlimited.
@@ -37,18 +37,18 @@ export type PlanLimitCheck = {
 };
 
 type StoreLike = { id: string; plan?: string | null; ownerId?: string };
-type UserLike = { id?: string; email: string; role?: string | null } | null | undefined;
+type UserLike = { id?: string; email: string; role?: string | null; status?: string | null; emailVerifiedAt?: Date | string | null } | null | undefined;
 
 const FREE_LIMIT = 50; // no 'free' plan in catalogue; trial/unknown plans cap at 50
 
 export async function resolveProductLimit(store: StoreLike, user?: UserLike) {
   const plan = normalizePlanName(store.plan || 'free') || 'free';
-  if (isPlatformOwner(user as any)) return { plan, limit: 0, source: 'owner' as const };
+  if (isOwnerUserLike(user as any)) return { plan, limit: 0, source: 'owner' as const };
   if (store.ownerId && user?.id !== store.ownerId) {
     const owner = await prisma.user
-      .findUnique({ where: { id: store.ownerId }, select: { email: true, role: true } })
+      .findUnique({ where: { id: store.ownerId }, select: { email: true, role: true, status: true, emailVerifiedAt: true } })
       .catch(() => null);
-    if (isPlatformOwner(owner as any)) return { plan, limit: 0, source: 'owner' as const };
+    if (isOwnerUserLike(owner as any)) return { plan, limit: 0, source: 'owner' as const };
   }
   const rows = await prisma.plan.findMany().catch(() => [] as any[]);
   const row = rows.find((p: any) => normalizePlanName(p.name) === plan);

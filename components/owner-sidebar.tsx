@@ -50,6 +50,8 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
    {href:'/owner/revenue',label:'Revenue',icon:'gift'},
    {href:'/owner/users',label:'Users',icon:'users',badge:counts.users},
    {href:'/owner/stores',label:'Stores',icon:'box',badge:counts.stores},
+   {href:'/owner/orders',label:'Orders',icon:'cart',badge:counts.pendingOrders,alert:true,badgeLabel:'unfulfilled orders'},
+   {href:'/owner/products',label:'Products',icon:'box'},
   ]},
   {title:'Business',items:[
    {href:'/owner/plans',label:'Plans',icon:'tag'},

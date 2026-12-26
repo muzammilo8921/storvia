@@ -41,7 +41,7 @@ export function CheckoutEstimatedTotal({currency,subtotal,discount=0,codFee=0,gi
   return <div className={styles.wrap}>
     <p className={styles.row} aria-live="polite">
       <span>Estimated total</span>
-      <b key={estimate} className={styles.amount}>{currency} {estimate.toLocaleString()}</b>
+      <b key={estimate} className={styles.amount}>{/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(estimate).toLocaleString()}`:`${currency} ${estimate.toLocaleString(undefined,{maximumFractionDigits:2})}`}</b>
     </p>
     <p className={styles.note}>{gift>0
       ? 'Includes your gift card. Shipping and tax are calculated when you place the order — your final total is shown on the confirmation.'

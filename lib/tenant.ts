@@ -71,11 +71,16 @@ function deepMerge(base: Record<string, unknown>, patch: Record<string, unknown>
   return out;
 }
 
+const DOMAIN_KEYS = new Set(['customDomain','domainStatus','domainToken','domainVerifiedAt','domainClaimedAt','domainLiveAt','sslStatus','domainDetail']);
 export function mergeSettingsBlob(storedJson: string | null | undefined, patch: Record<string, unknown>): Record<string, unknown> {
   let stored: any = {};
   try { stored = JSON.parse(storedJson || '{}'); } catch { stored = {}; }
   if (!isPlainObj(stored)) stored = {};
-  return deepMerge(stored, patch || {});
+  // Domain claim keys belong to /api/domains alone (locked claim + TXT
+  // proof); a generic settings patch must never squat/clear a domain.
+  const safePatch = { ...(patch || {}) };
+  for (const k of DOMAIN_KEYS) delete safePatch[k];
+  return deepMerge(stored, safePatch);
 }
 
 /**
