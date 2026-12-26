@@ -308,11 +308,9 @@
       and description, tighten the price row; grid3 also goes 2-up. */
 @media(max-width:900px){
  .sv-storefront .header-in{flex-wrap:wrap;row-gap:6px}
- .sv-storefront .header .nav{display:flex;order:10;flex:1 1 100%;gap:6px;
-  overflow-x:visible;padding:2px 0 6px;scrollbar-width:none;
-  -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;white-space:nowrap}
- .sv-storefront .header .nav::-webkit-scrollbar{display:none}
- .sv-storefront .header .nav a{flex:none;min-height:44px;padding:8px 12px;
+ .sv-storefront .header .nav{display:flex;order:10;flex:1 1 100%;gap:6px;flex-wrap:wrap;
+  overflow:visible;padding:2px 0 6px;white-space:normal}
+ .sv-storefront .header .nav a{flex:0 1 auto;min-height:44px;padding:8px 12px;
   border-radius:999px;background:rgba(127,127,127,.10)}
  .sv-storefront.theme-market .header .nav{border-radius:0}
  .sv-storefront .header .logo{flex:1 1 auto;min-width:0;max-width:100%;
