@@ -186,11 +186,16 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
           ...(providerTxnRef?{paymentRef:providerTxnRef}:{}),
           status:order.status==='pending'||order.status==='awaiting_payment'?'processing':order.status} as any});
       if(won.count>0){
+        // No swallow: if activation fails the webhook errors so the
+        // provider retries; grants are idempotent (unique order+asset).
         await activatePurchases(order.id,{paid:true,
-          origin:process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin}).catch(()=>{});
+          origin:process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin});
         await (prisma as any).storePaymentConnection.updateMany({
           where:{storeId:store.id,provider},
           data:{status:'connected',lastVerifiedAt:new Date()}});
+      }else if(order.paymentStatus==='paid'&&!['cancelled','refunded','returned'].includes(order.status)){
+        await activatePurchases(order.id,{paid:true,
+          origin:process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin});
       }else{
         // Money arrived for an order that is already paid (second
         // session) or was released after reservation expiry. Never

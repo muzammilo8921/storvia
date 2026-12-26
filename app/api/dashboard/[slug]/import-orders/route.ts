@@ -44,7 +44,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const sid = ctx.store.id;
   const numbers = parsed.rows.map(r => r.number);
   const [mine, elsewhere] = await Promise.all([
-    prisma.order.findMany({ where: { storeId: sid, number: { in: numbers } }, select: { id: true, number: true } }),
+    prisma.order.findMany({ where: { storeId: sid, number: { in: numbers } }, select: { id: true, number: true, status: true, paymentStatus: true, channel: true } }),
     prisma.order.findMany({ where: { number: { in: numbers }, NOT: { storeId: sid } }, select: { number: true } }),
   ]);
   const mineByNumber = new Map(mine.map(o => [o.number.toLowerCase(), o]));
@@ -92,8 +92,14 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   let created = 0, updated = 0, skipped = 0;
   const errors = [...parsed.errors];
   for (const row of parsed.rows) {
-    const existing = mineByNumber.get(row.number.toLowerCase());
+    const existing:any = mineByNumber.get(row.number.toLowerCase());
     if (existing && duplicatePolicy === 'skip') { skipped++; continue; }
+    // Update guard: a live (non-imported) order, a paid order, or a
+    // terminal order can never be rewritten by a CSV import.
+    if (existing && (existing.channel !== 'import' || existing.paymentStatus === 'paid'
+        || ['delivered','cancelled','refunded','returned'].includes(existing.status))) {
+      skipped++; errors.push(`Order ${row.number}: existing live/paid/final order was not changed by import.`); continue;
+    }
     const data = {
       name: row.name, email: row.email, phone: row.phone, address: row.address,
       city: row.city, province: row.province, postalCode: row.postalCode,
@@ -143,7 +149,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
             items: { create: items },
           } as any,
         });
-        mineByNumber.set(row.number.toLowerCase(), { id: '', number });
+        mineByNumber.set(row.number.toLowerCase(), { id: '', number, status: row.status, paymentStatus: row.paymentStatus, channel: 'import' });
         created++;
         if (decrementStock) {
           for (const i of row.items) {

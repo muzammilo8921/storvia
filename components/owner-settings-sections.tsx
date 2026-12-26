@@ -171,10 +171,10 @@ export function OwnerMailSection({initial}: {initial: any}) {
             ? {provider, host, port: Number(port), user, pass: secret, fromName}
             : {provider, fromEmail, apiKey: secret, fromName},
         })}>Save email</button>
-        <button type="button" className="btn small secondary" disabled={busy} onClick={async () => {
+        <button type="button" className="btn small secondary" disabled={busy || !pw} onClick={async () => {
           setBusy(true); setMsg('');
           try {
-            const d = await post('/api/owner/settings', {action: 'testEmail'});
+            const d = await post('/api/owner/settings', {action: 'testEmail', password: pw});
             setMsg(`Test email sent via ${d.via} to ${d.to} — check inbox/spam.`);
             toast.success('Test email sent');
           } catch (e: any) { setMsg(e.message); toast.error(e.message); }
@@ -321,8 +321,8 @@ export function OwnerIntegrationsSection({initial}: {initial: any}) {
         <button type="button" className="btn small" disabled={!!busy || !pw}
           onClick={() => act({action: 'integration.save', group, values, password: pw}, group + 'save')}>
           {busy === group + 'save' ? 'Saving…' : 'Save'}</button>
-        <button type="button" className="btn small ghost" disabled={!!busy}
-          onClick={() => act({action: 'integration.test', group}, group + 'test')}>
+        <button type="button" className="btn small ghost" disabled={!!busy || !pw}
+          onClick={() => act({action: 'integration.test', group, password: pw}, group + 'test')}>
           {busy === group + 'test' ? 'Testing…' : 'Test'}</button>
         {source === 'saved' && <button type="button" className="btn small ghost" disabled={!!busy || !pw}
           onClick={() => act({action: 'integration.clear', group, password: pw}, group + 'clear')}>Remove</button>}

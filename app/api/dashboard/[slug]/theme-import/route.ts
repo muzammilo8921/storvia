@@ -58,7 +58,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // Zip-bomb / traversal caps — checked from headers BEFORE decompressing.
  if(all.length>2000)return NextResponse.json({error:'Theme zip has too many files (max 2000).'},{status:400});
  let totalUncompressed=0;
+ const seenNames=new Set<string>();
  for(const e of all){
+  const normName=e.entryName.replace(/\\/g,'/').toLowerCase();
+  if(seenNames.has(normName))return NextResponse.json({error:'Theme zip contains duplicate file names.'},{status:400});
+  seenNames.add(normName);
   const name=e.entryName.replace(/\\/g,'/');
   if(name.startsWith('/')||/^[a-zA-Z]:/.test(name)||name.split('/').includes('..'))
    return NextResponse.json({error:'Theme zip contains an unsafe file path.'},{status:400});
@@ -78,7 +82,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    return n.endsWith(suffix)&&n.split('/').length<=maxDepth});
   if(!e)return{raw:null as string|null,tooLarge:false};
   if(Number((e.header as any)?.size||0)>2*1024*1024)return{raw:null,tooLarge:true};
-  return{raw:e.getData().toString('utf8'),tooLarge:false};
+  let buf:Buffer;try{buf=e.getData()}catch{return{raw:null,tooLarge:true}}
+  // Header sizes can lie (stored entries): enforce the ACTUAL size.
+  if(buf.length>2*1024*1024)return{raw:null,tooLarge:true};
+  return{raw:buf.toString('utf8'),tooLarge:false};
  };
  // Storvia theme zip: a theme.json (exported from the editor / made by any
  // AI) is returned to the editor, which validates it and saves it as a

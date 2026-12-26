@@ -84,9 +84,13 @@ async function POSTHandler(req:Request){
      await clearDeletedAccountBlocks().catch(()=>{});
      await logActivity(actor,d.action,`${target.email} deleted — email can sign up again, trial resumes (no reset)`);
      return NextResponse.json({ok:true,deleted:target.email});}
-   case 'user.makeOwner':{const t=await prisma.user.findUnique({where:{id:d.id}});if(!t)return NextResponse.json({error:'User not found.'},{status:404});
-     await prisma.user.update({where:{id:d.id},data:{role:'OWNER'} as any});await logActivity(actor,d.action,t.email);break}
-   case 'user.removeOwner':{if(d.id===owner.id)return NextResponse.json({error:'Cannot remove yourself.'},{status:400});
+   case 'user.makeOwner':{if(!isOwnerEmail(owner.email))return NextResponse.json({error:'Only the primary owner can add owners.'},{status:403});
+     const t:any=await prisma.user.findUnique({where:{id:d.id}});if(!t)return NextResponse.json({error:'User not found.'},{status:404});
+     if(!t.emailVerifiedAt)return NextResponse.json({error:'That account is not verified yet.'},{status:400});
+     if(t.status==='suspended')return NextResponse.json({error:'That account is suspended.'},{status:400});
+     if(t.role==='OWNER')return NextResponse.json({error:'Already an owner.'},{status:400});
+     await prisma.user.update({where:{id:d.id},data:{role:'OWNER',tokenVersion:{increment:1}} as any});await logActivity(actor,d.action,t.email);break}
+   case 'user.removeOwner':{if(!isOwnerEmail(owner.email))return NextResponse.json({error:'Only the primary owner can remove owners.'},{status:403});if(d.id===owner.id)return NextResponse.json({error:'Cannot remove yourself.'},{status:400});
      const t=await prisma.user.findUnique({where:{id:d.id}});if(!t)return NextResponse.json({error:'User not found.'},{status:404});
      if(isOwnerEmail(t.email))return NextResponse.json({error:'The platform owner cannot be demoted.'},{status:400});
      await prisma.user.update({where:{id:d.id},data:{role:'USER',tokenVersion:{increment:1}} as any});await logActivity(actor,d.action,t.email);break}

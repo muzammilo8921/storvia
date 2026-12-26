@@ -52,7 +52,7 @@ export function HomeFooter({user}:{user:boolean}){
    <div className={s.bottom}>
     <span>© {new Date().getFullYear()} Storvia</span>
     <span className={s.motto}>Your store. Your rules.</span>
-    <span><Link href="/privacy">Privacy</Link>{' · '}<Link href="/terms">Terms</Link>{' · '}<Link href="/accessibility">Accessibility</Link></span>
+    <span><Link href="/privacy">Privacy</Link>{' · '}<Link href="/terms">Terms</Link>{' · '}<Link href="/refund">Refunds</Link>{' · '}<Link href="/accessibility">Accessibility</Link></span>
     <a className={s.top} href="#top" aria-label="Back to top">↑<span>Top</span></a>
    </div>
   </div>

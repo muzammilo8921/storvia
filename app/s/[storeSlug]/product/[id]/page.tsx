@@ -1,11 +1,11 @@
 
 import Link from 'next/link';import {notFound,permanentRedirect} from 'next/navigation';
 import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';import {money} from '@/lib/utils';
-import {AddToCart} from '@/components/storefront';import {ReviewsSection} from '@/components/reviews-section';import {reviewSummary,publicReview} from '@/lib/reviews';import {hasApp} from '@/lib/apps';
+import {AddToCart} from '@/components/storefront';import {ReviewsSection} from '@/components/reviews-section';import {reviewSummary,publicReview} from '@/lib/reviews';import {publicProduct} from '@/lib/public-product';import {hasApp} from '@/lib/apps';
 import {WishlistButton,BackInStockForm} from '@/components/storefront-apps';import {StickyBuyBar} from '@/components/sticky-buy-bar';import {RecentlyViewed,TrackRecent} from '@/components/recently-viewed';import {ViewContentEvent} from '@/components/pixels';import {Stars} from '@/components/ui';import {ProductCard} from '@/components/product-card';import {ProductGlassPanel} from '@/components/product-glass-panel';import {ProductShare} from '@/components/product-share';import {ProductGallery} from '@/components/product-gallery';import {variantPriceRange,totalVariantStock,hasRealVariants} from '@/lib/variants';
 import {sanitizeHtml} from '@/lib/sanitize';import {isProductLive,listedProductWhere,liveProductWhere,parseTags,parseIdList} from '@/lib/products';
 import {optionsForProduct,isPurchasable} from '@/lib/product-options';
-import {loyaltyConfig,pointsForAmount} from '@/lib/loyalty';
+import {loyaltyConfig,pointsForAmount} from '@/lib/loyalty';import {getCustomerSession} from '@/lib/customer-account';import {activeMembership} from '@/lib/product-types-server';
 import {JsonLd} from '@/components/json-ld';import {Breadcrumbs} from '@/components/breadcrumbs';import {buildMetadata,productJsonLd,breadcrumbJsonLd,metaDescription} from '@/lib/seo';
 export const dynamic='force-dynamic';
 /** Param is slug (canonical), id (legacy links) or an old slug (redirect). */
@@ -36,8 +36,17 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
  const {storeSlug,id}=await params;const store=await getStore(storeSlug);if(!store)notFound();
  const t=store.themeObj;const currency=t.currency||'Rs';
  const {product,canonical}=await resolveProduct(store.id,id,{variants:true,collection:true,
-  reviews:{where:{status:'approved'},orderBy:{createdAt:'desc'}}});
+  reviews:{where:{status:'approved'},orderBy:{createdAt:'desc'},take:200,select:{id:true,productId:true,authorName:true,rating:true,title:true,body:true,createdAt:true,helpfulCount:true,reply:true,replyAt:true,verifiedBuyer:true}}});
  if(!product||!isProductLive(product as any))notFound();
+ if((product as any).memberOnly){
+  const sess=await getCustomerSession(store.id).catch(()=>null);
+  const member=sess?await activeMembership(store.id,(sess as any).email||'').catch(()=>null):null;
+  if(!member)return <div className="card" style={{textAlign:'center',padding:56,maxWidth:560,margin:'30px auto'}}>
+   <h1>Members only</h1><p className="muted">This product is for store members. Sign in with your member account to view it.</p>
+   <div className="row" style={{justifyContent:'center',marginTop:20}}>
+    <Link className="btn" href={`/s/${storeSlug}/account`}>Sign in</Link>
+    <Link className="btn secondary" href={`/s/${storeSlug}/shop`}>Continue shopping</Link></div></div>;
+ }
  if(!canonical)permanentRedirect(`/s/${storeSlug}/product/${product.slug||product.id}`);
  const avg=product.reviews.length?product.reviews.reduce((a:number,r:any)=>a+r.rating,0)/product.reviews.length:0;
  const vRange=variantPriceRange(product.variants,product.price);
@@ -48,7 +57,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
  // Related: same collection first (newest first), then fill remaining slots
  // with the store's newest other active products — never duplicates/current.
  const pickIds=[...new Set([...parseIdList((product as any).upsellIds),...parseIdList((product as any).crossSellIds)])].filter(x=>x!==product.id);
- const picks=pickIds.length?await prisma.product.findMany({where:{storeId:store.id,...liveProductWhere(),id:{in:pickIds}},include:{reviews:{where:{status:'approved'},select:{rating:true}}}}):[];
+ const picks=pickIds.length?await prisma.product.findMany({where:{storeId:store.id,...liveProductWhere(),memberOnly:false,id:{in:pickIds}},include:{reviews:{where:{status:'approved'},select:{rating:true}}}}):[];
  const byId=new Map(picks.map(x=>[x.id,x]));
  const upsells=parseIdList((product as any).upsellIds).map(x=>byId.get(x)).filter(Boolean) as typeof picks;
  const crossSells=parseIdList((product as any).crossSellIds).map(x=>byId.get(x)).filter(Boolean) as typeof picks;
@@ -63,7 +72,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
  return <div>
   <JsonLd data={jsonLd}/>
   <ViewContentEvent id={product.id} title={product.title} price={product.price} currency={currency}/>
-  {appsOn('recently')&&<TrackRecent slug={storeSlug} product={JSON.parse(JSON.stringify(product))}/>}
+  {appsOn('recently')&&<TrackRecent slug={storeSlug} product={publicProduct(product)}/>}
   <Breadcrumbs jsonLd={false} items={[{name:store.name,href:`/s/${storeSlug}`},
    ...(product.collection?[{name:'Collections',href:`/s/${storeSlug}/collections`},
     {name:product.collection.title,href:`/s/${storeSlug}/collections/${encodeURIComponent(product.collection.slug)}`}]
@@ -92,14 +101,14 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
       {(product as any).weightKg>0&&<tr><td className="muted" style={{padding:'4px 16px 4px 0'}}>Weight</td><td>{(product as any).weightKg} kg</td></tr>}
      </tbody></table>}
     <ProductGlassPanel stock={anyBuyable?Math.max(vStock,1):0} price={vRange.min} compareAt={product.compareAt} currency={currency} codEnabled={!!store.settingsObj.codEnabled} bankTransferEnabled={!!(store.settingsObj as any).bankTransferEnabled}/>
-    <AddToCart slug={storeSlug} currency={currency} product={JSON.parse(JSON.stringify(product))}/>
+    <AddToCart slug={storeSlug} currency={currency} product={publicProduct(product)}/>
     <div className="row" style={{marginTop:14}}>
-     {appsOn('wishlist')&&<WishlistButton slug={storeSlug} product={JSON.parse(JSON.stringify(product))}/>}
+     {appsOn('wishlist')&&<WishlistButton slug={storeSlug} product={publicProduct(product)}/>}
      <ProductShare title={product.title} storeName={store.name}/>
      {appsOn('loyalty')&&pointsForAmount(vRange.min,loyaltyConfig(store as any))>0&&<span className="pill">Earn {pointsForAmount(vRange.min,loyaltyConfig(store as any))} loyalty points</span>}
     </div>
     {appsOn('backinstock')&&(!anyBuyable||anySoldOutVariant)&&<BackInStockForm slug={storeSlug} productId={product.id} variants={JSON.parse(JSON.stringify(product.variants))}/>}
-    {appsOn('quickbuy')&&<StickyBuyBar slug={storeSlug} currency={currency} accent={t.accent} product={JSON.parse(JSON.stringify(product))}/>}
+    {appsOn('quickbuy')&&<StickyBuyBar slug={storeSlug} currency={currency} accent={t.accent} product={publicProduct(product)}/>}
    </div>
   </div>
   {reviewsOn&&<ReviewsSection slug={storeSlug} productId={product.id} initial={initialReviews} summary={reviewSummary(product.reviews)} accent={t.accent} reviewPoints={appsOn('loyalty')?loyaltyConfig(store as any).reviewPoints:0}/>}

@@ -18,10 +18,11 @@ const SECTIONS:[string,string][]=[
 export default function Page(){
  return <div className="auth-wrap auth-glass"><div className="card auth-card" style={{maxWidth:640,textAlign:'left'}}>
   <Logo/><h1>Terms</h1>
+  <p className="muted" style={{margin:'4px 0 0'}}>Effective 26 December 2026</p>
   {SECTIONS.map(([title,body])=><section key={title} style={{marginTop:18}}>
    <h2 style={{fontSize:17,margin:'0 0 4px'}}>{title}</h2>
    <p className="muted" style={{margin:0}}>{body}</p>
   </section>)}
-  <p className="muted" style={{textAlign:'center',marginTop:24}}><Link href="/privacy" style={{color:'#4d7c0f',fontWeight:700}}>Privacy</Link>{' · '}<Link href="/support" style={{color:'#4d7c0f',fontWeight:700}}>Support</Link>{' · '}<Link href="/signup" style={{color:'#4d7c0f',fontWeight:700}}>Start free month</Link></p>
+  <p className="muted" style={{textAlign:'center',marginTop:24}}><Link href="/refund" style={{color:'#4d7c0f',fontWeight:700}}>Refunds</Link>{' · '}<Link href="/privacy" style={{color:'#4d7c0f',fontWeight:700}}>Privacy</Link>{' · '}<Link href="/support" style={{color:'#4d7c0f',fontWeight:700}}>Support</Link>{' · '}<Link href="/signup" style={{color:'#4d7c0f',fontWeight:700}}>Start free month</Link></p>
  </div></div>;
 }

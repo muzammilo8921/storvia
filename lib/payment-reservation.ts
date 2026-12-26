@@ -9,6 +9,7 @@
 // COD / bank-transfer orders are NOT reservations: the seller manages
 // those manually, so they never auto-expire here.
 import {prisma} from './prisma';
+import {makeOrderProof} from './order-proof';
 import {currencyExponent} from './markets';
 import {parseJSON} from './utils';
 import {getConnection,createStripeCheckoutSession,createSafepayCheckout,
@@ -197,7 +198,7 @@ export async function createPaymentSessionForOrder(args: {
   const amountMinor = args.amountMinor
     ?? Math.round(order.total * 10 ** currencyExponent(order.currency || 'PKR'));
   if (!(amountMinor > 0)) throw new Error('Nothing to pay for this order.');
-  const successUrl = `${base}/confirmation?order=${order.number}&total=${order.total}&pay=${method}`;
+  const successUrl = `${base}/confirmation?order=${order.number}&proof=${encodeURIComponent(makeOrderProof(store.id, order.id))}`;
   const cancelUrl = `${base}/checkout`;
   const retryUrl = `${origin}/api/s/${slug}/checkout/retry?order=${encodeURIComponent(order.number)}`
     + `&token=${signPaymentRetryToken(slug, order.number, expiresAt)}`;

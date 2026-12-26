@@ -56,16 +56,20 @@ async function POSTHandler(req: Request) {
   const body = await req.json().catch(() => null);
   try {
     if (body?.action === 'testEmail') {
-      const to = String(body.to || owner.email).toLowerCase().trim();
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to))
-        return NextResponse.json({error: 'Enter a valid email.'}, {status: 400});
+      const err = await reauth(owner, body.password);
+      if (err) return NextResponse.json({error: err}, {status: 401});
+      if (!rateLimit('owner-test-email:' + owner.id, 5, 3600_000))
+        return NextResponse.json({error: 'Too many test emails. Try again later.'}, {status: 429});
+      const to = owner.email.toLowerCase().trim();
       try {
         const r: any = await sendMail(to, 'Storvia test email',
           '<p>Storvia email is working. OTP codes will arrive like this.</p>',
           'Storvia email is working.');
+        await logActivity(owner.email, 'testEmail', 'self ok');
         return NextResponse.json({ok: true, sent: !!r.sent, via: r.via || 'smtp', to,
           mail: await platformMailStatus(), smtp: await platformMailStatus()});
       } catch (e: any) {
+        await logActivity(owner.email, 'testEmail', 'self failed');
         return NextResponse.json({ok: false, error: 'Test email could not be sent.',
           mailError: mailErrorCode(e), mailDetail: mailErrorDetail(e),
           mail: await platformMailStatus(), smtp: await platformMailStatus()}, {status: 502});
@@ -83,6 +87,8 @@ async function POSTHandler(req: Request) {
         message: body.action === 'mail.save' ? 'Email saved. OTP codes will use it now.' : 'Panel email removed. Server env email, if set, will now be used for OTP.'});
     }
     if (body?.action === 'owner.add') {
+      if (!isOwnerEmail(owner.email))
+        return NextResponse.json({error: 'Only the primary owner can add owners.'}, {status: 403});
       const err = await reauth(owner, body.password);
       if (err) return NextResponse.json({error: err}, {status: 401});
       const email = String(body.email || '').toLowerCase().trim();
@@ -96,11 +102,13 @@ async function POSTHandler(req: Request) {
       if (target.status === 'suspended')
         return NextResponse.json({error: 'That account is suspended. Unsuspend it first.'}, {status: 400});
       if (target.role !== 'OWNER')
-        await prisma.user.update({where: {id: target.id}, data: {role: 'OWNER'} as any});
+        await prisma.user.update({where: {id: target.id}, data: {role: 'OWNER', tokenVersion: {increment: 1}} as any});
       await logActivity(owner.email, 'owner.add', email);
       return NextResponse.json({ok: true, owners: await ownersList(), message: `${email} is now an owner.`});
     }
     if (body?.action === 'owner.remove') {
+      if (!isOwnerEmail(owner.email))
+        return NextResponse.json({error: 'Only the primary owner can remove owners.'}, {status: 403});
       const err = await reauth(owner, body.password);
       if (err) return NextResponse.json({error: err}, {status: 401});
       const id = String(body.id || '');
@@ -123,7 +131,12 @@ async function POSTHandler(req: Request) {
     if (body?.action === 'integration.save' || body?.action === 'integration.clear' || body?.action === 'integration.test') {
       const group = String(body.group || '');
       if (body.action === 'integration.test') {
+        const err = await reauth(owner, body.password);
+        if (err) return NextResponse.json({error: err}, {status: 401});
+        if (!rateLimit('owner-integration-test:' + owner.id, 20, 3600_000))
+          return NextResponse.json({error: 'Too many tests. Try again later.'}, {status: 429});
         const t = await testPlatformIntegration(group);
+        await logActivity(owner.email, 'integration.test', group + (t.ok ? ' ok' : ' failed'));
         return NextResponse.json({ok: t.ok, message: t.message,
           integrations: await platformIntegrationsStatus()}, {status: t.ok ? 200 : 502});
       }

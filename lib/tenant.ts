@@ -92,6 +92,8 @@ export function storeDto(store: any, role: string) {
  *  here (backfill first) unless explicitly paused. */
 export function assertStoreWritable(store: StoreLike | null | undefined, opts?: { fulfil?: boolean }): Sellable {
   if (!store) return { ok: false, status: 404, error: 'Store not found' };
+  if (store.status === 'suspended')
+    return { ok: false, status: 403, error: 'Store suspended. Contact support to restore access.' };
   if (opts?.fulfil) return { ok: true };
   if (store.planStatus === 'paused' || store.trialStartedAt || store.currentPeriodEndsAt) {
     if (!getPlanAccess(planRecordFromStore(store as any)).canEdit)

@@ -96,7 +96,11 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
  // Staff sending only forbidden fields (e.g. price) is a permission error,
  // not a silent no-op success.
  if(!admin&&Object.keys(data).length===0&&Object.keys(body).length>0)return err('Owner/admin only for that change.',403);
- for(const k of ['price','compareAt','stock','value','minOrder','maxDiscount','balance','weightKg'])if(k in data)data[k]=data[k]===''?null:Number(data[k]);
+ for(const k of ['price','compareAt','stock','value','minOrder','maxDiscount','balance','weightKg'])if(k in data){
+   if(data[k]===null&&['price','stock','value','balance'].includes(k))return err('That field cannot be blank.');
+   data[k]=data[k]===''||data[k]==null?null:Number(data[k]);
+   if(data[k]!=null&&!Number.isFinite(data[k]))return err('Enter a valid number.');
+   if(data[k]!=null&&data[k]<0)return err('That cannot be negative.');}
  if('usageLimit' in data)data.usageLimit=data.usageLimit===''||data.usageLimit==null?null:Math.floor(Number(data.usageLimit));
  if('expiresAt' in data)data.expiresAt=data.expiresAt?new Date(data.expiresAt):null;
  if('startsAt' in data)data.startsAt=data.startsAt?new Date(data.startsAt):null;
@@ -107,8 +111,9 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
  if('minQty' in data&&data.minQty!=null&&(!Number.isFinite(data.minQty)||data.minQty<1||data.minQty>999))return err('Minimum quantity must be 1-999, or blank.');
  if('maxDiscount' in data&&data.maxDiscount!=null&&(!Number.isFinite(data.maxDiscount)||data.maxDiscount<=0))return err('Max discount must be more than 0, or blank.');
  if(data.method&&!['code','automatic'].includes(data.method))return err('Bad method');
- if(data.kind&&!['order','products','bxgy','shipping'].includes(data.kind))return err('Bad kind');
- for(const k of ['featured','finalSale','reviewsEnabled','active','published','firstOrderOnly','excludeSale','excludeSaleItems','perItem','combineProduct','combineOrder','combineShipping','requiresShipping','noindex','memberOnly'])if(k in data)data[k]=!!data[k];
+ if(resource==='discounts'&&data.kind&&!['order','products','bxgy','shipping'].includes(data.kind))return err('Bad kind');
+ if(resource==='products'&&data.kind&&!['physical','digital','bundle','membership'].includes(data.kind))return err('Bad kind');
+ for(const k of ['featured','finalSale','reviewsEnabled','active','published','firstOrderOnly','excludeSale','excludeSaleItems','perItem','combineProduct','combineOrder','combineShipping','requiresShipping','noindex','memberOnly'])if(k in data)data[k]=data[k]===true||data[k]==='true'||data[k]===1;
  if(resource==='orders'&&data.status&&!['pending','confirmed','ready_for_pickup','shipped','delivered','cancelled'].includes(data.status))
    return err(['refunded','returned','partially_refunded'].includes(data.status)?'Use the refund/return action on the order page (owner/admin, with amount and reason).':'Bad status');
  if(resource==='products'&&data.status&&!['active','draft','archived'].includes(data.status))return err('Bad status');
@@ -289,14 +294,18 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
      await logActivity(ctx.user.email,'order.status',`${slug} ${existing.number} ${from}->${to}`);
      // COD/bank digital+membership+subscription activation on confirm/deliver;
      // cancellation revokes grants/memberships/subscriptions/preorders.
-     if(['confirmed','ready_for_pickup','shipped','delivered'].includes(to))
-       await activatePurchases(id,{paid:true,origin:new URL(req.url).origin}).catch(()=>{});
+     let activationWarning='';
+     if(['confirmed','ready_for_pickup','shipped','delivered'].includes(to)){
+       try{await activatePurchases(id,{paid:true,origin:new URL(req.url).origin});}
+       catch(e:any){activationWarning='Digital/membership activation failed — retry by saving the status again.';
+         await logActivity(ctx.user.email,'order.activation_failed',`${slug} ${existing.number} ${e?.message||''}`).catch(()=>{});}
+     }
      if(to==='cancelled')await revokePurchases(id).catch(()=>{});
      const key:any=({confirmed:'order_confirmation',ready_for_pickup:'order_ready_pickup',shipped:'order_shipped',delivered:'order_delivered',cancelled:'order_cancelled'} as any)[to];
      emitWebhook(ctx.store.id,'order.updated',orderWebhookData({...updated,items:existing.items})).catch(()=>{});
      const notifOff=key==='order_confirmation'&&!notificationsFromSettings(parseJSON<any>(ctx.store.settings,{})).orderConfirmation;
      if(key&&existing.email&&!notifOff){const {latestBooking,trackingInfoText}=await import('@/lib/notifications-center');const booking=to==='shipped'?await latestBooking(existing.id):null;sendStoreTemplate(ctx.store,key,existing.email,{customer_name:existing.name,order_number:existing.number,order_total:`${existing.currency||'Rs'} ${existing.total}`,payment_method:existing.paymentMethod,tracking_info:trackingInfoText(booking)},{idempotencyKey:to==='shipped'?`order:${id}:shipped:${booking?.trackingNumber||''}`:`order:${id}:status:${to}`}).catch(()=>{});}
-     return NextResponse.json({ok:true,data:updated});
+     return NextResponse.json({ok:true,data:updated,...(activationWarning?{warning:activationWarning}:{})});
    }
 
    if(resource==='products'&&typeof body.variants==='string'&&!admin)return err('Owner/admin only for variants.',403);

@@ -45,7 +45,7 @@ const FAQ_ITEMS: FaqItem[] = [
   { category: 'Account & support', q: 'I forgot my password. What do I do?',
     a: 'Use "Forgot password" on the login page. A reset code is emailed to your account address; enter it to set a new password.' },
   { category: 'Account & support', q: 'How do I get help?',
-    a: 'Sign in and open Support to create a ticket — pick your store so we can help faster. The Storvia owner replies inside the same ticket thread, and you can follow the conversation there.' },
+    a: 'Open Support and send a ticket — no login needed. If you already sell on Storvia, sign in first so we can see your store and help faster. Replies come to your email and stay in the ticket thread.' },
 ];
 // Duplicate guard (jan audit): a question repeated in the list above must
 // never render twice on /faq, the homepage, or in JSON-LD — first wins.

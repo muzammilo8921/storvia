@@ -46,7 +46,7 @@ export function htmlToText(html: unknown): string {
 }
 export const plainToHtml = (v: unknown): string => String(v ?? '').split(/\n{2,}/).map(x=>x.trim()).filter(Boolean)
   .map(x=>`<p>${x.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>')}</p>`).join('');
-type LiveLike = { status?: string; visibility?: string; publishAt?: string | Date | null };
+type LiveLike = { status?: string; visibility?: string; publishAt?: string | Date | null; memberOnly?: boolean };
 /** Buyable by direct URL: active, publish time reached, not hidden. Unlisted counts. */
 export function isProductLive(p: LiveLike, now = new Date()): boolean {
   if (p.status !== 'active' || p.visibility === 'hidden') return false;
@@ -56,14 +56,14 @@ export function isProductLive(p: LiveLike, now = new Date()): boolean {
 }
 /** Shown in shop/search/collections/sitemap: live + visible. */
 export const isProductListed = (p: LiveLike, now = new Date()) =>
-  isProductLive(p, now) && (p.visibility || 'visible') === 'visible';
+  isProductLive(p, now) && (p.visibility || 'visible') === 'visible' && !p.memberOnly;
 /** Prisma where fragments — one place for storefront queries (A6/A7/A8). */
 export const liveProductWhere = (now = new Date()): any => ({
   status: 'active', visibility: { in: ['visible', 'unlisted'] },
   OR: [{ publishAt: null }, { publishAt: { lte: now } }],
 });
 export const listedProductWhere = (now = new Date()): any => ({
-  status: 'active', visibility: 'visible',
+  status: 'active', visibility: 'visible', memberOnly: false,
   OR: [{ publishAt: null }, { publishAt: { lte: now } }],
 });
 export type ProductLike = {

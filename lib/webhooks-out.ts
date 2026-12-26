@@ -4,6 +4,7 @@
 import {createHmac,randomBytes} from 'node:crypto';
 import {prisma} from './prisma';
 import {lookup} from 'node:dns/promises';
+import {request as httpsRequest} from 'node:https';
 import {encryptCredentials,decryptCredentials} from './payment-connections';
 
 export const WEBHOOK_EVENTS=['order.created','order.updated','order.refunded','return.requested','return.updated','refund.created','refund.paid','product.created','product.updated','product.deleted','customer.created','webhook.test'] as const;
@@ -32,6 +33,7 @@ export function webhookUrlError(raw:unknown):string{
  if(u.protocol==='http:'&&!(local&&process.env.NODE_ENV!=='production'))return 'Webhook URL must use https://.';
  if(u.protocol!=='https:'&&u.protocol!=='http:')return 'Webhook URL must use https://.';
  if(u.username||u.password)return 'Webhook URL must not contain a username/password.';
+ if(u.port&&u.port!=='443'&&!(local&&process.env.NODE_ENV!=='production'))return 'Webhook URL must use the standard https port.';
  if(!local&&(!host.includes('.')||host.endsWith('.local')||host.endsWith('.internal')))return 'Webhook URL must be a public host.';
  const m=host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
  if(m&&isPrivateIp(host))
@@ -51,23 +53,39 @@ const isPrivateIp=(ip:string)=>{
    ||(a===192&&b===0)||(a===198&&b===51)||(a===203&&b===0)}
  return ip==='::1'||ip==='::'||/^f[cd]/i.test(ip)||/^fe[89ab]/i.test(ip)||/^ff/i.test(ip)};
 async function attempt(delivery:any,sub:any):Promise<boolean>{
- const body=delivery.payload; const sig=signWebhook(webhookSecretOf(sub.secret),body);
+ const body=delivery.payload;
+ const secret=webhookSecretOf(sub.secret);
  let code:number|null=null,error='';
  try{
-  // DNS-rebinding guard: hostname must not resolve to a private address
-  // (re-checked at delivery time, not only when the seller saved the URL).
+  // Fail closed: an undecryptable/empty secret must never sign with ''.
+  if(!secret||secret.length<16)throw new Error('NO_SECRET');
+  const sig=signWebhook(secret,body);
+  const u=new URL(sub.url);
+  const urlErr=webhookUrlError(sub.url); if(urlErr)throw new Error('PRIVATE_HOST');
+  const headers={'Content-Type':'application/json','X-Storvia-Event':delivery.event,
+   'X-Storvia-Delivery':delivery.id,'X-Storvia-Signature':sig.header,
+   'Content-Length':String(Buffer.byteLength(body))};
   if(process.env.NODE_ENV==='production'){
-   const host=new URL(sub.url).hostname;
-   const addrs=await lookup(host,{all:true}).catch(()=>[] as any[]);
-   if(!addrs.length||addrs.some((a:any)=>isPrivateIp(a.address)))throw new Error('PRIVATE_HOST');
+   // Pin the connection to a validated public IP (custom lookup) so DNS
+   // cannot rebind between check and connect; TLS SNI stays the hostname.
+   const addrs=await lookup(u.hostname,{all:true}).catch(()=>[] as any[]);
+   const pub=addrs.filter((a:any)=>!isPrivateIp(a.address));
+   if(!pub.length)throw new Error('PRIVATE_HOST');
+   code=await new Promise<number>((resolve,reject)=>{
+    const req=httpsRequest({host:u.hostname,port:443,path:u.pathname+u.search,method:'POST',
+     headers,servername:u.hostname,timeout:6000,
+     lookup:(_h:string,_o:any,cb:any)=>cb(null,pub[0].address,pub[0].family)},(res)=>{
+      res.resume();res.on('end',()=>resolve(res.statusCode||0));});
+    req.on('timeout',()=>req.destroy(new Error('TIMEOUT')));
+    req.on('error',reject);req.end(body);});
+  }else{
+   const ctrl=new AbortController();const t=setTimeout(()=>ctrl.abort(),6000);
+   const r=await fetch(sub.url,{method:'POST',redirect:'manual',signal:ctrl.signal,headers,body})
+    .finally(()=>clearTimeout(t));
+   code=r.status;
   }
-  const ctrl=new AbortController();const t=setTimeout(()=>ctrl.abort(),6000);
-  const r=await fetch(sub.url,{method:'POST',redirect:'manual',signal:ctrl.signal,
-   headers:{'Content-Type':'application/json','X-Storvia-Event':delivery.event,
-    'X-Storvia-Delivery':delivery.id,'X-Storvia-Signature':sig.header},body})
-   .finally(()=>clearTimeout(t));
-  code=r.status; if(r.status<200||r.status>=300)error=`HTTP ${r.status}`;
- }catch(e:any){error=e?.message==='PRIVATE_HOST'?'Webhook host resolves to a private address (blocked)':e?.name==='AbortError'?'Timed out after 6s':'Could not reach webhook URL'}
+  if(code<200||code>=300)error=`HTTP ${code}`;
+ }catch(e:any){error=e?.message==='PRIVATE_HOST'?'Webhook host resolves to a private address (blocked)':e?.message==='NO_SECRET'?'Webhook secret missing — rotate it in Settings → Developer':e?.message==='TIMEOUT'||e?.name==='AbortError'?'Timed out after 6s':'Could not reach webhook URL'}
  const attempts=delivery.attempts+1, ok=!error;
  await (prisma as any).webhookDelivery.update({where:{id:delivery.id},data:{
   attempts,lastStatusCode:code,lastError:error.slice(0,300),

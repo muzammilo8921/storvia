@@ -1,5 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
-import {prisma} from '@/lib/prisma';import {issueOtp,verifyOtp,mailReady} from '@/lib/auth';
+import {prisma} from '@/lib/prisma';import {issueOtp,verifyOtp,mailReady} from '@/lib/auth';import {codeSendCapped} from '@/lib/auth-enumeration';
 import {customerOtpPurpose,setCustomerSession,clearCustomerSession,getCustomerSession,publicCustomer} from '@/lib/customer-account';
 import {listAddresses,syncDefaultAddress,logCustomerEvent} from '@/lib/customer-crm';
 import {PAID_EXCLUDED} from '@/lib/customer-segments';
@@ -262,7 +262,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(p.data.action==='request-otp'){
   if(process.env.NODE_ENV==='production'&&!(await mailReady()))
    return NextResponse.json({error:'Email is not configured, so a code cannot be sent. Try again later.'},{status:502});
-  // No too-many block: same code re-sent while valid (lib/auth anti-bomb gap).
+  // No too-many block shown: same code re-sent while valid. Silent
+  // IP+email cap (shared with signup) stops rotating-store mail bombs;
+  // the generic answer is identical either way.
+  if(await codeSendCapped(req,email))
+   return NextResponse.json({ok:true,message:'If the email is valid, a code will be sent.',cooldown:true,limited:false,retryAfterSeconds:30});
   try{
    const r=await issueOtp(email,customerOtpPurpose(store.id));
    return NextResponse.json({ok:true,message:'If the email is valid, a code will be sent.',

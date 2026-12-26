@@ -81,7 +81,7 @@ export default async function Home(){
     <div className="sv-float sv-f2" aria-hidden="true">↗ Sales growing<small>Live analytics</small></div>
     <div className="sv-dash" data-tilt role="img" aria-label="Preview of a Storvia store dashboard">
      <div className="sv-dash-bar"><i style={{background:'#fca5a5'}}/><i style={{background:'#fde68a'}}/><i style={{background:'#a3e635'}}/>
-      <span className="url">storvia-tawny.vercel.app/s/your-store</span><span className="sv-demo-tag">Preview</span></div>
+      <span className="url">your-store-name · example</span><span className="sv-demo-tag">Preview</span></div>
      <div className="sv-dash-body">
       <aside className="sv-side" aria-hidden="true">
        <span className="sv-logo"><img src="/logo-96.webp" alt="" width={34} height={34} decoding="async"/>Storvia</span>
@@ -90,12 +90,12 @@ export default async function Home(){
         .map(([icon,label,on]:any)=><span key={label} className={on?'on':''}><Icon name={icon} size={18}/>{label}</span>)}
       </aside>
       <div className="sv-main">
-       <div className="sv-main-head"><div><b>Good morning, seller</b><small>Your store at a glance</small></div>
+       <div className="sv-main-head"><div><b>Welcome back</b><small>Last 30 days · preview</small></div>
         <span className="sv-live"><i aria-hidden="true"/>Preview</span></div>
        <div className="sv-kpis">
-        <div className="sv-kpi"><small>Sales</small><b>Live</b><span>↗ Sales chart</span></div>
-        <div className="sv-kpi"><small>Orders</small><b>COD</b><span>↗ Ready</span></div>
-        <div className="sv-kpi"><small>Visitors</small><b>Growing</b><span>↗ Analytics</span></div>
+        <div className="sv-kpi"><small>Sales</small><b>Rs 84,250</b><span>↗ 12% vs last month</span></div>
+        <div className="sv-kpi"><small>Orders</small><b>128</b><span>COD + online</span></div>
+        <div className="sv-kpi"><small>Visitors</small><b>3,412</b><span>↗ 8% vs last month</span></div>
        </div>
        <div className="sv-chart" aria-hidden="true">
         <svg viewBox="0 0 640 190" fill="none">
@@ -172,7 +172,7 @@ export default async function Home(){
     <ul className="sv-checks">
      <li><i aria-hidden="true">✓</i><span><b>Live sales chart</b> — see today move, as it happens.</span></li>
      <li><i aria-hidden="true">✓</i><span><b>Order tracking</b> — COD status from placed to delivered.</span></li>
-     <li><i aria-hidden="true">✓</i><span><b>Pixels connected</b> — Meta and TikTok, ready for ads.</span></li>
+     <li><i aria-hidden="true">✓</i><span><b>Pixels</b> — connect Meta and TikTok for ads.</span></li>
      <li><i aria-hidden="true">✓</i><span><b>Staff roles</b> — your team helps, you stay in control.</span></li>
     </ul>
     <Link className="sv-btn" href={cta}>{user?'Open dashboard':'Start free month'} <span aria-hidden="true">→</span></Link>

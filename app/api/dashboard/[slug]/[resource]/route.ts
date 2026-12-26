@@ -229,6 +229,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
     const owner=await prisma.user.findUnique({where:{id:ctx.store.ownerId},select:{email:true}});
     if(owner&&email===owner.email.toLowerCase())return NextResponse.json({error:'That email already owns this store.'},{status:400});
     const existing=await prisma.staff.findUnique({where:{storeId_email:{storeId:sid,email}}});
+    if(existing?.suspendedAt)return NextResponse.json({error:'That staff member is suspended. Unsuspend them first — re-inviting does not clear a suspension.'},{status:400});
     // owner > admin > staff: admin invites plain staff only, never touches an admin row.
     if(!canManageStaff(ctx.role,existing?.role||'staff',d.role))
      return NextResponse.json({error:'Only the store owner can invite or change admins.'},{status:403});
@@ -242,8 +243,15 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
       await sendMail(email,`You were invited to ${ctx.store.name} on Storvia`,`<p>You were invited to <b>${escapeHtml(ctx.store.name)}</b> as ${d.role}. Signup/login with this email, then open the dashboard.</p>`,undefined,{storeId:sid});});
     return NextResponse.json({ok:true,data});
   }
-  if(resource==='subscribers'){const em=d.email.toLowerCase();const data=await prisma.subscriber.upsert({where:{storeId_email:{storeId:sid,email:em}},update:{status:'subscribed'},create:{storeId:sid,email:em}});
-    await (prisma as any).emailSuppression.deleteMany({where:{storeId:sid,email:em,reason:'unsubscribe'}}).catch(()=>{});
+  if(resource==='subscribers'){const em=d.email.toLowerCase();
+    // Manual add must never resurrect someone who unsubscribed/bounced:
+    // consent can only come from the person themselves (double opt-in).
+    const sup=await (prisma as any).emailSuppression.findFirst({where:{storeId:sid,email:em}}).catch(()=>null);
+    const prev=await prisma.subscriber.findUnique({where:{storeId_email:{storeId:sid,email:em}}}).catch(()=>null);
+    if(sup||prev?.status==='unsubscribed')
+     return NextResponse.json({error:'That email unsubscribed or bounced. They must subscribe again themselves from your storefront.'},{status:400});
+    const data=await prisma.subscriber.upsert({where:{storeId_email:{storeId:sid,email:em}},update:{status:'subscribed'},create:{storeId:sid,email:em}});
+    await logActivity(ctx.user.email,'subscribers.add',`${slug} ${em}`,{storeId:sid,resource:'subscribers',resourceId:data.id});
     return NextResponse.json({ok:true,data})}
  }catch(e:any){return NextResponse.json({error:e.message?.includes('Unique')?'Already exists.':'Could not save.'},{status:400})}
  return NextResponse.json({error:'Unknown'},{status:404});

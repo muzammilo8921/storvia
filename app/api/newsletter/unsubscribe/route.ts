@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { rateLimit } from '@/lib/auth';
+import { clientIp } from '@/lib/rate-limit';
 import { applyUnsubscribe } from '@/lib/marketing';
 import {jsonRoute} from '@/lib/api-error';
 
@@ -12,7 +13,7 @@ async function POSTHandler(req: Request) {
   const body: any = await req.json().catch(() => ({}));
   const token = String(body?.token || queryToken || '');
   if (token) {
-    if (!rateLimit('newsletter-unsubscribe-token', 60, 3600_000)) return NextResponse.json({ ok: true });
+    if (!rateLimit('newsletter-unsubscribe-token:' + clientIp(req.headers), 60, 3600_000)) return NextResponse.json({ ok: true });
     const r = await applyUnsubscribe({ storeId: null, token });
     if (!r.ok) return NextResponse.json({ error: 'This unsubscribe link is invalid or expired.' }, { status: 400 });
     return NextResponse.json({ ok: true });
@@ -22,7 +23,7 @@ async function POSTHandler(req: Request) {
   const email = p.data.email.toLowerCase().trim();
   // Bare-email unsubscribe is unauthenticated by design (storefront form);
   // cap per IP so one caller cannot bulk-unsubscribe a whole list.
-  const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
+  const ip = clientIp(req.headers);
   if (!rateLimit('newsletter-unsubscribe-ip:' + ip, 20, 3600_000)) return NextResponse.json({ ok: true });
   if (!rateLimit('newsletter-unsubscribe:' + email, 5, 3600_000)) return NextResponse.json({ ok: true });
   await applyUnsubscribe({ storeId: null, email });

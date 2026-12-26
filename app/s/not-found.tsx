@@ -19,7 +19,7 @@ export default function StoreSlugNotFound() {
       <h1>Store not found</h1>
       <p className="muted">This store link may be old or mistyped.</p>
       <p style={{ marginTop: 22 }}>
-        <Link className="btn" href="/">Storvia home</Link>
+        <Link className="btn" href="/signup">Create your store</Link>{' '}<Link className="btn secondary" href="/">Storvia home</Link>
       </p>
     </main>
   );

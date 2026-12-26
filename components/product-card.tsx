@@ -19,20 +19,20 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
  const qv={id:product.id,slug:product.slug,title:product.title,price:product.price,
   compareAt:product.compareAt??null,image:featuredImage(product),stock:product.stock??0,
   options:product.options||'[]',media:product.media||'[]',requiresShipping:product.requiresShipping!==false,weightKg:product.weightKg||0,
-  sku:product.sku||'',vendor:product.vendor||'',productType:product.productType||'',
+  vendor:product.vendor||'',productType:product.productType||'',
   shortDescription:product.shortDescription||'',description:product.description||'',
   ratingAvg:avg,ratingCount:count,
   variants:Array.isArray(product.variants)?product.variants
    .filter((v:any)=>v&&v.id&&typeof v.price==='number')
    .map((v:any)=>({id:v.id,title:v.title||'',price:v.price,stock:v.stock??0,
-    sku:v.sku||'',weightKg:v.weightKg||0,compareAt:v.compareAt??null,image:v.image||'',
+    weightKg:v.weightKg||0,compareAt:v.compareAt??null,image:v.image||'',
     optionValues:v.optionValues||'{}',trackStock:v.trackStock!==false,backorder:v.backorder||'deny',
     requiresShipping:v.requiresShipping!==false,active:v.active!==false,isDefault:!!v.isDefault,
     position:v.position||0})):[]};
  const buyable=qv.variants.length?qv.variants.some((v:any)=>isPurchasable(v)):product.stock>0;
  const cardAlt=parseMedia(product.media).find((m:any)=>m.kind==='image')?.alt||product.title;
  return <div className="product-card" style={{position:'relative'}}>
-  {wishlist&&<span style={{position:'absolute',top:10,right:10,zIndex:2}}><WishlistHeart slug={slug} product={product}/></span>}
+  {wishlist&&<span style={{position:'absolute',top:10,right:10,zIndex:2}}><WishlistHeart slug={slug} product={qv}/></span>}
   {quickView&&<QuickView slug={slug} product={qv} currency={currency} accent={accent}/>}
   <Link href={`/s/${slug}/product/${product.slug||product.id}`}
    style={{display:'block',color:'inherit',textDecoration:'none',height:'100%'}}>

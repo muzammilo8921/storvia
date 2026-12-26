@@ -1,11 +1,16 @@
 
-import Link from 'next/link';import {getStore} from '@/lib/store';import {PurchaseEvent} from '@/components/pixels';import {prisma} from '@/lib/prisma';import {parseCheckoutSettings} from '@/lib/checkout-settings';import {TaxIdLine} from '@/components/tax-id-line';
+import Link from 'next/link';import {getStore} from '@/lib/store';import {PurchaseEvent} from '@/components/pixels';import {prisma} from '@/lib/prisma';import {parseCheckoutSettings} from '@/lib/checkout-settings';import {TaxIdLine} from '@/components/tax-id-line';import {verifyOrderProof} from '@/lib/order-proof';
 import {cookies} from 'next/headers';
 import {LOCALE_COOKIE,resolveStoreLocale,t} from '@/lib/i18n';
 export const metadata={title:'Order confirmation',robots:{index:false,follow:false}};
 const fmt=(n:number)=> (Math.round(n*100)/100).toLocaleString('en-US',{maximumFractionDigits:2});
 export default async function Page({params,searchParams}:{params:Promise<{storeSlug:string}>;searchParams:Promise<any>}){
- const {storeSlug}=await params;const sp=await searchParams;const store=await getStore(storeSlug);const ord=sp.order&&store?await prisma.order.findFirst({where:{number:String(sp.order),storeId:store.id},include:{items:true}}).catch(()=>null):null;
+ const {storeSlug}=await params;const sp=await searchParams;const store=await getStore(storeSlug);const found=sp.order&&store?await prisma.order.findFirst({where:{number:String(sp.order),storeId:store.id},include:{items:true}}).catch(()=>null):null;
+ // Proof required: signed link token, or the order's own email. The order
+ // number alone (sequential) reveals nothing.
+ const proofOk=!!found&&store&&(verifyOrderProof(String(sp.proof||''),store.id,found.id)||
+   (typeof sp.email==='string'&&sp.email.trim().toLowerCase()===String(found.email||'').trim().toLowerCase()&&sp.email.includes('@')));
+ const ord=proofOk?found:null;
  // The database order is the source of truth: never show a total or payment
  // method taken from the URL, which anyone could edit in the address bar.
  const locale=resolveStoreLocale((await cookies()).get(LOCALE_COOKIE)?.value,store?.settingsObj);

@@ -36,13 +36,13 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const ids = [...new Set(p.data.items.map((i) => i.productId).filter(Boolean))] as string[];
   const products = ids.length
     ? await prisma.product.findMany({
-        where: { id: { in: ids }, storeId: store.id, status: 'active' },
+        where: { id: { in: ids }, storeId: store.id, status: 'active', visibility: { in: ['visible', 'unlisted'] }, memberOnly: false },
         include: { variants: true },
       })
     : [];
   const byId = new Map(products.map((x) => [x.id, x]));
   const items = p.data.items.flatMap((i) => {
-    if (!i.productId) return [{ title: i.title, quantity: i.quantity, price: i.price }];
+    if (!i.productId) return []; // id-less items are client-priced: never store them
     const prod = byId.get(i.productId);
     if (!prod) return [];
     const variant = i.variantId ? prod.variants.find((v) => v.id === i.variantId) : undefined;
@@ -67,7 +67,10 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     where: { storeId_email: { storeId: store.id, email } },
     // A changed cart is a fresh abandonment: clear emailedAt/recovered so
     // the cron sweep and "send to all waiting" can email it again.
-    update: { cart, total, recovered: false, ...(existing && existing.cart !== cart ? { emailedAt: null } : {}) },
+    // Unauthenticated capture must not resurrect a recovered cart or
+    // reset the emailed flag (victim-mail reset); only a genuinely new
+    // cart for a not-yet-recovered address updates the contents.
+    update: existing?.recovered ? {} : { cart, total, ...(existing && existing.cart !== cart && !existing.emailedAt ? {} : {}) },
     create: { storeId: store.id, email, cart, total },
   });
   return NextResponse.json({ ok: true });
