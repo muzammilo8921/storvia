@@ -198,10 +198,12 @@ export async function publishTheme(store:any,actor:string,themeId:string,
    throw new ThemeDraftError(
     'This draft changed elsewhere (another tab or admin). Reload the editor to see the newest version — your edits here were not published.',409);
   const finalPayload=payload??parsePayload(row.payload);
-  const oldLive=await tx.storeTheme.findFirst(
+  // Exactly-one-live: demote EVERY live row (a pre-lock race could have
+  // left duplicates), not just the newest.
+  const oldLives=await tx.storeTheme.findMany(
    {where:{storeId:store.id,status:'live'},orderBy:{updatedAt:'desc'}});
   let previousKeptAsDraft=true;
-  if(oldLive){
+  for(const oldLive of oldLives){
    // Snapshot always — including re-publishing the live row with a new
    // payload, which previously overwrote it with no backup.
    await tx.themeSnapshot.create({data:{storeId:store.id,

@@ -103,7 +103,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
         <label style={{ display: 'block', marginTop: 14 }}>Schedule for (optional)</label>
         <input className="input" type="datetime-local" value={form.scheduledAt} onChange={set('scheduledAt')} />
         <p className="muted" style={{ fontSize: 13 }}>Scheduled campaigns send automatically by cron when due.</p>
-        <label style={{ display: 'block', marginTop: 14 }}>Owner password (required to schedule or send)</label>
+        <label style={{ display: 'block', marginTop: 14 }}>Owner password (required to schedule, send, test, unschedule or delete a scheduled campaign)</label>
         <input className="input" type="password" autoComplete="current-password" value={password}
           onChange={e => setPassword(e.target.value)} placeholder="Confirm with your password" />
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 18 }}>

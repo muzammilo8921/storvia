@@ -9,18 +9,20 @@ const iso = (v: any) => {
   const d = v instanceof Date ? v : new Date(v);
   return Number.isFinite(d.getTime()) ? d.toISOString() : null;
 };
+export const publicStock = (stock: unknown, trackStock?: unknown) =>
+  (Number(stock) > 0 || trackStock === false ? 99 : 0);
 export function publicProduct(p: any) {
   if (!p) return p;
   const v = (x: any) => ({
     id: x.id, title: x.title, price: x.price, compareAt: x.compareAt ?? null,
-    stock: x.stock, image: x.image || '', optionValues: x.optionValues || '{}',
+    stock: publicStock(x.stock, x.trackStock), image: x.image || '', optionValues: x.optionValues || '{}',
     weightKg: x.weightKg || 0, trackStock: x.trackStock !== false,
     backorder: x.backorder || 'deny', requiresShipping: x.requiresShipping !== false,
     active: x.active !== false, isDefault: !!x.isDefault, position: x.position || 0,
   });
   return {
     id: p.id, slug: p.slug || '', title: p.title, price: p.price,
-    compareAt: p.compareAt ?? null, stock: p.stock, image: p.image || '',
+    compareAt: p.compareAt ?? null, stock: publicStock(p.stock, p.trackStock), image: p.image || '',
     media: p.media || '', kind: p.kind || 'physical',
     description: p.description || '', shortDescription: p.shortDescription || '',
     tags: p.tags || '', vendor: p.vendor || '', productType: p.productType || '',

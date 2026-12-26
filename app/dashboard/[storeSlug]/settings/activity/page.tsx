@@ -36,7 +36,7 @@ export default async function Page({ params, searchParams }:
       <form method="get" className="row" style={{ gap: 8 }}>
         <input className="input" type="search" name="q" defaultValue={query}
           aria-label="Search activity" placeholder="Search actor, action…" />
-        <button className="btn small" type="submit">Search</button>
+        <button className="btn small" type="submit">Filter</button>
         <a className="btn small secondary"
           href={`/api/dashboard/${storeSlug}/activity?format=csv${query ? `&q=${encodeURIComponent(query)}` : ''}`}>Export CSV</a>
       </form>

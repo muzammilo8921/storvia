@@ -12,7 +12,7 @@ const S=z.object({productId:z.string().min(1),authorName:z.string().trim().min(2
 async function gatedStore(slug:string){
  const store=await prisma.store.findUnique({where:{slug}});
  if(!store)return {error:NextResponse.json({error:'Store not found'},{status:404})};
- if((store as any).status==='suspended')return {error:NextResponse.json({error:'Store not found'},{status:404})};
+ if((store as any).status!=='active')return {error:NextResponse.json({error:'Store not found'},{status:404})};
  if(!hasApp(store as any,'reviews'))
   return {error:NextResponse.json({error:'Reviews are off for this store.'},{status:403})};
  return {store};

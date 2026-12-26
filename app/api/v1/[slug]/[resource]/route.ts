@@ -30,7 +30,7 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string;reso
  if(!rateLimit('apiv1:'+a.ctx.key.id,600,3600_000))return NextResponse.json({error:'Rate limit: 600 requests/hour per key.'},{status:429});
  const u=new URL(req.url);
  const take=Math.min(200,Math.max(1,parseInt(u.searchParams.get('take')||'',10)||50));
- const skip=Math.max(0,parseInt(u.searchParams.get('skip')||'',10)||0);
+ const skip=Math.min(100_000,Math.max(0,parseInt(u.searchParams.get('skip')||'',10)||0)); // unbounded OFFSET is a DB scan lever
  const sid=a.ctx.store.id;let data:any,total=0;
  if(resource==='products'){[data,total]=await Promise.all([
    prisma.product.findMany({where:{storeId:sid},include:{variants:true},orderBy:{createdAt:'desc'},take,skip}),

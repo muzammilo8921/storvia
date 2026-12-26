@@ -1,9 +1,9 @@
 import Link from 'next/link';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {inventoryRows,inventorySummary} from '@/lib/inventory';
-import {ensureDefaultLocation,listLocations,reconcileVariant,incomingMap} from '@/lib/inventory-service';
+import {listLocations,incomingMap} from '@/lib/inventory-service';
 import {parseStoreSettings} from '@/lib/store-settings';
-import {InventoryManager} from '@/components/inventory-manager';import {isOwnerAdmin} from '@/lib/tenant';
+import {InventoryManager} from '@/components/inventory-manager';import {isOwnerAdmin,requireWritableStore} from '@/lib/tenant';
 import {BackInStockPanel} from '@/components/back-in-stock-panel';import {hasApp} from '@/lib/apps';
 import {PanelPagination} from '@/components/panel-pagination';import {parsePerPage} from '@/components/panel-pagination-util';
 export const dynamic='force-dynamic';
@@ -21,10 +21,9 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    .map((p:any)=>({...p,variants:p.variants.map((v:any)=>({...v,barcode:''}))})));
  let locations:any[]=[];let transfers:any[]=[];let levels:any[]=[];let incoming=new Map<string,number>();
  try{
-  await db.$transaction(async(tx:any)=>{
-   await ensureDefaultLocation(tx,ctx.store);
-   for(const p of products)for(const v of p.variants)await reconcileVariant(tx,ctx.store,p,v);
-  });
+  // Page render (GET) never mutates inventory: reconciliation/default
+  // location creation happen only on gated POST adjust/bulk/location
+  // paths, so suspended stores and plain staff cannot write by viewing.
   locations=await listLocations(db,ctx.store.id);
   transfers=await db.transfer.findMany({where:{storeId:ctx.store.id},
    include:{items:true},orderBy:{createdAt:'desc'},take:50});
@@ -69,14 +68,14 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
     {status&&<input type="hidden" name="status" value={status}/>}<input type="hidden" name="per" value={perPage}/>
     <input id="inv-q" name="q" type="search" aria-label="Search inventory" defaultValue={q} placeholder="Search product, variant, SKU or barcode"
      style={{flex:'1 1 auto',minWidth:0,padding:'7px 12px',borderRadius:999,border:'1px solid rgba(190,242,100,.9)',background:'rgba(255,255,255,.88)'}}/>
-    <button className="btn small" type="submit">Search</button>
+    <button className="btn small" type="submit">Filter</button>
     {q&&<Link className="pill" href={hrefFor(status)}>Clear</Link>}
    </form>
   </div>
 
   {all.length===0?<p className="muted">No products yet. <Link href={`/dashboard/${storeSlug}/products`}>Add a product</Link> and its stock will appear here.</p>
   :<><InventoryManager slug={storeSlug} rows={pageRows} locations={locations} transfers={transfers}
-     canEdit={isOwnerAdmin(ctx.role)} threshold={threshold}/>
+     canEdit={isOwnerAdmin(ctx.role)&&requireWritableStore(ctx.store as any).ok} threshold={threshold}/>
   <PanelPagination page={page} perPage={perPage} total={rows.length} label="Inventory pages" hrefTemplate={pageTemplate}/></>}
   {hasApp(ctx.store as any,'backinstock')&&<BackInStockPanel slug={storeSlug}/>}
  </div>;

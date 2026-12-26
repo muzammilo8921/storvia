@@ -119,7 +119,12 @@ export type SendResult =
 
 /** Send one recovery email. Marks emailedAt only when mail really went out
  *  (SMTP configured); in dev/no-SMTP it reports dev:true honestly instead of
- *  claiming delivery. Resends are cooled down for 1h unless force. */
+ *  claiming delivery. Resends are cooled down for 1h; force (manual resend
+ *  / automation step) shortens that to a hard 15-minute floor, never zero,
+ *  so a force loop cannot spam one shopper. The send is claimed atomically
+ *  (conditional emailedAt update scoped by storeId = ownership) before any
+ *  mail goes out, so concurrent send/sendAll/cron calls cannot double-send;
+ *  a dev/no-SMTP result or a throw reverts the claim. */
 export async function sendRecoveryEmail(
   cartId: string, storeId: string, opts: { force?: boolean; step?: number } = {},
 ): Promise<SendResult> {
@@ -127,17 +132,19 @@ export async function sendRecoveryEmail(
   if (!cart) return { ok: false, error: 'Not found.', status: 404 };
   if (cart.recovered) return { ok: false, error: 'This cart already recovered (order placed).', status: 409 };
   // Suppression honoured in automations too: unsubscribed = never emailed.
-  const suppressed = await prisma.subscriber.findFirst({
-    where: { storeId, email: cart.email.toLowerCase(), status: 'unsubscribed' }, select: { id: true } }).catch(() => null);
-  if (suppressed) return { ok: false, error: 'This address unsubscribed from marketing email.', status: 409 };
+  // blockedBySuppression checks subscriber status + suppression table and
+  // throws on lookup failure (fail closed) — no .catch(() => null) here.
   const { blockedBySuppression } = await import('./notifications-center');
   if (await blockedBySuppression(storeId, cart.email, 'abandoned_cart'))
     return { ok: false, error: 'This address is on the suppression list.', status: 409 };
-  if (!opts.force && cart.emailedAt && Date.now() - new Date(cart.emailedAt).getTime() < 3600_000)
-    return { ok: false, error: 'Recovery email already sent within the last hour.', status: 429 };
+  const cooldownMs = opts.force ? 15 * 60_000 : 3600_000;
+  if (cart.emailedAt && Date.now() - new Date(cart.emailedAt).getTime() < cooldownMs)
+    return { ok: false, error: opts.force
+      ? 'Recovery email was sent in the last 15 minutes. Wait before resending.'
+      : 'Recovery email already sent within the last hour.', status: 429 };
   const store = await prisma.store.findUnique({ where: { id: storeId } });
   if (!store) return { ok: false, error: 'Store not found.', status: 404 };
-  if ((store as any).status === 'suspended') return { ok: false, error: 'This store is suspended. Contact support.', status: 403 };
+  if ((store as any).status !== 'active') return { ok: false, error: 'This store is suspended. Contact support.', status: 403 };
   { const { hasApp } = await import('./apps'); if (!hasApp(store as any, 'abandoned')) return { ok: false, error: 'Abandoned cart app is not installed.', status: 409 }; }
   const mail = buildRecoveryEmail({
     storeName: store.name, slug: store.slug, currency: storeCurrency(store as any),
@@ -148,18 +155,37 @@ export async function sendRecoveryEmail(
     'List-Unsubscribe': `<${siteUrl()}/api/s/${store.slug}/unsubscribe?t=${makeConsentToken('unsubscribe', storeId, cart.email)}>`,
     'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
   } : undefined;
-  const r: any = await sendMail(cart.email, mail.subject, mail.html, mail.text,
-    { storeId, headers, queue: true, kind: 'abandoned_cart',
-      // cart.updatedAt in the key: concurrent calls dedupe, but a later
-      // forced resend (after emailedAt bumped updatedAt) is a new email.
-      idempotencyKey: `abandoned:${cart.id}:${opts.step || 1}:${cart.email.toLowerCase()}:${new Date(cart.updatedAt).getTime()}` });
+  // Atomic claim: only the caller that flips emailedAt from the exact value
+  // read above (still unrecovered, still this store's cart) may send. A
+  // concurrent send/sendAll/cron/automation call loses the claim and gets
+  // 429 instead of double-emailing. Queued counts as emailed for
+  // cooldown/step purposes: the outbox owns delivery once claimed.
+  const claimAt = new Date();
+  const claimed = await prisma.abandonedCart.updateMany({
+    where: { id: cart.id, storeId, recovered: false, emailedAt: cart.emailedAt },
+    data: { emailedAt: claimAt },
+  });
+  if (!claimed.count)
+    return { ok: false, error: 'Recovery email is already being sent for this cart.', status: 429 };
+  const revertClaim = () => prisma.abandonedCart.updateMany({
+    where: { id: cart.id, storeId, emailedAt: claimAt },
+    data: { emailedAt: cart.emailedAt },
+  }).catch(() => null);
+  let r: any;
+  try {
+    r = await sendMail(cart.email, mail.subject, mail.html, mail.text,
+      { storeId, headers, queue: true, kind: 'abandoned_cart',
+        // cart.updatedAt in the key: concurrent calls dedupe, but a later
+        // forced resend (after emailedAt bumped updatedAt) is a new email.
+        idempotencyKey: `abandoned:${cart.id}:${opts.step || 1}:${cart.email.toLowerCase()}:${new Date(cart.updatedAt).getTime()}` });
+  } catch (e) { await revertClaim(); throw e; }
   const { logEmail } = await import('./store-mail');
   await logEmail(storeId, `marketing_abandoned:${cart.id}:${opts.step || 1}`, cart.email.toLowerCase(),
     mail.subject, r?.dev ? 'dev' : r?.sent ? 'sent' : 'queued',
     r?.queued && !r?.sent ? 'Queued in email outbox for retry' : '');
-  // Queued counts as emailed for cooldown/step purposes: the outbox owns
-  // delivery now, so the sweep must not enqueue the same step again.
-  if (!r?.dev) await prisma.abandonedCart.update({ where: { id: cart.id }, data: { emailedAt: new Date() } });
+  // Dev/no-SMTP: nothing was sent, so the claim is reverted and emailedAt
+  // stays honest (the cart remains waiting, resend stays possible).
+  if (r?.dev) await revertClaim();
   return { ok: true, sent: true, dev: !!r?.dev, queued: !!r?.queued && !r?.sent };
 }
 

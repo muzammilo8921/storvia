@@ -201,19 +201,20 @@ export type ThemeLibrary={live:ServerTheme|null;drafts:ServerTheme[];
  savedSections:{id:string;name:string;section:any;createdAt:string}[]};
 export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme,
  initialSections,initialHeader,initialFooter,products,collections,presets,
- initialLibrary}:{
+ initialLibrary,onPublished}:{
  slug:string;storeName:string;storeDescription?:string;initialTheme:any;
  initialSections:any[];initialHeader:any;initialFooter:any;
  products:EditorProduct[];collections:EditorCollection[];
  presets?:{key:string;name:string;desc:string;version?:number;theme:any}[];
- initialLibrary?:ThemeLibrary|null}){
- const themePresets=presets?.length?presets:THEME_PRESETS;
+ initialLibrary?:ThemeLibrary|null;
+ onPublished?:(payload:any)=>void}){
  const router=useRouter();const confirmDialog=useConfirm();
  const [doc,setDoc]=useState<Doc>(()=>({theme:initialTheme,
   sections:normalizeSections(initialSections),header:initialHeader,footer:initialFooter}));
  const [saved,setSaved]=useState(()=>JSON.stringify(doc));
  const [panel,setPanel]=useState<Panel>(null);
  const [device,setDevice]=useState<'desktop'|'mobile'>('desktop');
+ useEffect(()=>{if(window.innerWidth<760)setDevice('mobile')},[]);
  const [picker,setPicker]=useState(false);const [pickerQ,setPickerQ]=useState('');
  const [railOpen,setRailOpen]=useState(false);
  const [busy,setBusy]=useState<''|'save'|'publish'>('');
@@ -436,7 +437,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    activeRef.current={id:null,version:0};setActiveId(null);
    setLiveTheme(row);savedSnapshotRef.current=JSON.stringify(snapshot);setSaved(JSON.stringify(snapshot));
    setSaveState('live');setSavedAt('');
-   await refreshLibrary();
+   await refreshLibrary();onPublished?.(docPayload(snapshot));
    setBar({msg:d.previousKeptAsDraft===false
     ?'Published — your storefront is live with this theme. Draft library is full, so the previous theme is in Backups instead of Drafts.'
     :'Published — your storefront is live with this theme. Previous theme kept as a draft.'});
@@ -530,14 +531,6 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   window.addEventListener('pointerup',onUp);
   window.addEventListener('pointercancel',onCancel);
  }
- async function applyPreset(p:any){
-  if(dirty&&theme.preset!==p.key&&!await confirmDialog({title:`Apply the ${p.name} theme?`,
-   description:'Applying a theme replaces your colors, fonts and hero image in this draft. Your sections stay. Nothing goes live until you Publish, and undo can bring your edits back.',
-   confirmLabel:'Apply theme'}))return;
-  update(d=>({...d,theme:{...d.theme,...p.theme,themeName:p.name,themeVersion:p.version||1,
-   ...(d.theme.heroImage&&!String(d.theme.heroImage).startsWith('/themes/')
-    ?{heroImage:d.theme.heroImage}:{})}}));
- }
  /* ---------- custom AI sections ---------- */
  function insertSection(s:Section){
   if(sections.length>=MAX_SECTIONS){setBar({msg:`Maximum ${MAX_SECTIONS} sections reached.`,err:true});return false;}
@@ -621,7 +614,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    const data=await r.json().catch(()=>({}));
    if(!r.ok)throw new Error(data.error||'Publish failed.');
    setThemesOpen(false);await refreshLibrary();
-   loadServerTheme(data.theme);
+   loadServerTheme(data.theme);onPublished?.(data.theme?.payload||d.payload);
    setBar({msg:data.previousKeptAsDraft===false
     ?`Published “${d.name}” — it is live now. Draft library is full, so the previous theme is in Backups instead of Drafts.`
     :`Published “${d.name}” — it is live now. Previous theme kept as a draft.`});
@@ -847,15 +840,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    <F label="Theme name"><input className={styles.input} maxLength={80}
     placeholder={themeLabel} value={theme.themeName||''}
     onChange={e=>setTheme('themeName',e.target.value)}/></F>
-   <F label="Theme presets"><div className={styles.presetGrid}>
-    {themePresets.map(p=><button key={p.key} type="button" className={styles.preset}
-     aria-pressed={theme.preset===p.key} onClick={()=>applyPreset(p)}
-     style={{background:p.theme.background,color:p.theme.text,fontFamily:p.theme.font,
-      border:theme.preset===p.key?'2px solid #65a30d':'1px solid rgba(0,0,0,.1)'}}>
-     {<img src={themeImage(p.key).src} alt="" loading="lazy"
-      style={{width:'100%',height:52,objectFit:'cover',borderRadius:8,display:'block',marginBottom:7}}/>}
-     <b style={{fontSize:13}}>{p.name}{theme.preset===p.key?' ✓':''}</b>
-    </button>)}</div></F>
+   <div className={styles.railNote}>Switching themes: go back to Themes, Activate the theme, then Customize it.</div>
    <ThemeColorsFonts theme={theme} set={(k,v)=>setTheme(k,v)}/>
    <RangeField label="Corner radius" value={Number(theme.radius??18)} min={0} max={40}
     unit="px" onChange={v=>setTheme('radius',v)}/>
@@ -1175,7 +1160,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    {dirty&&<button type="button" className={`${styles.btn} ${styles.btnGhost}`}
     disabled={!!busy} onClick={discard}>Discard</button>}
    <button type="button" className={`${styles.btn} ${styles.btnSave}`}
-    disabled={!!busy||!dirty} onClick={()=>persist(false)} title="Save draft to your account (Ctrl+S). Live store changes only on Publish.">
+    disabled={!!busy} onClick={()=>persist(false)} title="Save draft to your account (Ctrl+S). Live store changes only on Publish.">
     {busy==='save'||saveState==='saving'?'Saving…':<><I d={ICON.check} size={15}/> Save draft</>}</button>
    <button type="button" className={`${styles.btn} ${styles.btnPublish}`}
     disabled={!!busy} onClick={()=>persist(true)}>
@@ -1271,9 +1256,6 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
        panel?.kind==='theme'?styles.btnPublish:styles.btnGhost}`}
       style={{width:'100%'}} onClick={()=>{setPanel({kind:'theme'});setRailOpen(false);}}>
       <I d={ICON.gear} size={16}/> Theme settings</button>
-     <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
-      style={{width:'100%'}} onClick={()=>{setImportErr('');setThemesOpen(true);setRailOpen(false);}}>
-      <I d={TYPE_ICON.collections} size={16}/> Theme library — add / import theme</button>
      <div className={styles.railNote}>Drag grip or use ↑ ↓ to reorder.</div>
     </div>
    </aside>

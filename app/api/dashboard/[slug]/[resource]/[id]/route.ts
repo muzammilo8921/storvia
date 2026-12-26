@@ -400,6 +400,11 @@ async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string,r
  const model=models[resource];if(!model)return err('Unknown',404);
  const existing=await (prisma as any)[model].findFirst({where:{id,storeId:ctx.store.id}});
  if(!existing)return err('Not found',404);
+ if(resource==='subscribers'&&existing.status!=='subscribed'&&existing.status!=='pending')
+   // Deleting an unsubscribed/unknown row can erase the only opt-out
+   // record (legacy rows may have no suppression-table row) and the
+   // address could be re-imported and mailed again. Retain it.
+   return err('Unsubscribed addresses are retained as suppression records and cannot be deleted.',409);
  if(resource==='staff'){
    if(existing.email===ctx.user.email.toLowerCase())return err('You cannot remove yourself.',403);
    if(!canManageStaff(ctx.role,existing.role))return err('Only the store owner can remove admins.',403);

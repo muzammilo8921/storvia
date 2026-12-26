@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { rateLimit } from '@/lib/auth';
+import { sharedRateLimited } from '@/lib/auth-guard';
 import { clientIp } from '@/lib/rate-limit';
 import { applyUnsubscribe } from '@/lib/marketing';
 import {jsonRoute} from '@/lib/api-error';
@@ -28,7 +28,7 @@ async function POSTHandler(req: Request) {
   const ip = clientIp(req.headers);
   // Honest 429, never a fake {ok:true}: telling someone they are
   // unsubscribed when nothing was recorded keeps mailing them.
-  if (!rateLimit('newsletter-unsubscribe-ip:' + ip, 60, 3600_000))
+  if (await sharedRateLimited(null, 'newsletter-unsubscribe-ip', ip, 60, 3600_000))
     return NextResponse.json({ error: 'Too many attempts. Try again later.' }, { status: 429 });
   const contentType = req.headers.get('content-type') || '';
   let token = '';

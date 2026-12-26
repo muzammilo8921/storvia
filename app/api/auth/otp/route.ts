@@ -6,7 +6,7 @@ import {isOwnerEmail} from '@/lib/owner-role';
 import {isSuspended} from '@/lib/suspension';
 import {genericCodeResponse,mailUnavailableResponse,codeSendCapped,logMailFailure} from '@/lib/auth-enumeration';
 import {jsonRoute} from '@/lib/api-error';
-const S=z.object({email:z.string().email(),purpose:z.enum(['verify','login'])});
+const S=z.object({email:z.string().trim().toLowerCase().email().max(254),purpose:z.enum(['verify','login'])});
 // Code resend / login-code request. Enumeration-safe: identical generic
 // answer in every case (existing, missing, suspended, owner email);
 // a code is only actually sent when appropriate, re-sending the SAME

@@ -15,7 +15,7 @@ import {sessionIsMember} from '@/lib/member-access';
 const S=z.object({items:z.array(z.object({productId:z.string().min(1).max(100),variantId:z.string().max(100).optional(),sellingPlanId:z.string().max(100).optional(),quantity:z.number().int().min(1).max(99)})).max(50)});
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
- const store=await prisma.store.findUnique({where:{slug},select:{id:true}});if(!store)return NextResponse.json({error:'Store not found'},{status:404});
+ const store=await prisma.store.findUnique({where:{slug},select:{id:true,status:true}});if(!store||store.status!=='active')return NextResponse.json({error:'Store not found'},{status:404});
  const p=S.safeParse(await req.json().catch(()=>null));if(!p.success)return NextResponse.json({error:'Invalid cart.'},{status:400});
  const ids=[...new Set(p.data.items.map(i=>i.productId))];
  const products=ids.length?await prisma.product.findMany({where:{id:{in:ids},storeId:store.id,...liveProductWhere()},include:{variants:true}}):[];
@@ -55,7 +55,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    preorderReleaseAt:preorder?prod.preorderReleaseAt:null,available,reason:available?null:'out_of_stock',
    title:prod.title,variant:prod.variants.length>1?(variant?.title||''):'',
    image:(variant as any)?.image||featuredImage(prod as any),
-   price,stock,quantity:Math.min(item.quantity,Math.max(1,cap||1)),
+   price,stock:available?99:0,quantity:Math.min(item.quantity,Math.max(1,cap||1)),
    weightKg:virtual?0:((variant as any)?.weightKg>0?(variant as any).weightKg:(prod.weightKg||0)),
    requiresShipping:!virtual&&(variant as any)?.requiresShipping!==false&&prod.requiresShipping!==false});
  }

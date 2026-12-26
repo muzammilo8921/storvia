@@ -7,7 +7,7 @@ import { parseProductCsv, PRODUCT_IMPORT_MAX_BYTES, type ProductCsvRow } from '@
 import { isValidProductImageUrl } from '@/lib/product-images';
 import { sanitizeHtml } from '@/lib/sanitize';
 import { normalizeTags, htmlToText } from '@/lib/products';
-import { syncVariants, skuConflict, barcodeConflict } from '@/lib/product-variants-server';
+import { variantRows, skuConflict, barcodeConflict } from '@/lib/product-variants-server';
 import { parseOptions } from '@/lib/product-options';
 import {jsonRoute} from '@/lib/api-error';
 import {readTextCapped} from '@/lib/capped-body';
@@ -38,11 +38,17 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     return NextResponse.json({ error: 'CSV is too large (max 2 MB).' }, { status: 413 });
   let csv = raw, preview = false, duplicatePolicy = 'update', partial = false;
   if (raw.trim().startsWith('{')) {
-    try {
-      const j = JSON.parse(raw);
-      csv = String(j?.csv || ''); preview = !!j?.preview; partial = !!j?.partial;
-      if (j?.duplicatePolicy === 'skip') duplicatePolicy = 'skip';
-    } catch { /* fall through as CSV */ }
+    // Strict JSON envelope: no silent fallback to treating a malformed /
+    // wrong-typed JSON body as CSV, and no String() coercion of objects.
+    let j: any = null;
+    try { j = JSON.parse(raw); } catch { /* handled below */ }
+    if (!j || typeof j !== 'object' || Array.isArray(j) || typeof j.csv !== 'string'
+      || (j.preview !== undefined && typeof j.preview !== 'boolean')
+      || (j.partial !== undefined && typeof j.partial !== 'boolean')
+      || (j.duplicatePolicy !== undefined && !['update', 'skip'].includes(j.duplicatePolicy)))
+      return NextResponse.json({ error: 'Invalid import request.' }, { status: 400 });
+    csv = j.csv; preview = !!j.preview; partial = !!j.partial;
+    if (j.duplicatePolicy === 'skip') duplicatePolicy = 'skip';
   }
   const parsed = parseProductCsv(csv);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
@@ -99,27 +105,38 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         if (v.barcode) barcodeOwner.set(String(v.barcode).trim().toLowerCase(), p.id);
       }
     }
-    const claimedSku = new Set<string>(), claimedBarcode = new Set<string>();
+    // Intra-file duplicates are simulated with owners: a second row with
+    // the same slug (case-insensitive via slugify) updates/skips the first
+    // row's product instead of creating a suffixed copy, and its SKU /
+    // barcode only conflicts when claimed by a DIFFERENT product.
+    const claimedSku = new Map<string, string>(), claimedBarcode = new Map<string, string>();
+    const claimedSlug = new Map<string, string>(); // slug -> owner (product id or slug:key)
     const conflictErrors: string[] = [];
     let wouldCreate = 0, wouldUpdate = 0, wouldSkip = 0;
     for (const [i, row] of parsed.rows.entries()) {
       if (badRows.has(i)) { wouldSkip++; continue; }
       const match = matchFor(row);
-      if (match && duplicatePolicy === 'skip') { wouldSkip++; continue; }
+      const wantedSlug = slugify(row.slug || row.title) || slugify(row.title);
+      const intraDup = !!wantedSlug && claimedSlug.has(wantedSlug);
+      const intraOwner = intraDup ? claimedSlug.get(wantedSlug) : undefined;
+      const effectiveMatchId = match?.id || (intraOwner && !intraOwner.startsWith('slug:') ? intraOwner : undefined);
+      if ((match || intraDup) && duplicatePolicy === 'skip') { wouldSkip++; continue; }
+      const owner = match?.id || ('slug:' + wantedSlug);
       const skus = row.variants.map(v => v.sku?.trim().toLowerCase()).filter(Boolean) as string[];
       const barcodes = row.variants.map(v => v.barcode?.trim().toLowerCase()).filter(Boolean) as string[];
-      const skuHit = skus.find(k => claimedSku.has(k) ||
-        (skuOwner.has(k) && skuOwner.get(k) !== match?.id));
-      const barcodeHit = barcodes.find(k => claimedBarcode.has(k) ||
-        (barcodeOwner.has(k) && barcodeOwner.get(k) !== match?.id));
+      const skuHit = skus.find(k => (claimedSku.has(k) && claimedSku.get(k) !== owner && claimedSku.get(k) !== effectiveMatchId) ||
+        (skuOwner.has(k) && skuOwner.get(k) !== effectiveMatchId));
+      const barcodeHit = barcodes.find(k => (claimedBarcode.has(k) && claimedBarcode.get(k) !== owner && claimedBarcode.get(k) !== effectiveMatchId) ||
+        (barcodeOwner.has(k) && barcodeOwner.get(k) !== effectiveMatchId));
       if (skuHit || barcodeHit) {
         wouldSkip++;
         conflictErrors.push(`"${row.title}": ${skuHit ? `SKU "${skuHit}"` : `barcode "${barcodeHit}"`} is already used by another product — skipped.`);
         continue;
       }
-      skus.forEach(k => claimedSku.add(k));
-      barcodes.forEach(k => claimedBarcode.add(k));
-      if (match) wouldUpdate++; else wouldCreate++;
+      skus.forEach(k => claimedSku.set(k, owner));
+      barcodes.forEach(k => claimedBarcode.set(k, owner));
+      if (wantedSlug && !claimedSlug.has(wantedSlug)) claimedSlug.set(wantedSlug, owner);
+      if (match || intraDup) wouldUpdate++; else wouldCreate++;
     }
     return NextResponse.json({
       ok: true, preview: true, source: parsed.source, totalRows: parsed.totalRows,
@@ -138,29 +155,46 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
 
   let created = 0, updated = 0, skipped = 0;
   const errors = [...parsed.errors, ...imageErrors];
-  const collectionIdFor = async (name: string): Promise<string | null> => {
-    if (!name) return null;
+  // Collection lookup/creation inside the row transaction; the cache is
+  // only updated after commit so a rolled-back row never leaves a phantom
+  // collection id for later rows.
+  const collectionIdFor = async (tx: any, name: string):
+    Promise<{ id: string | null; created?: { id: string; slug: string; title: string } }> => {
+    if (!name) return { id: null };
     const hit = collectionByKey.get(slugify(name)) || collectionByKey.get(name.toLowerCase());
-    if (hit) return hit.id;
+    if (hit) return { id: hit.id };
     let s = slugify(name) || 'collection', i = 2;
-    while (collectionByKey.has(s)) s = `${slugify(name)}-${i++}`;
-    const c = await prisma.collection.create({ data: { storeId: sid, title: name.slice(0, 120), slug: s } });
-    collectionByKey.set(c.slug, c); collectionByKey.set(c.title.toLowerCase(), c);
-    return c.id;
+    while (collectionByKey.has(s)
+      || await tx.collection.findFirst({ where: { storeId: sid, slug: s }, select: { id: true } }))
+      s = `${slugify(name)}-${i++}`;
+    const c = await tx.collection.create({ data: { storeId: sid, title: name.slice(0, 120), slug: s } });
+    return { id: c.id, created: { id: c.id, slug: c.slug, title: c.title } };
+  };
+  // Variant sync on the transaction client (same stable-identity rules as
+  // lib syncVariants: match by title case-insensitively, soft-disable
+  // removed variants) so product + variants + stock commit or roll back
+  // together — never a product whose stock disagrees with its variants.
+  const syncVariantsTx = async (tx: any, productId: string, inputs: any[],
+    options: ReturnType<typeof parseOptions>, mediaJson: unknown) => {
+    const rows = variantRows(productId, inputs as any, options, mediaJson);
+    const existingVars = await tx.variant.findMany({ where: { productId } });
+    const byTitle = new Map<string, any>(existingVars.map((v: any) => [v.title.toLowerCase(), v]));
+    const kept = new Set<string>();
+    for (const rowV of rows) {
+      const m = byTitle.get(rowV.title.toLowerCase());
+      if (m) {
+        kept.add(m.id);
+        const { productId: _p, ...data } = rowV as any;
+        await tx.variant.update({ where: { id: m.id }, data });
+      } else await tx.variant.create({ data: rowV });
+    }
+    for (const v of existingVars)
+      if (!kept.has(v.id) && v.active !== false)
+        await tx.variant.update({ where: { id: v.id }, data: { active: false, isDefault: false } });
   };
 
   for (const [i, row] of parsed.rows.entries()) {
     if (badRows.has(i)) { skipped++; continue; }
-    const match = matchFor(row);
-    if (match && duplicatePolicy === 'skip') { skipped++; continue; }
-    // SKU uniqueness across the store (B7), excluding the product itself.
-    const conflict = await skuConflict(prisma, sid,
-      row.variants.map(v => v.sku).filter(Boolean), match?.id).catch(() => null);
-    if (conflict) { errors.push(`"${row.title}": SKU "${conflict}" is already used by another product — skipped.`); skipped++; continue; }
-    const bcConflict = await barcodeConflict(prisma, sid,
-      row.variants.map(v => v.barcode).filter(Boolean), match?.id).catch(() => null);
-    if (bcConflict) { errors.push(`"${row.title}": barcode "${bcConflict}" is already used by another product — skipped.`); skipped++; continue; }
-
     const descriptionHtml = row.descriptionHtml ? sanitizeHtml(row.descriptionHtml) : '';
     const full: Record<string, any> = {
       title: row.title, price: row.price, compareAt: row.compareAt, stock: row.stock,
@@ -174,52 +208,97 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       options: JSON.stringify(row.options),
       media: JSON.stringify(row.media.map(({ position, ...m }) => m)),
     };
-    if (row.collection || !partial) full.collectionId = await collectionIdFor(row.collection);
     const variantInputs = row.variants.map(v => ({
       title: v.title, price: v.price, stock: v.stock, sku: v.sku, barcode: v.barcode || '', weightKg: v.weightKg,
       compareAt: v.compareAt, image: v.image, trackStock: v.trackStock, backorder: v.backorder,
       requiresShipping: v.requiresShipping, active: v.active, isDefault: v.isDefault, position: v.position,
     }));
+    const wantedSlug = slugify(row.slug || row.title) || slugify(row.title) || 'product';
     try {
-      if (match) {
-        // Partial mode (E7): write only fields whose column was in the file.
-        let data = full;
-        if (partial) {
-          data = {};
-          for (const f of row.presentFields) if (f in full) data[f] = full[f];
-          if (row.variantsExplicit) { data.price = row.price; data.stock = row.stock; data.sku = row.sku; }
-          if (row.media.length) { data.image = row.image; data.media = full.media; }
-          if (row.collection) data.collectionId = full.collectionId;
-          if (row.options.length) data.options = full.options;
+      // One transaction per product row, serialized per store on Postgres:
+      // match refresh, SKU/barcode conflict re-check, collection creation,
+      // product write and variant/stock sync are atomic. A concurrent
+      // import cannot slip a duplicate slug/SKU/barcode between the
+      // preview snapshot and the write, and a failed row leaves nothing.
+      const outcome = await prisma.$transaction(async (tx: any) => {
+        if (String(process.env.DATABASE_URL || '').startsWith('postgres'))
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'import-products:' + sid}))`;
+        let match: any = matchFor(row);
+        if (!match) {
+          // Refresh by slug under the lock (concurrent import may have
+          // created it after our snapshot): update/skip it, never suffix.
+          match = await tx.product.findFirst({
+            where: { storeId: sid, slug: wantedSlug },
+            select: { id: true, slug: true, sku: true, variants: { select: { sku: true, barcode: true } } },
+          }) || undefined;
         }
-        await prisma.product.update({ where: { id: match.id }, data });
-        if (row.variantsExplicit) {
-          await syncVariants(prisma, match.id, variantInputs,
-            parseOptions(row.options.length ? full.options : '[]'), full.media);
-        } else {
-          // Legacy one-row file: only touch a lone Default variant, never
-          // wipe real variants the file does not mention.
-          const vars = await prisma.variant.findMany({ where: { productId: match.id } });
-          if (vars.length === 1)
-            await prisma.variant.update({
-              where: { id: vars[0].id },
-              data: { price: row.price, stock: row.stock, sku: row.sku || vars[0].sku },
-            });
+        if (match && duplicatePolicy === 'skip') return { kind: 'skip' as const };
+        const conflict = await skuConflict(tx, sid,
+          row.variants.map(v => v.sku).filter(Boolean), match?.id).catch(() => null);
+        if (conflict) throw new Error('SKU_CONFLICT:' + conflict);
+        const bcConflict = await barcodeConflict(tx, sid,
+          row.variants.map(v => v.barcode).filter(Boolean), match?.id).catch(() => null);
+        if (bcConflict) throw new Error('BARCODE_CONFLICT:' + bcConflict);
+        let createdCollection: { id: string; slug: string; title: string } | undefined;
+        if (row.collection || !partial) {
+          const c = await collectionIdFor(tx, row.collection);
+          full.collectionId = c.id; createdCollection = c.created;
         }
-        updated++;
-      } else {
-        const wantedSlug = slugify(row.slug || row.title) || slugify(row.title) || 'product';
-        let s = wantedSlug, i = 2;
-        while (bySlug.has(s)) s = `${wantedSlug}-${i++}`;
-        const prod = await prisma.product.create({ data: { storeId: sid, slug: s, ...full } as any });
-        await syncVariants(prisma, prod.id, variantInputs, parseOptions(full.options), full.media);
-        const entry = { id: prod.id, slug: s, sku: row.sku, variants: row.variants.map(v => ({ sku: v.sku })) };
-        bySlug.set(s, entry as any);
-        for (const v of row.variants) if (v.sku) bySku.set(v.sku.toLowerCase(), entry as any);
-        created++;
+        if (match) {
+          // Partial mode (E7): write only fields whose column was in the file.
+          let data = full;
+          if (partial) {
+            data = {};
+            for (const f of row.presentFields) if (f in full) data[f] = full[f];
+            if (row.variantsExplicit) { data.price = row.price; data.stock = row.stock; data.sku = row.sku; }
+            if (row.media.length) { data.image = row.image; data.media = full.media; }
+            if (row.collection) data.collectionId = full.collectionId;
+            if (row.options.length) data.options = full.options;
+          }
+          const upd = await tx.product.updateMany({ where: { id: match.id, storeId: sid }, data });
+          if (!upd.count) throw new Error('MATCH_GONE');
+          if (row.variantsExplicit) {
+            await syncVariantsTx(tx, match.id, variantInputs,
+              parseOptions(row.options.length ? full.options : '[]'), full.media);
+          } else {
+            // Legacy one-row file: only touch a lone Default variant, never
+            // wipe real variants the file does not mention.
+            const vars = await tx.variant.findMany({ where: { productId: match.id } });
+            if (vars.length === 1)
+              await tx.variant.update({
+                where: { id: vars[0].id },
+                data: { price: row.price, stock: row.stock, sku: row.sku || vars[0].sku },
+              });
+          }
+          return { kind: 'updated' as const, id: match.id, slug: match.slug, createdCollection };
+        }
+        let s = wantedSlug, n = 2;
+        while (bySlug.has(s)
+          || await tx.product.findFirst({ where: { storeId: sid, slug: s }, select: { id: true } }))
+          s = `${wantedSlug}-${n++}`;
+        const prod = await tx.product.create({ data: { storeId: sid, slug: s, ...full } as any });
+        await syncVariantsTx(tx, prod.id, variantInputs, parseOptions(full.options), full.media);
+        return { kind: 'created' as const, id: prod.id, slug: s, createdCollection };
+      }, { timeout: 30000, maxWait: 10000 });
+      if (outcome.kind === 'skip') { skipped++; continue; }
+      if (outcome.createdCollection) {
+        collectionByKey.set(outcome.createdCollection.slug, outcome.createdCollection as any);
+        collectionByKey.set(outcome.createdCollection.title.toLowerCase(), outcome.createdCollection as any);
       }
-    } catch {
-      errors.push(`"${row.title}": could not save (duplicate slug/SKU?).`);
+      // Intra-file duplicates resolve to this product for later rows
+      // (by slug and by SKU), matching the preview simulation.
+      const entry = { id: outcome.id, slug: outcome.slug, sku: row.sku, variants: row.variants.map(v => ({ sku: v.sku })) };
+      bySlug.set(outcome.slug, entry as any);
+      if (!bySlug.has(wantedSlug)) bySlug.set(wantedSlug, entry as any);
+      for (const v of row.variants) if (v.sku) bySku.set(v.sku.toLowerCase(), entry as any);
+      if (outcome.kind === 'created') created++; else updated++;
+    } catch (e: any) {
+      const msg = String(e?.message || '');
+      if (msg.startsWith('SKU_CONFLICT:'))
+        errors.push(`"${row.title}": SKU "${msg.slice(13)}" is already used by another product — skipped.`);
+      else if (msg.startsWith('BARCODE_CONFLICT:'))
+        errors.push(`"${row.title}": barcode "${msg.slice(17)}" is already used by another product — skipped.`);
+      else errors.push(`"${row.title}": could not save (duplicate slug/SKU?).`);
       skipped++;
     }
   }

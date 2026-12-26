@@ -15,6 +15,16 @@ export async function sessionIsMember(storeId: string): Promise<boolean> {
   return !!(await activeMembership(storeId, sess.email).catch(() => null));
 }
 
+/** Signed-in member's own email, or null. Surfaces that record an email
+ *  (back-in-stock) must bind to this, not just "some member is signed in",
+ *  or a member could enrol someone else's address. */
+export async function sessionMemberEmail(storeId: string): Promise<string | null> {
+  const sess: any = await getCustomerSession(storeId).catch(() => null);
+  if (!sess?.email) return null;
+  return (await activeMembership(storeId, sess.email).catch(() => null))
+    ? String(sess.email).toLowerCase() : null;
+}
+
 /** For surfaces keyed by an already-authenticated/owned email (account
  *  wishlist/reorder, signed recovery link): membership by that email. */
 export async function emailIsMember(storeId: string, email: string): Promise<boolean> {

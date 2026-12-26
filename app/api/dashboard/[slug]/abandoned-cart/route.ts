@@ -3,7 +3,8 @@ import { NextResponse } from 'next/server';
 import {assertStoreWritable} from '@/lib/tenant';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { requireStore } from '@/lib/auth';
+import { requireStore, rateLimit } from '@/lib/auth';
+import { readTextCapped } from '@/lib/capped-body';
 import { hasApp } from '@/lib/apps';
 import { smtpConfigured } from '@/lib/mailer';
 import {
@@ -36,15 +37,27 @@ const Body = z.object({
 
 async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const ctx = await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
+  const ctx = await requireStore(slug);
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
+  const __pw=assertStoreWritable(ctx.store as any);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   if (!['owner', 'admin'].includes(ctx.role))
     return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
   if (!hasApp(ctx.store as any, 'abandoned'))
     return NextResponse.json({ error: 'Install the Abandoned Cart Email app first.' }, { status: 409 });
-  const p = Body.safeParse(await req.json().catch(() => null));
+  const raw = await readTextCapped(req, 4096).catch(() => null);
+  if (raw === null) return NextResponse.json({ error: 'Request is too large.' }, { status: 413 });
+  let parsedBody: unknown = null;
+  try { parsedBody = JSON.parse(raw); } catch { /* invalid -> 400 below */ }
+  const p = Body.safeParse(parsedBody);
   if (!p.success) return NextResponse.json({ error: 'Invalid input' }, { status: 400 });
   const { action, id, force } = p.data;
+  // Per-store action caps on top of the per-cart cooldown in
+  // lib/abandoned-cart.ts: force-resend / sendAll cannot be looped to spam
+  // shoppers or burn the store's mail quota. Ownership is enforced by
+  // storeId-scoped queries in the lib (send/dismiss) and below (sendAll).
+  const cap = action === 'sendAll' ? 6 : action === 'send' ? 60 : 120;
+  if (!rateLimit(`abandoned-${action}:${ctx.store.id}:${ctx.user.id}`, cap, 3600_000))
+    return NextResponse.json({ error: 'Too many abandoned-cart actions. Try later.' }, { status: 429 });
 
   if (action === 'dismiss') {
     if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });

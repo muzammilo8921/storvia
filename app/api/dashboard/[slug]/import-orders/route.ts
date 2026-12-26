@@ -5,6 +5,7 @@ import { isOwnerAdmin, assertStoreWritable } from '@/lib/tenant';
 import { parseOrderCsv, ORDER_IMPORT_MAX_BYTES } from '@/lib/order-csv';
 import {jsonRoute} from '@/lib/api-error';
 import {readTextCapped} from '@/lib/capped-body';
+import { randomUUID } from 'node:crypto';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,12 +50,18 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     return NextResponse.json({ error: 'CSV is too large (max 2 MB).' }, { status: 413 });
   let csv = raw, preview = false, decrementStock = false, updateRequested = false;
   if (raw.trim().startsWith('{')) {
-    try {
-      const j = JSON.parse(raw);
-      csv = String(j?.csv || ''); preview = !!j?.preview;
-      decrementStock = !!j?.decrementStock;
-      updateRequested = j?.duplicatePolicy === 'update';
-    } catch { /* fall through as CSV */ }
+    // Strict JSON envelope: no silent fallback to treating malformed /
+    // wrong-typed JSON as CSV, and no String() coercion of objects.
+    let j: any = null;
+    try { j = JSON.parse(raw); } catch { /* handled below */ }
+    if (!j || typeof j !== 'object' || Array.isArray(j) || typeof j.csv !== 'string'
+      || (j.preview !== undefined && typeof j.preview !== 'boolean')
+      || (j.decrementStock !== undefined && typeof j.decrementStock !== 'boolean')
+      || (j.duplicatePolicy !== undefined && !['skip', 'update'].includes(j.duplicatePolicy)))
+      return NextResponse.json({ error: 'Invalid import request.' }, { status: 400 });
+    csv = j.csv; preview = !!j.preview;
+    decrementStock = !!j.decrementStock;
+    updateRequested = j.duplicatePolicy === 'update';
   }
   const parsed = parseOrderCsv(csv);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
@@ -72,14 +79,30 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     seenInFile.add(key);
     uniqueRows.push(row);
   }
-  // Look up both the raw number and its rename target, in the case
-  // variants a re-import might use (DB uniqueness is case-sensitive,
-  // order-number matching here is not).
-  const candidates = [...new Set(uniqueRows.flatMap(r =>
-    [r.number, suffixed(r.number)].flatMap(n => [n, n.toLowerCase(), n.toUpperCase()])))];
+  // Look up both the raw number and its rename target case-INSENSITIVELY
+  // (DB uniqueness is case-sensitive, order-number matching here is not):
+  // an existing 'AbC-1' must block importing 'aBc-1' as a second order,
+  // not just the lower/upper spellings. Chunked OR-equals-insensitive;
+  // falls back to exact candidate spellings if the DB rejects the mode.
+  const wanted = [...new Set(uniqueRows.flatMap(r =>
+    [r.number.toLowerCase(), suffixed(r.number).toLowerCase()]))];
+  const lookup = async (where: any, select: any) => {
+    const out: any[] = [];
+    for (let i = 0; i < wanted.length; i += 100) {
+      const chunk = wanted.slice(i, i + 100);
+      const rows = await prisma.order.findMany({
+        where: { ...where, OR: chunk.map(n => ({ number: { equals: n, mode: 'insensitive' as const } })) },
+        select,
+      }).catch(() => prisma.order.findMany({
+        where: { ...where, number: { in: chunk.flatMap(n => [n, n.toUpperCase()]) } }, select,
+      }));
+      out.push(...rows);
+    }
+    return out;
+  };
   const [mine, elsewhere] = await Promise.all([
-    prisma.order.findMany({ where: { storeId: sid, number: { in: candidates } }, select: { id: true, number: true, status: true, paymentStatus: true, channel: true } }),
-    prisma.order.findMany({ where: { number: { in: candidates }, NOT: { storeId: sid } }, select: { number: true } }),
+    lookup({ storeId: sid }, { id: true, number: true, status: true, paymentStatus: true, channel: true }),
+    lookup({ NOT: { storeId: sid } }, { number: true }),
   ]);
   const mineByNumber = new Map(mine.map(o => [o.number.toLowerCase(), o as Existing]));
   const takenElsewhere = new Set(elsewhere.map(o => o.number.toLowerCase()));
@@ -202,79 +225,101 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       productId: (i.sku && bySku.get(i.sku.toLowerCase())?.productId)
         || byTitle.get(i.title.toLowerCase()) || null,
     }));
-    try {
-      // Link (or create) the customer so migrated history shows on
-      // profiles. Create-only here too: an existing customer row is
-      // never rewritten by an order import.
-      let customer = await prisma.customer.findUnique({
-        where: { storeId_email: { storeId: sid, email: row.email } },
-        select: { id: true },
-      });
-      if (!customer) {
-        try {
-          customer = await prisma.customer.create({
-            data: { storeId: sid, email: row.email, name: row.name, phone: row.phone,
-              address: row.address, city: row.city },
+    // One transaction per order: customer link/create, the order with its
+    // timeline, and every stock decrement commit or roll back together —
+    // no orphan customer from a failed order, no order whose stock move
+    // half-happened. Insufficient stock for an item is still a warning
+    // (preview semantics), with that item's variant decrement compensated
+    // inside the same transaction so variant+product never diverge.
+    let done = false;
+    for (let attempt = 0; attempt < 2 && !done; attempt++) {
+      const rowWarnings: string[] = [];
+      try {
+        await prisma.$transaction(async (tx: any) => {
+          if (String(process.env.DATABASE_URL || '').startsWith('postgres'))
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'import-orders:' + sid}))`;
+          // Re-check the target number case-insensitively under the lock:
+          // a concurrent import/checkout that created it wins, this row
+          // is a skipped conflict (create-only, never an update).
+          const raced = await tx.order.findFirst({
+            where: { number: { equals: target, mode: 'insensitive' } }, select: { id: true },
+          }).catch(() => tx.order.findFirst({ where: { number: target }, select: { id: true } }));
+          if (raced) throw new Error('DUPLICATE_RACE');
+          // Link (or create) the customer so migrated history shows on
+          // profiles. Create-only here too: an existing customer row is
+          // never rewritten by an order import. Email match is
+          // case-insensitive so a mixed-case existing customer is linked,
+          // not duplicated.
+          let customer = await tx.customer.findFirst({
+            where: { storeId: sid, email: { equals: row.email, mode: 'insensitive' } },
             select: { id: true },
+          }).catch(() => tx.customer.findUnique({
+            where: { storeId_email: { storeId: sid, email: row.email } }, select: { id: true },
+          }));
+          if (!customer) {
+            customer = await tx.customer.create({
+              data: { storeId: sid, email: row.email, name: row.name, phone: row.phone,
+                address: row.address, city: row.city },
+              select: { id: true },
+            });
+          }
+          const timeline = JSON.stringify([{
+            id: `import-${randomUUID()}`, kind: 'import',
+            body: `Imported from ${parsed.source} CSV (original number ${row.number})`,
+            actor: ctx.user.email, at: new Date().toISOString(),
+          }]);
+          await tx.order.create({
+            data: {
+              storeId: sid, customerId: customer.id, number: target, channel: 'import', timeline,
+              ...data,
+              ...(row.createdAt ? { createdAt: new Date(row.createdAt) } : {}),
+              items: { create: items },
+            } as any,
           });
-        } catch (e: any) {
-          if (e?.code !== 'P2002') throw e;
-          customer = await prisma.customer.findUnique({
-            where: { storeId_email: { storeId: sid, email: row.email } },
-            select: { id: true },
-          });
-          if (!customer) throw e;
-        }
-      }
-      const timeline = JSON.stringify([{
-        id: `import-${Date.now()}`, kind: 'import',
-        body: `Imported from ${parsed.source} CSV (original number ${row.number})`,
-        actor: ctx.user.email, at: new Date().toISOString(),
-      }]);
-      await prisma.order.create({
-        data: {
-          storeId: sid, customerId: customer.id, number: target, channel: 'import', timeline,
-          ...data,
-          ...(row.createdAt ? { createdAt: new Date(row.createdAt) } : {}),
-          items: { create: items },
-        } as any,
-      });
-      created++;
-      if (decrementStock) {
-        for (const i of row.items) {
-          const hit = i.sku ? bySku.get(i.sku.toLowerCase()) : undefined;
-          if (!hit) { warnings.push(`Order ${row.number}: no product with SKU "${i.sku || i.title}" — stock not decremented for that item.`); continue; }
-          // Atomic conditional decrement: variant + product both move
-          // or neither does (a half-decrement would corrupt stock and
-          // contradict the preview simulation).
-          const decremented = await prisma.$transaction(async tx => {
-            if (hit.variantId) {
-              const r = await tx.variant.updateMany({
-                where: { id: hit.variantId, stock: { gte: i.quantity } },
+          if (decrementStock) {
+            for (const i of row.items) {
+              const hit = i.sku ? bySku.get(i.sku.toLowerCase()) : undefined;
+              if (!hit) { rowWarnings.push(`Order ${row.number}: no product with SKU "${i.sku || i.title}" — stock not decremented for that item.`); continue; }
+              let variantMoved = false;
+              if (hit.variantId) {
+                const r = await tx.variant.updateMany({
+                  where: { id: hit.variantId, productId: hit.productId, stock: { gte: i.quantity } },
+                  data: { stock: { decrement: i.quantity } },
+                });
+                if (!r.count) {
+                  rowWarnings.push(`Order ${row.number}: not enough stock for SKU "${i.sku || i.title}" — stock not decremented for that item.`);
+                  continue;
+                }
+                variantMoved = true;
+              }
+              const r = await tx.product.updateMany({
+                where: { id: hit.productId, storeId: sid, stock: { gte: i.quantity } },
                 data: { stock: { decrement: i.quantity } },
               });
-              if (!r.count) return false;
+              if (!r.count) {
+                if (variantMoved) await tx.variant.updateMany({
+                  where: { id: hit.variantId, productId: hit.productId },
+                  data: { stock: { increment: i.quantity } },
+                });
+                rowWarnings.push(`Order ${row.number}: not enough stock for SKU "${i.sku || i.title}" — stock not decremented for that item.`);
+              }
             }
-            const r = await tx.product.updateMany({
-              where: { id: hit.productId, stock: { gte: i.quantity } },
-              data: { stock: { decrement: i.quantity } },
-            });
-            if (!r.count) throw new Error('insufficient-stock');
-            return true;
-          }).catch(() => false);
-          if (!decremented)
-            warnings.push(`Order ${row.number}: not enough stock for SKU "${i.sku || i.title}" — stock not decremented for that item.`);
+          }
+        }, { timeout: 30000, maxWait: 10000 });
+        warnings.push(...rowWarnings);
+        created++; done = true;
+      } catch (e: any) {
+        // Unique race outside the import lock (e.g. checkout creating the
+        // customer): retry once — the re-check above then links/skips
+        // correctly instead of erroring the row.
+        if (e?.code === 'P2002' && attempt === 0) continue;
+        if (e?.message === 'DUPLICATE_RACE' || e?.code === 'P2002') {
+          conflicts.push({ number: row.number, reason: 'exists-race' });
+        } else {
+          errors.push(`Order ${row.number}: could not save.`);
         }
+        skipped++; done = true;
       }
-    } catch (e: any) {
-      // Unique-number race (concurrent import/checkout): the order now
-      // exists, so this row is a skipped conflict, never an update.
-      if (e?.code === 'P2002') {
-        conflicts.push({ number: row.number, reason: 'exists-race' });
-      } else {
-        errors.push(`Order ${row.number}: could not save.`);
-      }
-      skipped++;
     }
   }
   await logActivity(ctx.user.email, 'store.import-orders',

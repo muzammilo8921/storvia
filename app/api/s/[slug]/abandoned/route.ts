@@ -7,6 +7,7 @@ import { assertStoreSellable } from '@/lib/tenant';
 import { liveProductWhere } from '@/lib/products';
 import { getCustomerSession } from '@/lib/customer-account';
 import { jsonRoute } from '@/lib/api-error';
+import { readTextCapped } from '@/lib/capped-body';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,7 +41,12 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   // Per-IP cap first (DB-backed, shared across instances): one source
   // cannot flood captures across stores/emails or probe slugs at volume.
   if (await sharedRateLimited(null, 'abandoned-ip', requestIp(req), 120, 3600_000)) return ok();
-  const p = S.safeParse(await req.json().catch(() => null));
+  // Hard body cap before parsing (zod caps run too late otherwise).
+  const raw = await readTextCapped(req, 65536).catch(() => null);
+  if (raw === null) return ok();
+  let parsedBody: unknown = null;
+  try { parsedBody = JSON.parse(raw); } catch { /* invalid -> 400 below */ }
+  const p = S.safeParse(parsedBody);
   if (!p.success) return NextResponse.json({ error: 'Invalid' }, { status: 400 });
   const email = p.data.email.toLowerCase().trim();
 
@@ -108,23 +114,31 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const cart = JSON.stringify(items);
   const total = items.reduce((a, i) => a + i.price * i.quantity, 0);
 
+  // Verified identity (confirmed double-opt-in subscriber) for this email:
+  // an unverified capture may neither create nor overwrite its cart — only
+  // a matching signed-in customer session may. (A bare customer row is NOT
+  // verified identity: checkout auto-creates those for any email.)
+  if (!verifiedSelf) {
+    const verified = await prisma.subscriber.findFirst({
+      where: { storeId: store.id, email, status: 'subscribed' }, select: { id: true },
+    }).catch(() => null);
+    if (verified) return ok();
+  }
   const existing = await prisma.abandonedCart.findUnique({
     where: { storeId_email: { storeId: store.id, email } },
   });
   if (existing) {
-    // Victim-overwrite guard: a recovered or already-emailed cart is
-    // final for unauthenticated capture — never resurrect it, never swap
+    // Unverified capture NEVER overwrites an existing cart: anyone can type
+    // a victim's email at checkout, so swapping the contents / bumping
+    // updatedAt (delaying recovery) under that email must require the
+    // verified session. First capture wins for guests; a signed-in
+    // customer can still refresh their own cart.
+    if (!verifiedSelf) return ok();
+    // Victim-overwrite guard (verifiedSelf only reaches here): a recovered
+    // or already-emailed cart is final — never resurrect it, never swap
     // its contents under a recovery link already sent, never reset
-    // emailedAt. Likewise a verified address (confirmed double-opt-in
-    // subscriber) keeps its pending cart unless the capture itself is
-    // verified as that customer (matching signed-in session).
+    // emailedAt.
     if (existing.recovered || existing.emailedAt) return ok();
-    if (!verifiedSelf) {
-      const verified = await prisma.subscriber.findFirst({
-        where: { storeId: store.id, email, status: 'subscribed' }, select: { id: true },
-      }).catch(() => null);
-      if (verified) return ok();
-    }
     // Identical re-capture (repeat email blur): no write, so updatedAt is
     // not bumped and the recovery-email due time cannot be pushed back.
     if (existing.cart === cart && existing.total === total) return ok();
@@ -139,10 +153,10 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   try {
     await prisma.abandonedCart.create({ data: { storeId: store.id, email, cart, total } });
   } catch {
-    // Lost a create race on @@unique([storeId,email]): fall back to the
-    // same conditional update, which still cannot touch an
-    // emailed/recovered cart.
-    await prisma.abandonedCart.updateMany({
+    // Lost a create race on @@unique([storeId,email]): only a verified
+    // session may fall back to updating the winner's cart; an unverified
+    // capture leaves it exactly as first captured.
+    if (verifiedSelf) await prisma.abandonedCart.updateMany({
       where: { storeId: store.id, email, recovered: false, emailedAt: null },
       data: { cart, total },
     }).catch(() => {});

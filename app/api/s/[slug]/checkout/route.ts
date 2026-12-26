@@ -8,15 +8,20 @@ import {loyaltyEnabled,loyaltyConfig,quoteRedemption,redeemPoints,earnPointsTx,p
 import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,intervalLabel} from '@/lib/product-types';
 import {bundleComponents,activeMembership,recordCheckoutPurchases} from '@/lib/product-types-server';
 import {getCustomerSession} from '@/lib/customer-account';
-import {jsonRoute} from '@/lib/api-error';
-const S=z.object({name:z.string().min(2).max(100),email:z.string().email(),phone:z.string().max(30).optional().default(''),company:z.string().max(120).optional().default(''),termsAccepted:z.boolean().optional(),marketingOptIn:z.boolean().optional(),address:z.string().max(500).optional().default(''),city:z.string().max(100).optional().default(''),province:z.string().max(100).optional().default(''),postalCode:z.string().max(20).optional().default(''),country:z.string().max(100).optional().default(''),shippingOptionId:z.string().max(160).optional().default(''),note:z.string().max(500).optional().default(''),cartNote:z.string().max(500).optional().default(''),idempotencyKey:z.string().min(8).max(100).regex(/^[A-Za-z0-9_-]+$/).optional(),tipPercent:z.number().int().min(0).max(100).optional().default(0),tipCustomMinor:z.number().int().min(0).max(100000000).optional().default(0),giftWrap:z.boolean().optional().default(false),giftMessage:z.string().max(300).optional().default(''),
+import {jsonRoute} from '@/lib/api-error';import {readTextCapped} from '@/lib/capped-body';
+const S=z.object({name:z.string().min(2).max(100),email:z.string().email().max(200),phone:z.string().max(30).optional().default(''),company:z.string().max(120).optional().default(''),termsAccepted:z.boolean().optional(),marketingOptIn:z.boolean().optional(),address:z.string().max(500).optional().default(''),city:z.string().max(100).optional().default(''),province:z.string().max(100).optional().default(''),postalCode:z.string().max(20).optional().default(''),country:z.string().max(100).optional().default(''),shippingOptionId:z.string().max(160).optional().default(''),note:z.string().max(500).optional().default(''),cartNote:z.string().max(500).optional().default(''),idempotencyKey:z.string().min(8).max(100).regex(/^[A-Za-z0-9_-]+$/).optional(),tipPercent:z.number().int().min(0).max(100).optional().default(0),tipCustomMinor:z.number().int().min(0).max(100000000).optional().default(0),giftWrap:z.boolean().optional().default(false),giftMessage:z.string().max(300).optional().default(''),
  discountCode:z.string().max(50).optional().default(''),discountCodes:z.array(z.string().max(50)).max(5).optional().default([]),giftCardCode:z.string().max(50).optional().default(''),loyaltyPoints:z.number().int().min(0).max(1000000).optional().default(0),giftCardCodes:z.array(z.string().max(50)).max(10).optional().default([]),paymentMethod:z.enum(['cod','bank_transfer','safepay','payfast','jazzcash','easypaisa','raast','stripe']).optional(),marketCountry:z.string().max(2).optional().default(''),
  items:z.array(z.object({productId:z.string().min(1).max(100),variantId:z.string().min(1).max(100).optional(),sellingPlanId:z.string().max(100).optional(),quantity:z.number().int().min(1).max(99)})).min(1).max(50)});
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
+ // Hard body cap BEFORE buffering/parsing: zod field caps only run after
+ // req.json() has already buffered an unbounded body.
+ const rawBody=await readTextCapped(req,65536).catch(()=>null);
+ if(rawBody===null)return NextResponse.json({error:'Checkout request is too large.'},{status:413});
+ let parsedBody:any=null;try{parsedBody=JSON.parse(rawBody)}catch{}
  const store=await prisma.store.findUnique({where:{slug}});if(!store)return NextResponse.json({error:'Store not found'},{status:404});
  await releaseExpiredReservations({storeId:store.id,limit:20}).catch(()=>0);
- const p=S.safeParse(await req.json().catch(()=>null));if(!p.success)return NextResponse.json({error:'Check checkout details.'},{status:400});
+ const p=S.safeParse(parsedBody);if(!p.success)return NextResponse.json({error:'Check checkout details.'},{status:400});
  const d=p.data;const settings={...defaultSettings,...parseJSON<any>(store.settings,{})};
  // Loyalty points and membership benefits are spendable value keyed by email:
  // a bare checkout email proves nothing (anyone who knows a member's email
@@ -41,10 +46,42 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // dashboard / export cannot be replayed, and the same raw key in another
  // store can never collide). Legacy plaintext rows are still matched so
  // in-flight retries of pre-hash orders keep working.
- const storedCheckoutKey=d.idempotencyKey
-  ?'ck:'+createHash('sha256').update(store.id+':'+d.idempotencyKey).digest('hex'):null;
+ // Full-payload fingerprint: every order-shaping field (identity, address,
+ // shipping choice, discount/gift codes, loyalty, tip, gift wrap, market/
+ // currency selector, payment method, exact cart) is hashed into the stored
+ // key, so the same key with ANY of those changed is a conflict, never a
+ // replay that mints a confirmation proof / payment-retry token. Total and
+ // currency are server-derived from these inputs + store settings, and the
+ // replay returns the ORIGINAL total/currency, never a repriced one.
+ const normStr=(v:any)=>String(v||'').trim().replace(/\s+/g,' ');
+ const mergedItems=new Map<string,number>();
+ for(const i of d.items){const k=[i.productId,i.variantId||'',i.sellingPlanId||''].join(':');
+  mergedItems.set(k,(mergedItems.get(k)||0)+i.quantity)}
+ const checkoutFingerprint=createHash('sha256').update(JSON.stringify({
+  name:normStr(d.name),email:d.email.toLowerCase(),
+  phone:String(d.phone||'').replace(/\D/g,''),company:normStr(d.company),
+  address:normStr(d.address),city:normStr(d.city),province:normStr(d.province),
+  postalCode:normStr(d.postalCode),country:normStr(d.country),
+  shippingOptionId:d.shippingOptionId||'',note:d.note.trim(),cartNote:d.cartNote.trim(),
+  termsAccepted:!!d.termsAccepted,marketingOptIn:!!d.marketingOptIn,
+  tipPercent:d.tipPercent,tipCustomMinor:d.tipCustomMinor,
+  giftWrap:!!d.giftWrap,giftMessage:d.giftMessage.trim(),
+  discountCodes:[...new Set([d.discountCode,...(d.discountCodes||[])].map(normalizeCode).filter(Boolean))].sort(),
+  giftCardCodes:[...new Set([d.giftCardCode,...(d.giftCardCodes||[])].map(normalizeGiftCode).filter(Boolean))].sort(),
+  loyaltyPoints:d.loyaltyPoints,paymentMethod:d.paymentMethod||'',
+  marketCountry:(d.marketCountry||'').toUpperCase(),
+  items:[...mergedItems.entries()].sort(),
+ })).digest('hex');
+ const checkoutKeyHash=d.idempotencyKey
+  ?createHash('sha256').update(store.id+':'+d.idempotencyKey).digest('hex'):null;
+ const storedCheckoutKey=checkoutKeyHash
+  ?'ck2:'+checkoutKeyHash+':'+checkoutFingerprint:null;
  const findPriorByKey=async()=>storedCheckoutKey
-  ?prisma.order.findFirst({where:{storeId:store.id,checkoutKey:{in:[storedCheckoutKey,d.idempotencyKey as string]}} as any,include:{items:true}}).catch(()=>null)
+  ?prisma.order.findFirst({where:{storeId:store.id,OR:[
+    {checkoutKey:{startsWith:'ck2:'+checkoutKeyHash+':'}},
+    // Legacy rows: hashed key without fingerprint, or pre-hash plaintext.
+    {checkoutKey:{in:['ck:'+checkoutKeyHash,d.idempotencyKey as string]}}]} as any,
+    include:{items:true}}).catch(()=>null)
   :null;
  // Replay binding: key + email alone is not enough (emails are not
  // secret). The retry must also match the original phone (when the order
@@ -55,6 +92,31 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const replayConflict=()=>NextResponse.json(
   {error:'This checkout key was already used. Start a new checkout.'},{status:409});
  const replayResponse=async(prior:any):Promise<NextResponse>=>{
+  const priorKey=String(prior.checkoutKey||'');
+  if(priorKey.startsWith('ck2:')){
+   // Fingerprint must match exactly (discount/gift/shipping/address/
+   // market/total-shaping fields included) — see checkoutFingerprint.
+   if(priorKey!==storedCheckoutKey)return replayConflict();
+  }else{
+   // Legacy row (no fingerprint): bind every stored order field the
+   // payload can be checked against before minting proof/retry token.
+   const disc=[...new Set([d.discountCode,...(d.discountCodes||[])].map(normalizeCode).filter(Boolean))];
+   const gift=[...new Set([d.giftCardCode,...(d.giftCardCodes||[])].map(normalizeGiftCode).filter(Boolean))];
+   const wantAddress=normStr(d.company?`${d.company}, ${d.address}`:d.address);
+   if(normStr(prior.name)!==normStr(d.name)||normStr(prior.address)!==wantAddress
+    ||normStr(prior.city)!==normStr(d.city)||normStr(prior.province)!==normStr(d.province)
+    ||normStr(prior.postalCode)!==normStr(d.postalCode)
+    ||(d.marketCountry&&d.marketCountry.toUpperCase()!==String(prior.marketCountry||'').toUpperCase())
+    ||(prior.discountCode?!disc.includes(normalizeCode(prior.discountCode)):disc.length>0)
+    ||(prior.giftCardCode?!gift.includes(normalizeGiftCode(prior.giftCardCode)):gift.length>0)
+    ||Number(prior.loyaltyPointsRedeemed||0)!==d.loyaltyPoints
+    ||(!!prior.giftWrap)!==!!d.giftWrap
+    ||normStr(prior.giftMessage)!==normStr(d.giftWrap?d.giftMessage:'')
+    ||((Number(prior.tipMinor||0)>0)!==(d.tipPercent>0||d.tipCustomMinor>0))
+    ||(d.shippingOptionId.startsWith('pickup:')!==(prior.shippingMethod==='pickup')
+       &&!!d.shippingOptionId))
+    return replayConflict();
+  }
   if(String(prior.email||'').toLowerCase()!==d.email.toLowerCase())
    return replayConflict();
   const digits=(v:any)=>String(v||'').replace(/\D/g,'');
@@ -112,12 +174,16 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   // order). Release the reservation and free the key so the customer can
   // actually order again with the same checkout instead of hitting 410
   // forever.
+  // Replay mints a fresh 30-day proof, so it cannot be indefinite: after
+  // 30 days the key is dead for proof purposes (start a new checkout).
+  if(Date.now()-new Date(prior.createdAt).getTime()>30*86400_000)
+   return replayConflict();
   if(['cancelled','refunded','returned','draft'].includes(prior.status)
    ||['expired','refunded'].includes(prior.paymentStatus)
    ||(unpaidOnline&&isReservationExpired(prior))){
    if(unpaidOnline)await releaseOrderReservation(prior.id,'expired').catch(()=>false);
    await prisma.order.updateMany({where:{id:prior.id,
-    checkoutKey:{in:[storedCheckoutKey,d.idempotencyKey].filter(Boolean)} as any},
+    checkoutKey:priorKey} as any,
     data:{checkoutKey:null} as any}).catch(()=>null);
    return NextResponse.json({ok:false,number:prior.number,expired:true,
     error:'That order expired or was cancelled and was released. Please order again.'},{status:410});
@@ -127,6 +193,12 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    const {signPaymentRetryToken}=await import('@/lib/payment-connections');
    paymentRetryUrl=`${new URL(req.url).origin}/api/s/${slug}/checkout/retry?order=${encodeURIComponent(prior.number)}&token=${signPaymentRetryToken(slug,prior.number,reservationExpiresAt(prior))}`;
   }
+  // Migrate a legacy (hashed-no-fingerprint or plaintext) key to the
+  // fingerprinted form on first verified replay: plaintext keys do not
+  // survive in the DB once their owner has replayed once.
+  if(priorKey!==storedCheckoutKey)
+   await prisma.order.updateMany({where:{id:prior.id,checkoutKey:priorKey} as any,
+    data:{checkoutKey:storedCheckoutKey} as any}).catch(()=>null);
   // Proof like the first response, so a lost first response still lands
   // on the confirmation page — only after the full binding above matched.
   return NextResponse.json({ok:true,number:prior.number,proof:makeOrderProof(store.id,prior.id),total:prior.total,paymentMethod:prior.paymentMethod,currency:prior.currency,duplicate:true,idempotentReplay:true,paymentRetryUrl,paymentExpiresAt:unpaidOnline?reservationExpiresAt(prior).toISOString():undefined});
@@ -134,6 +206,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(d.idempotencyKey){
   const prior:any=await findPriorByKey();
   if(prior)return replayResponse(prior);
+  // Weak keys (8-char / low-entropy human-chosen) may still REPLAY a
+  // legacy order above, but never create a new one: new keys need 16+
+  // chars with real entropy (the storefront sends a UUID).
+  if(d.idempotencyKey.length<16||new Set(d.idempotencyKey).size<8)
+   return NextResponse.json({error:'Idempotency key is too weak. Refresh and try again.'},{status:400});
  }
  const co=parseCheckoutSettings(store.settings);const coErr=validateCheckoutSubmission(co,d);if(coErr)return NextResponse.json({error:coErr},{status:400});
  // Markets: shopper country decides currency/shipping/COD/methods; server
@@ -313,13 +390,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // Signature includes variant + price: ordering a different variant (same price/qty/total)
  // within the window is a new order, not a duplicate of the previous one.
  const sig=lines.map(l=>l.productId+':'+l.variant+':'+minorToMajor(toMarketMinor(l.price,market),market.currency)+':'+l.quantity).sort().join(',');
- const dup=d.idempotencyKey?null:await prisma.order.findFirst({where:{storeId:store.id,email:d.email.toLowerCase(),phone:d.phone,total,paymentMethod,status:{notIn:['cancelled','refunded','returned']},createdAt:{gte:new Date(Date.now()-120_000)}},include:{items:true},orderBy:{createdAt:'desc'}});
+ const dup=d.idempotencyKey?null:await prisma.order.findFirst({where:{storeId:store.id,email:d.email.toLowerCase(),phone:d.phone,name:d.name,address:d.company?`${d.company}, ${d.address}`:d.address,city:d.city,total,currency:market.currency,paymentMethod,status:{notIn:['cancelled','refunded','returned']},createdAt:{gte:new Date(Date.now()-120_000)}},include:{items:true},orderBy:{createdAt:'desc'}});
  if(dup&&d.phone.trim().length>=7&&dup.items.map(i=>(i.productId||'')+':'+i.variant+':'+i.price+':'+i.quantity).sort().join(',')===sig){
-   // Heuristic duplicate (no idempotency key): email+phone+cart knowledge
-   // is not a secret, so this returns no confirmation proof and no
-   // payment-retry token — those are only issued on the key-bound replay
-   // above or the first response. It only stops a second order.
-   return NextResponse.json({ok:true,number:dup.number,total:dup.total,paymentMethod,duplicate:true});
+   // Heuristic duplicate (no idempotency key): email+phone+address+cart
+   // knowledge is not a secret, so this returns NO order number, total,
+   // proof or retry token — it only stops a second order. Proof is only
+   // issued on the fingerprinted key-bound replay or the first response.
+   return NextResponse.json({error:'This order was already placed. Check your email for confirmation.',duplicate:true},{status:409});
   }
  const risk=await assessCheckoutRisk(store.id,{email:d.email,phone:d.phone,total,paymentMethod,createdAt:new Date()}).catch(()=>null);
  let customer:any=null; // resolved inside the order tx below
@@ -328,6 +405,25 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const onlineMethod=totalMinor>0&&['stripe','safepay','payfast'].includes(paymentMethod);
  let order:any;
  try{order=await prisma.$transaction(async(tx)=>{
+   // Suspension race: assertStoreSellable ran before pricing/validation;
+   // re-read status inside the tx so a store suspended in between cannot
+   // take the order or move stock (direct decrements bypass the
+   // inventory-service gate).
+   const freshStore=await tx.store.findUnique({where:{id:store.id},select:{status:true}});
+   if(!freshStore||freshStore.status!=='active')throw new Error('STORE_CLOSED');
+   // Same-key race: the stored key now embeds the payload fingerprint, so
+   // two concurrent submits with the same key but different payloads have
+   // different checkoutKeys and the unique index alone cannot stop both.
+   // Serialize on the key hash and re-check for a prior order in-tx.
+   if(checkoutKeyHash){
+     if(String(process.env.DATABASE_URL||'').startsWith('postgres'))
+       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'checkout-key:'+store.id+':'+checkoutKeyHash}))`;
+     const raced=await tx.order.findFirst({where:{storeId:store.id,OR:[
+       {checkoutKey:{startsWith:'ck2:'+checkoutKeyHash+':'}},
+       {checkoutKey:{in:['ck:'+checkoutKeyHash,d.idempotencyKey as string]}}]} as any,
+       select:{id:true}}).catch(()=>null);
+     if(raced)throw new Error('CHECKOUT_REPLAY');
+   }
    // Customer profile: a bare checkout email proves nothing, so an existing
    // profile is never overwritten unless the signed-in session matches it.
    // Done inside the tx so a failed order leaves no profile changes behind.
@@ -400,13 +496,14 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
      loyaltyEarnBase,loyaltyCfg,created.id);
    return created;
  })}catch(e:any){
-   if(d.idempotencyKey&&(e.code==='P2002'||/checkoutKey/.test(e.message||''))){
+   if(d.idempotencyKey&&(e.message==='CHECKOUT_REPLAY'||e.code==='P2002'||/checkoutKey/.test(e.message||''))){
      // Concurrent duplicate won the unique index: replay it through the
      // exact same binding/proof/expired path as an early replay. If no
      // prior exists this P2002 was something else — fall through to 500.
      const prior:any=await findPriorByKey();
      if(prior)return replayResponse(prior);
    }
+   if(e.message==='STORE_CLOSED')return NextResponse.json({error:'This store is temporarily unavailable.'},{status:403});
    if(e.message?.startsWith('STOCK:'))return NextResponse.json({error:`Not enough stock for ${e.message.slice(6)}.`},{status:400});
    if(e.message==='DISCOUNT')return NextResponse.json({error:'Discount code is not valid.'},{status:400});
    if(e.message==='GIFT')return NextResponse.json({error:'Gift card is not valid.'},{status:400});

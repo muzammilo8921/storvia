@@ -2,9 +2,10 @@ import {NextResponse} from 'next/server';
 import {assertStoreWritable} from '@/lib/tenant';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {parseJSON,defaultTheme,defaultSections} from '@/lib/utils';import {getOwnerThemeByKey} from '@/lib/owner-themes';
+import {THEME_PRESETS} from '@/lib/themes';
 import {createDraft,normalizeThemePayload} from '@/lib/theme-drafts';
 import {normalizeHeaderFooter} from '@/lib/header-footer';
-import {logActivity} from '@/lib/auth';
+import {logActivity,rateLimit} from '@/lib/auth';
 import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 // Theme versioning: owner edits DEFAULT theme (new version). Store keeps its
@@ -28,11 +29,13 @@ async function POSTHandler(_req:Request,{params}:{params:Promise<{slug:string}>}
  const {slug}=await params;const s=await status(slug);
  if(!s)return NextResponse.json({error:'Store not found.'},{status:404});const __pw=assertStoreWritable((s.ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!['owner','admin'].includes(s.ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
+ if(!rateLimit('theme-update:'+s.ctx.store.id,30,3600_000))return NextResponse.json({error:'Too many theme updates. Try again in a while.'},{status:429});
  if(!s.def||!s.def.enabled)return NextResponse.json({error:'Theme not available.'},{status:400});
  if(!s.updateAvailable)return NextResponse.json({ok:true,message:'Already up to date.',version:s.storeVersion});
- const BUILTIN=['minimal','bold','elegant','fresh','luxe','rose','zero','market','studio'];
+ const presetHero=THEME_PRESETS.find(p=>p.key===s.preset)?.theme.heroImage;
  const heroImage=s.theme.heroImage&&!String(s.theme.heroImage).startsWith('/themes/')
-  ?s.theme.heroImage:`/themes/${BUILTIN.includes(s.preset)?s.preset:'minimal'}.webp`;
+  &&!THEME_PRESETS.some(p=>p.theme.heroImage===s.theme.heroImage)
+  ?s.theme.heroImage:(presetHero||s.theme.heroImage);
  const merged={...s.theme,...s.def.theme,preset:s.preset,themeVersion:s.defaultVersion,
   // preserve seller content
   heroTitle:s.theme.heroTitle,heroSub:s.theme.heroSub,heroText:s.theme.heroText,heroImage,

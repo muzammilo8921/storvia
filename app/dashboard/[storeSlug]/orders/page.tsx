@@ -119,7 +119,7 @@ export default async function Page({ params, searchParams }: {
       <form method="get" action={base} className={styles.toolbar}>
         {p.status && <input type="hidden" name="status" value={p.status} />}
         <input type="hidden" name="per" value={perPage} />
-        <input className={`input ${styles.search}`} type="search" name="q" defaultValue={p.q} aria-label="Filter orders" autoComplete="off" placeholder="Filter orders — no, customer, email, phone, city…" />
+        <input className={`input ${styles.search}`} type="search" name="q" defaultValue={p.q} aria-label="Search orders" autoComplete="off" placeholder="Order no, customer, email, phone, city…" />
         <CustomSelect className={`input ${styles.sort}`} name="sort" defaultValue={p.sort} aria-label="Sort orders">
           <option value="newest">Newest first</option>
           <option value="oldest">Oldest first</option>

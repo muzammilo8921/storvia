@@ -146,7 +146,8 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       }
       case 'draft-convert': {
         if (!admin) return err('Owner/admin only.', 403);
-        const writable = assertStoreWritable(ctx.store as any, { fulfil: true });
+        // Creating a real order is not fulfilment: no fulfil bypass.
+        const writable = assertStoreWritable(ctx.store as any);
         if (!writable.ok) return err(writable.error, writable.status);
         const order = await ownOrder(d.orderId);
         if (!order) return err('Order not found.', 404);
@@ -236,7 +237,8 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       }
       case 'order-edit': {
         if (!admin) return err('Owner/admin only.', 403);
-        const writable = assertStoreWritable(ctx.store as any, { fulfil: true });
+        // Money/contact/line edits are not fulfilment: no fulfil bypass.
+        const writable = assertStoreWritable(ctx.store as any);
         if (!writable.ok) return err(writable.error, writable.status);
         const order = await ownOrder(d.orderId);
         if (!order) return err('Order not found.', 404);

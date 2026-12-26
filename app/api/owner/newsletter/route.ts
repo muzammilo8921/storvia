@@ -1,7 +1,7 @@
 import {jsonRoute,safeErrorMessage} from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireOwner, logActivity, rateLimit } from '@/lib/auth';
+import { requireOwner, logActivity } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
 import { sendMail, mailReady } from '@/lib/mailer';
 import {
@@ -37,7 +37,8 @@ async function GETHandler() {
 // password reauth, same as announcement.email / newsletter.send in
 // app/api/owner/route.ts. A hijacked owner session alone cannot blast.
 async function reauth(owner: any, password: string) {
-  if (!rateLimit('owner-campaign-reauth:' + owner.id, 20, 3600_000))
+  // Durable shared limiter: in-memory reset per serverless instance.
+  if (await sharedRateLimited(null, 'owner-campaign-reauth', owner.id, 20, 3600_000))
     return NextResponse.json({ error: 'Too many attempts. Try again later.' }, { status: 429 });
   const ok = !!owner.passwordHash && await bcrypt.compare(password || '', owner.passwordHash);
   return ok ? null
@@ -70,10 +71,17 @@ async function POSTHandler(req: Request) {
           if (!c) return { write: false, value: notFound };
           if (c.status === 'sent' || c.status === 'sending')
             return { write: false, value: { error: 'Sent campaigns cannot be edited. Duplicate it instead.', status: 400 } as const };
-          apply(c); return { write: true, value: { campaign: publicCampaign(c) } };
+          apply(c);
+          // Editing a SCHEDULED campaign unschedules it: password reauth
+          // approved the old content/audience, so cron must not blast
+          // edited content that was never re-confirmed.
+          const unscheduled = c.status === 'scheduled';
+          if (unscheduled) { c.status = 'draft'; c.scheduledAt = null; }
+          return { write: true, value: { campaign: publicCampaign(c), unscheduled } };
         });
         if ('error' in r) return NextResponse.json({ error: r.error }, { status: r.status });
-        return NextResponse.json({ ok: true, campaign: r.campaign });
+        return NextResponse.json({ ok: true, campaign: r.campaign,
+          ...(r.unscheduled ? { message: 'Campaign edited and unscheduled. Schedule it again to confirm the new content.' } : {}) });
       }
       case 'schedule': {
         const denied = await reauth(owner, d.password); if (denied) return denied;
@@ -94,6 +102,7 @@ async function POSTHandler(req: Request) {
         return NextResponse.json({ ok: true, campaign: r.campaign });
       }
       case 'unschedule': {
+        const denied = await reauth(owner, d.password); if (denied) return denied;
         const r = await mutateCampaigns(list => {
           const c = list.find(x => x.id === d.id);
           if (!c) return { write: false, value: notFound };
@@ -116,6 +125,11 @@ async function POSTHandler(req: Request) {
         return NextResponse.json({ ok: true, campaign: r.campaign });
       }
       case 'delete': {
+        // Deleting a scheduled blast needs reauth; draft cleanup doesn't.
+        const target = (await loadCampaigns()).find(x => x.id === d.id);
+        if (target?.status === 'scheduled') {
+          const denied = await reauth(owner, d.password); if (denied) return denied;
+        }
         const r = await mutateCampaigns(list => {
           const c = list.find(x => x.id === d.id);
           if (c?.status === 'sending'
@@ -130,6 +144,7 @@ async function POSTHandler(req: Request) {
         return NextResponse.json({ ok: true });
       }
       case 'test': {
+        const denied = await reauth(owner, d.password); if (denied) return denied;
         if (!d.subject.trim() || (!d.body.trim() && !d.html.trim())) return NextResponse.json({ error: 'Add a subject and message (or HTML design) first.' }, { status: 400 });
         if (!(await mailReady())) return NextResponse.json({ error: 'Email is not configured. Set it in Owner → Settings → Email / OTP.' }, { status: 400 });
         // Claim the test slot (log row) atomically BEFORE sending:

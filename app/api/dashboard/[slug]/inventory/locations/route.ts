@@ -9,14 +9,15 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  try{
-  await db.$transaction(async(tx:any)=>{await ensureDefaultLocation(tx,ctx.store);});
+  // GET never mutates (see inventory route): default location is created
+  // by the gated POST paths, not by reading this list.
   const locations=await listLocations(db,ctx.store.id);
   const levels=await db.inventoryLevel.groupBy({by:['locationId'],where:{storeId:ctx.store.id},
    _sum:{available:true,unavailable:true}});
   const units=new Map<string,any>(levels.map((l:any)=>[l.locationId,l._sum]));
   return NextResponse.json({data:locations.map((l:any)=>({...l,
    units:units.get(l.id)?.available||0,unavailableUnits:units.get(l.id)?.unavailable||0}))});
- }catch{return NextResponse.json({data:[]});}
+ }catch{return NextResponse.json({error:'Could not load locations.'},{status:500});}
 }
 const Body=z.object({name:z.string().trim().min(1).max(80),address:z.string().max(500).optional(),
  city:z.string().max(100).optional(),country:z.string().max(100).optional(),phone:z.string().max(50).optional(),

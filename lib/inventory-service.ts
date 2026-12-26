@@ -11,7 +11,18 @@ import {parseStoreSettings} from './store-settings';
 export class InvError extends Error{constructor(public code:string,msg:string){super(msg)}}
 const err=(c:string,m:string)=>new InvError(c,m);
 
+/** Central inventory write gate: re-read store status in the caller's
+ *  transaction and default-deny anything not explicitly active. Every
+ *  inventory writer funnels through ensureDefaultLocation/resync, so a
+ *  route that forgets requireWritableStore (or a suspension landing
+ *  mid-request) still cannot move stock. */
+export async function assertInventoryWritable(tx:any,storeId:string){
+ const fresh=await tx.store.findUnique({where:{id:storeId},select:{status:true}});
+ if(!fresh||fresh.status!=='active')
+  throw err('SUSPENDED','This store is suspended, so inventory changes are blocked. Contact support to restore access.');
+}
 export async function ensureDefaultLocation(tx:any,store:any){
+ await assertInventoryWritable(tx,store.id);
  const locs=await tx.location.findMany({where:{storeId:store.id,active:true},orderBy:[{rank:'asc'},{createdAt:'asc'}]});
  if(locs.length){const d=locs.find((l:any)=>l.isDefault);if(d)return d;
   await tx.location.update({where:{id:locs[0].id},data:{isDefault:true}});return{...locs[0],isDefault:true};}
@@ -63,6 +74,7 @@ async function resyncProduct(tx:any,productId:string){
 }
 /** Recompute every Variant.stock from fulfilling levels (after location toggle). */
 export async function resyncVariantTotals(tx:any,storeId:string){
+ await assertInventoryWritable(tx,storeId);
  const levels=await tx.inventoryLevel.findMany({where:{storeId},include:{location:{select:{active:true,fulfillOnline:true}}}});
  const sums=new Map<string,number>();
  for(const l of levels)if(l.location.active&&l.location.fulfillOnline)

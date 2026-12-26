@@ -53,11 +53,19 @@ async function POSTHandler(req:Request){
  // a legacy unverified row be replaced by the verified account. This is
  // the sole legacy-row deletion in the auth flow; signup/otp/login never
  // delete. (OWNER_EMAIL returned above, so it can never reach this.)
- if(existing)await prisma.user.delete({where:{id:existing.id}}).catch(()=>{});
  const passwordHash=await bcrypt.hash(password!,12);
  let user;
  try{
-  user=await prisma.user.create({data:{name:name!,email,passwordHash,role:'USER',emailVerifiedAt:new Date()}});
+  // Replace-legacy + create atomically, and only while the legacy row
+  // is still unverified/non-owner: a row verified/promoted between the
+  // read above and here is never deleted by this signup.
+  user=await prisma.$transaction(async tx=>{
+   if(existing){
+    const del=await tx.user.deleteMany({where:{id:existing.id,emailVerifiedAt:null,role:{not:'OWNER'}} as any});
+    if(!del.count)throw Object.assign(new Error('exists'),{code:'P2002'});
+   }
+   return tx.user.create({data:{name:name!,email,passwordHash,role:'USER',emailVerifiedAt:new Date()}});
+  });
  }catch(e:any){
   if(e?.code==='P2002')return NextResponse.json({error:'Account already exists. Please login.'},{status:409});
   console.error('[auth/verify] account creation failed:',e instanceof Error?e.message:e);

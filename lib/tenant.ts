@@ -28,7 +28,10 @@ export const STORE_SUSPENDED_ERROR =
  */
 export function assertStoreSellable(store: StoreLike | null | undefined, settings?: SettingsLike): Sellable {
   if (!store) return { ok: false, status: 404, error: 'Store not found' };
-  if (store.status === 'suspended')
+  // Default-deny: only an explicitly active store sells. Suspended and
+  // any unknown/legacy/missing status are unavailable (never fail open
+  // because a status string was not exactly 'suspended').
+  if (store.status !== 'active')
     return { ok: false, status: 403, error: 'This store is temporarily unavailable.' };
   let s: any = settings;
   if (s === undefined) {
@@ -123,7 +126,9 @@ export function requireWritableStore(
   opts?: { fulfil?: boolean; suspendedOnly?: boolean },
 ): Sellable {
   if (!store) return { ok: false, status: 404, error: 'Store not found' };
-  if (store.status === 'suspended')
+  // Default-deny central gate: fulfil/suspendedOnly relax only the
+  // plan-pause rule below; they NEVER bypass a non-active store.
+  if (store.status !== 'active')
     return { ok: false, status: 403, error: STORE_SUSPENDED_ERROR, code: STORE_SUSPENDED_CODE };
   if (opts?.fulfil || opts?.suspendedOnly) return { ok: true };
   if (store.planStatus === 'paused' || store.trialStartedAt || store.currentPeriodEndsAt) {

@@ -19,7 +19,7 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
   const v = verifyRecoveryToken(token);
   if (!v) return NextResponse.json({ error: 'This recovery link is invalid or expired.' }, { status: 400 });
   const store = await prisma.store.findUnique({ where: { slug } });
-  if (!store || store.id !== v.storeId)
+  if (!store || store.id !== v.storeId || store.status !== 'active')
     return NextResponse.json({ error: 'This recovery link is invalid or expired.' }, { status: 400 });
   const cart = await prisma.abandonedCart.findFirst({ where: { id: v.cartId, storeId: store.id } });
   if (!cart) return NextResponse.json({ error: 'This cart is no longer available.' }, { status: 404 });

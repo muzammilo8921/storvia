@@ -111,13 +111,12 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
         : ov.color
           ? <span aria-hidden="true" style={{width:18,height:18,borderRadius:999,background:ov.color,border:'1px solid rgba(0,0,0,.2)',display:'inline-block'}}/>
           : null}
-      {ov.value}</button>})}</div>
+      {ov.value}{state==='soldout'?` — ${t('soldOut')}`:''}</button>})}</div>
    </div>)
   :realVariants&&<><label>{t('variant')}{variant?`: ${variant.title}`:''}</label><div className="row" style={{flexWrap:'wrap',gap:8}}>{variants.map((v:any)=>
    <button key={v.id} type="button" disabled={!isPurchasable(v)} aria-pressed={v.id===variantId}
     className={v.id===variantId?'btn small':'btn secondary small'}
-    style={!isPurchasable(v)?{opacity:.45,textDecoration:'line-through',cursor:'not-allowed'}:undefined}
-    onClick={()=>choose(v)}>{v.title}{!isPurchasable(v)?` — ${t('soldOut')}`:''}</button>)}</div></>}
+    style={{maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere',textAlign:'start',...(!isPurchasable(v)?{opacity:.45,textDecoration:'line-through',cursor:'not-allowed'}:{})}} onClick={()=>choose(v)}>{v.title}{!isPurchasable(v)?` — ${t('soldOut')}`:''}</button>)}</div></>}
   {(kind!=='physical'||isPreorder||typeInfo?.memberOnly)&&<p className="row" style={{gap:6,flexWrap:'wrap',marginTop:14}}>
    {kind==='digital'&&<span className="pill">Instant download</span>}
    {kind==='bundle'&&<span className="pill">Bundle</span>}
@@ -137,6 +136,9 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
      {pl.discountPercent?` (−${pl.discountPercent}%)`:''}{pl.trialDays?` · ${pl.trialDays} days free trial`:''}
      <span className="muted" style={{display:'block',fontSize:13}}>Each cycle creates an order you pay for. Pause or cancel anytime.</span></span></label>)}
   </div>}
+  {realVariants&&<p className="row" style={{margin:'14px 0 0',gap:10,flexWrap:'wrap',alignItems:'baseline'}} aria-live="polite">
+   <b style={{fontSize:22}}>{fmt(price)}</b>
+   {compareAt&&compareAt>price&&<s className="muted">{fmt(compareAt)}</s>}</p>}
   <div className="row" style={{marginTop:18,alignItems:'center',flexWrap:'wrap'}}>
    <input aria-label={t('quantity')} className="input" type="number" min={1} max={qtyMax} value={qty} onChange={e=>setQty(Math.min(qtyMax,Math.max(1,Number(e.target.value)||1)))} style={{width:90,minHeight:44}}/>
    <button className="btn" disabled={!buyable} onClick={()=>add(false)}>{!buyable?t('soldOut'):t('addToCart')}</button>
@@ -189,7 +191,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
  if(items.length===0)return <EmptyState kind="cart" title={t('cartEmpty')} action={{label:t('shopNow'),href:`/s/${slug}/shop`}}>{notice&&<div className="error" style={{marginBottom:16}}>{notice}</div>}{freeOver!==undefined&&<div style={{width:'100%',maxWidth:440,textAlign:'start'}}><FreeShippingBar total={0} over={freeOver} currency={currency} accent={accent}/></div>}</EmptyState>;
  return <div>{notice&&<div className="error" style={{marginBottom:16}}>{notice}</div>}
  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))',alignItems:'start'}}>
-  <div className="card">{items.map((i,idx)=><div key={i.productId+':'+(i.variantId||'')} className="row between" style={{borderBottom:'1px solid #f0eef7',padding:'14px 0',flexWrap:'wrap',gap:10}}>
+  <div className="card">{items.map((i,idx)=><div key={i.productId+':'+(i.variantId||'')+':'+(i.sellingPlanId||'')} className="row between" style={{borderBottom:'1px solid #f0eef7',padding:'14px 0',flexWrap:'wrap',gap:10}}>
    <div className="row">{i.image&&<img src={i.image} alt={i.title} style={{width:64,height:64,objectFit:'cover',borderRadius:12}}/>}
    <div style={{minWidth:0,overflowWrap:'anywhere'}}><b>{i.title}</b>{i.variant&&<div className="muted">{i.variant}</div>}{i.planLabel&&<div className="muted">{i.planLabel}</div>}<div className="muted">{fmtAmt(i.price)}</div></div></div>
    <div className="row">
@@ -338,7 +340,7 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
     <div><label htmlFor="co-name">{t('name')}</label><input id="co-name" className="input" required autoComplete="name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></div>
     <div><label htmlFor="co-email">{t('email')}</label><input id="co-email" className="input" type="email" required autoComplete="email" inputMode="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}
      onBlur={e=>{if(abandonedApp)captureAbandoned(slug,e.target.value,items)}}/></div>
-    <div><label htmlFor="co-phone">{t('phone')}{co.requirePhone?'':` (${t('optional')})`}</label><PhoneInput id="co-phone" required={co.requirePhone} defaultCountry={market?.country||'PK'} value={form.phone} onChange={phone=>setForm({...form,phone})}/></div>
+    <div style={{minWidth:0}}><label htmlFor="co-phone">{t('phone')}{co.requirePhone?'':` (${t('optional')})`}</label><PhoneInput id="co-phone" required={co.requirePhone} defaultCountry={market?.country||'PK'} value={form.phone} onChange={phone=>setForm({...form,phone})}/></div>
     <div><label htmlFor="co-city">{t('city')}</label><input id="co-city" className="input" required={shipOpt?.kind!=='pickup'&&shipOpt?.source!=='none'} autoComplete="address-level2" value={form.city} onChange={e=>setForm({...form,city:e.target.value})}/></div>
     <div><label htmlFor="co-province">Province / State (optional)</label><input id="co-province" className="input" autoComplete="address-level1" value={form.province} onChange={e=>setForm({...form,province:e.target.value})}/></div>
     <div><label htmlFor="co-postal">Postal code (optional)</label><input id="co-postal" className="input" autoComplete="postal-code" value={form.postalCode} onChange={e=>setForm({...form,postalCode:e.target.value})}/></div>
@@ -404,27 +406,28 @@ export function CheckoutForm({prefill,slug,currency,codEnabled,bankTransferEnabl
    {freeOver!==undefined&&barOver!==undefined&&<FreeShippingBar total={discounted} over={conv(barOver)} currency={displayCurrency} accent={accent}/>}
    {items.map((i,idx)=><p key={idx} className="row between" style={{gap:12,flexWrap:'wrap'}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''}{i.planLabel?` — ${i.planLabel}`:''} × {i.quantity}</span><b>{money(conv(i.price)*i.quantity)}</b></p>)}
    <hr style={{borderColor:'#f0eef7'}}/><p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{t('subtotal')}</span><b><bdi>{money(total)}</bdi></b></p>
-   {appliedDisc&&(appliedDisc.applied?.length?appliedDisc.applied.map((a,i)=><p key={i} className="row between" style={{color:'#65a30d'}}><span>{t('discount')} ({a.code||a.title})</span><b>− {money(conv(a.amount+a.shippingAmount))}</b></p>):<p className="row between" style={{color:'#65a30d'}}><span>{t('discount')} ({appliedDisc.code||appliedDisc.title||'automatic'})</span><b>− {money(conv(appliedDisc.discount+(appliedDisc.shippingDiscount||0)))}</b></p>)}
-   {appliedLoyalty&&<p className="row between" style={{color:'#65a30d'}}><span>Loyalty points ({appliedLoyalty.points})</span><b>− {money(loyaltyNow)}</b></p>}
-   {appliedGift&&<p className="row between" style={{color:'#65a30d'}}><span>{t('giftCard')} (••{appliedGift.code.slice(-4)})</span><b>− {money(conv(appliedGift.applied))}</b></p>}
-   {pay==='cod'&&codFee>0&&<p className="row between"><span>{t('codFee')}</span><b>{money(conv(codFee))}</b></p>}
-   {tipNow>0&&<p className="row between"><span>{co.tipLabel||'Tip'}{tipPercent?` (${tipPercent}%)`:''}</span><b>{money(tipNow)}</b></p>}
-   {wrapNow>0&&<p className="row between"><span>Gift wrap</span><b>{money(wrapNow)}</b></p>}
-   {co.giftWrapEnabled&&giftWrap&&wrapNow===0&&<p className="row between"><span>Gift wrap</span><b>{t('free')}</b></p>}
+   {appliedDisc&&(appliedDisc.applied?.length?appliedDisc.applied.map((a,i)=><p key={i} className="row between" style={{color:'#65a30d',gap:12,flexWrap:'wrap'}}><span>{t('discount')} ({a.code||a.title})</span><b>− {money(conv(a.amount+a.shippingAmount))}</b></p>):<p className="row between" style={{color:'#65a30d',gap:12,flexWrap:'wrap'}}><span>{t('discount')} ({appliedDisc.code||appliedDisc.title||'automatic'})</span><b>− {money(conv(appliedDisc.discount+(appliedDisc.shippingDiscount||0)))}</b></p>)}
+   {appliedLoyalty&&<p className="row between" style={{color:'#65a30d',gap:12,flexWrap:'wrap'}}><span>Loyalty points ({appliedLoyalty.points})</span><b>− {money(loyaltyNow)}</b></p>}
+   {appliedGift&&<p className="row between" style={{color:'#65a30d',gap:12,flexWrap:'wrap'}}><span>{t('giftCard')} (••{appliedGift.code.slice(-4)})</span><b>− {money(conv(appliedGift.applied))}</b></p>}
+   {pay==='cod'&&codFee>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{t('codFee')}</span><b>{money(conv(codFee))}</b></p>}
+   {tipNow>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{co.tipLabel||'Tip'}{tipPercent?` (${tipPercent}%)`:''}</span><b>{money(tipNow)}</b></p>}
+   {wrapNow>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>Gift wrap</span><b>{money(wrapNow)}</b></p>}
+   {co.giftWrapEnabled&&giftWrap&&wrapNow===0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>Gift wrap</span><b>{t('free')}</b></p>}
    {shipQuote
-    ?<><p className="row between"><span>{shipQuote.kind==='pickup'?'Pickup':shipQuote.kind==='local'?'Local delivery':t('shipping')}{shipQuote.rateName?` (${shipQuote.rateName})`:''}</span><b>{shipQuote.free||shipNet===0?t('free'):<bdi>{money(shipNet)}</bdi>}</b></p>
+    ?<><p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{shipQuote.kind==='pickup'?'Pickup':shipQuote.kind==='local'?'Local delivery':t('shipping')}{shipQuote.rateName?` (${shipQuote.rateName})`:''}</span><b>{shipQuote.free||shipNet===0?t('free'):<bdi>{money(shipNet)}</bdi>}</b></p>
       {shipQuote.estimate&&<p className="muted" style={{marginTop:-6}}>{shipQuote.kind==='pickup'?'Ready':t('delivery')}: {shipQuote.estimate}</p>}
       {shipQuote.info&&<p className="muted" style={{marginTop:-6}}>{shipQuote.info}</p>}
-      {taxQuote&&taxQuote.tax>0&&<p className="row between"><span>{taxQuote.label} ({taxQuote.rate}%){taxQuote.inclusive?' included':''}</span><b>{money(taxQuote.tax)}</b></p>}
+      {taxQuote&&taxQuote.tax>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{taxQuote.label} ({taxQuote.rate}%){taxQuote.inclusive?' included':''}</span><b>{money(taxQuote.tax)}</b></p>}
       <hr style={{borderColor:'#f0eef7'}}/>
-      <p className="row between" aria-live="polite"><span><b>{pay==='cod'?t('totalPayOnDelivery'):t('total')}</b></span><b><bdi>{money(exactTotal)}</bdi></b></p>
+      <p className="row between" style={{gap:12,flexWrap:'wrap'}} aria-live="polite"><span><b>{pay==='cod'?t('totalPayOnDelivery'):t('total')}</b></span><b><bdi>{money(exactTotal)}</bdi></b></p>
       {!form.city.trim()&&<p className="muted">{t('enterCityForShipping')}</p>}</>
     :<CheckoutEstimatedTotal currency={currency} subtotal={total} discount={appliedDisc?.discount||0} codFee={pay==='cod'?codFee:0} giftApplied={appliedGift?.applied||0}/>}
   </div>
  </div>
 }
 export function TrackForm({slug}:{slug:string}){
- const {t}=useLocale();const [form,setForm]=useState({number:'',email:''});const [order,setOrder]=useState<any>(null);const [err,setErr]=useState('');
+ const {t}=useLocale();
+ const fmtAmt=(n:number,cur?:string)=>/^(rs|pkr)$/i.test(String(cur||'Rs').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${cur} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;const [form,setForm]=useState({number:'',email:''});const [order,setOrder]=useState<any>(null);const [err,setErr]=useState('');
  return <div className="card" style={{maxWidth:560,margin:'0 auto'}}>
   <form onSubmit={async e=>{e.preventDefault();setErr('');setOrder(null);
    const r=await fetch(`/api/s/${slug}/track`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});
@@ -435,7 +438,7 @@ export function TrackForm({slug}:{slug:string}){
    <button className="btn" style={{marginTop:18,width:'100%',justifyContent:'center'}}>{t('trackOrder')}</button>
   </form>
   {order&&<div style={{marginTop:20}}><p>{t('orders')} <bdi><b>{order.number}</b></bdi> — <span className="pill">{['pending','confirmed','shipped','delivered','cancelled'].includes(order.status)?t(order.status):order.status}</span></p>
-   {order.items.map((i:any)=><p key={i.id} className="row between"><span>{i.title} × {i.quantity}</span><span>{i.price*i.quantity}</span></p>)}
-   <p className="row between"><b>{t('total')}</b><b><bdi>{order.total}</bdi></b></p></div>}
+   {order.items.map((i:any)=><p key={i.id} className="row between" style={{gap:12,flexWrap:'wrap'}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity}</span><span><bdi>{fmtAmt(i.lineTotal??i.price*i.quantity,order.currency)}</bdi></span></p>)}
+   <p className="row between" style={{gap:12,flexWrap:'wrap'}}><b>{t('total')}</b><b><bdi>{fmtAmt(order.total,order.currency)}</bdi></b></p></div>}
  </div>
 }

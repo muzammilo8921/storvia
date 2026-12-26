@@ -161,7 +161,7 @@ export async function saveTemplateSettings(storeId: string, input: EmailTemplate
  *  The 'otp' template is reference wording only and is never queued/sent here;
  *  real OTP mail is immediate via sendOtpMail in lib/mailer.ts. */
 export async function sendStoreTemplate(
-  store: { id: string; name: string; slug: string; settings: string },
+  store: { id: string; name: string; slug: string; settings: string; status?: string },
   key: EmailTemplateKey, to: string, vars: Record<string, string>,
   opts: { idempotencyKey?: string } = {},
 ) {
@@ -170,7 +170,14 @@ export async function sendStoreTemplate(
   const { logEmail } = await import('./store-mail');
   if (!t) return { ok: false as const, skipped: true, error: 'Unknown template' };
   if (!t.enabled) { await logEmail(store.id, key, to, t.subject, 'skipped', 'Template disabled'); return { ok: false as const, skipped: true, error: 'Template disabled' }; }
-  const { blockedBySuppression } = await import('./notifications-center');
+  const { blockedBySuppression, isMarketingKey } = await import('./notifications-center');
+  // Marketing mail never leaves a non-active (suspended/unknown) store,
+  // whoever the caller is. Transactional order mail is unaffected.
+  if (isMarketingKey(key)
+    && (await prisma.store.findUnique({ where: { id: store.id }, select: { status: true } }))?.status !== 'active') {
+    await logEmail(store.id, key, to, t.subject, 'suppressed', 'Store not active');
+    return { ok: false as const, skipped: true, suppressed: true, error: 'Store not active' };
+  }
   const blocked = await blockedBySuppression(store.id, to, key);
   if (blocked) { await logEmail(store.id, key, to, t.subject, 'suppressed', `Suppressed (${blocked.reason})`); return { ok: false as const, skipped: true, suppressed: true, error: `Suppressed (${blocked.reason})` }; }
   const base = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/$/, '');

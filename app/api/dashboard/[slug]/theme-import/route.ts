@@ -88,7 +88,7 @@ function crc32Update(crc:number,buf:Buffer):number{
  return (c^0xffffffff)>>>0;
 }
 
-type ReadResult={raw:string|null,tooLarge:boolean,corrupt:boolean,bytes:number};
+type ReadResult={raw:string|null,tooLarge:boolean,corrupt:boolean,bytes:number,ambiguous?:boolean,root?:string};
 const readFail=(kind:'tooLarge'|'corrupt'):ReadResult=>
  ({raw:null,tooLarge:kind==='tooLarge',corrupt:kind==='corrupt',bytes:0});
 
@@ -180,16 +180,31 @@ function findColor(obj:any,keys:string[]):string{
  return'';
 }
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
- const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
+ const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx||!['owner','admin'].includes(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
+ const __pw=assertStoreWritable(ctx.store as any);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!rateLimit('theme-import:'+ctx.store.id,10,3600_000))
   return NextResponse.json({error:'Too many theme imports. Try again in a while.'},{status:429});
- // Reject before formData() buffers the whole multipart body: declared
- // length over the zip cap (+ multipart overhead) never gets parsed.
- // The streamed file-size count below still enforces the real cap.
+ // Reject before formData() buffers the whole multipart body. A declared
+ // content-length is only a fast path: chunked / length-less bodies bypass
+ // it entirely, so the ACTUAL request stream is counted under the same cap
+ // (zip cap + multipart overhead) and only the capped buffer is handed to
+ // formData(). An over-cap stream is cancelled, never fully buffered.
  if(Number(req.headers.get('content-length')||0)>MAX_ZIP_BYTES+1024*1024)
   return NextResponse.json({error:'Theme zip is too large (max 25 MB).'},{status:413});
- const form=await req.formData().catch(()=>null);
+ const bodyBuf=await (async():Promise<Buffer|null>=>{
+  if(!req.body)return null;
+  const reader=req.body.getReader();const chunks:Buffer[]=[];let total=0;
+  for(;;){const{done,value}=await reader.read();if(done)break;
+   total+=value.length;
+   if(total>MAX_ZIP_BYTES+1024*1024){await reader.cancel().catch(()=>{});return null}
+   chunks.push(Buffer.from(value));}
+  return Buffer.concat(chunks,total);
+ })().catch(()=>null);
+ if(!bodyBuf)return NextResponse.json({error:'Theme zip is too large (max 25 MB).'},{status:413});
+ const form=await new Request(req.url,{method:'POST',
+  headers:{'content-type':req.headers.get('content-type')||''},
+  body:bodyBuf as any}).formData().catch(()=>null);
  const file=form?.get('file');
  if(!(file instanceof File)||file.size===0)
   return NextResponse.json({error:'Upload a Shopify theme .zip file.'},{status:400});
@@ -253,16 +268,28 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // top of the per-entry streaming cap in readEntryCapped.
  let actualBudget=MAX_TOTAL_ACTUAL;
  const readEntry=async(suffix:string,maxDepth=99):Promise<ReadResult>=>{
-  const e=entries.find(x=>{const n=x.entryName.replace(/\\/g,'/');
-   // Exact path segment match: 'storvia-theme.json' / 'xconfig/…' must not
-   // masquerade as the entry being looked up.
-   return (n===suffix||n.endsWith('/'+suffix))&&n.split('/').length<=maxDepth});
-  if(!e)return{raw:null,tooLarge:false,corrupt:false,bytes:0};
+  // Exact path-segment suffix match (case-insensitive, ./ and // folded):
+  // 'storvia-theme.json' / 'xconfig/…' must not masquerade as the entry
+  // being looked up. Ambiguity is an error, never first-in-directory wins:
+  // two candidates at the shallowest depth (e.g. a/config/settings_data.json
+  // and b/config/settings_data.json) mean the theme root is unclear.
+  const want=suffix.split('/').map(x=>x.toLowerCase());
+  const candidates=entries.flatMap(x=>{
+   const segs=x.entryName.replace(/\\/g,'/').split('/').filter(seg=>seg!==''&&seg!=='.');
+   if(segs.length<want.length||segs.length>maxDepth)return[];
+   const tail=segs.slice(segs.length-want.length).map(seg=>seg.toLowerCase());
+   if(tail.some((seg,i)=>seg!==want[i]))return[];
+   return[{e:x,depth:segs.length,root:segs.slice(0,segs.length-want.length).join('/')}];
+  });
+  if(!candidates.length)return{raw:null,tooLarge:false,corrupt:false,bytes:0};
+  const minDepth=Math.min(...candidates.map(c=>c.depth));
+  const shallow=candidates.filter(c=>c.depth===minDepth);
+  if(shallow.length>1)return{raw:null,tooLarge:false,corrupt:false,bytes:0,ambiguous:true};
   const cap=Math.min(MAX_READ_BYTES,actualBudget);
   if(cap<=0)return readFail('tooLarge');
-  const r=await readEntryCapped(e,cap);
+  const r=await readEntryCapped(shallow[0].e,cap);
   actualBudget-=r.bytes;
-  return r;
+  return{...r,root:shallow[0].root};
  };
  // Storvia theme zip: a theme.json (exported from the editor / made by any
  // AI) is returned to the editor, which validates it and saves it as a
@@ -273,8 +300,12 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // Read once (the old code decompressed theme.json twice); a present but
  // oversized/corrupt theme.json is an error, never a silent fall-through.
  let storviaEntry=await readEntry('theme.json',2);
+ if(storviaEntry.ambiguous)
+  return NextResponse.json({error:'Theme zip contains more than one theme.json at the same level — nothing imported.'},{status:400});
  if(!storviaEntry.raw&&!storviaEntry.tooLarge&&!storviaEntry.corrupt)
   storviaEntry=await readEntry('storvia-theme.json',2);
+ if(storviaEntry.ambiguous)
+  return NextResponse.json({error:'Theme zip contains more than one storvia-theme.json at the same level — nothing imported.'},{status:400});
  if(storviaEntry.tooLarge)
   return NextResponse.json({error:'theme.json inside the zip is too large (max 2 MB) — nothing imported.'},{status:400});
  if(storviaEntry.corrupt)
@@ -294,11 +325,19 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const schemaE=await readEntry('config/settings_schema.json');
  for(const [e,name] of [[settingsE,'config/settings_data.json'],[indexE,'templates/index.json'],
   [schemaE,'config/settings_schema.json']] as const){
+  if(e.ambiguous)return NextResponse.json(
+   {error:`Theme zip contains more than one ${name} at the same level — nothing imported.`},{status:400});
   if(e.tooLarge)return NextResponse.json(
    {error:`${name} inside the zip is too large to convert (max 2 MB) — nothing imported.`},{status:400});
   if(e.corrupt)return NextResponse.json(
    {error:`${name} inside the zip is corrupt or uses an unsupported compression method — nothing imported.`},{status:400});
  }
+ // Root consistency: settings/index/schema must come from the SAME theme
+ // root folder — mixing a/config/… with b/templates/… is ambiguous even
+ // when each file is individually unique at its shallowest depth.
+ const roots=new Set([settingsE,indexE,schemaE].filter(e=>e.raw).map(e=>e.root||''));
+ if(roots.size>1)
+  return NextResponse.json({error:'Theme zip mixes files from more than one theme folder — nothing imported.'},{status:400});
  const settingsRaw=settingsE.raw,indexRaw=indexE.raw,schemaRaw=schemaE.raw;
  if(!settingsRaw&&!indexRaw)return NextResponse.json({error:'Not a Shopify theme: config/settings_data.json or templates/index.json not found in the zip.'},{status:400});
  let settingsData:any={},indexData:any={},schemaData:any=[];

@@ -16,7 +16,7 @@ export type PanelNavItem={href:string;label:string;icon:string;badge?:number;bad
 export type PanelNavGroup={title:string;items:PanelNavItem[]};
 
 const CSS=`
-.pmn{display:none}
+.pmn,.pmn-sheet,.pmn-scrim{display:none}
 @media(max-width:820px){
  /* Sidebar wall off: bottom nav is the only mobile nav. */
  .dash>aside.ssb,.dash>aside.osb{display:none!important}
@@ -40,8 +40,8 @@ const CSS=`
  .pmn-badge{position:absolute;top:4px;inset-inline-end:calc(50% - 22px);min-width:19px;height:19px;padding:0 5px;
   display:grid;place-items:center;border-radius:999px;background:#65a30d;color:#fff;
   font-size:10.5px;font-weight:800;line-height:1}
- .pmn-scrim{position:fixed;inset:0;z-index:91;background:rgba(28,42,18,.38);border:0;padding:0;cursor:pointer}
- .pmn-sheet{position:fixed;left:0;right:0;bottom:0;z-index:92;max-height:min(78dvh,640px);overflow-y:auto;overscroll-behavior:contain;
+ .pmn-scrim{display:block;position:fixed;inset:0;z-index:91;background:rgba(28,42,18,.38);border:0;padding:0;cursor:pointer}
+ .pmn-sheet{display:block;position:fixed;left:0;right:0;bottom:0;z-index:92;max-height:min(78dvh,640px);overflow-y:auto;overscroll-behavior:contain;
   padding:10px 14px calc(18px + env(safe-area-inset-bottom,0px));border-radius:24px 24px 0 0;
   background:rgba(255,255,255,.98);box-shadow:0 -24px 60px rgba(60,90,10,.28);
   animation:pmn-up .28s cubic-bezier(.22,1,.36,1) both}

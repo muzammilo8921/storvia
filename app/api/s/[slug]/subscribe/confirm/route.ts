@@ -11,7 +11,7 @@ import {jsonRoute} from '@/lib/api-error';
 async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const store = await prisma.store.findUnique({ where: { slug }, select: { id: true, status: true } });
-  if (!store || store.status === 'suspended') return NextResponse.json({ error: 'Store not found' }, { status: 404 });
+  if (!store || store.status !== 'active') return NextResponse.json({ error: 'Store not found' }, { status: 404 });
   const p = z.object({ token: z.string().min(10).max(2000) }).safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: 'Invalid confirmation link.' }, { status: 400 });
   if (!rateLimit('subscribe-confirm:' + slug + ':' + clientIp(req.headers), 30, 3600_000))

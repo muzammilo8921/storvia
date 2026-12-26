@@ -12,6 +12,7 @@ export function MarketingAutomations({ slug, initial }: { slug: string; initial:
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
+  const [password, setPassword] = useState('');
   const set = (key: FlowKey, patch: Partial<MarketingConfig[FlowKey]>) =>
     setCfg(c => ({ ...c, [key]: { ...c[key], ...patch } }));
 
@@ -62,13 +63,18 @@ export function MarketingAutomations({ slug, initial }: { slug: string; initial:
         </>}
       </div>;
     })}
+    <label htmlFor="flow-password" style={{ display: 'block', marginTop: 14 }}>
+      Your password (required to save or run automations)</label>
+    <input id="flow-password" className="input" type="password" autoComplete="current-password"
+      value={password} onChange={e => setPassword(e.target.value)}
+      placeholder="Confirm with your password" />
     <div className="row" style={{ gap: 12, marginTop: 8, flexWrap: 'wrap' }}>
       <button className="btn" disabled={!!busy} onClick={async () => {
-        const d = await post({ action: 'save', automations: cfg }, 'save');
+        const d = await post({ action: 'save', automations: cfg, password }, 'save');
         if (d) { setCfg(d.automations); setMsg('Automations saved.'); router.refresh(); }
       }}>{busy === 'save' ? 'Saving…' : 'Save automations'}</button>
       <button className="btn secondary" disabled={!!busy} onClick={async () => {
-        const d = await post({ action: 'run' }, 'run');
+        const d = await post({ action: 'run', password }, 'run');
         if (d) setMsg(`Flow sweep done: abandoned ${d.result.abandoned}, win-back ${d.result.winback}, thank-you ${d.result.postPurchase} sent.`);
       }}>{busy === 'run' ? 'Running…' : 'Run flows now'}</button>
     </div>

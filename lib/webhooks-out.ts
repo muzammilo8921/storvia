@@ -50,7 +50,9 @@ const isPrivateIp=(ip:string)=>{
  if(m){const[a,b]=[+m[1],+m[2]];
   return a===10||a===127||a===0||a>=224||(a===172&&b>=16&&b<=31)||(a===192&&b===168)
    ||(a===169&&b===254)||(a===100&&b>=64&&b<=127)||(a===198&&b>=18&&b<=19)
-   ||(a===192&&b===0)||(a===198&&b===51)||(a===203&&b===0)}
+   ||(a===192&&b===0)||(a===198&&b===51)||(a===203&&b===0)
+   ||ip.startsWith('192.31.196.')||ip.startsWith('192.52.193.')||ip.startsWith('192.88.99.')
+   ||ip.startsWith('192.175.48.')||ip.startsWith('198.97.38.')}
  return ip==='::1'||ip==='::'||/^f[cd]/i.test(ip)||/^fe[89ab]/i.test(ip)||/^ff/i.test(ip)};
 async function attempt(delivery:any,sub:any):Promise<boolean>{
  // Fresh subscription state: a sub auto-disabled/deleted/rotated since the
@@ -146,9 +148,12 @@ export async function emitWebhook(storeId:string,event:string,data:any,onlySubsc
   // subscribe to webhook.test; normal emits honour the event list.
   const matching=onlySubscriptionId?subs
    :subs.filter((s:any)=>{const e=parseEvents(s.events);return e.includes('*')||e.includes(event)});
-  let sent=0;
   const cleanData=stripSecretKeys(data);
-  for(const sub of matching){
+  // Deliveries are independent rows with CAS claims: attempt them in
+  // parallel (max 20 subs/store) instead of serially — 20 dead
+  // endpoints at the 6s timeout used to stall the emitting request
+  // (checkout/dashboard) for up to two minutes.
+  const results=await Promise.allSettled(matching.map(async(sub:any)=>{
    let payload=JSON.stringify({id:'evt_'+randomBytes(12).toString('base64url'),type:event,
     createdAt:new Date().toISOString(),storeId,data:cleanData});
    if(Buffer.byteLength(payload)>MAX_PAYLOAD_BYTES)
@@ -156,8 +161,9 @@ export async function emitWebhook(storeId:string,event:string,data:any,onlySubsc
      createdAt:new Date().toISOString(),storeId,
      data:{id:cleanData?.id??null,truncated:true}});
    const d=await (prisma as any).webhookDelivery.create({data:{storeId,subscriptionId:sub.id,event,payload}});
-   if(await attempt(d,sub))sent++;
-  }
+   return attempt(d,sub);
+  }));
+  const sent=results.filter(r=>r.status==='fulfilled'&&r.value).length;
   return{queued:matching.length,sent};
  }catch{return{queued:0,sent:0}}
 }

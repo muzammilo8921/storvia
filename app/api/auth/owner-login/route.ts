@@ -57,7 +57,7 @@ async function POSTHandler(req:Request){
  const verifiedOwner=!!user&&!!user.emailVerifiedAt&&user.role==='OWNER';
  const anyOwner=await prisma.user.findFirst({where:{role:'OWNER'},select:{id:true}}).catch(()=>null);
  await prisma.$executeRawUnsafe('ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "ownerBootstrapPendingAt" TIMESTAMP(3)').catch(()=>{});
- const pendingBootstrap=!!user&&user.role==='USER'&&!user.emailVerifiedAt&&(user as any).status!=='suspended'&&!!(user as any).ownerBootstrapPendingAt&&!anyOwner;
+ const pendingBootstrap=!!user&&user.role==='USER'&&!user.emailVerifiedAt&&(user as any).status==='active'&&!!(user as any).ownerBootstrapPendingAt&&!anyOwner;
 
  if(action==='setup'){
   if(anyOwner||!verifyBootstrapToken(p.data.bootstrapToken))

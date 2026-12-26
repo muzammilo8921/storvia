@@ -21,7 +21,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const store = await prisma.store.findUnique({
     where: { slug }, select: { id: true, status: true },
   });
-  if (!store || store.status === 'suspended')
+  if (!store || store.status !== 'active')
     return NextResponse.json({ error: 'Store not found.' }, { status: 404 });
   let productId: string | undefined;
   if ((body.step === 'product_view' || body.step === 'add_to_cart') && typeof body.productId === 'string') {

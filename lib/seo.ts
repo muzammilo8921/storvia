@@ -260,7 +260,7 @@ export const storeUrl = (slug: string, settingsObj?: any) =>
 export function storeMetadata(store: StoreLike | null, path?: string): Metadata {
   if (!store) return buildMetadata({ title: 'Store not found', noindex: true });
   const seo = store.settingsObj || {};
-  const closed = store.status === 'suspended' || seo.storeOpen === false;
+  const closed = store.status !== 'active' || seo.storeOpen === false;
   const meta = buildMetadata({
     title: (seo.seoTitle || '').trim() || store.name,
     description: (seo.seoDescription || '').trim() || store.description || `Shop online at ${store.name}.`,

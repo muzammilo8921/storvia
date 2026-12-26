@@ -15,7 +15,7 @@ import {makePlatformOwner,removePlatformOwner} from '@/lib/owner-admin';
 // (rate/count/log), queued idempotent delivery, signed unsubscribe
 // footer + one-click headers. Previously this path had no daily cap at
 // all — announcement/newsletter blasts could repeat unlimited times.
-async function ownerBlast(actor:string,emails:string[],subject:string,bodyHtml:string,bodyText:string){
+async function ownerBlast(actor:string,emails:string[],subject:string,bodyHtml:string,bodyText:string,source='blast'){
  const {makeConsentToken}=await import('@/lib/marketing-core');
  const {siteUrl}=await import('@/lib/site-url');
  const {OWNER_CAMPAIGN_MAX_RECIPIENTS,OWNER_CAMPAIGN_MAX_PER_DAY}=await import('@/lib/tenant');
@@ -31,7 +31,9 @@ async function ownerBlast(actor:string,emails:string[],subject:string,bodyHtml:s
  if(!claimed)
   return {error:`Campaign limit reached (${OWNER_CAMPAIGN_MAX_PER_DAY} per day across campaigns and blasts). Try tomorrow.`,status:429};
  const day=new Date().toISOString().slice(0,10);
- const blastKey=createHash('sha256').update([day,subject,bodyText].join('\n')).digest('hex').slice(0,24);
+ // Hash covers source/audience + HTML too: changing only the link
+ // (bodyText unchanged) must not dedupe as the same blast.
+ const blastKey=createHash('sha256').update([day,source,subject,bodyText,bodyHtml].join('\n')).digest('hex').slice(0,24);
  let sent=0,queued=0,failed=0;
  for(const to of recipients){
   const token=makeConsentToken('unsubscribe','',to);
@@ -77,10 +79,15 @@ async function POSTHandler(req:Request){
      if(d.action==='user.suspend'&&(d.id===owner.id||isPlatformOwner(target as any)||isOwnerEmail(target.email)))
        return NextResponse.json({error:'The platform owner cannot be suspended.'},{status:400});
      const status=d.action==='user.suspend'?'suspended':'active';
-     const updated=await prisma.user.update({where:{id:d.id},data:status==='suspended'?{status,tokenVersion:{increment:1}} as any:{status} as any});
+     // Conditional write: a target promoted to OWNER between the read
+     // above and this write must not be suspended by the stale check.
+     const r=await prisma.user.updateMany({where:status==='suspended'
+       ?{id:d.id,role:{not:'OWNER'}} as any:{id:d.id},
+       data:status==='suspended'?{status,tokenVersion:{increment:1}} as any:{status} as any});
+     if(!r.count)return NextResponse.json({error:'The platform owner cannot be suspended.'},{status:400});
      if(status==='suspended')await prisma.otpCode.updateMany({where:{email:target.email,usedAt:null},data:{usedAt:new Date()}});
      await logActivity(actor,d.action,`${target.email} -> ${status}`);
-     return NextResponse.json({ok:true,user:{id:updated.id,email:updated.email,status:(updated as any).status}});}
+     return NextResponse.json({ok:true,user:{id:target.id,email:target.email,status}});}
    case 'user.delete':{
      if(!d.id)return NextResponse.json({error:'User id required.'},{status:400});
      if(d.id===owner.id)return NextResponse.json({error:'You cannot delete your own account.'},{status:400});
@@ -91,11 +98,15 @@ async function POSTHandler(req:Request){
      // Owner-deleted emails CAN sign up again (Muzammil, Dec 24 reversal):
      // no blocklist row is written, and any legacy blocks are cleared.
      // Remove OTPs/staff invites, then the user row (stores cascade-delete).
+     // Conditional delete inside the transaction: if the target was
+     // promoted to OWNER after the read above, nothing is deleted
+     // (the throw rolls back the OTP/staff cleanup too).
      await prisma.$transaction(async tx=>{
        await tx.otpCode.deleteMany({where:{email:target.email}});
        await tx.staff.deleteMany({where:{email:target.email}});
-       await tx.user.delete({where:{id:target.id}});
-     });
+       const del=await tx.user.deleteMany({where:{id:target.id,role:{not:'OWNER'}} as any});
+       if(!del.count)throw new Error('owner-protected');
+     }).catch((e:any)=>{if(e?.message==='owner-protected')throw Object.assign(new Error('The platform owner cannot be deleted.'),{ownerProtected:true});throw e});
      await clearDeletedAccountBlocks().catch(()=>{});
      await logActivity(actor,d.action,`${target.email} deleted — email can sign up again, trial resumes (no reset)`);
      return NextResponse.json({ok:true,deleted:target.email});}
@@ -162,7 +173,7 @@ async function POSTHandler(req:Request){
      const a=parseAnnouncement(row);
      const users=await prisma.user.findMany({where:{status:'active',emailVerifiedAt:{not:null}},select:{email:true}});
      const html=`<div style="font-family:sans-serif"><h2>${escapeHtml(a.title)}</h2><p>${escapeHtml(a.body).replace(/\n/g,'<br>')}</p>${a.linkUrl?`<p>${escapeHtml(a.linkUrl)}</p>`:''}<p style="color:#6b7280">— Storvia</p></div>`;
-     const r=await ownerBlast(actor,users.map(u=>u.email),a.title,html,`${a.title}\n\n${a.body}`);
+     const r=await ownerBlast(actor,users.map(u=>u.email),a.title,html,`${a.title}\n\n${a.body}`,'announcement:'+a.id);
      if('error' in r)return NextResponse.json({error:r.error},{status:(r as any).status||413});
      await logActivity(actor,d.action,`id=${a.id} sent=${r.sent} queued=${r.queued} failed=${r.failed} recipients=${r.recipients}`);
      return NextResponse.json({ok:true,...r});
@@ -176,7 +187,7 @@ async function POSTHandler(req:Request){
    case 'newsletter.send':{
      const subs=await prisma.subscriber.findMany({where:{storeId:null,status:'subscribed'},select:{email:true}});
      const html=`<div style="font-family:sans-serif">${escapeHtml(d.body).replace(/\n/g,'<br>')}</div>`;
-     const r=await ownerBlast(actor,subs.map(x=>x.email),d.subject||'Storvia news',html,d.body);
+     const r=await ownerBlast(actor,subs.map(x=>x.email),d.subject||'Storvia news',html,d.body,'newsletter:platform');
      if('error' in r)return NextResponse.json({error:r.error},{status:(r as any).status||413});
      await logActivity(actor,d.action,`sent=${r.sent} queued=${r.queued} failed=${r.failed} recipients=${r.recipients}`);
      return NextResponse.json({ok:true,...r});

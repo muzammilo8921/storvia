@@ -13,7 +13,7 @@ const PAGE_SIZE=20;
 
 async function storeOf(slug:string){
  const store=await prisma.store.findUnique({where:{slug}});
- return store&&store.status!=='suspended'?store:null;
+ return store&&store.status==='active'?store:null;
 }
 const ownWhere=(store:any,customer:any)=>({storeId:store.id,OR:[{customerId:customer.id},{email:customer.email.toLowerCase()}]});
 
@@ -31,7 +31,7 @@ async function resolvedWishlist(store:any,customer:any){
  // Member-only rows are hidden (not pruned) while membership is inactive.
  const member=products.some((x:any)=>x.memberOnly)?await emailIsMember(store.id,customer.email):false;
  return live.filter(e=>member||!(by.get(e.productId) as any).memberOnly).map(e=>{const p=by.get(e.productId)!;
-  return {productId:p.id,title:p.title,slug:p.slug,price:p.price,savedPrice:e.savedPrice,image:p.image,stock:p.stock,addedAt:e.addedAt};});
+  return {productId:p.id,title:p.title,slug:p.slug,price:p.price,savedPrice:e.savedPrice,image:p.image,stock:p.stock>0?99:0,addedAt:e.addedAt};});
 }
 
 /** Downloads library: eligible orders' items that have a digital file.

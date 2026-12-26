@@ -14,6 +14,18 @@ export interface PlatformIntegrations{
 const EMPTY:PlatformIntegrations={vercelToken:'',vercelProjectId:'',vercelTeamId:'',
  blobToken:'',siteUrl:'',platformDomain:'',cnameTarget:'',subdomainsLive:''};
 const DOMAIN=/^(?=.{4,253}$)([a-z0-9-]+\.)+[a-z]{2,}$/;
+/** Owner-supplied site URL is fetched server-side by the test action, so
+ *  it must be a plain public https origin: no userinfo, port, path,
+ *  query, IP literal, localhost or internal suffix (SSRF guard — an
+ *  added owner must not probe internal/metadata addresses). */
+function publicSiteUrl(raw:string):string{
+ let u:URL;try{u=new URL(raw)}catch{return ''}
+ const host=u.hostname.toLowerCase();
+ if(u.protocol!=='https:'||u.username||u.password||u.port||u.pathname!=='/'||u.search||u.hash)return '';
+ if(!DOMAIN.test(host)||host.endsWith('.local')||host.endsWith('.internal'))return '';
+ return u.origin;
+}
+const bounded=(v:unknown,max:number)=>String(v||'').trim().slice(0,max);
 
 async function saved():Promise<PlatformIntegrations>{
  try{
@@ -57,19 +69,22 @@ export async function platformIntegrationsStatus(){
 export async function savePlatformIntegration(group:string,input:any){
  const prev=await saved();const next={...prev};
  if(group==='vercel'){
-  next.vercelToken=String(input?.token||'').trim()||prev.vercelToken;
-  next.vercelProjectId=String(input?.projectId||'').trim();
-  next.vercelTeamId=String(input?.teamId||'').trim();
+  next.vercelToken=bounded(input?.token,500)||prev.vercelToken;
+  next.vercelProjectId=bounded(input?.projectId,100);
+  next.vercelTeamId=bounded(input?.teamId,100);
   if(!next.vercelToken||!next.vercelProjectId)
    throw new Error('Vercel token aur project ID dono chahiye.');
+  if(!/^[A-Za-z0-9_-]+$/.test(next.vercelProjectId)||(next.vercelTeamId&&!/^[A-Za-z0-9_-]+$/.test(next.vercelTeamId)))
+   throw new Error('Vercel project/team ID sahi likhein (sirf letters, numbers, - aur _).');
  }else if(group==='blob'){
-  next.blobToken=String(input?.token||'').trim()||prev.blobToken;
+  next.blobToken=bounded(input?.token,500)||prev.blobToken;
   if(!next.blobToken.startsWith('vercel_blob_rw_'))
    throw new Error('Ye Vercel Blob token nahi lagta (vercel_blob_rw_ se start hota hai).');
  }else if(group==='site'){
-  const siteUrl=String(input?.siteUrl||'').trim().replace(/\/$/,'');
-  if(siteUrl&&!/^https:\/\/[^\s/]+$/.test(siteUrl))
-   throw new Error('Site URL https:// se start ho, maslan https://storvia.example.com');
+  const rawSiteUrl=bounded(input?.siteUrl,300).replace(/\/$/,'');
+  const siteUrl=rawSiteUrl?publicSiteUrl(rawSiteUrl):'';
+  if(rawSiteUrl&&!siteUrl)
+   throw new Error('Site URL plain public https:// address ho, maslan https://storvia.example.com (no port/path/IP).');
   const platformDomain=String(input?.platformDomain||'').trim().toLowerCase();
   if(platformDomain&&!DOMAIN.test(platformDomain))throw new Error('Platform domain sahi likhein, maslan storvia.app');
   const cnameTarget=String(input?.cnameTarget||'').trim().toLowerCase();
@@ -99,7 +114,7 @@ export async function testPlatformIntegration(group:string){
   if(!e.vercelToken||!e.vercelProjectId)return{ok:false,message:'Pehle Vercel token aur project ID save karein.'};
   const team=e.vercelTeamId?`?teamId=${encodeURIComponent(e.vercelTeamId)}`:'';
   const r=await fetch(`https://api.vercel.com/v9/projects/${encodeURIComponent(e.vercelProjectId)}${team}`,
-   {headers:{authorization:`Bearer ${e.vercelToken}`}}).catch(()=>null);
+   {headers:{authorization:`Bearer ${e.vercelToken}`},signal:AbortSignal.timeout(10_000)}).catch(()=>null);
   if(!r)return{ok:false,message:'Vercel tak nahi pahuncha. Dobara try karein.'};
   if(r.ok){const d:any=await r.json().catch(()=>({}));
    return{ok:true,message:`Vercel connected — project "${d.name||e.vercelProjectId}" mil gaya. Domains/SSL ab panel se hoga.`};}
@@ -108,14 +123,18 @@ export async function testPlatformIntegration(group:string){
  if(group==='blob'){
   if(!e.blobToken)return{ok:false,message:'Pehle Blob token save karein. Baghair token images database mein save hoti hain.'};
   const r=await fetch('https://blob.vercel-storage.com/?limit=1',
-   {headers:{authorization:`Bearer ${e.blobToken}`,'x-api-version':'10'}}).catch(()=>null);
+   {headers:{authorization:`Bearer ${e.blobToken}`,'x-api-version':'10'},signal:AbortSignal.timeout(10_000)}).catch(()=>null);
   if(!r)return{ok:false,message:'Blob storage tak nahi pahuncha. Dobara try karein.'};
   return r.ok?{ok:true,message:'Blob storage connected — nayi images wahan save hongi.'}
    :{ok:false,message:`Blob storage ne mana kiya (${r.status}). Token check karein.`};
  }
  if(group==='site'){
   if(!e.siteUrl)return{ok:false,message:'Site URL save karein, phir test karein.'};
-  const r=await fetch(e.siteUrl,{method:'HEAD',redirect:'manual'}).catch(()=>null);
+  // Re-validate at fetch time too: an env-supplied URL never went
+  // through save-time validation.
+  const target=publicSiteUrl(e.siteUrl);
+  if(!target)return{ok:false,message:'Site URL plain public https:// address nahi hai — Settings mein theek karein.'};
+  const r=await fetch(target,{method:'HEAD',redirect:'manual',signal:AbortSignal.timeout(10_000)}).catch(()=>null);
   return r?{ok:r.status<500,message:`${e.siteUrl} jawab de raha hai (${r.status}).`}
    :{ok:false,message:`${e.siteUrl} tak nahi pahuncha.`};
  }

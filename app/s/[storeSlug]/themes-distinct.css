@@ -474,3 +474,17 @@
 @media(max-width:720px){.sv-storefront.theme-fresh .footer,.sv-storefront.theme-rose .footer{border-radius:22px 22px 0 0}}
 .sv-storefront.theme-elegant .footer .btn{color:#e9dcc0!important;border:1px solid #a67c2e}
 .sv-storefront.theme-elegant .footer .btn:hover{background:#a67c2e!important;color:#fff!important}
+
+/* slice themes4 evidence fix: dark themes (Luxe/Pulse) checkout shipping
+   label rows kept checkout-glass light checked background while distinct
+   set label colour to inherit (near-white) — white-on-light, unreadable.
+   Cart-drawer stepper buttons also kept fixed dark ink on the dark
+   geo surface. Keep both on the theme surface/ink. */
+.sv-storefront.theme-luxe .sv-checkout label.row,
+.sv-storefront.theme-zero .sv-checkout label.row{
+ background:var(--sv-geo-surface);color:var(--sv-geo-ink);
+ border:var(--sv-geo-border)}
+.sv-storefront.theme-luxe .sv-checkout label.row:has(input:checked),
+.sv-storefront.theme-zero .sv-checkout label.row:has(input:checked){
+ background:var(--sv-geo-surface);color:var(--sv-geo-ink)}
+.sv-storefront.theme-luxe button,.sv-storefront.theme-zero button{color:inherit}

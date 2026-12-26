@@ -87,3 +87,9 @@
   .login-white .auth-card form+p,.login-white .auth-card p.muted{margin-top:11px}
   .login-white .auth-card p.muted+p.muted{margin-top:6px}
 }
+
+/* Zohaib public slice: darker input borders on login. */
+.login-white .input,.login-white select.input,.login-white textarea.input{
+  border:2px solid #365314}
+.login-white .input:hover{border-color:#365314}
+.login-white .input:valid:not(.otp-input){border-color:#3f6212}

@@ -9,13 +9,13 @@
 .heading { font-size: 36px; letter-spacing: -1px; text-align: center; margin: 0 0 12px; }
 /* 16px stops iOS Safari auto-zooming the page on search focus. */
 .search { font-size: 16px; min-height: 44px; flex: 1 1 auto; min-width: 0;
-  border: 1.5px solid #6b7d57; border-radius: 999px; background: #fff; }
+  border: 2px solid #365314; border-radius: 999px; background: #fff; }
 /* Search + category in one row, 360-safe (same pattern as apps). */
 .tools { display: flex; gap: 10px; margin-bottom: 20px; }
 .select { flex: 0 1 auto; min-width: 0; max-width: 42%; min-height: 44px;
   padding: 10px 14px; border-radius: 999px; font: inherit; font-size: 15px;
   font-weight: 700; color: #365314; background: #fff;
-  border: 1.5px solid #6b7d57; }
+  border: 2px solid #365314; }
 .select:focus-visible { outline: 3px solid #4d7c0f; outline-offset: 2px; }
 .count { font-size: 14px; margin: -6px 0 14px; }
 .item {

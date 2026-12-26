@@ -1,11 +1,16 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import '../home.css';
+import '../home-mobile.css';
+import { HomeNav } from '@/components/home-client';
+import { HomeFooter } from '@/components/home-footer';
 
 /**
- * Invalid store slug (layout throws notFound() before any store chrome
+ * Unknown store slug (layout throws notFound() before any store chrome
  * can render, so this parent-segment boundary is the one that answers).
- * Server-rendered, minimal, no search/shop links into a store that does
- * not exist — a clean 404, never a stuck loading shell.
+ * Homepage shell: Storvia wordmark nav + footer on cream/lime, all
+ * server-rendered with no reveal/fade — never a bare or empty first
+ * paint, and no links into a store that does not exist.
  */
 export const metadata: Metadata = {
   title: 'Store not found',
@@ -14,14 +19,24 @@ export const metadata: Metadata = {
 
 export default function StoreSlugNotFound() {
   return (
-    <main style={{ width: '100%', maxWidth: 640, margin: '0 auto', padding: '72px 16px', textAlign: 'center' }}>
-      <p className="muted" style={{ fontSize: 14, letterSpacing: 2, margin: 0 }}>404</p>
-      <h1>Store not found</h1>
-      <p className="muted">This store link may be old or mistyped. Check the address, or start your own store on Storvia.</p>
-      <div style={{ marginTop: 24, display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-        <Link className="btn" href="/signup" style={{ minHeight: 48, padding: '12px 22px', justifyContent: 'center' }}>Create your store</Link>
-        <Link className="btn secondary" href="/" style={{ minHeight: 48, padding: '12px 22px', justifyContent: 'center' }}>Storvia home</Link>
-      </div>
-    </main>
+    <div className="sv-home" id="top">
+      <HomeNav user={false} base="/" />
+      <section aria-labelledby="store-nf-title">
+        <div className="sv-wrap" style={{ textAlign: 'center' }}>
+          <span className="sv-eyebrow"><i aria-hidden="true" />404</span>
+          <h1 id="store-nf-title" style={{ fontSize: 'clamp(34px,6vw,54px)', margin: '14px 0 10px' }}>
+            Store not found
+          </h1>
+          <p className="sv-sub" style={{ margin: '0 auto' }}>
+            This store link may be old or mistyped. Check the address, or start your own store on Storvia.
+          </p>
+          <div className="sv-ctas" style={{ justifyContent: 'center', marginTop: 28 }}>
+            <Link className="sv-btn" href="/signup">Create your store <span aria-hidden="true">→</span></Link>
+            <Link className="sv-btn ghost" href="/">Storvia home</Link>
+          </div>
+        </div>
+      </section>
+      <HomeFooter user={false} base="/" />
+    </div>
   );
 }

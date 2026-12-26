@@ -220,7 +220,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
       <div className={`card ${styles.tableCard}`} style={{ padding: 8, overflowX:'visible' }}>
         {pageRows.length === 0 ? (
           <EmptyState compact bare kind="customers" filtered={rows.length > 0}
-            action={rows.length === 0 ? { label: 'Add customer', onClick: () => openForm() } : undefined} />
+             />
         ) : (
           <table>
             <thead><tr>

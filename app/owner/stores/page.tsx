@@ -37,7 +37,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
  </div>
  <form method="get" className="card sv-filter-row" style={{marginTop:16,padding:16}}><input type="hidden" name="per" value={perPage}/>
   <input className="input" name="q" defaultValue={f.q} placeholder="Search…" aria-label="Search stores"/>
-  <CustomSelect className="input" name="status" aria-label="Status" defaultValue={f.status}><option value="">All</option><option value="active">Active</option><option value="suspended">Suspended</option></CustomSelect>
+  <CustomSelect className="input" name="status" aria-label="Status" defaultValue={f.status}><option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option></CustomSelect>
   <CustomSelect className="input" name="plan" aria-label="Plan" defaultValue={f.plan}><option value="">All plans</option>{[...new Set(['free',...plans.map(p=>p.name)])].map(p=><option key={p} value={p}>{p}</option>)}</CustomSelect>
   <CustomSelect className="input" name="sort" aria-label="Sort" defaultValue={f.sort}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="name">Name A–Z</option><option value="revenue">Revenue</option><option value="orders">Most orders</option></CustomSelect>
   <button className="btn" type="submit">Filter</button>

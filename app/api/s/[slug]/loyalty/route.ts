@@ -10,7 +10,7 @@ import {jsonRoute} from '@/lib/api-error';
  *  points are spent atomically inside checkout — see complete100/059.md). */
 async function storeOr404(slug: string) {
   const store = await prisma.store.findUnique({ where: { slug } });
-  if (!store || !loyaltyEnabled(store as any)) return null;
+  if (!store || store.status !== 'active' || !loyaltyEnabled(store as any)) return null;
   return store;
 }
 async function GETHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {

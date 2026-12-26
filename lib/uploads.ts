@@ -132,7 +132,7 @@ export async function storeVerifiedImage(storeId:string,bytes:Uint8Array,sniffed
    headers:{authorization:`Bearer ${token}`,'x-api-version':'10','x-vercel-blob-access':'public',
     'x-content-type':sniffed.mime,'x-add-random-suffix':'0','x-allow-overwrite':'0',
     'x-cache-control-max-age':'31536000'},
-   body:Buffer.from(bytes),
+   body:Buffer.from(bytes),signal:AbortSignal.timeout(30_000),
   });
   const d:any=await r.json().catch(()=>null);
   const url=typeof d?.url==='string'?d.url:'';
@@ -182,7 +182,7 @@ export async function deleteUpload(row:{id:string;storage:string;url:string},
    try{
     const r=await fetch('https://blob.vercel-storage.com/delete',{
      method:'POST',headers:{authorization:`Bearer ${token}`,'x-api-version':'10','content-type':'application/json'},
-     body:JSON.stringify({urls:[row.url]}),
+     body:JSON.stringify({urls:[row.url]}),signal:AbortSignal.timeout(10_000),
     });
     blobDeleted=r.ok;
    }catch{blobDeleted=false}

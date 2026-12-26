@@ -45,6 +45,11 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   if (!rateLimit(`upload:${ctx.store.id}:${(ctx.user as any).id}`, 60, 10 * 60_000))
     return NextResponse.json({ error: 'Too many uploads. Wait a few minutes and try again.' }, { status: 429 });
 
+  // Reject oversize bodies BEFORE multipart/JSON parsing buffers them
+  // (declared length; the per-file size check below still decides).
+  const declared = Number(req.headers.get('content-length') || 0);
+  if (declared > MAX_PRODUCT_IMAGE_BYTES + 65_536)
+    return NextResponse.json({ error: `Image is too large (max ${MAX_PRODUCT_IMAGE_BYTES / 1024 / 1024} MB).` }, { status: 413 });
   const type = req.headers.get('content-type') || '';
   if (type.includes('application/json')) {
     const body = await req.json().catch(() => null);

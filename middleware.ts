@@ -1,68 +1,87 @@
 import {NextResponse} from 'next/server';
 import type {NextRequest} from 'next/server';
 import {jwtVerify} from 'jose';
-import {sessionSecretOrNull,sessionVerifyOptions,validSessionClaims} from './lib/session-security';
+import {sessionSecretOrNull,sessionVerifyOptions,validSessionClaims,SESSION_MAX_AGE_SECONDS} from './lib/session-security';
 import {checkRateLimit,classifyApiRateLimit,rateLimitHeaders,trustedHost} from './lib/rate-limit';
-import {SESSION_COOKIE_EFFECTIVE,SESSION_COOKIE_LEGACY,sessionCookieAttrs,readSessionToken,trustedClientIp} from './lib/auth-edge';
+import {SESSION_COOKIE_EFFECTIVE,SESSION_COOKIE_LEGACY,sessionCookieAttrs,readSessionToken,hasSessionCookie,sameOriginHeadersOk,trustedClientIp} from './lib/auth-edge';
 
-// CSRF: cookie-authenticated mutations must be same-origin (defense in depth
-// on top of SameSite=Lax). Webhooks (signed) and cron (secret-gated) are
-// cross-origin by design and exempt. Header-less non-browser clients carry
-// no ambient cookie authority, so only a present-but-foreign Origin or
-// Sec-Fetch-Site: cross-site is rejected.
+// CSRF: every non-GET/HEAD/OPTIONS request must be same-origin
+// (scheme+host, lib/auth-edge sameOriginHeadersOk) unless it carries no
+// ambient cookie authority. Exemptions are exact route shapes, never
+// broad prefixes, so a future cookie-authenticated route under one of
+// these trees is not silently exempted:
+//  - signed payment/billing webhooks (signature verified server-side)
+//  - secret-gated cron jobs (/api/owner/cron is cookie-authenticated
+//    and is NOT exempt — it does not match the single-segment shape)
+//  - signed-token unsubscribe POSTs (RFC 8058 one-click from mail
+//    clients is cross-site by design; the token is the credential)
+//  - Authorization-header API calls with NO session cookie present
+//    (explicit credential, nothing ambient to abuse; if a session
+//    cookie rides along, the same-origin check still applies)
+const CSRF_EXEMPT=/^\/api\/(webhooks\/(payments|billing)\/[^/]+|cron\/[^/]+|newsletter\/unsubscribe|s\/[^/]+\/unsubscribe)$/;
 function crossSiteMutation(req:NextRequest):boolean{
  const write=!['GET','HEAD','OPTIONS'].includes(req.method);
  if(!write)return false;
- // Only signed webhooks and secret-gated cron are exempt: both verify a
- // signature/secret server-side and carry no ambient cookie authority.
- // (/api/owner/cron is cookie-authenticated and is NOT exempt.)
- if(req.nextUrl.pathname.startsWith('/api/webhooks/')||req.nextUrl.pathname.startsWith('/api/cron/'))return false;
- const sfs=req.headers.get('sec-fetch-site');
- if(sfs==='cross-site')return true;
- const host=trustedHost(req.headers);
- const origin=req.headers.get('origin');
- if(origin){
-  if(!host)return true;
-  try{return new URL(origin).host!==host}catch{return true}
- }
- // Browsers always send Origin on POST fetch/form. No Origin + a
- // same-site Sec-Fetch-Site or foreign Referer = stripped-Origin browser
- // request; header-less non-browser clients (no ambient cookie
- // authority, e.g. one-click unsubscribe / API-key calls) still pass.
- if(sfs==='same-site')return true;
- const referer=req.headers.get('referer');
- if(referer&&host){try{return new URL(referer).host!==host}catch{return true}}
- return false;
+ if(CSRF_EXEMPT.test(req.nextUrl.pathname))return false;
+ if(req.headers.get('authorization')&&!hasSessionCookie(n=>req.cookies.get(n)?.value))return false;
+ return !sameOriginHeadersOk(req.headers,req.url);
 }
 // Auth/dashboard/owner responses (API + pages) must never be stored by
 // browsers or shared caches. next.config sets this for the API prefixes
 // too; middleware is the guarantee for pages, redirects and errors.
-const SENSITIVE_API=/^\/api\/(auth|dashboard|owner)(\/|$)/;
+const SENSITIVE_API=/^\/api\/(auth|dashboard|owner|v1|domains)(\/|$)/; // v1 = API-key customer/order data; domains = member state + TXT token
 const SENSITIVE_PAGE=/^\/(dashboard|owner|onboarding)(\/|$)/;
 function noStore(res:NextResponse,path:string):NextResponse{
  if(SENSITIVE_API.test(path)||SENSITIVE_PAGE.test(path))
   res.headers.set('cache-control','private, no-store');
  return res;
 }
-// Upgrade a valid pre-__Host- legacy session cookie in place (platform
-// host only — never set a session cookie on a seller's custom domain):
-// same token, __Host- name, legacy cleared. Signature/claims are
-// verified here; DB revocation (tokenVersion) is still enforced by
-// getUser, so upgrading a revoked token grants nothing.
+// Upgrade a valid pre-__Host- legacy session cookie in place: same
+// token, __Host- name, legacy cleared. Signature/claims are verified
+// here; DB revocation (tokenVersion) is still enforced by getUser, so
+// upgrading a revoked token grants nothing. Restrictions:
+//  - Safe methods only, never /api/auth/*: login/logout/reset set or
+//    clear the session cookie in the handler, and a middleware
+//    Set-Cookie for the OLD token on the same response could win the
+//    duplicate-header race and resurrect the previous session.
+//  - Configured platform host only (platform domain / www / APP_URL
+//    host / localhost): isPlatformHost's *.vercel.app + bare-IP
+//    wildcard is for page routing, far too broad for minting a
+//    __Host- session cookie; never on a seller's custom domain.
+//    Without a configured host the upgrade simply waits for the next
+//    login, which mints __Host- directly (legacy read fallback keeps
+//    the session working meanwhile).
+//  - Cookie lifetime = the JWT's remaining life, never a fresh 7 days.
+//  - SameSite: OWNER and unknown-role legacy tokens get Strict
+//    (sessionCookieAttrs fail-safe); only an explicit USER gets Lax.
+function isUpgradeHost(host:string):boolean{
+ const platform=(process.env.NEXT_PUBLIC_PLATFORM_DOMAIN||'').toLowerCase();
+ const origin=platformOrigin();
+ let appHost='';try{appHost=origin?new URL(origin).hostname:''}catch{}
+ return host==='localhost'||host.endsWith('.localhost')
+  ||(platform!==''&&(host===platform||host===`www.${platform}`))
+  ||(appHost!==''&&host===appHost);
+}
 async function upgradeLegacyCookie(req:NextRequest,res:NextResponse):Promise<NextResponse>{
  if(SESSION_COOKIE_EFFECTIVE===SESSION_COOKIE_LEGACY)return res;
+ if(req.method!=='GET'&&req.method!=='HEAD')return res;
+ if(req.nextUrl.pathname.startsWith('/api/auth/'))return res;
  if(req.cookies.get(SESSION_COOKIE_EFFECTIVE)?.value)return res;
  const legacy=req.cookies.get(SESSION_COOKIE_LEGACY)?.value;
  if(!legacy||legacy.length>4096)return res;
  const host=(trustedHost(req.headers)||'').split(':')[0].toLowerCase();
- if(!host||!isPlatformHost(host))return res;
+ if(!host||!isUpgradeHost(host))return res;
  const secret=sessionSecretOrNull();
  if(!secret)return res;
  try{
   const {payload}=await jwtVerify(legacy,secret,sessionVerifyOptions);
   if(!validSessionClaims(payload as any))return res;
   const role=typeof (payload as any).role==='string'?(payload as any).role:null;
-  res.cookies.set(SESSION_COOKIE_EFFECTIVE,legacy,sessionCookieAttrs(undefined,role));
+  const remaining=typeof payload.exp==='number'
+   ?Math.max(0,Math.min(SESSION_MAX_AGE_SECONDS,payload.exp-Math.floor(Date.now()/1000)))
+   :SESSION_MAX_AGE_SECONDS;
+  if(remaining<=0)return res;
+  res.cookies.set(SESSION_COOKIE_EFFECTIVE,legacy,sessionCookieAttrs(remaining,role));
   res.cookies.set(SESSION_COOKIE_LEGACY,'',sessionCookieAttrs(0,role));
  }catch{/* invalid legacy token: leave it, getUser rejects it */}
  return res;
@@ -71,7 +90,10 @@ async function upgradeLegacyCookie(req:NextRequest,res:NextResponse):Promise<Nex
 // Custom-domain / store-subdomain serving (jan batch 11, parity 17 B13-B15):
 // a verified domain (or <slug>.<platform domain>) rewrites to /s/<slug>[/...].
 // Resolution goes through /api/domains/resolve (Node runtime + Prisma;
-// middleware is edge), cached 30 s positive / 15 s negative (disconnect/change stops serving the old tenant fast). Only verified
+// middleware is edge), cached only 5 s in-instance (mutations in another
+// instance cannot invalidate this Map; resolve APIs + redirect responses
+// are no-store, so a disconnect/change/redirect edit stops applying
+// within seconds, never a CDN/browser stale window). Only verified
 // domains resolve — an unverified claim can never hijack traffic, and an
 // UNKNOWN host gets a plain 404, never the platform homepage or another
 // store. A lookup failure is 503 (retry), distinct from unknown.
@@ -100,7 +122,7 @@ function isPlatformHost(host:string):boolean{
 async function fetchResolve(url:URL):Promise<Response>{
  const ctrl=new AbortController();
  const timer=setTimeout(()=>ctrl.abort(),2000);
- try{return await fetch(url,{headers:{'x-storvia-resolve':'1'},signal:ctrl.signal});}
+ try{return await fetch(url,{headers:{'x-storvia-resolve':'1'},signal:ctrl.signal,cache:'no-store'});}
  finally{clearTimeout(timer);}
 }
 async function resolveViaApi(req:NextRequest,params:Record<string,string>):Promise<{data:any,failed:boolean}>{
@@ -119,7 +141,7 @@ async function slugForRequestHost(req:NextRequest,host:string):Promise<{slug:str
  if(failed)return{slug:null,failed:true}; // never cache failures
  const slug=typeof data?.slug==='string'?data.slug:null;
  if(domainCache.size>500)domainCache.clear();
- domainCache.set(host,{slug,expires:Date.now()+(slug?30_000:15_000)});
+ domainCache.set(host,{slug,expires:Date.now()+5_000});
  return{slug,failed:false};
 }
 async function liveDomainForRequestSlug(req:NextRequest,slug:string):Promise<string|null>{
@@ -129,20 +151,21 @@ async function liveDomainForRequestSlug(req:NextRequest,slug:string):Promise<str
  if(failed)return null; // canonical redirect is best-effort, serving is not
  const domain=typeof data?.domain==='string'?data.domain:null;
  if(liveDomainCache.size>500)liveDomainCache.clear();
- liveDomainCache.set(slug,{domain,expires:Date.now()+(domain?30_000:15_000)});
+ liveDomainCache.set(slug,{domain,expires:Date.now()+5_000});
  return domain;
 }
 const plain=(status:number,text:string)=>new NextResponse(text,{status,headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'}});
 
 // URL redirects (FEATURE-PARITY §12): exact store-relative paths, resolved
-// via /api/redirects/resolve (Node+Prisma), cached 60s per instance
-// (positive and negative), fail-open. Live-route guard at save time means a
+// via /api/redirects/resolve (Node+Prisma), cached 5s per instance
+// (positive and negative), fail-open. Resolve + redirect responses are
+// no-store so edits/deletes apply within seconds, not a stale window. Live-route guard at save time means a
 // redirect can never shadow a live page, so serving is unconditional.
 const redirectCache=new Map<string,{to:string|null,code:number,at:number}>();
 async function redirectFor(req:NextRequest,slug:string,relPath:string){
  const key=slug+'\n'+relPath;
  const hit=redirectCache.get(key);
- if(hit&&Date.now()-hit.at<60_000)return hit.to?{to:hit.to,code:hit.code}:null;
+ if(hit&&Date.now()-hit.at<5_000)return hit.to?{to:hit.to,code:hit.code}:null;
  let out:{to:string,code:number}|null=null;
  try{
   const url=new URL('/api/redirects/resolve',req.url);
@@ -161,8 +184,11 @@ function redirectResponse(req:NextRequest,prefix:string,r:{to:string,code:number
  const url=new URL(dest,req.url);
  // Preserve query string (utm etc.) unless the target already carries one.
  if(!url.search&&req.nextUrl.search)url.search=req.nextUrl.search;
- return NextResponse.redirect(url,r.code);
+ const res=NextResponse.redirect(url,r.code);
+ res.headers.set('cache-control','no-store');
+ return res;
 }
+const noStoreRedirect=(url:URL,code=301)=>{const r=NextResponse.redirect(url,code);r.headers.set('cache-control','no-store');return r};
 
 export async function middleware(req:NextRequest){
  const path=req.nextUrl.pathname;
@@ -189,7 +215,7 @@ export async function middleware(req:NextRequest){
   const h=(trustedHost(req.headers)||'').split(':')[0].toLowerCase();
   if(h&&!isPlatformHost(h)&&/^\/(login|signup|owner-login|owner|dashboard|onboarding|blog|docs|faq|features|pricing|support|terms|forgot-password)(\/|$)/.test(path)){
    const origin=platformOrigin();
-   if(origin)return NextResponse.redirect(new URL(path+req.nextUrl.search,origin),301);
+   if(origin)return noStoreRedirect(new URL(path+req.nextUrl.search,origin),301);
    return plain(404,'Not found. Sign in on the Storvia platform address.');
   }
  }
@@ -213,7 +239,7 @@ export async function middleware(req:NextRequest){
  // on the seller's domain (parity 17 B15).
  if(customHost&&platformPath){
   const origin=platformOrigin();
-  if(origin)return NextResponse.redirect(new URL(path+req.nextUrl.search,origin),301);
+  if(origin)return noStoreRedirect(new URL(path+req.nextUrl.search,origin),301);
   return plain(404,'Not found. Sign in on the Storvia platform address.');
  }
  // Canonical: /s/<slug> on the platform host 301s to the store's live
@@ -224,7 +250,7 @@ export async function middleware(req:NextRequest){
   const domain=await liveDomainForRequestSlug(req,storeMatch[1]);
   if(domain&&/^[a-z0-9.-]+$/.test(domain)){
    const rest=storeMatch[2]&&storeMatch[2]!=='/'?storeMatch[2]:'/';
-   return NextResponse.redirect(new URL(rest+req.nextUrl.search,`https://${domain}`),301);
+   return noStoreRedirect(new URL(rest+req.nextUrl.search,`https://${domain}`),301);
   }
  }
  // Redirects on the platform storefront address: /s/<slug>/<old-path>.
@@ -243,7 +269,7 @@ export async function middleware(req:NextRequest){
   const ownMatch=path.match(/^\/s\/([a-z0-9-]+)(\/.*)?$/);
   if(ownMatch){
    if(ownMatch[1]!==slug)return plain(404,'Not found.');
-   if(getHead)return NextResponse.redirect(new URL((ownMatch[2]||'/')+req.nextUrl.search,req.url),301);
+   if(getHead)return noStoreRedirect(new URL((ownMatch[2]||'/')+req.nextUrl.search,req.url),301);
   }
   if(path==='/sitemap.xml'||path==='/robots.txt'){
    const url=req.nextUrl.clone();url.pathname=`/s/${slug}${path}`;

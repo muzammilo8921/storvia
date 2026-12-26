@@ -1,4 +1,5 @@
 import '../auth-glass.css';
+import './support.css';
 import Link from 'next/link';
 import {prisma} from '@/lib/prisma';
 import {getUser} from '@/lib/auth';
@@ -54,7 +55,7 @@ export default async function Page(){
     <header className="inner-header"><div className="inner-container inner-header-in"><Logo/>
       <div className="row">
         <Link className="btn secondary small" href="/login?next=%2Fsupport">Login</Link>
-        <Link className="btn small" href="/signup">Start free month</Link>
+        <Link className="btn small" href="/signup">Sign up</Link>
       </div></div></header>
     <main className="inner-container inner-main">
       <section className="inner-panel">

@@ -156,6 +156,48 @@ export async function deliverOutboxRow(id:string):Promise<
  if(claimed.count!==1)return{outcome:'skipped'};
  const row=await outbox().findUnique({where:{id}});
  if(!row)return{outcome:'skipped'};
+ // Suppression is re-checked at DELIVERY time, not just enqueue time:
+ // a campaign/flow mail queued while the provider was down must not go
+ // out days later to someone who unsubscribed in between, and marketing
+ // mail must not leave a store suspended since it was queued. Lookup
+ // failure throws into the retry path below (fail closed, never send
+ // on an unverified suppression list).
+ try{
+ const MARKETING_KINDS=new Set(['newsletter','newsletter_welcome','welcome',
+  'abandoned_cart','back_in_stock','campaign']);
+ const isMarketing=MARKETING_KINDS.has(row.kind)||String(row.kind).startsWith('marketing_');
+ if(isMarketing||row.storeId){
+  let suppressed=false;
+  if(row.storeId){
+   const {blockedBySuppression}=await import('./notifications-center');
+   suppressed=!!(await blockedBySuppression(row.storeId,row.toEmail,
+    isMarketing?'campaign':row.kind));
+   if(isMarketing&&!suppressed){
+    const st=await prisma.store.findUnique({where:{id:row.storeId},select:{status:true}});
+    suppressed=!st||st.status!=='active';
+   }
+  }else if(isMarketing){
+   const {platformSuppressedEmails}=await import('./newsletter-campaigns');
+   suppressed=(await platformSuppressedEmails([row.toEmail])).has(row.toEmail.toLowerCase());
+  }
+  if(suppressed){
+   await outbox().updateMany({where:{id,status:'sending'},data:{
+    status:'dead',lockedAt:null,lastError:'SUPPRESSED: recipient unsubscribed/suppressed or store not active at delivery',
+    html:'',text:'',headers:'{}',updatedAt:new Date()}}).catch(()=>{});
+   return{outcome:'skipped',error:'SUPPRESSED'};
+  }
+ }
+ }catch(e:any){
+  // Suppression/store lookup failed: fail closed — schedule a retry
+  // (attempt already counted at claim), never deliver unverified.
+  const dead=row.attempts>=EMAIL_OUTBOX_MAX_ATTEMPTS;
+  await outbox().updateMany({where:{id,status:'sending'},data:{
+   status:dead?'dead':'pending',lockedAt:null,
+   nextAttemptAt:new Date(Date.now()+emailBackoffMs(row.attempts)),
+   lastError:`SUPPRESSION_CHECK_FAILED: ${String(e?.message||e).slice(0,300)}`,
+   updatedAt:new Date(),...(dead?{html:'',text:'',headers:'{}'}:{})}}).catch(()=>{});
+  return{outcome:dead?'dead':'retry',error:'SUPPRESSION_CHECK_FAILED'};
+ }
  let headers:Record<string,string>|undefined;
  try{const h=JSON.parse(row.headers||'{}');
   if(h&&typeof h==='object')headers=cleanHeaders(h);}catch{}

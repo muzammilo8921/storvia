@@ -36,7 +36,8 @@ async function PATCHHandler(req:Request,
   if(row.status==='live'&&body.payload)
    throw new ThemeDraftError(
     'The live theme cannot be edited directly — save a draft, then Publish.',409);
-  const data:any={updatedBy:ctx!.user.email,version:{increment:1}};
+  const data:any={updatedBy:ctx!.user.email};
+  if(body.payload)data.version={increment:1}; // rename-only must not break autosave locking or revoke preview links
   if(typeof body.name==='string'&&body.name.trim())data.name=body.name.trim().slice(0,80);
   if(body.payload){
    if(body.baseVersion!==row.version)
@@ -51,6 +52,8 @@ async function PATCHHandler(req:Request,
    throw new ThemeDraftError(
     'This draft changed elsewhere (another tab or admin). Reload the editor.',409);
   const updated=await find(ctx,id);
+  if(data.name&&data.name!==row.name)
+   await logActivity(ctx!.user.email,'theme.draft.rename',`${slug}: ${row.name} -> ${data.name}`);
   return NextResponse.json({ok:true,theme:serializeTheme(updated,true)});
  }catch(e){return themeError(e);}
 }
@@ -59,6 +62,8 @@ async function DELETEHandler(_req:Request,
  const {slug,id}=await params;
  const {ctx,error}=await themeCtx(slug,true);
  if(error)return error;
+ if(!rateLimit('theme-delete:'+ctx!.store.id,60,3600_000))
+  return NextResponse.json({error:'Too many deletes. Try again in a while.'},{status:429});
  try{
   const row=await find(ctx,id);
   if(row.status==='live')

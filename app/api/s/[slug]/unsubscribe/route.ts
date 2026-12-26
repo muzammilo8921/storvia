@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { rateLimit } from '@/lib/auth';
+import { sharedRateLimited } from '@/lib/auth-guard';
 import { clientIp } from '@/lib/rate-limit';
 import { applyUnsubscribe } from '@/lib/marketing';
 import {jsonRoute} from '@/lib/api-error';
@@ -30,7 +30,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   // No status filter: suspended stores still process opt-outs.
   const store = await prisma.store.findUnique({ where: { slug }, select: { id: true } });
   if (!store) return NextResponse.json({ error: 'Store not found' }, { status: 404 });
-  if (!rateLimit('store-unsubscribe-ip:' + clientIp(req.headers), 60, 3600_000))
+  if (await sharedRateLimited(null, 'store-unsubscribe-ip:' + slug, clientIp(req.headers), 60, 3600_000))
     return NextResponse.json({ error: 'Too many attempts. Try again later.' }, { status: 429 });
   const contentType = req.headers.get('content-type') || '';
   let token = '';

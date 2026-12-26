@@ -49,3 +49,9 @@
 .sv-checkout label{color:#1f2937;font-weight:600}
 .sv-checkout .muted{color:#475569}
 .sv-checkout .input{color:#111827}
+
+/* Phone row: country-code select must shrink to its button, not 100%,
+   or the number field is pushed off-screen on mobile. */
+.sv-checkout .sv-phone .sv-select-wrap{width:auto;flex:none}
+.sv-checkout .sv-phone>input{flex:1;min-width:0}
+.sv-checkout .btn:not(.secondary){color:#fff}

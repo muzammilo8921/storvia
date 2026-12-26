@@ -11,8 +11,8 @@ import {sessionIsMember} from '@/lib/member-access';
 const db = prisma as any;
 async function GETHandler(req: Request, {params}: {params: Promise<{slug: string}>}) {
   const {slug} = await params;
-  const store = await prisma.store.findUnique({where: {slug}, select: {id: true}});
-  if (!store) return NextResponse.json({error: 'Store not found'}, {status: 404});
+  const store = await prisma.store.findUnique({where: {slug}, select: {id: true, status: true}});
+  if (!store || store.status !== 'active') return NextResponse.json({error: 'Store not found'}, {status: 404});
   const productId = new URL(req.url).searchParams.get('productId') || '';
   const membershipPlans = await db.membershipPlan.findMany({
     where: {storeId: store.id, active: true}, orderBy: {position: 'asc'},

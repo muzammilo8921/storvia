@@ -4,7 +4,7 @@ import {prisma} from '@/lib/prisma';import {createSession,issueOtp} from '@/lib/
 import {authRateLimited,sameOriginOk} from '@/lib/auth-guard';import {isSuspended,SUSPENDED_MESSAGE} from '@/lib/suspension';
 import {isOwnerEmail} from '@/lib/owner-role';
 import {jsonRoute} from '@/lib/api-error';
-const S=z.object({email:z.string().email(),password:z.string().min(1)});
+const S=z.object({email:z.string().trim().toLowerCase().email().max(254),password:z.string().min(1).max(200)});
 async function POSTHandler(req:Request){
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
  const p=S.safeParse(await req.json().catch(()=>null));if(!p.success)return NextResponse.json({error:'Invalid login.'},{status:400});

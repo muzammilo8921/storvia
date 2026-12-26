@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
 import {inventoryRows,inventorySummary,parseAdjustment} from '@/lib/inventory';
-import {adjustStock,ensureDefaultLocation,listLocations,reconcileVariant,incomingMap,InvError} from '@/lib/inventory-service';
+import {adjustStock,listLocations,incomingMap,InvError} from '@/lib/inventory-service';
 import {parseStoreSettings} from '@/lib/store-settings';
 import {notifyBackInStockSafe} from '@/lib/back-in-stock';import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 import {jsonRoute} from '@/lib/api-error';
@@ -20,10 +20,10 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const products=await prisma.product.findMany({where:{storeId:ctx.store.id},include:{variants:true},orderBy:{title:'asc'}});
  let locations:any[]=[];let levels:any[]=[];let incoming=new Map<string,number>();
  try{
-  await db.$transaction(async(tx:any)=>{
-   await ensureDefaultLocation(tx,ctx.store);
-   for(const p of products)for(const v of p.variants)await reconcileVariant(tx,ctx.store,p,v);
-  });
+  // GET never mutates: no ensureDefaultLocation/reconcile here (that let
+  // plain staff and suspended stores write locations/levels/movements on
+  // a read). Reconciliation happens on the gated POST adjust/bulk paths;
+  // until then rows serve single-pool stock with whatever levels exist.
   locations=await listLocations(db,ctx.store.id);
   levels=await db.inventoryLevel.findMany({where:{storeId:ctx.store.id}});
   incoming=await incomingMap(db,ctx.store.id);
@@ -77,7 +77,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   return NextResponse.json({ok:true,...result});
  }catch(e:any){
   if(e instanceof InvError)return NextResponse.json({error:e.message},
-   {status:e.code==='NOT_FOUND'?404:e.code==='CONFLICT'?409:400});
+   {status:e.code==='NOT_FOUND'?404:e.code==='CONFLICT'?409:e.code==='SUSPENDED'?403:400});
   return NextResponse.json({error:'Could not adjust stock.'},{status:500});
  }
 }

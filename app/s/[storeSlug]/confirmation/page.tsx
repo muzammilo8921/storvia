@@ -61,7 +61,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
   {state==='placed'&&thankYou&&<p className="muted" style={{whiteSpace:'pre-line',maxWidth:440,margin:'0 auto'}}>{thankYou}</p>}
   <p>{t('orderNumber',locale)}: <bdi><b>{ord.number}</b></bdi></p>
   <div style={{textAlign:'start',margin:'20px auto',maxWidth:440}}>
-   {ord.items.map(i=><div key={i.id} className="row" style={{justifyContent:'space-between',gap:12}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity}</span><b>{currency} {fmt(i.price*i.quantity,currency)}</b></div>)}
+   {ord.items.map(i=><div key={i.id} className="row" style={{justifyContent:'space-between',gap:12,flexWrap:'wrap'}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity}</span><b>{currency} {fmt(i.price*i.quantity,currency)}</b></div>)}
    <hr/>
    <div className="row" style={{justifyContent:'space-between'}}><span className="muted">{t('subtotal',locale)}</span><span>{currency} {fmt(ord.subtotal,currency)}</span></div>
    {/* Split tenders so the lines sum to the total: ord.discount bundles
@@ -80,11 +80,11 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    {(ord as any).tip>0&&<div className="row" style={{justifyContent:'space-between'}}><span className="muted">Tip</span><span>{currency} {fmt((ord as any).tip,currency)}</span></div>}
    {(ord as any).giftMessage&&<p className="muted" style={{margin:'4px 0',whiteSpace:'pre-line'}}>Gift message: {(ord as any).giftMessage}</p>}
    <TaxIdLine settings={store?.settings}/>
-   <div className="row" style={{justifyContent:'space-between'}}><span>{t('total',locale)} ({ord.paymentMethod==='bank_transfer'?t('bankTransfer',locale):ord.paymentMethod==='cod'?t('cashOnDelivery',locale):ord.paymentMethod})</span><b>{currency} {fmt(ord.total,currency)}</b></div>
+   <div className="row" style={{justifyContent:'space-between',gap:12,flexWrap:'wrap'}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{t('total',locale)} ({ord.paymentMethod==='bank_transfer'?t('bankTransfer',locale):ord.paymentMethod==='cod'?t('cashOnDelivery',locale):ord.paymentMethod})</span><b>{currency} {fmt(ord.total,currency)}</b></div>
   </div>
   {state!=='placed'?null:bank
-   ?<>{bankDetails&&<div className="success" style={{textAlign:'start',whiteSpace:'pre-line',maxWidth:440,margin:'0 auto'}}><b>Please transfer {currency} {fmt(ord.total,currency)} to:</b>{'\n'}{bankDetails}{'\n'}Use order number {ord.number} as the payment reference.</div>}<p className="muted">Your order is confirmed once we receive the transfer.</p></>
-   :ord.paymentMethod==='cod'?<><p className="muted">Pay {currency} {fmt(ord.total,currency)} in cash when your order arrives.</p>{(store?.settingsObj as any)?.codInstructions&&<p className="muted" style={{whiteSpace:'pre-line'}}>{String((store!.settingsObj as any).codInstructions)}</p>}</>:<p className="muted">{(ord as any).paymentStatus==='paid'?'Payment received. Thank you!':'Payment is being confirmed. We will email you once it clears.'}</p>}
+   ?<>{bankDetails&&<div className="success" style={{textAlign:'start',whiteSpace:'pre-line',overflowWrap:'anywhere',maxWidth:440,margin:'0 auto'}}><b>Please transfer {currency} {fmt(ord.total,currency)} to:</b>{'\n'}{bankDetails}{'\n'}Use order number {ord.number} as the payment reference.</div>}<p className="muted">Your order is confirmed once we receive the transfer.</p></>
+   :ord.paymentMethod==='cod'?<><p className="muted">Pay {currency} {fmt(ord.total,currency)} in cash when your order arrives.</p>{(store?.settingsObj as any)?.codInstructions&&<p className="muted" style={{whiteSpace:'pre-line',overflowWrap:'anywhere'}}>{String((store!.settingsObj as any).codInstructions)}</p>}</>:<p className="muted">{(ord as any).paymentStatus==='paid'?'Payment received. Thank you!':'Payment is being confirmed. We will email you once it clears.'}</p>}
   {state==='placed'&&<p className="muted">We will contact you to confirm. Track your order anytime with your order number and email.</p>}
   {state==='awaiting'&&<p className="muted">Track your order anytime with your order number and email.</p>}
   <div className="row" style={{justifyContent:'center',marginTop:20}}>

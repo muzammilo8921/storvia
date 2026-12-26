@@ -215,14 +215,14 @@ export function CollectionsCrud({ slug, items, products }: {
         </div>
       </div>
       <div className="row" style={{ marginTop: 18 }}>
-        <button className="btn" disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : editing ? 'Save changes' : 'Add collection'}</button>
+        <button className="btn" disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : editing ? 'Save changes' : 'Save collection'}</button>
         <button type="button" className="btn secondary" disabled={busy === 'save'} onClick={closeForm}>Cancel</button>
       </div>
     </form>}
 
     <div className="card" style={{ padding: 8, overflowX:'visible' }}>
       {visible.length === 0
-        ? <EmptyState compact bare kind="collections" filtered={items.length > 0} action={items.length ? undefined : { label: 'Add collection', onClick: () => open() }} />
+        ? <EmptyState compact bare kind="collections" filtered={items.length > 0}  />
         : <table><thead><tr><th>Image</th><th>Title</th><th>Products</th><th>Storefront</th><th>Actions</th></tr></thead>
           <tbody>{pageRows.map((c) => <tr key={c.id}>
             <td>{c.image ? <img src={c.image} alt={`${c.title} collection`} loading="lazy" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 10 }} /> : '—'}</td>

@@ -10,7 +10,7 @@ export const dynamic='force-dynamic';
 async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
  const store=await prisma.store.findUnique({where:{slug}});
- if(!store||store.status==='suspended')return NextResponse.json({error:'Store not found'},{status:404});
+ if(!store||store.status!=='active')return NextResponse.json({error:'Store not found'},{status:404});
  const customer=await getCustomerSession(store.id);
  if(!customer)return NextResponse.json({error:'Sign in first.'},{status:401});
  const itemId=new URL(req.url).searchParams.get('item')||'';

@@ -420,13 +420,13 @@ export async function resetPasswordWithOtp(email:string,code:string,ip:string,pa
   const outcome=await prisma.$transaction(async(tx)=>{
    const user=await tx.user.findUnique({where:{email}});
    if(!user||!user.emailVerifiedAt)return 'invalid' as const;
-   if((user as any).status==='suspended')return 'suspended' as const;
+   if((user as any).status!=='active')return 'suspended' as const; // default-deny unknown status
    const consumed=await tx.otpCode.updateMany({
     where:{id:check.recId,usedAt:null,expiresAt:{gt:new Date()}},
     data:{usedAt:new Date()}});
    if(consumed.count!==1)return 'invalid' as const; // concurrent consume won; nothing else changed
    const updated=await tx.user.updateMany({
-    where:{id:user.id,email,emailVerifiedAt:{not:null},status:{not:'suspended'}},
+    where:{id:user.id,email,emailVerifiedAt:{not:null},status:'active'},
     data:{passwordHash,tokenVersion:{increment:1}}});
    if(updated.count!==1)throw new Error('reset-user-changed'); // rollback: consume undone, code not burned
    await tx.otpCode.updateMany({where:{email,usedAt:null},data:{usedAt:new Date()}});

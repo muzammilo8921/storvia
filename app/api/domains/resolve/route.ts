@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
-import {liveDomainForSlug,domainOf,domainHosts,normalizeDomain,PLATFORM_DOMAIN,RESERVED_SLUGS} from '@/lib/store-domains';
+import {liveDomainForSlug,domainOf,domainHosts,normalizeDomain,RESERVED_SLUGS,effectiveDomainConfig} from '@/lib/store-domains';
 import {checkRateLimit,clientIp} from '@/lib/rate-limit';
 import {jsonRoute} from '@/lib/api-error';
 export const runtime='nodejs';
@@ -25,8 +25,9 @@ const headers={'Cache-Control':'no-store'};
  *  picking whichever row the DB returns first. */
 async function slugForHostStrict(host:string):Promise<string|null>{
  const h=normalizeDomain(host);if(!h||h==='localhost')return null;
- if(h.endsWith(`.${PLATFORM_DOMAIN}`)){
-  const slug=h.slice(0,-PLATFORM_DOMAIN.length-1);
+ const {platformDomain}=await effectiveDomainConfig();
+ if(h.endsWith(`.${platformDomain}`)){
+  const slug=h.slice(0,-platformDomain.length-1);
   if(RESERVED_SLUGS.has(slug)||slug.includes('.'))return null;
   const store=await prisma.store.findUnique({where:{slug},select:{slug:true}});
   return store?.slug||null;

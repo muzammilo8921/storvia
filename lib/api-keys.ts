@@ -40,7 +40,7 @@ export async function authenticateApiKey(req:Request,slug?:string):Promise<{ctx:
  if(key.revokedAt)return fail('Invalid API key.',401);
  if(key.expiresAt&&key.expiresAt<new Date())return fail('Invalid API key.',401);
  if(slug&&key.store.slug!==slug)return fail('Not found.',404);
- if(key.store.owner?.status==='suspended')
+ if(key.store.owner?.status!=='active')
   return{error:'This store is temporarily unavailable.',status:403};
  // A suspended STORE does not block auth: v1 reads (GET) stay available,
  // and every v1 write route gates on requireWritableStore (lib/tenant),
@@ -48,7 +48,7 @@ export async function authenticateApiKey(req:Request,slug?:string):Promise<{ctx:
  // block here — it would also kill reads/exports.
  // Throttled last-used stamp (at most ~1 write/minute/key; never a write
  // against a suspended store, even on a read).
- if(key.store.status!=='suspended'&&(!key.lastUsedAt||Date.now()-new Date(key.lastUsedAt).getTime()>60_000))
+ if(key.store.status==='active'&&(!key.lastUsedAt||Date.now()-new Date(key.lastUsedAt).getTime()>60_000))
   (prisma as any).apiKey.update({where:{id:key.id},data:{lastUsedAt:new Date()}}).catch(()=>{});
  return{ctx:{key,store:key.store,scopes:parseScopes(key.scopes)}};
 }

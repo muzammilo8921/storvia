@@ -1,0 +1,7 @@
+/* Support-only (Zohaib public slice): darker input borders —
+   help search, guest ticket form, signed-in ticket form. */
+.auth-glass.inner-shell .input,
+.auth-glass.inner-shell select.input,
+.auth-glass.inner-shell textarea.input{border:2px solid #365314}
+.auth-glass.inner-shell .input:hover{border-color:#365314}
+.auth-glass.inner-shell .input:focus{border-color:#3f6212}

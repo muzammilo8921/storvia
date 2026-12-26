@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { requireStore, logActivity } from '@/lib/auth';
+import { requireStore, logActivity, rateLimit } from '@/lib/auth';
+import { readTextCapped } from '@/lib/capped-body';
 import { isOwnerAdmin, assertStoreWritable } from '@/lib/tenant';
 import {
   parseSegmentDef, evaluateSegment, segmentStats, normalizeTags, parseTags, SEGMENT_TEMPLATES,
 } from '@/lib/customer-segments';
-import { parseCustomerCsv, customersExportCsv, CUSTOMER_CSV_TEMPLATE } from '@/lib/customer-csv';
+import { parseCustomerCsv, customersExportCsv, CUSTOMER_CSV_TEMPLATE, CUSTOMER_IMPORT_MAX_BYTES } from '@/lib/customer-csv';
 import { loadCrmCustomers, toExportRow, logCustomerEvent, listAddresses, syncDefaultAddress } from '@/lib/customer-crm';
 import { csvDownloadResponse } from '@/lib/csv-export';
 import {jsonRoute} from '@/lib/api-error';
@@ -117,7 +118,14 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const writable = assertStoreWritable(ctx.store as any);
   if (!writable.ok) return err(writable.error, writable.status);
   const sid = ctx.store.id; const actor = ctx.user.email;
-  const p = Body.safeParse(await req.json().catch(() => null));
+  // Hard body cap before parsing: the CSV import actions carry up to
+  // CUSTOMER_IMPORT_MAX_BYTES of CSV inside JSON (escaping can roughly
+  // double it), and req.json() would otherwise buffer unboundedly.
+  const rawBody = await readTextCapped(req, CUSTOMER_IMPORT_MAX_BYTES * 2 + 65536).catch(() => null);
+  if (rawBody === null) return err('Request is too large (CSV max 2 MB).', 413);
+  let parsedBody: unknown = null;
+  try { parsedBody = JSON.parse(rawBody); } catch { /* invalid -> 400 below */ }
+  const p = Body.safeParse(parsedBody);
   if (!p.success) return err('Invalid request.');
   const d: any = p.data;
 
@@ -267,13 +275,27 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         return NextResponse.json({ ok: true, addresses: await listAddresses(customer) });
       }
       case 'import-preview': {
-        const parsed = parseCustomerCsv(String(d.csv || ''));
+        if (typeof d.csv !== 'string') return err('Invalid import request.');
+        if (d.duplicatePolicy !== undefined && !['update', 'skip'].includes(d.duplicatePolicy))
+          return err('Invalid import request.');
+        if (!rateLimit('import-customers:' + sid, 20, 3600_000))
+          return err('Too many imports. Try later.', 429);
+        const parsed = parseCustomerCsv(d.csv);
         if (!parsed.ok) return err(parsed.error);
-        const existing = await prisma.customer.findMany({
-          where: { storeId: sid, email: { in: parsed.rows.map((r) => r.email) } },
-          select: { email: true },
-        });
-        const have = new Set(existing.map((c) => c.email));
+        // Case-insensitive duplicate detection: a mixed-case stored email
+        // is the same customer, preview must say update/skip, not create.
+        const existing: { email: string }[] = [];
+        const emails = parsed.rows.map((r) => r.email);
+        for (let i = 0; i < emails.length; i += 100) {
+          const chunk = emails.slice(i, i + 100);
+          existing.push(...await prisma.customer.findMany({
+            where: { storeId: sid, OR: chunk.map((e) => ({ email: { equals: e, mode: 'insensitive' as const } })) },
+            select: { email: true },
+          }).catch(() => prisma.customer.findMany({
+            where: { storeId: sid, email: { in: chunk } }, select: { email: true },
+          })));
+        }
+        const have = new Set(existing.map((c) => c.email.toLowerCase()));
         const skip = d.duplicatePolicy === 'skip';
         return NextResponse.json({ ok: true, preview: true, source: parsed.source,
           totalRows: parsed.totalRows, customers: parsed.rows.length,
@@ -285,28 +307,50 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
           errors: parsed.errors.slice(0, 50), warnings: parsed.warnings });
       }
       case 'import': {
-        const parsed = parseCustomerCsv(String(d.csv || ''));
+        if (typeof d.csv !== 'string') return err('Invalid import request.');
+        if (d.duplicatePolicy !== undefined && !['update', 'skip'].includes(d.duplicatePolicy))
+          return err('Invalid import request.');
+        if (!rateLimit('import-customers:' + sid, 20, 3600_000))
+          return err('Too many imports. Try later.', 429);
+        const parsed = parseCustomerCsv(d.csv);
         if (!parsed.ok) return err(parsed.error);
         let created = 0, updated = 0, skipped = 0;
         for (const row of parsed.rows) {
-          const existing = await prisma.customer.findUnique({
-            where: { storeId_email: { storeId: sid, email: row.email } } });
-          if (existing && d.duplicatePolicy === 'skip') { skipped++; continue; }
-          // Import never blanks existing data with empty cells, and tags merge.
-          const data: any = {
-            name: row.name,
-            ...(row.phone ? { phone: row.phone } : {}),
-            ...(row.address ? { address: row.address } : {}),
-            ...(row.city ? { city: row.city } : {}),
-            ...(row.note ? { note: row.note } : {}),
-            tags: JSON.stringify(normalizeTags([...parseTags((existing as any)?.tags), ...row.tags])),
-          };
-          const saved = await prisma.customer.upsert({
-            where: { storeId_email: { storeId: sid, email: row.email } },
-            update: data, create: { storeId: sid, email: row.email, ...data },
-          });
-          if (existing) updated++; else created++;
-          await logCustomerEvent(sid, saved.id, 'import', existing ? 'Updated by CSV import' : 'Created by CSV import', actor);
+          // Customer write + its timeline event commit together per row;
+          // email match is case-insensitive so a mixed-case existing
+          // customer is updated by id, never duplicated by upsert.
+          const outcome = await prisma.$transaction(async (tx: any) => {
+            if (String(process.env.DATABASE_URL || '').startsWith('postgres'))
+              await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'import-customers:' + sid}))`;
+            const existing = await tx.customer.findFirst({
+              where: { storeId: sid, email: { equals: row.email, mode: 'insensitive' } },
+            }).catch(() => tx.customer.findUnique({
+              where: { storeId_email: { storeId: sid, email: row.email } },
+            }));
+            if (existing && d.duplicatePolicy === 'skip') return 'skip' as const;
+            // Import never blanks existing data with empty cells, and tags
+            // merge. A parser-fallback name (email prefix) never overwrites
+            // a real existing name either.
+            const data: any = {
+              ...(row.name && !(existing && row.name === row.email.split('@')[0]) ? { name: row.name } : {}),
+              ...(row.phone ? { phone: row.phone } : {}),
+              ...(row.address ? { address: row.address } : {}),
+              ...(row.city ? { city: row.city } : {}),
+              ...(row.note ? { note: row.note } : {}),
+              tags: JSON.stringify(normalizeTags([...parseTags((existing as any)?.tags), ...row.tags])),
+            };
+            const saved = existing
+              ? await tx.customer.update({ where: { id: existing.id }, data })
+              : await tx.customer.create({ data: { storeId: sid, email: row.email, name: row.name, ...data } });
+            await tx.customerEvent.create({
+              data: { storeId: sid, customerId: saved.id, type: 'import',
+                body: existing ? 'Updated by CSV import' : 'Created by CSV import', actor },
+            });
+            return existing ? 'updated' as const : 'created' as const;
+          }, { timeout: 30000, maxWait: 10000 });
+          if (outcome === 'created') created++;
+          else if (outcome === 'updated') updated++;
+          else skipped++;
         }
         await logActivity(actor, 'customers.import', `${slug} created=${created} updated=${updated} errors=${parsed.errors.length}`);
         return NextResponse.json({ ok: true, source: parsed.source, created, updated, skipped, duplicates: parsed.duplicates, errors: parsed.errors.slice(0, 50), warnings: parsed.warnings });

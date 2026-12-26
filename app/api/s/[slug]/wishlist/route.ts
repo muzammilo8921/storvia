@@ -33,8 +33,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   ?rows.filter((r:any)=>!r.memberOnly):rows;
  const byId=new Map(visible.map(r=>{
   const ratings=hasApp(store,'reviews')&&(r as any).reviewsEnabled!==false?r.reviews.map(x=>x.rating):[];
-  return [r.id,{id:r.id,title:r.title,price:r.price,compareAt:r.compareAt,image:r.image,stock:r.stock,
-   variants:r.variants,reviewCount:ratings.length,
+  return [r.id,{id:r.id,title:r.title,price:r.price,compareAt:r.compareAt,image:r.image,stock:r.stock>0?99:0,
+   variants:(r.variants||[]).map((v:any)=>({...v,stock:v.stock>0||v.trackStock===false?99:0})),reviewCount:ratings.length,
    ratingAverage:ratings.length?Math.round(ratings.reduce((a,b)=>a+b,0)/ratings.length*10)/10:0}];
  }));
  return NextResponse.json({products:ids.map(id=>byId.get(id)).filter(Boolean)});

@@ -13,9 +13,20 @@ export const dynamic='force-dynamic';
 async function GETHandler(req:Request){
  const authError=cronAuthError(req);if(authError)return authError;
  const today=new Date().toISOString().slice(0,10);
- const stores=await prisma.store.findMany({
-  where:{status:{not:'suspended'}},
-  include:{owner:{select:{email:true,name:true}}},take:1000}).catch(()=>[] as any[]);
+ // Default-deny (active only), paged (no silent 1000-store cap), and
+ // no .catch(() => []): a DB failure must fail the cron run honestly,
+ // not report {ok:true, stores:0} while reminders never went out.
+ const stores:any[]=[];let cursor:string|undefined;
+ for(;;){
+  const batch=await prisma.store.findMany({
+   where:{status:'active'},
+   include:{owner:{select:{email:true,name:true}}},
+   orderBy:{id:'asc'},take:1000,
+   ...(cursor?{cursor:{id:cursor},skip:1}:{})});
+  stores.push(...batch);
+  if(batch.length<1000)break;
+  cursor=batch[batch.length-1].id;
+ }
  let sent=0,paused=0;
  for(const store of stores as any[]){
   // Legacy rows without trial dates: backfill from launch, never instant-pause.
@@ -42,7 +53,7 @@ async function GETHandler(req:Request){
   const kind=finalWarning?'trial.data_final_warning':access.level==='paused'?'trial.paused':
    access.level==='grace'?'trial.grace':'trial.reminder';
   const dedupe=await (prisma as any).auditLog.findFirst({
-   where:{storeId:store.id,action:kind,detail:{contains:today}}}).catch(()=>null);
+   where:{storeId:store.id,action:kind,detail:{contains:today}}}); // fail closed: unknown dedupe must not re-mail
   if(dedupe)continue;
   const link=`${siteUrl()}/dashboard/${store.slug}/settings/billing`;
   const text=finalWarning

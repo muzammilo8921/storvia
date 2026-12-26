@@ -11,6 +11,10 @@ export const dynamic='force-dynamic';
 // Rs/PKR prices display as whole rupees (no paisa decimals) storefront-wide.
 const fmtPrice=(n:number,currency:string)=>/^(rs|pkr)$/i.test(String(currency||'').trim())
  ?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:money(n,currency);
+// Exact stock is seller-private: client DTOs only carry buyable (99 cap,
+// server revalidates/clamps) vs sold out (0, backorder state preserved).
+const maskStock=(dto:any)=>({...dto,stock:dto.stock>0||dto.trackStock===false?99:0,
+ variants:(dto.variants||[]).map((v:any)=>({...v,stock:v.stock>0||v.trackStock===false?99:0}))});
 /** Param is slug (canonical), id (legacy links) or an old slug (redirect). */
 async function resolveProduct(storeId:string,param:string,include?:any){
  const bySlug=await prisma.product.findFirst({where:{storeId,slug:param},...(include?{include}:{})});
@@ -74,13 +78,14 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
  const appsOn=(k:string)=>hasApp(store as any,k);
  const reviewsOn=appsOn('reviews')&&(product as any).reviewsEnabled!==false;
  const anySoldOutVariant=product.variants.some((v:any)=>!isPurchasable(v));
+ const pub=maskStock(publicProduct(product));
  const initialReviews=product.reviews.slice(0,10).map((r:any)=>({...publicReview(r),createdAt:r.createdAt.toISOString()}));
  const jsonLd=[productJsonLd({store:store as any,product:product as any,currency,priceMin:vRange.min,priceMax:vRange.max,offerCount:realVariants?product.variants.length:1,stock:vStock,reviewsEnabled:reviewsOn}),
   breadcrumbJsonLd([{name:store.name,path:`/s/${storeSlug}`},{name:'Shop',path:`/s/${storeSlug}/shop`},...(product.collection?[{name:product.collection.title,path:`/s/${storeSlug}/collections/${product.collection.slug}`}]:[]),{name:product.title,path:`/s/${storeSlug}/product/${product.slug||product.id}`}])];
  return <div>
   <JsonLd data={jsonLd}/>
   <ViewContentEvent id={product.id} title={product.title} price={product.price} currency={currency}/>
-  {appsOn('recently')&&<TrackRecent slug={storeSlug} product={publicProduct(product)}/>}
+  {appsOn('recently')&&<TrackRecent slug={storeSlug} product={pub}/>}
   <Breadcrumbs jsonLd={false} items={[{name:store.name,href:`/s/${storeSlug}`},
    ...(product.collection?[{name:'Collections',href:`/s/${storeSlug}/collections`},
     {name:product.collection.title,href:`/s/${storeSlug}/collections/${encodeURIComponent(product.collection.slug)}`}]
@@ -101,21 +106,21 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
       :<p style={{lineHeight:1.7}}>{product.description}</p>}
     {parseTags((product as any).tags).length>0&&<div className="row" style={{flexWrap:'wrap',gap:6,marginTop:10}}>{parseTags((product as any).tags).map(t=><Link key={t} href={`/s/${storeSlug}/shop?tag=${encodeURIComponent(t)}`} className="pill">{t}</Link>)}</div>}
     {(specOptions.length>0||(product as any).vendor||(product as any).productType||(product as any).weightKg>0)&&
-     <table style={{marginTop:16,borderCollapse:'collapse',fontSize:14,maxWidth:'100%'}}><tbody>
+     <table style={{marginTop:16,borderCollapse:'collapse',fontSize:14,width:'100%',maxWidth:'100%',tableLayout:'fixed',overflowWrap:'anywhere'}}><tbody>
       {specOptions.map(a=><tr key={a.name}><td className="muted" style={{padding:'4px 16px 4px 0'}}>{a.name}</td><td>{a.values.map(v=>v.value).join(', ')}</td></tr>)}
       {(product as any).vendor&&<tr><td className="muted" style={{padding:'4px 16px 4px 0'}}>Brand</td><td>{(product as any).vendor}</td></tr>}
       {(product as any).productType&&<tr><td className="muted" style={{padding:'4px 16px 4px 0'}}>Type</td><td>{(product as any).productType}</td></tr>}
       {(product as any).weightKg>0&&<tr><td className="muted" style={{padding:'4px 16px 4px 0'}}>Weight</td><td>{(product as any).weightKg} kg</td></tr>}
      </tbody></table>}
     <ProductGlassPanel stock={anyBuyable?Math.max(vStock,1):0} price={vRange.min} compareAt={product.compareAt} currency={currency} codEnabled={!!store.settingsObj.codEnabled} bankTransferEnabled={!!(store.settingsObj as any).bankTransferEnabled}/>
-    <AddToCart slug={storeSlug} currency={currency} product={publicProduct(product)}/>
+    <AddToCart slug={storeSlug} currency={currency} product={pub}/>
     <div className="row" style={{marginTop:14,flexWrap:'wrap'}}>
-     {appsOn('wishlist')&&<WishlistButton slug={storeSlug} product={publicProduct(product)}/>}
+     {appsOn('wishlist')&&<WishlistButton slug={storeSlug} product={pub}/>}
      <ProductShare title={product.title} storeName={store.name}/>
      {appsOn('loyalty')&&pointsForAmount(vRange.min,loyaltyConfig(store as any))>0&&<span className="pill">Earn {pointsForAmount(vRange.min,loyaltyConfig(store as any))} loyalty points</span>}
     </div>
-    {appsOn('backinstock')&&(!anyBuyable||anySoldOutVariant)&&<BackInStockForm slug={storeSlug} productId={product.id} variants={(product.variants||[]).map((v:any)=>({id:v.id,title:v.title,active:v.active,trackStock:v.trackStock,stock:v.stock,backorder:v.backorder}))}/>}
-    {appsOn('quickbuy')&&<StickyBuyBar slug={storeSlug} currency={currency} accent={t.accent} product={publicProduct(product)}/>}
+    {appsOn('backinstock')&&(!anyBuyable||anySoldOutVariant)&&<BackInStockForm slug={storeSlug} productId={product.id} variants={(product.variants||[]).map((v:any)=>({id:v.id,title:v.title,active:v.active,trackStock:v.trackStock,stock:v.stock>0?1:0,backorder:v.backorder}))}/>}
+    {appsOn('quickbuy')&&<StickyBuyBar slug={storeSlug} currency={currency} accent={t.accent} product={pub}/>}
    </div>
   </div>
   {reviewsOn&&<ReviewsSection slug={storeSlug} productId={product.id} initial={initialReviews} summary={reviewSummary(product.reviews)} accent={t.accent} reviewPoints={appsOn('loyalty')?loyaltyConfig(store as any).reviewPoints:0}/>}

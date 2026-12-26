@@ -109,7 +109,7 @@ export function HomeNav({user,base=''}:{user:boolean;base?:string}){
    {links.map(([l,h])=><a key={h} href={h} onClick={()=>setOpen(false)}>{l}</a>)}
    
    {!user&&<Link href="/login" onClick={()=>setOpen(false)}>Login</Link>}
-   <Link className="sv-btn" href={user?'/dashboard':'/signup'} onClick={()=>setOpen(false)}>{user?'Dashboard':'Start free month'}</Link>
+   <Link className="sv-btn" href={user?'/dashboard':'/signup'} onClick={()=>setOpen(false)}>{user?'Dashboard':'Sign up'}</Link>
   </nav>}
  </div></header>;
 }

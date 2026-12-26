@@ -39,10 +39,16 @@ export const AUDIENCES: { id: Audience; label: string; hint: string }[] = [
 ];
 
 async function loadRaw(): Promise<{ list: Campaign[]; raw: string | null }> {
-  const row = await prisma.platformSetting.findUnique({ where: { key: KEY } }).catch(() => null);
-  if (!row?.value) return { list: [], raw: null };
-  try { const v = JSON.parse(row.value); return { list: Array.isArray(v) ? v : [], raw: row.value }; }
-  catch { return { list: [], raw: row.value }; }
+  // Fail closed: a DB error or corrupt blob must never read as "no
+  // campaigns" — mutateCampaigns would then overwrite every campaign
+  // with the fabricated empty list. Only a genuinely absent row is empty.
+  const row = await prisma.platformSetting.findUnique({ where: { key: KEY } });
+  if (!row) return { list: [], raw: null };
+  let v: unknown;
+  try { v = JSON.parse(row.value); }
+  catch { throw new Error('Campaign data is corrupted. Contact support before sending.'); }
+  if (!Array.isArray(v)) throw new Error('Campaign data is corrupted. Contact support before sending.');
+  return { list: v, raw: row.value };
 }
 export async function loadCampaigns(): Promise<Campaign[]> { return (await loadRaw()).list; }
 
@@ -133,19 +139,41 @@ export function fillCampaignSubject(subject: string, store = 'Storvia'): string 
 export async function resolveAudience(audience: Audience): Promise<string[]> {
   const emails = new Set<string>();
   const add = (e?: string | null) => { const v = (e || '').toLowerCase().trim(); if (v.includes('@')) emails.add(v); };
+  // Page every source by id cursor: an unpaged findMany is fine until
+  // the platform outgrows one query's implicit limits, then the blast
+  // silently partial-sends. Audiences are verified accounts only
+  // (AUDIENCES hint): unverified/suspended owners are never mailed.
+  const page = async <T extends { id: string }>(find: (c?: string) => Promise<T[]>) => {
+    const out: T[] = []; let cursor: string | undefined;
+    for (;;) {
+      const batch = await find(cursor);
+      out.push(...batch);
+      if (batch.length < 5000) return out;
+      cursor = batch[batch.length - 1].id;
+    }
+  };
+  const cur = (c?: string): any => c ? { cursor: { id: c }, skip: 1 } : {};
   if (audience === 'platform' || audience === 'all') {
-    (await prisma.subscriber.findMany({ where: { storeId: null, status: 'subscribed' }, select: { email: true } }))
+    (await page(c => prisma.subscriber.findMany({
+      where: { storeId: null, status: 'subscribed' },
+      select: { id: true, email: true }, orderBy: { id: 'asc' }, take: 5000, ...cur(c) })))
       .forEach(s => add(s.email));
   }
   if (audience === 'users' || audience === 'all') {
-    (await prisma.user.findMany({ where: { status: 'active' }, select: { email: true } })).forEach(u => add(u.email));
+    (await page(c => prisma.user.findMany({
+      where: { status: 'active', emailVerifiedAt: { not: null } },
+      select: { id: true, email: true }, orderBy: { id: 'asc' }, take: 5000, ...cur(c) })))
+      .forEach(u => add(u.email));
   }
   if (audience === 'storeOwners' || audience === 'freePlan' || audience === 'paidPlan') {
-    const where: any = { status: 'active' };
+    const where: any = { status: 'active',
+      owner: { status: 'active', emailVerifiedAt: { not: null } } };
     if (audience === 'freePlan') where.plan = 'free';
     if (audience === 'paidPlan') where.plan = { not: 'free' };
-    const stores = await prisma.store.findMany({ where, select: { owner: { select: { email: true } } } });
-    stores.forEach(s => add(s.owner?.email));
+    const stores = await page(c => prisma.store.findMany({ where,
+      select: { id: true, owner: { select: { email: true } } },
+      orderBy: { id: 'asc' }, take: 5000, ...cur(c) }));
+    stores.forEach((s: any) => add(s.owner?.email));
   }
   const suppressed = await platformSuppressedEmails([...emails]);
   return [...emails].filter(e => !suppressed.has(e));
@@ -361,7 +389,8 @@ export async function sendCampaign(id: string, actor: string) {
   if (lostClaim)
     return { error: 'This send was taken over by another process; progress so far was kept and nobody was mailed twice.' as const };
   const finalStatus: CampaignStatus = sent > 0 || queued > 0 ? 'sent' : 'failed';
-  await persist(finalStatus);
+  if (!(await persist(finalStatus)))
+    return { error: 'Mail was processed but the final campaign state could not be saved; it will resume safely without re-mailing anyone.' as const };
   await logActivity(actor, 'newsletter.campaign.send', `${c.name} audience=${c.audience} sent=${sent} queued=${queued} failed=${failed} skipped=${skipped}`);
   const done = (await loadCampaigns()).find(x => x.id === id) || c;
   return { ok: true as const, campaign: publicCampaign(done) };

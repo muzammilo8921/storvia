@@ -24,14 +24,15 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
  // never cross to the browser even if a caller passes a raw Prisma row.
  const dto=publicProduct(product);
  const qv={id:dto.id,slug:dto.slug,title:dto.title,price:dto.price,
-  compareAt:dto.compareAt,image:featuredImage(product),stock:dto.stock??0,
+  compareAt:dto.compareAt,image:featuredImage(product),stock:(dto.stock??0)>0||dto.trackStock===false?99:0,
   options:dto.options||'[]',media:dto.media||'[]',kind:dto.kind,
   preorderReleaseAt:dto.preorderReleaseAt,
   requiresShipping:dto.requiresShipping,weightKg:dto.weightKg||0,
   vendor:dto.vendor||'',productType:dto.productType||'',
   shortDescription:dto.shortDescription||'',description:dto.description||'',
   ratingAvg:avg,ratingCount:count,
-  variants:(dto.variants||[]).filter((v:any)=>v&&v.id&&typeof v.price==='number')};
+  variants:(dto.variants||[]).filter((v:any)=>v&&v.id&&typeof v.price==='number')
+   .map((v:any)=>({...v,stock:v.stock>0||v.trackStock===false?99:0}))};
  const buyable=qv.variants.length?qv.variants.some((v:any)=>isPurchasable(v)):product.stock>0;
  const cardAlt=parseMedia(product.media).find((m:any)=>m.kind==='image')?.alt||product.title;
  return <div className="product-card" style={{position:'relative'}}>

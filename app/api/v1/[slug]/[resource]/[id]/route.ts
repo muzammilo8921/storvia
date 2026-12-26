@@ -8,6 +8,7 @@ import {appendOrderTimeline,canOrderTransition} from '@/lib/order-detail';
 import {rateLimit} from '@/lib/auth';
 import {emitWebhook,orderWebhookData,productWebhookData} from '@/lib/webhooks-out';
 import {jsonRoute} from '@/lib/api-error';
+import {readTextCapped} from '@/lib/capped-body';
 const READ:Record<string,ApiScope>={products:'read:products',orders:'read:orders',customers:'read:customers'};
 const err=(m:string,s=400)=>NextResponse.json({error:m},{status:s});
 async function auth(req:Request,slug:string,resource:string,scope:ApiScope):Promise<{ctx:any}|{error:NextResponse}>{
@@ -37,7 +38,9 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string;re
  const suspended=requireWritableStore(a.ctx.store,{suspendedOnly:true});
  if(!suspended.ok)return NextResponse.json({error:suspended.error,code:suspended.code},{status:suspended.status});
  const sid=a.ctx.store.id;
- const rawBody=await req.json().catch(()=>null);
+ const rawText=await readTextCapped(req,100_000);
+ if(rawText===null)return err('Request body too large.',413);
+ let rawBody:any=null;try{rawBody=JSON.parse(rawText||'null')}catch{rawBody=null}
  if(!rawBody||typeof rawBody!=='object'||Array.isArray(rawBody))
   return err('Request body must be a JSON object.');
  const body=rawBody;

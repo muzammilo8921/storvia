@@ -118,13 +118,13 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
   <p className="muted">Sign in to {storeName} with a one-time code sent to your email — no password needed. New here? The same code creates your account and links orders placed with this email.</p>
   {step==='email'
    ? <form onSubmit={requestOtp} style={{display:'grid',gap:12}}>
-      <input className="input" type="email" required placeholder="you@example.com" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email"/>
+      <input className="input" type="email" required aria-label="Email" placeholder="you@example.com" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email"/>
       <button className="btn" disabled={busy}>{busy?'Sending…':'Email me a code'}</button>
      </form>
    : <form onSubmit={verify} style={{display:'grid',gap:12}}>
       <p className="muted" style={{margin:0}}>Code sent to <b>{email}</b></p>
       <input className="input otp-input" inputMode="numeric" pattern="[0-9]{6}" title="Enter the 6-digit code from your email" aria-label="6-digit code" autoFocus required placeholder="6-digit code" value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} autoComplete="one-time-code"/>
-      <input className="input" placeholder="Your name (new customers)" value={name} onChange={e=>setName(e.target.value)} autoComplete="name"/>
+      <input className="input" aria-label="Your name (new customers)" placeholder="Your name (new customers)" value={name} onChange={e=>setName(e.target.value)} autoComplete="name"/>
       <button className="btn" disabled={busy||code.length!==6}>{busy?'Checking…':'Sign in'}</button>
       <button type="button" className={`btn ${styles.ghost}`} onClick={()=>{setStep('email');setCode('');setCooldown(0);}}>Use a different email</button>
       <button type="button" className={`btn ${styles.ghost}`} disabled={busy||cooldown>0} onClick={requestOtp}>{cooldown>0?`Resend code in ${cooldown>60?`${Math.floor(cooldown/60)}:${String(cooldown%60).padStart(2,'0')}`:`${cooldown}s`}`:'Resend code'}</button>
@@ -254,7 +254,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
     <div className="form-grid">
      {(['label','name','city'] as const).map(k=><label key={k} style={{textTransform:'capitalize'}}>{k}
       <input className="input" value={addrForm[k]||''} onChange={e=>setAddrForm({...addrForm,[k]:e.target.value})}/></label>)}
-     <div><label>Phone</label><PhoneInput value={addrForm.phone||''} onChange={v=>setAddrForm({...addrForm,phone:v})}/></div>
+     <div style={{minWidth:0}}><label>Phone</label><PhoneInput value={addrForm.phone||''} onChange={v=>setAddrForm({...addrForm,phone:v})}/></div>
      <div><label>Country</label><CountrySelect valueMode="name" value={addrForm.country||'Pakistan'} onChange={v=>setAddrForm({...addrForm,country:v})}/></div>
     </div>
     <label>Address line<input className="input" required value={addrForm.line||''} onChange={e=>setAddrForm({...addrForm,line:e.target.value})} autoComplete="street-address"/></label>
@@ -270,7 +270,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    <h2 style={{marginTop:0}}>Profile &amp; delivery address</h2>
    <form onSubmit={saveProfile} className="form-grid" style={{display:'grid',gap:12}}>
     <label>Name<input className="input" required value={form.name} onChange={e=>setForm({...form,name:e.target.value})} autoComplete="name"/></label>
-    <div><label>Phone</label><PhoneInput value={form.phone} onChange={v=>setForm({...form,phone:v})}/></div>
+    <div style={{minWidth:0}}><label>Phone</label><PhoneInput value={form.phone} onChange={v=>setForm({...form,phone:v})}/></div>
     <label>Address<input className="input" value={form.address} onChange={e=>setForm({...form,address:e.target.value})} autoComplete="street-address"/></label>
     <label>City<input className="input" value={form.city} onChange={e=>setForm({...form,city:e.target.value})} autoComplete="address-level2"/></label>
     <div><button className="btn" disabled={busy||!dirty}>{busy?'Saving…':'Save profile'}</button>{dirty&&<span className={styles.dirty}><span className={styles.dot}/>Unsaved changes</span>}</div>

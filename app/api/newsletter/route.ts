@@ -2,6 +2,7 @@ import { NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { requestDoubleOptIn, subscribeLimited, subscribeTimingFloor } from '@/lib/marketing';
 import {jsonRoute} from '@/lib/api-error';
+import { readTextCapped } from '@/lib/capped-body';
 
 // Platform newsletter: same double opt-in as store lists; owner
 // campaigns skip pending/unsubscribed. Uniform body/status/timing for
@@ -14,7 +15,9 @@ async function POSTHandler(req: Request) {
   const startedAt = Date.now();
   if (Number(req.headers.get('content-length') || 0) > 4096)
     return NextResponse.json({ error: 'Invalid email.' }, { status: 400 });
-  const p = Body.safeParse(await req.json().catch(() => null));
+  const raw = await readTextCapped(req, 4096);
+  let parsed: unknown = null; try { parsed = raw === null ? null : JSON.parse(raw); } catch { parsed = null; }
+  const p = Body.safeParse(parsed);
   if (!p.success) return NextResponse.json({ error: 'Invalid email.' }, { status: 400 });
   const email = p.data.email.toLowerCase().trim();
   const uniform = async () => {

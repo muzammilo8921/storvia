@@ -70,7 +70,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string;id:
   return NextResponse.json({ok:true,data:transfer});
  }catch(e:any){
   if(e instanceof InvError)return NextResponse.json({error:e.message},
-   {status:e.code==='NOT_FOUND'?404:e.code==='CONFLICT'?409:400});
+   {status:e.code==='NOT_FOUND'?404:e.code==='CONFLICT'?409:e.code==='SUSPENDED'?403:400});
   return NextResponse.json({error:'Could not update transfer.'},{status:500});
  }
 }

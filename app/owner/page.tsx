@@ -59,6 +59,13 @@ const CSS = `
  .ov-bottom td:last-child{text-align:left}}
 .ov table tbody tr{transition:background .15s ease}
 .ov table tbody tr:hover{background:rgba(236,252,203,.45)}
+.ov-actions{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 18px}
+.ov-action{display:inline-flex;align-items:center;min-height:44px;padding:9px 16px;border-radius:999px;background:linear-gradient(120deg,rgba(254,249,195,.85),rgba(236,252,203,.75));border:1px solid rgba(132,204,22,.5);color:#365314;font-weight:700;font-size:14px;text-decoration:none}
+.ov-action:hover{background:#ecfccb}
+.ov-action:focus-visible,.ov-setup-row:focus-visible{outline:2px solid #65a30d;outline-offset:2px}
+.ov-setup{margin-top:20px}.ov-setup h3{margin-top:0}
+.ov-setup-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:10px 4px;border-top:1px solid rgba(190,242,100,.7);color:#26351a;font-weight:600;text-decoration:none}
+.ov-setup-row:hover{color:#365314}
 @media(prefers-reduced-motion:reduce){.ov-rise,.ov .bar{animation:none}.ov .kpi,.ov-quick a{transition:none}}
 `;
 
@@ -75,10 +82,26 @@ export default async function Page() {
     ['Stores', String(k.stores), `${k.storesActive} active · ${k.storesSuspended} suspended · +${k.storesNew7} this week`],
     ['Subscribers', String(k.subscribers), 'Newsletter list'],
   ];
+  // Needs-attention actions (zero hidden) + incomplete-only setup
+  // checklist, mirroring the seller dashboard home.
+  const actions = [
+    ...(k.ordersPending > 0 ? [{ label: `Pending orders · ${k.ordersPending}`, href: '/owner/orders?status=pending' }] : []),
+    ...(k.usersSuspended > 0 ? [{ label: `Suspended users · ${k.usersSuspended}`, href: '/owner/users?status=suspended' }] : []),
+    ...(k.storesSuspended > 0 ? [{ label: `Suspended stores · ${k.storesSuspended}`, href: '/owner/stores?status=suspended' }] : []),
+  ];
+  const checklist = [
+    ...(k.stores === 0 ? [{ label: 'First store', href: '/owner/stores' }] : []),
+    ...(k.products === 0 ? [{ label: 'First product', href: '/owner/products' }] : []),
+    ...(k.subscribers === 0 ? [{ label: 'First subscriber', href: '/owner/subscribers' }] : []),
+    ...(k.paidStores === 0 ? [{ label: 'Review plans', href: '/owner/plans' }] : []),
+  ];
   return <div className="ov"><style>{CSS}</style>
     <div className="ov-head ov-rise">
       <div><h1>Home</h1></div>
     </div>
+    {actions.length > 0 && <nav className="ov-actions" aria-label="Needs attention">
+      {actions.map(a => <Link key={a.label} href={a.href} className="ov-action">{a.label}</Link>)}
+    </nav>}
     <div className="kpis ov-kpis">
       {cards.map(([label, value, sub], i) => (
         <div className="card kpi ov-rise" key={label} style={{ animationDelay: `${60 + i * 55}ms` }}>
@@ -106,9 +129,14 @@ export default async function Page() {
           {k.statusRows.map(s => <span className="pill" key={s.status}>{s.status}: {s.count} · {money(s.total)}</span>)}
         </div></div>
       <div className="card ov-rise" style={{ animationDelay: '760ms' }}><div className="ov-cardhead"><h3>Newest stores</h3></div>
-        {k.recentStores.length === 0 ? <p className="muted">No stores yet.</p> : <table><tbody>{k.recentStores.map(s => <tr key={s.id}>
+        {k.recentStores.length === 0 ? <p className="muted">No stores yet.</p> : <table><tbody>{k.recentStores.slice(0, 5).map(s => <tr key={s.id}>
           <td><Link href={`/s/${s.slug}`} target="_blank" rel="noopener noreferrer" className="ov-link">{s.name}</Link><div className="muted">{s.owner.email}</div></td>
           <td><span className="pill">{s.plan}</span></td><td>{s._count.products} products<br />{s._count.orders} orders</td></tr>)}</tbody></table>}</div>
     </div>
+    {checklist.length > 0 && <div className="card ov-setup">
+      <h3>Setup</h3>
+      {checklist.map(c => <Link key={c.label} href={c.href} className="ov-setup-row">
+        <span>{c.label}</span><span aria-hidden="true">›</span></Link>)}
+    </div>}
   </div>;
 }

@@ -1,5 +1,5 @@
 import {NextResponse} from 'next/server';
-import {logActivity} from '@/lib/auth';
+import {logActivity,rateLimit} from '@/lib/auth';
 import {themeCtx,themeError} from '@/lib/theme-drafts-http';
 import {publishTheme,normalizeThemePayload,serializeTheme} from '@/lib/theme-drafts';
 import {defaultTheme} from '@/lib/utils';
@@ -12,6 +12,8 @@ async function POSTHandler(req:Request,
  const {slug,id}=await params;
  const {ctx,error}=await themeCtx(slug,true);
  if(error)return error;
+ if(!rateLimit('theme-publish:'+ctx!.store.id,30,3600_000))
+  return NextResponse.json({error:'Too many publishes. Try again in a while.'},{status:429});
  try{
   const body=await req.json().catch(()=>({}));
   const payload=body?.payload

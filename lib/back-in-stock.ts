@@ -36,12 +36,20 @@ export async function subscribeStockAlert(storeSlug:string,productId:string,emai
   return{ok:false,status:409,error:'This product is already in stock.'};
  }
  const existing=await (prisma as any).stockAlert.findUnique({
-  where:{productId_variantId_email:{productId,variantId,email}}}).catch(()=>null);
+  where:{productId_variantId_email:{productId,variantId,email}}});
  if(existing?.status==='pending')return{ok:true,already:true};
- if(existing)await (prisma as any).stockAlert.update({where:{id:existing.id},
-  data:{status:'pending',notifiedAt:null,storeId:store.id,variantTitle}});
- else await (prisma as any).stockAlert.create({
-  data:{storeId:store.id,productId,variantId,variantTitle,email,status:'pending'}});
+ try{
+  // createdAt doubles as the alert-cycle start: resetting it on
+  // re-subscribe gives the notify mail a fresh idempotency key, so a
+  // second sell-out cycle is not deduped against the first cycle's mail.
+  if(existing)await (prisma as any).stockAlert.update({where:{id:existing.id},
+   data:{status:'pending',notifiedAt:null,storeId:store.id,variantTitle,createdAt:new Date()}});
+  else await (prisma as any).stockAlert.create({
+   data:{storeId:store.id,productId,variantId,variantTitle,email,status:'pending'}});
+ }catch(e:any){
+  if(e?.code!=='P2002')throw e; // concurrent subscribe won the race
+  return{ok:true,already:true};
+ }
  return{ok:true,already:false};
 }
 
@@ -50,9 +58,13 @@ export async function unsubscribeStockAlert(storeSlug:string,productId:string,em
  const email=emailRaw.toLowerCase().trim();
  const store=await prisma.store.findUnique({where:{slug:storeSlug},select:{id:true}});
  if(!store)return{ok:false as const,status:404,error:'Store not found'};
+ // Product must belong to this store; suspended stores still honour
+ // opt-outs (no status filter). DB failure throws — never fake removed:0.
+ const product=await prisma.product.findFirst({where:{id:productId,storeId:store.id},select:{id:true}});
+ if(!product)return{ok:false as const,status:404,error:'Product not found'};
  const r=await (prisma as any).stockAlert.updateMany({
   where:{storeId:store.id,productId,variantId,email,status:'pending'},
-  data:{status:'unsubscribed'}}).catch(()=>({count:0}));
+  data:{status:'unsubscribed'}});
  return{ok:true as const,removed:r.count};
 }
 
@@ -63,11 +75,24 @@ export async function notifyBackInStock(productId:string):Promise<number>{
  const product=await prisma.product.findUnique({where:{id:productId},
   include:{store:true,variants:true}});
  if(!product||product.status!=='active'||!isProductLive(product as any))return 0;
+ // Marketing mail never leaves a suspended/non-active store, even when
+ // a restock/return path calls this directly.
+ if((product.store as any).status!=='active')return 0;
  if(!hasApp(product.store,'backinstock'))return 0;
  const anyBuyable=product.variants.length?product.variants.some(sellable):product.stock>0;
  if(!anyBuyable)return 0;
- const pending=await (prisma as any).stockAlert.findMany({
-  where:{productId,status:'pending'},take:500,orderBy:{createdAt:'asc'}}).catch(()=>[]);
+ // Page through ALL pending alerts by id cursor (no silent 500 cap);
+ // alerts left pending (variant still out, ex-member, send failure)
+ // are not revisited because the cursor only moves forward.
+ const pending:any[]=[];let cursor='';
+ for(;;){
+  const batch=await (prisma as any).stockAlert.findMany({
+   where:{productId,status:'pending',...(cursor?{id:{gt:cursor}}:{})},
+   take:500,orderBy:{id:'asc'}});
+  pending.push(...batch);
+  if(batch.length<500)break;
+  cursor=batch[batch.length-1].id;
+ }
  if(!pending.length)return 0;
  const base=(process.env.NEXT_PUBLIC_APP_URL||process.env.APP_URL||'').replace(/\/$/,'');
  const url=`${base}/s/${product.store.slug}/product/${product.id}`;
@@ -88,8 +113,15 @@ export async function notifyBackInStock(productId:string):Promise<number>{
    const title=alert.variantTitle?`${product.title} (${alert.variantTitle})`:product.title;
    const r:any=await sendStoreTemplate(product.store as any,'back_in_stock',alert.email,
     {customer_name:'there',product_title:title,store_url:url},
-    {idempotencyKey:`back-in-stock:${alert.id}`});
-   if(!r.ok&&!r.suppressed)throw new Error(r.error||'not sent');
+    {idempotencyKey:`back-in-stock:${alert.id}:${new Date(alert.createdAt).toISOString()}`});
+   if(r.suppressed){
+    // Recipient unsubscribed/suppressed: close the alert honestly —
+    // never mark notified or count a mail that was not sent.
+    await (prisma as any).stockAlert.update({where:{id:alert.id},
+     data:{status:'unsubscribed'}});
+    continue;
+   }
+   if(!r.ok)throw new Error(r.error||'not sent');
    await (prisma as any).stockAlert.update({where:{id:alert.id},
     data:{status:'notified',notifiedAt:new Date()}});
    sent++;
@@ -106,16 +138,24 @@ export async function notifyBackInStockSafe(productId:string):Promise<void>{
 export async function listStockAlerts(storeId:string){
  const alerts=await (prisma as any).stockAlert.findMany({
   where:{storeId},orderBy:{createdAt:'desc'},take:500,
-  include:{product:{select:{id:true,title:true,stock:true,image:true}}}}).catch(()=>[]);
+  include:{product:{select:{id:true,title:true,stock:true,image:true}}}});
+ const [pendingCount,notifiedCount,demandRows]=await Promise.all([
+  (prisma as any).stockAlert.count({where:{storeId,status:'pending'}}),
+  (prisma as any).stockAlert.count({where:{storeId,status:'notified'}}),
+  (prisma as any).stockAlert.groupBy({by:['productId','variantId','variantTitle'],
+   where:{storeId,status:'pending'},_count:{_all:true},_min:{createdAt:true}}),
+ ]);
+ const demandProducts=demandRows.length?await prisma.product.findMany({
+  where:{id:{in:[...new Set<string>(demandRows.map((d:any)=>d.productId))]}},
+  select:{id:true,title:true}}):[];
+ const demandTitle=new Map(demandProducts.map((x:any)=>[x.id,x.title]));
  // Demand view: pending waiters per product/variant — what to restock first.
  const demandMap=new Map<string,any>();
- for(const a of alerts){
-  if(a.status!=='pending')continue;
-  const k=`${a.productId}:${a.variantId||''}`;
-  const d=demandMap.get(k)||{productId:a.productId,variantId:a.variantId||'',
-   variantTitle:a.variantTitle||'',productTitle:a.product?.title||'',waiting:0,oldestAt:a.createdAt};
-  d.waiting++;if(a.createdAt<d.oldestAt)d.oldestAt=a.createdAt;
-  demandMap.set(k,d);
+ for(const d of demandRows){
+  demandMap.set(`${d.productId}:${d.variantId||''}`,{productId:d.productId,
+   variantId:d.variantId||'',variantTitle:d.variantTitle||'',
+   productTitle:demandTitle.get(d.productId)||'',waiting:d._count._all,
+   oldestAt:d._min.createdAt});
  }
  return{
   // Explicit DTO: never ship raw rows — no sku/barcode (or any future
@@ -127,8 +167,8 @@ export async function listStockAlerts(storeId:string){
    product:a.product?{id:a.product.id,title:a.product.title,
     stock:a.product.stock,image:a.product.image||''}:null,
   })),
-  pending:alerts.filter((a:any)=>a.status==='pending').length,
-  notified:alerts.filter((a:any)=>a.status==='notified').length,
+  pending:pendingCount,
+  notified:notifiedCount,
   demand:[...demandMap.values()].sort((x,y)=>y.waiting-x.waiting),
  };
 }

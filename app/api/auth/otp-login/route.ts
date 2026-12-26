@@ -3,7 +3,7 @@ import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {verifyOtp,createSession} from '@/lib/auth';
 import {sameOriginOk,requestIp} from '@/lib/auth-guard';import {isSuspended,SUSPENDED_MESSAGE} from '@/lib/suspension';
 import {jsonRoute} from '@/lib/api-error';
-const S=z.object({email:z.string().email(),code:z.string().regex(/^\d{6}$/)});
+const S=z.object({email:z.string().trim().toLowerCase().email().max(254),code:z.string().regex(/^\d{6}$/)});
 async function POSTHandler(req:Request){
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
  const p=S.safeParse(await req.json().catch(()=>null));if(!p.success)return NextResponse.json({error:'Enter the 6-digit code.'},{status:400});

@@ -9,5 +9,7 @@ export const isPlatformOwner = (u?: SuspendableUser | null) =>
 // A suspended account is blocked everywhere, owner included (the owner
 // panel refuses to suspend an owner in the first place).
 export const isSuspended = (u?: SuspendableUser | null) =>
-  !!u && u.status === 'suspended';
+  // Default-deny: suspended and any unknown/missing status block auth
+  // paths (mirrors getUser's status!=='active' fail-closed check).
+  !!u && u.status !== 'active';
 export const SUSPENDED_MESSAGE = 'Your account has been suspended by the Storvia owner. Contact support to restore access.';

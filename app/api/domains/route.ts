@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {getUser,requireStore,requireOwner,rateLimit} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';import {clientIp} from '@/lib/rate-limit';
-import {slugAvailability,validateSlug,validateDomain,domainOf,domainClaimedByOther,claimExpired,newDomainToken,verifyDomainDns,dnsInstructions,storeSubdomain,domainHosts,domainStatusLine,CNAME_TARGET} from '@/lib/store-domains';
+import {slugAvailability,validateSlug,validateDomain,domainOf,domainClaimedByOther,claimExpired,newDomainToken,verifyDomainDns,dnsInstructions,storeSubdomain,domainHosts,domainStatusLine,effectiveDomainConfig} from '@/lib/store-domains';
 import {attachDomain,detachDomain,vercelDomainsConfigured} from '@/lib/vercel-domains';
 import {jsonRoute} from '@/lib/api-error';
 import {requireWritableStore} from '@/lib/tenant';
@@ -98,15 +98,16 @@ async function provisionHosting(domain:string):Promise<Record<string,unknown>>{
   return{domainStatus:'verified',sslStatus:'provisioning',domainDetail:primary.detail};
 }
 async function domainPayload(store:any,settings:any,includeToken=false){
+  const cfg=await effectiveDomainConfig();
   const d=domainOf({settings:JSON.stringify(settings)});
   // The TXT verification token is an ownership proof: only the store owner
   // (who alone may change/verify the domain) receives it. Admin/staff reads
   // get the public CNAME rows with the TXT/token row stripped entirely.
   const instructions=d.customDomain
-    ?dnsInstructions(d.customDomain,includeToken?d.domainToken||'':'')
+    ?dnsInstructions(d.customDomain,includeToken?d.domainToken||'':'',cfg.cnameTarget)
       .filter(r=>includeToken||r.type!=='TXT')
     :[];
-  return{slug:store.slug,path:`/s/${store.slug}`,subdomain:storeSubdomain(store.slug),plan:store.plan,
+  return{slug:store.slug,path:`/s/${store.slug}`,subdomain:storeSubdomain(store.slug,cfg),cnameTarget:cfg.cnameTarget,plan:store.plan,
     customDomain:d.customDomain||'',domainStatus:d.domainStatus||'none',
     sslStatus:d.sslStatus||'',statusLine:domainStatusLine(d),detail:d.domainDetail||'',
     live:d.domainStatus==='live',hostingConfigured:await vercelDomainsConfigured(),
@@ -135,7 +136,7 @@ async function GETHandler(req:Request){
   // without the seller pressing anything again.
   // GET stays available while suspended, but its SSL-poll must not write
   // settings / provision hosting for a suspended store.
-  if(ctx.store.status!=='suspended'&&d.customDomain&&d.domainStatus==='verified'&&d.sslStatus==='provisioning'&&(await vercelDomainsConfigured())){
+  if(ctx.store.status==='active'&&d.customDomain&&d.domainStatus==='verified'&&d.sslStatus==='provisioning'&&(await vercelDomainsConfigured())){
     const patch=await provisionHosting(d.customDomain);
     const saved=await saveDomainIfStillClaimed(ctx.store.id,d.customDomain,d.domainToken||'',patch);
     if(!saved.settings&&saved.error!=='busy')await detachIfOrphaned(d.customDomain,ctx.store.id).catch(()=>[]);
@@ -169,14 +170,15 @@ async function POSTHandler(req:Request){
     const avail=await slugAvailability(v.slug,store.id);
     if(!avail.available)return NextResponse.json({error:avail.error,suggestions:avail.suggestions},{status:409});
     try{const updated=await prisma.store.update({where:{id:store.id},data:{slug:v.slug}});
-      return NextResponse.json({ok:true,slug:updated.slug,path:`/s/${updated.slug}`,subdomain:storeSubdomain(updated.slug),
+      return NextResponse.json({ok:true,slug:updated.slug,path:`/s/${updated.slug}`,subdomain:storeSubdomain(updated.slug,await effectiveDomainConfig()),
         note:'Old /s/'+store.slug+' links stop working — share the new address.'});}
     catch(e:any){if(e?.code==='P2002'||String(e?.message||e).includes('Unique'))return err('That address was just taken. Pick another.',409);
       console.error('[domains] slug rename failed:',e instanceof Error?e.message:e);
       return err('Could not change the store address. Please try again.',500)}
   }
   if(p.data.action==='set-domain'){
-    const v=validateDomain(p.data.domain||'');if(!v.ok)return err(v.error);
+    const cfg=await effectiveDomainConfig();
+    const v=validateDomain(p.data.domain||'',cfg.platformDomain);if(!v.ok)return err(v.error);
     // Atomic claim (see withDomainLock): conflict scan + write in one
     // locked transaction on fresh settings. Concurrent claimants of the
     // same domain/twin: one wins, the other gets 409.
@@ -201,13 +203,13 @@ async function POSTHandler(req:Request){
     if(claim.kind==='conflict')
       return err('That domain is already connected to another Storvia store.',409);
     if(claim.kind==='unchanged')
-      return NextResponse.json({ok:true,unchanged:true,cnameTarget:CNAME_TARGET,
+      return NextResponse.json({ok:true,unchanged:true,
         ...(await domainPayload(store,claim.settings,true))});
     // Changing domains: the DB claim already moved (resolve stops serving
     // the old host immediately); detach the old host from hosting too so
     // no orphan route/cert lingers. Best-effort with a plain warning.
     const notes:string[]=claim.previous?await detachIfOrphaned(claim.previous,store.id):[];
-    return NextResponse.json({ok:true,cnameTarget:CNAME_TARGET,
+    return NextResponse.json({ok:true,
       ...(await domainPayload(store,claim.settings,true)),
       ...(notes.length?{warning:notes.join(' ')}:{})});
   }
@@ -223,7 +225,7 @@ async function POSTHandler(req:Request){
     // An expired claim may have been taken by another store meanwhile.
     if(await domainClaimedByOther(domain,store.id))
       return err('That domain is now connected to another Storvia store.',409);
-    const r=await verifyDomainDns(domain,d.domainToken||'');
+    const r=await verifyDomainDns(domain,d.domainToken||'',(await effectiveDomainConfig()).cnameTarget);
     if(!r.verified){
       // A live domain stays live on a failed re-check (transient DNS
       // resolver failure must not take the store offline); the detail

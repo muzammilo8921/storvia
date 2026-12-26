@@ -68,3 +68,9 @@
 .clearBtn{background:none;border:0;padding:0 4px;min-height:44px;font:inherit;font-weight:700;color:#4d7c0f;cursor:pointer;text-decoration:underline}
 @media(max-width:520px){.card{padding:18px 14px}.wrap{padding:0}.orderSearch{max-width:100%}}
 @media (prefers-reduced-motion:reduce){.chip{transition:none}.chip:hover{transform:none}}
+
+/* Phone row: country-code select shrinks to its button (see checkout). */
+.wrap :global(.sv-phone) :global(.sv-select-wrap),
+.auth :global(.sv-phone) :global(.sv-select-wrap){width:auto;flex:none}
+.wrap :global(.sv-phone)>input,
+.auth :global(.sv-phone)>input{flex:1;min-width:0}

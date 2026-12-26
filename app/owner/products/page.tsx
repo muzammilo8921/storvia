@@ -10,7 +10,7 @@ const PAGE=50;
 export default async function Page({searchParams}:{searchParams:Promise<any>}){
  const sp=await searchParams;
  const f=parseOwnerProductFilters(k=>sp[k]);
- const page=Math.max(1,Number(sp.page)||1);const perPage=parsePerPage(sp.per,PAGE);
+ const page=Math.max(1,Math.floor(Number(sp.page))||1);const perPage=parsePerPage(sp.per,PAGE);
  const where=ownerProductWhere(f);
  const [total,products,stats,sales,stores]=await Promise.all([
   prisma.product.count({where}),

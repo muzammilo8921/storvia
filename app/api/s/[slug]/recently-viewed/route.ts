@@ -39,7 +39,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const byId = new Map(rows.map(r => {
     const ratings = hasApp(store,'reviews')&&(r as any).reviewsEnabled!==false ? r.reviews.map(x => x.rating) : [];
     return [r.id, { id: r.id, title: r.title, price: r.price, compareAt: r.compareAt,
-      image: r.image, stock: r.stock, reviewCount: ratings.length,
+      image: r.image, stock: r.stock>0?99:0, reviewCount: ratings.length,
       ratingAverage: ratings.length ? Math.round(ratings.reduce((a, b) => a + b, 0) / ratings.length * 10) / 10 : 0 }];
   }));
   const products = ids.map(id => byId.get(id)).filter(Boolean);

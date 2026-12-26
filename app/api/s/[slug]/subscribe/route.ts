@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requestDoubleOptIn, subscribeLimited, subscribeTimingFloor } from '@/lib/marketing';
 import {jsonRoute} from '@/lib/api-error';
+import { readTextCapped } from '@/lib/capped-body';
 
 // Double opt-in: subscribing sends only a confirmation mail; campaigns/
 // flows send to status='subscribed' only. Confirming with a FRESH token
@@ -19,10 +20,12 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const startedAt = Date.now();
   const { slug } = await params;
   const store = await prisma.store.findUnique({ where: { slug }, select: { id: true, name: true, slug: true, settings: true, apps: true, status: true } });
-  if (!store || store.status === 'suspended') return NextResponse.json({ error: 'Store not found' }, { status: 404 });
+  if (!store || store.status !== 'active') return NextResponse.json({ error: 'Store not found' }, { status: 404 });
   if (Number(req.headers.get('content-length') || 0) > 4096)
     return NextResponse.json({ error: 'Invalid email.' }, { status: 400 });
-  const p = Body.safeParse(await req.json().catch(() => null));
+  const raw = await readTextCapped(req, 4096);
+  let parsed: unknown = null; try { parsed = raw === null ? null : JSON.parse(raw); } catch { parsed = null; }
+  const p = Body.safeParse(parsed);
   if (!p.success) return NextResponse.json({ error: 'Invalid email.' }, { status: 400 });
   const email = p.data.email.toLowerCase().trim();
   const uniform = async () => {

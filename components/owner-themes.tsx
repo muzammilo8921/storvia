@@ -3,6 +3,7 @@ import CustomSelect from './custom-select';
 import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import type {OwnerTheme} from '@/lib/owner-themes';
+import {themeImage} from '@/lib/theme-images';
 import {toast} from './toast';
 import {useConfirm} from './modal-drawer';
 
@@ -16,8 +17,8 @@ const blank={name:'',desc:'',theme:{primary:'#111827',accent:'#6d28d9',backgroun
 function Preview({t}:{t:OwnerTheme['theme']}){
   const preset=(t as any).preset;
   if(preset&&['minimal','bold','elegant','fresh','luxe','rose','zero','market','studio'].includes(preset))
-   return <img src={`/themes/preview-${preset}.webp`} alt={`${preset} theme homepage preview`} loading="lazy"
-    style={{width:'100%',aspectRatio:'16/10',objectFit:'cover',objectPosition:'top',borderRadius:14,display:'block',border:'1px solid rgba(15,23,42,.12)'}}/>;
+   return <img src={themeImage(preset).src} alt={`${preset} theme homepage preview`} width={1200} height={800} loading="lazy"
+    style={{width:'100%',height:'auto',objectFit:'contain',background:'#fff',borderRadius:14,display:'block',border:'1px solid rgba(15,23,42,.12)'}}/>;
   const dark=t.headerStyle==='dark';
   return <div style={{background:t.background,color:t.text,fontFamily:t.font,borderRadius:14,overflow:'hidden',border:'1px solid rgba(15,23,42,.12)'}}>
     <div style={{background:dark?t.primary:'transparent',color:dark?'#fff':t.text,padding:'10px 14px',display:'flex',justifyContent:t.headerStyle==='centered'?'center':'space-between',fontWeight:800,fontSize:14}}>
@@ -65,13 +66,14 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
       const d=await r.json().catch(()=>({}));
       if(!r.ok||!d.ok)throw new Error(d.error||'Request failed.');
       if(Array.isArray(d.themes))setThemes(d.themes);
+      if(action==='setDefault'&&payload.key)setSelected(payload.key);
       setMsg(d.message||'Saved.');setEditing(null);router.refresh();
       // Toast as well as the inline banner: actions start from cards far
       // down the grid, where the banner at the top is off-screen.
       toast.success(d.message||'Saved.');
     }catch(e:any){setErr(e.message||'Request failed.');toast.error(e.message||'Request failed.')}finally{setBusy('')}
   }
-  const startEdit=(t?:OwnerTheme)=>{setEditing(t?t.key:'new');setForm(t?{name:t.name,desc:t.desc,theme:{...t.theme}}:JSON.parse(JSON.stringify(blank)));setMsg('');setErr('')};
+  const startEdit=(t?:OwnerTheme)=>{if(t&&!t.isDefault)return;setEditing(t?t.key:'new');setForm(t?{name:t.name,desc:t.desc,theme:{...t.theme}}:JSON.parse(JSON.stringify(blank)));setMsg('');setErr('')};
   const setT=(k:string,v:any)=>setForm((f:any)=>({...f,theme:{...f.theme,[k]:v}}));
   const shown=themes.filter(t=>(t.name+' '+t.key+' '+t.desc).toLowerCase().includes(q.toLowerCase())&&(filter==='all'||(filter==='enabled'&&t.enabled)||(filter==='custom'&&!t.builtin)||(filter==='default'&&t.isDefault)||(filter==='used'&&t.usage>0)));
   const badHex=editing?['primary','accent','background','text'].filter(k=>!isHex(form.theme[k])):[];
@@ -98,7 +100,7 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
     .ot-swatch{width:26px;height:26px;border-radius:9px;border:2px solid rgba(255,255,255,.9);box-shadow:0 3px 9px rgba(15,23,42,.18);transition:transform .18s ease}
     .ot-swatch:hover{transform:scale(1.18) rotate(-4deg)}
     @media (prefers-reduced-motion:reduce){.ot-card{animation:none}.ot-card:hover,.ot-btn:hover,.ot-chip:hover{transform:none}}`}</style>
-    <div className="grid grid3" style={{marginTop:18}}>
+    <div className="grid grid3 ot-stats" style={{marginTop:18}}>
       <div className="card ot-glass"><p className="muted">Themes in catalog</p><div className="price">{themes.length}</div><p className="muted">{themes.filter(t=>t.enabled).length} enabled · {themes.filter(t=>!t.builtin).length} custom</p></div>
       <div className="card ot-glass"><p className="muted">Stores</p><div className="price">{totalStores}</div><p className="muted">{customised} with no preset (fully customised)</p></div>
       <div className="card ot-glass"><p className="muted">Default for new stores</p><div className="price" style={{fontSize:26}}>{themes.find(t=>t.isDefault)?.name||'—'}</div><p className="muted">Change it with “Set default” on any enabled theme.</p></div>
@@ -133,24 +135,23 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
             <button className="ot-btn" onClick={()=>setEditing(null)}>Cancel</button>
           </div>
         </div>
-        <div><label>Live preview</label><Preview t={{...form.theme,preset:editing}}/></div>
+        <div><label>Live preview</label><Preview t={{...form.theme,preset:undefined}}/></div>
       </div>
     </div>}
 
-    {(()=>{const sel=shown.find(t=>t.key===selected)||shown.find(t=>t.isDefault)||shown[0];return shown.length>0&&sel&&<div style={{display:'grid',gridTemplateColumns:'minmax(0,300px) minmax(0,1fr)',gap:16,marginTop:18,alignItems:'start'}} className="ot-themes-wrap">
+    {(()=>{const sel=shown.find(t=>t.key===selected)||shown.find(t=>t.isDefault)||shown[0];return shown.length>0&&sel&&<div style={{display:'grid',gridTemplateColumns:'minmax(0,344px) minmax(0,1fr)',gap:16,marginTop:18,alignItems:'start'}} className="ot-themes-wrap">
       <aside aria-label="Themes" className="card ot-glass" style={{padding:12,position:'sticky',top:12,maxHeight:'calc(100dvh - 24px)',overflow:'auto',minWidth:0}}>
         <h2 style={{margin:'2px 4px 10px',fontSize:18}}>Themes</h2>
         <div style={{display:'grid',gap:6}}>
-        {shown.map(t=><div key={t.key} style={{display:'flex',alignItems:'center',gap:8,padding:6,borderRadius:14,minWidth:0,border:t.isDefault?'1px solid #65a30d':'1px solid transparent',background:sel.key===t.key?'#f7fee7':'transparent'}}>
+        {shown.map(t=><div key={t.key} className={t.isDefault?'ot-active-row':undefined} style={{display:'flex',alignItems:'center',gap:8,padding:6,borderRadius:14,minWidth:0,border:t.isDefault?'1px solid #65a30d':'1px solid transparent',background:sel.key===t.key?'#f7fee7':'transparent'}}>
           <button type="button" aria-pressed={sel.key===t.key} onClick={()=>setSelected(t.key)} style={{flex:1,minWidth:0,display:'flex',alignItems:'center',gap:10,background:'none',border:0,cursor:'pointer',textAlign:'left',color:'inherit',font:'inherit',minHeight:44,padding:4}}>
             <span style={{width:34,height:34,flex:'none',borderRadius:9,background:`linear-gradient(135deg,${t.theme.primary},${t.theme.accent})`}}/>
             <span style={{display:'grid',gap:2,minWidth:0}}><b style={{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{t.name}</b>
             {t.isDefault?<span style={{fontSize:12,fontWeight:800,color:'#3f6212'}}>● Active (default)</span>
              :<span style={{fontSize:12,opacity:.65}}>{t.enabled?'Enabled':'Disabled'} · {t.usage} store{t.usage===1?'':'s'}</span>}</span>
           </button>
-          {t.isDefault
-           ?<button type="button" className="btn" style={{minHeight:44,borderRadius:999,background:'#65a30d',color:'#fff',fontWeight:800,padding:'8px 16px'}} onClick={()=>startEdit(t)}>Customize</button>
-           :t.enabled&&<button type="button" className="ot-btn" style={{minHeight:44,borderRadius:999}} disabled={!!busy} onClick={()=>act('setDefault',{key:t.key},'def'+t.key)}>{busy==='def'+t.key?'Activating…':'Activate'}</button>}
+          <button type="button" className="ot-btn" style={{minHeight:44,borderRadius:999}} disabled={!!busy||t.isDefault||!t.enabled} title={t.isDefault?'This theme is already active':!t.enabled?'Enable this theme first':undefined} onClick={()=>act('setDefault',{key:t.key},'def'+t.key)}>{busy==='def'+t.key?'Activating…':'Activate'}</button>
+          {t.isDefault&&<button type="button" className="btn" style={{minHeight:44,borderRadius:999,background:'#65a30d',color:'#fff',fontWeight:800,padding:'8px 16px'}} onClick={()=>startEdit(t)}>Customize</button>}
         </div>)}
         </div>
       </aside>
@@ -158,10 +159,9 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
         <div className="row" style={{gap:12,flexWrap:'wrap',alignItems:'center',marginBottom:12}}>
           <div style={{flex:1,minWidth:'min(220px,100%)'}}><h2 style={{margin:0,fontSize:24}}>{sel.name}</h2>
           <p className="muted" style={{margin:'2px 0 0'}}>{sel.desc||'—'}</p></div>
-          {sel.isDefault
-           ?<><span style={{fontWeight:800,color:'#3f6212'}}>● Active</span>
-             <button type="button" className="btn" style={{minHeight:48,borderRadius:999,background:'#65a30d',color:'#fff',fontWeight:800,padding:'10px 22px'}} onClick={()=>startEdit(sel)}>Customize</button></>
-           :sel.enabled&&<button type="button" className="ot-btn" style={{minHeight:48,borderRadius:999,padding:'10px 22px',fontWeight:800}} disabled={!!busy} onClick={()=>act('setDefault',{key:sel.key},'def'+sel.key)}>{busy==='def'+sel.key?'Activating…':'Activate'}</button>}
+          {sel.isDefault&&<span style={{fontWeight:800,color:'#3f6212'}}>● Active</span>}
+          <button type="button" className="ot-btn" style={{minHeight:48,borderRadius:999,padding:'10px 22px',fontWeight:800}} disabled={!!busy||sel.isDefault||!sel.enabled} title={sel.isDefault?'This theme is already active':!sel.enabled?'Enable this theme first':undefined} onClick={()=>act('setDefault',{key:sel.key},'def'+sel.key)}>{busy==='def'+sel.key?'Activating…':'Activate'}</button>
+          {sel.isDefault&&<button type="button" className="btn" style={{minHeight:48,borderRadius:999,background:'#65a30d',color:'#fff',fontWeight:800,padding:'10px 22px'}} onClick={()=>startEdit(sel)}>Customize</button>}
         </div>
         <Preview t={sel.theme}/>
         <div className="row" style={{gap:6,flexWrap:'wrap',marginTop:12}}>
@@ -181,7 +181,7 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
           Used by: {stores.filter(x=>x.preset===sel.key).slice(0,6).map(x=>x.name).join(', ')}{stores.filter(x=>x.preset===sel.key).length>6?'…':''}</p>}
       </main>
     </div>})()}
-    <style>{`@media (max-width:820px){.ot-themes-wrap{grid-template-columns:minmax(0,1fr)!important}.ot-themes-wrap>aside{position:static!important;max-height:none!important;order:2}.ot-themes-wrap>main{order:1}}`}</style>
+    <style>{`@media (max-width:820px){.ot-themes-wrap{grid-template-columns:minmax(0,1fr)!important}.ot-themes-wrap>aside{position:static!important;max-height:none!important;order:2}.ot-themes-wrap>main{order:1}.ot-themes-wrap aside>div{display:grid}.ot-active-row{order:-1}.ot-stats{display:none!important}.ot-themes-wrap .ot-btn,.ot-themes-wrap .btn{padding-left:10px;padding-right:10px}}`}</style>
     {shown.length===0&&<p className="muted" style={{marginTop:18}}>No themes match. <button className="ot-btn" onClick={()=>{setQ('');setFilter('all')}}>Clear search & filters</button></p>}
   </div>;
 }

@@ -18,19 +18,30 @@ export { SUPPRESSION_REASONS, isSuppressionReason, type SuppressionReason };
 // Transactional (order_*, staff_invite, alerts): blocked only by
 // bounce/complaint — an unsubscribe must not stop order emails.
 const MARKETING_KEYS = new Set(['newsletter_welcome', 'abandoned_cart', 'back_in_stock', 'welcome', 'campaign']);
-export const isMarketingKey = (key: string) => MARKETING_KEYS.has(key);
+export const isMarketingKey = (key: string) =>
+  MARKETING_KEYS.has(key) || String(key).startsWith('marketing_');
 
 const normEmail = (e: string) => String(e || '').trim().toLowerCase();
 
-export async function suppressionFor(storeId: string, email: string) {
+export async function suppressionFor(storeId: string, email: string, db: any = prisma) {
   // No .catch(() => null): a failed lookup must fail closed (caller
   // stops the send), not read as "not suppressed".
-  return (prisma as any).emailSuppression
+  return db.emailSuppression
     .findUnique({ where: { storeId_email: { storeId, email: normEmail(email) } } });
 }
 
 /** Returns the blocking suppression row, or null when sending is allowed. */
 export async function blockedBySuppression(storeId: string, email: string, templateKey: string) {
+  // Subscriber status is a second suppression record: a dashboard/legacy
+  // unsubscribe flip with no suppression-table row must still block
+  // marketing. Unknown legacy status fails closed for marketing too.
+  // No .catch: a failed lookup throws and stops the send.
+  if (isMarketingKey(templateKey)) {
+    const sub = await prisma.subscriber.findFirst({
+      where: { storeId, email: normEmail(email) }, select: { status: true } });
+    if (sub && sub.status !== 'subscribed' && sub.status !== 'pending')
+      return { reason: 'unsubscribe' } as any;
+  }
   const row = await suppressionFor(storeId, email);
   if (!row) return null;
   // Unknown legacy reason: fail closed for every template, never guess
@@ -40,12 +51,11 @@ export async function blockedBySuppression(storeId: string, email: string, templ
   return ['bounce', 'complaint'].includes(row.reason) ? row : null;
 }
 
-export async function addSuppression(storeId: string, email: string, reason: SuppressionReason, source = '') {
+export async function addSuppression(storeId: string, email: string, reason: SuppressionReason, source = '', db: any = prisma) {
   // Runtime enum check: TS types do not stop a route/body passing junk.
   if (!isSuppressionReason(reason)) throw new Error('Unknown suppression reason.');
   const e = normEmail(email);
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error('Enter a valid email.');
-  const db: any = prisma;
   const src = source.slice(0, 120);
   // Never downgrade bounce/complaint to unsubscribe/manual. The old
   // read-then-upsert raced: an opt-out that read "no row" could upsert
@@ -53,7 +63,7 @@ export async function addSuppression(storeId: string, email: string, reason: Sup
   // fresh-confirm clearing. Conditional updateMany + create-or-retry
   // makes the no-downgrade rule atomic.
   for (let attempt = 0; attempt < 3; attempt++) {
-    const existing = await suppressionFor(storeId, e);
+    const existing = await suppressionFor(storeId, e, db);
     if (!existing) {
       try {
         return await db.emailSuppression.create({
@@ -75,10 +85,10 @@ export async function addSuppression(storeId: string, email: string, reason: Sup
         ...(['bounce', 'complaint'].includes(reason)
           ? {} : { reason: { notIn: ['bounce', 'complaint'] } }) },
       data: { reason, source: src, createdAt: new Date() } });
-    if (updated.count === 1) return suppressionFor(storeId, e);
+    if (updated.count === 1) return suppressionFor(storeId, e, db);
     // Lost a race (row upgraded/deleted under us): re-read and re-decide.
   }
-  const final = await suppressionFor(storeId, e);
+  const final = await suppressionFor(storeId, e, db);
   if (final) return final;
   throw new Error('Suppression could not be recorded.');
 }

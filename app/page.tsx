@@ -53,9 +53,10 @@ export default function Home(){
    name:slug==='growth'?'Growth':'Pro',
    price:PLAN_PRICES[slug].amountMinor/100,
    items:INCLUDED,hot:slug==='growth'}));
- // One-line theme descriptions on the homepage (full copy lives in lib).
+ // Theme descriptions on the homepage: exactly one trailing period,
+ // whether the lib copy ends with one or not (was ".." when it did).
  const themes=THEME_PRESETS.map(t=>({key:t.key,name:t.name,
-  desc:`${t.desc.split(':')[0].trim()}.`,
+  desc:`${t.desc.trim().replace(/\.+$/,'')}.`,
   category:t.category,style:t.style,
   img:`/themes/preview-${t.key}.webp`,accent:t.theme.accent}));
  const cta=user?'/dashboard':'/signup';
@@ -128,15 +129,18 @@ export default function Home(){
    </div>
   </div></section>
 
-  {/* 3 FEATURES (6) */}
+  {/* 3 FEATURES (6) — no data-reveal here: reveal starts opacity:0
+      until IntersectionObserver fires, so an anchor jump / screenshot
+      taken before the 0.9s transition showed a blank section (jan FAIL).
+      Heading + cards are always visible; tilt hover stays. */}
   <section id="features" aria-labelledby="features-title"><div className="sv-wrap">
-   <div className="sv-center" data-reveal>
+   <div className="sv-center">
     <span className="sv-eyebrow"><i aria-hidden="true"/>Features</span>
     <h2 id="features-title">Everything, <em>built in</em></h2>
     <p className="sv-sub">No plugins. No patchwork.</p>
    </div>
    <div className="sv-grid sv-g3">
-    {FEATURES.map(([title,text],i)=><article className="sv-card" key={title} data-reveal data-tilt style={d((i%3)*100)}>
+    {FEATURES.map(([title,text],i)=><article className="sv-card" key={title} data-tilt>
      <div className="sv-ico" style={sprite(i,4)} aria-hidden="true"/>
      <h3>{title}</h3><p>{text}</p></article>)}
    </div>

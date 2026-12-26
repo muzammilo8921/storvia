@@ -2,6 +2,7 @@ import {randomBytes} from 'node:crypto';
 import {resolve4,resolveCname,resolveTxt} from 'node:dns/promises';
 import {prisma} from './prisma';
 import {parseJSON} from './utils';
+import {platformIntegrations} from './platform-integrations';
 
 /** Store slug + custom-domain rules (agent 028).
  * Slug is the canonical address: /s/<slug> (and <slug>.<PLATFORM_DOMAIN> once DNS is live).
@@ -10,6 +11,19 @@ import {parseJSON} from './utils';
 
 export const PLATFORM_DOMAIN=(process.env.NEXT_PUBLIC_PLATFORM_DOMAIN||'storvia.app').toLowerCase();
 export const CNAME_TARGET=(process.env.STORVIA_CNAME_TARGET||`stores.${PLATFORM_DOMAIN}`).toLowerCase();
+/** Effective domain config: owner-panel saved values (Settings >
+ *  Integrations > Site) win over env, exactly as the panel promises.
+ *  Previously the panel saved platformDomain/cnameTarget/subdomainsLive
+ *  but validation, DNS instructions/verification, subdomain display and
+ *  host resolution all read only the env constants above, so a panel
+ *  change silently did nothing. CNAME defaults to stores.<platform>. */
+export async function effectiveDomainConfig(){
+ const e=await platformIntegrations().catch(()=>null);
+ const platformDomain=(e?.platformDomain||PLATFORM_DOMAIN).toLowerCase();
+ const cnameTarget=(e?.cnameTarget||`stores.${platformDomain}`).toLowerCase();
+ return{platformDomain,cnameTarget,subdomainsLive:e?.subdomainsLive==='1'};
+}
+export type DomainConfig=Awaited<ReturnType<typeof effectiveDomainConfig>>;
 
 export const RESERVED_SLUGS=new Set(['admin','api','app','auth','blog','cart','checkout','dashboard','docs','help','login','logout','mail','onboarding','owner','pricing','privacy','register','s','settings','signup','storvia','support','terms','www','assets','static','cdn','dev','test','null','undefined']);
 
@@ -39,7 +53,8 @@ export const storeUrl=(slug:string)=>`/s/${slug}`;
  *  address is the /s/<slug> path — never advertise a subdomain that may
  *  not resolve (parity 17 A1/C7). */
 export const PLATFORM_SUBDOMAINS_LIVE=process.env.NEXT_PUBLIC_PLATFORM_SUBDOMAINS_LIVE==='1';
-export const storeSubdomain=(slug:string)=>PLATFORM_SUBDOMAINS_LIVE?`${slug}.${PLATFORM_DOMAIN}`:'';
+export const storeSubdomain=(slug:string,cfg?:DomainConfig)=>
+ (cfg?cfg.subdomainsLive:PLATFORM_SUBDOMAINS_LIVE)?`${slug}.${cfg?.platformDomain||PLATFORM_DOMAIN}`:'';
 
 export function normalizeDomain(raw:string){
   let d=String(raw||'').trim().toLowerCase();
@@ -47,12 +62,12 @@ export function normalizeDomain(raw:string){
   try{d=new URL(`http://${d}`).hostname}catch{/* keep raw, validation will reject */}
   return d;
 }
-export function validateDomain(raw:string):{ok:true;domain:string}|{ok:false;error:string}{
+export function validateDomain(raw:string,platformDomain:string=PLATFORM_DOMAIN):{ok:true;domain:string}|{ok:false;error:string}{
   const domain=normalizeDomain(raw);
   if(!domain||domain.length>253||!domain.includes('.'))return{ok:false,error:'Enter a full domain like shop.yourbrand.com or yourbrand.com.'};
   if(/^\d+\.\d+\.\d+\.\d+$/.test(domain))return{ok:false,error:'IP addresses cannot be used as a store domain.'};
   if(!/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(domain))return{ok:false,error:'That domain format is not valid.'};
-  if(domain===PLATFORM_DOMAIN||domain.endsWith(`.${PLATFORM_DOMAIN}`))return{ok:false,error:`${PLATFORM_DOMAIN} addresses are assigned automatically from your store slug — no need to add one.`};
+  if(domain===platformDomain||domain.endsWith(`.${platformDomain}`))return{ok:false,error:`${platformDomain} addresses are assigned automatically from your store slug — no need to add one.`};
   if(['localhost','example.com','example.org','example.net'].includes(domain)||domain.endsWith('.local')||domain.endsWith('.internal'))return{ok:false,error:'That domain cannot be connected.'};
   return{ok:true,domain};
 }
@@ -125,8 +140,9 @@ export async function domainClaimedByOther(domain:string,exceptStoreId:string){
  *  Unverified/unknown hosts resolve to null — middleware answers 404. */
 export async function slugForHost(host:string):Promise<string|null>{
  const h=normalizeDomain(host);if(!h||h==='localhost')return null;
- if(h.endsWith(`.${PLATFORM_DOMAIN}`)){
-  const slug=h.slice(0,-PLATFORM_DOMAIN.length-1);
+ const {platformDomain}=await effectiveDomainConfig();
+ if(h.endsWith(`.${platformDomain}`)){
+  const slug=h.slice(0,-platformDomain.length-1);
   if(RESERVED_SLUGS.has(slug)||slug.includes('.'))return null;
   const store=await prisma.store.findUnique({where:{slug},select:{slug:true}});
   return store?.slug||null;
@@ -160,7 +176,7 @@ export type DomainDnsCheck={ownership:boolean;routing:boolean;verified:boolean;d
  *  routing = CNAME to Storvia, or A records matching the CNAME target
  *  (apex ALIAS/ANAME/CNAME-flattening). TXT-only used to mark a domain
  *  "verified" that could never receive traffic. */
-export async function verifyDomainDns(domain:string,token:string):Promise<DomainDnsCheck>{
+export async function verifyDomainDns(domain:string,token:string,cnameTarget:string=CNAME_TARGET):Promise<DomainDnsCheck>{
  domain=typeof domain==='string'?domain.trim().toLowerCase():'';
  token=typeof token==='string'?token:'';
  let ownership=false,routing=false;
@@ -168,10 +184,10 @@ export async function verifyDomainDns(domain:string,token:string):Promise<Domain
  try{const txt=(await resolveTxt(`_storvia-verify.${domain}`)).map(r=>Array.isArray(r)?r.join(''):'');
   ownership=Boolean(token)&&txt.some(t=>t.trim()===token)}catch{}
  try{const cnames=(await resolveCname(domain)).map(c=>c.toLowerCase().replace(/\.$/,''));
-  routing=cnames.includes(CNAME_TARGET)}catch{}
+  routing=cnames.includes(cnameTarget)}catch{}
  if(!routing){
   try{
-   const[hostIps,targetIps]=await Promise.all([resolve4(domain).catch(()=>[] as string[]),resolve4(CNAME_TARGET).catch(()=>[] as string[])]);
+   const[hostIps,targetIps]=await Promise.all([resolve4(domain).catch(()=>[] as string[]),resolve4(cnameTarget).catch(()=>[] as string[])]);
    routing=hostIps.length>0&&targetIps.length>0&&hostIps.some(ip=>targetIps.includes(ip));
   }catch{}
  }
@@ -189,18 +205,18 @@ export async function verifyDomainDns(domain:string,token:string):Promise<Domain
  *  shop.brand.com the TXT host is _storvia-verify.shop.brand.com — the old
  *  "_storvia-verify" instruction sent subdomain sellers to the wrong name
  *  and they could never verify. */
-export const dnsInstructions=(domain:string,token:string)=>{
+export const dnsInstructions=(domain:string,token:string,cnameTarget:string=CNAME_TARGET)=>{
  domain=typeof domain==='string'?domain:'';token=typeof token==='string'?token:'';
  if(!domain)return[];
  const twin=twinDomain(domain);
  const apexNote='Apex domain: if your registrar rejects CNAME at the root, use its ALIAS/ANAME record with the same value.';
  const rows=[
-  {type:'CNAME',host:domain,value:CNAME_TARGET,note:isApexDomain(domain)
+  {type:'CNAME',host:domain,value:cnameTarget,note:isApexDomain(domain)
     ?apexNote
     :'Points your domain at your Storvia store.'},
   {type:'TXT',host:`_storvia-verify.${domain}`,value:token,note:'Proves you own the domain. Both records are required.'},
  ];
- if(twin)rows.push({type:'CNAME',host:twin,value:CNAME_TARGET,
+ if(twin)rows.push({type:'CNAME',host:twin,value:cnameTarget,
   note:'So both the www and non-www address reach your store.'+(isApexDomain(twin)?` ${apexNote}`:'')});
  return rows;
 };

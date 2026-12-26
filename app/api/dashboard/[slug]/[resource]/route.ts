@@ -29,7 +29,7 @@ const schemas:any={
  staff:z.object({email:z.string().email(),role:z.enum(['admin','staff']).default('staff')}),
  subscribers:z.object({email:z.string().email()}),
  campaign:z.object({subject:z.string().min(1).max(200),body:z.string().max(10000).optional(),html:z.string().max(120000).optional(),preheader:z.string().max(200).optional(),ctaLabel:z.string().max(60).optional(),ctaUrl:z.string().max(500).optional(),segment:z.enum(['all','new','repeat','vip','no-orders','at-risk','recent-buyers']).optional().default('all'),mode:z.enum(['send','test']).optional().default('send'),password:z.string().max(200).optional().default('')}),
- marketing:z.object({action:z.enum(['save','run']).default('save'),automations:z.record(z.object({enabled:z.boolean(),delayHours:z.coerce.number().min(0).max(8760),subject:z.string().max(200).optional(),body:z.string().max(5000).optional()})).optional()}),
+ marketing:z.object({action:z.enum(['save','run']).default('save'),password:z.string().max(200).optional().default(''),automations:z.record(z.object({enabled:z.boolean(),delayHours:z.coerce.number().min(0).max(8760),subject:z.string().max(200).optional(),body:z.string().max(5000).optional()})).optional()}),
  theme:z.object({theme:z.object({primary:z.string().refine(isHexColor,'Primary must be a hex color'),accent:z.string().refine(isHexColor,'Accent must be a hex color'),background:z.string().refine(isHexColor,'Background must be a hex color'),text:z.string().refine(isHexColor,'Text must be a hex color'),buttonText:z.string().refine(isHexColor).optional(),surface:z.string().refine(isHexColor).optional(),muted:z.string().refine(isHexColor).optional(),font:z.string().max(120).refine(isSafeFont,'Invalid font'),headingFont:z.string().max(120).refine(isSafeFont).optional(),bodySize:z.coerce.number().min(12).max(20).optional(),headingSize:z.coerce.number().min(20).max(64).optional(),headingWeight:z.coerce.number().optional(),announcement:z.string().max(600),heroTitle:z.string().max(200),heroText:z.string().max(1000),heroImage:z.string().max(2000),currency:z.string().max(10),preset:z.string().max(40).optional(),headerStyle:z.enum(['classic','dark','centered','minimal']).optional(),cardStyle:z.enum(['soft','sharp','round','flat']).optional(),radius:z.coerce.number().min(0).max(40).optional(),announcementOn:z.boolean().optional(),announcementLink:z.string().max(500).optional(),announcementBg:z.string().max(50).optional(),announcementFg:z.string().max(50).optional(),published:z.boolean().optional(),publishedAt:z.string().max(40).optional(),themeName:z.string().max(80).optional()}).partial(),
   sections:z.array(z.object({id:z.string().max(50),type:z.enum(['hero','featured','collections','products','newsletter','text','custom','banner','richtext','multicolumn','slideshow','testimonials','faq','countdown','featured-collection','logo-list','video','image-with-text','gallery','collapsible','featured-product']),title:z.string().max(200),text:z.string().max(5000).optional(),enabled:z.boolean(),html:z.string().max(20000).optional(),css:z.string().max(10000).optional(),image:z.string().max(2000).optional(),collectionSlug:z.string().max(100).optional(),settings:z.record(z.string().max(2000)).optional().default({}),blocks:z.array(z.object({id:z.string().max(50),title:z.string().max(200).optional(),text:z.string().max(2000).optional(),image:z.string().max(2000).optional(),link:z.string().max(500).optional(),enabled:z.boolean().optional().default(true)})).max(50).optional()})).max(40)}),
  settings:z.object({name:z.string().min(2).max(80).optional(),description:str,settings:z.object({email:z.string().max(200).optional(),phone:z.string().max(50).optional(),address:z.string().max(500).optional(),shippingFee:z.coerce.number().min(0).max(1000000).optional(),freeShippingOver:z.coerce.number().min(0).max(100000000).optional(),taxPercent:z.coerce.number().min(0).max(100).optional(),codEnabled:z.boolean().optional() /* no default: omitted = keep stored, never re-enable COD the seller turned off */,currency:z.string().max(10).optional(),metaPixelId:z.string().max(40).optional(),tiktokPixelId:z.string().max(40).optional(),gaId:z.string().max(40).optional(),gtmId:z.string().max(40).optional()})}),
@@ -109,16 +109,21 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
     if(!r.ok)return NextResponse.json({error:r.error},{status:r.status});
     return NextResponse.json({ok:true,dev:r.dev});
   }
+  // Marketing sends are sensitive: password reauth with a DURABLE shared
+  // limiter (in-memory reset per instance). Applies to campaign send AND
+  // test, and to saving/running flows (enabling a flow arms future cron
+  // blasts; Run-now blasts immediately). Hijacked session alone cannot.
+  const reauth=async()=>{
+    const {sharedRateLimited}=await import('@/lib/auth-guard');
+    if(await sharedRateLimited(null,'campaign-reauth',ctx.user.id,20,3600_000))
+      return NextResponse.json({error:'Too many attempts. Try again later.'},{status:429});
+    const okPw=!!(ctx.user as any).passwordHash
+      &&await bcrypt.compare(d.password||'',(ctx.user as any).passwordHash);
+    return okPw?null:NextResponse.json(
+      {error:'Enter your password to confirm this marketing action.'},{status:401});
+  };
   if(resource==='campaign'){
-    // Blast to the whole list = sensitive: password reauth (test mail to
-    // yourself does not need it). A hijacked session alone cannot blast.
-    if(d.mode!=='test'){
-      if(!rateLimit('campaign-reauth:'+ctx.user.id,20,3600_000))
-        return NextResponse.json({error:'Too many attempts. Try again later.'},{status:429});
-      const okPw=!!(ctx.user as any).passwordHash
-        &&await bcrypt.compare(d.password||'',(ctx.user as any).passwordHash);
-      if(!okPw)return NextResponse.json({error:'Enter your password to confirm sending this campaign.'},{status:401});
-    }
+    const denied=await reauth();if(denied)return denied;
     const {sendStoreCampaign}=await import('@/lib/marketing');
     const r=await sendStoreCampaign(ctx.store as any,ctx.user.email,
       {subject:d.subject,preheader:d.preheader,body:d.body,html:d.html,ctaLabel:d.ctaLabel,ctaUrl:d.ctaUrl,segment:d.segment,mode:d.mode});
@@ -126,6 +131,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
     return NextResponse.json({...r,cap:STORE_CAMPAIGN_MAX_RECIPIENTS});
   }
   if(resource==='marketing'){
+    const denied=await reauth();if(denied)return denied;
     const m=await import('@/lib/marketing');
     if(d.action==='run'){
       if(!rateLimit('marketing-run:'+sid,6,3600_000))

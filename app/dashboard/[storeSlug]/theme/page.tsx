@@ -34,7 +34,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
    include:{_count:{select:{products:{where:{status:'active'}}}}}}),
   getEnabledThemePresets().catch(()=>[]),
  ]);
- return <><ThemeUpdateBanner slug={storeSlug}/><ThemesHome slug={storeSlug} storeName={ctx.store.name}
+ return <><ThemeUpdateBanner slug={storeSlug}/><ThemesHome canManage={ctx.role==='owner'||ctx.role==='admin'} slug={storeSlug} storeName={ctx.store.name}
   storeDescription={ctx.store.description||ctx.store.category}
   initialTheme={theme} initialSections={sections}
   initialHeader={header} initialFooter={footer} presets={presets} initialLibrary={library as any}

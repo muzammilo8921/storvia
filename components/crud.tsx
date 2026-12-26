@@ -72,7 +72,7 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
    <div className="row" style={{marginTop:18}}><button className="btn">Save</button><button type="button" className="btn secondary" onClick={()=>setShow(false)}>Cancel</button></div>
   </form>}
   <div className="card" style={{padding:8,overflowX:'visible'}}>
-   {items.length===0?<EmptyState compact bare kind={emptyKindForResource(resource)} action={fields.length>0&&!show?{label:addLabel,onClick:()=>open()}:undefined}/>:
+   {items.length===0?<EmptyState compact bare kind={emptyKindForResource(resource)} />:
    <table><thead><tr>{columns.map(c=><th key={c.key}>{c.label}</th>)}<th>Actions</th></tr></thead>
    <tbody>{pageItems.map(item=><tr key={item.id}>{columns.map(c=><td key={c.key}>{c.key==='image'&&item[c.key]?<img src={item[c.key]} alt="" loading="lazy" decoding="async" width={52} height={52} style={{width:52,height:52,objectFit:'cover',borderRadius:10}}/>:c.key==='status'||c.key==='role'?<span className="pill">{fmt(item[c.key])}</span>:fmt(item[c.key])}</td>)}
     <td><div className="row">{fields.length>0&&!readOnly&&<button className="btn secondary small" onClick={()=>open(item)}>Edit</button>}{!readOnly&&<button className="btn danger small" disabled={deleting===item.id} onClick={()=>del(item)}>{deleting===item.id?'Deleting…':'Delete'}</button>}</div></td></tr>)}</tbody></table>}
@@ -111,7 +111,7 @@ export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;l
    <div style={{flex:'1 1 180px'}}><label htmlFor="campaign-cta-label">Button text (optional)</label><input id="campaign-cta-label" className="input" value={form.ctaLabel} onChange={e=>setForm({...form,ctaLabel:e.target.value})}/></div>
    <div style={{flex:'2 1 240px'}}><label htmlFor="campaign-cta-url">Button link</label><input id="campaign-cta-url" className="input" type="url" placeholder="https://…" value={form.ctaUrl} onChange={e=>setForm({...form,ctaUrl:e.target.value})}/></div>
   </div>
-  <label htmlFor="campaign-password" style={{display:'block',marginTop:14}}>Your password (required to send)</label>
+  <label htmlFor="campaign-password" style={{display:'block',marginTop:14}}>Your password (required to send or test)</label>
   <input id="campaign-password" className="input" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Confirm with your password"/>
   <div className="row" style={{gap:12,marginTop:16,flexWrap:'wrap',width:'100%'}}>
    <button className="btn" disabled={!!busy}>{busy==='send'?'Sending...':'Send campaign'}</button>

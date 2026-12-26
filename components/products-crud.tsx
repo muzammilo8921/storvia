@@ -296,13 +296,13 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
         </div>
       </div>
       <div className="row" style={{ marginTop: 18 }}>
-        <button className="btn" disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : editing ? 'Save changes' : 'Add product'}</button>
+        <button className="btn" disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : editing ? 'Save changes' : 'Save product'}</button>
         <button type="button" className="btn secondary" disabled={busy === 'save'} onClick={closeForm}>Cancel</button>
       </div>
     </form>}
 
     <div className="card sv-table-wrap" style={{ padding: 8 }}>
-      {visible.length === 0 ? <EmptyState compact bare kind="products" filtered={items.length > 0} action={items.length ? undefined : { label: 'Add product', onClick: () => open() }} /> :
+      {visible.length === 0 ? <EmptyState compact bare kind="products" filtered={items.length > 0}  /> :
       <table><thead><tr><th><input type="checkbox" aria-label="Select all shown products"
           checked={pageRows.length > 0 && pageRows.every((p) => selected.has(p.id))}
           onChange={(e) => setSelected(e.target.checked ? new Set(pageRows.map((p) => p.id)) : new Set())} /></th><th>Image</th><th>Title</th><th>Collection</th><th>Price</th><th>Stock</th><th>Variants</th><th>Status</th><th>Actions</th></tr></thead>
