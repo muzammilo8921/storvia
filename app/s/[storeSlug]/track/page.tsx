@@ -9,7 +9,7 @@ import {ShopperHelp} from '../shopper-help';
 
 // Order tracking page (agent 88). Supports /s/<slug>/track?order=SV-… prefill
 // (linked from confirmation / emails); mobile number ya email, dono chalte hain.
-export const metadata={title:'Track your order',robots:{index:false,follow:false}};
+export const metadata={title:'Order track karein',robots:{index:false,follow:false}};
 export default async function Page({ params, searchParams }: {
   params: Promise<{ storeSlug: string }>;
   searchParams: Promise<{ order?: string }>;

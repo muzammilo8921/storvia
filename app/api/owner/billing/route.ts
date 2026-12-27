@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';import bcrypt from 'bcryptjs';
 import {readJsonCapped} from '@/lib/capped-body';
-import {prisma} from '@/lib/prisma';import {requireOwner,logActivity,rateLimit} from '@/lib/auth';
+import {prisma} from '@/lib/prisma';import {requireOwner,logActivity} from '@/lib/auth';
+import {sharedRateLimited} from '@/lib/auth-guard';
 import {PLAN_PRICES,type BillingProviderId,type PlanId} from '@/lib/billing';
 import {onPaymentVerified,planRecordFromStore,getPlanAccess} from '@/lib/plan-state';
 import {billingDeps,nextPeriod,ownerProviderStatuses,saveOwnerProviderCredentials,
@@ -53,7 +54,7 @@ async function POSTHandler(req:Request){
  try{
   if(p.data.action==='verify'||p.data.action==='reject'){
    // Money-moving owner actions need password reauth, like connect.
-   if(!rateLimit('owner-billing:'+owner.id,20,3600_000))
+   if(await sharedRateLimited(null,'owner-billing-reauth',owner.id,20,3600_000))
     return NextResponse.json({error:'Too many billing actions. Try again later.'},{status:429});
    const okPw=await bcrypt.compare(p.data.password,owner.passwordHash||'');
    if(!okPw)return NextResponse.json({error:'Enter your password to continue.'},{status:401});
@@ -99,7 +100,7 @@ async function POSTHandler(req:Request){
   // providers so stored legacy keys can be cleaned up.
   if(p.data.provider!=='stripe'&&p.data.action!=='disconnect')
    return NextResponse.json({error:'Owner billing is Stripe only.'},{status:400});
-  if(!rateLimit('owner-billing:'+owner.id,20,3600_000))
+  if(await sharedRateLimited(null,'owner-billing-reauth',owner.id,20,3600_000))
    return NextResponse.json({error:'Too many billing actions. Try again later.'},{status:429});
   // Test uses saved keys server-side only; nothing is revealed.
   // Reauth first: a stolen owner session must not probe key validity.

@@ -39,6 +39,11 @@ export default function Page(){
     ['countdown','Sale banner','title, text'],
     ['logo-list','Brand/partner logo row, one “Name | image URL” per line','title, text lines'],
     ['newsletter','Email subscribe form (saved to subscribers)','title, text'],
+    ['video','YouTube or Vimeo video with heading','title, settings.videoUrl'],
+    ['image-with-text','Image beside heading, text and button','title, text, image'],
+    ['gallery','Photo grid, one image per block','title, blocks'],
+    ['collapsible','Expandable rows (shipping, returns, size guide)','title, text lines / blocks'],
+    ['featured-product','One product, big','title, settings product'],
     ['custom','Your own HTML + scoped CSS','html, css'],
    ].map(([a,b,c])=><tr key={a}><td><code>{a}</code></td><td>{b}</td><td>{c}</td></tr>)}
   </tbody></table>

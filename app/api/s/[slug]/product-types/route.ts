@@ -7,10 +7,13 @@ import {bundleComponents} from '@/lib/product-types-server';
 import {jsonRoute} from '@/lib/api-error';
 import {liveProductWhere} from '@/lib/products';
 import {sessionIsMember} from '@/lib/member-access';
+import {sharedRateLimited} from '@/lib/auth-guard';import {clientIp} from '@/lib/rate-limit';
 
 const db = prisma as any;
 async function GETHandler(req: Request, {params}: {params: Promise<{slug: string}>}) {
   const {slug} = await params;
+  if (await sharedRateLimited(null, 'product-types:' + slug, clientIp(req.headers), 120, 60_000))
+    return NextResponse.json({error: 'Too many requests. Try again in a minute.'}, {status: 429, headers: {'Retry-After': '60'}});
   const store = await prisma.store.findUnique({where: {slug}, select: {id: true, status: true}});
   if (!store || store.status !== 'active') return NextResponse.json({error: 'Store not found'}, {status: 404});
   const productId = new URL(req.url).searchParams.get('productId') || '';

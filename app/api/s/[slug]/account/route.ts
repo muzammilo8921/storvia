@@ -305,6 +305,22 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    // may be held by someone else) but not the recipient PII.
    await tx.giftCard.updateMany({where:{storeId:store.id,recipientEmail:email},
     data:{recipientEmail:'',recipientName:'',message:''}});
+   // Memberships keyed by email survived as ACTIVE: re-registering the
+   // same email resurrected member pricing/access after deletion.
+   // Cancel + anonymise (unique store+email+plan stays satisfied).
+   await tx.membership.updateMany({where:{storeId:store.id,OR:[{email},{customerId:session.id}]},
+    data:{status:'cancelled',email:`deleted-${session.id}@deleted.invalid`,customerId:''}});
+   // Preorder reservations carry the email for release notification:
+   // anonymise so no release mail/PII survives (order row already anon).
+   await tx.preorderReservation.updateMany({where:{storeId:store.id,email},
+    data:{email:`deleted-${session.id}@deleted.invalid`}});
+   // Queued mail to this address (order/newsletter html carries name/
+   // address) must not send after deletion; sent-log recipient scrubbed.
+   // 'sending' rows are in-flight: scrubbing flips them out of the claim
+   // state so the drainer's completion write cannot resurrect content.
+   await tx.emailOutbox.updateMany({where:{storeId:store.id,toEmail:email,status:{in:['pending','sending']}},
+    data:{status:'dead',toEmail:'',subject:'',html:'',text:'',headers:'{}'}});
+   await tx.emailLog.updateMany({where:{storeId:store.id,toEmail:email},data:{toEmail:''}});
    await tx.otpCode.deleteMany({where:{email,purpose:customerOtpPurpose(store.id)}});
    await tx.customer.delete({where:{id:session.id}}); // addresses/events cascade
   });

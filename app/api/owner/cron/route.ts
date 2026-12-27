@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';
 import {readJsonCapped} from '@/lib/capped-body';
-import {requireOwner,rateLimit} from '@/lib/auth';
+import {requireOwner} from '@/lib/auth';
+import {sharedRateLimited} from '@/lib/auth-guard';
 import {cronStatuses,recordCron} from '@/lib/cron-jobs';
 import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
@@ -8,7 +9,7 @@ async function GETHandler(){const o=await requireOwner();if(!o)return NextRespon
  return NextResponse.json({ok:true,jobs:await cronStatuses()});}
 async function POSTHandler(req:Request){const o=await requireOwner();if(!o)return NextResponse.json({error:'Owner only.'},{status:403});
  const body=(await readJsonCapped(req,1048576))??{};const job=String(body?.job||'');
- if(!rateLimit('owner-cron:'+o.id,10,3600_000))return NextResponse.json({error:'Too many runs. Try later.'},{status:429});
+ if(await sharedRateLimited(null,'owner-cron-reauth',o.id,10,3600_000))return NextResponse.json({error:'Too many runs. Try later.'},{status:429});
  const okPw=!!(o as any).passwordHash&&await bcrypt.compare(String(body?.password||''),(o as any).passwordHash);
  if(!okPw)return NextResponse.json({error:'Enter your owner password to run this job.'},{status:401});
  const {assertOwnerFresh}=await import('@/lib/owner-admin');

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import {assertStoreWritable, isOwnerAdmin} from '@/lib/tenant';
-import { requireStore, rateLimit } from '@/lib/auth';
+import { requireStore } from '@/lib/auth';
+import { sharedRateLimited } from '@/lib/auth-guard';
 import { prisma } from '@/lib/prisma';
 import { MAX_PRODUCT_IMAGE_BYTES, isValidProductImageUrl, productImageError } from '@/lib/product-images';
 import { verifyImage } from '@/lib/image-verify';
@@ -43,7 +44,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const ctx = await requireStore(slug);
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
   const __pw=assertStoreWritable(ctx.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
-  if (!rateLimit(`upload:${ctx.store.id}:${(ctx.user as any).id}`, 60, 10 * 60_000))
+  if (await sharedRateLimited(null, 'upload', `${ctx.store.id}:${(ctx.user as any).id}`, 60, 10 * 60_000))
     return NextResponse.json({ error: 'Too many uploads. Wait a few minutes and try again.' }, { status: 429 });
 
   // Reject oversize bodies BEFORE multipart/JSON parsing buffers them

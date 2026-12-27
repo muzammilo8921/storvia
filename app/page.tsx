@@ -23,7 +23,10 @@ import {platformJsonLd} from '@/lib/seo';
 // Signed-in state is not needed to render marketing copy.
 export const revalidate=3600;
 
-const cats=['Clothing','Beauty','Electronics','Food','Home','Sports','Jewellery','Shoes','Gifts','Handmade'];
+// dec27-next16 (Zohaib recheck): marquee names come from the real
+// category catalogue — the stat says 38, so all 38 scroll (was 10
+// hand-typed, incl. Jewellery/Gifts/Handmade which are not categories).
+const cats=STORE_CATEGORY_OPTIONS.map(c=>c.key);
 const sprite=(i:number,cols:number)=>({backgroundPosition:`${(i%cols)*(100/(cols-1))}% ${Math.floor(i/cols)*100}%`});
 const d=(ms:number)=>({'--d':`${ms}ms`} as React.CSSProperties);
 

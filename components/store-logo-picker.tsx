@@ -20,12 +20,12 @@ export function StoreLogoPicker({file,onChange,storeName}:{file:File|null;onChan
  function pick(f:File|undefined){
   if(!f)return;
   const extOk=/\.(png|jpe?g|webp|gif|avif)$/i.test(f.name);
-  if(!LOGO_ACCEPT.split(',').includes(f.type)&&!(!f.type&&extOk)){setErr('Logo must be a PNG, JPG, WebP, GIF or AVIF image.');return}
-  if(f.size>LOGO_MAX_BYTES){setErr('Logo is too large (max 5 MB).');return}
+  if(!LOGO_ACCEPT.split(',').includes(f.type)&&!(!f.type&&extOk)){setErr('Logo PNG, JPG, WebP, GIF ya AVIF image hona chahiye.');return}
+  if(f.size>LOGO_MAX_BYTES){setErr('Logo bohat bara hai — zyada se zyada 5 MB chalega.');return}
   setErr('');onChange(f);
  }
  return <div>
-  <label id="ob-logo-label">Store logo <span style={{fontWeight:600,color:'#6b7a52'}}>(optional)</span></label>
+  <label id="ob-logo-label">Store ka logo <span style={{fontWeight:600,color:'#6b7a52'}}>(lazmi nahi)</span></label>
   <div role="group" aria-labelledby="ob-logo-label"
    onDragOver={e=>{e.preventDefault();setDrag(true)}} onDragLeave={()=>setDrag(false)}
    onDrop={e=>{e.preventDefault();setDrag(false);pick(e.dataTransfer.files?.[0])}}
@@ -39,16 +39,16 @@ export function StoreLogoPicker({file,onChange,storeName}:{file:File|null;onChan
      :<span style={{fontSize:26,fontWeight:800,color:'#65a30d'}}>{(storeName.trim()[0]||'S').toUpperCase()}</span>}
    </div>
    <div style={{flex:1,minWidth:180}}>
-    <b style={{display:'block',color:'#1a2e05'}}>{file?file.name:'Add your store logo'}</b>
-    <span style={{fontSize:13,color:'#6b7a52'}}>{file?'Shown in your store header.':'PNG, JPG, WebP, GIF or AVIF, up to 5 MB. Or skip — your store name shows instead.'}</span>
+    <b style={{display:'block',color:'#1a2e05'}}>{file?file.name:'Apni store ka logo lagayein'}</b>
+    <span style={{fontSize:13,color:'#6b7a52'}}>{file?'Yeh store ke header mein dikhega.':'PNG, JPG, WebP, GIF ya AVIF, 5 MB tak. Chhor bhi sakte hain — phir store ka naam hi logo hoga.'}</span>
     <div style={{display:'flex',gap:8,marginTop:10,flexWrap:'wrap'}}>
-     <button type="button" className="ob-ghost" style={{padding:'10px 18px',minHeight:48}} onClick={()=>input.current?.click()}>
-      {file?'Change logo':'Upload logo'}</button>
-     {file&&<button type="button" className="ob-ghost" style={{padding:'10px 18px',minHeight:48}}
-      onClick={()=>{onChange(null);setErr('');if(input.current)input.current.value=''}}>Remove</button>}
+     <button type="button" className="ob-ghost" style={{padding:'10px 18px',minHeight:52}} onClick={()=>input.current?.click()}>
+      {file?'Logo badlein':'Logo upload karein'}</button>
+     {file&&<button type="button" className="ob-ghost" style={{padding:'10px 18px',minHeight:52}}
+      onClick={()=>{onChange(null);setErr('');if(input.current)input.current.value=''}}>Hatayein</button>}
     </div>
    </div>
-   <input ref={input} type="file" accept={LOGO_ACCEPT} hidden aria-label="Upload store logo"
+   <input ref={input} type="file" accept={LOGO_ACCEPT} hidden aria-label="Store ka logo upload karein"
     onChange={e=>pick(e.target.files?.[0])}/>
   </div>
   {err&&<p className="ob-hint" role="alert" style={{color:'#b91c1c',fontWeight:700}}>{err}</p>}

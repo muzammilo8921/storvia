@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { requireStore, logActivity, rateLimit } from '@/lib/auth';
+import { requireStore, logActivity } from '@/lib/auth';
+import { sharedRateLimited } from '@/lib/auth-guard';
 import { readTextCapped } from '@/lib/capped-body';
 import { isOwnerAdmin, assertStoreWritable } from '@/lib/tenant';
 import {
@@ -316,7 +317,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         if (typeof d.csv !== 'string') return err('Invalid import request.');
         if (d.duplicatePolicy !== undefined && !['update', 'skip'].includes(d.duplicatePolicy))
           return err('Invalid import request.');
-        if (!rateLimit('import-customers:' + sid, 20, 3600_000))
+        if (await sharedRateLimited(null, 'import-customers', sid, 20, 3600_000))
           return err('Too many imports. Try later.', 429);
         const parsed = parseCustomerCsv(d.csv);
         if (!parsed.ok) return err(parsed.error);
@@ -348,7 +349,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         if (typeof d.csv !== 'string') return err('Invalid import request.');
         if (d.duplicatePolicy !== undefined && !['update', 'skip'].includes(d.duplicatePolicy))
           return err('Invalid import request.');
-        if (!rateLimit('import-customers:' + sid, 20, 3600_000))
+        if (await sharedRateLimited(null, 'import-customers', sid, 20, 3600_000))
           return err('Too many imports. Try later.', 429);
         const parsed = parseCustomerCsv(d.csv);
         if (!parsed.ok) return err(parsed.error);

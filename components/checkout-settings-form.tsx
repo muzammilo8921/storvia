@@ -15,6 +15,18 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
  const [snapshot,setSnapshot]=useState(()=>JSON.stringify(initial));
  const [tipText,setTipText]=useState(()=> (initial.tipPresets||[]).join(', '));
  const dirty=JSON.stringify(s)!==snapshot;
+ // Blank labels / empty tip choices used to save silently: customers then
+ // saw a required box with no words, or a tip section with nothing to tap.
+ const tipTokens=tipText.split(',').map(n=>n.trim()).filter(Boolean);
+ const problems=[
+  ...(s.showOrderNote&&s.orderNoteRequired&&!s.orderNoteLabel.trim()?['Order note is required but its label is blank — customers will not know what to write.']:[]),
+  ...(s.tipEnabled&&!s.tipLabel.trim()?['Tip label is blank — write what customers see, e.g. "Add a tip".']:[]),
+  ...(s.tipEnabled&&!(s.tipPresets||[]).length&&!s.allowCustomTip?['Tips are on but there is no percentage and no custom amount — add one, or turn tips off.']:[]),
+  ...(s.tipEnabled&&tipTokens.some(n=>!(Number(n)>=1&&Number(n)<=100))?['Tip percentages must be whole numbers from 1 to 100 — the rest are dropped when saved.']:[]),
+  ...(s.tipEnabled&&tipTokens.length>5?['Only the first 5 tip percentages are saved — remove the extra ones.']:[]),
+  ...(s.termsRequired&&!s.termsText.trim()?['Terms are required but the terms text is blank — customers must tick a box that says nothing.']:[]),
+  ...(s.marketingOptInEnabled&&!s.marketingOptInLabel.trim()?['Marketing opt-in label is blank — customers will not know what they are agreeing to.']:[]),
+ ];
  useUnsavedGuard(dirty,'checkout settings');
  const set=(k:keyof CheckoutSettings,v:any)=>setS(p=>({...p,[k]:v}));
  const toggle=(k:keyof CheckoutSettings,label:string,hint:string)=>(
@@ -26,7 +38,7 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
    <h3 style={{marginTop:0}}>{title}</h3><p className="muted" style={{marginTop:-8}}>{sub}</p>{children}</section>);
 
  async function save(e:React.FormEvent){
-  e.preventDefault();if(busy)return;setBusy(true);setMsg('');setErr('');
+  e.preventDefault();if(busy||problems.length)return;setBusy(true);setMsg('');setErr('');
   try{
    const r=await fetch(`/api/dashboard/${slug}/checkout-settings`,{method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({checkout:s})});
@@ -111,11 +123,12 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
     <Link className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/dashboard/${slug}/settings/payments`}>Payments</Link>
     <Link className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/dashboard/${slug}/settings/shipping`}>Shipping</Link>
     <Link className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/dashboard/${slug}/settings/taxes`}>Taxes</Link>
-    <Link className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/s/${slug}/checkout`} target="_blank">Preview checkout ↗</Link></p>
+    <Link className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/s/${slug}/checkout`} target="_blank">{dirty?'Preview saved checkout (unsaved edits not shown) ↗':'Preview checkout ↗'}</Link></p>
   </>)}
 
+  {problems.length>0&&<div className="error" role="alert" style={{marginTop:20}}>{problems.map(p=><p key={p} style={{margin:'2px 0'}}>⚠ {p}</p>)}</div>}
   <div className="row" style={{marginTop:20,gap:12,alignItems:'center'}}>
-   <button className="btn" disabled={busy||!dirty}>{busy?'Saving…':dirty?'Save checkout settings':'Saved'}</button>
+   <button className="btn" style={{minHeight:44}} disabled={busy||!dirty||problems.length>0}>{busy?'Saving…':problems.length?'Fix the above to save':dirty?'Save checkout settings':'Saved'}</button>
    <span role="status" style={{display:'inline-flex',alignItems:'center',gap:7,fontWeight:600}}>
     <span aria-hidden="true" style={{width:10,height:10,borderRadius:'50%',flex:'none',
      background:busy||dirty?'#f59e0b':'#22c55e'}}/>

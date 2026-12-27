@@ -8,7 +8,7 @@ import {ShopperHelp} from '../shopper-help';
 export const dynamic='force-dynamic';
 export async function generateMetadata({params}:{params:Promise<{storeSlug:string}>}){
  const {storeSlug}=await params;const store=await getStore(storeSlug);
- return {title:`My account — ${store?.name||'Store'}`,robots:{index:false,follow:false}};
+ return {title:`Mera account — ${store?.name||'Store'}`,robots:{index:false,follow:false}};
 }
 export default async function Page({params}:{params:Promise<{storeSlug:string}>}){
  const {storeSlug}=await params;const store=await getStore(storeSlug);

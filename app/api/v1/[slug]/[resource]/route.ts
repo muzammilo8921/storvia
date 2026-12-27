@@ -19,7 +19,7 @@ import {normalizeKind,isVirtualKind} from '@/lib/product-types';
 import {parseCheckoutSettings} from '@/lib/checkout-settings';
 import {randomBytes} from 'node:crypto';
 import {z} from 'zod';
-import {rateLimit} from '@/lib/auth';
+import {sharedRateLimited} from '@/lib/auth-guard';
 import {jsonRoute} from '@/lib/api-error';
 import {readTextCapped} from '@/lib/capped-body';
 const SCOPES:Record<string,ApiScope>={products:'read:products',orders:'read:orders',customers:'read:customers'};
@@ -28,7 +28,7 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string;reso
  const scope=SCOPES[resource];if(!scope)return NextResponse.json({error:'Unknown resource. Use products, orders or customers.'},{status:404});
  const a=await authenticateApiKey(req,slug);if('error' in a)return NextResponse.json({error:a.error},{status:a.status});
  if(!hasScope(a.ctx,scope))return NextResponse.json({error:`This key lacks the ${scope} scope.`},{status:403});
- if(!rateLimit('apiv1:'+a.ctx.key.id,600,3600_000))return NextResponse.json({error:'Rate limit: 600 requests/hour per key.'},{status:429});
+ if(await sharedRateLimited(null,'apiv1',a.ctx.key.id,600,3600_000))return NextResponse.json({error:'Rate limit: 600 requests/hour per key.'},{status:429});
  const u=new URL(req.url);
  const take=Math.min(200,Math.max(1,parseInt(u.searchParams.get('take')||'',10)||50));
  const skip=Math.min(100_000,Math.max(0,parseInt(u.searchParams.get('skip')||'',10)||0)); // unbounded OFFSET is a DB scan lever
@@ -232,7 +232,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string;res
  // semantics stay with createApiOrder (sellable) / createApiProduct.
  const writable=requireWritableStore(a.ctx.store,{suspendedOnly:true});
  if(!writable.ok)return NextResponse.json({error:writable.error,code:writable.code},{status:writable.status});
- if(!rateLimit('apiv1:'+a.ctx.key.id,600,3600_000))return NextResponse.json({error:'Rate limit: 600 requests/hour per key.'},{status:429});
+ if(await sharedRateLimited(null,'apiv1',a.ctx.key.id,600,3600_000))return NextResponse.json({error:'Rate limit: 600 requests/hour per key.'},{status:429});
  const key=req.headers.get('idempotency-key');
  const keyErr=idempotencyKeyError(key);
  if(keyErr)return NextResponse.json({error:keyErr},{status:400});

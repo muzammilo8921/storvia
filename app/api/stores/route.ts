@@ -1,5 +1,6 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
-import {prisma} from '@/lib/prisma';import {getUser,rateLimit,logActivity} from '@/lib/auth';
+import {prisma} from '@/lib/prisma';import {getUser,logActivity} from '@/lib/auth';
+import {sharedRateLimited} from '@/lib/auth-guard';
 import {slugify,defaultSections,defaultSettings} from '@/lib/utils';
 import {categoryByKey,isValidCategory,onboardingSlug,themeForStore,CURRENCIES} from '@/lib/onboarding';
 import {demoProductsForTheme} from '@/lib/theme-demo-products';
@@ -66,7 +67,7 @@ async function POSTHandler(req:Request){
   if(!verified.ok)return NextResponse.json({error:`Logo: ${verified.reason}`},{status:verified.sniffed?422:415});
   logo=verified;
  }
- if(!rateLimit('create-store:'+user.id,10,3600_000))return NextResponse.json({error:'Too many stores created. Try later.'},{status:429});
+ if(await sharedRateLimited(null,'create-store',user.id,10,3600_000))return NextResponse.json({error:'Too many stores created. Try later.'},{status:429});
  const d=p.data;
  // One store + one free month per Gmail and per IP (owner exempt).
  // Trial resume (Muzammil, Dec 24): deleting the account/store and

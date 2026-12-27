@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';
 import {readJsonCapped} from '@/lib/capped-body';
-import {getUser, isOwnerUser, logActivity, rateLimit} from '@/lib/auth';
+import {getUser, isOwnerUser, logActivity} from '@/lib/auth';
+import {sharedRateLimited} from '@/lib/auth-guard';
 import {clean, ensureSupportTables, oneOf, publicTicket, TICKET_PRIORITIES, TICKET_STATUSES, ticketMessages, tickets} from '@/lib/support-tickets';
 import {jsonRoute} from '@/lib/api-error';
 
@@ -33,7 +34,7 @@ async function GETHandler(_req: Request, {params}: {params: Promise<{id: string}
 async function POSTHandler(req: Request, {params}: {params: Promise<{id: string}>}) {
   const r = await load((await params).id);
   if (r.error) return r.error;
-  if (!rateLimit(`support-reply:${r.user!.id}`, 60, 3600_000))
+  if (await sharedRateLimited(null, 'support-reply', r.user!.id, 60, 3600_000))
     return NextResponse.json({error: 'Too many replies. Please wait.'}, {status: 429});
   const b = (await readJsonCapped(req,65536)) ?? {};
   const body = clean(b.body, 5000);
@@ -68,7 +69,7 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{id: string}
 async function PATCHHandler(req: Request, {params}: {params: Promise<{id: string}>}) {
   const r = await load((await params).id);
   if (r.error) return r.error;
-  if (!rateLimit(`support-patch:${r.user!.id}`, 60, 3600_000))
+  if (await sharedRateLimited(null, 'support-patch', r.user!.id, 60, 3600_000))
     return NextResponse.json({error: 'Too many updates. Please wait.'}, {status: 429});
   const b = (await readJsonCapped(req,65536)) ?? {};
   const data: Record<string, unknown> = {};

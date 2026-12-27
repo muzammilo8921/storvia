@@ -20,7 +20,7 @@
 .ob-step{animation:ob-step .55s cubic-bezier(.2,.8,.2,1) both}
 @keyframes ob-step{from{opacity:0;transform:translateX(26px)}to{opacity:1;transform:none}}
 .ob-card label{display:block;font-size:13px;font-weight:800;color:#3f6212;margin:18px 0 8px;letter-spacing:.02em}
-.ob-input{width:100%;box-sizing:border-box;padding:15px 17px;border-radius:16px;font-size:16px;color:#1a2e05;
+.ob-input{width:100%;box-sizing:border-box;min-height:52px;padding:15px 17px;border-radius:16px;font-size:16px;color:#1a2e05;
  background:rgba(255,255,255,.94);border:1.5px solid #e3efc8;outline:none;transition:border-color .2s,box-shadow .2s}
 .ob-input:focus{border-color:#a3d635;box-shadow:0 0 0 4px rgba(163,214,53,.22)}
 .ob-hint{font-size:14px;color:#6b7a52;margin-top:8px}
@@ -35,15 +35,15 @@
 .ob-theme img{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:14px;display:block;margin-bottom:10px}
 .ob-theme b{padding:0 6px}.ob-theme span{padding:0 6px 4px;display:block}
 .ob-row{display:flex;gap:12px;flex-wrap:wrap}.ob-row>*{flex:1;min-width:180px}
-.ob-check{display:flex!important;gap:10px;align-items:center;min-height:44px;font-weight:600!important;color:#365314!important;cursor:pointer}
+.ob-check{display:flex!important;gap:10px;align-items:center;min-height:52px;font-weight:600!important;color:#365314!important;cursor:pointer}
 .ob-check input{width:20px;height:20px;accent-color:#65a30d}
 .ob-actions{display:flex;gap:12px;margin-top:28px}
-.ob-btn{flex:1;padding:16px;border:0;border-radius:999px;cursor:pointer;font-size:16px;font-weight:800;color:#213a02;
+.ob-btn{flex:1;min-height:52px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;padding:16px;border:0;border-radius:999px;cursor:pointer;font-size:16px;font-weight:800;color:#213a02;
  background:linear-gradient(135deg,#d8f79a,#b8e62e 45%,#8fd10f 75%,#6db300);
  box-shadow:0 14px 30px rgba(109,179,0,.35);transition:transform .18s,box-shadow .18s;text-align:center;text-decoration:none}
 .ob-btn:hover{transform:translateY(-2px)}
 .ob-btn:disabled{opacity:.55;cursor:wait;transform:none}
-.ob-ghost{padding:16px 26px;border-radius:999px;cursor:pointer;font-weight:800;background:rgba(255,255,255,.75);
+.ob-ghost{min-height:52px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;padding:16px 26px;border-radius:999px;cursor:pointer;font-weight:800;background:rgba(255,255,255,.75);
  border:1.5px solid #e3efc8;color:#3f6212;text-decoration:none;text-align:center}
 .ob-review{display:grid;gap:14px}
 .ob-review-hero{position:relative;border-radius:26px;overflow:hidden;min-height:190px;display:flex;align-items:flex-end;
@@ -90,7 +90,7 @@
 @keyframes ob-pop{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
 .ob-success h2{font-size:32px;margin:0 0 6px;color:#1a2e05}
 .ob-next{display:grid;gap:10px;margin:22px 0;text-align:left}
-.ob-next a{display:flex;justify-content:space-between;padding:15px 18px;border-radius:16px;background:rgba(255,255,255,.8);
+.ob-next a{display:flex;justify-content:space-between;align-items:center;min-height:52px;box-sizing:border-box;padding:15px 18px;border-radius:16px;background:rgba(255,255,255,.8);
  border:1px solid #e9f3d2;color:#365314;font-weight:700;text-decoration:none;transition:transform .2s,box-shadow .2s}
 .ob-next a:hover{transform:translateY(-2px);box-shadow:0 14px 28px rgba(90,120,20,.14)}
 @media (max-width:560px){.ob-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ob-actions{flex-direction:column-reverse}}

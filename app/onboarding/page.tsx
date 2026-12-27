@@ -6,7 +6,7 @@ import {Logo} from '@/components/ui';
 import {OnboardingWizard} from '@/components/onboarding';
 import {privatePageMetadata} from '@/lib/seo';
 import {parseAuthIntent,intentQuery} from '@/lib/auth-intent';
-export const metadata=privatePageMetadata('Set up your store');
+export const metadata=privatePageMetadata('Apni store banayein');
 export const dynamic='force-dynamic';
 export default async function Page({searchParams}:{searchParams:Promise<{theme?:string|string[];plan?:string|string[]}>}){
  const intent=parseAuthIntent(await searchParams);
@@ -18,7 +18,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{theme?:
  return <div className="ob-page">
   <div className="ob-orb ob-orb-a" aria-hidden="true"/><div className="ob-orb ob-orb-b" aria-hidden="true"/>
   <div className="ob-card">
-   <div className="ob-head"><Logo/><h1>Create your store</h1><p>3 quick steps. Edit everything later.</p></div>
+   <div className="ob-head"><Logo/><h1>Apni store banayein</h1><p>Sirf 3 asaan step. Sab kuch baad mein bhi badal sakte hain.</p></div>
    <OnboardingWizard existingStores={existingStores} existingSlug={existing?.slug||''} intent={intent}/>
   </div>
  </div>;

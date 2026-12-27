@@ -3,7 +3,8 @@ import {readJsonCapped} from '@/lib/capped-body';
 import { NextResponse } from 'next/server';
 import {assertStoreWritable} from '@/lib/tenant';
 import { z } from 'zod';
-import { requireStore, rateLimit, logActivity } from '@/lib/auth';
+import { requireStore, logActivity } from '@/lib/auth';
+import { sharedRateLimited } from '@/lib/auth-guard';
 import { smtpConfigured } from '@/lib/mailer';
 import {
   TEMPLATE_KEYS, parseTemplateSettings, saveTemplateSettings,
@@ -72,7 +73,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   // test send: owner/admin only, rate-limited, defaults to the signed-in user
   if (!['owner', 'admin'].includes(ctx.role))
     return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
-  if (!rateLimit(`email-template-test:${ctx.store.id}`, 10, 3600_000))
+  if (await sharedRateLimited(null, 'email-template-test', ctx.store.id, 10, 3600_000))
     return NextResponse.json({ error: 'Too many test emails. Try again later.' }, { status: 429 });
   // Test mail goes to the signed-in seller only (the button says
   // "Send test to me"): an arbitrary recipient turned this into a

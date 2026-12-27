@@ -65,7 +65,9 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
          "✓ Current plan" beside Cancel — same fact twice per card. */}
      <h2 style={{marginTop:0,textTransform:'capitalize'}}>{planId}</h2>
      <div className="price">{fmt(PLAN_PRICES[planId].amountMinor,PLAN_PRICES[planId].currency)}<span className="muted" style={{fontSize:15}}>/month</span></div>
-     <p className="muted" style={{margin:'4px 0 12px'}}>Everything included — same features as {planId==='growth'?'Pro':'Growth'} today.</p>
+     {/* No per-card "same features" line: the bold line above the
+        grid already says it once — repeating it on both cards (and
+        again under Switch) was three copies of one fact. */}
      <BillingActions slug={storeSlug} planId={planId} hosted={hosted} current={subscribed&&currentPlan===planId} subscribed={subscribed}
       priceLabel={`${fmt(PLAN_PRICES[planId].amountMinor,PLAN_PRICES[planId].currency)}/month`}/>
     </div>))}
@@ -102,7 +104,7 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
       downloads a file straight away (easy to miss on mobile). */}
   {/* Zip vs JSON was title-only (no hover on phones): say which is the
       backup a seller wants and which is the developer file. */}
-  <p className="muted" style={{margin:'0 0 10px'}}>Tap one — the file downloads to this device. CSV files open in Excel; the zip is your full backup.</p>
+  <p className="muted" style={{margin:'0 0 10px'}}>Tap one — the file downloads to this device. CSV files open in Excel; the zip is your full backup; JSON is for developers.</p>
   <p style={{display:'flex',gap:8,flexWrap:'wrap'}}>
    <a className="btn secondary small" download style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${storeSlug}/export-products`} onClick={()=>toast.success('Downloading Products CSV — check your downloads.')} title="Download products as CSV (opens in Excel)">Products CSV</a>
    <a className="btn secondary small" download style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${storeSlug}/export-orders`} onClick={()=>toast.success('Downloading Orders CSV — check your downloads.')} title="Download orders as CSV (opens in Excel)">Orders CSV</a>

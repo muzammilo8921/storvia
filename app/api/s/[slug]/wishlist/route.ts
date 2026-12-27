@@ -7,6 +7,7 @@ import {liveProductWhere} from '@/lib/products';
 import {WISH_MAX} from '@/lib/wishlist';
 import {jsonRoute} from '@/lib/api-error';
 import {sessionIsMember} from '@/lib/member-access';
+import {sharedRateLimited} from '@/lib/auth-guard';import {clientIp} from '@/lib/rate-limit';
 
 // Fresh-data resolver for the Wishlist app (mirrors recently-viewed).
 // The browser sends the product ids it saved; we return only live products
@@ -16,6 +17,7 @@ const bodySchema=z.object({ids:z.array(z.string().trim().min(1).max(64)).max(WIS
 
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
+ if(await sharedRateLimited(null,'wishlist-resolve:'+slug,clientIp(req.headers),120,60_000))return NextResponse.json({error:'Too many requests. Try again in a minute.'},{status:429,headers:{'Retry-After':'60'}});
  const store=await prisma.store.findUnique({where:{slug},select:{id:true,apps:true,status:true}});
  if(!store)return NextResponse.json({error:'Store not found'},{status:404});
  if(store.status!=='active'||!hasApp(store,'wishlist'))

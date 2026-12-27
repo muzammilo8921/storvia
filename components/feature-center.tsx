@@ -150,6 +150,43 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     migrate: ['import'], ebook: ['digital'], download: ['download', 'digital'],
     pos: ['open pos', 'pos sales', 'products in pos', 'pos cart',
       'pos receipt', 'pos payment', 'pos day', 'pos stock', 'pos sale'],
+    /* next16 probe (~170 everyday queries; advance/partial payment,
+       opening hours, age/cookie/quick-view/recently-viewed/referral/
+       affiliate/appointment/donation/schema stay honest no-match):
+       "mrp" (the compare-at price every PK seller names), "iban" /
+       "raast" (bank-transfer row), "stripe", "snapchat pixel",
+       "ssl certificate", "hero banner", "slideshow", "faq page",
+       "loyalty/vip program", "subscription box", "custom css/html",
+       "meta description", "robots txt", "international shipping",
+       "bogo", "analytics dashboard", "best selling", "barcode
+       label", "wholesale pricing", "question and answer",
+       "help center", "two factor authentication". */
+    mrp: ['compare-at'],
+    certificate: ['ssl'],
+    snapchat: ['pixel'],
+    iban: ['bank transfer'], raast: ['bank transfer'],
+    stripe: ['card payments', 'payment provider', 'stripe'],
+    banner: ['banner', 'hero'],
+    slideshow: ['banner section', 'homepage section'],
+    page: ['page', 'section'],
+    program: ['loyalty', 'membership', 'subscription'],
+    box: ['bundle', 'subscription'],
+    custom: ['custom'],
+    css: ['custom section'], html: ['custom section'],
+    meta: ['meta', 'seo'],
+    txt: ['robots', 'sitemap'],
+    international: ['market', 'shipping zone', 'country'],
+    bogo: ['buy-x-get-y'],
+    authentication: ['otp'],
+    dashboard: ['dashboard', 'sales report'],
+    best: ['best-selling', 'featured'],
+    selling: ['best-selling', 'selling'],
+    label: ['label', 'sku'],
+    pricing: ['price', 'wholesale'],
+    question: ['faq', 'question'],
+    answer: ['faq', 'answer'],
+    help: ['support articles', 'faq'],
+    center: ['support articles', 'faq'], centre: ['support articles', 'faq'],
   };
   /* Plurals are how people type: "coupons", "themes", "invoices",
      "categories" matched nothing (catalogue words are singular). */
@@ -202,6 +239,29 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     /* Seller equivalent of platform maintenance is Pause the store;
        owner index also has the real maintenance rows. */
     'maintenance mode': ['pause the store', 'maintenance'],
+    /* next16: phrases that found nothing though the row exists. */
+    'old price': ['compare-at price'],
+    'sale price': ['product price', 'compare-at price'],
+    'exchange policy': ['return policy', 'exchange'],
+    'store pickup': ['pickup'],
+    'weight based shipping': ['shipping by weight'],
+    'same day delivery': ['shipping rate'],
+    'google search': ['seo'],
+    'bulk import': ['import products', 'import orders', 'import customers'],
+    'import from shopify': ['import a theme', 'import store data', 'import products'],
+    'deal of the day': ['announce a sale', 'countdown'],
+    'otp login': ['otp'],
+    'photo reviews': ['reviews', 'a product review', 'review rating'],
+    'contact form': ['support email', 'whatsapp'],
+    'tip jar': ['tip'],
+    'coming soon': ['pause the store'],
+    'buy one get one': ['buy-x-get-y'],
+    'buy 1 get 1': ['buy-x-get-y'],
+    'apple pay': ['wallet payments'],
+    'google pay': ['wallet payments'],
+    'two factor authentication': ['otp'],
+    'best selling products': ['best-selling', 'top products'],
+    'best selling': ['best-selling', 'top products'],
   };
   /* Punctuation is how people type on phones: "discount?", "theme,"
      and "e-mail" / "check-out" all matched nothing. Normalise known
@@ -211,8 +271,11 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     .replace(/e-?mail/g, 'email').replace(/check-?out/g, 'checkout')
     .replace(/sign-?up/g, 'signup').replace(/[^a-z0-9\s-]/g, ' ');
   const phrase = PHRASES[normQ.replace(/\s+/g, ' ').trim()];
+  /* 'and/from/with/your/all' too: "question and answer", "import
+     from shopify" and "all products" each had a filler killer word. */
   const STOP = new Set(['us', 'my', 'the', 'a', 'an', 'to', 'for', 'me',
-    'how', 'do', 'i', 'can', 'now', 'please', 'on', 'in', 'of']);
+    'how', 'do', 'i', 'can', 'now', 'please', 'on', 'in', 'of',
+    'and', 'from', 'with', 'your', 'all', 'as']);
   const rawWords = normQ.split(/[\s-]+/).filter(Boolean);
   const keptWords = rawWords.filter(w => !STOP.has(w));
   const words = phrase ? [phrase]

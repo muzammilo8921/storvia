@@ -83,19 +83,19 @@ export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
  if(r instanceof NextResponse)return r;
  if(r.session.redirectUrl){
   let dest:URL|null=null;try{dest=new URL(r.session.redirectUrl)}catch{}
-  if(!dest||!['https:','http:'].includes(dest.protocol))
+  if(!dest||dest.protocol!=='https:'||dest.username||dest.password)
    return NextResponse.json({error:'Payment could not start.'},{status:502});
   return NextResponse.redirect(dest,302);}
  if(r.session.paymentForm){
   const f=r.session.paymentForm;
   let action:URL|null=null;try{action=new URL(f.action)}catch{}
-  if(!action||!['https:','http:'].includes(action.protocol))
+  if(!action||action.protocol!=='https:'||action.username||action.password)
    return NextResponse.json({error:'Payment could not start.'},{status:502});
   const fields=Object.entries(f.fields).map(([k,v])=>
    `<input type="hidden" name="${escapeHtml(k)}" value="${escapeHtml(String(v))}">`).join('');
   return new NextResponse(
    `<!doctype html><title>Pay</title><form method="post" action="${escapeHtml(f.action)}">${fields}</form><script>document.forms[0].submit()</script>`,
-   {headers:{'Content-Type':'text/html; charset=utf-8'}});
+   {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}});
  }
  return NextResponse.json({error:'Payment could not start.'},{status:502});
 }

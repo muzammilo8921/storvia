@@ -141,3 +141,8 @@
  .sv-home .sv-hero .sv-ctas{gap:8px}
  .sv-home .sv-hero .sv-ctas .sv-btn{padding:13px 4px;font-size:13px;gap:4px}
 }
+
+/* dec27-next16 (Zohaib public/mobile): pricing plan link had no
+   font-size, so 200% text scaling blew it into a broken 3-line pill
+   with the arrow stranded. Same 15px as every other CTA. */
+.sv-home .sv-plan-link{font-size:15px;text-align:center}

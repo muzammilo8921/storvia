@@ -946,21 +946,22 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    works:['multi-column'],why:['multi-column'],choose:['multi-column'],
    money:['multi-column','collapsible'],
    back:['multi-column','collapsible','returns'],
-   call:['rich text','faq'],video:['video','hero','banner'],
+   call:['rich text','faq','hero','banner'],video:['video','hero','banner'],
    tiles:['collection','gallery'],trending:['featured'],
-   popular:['featured'],top:['featured'],selling:['featured'],
+   /* 'top' also means top banner, not only top selling. */
+   popular:['featured'],top:['featured','banner','hero'],selling:['featured'],
    recommended:['featured','product'],related:['featured','product'],
    quick:['featured product'],add:['featured product','product'],
    cart:['featured product'],feed:['gallery','logo','video'],
    shorts:['video'],two:['multi-column'],three:['multi-column'],
-   split:['image with text','multi-column'],
+   split:['image with text','multi-column','banner'],
    half:['image with text','multi-column'],
    full:['banner','hero','slideshow'],width:['banner','hero'],
    screen:['hero','banner','slideshow'],
    background:['hero','banner','slideshow'],
    flash:['countdown','sale'],deal:['countdown','sale'],
    daily:['countdown','sale'],special:['countdown','sale','featured'],
-   day:['countdown','sale'],terms:['collapsible','rich text','faq'],
+   day:['countdown','sale','multi-column','collapsible'],terms:['collapsible','rich text','faq'],condition:['collapsible','rich text','faq'],
    privacy:['collapsible','rich text','faq'],
    subtitle:['rich text','text','hero'],
    chat:['rich text','faq'],phone:['rich text','faq','collapsible'],
@@ -969,6 +970,65 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    layout:['gallery','product grid','collection list','multi-column'],
    left:['image with text'],right:['image with text'],
    like:['featured','product'],
+   /* next16 probe (~175 section searches; blog/gift-card/articles
+      sections do not exist — honest no-match): "size chart"
+      (collapsible desc says size guide), "team members", "secure
+      checkout/payment", "social proof", "process", "bestsellers"
+      (one word), "visit us", "directions", "google map/reviews",
+      "main/top banner", "text block", "call to action", "cod" /
+      "cash on delivery", product-info words (care/ingredients/
+      specs/details/highlights/how to use/note/disclaimer),
+      trust words (ssl/verified/authentic/warranty/exchange —
+      "returns" worked, "exchange" did not), "easy returns",
+      "fast/same day/express delivery", "pickup", "branches". */
+   size:['collapsible'],chart:['collapsible'],
+   member:['multi-column','rich text'],
+   secure:['multi-column','collapsible'],
+   checkout:['multi-column','collapsible'],
+   proof:['testimonials','logo'],
+   process:['multi-column'],
+   bestsellers:['featured'],bestseller:['featured'],
+   visit:['rich text','collapsible'],
+   directions:['rich text','collapsible','faq'],
+   google:['rich text','testimonials','video'],
+   main:['hero','banner','slideshow'],
+   block:['rich text','text','multi-column'],
+   action:['hero','banner','rich text'],
+   cod:['multi-column','collapsible','faq'],
+   cash:['multi-column','collapsible','faq'],
+   care:['collapsible','rich text'],
+   ingredient:['collapsible','rich text'],
+   specification:['collapsible','rich text'],
+   specs:['collapsible','rich text'],
+   detail:['collapsible','rich text'],
+   description:['collapsible','rich text'],
+   highlight:['collapsible','multi-column','rich text'],
+   key:['multi-column','collapsible'],
+   included:['collapsible','rich text'],
+   use:['collapsible','rich text','faq'],
+   instruction:['collapsible','rich text','faq'],
+   warning:['collapsible','rich text'],
+   note:['collapsible','rich text'],
+   disclaimer:['collapsible','rich text'],
+   certificate:['logo','multi-column'],
+   award:['logo','multi-column'],
+   ssl:['multi-column','logo'],
+   verified:['multi-column','logo'],
+   authentic:['multi-column','logo'],
+   original:['multi-column','logo'],
+   warranty:['collapsible','multi-column','faq'],
+   exchange:['collapsible','multi-column','faq'],
+   easy:['multi-column','collapsible'],
+   fast:['multi-column','collapsible'],
+   same:['multi-column','collapsible'],
+   express:['multi-column','collapsible'],
+   pickup:['collapsible','rich text','faq'],
+   branch:['rich text','collapsible'],branches:['rich text','collapsible'],
+   outlet:['rich text','collapsible'],
+   event:['rich text','multi-column'],franchise:['rich text','multi-column'],
+   job:['rich text','multi-column'],hiring:['rich text','multi-column'],
+   workshop:['rich text','multi-column'],class:['rich text','multi-column'],
+   career:['rich text','multi-column'],
    text:['text','rich text','banner']};
   /* 'custom' gets the prominent AI card + library above the grid instead.
      Word-wise: the whole-phrase match failed "photo gallery",
@@ -981,7 +1041,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      and "follow us" found nothing because all/the/us matched no label. */
   /* 'section'/'it' are filler too: "faq section", "about section"
      and "how it works" found nothing — no label says section/it. */
-  const STOP=new Set(['the','a','an','all','my','us','for','me','to','of','on','in','section','sections','it','you','may','also']);
+  /* 'as/and/with/your/whats' too: "as seen in", "terms and
+     conditions" and "whats included" each had a filler killer. */
+  const STOP=new Set(['the','a','an','all','my','us','for','me','to','of','on','in','section','sections','it','you','may','also','as','and','with','your','whats']);
   const rawWords=q.replace(/[^a-z0-9\s-]/g,' ').split(/[\s-]+/).filter(Boolean);
   const keptWords=rawWords.filter(w=>!STOP.has(w));
   const words=keptWords.length?keptWords:rawWords;
@@ -1002,7 +1064,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  const showCustomCard=!pickerQ.trim()
   /* Embed/form/widget searches are Custom-section jobs (paste HTML);
      they used to dead-end at "No section matches". */
-  ||/(^|\s)(custom|ai|code|html|embed|iframe|widget|form|divider|spacer|separator)(\s|$)/.test(pickerQ.trim().toLowerCase())
+  /* Booking/appointment/survey and blank-space words are Custom
+     jobs too — they dead-ended the same way. */
+  ||/(^|\s)(custom|ai|code|html|embed|iframe|widget|form|divider|spacer|separator|booking|appointment|reservation|survey|feedback|rsvp|line|blank|gap|space|padding|margin|border)(\s|$)/.test(pickerQ.trim().toLowerCase())
   ||customLib.some(item=>pickerQ.trim().toLowerCase().split(/\s+/)
     .every(w=>item.name.toLowerCase().includes(w)));
  /* Not sections: announcement/header/footer/menu/search/cart live in
@@ -1014,8 +1078,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   ?'The announcement bar is not a section — close this and tap “Announcement bar” in the left rail to edit it.'
   :/(^|\s)(header|footer|menu|navigation|search|cart)(\s|$)/.test(pickerQL)
   ?'Header, footer and menu are not sections — close this and tap “Header” or “Footer” in the left rail to edit them.'
-  :/(^|\s)(currency|language)(\s|$)/.test(pickerQL)
-  ?'Currency and language are not sections — close this and open Theme settings in the left rail.'
+  :/(^|\s)(currency|language|favicon)(\s|$)/.test(pickerQL)
+  ?'Currency, language and favicon are not sections — close this and open Theme settings in the left rail.'
   :'';
 
  /* Live preview: shared SectionRenderer, identical to the storefront. */

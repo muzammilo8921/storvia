@@ -158,6 +158,15 @@ export async function releaseExpiredReservations(
   return released;
 }
 
+/** Provider checkout destinations must be https: a downgraded/http URL
+ *  from a provider response (or a future provider) would send the shopper
+ *  — and for form-post providers the signed payment fields — in clear. */
+export function httpsPaymentUrl(v: unknown): string {
+  try { const u = new URL(String(v || ''));
+    return u.protocol === 'https:' && !u.username && !u.password ? u.toString() : '';
+  } catch { return ''; }
+}
+
 export interface PaymentSessionResult {
   redirectUrl?: string;
   paymentForm?: {action: string; fields: Record<string, string>};
@@ -212,8 +221,11 @@ export async function createPaymentSessionForOrder(args: {
     // session for the same order (double-pay guard).
     if (args.retry && order.paymentRef) {
       const existing = await retrieveStripeCheckoutSession(creds.secretKey, order.paymentRef);
-      if (existing?.status === 'open' && existing.url)
-        return {redirectUrl: existing.url, paymentRef: order.paymentRef, expiresAt, retryUrl};
+      if (existing?.status === 'open' && existing.url) {
+        const reuseUrl = httpsPaymentUrl(existing.url);
+        if (!reuseUrl) throw new Error('Payment could not start.');
+        return {redirectUrl: reuseUrl, paymentRef: order.paymentRef, expiresAt, retryUrl};
+      }
       if (existing?.status === 'complete')
         throw new Error('Payment is confirming. Check your email before paying again.');
     }
@@ -254,6 +266,10 @@ export async function createPaymentSessionForOrder(args: {
     paymentForm = form; paymentRef = order.number;
   }
 
+  if (redirectUrl) { redirectUrl = httpsPaymentUrl(redirectUrl);
+    if (!redirectUrl) throw new Error('Payment could not start.'); }
+  if (paymentForm && !httpsPaymentUrl(paymentForm.action))
+    throw new Error('Payment could not start.');
   // Bind the session only if the order is still unpaid and unreleased.
   const bound = await prisma.order.updateMany({
     where: {id: order.id, paymentStatus: {in: UNPAID},

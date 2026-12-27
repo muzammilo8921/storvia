@@ -90,7 +90,10 @@ function LayoutPreview({preset,liveTheme,storeName,contentTheme}:any){
   {centered&&<div className={styles.layoutNavRow} style={{background:headBg,color:headFg}}>Home&nbsp;&nbsp;·&nbsp;&nbsp;Shop&nbsp;&nbsp;·&nbsp;&nbsp;Blog&nbsp;&nbsp;·&nbsp;&nbsp;Track&nbsp;&nbsp;·&nbsp;&nbsp;Account&nbsp;&nbsp;·&nbsp;&nbsp;Cart</div>}
   <div className={styles.layoutHero}>
    <div className={styles.layoutHeroText}>
-    <span className={styles.layoutEyebrow} style={{color:t.accent}}>{preset?.style||'New season'}</span>
+    {/* No preset-style eyebrow ("Streetwear · neo-brutalist"): it
+        looked like storefront text, but Make Live never puts it on
+        the store — the seller's own hero eyebrow (a section setting)
+        is what shoppers see. Preview must not invent live words. */}
     <strong>{t.heroTitle||'Welcome to our store'}</strong>
     <span>{t.heroText||'Quality products, honest prices.'}</span>
     <span className={styles.layoutCta} style={{background:t.accent,color:ctaFg,borderRadius:radius}}>Shop now</span>
@@ -494,7 +497,7 @@ export function ThemesHome(props:Props){
       Owner/admin only — you can view themes, not change them.</p>}
     {/* Above the picture, not below it: the seller taps "Shop now" in
         the preview long before scrolling to a note underneath. */}
-    <p className={styles.note} style={{margin:'0 0 8px'}}>Preview only — picture buttons don't work. Sample products; yours stay yours.</p>
+    <p className={styles.note} style={{margin:'0 0 8px'}}>Preview only — picture buttons don't work. Sample products and labels; yours stay yours.</p>
     <LayoutPreview preset={selDraft?{name:selDraft.name,style:'Draft preview',
       key:selDraft.payload?.theme?.preset,theme:selDraft.payload?.theme||live.theme}:sel}
      liveTheme={live.theme} storeName={(props as any).storeName}

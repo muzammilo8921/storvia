@@ -5,7 +5,7 @@ import {prisma} from '@/lib/prisma';
 import {authenticateApiKey,hasScope,apiResourceDto,apiOrderDto,apiProductDto,type ApiScope} from '@/lib/api-keys';
 import {assertStoreWritable,requireWritableStore} from '@/lib/tenant';
 import {appendOrderTimeline,canOrderTransition} from '@/lib/order-detail';
-import {rateLimit} from '@/lib/auth';
+import {sharedRateLimited} from '@/lib/auth-guard';
 import {emitWebhook,orderWebhookData,productWebhookData} from '@/lib/webhooks-out';
 import {jsonRoute} from '@/lib/api-error';
 import {readTextCapped} from '@/lib/capped-body';
@@ -14,7 +14,7 @@ const err=(m:string,s=400)=>NextResponse.json({error:m},{status:s});
 async function auth(req:Request,slug:string,resource:string,scope:ApiScope):Promise<{ctx:any}|{error:NextResponse}>{
  const a=await authenticateApiKey(req,slug);if('error' in a)return{error:err(a.error,a.status)};
  if(!hasScope(a.ctx,scope))return{error:err(`This key lacks the ${scope} scope.`,403)};
- if(!rateLimit('apiv1:'+a.ctx.key.id,600,3600_000))return{error:err('Rate limit: 600 requests/hour per key.',429)};
+ if(await sharedRateLimited(null,'apiv1',a.ctx.key.id,600,3600_000))return{error:err('Rate limit: 600 requests/hour per key.',429)};
  return{ctx:a.ctx};
 }
 async function GETHandler(req:Request,{params}:{params:Promise<{slug:string;resource:string;id:string}>}){

@@ -30,6 +30,15 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
    confirmLabel:'Discard it',cancelLabel:'Keep typing'}))return;
   next();
  }
+ const norm=(s:string)=>s.trim().toLowerCase().replace(/\/$/,'');
+ const formProblem=(()=>{
+  const f=fromPath.trim(),t=toPath.trim(); if(!f||!t)return '';
+  if(/^https?:\/\//i.test(f))return 'Old address must be inside your store (like /old-page), not a full web address.';
+  if(/\s/.test(f)||/\s/.test(t))return 'Addresses cannot contain spaces — check for a stray space.';
+  if(rows.some(r=>r.id!==editing&&norm(r.fromPath)===norm(f)))return 'That old address already has a redirect — edit that row instead of adding a second one.';
+  if(rows.some(r=>norm(r.fromPath)===norm(t)))return 'Loop: the new address already redirects somewhere else, so visitors would bounce. Point this straight at the final address.';
+  return '';
+ })();
  const total=redirectTotal??rows.length;
  const shown=rows.slice((page-1)*per,page*per);
  const fileRef=useRef<HTMLInputElement>(null);
@@ -102,8 +111,9 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
      <option value={301}>301 — permanent</option><option value={302}>302 — temporary</option>
     </select></div>
    </div>
+   {formProblem&&<p role="alert" style={{fontWeight:700,fontSize:13}}>⚠ {formProblem}</p>}
    <div className="row" style={{marginTop:14,gap:8,flexWrap:'wrap'}}>
-    <button className="btn" style={{minHeight:44}} disabled={busy||!fromPath.trim()||!toPath.trim()} onClick={save}>
+    <button className="btn" style={{minHeight:44}} disabled={busy||!fromPath.trim()||!toPath.trim()||!!formProblem} onClick={save}>
      {busy?'Saving…':editing?'Save redirect':'Add redirect'}</button>
     {editing&&<button className="btn secondary" style={{minHeight:44}} onClick={()=>guardForm(()=>{setEditing(null);setFromPath('');setToPath('')})}>Cancel</button>}
     <span style={{flex:1}}/>
@@ -121,7 +131,7 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
     <td style={{wordBreak:'break-all',minWidth:0}}><code>{r.fromPath}</code></td>
     <td style={{wordBreak:'break-all',minWidth:0}}><code>{r.toPath}</code></td>
     <td><span className="pill">{r.statusCode} · {r.statusCode===301?'Permanent':'Temporary'}</span></td>
-    <td>{r.hits}{r.lastHitAt&&<div className="muted" style={{fontSize:12}}>last {new Date(r.lastHitAt).toLocaleDateString(undefined,{day:'numeric',month:'short'})}</div>}</td>
+    <td>{r.hits}{r.lastHitAt&&<div className="muted" style={{fontSize:12}}>last {new Date(r.lastHitAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}</div>}</td>
     <td>{canEdit&&<div className="row" style={{gap:6}}>
      <button className="btn secondary small" style={{minHeight:44}} disabled={!!busyId} onClick={()=>guardForm(()=>{setEditing(r.id);setFromPath(r.fromPath);setToPath(r.toPath);setStatusCode(r.statusCode);window.scrollTo({top:0,behavior:'smooth'})})}>Edit</button>
      <button className="btn danger small" style={{minHeight:44}} disabled={!!busyId} onClick={()=>del(r)}>{busyId===r.id?'Deleting…':'Delete'}</button>
@@ -136,7 +146,7 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
    <table><thead><tr><th>Missing address</th><th>Hits</th><th>Last seen</th><th></th></tr></thead>
    <tbody>{notFound.map(n=><tr key={n.id}>
     <td style={{wordBreak:'break-all',minWidth:0}}><code>{n.path}</code>{n.referrer&&<div className="muted" style={{fontSize:12,wordBreak:'break-all'}}>from {n.referrer}</div>}</td>
-    <td>{n.hits}</td><td className="muted">{new Date(n.lastHitAt).toLocaleString()}</td>
+    <td>{n.hits}</td><td className="muted">{new Date(n.lastHitAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}, {new Date(n.lastHitAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</td>
     <td>{canEdit&&<button className="btn secondary small" style={{minHeight:44}}
      onClick={()=>guardForm(()=>{setEditing(null);setFromPath(n.path);setToPath('');window.scrollTo({top:0,behavior:'smooth'})})}>
      Redirect…</button>}</td></tr>)}</tbody></table>}

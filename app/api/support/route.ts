@@ -1,7 +1,8 @@
 import {NextResponse} from 'next/server';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';
-import {getUser, logActivity, rateLimit} from '@/lib/auth';
+import {getUser, logActivity} from '@/lib/auth';
+import {sharedRateLimited} from '@/lib/auth-guard';
 import {clean, ensureSupportTables, oneOf, publicTicket, TICKET_CATEGORIES, TICKET_PRIORITIES, ticketMessages, tickets} from '@/lib/support-tickets';
 import {jsonRoute} from '@/lib/api-error';import {clientIp} from '@/lib/rate-limit';
 
@@ -40,7 +41,7 @@ async function POSTHandler(req: Request) {
     await ticketMessages().create({data:{ticketId:ticket.id,authorId:'',authorEmail:email,authorRole:'GUEST',body}});
     return NextResponse.json({ok:true,ticket:{id:ticket.id,subject:ticket.subject,status:ticket.status}},{status:201});
   }
-  if (!rateLimit(`support:${user.id}`, 10, 3600_000))
+  if (await sharedRateLimited(null, 'support-create', user.id, 10, 3600_000))
     return NextResponse.json({error: 'Too many tickets this hour. Please wait.'}, {status: 429});
   const b = b0;
   const subject = clean(b.subject, 160), body = clean(b.body, 5000);

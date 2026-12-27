@@ -7,7 +7,7 @@ import {normalizePlanName,ensureDefaultPlans} from '@/lib/plans';import {isPlatf
 import {clearDeletedAccountBlocks} from '@/lib/abuse-guard';
 import {validateSetting} from '@/lib/owner-settings';
 import {jsonRoute} from '@/lib/api-error';
-import bcrypt from 'bcryptjs';import {rateLimit} from '@/lib/auth';
+import bcrypt from 'bcryptjs';import {sharedRateLimited} from '@/lib/auth-guard';
 import {makePlatformOwner,removePlatformOwner,assertOwnerFresh} from '@/lib/owner-admin';
 
 // Owner blast with marketing compliance: suppression honoured (recipient-
@@ -85,7 +85,10 @@ async function POSTHandler(req:Request){
  if(stale0&&!stale0.ok)return NextResponse.json({error:stale0.error},{status:stale0.status});
  const SENSITIVE=['user.delete','user.suspend','user.makeOwner','user.removeOwner','store.delete','store.suspend','plan.create','plan.update','plan.delete','announcement.email','newsletter.send'];
  if(SENSITIVE.includes(d.action)){
-  if(!rateLimit('owner-reauth:'+owner.id,20,3600_000))return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
+  // Durable bucket: in-memory reset per serverless instance, so a stolen
+  // owner session could guess the reauth password far past 20/hour by
+  // spreading attempts across instances (newsletter reauth already durable).
+  if(await sharedRateLimited(null,'owner-reauth',owner.id,20,3600_000))return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
   const okPw=!!(owner as any).passwordHash&&await bcrypt.compare(d.password||'',(owner as any).passwordHash);
   if(!okPw)return NextResponse.json({error:'Enter your owner password to confirm this action.'},{status:401});
   // Reauth was against a snapshot: demoted/suspended/reset since

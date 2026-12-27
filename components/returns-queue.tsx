@@ -10,7 +10,13 @@ import { humanError, NETWORK_ERROR } from '@/lib/human-status';
 const B44 = { minHeight: 44 } as const;
 const plain = (s: string) => String(s || '').replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
 const FILTERS: [string, string][] = [['', 'All'], ['requested', 'Requested'], ['approved', 'Approved'],
-  ['inspected', 'Inspected'], ['completed', 'Completed'], ['declined', 'Declined']];
+  ['in_transit', 'On its way back'], ['received', 'Received'], ['inspected', 'Inspected'],
+  ['completed', 'Completed'], ['declined', 'Declined']];
+const when = (v: any) => { const d = new Date(v); const today = new Date(); const y = new Date(Date.now() - 864e5);
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (d.toDateString() === today.toDateString()) return `today, ${time}`;
+  if (d.toDateString() === y.toDateString()) return `yesterday, ${time}`;
+  return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, ${time}`; };
 
 export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boolean }) {
   const router = useRouter(); const confirmDialog = useConfirm();
@@ -93,7 +99,7 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
               style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>{c.order.number}</Link>}
           </p>
           <p className="muted" style={{ fontSize: 13, overflowWrap: 'anywhere' }}>
-            {c.order?.name} · {c.order?.email} · {new Date(c.createdAt).toLocaleString()}
+            {c.order?.name} · {c.order?.email} · {when(c.createdAt)}
             {c.returnTracking ? ` · return tracking ${c.returnTracking}` : ''}
             {c.balanceDueMinor > 0 ? ` · balance due ${fmt(c.balanceDueMinor, c.order?.currency)}` : ''}
             {c.declineReason ? ` · declined: ${c.declineReason}` : ''}
@@ -135,9 +141,13 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
                       placeholder={c.instructions || 'e.g. Send it back with the courier slip'}
                       value={notes[c.id] ?? c.instructions ?? ''}
                       onChange={e => setNotes(n => ({ ...n, [c.id]: e.target.value }))} />
-                    <button type="button" className="btn small" style={B44} disabled={busy === c.id} onClick={() =>
+                    <button type="button" className="btn small" style={B44} disabled={busy === c.id} onClick={async () => {
+                      const text = (notes[c.id] ?? c.instructions ?? '').trim();
+                      if (!await confirmDialog({ title: `Approve return ${c.number}?`,
+                        description: text ? `The customer will see: “${text}”` : 'No message will be sent with it — type return instructions in the box first if the customer needs them.',
+                        confirmLabel: 'Approve return', cancelLabel: 'Not yet' })) return;
                       act(`/api/dashboard/${slug}/returns/${c.id}/approve`,
-                        { instructions: (notes[c.id] ?? c.instructions ?? '').trim() }, `Saved — return ${c.number} approved.`, c.id)}>Approve</button>
+                        { instructions: text }, `Saved — return ${c.number} approved.`, c.id); }}>Approve</button>
                     <button type="button" className="btn secondary small" style={B44} disabled={busy === c.id} onClick={async () => {
                       const reason = (notes[c.id] || '').trim();
                       if (!reason) { setErr('Type the reason in the message box first — the customer sees it. Nothing was changed.'); return; }
@@ -148,9 +158,9 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
                 </div>)}
               {['approved', 'in_transit', 'received', 'inspected'].includes(c.status) && (() => {
                 const bad = c.lines.some((l: any) => { const v = receive[c.id]?.[l.id] || { r: l.qtyRequested, s: l.qtyRequested, d: 0 };
-                  return v.s + v.d > v.r || v.r > l.qtyRequested; });
+                  return v.r < 0 || v.s < 0 || v.d < 0 || v.s + v.d > v.r || v.r > l.qtyRequested; });
                 return <>
-                {bad && <p role="alert" style={{ flex: '1 1 100%', margin: 0, color: '#92400e', fontWeight: 600 }}>Restock + Damaged cannot be more than Received, and Received cannot pass the requested quantity. Fix the numbers to save.</p>}
+                {bad && <p role="alert" style={{ flex: '1 1 100%', margin: 0, color: '#92400e', fontWeight: 600 }}>Numbers cannot be below 0. Restock + Damaged cannot be more than Received, and Received cannot pass the requested quantity. Fix the numbers to save.</p>}
                 <button type="button" className="btn secondary small" style={B44} disabled={busy === c.id || bad} onClick={() =>
                   act(`/api/dashboard/${slug}/returns/${c.id}/receive`, {
                     lines: c.lines.map((l: any) => { const v = receive[c.id]?.[l.id] || { r: l.qtyRequested, s: l.qtyRequested, d: 0 };
@@ -158,8 +168,10 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
                   }, `Saved — items for ${c.number} received and restocked.`, c.id)}>Receive items</button></>; })()}
               {['approved', 'in_transit', 'received', 'inspected'].includes(c.status) && (
                 <button type="button" className="btn small" style={B44} disabled={busy === c.id} onClick={async () => {
-                  if (['return', 'exchange'].includes(c.kind) && !['received', 'inspected'].includes(c.status)
-                    && !await confirmDialog({ title: 'Settle before items are received?', description: 'Items have not been marked received yet. Settling now pays out before you have them back.', confirmLabel: 'Settle anyway', cancelLabel: 'Wait for items', danger: true })) return;
+                  const early = ['return', 'exchange'].includes(c.kind) && !['received', 'inspected'].includes(c.status);
+                  if (!await confirmDialog(early
+                    ? { title: 'Settle before items are received?', description: 'Items have not been marked received yet. Settling now pays out before you have them back.', confirmLabel: 'Settle anyway', cancelLabel: 'Wait for items', danger: true }
+                    : { title: `Settle ${c.number} as ${plain(c.outcome).toLowerCase()}?`, description: 'This finishes the return and pays out / completes the exchange. It cannot be undone from here.', confirmLabel: 'Settle now', cancelLabel: 'Not yet' })) return;
                   act(`/api/dashboard/${slug}/returns/${c.id}/settle`, {}, `Saved — return ${c.number} settled.`, c.id);
                 }}>
                   Settle {plain(c.outcome)}</button>)}

@@ -13,7 +13,7 @@ import { HomeFooter } from '@/components/home-footer';
  * paint, and no links into a store that does not exist.
  */
 export const metadata: Metadata = {
-  title: 'Store not found',
+  title: 'Store nahi mili',
   robots: { index: false, follow: false },
 };
 
@@ -25,14 +25,14 @@ export default function StoreSlugNotFound() {
         <div className="sv-wrap" style={{ textAlign: 'center' }}>
           <span className="sv-eyebrow"><i aria-hidden="true" />404</span>
           <h1 id="store-nf-title" style={{ fontSize: 'clamp(34px,6vw,54px)', margin: '14px 0 10px' }}>
-            Store not found
+            Yeh store nahi mili
           </h1>
           <p className="sv-sub" style={{ margin: '0 auto' }}>
-            This store link may be old or mistyped. Check the spelling letter by letter — a similar-looking name is a different store, so do not order or pay there. Or start your own store on Storvia.
+            Yeh store link purana hai ya ghalat likha gaya hai. Harf ba harf dobara check kar lein — milta-julta naam kisi aur ki store ho sakti hai, wahan order ya payment na karein. Link bhejne walay se sahi link maang lein.
           </p>
           <div className="sv-ctas" style={{ justifyContent: 'center', marginTop: 28 }}>
-            <Link className="sv-btn" href="/">Storvia home</Link>
-            <Link className="sv-btn ghost" href="/signup">Create your store</Link>
+            <Link className="sv-btn" href="/" style={{minHeight:52}}>Storvia home par jayein</Link>
+            <Link className="sv-btn ghost" href="/signup" style={{minHeight:52}}>Apni store banayein</Link>
           </div>
         </div>
       </section>

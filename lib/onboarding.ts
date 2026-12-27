@@ -86,10 +86,10 @@ export const CURRENCIES=[...allCurrencies().map(c=>c.code),'Rs','$','€','£'];
 /** Post-create checklist shown on the success screen / dashboard. */
 export function onboardingChecklist(slug:string){
  return [
-  {label:'View your live storefront',href:`/s/${slug}`},
-  {label:'Edit or replace the starter products',href:`/dashboard/${slug}/products`},
-  {label:'Customise your theme & sections',href:`/dashboard/${slug}/theme`},
-  {label:'Set shipping, phone & payment settings',href:`/dashboard/${slug}/settings`},
-  {label:'Share your store link with customers',href:`/s/${slug}`},
+  {label:'Apni live store dekhein',href:`/s/${slug}`},
+  {label:'Starter products theek karein ya badlein',href:`/dashboard/${slug}/products`},
+  {label:'Theme aur sections apni marzi ke karein (Customize)',href:`/dashboard/${slug}/theme`},
+  {label:'Delivery, phone aur payment settings lagayein',href:`/dashboard/${slug}/settings`},
+  {label:'Store ka link customers ko bhejein',href:`/s/${slug}`},
  ];
 }

@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {readJsonCapped} from '@/lib/capped-body';
-import {prisma} from '@/lib/prisma';import {getUser,requireStore,requireOwner,rateLimit} from '@/lib/auth';
+import {prisma} from '@/lib/prisma';import {getUser,requireStore,requireOwner} from '@/lib/auth';
+import {sharedRateLimited} from '@/lib/auth-guard';
 import {parseJSON} from '@/lib/utils';import {clientIp} from '@/lib/rate-limit';
 import {slugAvailability,slugHistoryOf,SLUG_RESERVATION_MS,validateSlug,validateDomain,domainOf,domainClaimedByOther,claimExpired,newDomainToken,verifyDomainDns,dnsInstructions,storeSubdomain,domainHosts,domainStatusLine,effectiveDomainConfig} from '@/lib/store-domains';
 import {attachDomain,detachDomain,vercelDomainsConfigured} from '@/lib/vercel-domains';
@@ -122,10 +123,10 @@ async function domainPayload(store:any,settings:any,includeToken=false){
 async function GETHandler(req:Request){
   const q=new URL(req.url).searchParams;
   if(q.get('slug')!==null){
-    if(!rateLimit('slug-check:'+clientIp(req.headers),60,60_000))return err('Too many checks. Wait a minute.',429);
+    if(await sharedRateLimited(null,'domain-slug-check',clientIp(req.headers),60,60_000))return err('Too many checks. Wait a minute.',429);
     return NextResponse.json(await slugAvailability(q.get('slug')||''));
   }
-  if(!rateLimit('domain-store:'+clientIp(req.headers),120,60_000))return err('Too many requests. Wait a minute.',429);
+  if(await sharedRateLimited(null,'domain-store-check',clientIp(req.headers),120,60_000))return err('Too many requests. Wait a minute.',429);
   const storeSlug=q.get('store')||'';
   const ctx=await requireStore(storeSlug).catch(()=>null)??await platformOwnerCtx(storeSlug);
   // Uniform 404: logged-out, non-member and nonexistent slug are
@@ -162,7 +163,7 @@ async function POSTHandler(req:Request){
   // (platform owner unsuspends via owner panel first).
   const w=requireWritableStore(ctx.store as any,{suspendedOnly:true});
   if(!w.ok)return NextResponse.json({error:w.error,code:w.code},{status:w.status});
-  if(!rateLimit('domain:'+user.id,20,3600_000))return err('Too many domain changes. Try later.',429);
+  if(await sharedRateLimited(null,'domain-change',user.id,20,3600_000))return err('Too many domain changes. Try later.',429);
   const store=ctx.store;
 
   if(p.data.action==='rename-slug'){

@@ -12,7 +12,7 @@ const uid=(p:string)=>p+'-'+Math.random().toString(36).slice(2,9);
 const newRate=():ShippingRate=>({id:uid('rate'),name:'Standard',kind:'ship',price:250,perKg:0,perItem:0,freeOver:0,minOrder:0,maxOrder:0,minWeightKg:0,maxWeightKg:0,estimate:'2-4 business days',info:'',active:true});
 const newPickup=():PickupLocation=>({id:uid('pickup'),name:'Store pickup',address:'',instructions:'',processingTime:'Ready in 2-4 hours',fee:0,freeOver:0,active:true});
 const newZone=():ShippingZone=>({id:uid('zone'),name:'New zone',cities:[],provinces:[],postals:[],countries:['PK'],rates:[newRate()],active:true});
-const inp={padding:'8px 10px',border:'1px solid #d1d5db',borderRadius:8,width:'100%',minHeight:44,boxSizing:'border-box'} as const;
+const inp={padding:'8px 10px',border:'1px solid #d1d5db',borderRadius:8,width:'100%',minHeight:48,fontSize:16,boxSizing:'border-box'} as const;
 const chk={fontSize:13,display:'inline-flex',alignItems:'center',gap:8,minHeight:44,cursor:'pointer'} as const;
 const lbl={display:'grid',gap:4,fontSize:13} as const;
 const parseList=(s:string)=>s.split(',').map(x=>x.trim()).filter(Boolean);
@@ -113,6 +113,7 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
     <label style={{...lbl,flex:'1 1 150px'}}>Delivery estimate<input style={inp} value={r.estimate} onChange={e=>patchRate(zi,ri,{estimate:e.target.value})} placeholder="2-4 business days"/></label>
     <label style={{...lbl,flex:'1 1 180px'}}>Info shown at checkout<input style={inp} value={r.info||''} onChange={e=>patchRate(zi,ri,{info:e.target.value})} placeholder="Order by 4pm for same-day"/></label>
     <label style={chk}><input type="checkbox" style={{width:20,height:20}} checked={r.active} onChange={e=>patchRate(zi,ri,{active:e.target.checked})}/> Active</label>
+    {r.active&&r.price===0&&!r.perKg&&!r.perItem&&<span role="status" style={{fontSize:13,fontWeight:700,alignSelf:'center'}}>FREE shipping at checkout</span>}
     <button type="button" className="btn danger small" style={{minHeight:44,minWidth:44}} aria-label={`Delete rate ${r.name||ri+1} from zone ${z.name||zi+1}`} title="Delete rate" onClick={async()=>{if(await confirm({title:`Delete rate "${r.name||'Untitled'}"?`,danger:true,confirmLabel:'Delete rate',cancelLabel:'Keep it',description:'Customers stop seeing this rate when you save.'}))patch(zi,{rates:z.rates.filter((_,j)=>j!==ri)})}}>✕</button>
    </div>)}
    <div><button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>patch(zi,{rates:[...z.rates,newRate()]})}>+ Add rate</button></div>
@@ -156,13 +157,13 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
   <section className="card" style={{display:'grid',gap:10}}>
    <h3 style={{margin:0}}>Test a quote</h3>
    <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'end'}}>
-    <label style={lbl}>City<input style={inp} value={test.city} onChange={e=>setTest({...test,city:e.target.value})} placeholder="Lahore"/></label>
-    <label style={lbl}>Province<input style={inp} value={test.province} onChange={e=>setTest({...test,province:e.target.value})} placeholder="Punjab"/></label>
-    <label style={lbl}>Postal code<input style={inp} value={test.postalCode} onChange={e=>setTest({...test,postalCode:e.target.value})} placeholder="54000"/></label>
-    <div style={lbl}>Country<CountrySelect valueMode="name" value={test.country||'Pakistan'} onChange={v=>setTest({...test,country:v})}/></div>
-    <label style={lbl}>Order subtotal<input style={inp} type="number" min={0} value={test.subtotal} onChange={e=>setTest({...test,subtotal:Number(e.target.value)||0})}/></label>
+    <label style={lbl}>City<input style={inp} value={test.city} onChange={e=>{setQuote(null);setTest({...test,city:e.target.value})}} placeholder="Lahore"/></label>
+    <label style={lbl}>Province<input style={inp} value={test.province} onChange={e=>{setQuote(null);setTest({...test,province:e.target.value})}} placeholder="Punjab"/></label>
+    <label style={lbl}>Postal code<input style={inp} value={test.postalCode} onChange={e=>{setQuote(null);setTest({...test,postalCode:e.target.value})}} placeholder="54000"/></label>
+    <div style={lbl}>Country<CountrySelect valueMode="name" value={test.country||'Pakistan'} onChange={v=>{setQuote(null);setTest({...test,country:v})}}/></div>
+    <label style={lbl}>Order subtotal<input style={inp} type="number" min={0} value={test.subtotal} onChange={e=>{setQuote(null);setTest({...test,subtotal:Number(e.target.value)||0})}}/></label>
     <label style={lbl}>Parcel weight (kg)<input style={inp} type="number" min={0} max={1000} step={0.1} value={test.weightKg}
-      onChange={e=>setTest({...test,weightKg:Math.min(1000,Math.max(0,Number(e.target.value)||0))})}/></label>
+      onChange={e=>{setQuote(null);setTest({...test,weightKg:Math.min(1000,Math.max(0,Number(e.target.value)||0))})}}/></label>
     <button className="btn" style={{minHeight:44}} disabled={quoting||dirty} title={dirty?'Save first — quotes use saved zones':undefined} onClick={runQuote}>{quoting?'Quoting…':dirty?'Save first, then quote':'Quote'}</button>
    </div>
    {quote&&<div style={{margin:0}} role="status" aria-live="polite">{quote.error

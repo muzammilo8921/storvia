@@ -23,8 +23,9 @@ export function LanguageSettings({ slug, initial }:
   function toggle(l: Locale, on: boolean) {
     const next = on ? [...new Set([...languages, l])] : languages.filter(x => x !== l);
     if (!next.length) { setErr('Keep at least one language on.'); return; }
-    setErr(''); setMsg(''); setLanguages(next);
-    if (!next.includes(def)) setDef(next[0]);
+    setErr(''); setLanguages(next);
+    if (!next.includes(def)) { setDef(next[0]); setMsg(`Default language moved to ${localeName[next[0]]} — the old default is now off. Save to apply.`); }
+    else setMsg('');
   }
   async function save() {
     if (busy) return; setBusy(true); setMsg(''); setErr('');

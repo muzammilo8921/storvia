@@ -2,7 +2,8 @@ import {NextResponse} from 'next/server';
 import {readJsonCapped} from '@/lib/capped-body';
 import {assertStoreWritable} from '@/lib/tenant';
 import {z} from 'zod';
-import {requireStore,rateLimit,logActivity} from '@/lib/auth';
+import {requireStore,logActivity} from '@/lib/auth';
+import {sharedRateLimited} from '@/lib/auth-guard';
 import {prisma} from '@/lib/prisma';
 import {MAIL_PRESETS,getStoreMail,saveStoreMail,sendViaStoreMail,storeMailError} from '@/lib/store-mail';
 import {jsonRoute} from '@/lib/api-error';
@@ -20,7 +21,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const {slug}=await params;const c=await ctx(slug,true);if(!c)return NextResponse.json({error:'Owner/admin only'},{status:403});const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  const raw=await readJsonCapped(req,1048576);
  if(raw?.action==='test'){
-   if(!rateLimit(`mail-test:${c.store.id}`,5,3600_000))return NextResponse.json({error:'Too many test emails'},{status:429});
+   if(await sharedRateLimited(null,'mail-test',c.store.id,5,3600_000))return NextResponse.json({error:'Too many test emails'},{status:429});
    try{const r=await sendViaStoreMail(c.store.id,c.user.email,`Test email from ${c.store.name}`,
      `<div style="font-family:sans-serif;padding:24px"><h2>${String(c.store.name).replace(/&/g,'&amp;').replace(/</g,'&lt;')}</h2><p>Your store mail is connected and working.</p></div>`,
      'Your store mail is connected and working.',undefined,{force:true});

@@ -19,7 +19,7 @@ export function ConfirmationActions({ orderNumber }: { orderNumber: string }) {
         khaas taur par jab email nahi diya. Ye link kisi aur ko na bhejein; tracking ke liye
         order number + email ya mobile number hi kaafi hai.
       </p>
-      <button type="button" className="btn secondary small" style={{ minHeight: 48 }} onClick={copy}>
+      <button type="button" className="btn secondary" style={{ minHeight: 52 }} onClick={copy}>
         {copied ? '✓ Link copy ho gaya' : 'Confirmation link copy karein'}
       </button>
       {copyFailed && <div role="alert" style={{ marginTop: 10 }}>
@@ -28,7 +28,7 @@ export function ConfirmationActions({ orderNumber }: { orderNumber: string }) {
         </p>
         <input className="input" readOnly value={typeof window !== 'undefined' ? window.location.href : ''}
           aria-label="Confirmation link" onFocus={(e) => e.target.select()}
-          style={{ width: '100%', minHeight: 48, fontSize: 13 }} />
+          style={{ width: '100%', minHeight: 52, fontSize: 16 }} />
       </div>}
     </div>
   );

@@ -2,7 +2,8 @@ import {NextResponse} from 'next/server';
 import {readJsonCapped} from '@/lib/capped-body';
 import bcrypt from 'bcryptjs';
 import {prisma} from '@/lib/prisma';
-import {requireOwner, logActivity, rateLimit} from '@/lib/auth';
+import {requireOwner, logActivity} from '@/lib/auth';
+import {sharedRateLimited} from '@/lib/auth-guard';
 import {sendMail, mailErrorCode, mailErrorDetail} from '@/lib/mailer';
 import {getPlatformSettings, savePlatformSettings, PLATFORM_OWNER_EMAIL} from '@/lib/owner-settings';
 import {platformMailStatus, savePlatformMailConfig, clearPlatformMailConfig} from '@/lib/platform-mail';
@@ -44,7 +45,7 @@ async function GETHandler() {
 }
 
 async function reauth(owner: any, password: unknown) {
-  if (!rateLimit('owner-settings:' + owner.id, 20, 3600_000))
+  if (await sharedRateLimited(null, 'owner-settings-reauth', owner.id, 20, 3600_000))
     return 'Too many attempts. Try again later.';
   const ok = await bcrypt.compare(String(password || ''), owner.passwordHash || '');
   if (ok) { const { assertOwnerFresh } = await import('@/lib/owner-admin');
@@ -68,7 +69,7 @@ async function POSTHandler(req: Request) {
       // test goes to whichever owner is signed in, not only OWNER_EMAIL.
       const err = await reauth(owner, body.password);
       if (err) return NextResponse.json({error: err}, {status: 401});
-      if (!rateLimit('owner-test-email:' + owner.id, 5, 3600_000))
+      if (await sharedRateLimited(null, 'owner-test-email', owner.id, 5, 3600_000))
         return NextResponse.json({error: 'Too many test emails. Try again later.'}, {status: 429});
       const to = owner.email.toLowerCase().trim();
       try {
@@ -131,7 +132,7 @@ async function POSTHandler(req: Request) {
       if (body.action === 'integration.test') {
         const err = await reauth(owner, body.password);
         if (err) return NextResponse.json({error: err}, {status: 401});
-        if (!rateLimit('owner-integration-test:' + owner.id, 20, 3600_000))
+        if (await sharedRateLimited(null, 'owner-integration-test', owner.id, 20, 3600_000))
           return NextResponse.json({error: 'Too many tests. Try again later.'}, {status: 429});
         const t = await testPlatformIntegration(group);
         await logActivity(owner.email, 'integration.test', group + (t.ok ? ' ok' : ' failed'));

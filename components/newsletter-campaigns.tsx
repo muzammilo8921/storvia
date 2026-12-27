@@ -49,6 +49,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setErr(humanError({status:r.status,server:d.error,action:'Campaign',dataSafe:'Nothing was sent.'})); return null; }
       const fresh = await fetch('/api/owner/newsletter').then(x => x.json()).catch(() => null);
+      if (['send','schedule','test','unschedule','delete'].includes(action)) setPassword('');
       if (fresh?.campaigns) setList(fresh.campaigns);
       router.refresh();
       return d;
@@ -66,7 +67,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
   }
   async function edit(c: Campaign) {
     if (editing?.id !== c.id && !(await discardOk())) return;
-    const f = { name: c.name, subject: c.subject, preheader: c.preheader || '', body: c.body, html: c.html || '', ctaLabel: c.ctaLabel || '', ctaUrl: c.ctaUrl || '', audience: c.audience, scheduledAt: '' };
+    const f = { name: c.name || '', subject: c.subject || '', preheader: c.preheader || '', body: c.body || '', html: c.html || '', ctaLabel: c.ctaLabel || '', ctaUrl: c.ctaUrl || '', audience: c.audience, scheduledAt: '' };
     setEditing(c); setForm(f); setSnap(JSON.stringify(f));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -76,6 +77,13 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
     setEditing(null); setForm(f); setSnap(JSON.stringify(f));
   }
   const set = (k: string) => (e: any) => setForm({ ...form, [k]: e.target.value });
+  const when = (v: any) => v ? `${new Date(v).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}, ${new Date(v).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}` : '';
+  const pastSchedule = !!form.scheduledAt && new Date(form.scheduledAt).getTime() <= Date.now();
+  const ctaProblem = (form.ctaLabel||'').trim() && !form.ctaUrl.trim() ? 'Button label is set but the button link is empty — no button will appear.'
+    : (form.ctaUrl||'').trim() && !(form.ctaLabel||'').trim() ? 'Button link is set but the label is empty — no button will appear.'
+    : (form.ctaUrl||'').trim() && !/^https:\/\//i.test((form.ctaUrl||'').trim()) ? 'Button link must start with https:// — customers will not be sent to it otherwise.' : '';
+  const sendProblem = !(form.subject||'').trim() ? 'Subject is blank — write one before testing, scheduling or sending.'
+    : !(form.body||'').trim() && !(form.html||'').trim() ? 'Message is empty — write something before testing, scheduling or sending.' : ctaProblem;
 
   return <div>
     <h1 style={{ marginBottom: 4 }}>Newsletter campaigns</h1>
@@ -88,11 +96,14 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
     {err && <div className="error" role="alert" style={{ marginTop: 14 }}>{err}</div>}
 
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(150px,100%),1fr))', gap: 14, margin: '18px 0' }}>
-      {([['Campaigns', stats.total, 'all'], ['Sent campaigns', stats.sent, 'sent'], ['Scheduled', stats.scheduled, 'scheduled'], ['Emails delivered', stats.delivered, 'all'], ['Failed', stats.failed, 'failed']] as [string, number, string][])
-        .map(([label, v, f]) => <button key={label} type="button" aria-pressed={statusFilter === f && f !== 'all'}
-          onClick={() => setStatusFilter(f)} style={{...glass, textAlign:'left', cursor:'pointer', font:'inherit', minHeight:44,
-          outline: statusFilter === f && f !== 'all' ? '2px solid #7c3aed' : 'none'}}>
-          <div style={{ fontSize: 28, fontWeight: 800 }}>{v}</div><div className="muted">{label}</div></button>)}
+      {([['Campaigns', stats.total, ''], ['Sent campaigns', stats.sent, 'sent'], ['Scheduled', stats.scheduled, 'scheduled'], ['Emails delivered', stats.delivered, ''], ['Failed', stats.failed, 'failed']] as [string, number, string][])
+        .map(([label, v, f]) => f
+          ? <button key={label} type="button" aria-pressed={statusFilter === f}
+              onClick={() => setStatusFilter(statusFilter === f ? 'all' : f)} style={{...glass, textAlign:'left', cursor:'pointer', font:'inherit', minHeight:44,
+              outline: statusFilter === f ? '2px solid #7c3aed' : 'none'}}>
+              <div style={{ fontSize: 28, fontWeight: 800 }}>{v}</div><div className="muted">{label} — tap to filter</div></button>
+          : <div key={label} style={{...glass}}>
+              <div style={{ fontSize: 28, fontWeight: 800 }}>{v}</div><div className="muted">{label}</div></div>)}
     </div>
 
     <div>
@@ -112,13 +123,16 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
         <EmailBuilder body={form.body} setBody={v => setForm({ ...form, body: v })}
           html={form.html} setHtml={v => setForm({ ...form, html: v })}
           subject={form.subject} setSubject={v => setForm({ ...form, subject: v })} brand="Storvia" />
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(220px,100%),1fr))', gap: 12, marginTop: 14 }}>
           <div><label htmlFor="camp-cta">Button label (optional)</label><input id="camp-cta" className="input" value={form.ctaLabel} onChange={set('ctaLabel')} placeholder="Open Storvia" /></div>
           <div><label htmlFor="camp-cta-url">Button link</label><input id="camp-cta-url" className="input" value={form.ctaUrl} onChange={set('ctaUrl')} placeholder="https://…" /></div>
         </div>
         <label htmlFor="camp-when" style={{ display: 'block', marginTop: 14 }}>Schedule for (optional)</label>
         <input id="camp-when" className="input" type="datetime-local" value={form.scheduledAt} onChange={set('scheduledAt')} />
         <p className="muted" style={{ fontSize: 13 }}>Scheduled campaigns send automatically at that time.</p>
+        {pastSchedule && <p role="alert" style={{fontSize:13,fontWeight:700}}>⚠ That time is already past — pick a future time, or it may send straight away.</p>}
+        {sendProblem && <p role="alert" style={{fontSize:13,fontWeight:700}}>⚠ {sendProblem}</p>}
+        {ctaProblem && ctaProblem!==sendProblem && <p role="alert" style={{fontSize:13,fontWeight:700}}>⚠ {ctaProblem}</p>}
         <label htmlFor="camp-pw" style={{ display: 'block', marginTop: 14 }}>Owner password (required to schedule, send, test, unschedule or delete a scheduled campaign)</label>
         <input id="camp-pw" className="input" type="password" autoComplete="current-password" value={password}
           onChange={e => setPassword(e.target.value)} placeholder="Confirm with your password" />
@@ -127,13 +141,13 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
             const d = await call(editing ? 'update' : 'create');
             if (d) { setMsg('Draft saved.'); setSnap(JSON.stringify(form)); if (!editing && d.campaign) setEditing(d.campaign); }
           }}>{busy ? '…' : 'Save draft'}</button>
-          <button className="btn secondary" style={{minHeight:44}} disabled={!!busy} onClick={async () => {
+          <button className="btn secondary" style={{minHeight:44}} disabled={!!busy || !!sendProblem} onClick={async () => {
             const d = await call('test'); if (d) setMsg('Test email sent to your owner email — check inbox and spam.');
           }}>Send test to me</button>
-          <button className="btn secondary" style={{minHeight:44}} disabled={!!busy || !editing || !form.scheduledAt} title={!form.scheduledAt ? 'Pick a date and time above first' : undefined} onClick={async () => {
-            const d = await call('schedule'); if (d) setMsg(`Scheduled for ${new Date(d.campaign.scheduledAt).toLocaleString()}.`);
+          <button className="btn secondary" style={{minHeight:44}} disabled={!!busy || !editing || !form.scheduledAt || dirty || pastSchedule || !!sendProblem} title={dirty ? 'Save the draft first' : !form.scheduledAt ? 'Pick a date and time above first' : undefined} onClick={async () => {
+            const d = await call('schedule'); if (d) setMsg(`Scheduled for ${when(d.campaign.scheduledAt)}.`);
           }}>Schedule</button>
-          <button className="btn" style={{minHeight:44}} disabled={!!busy || !editing || dirty} title={dirty ? 'Save the draft first' : undefined} onClick={async () => {
+          <button className="btn" style={{minHeight:44}} disabled={!!busy || !editing || dirty || !!sendProblem} title={dirty ? 'Save the draft first' : undefined} onClick={async () => {
             if (!(await confirmDialog({
               title: `Send "${form.subject || 'this campaign'}" now?`,
               description: `This will go to ${counts[form.audience] ?? 0} recipient(s) straight away and cannot be unsent. Send a test to yourself first if you have not already.`,
@@ -143,7 +157,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
           }}>{busy === 'send' ? 'Sending…' : 'Send now'}</button>
           {editing && <button type="button" className="btn secondary" style={{minHeight:44}} disabled={!!busy} onClick={reset}>New campaign</button>}
         </div>
-        {!editing ? <p className="muted" style={{ fontSize: 13 }}>Save the draft first, then Schedule or Send now unlocks.</p> : !form.scheduledAt && <p className="muted" style={{ fontSize: 13 }}>Pick a date and time above to unlock Schedule.</p>}
+        {!editing ? <p className="muted" style={{ fontSize: 13 }}>Save the draft first, then Schedule or Send now unlocks.</p> : dirty ? <p className="muted" style={{ fontSize: 13 }}>Save the draft first — Schedule and Send now use the saved version, not unsaved edits.</p> : !form.scheduledAt && <p className="muted" style={{ fontSize: 13 }}>Pick a date and time above to unlock Schedule.</p>}
         {dirty && <p role="status" style={{ fontSize: 13, fontWeight: 700 }}>● Unsaved changes — Save draft before sending, so what sends is what you see.</p>}
       </form>
     </div>
@@ -158,7 +172,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
             <td><span className="pill" style={{ color: statusColor[c.status] || '#6d28d9' }} >{{draft:'Draft',scheduled:'Scheduled',sending:'Sending…',sent:'Sent',failed:'Failed'}[c.status as 'draft'] || c.status}</span>
               {c.status === 'sending' && <><br /><span className="muted" style={{ fontSize: 12 }}>If this stays sending, it resumes by itself without mailing anyone twice.</span></>}</td>
             <td>{c.recipients || '—'}</td><td>{c.sent || 0} / {c.failed || 0}{c.skipped ? ` · ${c.skipped} skipped` : ''}</td>
-            <td>{c.sentAt ? new Date(c.sentAt).toLocaleString() : c.scheduledAt ? `⏰ ${new Date(c.scheduledAt).toLocaleString()}` : new Date(c.createdAt).toLocaleDateString()}</td>
+            <td>{c.sentAt ? when(c.sentAt) : c.scheduledAt ? `⏰ ${when(c.scheduledAt)}` : when(c.createdAt)}</td>
             <td><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {c.status !== 'sent' && c.status !== 'sending' && <button className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={() => edit(c)}>Edit</button>}
               {c.status === 'scheduled' && <button className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={async () => { if (await confirmDialog({ title: `Unschedule "${c.name}"?`, description: 'It becomes a draft and will not send by itself. You can schedule it again later.', confirmLabel: 'Unschedule', cancelLabel: 'Keep scheduled' })) { const d = await call('unschedule', { id: c.id }); if (d) setMsg('Unscheduled — it is a draft now and will not send by itself.'); } }}>Unschedule</button>}

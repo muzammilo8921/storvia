@@ -1,6 +1,8 @@
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
-import {getUser,rateLimit} from '@/lib/auth';
+import {getUser} from '@/lib/auth';
+import {sharedRateLimited} from '@/lib/auth-guard';
+import {slugReservedByOther} from '@/lib/store-domains';
 import {onboardingSlug} from '@/lib/onboarding';
 import {jsonRoute} from '@/lib/api-error';
 
@@ -14,16 +16,20 @@ async function GETHandler(req:Request){
  if(!user)return NextResponse.json({error:'Login required'},{status:401});
  // Auth alone is not a cap: one account could enumerate slugs (each
  // check can fan out to ~100 suggestion queries) at full speed.
- if(!rateLimit('check-slug:'+user.id,60,60_000))return NextResponse.json({error:'Too many checks. Wait a minute.'},{status:429});
+ if(await sharedRateLimited(null,'check-slug',user.id,60,60_000))return NextResponse.json({error:'Too many checks. Wait a minute.'},{status:429});
  const raw=new URL(req.url).searchParams.get('slug')||'';
  if(!raw.trim())return NextResponse.json({error:'Enter a store link.'},{status:400});
  const slug=onboardingSlug(raw,raw);
+ // Reserved old slugs (renamed away <30d) are NOT available: create
+ // silently suffixes them, so saying available:true here lied to the
+ // seller, who then got a different store address than promised.
  const taken=await prisma.store.findUnique({where:{slug},select:{id:true}});
- if(!taken)return NextResponse.json({slug,available:true});
+ if(!taken&&!(await slugReservedByOther(slug)))return NextResponse.json({slug,available:true});
  let i=2;let suggestion=`${slug}-${i}`;
  // Bounded: a popular name must not turn one availability check into an
  // unbounded run of database queries.
- while(i<=100&&await prisma.store.findUnique({where:{slug:suggestion},select:{id:true}}))suggestion=`${slug}-${++i}`;
+ while(i<=100&&(await prisma.store.findUnique({where:{slug:suggestion},select:{id:true}})
+   ||await slugReservedByOther(suggestion)))suggestion=`${slug}-${++i}`;
  if(i>100)suggestion=`${slug}-${Date.now().toString(36)}`;
  return NextResponse.json({slug,available:false,suggestion});
 }

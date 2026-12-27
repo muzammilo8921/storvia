@@ -16,7 +16,12 @@ export function DiscountShare({ slug, code }: { slug: string; code: string }) {
   return (
     <div className="card" style={{ maxWidth: 420, margin: 'clamp(16px,6vw,48px) auto', textAlign: 'center' }} aria-busy="true">
       <p style={{ margin: 0, overflowWrap: 'anywhere' }}>🎟️ <b>{code}</b></p>
-      <p className="muted">Code lag raha hai — checkout par discount khud lag jayega…</p>
+      <p className="muted">Code lag raha hai — checkout par discount khud lag jayega. COD par bhi chalega, email lazmi nahi.</p>
+      <p style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center', margin: '14px 0 0' }}>
+        <a className="btn" style={{ minHeight: 52, alignItems: 'center' }} href={`/s/${slug}/checkout?discount=${encodeURIComponent(code)}`}>Checkout par jayein</a>
+        <a className="btn secondary" style={{ minHeight: 52, alignItems: 'center' }} href={`/s/${slug}/shop?discount=${encodeURIComponent(code)}`}>Shopping karein</a>
+      </p>
+      <p className="muted" style={{ fontSize: 13, marginTop: 10 }}>Page khud na badlay to upar wala button dabayein — code yaad rakha gaya hai.</p>
     </div>
   );
 }

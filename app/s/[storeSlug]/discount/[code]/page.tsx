@@ -4,7 +4,7 @@ import { normalizeCode, isExpired, isScheduled } from '@/lib/discounts';
 import { DiscountShare } from '@/components/discount-share';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Discount', robots: { index: false, follow: false } };
+export const metadata = { title: 'Discount code', robots: { index: false, follow: false } };
 
 // Shareable auto-apply link: /s/[slug]/discount/[code]
 // Valid codes are remembered client-side and applied at checkout; anything

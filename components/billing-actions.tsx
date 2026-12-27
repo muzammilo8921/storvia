@@ -32,7 +32,8 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
   {msg&&<p role="status">{msg}</p>}</div>;
  if(subscribed)return <div>
   <button className="btn" disabled={busy} style={{minHeight:48}} onClick={()=>act('switch')}>{busy?'Switching…':`Switch to ${planId==='growth'?'Growth':'Pro'} — ${priceLabel}`}</button>
-  <p className="muted" style={{margin:'8px 0 0',fontSize:13.5}}>Same features as your current plan — only the price changes.</p>
+  {/* No explanation under the button: BillingView's line above the
+      prices and the switch confirm both already say it. */}
   {msg&&<p role="status">{msg}</p>}</div>;
  /* No per-card "Card payment off" pill: BillingView already says it
     once above the prices (Pakistan card / muted line), so both plan

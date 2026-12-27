@@ -46,6 +46,6 @@ export function intentLabel(intent:AuthIntent):string{
  const parts:string[]=[];
  const t=themeName(intent.theme);if(t)parts.push(`${t} theme`);
  const p=planName(intent.plan);
- if(p)parts.push(intent.plan==='free'?'Free — 1 month trial':`${p} plan — 1 month free first`);
+ if(p)parts.push(intent.plan==='free'?'Free — pehla mahina muft':`${p} plan — pehla mahina muft, phir khareedein`);
  return parts.join(' · ');
 }

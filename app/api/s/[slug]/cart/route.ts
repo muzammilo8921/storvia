@@ -7,6 +7,7 @@ import {bundleStock} from '@/lib/product-types-server';
 import {liveProductWhere} from '@/lib/products';
 import {jsonRoute} from '@/lib/api-error';
 import {sessionIsMember} from '@/lib/member-access';
+import {sharedRateLimited} from '@/lib/auth-guard';import {clientIp} from '@/lib/rate-limit';
 // Cart revalidation: the browser cart (localStorage) can hold stale prices/titles
 // or products that were deleted, deactivated or sold out since they were added.
 // POST the cart lines, get back server-truth price/stock/availability per line
@@ -16,6 +17,9 @@ import {sessionIsMember} from '@/lib/member-access';
 const S=z.object({items:z.array(z.object({productId:z.string().min(1).max(100),variantId:z.string().max(100).optional(),sellingPlanId:z.string().max(100).optional(),quantity:z.number().int().min(1).max(99)})).max(50)});
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
+ // Public resolver had no cap: unbounded product+variant (+bundle/plan)
+ // DB fan-out per request. 240/min/IP is far above real cart use.
+ if(await sharedRateLimited(null,'cart-resolve:'+slug,clientIp(req.headers),240,60_000))return NextResponse.json({error:'Too many requests. Try again in a minute.'},{status:429,headers:{'Retry-After':'60'}});
  const store=await prisma.store.findUnique({where:{slug},select:{id:true,status:true}});if(!store||store.status!=='active')return NextResponse.json({error:'Store not found'},{status:404});
  const p=S.safeParse(await readJsonCapped(req,65536));if(!p.success)return NextResponse.json({error:'Invalid cart.'},{status:400});
  const ids=[...new Set(p.data.items.map(i=>i.productId))];

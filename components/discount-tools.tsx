@@ -49,7 +49,7 @@ export function DiscountTools({ slug, codes, discounts = [] }: { slug: string; c
         <b>Generate code</b>
         <span className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           {generated && <code className="pill">{generated}</code>}
-          <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => {setGenerated(randomCode()); setCopyFail('');}}>Generate</button>
+          <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => { const taken=new Set([...codes,...discounts.map(d=>(d.code||'').toUpperCase())]); let c=randomCode(); for(let i=0;i<20&&taken.has(c);i++)c=randomCode(); setGenerated(c); setCopyFail('');}}>Generate</button>
           {generated && (
             <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => copy(generated, 'gen')}>
               {copied === 'gen' ? 'Copied ✓' : 'Copy'}

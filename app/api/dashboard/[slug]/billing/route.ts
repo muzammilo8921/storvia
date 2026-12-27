@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {readJsonCapped} from '@/lib/capped-body';
-import {requireStore,rateLimit} from '@/lib/auth';
+import {requireStore} from '@/lib/auth';
+import {sharedRateLimited} from '@/lib/auth-guard';
 import {startPlanCheckout,type PlanId} from '@/lib/billing';
 import {billingAdapter,billingDeps,stripeTestBlocked,activeBillingSubs,cancelBillingSub,switchBillingPlan} from '@/lib/billing-server';
 import {siteUrl} from '@/lib/site-url';
@@ -26,7 +27,7 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  if(!p.success)return NextResponse.json({error:'Choose a plan.'},{status:400});
  if(p.data.action==='manual')
   return NextResponse.json({error:'Bank transfer is not available. Pay by card (Stripe).'},{status:410});
- if(!rateLimit('billing-hosted:'+ctx.store.id,10,3600_000))
+ if(await sharedRateLimited(null,'billing-hosted',ctx.store.id,10,3600_000))
   return NextResponse.json({error:'Too many checkout attempts. Try again later.'},{status:429});
  if(await stripeTestBlocked())return NextResponse.json({error:'Card payment is in test mode and cannot buy a real plan.'},{status:501});
  try{

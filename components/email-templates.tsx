@@ -109,6 +109,8 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
     ...(!cur.subject.trim() ? ['Subject is empty — the default subject will be used when saved.'] : []),
     ...(!cur.body.trim() ? ['Message is empty — the default message will be used when saved.'] : []),
     ...(cur.ctaLabel.trim() && !cur.ctaUrl.trim() ? ['Button label is set but the button link is empty — no button will appear in the email.'] : []),
+    ...(cur.ctaUrl.trim() && !cur.ctaLabel.trim() ? ['Button link is set but the label is empty — no button will appear in the email.'] : []),
+    ...(cur.ctaUrl.trim() && !/^https:\/\//i.test(cur.ctaUrl.trim()) && !cur.ctaUrl.includes('{{') ? ['Button link must start with https:// or customers cannot open it from the email.'] : []),
   ] : [];
 
   const draftAll=Object.fromEntries(templates.map(t=>[t.key,draft(t)]));
@@ -116,7 +118,10 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
   const mailDirty=JSON.stringify(form)!==(mailSnap||JSON.stringify({provider:'gmail',host:'smtp.gmail.com',port:587,username:'',fromEmail:'',fromName:'',replyTo:'',appPassword:'',alerts:{newSubscriber:true,newOrder:true}}));
   useUnsavedGuard(dirty||mailDirty,'email template / mail changes');
   const savedDrafts=snap?JSON.parse(snap).templates:{};
-  const mailReady=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username||'')&&(!!form.appPassword||!!mail);
+  const replyBad=!!(form.replyTo||'').trim()&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.replyTo.trim());
+  const portBad=form.provider==='custom'&&!(Number(form.port)>=1&&Number(form.port)<=65535);
+  const hostBad=form.provider==='custom'&&!(form.host||'').trim();
+  const mailReady=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username||'')&&(!!form.appPassword||!!mail)&&!replyBad&&!portBad&&!hostBad;
   if (!templates.length) return loadErr
     ? <div className="card" style={{padding:18}}><div className="error" role="alert">{loadErr}</div>
         <button type="button" className="btn" style={{marginTop:12,minHeight:44}} onClick={()=>{setLoadErr('');setReload(x=>x+1)}}>Try again</button></div>
@@ -126,7 +131,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
       @media(max-width:760px){.et-grid{grid-template-columns:minmax(0,1fr)}}`}</style>
     <div className="card" style={{padding:18,marginBottom:18,display:'grid',gap:12}}>
       <div><b>Connect your store mail</b><div className="muted">Order, newsletter and alert emails send from your own mail. Use an app password — encrypted, never shown again. We verify it before saving, and if your mail ever fails, Storvia platform mail sends instead so orders are not lost.</div></div>
-      {mail&&<p>{mail.lastVerifiedAt?'✅ Connected':'○ Set · Not verified yet — send a test'}: <b>{mail.fromEmail}</b> via {presets[mail.provider]?.label||mail.provider}{mail.lastVerifiedAt?` · last verified ${new Date(mail.lastVerifiedAt).toLocaleString()}`:''}</p>}
+      {mail&&<p>{mail.lastVerifiedAt?'✅ Connected':'○ Set · Not verified yet — send a test'}: <b>{mail.fromEmail}</b> via {presets[mail.provider]?.label||mail.provider}{mail.lastVerifiedAt?` · last verified ${new Date(mail.lastVerifiedAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}, ${new Date(mail.lastVerifiedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`:''}</p>}
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(180px,100%),1fr))',gap:10}}>
         <label>Provider<CustomSelect className="input" aria-label="Provider" value={form.provider} onChange={e=>{const v=e.target.value;setForm({...form,provider:v,host:presets[v]?.host||form.host,port:presets[v]?.port||587})}} style={{width:'100%'}}>{Object.entries(presets).map(([k,v]:any)=><option key={k} value={k}>{v.label}</option>)}</CustomSelect></label>
         <label>Email<input className="input" type="email" autoComplete="email" value={form.username} onChange={e=>setForm({...form,username:e.target.value,fromEmail:e.target.value})} style={{width:'100%'}} placeholder="you@gmail.com"/></label>
@@ -140,13 +145,14 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
       <label style={{display:'flex',gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}><input type="checkbox" style={{width:20,height:20}} checked={!!form.alerts?.newSubscriber} onChange={e=>setForm({...form,alerts:{...form.alerts,newSubscriber:e.target.checked}})}/> Newsletter subscriber alerts</label>
       <label style={{display:'flex',gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}><input type="checkbox" style={{width:20,height:20}} checked={!!form.alerts?.newOrder} onChange={e=>setForm({...form,alerts:{...form.alerts,newOrder:e.target.checked}})}/> New order alerts</label>
       <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center'}}><button className="btn primary" style={{minHeight:44}} disabled={mailBusy||!mailReady} onClick={saveMail}>{mailBusy?'Working…':mail?'Reconnect / update mail':'Connect mail'}</button>
-      <button className="btn" style={{minHeight:44}} disabled={mailBusy||!mail} onClick={testMail}>Send test</button>
+      <button className="btn" style={{minHeight:44}} disabled={mailBusy||!mail||mailDirty} title={mailDirty?'Connect / update first — a test uses the saved mail, not unsaved edits':undefined} onClick={testMail}>{mailDirty?'Save mail first, then test':'Send test'}</button>
       {mail&&<button className="btn" style={{minHeight:44}} disabled={mailBusy} onClick={async()=>{
         if(!await confirm({title:'Disconnect your store mail?',danger:true,
           description:smtp?'Order and alert emails will send from Storvia platform mail instead, until you reconnect.':'No mail will be connected, so order and alert emails cannot be delivered until you reconnect.',
           confirmLabel:'Disconnect mail',cancelLabel:'Keep connected'}))return;
         setMailBusy(true);try{const r=await fetch(mailApi,{method:'DELETE'});const d=await r.json().catch(()=>null);if(!r.ok){fail(humanError({status:r.status,server:d?.error,action:'Disconnect mail',dataSafe:'Your store mail is still connected.'}));return;}setMail(null);setForm((f:any)=>({...f,appPassword:''}));setMailSnap(JSON.stringify({...form,appPassword:''}));ok('Store mail disconnected.');}catch{fail(NETWORK_ERROR('Disconnect mail'));}finally{setMailBusy(false);}}}>Disconnect</button>}
-      {!mailReady&&<span className="muted" role="status">{!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username||'')?'Enter your mail address to connect.':'Enter the app password to connect.'}</span>}</div>
+      {!mailReady&&<span className="muted" role="status">{replyBad?'Reply-to is not a valid email address.':hostBad?'Enter the mail server host.':portBad?'Port must be a number from 1 to 65535.':!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username||'')?'Enter your mail address to connect.':'Enter the app password to connect.'}</span>}
+      {mail&&mailDirty&&<span className="muted" role="status">Unsaved mail edits — test still uses the saved mail until you connect/update.</span>}</div>
     </div>
     {smtp === false && !mail && <p className="card" role="status" style={{ padding: 14 }}>⚠️ No mail is connected yet, so test and order emails can't be delivered. Connect your store mail above — templates still save and preview normally.</p>}
     <div className="et-grid">
@@ -178,7 +184,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
           background: 'rgba(245,158,11,.14)', border: '1px solid rgba(245,158,11,.45)', fontSize: 14, display: 'grid', gap: 4 }}>
           {warnings.map(w => <span key={w}>⚠️ {w}</span>)}
         </div>}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(220px,100%),1fr))', gap: 12 }}>
           <label>Button label<br /><input className="input" value={cur.ctaLabel} maxLength={60} onChange={e => patch({ ctaLabel: e.target.value })} style={{ width: '100%' }} /></label>
           <label>Button link<br /><input className="input" inputMode="url" value={cur.ctaUrl} maxLength={500} onChange={e => patch({ ctaUrl: e.target.value })} style={{ width: '100%' }} /></label>
         </div>

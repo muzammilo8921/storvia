@@ -6,6 +6,8 @@ import { hasApp } from '@/lib/apps';
 import { RECENT_MAX } from '@/lib/recently-viewed';
 import { listedProductWhere } from '@/lib/products';
 import {jsonRoute} from '@/lib/api-error';
+import {sharedRateLimited} from '@/lib/auth-guard';
+import {clientIp} from '@/lib/rate-limit';
 
 // Fresh-data resolver for the Recently Viewed app. The browser sends the ids
 // it remembers (newest first); we return only products that still exist, are
@@ -18,6 +20,8 @@ const bodySchema = z.object({
 
 async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
+  if (await sharedRateLimited(null, 'recent-resolve:' + slug, clientIp(req.headers), 120, 60_000))
+    return NextResponse.json({ error: 'Too many requests. Try again in a minute.' }, { status: 429, headers: { 'Retry-After': '60' } });
   const store = await prisma.store.findUnique({ where: { slug }, select: { id: true, apps: true, status: true } });
   if (!store) return NextResponse.json({ error: 'Store not found' }, { status: 404 });
   // App not installed (or store suspended): tell the client to render nothing

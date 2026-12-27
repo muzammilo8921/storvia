@@ -17,6 +17,9 @@ import CustomSelect from './custom-select';
  *  2) theme + details  3) review & create  -> success checklist.
  *  Posts to POST /api/stores; all data is persisted server-side in SQLite. */
 
+// Roman display names; lib category keys/labels stay as-is (API/store data).
+const CAT_ROMAN:Record<string,[string,string]>={Clothing:['Kapray aur fashion','Kapray, jootay aur fashion ki cheezein'],Electronics:['Electronics','Gadgets, audio aur accessories'],Beauty:['Beauty','Skincare, makeup aur khushboo'],Food:['Khana peena','Snacks, grocery aur gourmet'],Home:['Ghar ka saaman','Sajawat, furniture aur ghar ki cheezein'],Sports:['Sports','Fitness, outdoor aur gear'],General:['Aam store','Har tarah ki cheezein']};
+const catRoman=(k:string)=>CAT_ROMAN[k]||[categoryByKey(k).label,categoryByKey(k).blurb];
 type SlugState={status:'idle'|'checking'|'available'|'taken'|'error';slug:string;suggestion?:string};
 
 const DRAFT_KEY='storvia-onboarding-draft';
@@ -107,7 +110,7 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
   setCreated({...store,logoUrl:extra.logoUrl||'',logoWarning:extra.logoWarning||'',trial:extra.trial||null});
   setRestored(false);
   try{sessionStorage.removeItem(DRAFT_KEY)}catch{}
-  toast.success(`“${store.name}” is live at /s/${store.slug}`,{action:{label:'Open dashboard',href:`/dashboard/${store.slug}`}});
+  toast.success(`“${store.name}” live ho gayi hai — /s/${store.slug}`,{action:{label:'Dashboard kholein',href:`/dashboard/${store.slug}`}});
  }
  // The create request can succeed server-side while its response is lost
  // (network drop / timeout): before telling the seller it failed, check
@@ -125,6 +128,15 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
   }
   return null;
  }
+ function romanCreateError(raw:any):string{
+  const s=String(raw||'');
+  if(/slug|taken|already exists/i.test(s))return 'Yeh store link pehle se kisi ke paas hai — naam ya link thoda badal kar dobara koshish karein.';
+  if(/logo|image|file/i.test(s))return 'Logo wali file nahi chali — PNG/JPG/WebP, 5 MB tak ki image lagayein, ya logo chhor kar aagay barhein.';
+  if(/name/i.test(s))return 'Store ka naam theek likhein (kam az kam 2 harf) aur dobara koshish karein.';
+  if(/phone/i.test(s))return 'Phone number theek likhein — mulk ke code ke saath, jaisay +92 3xx xxxxxxx.';
+  if(/already|one store|limit/i.test(s))return 'Is account par pehle se aik store hai — har account ki aik hi store hoti hai.';
+  return 'Store abhi nahi bani. Thodi dair baad dobara koshish karein — likha hua yahin hai, dobara likhne ki zaroorat nahi.';
+ }
  async function create(){
   if(busy||created)return; // double-tap / Enter re-entry must not create two stores
   setBusy(true);setErr('');
@@ -138,14 +150,14 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
    if(r.ok&&d.store)finish(d.store,d);
    else if(r.status>=500){
     const mine=await reconcile();
-    if(mine)finish(mine,{logoWarning:logo?'Your store is live. If your logo is not in the store header, add it in Dashboard → Theme → Header.':''});
-    else{const m=d.error||'Could not create store. Please try again.';setErr(m);toast.error(m);}
+    if(mine)finish(mine,{logoWarning:logo?'Store live hai. Agar logo header mein nazar na aaye to Dashboard → Theme → Header se laga lein.':''});
+    else{const m=romanCreateError(d.error);setErr(m);toast.error(m);}
    }
-   else{const m=d.error||'Could not create store. Please try again.';setErr(m);toast.error(m);}
+   else{const m=romanCreateError(d.error);setErr(m);toast.error(m);}
   }catch{
    const mine=await reconcile();
-   if(mine)finish(mine,{logoWarning:logo?'Your store is live. If your logo is not in the store header, add it in Dashboard → Theme → Header.':''});
-   else{const m='Network error — your store was not created. Check your connection and try again.';setErr(m);toast.error(m);}
+   if(mine)finish(mine,{logoWarning:logo?'Store live hai. Agar logo header mein nazar na aaye to Dashboard → Theme → Header se laga lein.':''});
+   else{const m='Internet ka masla hai — store nahi bani. Connection check karke dobara koshish karein; likha hua yahin hai.';setErr(m);toast.error(m);}
   }finally{clearTimeout(killer);}
   setBusy(false);
  }
@@ -155,43 +167,43 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
    ?<div style={{margin:'0 auto 16px',width:120,height:84,borderRadius:20,display:'grid',placeItems:'center',background:'rgba(255,255,255,.95)',border:'1px solid #e9f3d2',padding:10,boxSizing:'border-box'}}><img src={created.logoUrl} alt={created.name+' logo'} style={{maxWidth:'100%',maxHeight:'100%',objectFit:'contain'}}/></div>
    :<div className="ob-tick" aria-hidden="true">✓</div>}
   {created.logoWarning&&<p className="ob-hint" role="alert" style={{color:'#b45309',fontWeight:700}}>{created.logoWarning}</p>}
-  <h2>{created.name} is live</h2>
+  <h2>{created.name} live ho gayi hai 🎉</h2>
   <p className="ob-hint"><Link href={`/s/${created.slug}`} target="_blank" rel="noopener noreferrer">/s/{created.slug}</Link></p>
   {created.trial?.resumed&&<p className="ob-hint">{created.trial.daysLeft>0
-    ?`Free month resumed — ${created.trial.daysLeft} ${created.trial.daysLeft===1?'day':'days'} left.`
-    :'Your free month has ended — choose a plan in Settings → Billing.'}</p>}
+    ?`Muft mahina wapas shuru ho gaya hai — ${created.trial.daysLeft} din baqi hain.`
+    :'Muft mahina khatam ho gaya hai — Settings → Billing mein plan chunein.'}</p>}
   <div className="ob-review-grid ob-success-grid">
-   <div className="ob-tile"><span>Category</span><b>{categoryByKey(form.category).icon} {categoryByKey(form.category).label}</b></div>
+   <div className="ob-tile"><span>Category</span><b>{categoryByKey(form.category).icon} {catRoman(form.category)[0]}</b></div>
    <div className="ob-tile"><span>Theme</span><b>{THEME_PRESETS.find(t=>t.key===form.themeKey)?.name}</b></div>
    <div className="ob-tile"><span>Currency</span><b>{form.currency}</b></div>
-   <div className="ob-tile"><span>Plan</span><b>1 month free</b></div>
+   <div className="ob-tile"><span>Plan</span><b>Pehla mahina muft</b></div>
   </div>
   <div className="ob-next">
    {onboardingChecklist(created.slug).map((c,i)=>
     <Link key={i} href={c.href} target={c.href.startsWith('/s/')?'_blank':undefined} rel={c.href.startsWith('/s/')?'noopener noreferrer':undefined}><span>{c.label}</span><span>→</span></Link>)}
   </div>
-  {intent.plan&&intent.plan!=='free'&&<p className="ob-hint">{planName(intent.plan)} plan: 1 month free first, then buy it in Settings → Billing.</p>}
+  {intent.plan&&intent.plan!=='free'&&<p className="ob-hint">{planName(intent.plan)} plan: pehla mahina muft, phir Settings → Billing se khareedein.</p>}
   <div className="ob-actions">
-   <Link className="ob-ghost" href={`/s/${created.slug}`} target="_blank" rel="noopener noreferrer">View store</Link>
+   <Link className="ob-ghost" href={`/s/${created.slug}`} target="_blank" rel="noopener noreferrer">Store dekhein</Link>
    {intent.plan&&intent.plan!=='free'
-    ?<Link className="ob-ghost" href={`/dashboard/${created.slug}/settings/billing`}>Buy {planName(intent.plan)}</Link>:null}
-   <Link className="ob-btn" href={`/dashboard/${created.slug}`}>Open dashboard</Link>
+    ?<Link className="ob-ghost" href={`/dashboard/${created.slug}/settings/billing`}>{planName(intent.plan)} khareedein</Link>:null}
+   <Link className="ob-btn" href={`/dashboard/${created.slug}`}>Dashboard kholein</Link>
   </div>
  </div>;
 
  if(existingStores>0)return <div className="ob-success">
   <div className="ob-tick" aria-hidden="true">✓</div>
-  <h2>Your store is already set up</h2>
-  <p className="ob-hint">Each account can own one store, so no new store was created.</p>
+  <h2>Aap ki store pehle se bani hui hai</h2>
+  <p className="ob-hint">Har account ki aik hi store hoti hai, is liye nayi store nahi banayi gayi.</p>
   {intent.theme&&<p className="ob-hint" role="note" style={{color:'#92400e',fontWeight:700}}>
-   Note: the {THEME_PRESETS.find(t=>t.key===intent.theme)?.name||'selected'} theme was <b>not</b> applied automatically — your current store look is unchanged.
-   To use it: Dashboard → Theme → <b>Activate</b> it first, then <b>Customize</b> (Customize only works on the active theme).</p>}
+   Note: {THEME_PRESETS.find(t=>t.key===intent.theme)?.name||'chuna hua'} theme khud-ba-khud <b>nahi</b> laga — aap ki store ki shakal waisi ki waisi hai.
+   Lagana hai to: Dashboard → Theme → pehle <b>Activate</b> karein, phir <b>Customize</b> (Customize sirf active theme par chalta hai).</p>}
   {intent.plan&&intent.plan!=='free'&&<p className="ob-hint" role="note">
-   {planName(intent.plan)} plan was not bought here — check it in Settings → Billing when you are ready.</p>}
+   {planName(intent.plan)} plan yahan nahi khareeda gaya — jab tayyar hon, Settings → Billing mein dekh lein.</p>}
   <div className="ob-actions">
-   {intent.theme&&existingSlug&&<Link className="ob-ghost" href={`/dashboard/${existingSlug}/theme`}>Open Theme page</Link>}
-   {intent.plan&&intent.plan!=='free'&&existingSlug&&<Link className="ob-ghost" href={`/dashboard/${existingSlug}/settings/billing`}>Open Billing</Link>}
-   <Link className="ob-btn" href={existingSlug?`/dashboard/${existingSlug}`:'/dashboard'}>Open dashboard</Link>
+   {intent.theme&&existingSlug&&<Link className="ob-ghost" href={`/dashboard/${existingSlug}/theme`}>Theme wala page kholein</Link>}
+   {intent.plan&&intent.plan!=='free'&&existingSlug&&<Link className="ob-ghost" href={`/dashboard/${existingSlug}/settings/billing`}>Billing kholein</Link>}
+   <Link className="ob-btn" href={existingSlug?`/dashboard/${existingSlug}`:'/dashboard'}>Dashboard kholein</Link>
   </div>
  </div>;
  const step1Ok=form.name.trim().length>=2&&slugState.status!=='checking';
@@ -200,110 +212,110 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
  const themeName=THEME_PRESETS.find(t=>t.key===form.themeKey)?.name;
  return <div ref={stepBox} tabIndex={-1}>
   <div className="ob-progress" aria-hidden="true"><i style={{width:`${step/3*100}%`}}/></div>
-  <div className="ob-steps">{['Store','Theme','Launch'].map((l,i)=>
+  <div className="ob-steps">{['Store','Theme','Launch karein'].map((l,i)=>
    <span key={l} className={step===i+1?'on':''} aria-current={step===i+1?'step':undefined}>{i+1} · {l}</span>)}</div>
   {intentLabel(intent)&&<p className="ob-hint" role="status">{intentLabel(intent)}</p>}
-  {restored&&<p className="ob-hint" role="status">Draft restored. <button type="button" onClick={startFresh} style={{background:'none',border:'none',padding:'0 6px',minHeight:44,cursor:'pointer',color:'#65a30d',fontWeight:800,textDecoration:'underline'}}>Start fresh</button></p>}
+  {restored&&<p className="ob-hint" role="status">Pehle likha hua wapas mil gaya hai. <button type="button" onClick={startFresh} style={{background:'none',border:'none',padding:'0 6px',minHeight:52,cursor:'pointer',color:'#65a30d',fontWeight:800,textDecoration:'underline'}}>Naye siray se shuru karein</button></p>}
   {err&&<div className="ob-err" role="alert">{err}</div>}
 
   {step===1&&<div className="ob-step" key="s1">
-   <label htmlFor="ob-name">Store name</label>
+   <label htmlFor="ob-name">Store ka naam</label>
    <input id="ob-name" className="ob-input" required maxLength={80} autoComplete="organization" autoFocus placeholder="MUZAMMIL Clothing" value={form.name} onChange={e=>set({name:e.target.value})}/>
-   <label htmlFor="ob-slug">Store link</label>
+   <label htmlFor="ob-slug">Store ka link <span style={{fontWeight:600}}>(customers yehi kholein ge — angrezi harf aur - chalega)</span></label>
    <input id="ob-slug" className="ob-input" maxLength={60} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="muzammil-clothing" value={form.slug} onChange={e=>set({slug:e.target.value})}/>
    {slugState.slug&&<p className="ob-hint" aria-live="polite">
-    {slugState.status==='checking'&&`Checking /s/${slugState.slug}…`}
-    {slugState.status==='available'&&<span className="ob-ok">✓ /s/{slugState.slug} available</span>}
-    {slugState.status==='taken'&&<span className="ob-warn">Taken — we’ll use /s/{slugState.suggestion}</span>}
+    {slugState.status==='checking'&&`/s/${slugState.slug} check ho raha hai…`}
+    {slugState.status==='available'&&<span className="ob-ok">✓ /s/{slugState.slug} mil sakta hai</span>}
+    {slugState.status==='taken'&&<span className="ob-warn">Yeh link pehle se liya hua hai — aap ko /s/{slugState.suggestion} milega</span>}
     {slugState.status==='error'&&`/s/${slugState.slug}`}
    </p>}
    <StoreLogoPicker file={logo} onChange={setLogo} storeName={form.name}/>
-   <label id="ob-cat-label" htmlFor="ob-category">What will you sell?</label>
+   <label id="ob-cat-label" htmlFor="ob-category">Aap kya bechein ge?</label>
    <CustomSelect id="ob-category" className="ob-input" value={form.category} searchable menuWidth={340}
-    searchPlaceholder="Search category…" aria-labelledby="ob-cat-label"
+    searchPlaceholder="Category talash karein…" aria-labelledby="ob-cat-label"
     onChange={(e:any)=>pickCategory(e.target.value)}>
-    {STORE_CATEGORIES.map(c=><option key={c.key} value={c.key} data-short={`${c.icon} ${c.label}`} data-search={`${c.label} ${c.key} ${c.blurb}`}>{c.icon} {c.label} — {c.blurb}</option>)}
+    {STORE_CATEGORIES.map(c=><option key={c.key} value={c.key} data-short={`${c.icon} ${catRoman(c.key)[0]}`} data-search={`${c.label} ${c.key} ${c.blurb} ${catRoman(c.key)[0]} ${catRoman(c.key)[1]}`}>{c.icon} {catRoman(c.key)[0]} — {catRoman(c.key)[1]}</option>)}
    </CustomSelect>
-   <p className="ob-hint">{categoryByKey(form.category).icon} {categoryByKey(form.category).blurb}</p>
-   {!step1Ok&&<p className="ob-hint" role="status">{form.name.trim().length<2?'Store ka naam likhein (kam az kam 2 harf) — phir Continue chalega.':'Store link check ho raha hai — aik lamha rukain.'}</p>}
-   <div className="ob-actions"><button className="ob-btn" disabled={!step1Ok} onClick={()=>setStep(2)}>Continue →</button></div>
+   <p className="ob-hint">{categoryByKey(form.category).icon} {catRoman(form.category)[1]}</p>
+   {!step1Ok&&<p className="ob-hint" role="status">{form.name.trim().length<2?'Store ka naam likhein (kam az kam 2 harf) — phir Aagay wala button chalega.':'Store link check ho raha hai — aik lamha rukain.'}</p>}
+   <div className="ob-actions"><button className="ob-btn" disabled={!step1Ok} onClick={()=>setStep(2)}>Aagay barhein →</button></div>
   </div>}
 
   {step===2&&<div className="ob-step" key="s2">
-   <label id="ob-theme-label">Pick a theme</label>
+   <label id="ob-theme-label">Theme chunein <span style={{fontWeight:600}}>(store ki shakal — baad mein bhi badal sakte hain)</span></label>
    <div className="ob-grid" role="group" aria-labelledby="ob-theme-label">
     {THEME_PRESETS.map((t,i)=><button type="button" key={t.key} className="ob-pick ob-theme" style={{animationDelay:`${i*50}ms`}}
       aria-pressed={form.themeKey===t.key} onClick={()=>set({themeKey:t.key})}>
-      <img src={themeImage(t.key).src} alt={t.name+' homepage preview'} loading="lazy" decoding="async" width={themeImage(t.key).width} height={themeImage(t.key).height}/>
-      <b>{t.name}</b><span>{demoProductsForTheme(t.key).length} starter products (optional)</span></button>)}
+      <img src={themeImage(t.key).src} alt={t.name+' theme ki jhalak'} loading="lazy" decoding="async" width={themeImage(t.key).width} height={themeImage(t.key).height}/>
+      <b>{t.name}</b><span>{demoProductsForTheme(t.key).length} starter products (lazmi nahi)</span></button>)}
    </div>
-   <label htmlFor="ob-desc">Short description <span style={{fontWeight:600}}>(optional — baad mein bhi likh saktay hain)</span></label>
-   <textarea id="ob-desc" className="ob-input" rows={2} maxLength={300} placeholder="Quality products, honest prices." value={form.description} onChange={e=>set({description:e.target.value})}/>
+   <label htmlFor="ob-desc">Mukhtasar tafseel <span style={{fontWeight:600}}>(lazmi nahi — baad mein bhi likh sakte hain)</span></label>
+   <textarea id="ob-desc" className="ob-input" rows={2} maxLength={300} placeholder="Achi quality, munasib qeemat — ghar baithe order karein." value={form.description} onChange={e=>set({description:e.target.value})}/>
    <div className="ob-row">
-    <div><label htmlFor="ob-country">Store country</label>
+    <div><label htmlFor="ob-country">Store ka mulk</label>
      <CountrySelect id="ob-country" className="ob-input" value={form.country}
       onChange={code=>{const c=countryByCode(code);
        set({country:code,...(!currencyTouched.current&&c&&CURRENCIES.includes(c.currency)?{currency:c.currency}:{})});}}/></div>
-    <div style={{flex:'1.5 1 220px'}}><label htmlFor="ob-phone">Phone / WhatsApp <span style={{fontWeight:600}}>(optional)</span></label>
+    <div style={{flex:'1.5 1 220px'}}><label htmlFor="ob-phone">Phone / WhatsApp <span style={{fontWeight:600}}>(lazmi nahi, lekin COD customers isi par rabta karein ge)</span></label>
      <PhoneInput id="ob-phone" className="ob-input" value={form.phone} defaultCountry={form.country} onChange={phone=>set({phone})}
       onCountryChange={c=>set({country:c.code,...(!currencyTouched.current&&CURRENCIES.includes(c.currency)?{currency:c.currency}:{})})}/></div>
-    <div><label htmlFor="ob-currency">Currency</label>
+    <div><label htmlFor="ob-currency">Currency (qeemat kis mein dikhegi)</label>
      <CurrencySelect id="ob-currency" className="ob-input" value={form.currency} onChange={currency=>{currencyTouched.current=true;set({currency})}}/></div>
    </div>
-   {!phoneOk&&<p className="ob-hint" role="alert" style={{color:'#b91c1c',fontWeight:700}}>Enter the full phone number with country code, or leave it empty.</p>}
-   {form.phone&&phoneOk&&<p className="ob-hint" aria-live="polite">Customers will WhatsApp: <b>{form.phone}</b> — number theek hai? (Is this number correct?)</p>}
+   {!phoneOk&&<p className="ob-hint" role="alert" style={{color:'#b91c1c',fontWeight:700}}>Poora phone number mulk ke code ke saath likhein (jaisay +92 3xx xxxxxxx), ya khaali chhor dein.</p>}
+   {form.phone&&phoneOk&&<p className="ob-hint" aria-live="polite">Customers is number par WhatsApp karein ge: <b>{form.phone}</b> — number theek hai?</p>}
    <label className="ob-check"><input type="checkbox" checked={form.seedProducts} onChange={e=>set({seedProducts:e.target.checked})}/>
-    Add {themeName} starter products</label>
+    {themeName} ke starter products bhi laga dein (baad mein badal sakte hain)</label>
    <div className="ob-actions">
-    <button className="ob-ghost" onClick={()=>setStep(1)}>Back</button>
-    <button className="ob-btn" disabled={!phoneOk} onClick={()=>setStep(3)}>Review →</button>
+    <button className="ob-ghost" onClick={()=>setStep(1)}>Wapas</button>
+    <button className="ob-btn" disabled={!phoneOk} onClick={()=>setStep(3)}>Aakhri jhalak dekhein →</button>
    </div>
   </div>}
 
   {step===3&&<div className="ob-step" key="s3">
    <div className="ob-review">
     <div className="ob-review-hero">
-     <img className="ob-review-theme" src={themeImage(form.themeKey).src} alt={themeName+' theme preview'} decoding="async" width={themeImage(form.themeKey).width} height={themeImage(form.themeKey).height}/>
+     <img className="ob-review-theme" src={themeImage(form.themeKey).src} alt={themeName+' theme ki jhalak'} decoding="async" width={themeImage(form.themeKey).width} height={themeImage(form.themeKey).height}/>
      <div className="ob-review-shade" aria-hidden="true"/>
      <div className="ob-review-id">
       {logoPreview
-       ?<img className="ob-review-logo" src={logoPreview} alt="Store logo preview"/>
+       ?<img className="ob-review-logo" src={logoPreview} alt="Store ke logo ki jhalak"/>
        :<span className="ob-review-logo ob-review-initial" aria-hidden="true">{(form.name.trim()[0]||'S').toUpperCase()}</span>}
       <div className="ob-review-name">
        <strong>{form.name}</strong>
        <span className="ob-review-link">storvia · /s/{slugState.status==='taken'&&slugState.suggestion?slugState.suggestion:slugState.slug||onboardingSlug(form.name,form.slug)}</span>
       </div>
-      <span className="ob-review-chip">{categoryByKey(form.category).icon} {categoryByKey(form.category).label}</span>
+      <span className="ob-review-chip">{categoryByKey(form.category).icon} {catRoman(form.category)[0]}</span>
      </div>
     </div>
     {form.description&&<p className="ob-review-desc">“{form.description}”</p>}
     <div className="ob-review-grid">
      <div className="ob-tile" style={{animationDelay:'60ms'}}><span>Theme</span><b>{themeName}</b></div>
-     <div className="ob-tile" style={{animationDelay:'120ms'}}><span>Country</span><b>{countryByCode(form.country)?.name||form.country}</b></div>
+     <div className="ob-tile" style={{animationDelay:'120ms'}}><span>Mulk</span><b>{countryByCode(form.country)?.name||form.country}</b></div>
      <div className="ob-tile" style={{animationDelay:'150ms'}}><span>Currency</span><b>{form.currency}</b></div>
-     <div className="ob-tile" style={{animationDelay:'180ms'}}><span>Phone / WhatsApp</span><b>{form.phone||'Add later'}</b></div>
-     <div className="ob-tile" style={{animationDelay:'240ms'}}><span>Products</span><b>{form.seedProducts?`${demoProductsForTheme(form.themeKey).length} starter products`:'Starts empty'}</b></div>
+     <div className="ob-tile" style={{animationDelay:'180ms'}}><span>Phone / WhatsApp</span><b>{form.phone||'Baad mein lagayein ge'}</b></div>
+     <div className="ob-tile" style={{animationDelay:'240ms'}}><span>Products</span><b>{form.seedProducts?`${demoProductsForTheme(form.themeKey).length} starter products lagein ge`:'Khaali shuru hogi'}</b></div>
     </div>
     <div className="ob-review-plan">
-     <span className="ob-review-plan-badge">Free</span>
-     <div><b>1 month free</b><span>Everything included.{intent.plan&&intent.plan!=='free'?` Buy ${planName(intent.plan)} in Settings → Billing after your trial.`:''}</span></div>
+     <span className="ob-review-plan-badge">Muft</span>
+     <div><b>Pehla mahina muft</b><span>Sab features shamil hain, card abhi nahi chahiye.{intent.plan&&intent.plan!=='free'?` Muft mahine ke baad ${planName(intent.plan)} Settings → Billing se khareedein.`:''}</span></div>
      <span className="ob-review-plan-check" aria-hidden="true">✓</span>
     </div>
    </div>
    <div className="ob-review" style={{marginTop:14}}>
-    <b>Launch checklist</b>
+    <b>Launch se pehle ki list</b>
     <div style={{display:'grid',gap:6,marginTop:8,fontSize:14}}>
-     <span>{form.name.trim().length>=2?'✓':'⚠'} Store name &amp; link</span>
-     <span>✓ Theme picked — <b>Customize</b> = change its look later (Theme page)</span>
-     <span>{form.phone?'✓ Phone / WhatsApp added':'○ Phone not added — add it so COD customers can reach you'}</span>
-     <span>○ Next after launch: add products (start as Draft, then <b>Publish</b>), set payment + delivery</span>
-     <span>○ <b>Activate</b> = make a theme/product live · <b>Save</b> = keep changes only · <b>Publish</b> = shoppers can buy</span>
+     <span>{form.name.trim().length>=2?'✓':'⚠'} Store ka naam aur link</span>
+     <span>✓ Theme chun liya — <b>Customize</b> matlab baad mein us ki shakal badalna (Theme page se)</span>
+     <span>{form.phone?'✓ Phone / WhatsApp lag gaya':'○ Phone nahi lagaya — laga lein taake COD customers aap se rabta kar sakein'}</span>
+     <span>○ Launch ke baad: products lagayein (pehle Draft, phir <b>Publish</b>), payment aur delivery set karein</span>
+     <span>○ <b>Activate</b> = theme/product live karna · <b>Save</b> = sirf tabdeeli mehfooz karna · <b>Publish</b> = customers khareed sakte hain</span>
     </div>
-    <p className="ob-hint" role="note" style={{color:'#92400e',fontWeight:700}}>Billing: 1 month free, no card now. After that you must buy a plan in Settings → Billing or the store pauses — your data is kept, nothing is charged automatically.</p>
+    <p className="ob-hint" role="note" style={{color:'#92400e',fontWeight:700}}>Billing: pehla mahina muft, abhi card nahi chahiye. Us ke baad Settings → Billing se plan khareedna hoga warna store ruk jayegi — data mehfooz rahega, khud-ba-khud kuch charge nahi hoga.</p>
    </div>
    <div className="ob-actions">
-    <button className="ob-ghost" disabled={busy} onClick={()=>setStep(2)}>Back</button>
-    <button className="ob-btn" disabled={busy||!step1Ok} onClick={create}>{busy?'Creating…':'Launch store 🚀'}</button>
+    <button className="ob-ghost" disabled={busy} onClick={()=>setStep(2)}>Wapas</button>
+    <button className="ob-btn" disabled={busy||!step1Ok} onClick={create}>{busy?'Store ban rahi hai… rukain':'Store launch karein 🚀'}</button>
    </div>
   </div>}
  </div>;
