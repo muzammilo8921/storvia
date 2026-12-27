@@ -174,16 +174,21 @@ export async function cleanupDeletedStore(
       const detachNotes = await withDomainClaimLock(async tx => {
         const inner: string[] = [];
         if (await domainClaimedByOther(cap.customDomain, cap.storeId, tx)) return inner;
+        // Detach budget under the global lock: 15s total HTTP (was
+        // 2 hosts x 3 attempts x 10s + sleeps blocking all domain work).
+        const deadline = Date.now() + 15_000;
         for (const host of domainHosts(cap.customDomain)) {
           let r = {ok: false, detail: ''};
           for (let attempt = 0; attempt < 3 && !r.ok; attempt++) {
-            if (attempt) await sleep(300 * attempt);
-            r = await detachDomain(host).catch(() => ({ok: false, detail: ''}));
+            const left = deadline - Date.now();
+            if (left < 1_000) break;
+            if (attempt) await sleep(Math.min(300 * attempt, Math.max(0, left - 1_000)));
+            r = await detachDomain(host, deadline - Date.now()).catch(() => ({ok: false, detail: ''}));
           }
           if (!r.ok) inner.push(`domain ${host} detach failed${r.detail ? `: ${r.detail}` : ''}`);
         }
         return inner;
-      }, 60_000);
+      }, 30_000);
       notes.push(...detachNotes);
     } catch (e) {
       console.error('[store-delete] detach lock failed:', e instanceof Error ? e.message : e);
@@ -259,4 +264,36 @@ export async function deleteStoreCleanly(
     if (!del.count) throw Object.assign(new Error('Store changed while deleting. Reload and try again.'), {code: 'STORE_CHANGED'});
   }, {maxWait: 15_000, timeout: 60_000});
   return cleanupDeletedStore(cap, actorEmail, {markerWritten: true}).catch(() => []);
+}
+
+/** Blob purge sweep (batch59 pending loop): markers whose cleanup
+ *  failed at delete time had no retry job — CDN objects leaked until
+ *  someone noticed. One bounded pass over the oldest markers: decrypt,
+ *  delete objects, delete marker only on success. Undecryptable or
+ *  failed markers stay for the next run (counted, never looped on).
+ *  Wired into the daily media-gc cron. */
+export async function sweepBlobPurgeMarkers(
+  opts: {limit?: number; deadlineMs?: number} = {},
+): Promise<{markers: number; purged: number; failed: number; undecryptable: number}> {
+  const limit = Math.min(100, Math.max(1, opts.limit ?? 50));
+  const deadline = Date.now() + (opts.deadlineMs ?? 120_000);
+  const markers = await (prisma as any).activityLog.findMany({
+    where: {action: 'store.deleted.blobs'},
+    select: {id: true, detail: true}, orderBy: {id: 'asc'}, take: limit,
+  }).catch(() => []);
+  let purged = 0, failed = 0, undecryptable = 0;
+  for (const m of markers) {
+    if (Date.now() > deadline) break;
+    const match = /^store=([A-Za-z0-9_-]+) (v1:.+)$/.exec(String(m.detail || ''));
+    const urls = match ? decryptBlobChunk(match[1], match[2]) : null;
+    if (!urls) { undecryptable++; continue; }
+    const ok = await deleteBlobUrls(urls).catch(() => false);
+    if (ok) {
+      await (prisma as any).activityLog.deleteMany({where: {id: m.id}}).catch(() => {});
+      purged++;
+    } else failed++;
+  }
+  if (failed || undecryptable)
+    console.error('[store-delete] blob sweep incomplete:', {purged, failed, undecryptable});
+  return {markers: markers.length, purged, failed, undecryptable};
 }

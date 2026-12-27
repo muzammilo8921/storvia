@@ -54,21 +54,21 @@ export function ProductShare({title,storeName}:{title:string;storeName?:string})
   window.open(`https://wa.me/?text=${encodeURIComponent(`${shareText}\n${url}`)}`,'_blank','noopener,noreferrer');
  }
 
- return <div className={styles.row} aria-label="Share this product">
+ return <div className={styles.row} aria-label="Ye product share karein">
   <button type="button" className={styles.pill} onClick={onShare} aria-live="polite">
    {copied
     ?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
     :<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.6" fill="none" stroke="currentColor" strokeWidth="2"/><circle cx="17.5" cy="5.5" r="2.6" fill="none" stroke="currentColor" strokeWidth="2"/><circle cx="17.5" cy="18.5" r="2.6" fill="none" stroke="currentColor" strokeWidth="2"/><path d="M8.3 10.8l6.9-4M8.3 13.2l6.9 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>}
-   {copied?'Link copy ho gaya':'Share'}
+   {copied?'Link copy ho gaya':'Share karein'}
   </button>
-  <button type="button" className={styles.pill} onClick={onWhatsApp} aria-label={`Share ${title} on WhatsApp`}>
+  <button type="button" className={styles.pill} onClick={onWhatsApp} aria-label={`${title} WhatsApp par share karein`}>
    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.4 8.4 0 0 0-7.2 12.7L3.6 20.4l4.3-1.1A8.4 8.4 0 1 0 12 3.5Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"/><path d="M9 8.6c.2 3 3.4 6.2 6.4 6.4l.9-1.7-2.3-1-1 .8a6.6 6.6 0 0 1-2-2l.8-1-1-2.3L9 8.6Z" fill="currentColor"/></svg>
    WhatsApp
   </button>
   {failUrl&&<span style={{flexBasis:'100%'}}>
    <input readOnly value={failUrl} aria-label="Product link — long-press karke copy karein"
     onFocus={e=>e.currentTarget.select()}
-    style={{width:'100%',minHeight:48,fontSize:16,padding:'10px 12px',borderRadius:12,border:'1px solid rgba(17,24,39,.18)',background:'rgba(255,255,255,.85)',color:'#111827'}}/>
+    style={{width:'100%',minHeight:52,fontSize:16,padding:'10px 12px',borderRadius:12,border:'1px solid rgba(17,24,39,.18)',background:'rgba(255,255,255,.85)',color:'#111827'}}/>
    <span style={{display:'block',marginTop:6,fontSize:13}}>Link par long-press karke copy kar lein, phir jahan chahen paste kar dein.</span>
   </span>}
  </div>;

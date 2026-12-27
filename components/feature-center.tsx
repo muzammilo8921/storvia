@@ -4,7 +4,7 @@
 // module page. Counting: each entry is one distinct named outcome,
 // counted once (see lib/features-catalog.ts). Owner portal indexes
 // 1000 = 800 seller + 200 owner; seller panel indexes its 800.
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import Link from 'next/link';
 import {FEATURE_CATEGORIES, FEATURES, featureHref, type FeatureAudience} from '@/lib/features-catalog';
 
@@ -30,6 +30,7 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
      on the next visit (and in the Pinned filter right away). */
   const [sortPins, setSortPins] = useState<string[]>([]);
   const [limit, setLimit] = useState(40);
+  const searchRef = useRef<HTMLInputElement>(null);
   const pinKey = `storvia-feature-pins-${audience}`;
 
   useEffect(() => {
@@ -516,6 +517,11 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
      "No feature matches" then reads as "Storvia doesn't have it". */
   const elsewhere = q.trim() && visible.length === 0
     ? all.filter(matches).length : 0;
+  /* Pinned + a category with no pins in it (no search typed): the
+     empty card said "No feature matches that. Try a shorter search"
+     — nothing was searched, and the pins exist in other categories. */
+  const pinnedElsewhere = pinnedOnly && !q.trim() && visible.length === 0
+    ? pins.length : 0;
   const deepIdx = highlight ? visible.findIndex(f => f.id === highlight) : -1;
   const shown = visible.slice(0, Math.max(limit, deepIdx + 1));
   // Deep-link (?cat=&q=&f=): keep the URL in sync without a reload, so
@@ -540,12 +546,14 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     <div style={{opacity: 1, visibility: 'visible', animation: 'none', minWidth: 0}}>
       {/* One row: search · category · pinned · count (count once, no intro) */}
       <div style={{display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '4px 0 12px'}}>
-        <input className="input" type="search" aria-label="Search features"
+        <input ref={searchRef} className="input" type="search" aria-label="Search features"
           placeholder="Search…" title="Search — e.g. discount, shipping, theme"
           value={q} onChange={e => { setQ(e.target.value); setHighlight(''); }}
           style={{flex: '2 1 100px', minWidth: 0, minHeight: 48, margin: 0, fontSize: 16}} />
         {q && <button type="button" className="btn secondary" aria-label="Clear search"
-          onClick={() => { setQ(''); setHighlight(''); }}
+          /* Clearing unmounts this button: keyboard focus fell to
+             <body> and the next Tab restarted from the page top. */
+          onClick={() => { setQ(''); setHighlight(''); setTimeout(() => searchRef.current?.focus(), 50); }}
           style={{minHeight: 48, minWidth: 48, flex: 'none', padding: '0 12px'}}>✕</button>}
         <select className="input" aria-label="Feature category" title="Category" value={cat}
           onChange={e => { setCat(e.target.value); setHighlight(''); }}
@@ -573,11 +581,14 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
             {' · shortcuts only — each opens its real page.'}</>}</p>
       {shown.length === 0 && <div className="card" role="status" style={{padding: 16}}>
         <b>{pinnedOnly && pins.length === 0 ? 'Nothing pinned yet.'
+          : pinnedElsewhere > 0 ? `No pinned features in ${cats.find(c => c.id === cat)?.label || 'this category'}.`
           : elsewhere > 0 ? `${elsewhere} match${elsewhere === 1 ? '' : 'es'} — hidden by your filter.`
           : 'No feature matches that.'}</b>
         <p className="muted" style={{margin: '6px 0 10px'}}>
           {pinnedOnly && pins.length === 0
             ? 'Tap ☆ on any feature to pin it here.'
+            : pinnedElsewhere > 0
+            ? `Your ${pinnedElsewhere} pinned feature${pinnedElsewhere === 1 ? ' is' : 's are'} in other categories. Show all to see ${pinnedElsewhere === 1 ? 'it' : 'them'}.`
             : elsewhere > 0
             ? `“${q.trim()}” exists, just not in ${pinnedOnly ? 'Pinned' : cats.find(c => c.id === cat)?.label || 'this category'}. Show all to see ${elsewhere === 1 ? 'it' : 'them'}.`
             : 'Try a shorter search, another category, or turn Pinned off. Nothing is broken.'}</p>

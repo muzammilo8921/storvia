@@ -1,5 +1,6 @@
 import {prisma} from './prisma';
 import {liveWhere} from './content';
+import {csvCell} from './sanitize';
 /** URL redirects (FEATURE-PARITY §12): exact store-relative paths only
  * (no regex/wildcards in v1), 301/302, loop + chain-collapse + reserved /
  * live-route guards. fromPath/toPath are store-relative ("/pages/about"),
@@ -122,7 +123,9 @@ export const contentPath=(resource:string,slug:string)=>
   resource==='collections'?`/collections/${slug}`:`/${slug}`;
 
 // ---- CSV (Shopify-compatible columns; 2-column files accepted) ----
-const csvCell=(v:string)=>/[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v;
+// Shared csvCell: quoting + spreadsheet-formula neutralisation (the local
+// copy only quoted, so a legacy/imported path starting =/+/-/@ ran as a
+// formula when the export was opened).
 export function redirectsToCsv(rows:{fromPath:string;toPath:string;statusCode:number}[]):string{
   return ['Redirect from,Redirect to,Status',
     ...rows.map(r=>[r.fromPath,r.toPath,String(r.statusCode)].map(csvCell).join(','))].join('\n')+'\n';

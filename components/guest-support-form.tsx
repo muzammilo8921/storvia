@@ -33,7 +33,13 @@ export function GuestSupportForm(){
    :!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())?'Enter a valid email — the reply goes there, e.g. name@gmail.com'
    :f.subject.trim().length<3?'Add a short subject — what is the problem?'
    :f.body.trim().length<5?'Add a few details so we can help faster.':'';
-  if(bad){setOk(false);setMsg(bad);return;}
+  if(bad){setOk(false);setMsg(bad);
+   // Put the cursor in the field to fix (message alone left focus on
+   // the Send button, so a phone user had to hunt for the problem).
+   const fid=!f.name.trim()?'guest-name'
+    :!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())?'guest-email'
+    :f.subject.trim().length<3?'guest-subject':'guest-body';
+   document.getElementById(fid)?.focus();return;}
   setBusy(true);setMsg('');
   try{
    const r=await fetch('/api/support',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...f,name:f.name.trim(),email:f.email.trim(),subject:f.subject.trim(),body:f.body.trim(),storeSlug:storeSlugOf(f.storeSlug)})});

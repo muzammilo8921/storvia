@@ -7,6 +7,7 @@ import Link from 'next/link';
 import type {CheckoutSettings} from '@/lib/checkout-settings';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useUnsavedGuard} from './use-unsaved-guard';
+import {SaveStatus} from './save-status';
 
 export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:CheckoutSettings}){
  const router=useRouter();
@@ -14,19 +15,33 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
  const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
  const [snapshot,setSnapshot]=useState(()=>JSON.stringify(initial));
  const [tipText,setTipText]=useState(()=> (initial.tipPresets||[]).join(', '));
- const dirty=JSON.stringify(s)!==snapshot;
+ const [nums,setNums]=useState({gift:String(initial.giftWrapFee),qty:String(initial.maxQuantityPerItem),items:String(initial.maxItemsPerOrder)});
+ const numBad=(v:string,min:number,max:number,int=false)=>{const n=Number(v);
+   return v.trim()===''||!Number.isFinite(n)||n<min||n>max||(int&&!Number.isInteger(n))};
+ const dirty=JSON.stringify(s)!==snapshot
+   ||nums.gift!==String(JSON.parse(snapshot).giftWrapFee)
+   ||nums.qty!==String(JSON.parse(snapshot).maxQuantityPerItem)
+   ||nums.items!==String(JSON.parse(snapshot).maxItemsPerOrder);
  // Blank labels / empty tip choices used to save silently: customers then
  // saw a required box with no words, or a tip section with nothing to tap.
  const tipTokens=tipText.split(',').map(n=>n.trim()).filter(Boolean);
- const problems=[
-  ...(s.showOrderNote&&s.orderNoteRequired&&!s.orderNoteLabel.trim()?['Order note is required but its label is blank — customers will not know what to write.']:[]),
-  ...(s.tipEnabled&&!s.tipLabel.trim()?['Tip label is blank — write what customers see, e.g. "Add a tip".']:[]),
-  ...(s.tipEnabled&&!(s.tipPresets||[]).length&&!s.allowCustomTip?['Tips are on but there is no percentage and no custom amount — add one, or turn tips off.']:[]),
-  ...(s.tipEnabled&&tipTokens.some(n=>!(Number(n)>=1&&Number(n)<=100))?['Tip percentages must be whole numbers from 1 to 100 — the rest are dropped when saved.']:[]),
-  ...(s.tipEnabled&&tipTokens.length>5?['Only the first 5 tip percentages are saved — remove the extra ones.']:[]),
-  ...(s.termsRequired&&!s.termsText.trim()?['Terms are required but the terms text is blank — customers must tick a box that says nothing.']:[]),
-  ...(s.marketingOptInEnabled&&!s.marketingOptInLabel.trim()?['Marketing opt-in label is blank — customers will not know what they are agreeing to.']:[]),
- ];
+ // Keyed so each problem sits under its own field, not only in a banner
+ // at the very bottom of a long form. Numbers are checked as typed:
+ // 150 max-qty used to silently become 99, a -50 gift fee became 0.
+ const prob:Record<string,string>={};
+ if(s.showOrderNote&&s.orderNoteRequired&&!s.orderNoteLabel.trim())prob.note='Order note is required but its label is blank — customers will not know what to write.';
+ if(s.tipEnabled&&!s.tipLabel.trim())prob.tipLabel='Tip label is blank — write what customers see, e.g. "Add a tip".';
+ if(s.tipEnabled&&!(s.tipPresets||[]).length&&!s.allowCustomTip)prob.tip='Tips are on but there is no percentage and no custom amount — add one, or turn tips off.';
+ else if(s.tipEnabled&&tipTokens.some(n=>!(Number(n)>=1&&Number(n)<=100)||!Number.isInteger(Number(n))))prob.tip='Tip percentages must be whole numbers from 1 to 100.';
+ else if(s.tipEnabled&&new Set(tipTokens.map(Number)).size!==tipTokens.length)prob.tip='Same tip percentage twice — customers would see duplicate buttons. Remove the repeat.';
+ else if(s.tipEnabled&&tipTokens.length>5)prob.tip='Only the first 5 tip percentages are saved — remove the extra ones.';
+ if(s.giftWrapEnabled&&numBad(nums.gift,0,100000))prob.gift='Gift wrap fee must be 0 to 100,000 (0 = free).';
+ if(numBad(nums.qty,1,99,true))prob.qty='Max quantity per item must be a whole number from 1 to 99.';
+ if(numBad(nums.items,0,10000,true))prob.items='Max items per order must be a whole number from 0 (unlimited) to 10,000.';
+ if(s.termsRequired&&!s.termsText.trim())prob.terms='Terms are required but the terms text is blank — customers must tick a box that says nothing.';
+ if(s.marketingOptInEnabled&&!s.marketingOptInLabel.trim())prob.optin='Marketing opt-in label is blank — customers will not know what they are agreeing to.';
+ const problems=Object.values(prob);
+ const probEl=(k:string)=>prob[k]?<p role="alert" style={{color:'#b91c1c',fontWeight:700,fontSize:13,margin:'4px 0'}}>{prob[k]}</p>:null;
  useUnsavedGuard(dirty,'checkout settings');
  const set=(k:keyof CheckoutSettings,v:any)=>setS(p=>({...p,[k]:v}));
  const toggle=(k:keyof CheckoutSettings,label:string,hint:string)=>(
@@ -43,7 +58,7 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
    const r=await fetch(`/api/dashboard/${slug}/checkout-settings`,{method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({checkout:s})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setS(d.checkout);setSnapshot(JSON.stringify(d.checkout));setTipText((d.checkout.tipPresets||[]).join(', '));setMsg('Checkout settings saved. Your storefront checkout now uses these rules.');router.refresh();}
+   if(r.ok){setS(d.checkout);setSnapshot(JSON.stringify(d.checkout));setTipText((d.checkout.tipPresets||[]).join(', '));setNums({gift:String(d.checkout.giftWrapFee),qty:String(d.checkout.maxQuantityPerItem),items:String(d.checkout.maxItemsPerOrder)});setMsg('Your storefront checkout now uses these rules.');router.refresh();}
    else setErr(humanError({status:r.status,server:d.error}));
   }catch{setErr(NETWORK_ERROR());}
   setBusy(false);
@@ -64,7 +79,7 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
    {s.showOrderNote&&<>
     {toggle('orderNoteRequired','Order note is required','Customers cannot place an order without writing a note.')}
     <label htmlFor="co-note-label">Order note label</label>
-    <input id="co-note-label" className="input" maxLength={80} value={s.orderNoteLabel} onChange={e=>set('orderNoteLabel',e.target.value)}/>
+    <input id="co-note-label" className="input" maxLength={80} value={s.orderNoteLabel} onChange={e=>set('orderNoteLabel',e.target.value)}/>{probEl('note')}
    </>}
   </>)}
 
@@ -77,28 +92,28 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
    {toggle('tipEnabled','Accept tips','Shows tip percentage buttons at checkout. Percentage is of the discounted items subtotal.')}
    {s.tipEnabled&&<>
     <label htmlFor="co-tip-label">Tip label</label>
-    <input id="co-tip-label" className="input" maxLength={60} value={s.tipLabel} onChange={e=>set('tipLabel',e.target.value)}/>
+    <input id="co-tip-label" className="input" maxLength={60} value={s.tipLabel} onChange={e=>set('tipLabel',e.target.value)}/>{probEl('tipLabel')}
     <label htmlFor="co-tip-presets">Tip percentages (comma separated, up to 5)</label>
     <input id="co-tip-presets" className="input" inputMode="numeric" value={tipText} placeholder="5, 10, 15"
      onChange={e=>{setTipText(e.target.value);set('tipPresets',[...new Set(e.target.value.split(',').map(n=>Math.floor(Number(n.trim()))).filter(n=>n>=1&&n<=100))].sort((a,b)=>a-b).slice(0,5));}}/>
-    <p className="muted" style={{fontSize:12,marginTop:4}}>Saved as: {(s.tipPresets||[]).length?(s.tipPresets||[]).map(n=>n+'%').join(', '):'none — add at least one, or turn tips off.'}</p>
+    {probEl('tip')}<p className="muted" style={{fontSize:12,marginTop:4}}>Saved as: {(s.tipPresets||[]).length?(s.tipPresets||[]).map(n=>n+'%').join(', '):'none — add at least one, or turn tips off.'}</p>
     {toggle('allowCustomTip','Allow custom tip amount','Customers can type their own amount instead of a percentage.')}
    </>}
    {toggle('giftMessageEnabled','Gift message','Lets customers add a gift message, saved on the order for packing.')}
    {toggle('giftWrapEnabled','Gift wrap','Adds a gift-wrap checkbox at checkout.')}
    {s.giftWrapEnabled&&<><label htmlFor="co-gift-fee">Gift wrap fee (0 = free)</label>
-    <input id="co-gift-fee" className="input" type="number" min={0} step="0.01" style={{maxWidth:220}} value={s.giftWrapFee}
-     onChange={e=>set('giftWrapFee',Math.max(0,Number(e.target.value)||0))}/></>}
+    <input id="co-gift-fee" className="input" type="number" min={0} step="0.01" style={{maxWidth:220}} value={nums.gift} aria-invalid={!!prob.gift}
+     onChange={e=>{setNums(n=>({...n,gift:e.target.value}));if(!numBad(e.target.value,0,100000))set('giftWrapFee',Number(e.target.value))}}/>{probEl('gift')}</>}
   </>)}
 
   {section('Consent','Checkboxes customers see before placing an order.',<>
    {toggle('termsRequired','Require terms acceptance','Order button stays blocked until the customer ticks the box.')}
    {s.termsRequired&&<><label htmlFor="co-terms">Terms text</label>
-    <input id="co-terms" className="input" maxLength={300} value={s.termsText} onChange={e=>set('termsText',e.target.value)}/></>}
+    <input id="co-terms" className="input" maxLength={300} value={s.termsText} onChange={e=>set('termsText',e.target.value)}/>{probEl('terms')}</>}
    {toggle('marketingOptInEnabled','Marketing opt-in','Adds an offers/updates checkbox; the choice is saved on the order note.')}
    {s.marketingOptInEnabled&&<>
     <label htmlFor="co-optin">Opt-in label</label>
-    <input id="co-optin" className="input" maxLength={120} value={s.marketingOptInLabel} onChange={e=>set('marketingOptInLabel',e.target.value)}/>
+    <input id="co-optin" className="input" maxLength={120} value={s.marketingOptInLabel} onChange={e=>set('marketingOptInLabel',e.target.value)}/>{probEl('optin')}
     {toggle('marketingOptInDefaultChecked','Pre-ticked by default','Leave off unless your customers expect it.')}
    </>}
   </>)}
@@ -106,11 +121,11 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
   {section('Order limits','Protect stock from bulk or abusive orders. Enforced on the server, not just in the form.',<>
    <div className="form-grid">
     <div><label htmlFor="co-max-qty">Max quantity per item</label>
-     <input id="co-max-qty" className="input" type="number" min={1} max={99} value={s.maxQuantityPerItem}
-      onChange={e=>set('maxQuantityPerItem',Math.min(99,Math.max(1,Number(e.target.value)||1)))}/></div>
+     <input id="co-max-qty" className="input" type="number" min={1} max={99} value={nums.qty} aria-invalid={!!prob.qty}
+      onChange={e=>{setNums(n=>({...n,qty:e.target.value}));if(!numBad(e.target.value,1,99,true))set('maxQuantityPerItem',Number(e.target.value))}}/>{probEl('qty')}</div>
     <div><label htmlFor="co-max-items">Max items per order (0 = unlimited)</label>
-     <input id="co-max-items" className="input" type="number" min={0} max={10000} value={s.maxItemsPerOrder}
-      onChange={e=>set('maxItemsPerOrder',Math.max(0,Number(e.target.value)||0))}/></div>
+     <input id="co-max-items" className="input" type="number" min={0} max={10000} value={nums.items} aria-invalid={!!prob.items}
+      onChange={e=>{setNums(n=>({...n,items:e.target.value}));if(!numBad(e.target.value,0,10000,true))set('maxItemsPerOrder',Number(e.target.value))}}/>{probEl('items')}</div>
    </div>
   </>)}
 
@@ -128,11 +143,8 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
 
   {problems.length>0&&<div className="error" role="alert" style={{marginTop:20}}>{problems.map(p=><p key={p} style={{margin:'2px 0'}}>⚠ {p}</p>)}</div>}
   <div className="row" style={{marginTop:20,gap:12,alignItems:'center'}}>
-   <button className="btn" style={{minHeight:44}} disabled={busy||!dirty||problems.length>0}>{busy?'Saving…':problems.length?'Fix the above to save':dirty?'Save checkout settings':'Saved'}</button>
-   <span role="status" style={{display:'inline-flex',alignItems:'center',gap:7,fontWeight:600}}>
-    <span aria-hidden="true" style={{width:10,height:10,borderRadius:'50%',flex:'none',
-     background:busy||dirty?'#f59e0b':'#22c55e'}}/>
-    {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>
+   <button className="btn" style={{minHeight:44}} disabled={busy||!dirty||problems.length>0}>{busy?'Saving…':problems.length?'Fix the above to save':'Save checkout settings'}</button>
+   <SaveStatus busy={busy} dirty={dirty}/>
   </div>
  </form>;
 }

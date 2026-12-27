@@ -113,8 +113,16 @@ export function ensureGuardTables():Promise<void>{
 // by dropping the legacy table; called best-effort from signup and owner
 // delete so a cleanup failure never blocks either flow. No code writes or
 // reads blocklist rows any more.
-export async function clearDeletedAccountBlocks(){
- await prisma.$executeRawUnsafe(`DROP TABLE IF EXISTS "DeletedAccountBlock"`);
+let blocksCleared:Promise<void>|null=null;
+export function clearDeletedAccountBlocks():Promise<void>{
+ // Once per process under the schema lock: the old unlocked DROP ran on
+ // every signup/delete, taking an ACCESS EXCLUSIVE lock each time and
+ // racing other instances' DDL. Failure clears the memo for retry;
+ // callers already treat this as best-effort.
+ if(!blocksCleared)blocksCleared=withSchemaLock(async(tx:any)=>{
+  await tx.$executeRawUnsafe(`DROP TABLE IF EXISTS "DeletedAccountBlock"`);
+ }).then(()=>undefined,(e:any)=>{blocksCleared=null;throw e});
+ return blocksCleared;
 }
 export const TRIAL_MSG='One store and one free month per account/connection. Please contact support if you need help.';
 // Trial-resume window (Muzammil, Dec 24): deleting an account/store and

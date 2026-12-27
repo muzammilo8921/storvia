@@ -3,7 +3,7 @@ import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';
 import {normalizePath} from '@/lib/redirects';
 import {slugForHost} from '@/lib/store-domains';
-import {clientIp} from '@/lib/rate-limit';
+import {clientIp,trustedHost} from '@/lib/rate-limit';
 import {sharedRateLimited} from '@/lib/auth-guard';
 import {jsonRoute} from '@/lib/api-error';
 export const runtime='nodejs';
@@ -14,7 +14,9 @@ async function POSTHandler(req:Request){
  const body=await readJsonCapped(req,16384);
  let slug=String(body?.slug||'').slice(0,80);
  if(!/^[a-z0-9-]+$/.test(slug)){
-  const host=(req.headers.get('x-forwarded-host')||req.headers.get('host')||'').split(':')[0];
+  // trustedHost only: raw x-forwarded-host let a direct client attribute
+  // 404 hits to any store by spoofing its custom domain.
+  const host=(trustedHost(req.headers)||'').split(':')[0];
   slug=(await slugForHost(host).catch(()=>null))||'';
  }
  if(!slug)return NextResponse.json({ok:false},{status:400});

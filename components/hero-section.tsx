@@ -34,12 +34,17 @@ export function HeroSection({ section, theme, storeSlug }: { section: any; theme
   const set = (s.settings && typeof s.settings === 'object') ? s.settings : {};
   const shop = `/s/${storeSlug}/shop`;
   const isHero = s.type === 'hero';
-  const title = (s.title && s.title !== 'Hero' && s.title !== 'Banner') ? s.title : (theme.heroTitle || s.title || 'Welcome');
-  const text = s.text || (isHero ? theme.heroText : '');
+  const rawTitle = (s.title && s.title !== 'Hero' && s.title !== 'Banner') ? s.title : (theme.heroTitle || s.title || '');
+  const title = !rawTitle || rawTitle === 'Welcome' || rawTitle === 'Welcome to our store' ? 'Hamari dukaan mein khush aamdeed' : rawTitle;
+  const rawText = s.text || (isHero ? theme.heroText : '');
+  const text = rawText === 'Quality products, honest prices.' || rawText === 'Quality products, honest prices, fast delivery.' ? 'Achhi cheezein, sahi qeematein, tez delivery.' : rawText;
   const image = s.image || theme.heroImage || '';
   const align = ['left', 'center', 'right'].includes(set.align) ? set.align : undefined;
   const overlay = Math.min(90, Math.max(0, Number(set.overlay) || 0));
-  const btnText = String(set.buttonText || '').trim() || 'Shop now';
+  // Exact platform default (incl. stored) reads Roman for the shopper;
+  // a seller's own wording is never rewritten.
+  const rawBtn = String(set.buttonText || '').trim();
+  const btnText = !rawBtn || rawBtn === 'Shop now' ? 'Abhi shopping karein' : rawBtn;
   const secText = String(set.secondaryText || '').trim();
 
   return (

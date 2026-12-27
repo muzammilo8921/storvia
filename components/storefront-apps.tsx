@@ -20,13 +20,13 @@ export function WishlistButton({slug,product}:{slug:string;product:any}){
 export function WishlistView({slug,currency}:{slug:string;currency:string}){
  const [items,setItems]=useState<WishItem[]>([]);
  useEffect(()=>{setItems(getWishlist(slug))},[slug]);
- if(items.length===0)return <div className="card" style={{textAlign:'center',padding:50}}><h2>Wishlist is empty</h2>
-  <Link className="btn" href={`/s/${slug}/shop`}>Shop now</Link></div>;
+ if(items.length===0)return <div className="card" style={{textAlign:'center',padding:50}}><h2>Wishlist khaali hai</h2>
+  <Link className="btn" style={{minHeight:52,alignItems:'center'}} href={`/s/${slug}/shop`}>Abhi shopping karein</Link></div>;
  return <div className="grid grid4">{items.map(i=><div className="product-card" key={i.id}>
   {i.image&&<img src={i.image} alt={i.title}/>}
   <div className="product-body"><b>{i.title}</b><div className="muted">{currency} {i.price.toLocaleString()}</div>
-  <div className="row" style={{marginTop:10}}><Link className="btn small" href={`/s/${slug}/product/${i.id}`}>View</Link>
-  <button className="btn danger small" onClick={()=>{const l=items.filter(x=>x.id!==i.id);setItems(l);localStorage.setItem(wishKey(slug),JSON.stringify(l));window.dispatchEvent(new Event('storvia-wishlist'))}}>Remove</button></div>
+  <div className="row" style={{marginTop:10}}><Link className="btn small" style={{minHeight:52,alignItems:'center'}} href={`/s/${slug}/product/${i.id}`}>Dekhein</Link>
+  <button className="btn danger small" style={{minHeight:52}} onClick={()=>{const l=items.filter(x=>x.id!==i.id);setItems(l);localStorage.setItem(wishKey(slug),JSON.stringify(l));window.dispatchEvent(new Event('storvia-wishlist'))}}>Hata dein</button></div>
   </div></div>)}</div>
 }
 export function RecentlyViewed({slug,currentId,currency}:{slug:string;currentId:string;currency:string}){
@@ -37,7 +37,7 @@ export function RecentlyViewed({slug,currentId,currency}:{slug:string;currentId:
   setItems(list.filter(i=>i.id!==currentId).slice(0,4));
  },[slug,currentId]);
  if(items.length===0)return null;
- return <section style={{marginTop:50}}><h2>Recently viewed</h2>
+ return <section style={{marginTop:50}}><h2>Haal hi mein dekha</h2>
  <div className="grid grid4">{items.map(i=><Link key={i.id} href={`/s/${slug}/product/${i.id}`} className="product-card">
   {i.image&&<img src={i.image} alt={i.title}/>}
   <div className="product-body"><b>{i.title}</b><div className="muted">{currency} {i.price.toLocaleString()}</div></div></Link>)}</div></section>
@@ -100,7 +100,7 @@ export function BackInStockForm({slug,productId,variants}:{slug:string;productId
     </CustomSelect></div>}
    <div className="row" style={{marginTop:10,flexWrap:'wrap'}}><input className="input" type="email" required placeholder="Aap ka email" aria-label="Aap ka email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} style={{flex:'1 1 200px',minWidth:0,minHeight:52,fontSize:16}}/>
    <button className="btn" disabled={busy} style={{minHeight:52,flex:'1 1 140px',justifyContent:'center'}}>{busy?'Save ho raha hai…':'Khabar dein'}</button></div></>}
-  {done&&<button type="button" className="btn secondary" style={{marginTop:10,minHeight:48}} disabled={busy}
+  {done&&<button type="button" className="btn secondary" style={{marginTop:10,minHeight:52}} disabled={busy}
    onClick={()=>submit('unsubscribe')}>Ab khabar nahi chahiye</button>}
  </form>
 }

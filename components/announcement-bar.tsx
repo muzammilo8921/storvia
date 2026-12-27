@@ -13,7 +13,9 @@ import styles from './announcement-bar.module.css';
 // and the bar reserves side padding so text never sits under the dismiss ×.
 export function AnnouncementBar({slug,theme}:{slug:string;theme:any}){
  const rawAnn=Array.isArray(theme?.announcement)?theme.announcement.filter((x:any)=>typeof x==='string').join(' | '):(typeof theme?.announcement==='string'?theme.announcement:'');
- const messages:string[]=rawAnn.split(/[|\n]/).map((s:string)=>s.trim()).filter(Boolean).slice(0,5);
+ // Exact platform default announcement reads Roman; seller text untouched.
+ const messages:string[]=rawAnn.split(/[|\n]/).map((s:string)=>s.trim()).filter(Boolean).slice(0,5)
+  .map((m:string)=>m==='Free delivery on orders over Rs 5,000'?'Rs 5,000 se baray order par delivery muft':m);
  const [i,setI]=useState(0);const [hidden,setHidden]=useState(false);
  const [paused,setPaused]=useState(false);
  const touchX=useRef<number|null>(null);

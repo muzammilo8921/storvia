@@ -29,7 +29,10 @@ async function POSTHandler(req:Request){
    .replace(/[^a-z0-9-]/gi,'').slice(0,80)||'unknown';
   let blocked='unknown';
   try{blocked=new URL(String(r['blocked-uri']||r.blockedURL||'')).origin}catch{/* never log raw: may carry tokens */}
-  await logActivity('csp','csp.violation',`${directive} blocked=${blocked}`);
+  // directive= prefix: bare `${directive} …` let an unauthenticated caller
+  // set directive=<victim-slug> and inject a row into that seller's
+  // activity log (legacy scope matches detail starting '<slug> ').
+  await logActivity('csp','csp.violation',`directive=${directive} blocked=${blocked}`);
  }catch{/* malformed report: drop silently */}
  return new NextResponse(null,{status:204});
 }

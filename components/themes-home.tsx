@@ -310,7 +310,11 @@ export function ThemesHome(props:Props){
    const url=window.location.origin+data.url;
    try{await navigator.clipboard.writeText(url);
     toast.success('Preview link copied — anyone with it can view this draft for 7 days. Shoppers still see the Live theme.');}
-   catch{setErr('Copy this preview link: '+url);}
+   catch{setErr('Copy this preview link: '+url);
+    /* err renders at the top of the preview pane — on a phone the
+       draft row tapped is far below it, so the link looked lost. */
+    toast.error('Copy failed — the preview link is at the top of the preview.');
+    mainRef.current?.scrollIntoView({behavior:'smooth',block:'start'});}
   }catch(e:any){setErr(e?.message||'Preview link failed.');toast.error(e?.message||'Preview link failed.')}
   finally{setBusy('')}
  }

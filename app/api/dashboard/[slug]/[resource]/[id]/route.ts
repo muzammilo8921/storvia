@@ -15,6 +15,7 @@ import {prepareOptionsMedia,syncVariants,skuConflict,barcodeConflict,parseOption
 import {activatePurchases,revokePurchases,bundleComponents} from '@/lib/product-types-server';
 import {normalizeKind,isPreorder} from '@/lib/product-types';import {autoRedirect,contentPath,RESERVED_SLUGS_CONTENT} from '@/lib/redirects';
 import {jsonRoute} from '@/lib/api-error';
+import {ensureWebhookCreatedByColumn} from '@/lib/schema-lock';
 import {notificationsFromSettings} from '@/lib/notifications-settings';import {parseJSON} from '@/lib/utils';
 const models:any={products:'product',collections:'collection',orders:'order',customers:'customer',discounts:'discount',giftcards:'giftCard',pages:'page',posts:'blogPost',reviews:'review',staff:'staff',subscribers:'subscriber'};
 // Per-resource field allowlist: a PATCH can never write another resource's
@@ -427,7 +428,7 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
        return err('Staff can edit drafts only. This was just published — ask an owner/admin.',403);
    if(resource==='staff'&&(data.role==='staff'&&existing.role==='admin'||data.status==='suspended')){
      await (prisma as any).apiKey.updateMany({where:{storeId:ctx.store.id,createdBy:existing.email,revokedAt:null},data:{revokedAt:new Date()}}).catch(()=>{});
-     await prisma.$executeRawUnsafe(`ALTER TABLE "WebhookSubscription" ADD COLUMN IF NOT EXISTS "createdBy" TEXT DEFAULT ''`).catch(()=>{});
+     await ensureWebhookCreatedByColumn().catch(()=>{}); // locked ensure (revoke below is best-effort)
      await (prisma as any).webhookSubscription.deleteMany({where:{storeId:ctx.store.id,createdBy:existing.email}}).catch(()=>{});
    }
      if(wr.count===0)return err('Not found',404);
@@ -490,7 +491,7 @@ async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string,r
  }
  if(resource==='staff'){
    await (prisma as any).apiKey.updateMany({where:{storeId:ctx.store.id,createdBy:existing.email,revokedAt:null},data:{revokedAt:new Date()}}).catch(()=>{});
-   await prisma.$executeRawUnsafe(`ALTER TABLE "WebhookSubscription" ADD COLUMN IF NOT EXISTS "createdBy" TEXT DEFAULT ''`).catch(()=>{});
+   await ensureWebhookCreatedByColumn().catch(()=>{}); // locked ensure (revoke below is best-effort)
    await (prisma as any).webhookSubscription.deleteMany({where:{storeId:ctx.store.id,createdBy:existing.email}}).catch(()=>{});
  }
  // Pin the checked condition in the delete itself: an unsubscribe

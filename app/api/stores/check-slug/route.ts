@@ -28,6 +28,14 @@ async function GETHandler(req:Request){
  // 'admin'/'storvia' reported the REWRITE as available:true and the
  // seller was promised an address create would never give them.
  const wanted=slugify(raw);
+ // Typed punctuation/spaces/underscores rewrite to another address:
+ // report invalid (with the checked suggestion), never available.
+ if(raw.trim().toLowerCase()!==wanted){
+  const free=validateSlug(wanted).ok&&!(await prisma.store.findUnique({where:{slug:wanted},select:{id:true}}))
+   &&!(await slugReservedByOther(wanted,undefined,user.email));
+  return NextResponse.json({slug:raw.trim().toLowerCase(),available:false,reserved:false,
+   error:'Store address can only use letters, numbers and hyphens (no spaces, dots or underscores).',
+   status:'invalid',...(free?{suggestion:wanted}:{})});}
  if(slug!==wanted){
   const free=!(await prisma.store.findUnique({where:{slug},select:{id:true}}))
    &&!(await slugReservedByOther(slug,undefined,user.email));

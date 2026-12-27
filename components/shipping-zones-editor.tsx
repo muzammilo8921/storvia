@@ -7,6 +7,7 @@ import {CountrySelect} from './country-select';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useUnsavedGuard} from './use-unsaved-guard';
 import {useConfirm} from './modal-drawer';
+import {SaveStatus} from './save-status';
 
 const uid=(p:string)=>p+'-'+Math.random().toString(36).slice(2,9);
 const newRate=():ShippingRate=>({id:uid('rate'),name:'Standard',kind:'ship',price:250,perKg:0,perItem:0,freeOver:0,minOrder:0,maxOrder:0,minWeightKg:0,maxWeightKg:0,estimate:'2-4 business days',info:'',active:true});
@@ -46,7 +47,18 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
  // zone names, active zones with no active rate, and min>max order windows
  // are flagged inline as you type instead of only after a failed Save.
  // lib/shipping-zones is pure (no server imports), safe in this client file.
- const validationError=validateZones(normalizeZones(zones),normalizePickupLocations(pickup));
+ // Raw checks the normalizer would hide: a -50 price silently saved as
+ // FREE (0), and two active rates with one name = duplicate checkout rows.
+ const rawError=(()=>{for(const z of zones){const seen=new Set<string>();
+   for(const r of z.rates){
+     if([r.price,r.perKg,r.perItem,r.freeOver,r.minOrder,r.maxOrder,r.minWeightKg,r.maxWeightKg].some(v=>Number(v)<0))
+       return `Rate "${r.name||'Untitled'}" in "${z.name}": amounts cannot be below 0 — a negative price would save as free.`;
+     if(r.active){const k=(r.name||'').trim().toLowerCase();
+       if(k&&seen.has(k))return `Zone "${z.name}" has two active rates called "${r.name}" — customers would see duplicate choices. Rename one.`;
+       seen.add(k);}}}
+  for(const pl of pickup)if(Number(pl.fee)<0)return `Pickup "${pl.name||'Untitled'}": fee cannot be below 0 — a negative fee would save as free.`;
+  return null})();
+ const validationError=rawError||validateZones(normalizeZones(zones),normalizePickupLocations(pickup));
  const confirm=useConfirm();
  const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
  const [test,setTest]=useState({city:'',province:'',postalCode:'',country:'Pakistan',subtotal:2000,weightKg:0,itemCount:1});const [quote,setQuote]=useState<any>(null);
@@ -59,7 +71,7 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
   try{
    const r=await fetch(`/api/dashboard/${slug}/shipping-zones`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({zones,pickupLocations:pickup,shippingUncovered:uncovered,shippingHidePaidWhenFree:hidePaid})});
    const d=await r.json().catch(()=>({}));
-   setMsg(r.ok?'Saved. Checkout now charges these zone rates.'
+   setMsg(r.ok?'Checkout now charges these zone rates.'
      :humanError({status:r.status,server:d.error,action:'Shipping save',dataSafe:'Your saved zones are unchanged — checkout still uses them.'}));
    if(r.ok){const saved=d.zones||zones;const sp=d.pickupLocations||pickup;setZones(saved);setPickup(sp);setBaseline(JSON.stringify({zones:saved,pickup:sp,uncovered,hidePaid}));}
   }catch{setMsg(NETWORK_ERROR('Shipping save')+' Your saved zones are unchanged.')}
@@ -148,10 +160,8 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
    <button className="btn" style={{minHeight:44}} onClick={()=>setZones(z=>[...z,newZone()])}>+ Add zone</button>
    <button className="btn primary" disabled={busy||!dirty||!!validationError}
     title={validationError||undefined} aria-describedby={validationError?'shipping-validation':undefined}
-    onClick={save}>{busy?'Saving…':dirty?'Save shipping':'Saved ✓'}</button>
-   <span style={{alignSelf:'center',fontSize:13.5,fontWeight:650,display:'inline-flex',alignItems:'center',gap:7}} role="status">
-    <span aria-hidden="true" style={{width:9,height:9,borderRadius:99,background:busy||dirty?'#f59e0b':'#22c55e'}}/>
-    {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>
+    onClick={save}>{busy?'Saving…':'Save shipping'}</button>
+   <SaveStatus busy={busy} dirty={dirty}/>
    {msg&&<span style={{alignSelf:'center'}} role="status" aria-live="polite">{msg}</span>}
   </div>
   <section className="card" style={{display:'grid',gap:10}}>

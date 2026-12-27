@@ -26,8 +26,10 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
   const storeScope = {
     OR: [
       { storeId: ctx.store.id },
-      { storeId: null, detail: slug },
-      { storeId: null, detail: { startsWith: `${slug} ` } },
+      // csp.violation rows are public/unauthenticated: never legacy-match
+      // them into a seller log (pre-fix rows could carry a forged slug).
+      { storeId: null, detail: slug, action: { not: 'csp.violation' } },
+      { storeId: null, detail: { startsWith: `${slug} ` }, action: { not: 'csp.violation' } },
     ],
   };
   const where: any = { AND: [storeScope] };

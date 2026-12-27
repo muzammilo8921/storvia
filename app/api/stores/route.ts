@@ -132,6 +132,17 @@ async function POSTHandler(req:Request){
  // is refused with the suggestion, never silently replaced. A slug
  // derived from the store NAME (field left blank) keeps auto-deriving.
  const requestedSlug=d.slug?.trim()?slugify(d.slug):'';
+ // Punctuation/space/underscore typed explicitly (my.store, my_store,
+ // "my store!") slugifies to a DIFFERENT address than typed — refuse
+ // 400 with the checked suggestion, never silently rewrite (batch59).
+ const typedSlug=d.slug?.trim().toLowerCase()||'';
+ if(requestedSlug&&typedSlug!==requestedSlug){
+  const suggestionFree=validateSlug(requestedSlug).ok&&await (async()=>{
+   try{return !(await prisma.store.findUnique({where:{slug:requestedSlug},select:{id:true}}))
+     &&!(await slugReservedByOther(requestedSlug,undefined,user.email))}catch{return false}})();
+  return NextResponse.json({error:'Store address can only use letters, numbers and hyphens (no spaces, dots or underscores).',
+   slug:typedSlug,reserved:false,
+   ...(suggestionFree?{suggestion:requestedSlug}:{}),code:'SLUG_NOT_ALLOWED'},{status:400});}
  if(requestedSlug&&requestedSlug!==base){
   // Suggestion must itself be valid + free (check-slug already checks
   // its suggestion; this create path returned the rewrite unchecked, so

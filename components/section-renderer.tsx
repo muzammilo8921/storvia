@@ -95,7 +95,7 @@ function renderSection({section:rawSection,storeSlug,storeName,theme:rawTheme,cu
       {b.title&&<h2 style={{margin:'0 0 6px'}}>{b.title}</h2>}
       {b.text&&<p style={{margin:0}}>{b.text}</p>}
       {b.link&&!preview&&<Link className="btn" style={{background:theme.accent,marginTop:14,alignSelf:'flex-start'}}
-        href={safeSectionLink(b.link,`/s/${storeSlug}/shop`)}>Shop now</Link>}
+        href={safeSectionLink(b.link,`/s/${storeSlug}/shop`)}>Abhi shopping karein</Link>}
      </div></div>)}
    </div></section>;
  }
@@ -106,8 +106,8 @@ function renderSection({section:rawSection,storeSlug,storeName,theme:rawTheme,cu
    'No active products yet — add products and they appear here automatically. This section stays hidden on your live store until then.');
   return <section style={wrap}><div className="row between"><div><h2>{s.title}</h2>
    {s.text&&<p className="muted">{s.text}</p>}</div>
-   {preview?<span className="btn secondary">View all</span>
-    :<Link className="btn secondary" href={`/s/${storeSlug}/shop`}>View all</Link>}</div>
+   {preview?<span className="btn secondary" style={{minHeight:52,alignItems:'center'}}>Sab dekhein</span>
+    :<Link className="btn secondary" style={{minHeight:52,alignItems:'center'}} href={`/s/${storeSlug}/shop`}>Sab dekhein</Link>}</div>
    <div className="grid grid4">{list.map(p=>
     <ProductCard key={p.id} slug={storeSlug} product={p} currency={currency}
      accent={theme.accent} wishlist={wishlist} reviews={reviews} quickView={!preview}/>)}
@@ -147,14 +147,14 @@ function renderSection({section:rawSection,storeSlug,storeName,theme:rawTheme,cu
    return <section className={style==='card'?'card':undefined} style={{...wrap,textAlign:'center',
     padding:44,borderRadius:20,...(style==='gradient'
      ?{color:'#fff',background:`linear-gradient(135deg,${theme.accent||'#6d28d9'},#111827)`}:{})}}>
-    <h2 style={{marginTop:0}}>{s.title||'Newsletter'}</h2>
+    <h2 style={{marginTop:0}}>{!s.title||s.title==='Newsletter'?'Khabrein email par paayein':s.title}</h2>
     {s.text&&<p className={style==='gradient'?undefined:'muted'}>{s.text}</p>}
     <div className="row" style={{justifyContent:'center',maxWidth:520,margin:'0 auto'}}>
-     <input className="input" style={{flex:1,minWidth:200}} placeholder={st.placeholder||'Your email'}
-      aria-label="Email address (preview)" readOnly/>
+     <input className="input" style={{flex:1,minWidth:200,minHeight:52,fontSize:16}} placeholder={!st.placeholder||st.placeholder==='Your email'?'Aap ka email':st.placeholder}
+      aria-label="Aap ka email (preview)" readOnly/>
      <span className="btn" style={style!=='gradient'?{background:theme.accent}:undefined}>
-      {st.buttonText||'Subscribe'}</span></div>
-    <p style={{fontSize:12,opacity:.75}}>{st.note||'No spam — offers and new arrivals only.'}</p>
+      {!st.buttonText||st.buttonText==='Subscribe'?'Subscribe karein':st.buttonText}</span></div>
+    <p style={{fontSize:12,opacity:.75}}>{!st.note||st.note==='No spam — offers and new arrivals only.'?'Spam nahi — sirf offers aur nayi cheezein.':st.note}</p>
    </section>;
   }
   return <NewsletterSection storeSlug={storeSlug} title={s.title} text={s.text}
@@ -192,16 +192,16 @@ function renderSection({section:rawSection,storeSlug,storeName,theme:rawTheme,cu
   if(!rows.length)return placeholder(s.title||'FAQ','Add one block per question in the section settings.');
   return <section className="card" style={wrap}><h2>{s.title}</h2>
    {rows.map((c,i)=><details key={i} style={{borderTop:'1px solid rgba(0,0,0,.07)',padding:'14px 0'}}>
-    <summary style={{fontWeight:700,cursor:'pointer',minHeight:44}}>{c.title}</summary>
+    <summary style={{fontWeight:700,cursor:'pointer',minHeight:52,display:'flex',alignItems:'center'}}>{c.title}</summary>
     <p className="muted" style={{whiteSpace:'pre-line'}}>{c.text}</p></details>)}{btn}</section>;
  }
  if(s.type==='countdown')return <section className="card" style={{textAlign:'center',padding:44,marginBottom:44,
    background:sectionBg(s)||theme.primary,color:setting(s,'textColor')||'#fff'}}>
-   <h2>{s.title}</h2><p>{s.text||'Limited time offer — order today!'}</p>
+   <h2>{!s.title||s.title==='Sale ends soon!'?'Sale jald khatam ho rahi hai!':s.title}</h2><p>{!s.text||s.text==='Limited time offer — order today!'?'Thoday waqt ki offer — aaj hi order karein!':s.text}</p>
    <CountdownTimer endsAt={setting(s,'endsAt')} evergreen={!setting(s,'endsAt')}
     expiredText={setting(s,'expiredText','Offer khatam ho gayi hai')}/>
-   {preview?<span className="btn" style={{background:theme.accent}}>{btnText||'Shop the sale'}</span>
-    :<Link className="btn" href={btnLink} style={{background:theme.accent}}>{btnText||'Shop the sale'}</Link>}
+   {preview?<span className="btn" style={{background:theme.accent,minHeight:52,alignItems:'center'}}>{!btnText||btnText==='Shop the sale'?'Sale wali cheezein dekhein':btnText}</span>
+    :<Link className="btn" href={btnLink} style={{background:theme.accent,minHeight:52,alignItems:'center'}}>{!btnText||btnText==='Shop the sale'?'Sale wali cheezein dekhein':btnText}</Link>}
   </section>;
  if(s.type==='logo-list'){
   const logos=sectionBlocks(s).filter(b=>b.title||b.image).slice(0,12);

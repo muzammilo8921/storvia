@@ -34,14 +34,14 @@ export function NewsletterSection({storeSlug,title,text,settings,accent}:{
     }catch{setErr('Internet masla hai — kuch save nahi hua. Email yahin hai, dobara koshish karein.');}
     setBusy(false);
   }
-  return <section className={style==='card'?'card':undefined} style={wrap} aria-label="Newsletter signup">
-    <h2 style={{marginTop:0}}>{title||'Newsletter'}</h2>
+  return <section className={style==='card'?'card':undefined} style={wrap} aria-label="Email par khabrein paane ke liye signup">
+    <h2 style={{marginTop:0}}>{!title||title==='Newsletter'?'Khabrein email par paayein':title}</h2>
     {text&&<p className={style==='gradient'?undefined:'muted'} style={style==='gradient'?{opacity:.85}:undefined}>{text}</p>}
     <form onSubmit={submit} style={{maxWidth:520,margin:'0 auto'}}>
       <div className="row" style={{justifyContent:'center'}}>
         <input className="input" style={{flex:1,minWidth:'min(220px,100%)',minHeight:52,fontSize:16}} type="email" required inputMode="email"
-          autoComplete="email" aria-label="Email address"
-          placeholder={s.placeholder||'Aap ka email'} value={email}
+          autoComplete="email" aria-label="Aap ka email"
+          placeholder={!s.placeholder||s.placeholder==='Your email'?'Aap ka email':s.placeholder} value={email}
           onChange={e=>setEmail(e.target.value)}/>
         {/* honeypot: hidden from humans, catches bots */}
         <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={trap}
@@ -49,16 +49,16 @@ export function NewsletterSection({storeSlug,title,text,settings,accent}:{
           style={{position:'absolute',left:-9999,width:1,height:1,opacity:0}}/>
         <button className="btn" disabled={busy}
           style={{minHeight:52,...(accent&&style!=='gradient'?{background:accent}:{})}}>
-          {busy?'Bhej rahay hain…':unsub?'Unsubscribe karein':(s.buttonText||'Subscribe karein')}
+          {busy?'Bhej rahay hain…':unsub?'Unsubscribe karein':(!s.buttonText||s.buttonText==='Subscribe'?'Subscribe karein':s.buttonText)}
         </button>
       </div>
       {msg&&<div className="success" role="status">{msg}</div>}
       {err&&<div className="error" role="alert">{err}</div>}
     </form>
     <p style={{fontSize:12,opacity:.75,marginBottom:0}}>
-      {s.note||'Spam nahi — sirf offers aur nayi cheezein.'}{' '}
+      {!s.note||s.note==='No spam — offers and new arrivals only.'?'Spam nahi — sirf offers aur nayi cheezein.':s.note}{' '}
       <button type="button" onClick={()=>{setUnsub(!unsub);setMsg('');setErr('');}}
-        style={{background:'none',border:0,padding:'6px 8px',minHeight:44,cursor:'pointer',textDecoration:'underline',color:'inherit',fontSize:13}}>
+        style={{background:'none',border:0,padding:'6px 8px',minHeight:52,cursor:'pointer',textDecoration:'underline',color:'inherit',fontSize:13}}>
         {unsub?'Subscribe karna hai?':'Unsubscribe karna hai?'}
       </button>
     </p>

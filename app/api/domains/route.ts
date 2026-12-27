@@ -54,13 +54,22 @@ async function detachIfOrphaned(domain:string,exceptStoreId:string):Promise<stri
     const d=self?domainOf(self):null;
     if(d?.customDomain&&domainHosts(d.customDomain).some(h=>domainHosts(domain).includes(h))
        &&(d.domainStatus==='verified'||d.domainStatus==='live'))return notes;
+    // Detach budget: this loop holds the GLOBAL domain-claim lock, so
+    // total HTTP time is capped (was 2 hosts x 2 attempts x 10s = 40s
+    // blocking every claim/verify platform-wide). Retry only while
+    // budget remains; a budget-skipped detach is a note, never success.
+    const deadline=Date.now()+15_000;
     for(const host of domainHosts(domain)){
-      let r=await detachDomain(host).catch(()=>({ok:false,detail:`Could not detach ${host} from hosting. Remove it in the Vercel project settings.`}));
-      if(!r.ok)r=await detachDomain(host).catch(()=>({ok:false,detail:`Could not detach ${host} from hosting. Remove it in the Vercel project settings.`}));
+      let r={ok:false,detail:`Could not detach ${host} from hosting. Remove it in the Vercel project settings.`};
+      for(let attempt=0;attempt<2&&!r.ok;attempt++){
+        const left=deadline-Date.now();
+        if(left<1_000)break;
+        r=await detachDomain(host,left).catch(()=>r);
+      }
       if(!r.ok)notes.push(r.detail);
     }
     return notes;
-  },60_000);}catch(e){
+  },30_000);}catch(e){
     // Lock/DB failure: detach NOT attempted (claim state unknown) and
     // the caller surfaces this warning instead of claiming success.
     console.error('[domains] detach lock failed:',e instanceof Error?e.message:e);

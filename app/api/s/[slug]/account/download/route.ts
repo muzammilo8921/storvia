@@ -9,6 +9,11 @@ export const dynamic='force-dynamic';
  * to the seller's https file URL (never exposed in any payload). */
 async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
+ // State-changing GET (burns one download): a cross-site top-level link
+ // must not spend the customer's grant — downloads start from the store
+ // account page (same-origin/same-site). Header absent = non-browser, pass.
+ if(req.headers.get('sec-fetch-site')==='cross-site')
+  return NextResponse.json({error:'Open this download from your store account page.'},{status:403});
  const store=await prisma.store.findUnique({where:{slug}});
  if(!store||store.status!=='active')return NextResponse.json({error:'Store not found'},{status:404});
  const customer=await getCustomerSession(store.id);

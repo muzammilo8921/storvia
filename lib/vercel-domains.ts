@@ -14,13 +14,13 @@ export async function vercelDomainsConfigured():Promise<boolean>{
 }
 export const VERCEL_DOMAINS_HINT='Owner panel > Settings > Integrations mein Vercel token aur project ID save karein, phir verified domains aur SSL khud lag jayega. Tab tak domain Vercel project mein haath se add karein.';
 
-async function call(method:string,path:string,body?:unknown):Promise<{status:number;data:any}>{
+async function call(method:string,path:string,body?:unknown,timeoutMs=10_000):Promise<{status:number;data:any}>{
  const c=await platformIntegrations();
  const team=c.vercelTeamId;
  const r=await fetch(`${API}${path}${team?`${path.includes('?')?'&':'?'}teamId=${encodeURIComponent(team)}`:''}`,{
   method,
   headers:{authorization:`Bearer ${c.vercelToken}`,'content-type':'application/json'},
-  signal:AbortSignal.timeout(10_000),
+  signal:AbortSignal.timeout(Math.max(500,Math.min(10_000,timeoutMs))),
   ...(body!==undefined?{body:JSON.stringify(body)}:{}),
  });
  return{status:r.status,data:await r.json().catch(()=>null)};
@@ -72,12 +72,12 @@ export async function domainHostingStatus(domain:string):Promise<DomainAttachRes
  }
 }
 
-export async function detachDomain(domain:string):Promise<{ok:boolean;detail:string}>{
+export async function detachDomain(domain:string,timeoutMs=10_000):Promise<{ok:boolean;detail:string}>{
  // Unconfigured is not success: callers only surface !ok notes, so
  // ok:true here silently orphaned the host+cert on the project.
  if(!(await vercelDomainsConfigured()))return{ok:false,detail:'Hosting detach skipped (Vercel API not configured); remove the domain from the Vercel project by hand if it was added there.'};
  try{
-  const r=await call('DELETE',`/v9/projects/${await project()}/domains/${encodeURIComponent(domain)}`);
+  const r=await call('DELETE',`/v9/projects/${await project()}/domains/${encodeURIComponent(domain)}`,undefined,timeoutMs);
   if(r.status===200||r.status===404)return{ok:true,detail:`${domain} detached from hosting.`};
   return{ok:false,detail:`Could not detach ${domain} from hosting (Vercel ${r.status}). Remove it in the Vercel project settings.`};
  }catch{

@@ -14,15 +14,15 @@ export type TabDot={tone:'ok'|'warn'|'off';label:string};
 const DOT={ok:'#22c55e',warn:'#f59e0b',off:'#ef4444'} as const;
 const GROUPS:{title:string;items:Item[]}[]=[
  {title:'Store',items:[
-  {path:'settings',label:'General',keywords:'name email phone whatsapp number address currency timezone seo sitemap robots google pixel pause close open logo favicon description contact delete remove returns return policy minimum order restocking exchange'},
+  {path:'settings',label:'General',keywords:'name email phone whatsapp number address currency timezone seo sitemap robots google pixel pause close open logo favicon description contact delete remove returns return policy wapsi holiday chutti minimum order restocking exchange'},
   {path:'settings/markets',label:'Markets',keywords:'country currency cod international business estimate'},
   {path:'settings/domains',label:'Domains',keywords:'domain slug address dns custom'},
   {path:'settings/languages',label:'Languages',keywords:'urdu english rtl language accessibility contrast translate'},
  ]},
  {title:'Selling',items:[
   {path:'settings/payments',label:'Payments',keywords:'safepay payfast jazzcash easypaisa raast stripe cod cash bank card money paisa refund payout account iban'},
-  {path:'settings/checkout',label:'Checkout',keywords:'fields discount gift card terms note'},
-  {path:'settings/shipping',label:'Shipping',keywords:'zones rates delivery courier postage parcel free shipping fee charges pickup collect'},
+  {path:'settings/checkout',label:'Checkout',keywords:'fields discount gift card terms note tip wrap quantity limit thank company marketing opt-in'},
+  {path:'settings/shipping',label:'Shipping',keywords:'zones rates delivery courier postage parcel free shipping fee charges pickup collect muft weight kg'},
   {path:'settings/taxes',label:'Taxes',keywords:'gst vat tax rate inclusive ntn'},
  ]},
  {title:'People & messages',items:[
@@ -30,7 +30,7 @@ const GROUPS:{title:string;items:Item[]}[]=[
   {path:'settings/notifications',label:'Notifications',keywords:'email alerts order confirmation sms whatsapp message'},
  ]},
  {title:'System',items:[
-  {path:'settings/integrations',label:'Integrations',keywords:'integration integrations connect connected status email sender smtp otp pixel meta facebook google analytics mail'},
+  {path:'settings/integrations',label:'Integrations',keywords:'integration integrations connect connected status email sender smtp otp pixel meta facebook tiktok google analytics gtm mail'},
   {path:'settings/developer',label:'Developer',keywords:'api key webhook developer'},
   {path:'settings/redirects',label:'Redirects',keywords:'redirect url slug 301 old link'},
   {path:'settings/activity',label:'Activity',keywords:'audit log history staff actions security'},

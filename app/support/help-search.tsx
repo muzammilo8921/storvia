@@ -8,16 +8,16 @@ import {FAQS,faqCategoryLabel} from '@/lib/faq';
    Results render in flow (never covering the status strip below). */
 const faqId=(q:string)=>`faq-${q.replace(/[^a-z0-9]+/gi,'-').toLowerCase()}`;
 const TOPICS:{title:string;keys:string;href:string;sub:string}[]=[
- {title:'Refunds & cancellation',keys:'refund cancel cancellation money back plan billing charge card',href:'/refund',sub:'Refund page'},
- {title:'Plans & billing',keys:'billing price pricing growth pro free month card pay payment stripe',href:'/faq#faq-is-storvia-free-',sub:'Billing'},
- {title:'Themes & store look',keys:'theme themes design look colors fonts template minimal',href:'/faq#faq-can-i-change-how-my-store-looks-',sub:'Themes'},
- {title:'Customer payments',keys:'payments payment cod cash on delivery safepay payfast bank checkout',href:'/faq#faq-how-do-my-customers-pay-me-',sub:'Orders'},
- {title:'Suspended account',keys:'suspended suspension blocked login cannot sign in account',href:'/faq#faq-my-account-is-suspended-what-do-i-do-',sub:'Support'},
- {title:'Custom domain',keys:'domain dns custom domain website address link own buy purchase registrar',href:'/faq#faq-can-i-use-my-own-domain-',sub:'Themes'},
- {title:'Forgot password / login code',keys:'password forgot reset otp code not received verification email login sign in',href:'/faq#faq-i-forgot-my-password-what-do-i-do-',sub:'Support'},
- {title:'Discounts & gift cards',keys:'discount coupon code gift card offer sale promo',href:'/faq#faq-can-i-offer-discounts-and-gift-cards-',sub:'Orders'},
- {title:'Email sender / store mail',keys:'email sender from address newsletter campaign store mail gmail smtp',href:'/faq#faq-how-do-i-email-my-customers-',sub:'Orders'},
- {title:'After the free month',keys:'trial ended expired grace paused delete account restart free month again',href:'/faq#faq-what-happens-after-the-free-month-',sub:'Billing'},
+ {title:'Refunds & cancellation',keys:'refund cancel cancellation money back plan billing charge card paisa wapas',href:'/refund',sub:'Refund page'},
+ {title:'Plans & billing',keys:'billing price pricing growth pro free month card pay payment stripe qeemat paisa muft daam kitne',href:'/faq#faq-is-storvia-free-',sub:'Billing'},
+ {title:'Themes & store look',keys:'theme themes design look colors fonts template minimal rang badalna shakl',href:'/faq#faq-can-i-change-how-my-store-looks-',sub:'Themes'},
+ {title:'Customer payments',keys:'payments payment cod cash on delivery safepay payfast bank checkout paisa ghar',href:'/faq#faq-how-do-my-customers-pay-me-',sub:'Orders'},
+ {title:'Suspended account',keys:'suspended suspension blocked login cannot sign in account band khata',href:'/faq#faq-my-account-is-suspended-what-do-i-do-',sub:'Support'},
+ {title:'Custom domain',keys:'domain dns custom domain website address link own buy purchase registrar apna naam',href:'/faq#faq-can-i-use-my-own-domain-',sub:'Themes'},
+ {title:'Forgot password / login code',keys:'password forgot reset otp code not received verification email login sign in bhool gaya nahi aya aaya',href:'/faq#faq-i-forgot-my-password-what-do-i-do-',sub:'Support'},
+ {title:'Discounts & gift cards',keys:'discount coupon code gift card offer sale promo bachat tohfa saste',href:'/faq#faq-can-i-offer-discounts-and-gift-cards-',sub:'Orders'},
+ {title:'Email sender / store mail',keys:'email sender from address newsletter campaign store mail gmail smtp bhejna khabar',href:'/faq#faq-how-do-i-email-my-customers-',sub:'Orders'},
+ {title:'After the free month',keys:'trial ended expired grace paused delete account restart free month again muft khatam dobara band',href:'/faq#faq-what-happens-after-the-free-month-',sub:'Billing'},
 ];
 export function HelpSearch(){
  const [q,setQ]=useState('');

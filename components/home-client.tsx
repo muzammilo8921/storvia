@@ -18,6 +18,16 @@ export function HomeFx(){
      io?.unobserve(e.target);}}),{threshold:.12,rootMargin:'0px 0px -12% 0px'});
    els.forEach(el=>io?.observe(el));
   }else{els.forEach(el=>el.classList.add('in'));}
+  // Shared section link (/#pricing from WhatsApp): land on the section
+  // at once. scroll-behavior:smooth otherwise glides the whole 12k px
+  // page past still-hidden reveal sections — a blank cream screen.
+  if(location.hash.length>1){
+   const target=document.getElementById(location.hash.slice(1));
+   if(target&&Math.abs(target.getBoundingClientRect().top-84)>8){
+    const de=document.documentElement;const prev=de.style.scrollBehavior;
+    de.style.scrollBehavior='auto';target.scrollIntoView();de.style.scrollBehavior=prev;
+   }
+  }
   const bar=document.querySelector<HTMLElement>('.sv-progress');
   // Progress bar: coalesce scroll events to one paint per frame and cache
   // the scrollable height, so scrolling never forces a layout read
@@ -160,8 +170,16 @@ export function HomeApps({apps}:{apps:HomeApp[]}){
  const [q,setQ]=useState('');const [cat,setCat]=useState('All');
  const cats=['All',...new Set(apps.map(a=>a.category))];
  const words=q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+ // Roman Urdu words a first-time seller types (bachat, pasand, muft…)
+ // expand to the app words that really exist; no match stays honest
+ // (tohfa/kapray have no app here, so they still show the empty line).
+ const alias:Record<string,string[]>={bachat:['countdown'],saste:['countdown'],
+  sasta:['countdown'],pasand:['favourite','wishlist'],pasandeeda:['favourite','wishlist'],
+  muft:['free'],sitara:['star','rating'],khatam:['stock'],jaldi:['quick'],
+  waqt:['countdown'],chat:['whatsapp'],points:['loyalty']};
  const visible=apps.filter(a=>(cat==='All'||a.category===cat)
-  &&words.every(w=>`${a.name} ${a.desc} ${a.category}`.toLowerCase().includes(w)));
+  &&words.every(w=>{const t=`${a.name} ${a.desc} ${a.category}`.toLowerCase();
+   return t.includes(w)||(alias[w]??[]).some(x=>t.includes(x))}));
  return <>
   <div className="sv-apps-tools">
    <input type="search" value={q} onChange={e=>setQ(e.target.value)}

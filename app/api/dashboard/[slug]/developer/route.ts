@@ -7,6 +7,7 @@ import {isOwnerAdmin,assertStoreWritable,requireWritableStore} from '@/lib/tenan
 import {API_SCOPES,generateApiKey,validScopes,apiKeyDto} from '@/lib/api-keys';
 import {WEBHOOK_EVENTS,generateWebhookSecret,encryptWebhookSecret,webhookUrlError,parseEvents,emitWebhook} from '@/lib/webhooks-out';
 import {jsonRoute} from '@/lib/api-error';
+import {ensureWebhookCreatedByColumn} from '@/lib/schema-lock';
 const err=(m:string,s=400)=>NextResponse.json({error:m},{status:s});
 async function ctx(slug:string){const c=await requireStore(slug);
  if(!c||!isOwnerAdmin(c.role))return null;return c}
@@ -61,7 +62,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   const ue=webhookUrlError(d.url);if(ue)return err(ue);
   const events=parseEvents(d.events);if(!events.length)return err('Choose at least one event.');
   const secret=generateWebhookSecret();
-  await prisma.$executeRawUnsafe('ALTER TABLE "WebhookSubscription" ADD COLUMN IF NOT EXISTS "createdBy" TEXT DEFAULT \'\'').catch(()=>{});
+  await ensureWebhookCreatedByColumn(); // locked ensure; create below needs the column, fail before minting
   const s=await prisma.$transaction(async(tx:any)=>{
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'webhook-cap:'+sid}))`;
    if(await tx.webhookSubscription.count({where:{storeId:sid}})>=20)return null;

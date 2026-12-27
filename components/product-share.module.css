@@ -3,7 +3,7 @@
 .row{display:inline-flex;flex-wrap:wrap;gap:10px}
 .pill{
   position:relative;overflow:hidden;isolation:isolate;
-  display:inline-flex;align-items:center;gap:8px;min-height:48px;
+  display:inline-flex;align-items:center;gap:8px;min-height:52px;
   padding:9px 16px;border-radius:999px;cursor:pointer;
   font:inherit;font-size:14px;font-weight:650;color:#1c2b12;
   background:linear-gradient(145deg,rgba(255,255,255,.82),rgba(255,255,255,.52));

@@ -253,6 +253,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   // eslint-disable-next-line react-hooks/exhaustive-deps
  },[annMsgs.length,doc.theme.announcement]);
  const [picker,setPicker]=useState(false);const [pickerQ,setPickerQ]=useState('');
+ const pickerSearchRef=useRef<HTMLInputElement>(null);
  const [railOpen,setRailOpen]=useState(false);
  const [busy,setBusy]=useState<''|'save'|'publish'>('');
  const [bar,setBar]=useState<{msg:string;err?:boolean}|null>(null);
@@ -415,7 +416,15 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
 
  useEffect(()=>{
   const onKey=(e:KeyboardEvent)=>{
-   if(e.key==='Escape'){setRailOpen(false);setPicker(false);setThemesOpen(false);setPanel(null);return;}
+   /* Escape closes only the top layer: it used to close picker +
+      settings panel + rail in one press, so backing out of Add
+      section also threw away the section being edited. */
+   if(e.key==='Escape'){
+    if(picker)setPicker(false);
+    else if(themesOpen)setThemesOpen(false);
+    else if(panel)setPanel(null);
+    else setRailOpen(false);
+    return;}
    const mod=e.ctrlKey||e.metaKey;if(!mod)return;
    const t=e.target as HTMLElement;
    const typing=/INPUT|TEXTAREA|SELECT/.test(t?.tagName||'');
@@ -1996,7 +2005,10 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       onClick={()=>setPicker(false)}><I d={ICON.x} size={16}/></button>
     </div>
     <div style={{position:'relative'}}>
-     <input className={styles.input} type="search" value={pickerQ}
+     {/* autoFocus: the dialog opened with focus still on Add section
+         behind the overlay, so typing went nowhere / Tab walked the
+         hidden editor. Land in search, ready to type. */}
+     <input ref={pickerSearchRef} autoFocus className={styles.input} type="search" value={pickerQ}
       onChange={e=>setPickerQ(e.target.value)} aria-label="Search section types"
       placeholder="Search sections — hero, faq, logos, sale…"
       style={{paddingLeft:38,paddingRight:pickerQ?52:undefined}}/>
@@ -2005,7 +2017,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      {/* Clear in place: the only clear was inside the no-match line,
          so a wrong search with results meant backspacing by hand. */}
      {pickerQ&&<button type="button" aria-label="Clear section search"
-      onClick={()=>setPickerQ('')}
+      onClick={()=>{setPickerQ('');setTimeout(()=>pickerSearchRef.current?.focus(),50);}}
       style={{position:'absolute',right:2,top:0,minWidth:44,minHeight:44,
        background:'none',border:'none',cursor:'pointer',fontSize:16}}>✕</button>}
     </div>
@@ -2044,7 +2056,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      &&<p style={{color:'#5b6b4a'}}>
      No section matches “{pickerQ}”. <button type="button"
       className={`${styles.btn} ${styles.btnGhost}`} style={{minHeight:44}}
-      onClick={()=>setPickerQ('')}>Clear search</button></p>}
+      onClick={()=>{setPickerQ('');setTimeout(()=>pickerSearchRef.current?.focus(),50);}}>Clear search</button></p>}
     <div className={styles.pickerGrid}>
      {pickerDefs.map((d:any)=><button key={d.type} type="button"
        className={styles.pickerCard} onClick={()=>addSection(d.type)}>

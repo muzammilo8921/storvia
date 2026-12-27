@@ -4,6 +4,7 @@ import {prisma} from '@/lib/prisma';
 import {createSession,issueOtp,verifyOtp,logActivity,isOwnerEmail,ownerEmail,verifyBootstrapToken} from '@/lib/auth';
 import {authRateLimited,sameOriginOk,requestIp} from '@/lib/auth-guard';
 import {jsonRoute} from '@/lib/api-error';
+import {ensureOwnerBootstrapColumn} from '@/lib/schema-lock';
 
 /**
  * Dedicated owner login, separate from seller /login + /signup.
@@ -61,12 +62,15 @@ async function POSTHandler(req:Request){
  // Fail closed when OWNER_EMAIL is unset; never reveal the configured value.
  if(!owner||!isOwnerEmail(email))return invalid();
 
+ // Column ensure first, under the schema lock, fail-closed: the old
+ // unlocked ALTER ran AFTER this full-row select (missing column 500'd
+ // before the heal) and swallowed its own failure.
+ await ensureOwnerBootstrapColumn();
  const user=await prisma.user.findUnique({where:{email:owner}});
  const verifiedOwner=!!user&&!!user.emailVerifiedAt&&user.role==='OWNER';
  // Fail closed: a DB error here must not read as 'no owner exists'
  // and reopen bootstrap. Throw -> jsonRoute 500, retryable.
  const anyOwner=await prisma.user.findFirst({where:{role:'OWNER'},select:{id:true}});
- await prisma.$executeRawUnsafe('ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "ownerBootstrapPendingAt" TIMESTAMP(3)').catch(()=>{});
  const pendingBootstrap=!!user&&user.role==='USER'&&!user.emailVerifiedAt&&(user as any).status==='active'&&!!(user as any).ownerBootstrapPendingAt&&!anyOwner;
 
  if(action==='setup'){
@@ -125,12 +129,18 @@ async function POSTHandler(req:Request){
    // (new password, tv bump, fresh pending stamp) between code proof
    // and promotion must not be promoted by the old code. Bump tv on
    // promotion so no pre-promotion token can ever become an owner one.
-   return tx.user.updateMany({where:{id:user.id,role:'USER',
+   const r=await tx.user.updateMany({where:{id:user.id,role:'USER',
     emailVerifiedAt:null,status:'active',
     tokenVersion:(user as any).tokenVersion,
     ownerBootstrapPendingAt:(user as any).ownerBootstrapPendingAt} as any,
     data:{emailVerifiedAt:new Date(),role:'OWNER',status:'active',ownerBootstrapPendingAt:null,
      tokenVersion:{increment:1}} as any});
+   // Purge pin atomic: burn every other outstanding platform code in
+   // the SAME tx as promotion (setup already did) — a pre-bootstrap
+   // login/reset code must not survive into the owner era.
+   if(r.count)await tx.otpCode.updateMany({where:{email:owner,
+    purpose:{in:['verify','login','reset']},usedAt:null},data:{usedAt:new Date()}});
+   return r;
   }).catch(()=>({count:0}));
   if(!promoted.count)return NextResponse.json({error:'Invalid or expired code.'},{status:400});
   const verified=await prisma.user.findUnique({where:{id:user.id}}).catch(()=>null);

@@ -28,7 +28,9 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
  const shownInvoices=showAllInvoices?invoices:invoices.slice(0,6);
  return <div>
   <h1>Billing</h1>
-  <p className="card" role="status" style={{fontWeight:700,fontSize:16}}>{planLine}</p>
+  {/* Pending payment wins the headline: "grace days left to choose
+      a plan" above a "do not pay again" card urged the opposite. */}
+  <p className="card" role="status" style={{fontWeight:700,fontSize:16}}>{pending?'Payment confirming — your store stays live while we verify.':planLine}</p>
   {businessCountry==='PK'&&<section className="card" aria-label="Paying from Pakistan" style={{borderColor:'rgba(217,119,6,.55)'}}>
    <h2 style={{marginTop:0}}>Paying from Pakistan</h2>
    <p style={{marginBottom:0}}>No Pakistan bank, JazzCash, Easypaisa or Raast option is connected for plan payment yet — there is no account or number to send plan money to.
@@ -41,7 +43,11 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
        paragraph line into a tall gap on phones. */}
    <a href="/support" style={{display:"inline-flex",alignItems:"center",minHeight:44,fontWeight:700}}>Ask support about paying ›</a>
   </section>}
-  {banner&&<p className="card" role="status">{banner}
+  {/* One confirming message, not three: a returning payer in grace
+      got this banner + the pending card below + the paid=confirming
+      card, all saying the same thing. The pending card is the full
+      one (plan, ref, do-not-pay-again), so it wins. */}
+  {banner&&!(pending&&banner.startsWith('Payment received'))&&<p className="card" role="status">{banner}
    {/* Data-kept line only when actually paused: on a cancelled-but-
        still-Live plan it read as if the store had already paused. */}
    {paused?(deletionLabel?` Data kept until ${deletionLabel}.`:' Data kept 90 days after pause.'):''}
@@ -56,8 +62,10 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
   {pending&&<p className="card" role="status" style={{overflowWrap:'anywhere'}}>Payment confirming: {pending.planId==='growth'?'Growth':pending.planId==='pro'?'Pro':pending.planId} plan
    {pending.manualReference?` · Ref ${pending.manualReference}`:''} · sent {pending.sentLabel}.
    Your store stays live while we verify. Do not pay again — this payment is already being checked.</p>}
-  {paid==='confirming'&&<p className="card" role="status">Payment received. Confirming… your store stays live.</p>}
-  {paid==='cancelled'&&<p className="card" role="status">Payment cancelled. Your store is unchanged.</p>}
+  {paid==='confirming'&&!pending&&!banner?.startsWith('Payment received')&&<p className="card" role="status">Payment received. Confirming… your store stays live.</p>}
+  {/* Cancelled checkout + a payment already confirming: "store is
+      unchanged" beside "do not pay again" invited a second payment. */}
+  {paid==='cancelled'&&!pending&&<p className="card" role="status">Payment cancelled. Your store is unchanged.</p>}
   {/* Said once, BEFORE the plan cards: on a phone the disabled Pay
       buttons came first and this explanation sat below both cards. */}
   {/* PK sellers already read this inside the Pakistan card above —
@@ -72,7 +80,8 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
   <p role="status" style={{margin:'18px 0 0',fontWeight:700}}>Growth and Pro have identical features today — only the price differs.
   {/* Ended period: "stays Live until the paid period ends" is past
       tense already — say what paying does now. */}
-  <span className="muted" style={{fontWeight:400}}>{paused?' Pay a plan to go Live again.'
+  <span className="muted" style={{fontWeight:400}}>{pending?' Wait for confirmation — do not pay again.'
+   :paused?' Pay a plan to go Live again.'
    :ended?' Pay a plan to keep your store Live.':' Cancel anytime; your store stays Live until the paid period ends.'}</span></p>
   <div className="grid" style={{marginTop:18,gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),420px))'}}>
    {(['growth','pro'] as const).map(planId=>(
@@ -84,7 +93,7 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
      {/* No per-card "same features" line: the bold line above the
         grid already says it once — repeating it on both cards (and
         again under Switch) was three copies of one fact. */}
-     <BillingActions slug={storeSlug} planId={planId} hosted={hosted} current={subscribed&&currentPlan===planId} subscribed={subscribed} cancelled={cancelled} pastDue={pastDue} ended={ended}
+     <BillingActions slug={storeSlug} planId={planId} hosted={hosted} current={subscribed&&currentPlan===planId} subscribed={subscribed} cancelled={cancelled} pastDue={pastDue} ended={ended} pendingPlan={pending?.planId}
       priceLabel={`${fmt(PLAN_PRICES[planId].amountMinor,PLAN_PRICES[planId].currency)}/month`}/>
     </div>))}
   </div>

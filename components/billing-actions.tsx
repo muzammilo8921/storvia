@@ -2,7 +2,7 @@
 import {useState} from 'react';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useConfirm} from './modal-drawer';
-export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed,cancelled:cancelledProp,pastDue,ended}:{slug:string;planId:'growth'|'pro';priceLabel:string;hosted?:boolean;current?:boolean;subscribed?:boolean;cancelled?:boolean;pastDue?:boolean;ended?:boolean}){
+export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed,cancelled:cancelledProp,pastDue,ended,pendingPlan}:{slug:string;planId:'growth'|'pro';priceLabel:string;hosted?:boolean;current?:boolean;subscribed?:boolean;cancelled?:boolean;pastDue?:boolean;ended?:boolean;pendingPlan?:string}){
  const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
  /* Cancelled (ends at period end) was invisible on the card: it still
     showed "✓ Current plan" + "Cancel at period end", so a seller who
@@ -39,6 +39,10 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
   }catch{setMsg(NETWORK_ERROR('Payment'))}
   setBusy(false);
  }
+ /* This plan's payment is already confirming: its Pay/Switch button
+    sat under "Do not pay again" — a second tap was a second payment.
+    The other plan stays payable (changing your mind is fine). */
+ if(pendingPlan===planId)return <span role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:'#fef3c7',border:'1px solid #d97706',color:'#92400e',fontWeight:800}}>Payment confirming — do not pay again</span>;
  /* Paid period over (grace/paused) but planStatus still says
     cancelled/active: "Live until period ends" + Keep/Switch promised
     no-charge proration, yet the Stripe sub is gone and the tap lands
