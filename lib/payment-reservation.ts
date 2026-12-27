@@ -203,6 +203,14 @@ export async function createPaymentSessionForOrder(args: {
   const twin = cd.split('.').length === 2 ? 'www.' + cd : (cd.startsWith('www.') ? cd.slice(4) : '');
   const onCustomDomain = Boolean(cd) && (reqHost === cd || reqHost === twin)
     && ['verified', 'live'].includes(String(settings.domainStatus || ''));
+  // Success URL carries the signed order proof and the PayFast IPN URL
+  // rides this origin: production http would leak the proof in cleartext
+  // and let a downgrade forge payment notifications. Fail closed.
+  const originUrl = (() => { try { return new URL(origin); } catch { return null; } })();
+  if (!originUrl || originUrl.username || originUrl.password
+    || (originUrl.protocol !== 'https:'
+      && !(originUrl.hostname === 'localhost' && process.env.NODE_ENV !== 'production')))
+    throw new Error('Payment could not start.');
   const base = onCustomDomain ? origin : `${origin}/s/${slug}`;
   const amountMinor = args.amountMinor
     ?? Math.round(order.total * 10 ** currencyExponent(order.currency || 'PKR'));

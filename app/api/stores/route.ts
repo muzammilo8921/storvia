@@ -134,7 +134,7 @@ async function POSTHandler(req:Request){
   // Reserved old slugs (renamed away <30d ago) are skipped like taken
   // ones: a new store must not inherit another store's old address.
   try{while(await prisma.store.findUnique({where:{slug},select:{id:true}})
-    ||await slugReservedByOther(slug))slug=`${base}-${i++}`}
+    ||await slugReservedByOther(slug,undefined,user.email))slug=`${base}-${i++}`} 
   catch(e){console.error('[create-store] slug check failed:',e instanceof Error?e.message:e);
    return NextResponse.json({error:'Your store could not be created — nothing was saved. Please try again in a minute. If it keeps failing, contact support.',code:'DB_UNAVAILABLE'},{status:503})}
   try{

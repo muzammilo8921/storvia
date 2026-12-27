@@ -171,23 +171,33 @@ export async function quarantineUpload(storeId:string,bytes:Uint8Array,sniffed:S
  return 'id' in reserved?reserved.id:null;
 }
 
+/** Delete Blob objects by URL (batched). Used when the rows are already
+ *  gone (store deletion cascades uploadedImage) so public CDN copies of a
+ *  deleted store's images do not live forever. Best-effort, reported. */
+export async function deleteBlobUrls(urls:string[]):Promise<boolean>{
+ const list=[...new Set(urls.filter(u=>/^https:\/\/[^/]+\.public\.blob\.vercel-storage\.com\//.test(u)))];
+ if(!list.length)return true;
+ const token=(await platformIntegrations()).blobToken;
+ if(!token.startsWith('vercel_blob_rw_'))return false;
+ let ok=true;
+ for(let i=0;i<list.length;i+=100){
+  try{
+   const r=await fetch('https://blob.vercel-storage.com/delete',{
+    method:'POST',headers:{authorization:`Bearer ${token}`,'x-api-version':'10','content-type':'application/json'},
+    body:JSON.stringify({urls:list.slice(i,i+100)}),signal:AbortSignal.timeout(15_000),
+   });
+   if(!r.ok)ok=false;
+  }catch{ok=false}
+ }
+ return ok;
+}
+
 /** Delete one upload row (+ its Blob object). Caller checks ownership and
  *  product references first. Blob delete is best-effort but reported. */
 export async function deleteUpload(row:{id:string;storage:string;url:string},
  opts?:{keepRowOnBlobFailure?:boolean}):Promise<{blobDeleted:boolean|null}>{
  let blobDeleted:boolean|null=null;
- if(row.storage==='blob'&&row.url){
-  const token=(await platformIntegrations()).blobToken;
-  if(token.startsWith('vercel_blob_rw_')){
-   try{
-    const r=await fetch('https://blob.vercel-storage.com/delete',{
-     method:'POST',headers:{authorization:`Bearer ${token}`,'x-api-version':'10','content-type':'application/json'},
-     body:JSON.stringify({urls:[row.url]}),signal:AbortSignal.timeout(10_000),
-    });
-    blobDeleted=r.ok;
-   }catch{blobDeleted=false}
-  }else blobDeleted=false;
- }
+ if(row.storage==='blob'&&row.url)blobDeleted=await deleteBlobUrls([row.url]);
  // GC passes keepRowOnBlobFailure: if the object-storage copy cannot be
  // deleted, keep the row so the next run retries instead of leaking an
  // untracked object nobody can find again.

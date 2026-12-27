@@ -77,7 +77,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    </div>
    <details open={!!(collection||sort!=='relevance'||price.min!==undefined||price.max!==undefined||tag||vendor||type||minRating!==undefined||perPage!==DEFAULT_PAGE_SIZE)}
     style={{marginTop:12,border:'1px solid rgba(17,24,39,.09)',borderRadius:14,padding:'2px 12px 12px'}}>
-    <summary style={{cursor:'pointer',fontWeight:700,minHeight:48,display:'flex',alignItems:'center'}}>Filters / Tarteeb <span className="muted" style={{fontWeight:400}}>&nbsp;(optional — collection, qeemat, sort)</span></summary>
+    <summary style={{cursor:'pointer',fontWeight:700,minHeight:52,display:'flex',alignItems:'center'}}>Filters / Tarteeb <span className="muted" style={{fontWeight:400}}>&nbsp;(optional — collection, qeemat, sort)</span></summary>
     <div className="row">
    <CustomSelect className="input" name="collection" defaultValue={collection} aria-label="Collection chunein" style={{flex:'1 1 160px',minWidth:'min(160px,100%)'}}>
     <option value="">Sab collections</option>{collections.map(c=><option key={c.id} value={c.slug}>{c.title}</option>)}</CustomSelect>

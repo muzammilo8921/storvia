@@ -20,11 +20,11 @@ export function FooterSubscribe({slug,title}:{slug:string;title:string}){
   }catch{setErr('Internet masla hai — subscribe nahi hua. Email yahin hai, dobara koshish karein.');}
   setBusy(false);
  }
- return <form onSubmit={submit} style={{maxWidth:340}} aria-label="Newsletter signup">
+ return <form onSubmit={submit} style={{maxWidth:340}} aria-label="Email par khabrein paane ke liye signup">
   <b style={{color:'inherit'}}>{title}</b>
   <div className="row" style={{marginTop:10}}>
    <input className="input" type="email" required autoComplete="email"
-    inputMode="email" aria-label="Email address" placeholder="Aap ka email"
+    inputMode="email" aria-label="Email address (aap ka email)" placeholder="Aap ka email"
     value={email} onChange={e=>setEmail(e.target.value)}
     style={{flex:1,minWidth:'min(160px,100%)',minHeight:52,fontSize:16}}/>
    <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={trap} onChange={e=>setTrap(e.target.value)} style={{position:'absolute',left:-9999,width:1,height:1,opacity:0}}/><button className="btn" type="submit" disabled={busy} style={{minHeight:52}}>

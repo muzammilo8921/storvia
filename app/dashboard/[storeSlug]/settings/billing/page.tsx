@@ -51,6 +51,7 @@ export default async function Page({params,searchParams}:
   pending={pending?{planId:pending.planId,manualReference:pending.manualReference,
    sentLabel:day(new Date(pending.createdAt))}:null}
   paid={paid} subscribed={subscribed} currentPlan={currentPlan}
+  cancelled={store.planStatus==='cancelled'}
   invoicesError={invoicesError} pendingError={pendingError}
   invoices={invoices.map((i:any)=>({id:i.id,number:i.number,planId:i.planId,
    periodLabel:`${day(new Date(i.periodStartsAt))} – ${day(new Date(i.periodEndsAt))}`,

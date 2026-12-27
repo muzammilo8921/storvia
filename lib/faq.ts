@@ -13,7 +13,7 @@ export const FAQ_CATEGORIES: FaqCategory[] = ['Start', 'Billing', 'Themes', 'Ord
 /** Visitor-facing category name ('Start' alone read as a button). */
 export const faqCategoryLabel = (c: string) => c === 'Start' ? 'Basics' : c;
 const FAQ_ITEMS: FaqItem[] = [
-  { category: 'Start', q: 'How do I create my store on Storvia?', keywords: 'signup sign up register start begin open account',
+  { category: 'Start', q: 'How do I create my store on Storvia?', keywords: 'signup sign up register start begin open account verification code not received missing spam',
     a: 'Sign up with your email, verify the code we send, then name your store and pick its link. You land in your dashboard, ready to add products.' },
   { category: 'Start', q: 'Do I need coding skills to run a store?', keywords: 'developer code technical',
     a: 'No. Everything is managed from the dashboard with a live preview. Developer docs are available too.' },
@@ -45,9 +45,9 @@ const FAQ_ITEMS: FaqItem[] = [
     a: 'Yes. Invite staff by email; they sign in with their own account, no password sharing.' },
   { category: 'Orders', q: 'How do I email my customers?', keywords: 'newsletter campaign subscribers sender gmail',
     a: 'Visitors can subscribe to your store newsletter from your storefront, and you can send email campaigns to subscribers from the dashboard. Connect your own store email in the dashboard to send from your address as the sender; otherwise email is sent through Storvia.' },
-  { category: 'Support', q: 'How is my account secured?', keywords: 'otp login code password security whatsapp',
+  { category: 'Support', q: 'How is my account secured?', keywords: 'otp login code not received missing spam password security whatsapp',
     a: 'You can log in with your password or an email code. Never share your password or code with anyone — Storvia will never ask for them by email, WhatsApp, call or support ticket. Before signing in, check the address bar spelling: lookalike sites copy our name and logo to steal codes.' },
-  { category: 'Support', q: 'I forgot my password. What do I do?', keywords: 'reset otp code login recover',
+  { category: 'Support', q: 'I forgot my password. What do I do?', keywords: 'reset otp code not received missing spam junk login recover',
     a: 'Use "Forgot password" on the login page. A reset code is emailed to your account address; enter it to set a new password.' },
   { category: 'Support', q: 'How do I get help?', keywords: 'contact ticket support email response',
     a: 'Open Support and send a ticket — no login needed, and tickets can be sent anytime. Replies come to your email; we do not have set support hours or a fixed response time yet. For account changes (email, password, billing, suspension) we can only act after you log in or reply from your account email, so a ticket alone cannot change your account.' },

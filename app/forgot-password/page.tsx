@@ -34,7 +34,7 @@ export default function Page(){
   <p className="muted">{step===1?'Enter your account email and we will send a reset code.':step===2?'Enter the code from your email and choose a new password.':'Your password has been updated.'}</p>
   {err&&<div className="error" role="alert">{err}</div>}{msg&&<div className="success" role="status">{msg}</div>}
   {step===1?<form onSubmit={request}>
-   <label htmlFor="forgot-email">Email</label><input id="forgot-email" className="input" type="email" required autoComplete="email" placeholder="you@email.com" value={email} onChange={e=>setEmail(e.target.value)}/>
+   <label htmlFor="forgot-email">Email</label><input id="forgot-email" className="input" type="email" required autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="you@email.com" value={email} onChange={e=>setEmail(e.target.value)}/>
    <button className="btn inner-btn-block" disabled={busy}>{busy?'Sending...':'Send reset code'}</button>
   </form>:step===2?<form onSubmit={reset}>
    <p className="muted" style={{margin:'14px 0 0'}}>Code sent to <strong>{email}</strong></p>

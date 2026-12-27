@@ -167,7 +167,13 @@ export async function startPlanCheckout(args: {
     throw new Error("Owner billing is Stripe only.");
   if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(args.storeSlug)) throw new Error("Invalid store");
   const base = new URL(args.appBaseUrl);
-  if (base.protocol !== "https:" && base.hostname !== "localhost") {
+  // Production billing return URLs are https-only: a missing APP_URL made
+  // siteUrl() fall back to http://localhost:3000, minting a payable Stripe
+  // session whose success/cancel URLs stranded the paying seller on
+  // localhost. Localhost stays allowed for local dev only; userinfo in
+  // the configured origin is never legitimate.
+  const localDev = base.hostname === "localhost" && process.env.NODE_ENV !== "production";
+  if ((base.protocol !== "https:" && !localDev) || base.username || base.password) {
     throw new Error("Invalid app base URL");
   }
   const session = await args.adapter.createCheckout({

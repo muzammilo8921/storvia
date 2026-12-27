@@ -32,7 +32,7 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
 
  const filtered=useMemo(()=>pages.filter(p=>(p.title+' '+p.slug).toLowerCase().includes(query.toLowerCase())),[pages,query]);
  const stats=pageStats(body);
- const dirty=open&&(!editing?!!(title||body):editing.title!==title||editing.body!==body||editing.published!==pub.published||toLocalInput(editing.publishAt)!==pub.publishAt||(editing.slug||'')!==seo.slug||(editing.seoTitle||'')!==seo.seoTitle||(editing.seoDescription||'')!==seo.seoDescription||(editing.ogImage||'')!==seo.ogImage||!!editing.noindex!==seo.noindex);
+ const dirty=open&&(!editing?!!(title||body||seo.slug||seo.seoTitle||seo.seoDescription||seo.ogImage||seo.noindex||!pub.published||pub.publishAt):editing.title!==title||editing.body!==body||editing.published!==pub.published||toLocalInput(editing.publishAt)!==pub.publishAt||(editing.slug||'')!==seo.slug||(editing.seoTitle||'')!==seo.seoTitle||(editing.seoDescription||'')!==seo.seoDescription||(editing.ogImage||'')!==seo.ogImage||!!editing.noindex!==seo.noindex);
  const preview=useMemo(()=>renderPageBody(body),[body]);
 
  async function start(page?:StorePage,templateKey?:string){
@@ -121,8 +121,9 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    else setErr(humanError({status:r.status,server:d.error,action:'Save page'}));
  }
  async function duplicate(page:StorePage){
-   setBusy(true);
-   const r=await fetch(`/api/dashboard/${slug}/pages`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:page.title+' copy',body:page.body,published:false})});
+   if(busy)return;setBusy(true);
+   let r:Response;try{r=await fetch(`/api/dashboard/${slug}/pages`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:page.title+' copy',body:page.body,published:false})})}
+   catch{setBusy(false);setErr(NETWORK_ERROR('Duplicate page')+' No copy was made.');return}
    setBusy(false);
    if(r.ok){setMsg(`Duplicated “${page.title}” as a draft.`);router.refresh()}else{const d=await r.json().catch(()=>({}));setErr(humanError({status:r.status,server:d.error,action:'Duplicate page'}))}
  }
@@ -135,7 +136,9 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    else{const d=await r.json().catch(()=>({}));setErr(humanError({status:r.status,server:d.error,action:'Delete page',dataSafe:'The page is still there — nothing was deleted.'}))}
  }
  async function togglePublished(page:StorePage){
-   const r=await fetch(`/api/dashboard/${slug}/pages/${page.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({published:!page.published})});
+   if(busy)return;setBusy(true);
+   let r:Response;try{r=await fetch(`/api/dashboard/${slug}/pages/${page.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({published:!page.published})})}
+   catch{setBusy(false);setErr(NETWORK_ERROR('Change visibility')+' Visibility did not change.');return}setBusy(false);
    if(r.ok){setMsg(page.published?`“${page.title}” is now a draft — hidden from customers.`:`“${page.title}” is live on your store.`);router.refresh()}else setErr(humanError({status:r.status,action:'Change visibility',dataSafe:'Visibility did not change.'}));
  }
 
@@ -204,8 +207,8 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
     <td><div className="row" style={{gap:6,flexWrap:'wrap'}}>
      <button className="btn secondary small" style={B44} onClick={()=>start(p)}>Edit</button>
      <button className="btn secondary small" style={B44} disabled={busy} onClick={()=>duplicate(p)}>Duplicate</button>
-     <button className="btn secondary small" style={B44} disabled={busy} onClick={()=>togglePublished(p)}>{p.published?'Unpublish':'Publish'}</button>
-     <a className="btn secondary small" style={B44} href={`/s/${slug}/pages/${p.slug}`} target="_blank" rel="noreferrer">View</a>
+     <button className="btn secondary small" style={B44} disabled={busy} onClick={()=>togglePublished(p)}>{p.published?(p.publishAt&&new Date(p.publishAt).getTime()>Date.now()?'Cancel schedule':'Unpublish'):'Publish now'}</button>
+     <a className="btn secondary small" style={B44} href={`/s/${slug}/pages/${p.slug}`} target="_blank" rel="noreferrer" title={p.published?'':'Draft — customers cannot open this link yet'}>{p.published?'View':'View draft'}</a>
      <button className="btn danger small" style={B44} disabled={busy} onClick={()=>del(p)}>Delete</button>
     </div></td></tr>)}</tbody></table>}
   </div>

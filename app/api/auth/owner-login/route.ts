@@ -89,8 +89,15 @@ async function POSTHandler(req:Request){
   if(!p.data.code)return NextResponse.json({error:'Enter the 6-digit code.'},{status:400});
   if(!pendingBootstrap||!user||!(await verifyOtp(owner,'verify',p.data.code,requestIp(req))))
    return NextResponse.json({error:'Invalid or expired code.'},{status:400});
-  const verified=await prisma.user.update({where:{id:user.id},
-   data:{emailVerifiedAt:new Date(),role:'OWNER',status:'active',ownerBootstrapPendingAt:null} as any}).catch(()=>null);
+  // Conditional promotion: pin the exact pending state read above, so a
+  // row changed meanwhile (suspended, already promoted, re-setup with a
+  // new password) is never silently resurrected into OWNER.
+  const promoted=await prisma.user.updateMany({where:{id:user.id,role:'USER',
+    emailVerifiedAt:null,status:'active',ownerBootstrapPendingAt:{not:null}} as any,
+   data:{emailVerifiedAt:new Date(),role:'OWNER',status:'active',ownerBootstrapPendingAt:null} as any})
+   .catch(()=>({count:0}));
+  if(!promoted.count)return NextResponse.json({error:'Invalid or expired code.'},{status:400});
+  const verified=await prisma.user.findUnique({where:{id:user.id}}).catch(()=>null);
   if(!verified)return NextResponse.json({error:'Invalid or expired code.'},{status:400});
   await logActivity(owner,'owner.verify','Owner email verified; bootstrap complete, remove OWNER_BOOTSTRAP_TOKEN from env');
   await createSession(verified);

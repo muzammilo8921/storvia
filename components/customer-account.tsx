@@ -7,6 +7,7 @@ import Link from 'next/link';
 import styles from './customer-account.module.css';
 import {PhoneInput,CountrySelect} from './country-select';
 import {currencySymbol} from '@/lib/countries';
+import {shopperError,reorderReasonRoman} from '@/lib/shopper-error';
 /** Storefront customer account (complete100/087): email-OTP sign-in/register,
  * order history with items/status, loyalty points, editable profile/address. */
 type Item={id:string;productId?:string|null;title:string;variant:string;variantOptions?:string[];price:number;quantity:number};
@@ -72,7 +73,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
   setBusy(true);setMsg('');
   try{const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok){setMsg(d.error||'Kuch masla ho gaya — dobara try karein. Likhi hui details yahin hain.');return null;}
+   if(!r.ok){setMsg(shopperError(d.error,'Kuch masla ho gaya — dobara try karein. Likhi hui details yahin hain.'));return null;}
    return d;
   }catch{setMsg('Internet ka masla hai — dobara try karein. Aapki likhi hui details yahin hain, dobara likhna nahi parega.');return null;}finally{setBusy(false);}
  }
@@ -89,12 +90,12 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
  async function reorder(o:Order){setReordering(o.id);setMsg('');
   const d=await post({action:'reorder',orderId:o.id});setReordering('');
   if(!d)return;
-  if(!d.lines?.length){setMsg(`Order #${o.number} ki koi cheez dobara nahi mil sakti${d.skipped?.length?`: ${d.skipped.map((x:any)=>`${x.title} (${x.reason})`).join(', ')}`:''} — stock khatam ho sakta hai.`);return;}
+  if(!d.lines?.length){setMsg(`Order #${o.number} ki koi cheez dobara nahi mil sakti${d.skipped?.length?`: ${d.skipped.map((x:any)=>`${x.title} (${reorderReasonRoman(x.reason)})`).join(', ')}`:''} — stock khatam ho sakta hai.`);return;}
   const cart=getCart(slug);
   for(const l of d.lines){const f=cart.find(c=>c.productId===l.productId&&(c.variantId||'')===(l.variantId||''));
    if(f)f.quantity=Math.min(99,f.quantity+l.quantity);else cart.push(l);}
   setCart(slug,cart);
-  setMsg(`Order #${o.number} ke ${d.lines.reduce((a:number,l:any)=>a+l.quantity,0)} item cart mein dal diye hain${d.skipped?.length?`. Ye nahi mile: ${d.skipped.map((x:any)=>`${x.title} (${x.reason})`).join(', ')}`:''}. Qeemat checkout par dobara check ho jayegi.`);}
+  setMsg(`Order #${o.number} ke ${d.lines.reduce((a:number,l:any)=>a+l.quantity,0)} item cart mein dal diye hain${d.skipped?.length?`. Ye nahi mile: ${d.skipped.map((x:any)=>`${x.title} (${reorderReasonRoman(x.reason)})`).join(', ')}`:''}. Qeemat checkout par dobara check ho jayegi.`);}
  function wishMove(w:Wish){const cart=getCart(slug);
   const f=cart.find(c=>c.productId===w.productId&&!c.variantId);
   if(f)f.quantity=Math.min(99,f.quantity+1);
@@ -114,7 +115,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
  async function saveProfile(e:React.FormEvent){e.preventDefault();setBusy(true);setMsg('');
   try{const r=await fetch(api,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok)setMsg(d.error||'Save nahi ho saka — dobara try karein.');else{setCustomer(d.customer);setMsg('Profile save ho gaya hai.');}
+   if(!r.ok)setMsg(shopperError(d.error,'Save nahi ho saka — dobara try karein. Likhi hui details yahin hain.'));else{setCustomer(d.customer);setMsg('Profile save ho gaya hai.');}
   }catch{setMsg('Internet ka masla hai — profile save nahi hua, dobara try karein.');}finally{setBusy(false);}}
 
  if(loading)return <div className={`${styles.card} ${styles.loading}`} role="status" aria-label="Account load ho raha hai"><div className={styles.skeleton}><div className={styles.bar}/><div className={`${styles.bar} ${styles.barShort}`}/></div><p className="muted">Account load ho raha hai…</p></div>;

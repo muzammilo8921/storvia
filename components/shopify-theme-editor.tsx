@@ -802,8 +802,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   if(r?.ok&&data?.theme){
    setDrafts(prev=>prev.map(x=>x.id===d.id?{...x,name:data.theme.name,version:data.theme.version}:x));
    if(activeRef.current.id===d.id)activeRef.current.version=data.theme.version;
-   setBar({msg:`Draft renamed to “${name}”.`});
-  }else setBar({msg:'Could not rename that draft.',err:true});
+   setBar({msg:`Draft renamed to “${name}”.`});return true;
+  }else{setBar({msg:'Could not rename that draft.',err:true});return false;}
  }
  async function copyPreviewLink(d:ServerTheme){
   try{
@@ -874,18 +874,18 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   const q=pickerQ.trim().toLowerCase();
   /* Human words: sellers type slider/photo/discount/sawal, catalogue
      says slideshow/gallery/countdown/faq — those searches found none. */
-  const SYN:Record<string,string[]>={slider:['slideshow','testimonials','gallery','logo'],photo:['gallery','image'],
+  const SYN:Record<string,string[]>={slider:['slideshow','testimonials','gallery','logo','featured products','product grid'],photo:['gallery','image'],
    tasveer:['gallery','image'],discount:['countdown','sale','banner'],coupon:['countdown','sale','banner'],
    sawal:['faq'],question:['faq'],review:['testimonials'],reviews:['testimonials'],
-   brand:['logo'],email:['newsletter'],timer:['countdown'],offer:['countdown','sale','banner'],
-   subscribe:['newsletter'],signup:['newsletter'],stars:['testimonials'],
+   brand:['logo'],email:['newsletter','rich text','faq'],timer:['countdown','banner'],offer:['countdown','sale','banner','featured','multi-column'],
+   subscribe:['newsletter'],signup:['newsletter','banner','countdown'],stars:['testimonials'],
    rating:['testimonials'],story:['rich text','text','image with text','hero'],
-   about:['text','rich text'],trust:['multi-column','logo'],delivery:['multi-column','collapsible'],
-   shipping:['multi-column','collapsible'],returns:['multi-column','collapsible'],
+   about:['text','rich text','faq'],trust:['multi-column','logo'],delivery:['multi-column','collapsible','banner','faq'],
+   shipping:['multi-column','collapsible','banner'],returns:['multi-column','collapsible'],
    products:['product'],collection:['collection','banner'],collections:['collection'],
    categories:['collection'],category:['collection'],
-   best:['featured'],sellers:['featured','product'],seller:['featured'],
-   arrivals:['product','featured'],arrival:['product'],
+   best:['featured','multi-column'],sellers:['featured','product'],seller:['featured'],
+   arrivals:['product','featured','banner'],arrival:['product'],
    instagram:['gallery','logo'],social:['logo','gallery'],
    contact:['faq','rich text'],map:['rich text'],
    location:['rich text'],hours:['collapsible','rich text'],
@@ -904,8 +904,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    benefits:['multi-column'],guarantee:['multi-column','collapsible'],
    badge:['multi-column','logo'],badges:['multi-column','logo'],
    icon:['multi-column','logo'],features:['multi-column'],
-   list:['multi-column','logo list','collapsible'],
-   carousel:['slideshow','gallery','featured products','product grid'],
+   list:['multi-column','logo list','collapsible','newsletter'],
+   carousel:['slideshow','gallery','featured products','product grid','logo'],
    accordion:['collapsible','faq'],tabs:['collapsible'],tab:['collapsible'],
    dropdown:['collapsible','faq'],
    address:['rich text','collapsible','faq'],opening:['collapsible','rich text'],
@@ -914,17 +914,17 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    press:['logo'],quote:['testimonials','rich text'],
    help:['faq','collapsible'],policy:['collapsible','rich text','faq'],
    info:['collapsible','rich text','faq'],
-   shop:['product','collection'],look:['gallery','image with text'],
+   shop:['product','collection','gallery'],look:['gallery','image with text','collection','product'],
    follow:['logo','gallery','newsletter'],seen:['logo'],
    grid:['gallery','product grid','collection list'],
    item:['featured product','product'],single:['featured product'],
    buy:['featured product'],button:['button','featured product','newsletter','rich text'],
-   welcome:['hero','rich text'],intro:['hero','rich text','text'],
+   welcome:['hero','rich text','banner','countdown'],intro:['hero','rich text','text'],
    cover:['hero','banner'],ends:['countdown'],limited:['countdown'],
    time:['countdown'],lookbook:['gallery'],masonry:['gallery'],
    hotspot:['gallery','image with text'],
    shoppable:['gallery','featured product'],
-   form:['newsletter','rich text','faq'],
+   form:['newsletter','rich text','faq','testimonials'],
    /* next15 probe (~140 everyday section searches; blog/gift-card/
       popup/cookie/age/wishlist/compare/filter/currency/language
       sections do not exist — honest no-match or pointer below):
@@ -942,14 +942,14 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    links:['logo','rich text'],times:['collapsible','rich text'],
    meet:['multi-column','rich text'],stats:['multi-column'],
    numbers:['multi-column'],counter:['multi-column'],
-   steps:['multi-column'],how:['multi-column','faq'],
+   steps:['multi-column'],how:['multi-column','faq','video','collapsible'],
    works:['multi-column'],why:['multi-column'],choose:['multi-column'],
    money:['multi-column','collapsible'],
-   back:['multi-column','collapsible','returns'],
+   back:['multi-column','collapsible','returns','featured','countdown'],
    call:['rich text','faq','hero','banner'],video:['video','hero','banner'],
    tiles:['collection','gallery'],trending:['featured'],
    /* 'top' also means top banner, not only top selling. */
-   popular:['featured'],top:['featured','banner','hero'],selling:['featured'],
+   popular:['featured'],top:['featured','banner','hero'],selling:['featured','multi-column'],
    recommended:['featured','product'],related:['featured','product'],
    quick:['featured product'],add:['featured product','product'],
    cart:['featured product'],feed:['gallery','logo','video'],
@@ -959,7 +959,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    full:['banner','hero','slideshow'],width:['banner','hero'],
    screen:['hero','banner','slideshow'],
    background:['hero','banner','slideshow'],
-   flash:['countdown','sale'],deal:['countdown','sale'],
+   flash:['countdown','sale'],deal:['countdown','sale','featured','multi-column'],
    daily:['countdown','sale'],special:['countdown','sale','featured'],
    day:['countdown','sale','multi-column','collapsible'],terms:['collapsible','rich text','faq'],condition:['collapsible','rich text','faq'],
    privacy:['collapsible','rich text','faq'],
@@ -1005,7 +1005,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    highlight:['collapsible','multi-column','rich text'],
    key:['multi-column','collapsible'],
    included:['collapsible','rich text'],
-   use:['collapsible','rich text','faq'],
+   use:['collapsible','rich text','faq','video'],
    instruction:['collapsible','rich text','faq'],
    warning:['collapsible','rich text'],
    note:['collapsible','rich text'],
@@ -1015,20 +1015,143 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    ssl:['multi-column','logo'],
    verified:['multi-column','logo'],
    authentic:['multi-column','logo'],
-   original:['multi-column','logo'],
+   original:['multi-column','logo','product','featured'],
    warranty:['collapsible','multi-column','faq'],
    exchange:['collapsible','multi-column','faq'],
    easy:['multi-column','collapsible'],
-   fast:['multi-column','collapsible'],
+   fast:['multi-column','collapsible','featured','countdown'],
    same:['multi-column','collapsible'],
    express:['multi-column','collapsible'],
    pickup:['collapsible','rich text','faq'],
    branch:['rich text','collapsible'],branches:['rich text','collapsible'],
-   outlet:['rich text','collapsible'],
+   outlet:['rich text','collapsible','countdown','sale','featured'],
    event:['rich text','multi-column'],franchise:['rich text','multi-column'],
    job:['rich text','multi-column'],hiring:['rich text','multi-column'],
    workshop:['rich text','multi-column'],class:['rich text','multi-column'],
    career:['rich text','multi-column'],
+   /* next17 probe (~180 fresh section searches; loyalty/referral/
+      affiliate/wholesale/personalised sections do not exist — honest
+      no-match; strip/whatsapp-button/popup get pointers below):
+      "eid/ramadan/black friday", "browse categories", "product
+      cards", "price/rate list", "catalogue", "customer photos",
+      "ugc/unboxing/demo/tutorial", "nutrition/measurement/washing",
+      "refund/order info", "track parcel", "email address",
+      "social media", "youtube channel", "short videos", "outfit
+      ideas", "gift guide", "bundle/combo", "buy 2 get 1" (numbers
+      + get are filler below), "free shipping/delivery banner",
+      "coupon code banner", "mailing list", "early access/waitlist/
+      coming soon", "launch/new/latest drop", "ends tonight/last
+      chance/hurry", "limited/low stock", "back in stock/restock",
+      "trending now" (now filler), "most loved", "top/highest rated",
+      "five star", "premium/luxury collection", "discounted
+      products", "clearance", "save more" (more filler), "welcome/
+      signup discount", "gift voucher", "enquiry form", "write a
+      review", "delivery/courier partners", "press/media mentions",
+      "certifications", "founder/journey/mission/values", "usp",
+      "authenticity/promise/commitment", "eco/organic/handmade/
+      made in pakistan", "pickup/collection points", "business/
+      holiday hours", "faq about delivery", "common questions",
+      "customer care", "logo carousel", "wide/big banner",
+      "parallax". */
+   eid:['countdown','sale','banner'],ramadan:['countdown','sale','banner'],
+   friday:['countdown','sale','banner'],black:['countdown','sale','banner'],
+   browse:['collection','product'],
+   card:['multi-column','collection','product'],
+   cards:['collection','product','gallery','multi-column'],
+   price:['multi-column','collapsible'],rate:['multi-column','collapsible'],
+   catalogue:['product','collection'],catalog:['product','collection'],
+   customer:['testimonials','gallery','rich text','collapsible','faq'],
+   ugc:['gallery','testimonials'],unboxing:['video','gallery'],
+   demo:['video'],tutorial:['video','collapsible','faq'],
+   nutrition:['collapsible','rich text'],measurement:['collapsible'],
+   washing:['collapsible','rich text'],
+   refund:['collapsible','faq','multi-column'],
+   order:['faq','collapsible','rich text'],
+   track:['faq','collapsible','rich text'],
+   parcel:['faq','collapsible','rich text'],
+   tracking:['faq','collapsible','rich text'],
+   media:['logo','gallery','video'],channel:['video','logo'],
+   short:['video'],outfit:['gallery','image with text','collection'],
+   ideas:['gallery','collection','rich text'],
+   gift:['featured','collection','gallery','banner','countdown'],
+   guide:['rich text','collapsible','faq','gallery'],
+   bundle:['featured','product','multi-column'],
+   combo:['featured','product','multi-column'],
+   free:['banner','countdown','multi-column','collapsible'],
+   code:['banner','countdown','rich text'],
+   mailing:['newsletter'],join:['newsletter'],
+   early:['newsletter','countdown'],access:['newsletter','countdown'],
+   waitlist:['newsletter'],coming:['countdown','newsletter','banner'],
+   soon:['countdown','banner','newsletter'],
+   launch:['countdown','banner'],
+   drop:['countdown','featured','banner'],
+   new:['featured','product','banner','countdown'],
+   latest:['featured','product'],fresh:['featured','product'],
+   just:['featured','product'],landed:['featured','product'],
+   tonight:['countdown','sale'],last:['countdown','sale'],
+   chance:['countdown','sale'],hurry:['countdown','sale'],
+   stock:['countdown','featured','product'],
+   low:['countdown','featured'],restock:['featured','product','banner'],
+   most:['featured','testimonials'],loved:['featured','testimonials'],
+   favourite:['featured','testimonials'],favorite:['featured','testimonials'],
+   rated:['testimonials','featured'],highest:['testimonials','featured'],
+   five:['testimonials'],star:['testimonials'],
+   quality:['multi-column','rich text','testimonials'],
+   premium:['featured','collection','hero','banner'],
+   luxury:['featured','collection','hero','banner'],
+   discounted:['countdown','sale','featured','product'],
+   clearance:['countdown','sale','featured'],
+   save:['countdown','sale','banner','featured','multi-column'],
+   extra:['countdown','sale','banner'],
+   additional:['countdown','sale','banner'],
+   student:['countdown','sale','banner'],
+   first:['featured','banner','countdown'],
+   voucher:['countdown','sale','banner','rich text'],
+   enquiry:['faq','rich text','newsletter'],
+   inquiry:['faq','rich text','newsletter'],
+   write:['testimonials','rich text'],
+   partners:['logo','multi-column'],partner:['logo','multi-column'],
+   courier:['multi-column','collapsible','logo'],
+   mention:['logo','testimonials'],mentions:['logo','testimonials'],
+   certification:['logo','multi-column'],
+   founder:['rich text','image with text','multi-column'],
+   journey:['rich text','text','image with text','multi-column'],
+   mission:['rich text','text','image with text','multi-column'],
+   values:['rich text','text','multi-column'],
+   statement:['rich text','text'],usp:['multi-column'],
+   points:['multi-column','collapsible','rich text','collection'],
+   authenticity:['multi-column','logo','collapsible'],
+   promise:['multi-column','rich text','collapsible'],
+   commitment:['rich text','multi-column','collapsible'],
+   sustainability:['rich text','text','multi-column','image with text'],
+   eco:['rich text','multi-column'],friendly:['rich text','multi-column'],
+   organic:['rich text','text','multi-column','image with text'],
+   handmade:['rich text','text','multi-column','image with text'],
+   local:['rich text','text','multi-column','image with text','logo'],
+   made:['rich text','multi-column'],
+   pakistan:['rich text','multi-column','faq'],
+   business:['rich text','collapsible','faq'],
+   holiday:['countdown','banner','collapsible','rich text'],
+   common:['faq'],wide:['banner','hero','slideshow'],
+   big:['banner','hero','slideshow'],
+   parallax:['hero','banner','slideshow'],
+   menu:['multi-column','collapsible'],
+   style:['gallery','rich text','image with text'],
+   feedback:['faq','rich text','testimonials'],
+   featured:['featured','logo'],
+   support:['faq','collapsible','rich text','multi-column'],
+   need:['faq','collapsible','rich text'],
+   touch:['faq','rich text','newsletter'],
+   reach:['faq','rich text','newsletter'],
+   talk:['faq','rich text','newsletter'],
+   message:['faq','rich text','newsletter'],
+   find:['faq','rich text','newsletter'],
+   locate:['faq','rich text','newsletter'],
+   embed:['rich text'],
+   gone:['countdown','featured'],almost:['countdown','featured'],
+   week:['countdown','sale'],weekly:['countdown','sale'],
+   monthly:['countdown','sale'],
+   bulk:['multi-column','faq','rich text'],
    text:['text','rich text','banner']};
   /* 'custom' gets the prominent AI card + library above the grid instead.
      Word-wise: the whole-phrase match failed "photo gallery",
@@ -1043,10 +1166,15 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      and "how it works" found nothing — no label says section/it. */
   /* 'as/and/with/your/whats' too: "as seen in", "terms and
      conditions" and "whats included" each had a filler killer. */
-  const STOP=new Set(['the','a','an','all','my','us','for','me','to','of','on','in','section','sections','it','you','may','also','as','and','with','your','whats']);
-  const rawWords=q.replace(/[^a-z0-9\s-]/g,' ').split(/[\s-]+/).filter(Boolean);
+  const STOP=new Set(['the','a','an','all','my','us','for','me','to','of','on','in','section','sections','it','you','may','also','as','and','with','your','whats',
+   /* "our brands", "trending now", "save more", "buy 2 get 1",
+      "where is my order" — filler/numbers were the killer words. */
+   'our','now','more','get','where','is']);
+  const rawWords=q.replace(/[^a-z0-9\s-]/g,' ').split(/[\s-]+/)
+   .filter(w=>w&&!/^\d+$/.test(w));
   const keptWords=rawWords.filter(w=>!STOP.has(w));
-  const words=keptWords.length?keptWords:rawWords;
+  /* Numbers-only search ("2") must not match everything. */
+  const words=keptWords.length?keptWords:rawWords.length?rawWords:[q];
   /* Plurals are how people type: "photos", "brands", "videos",
      "questions", "banners" matched nothing (labels are singular) —
      same singularising Features search already does. */
@@ -1074,12 +1202,16 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     them here dead-ended at "No section matches" with no pointer —
     same trap the announcement pointer fixed, for the rest. */
  const pickerQL=pickerQ.trim().toLowerCase();
- const pickerPointer=/(announcement|marquee|ticker|scrolling|top bar|shipping bar|offer bar|promo bar|sticky bar)/.test(pickerQL)
+ const pickerPointer=/(announcement|marquee|ticker|scrolling|top bar|shipping bar|offer bar|promo bar|sticky bar|sticky banner|(announcement|offer|sale|promo|discount) strip)/.test(pickerQL)
   ?'The announcement bar is not a section — close this and tap “Announcement bar” in the left rail to edit it.'
   :/(^|\s)(header|footer|menu|navigation|search|cart)(\s|$)/.test(pickerQL)
   ?'Header, footer and menu are not sections — close this and tap “Header” or “Footer” in the left rail to edit them.'
   :/(^|\s)(currency|language|favicon)(\s|$)/.test(pickerQL)
   ?'Currency, language and favicon are not sections — close this and open Theme settings in the left rail.'
+  :/(whatsapp (button|float)|floating button|chat bubble)/.test(pickerQL)
+  ?'The WhatsApp button is not a section — it lives in Apps in your dashboard, not on the home page.'
+  :/(^|\s)popup(\s|$)/.test(pickerQL)
+  ?'A popup offer is not a section — find it under Marketing (Newsletter) in your dashboard.'
   :'';
 
  /* Live preview: shared SectionRenderer, identical to the storefront. */
@@ -1868,16 +2000,19 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       <span className={styles.rowSub}>{sections.length} sections in the editor now
        {liveTheme?.publishedAt?` · made Live ${new Date(liveTheme.publishedAt).toLocaleDateString()}`:''}</span>
      </span>
+     {/* These two act on the EDITOR document, not the Live theme named
+         above — while editing a draft the labels must say so, or the
+         seller duplicates/exports their draft believing it is Live. */}
      <span className={styles.themeBtns}>
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`} disabled={libBusy}
        onClick={async()=>{if(libBusy)return;setLibBusy(true);try{
          const row=await createServerDraft(`${themeLabel} copy`,docPayload(docRef.current));
          setBar({msg:`Draft “${row.name}” created from the editor.`});
         }catch(e:any){setBar({msg:e?.message||'Duplicate failed.',err:true});}
-         finally{setLibBusy(false);}}}>Duplicate as draft</button>
+         finally{setLibBusy(false);}}}>{(activeId||detached||dirty)?'Duplicate editor as draft':'Duplicate as draft'}</button>
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
        onClick={()=>downloadJson(`${slug}-theme.json`,
-        exportThemeJson(themeLabel,theme,sections,header,footer))}>Export JSON</button>
+        exportThemeJson(themeLabel,theme,sections,header,footer))}>{(activeId||detached||dirty)?'Export editor JSON':'Export JSON'}</button>
      </span>
     </div>
 
@@ -1903,9 +2038,11 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      <span style={{flex:1,minWidth:0}}>
       <input key={`${d.id}:${d.name}`} className={styles.renameInput} defaultValue={d.name} maxLength={80}
        aria-label={`Rename draft ${d.name}`} title="Rename draft"
-       onBlur={e=>{const name=e.target.value.trim();
-        if(name&&name!==d.name)renameServerDraft(d,name);
-        else e.target.value=d.name;}}
+       onBlur={async e=>{const name=e.target.value.trim();const input=e.target;
+        /* Failed rename kept the typed name on screen, reading as
+           saved. Put the real name back. */
+        if(name&&name!==d.name){if(!await renameServerDraft(d,name))input.value=d.name;}
+        else input.value=d.name;}}
        onKeyDown={e=>{if(e.key==='Enter')(e.target as HTMLInputElement).blur();}}/>
       <span className={styles.rowSub}>{d.payload?.sections?.length??0} sections · draft
        {activeId===d.id?' · editing now':''} · updated{' '}

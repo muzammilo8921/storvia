@@ -54,7 +54,7 @@ export function GuestSupportForm(){
    </div>
    <div>
     <label htmlFor="guest-email">Email (reply goes here)</label>
-    <input id="guest-email" className="input" required type="email" autoComplete="email" inputMode="email" placeholder="name@gmail.com" value={f.email} onChange={set('email')}/>
+    <input id="guest-email" className="input" required type="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="email" placeholder="name@gmail.com" value={f.email} onChange={set('email')}/>
    </div>
    <div>
     <label htmlFor="guest-category">What is it about?</label>

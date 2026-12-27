@@ -127,6 +127,12 @@ async function POSTHandler(req:Request){
      // Conditional delete inside the transaction: if the target was
      // promoted to OWNER after the read above, nothing is deleted
      // (the throw rolls back the OTP/staff cleanup too).
+     // Capture slug/domain/blob state before the cascade so deletion
+     // cleanup (slug reservation, domain detach, CDN purge) can run.
+     const {captureStoreForDelete,cleanupDeletedStore}=await import('@/lib/store-delete');
+     const ownedStores=await prisma.store.findMany({where:{ownerId:target.id},select:{id:true}});
+     const captures=(await Promise.all(ownedStores.map(s=>captureStoreForDelete(s.id))))
+       .filter(Boolean) as any[];
      await prisma.$transaction(async tx=>{
        await tx.otpCode.deleteMany({where:{email:target.email}});
        await tx.staff.deleteMany({where:{email:target.email}});
@@ -134,6 +140,7 @@ async function POSTHandler(req:Request){
        if(!del.count)throw new Error('owner-protected');
      }).catch((e:any)=>{if(e?.message==='owner-protected')throw Object.assign(new Error('The platform owner cannot be deleted.'),{ownerProtected:true});throw e});
      await clearDeletedAccountBlocks().catch(()=>{});
+     for(const cap of captures)await cleanupDeletedStore(cap,actor).catch(()=>[]);
      await logActivity(actor,d.action,`${target.email} deleted — email can sign up again, trial resumes (no reset)`);
      return NextResponse.json({ok:true,deleted:target.email});}
    // Primary-only make/remove with cap + conditional write + token bump
@@ -150,7 +157,8 @@ async function POSTHandler(req:Request){
    case 'store.suspend':case 'store.activate':case 'store.delete':{
      const st=await prisma.store.findUnique({where:{id:d.id}});
      if(!st)return NextResponse.json({error:'Store not found — it may already be deleted.'},{status:404});
-     if(d.action==='store.delete')await prisma.store.delete({where:{id:d.id}});
+     if(d.action==='store.delete'){const {deleteStoreCleanly}=await import('@/lib/store-delete');
+       await deleteStoreCleanly(d.id,actor);}
      else await prisma.store.update({where:{id:d.id},data:{status:d.action==='store.suspend'?'suspended':'active'} as any});
      break}
    case 'store.plan':{const name=normalizePlanName(d.plan);if(!name)return NextResponse.json({error:'Choose a plan.'},{status:400});await ensureDefaultPlans();

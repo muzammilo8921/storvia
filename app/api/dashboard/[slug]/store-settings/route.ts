@@ -117,8 +117,8 @@ async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string}>
  const w=requireWritableStore(c.store as any,{suspendedOnly:true});if(!w.ok)return NextResponse.json({error:w.error,code:w.code},{status:w.status});
  const body=(await readJsonCapped(req,2097152))??{};
  if(body?.confirmSlug!==slug)return NextResponse.json({error:'Type the store slug exactly to confirm deletion.'},{status:400});
- await prisma.store.delete({where:{id:c.store.id}});
- await logActivity(c.user.email,'store.deleted',slug);
+ const {deleteStoreCleanly}=await import('@/lib/store-delete');
+ await deleteStoreCleanly(c.store.id,c.user.email);
  return NextResponse.json({ok:true});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.

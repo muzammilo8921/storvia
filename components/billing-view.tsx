@@ -18,11 +18,11 @@ export type BillingPending={planId:string;manualReference?:string|null;
  sentLabel:string};
 
 export function BillingView({storeSlug,planLine,businessCountry,hosted,
- banner,paused,deletionLabel,pending,paid,subscribed,currentPlan,invoices,invoicesError,pendingError}:{
+ banner,paused,deletionLabel,pending,paid,subscribed,currentPlan,cancelled,invoices,invoicesError,pendingError}:{
  storeSlug:string;planLine:string;businessCountry?:string;hosted:boolean;
  banner?:string|null;paused?:boolean;deletionLabel?:string|null;
  pending?:BillingPending|null;paid?:string;subscribed:boolean;
- currentPlan:string;invoices:BillingInvoice[];invoicesError?:boolean;pendingError?:boolean}){
+ currentPlan:string;cancelled?:boolean;invoices:BillingInvoice[];invoicesError?:boolean;pendingError?:boolean}){
  const fmt=(minor:number,currency='PKR')=>formatMoney(minor,currency);
  const [showAllInvoices,setShowAllInvoices]=useState(false);
  const shownInvoices=showAllInvoices?invoices:invoices.slice(0,6);
@@ -39,7 +39,9 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
    <a href="/support" style={{display:"inline-flex",alignItems:"center",minHeight:44,fontWeight:700}}>Ask support about paying ›</a>
   </section>}
   {banner&&<p className="card" role="status">{banner}
-   {paused&&deletionLabel?` Data kept until ${deletionLabel}.`:' Data kept 90 days after pause.'}</p>}
+   {/* Data-kept line only when actually paused: on a cancelled-but-
+       still-Live plan it read as if the store had already paused. */}
+   {paused?(deletionLabel?` Data kept until ${deletionLabel}.`:' Data kept 90 days after pause.'):''}</p>}
   {pendingError&&<p className="card" role="alert">Payment status could not be loaded — this does not mean nothing is pending.<br/><a href="" style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Retry</a></p>}
   {/* Long payment refs must wrap, not push the card sideways on phones. */}
   {pending&&<p className="card" role="status" style={{overflowWrap:'anywhere'}}>Payment confirming: {pending.planId==='growth'?'Growth':pending.planId==='pro'?'Pro':pending.planId} plan
@@ -68,7 +70,7 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
      {/* No per-card "same features" line: the bold line above the
         grid already says it once — repeating it on both cards (and
         again under Switch) was three copies of one fact. */}
-     <BillingActions slug={storeSlug} planId={planId} hosted={hosted} current={subscribed&&currentPlan===planId} subscribed={subscribed}
+     <BillingActions slug={storeSlug} planId={planId} hosted={hosted} current={subscribed&&currentPlan===planId} subscribed={subscribed} cancelled={cancelled}
       priceLabel={`${fmt(PLAN_PRICES[planId].amountMinor,PLAN_PRICES[planId].currency)}/month`}/>
     </div>))}
   </div>

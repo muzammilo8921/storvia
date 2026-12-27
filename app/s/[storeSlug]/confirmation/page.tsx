@@ -99,7 +99,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
   </div>
   {state!=='placed'?null:bank
    ?<>{bankDetails&&<div className="success" style={{textAlign:'start',whiteSpace:'pre-line',overflowWrap:'anywhere',maxWidth:440,margin:'0 auto'}}><b>{currency} {fmt(ord.total,currency)} is account mein transfer karein:</b>{'\n'}{bankDetails}{'\n'}Payment reference mein order number {ord.number} zaroor likhein, warna store ko pata nahi chalega paisay kis order ke hain.</div>}<p className="muted">Transfer milte hi order confirm ho jayega. {waHelp
-     ?<>Screenshot <a href={waHelp} target="_blank" rel="noreferrer" style={{fontWeight:800,color:'#15803d',display:'inline-flex',alignItems:'center',minHeight:44}}>store ko WhatsApp kar dein</a> to jaldi confirm hoga (card number kabhi na bhejein).</>
+     ?<>Screenshot <a href={waHelp} target="_blank" rel="noreferrer" style={{fontWeight:800,color:'#15803d',display:'inline-flex',alignItems:'center',minHeight:52}}>store ko WhatsApp kar dein</a> to jaldi confirm hoga (card number kabhi na bhejein).</>
      :'Payment screenshot apne paas rakhein aur store se rabta karke dikha dein (card number kabhi na bhejein).'}</p></>
    :ord.paymentMethod==='cod'?<><p className="muted">Parcel milne par rider ko <b>{currency} {fmt(ord.total,currency)}</b> cash dein — is se zyada nahi. Khulay paisay ready rakhein.</p>{(store?.settingsObj as any)?.codInstructions&&<p className="muted" style={{whiteSpace:'pre-line',overflowWrap:'anywhere'}}>{String((store!.settingsObj as any).codInstructions)}</p>}</>:<p className="muted">{(ord as any).paymentStatus==='paid'?'Payment mil gayi hai. Shukriya!':'Payment confirm ho rahi hai — clear hote hi update milegi. Dobara pay na karein.'}</p>}
   {state==='placed'&&<p className="muted">Store call / WhatsApp par order confirm kar sakta hai — phone paas rakhein. Order number note kar lein — order number + email ya mobile number se kabhi bhi track kar sakte hain.</p>}
@@ -108,7 +108,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
      not unmask the full email (or persist it in sessionStorage). */}
   <PaymentRetryForm slug={storeSlug} initialNumber={ord.number}/>
   <p className="muted" style={{fontSize:13}}>Paisay kat chuke hain lekin yahan pending hai? Dobara pay na karein — kuch minute baad track karein{waHelp
-     ?<>, ya <a href={waHelp} target="_blank" rel="noreferrer" style={{fontWeight:800,color:'#15803d',display:'inline-flex',alignItems:'center',minHeight:44}}>payment screenshot store ko WhatsApp kar dein</a></>
+     ?<>, ya <a href={waHelp} target="_blank" rel="noreferrer" style={{fontWeight:800,color:'#15803d',display:'inline-flex',alignItems:'center',minHeight:52}}>payment screenshot store ko WhatsApp kar dein</a></>
      :', ya payment screenshot apne paas rakh kar store se rabta karein'} (card number kabhi na bhejein). COD par switch karna hai to bhi store se keh dein; yahan se method change nahi hota.</p></>}
   <ConfirmationActions orderNumber={ord.number}/>
   <div className="row" style={{justifyContent:'center',marginTop:20,flexWrap:'wrap',gap:10}}>

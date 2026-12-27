@@ -20,7 +20,8 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
  const curPage=Math.min(page,Math.max(1,Math.ceil(items.length/perPage)));
  const pageItems=items.slice((curPage-1)*perPage,curPage*perPage);
  useEffect(()=>{if(show){formRef.current?.scrollIntoView({behavior:'smooth',block:'start'});formRef.current?.querySelector<HTMLElement>('input,textarea,button.sv-select-btn')?.focus({preventScroll:true});}},[show]);
- function open(item?:any){
+ async function open(item?:any){
+   if(show&&JSON.stringify(form)!==snap&&!(await confirm({title:'Discard unsaved changes?',description:'What you typed here has not been saved. Opening another item discards it.',confirmLabel:'Discard',cancelLabel:'Keep editing',danger:true})))return;
    const f:any={};
    for(const field of fields){
      let v=item?item[field.key]:'';
@@ -76,7 +77,7 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
     <label htmlFor={`crud-${resource}-${f.key}`}>{f.label}</label>
     {f.type==='textarea'?<textarea id={`crud-${resource}-${f.key}`} className="input" rows={f.key==='variants'?4:6} placeholder={f.placeholder} value={form[f.key]||''} onChange={e=>setForm({...form,[f.key]:e.target.value})}/>
     :f.type==='select'?<CustomSelect id={`crud-${resource}-${f.key}`} aria-label={f.label} className="input" value={form[f.key]||f.options?.[0]||''} onChange={e=>setForm({...form,[f.key]:e.target.value})}>{(f.options||[]).map(o=><option key={o} value={o}>{o}</option>)}</CustomSelect>
-    :f.type==='checkbox'?<input id={`crud-${resource}-${f.key}`} type="checkbox" checked={!!form[f.key]} onChange={e=>setForm({...form,[f.key]:e.target.checked})} style={{width:20,height:20}}/>
+    :f.type==='checkbox'?<label style={{display:'flex',alignItems:'center',gap:10,minHeight:44,cursor:'pointer',fontWeight:400}}><input id={`crud-${resource}-${f.key}`} type="checkbox" checked={!!form[f.key]} onChange={e=>setForm({...form,[f.key]:e.target.checked})} style={{width:20,height:20}}/>{form[f.key]?'On':'Off'}</label>
     :<input id={`crud-${resource}-${f.key}`} className="input" type={f.type||'text'} placeholder={f.placeholder} value={form[f.key]??''} onChange={e=>setForm({...form,[f.key]:e.target.value})}/>}
    </div>)}</div>
    <div className="row" style={{marginTop:18,gap:10,flexWrap:'wrap'}}><button className="btn" style={{minHeight:44}} disabled={saving}>{saving?'Saving…':'Save'}</button><button type="button" className="btn secondary" style={{minHeight:44}} disabled={saving} onClick={cancel}>Cancel</button>{JSON.stringify(form)!==snap&&<span className="muted" role="status">• unsaved changes</span>}</div>
@@ -95,7 +96,17 @@ export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;l
  const [form,setForm]=useState({subject:'',preheader:'',body:'',html:'',ctaLabel:'',ctaUrl:'',segment:'all'});
  const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState('');const [password,setPassword]=useState('');
  const opts=segments?.length?segments:[{id:'all',label:'All subscribed',count:0}];
+ const confirm=useConfirm();
+ const audience=opts.find(o=>o.id===form.segment);
  async function send(mode:'send'|'test'){
+  if(busy)return;
+  const ctaHalf=!!form.ctaLabel.trim()!==!!form.ctaUrl.trim();
+  const ctaBad=!!form.ctaUrl.trim()&&!/^https:\/\//i.test(form.ctaUrl.trim());
+  if(!form.subject.trim()){setErr('Write a subject first — subscribers see it in their inbox.');return}
+  if(!form.body.trim()&&!form.html.trim()){setErr('The email is empty — write the message before sending.');return}
+  if(ctaHalf){setErr(form.ctaLabel.trim()?'Button text is set but the button link is empty — add the link or clear the text.':'Button link is set but the button text is empty — add text or clear the link.');return}
+  if(ctaBad){setErr('Button link must start with https:// so subscribers land on a safe page.');return}
+  if(mode==='send'&&!(await confirm({title:`Send to ${audience?`${audience.label} (${audience.count})`:'subscribers'}?`,description:'This email goes out now and cannot be taken back. Send a test to yourself first if you have not.',confirmLabel:'Send now',cancelLabel:'Not yet'})))return;
   setBusy(mode);setErr('');setMsg('');
   try{
    const r=await fetch(`/api/dashboard/${slug}/campaign`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,mode,password})});
@@ -104,7 +115,7 @@ export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;l
     :`Campaign sent to ${d.sent} of ${d.recipients} recipients.`+(d.failed?` ${d.failed} failed.`:'')+(d.suppressed?` ${d.suppressed} suppressed skipped.`:''));
    else setErr(humanError({status:r.status,server:d.error,action:'Campaign',dataSafe:'Nothing was sent.'}));
   }catch{setErr(NETWORK_ERROR('Campaign'))}
-  setBusy('');
+  setPassword('');setBusy('');
  }
  return <form className="card" style={{marginTop:20}} onSubmit={e=>{e.preventDefault();send('send')}}>
   <h3 style={{marginTop:0}}>Send campaign</h3>
@@ -124,8 +135,8 @@ export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;l
   <label htmlFor="campaign-password" style={{display:'block',marginTop:14}}>Your password (required to send or test)</label>
   <input id="campaign-password" className="input" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Confirm with your password"/>
   <div className="row" style={{gap:12,marginTop:16,flexWrap:'wrap',width:'100%'}}>
-   <button className="btn" disabled={!!busy}>{busy==='send'?'Sending...':'Send campaign'}</button>
-   <button className="btn secondary" type="button" disabled={!!busy} onClick={()=>send('test')}>{busy==='test'?'Sending test...':'Send test to me'}</button>
+   <button className="btn" style={{minHeight:44}} disabled={!!busy}>{busy==='send'?'Sending...':'Send campaign'}</button>
+   <button className="btn secondary" type="button" style={{minHeight:44}} disabled={!!busy} onClick={()=>send('test')}>{busy==='test'?'Sending test...':'Send test to me'}</button>
   </div>
  </form>
 }

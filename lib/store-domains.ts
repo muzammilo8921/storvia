@@ -63,22 +63,40 @@ export function slugHistoryOf(settingsJson:string|null|undefined):{slug:string;a
   return h.filter((x:any)=>x&&typeof x.slug==='string'&&typeof x.at==='string')
     .map((x:any)=>({slug:x.slug,at:x.at})).slice(-10);
 }
-export async function slugReservedByOther(slug:string,exceptStoreId?:string):Promise<boolean>{
+export async function slugReservedByOther(slug:string,exceptStoreId?:string,exceptOwnerEmail?:string):Promise<boolean>{
   const stores=await prisma.store.findMany({
     where:{settings:{contains:`"slug":"${slug}"`}},select:{id:true,settings:true},take:25}).catch(()=>[]);
   const now=Date.now();
-  return stores.some(st=>st.id!==exceptStoreId&&slugHistoryOf(st.settings)
-    .some(h=>h.slug===slug&&now-Date.parse(h.at)<SLUG_RESERVATION_MS));
+  if(stores.some(st=>st.id!==exceptStoreId&&slugHistoryOf(st.settings)
+    .some(h=>h.slug===slug&&now-Date.parse(h.at)<SLUG_RESERVATION_MS)))return true;
+  // Deleted stores: slugHistory dies with the row, so deletion writes a
+  // store.deleted activity marker (lib/store-delete.ts). Without this a
+  // deleted store's address was instantly squattable and inherited its
+  // shared links/QR/customers. Same 30 days, former owner excepted so
+  // delete+recreate (trial resume) can reclaim its own address.
+  const markers=await (prisma as any).activityLog.findMany({
+    where:{action:'store.deleted',detail:{contains:slug},
+      createdAt:{gte:new Date(now-SLUG_RESERVATION_MS)}},
+    select:{detail:true},take:25}).catch(()=>[]);
+  const mine=(exceptOwnerEmail||'').toLowerCase();
+  return markers.some((m:any)=>{
+    const d=String(m.detail||'');
+    const slugs=[...d.matchAll(/(?:^| )(?:slug|history)=([^ ]+)/g)]
+      .flatMap(x=>x[1].split(','));
+    if(!slugs.includes(slug))return false;
+    const owner=/ owner=([^ ]+)/.exec(d)?.[1]?.toLowerCase()||'';
+    return !mine||owner!==mine;
+  });
 }
-export async function slugAvailability(raw:string,exceptStoreId?:string){
+export async function slugAvailability(raw:string,exceptStoreId?:string,exceptOwnerEmail?:string){
   const v=validateSlug(raw);if(!v.ok)return{available:false,slug:normalizeSlug(raw),error:v.error,suggestions:[] as string[]};
   const taken=await prisma.store.findUnique({where:{slug:v.slug},select:{id:true}});
-  if((!taken||taken.id===exceptStoreId)&&!(await slugReservedByOther(v.slug,exceptStoreId)))
+  if((!taken||taken.id===exceptStoreId)&&!(await slugReservedByOther(v.slug,exceptStoreId,exceptOwnerEmail)))
     return{available:true,slug:v.slug,error:'',suggestions:[] as string[]};
   const suggestions:string[]=[];
   for(const suffix of['-store','-shop','-pk','-online','1','2','3']){
     const cand=(v.slug+suffix).slice(0,40);if(suggestions.length>=3)break;
-    if(!(await prisma.store.findUnique({where:{slug:cand},select:{id:true}}))&&!(await slugReservedByOther(cand,exceptStoreId)))suggestions.push(cand);
+    if(!(await prisma.store.findUnique({where:{slug:cand},select:{id:true}}))&&!(await slugReservedByOther(cand,exceptStoreId,exceptOwnerEmail)))suggestions.push(cand);
   }
   return{available:false,slug:v.slug,error:`"${v.slug}" is already taken.`,suggestions};
 }

@@ -7,6 +7,7 @@ import type { TrackedOrder } from '@/lib/order-tracking';
 import { CustomerReturn } from './customer-return';
 import { emailTypoFix, phoneReadback } from './storefront';
 import { whatsappChatLink } from '@/lib/whatsapp';
+import { shopperError } from '@/lib/shopper-error';
 
 const glass: React.CSSProperties = {
   background: 'rgba(255,255,255,.72)', backdropFilter: 'blur(18px) saturate(1.4)',
@@ -91,7 +92,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
           setRetryIn(Math.min(900, Math.max(30, Number(r.headers.get('Retry-After')) || 60)));
           setErr('Bohat zyada koshishein ho gayi hain — kuch minute ruk kar dobara try karein. Order number aur number yahin likha rahega, dobara likhna nahi parega.');
         }
-        else { setOrder(null); prevStatus.current = ''; setStale(false); setErr(d.error || 'Order nahi mila. Order number aur checkout wala email / mobile check kar lein.'); }
+        else { setOrder(null); prevStatus.current = ''; setStale(false); setErr(shopperError(d.error, 'Order nahi mila. Order number aur checkout wala email / mobile number check kar lein.')); }
       }
     } catch {
       if (seq === reqSeq.current) {

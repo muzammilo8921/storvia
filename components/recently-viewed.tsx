@@ -82,15 +82,15 @@ export function RecentlyViewed({ slug, currentId, currency, accent, wishlist, re
         <h2>{heading}</h2>
         {confirmClear
           ? <span className="row" style={{gap:8}}>
-              <button type="button" className="btn secondary" style={{minHeight:48}}
+              <button type="button" className="btn secondary" style={{minHeight:52}}
                 onClick={() => { try { localStorage.removeItem(recentKey(slug)); } catch {} setItems([]); }}>
                 Haan, history saaf karein
               </button>
-              <button type="button" className="btn secondary" style={{minHeight:48}} onClick={() => setConfirmClear(false)}>
+              <button type="button" className="btn secondary" style={{minHeight:52}} onClick={() => setConfirmClear(false)}>
                 Nahi, rehne dein
               </button>
             </span>
-          : <button type="button" className="btn secondary" style={{minHeight:48}}
+          : <button type="button" className="btn secondary" style={{minHeight:52}}
               onClick={() => setConfirmClear(true)}>
               History saaf karein
             </button>}
@@ -100,11 +100,11 @@ export function RecentlyViewed({ slug, currentId, currency, accent, wishlist, re
         {items.map(p => (
           <div key={p.id} style={{ position: 'relative' }}>
             <ProductCard slug={slug} product={p} currency={currency} accent={accent} wishlist={wishlist} reviews={reviews} />
-            <button type="button" aria-label={`Remove ${p.title} from recently viewed`}
-              title="Remove from history"
+            <button type="button" aria-label={`${p.title} history se hata dein`}
+              title="History se hata dein"
               onClick={() => { write(slug, removeRecent(read(slug), p.id));
                 setItems(prev => prev.filter(x => x.id !== p.id)); }}
-              style={{ position: 'absolute', top: 6, left: 6, zIndex: 2, width: 44, height: 44, fontSize: 18,
+              style={{ position: 'absolute', top: 6, left: 6, zIndex: 2, width: 52, height: 52, fontSize: 18,
                 borderRadius: 999, border: '1px solid rgba(0,0,0,.08)', cursor: 'pointer',
                 background: 'rgba(255,255,255,.85)', color: '#64748b', lineHeight: 1 }}>×</button>
           </div>))}

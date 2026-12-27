@@ -26,6 +26,15 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
   const eligible=providersForBusinessCountry(biz);
   const patch=(i:number,p:Partial<Market>)=>setMarkets(ms=>ms.map((m,k)=>k===i?{...m,...p}:m));
   const major=(m:Market,minor:number|null)=>minor==null?'':String(minor/10**currencyExponent(m.currency));
+  // Changing currency must keep the numbers the seller typed (500 stays
+  // 500), not reinterpret minor units (500 PKR became 50000 JPY).
+  const rescale=(m:Market,cur:string)=>{const f=10**(currencyExponent(cur)-currencyExponent(m.currency));
+    return {currency:cur,shippingFeeMinor:Math.round(m.shippingFeeMinor*f),
+      freeShippingOverMinor:m.freeShippingOverMinor==null?null:Math.round(m.freeShippingOverMinor*f)};};
+  const marketProblems=markets.flatMap(m=>m.active===false?[]:[
+    ...(m.paymentMethods.length?[]:[`${countryName(m.country)} is active but has no payment method — shoppers there cannot pay. Pick one below or turn Active off.`]),
+    ...(m.deliveryEstimate.trim()?[]:[`${countryName(m.country)} delivery estimate is blank — shoppers see no delivery time. Write one, e.g. “3-5 business days”.`]),
+  ]);
   const toMinor=(m:Market,v:string)=>v.trim()===''?null:Math.round(Math.max(0,Number(v)||0)*10**currencyExponent(m.currency));
 
   function addMarket(){
@@ -74,15 +83,17 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
           <CountrySelect id={`mkt-${i}-country`} value={m.country} ariaLabel="Market country"
             disabledValues={markets.filter(x=>x.country!==m.country).map(x=>x.country)}
             onChange={v=>{const c=COUNTRIES.find(x=>x.code===v);
-              patch(i,{country:v,currency:c?.currency||m.currency});}}/></div>
+              patch(i,{country:v,...rescale(m,c?.currency||m.currency)});}}/></div>
         <div><label htmlFor={`mkt-${i}-currency`}>Currency</label>
-          <CurrencySelect id={`mkt-${i}-currency`} ariaLabel="Market currency" value={m.currency} onChange={v=>patch(i,{currency:v})}/></div>
+          <CurrencySelect id={`mkt-${i}-currency`} ariaLabel="Market currency" value={m.currency} onChange={v=>patch(i,rescale(m,v))}/></div>
         <div><label htmlFor={`mkt-${i}-ship`}>Shipping fee ({m.currency})</label>
           <input className="input" type="number" min={0} id={`mkt-${i}-ship`} value={major(m,m.shippingFeeMinor)}
-            onChange={e=>patch(i,{shippingFeeMinor:toMinor(m,e.target.value)??0})}/></div>
+            onChange={e=>patch(i,{shippingFeeMinor:toMinor(m,e.target.value)??0})}/>
+          {m.shippingFeeMinor===0&&<p role="status" style={{color:'#b45309',fontWeight:700,margin:'6px 0 0',fontSize:13}}>FREE shipping in {countryName(m.country)} — blank or 0 means shoppers pay no shipping here.</p>}</div>
         <div><label htmlFor={`mkt-${i}-free`}>Free shipping over ({m.currency})</label>
           <input className="input" type="number" min={0} placeholder="Off" id={`mkt-${i}-free`} value={major(m,m.freeShippingOverMinor)}
-            onChange={e=>patch(i,{freeShippingOverMinor:toMinor(m,e.target.value)})}/></div>
+            onChange={e=>patch(i,{freeShippingOverMinor:toMinor(m,e.target.value)})}/>
+          {m.freeShippingOverMinor===0&&<p role="alert" style={{color:'#b45309',fontWeight:700,margin:'6px 0 0',fontSize:13}}>0 means every order ships free here. Leave blank for off, or set the amount orders must reach.</p>}</div>
         <div><label htmlFor={`mkt-${i}-fx`}>Exchange rate (1 base = ? {m.currency})</label>
           <input className="input" type="number" min={0} step="any" id={`mkt-${i}-fx`} value={m.exchangeRate??1}
             aria-invalid={!isValidExchangeRate(m.exchangeRate??1)}
@@ -138,9 +149,10 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
         <p className="muted" style={{marginBottom:0}}>Live at checkout in {countryName(biz)}: {eligible.map(p=>PROVIDER_META[p].label).join(', ')}. Other methods are keys-ready in Payments — not offered here until checkout is live. PayFast: PKR only. Safepay: PKR/USD only.</p>
       </div>
     </section>)}
+    {marketProblems.map(t=><p key={t} className="error" role="alert" style={{marginTop:14}}>{t} Fix this to save.</p>)}
     <div className={`row${dirty||busy?' set-savebar':''}`} style={{marginTop:20,gap:12,flexWrap:'wrap',alignItems:'center',padding:'10px 14px',borderRadius:16,background:'rgba(255,255,255,.92)',border:'1px solid rgba(132,204,22,.45)',boxShadow:'0 12px 30px rgba(80,110,40,.16)',backdropFilter:'blur(10px)'}}>
       <button type="button" className="btn secondary" style={{minHeight:48}} onClick={addMarket}>Add market</button>
-      <button type="button" className="btn" style={{minHeight:48}} disabled={busy||!dirty||markets.some(m=>!isValidExchangeRate(m.exchangeRate??1))} onClick={save}>{busy?'Saving…':'Save markets'}</button>
+      <button type="button" className="btn" style={{minHeight:48}} disabled={busy||!dirty||marketProblems.length>0||markets.some(m=>!isValidExchangeRate(m.exchangeRate??1))} onClick={save}>{busy?'Saving…':'Save markets'}</button>
       <span role="status" style={{alignSelf:'center',display:'inline-flex',alignItems:'center',gap:7,fontSize:13.5,fontWeight:650}}>
         <span aria-hidden="true" style={{width:9,height:9,borderRadius:99,background:busy||dirty?'#f59e0b':'#22c55e'}}/>
         {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>
@@ -169,11 +181,13 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
   const [cb,setCb]=useState<CodBank>(codBank);
   const [cbSnap,setCbSnap]=useState(()=>JSON.stringify(codBank));
   const boxRef=useRef<HTMLDivElement>(null);const returnFocus=useRef<Element|null>(null);
+  // Typed keys never linger after the dialog closes, whichever way it closes.
+  const closeBox=()=>{setBox(false);setSel(null);setCreds({});setAddrCopied(false);setAddrShown(false);};
   useEffect(()=>{ // Add-method dialog: Esc closes, Tab stays inside, focus returns.
     if(!box)return;returnFocus.current=document.activeElement;
     const t=setTimeout(()=>(boxRef.current?.querySelector<HTMLElement>('input:not([disabled])')||boxRef.current?.querySelector<HTMLElement>('button:not([disabled])'))?.focus(),30);
     const onKey=(e:KeyboardEvent)=>{
-      if(e.key==='Escape'){e.preventDefault();setBox(false);setSel(null);return;}
+      if(e.key==='Escape'){e.preventDefault();closeBox();return;}
       if(e.key!=='Tab'||!boxRef.current)return;
       const els=[...boxRef.current.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled])')]
         .filter(el=>el.getClientRects().length>0);
@@ -194,7 +208,10 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
   const codEnabled=savedCb.codEnabled,bankTransferEnabled=savedCb.bankTransferEnabled;
   const bankReady=!!savedCb.bankDetails.trim();
   const setCbField=(k:keyof CodBank,v:any)=>setCb(p=>({...p,[k]:v}));
-  const cbInvalid=Number(cb.codMinOrder)>0&&Number(cb.codMaxOrder)>0&&Number(cb.codMinOrder)>Number(cb.codMaxOrder);
+  const cbNeg=[['COD fee',cb.codFee],['COD minimum',cb.codMinOrder],['COD maximum',cb.codMaxOrder]]
+    .filter(([,v])=>Number(v)<0).map(([n])=>n);
+  const cbBankBlank=cb.bankTransferEnabled&&!cb.bankDetails.trim();
+  const cbInvalid=cbNeg.length>0||cbBankBlank||(Number(cb.codMinOrder)>0&&Number(cb.codMaxOrder)>0&&Number(cb.codMinOrder)>Number(cb.codMaxOrder));
   async function saveCodBank(){
     if(busy||cbInvalid)return;setBusy('codbank');setMsg('');setErr('');
     try{
@@ -226,7 +243,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
           ?{...p,status:d.status||p.status,mode:d.mode||p.mode,publicLabel:d.publicLabel??p.publicLabel,
             hasCredentials:action!=='disconnect',
             lastVerifiedAt:action==='disconnect'?null:action==='save'?null:(d.lastVerifiedAt??p.lastVerifiedAt??null)}:p));
-        setCreds({});setSel(null);setBox(false);
+        closeBox();
         setMsg(action==='test'?(d.message||'Test done.'):action==='save'
           ?(PROVIDER_META[provider].liveCheckout
             ?`${PROVIDER_META[provider].label} keys saved. Offer it in Markets to show it at checkout${mode==='test'?' (test mode keys never show at checkout)':''}.`
@@ -297,7 +314,8 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
             <div><label htmlFor="pay-cod-max">COD maximum order</label><input className="input" type="number" min={0} id="pay-cod-max" value={cb.codMaxOrder} onChange={e=>setCbField('codMaxOrder',e.target.value)}/>
               <p className="muted" style={{fontSize:12,marginTop:4}}>Above this, customers pay another way. 0 = no maximum.</p></div>
           </div>
-          {cbInvalid&&<p className="error" role="alert">COD minimum is higher than COD maximum — fix this to save.</p>}
+          {Number(cb.codMinOrder)>0&&Number(cb.codMaxOrder)>0&&Number(cb.codMinOrder)>Number(cb.codMaxOrder)&&<p className="error" role="alert">COD minimum is higher than COD maximum — fix this to save.</p>}
+          {cbNeg.length>0&&<p className="error" role="alert">{cbNeg.join(' and ')} cannot be below 0 — fix this to save (it is not silently changed to 0).</p>}
           <label htmlFor="pay-cod-note">COD instructions for customers</label>
           <textarea className="input" rows={2} maxLength={1000} placeholder="e.g. Please keep exact cash ready. Our rider will call before arriving." id="pay-cod-note" value={cb.codInstructions} onChange={e=>setCbField('codInstructions',e.target.value)}/>
         </>}
@@ -306,7 +324,8 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
           <span><b>Bank transfer</b><span className="muted" style={{display:'block',fontSize:13}}>Show your bank details at checkout for advance payment.</span></span></label>
         {cb.bankTransferEnabled&&<><label htmlFor="pay-bank-details">Bank account details</label>
           <p className="muted" style={{fontSize:12,margin:'2px 0 6px'}}>Shown to customers at checkout. Double-check the account/IBAN — wrong digits send money to the wrong account.</p>
-          <textarea className="input" rows={3} maxLength={2000} placeholder={'Bank name\nAccount title\nAccount / IBAN number'} id="pay-bank-details" value={cb.bankDetails} onChange={e=>setCbField('bankDetails',e.target.value)}/></>}
+          <textarea className="input" rows={3} maxLength={2000} placeholder={'Bank name\nAccount title\nAccount / IBAN number'} id="pay-bank-details" value={cb.bankDetails} onChange={e=>setCbField('bankDetails',e.target.value)}/>
+          {cbBankBlank&&<p className="error" role="alert">Bank transfer is on but the bank details are blank — customers would have nowhere to send money. Add the details, or turn bank transfer off, to save.</p>}</>}
         <div className="row" style={{gap:12,alignItems:'center',flexWrap:'wrap',marginTop:14}}>
           {(cbDirty||busy==='codbank')&&<button type="button" className="btn" style={{minHeight:48}} disabled={!!busy||cbInvalid} onClick={saveCodBank}>{busy==='codbank'?'Saving…':'Save COD & bank'}</button>}
           <span role="status" style={{display:'inline-flex',alignItems:'center',gap:7,fontWeight:650,fontSize:13.5}}>
@@ -323,7 +342,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
         {connected.map(p=><div key={p.provider} className="row between" style={{flexWrap:'wrap',gap:8,padding:'10px 0',borderTop:'1px solid rgba(101,163,13,.18)'}}>
           <span style={{flex:'1 1 220px',minWidth:0,overflowWrap:'anywhere'}}><b>{p.label}</b> <span className="muted">{p.lastVerifiedAt?`Connected · verified ${new Date(p.lastVerifiedAt).toLocaleDateString()}`:p.mode==='test'?'Set · Not tested — test keys, not at checkout':p.liveCheckout?'Set · Not tested — offer in Markets, first verified payment proves it':'Set · Not tested — checkout not live yet'}</span></span>
           <span className="row" style={{gap:8,flex:'1 1 260px',flexWrap:'wrap'}}>
-            <button type="button" className="btn secondary small" style={{flex:'1 1 auto',minHeight:44,justifyContent:'center'}} onClick={()=>{setSel(p);setBox(true);setCreds({});setMode(p.mode==='test'?'test':'live');}}>Update keys</button>
+            <button type="button" className="btn secondary small" style={{flex:'1 1 auto',minHeight:44,justifyContent:'center'}} onClick={()=>{setSel(p);setBox(true);setCreds({});setAddrCopied(false);setAddrShown(false);setMode(p.mode==='test'?'test':'live');}}>Update keys</button>
             <button type="button" className="btn secondary small" style={{flex:'1 1 auto',minHeight:44,justifyContent:'center'}} disabled={busy===p.provider} onClick={()=>act(p.provider,'test')}>Test</button>
             <button type="button" className="btn secondary small" style={{flex:'1 1 auto',minHeight:44,justifyContent:'center',color:'#b91c1c',borderColor:'#fca5a5'}} disabled={busy===p.provider} onClick={()=>act(p.provider,'disconnect')}>Disconnect</button>
           </span></div>)}
@@ -334,13 +353,13 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
     {box&&<div role="dialog" aria-modal="true" aria-label="Add payment method"
       style={{position:'fixed',inset:0,zIndex:120,background:'rgba(20,30,20,.45)',backdropFilter:'blur(6px)',
         display:'flex',alignItems:'center',justifyContent:'center',padding:16}}
-      onClick={()=>setBox(false)}>
+      onClick={closeBox}>
       <div ref={boxRef} className="card" style={{width:'min(860px,100%)',maxHeight:'88vh',overflowY:'auto',overflowX:'clip',margin:0}}
         onClick={e=>e.stopPropagation()}>
         {!sel?<>
           <div className="row between" style={{flexWrap:'wrap',gap:10}}>
             <h3 style={{margin:0}}>Add payment method</h3>
-            <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>setBox(false)}>Close</button>
+            <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={closeBox}>Close</button>
           </div>
           <div className="row" style={{gap:8,flexWrap:'wrap',marginTop:12}}>
             <input className="input" style={{flex:'1 1 240px'}} placeholder="Search payment methods…"
@@ -350,7 +369,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
           </div>
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(min(190px,100%),1fr))',gap:10,marginTop:14}}>
             {list.map(p=><button key={p.provider} type="button" disabled={!!p.keysUnavailableReason}
-              onClick={()=>{setSel(p);setCreds({});setMode(p.mode==='test'?'test':'live');}}
+              onClick={()=>{setSel(p);setCreds({});setAddrCopied(false);setAddrShown(false);setMode(p.mode==='test'?'test':'live');}}
               style={{textAlign:'left',padding:'14px 16px',borderRadius:16,cursor:p.keysUnavailableReason?'not-allowed':'pointer',
                 border:'1px solid rgba(163,230,53,.9)',background:'rgba(255,255,255,.75)',opacity:p.keysUnavailableReason?.45:1}}>
               <b>{p.label}</b><br/>
@@ -382,7 +401,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
           <div className="row" style={{gap:10}}>
             <button type="button" className="btn" style={{minHeight:44}} disabled={busy===sel.provider||(!sel.hasCredentials&&sel.fields.some(f=>!String(creds[f.key]||'').trim()))}
               onClick={()=>act(sel.provider,'save')}>{busy===sel.provider?'Saving…':'Save keys'}</button>
-            <button type="button" className="btn secondary" style={{minHeight:44}} onClick={()=>setBox(false)}>Cancel</button>
+            <button type="button" className="btn secondary" style={{minHeight:44}} onClick={closeBox}>Cancel</button>
           </div>
         </>}
       </div>

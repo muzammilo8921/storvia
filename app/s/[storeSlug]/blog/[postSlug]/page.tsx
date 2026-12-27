@@ -37,14 +37,14 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;po
  return <div>
   <JsonLd data={[blogPostingJsonLd({store:store as any,post,description:autoExcerpt(post,155)}),breadcrumbJsonLd([{name:store.name,path:storeCanonicalUrl(store as any,'/')},{name:'Blog',path:storeCanonicalUrl(store as any,'/blog')},{name:post.title,path:storeCanonicalUrl(store as any,`/blog/${post.slug}`)}])]}/>
   <article style={{maxWidth:760,margin:'0 auto'}}>
-   <Link href={`/s/${storeSlug}/blog`} className="muted" style={{display:'inline-flex',alignItems:'center',minHeight:48,padding:'0 6px',fontWeight:650}}>← Blog par wapas</Link>
+   <Link href={`/s/${storeSlug}/blog`} className="muted" style={{display:'inline-flex',alignItems:'center',minHeight:52,padding:'0 6px',fontWeight:650}}>← Blog par wapas</Link>
    <h1 style={{marginBottom:6}}>{post.title}</h1>
    <p className="muted"><time dateTime={displayDate(post).toISOString()}>{postDate(displayDate(post))}</time> · {readingMinutes(post.body)} minute parhna · {post.authorName||store.name}</p>
    {tagList(post.tags).length>0&&<p style={{display:'flex',gap:6,flexWrap:'wrap'}}>
-    {tagList(post.tags).map(t=><Link key={t} className="pill" href={`/s/${storeSlug}/blog?tag=${encodeURIComponent(t)}`} style={{display:'inline-flex',alignItems:'center',minHeight:48,padding:'0 16px',fontSize:13.5}}>{t}</Link>)}</p>}
+    {tagList(post.tags).map(t=><Link key={t} className="pill" href={`/s/${storeSlug}/blog?tag=${encodeURIComponent(t)}`} style={{display:'inline-flex',alignItems:'center',minHeight:52,padding:'0 16px',fontSize:13.5}}>{t}</Link>)}</p>}
    {post.image&&<img src={post.image} alt={post.imageAlt||post.title} loading="eager" decoding="async" style={{width:'100%',borderRadius:20,margin:'16px 0'}}/>}
    {(()=>{const toc=extractHeadings(post.body);return toc.length>=2&&<>
-    <style>{`.sv-blog-toc a{color:inherit;text-decoration:none;border-radius:8px;padding:8px;margin-left:-8px;display:flex;align-items:center;min-height:44px;transition:background .18s,color .18s}
+    <style>{`.sv-blog-toc a{color:inherit;text-decoration:none;border-radius:8px;padding:8px;margin-left:-8px;display:flex;align-items:center;min-height:52px;transition:background .18s,color .18s}
 .sv-blog-toc a:hover{background:rgba(132,204,22,.16)}
 .sv-blog-toc a:focus-visible{outline:2px solid #65a30d;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.sv-blog-toc a{transition:none}}`}</style>
@@ -57,11 +57,11 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;po
    {renderBlogBody(post.body)}
    <div style={{display:'flex',gap:10,flexWrap:'wrap',margin:'30px 0 8px',alignItems:'center'}}>
     <span className="muted" style={{fontSize:14}}>Share karein:</span>
-    {share.map(([label,href])=><a key={label} className="btn secondary" href={href} target="_blank" rel="noopener noreferrer" style={{minHeight:48,alignItems:'center'}}>{label}</a>)}
+    {share.map(([label,href])=><a key={label} className="btn secondary" href={href} target="_blank" rel="noopener noreferrer" style={{minHeight:52,alignItems:'center'}}>{label}</a>)}
    </div>
    {(newer||older)&&<nav aria-label="Mazeed posts" style={{display:'flex',justifyContent:'space-between',gap:16,marginTop:24,flexWrap:'wrap'}}>
-    {older?<Link href={`/s/${storeSlug}/blog/${older.slug}`} className="muted" style={{display:'inline-flex',alignItems:'center',minHeight:48,flex:'1 1 240px',minWidth:0,overflowWrap:'anywhere'}}>← Purani post: {older.title}</Link>:<span/>}
-    {newer&&<Link href={`/s/${storeSlug}/blog/${newer.slug}`} className="muted" style={{display:'inline-flex',alignItems:'center',justifyContent:'flex-end',minHeight:48,flex:'1 1 240px',minWidth:0,overflowWrap:'anywhere',textAlign:'end'}}>Nayi post: {newer.title} →</Link>}
+    {older?<Link href={`/s/${storeSlug}/blog/${older.slug}`} className="muted" style={{display:'inline-flex',alignItems:'center',minHeight:52,flex:'1 1 240px',minWidth:0,overflowWrap:'anywhere'}}>← Purani post: {older.title}</Link>:<span/>}
+    {newer&&<Link href={`/s/${storeSlug}/blog/${newer.slug}`} className="muted" style={{display:'inline-flex',alignItems:'center',justifyContent:'flex-end',minHeight:52,flex:'1 1 240px',minWidth:0,overflowWrap:'anywhere',textAlign:'end'}}>Nayi post: {newer.title} →</Link>}
    </nav>}
   </article>
   {related.length>0&&<section style={{marginTop:44}}><h2>Mazeed posts</h2>

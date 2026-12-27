@@ -476,4 +476,8 @@
 @media print{
  .auth-glass .inner-header{position:static}
  .auth-glass .inner-header .row,.auth-glass .legal-nav{display:none!important}
+ /* dec27-next17: nav hidden but grid kept its 230px column, so the
+    printed legal body squeezed into that column with the rest blank. */
+ .auth-glass .legal-layout{grid-template-columns:minmax(0,1fr)}
+ .auth-glass .legal-body{max-width:none}
 }

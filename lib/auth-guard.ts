@@ -19,16 +19,32 @@ export const requestIp=(req:Request)=>trustedClientIp(req.headers);
  * the public abuse surfaces: checkout, discount/gift-card guessing, order
  * tracking, storefront search, customer-account OTP.
  *
- * If the DB/table is unavailable the limiter falls back to the in-memory
- * store and logs loudly instead of locking every user out; the OTP issuance
- * cap in lib/auth issueOtp is independently DB-backed via OtpCode rows.
+ * Table-missing (non-fatal db push skipped) self-heals via DDL below, so
+ * the limiter never silently softens to per-instance counters. If the DB
+ * is still unavailable the limiter FAILS CLOSED (request limited) — every
+ * limited route needs the DB downstream anyway — except OTP issuance
+ * (auth-code-send), which keeps the in-memory fallback so the same-code
+ * 10-minute / no-lockout rule is never broken by a limiter outage.
  */
+let bucketTableReady:Promise<void>|null=null;
+function ensureBucketTable():Promise<void>{
+ if(!bucketTableReady)bucketTableReady=(async()=>{
+  await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "RateLimitBucket" (
+   "keyHash" TEXT NOT NULL, "windowStart" INTEGER NOT NULL,
+   "count" INTEGER NOT NULL DEFAULT 0, "expiresAt" TIMESTAMP(3) NOT NULL,
+   PRIMARY KEY ("keyHash","windowStart"))`);
+  await prisma.$executeRawUnsafe(
+   `CREATE INDEX IF NOT EXISTS "RateLimitBucket_expiresAt_idx" ON "RateLimitBucket"("expiresAt")`);
+ })().catch(e=>{bucketTableReady=null;throw e});
+ return bucketTableReady;
+}
 async function hitBucket(action:string,identity:string,limit:number,windowMs:number):Promise<boolean>{
  const keyHash=createHash('sha256').update(`${action}:${identity.toLowerCase()}`).digest('hex');
  const now=Date.now();
  const windowStart=Math.floor(now/windowMs);
  const expiresAt=new Date((windowStart+2)*windowMs);
  try{
+  await ensureBucketTable();
   const rows=await prisma.$queryRaw<{count:number}[]>`
    INSERT INTO "RateLimitBucket" ("keyHash","windowStart","count","expiresAt")
    VALUES (${keyHash},${windowStart},1,${expiresAt})
@@ -36,16 +52,17 @@ async function hitBucket(action:string,identity:string,limit:number,windowMs:num
    DO UPDATE SET "count"="RateLimitBucket"."count"+1
    RETURNING "count"`;
   const prev=await prisma.$queryRaw<{count:number}[]>`
-   SELECT "count" FROM "RateLimitBucket" WHERE "keyHash"=${keyHash} AND "windowStart"=${windowStart-1}`
-   .catch(()=>[] as {count:number}[]);
+   SELECT "count" FROM "RateLimitBucket" WHERE "keyHash"=${keyHash} AND "windowStart"=${windowStart-1}`;
   if(Math.random()<0.02)
    prisma.$executeRaw`DELETE FROM "RateLimitBucket" WHERE "expiresAt" < ${new Date(now)}`.catch(()=>{});
   const frac=(now-windowStart*windowMs)/windowMs;
   const estimate=(rows[0]?.count??1)+(prev[0]?.count??0)*(1-frac);
   return estimate<=limit;
  }catch(e){
-  console.error('[shared-rate-limit] DB limiter unavailable, in-memory fallback:',e instanceof Error?e.message:e);
-  return rateLimit(`shared:${action}:${keyHash}`,limit,windowMs);
+  console.error('[shared-rate-limit] DB limiter unavailable:',e instanceof Error?e.message:e);
+  if(action==='auth-code-send'||action==='auth-code-send:ip')
+   return rateLimit(`shared:${action}:${keyHash}`,limit,windowMs);
+  return false; // fail closed: limited
  }
 }
 

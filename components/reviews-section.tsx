@@ -76,7 +76,7 @@ export function ReviewsSection({slug,productId,initial,summary:initialSummary,ac
       <div style={{flex:1,minWidth:180}}>{summary.distribution.map((d,di)=>
        <button key={d.stars} type="button" className="sv-rev-row" onClick={()=>setFilter(filter===d.stars?0:d.stars)}
         aria-pressed={filter===d.stars} title={`Sirf ${d.stars} star wale reviews dekhein`}
-        style={{display:'flex',gap:8,alignItems:'center',width:'100%',minHeight:44,background:'none',border:0,cursor:'pointer',padding:'6px 4px',color:'inherit'}}>
+        style={{display:'flex',gap:8,alignItems:'center',width:'100%',minHeight:52,background:'none',border:0,cursor:'pointer',padding:'6px 4px',color:'inherit'}}>
         <span style={{width:34,textAlign:'left'}}>{d.stars} ★</span>
         <span style={{flex:1,height:8,borderRadius:99,background:'#eceaf4',overflow:'hidden'}}>
          <span className="sv-rev-fill" style={{display:'block',height:'100%',width:`${d.percent}%`,background:accent||'#f59e0b',animationDelay:`${di*90}ms`}}/></span>
@@ -92,7 +92,7 @@ export function ReviewsSection({slug,productId,initial,summary:initialSummary,ac
      <input className="input" style={{width:'auto',flex:1,minWidth:'min(180px,100%)',fontSize:16,minHeight:52}} type="search"
       placeholder="Reviews mein talash karein…" aria-label="Reviews mein talash karein" value={search}
       onChange={e=>setSearch(e.target.value)}/>
-     <label className="row" style={{gap:6,cursor:'pointer',minHeight:48,alignItems:'center'}}>
+     <label className="row" style={{gap:6,cursor:'pointer',minHeight:52,alignItems:'center'}}>
       <input type="checkbox" style={{width:22,height:22}} checked={verifiedOnly} onChange={e=>setVerifiedOnly(e.target.checked)}/>
       Sirf verified khareedar</label>
     </div>
@@ -108,7 +108,7 @@ export function ReviewsSection({slug,productId,initial,summary:initialSummary,ac
       {r.reply&&<div style={{borderLeft:'3px solid #84cc16',paddingLeft:12,margin:'10px 0'}}>
        <b>Store ka jawab</b>{r.replyAt&&fmtDate(r.replyAt)&&<span className="muted"> · {fmtDate(r.replyAt)}</span>}
        <p style={{margin:'4px 0'}}>{r.reply}</p></div>}
-      <button type="button" className="btn secondary small" style={{minHeight:48}} disabled={!!voted[r.id]}
+      <button type="button" className="btn secondary small" style={{minHeight:52}} disabled={!!voted[r.id]}
        aria-pressed={!!voted[r.id]} onClick={()=>helpful(r)}>
        {voted[r.id]?'✓ Madad mili':'Ye review madadgar hai'}{(r.helpfulCount||0)>0?` (${r.helpfulCount})`:''}</button>
       </div>)}
@@ -124,7 +124,7 @@ export function ReviewsSection({slug,productId,initial,summary:initialSummary,ac
      {[1,2,3,4,5].map(n=><button key={n} type="button" role="radio" aria-checked={form.rating===n}
        aria-label={`${n} star`} onMouseEnter={()=>setHover(n)} onMouseLeave={()=>setHover(0)}
        onClick={()=>setForm({...form,rating:n})}
-       style={{background:'none',border:0,cursor:'pointer',fontSize:30,lineHeight:1,padding:2,minWidth:48,minHeight:48,
+       style={{background:'none',border:0,cursor:'pointer',fontSize:30,lineHeight:1,padding:2,minWidth:52,minHeight:52,
         color:(hover||form.rating)>=n?'#f59e0b':'#d6d3e0'}}>★</button>)}
      <span className="muted">{['','Bohat bura','Theek thaak','Acha','Bohat acha','Behtareen'][hover||form.rating]}</span></div>
     <div className="form-grid">

@@ -24,12 +24,12 @@ async function GETHandler(req:Request){
  // silently suffixes them, so saying available:true here lied to the
  // seller, who then got a different store address than promised.
  const taken=await prisma.store.findUnique({where:{slug},select:{id:true}});
- if(!taken&&!(await slugReservedByOther(slug)))return NextResponse.json({slug,available:true});
+ if(!taken&&!(await slugReservedByOther(slug,undefined,user.email)))return NextResponse.json({slug,available:true});
  let i=2;let suggestion=`${slug}-${i}`;
  // Bounded: a popular name must not turn one availability check into an
  // unbounded run of database queries.
  while(i<=100&&(await prisma.store.findUnique({where:{slug:suggestion},select:{id:true}})
-   ||await slugReservedByOther(suggestion)))suggestion=`${slug}-${++i}`;
+   ||await slugReservedByOther(suggestion,undefined,user.email)))suggestion=`${slug}-${++i}`;
  if(i>100)suggestion=`${slug}-${Date.now().toString(36)}`;
  return NextResponse.json({slug,available:false,suggestion});
 }

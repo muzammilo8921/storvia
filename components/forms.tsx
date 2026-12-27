@@ -68,7 +68,7 @@ export function SignupForm({intent={}}:{intent?:AuthIntent}){
   {(err||f.formError)&&<div className="error" role="alert">{err||f.formError}</div>}{suspended&&<SuspendedSupport/>}{msg&&<div className="success" role="status">{msg}</div>}
   {step===1?<form noValidate onSubmit={signup}>
    <label htmlFor="signup-name">Name</label><input id="signup-name" className="input" required autoComplete="name" placeholder="Your name" {...f.inputProps('name')}/><FieldError error={f.errors.name} id="name-error"/>
-   <label htmlFor="signup-email">Email</label><input id="signup-email" className="input" type="email" required autoComplete="email" placeholder="you@email.com" {...f.inputProps('email')}/><FieldError error={f.errors.email} id="email-error"/>
+   <label htmlFor="signup-email">Email</label><input id="signup-email" className="input" type="email" required autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="you@email.com" {...f.inputProps('email')}/><FieldError error={f.errors.email} id="email-error"/>
    <LoginPasswordField id="signup-password" name="password" autoComplete="new-password" describedBy="signup-password-hint"
     ariaInvalid={!!f.errors.password} value={f.values.password}
     onChange={v=>f.setField('password',v)} onBlur={()=>f.blurField('password')}/>
@@ -121,11 +121,11 @@ export function LoginForm({intent={}}:{intent?:AuthIntent}){
    <button type="button" aria-pressed={mode==='otp'} className={mode==='otp'?'btn small':'btn small secondary'} onClick={()=>{setMode('otp');setStep(1);setErr('');setMsg('');setCode('')}}>Email code</button>
   </div>
   {mode==='password'?<form onSubmit={login}>
-   <label htmlFor="login-email">Email</label><input id="login-email" className="input" type="email" required autoComplete="email" placeholder="you@email.com" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/>
+   <label htmlFor="login-email">Email</label><input id="login-email" className="input" type="email" required autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="you@email.com" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/>
    <LoginPasswordField value={form.password} onChange={password=>setForm({...form,password})}/>
    <button className="btn" style={{width:'100%',justifyContent:'center',marginTop:22}} disabled={busy}>{busy?'Logging in...':'Login'}</button>
   </form>:step===1?<form onSubmit={requestOtp}>
-   <label htmlFor="login-otp-email">Email</label><input id="login-otp-email" className="input" type="email" required autoComplete="email" placeholder="you@email.com" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/>
+   <label htmlFor="login-otp-email">Email</label><input id="login-otp-email" className="input" type="email" required autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="you@email.com" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/>
    <button className="btn" style={{width:'100%',justifyContent:'center',marginTop:22}} disabled={busy}>{busy?'Sending...':'Send login code'}</button>
   </form>:<form onSubmit={verifyOtp}>
    <p className="muted" style={{margin:'14px 0 0'}}>Code sent to <strong>{form.email}</strong></p>

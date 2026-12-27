@@ -217,7 +217,11 @@ export function ThemesHome(props:Props){
      headingFont:p.theme?.font||defaultTheme.headingFont,
      buttonText:['bold','zero','fresh'].includes(p.key)?'#111111':'#ffffff',
      currency:live.theme?.currency||defaultTheme.currency,
-     announcement:live.theme?.announcement||defaultTheme.announcement,
+     /* ?? not ||: a seller who cleared the announcement text (bar on,
+        message blank — preview correctly shows no bar) got the default
+        "Free delivery…" message resurrected on their store by Make
+        Live. Blank is a choice; only a missing value defaults. */
+     announcement:live.theme?.announcement??defaultTheme.announcement,
      announcementOn:live.theme?.announcementOn,
      announcementLink:live.theme?.announcementLink,
      heroTitle:live.theme?.heroTitle||defaultTheme.heroTitle,

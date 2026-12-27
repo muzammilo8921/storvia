@@ -103,3 +103,11 @@
 .copyLink:hover{transform:none;color:#365314}
 .supportLink{color:#3f6212;font-weight:700;display:inline-block;
  padding:11px 4px;margin:-11px -4px}
+
+/* dec27-next17 print: a printed FAQ must carry the answers, not just
+   the first open one + search box. Expand every details, drop tools. */
+@media print {
+  .tools, .copyLink, .plus { display: none !important; }
+  .details::details-content { content-visibility: visible; }
+  .item { box-shadow: none; break-inside: avoid; }
+}

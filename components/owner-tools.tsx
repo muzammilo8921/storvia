@@ -7,7 +7,7 @@ type Result={kind:string;label:string;sub:string;href:string};
 type Note={label:string;href:string;tone:string};
 const PAGES:Result[]=[
  ['Overview','/owner'],['Analytics','/owner/analytics'],['Revenue','/owner/revenue'],
- ['Users','/owner/users'],['Stores','/owner/stores'],['Plans','/owner/plans'],['Billing','/owner/billing'],['Apps catalogue','/owner/apps'],
+ ['Users','/owner/users'],['Stores','/owner/stores'],['Orders','/owner/orders'],['Products','/owner/products'],['Plans','/owner/plans'],['Billing','/owner/billing'],['Apps catalogue','/owner/apps'],
  ['Themes catalogue','/owner/themes'],['Announcements','/owner/announcements'],
  ['Blog','/owner/blog'],['Newsletter','/owner/subscribers'],['Campaigns','/owner/campaigns'],['Support','/owner/support'],
  ['Activity','/owner/activity'],['Settings','/owner/settings'],
@@ -29,9 +29,8 @@ export function OwnerTools(){
   window.addEventListener('keydown',onKey);return ()=>window.removeEventListener('keydown',onKey);
  },[]);
  useEffect(()=>{if(open)setTimeout(()=>inputRef.current?.focus(),30);},[open]);
- useEffect(()=>{
-  fetch('/api/owner/notifications').then(r=>r.ok?r.json():Promise.reject()).then(d=>{setNotes(d.items||[]);setNotesErr(false);}).catch(()=>setNotesErr(true));
- },[]);
+ const loadNotes=()=>fetch('/api/owner/notifications').then(r=>r.ok?r.json():Promise.reject()).then(d=>{setNotes(d.items||[]);setNotesErr(false);}).catch(()=>setNotesErr(true));
+ useEffect(()=>{loadNotes();},[]);
  useEffect(()=>{
   const query=q.trim();const seq=++searchSeq.current;
   if(query.length<2){setSearchErr(false);setResults(PAGES.filter(p=>p.label.toLowerCase().includes(query.toLowerCase())));setHi(0);return;}
@@ -83,7 +82,7 @@ export function OwnerTools(){
   <button type="button" className="ot-btn" onClick={()=>setOpen(true)} aria-label="Search stores">
    Search stores <kbd>Ctrl K</kbd>
   </button>
-  <button type="button" className="ot-btn ot-bell" onClick={()=>setNotesOpen(o=>!o)} aria-label={`Notifications${notes.length?`, ${notes.length}`:''}`} aria-expanded={notesOpen}>
+  <button type="button" className="ot-btn ot-bell" onClick={()=>{if(!notesOpen)loadNotes();setNotesOpen(o=>!o)}} aria-label={`Notifications${notes.length?`, ${notes.length}`:''}`} aria-expanded={notesOpen}>
    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"/><path d="M10 20a2.2 2.2 0 0 0 4 0" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
    {notes.length>0&&<span className="ot-count">{notes.length}</span>}
   </button>

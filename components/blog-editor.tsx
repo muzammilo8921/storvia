@@ -41,7 +41,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   (filter==='all'||statusOf(p).toLowerCase()===filter)&&
   (p.title+' '+p.slug+' '+(p.tags||'')).toLowerCase().includes(query.toLowerCase())),[posts,query,filter]);
  const words=body.trim()?body.trim().split(/\s+/).length:0;
- const dirty=open&&(!editing?!!(title||body||excerpt):editing.title!==title||editing.body!==body||editing.excerpt!==excerpt||editing.image!==image||(editing.imageAlt||'')!==imageAlt||(editing.authorName||'')!==authorName||editing.tags!==tags||editing.published!==pub.published||toLocalInput(editing.publishAt)!==pub.publishAt||(editing.slug||'')!==seo.slug||(editing.seoTitle||'')!==seo.seoTitle||(editing.seoDescription||'')!==seo.seoDescription||(editing.ogImage||'')!==seo.ogImage||!!editing.noindex!==seo.noindex);
+ const dirty=open&&(!editing?!!(title||body||excerpt||image||imageAlt||authorName||tags||seo.slug||seo.seoTitle||seo.seoDescription||seo.ogImage||seo.noindex||!pub.published||pub.publishAt):editing.title!==title||editing.body!==body||editing.excerpt!==excerpt||editing.image!==image||(editing.imageAlt||'')!==imageAlt||(editing.authorName||'')!==authorName||editing.tags!==tags||editing.published!==pub.published||toLocalInput(editing.publishAt)!==pub.publishAt||(editing.slug||'')!==seo.slug||(editing.seoTitle||'')!==seo.seoTitle||(editing.seoDescription||'')!==seo.seoDescription||(editing.ogImage||'')!==seo.ogImage||!!editing.noindex!==seo.noindex);
  async function discardGuard(){
   return !dirty||await confirmDialog({title:'Discard unsaved changes?',description:'Your edits on this post have not been saved yet. Discarding loses them — the saved post stays as it is.',confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true});
  }
@@ -89,10 +89,11 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   else setErr(humanError({status:r.status,server:d.error,action:'Save post'}));
  }
  async function duplicate(post:StorePost){
-  setBusy(true);
-  const r=await fetch(`/api/dashboard/${slug}/posts`,{method:'POST',headers:{'Content-Type':'application/json'},
+  if(busy)return;setBusy(true);
+  let r:Response;try{r=await fetch(`/api/dashboard/${slug}/posts`,{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({title:post.title+' copy',excerpt:post.excerpt,body:post.body,image:post.image,
-    imageAlt:post.imageAlt||'',authorName:post.authorName||'',tags:post.tags||'',published:false})});
+    imageAlt:post.imageAlt||'',authorName:post.authorName||'',tags:post.tags||'',published:false})})}
+  catch{setBusy(false);setErr(NETWORK_ERROR('Duplicate post')+' No copy was made.');return}
   setBusy(false);
   if(r.ok){setMsg(`Duplicated “${post.title}” as a draft.`);router.refresh()}else{const d=await r.json().catch(()=>({}));setErr(humanError({status:r.status,server:d.error,action:'Duplicate post'}))}
  }
@@ -107,6 +108,8 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
  async function bulk(action:'publish'|'unpublish'|'delete'){
   const ids=[...selected];if(!ids.length)return;
   if(action==='delete'&&!await confirmDialog({title:`Delete ${ids.length} post${ids.length===1?'':'s'}?`,description:'Customers will no longer see them and their links will stop working. This cannot be undone.',confirmLabel:'Delete posts',cancelLabel:'Keep posts',danger:true}))return;
+  const sched=action==='publish'?posts.filter(p=>ids.includes(p.id)&&statusOf(p)==='Scheduled'):[];
+  if(sched.length&&!await confirmDialog({title:`Publish ${sched.length} scheduled post${sched.length===1?'':'s'} now?`,description:'Publishing clears their schedule — they go live immediately, not on their planned date.',confirmLabel:'Publish now',cancelLabel:'Keep schedule'}))return;
   setBusy(true);setErr('');setMsg('');
   let done=0;
   for(const id of ids){
@@ -118,7 +121,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
     if(r.ok)done++;
    }catch{/* counted below — never claim a bulk action fully worked */}
   }
-  setBusy(false);if(done===ids.length)setSelected(new Set());router.refresh();
+  setBusy(false);if(done===ids.length)setSelected(new Set());if(editing&&ids.includes(editing.id)&&(action!=='publish')){setOpen(false);setEditing(null)}router.refresh();
   const verb=action==='delete'?'Deleted':action==='publish'?'Published':'Unpublished';
   if(done===ids.length)setMsg(`${verb} ${done} post${done===1?'':'s'}.`);
   else setErr(`${verb} ${done} of ${ids.length} posts — the rest did not go through and are unchanged. Refresh and try those again.`);
@@ -141,7 +144,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   {msg&&<div className="success" role="status">{msg}</div>}
   {err&&!open&&<div className="error" role="alert">{err}</div>}
   {selected.size>0&&<div className="row" style={{gap:8,marginBottom:12,flexWrap:'wrap'}}>
-   <b>{selected.size} selected</b>
+   <b>{selected.size} selected{selected.size>filtered.filter(p=>selected.has(p.id)).length?` (${selected.size-filtered.filter(p=>selected.has(p.id)).length} hidden by search/filter — still included)`:''}</b>
    <button type="button" className="btn secondary small" style={B44} disabled={busy} onClick={()=>bulk('publish')}>Publish</button>
    <button type="button" className="btn secondary small" style={B44} disabled={busy} onClick={()=>bulk('unpublish')}>Unpublish</button>
    <button type="button" className="btn danger small" style={B44} disabled={busy} onClick={()=>bulk('delete')}>Delete</button>
@@ -208,7 +211,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
     <td><div className="row" style={{gap:6,flexWrap:'wrap'}}>
      <button className="btn secondary small" style={B44} onClick={()=>start(p)}>Edit</button>
      <button className="btn secondary small" style={B44} disabled={busy} onClick={()=>duplicate(p)}>Duplicate</button>
-     <a className="btn secondary small" style={B44} href={`/s/${slug}/blog/${p.slug}`} target="_blank" rel="noreferrer">View</a>
+     <a className="btn secondary small" style={B44} href={`/s/${slug}/blog/${p.slug}`} target="_blank" rel="noreferrer" title={statusOf(p)==='Live'?'':'Not live yet — customers cannot open this link'}>{statusOf(p)==='Live'?'View':'View '+statusOf(p).toLowerCase()}</a>
      <button className="btn danger small" style={B44} disabled={busy} onClick={()=>del(p)}>Delete</button>
     </div></td></tr>)}</tbody></table>}
   </div>

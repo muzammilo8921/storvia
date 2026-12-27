@@ -179,12 +179,18 @@ export function ThemeStore({themes,categories,user:initialUser}:
  const scrollRef=useRef<HTMLDivElement>(null);
  const filtersRef=useRef<HTMLDivElement>(null);
  const lastFocus=useRef<HTMLElement|null>(null);
+ const pushedRef=useRef(false);
  const visible=useMemo(()=>themes.filter(t=>cat==='All'||t.category===cat),[themes,cat]);
  const open=themes.find(t=>t.key===openKey)||null;
  const useHref=(t:StoreTheme)=>user?'/dashboard':`/signup?theme=${encodeURIComponent(t.key)}`;
 
- const close=useCallback(()=>{setOpenKey(null);
-  lastFocus.current?.focus?.();},[]);
+ /* dec27-next17: opening pushes one history entry so the phone back
+    button/gesture closes the preview instead of leaving Storvia.
+    UI close (X/Esc/backdrop) pops that same entry; popstate below
+    does the actual close + focus restore either way. */
+ const close=useCallback(()=>{
+  if(pushedRef.current){pushedRef.current=false;history.back();return;}
+  setOpenKey(null);lastFocus.current?.focus?.();},[]);
  const step=useCallback((dir:1|-1)=>{
   if(!open)return;
   const list=visible.length?visible:themes;
@@ -217,13 +223,20 @@ export function ThemeStore({themes,categories,user:initialUser}:
     else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
    }
   };
+  const onPop=()=>{pushedRef.current=false;setOpenKey(null);
+   lastFocus.current?.focus?.();};
   document.addEventListener('keydown',onKey);
+  window.addEventListener('popstate',onPop);
   return ()=>{document.body.style.overflow=prevOverflow;
-   document.removeEventListener('keydown',onKey);};
+   document.removeEventListener('keydown',onKey);
+   window.removeEventListener('popstate',onPop);};
  },[open,close,step]);
 
  const openPreview=(t:StoreTheme,el:HTMLElement)=>{
-  lastFocus.current=el;setDevice(window.innerWidth<640?'mobile':'desktop');setOpenKey(t.key);};
+  lastFocus.current=el;setDevice(window.innerWidth<640?'mobile':'desktop');
+  try{history.pushState({svThemePreview:true},'',location.href);
+   pushedRef.current=true;}catch{pushedRef.current=false;}
+  setOpenKey(t.key);};
 
  /* Arrow/Home/End move between filter pills (all remain Tab-reachable). */
  const onFilterKeys=(e:React.KeyboardEvent)=>{

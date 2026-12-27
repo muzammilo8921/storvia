@@ -52,7 +52,7 @@ export function UnifiedCode({slug,currency,items,email,phone,shippingFee,country
    if(!quiet)setMsg('Ye code check karne ke liye pehle upar apna mobile number likh dein (email hai to wo bhi chalega). Code yahin likha rahega — number mukammal hote hi khud check ho jayega. COD par email lazmi nahi, mobile number hi aapki pehchan hai.');
    return 'identity';}
   if(!quiet&&d.reason==='min_order'&&d.shortfall>0)
-   setMsg(`${d.error||'Code abhi nahi lag sakta.'} ${fmt(d.shortfall)} ki aur shopping kar lein to ye code lag jayega.`);
+   setMsg(`Code abhi nahi lag sakta — ${fmt(d.shortfall)} ki aur shopping kar lein to ye code lag jayega.`);
   return false;
  }
  async function tryGift(codes:string[]):Promise<boolean>{

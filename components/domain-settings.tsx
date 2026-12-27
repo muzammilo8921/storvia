@@ -7,16 +7,17 @@ const glass:React.CSSProperties={background:'rgba(255,255,255,.55)',backdropFilt
 export function DomainSettings({slug}:{slug:string}){
   const confirm=useConfirm();const slugReq=useRef('');
   const [state,setState]=useState<any>(null);const [newSlug,setNewSlug]=useState('');const [domain,setDomain]=useState('');
-  const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);const [avail,setAvail]=useState<any>(null);const [loadErr,setLoadErr]=useState('');
-  const load=()=>fetch(`/api/domains?store=${encodeURIComponent(slug)}`).then(async r=>{const d=await r.json().catch(()=>null);if(!r.ok||!d)throw new Error(humanError({status:r.status,server:d?.error,action:'Load',dataSafe:'Your store link and domain are unchanged.'}));return d}).then(d=>{setLoadErr('');setState(d);setDomain(d.customDomain||'')}).catch(e=>setLoadErr(e?.message&&String(e.message).includes("didn't go through")?e.message:NETWORK_ERROR('Load')));
+  const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);const [avail,setAvail]=useState<any>(null);const [loadErr,setLoadErr]=useState('');const domainTouched=useRef(false);
+  const load=()=>fetch(`/api/domains?store=${encodeURIComponent(slug)}`).then(async r=>{const d=await r.json().catch(()=>null);if(!r.ok||!d)throw new Error(humanError({status:r.status,server:d?.error,action:'Load',dataSafe:'Your store link and domain are unchanged.'}));return d}).then(d=>{setLoadErr('');setState(d);if(!domainTouched.current)setDomain(d.customDomain||'')}).catch(e=>setLoadErr(e?.message&&String(e.message).includes("didn't go through")?e.message:NETWORK_ERROR('Load')));
   useEffect(()=>{load()},[slug]);
   useEffect(()=>{if(state?.sslStatus!=='provisioning')return;const t=setInterval(load,15000);return()=>clearInterval(t)},[state?.sslStatus,slug]);
   async function act(body:any,after?:(d:any)=>void){setBusy(true);setMsg('');
     let r:Response;try{r=await fetch('/api/domains',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({store:slug,...body})});}
     catch{setBusy(false);setMsg(NETWORK_ERROR('Domain save')+' Your store link is unchanged.');return}
     const d=await r.json().catch(()=>({}));setBusy(false);
-    if(!r.ok&&body.action!=='verify-domain'){setMsg(humanError({status:r.status,server:d.error,dataSafe:'Your store link is unchanged.'})+(d.suggestions?.length?' Try: '+d.suggestions.join(', '):''));return}
+    if(!r.ok){setMsg(humanError({status:r.status,server:d.error,dataSafe:'Your store link is unchanged.'})+(d.suggestions?.length?' Try: '+d.suggestions.join(', '):''));return}
     setMsg(d.warning||d.statusLine||d.detail||d.note||'Saved.');after?.(d);if(body.action==='rename-slug'&&d.slug&&d.slug!==slug)location.href=`/dashboard/${d.slug}/settings`;else load();}
+  const cleanDomain=(v:string)=>v.trim().toLowerCase().replace(/^https?:\/\//,'').replace(/\/.*$/,'').replace(/\.$/,'');
   async function checkSlug(v:string){setNewSlug(v);setAvail(null);slugReq.current=v;if(v.trim().length<3)return;
     const d=await fetch(`/api/domains?slug=${encodeURIComponent(v)}`).then(r=>r.json()).catch(()=>null);
     if(slugReq.current===v)setAvail(d)}
@@ -27,12 +28,12 @@ export function DomainSettings({slug}:{slug:string}){
     {state.detail&&state.domainStatus!=='live'&&<p className="muted" style={{fontSize:13}}>{state.detail}</p>}
     <label htmlFor="domain-slug">Change your store link name</label>
     <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}><input id="domain-slug" className="input" aria-label="New store link name" value={newSlug} onChange={e=>checkSlug(e.target.value)} placeholder={state.slug} style={{flex:'1 1 180px',minWidth:0}}/>
-      <button className="btn small" style={{minHeight:44}} disabled={busy||!avail?.available} onClick={async()=>{if(await confirm({title:`Change your store link to /s/${avail.slug}?`,description:'The old link stops working. Share the new link after this.',confirmLabel:'Change link',cancelLabel:'Keep old link'}))act({action:'rename-slug',slug:newSlug})}}>Rename</button>
+      <button className="btn small" style={{minHeight:44}} disabled={busy||!avail?.available} onClick={async()=>{if(await confirm({title:`Change your store link to /s/${avail.slug}?`,description:'The old link stops working. Share the new link after this.',confirmLabel:'Change link',cancelLabel:'Keep old link'}))act({action:'rename-slug',slug:avail.slug})}}>Rename</button>
       {newSlug.trim()&&<SaveStatus busy={busy} dirty dirtyLabel="Not saved yet — tap Rename"/>}</div>
     {avail&&<p className="muted" role="status">{avail.available?`✓ /s/${avail.slug} is available`:(`That link can't be used — try another name.`+(avail.suggestions?.length?' Try: '+avail.suggestions.join(', '):''))}</p>}
     <label htmlFor="domain-custom" style={{display:'block',marginTop:16}}>Custom domain</label>
-    <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}><input id="domain-custom" className="input" aria-label="Custom domain" value={domain} onChange={e=>setDomain(e.target.value)} placeholder="shop.yourbrand.com" style={{flex:'1 1 180px',minWidth:0}}/>
-      <button className="btn small" style={{minHeight:44}} disabled={busy||!domain.trim()||domain.trim().toLowerCase()===state.customDomain} onClick={()=>act({action:'set-domain',domain})}>{domain.trim().toLowerCase()===state.customDomain&&state.customDomain?(state.live?'Live ✓':'Saved · DNS pending'):'Connect'}</button>
+    <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}><input id="domain-custom" className="input" aria-label="Custom domain" value={domain} onChange={e=>{domainTouched.current=true;setDomain(e.target.value)}} placeholder="shop.yourbrand.com" style={{flex:'1 1 180px',minWidth:0}}/>
+      <button className="btn small" style={{minHeight:44}} disabled={busy||!cleanDomain(domain)||cleanDomain(domain)===state.customDomain} onClick={()=>act({action:'set-domain',domain:cleanDomain(domain)},()=>{domainTouched.current=false})}>{cleanDomain(domain)===state.customDomain&&state.customDomain?(state.live?'Live ✓':'Saved · DNS pending'):'Connect'}</button>
       {state.customDomain&&<><button className="btn small secondary" style={{minHeight:44}} disabled={busy} onClick={()=>act({action:'verify-domain'})}>Verify DNS</button>
       <button className="btn small secondary" style={{minHeight:44}} disabled={busy} onClick={async()=>{if(await confirm({title:`Remove ${state.customDomain}?`,danger:true,description:'It will stop serving your store. Your /s/ link keeps working.',confirmLabel:'Remove domain',cancelLabel:'Keep it'}))act({action:'remove-domain'})}}>Remove</button></>}</div>
     {!state.live&&state.instructions?.length>0&&<div className="muted" style={{marginTop:12}}><b>Add these DNS records at your registrar:</b>
@@ -41,7 +42,7 @@ export function DomainSettings({slug}:{slug:string}){
        <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={async()=>{try{await navigator.clipboard.writeText(i.host);setMsg('Host copied — paste it at your registrar.')}catch{setMsg('Copy failed — select the host text above and copy it manually.')}}}>Copy host</button>
        <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={async()=>{try{await navigator.clipboard.writeText(i.value);setMsg('Value copied — paste it at your registrar.')}catch{setMsg('Copy failed — select the value text above and copy it manually.')}}}>Copy value</button></span>
       <div style={{fontFamily:'inherit'}}>{i.note}</div></div>)}</div>}
-    {domain.trim()&&domain.trim().toLowerCase()!==(state.customDomain||'')&&
-     <p style={{margin:'6px 0 0'}}><SaveStatus busy={busy} dirty dirtyLabel="Unsaved domain — tap Connect to save it"/></p>}
+    {cleanDomain(domain)&&cleanDomain(domain)!==(state.customDomain||'')&&
+     <p style={{margin:'6px 0 0'}}><SaveStatus busy={busy} dirty dirtyLabel={`Unsaved domain — tap Connect to save ${cleanDomain(domain)}`}/></p>}
     {msg&&<p role="status">{msg}</p>}</section>;
 }

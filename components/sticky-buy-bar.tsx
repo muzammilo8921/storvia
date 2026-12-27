@@ -115,7 +115,7 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
      {compareAt&&<s className="muted">{fmt(compareAt)}</s>}
      <span className="muted">{buyable?'Stock mein hai':'Stock khatam hai'}</span>
     </span>
-    {msg&&<span role="status" style={{display:'block',fontSize:13}}>{msg} <Link href={`/s/${slug}/cart`} style={{fontWeight:700,display:'inline-flex',alignItems:'center',minHeight:44}}>Cart dekhein</Link></span>}
+    {msg&&<span role="status" style={{display:'block',fontSize:13}}>{msg} <Link href={`/s/${slug}/cart`} style={{fontWeight:700,display:'inline-flex',alignItems:'center',minHeight:52}}>Cart dekhein</Link></span>}
    </div>
    {realVariants&&<CustomSelect className="input" aria-label="Variant" value={variantId}
      style={{width:'auto',maxWidth:'min(180px,100%)',minHeight:52,fontSize:16}}
@@ -127,10 +127,10 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
      {v.title} — {fmt(v.price)}{!isPurchasable(v)?' (stock khatam)':''}</option>)}
    </CustomSelect>}
    <div className="row" style={{gap:6,alignItems:'center'}}>
-    <button type="button" className="btn secondary" style={{minWidth:48,minHeight:48,justifyContent:'center',padding:'8px 0'}} aria-label="Quantity kam karein"
+    <button type="button" className="btn secondary" style={{minWidth:52,minHeight:52,justifyContent:'center',padding:'8px 0'}} aria-label="Quantity kam karein"
      disabled={!buyable||qty<=1} onClick={()=>setQty(Math.max(1,qty-1))}>−</button>
     <span aria-label="Quantity (kitne)" style={{minWidth:24,textAlign:'center',fontWeight:700}}>{qty}</span>
-    <button type="button" className="btn secondary" style={{minWidth:48,minHeight:48,justifyContent:'center',padding:'8px 0'}} aria-label="Quantity barhayein"
+    <button type="button" className="btn secondary" style={{minWidth:52,minHeight:52,justifyContent:'center',padding:'8px 0'}} aria-label="Quantity barhayein"
      disabled={!buyable||qty>=Math.max(1,capQty)} onClick={()=>setQty(Math.min(Math.max(1,capQty),qty+1))}>+</button>
    </div>
    <button type="button" className="btn" style={{minHeight:52,flex:'1 1 130px',justifyContent:'center'}} disabled={!buyable} onClick={()=>add(false)}>
@@ -138,7 +138,7 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
    <button type="button" className="btn secondary" style={{minHeight:52,flex:'1 1 130px',justifyContent:'center'}} disabled={!buyable} onClick={()=>add(true)}>Abhi khareedein</button>
    <button type="button" aria-label="Yeh bar band karein" onClick={()=>setDismissed(true)}
     style={{background:'none',border:'none',cursor:'pointer',fontSize:18,lineHeight:1,color:'inherit',
-     padding:4,minWidth:44,minHeight:44,flexShrink:0}}>×</button>
+     padding:4,minWidth:52,minHeight:52,flexShrink:0}}>×</button>
   </div>
  </>;
 }

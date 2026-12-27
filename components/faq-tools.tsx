@@ -26,19 +26,32 @@ export function FaqTools({ rootId }: { rootId: string }) {
       const words = q.split(/[^a-z0-9]+/).filter(w => w.length > 1 && !stop.has(w))
         .map(w => w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w);
       const cat = select?.value ?? 'All';
+      // dec27-next17: natural queries ("code not received") matched no
+      // single answer word-for-word and dead-ended at "No questions
+      // match", while support search found them. All-word hits win;
+      // otherwise fall back to best partial matches (like support).
+      const scored = items.map(item => {
+        const text = `${item.textContent ?? ''} ${item.dataset.search ?? ''}`.toLowerCase();
+        return { item, n: words.filter(w => text.includes(w)).length };
+      });
+      const inCat = scored.filter(s => cat === 'All' || s.item.dataset.cat === cat);
+      const full = inCat.filter(s => !words.length || s.n === words.length);
+      const need = words.length > 2 ? 2 : 1;
+      const hits = new Set((full.length ? full : inCat.filter(s => s.n >= need)).map(s => s.item));
       let shown = 0;
       for (const item of items) {
-        const hit = (cat === 'All' || item.dataset.cat === cat) &&
-          (!words.length || words.every(w => `${item.textContent ?? ''} ${item.dataset.search ?? ''}`.toLowerCase().includes(w)));
-        item.hidden = !hit;
-        if (hit) shown++;
+        item.hidden = !hits.has(item);
+        if (!item.hidden) shown++;
       }
       if (count) {
         // Zero results: the empty line below already says it once —
         // don't stack "0 questions found…" on "No questions match."
         count.hidden = !(q || cat !== 'All') || shown === 0;
+        // Count uses the visitor-facing label (select says "Basics",
+        // raw category is "Start" — was "3 questions found in Start").
+        const catLabel = select?.selectedOptions[0]?.textContent ?? cat;
         count.textContent = `${shown} ${shown === 1 ? 'question' : 'questions'} found` +
-          (cat !== 'All' ? ` in ${cat}` : '') + (q ? ` matching “${search!.value.trim()}”` : '') + '.';
+          (cat !== 'All' ? ` in ${catLabel}` : '') + (q ? ` matching “${search!.value.trim()}”` : '') + '.';
       }
       if (empty) empty.hidden = shown !== 0;
       // Empty state already links to support — don't repeat it below.

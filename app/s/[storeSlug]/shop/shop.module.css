@@ -52,13 +52,13 @@
 /* r4-034 sale/stock toggles reuse pill styles; current ring marks the active pill/toggle */
 .pill[aria-current='true']{box-shadow:0 8px 22px rgba(17,24,39,.20),inset 0 0 0 2px rgba(255,255,255,.55)}
 
-/* Mobile first-tap: every pill/chip is a full 44px target (was ~34/28px),
+/* Mobile first-tap: every pill/chip is a full 52px thumb target (was ~34/28px),
    no tap delay/highlight flash, press feedback instead of hover-only. */
-.pill{min-height:44px;padding:9px 16px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.pill{min-height:52px;padding:9px 16px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .pill:active{transform:scale(.97)}
-.chip{min-height:44px;padding:8px 8px 8px 14px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.chip{min-height:52px;padding:8px 8px 8px 14px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .chip span{width:24px;height:24px}
-.clearAll{display:inline-flex;align-items:center;min-height:44px;padding:0 6px;touch-action:manipulation}
+.clearAll{display:inline-flex;align-items:center;min-height:52px;padding:0 6px;touch-action:manipulation}
 .corrected{margin:0 0 14px;padding:10px 14px;border-radius:14px;font-size:14px;color:#374151;
  background:rgba(255,255,255,.72);border:1px solid rgba(17,24,39,.09);
  animation:rise .5s cubic-bezier(.22,1,.36,1) both}
@@ -94,7 +94,7 @@
 .bar :global(.input){font-size:16px;min-height:52px}
 .bar :global(.sv-select-btn){min-height:52px;font-size:16px}
 .filters{margin-top:10px}
-.filtersSummary{display:flex;align-items:center;min-height:48px;cursor:pointer;font-weight:700;font-size:14.5px;color:#374151;list-style:none}
+.filtersSummary{display:flex;align-items:center;min-height:52px;cursor:pointer;font-weight:700;font-size:14.5px;color:#374151;list-style:none}
 .filtersSummary::-webkit-details-marker{display:none}
 .filtersSummary::after{content:'▾';margin-inline-start:8px;color:#6b7280}
 .filters[open ] .filtersSummary::after{content:'▴'}

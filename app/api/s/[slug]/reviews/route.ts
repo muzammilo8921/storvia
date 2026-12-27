@@ -27,6 +27,11 @@ async function productGate(storeId:string,productId:string){
 }
 async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const {store,error}=await gatedStore(slug);if(error)return error;
+ // Public GET was the one uncapped storefront resolver (search/cart/
+ // wishlist/recently-viewed/product-types/shipping-quote all durable):
+ // count+groupBy+contains-search per hit, per-instance middleware cap only.
+ if(await sharedRateLimited(null,'reviews:'+slug,clientIp(req.headers),120,60_000))
+  return NextResponse.json({error:'Too many requests. Try again in a minute.'},{status:429,headers:{'Retry-After':'60'}});
  const q=new URL(req.url).searchParams;const productId=q.get('productId')||'';
  if(!productId)return NextResponse.json({error:'productId required'},{status:400});
  const prod=await productGate(store!.id,productId);

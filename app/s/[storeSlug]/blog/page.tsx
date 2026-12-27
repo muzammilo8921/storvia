@@ -31,7 +31,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
     path:storeCanonicalUrl(store as any,`/blog/${p.slug}`),image:p.image||undefined}))})}/>
   <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:16,flexWrap:'wrap'}}>
    <h1 style={{margin:0}}>Blog</h1>
-   <a className="muted" href={`/s/${storeSlug}/blog/rss.xml`} style={{fontSize:14,display:'inline-flex',alignItems:'center',minHeight:44,padding:'0 6px'}}>RSS feed</a>
+   <a className="muted" href={`/s/${storeSlug}/blog/rss.xml`} style={{fontSize:14,display:'inline-flex',alignItems:'center',minHeight:52,padding:'0 6px'}}>RSS feed</a>
   </div>
   <form method="get" action={`/s/${storeSlug}/blog`} style={{display:'flex',gap:10,margin:'18px 0',maxWidth:620,flexWrap:'wrap'}}>
    <input className="input" type="search" name="q" defaultValue={q} placeholder="Post talash karein…" aria-label="Blog posts talash karein" style={{flex:'1 1 220px',minWidth:0,minHeight:52,fontSize:16}}/>
@@ -41,7 +41,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
   {tags.length>0&&<nav aria-label="Blog ke tags" style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>
    {tags.map(t=><Link key={t} href={`/s/${storeSlug}/blog?tag=${encodeURIComponent(t)}`}
     className="pill" aria-current={tag===t?'true':undefined}
-    style={{display:'inline-flex',alignItems:'center',minHeight:48,padding:'0 16px',fontSize:13.5,...(tag===t?{background:'var(--sv-accent,#6d28d9)',color:'#fff'}:{})}}>{t}</Link>)}
+    style={{display:'inline-flex',alignItems:'center',minHeight:52,padding:'0 16px',fontSize:13.5,...(tag===t?{background:'var(--sv-accent,#6d28d9)',color:'#fff'}:{})}}>{t}</Link>)}
   </nav>}
   {(q||tag)&&<p className="muted">{total} post{total===1?'':'s'} mili{q?` “${q}” ke liye`:''}{tag?` tag “${tag}” mein`:''}</p>}
   {posts.length===0?<EmptyState kind="blog" filtered={!!(q||tag)} headingLevel={2}

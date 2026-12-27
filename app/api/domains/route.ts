@@ -169,7 +169,8 @@ async function POSTHandler(req:Request){
   if(p.data.action==='rename-slug'){
     const v=validateSlug(p.data.slug||'');if(!v.ok)return err(v.error);
     if(v.slug===store.slug)return NextResponse.json({ok:true,slug:store.slug,unchanged:true});
-    const avail=await slugAvailability(v.slug,store.id);
+    const storeOwner=await prisma.user.findUnique({where:{id:store.ownerId},select:{email:true}}).catch(()=>null);
+    const avail=await slugAvailability(v.slug,store.id,storeOwner?.email||ctx.user.email);
     if(!avail.available)return NextResponse.json({error:avail.error,suggestions:avail.suggestions},{status:409});
     try{
       // CAS on slug + exact settings string, re-merge on contention:
