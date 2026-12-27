@@ -39,6 +39,7 @@ function IntentChip({intent}:{intent:AuthIntent}){
  // must never read as "pay now" (was a vague "plan noted" banner with
  // the free month in a separate line above it). No plan difference is
  // claimed here — that decision is still the owner's.
+ if(intent.plan==='pro')parts.push('Same features as Growth · Growth is cheaper');
  parts.push('Free first month · no card');
  return <div role="status" style={{display:'flex',flexWrap:'wrap',justifyContent:'center',gap:6,marginTop:12}}>
   {parts.map(part=><span key={part} style={{display:'inline-flex',alignItems:'center',minHeight:32,padding:'6px 12px',borderRadius:999,background:'#f7fee7',border:'1px solid rgba(101,163,13,.45)',color:'#365314',fontSize:13.5,fontWeight:700,lineHeight:1.3,textAlign:'center',overflowWrap:'break-word'}}>{part}</span>)}
@@ -75,7 +76,7 @@ export function SignupForm({intent={}}:{intent?:AuthIntent}){
    <label className="terms-row" style={{display:'flex',gap:8,alignItems:'flex-start',marginTop:16,cursor:'pointer',minHeight:44}}>
     <input type="checkbox" checked={terms} aria-invalid={!!termsErr||undefined} aria-describedby={termsErr?'terms-error':undefined}
      onChange={e=>{setTerms(e.target.checked);if(e.target.checked)setTermsErr('')}} style={{marginTop:2,width:20,height:20,flex:'none'}}/>
-    <span>I agree to the <Link href="/terms" target="_blank" style={{color:'#4d7c0f',fontWeight:700}}>Terms</Link> and <Link href="/privacy" target="_blank" style={{color:'#4d7c0f',fontWeight:700}}>Privacy</Link></span></label>
+    <span>I agree to the <Link href="/terms" target="_blank" style={{color:'#4d7c0f',fontWeight:700,display:'inline-block',padding:'14px 2px',margin:'-14px -2px'}}>Terms</Link> and <Link href="/privacy" target="_blank" style={{color:'#4d7c0f',fontWeight:700,display:'inline-block',padding:'14px 2px',margin:'-14px -2px'}}>Privacy</Link></span></label>
    <FieldError error={termsErr} id="terms-error"/>
    <button className="btn" style={{width:'100%',justifyContent:'center',marginTop:22}} disabled={busy}>{busy?'Sending code...':'Send verification code'}</button>
    <p className="field-hint" style={{textAlign:'center'}}>Next: enter the code we email you, then name your store.</p>

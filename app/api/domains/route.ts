@@ -2,7 +2,7 @@ import {NextResponse} from 'next/server';import {z} from 'zod';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {getUser,requireStore,requireOwner,rateLimit} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';import {clientIp} from '@/lib/rate-limit';
-import {slugAvailability,validateSlug,validateDomain,domainOf,domainClaimedByOther,claimExpired,newDomainToken,verifyDomainDns,dnsInstructions,storeSubdomain,domainHosts,domainStatusLine,effectiveDomainConfig} from '@/lib/store-domains';
+import {slugAvailability,slugHistoryOf,SLUG_RESERVATION_MS,validateSlug,validateDomain,domainOf,domainClaimedByOther,claimExpired,newDomainToken,verifyDomainDns,dnsInstructions,storeSubdomain,domainHosts,domainStatusLine,effectiveDomainConfig} from '@/lib/store-domains';
 import {attachDomain,detachDomain,vercelDomainsConfigured} from '@/lib/vercel-domains';
 import {jsonRoute} from '@/lib/api-error';
 import {requireWritableStore} from '@/lib/tenant';
@@ -170,9 +170,15 @@ async function POSTHandler(req:Request){
     if(v.slug===store.slug)return NextResponse.json({ok:true,slug:store.slug,unchanged:true});
     const avail=await slugAvailability(v.slug,store.id);
     if(!avail.available)return NextResponse.json({error:avail.error,suggestions:avail.suggestions},{status:409});
-    try{const updated=await prisma.store.update({where:{id:store.id},data:{slug:v.slug}});
+    try{const fresh=await prisma.store.findUnique({where:{id:store.id},select:{settings:true,slug:true}});
+      if(!fresh||fresh.slug!==store.slug)return err('Store address changed just now. Reload and try again.',409);
+      const cur=parseJSON<any>(fresh.settings,{});
+      const hist=[...slugHistoryOf(fresh.settings).filter(h=>h.slug!==store.slug&&Date.now()-Date.parse(h.at)<SLUG_RESERVATION_MS),
+        {slug:store.slug,at:new Date().toISOString()}].slice(-10);
+      const updated=await prisma.store.update({where:{id:store.id},
+        data:{slug:v.slug,settings:JSON.stringify({...cur,slugHistory:hist})}});
       return NextResponse.json({ok:true,slug:updated.slug,path:`/s/${updated.slug}`,subdomain:storeSubdomain(updated.slug,await effectiveDomainConfig()),
-        note:'Old /s/'+store.slug+' links stop working — share the new address.'});}
+        note:'Old /s/'+store.slug+' links stop working — share the new address. The old address stays reserved for your store for 30 days.'});}
     catch(e:any){if(e?.code==='P2002'||String(e?.message||e).includes('Unique'))return err('That address was just taken. Pick another.',409);
       console.error('[domains] slug rename failed:',e instanceof Error?e.message:e);
       return err('Could not change the store address. Please try again.',500)}
@@ -192,8 +198,16 @@ async function POSTHandler(req:Request){
       const cur=parseJSON<any>(fresh?.settings||'{}',{});
       if(await claimedByOtherTx(tx,v.domain,store.id))
         return{kind:'conflict' as const,settings:cur,previous:''};
-      if(cur.customDomain===v.domain&&(cur.domainToken||cur.domainStatus==='verified'||cur.domainStatus==='live'))
-        return{kind:'unchanged' as const,settings:cur,previous:''};
+      if(cur.customDomain===v.domain&&(cur.domainToken||cur.domainStatus==='verified'||cur.domainStatus==='live')){
+        // Re-connecting an EXPIRED unverified claim renews it: the old
+        // no-op kept the stale claimedAt, so an actively-setting-up
+        // seller's domain stayed squattable by another store forever.
+        if(claimExpired(domainOf({settings:JSON.stringify(cur)}))){
+          const next={...cur,domainClaimedAt:new Date().toISOString()};
+          await tx.store.update({where:{id:store.id},data:{settings:JSON.stringify(next)}});
+          return{kind:'unchanged' as const,settings:next,previous:''};
+        }
+        return{kind:'unchanged' as const,settings:cur,previous:''};}
       const same=cur.customDomain===v.domain;
       const next={...cur,customDomain:v.domain,domainStatus:'pending',domainToken:newDomainToken(),
         domainVerifiedAt:'',domainLiveAt:'',sslStatus:'',domainDetail:'',

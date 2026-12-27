@@ -174,13 +174,13 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
           <input id="sv-track-contact" name="contact" className="input" required autoComplete="off" autoCapitalize="none" spellCheck={false} autoFocus={!!initialNumber} placeholder="0300 1234567 ya name@gmail.com" value={form.contact}
             onChange={(e) => setForm({ ...form, contact: e.target.value })} />
           {emailTypoFix(form.contact) && <p role="status" style={{ margin: '6px 0 0', fontSize: 14 }}>Kya aapka matlab{' '}
-            <button type="button" style={{ background: 'none', border: 0, padding: '10px 2px', minHeight: 44, color: '#4d7c0f', fontWeight: 800, cursor: 'pointer', textDecoration: 'underline' }}
+            <button type="button" style={{ background: 'none', border: 0, padding: '10px 2px', minHeight: 52, color: '#4d7c0f', fontWeight: 800, cursor: 'pointer', textDecoration: 'underline' }}
               onClick={() => setForm({ ...form, contact: emailTypoFix(form.contact) })}>{emailTypoFix(form.contact)}</button> tha? Tap karke theek kar lein.</p>}
           {/^[+0-9][0-9\s().-]*$/.test(form.contact.trim()) && form.contact.replace(/\D/g, '').length >= 4 && (() => { const rb = phoneReadback(form.contact); return rb.warn
             ? <p role="alert" style={{ margin: '6px 0 0', fontSize: 14, color: '#b45309', fontWeight: 600 }}>{rb.warn}</p>
             : form.contact.replace(/\D/g, '').length >= 10
               ? <p role="status" style={{ margin: '6px 0 0', fontSize: 14 }}>Number check kar lein: <b dir="ltr">{rb.display}</b></p> : null; })()}
-          <label className="row" style={{ gap: 8, alignItems: 'center', minHeight: 48, cursor: 'pointer', flexWrap: 'nowrap' }}>
+          <label className="row" style={{ gap: 8, alignItems: 'center', minHeight: 52, cursor: 'pointer', flexWrap: 'nowrap' }}>
             <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)}
               style={{ width: 20, height: 20, flex: 'none' }} />
             <span>Is phone par yaad rakhein <span className="muted">(shared phone hai to tick na karein)</span></span>
@@ -192,7 +192,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
             Email nahi diya tha (COD)? Koi baat nahi — order number + wahi mobile number likhein jo checkout par diya tha.
             Order number yaad nahi? Confirmation message (email diya tha to email, warna store ki call / WhatsApp) check karein.
             {whatsappChatLink(whatsappNumber,`Assalamualaikum, mera order track nahi ho raha. Order number: ${form.number || '-'} (tracking nahi ho rahi). Mera phone number yehi hai.`) && <> {' '}<a href={whatsappChatLink(whatsappNumber,`Assalamualaikum, mera order track nahi ho raha. Order number: ${form.number || '-'} (tracking nahi ho rahi). Mera phone number yehi hai.`)!}
-              target="_blank" rel="noreferrer" style={{ fontWeight: 800, color: '#15803d', display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>WhatsApp par order number bhej kar pooch lein</a></>}
+              target="_blank" rel="noreferrer" style={{ fontWeight: 800, color: '#15803d', display: 'inline-flex', alignItems: 'center', minHeight: 52 }}>WhatsApp par order number bhej kar pooch lein</a></>}
           </p>
         </form>
         <div style={{ marginTop: 18, border: '1px dashed rgba(100,116,139,.4)', borderRadius: 14, padding: '12px 14px' }}>
@@ -202,7 +202,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
             dobara order ya dobara payment na karein. Store ko order number
             {form.number ? <> <b>{form.number}</b></> : ''} aur masla bata dein
             {whatsappChatLink(whatsappNumber,`Assalamualaikum, mere order ${form.number || '-'} mein masla hai: `) ? <>: <a href={whatsappChatLink(whatsappNumber,`Assalamualaikum, mere order ${form.number || '-'} mein masla hai: `)!}
-              target="_blank" rel="noreferrer" style={{ fontWeight: 800, color: '#15803d', display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>WhatsApp par order help lein</a></>
+              target="_blank" rel="noreferrer" style={{ fontWeight: 800, color: '#15803d', display: 'inline-flex', alignItems: 'center', minHeight: 52 }}>WhatsApp par order help lein</a></>
             : ' — store ke contact page / confirmation message se rabta karein'}.
             {whatsappChatLink(whatsappNumber,'x')
               ? 'Payment ka screenshot hai to woh bhi WhatsApp par bhej dein, card number kabhi na bhejein.'
@@ -217,7 +217,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
               <span className="row" style={{ gap: 8, alignItems: 'center' }}>
                 <b>Order {order.number}</b>
                 <button type="button" onClick={copyNumber} aria-label="Order number copy karein"
-                  style={{ border: '1px solid rgba(100,116,139,.35)', background: 'rgba(255,255,255,.7)', borderRadius: 999, padding: '2px 12px', minHeight: 44, fontSize: 12, cursor: 'pointer', transition: 'all .2s ease' }}>
+                  style={{ border: '1px solid rgba(100,116,139,.35)', background: 'rgba(255,255,255,.7)', borderRadius: 999, padding: '2px 12px', minHeight: 52, fontSize: 12, cursor: 'pointer', transition: 'all .2s ease' }}>
                   {copied ? '✓ Copy ho gaya' : 'Copy karein'}
                 </button>
               </span>
@@ -273,12 +273,12 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
                     <span>Tracking number: <b dir="ltr" style={{ overflowWrap: 'anywhere' }}>{order.courier.trackingNumber}</b></span>
                     <button type="button" aria-label="Courier tracking number copy karein"
                       onClick={async () => { try { await navigator.clipboard.writeText(order.courier!.trackingNumber); setCopiedAwb(true); setCopyFail(''); setTimeout(() => setCopiedAwb(false), 1800); } catch { setCopyFail(`Copy nahi ho saka — tracking number ${order.courier!.trackingNumber} yahin se note kar lein.`); } }}
-                      style={{ border: '1px solid rgba(100,116,139,.35)', background: 'rgba(255,255,255,.8)', borderRadius: 999, padding: '2px 12px', minHeight: 44, fontSize: 12, cursor: 'pointer' }}>
+                      style={{ border: '1px solid rgba(100,116,139,.35)', background: 'rgba(255,255,255,.8)', borderRadius: 999, padding: '2px 12px', minHeight: 52, fontSize: 12, cursor: 'pointer' }}>
                       {copiedAwb ? '✓ Copy ho gaya' : 'Copy karein'}</button>
                   </p>)}
                 {order.courier.trackingUrl && (
                   <a href={order.courier.trackingUrl} target="_blank" rel="noreferrer"
-                    style={{ display: 'inline-flex', alignItems: 'center', minHeight: 48, fontWeight: 800, color: '#15803d' }}>
+                    style={{ display: 'inline-flex', alignItems: 'center', minHeight: 52, fontWeight: 800, color: '#15803d' }}>
                     {order.courier.label} ki website par parcel track karein{order.courier.trackingNumber ? ' — tracking number wahan likhein' : ''} ↗</a>)}
                 <p className="muted" style={{ margin: '2px 0 0', fontSize: 13 }}>Courier ki website par jo halat dikhe wahi aakhri hai — yahan store ki di hui maloomat hai.</p>
               </div>
@@ -294,18 +294,18 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
               </p>
             ))}
             <hr style={{ borderColor: 'rgba(100,116,139,.25)' }} />
-            {order.subtotal > 0 && <p className="row between" style={{ margin: '6px 0' }}><span>Subtotal</span><span>{fmt(order.currency, order.subtotal)}</span></p>}
+            {order.subtotal > 0 && <p className="row between" style={{ margin: '6px 0' }}><span>Cheezon ki qeemat (subtotal)</span><span>{fmt(order.currency, order.subtotal)}</span></p>}
             {order.discount > 0 && <p className="row between" style={{ margin: '6px 0' }}><span>Discount</span><span>−{fmt(order.currency, order.discount)}</span></p>}
-            {order.shipping > 0 && <p className="row between" style={{ margin: '6px 0' }}><span>Shipping</span><span>{fmt(order.currency, order.shipping)}</span></p>}
+            {order.shipping > 0 && <p className="row between" style={{ margin: '6px 0' }}><span>Delivery charges</span><span>{fmt(order.currency, order.shipping)}</span></p>}
             {order.tax > 0 && <p className="row between" style={{ margin: '6px 0' }}><span>Tax</span><span>{fmt(order.currency, order.tax)}</span></p>}
             <p className="row between" style={{ margin: '8px 0', gap: 12, flexWrap: 'wrap' }}><b>Kul rakam — Total ({order.paymentLabel})</b><b>{fmt(order.currency, order.total)}</b></p>
             {order.paymentMethod === 'cod' && !cancelled && order.status !== 'delivered' &&
               <p className="muted">Parcel milne par rider ko {fmt(order.currency, order.total)} cash dein — khulay paisay ready rakhein, is se zyada nahi dena.</p>}
 
             <div className="row" style={{ marginTop: 18, flexWrap: 'wrap' }}>
-              <button type="button" className="btn secondary small" style={{minHeight:48}} disabled={busy} onClick={() => lookup(undefined, false, true)}>Refresh karein</button>
-              <button type="button" className="btn secondary small" style={{minHeight:48}} disabled={busy} onClick={trackAnother}>Doosra order track karein</button>
-              <Link className="btn secondary small" style={{minHeight:48}} href={`/s/${slug}/shop`}>Shopping jaari rakhein</Link>
+              <button type="button" className="btn secondary small" style={{minHeight:52}} disabled={busy} onClick={() => lookup(undefined, false, true)}>Refresh karein</button>
+              <button type="button" className="btn secondary small" style={{minHeight:52}} disabled={busy} onClick={trackAnother}>Doosra order track karein</button>
+              <Link className="btn secondary small" style={{minHeight:52}} href={`/s/${slug}/shop`}>Shopping jaari rakhein</Link>
             </div>
             <CustomerReturn slug={slug} number={order.number}
               email={(creds.current?.contact || form.contact).includes('@') ? (creds.current?.contact || form.contact) : ''}

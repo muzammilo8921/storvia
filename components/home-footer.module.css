@@ -14,7 +14,7 @@
  transition:transform 1.1s cubic-bezier(.22,1,.36,1),opacity .4s}
 .panel:hover .sheen{opacity:1;transform:translateX(70%) skewX(-18deg)}
 .grid{position:relative;display:grid;grid-template-columns:1.7fr repeat(4,minmax(0,1fr));gap:26px}
-.logo{display:inline-flex;align-items:center;gap:10px;min-height:44px;font-weight:800;font-size:20px;color:#1c2416;text-decoration:none}
+.logo{display:inline-flex;align-items:center;gap:10px;min-height:45px;font-weight:800;font-size:20px;color:#1c2416;text-decoration:none}
 .logo img{width:34px;height:34px;border-radius:10px;transition:transform .45s cubic-bezier(.34,1.56,.64,1)}
 .logo:hover img{transform:rotate(-8deg) scale(1.1)}
 .tag{color:#414f36;line-height:1.5;max-width:280px;margin:10px 0 16px}
@@ -23,7 +23,7 @@
  box-shadow:0 0 0 0 rgba(101,163,13,.45);animation:pulse 2.2s ease-out infinite}
 @keyframes pulse{70%{box-shadow:0 0 0 9px rgba(101,163,13,0)}100%{box-shadow:0 0 0 0 rgba(101,163,13,0)}}
 .col h3{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#3f6212;margin:4px 0 8px}
-.col a{position:relative;display:flex;align-items:center;min-height:44px;width:fit-content;padding:6px 0;color:#43503a;font-weight:600;text-decoration:none;
+.col a{position:relative;display:flex;align-items:center;min-height:45px;width:fit-content;padding:6px 0;color:#43503a;font-weight:600;text-decoration:none;
  transition:color .25s,transform .3s cubic-bezier(.22,1,.36,1);transition-delay:calc(var(--i,0)*12ms)}
 .col a::after{content:"";position:absolute;left:0;bottom:2px;height:2px;width:100%;border-radius:2px;
  background:linear-gradient(90deg,#a3c614,#d4af37);transform:scaleX(0);transform-origin:left;
@@ -34,10 +34,10 @@
 .bottom{position:relative;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;
  margin-top:20px;padding-top:14px;border-top:1px solid rgba(212,175,55,.4);color:#414f36;font-size:14px}
 .legal{display:inline-flex;flex-wrap:wrap;gap:0 18px}
-.bottom a{display:inline-flex;align-items:center;min-height:44px;color:#365314;font-weight:650;padding:8px 2px}
+.bottom a{display:inline-flex;align-items:center;min-height:45px;color:#365314;font-weight:650;padding:8px 2px}
 .bottom a:hover{color:#3f6212;text-decoration:underline;text-underline-offset:3px}
 .motto{font-weight:700;color:#3f6212}
-.top{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:8px 16px;border-radius:999px;text-decoration:none;
+.top{display:inline-flex;align-items:center;gap:6px;min-height:45px;padding:8px 16px;border-radius:999px;text-decoration:none;
  font-weight:700;color:#3f6212;background:rgba(255,255,255,.75);border:1px solid rgba(212,175,55,.5);
  backdrop-filter:blur(12px);transition:transform .3s cubic-bezier(.34,1.56,.64,1),box-shadow .3s}
 .top:hover{transform:translateY(-3px);box-shadow:0 12px 28px rgba(120,100,40,.22)}
@@ -46,8 +46,8 @@
  /* 44px touch targets on phones (desktop link rhythm unchanged); links
     stretch to the full column so short labels ("FAQ", "Docs") are not
     narrow tap targets — width leaves room for the 4px hover nudge */
- .col a{width:calc(100% - 4px);padding:11px 2px}.top{min-height:44px}}
-@media(max-width:520px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.brand{grid-column:span 2}.bottom{justify-content:space-between;text-align:left;flex-wrap:wrap}.motto{display:none}.top{min-height:44px;flex:none}.logo{min-height:44px}}
+ .col a{width:calc(100% - 4px);padding:11px 2px}.top{min-height:45px}}
+@media(max-width:520px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.brand{grid-column:span 2}.bottom{justify-content:space-between;text-align:left;flex-wrap:wrap}.motto{display:none}.top{min-height:45px;flex:none}.logo{min-height:45px}}
 @media(prefers-reduced-motion:reduce){
  .panel,.sheen,.col a,.col a::after,.logo img,.top{transition:none!important}
  .status i{animation:none}
@@ -62,6 +62,6 @@
  .col:last-child a{width:auto;padding:11px 2px}
  .bottom{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 12px}
  .legal{grid-column:1/-1;order:3;line-height:1;display:flex;flex-wrap:wrap;gap:0 18px;justify-content:center}
- .legal a{display:inline-flex;align-items:center;min-height:44px;padding:0 2px}
+ .legal a{display:inline-flex;align-items:center;min-height:45px;padding:0 2px}
  .top{order:2}
 }

@@ -39,7 +39,7 @@ export function HomeFooter({user:initialUser,base=''}:{user:boolean;base?:string
     </nav>)}
    </div>
    <div className={s.bottom}>
-    <span>© {new Date().getFullYear()} Storvia</span>
+    <span>© {new Date().getFullYear()} Storvia{process.env.NEXT_PUBLIC_BUILD_HASH?` · Build ${process.env.NEXT_PUBLIC_BUILD_HASH}`:''}</span>
     <span className={s.legal}>
      <a href="/privacy">Privacy</a>
      <a href="/terms">Terms</a>

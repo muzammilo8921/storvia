@@ -5,7 +5,7 @@ import {useState} from 'react';import {useRouter} from 'next/navigation';
 import {useConfirm} from './modal-drawer';import {toast} from './toast';
 export function OwnerAction({action,id,label,confirmText,danger,extra}:{action:string;id?:string;label:string;confirmText?:string;danger?:boolean;extra?:any}){
  const router=useRouter();const confirm=useConfirm();const [busy,setBusy]=useState(false);
- return <button type="button" className={danger?'btn danger small':'btn secondary small'} disabled={busy} aria-busy={busy} onClick={async()=>{
+ return <button type="button" style={{minHeight:44}} className={danger?'btn danger small':'btn secondary small'} disabled={busy} aria-busy={busy} onClick={async()=>{
   if(busy)return;
   // Glass confirm (mounted ModalProvider) instead of native confirm();
   // danger dialogs focus Cancel, so a reflexive Enter can't delete.

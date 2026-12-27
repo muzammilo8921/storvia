@@ -72,7 +72,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
   setBusy(true);setMsg('');
   try{const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok){setMsg(d.error||'Something went wrong.');return null;}
+   if(!r.ok){setMsg(d.error||'Kuch masla ho gaya — dobara try karein. Likhi hui details yahin hain.');return null;}
    return d;
   }catch{setMsg('Internet ka masla hai — dobara try karein. Aapki likhi hui details yahin hain, dobara likhna nahi parega.');return null;}finally{setBusy(false);}
  }
@@ -110,23 +110,23 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
   const d=await post({action:'delete-account',confirm:'DELETE',email:customer.email});
   if(d?.deleted){localStorage.removeItem(wishSyncedKey(slug));mergedFor.current='';
    setCustomer(null);setOrders([]);setStep('email');
-   setMsg('Your account and personal details have been deleted. Past orders were anonymised.');}}
+   setMsg('Aapka account aur personal details delete ho gayi hain. Purane orders se naam/pata hata diya gaya hai.');}}
  async function saveProfile(e:React.FormEvent){e.preventDefault();setBusy(true);setMsg('');
   try{const r=await fetch(api,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});
    const d=await r.json().catch(()=>({}));
    if(!r.ok)setMsg(d.error||'Save nahi ho saka — dobara try karein.');else{setCustomer(d.customer);setMsg('Profile save ho gaya hai.');}
   }catch{setMsg('Internet ka masla hai — profile save nahi hua, dobara try karein.');}finally{setBusy(false);}}
 
- if(loading)return <div className={`${styles.card} ${styles.loading}`} role="status" aria-label="Loading your account"><div className={styles.skeleton}><div className={styles.bar}/><div className={`${styles.bar} ${styles.barShort}`}/></div><p className="muted">Loading your account…</p></div>;
+ if(loading)return <div className={`${styles.card} ${styles.loading}`} role="status" aria-label="Account load ho raha hai"><div className={styles.skeleton}><div className={styles.bar}/><div className={`${styles.bar} ${styles.barShort}`}/></div><p className="muted">Account load ho raha hai…</p></div>;
 
  if(!customer)return <div className={`${styles.card} ${styles.auth}`}>
-  <h1 style={{marginTop:0}}>My account <span className="muted" style={{fontSize:16,fontWeight:600,whiteSpace:'nowrap'}}>— mera account</span></h1>
-  <p className="muted">Sign in to {storeName} with an emailed code — no password. New here? It creates your account.</p>
+  <h1 style={{marginTop:0}}>Mera account <span className="muted" style={{fontSize:16,fontWeight:600,whiteSpace:'nowrap'}}>(My account)</span></h1>
+  <p className="muted">{storeName} mein email par aaye code se sign in karein — password nahi hai. Pehli baar hai? Isi se account ban jayega.</p>
   {step==='email'
    ? <form onSubmit={requestOtp} style={{display:'grid',gap:12}}>
       <label htmlFor="acct-email" style={{fontWeight:700}}>Email</label>
       <input id="acct-email" className="input" type="email" required placeholder="you@example.com" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false}/>
-      {emailTypoFix(email)&&<p role="status" style={{margin:0,fontSize:14}}>Kya aapka matlab <button type="button" style={{background:'none',border:0,padding:'10px 2px',minHeight:44,color:'#4d7c0f',fontWeight:800,cursor:'pointer',textDecoration:'underline'}} onClick={()=>setEmail(emailTypoFix(email))}>{emailTypoFix(email)}</button> tha?</p>}
+      {emailTypoFix(email)&&<p role="status" style={{margin:0,fontSize:14}}>Kya aapka matlab <button type="button" style={{background:'none',border:0,padding:'10px 2px',minHeight:52,color:'#4d7c0f',fontWeight:800,cursor:'pointer',textDecoration:'underline'}} onClick={()=>setEmail(emailTypoFix(email))}>{emailTypoFix(email)}</button> tha?</p>}
       <button className="btn" style={{minHeight:56,fontSize:16}} disabled={busy}>{busy?'Code bhej rahe hain…':'Email par code bhejein'}</button>
       <p className="muted" style={{margin:0,fontSize:14}}>Account sirf email se banta hai. Email nahi hai? COD order email ke baghair ho sakta hai, aur tracking order number + mobile number se hogi — account zaroori nahi.</p>
       <div style={{borderTop:'1px solid #f0eef7',paddingTop:12,display:'grid',gap:10}}>
@@ -136,20 +136,20 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
       </div>
      </form>
    : <form onSubmit={verify} style={{display:'grid',gap:12}}>
-      <p className="muted" style={{margin:0}}>Code sent to <b>{email}</b></p>
+      <p className="muted" style={{margin:0}}>Code is email par bheja hai: <b style={{overflowWrap:'anywhere'}}>{email}</b></p>
       <label htmlFor="acct-code" style={{fontWeight:700}}>Email par aaya 6-digit code</label>
-      <input id="acct-code" className="input otp-input" inputMode="numeric" enterKeyHint="done" maxLength={6} pattern="[0-9]{6}" title="Enter the 6-digit code from your email" aria-label="6-digit code" autoFocus required placeholder="6-digit code" value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} autoComplete="one-time-code"/>
+      <input id="acct-code" className="input otp-input" inputMode="numeric" enterKeyHint="done" maxLength={6} pattern="[0-9]{6}" title="Email par aaya 6-digit code likhein" aria-label="Email par aaya 6-digit code" autoFocus required placeholder="6-digit code" value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} autoComplete="one-time-code"/>
       <label htmlFor="acct-name" style={{fontWeight:700}}>Naam <span className="muted" style={{fontWeight:400}}>(sirf naye customer ke liye)</span></label>
       <input id="acct-name" className="input" placeholder="Apna naam" value={name} onChange={e=>setName(e.target.value)} autoComplete="name"/>
-      <button className="btn" disabled={busy||code.length!==6}>{busy?'Checking…':'Sign in'}</button>
-      <button type="button" className={`btn ${styles.ghost}`} onClick={()=>{setStep('email');setCode('');setCooldown(0);}}>Use a different email</button>
+      <button className="btn" disabled={busy||code.length!==6}>{busy?'Check ho raha hai…':'Sign in karein'}</button>
+      <button type="button" className={`btn ${styles.ghost}`} onClick={()=>{setStep('email');setCode('');setCooldown(0);}}>Doosra email use karein</button>
       <button type="button" className={`btn ${styles.ghost}`} disabled={busy||cooldown>0} onClick={requestOtp}>{cooldown>0?`Dobara code bhejein ${cooldown>60?`${Math.floor(cooldown/60)}:${String(cooldown%60).padStart(2,'0')}`:`${cooldown}s`} baad`:'Code dobara bhejein (wahi code aayega)'}</button>
       <p className="muted" style={{margin:0,fontSize:14}}>Code nahi aaya? Email ki spelling check karein, spam / promotions dekhein, phir resend karein — 10 minute tak wahi code chalta hai. Code kisi ko na batayein, store bhi kabhi nahi maangega.
-      {whatsappNumber&&<> Phir bhi na aaye to <a href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Assalamualaikum, account ka code email par nahi aa raha. Mera email: ${email||'-'}`)}`} target="_blank" rel="noreferrer" style={{fontWeight:800,color:'#15803d',display:'inline-flex',alignItems:'center',minHeight:44}}>WhatsApp par store se pooch lein</a> (code wahan bhi na bhejein).</>}
-      {' '}Order dekhna hai aur account nahi khul raha? <Link href={`/s/${slug}/track`} style={{display:'inline-flex',alignItems:'center',minHeight:44}}>Order number + mobile se track kar lein</Link> — account zaroori nahi.</p>
+      {whatsappNumber&&<> Phir bhi na aaye to <a href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Assalamualaikum, account ka code email par nahi aa raha. Mera email: ${email||'-'}`)}`} target="_blank" rel="noreferrer" style={{fontWeight:800,color:'#15803d',display:'inline-flex',alignItems:'center',minHeight:52}}>WhatsApp par store se pooch lein</a> (code wahan bhi na bhejein).</>}
+      {' '}Order dekhna hai aur account nahi khul raha? <Link href={`/s/${slug}/track`} style={{display:'inline-flex',alignItems:'center',minHeight:52}}>Order number + mobile se track kar lein</Link> — account zaroori nahi.</p>
      </form>}
   {msg&&<p role="status" aria-live="polite" style={{marginBottom:0}}>{msg}</p>}
-  <p className="muted" style={{marginBottom:0}}>Just checking one order? <Link href={`/s/${slug}/track`} style={{display:'inline-flex',alignItems:'center',minHeight:44}}>Track it here</Link>.</p>
+  <p className="muted" style={{marginBottom:0}}>Sirf ek order dekhna hai? <Link href={`/s/${slug}/track`} style={{display:'inline-flex',alignItems:'center',minHeight:52}}>Yahan track karein</Link>.</p>
  </div>;
 
  const dirty=form.name!==(customer.name||'')||form.phone!==(customer.phone||'')||form.address!==(customer.address||'')||form.city!==(customer.city||'');
@@ -157,26 +157,26 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
   <div className={styles.card} style={{display:'flex',justifyContent:'space-between',gap:16,flexWrap:'wrap',alignItems:'center'}}>
    <div style={{display:'flex',gap:14,alignItems:'center',minWidth:0}}>
     <div className={styles.avatar} aria-hidden="true">{(customer.name||customer.email||'?').trim().charAt(0).toUpperCase()}</div>
-    <div style={{minWidth:0}}><h1 style={{margin:'0 0 4px',overflowWrap:'anywhere'}}>{customer.name?`Hello, ${customer.name}`:'My account'}</h1>
+    <div style={{minWidth:0}}><h1 style={{margin:'0 0 4px',overflowWrap:'break-word',fontSize:'clamp(22px,6vw,32px)'}}>{customer.name?`Assalamualaikum, ${customer.name}`:'Mera account'}</h1>
     <p className="muted" style={{margin:0,overflowWrap:'anywhere'}}>{customer.email}</p></div></div>
    <div style={{display:'flex',gap:10,flexWrap:'wrap'}}>
-    <Link className="btn" href={`/s/${slug}/shop`}>Continue shopping</Link>
-    <button className={`btn ${styles.ghost}`} onClick={logout}>Sign out</button>
+    <Link className="btn" style={{minHeight:52}} href={`/s/${slug}/shop`}>Shopping jaari rakhein</Link>
+    <button className={`btn ${styles.ghost}`} style={{minHeight:52}} onClick={logout}>Sign out karein</button>
    </div>
   </div>
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(160px,100%),1fr))',gap:16}}>
-   {[['Orders',String(stats.orders)],['Total spent',money(stats.spent)],...(loyaltyEnabled?[['Loyalty points',String(stats.points)]]:[])].map(([k,v],i)=>
+   {[['Orders',String(stats.orders)],['Kul kharcha (total spent)',money(stats.spent)],...(loyaltyEnabled?[['Loyalty points',String(stats.points)]]:[])].map(([k,v],i)=>
     <div key={k} className={`${styles.card} ${styles.stat}`} style={{'--i':i+1} as React.CSSProperties}><div className="muted">{k}</div><div className={styles.statValue}>{v}</div></div>)}
   </div>
-  {msg&&<p role="status" aria-live="polite" style={{margin:0}}>{msg} <Link href={`/s/${slug}/cart`}>View cart</Link></p>}
+  {msg&&<p role="status" aria-live="polite" style={{margin:0}}>{msg} <Link href={`/s/${slug}/cart`} style={{display:'inline-flex',alignItems:'center',minHeight:52,fontWeight:700}}>Cart dekhein</Link></p>}
   <section className={styles.card} style={{'--i':4} as React.CSSProperties}>
-   <h2 style={{marginTop:0}}>Order history</h2>
-   {!orders.length&&<p className="muted">No orders yet. <Link href={`/s/${slug}/shop`}>Browse the shop</Link> — orders you place with {customer.email} will appear here.</p>}
+   <h2 style={{marginTop:0}}>Purane orders (order history)</h2>
+   {!orders.length&&<p className="muted">Abhi koi order nahi hai. <Link href={`/s/${slug}/shop`} style={{display:'inline-flex',alignItems:'center',minHeight:52,fontWeight:700}}>Shop dekhein</Link> — {customer.email} se kiye gaye orders yahan dikhenge. COD order email ke baghair kiya tha to neeche mobile number se jod lein.</p>}
    <div style={{border:'1px dashed rgba(100,116,139,.45)',borderRadius:14,padding:orders.length?'8px 14px':'12px 14px',marginBottom:14}}>
     <b>Mobile number se order kiya tha (email nahi diya tha)?</b>
     {!orders.length&&<p className="muted" style={{margin:'6px 0 0',fontSize:14}}>Wo order yahan khud nahi aata, kyunke us par email nahi hai. Order number aur wahi mobile number likh kar usay apne account mein jod lein — phir wo yahin dikhega.</p>}
     {!linkOpen
-     ?<button type="button" className="btn secondary small" style={{minHeight:48,marginTop:10}} onClick={()=>setLinkOpen(true)}>Phone wala order account mein jodein</button>
+     ?<button type="button" className="btn secondary small" style={{minHeight:52,marginTop:10}} onClick={()=>setLinkOpen(true)}>Phone wala order account mein jodein</button>
      :<form style={{display:'grid',gap:10,marginTop:12}} onSubmit={async e=>{e.preventDefault();
         const d=await post({action:'link-order',number:linkForm.number.trim(),phone:linkForm.phone.trim()});
         if(d){apply(d);setLinkOpen(false);setLinkForm({number:'',phone:''});
@@ -190,23 +190,23 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
          {linkForm.phone&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>{phoneReadback(linkForm.phone).warn||<>Number check kar lein: <b dir="ltr">{phoneReadback(linkForm.phone).display}</b></>}</p>}</div>
        </div>
        <div className="row" style={{gap:8,flexWrap:'wrap'}}>
-        <button className="btn small" style={{minHeight:48}} disabled={busy}>{busy?'Jod rahe hain…':'Order jodein'}</button>
-        <button type="button" className="btn secondary small" style={{minHeight:48}} onClick={()=>setLinkOpen(false)}>Wapas</button>
+        <button className="btn small" style={{minHeight:52}} disabled={busy}>{busy?'Jod rahe hain…':'Order jodein'}</button>
+        <button type="button" className="btn secondary small" style={{minHeight:52}} onClick={()=>setLinkOpen(false)}>Wapas</button>
        </div>
       </form>}
    </div>
    {stats.orders>1&&<div className={styles.orderTools}>
-    <input className={`input ${styles.orderSearch}`} type="search" placeholder="Search order # or product…" aria-label="Search your orders"
+    <input className={`input ${styles.orderSearch}`} type="search" placeholder="Order number ya product dhoondein…" aria-label="Apne orders dhoondein"
      value={orderQuery} onChange={e=>setOrderQuery(e.target.value)}/>
-    <div className={styles.chips} role="group" aria-label="Filter orders by status">
+    <div className={styles.chips} role="group" aria-label="Order ki halat se filter karein">
      {['all',...Object.keys(STATUS).filter(s=>statusCounts[s])].map(s=>
       <button key={s} type="button" aria-pressed={orderStatus===s}
        className={`${styles.chip}${orderStatus===s?` ${styles.chipOn}`:''}`} onClick={()=>setOrderStatus(s)}>
-       {s==='all'?'All':STATUS[s]} <span className={styles.chipCount}>{s==='all'?stats.orders:statusCounts[s]}</span>
+       {s==='all'?'Sab':STATUS[s]} <span className={styles.chipCount}>{s==='all'?stats.orders:statusCounts[s]}</span>
       </button>)}
     </div>
    </div>}
-   {stats.orders>0&&!visibleOrders.length&&!loading&&<p className="muted" role="status">No orders match{orderQuery.trim()?` “${orderQuery.trim()}”`:''}{orderStatus!=='all'?` with status ${STATUS[orderStatus]||orderStatus}`:''}. <button type="button" className={styles.clearBtn} onClick={()=>{setOrderQuery('');setOrderStatus('all');}}>Clear filters</button></p>}
+   {stats.orders>0&&!visibleOrders.length&&!loading&&<p className="muted" role="status">Is search/filter par koi order nahi mila{orderQuery.trim()?` — “${orderQuery.trim()}”`:''}{orderStatus!=='all'?` · halat: ${STATUS[orderStatus]||orderStatus}`:''}. <button type="button" className={styles.clearBtn} onClick={()=>{setOrderQuery('');setOrderStatus('all');}}>Filter saaf karein</button></p>}
    <div style={{display:'grid',gap:14}}>
     {visibleOrders.map((o,i)=><article key={o.id} className={styles.order} style={{'--i':i} as React.CSSProperties}>
      <div className="row between" style={{flexWrap:'wrap',gap:8}}>
@@ -218,13 +218,13 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
       {o.items.map(i=><li key={i.id} style={{overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity} — {money(i.price*i.quantity,o.currency)}</li>)}
      </ul>
      <p className="muted" style={{margin:0}}>
-      Payment: {o.paymentMethod.toUpperCase()}{o.shipping?` · Shipping ${money(o.shipping,o.currency)}`:''}{o.tax?` · Tax ${money(o.tax,o.currency)}`:''}{o.discount?` · Discount${o.discountCode?` (${o.discountCode})`:''} −${money(o.discount,o.currency)}`:''}
-      {' · '}<Link href={`/s/${slug}/track?order=${encodeURIComponent(o.number)}`} aria-label={`Track order ${o.number}`} style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Order track karein</Link>
+      Payment: {o.paymentMethod==='cod'?'Cash on Delivery (parcel milne par)':o.paymentMethod.toUpperCase()}{o.shipping?` · Delivery ${money(o.shipping,o.currency)}`:''}{o.tax?` · Tax ${money(o.tax,o.currency)}`:''}{o.discount?` · Discount${o.discountCode?` (${o.discountCode})`:''} −${money(o.discount,o.currency)}`:''}
+      {' · '}<Link href={`/s/${slug}/track?order=${encodeURIComponent(o.number)}`} aria-label={`Order ${o.number} track karein`} style={{display:'inline-flex',alignItems:'center',minHeight:52,fontWeight:700}}>Order track karein</Link>
      </p>
      <div className="row" style={{gap:8,marginTop:10,flexWrap:'wrap'}}>
-      <button type="button" className="btn small" style={{minHeight:48}} disabled={reordering===o.id} onClick={()=>reorder(o)}>
+      <button type="button" className="btn small" style={{minHeight:52}} disabled={reordering===o.id} onClick={()=>reorder(o)}>
        {reordering===o.id?'Cart mein dal rahe hain…':'Dobara khareedein (Buy again)'}</button>
-      <Link className={`btn small ${styles.ghost}`} style={{minHeight:48}} href={`/s/${slug}/cart`}>Cart dekhein</Link>
+      <Link className={`btn small ${styles.ghost}`} style={{minHeight:52}} href={`/s/${slug}/cart`}>Cart dekhein</Link>
      </div>
      <CustomerReturn slug={slug} number={o.number} email={customer.email} status={o.status}
       items={o.items.map(i=>({...i,productId:i.productId||undefined}))} options={returnOptions}
@@ -232,38 +232,38 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
     </article>)}
    {ordersPage.hasMore&&<button type="button" className={`btn ${styles.ghost}`} disabled={busy}
      onClick={()=>fetchOrders(ordersPage.page+1,true)}>
-     Load more orders ({orders.length} of {ordersPage.total})</button>}
+     Aur orders dekhein ({orders.length} / {ordersPage.total})</button>}
    </div>
   </section>
   {wishlistEnabled&&<section className={styles.card} style={{'--i':5} as React.CSSProperties}>
    <h2 style={{marginTop:0}}>Wishlist</h2>
-   {!wishlist.length&&<p className="muted">Nothing saved yet. Tap the heart on any product — saved items stay on your account across devices. <Link href={`/s/${slug}/wishlist`}>Open wishlist</Link></p>}
+   {!wishlist.length&&<p className="muted">Abhi kuch save nahi hai. Kisi product par dil (heart) dabayein — save ki hui cheezein account mein har phone par dikhengi. <Link href={`/s/${slug}/wishlist`} style={{display:'inline-flex',alignItems:'center',minHeight:52,fontWeight:700}}>Wishlist kholein</Link></p>}
    <div style={{display:'grid',gap:10}}>
     {wishlist.map(w=><div key={w.productId} className="row between" style={{gap:10,flexWrap:'wrap'}}>
      <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{w.title}</b>{w.stock<=0&&<span className="pill" style={{marginLeft:8}}>Stock khatam (sold out)</span>}<br/>
       <span className="muted">{money(w.price)}{w.savedPrice>w.price?` · qeemat kam hui hai, pehle ${money(w.savedPrice)} thi`:''}</span></span>
      <span className="row" style={{gap:6}}>
-      <Link className={`btn small ${styles.ghost}`} style={{minHeight:48}} href={`/s/${slug}/product/${w.productId}`}>Dekhein</Link>
-      <button className="btn small" style={{minHeight:48}} disabled={w.stock<=0} onClick={()=>wishMove(w)}>Cart mein dalein</button>
-      <button className={`btn small ${styles.ghost}`} style={{minHeight:48}} onClick={()=>wishRemove(w)}>Hata dein</button>
+      <Link className={`btn small ${styles.ghost}`} style={{minHeight:52}} href={`/s/${slug}/product/${w.productId}`}>Dekhein</Link>
+      <button className="btn small" style={{minHeight:52}} disabled={w.stock<=0} onClick={()=>wishMove(w)}>Cart mein dalein</button>
+      <button className={`btn small ${styles.ghost}`} style={{minHeight:52}} onClick={()=>wishRemove(w)}>Hata dein</button>
      </span></div>)}
    </div>
   </section>}
   {downloads.length>0&&<section className={styles.card} style={{'--i':5} as React.CSSProperties}>
-   <h2 style={{marginTop:0}}>Downloads</h2>
+   <h2 style={{marginTop:0}}>Downloads (download ki hui files)</h2>
    <div style={{display:'grid',gap:10}}>
     {downloads.map(d=><div key={d.orderItemId} className="row between" style={{gap:10,flexWrap:'wrap'}}>
      <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{d.fileName}</b><br/><span className="muted">{d.title} · order #{d.orderNumber}
-      {d.remaining!==null?` · ${d.remaining} of ${d.downloadLimit} downloads left`:' · unlimited downloads'}
-      {d.expiresAt?` · ${d.expired?'expired':'expires'} ${new Date(d.expiresAt).toLocaleDateString()}`:''}</span></span>
+      {d.remaining!==null?` · ${d.downloadLimit} mein se ${d.remaining} download baqi hain`:' · jitni baar chaahein download karein'}
+      {d.expiresAt?` · ${d.expired?'khatam ho gaya':'aakhri tareekh'} ${new Date(d.expiresAt).toLocaleDateString()}`:''}</span></span>
      {d.canDownload
-      ?<a className="btn small" style={{minHeight:48}} href={`/api/s/${slug}/account/download?item=${encodeURIComponent(d.orderItemId)}`}>Download karein</a>
-      :<span className="pill">{d.expired?'Expired':'Limit reached'}</span>}
+      ?<a className="btn small" style={{minHeight:52}} href={`/api/s/${slug}/account/download?item=${encodeURIComponent(d.orderItemId)}`}>Download karein</a>
+      :<span className="pill">{d.expired?'Waqt khatam ho gaya':'Download limit poori ho gayi'}</span>}
     </div>)}
    </div>
   </section>}
   {returns.length>0&&<section className={styles.card} style={{'--i':5} as React.CSSProperties}>
-   <h2 style={{marginTop:0}}>Returns &amp; refunds</h2>
+   <h2 style={{marginTop:0}}>Wapsi aur refund (returns &amp; refunds)</h2>
    <div style={{display:'grid',gap:8}}>
     {returns.map((c:any)=><p key={c.number} style={{margin:0}}>
      <b>{c.number}</b> · order #{c.orderNumber} · {RETURN_KIND[c.kind]||String(c.kind).replace('_',' ')} · <b>{RETURN_STATUS[c.status]||String(c.status).replace('_',' ')}</b>
@@ -276,8 +276,8 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    </div>
   </section>}
   <section className={styles.card} style={{'--i':5} as React.CSSProperties}>
-   <h2 style={{marginTop:0}}>Address book</h2>
-   {!addresses.length&&<p className="muted">No saved addresses yet. Add one and checkout will prefill it.</p>}
+   <h2 style={{marginTop:0}}>Save kiye hue address</h2>
+   {!addresses.length&&<p className="muted">Abhi koi address save nahi hai. Ek save kar lein — checkout par khud likha aa jayega, dobara type nahi karna parega.</p>}
    <div style={{display:'grid',gap:10}}>
     {addresses.map(a=><div key={a.id} className="row between" style={{gap:10,flexWrap:'wrap'}}>
      <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{a.label}</b>{a.isDefault&&<span className="pill" style={{marginLeft:8}}>Default</span>}<br/>
@@ -289,53 +289,53 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
      </span>
     </div>)}
    </div>
-   {!addrForm&&<button className="btn" style={{marginTop:14}} onClick={()=>setAddrForm({label:'Home',name:customer.name,phone:customer.phone,line:'',city:'',country:'',isDefault:addresses.length===0})}>+ Add address</button>}
+   {!addrForm&&<button className="btn" style={{marginTop:14}} onClick={()=>setAddrForm({label:'Home',name:customer.name,phone:customer.phone,line:'',city:'',country:'',isDefault:addresses.length===0})}>+ Naya address jodein</button>}
    {addrForm&&<form style={{display:'grid',gap:12,marginTop:14}} onSubmit={e=>{e.preventDefault();
      const {id,landmark,...rest}=addrForm;
      const address={...rest,line:(String(rest.line||'').trim()+(landmark?.trim()?` — Landmark: ${landmark.trim()}`:'')).slice(0,500)};
      addressAction(id?{action:'address-update',addressId:id,address}:{action:'address-add',address});}}>
     <div className="form-grid">
-     {(['label','name','city'] as const).map(k=><label key={k} style={{textTransform:'capitalize'}}>{k}
+     {(['label','name','city'] as const).map(k=><label key={k}>{{label:'Naam (masalan: Ghar)',name:'Poora naam',city:'City (shehar)'}[k]}
       <input className="input" value={addrForm[k]||''} onChange={e=>setAddrForm({...addrForm,[k]:e.target.value})}/></label>)}
      <div style={{minWidth:0}}><label>Phone (rider isi par call karega)</label><PhoneInput value={addrForm.phone||''} onChange={v=>setAddrForm({...addrForm,phone:v})}/>
       {addrForm.phone&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>{phoneReadback(addrForm.phone).warn||<>Number check kar lein: <b dir="ltr">{phoneReadback(addrForm.phone).display}</b></>}</p>}</div>
-     <div><label>Country</label><CountrySelect valueMode="name" value={addrForm.country||'Pakistan'} onChange={v=>setAddrForm({...addrForm,country:v})}/></div>
+     <div><label>Mulk (country)</label><CountrySelect valueMode="name" value={addrForm.country||'Pakistan'} onChange={v=>setAddrForm({...addrForm,country:v})}/></div>
     </div>
-    <label>Address line<input className="input" required placeholder="Ghar / flat no., gali, mohalla, area" value={addrForm.line||''} onChange={e=>setAddrForm({...addrForm,line:e.target.value})} autoComplete="street-address"/></label>
+    <label>Address (ghar, gali, area)<input className="input" required placeholder="Ghar / flat no., gali, mohalla, area" value={addrForm.line||''} onChange={e=>setAddrForm({...addrForm,line:e.target.value})} autoComplete="street-address"/></label>
     <label>Qareebi mashhoor jagah / landmark (optional)<input className="input" maxLength={120} placeholder="Masalan: masjid, school ya bazaar ke paas" value={addrForm.landmark||''} onChange={e=>setAddrForm({...addrForm,landmark:e.target.value})}/></label>
-    <label className="row" style={{gap:8,minHeight:44}}><input type="checkbox" checked={!!addrForm.isDefault}
-     onChange={e=>setAddrForm({...addrForm,isDefault:e.target.checked})}/> Default address</label>
+    <label className="row" style={{gap:8,minHeight:52}}><input type="checkbox" checked={!!addrForm.isDefault}
+     onChange={e=>setAddrForm({...addrForm,isDefault:e.target.checked})}/> Yehi default address rakhein (checkout par yehi aayega)</label>
     <div className="row" style={{gap:8}}>
-     <button className="btn" disabled={busy}>{busy?'Saving…':'Save address'}</button>
-     <button type="button" className={`btn ${styles.ghost}`} onClick={()=>setAddrForm(null)}>Cancel</button>
+     <button className="btn" disabled={busy}>{busy?'Save ho raha hai…':'Address save karein'}</button>
+     <button type="button" className={`btn ${styles.ghost}`} onClick={()=>setAddrForm(null)}>Wapas</button>
     </div>
    </form>}
   </section>
   <section className={styles.card} style={{'--i':6} as React.CSSProperties}>
-   <h2 style={{marginTop:0}}>Profile &amp; delivery address</h2>
+   <h2 style={{marginTop:0}}>Profile aur delivery address</h2>
    <form onSubmit={saveProfile} className="form-grid" style={{display:'grid',gap:12}}>
-    <label>Name<input className="input" required value={form.name} onChange={e=>setForm({...form,name:e.target.value})} autoComplete="name"/></label>
+    <label>Poora naam<input className="input" required value={form.name} onChange={e=>setForm({...form,name:e.target.value})} autoComplete="name"/></label>
     <div style={{minWidth:0}}><label>Phone (rider isi par call karega)</label><PhoneInput value={form.phone} onChange={v=>setForm({...form,phone:v})}/>
      {form.phone&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>{phoneReadback(form.phone).warn||<>Number check kar lein: <b dir="ltr">{phoneReadback(form.phone).display}</b></>}</p>}</div>
-    <label>Address<input className="input" value={form.address} onChange={e=>setForm({...form,address:e.target.value})} autoComplete="street-address"/></label>
-    <label>City<input className="input" value={form.city} onChange={e=>setForm({...form,city:e.target.value})} autoComplete="address-level2"/></label>
-    <div><button className="btn" disabled={busy||!dirty}>{busy?'Saving…':'Save profile'}</button>{dirty&&<span className={styles.dirty}><span className={styles.dot}/>Unsaved changes</span>}</div>
+    <label>Address (ghar, gali, area)<input className="input" value={form.address} onChange={e=>setForm({...form,address:e.target.value})} autoComplete="street-address"/></label>
+    <label>City (shehar)<input className="input" value={form.city} onChange={e=>setForm({...form,city:e.target.value})} autoComplete="address-level2"/></label>
+    <div><button className="btn" disabled={busy||!dirty}>{busy?'Save ho raha hai…':'Profile save karein'}</button>{dirty&&<span className={styles.dirty}><span className={styles.dot}/>Tabdeeli save nahi hui</span>}</div>
    </form>
    {msg&&<p role="status" aria-live="polite">{msg}</p>}
   </section>
   <section className={styles.card} style={{'--i':7} as React.CSSProperties}>
-   <h2 style={{marginTop:0}}>Your data</h2>
-   <p className="muted">Download everything this store holds about you, or delete your account.
-    Deleting erases your personal details and anonymises past orders (totals stay for the store's records). This cannot be undone.</p>
+   <h2 style={{marginTop:0}}>Aapka data</h2>
+   <p className="muted">Store ke paas aapki jo maloomat hai wo download kar lein, ya account delete kar dein.
+    Delete karne se personal details mit jayengi aur purane orders se naam/pata hat jayega (kul rakam store ke record ke liye rahegi). Ye wapas nahi hoga.</p>
    <div className="row" style={{gap:8,flexWrap:'wrap',marginBottom:14}}>
-    <a className={`btn ${styles.ghost}`} href={`/api/s/${slug}/account?export=1`}>Download my data</a>
+    <a className={`btn ${styles.ghost}`} href={`/api/s/${slug}/account?export=1`}>Mera data download karein</a>
    </div>
    <form onSubmit={deleteAccount} style={{display:'grid',gap:10,maxWidth:420}}>
-    <label>Type DELETE to delete your account
+    <label>Account delete karne ke liye DELETE likhein
      <input className="input" value={deleteText} onChange={e=>setDeleteText(e.target.value)}
-      placeholder="DELETE" autoComplete="off" aria-label="Type DELETE to confirm account deletion"/></label>
+      placeholder="DELETE" autoComplete="off" aria-label="Account delete confirm karne ke liye DELETE likhein"/></label>
     <div><button className="btn danger" disabled={busy||deleteText!=='DELETE'}>
-     {busy?'Deleting…':'Delete my account'}</button></div>
+     {busy?'Delete ho raha hai…':'Mera account delete karein'}</button></div>
    </form>
   </section>
  </div>;

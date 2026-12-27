@@ -890,7 +890,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    contact:['faq','rich text'],map:['rich text'],
    location:['rich text'],hours:['collapsible','rich text'],
    whatsapp:['rich text'],promo:['countdown','sale','slideshow'],
-   heading:['rich text','text','hero'],cta:['hero','banner','button']};
+   heading:['rich text','text','hero'],cta:['hero','banner','button'],
+   reel:['video'],reels:['video'],tiktok:['video'],youtube:['video']};
   /* 'custom' gets the prominent AI card + library above the grid instead.
      Word-wise: the whole-phrase match failed "photo gallery",
      "customer reviews" orderings and every two-word search whose words
@@ -899,9 +900,16 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   /* "faq?" / "sale!" typed on a phone matched nothing — strip
      punctuation before matching, same as Features search. */
   const words=q.replace(/[^a-z0-9\s-]/g,' ').split(/[\s-]+/).filter(Boolean);
+  /* Plurals are how people type: "photos", "brands", "videos",
+     "questions", "banners" matched nothing (labels are singular) —
+     same singularising Features search already does. */
+  const singular=(w:string)=>w.length>4&&w.endsWith('ies')?w.slice(0,-3)+'y'
+   :w.length>3&&w.endsWith('s')&&!w.endsWith('ss')?w.slice(0,-1):w;
   return PICKER_ORDER.filter(t=>t!=='custom').map(t=>sectionDef(t)).filter(Boolean)
    .filter((d:any)=>{if(!q)return true;const hay=`${d.label} ${d.desc}`.toLowerCase();
-    return words.every(w=>hay.includes(w)||(SYN[w]||[]).some(x=>hay.includes(x)));}) as any[];
+    return words.every(w=>{const s=singular(w);
+     return hay.includes(w)||hay.includes(s)
+      ||(SYN[w]||SYN[s]||[]).some(x=>hay.includes(x))});}) as any[];
  },[pickerQ]);
  /* Word-boundary, not substring: /ai/ matched "email", "available"
     and "main", so searching email put the Custom AI card above the

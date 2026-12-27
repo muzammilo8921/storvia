@@ -25,7 +25,8 @@
 /* dec26-human3: honest one-line status (no live dot, no repeated
    no-login line); ticket form full width after duplicate login
    panel removal. */
-.auth-glass.inner-shell .inner-status{flex-wrap:wrap;overflow-wrap:break-word}
+.auth-glass.inner-shell .inner-status{flex-wrap:wrap;overflow-wrap:break-word;align-items:center}
+.auth-glass.inner-shell .support-mail{display:inline-flex;align-items:center;min-height:44px;padding:0 2px;overflow-wrap:anywhere}
 .auth-glass.inner-shell .help-cols{grid-template-columns:minmax(0,1fr)}
 
 /* dec27-human4 (Zohaib public/mobile): signed-in header one row at

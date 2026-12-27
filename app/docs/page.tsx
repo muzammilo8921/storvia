@@ -45,8 +45,8 @@ export default function Page(){
 
   <h2>Platform features (all plans)</h2>
   <p style={{lineHeight:1.7}}>Every feature is included on every plan. Your <b>first month is free</b> —
-  after that, Growth is <b>Rs 1,499/month</b> or Pro is <b>Rs 3,499/month</b>, bought in
-  <b> Settings → Billing</b> (the only billing route); no feature is locked behind a higher plan.
+  after that, Growth is <b>Rs 1,499/month</b> or Pro is <b>Rs 3,499/month</b> (same features — Growth costs less), bought in
+  <b> Settings → Billing</b> (the only billing route). Plan payment from Pakistan is not confirmed yet.
   Each account owns <b>one store</b>.</p>
   <ul style={{lineHeight:2}}>
    <li><b>Selling:</b> products with variants, collections, discounts, gift cards, inventory, orders + refunds, customers, CSV import/export.</li>

@@ -125,7 +125,7 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
   const limit=Math.max(1,cap);
   const before=found?found.quantity:0;
   if(found)found.quantity=Math.min(limit,found.quantity+qty);
-  else items.push({productId:product.id,variantId:variantId||undefined,sellingPlanId:planId||undefined,planLabel:plan?`Subscription every ${plan.intervalCount} ${plan.interval}(s)${plan.trialDays?` · ${plan.trialDays}d free trial`:''}`:undefined,kind,title:product.title,variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:Math.min(limit,qty),weightKg:['digital','membership'].includes(kind)?0:(variant?.weightKg>0?variant.weightKg:(product.weightKg||0)),requiresShipping:!['digital','membership'].includes(kind)&&variant?.requiresShipping!==false&&product.requiresShipping!==false});
+  else items.push({productId:product.id,variantId:variantId||undefined,sellingPlanId:planId||undefined,planLabel:plan?`Har ${plan.intervalCount} ${plan.interval} baad subscription${plan.trialDays?` · ${plan.trialDays} din free trial`:''}`:undefined,kind,title:product.title,variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:Math.min(limit,qty),weightKg:['digital','membership'].includes(kind)?0:(variant?.weightKg>0?variant.weightKg:(product.weightKg||0)),requiresShipping:!['digital','membership'].includes(kind)&&variant?.requiresShipping!==false&&product.requiresShipping!==false});
   setCart(slug,items);
   const inCart=(items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId&&(i.sellingPlanId||'')===(planId||''))||{}).quantity||qty;
   setMsg(before>=limit?`Cart mein pehle se hi zyada se zyada ${limit} hain — aur nahi daale gaye. Stock itna hi hai.`
@@ -138,7 +138,7 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
  const qtyMax=Math.max(1,cap||1);
  return <div>
   {grouped?options.map(axis=><div key={axis.name} style={{marginBottom:12}}>
-    <label>{axis.name}{selection[axis.name]?`: ${selection[axis.name]}`:''}</label>
+    <label>{axis.name==='Variant'?'Option chunein':axis.name}{selection[axis.name]?`: ${selection[axis.name]}`:''}</label>
     <div className="row" style={{flexWrap:'wrap',gap:8}}>{axis.values.map(ov=>{
      const state=valueState(variants,options,selection,axis.name,ov.value);
      const selected=selection[axis.name]===ov.value;
@@ -147,7 +147,7 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
       aria-pressed={selected} aria-label={`${axis.name}: ${ov.value}${state!=='available'?` (${state==='soldout'?t('soldOut'):'unavailable'})`:''}`}
       title={ov.value}
       className={selected?'btn small':'btn secondary small'}
-      style={{minHeight:48,...(state!=='available'?{opacity:.45,textDecoration:'line-through',cursor:state==='unavailable'?'not-allowed':'pointer'}:{}),
+      style={{minHeight:52,...(state!=='available'?{opacity:.45,textDecoration:'line-through',cursor:state==='unavailable'?'not-allowed':'pointer'}:{}),
         ...(swatch?{display:'inline-flex',alignItems:'center',gap:7}:{})}}
       onClick={()=>chooseValue(axis.name,ov.value)}>
       {ov.image
@@ -160,26 +160,26 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
   :realVariants&&<><label>{t('variant')}</label><div className="row" style={{flexWrap:'wrap',gap:8}}>{variants.map((v:any)=>
    <button key={v.id} type="button" disabled={!isPurchasable(v)} aria-pressed={v.id===variantId}
     className={v.id===variantId?'btn small':'btn secondary small'}
-    style={{minHeight:48,maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere',textAlign:'start',...(!isPurchasable(v)?{opacity:.45,textDecoration:'line-through',cursor:'not-allowed'}:{})}} onClick={()=>{setVariantMsg('');choose(v)}}>{v.title}{new Set(variants.map((x:any)=>x.price)).size>1?` · ${fmt(v.price)}`:''}{!isPurchasable(v)?` — ${t('soldOut')}`:isPurchasable(v)&&v.trackStock!==false&&v.stock>0&&v.stock<=5?` · sirf ${v.stock} bache`:''}</button>)}</div></>}
+    style={{minHeight:52,maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere',textAlign:'start',...(!isPurchasable(v)?{opacity:.45,textDecoration:'line-through',cursor:'not-allowed'}:{})}} onClick={()=>{setVariantMsg('');choose(v)}}>{v.title}{new Set(variants.map((x:any)=>x.price)).size>1?` · ${fmt(v.price)}`:''}{!isPurchasable(v)?` — ${t('soldOut')}`:isPurchasable(v)&&v.trackStock!==false&&v.stock>0&&v.stock<=5?` · sirf ${v.stock} bache`:''}</button>)}</div></>}
   {variantMsg&&<p role="status" style={{margin:'10px 0 0',fontSize:14,color:'#b45309',fontWeight:600}}>{variantMsg}</p>}
   {(kind!=='physical'||isPreorder||typeInfo?.memberOnly)&&<p className="row" style={{gap:6,flexWrap:'wrap',marginTop:14}}>
-   {kind==='digital'&&<span className="pill">Instant download</span>}
-   {kind==='bundle'&&<span className="pill">Bundle</span>}
-   {kind==='membership'&&<span className="pill">Membership</span>}
-   {isPreorder&&<span className="pill">Pre-order · ships {new Date(preorderAt).toISOString().slice(0,10)}</span>}
-   {typeInfo?.memberOnly&&<span className="pill">Members only</span>}
+   {kind==='digital'&&<span className="pill">Foran download (instant)</span>}
+   {kind==='bundle'&&<span className="pill">Bundle (ek saath kai cheezein)</span>}
+   {kind==='membership'&&<span className="pill">Membership (member ke liye)</span>}
+   {isPreorder&&<span className="pill">Pre-order · {new Date(preorderAt).toISOString().slice(0,10)} ke baad bheja jayega</span>}
+   {typeInfo?.memberOnly&&<span className="pill">Sirf members ke liye</span>}
   </p>}
-  {kind==='bundle'&&typeInfo?.components?.length>0&&<p className="muted">Includes: {typeInfo.components.map((c:any)=>`${c.qty} × ${c.title}${c.variantTitle?` (${c.variantTitle})`:''}`).join(', ')}</p>}
-  {kind==='digital'&&typeInfo?.assets?.length>0&&<p className="muted">Files: {typeInfo.assets.map((a:any)=>a.name).join(', ')} — download link after payment.</p>}
-  {plans.length>0&&<div role="radiogroup" aria-label="Purchase type" style={{marginTop:14}}>
-   <label className="row" style={{gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}>
+  {kind==='bundle'&&typeInfo?.components?.length>0&&<p className="muted">Is bundle mein hai: {typeInfo.components.map((c:any)=>`${c.qty} × ${c.title}${c.variantTitle?` (${c.variantTitle})`:''}`).join(', ')}</p>}
+  {kind==='digital'&&typeInfo?.assets?.length>0&&<p className="muted">Files: {typeInfo.assets.map((a:any)=>a.name).join(', ')} — payment ke baad download link milega.</p>}
+  {plans.length>0&&<div role="radiogroup" aria-label="Khareedne ka tareeqa" style={{marginTop:14}}>
+   <label className="row" style={{gap:8,alignItems:'center',minHeight:52,cursor:'pointer'}}>
     <input type="radio" name="buytype" checked={!planId} onChange={()=>setPlanId('')}/>
-    <span>One-time · {fmt(basePrice)}</span></label>
-   {plans.map((pl:any)=><label key={pl.id} className="row" style={{gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}>
+    <span>Ek baar khareedein · {fmt(basePrice)}</span></label>
+   {plans.map((pl:any)=><label key={pl.id} className="row" style={{gap:8,alignItems:'center',minHeight:52,cursor:'pointer'}}>
     <input type="radio" name="buytype" checked={planId===pl.id} onChange={()=>setPlanId(pl.id)}/>
-    <span>Subscribe every {pl.intervalCount} {pl.interval}(s) · {fmt(Math.round(basePrice*(1-Math.min(90,pl.discountPercent||0)/100)*100)/100)}
-     {pl.discountPercent?` (−${pl.discountPercent}%)`:''}{pl.trialDays?` · ${pl.trialDays} days free trial`:''}
-     <span className="muted" style={{display:'block',fontSize:13}}>Each cycle creates an order you pay for. Pause or cancel anytime.</span></span></label>)}
+    <span>Har {pl.intervalCount} {pl.interval} baad khud order (subscription) · {fmt(Math.round(basePrice*(1-Math.min(90,pl.discountPercent||0)/100)*100)/100)}
+     {pl.discountPercent?` (−${pl.discountPercent}%)`:''}{pl.trialDays?` · ${pl.trialDays} din free trial`:''}
+     <span className="muted" style={{display:'block',fontSize:13}}>Har dafa naya order banta hai jis ki payment aap karte hain. Kabhi bhi rok ya cancel kar sakte hain.</span></span></label>)}
   </div>}
   {<p role="status" style={{margin:'14px 0 0',fontSize:15}}>
    {realVariants&&<><span className="muted">Chuna hua:</span> <b style={{overflowWrap:'anywhere'}}>{variant?.title}</b> · </>}
@@ -202,10 +202,10 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
    <button className="btn" disabled={!buyable} style={{flex:'1 1 160px',minHeight:52,justifyContent:'center'}} onClick={()=>add(false)}>{!buyable?t('soldOut'):t('addToCart')}</button>
    <button className="btn secondary sv-buy-now" disabled={!buyable} style={{flex:'1 1 140px',minHeight:52,justifyContent:'center'}} onClick={()=>add(true)}>{t('buyNow')}</button>
   </div>
-  {(backorder||!buyable)&&<p className="muted" role="status">{backorder?'Available on backorder':t('outOfStock')}</p>}
+  {(backorder||!buyable)&&<p className="muted" role="status">{backorder?'Stock khatam hai — backorder par milega, delivery mein waqt lagega. Order karne se pehle store se waqt confirm kar lein.':t('outOfStock')}</p>}
   {msg&&<div className="success" role="status">{msg}{' '}
-   <Link href={`/s/${slug}/cart`} style={{fontWeight:800,display:'inline-flex',alignItems:'center',minHeight:44,padding:'0 6px'}}>{t('viewCart')}</Link>
-   <Link href={`/s/${slug}/checkout`} style={{fontWeight:800,display:'inline-flex',alignItems:'center',minHeight:44,padding:'0 6px'}}>{t('checkout')}</Link></div>}
+   <Link href={`/s/${slug}/cart`} style={{fontWeight:800,display:'inline-flex',alignItems:'center',minHeight:52,padding:'0 6px'}}>{t('viewCart')}</Link>
+   <Link href={`/s/${slug}/checkout`} style={{fontWeight:800,display:'inline-flex',alignItems:'center',minHeight:52,padding:'0 6px'}}>{t('checkout')}</Link></div>}
  </div>
 }
 export function ReviewForm({slug,productId}:{slug:string;productId:string}){
@@ -218,14 +218,14 @@ export function ReviewForm({slug,productId}:{slug:string;productId:string}){
   else setErr(d.error||'Review nahi bheja ja saka — dobara try karein.')}
   catch{setErr('Internet ka masla hai — review nahi gaya, likha hua yahin hai. Dobara try karein.')}
   finally{setBusy(false)}}}>
-  <h3 style={{marginTop:0}}>Write a review</h3>{msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}
+  <h3 style={{marginTop:0}}>Review likhein</h3>{msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}
   <div className="form-grid">
-   <div><label htmlFor="rv-name">Name</label><input id="rv-name" className="input" required autoComplete="name" value={form.authorName} onChange={e=>setForm({...form,authorName:e.target.value})}/></div>
+   <div><label htmlFor="rv-name">Naam</label><input id="rv-name" className="input" required autoComplete="name" value={form.authorName} onChange={e=>setForm({...form,authorName:e.target.value})}/></div>
    <div><label htmlFor="rv-email">Email</label><input id="rv-email" className="input" type="email" required autoComplete="email" value={form.authorEmail} onChange={e=>setForm({...form,authorEmail:e.target.value})}/></div>
-   <div><label htmlFor="rv-rating">Rating</label><CustomSelect id="rv-rating" className="input" value={form.rating} onChange={e=>setForm({...form,rating:Number(e.target.value)})}>{[5,4,3,2,1].map(n=><option key={n} value={n}>{n} stars</option>)}</CustomSelect></div>
-   <div><label htmlFor="rv-title">Title</label><input id="rv-title" className="input" value={form.title} onChange={e=>setForm({...form,title:e.target.value})}/></div>
+   <div><label htmlFor="rv-rating">Rating (kitne stars)</label><CustomSelect id="rv-rating" className="input" value={form.rating} onChange={e=>setForm({...form,rating:Number(e.target.value)})}>{[5,4,3,2,1].map(n=><option key={n} value={n}>{n} star</option>)}</CustomSelect></div>
+   <div><label htmlFor="rv-title">Unwaan (title)</label><input id="rv-title" className="input" value={form.title} onChange={e=>setForm({...form,title:e.target.value})}/></div>
   </div>
-  <label htmlFor="rv-body">Review</label><textarea id="rv-body" className="input" rows={4} required value={form.body} onChange={e=>setForm({...form,body:e.target.value})}/>
+  <label htmlFor="rv-body">Review — cheez kaisi lagi?</label><textarea id="rv-body" className="input" rows={4} required value={form.body} onChange={e=>setForm({...form,body:e.target.value})}/>
   <p className="muted" style={{fontSize:13,marginTop:10}}>Email sirf is liye hai ke store confirm kar sake ke review asal khareedar ka hai — email public nahi hoga.</p>
   <button className="btn" disabled={busy} style={{marginTop:8,minHeight:52}}>{busy?'Bhej rahe hain…':'Review bhejein'}</button>
  </form>
@@ -282,7 +282,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
  const undoBar=undos.length>0&&<div style={{display:'grid',gap:8,marginBottom:16}}>{undos.map(u=>
   <div key={u.id} role="status" className="row between" style={{gap:12,flexWrap:'wrap',background:'#111827',color:'#fff',borderRadius:14,padding:'10px 14px'}}>
    <span style={{overflowWrap:'anywhere'}}>{u.label}</span>
-   <button type="button" className="btn small" style={{minHeight:44,background:'#a3e635',color:'#111827'}}
+   <button type="button" className="btn small" style={{minHeight:52,background:'#a3e635',color:'#111827'}}
     onClick={()=>doUndo(u.id)}>Undo · Wapas lao</button></div>)}</div>;
  if(items.length===0)return <EmptyState kind="cart" title={t('cartEmpty')} action={{label:t('shopNow'),href:`/s/${slug}/shop`}}>{undoBar}{notice&&<div className="error" style={{marginBottom:16}}>{notice}</div>}{freeOver!==undefined&&<div style={{width:'100%',maxWidth:440,textAlign:'start'}}><FreeShippingBar total={0} over={freeOver} currency={currency} accent={accent}/></div>}</EmptyState>;
  return <div>{undoBar}{notice&&<div className="error" style={{marginBottom:16}}>{notice}</div>}
@@ -291,26 +291,26 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
    <div className="row"><Link href={`/s/${slug}/product/${i.productId}`} aria-label={i.title} style={{flex:'none',display:'block'}}>{i.image
      ?<img src={i.image} alt="" style={{width:64,height:64,objectFit:'cover',borderRadius:12,display:'block'}}/>
      :<span aria-hidden="true" style={{width:64,height:64,borderRadius:12,display:'grid',placeItems:'center',background:'rgba(132,204,22,.14)',fontSize:24}}>🛍</span>}</Link>
-   <div style={{minWidth:0,overflowWrap:'anywhere'}}><Link href={`/s/${slug}/product/${i.productId}`} style={{color:'inherit',textDecoration:'none',display:'inline-flex',alignItems:'center',minHeight:44}}><b>{i.title}</b></Link>{i.variant&&<div className="muted">{i.variant}</div>}{i.planLabel&&<div className="muted">{i.planLabel}</div>}<div className="muted">{fmtAmt(i.price)}</div></div></div>
+   <div style={{minWidth:0,overflowWrap:'anywhere'}}><Link href={`/s/${slug}/product/${i.productId}`} style={{color:'inherit',textDecoration:'none',display:'inline-flex',alignItems:'center',minHeight:52}}><b>{i.title}</b></Link>{i.variant&&<div className="muted">{i.variant}</div>}{i.planLabel&&<div className="muted">{i.planLabel}</div>}<div className="muted">{fmtAmt(i.price)}</div></div></div>
    <div className="row sv-cart-controls">
-    <button className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={i.quantity<=1?`${t('remove')} ${i.title}`:t('decreaseQuantity')} onClick={()=>{const a=[...items];if(a[idx].quantity<=1)removeWithUndo(items.filter((_,k)=>k!==idx),`"${i.title}" cart se hata diya.`);else{a[idx]={...a[idx],quantity:a[idx].quantity-1};update(a)}}}>-</button>
-    <input aria-label={t('quantityOf',{title:i.title})} className="input" type="number" inputMode="numeric" min={1} max={99} value={qtyDraft[i.productId+':'+(i.variantId||'')]??i.quantity} style={{width:64,textAlign:'center',minHeight:48,fontSize:16}} onFocus={e=>e.target.select()} onChange={e=>{const k=i.productId+':'+(i.variantId||'');const v=e.target.value.replace(/\D/g,'').slice(0,2);setQtyDraft(d=>({...d,[k]:v}));if(v){const a=[...items];a[idx]={...a[idx],quantity:Math.min(99,Math.max(1,Number(v)))};update(a)}}} onBlur={()=>setQtyDraft(d=>{const n={...d};delete n[i.productId+':'+(i.variantId||'')];return n})}/>
-    <button className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={t('increaseQuantity')} onClick={()=>{const a=[...items];a[idx]={...a[idx],quantity:Math.min(99,a[idx].quantity+1)};update(a)}}>+</button>
+    <button className="btn secondary small" style={{minWidth:52,minHeight:52}} aria-label={i.quantity<=1?`${t('remove')} ${i.title}`:t('decreaseQuantity')} onClick={()=>{const a=[...items];if(a[idx].quantity<=1)removeWithUndo(items.filter((_,k)=>k!==idx),`"${i.title}" cart se hata diya.`);else{a[idx]={...a[idx],quantity:a[idx].quantity-1};update(a)}}}>-</button>
+    <input aria-label={t('quantityOf',{title:i.title})} className="input" type="number" inputMode="numeric" min={1} max={99} value={qtyDraft[i.productId+':'+(i.variantId||'')]??i.quantity} style={{width:64,textAlign:'center',minHeight:52,fontSize:16}} onFocus={e=>e.target.select()} onChange={e=>{const k=i.productId+':'+(i.variantId||'');const v=e.target.value.replace(/\D/g,'').slice(0,2);setQtyDraft(d=>({...d,[k]:v}));if(v){const a=[...items];a[idx]={...a[idx],quantity:Math.min(99,Math.max(1,Number(v)))};update(a)}}} onBlur={()=>setQtyDraft(d=>{const n={...d};delete n[i.productId+':'+(i.variantId||'')];return n})}/>
+    <button className="btn secondary small" style={{minWidth:52,minHeight:52}} aria-label={t('increaseQuantity')} onClick={()=>{const a=[...items];a[idx]={...a[idx],quantity:Math.min(99,a[idx].quantity+1)};update(a)}}>+</button>
     <b>{fmtAmt(i.price*i.quantity)}</b>
-    <button className="btn secondary small sv-remove" style={{minHeight:44}} onClick={()=>removeWithUndo(items.filter((_,j)=>j!==idx),`"${i.title}" cart se hata diya.`)}>{t('remove')}</button>
+    <button className="btn secondary small sv-remove" style={{minHeight:52}} onClick={()=>removeWithUndo(items.filter((_,j)=>j!==idx),`"${i.title}" cart se hata diya.`)}>{t('remove')}</button>
    </div></div>)}
-   <button className="btn secondary small sv-clear-cart" style={{marginTop:14,minHeight:44}} onClick={()=>{removeWithUndo([],'Cart khaali kar diya.',cartNote);setCartNote(slug,'');setCartNoteState('')}}>{t('clearCart')}</button>
+   <button className="btn secondary small sv-clear-cart" style={{marginTop:14,minHeight:52}} onClick={()=>{removeWithUndo([],'Cart khaali kar diya.',cartNote);setCartNote(slug,'');setCartNoteState('')}}>{t('clearCart')}</button>
   </div>
   <div className="card"><h3 style={{marginTop:0}}>{t('summary')}</h3>
    {freeOver!==undefined&&<FreeShippingBar total={total} over={freeOver} currency={currency} accent={accent}/>}
    <p className="row between"><span>{t('items')}</span><b>{items.reduce((a,i)=>a+i.quantity,0)}</b></p>
    <p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{t('subtotal')}</span><b><bdi>{fmtAmt(total)}</bdi></b></p>
-   {showCartNote&&<><label htmlFor="cart-note">Order note (optional) — delivery ke liye kuch kehna hai?</label>
+   {showCartNote&&<><label htmlFor="cart-note">Order note (optional — zaroori nahi) — delivery ke liye kuch kehna hai?</label>
    <textarea id="cart-note" className="input" rows={2} maxLength={500} placeholder="Masalan: sham ko deliver karein, gate par call kar lein" value={cartNote}
     onChange={e=>{setCartNoteState(e.target.value);setCartNote(slug,e.target.value)}}/></>}
    <p className="muted">Shipping checkout par add hogi — wahan kul rakam (total) saaf dikhegi, order se pehle.</p>
    <Link className="btn sv-cart-checkout" href={`/s/${slug}/checkout`} style={{width:'100%',justifyContent:'center',minHeight:56,fontSize:16}}>{t('checkout')} · {fmtAmt(total)}</Link>
-   <Link className="btn secondary" href={`/s/${slug}/shop`} style={{width:'100%',justifyContent:'center',marginTop:10}}>{t('continueShopping')}</Link>
+   <Link className="btn secondary" href={`/s/${slug}/shop`} style={{width:'100%',justifyContent:'center',marginTop:10,minHeight:52}}>{t('continueShopping')}</Link>
   </div>
  </div></div>
 }
@@ -465,7 +465,7 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
  if(items.length===0)return <>{interrupted&&<div className="error" role="alert" style={{background:'#fffbeb',borderColor:'#f59e0b',color:'#92400e',marginBottom:16}}>
    <b>Pichla order adhoora reh gaya tha — cart khaali hai, is ka matlab ye nahi ke order nahi hua.</b>
    <p style={{margin:'8px 0'}}>Dobara order ya dobara payment na karein. Pehle order number + mobile number / email se track karein; order mil jaye to wahi aapka order hai. Na mile aur paisay bhi na katay hon, tab hi naya order karein.</p>
-   <Link className="btn small" style={{minHeight:48}} href={`/s/${slug}/track`}>Order track karein</Link></div>}
+   <Link className="btn small" style={{minHeight:52}} href={`/s/${slug}/track`}>Order track karein</Link></div>}
   <EmptyState kind="cart" title={t('cartEmpty')} action={{label:t('shopNow'),href:`/s/${slug}/shop`}}/></>;
  return <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))',alignItems:'start'}}>
   <form className="card" onSubmit={async e=>{e.preventDefault();if(busyRef.current)return;busyRef.current=true;
@@ -501,7 +501,7 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
    try{const r=await fetch(`/api/s/${slug}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,email:form.email.trim(),address:(form.address.trim()+(landmark.trim()?` — Landmark: ${landmark.trim()}`:'')).slice(0,500),cartNote:co.showCartNote?getCartNote(slug):'',idempotencyKey:idemRef.current.key,tipPercent:co.tipEnabled?tipPercent:0,tipCustomMinor:co.tipEnabled&&!tipPercent?tipCustomMinor:0,giftWrap:co.giftWrapEnabled&&giftWrap,giftMessage:co.giftMessageEnabled?giftMessage:'',discountCodes:form.discountCode.split(',').map((c:string)=>c.trim()).filter(Boolean),giftCardCodes:form.giftCardCode.split(',').map((c:string)=>c.trim()).filter(Boolean),loyaltyPoints:appliedLoyalty?.points||0,shippingOptionId:shipOpt?.id||'',locale,termsAccepted:terms,marketingOptIn:mkt,paymentMethod:pay,marketCountry:market?.country||'',country:market?countryName(market.country):'',items:items.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))})});
    const d=await r.json().catch(()=>({}));
    if(r.ok&&d.paymentForm){try{localStorage.removeItem(draftKey);localStorage.removeItem(pendingKey)}catch{}setCart(slug,[]);const f=document.createElement('form');f.method='POST';f.action=d.paymentForm.action;for(const [k,v] of Object.entries(d.paymentForm.fields||{})){const i=document.createElement('input');i.type='hidden';i.name=k;i.value=String(v);f.appendChild(i)}document.body.appendChild(f);f.submit();return}
-   if(r.ok&&d.redirectUrl){try{localStorage.removeItem(draftKey);localStorage.removeItem(pendingKey)}catch{}setCart(slug,[]);window.location.href=d.redirectUrl;return} if(r.ok){try{localStorage.removeItem(draftKey);localStorage.removeItem(pendingKey)}catch{}setCart(slug,[]);setCartNote(slug,'');router.push(`/s/${slug}/confirmation?order=${d.number}${d.proof?`&proof=${encodeURIComponent(d.proof)}`:''}`)}else{try{localStorage.removeItem(pendingKey)}catch{}setInterrupted(false);busyRef.current=false;setBusy(false);setErr(d.error||'Checkout failed')}}
+   if(r.ok&&d.redirectUrl){try{localStorage.removeItem(draftKey);localStorage.removeItem(pendingKey)}catch{}setCart(slug,[]);window.location.href=d.redirectUrl;return} if(r.ok){try{localStorage.removeItem(draftKey);localStorage.removeItem(pendingKey)}catch{}setCart(slug,[]);setCartNote(slug,'');router.push(`/s/${slug}/confirmation?order=${d.number}${d.proof?`&proof=${encodeURIComponent(d.proof)}`:''}`)}else{try{localStorage.removeItem(pendingKey)}catch{}setInterrupted(false);busyRef.current=false;setBusy(false);setErr(d.error||'Order nahi ho saka — details check karke dobara try karein. Dobara payment na karein jab tak pehla clear na ho.')}}
    catch{busyRef.current=false;setBusy(false);setInterrupted(true);setErr('Connection toot gaya — order ho bhi sakta hai aur nahi bhi. Dobara wahi button dabayein: wahi order check hoga, duplicate order nahi banega. Details badal kar naya order na karein jab tak ye clear na ho.')}}}>
    <button type="button" className="btn secondary sv-co-summary-jump" style={{width:'100%',justifyContent:'space-between',minHeight:52,margin:'0 0 14px'}}
     onClick={()=>document.getElementById('co-summary')?.scrollIntoView({behavior:'smooth',block:'start'})}>
@@ -509,19 +509,19 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
    <h2 style={{marginTop:0}}>{t('yourDetails')}</h2>
    <p className="muted" style={{marginTop:0}}>Account zaroori nahi — guest checkout hai. Details sirf delivery ke liye hain.</p>
    {draftNote&&<div className="success" role="status">{draftNote}{' '}
-    <button type="button" onClick={clearDraft} style={{background:'none',border:0,color:'inherit',fontWeight:700,textDecoration:'underline',cursor:'pointer',minHeight:44,padding:'0 4px'}}>Clear kar dein</button></div>}{co.checkoutNotice&&<div className="success">{co.checkoutNotice}</div>}{err&&<div className="error" role="alert" aria-live="polite">{err}</div>}
+    <button type="button" onClick={clearDraft} style={{background:'none',border:0,color:'inherit',fontWeight:700,textDecoration:'underline',cursor:'pointer',minHeight:52,padding:'0 4px'}}>Clear kar dein</button></div>}{co.checkoutNotice&&<div className="success">{co.checkoutNotice}</div>}{err&&<div className="error" role="alert" aria-live="polite">{err}</div>}
    {interrupted&&<div className="error" role="alert" style={{background:'#fffbeb',borderColor:'#f59e0b',color:'#92400e'}}>
      <b>Pichla order adhoora reh gaya tha.</b> Agar order ho chuka tha to dobara submit karne par wahi order milega — duplicate nahi banega. Pehle details waisi hi rakhein aur order button dabayein; order number mil jaye to track kar lein.
      <span className="row" style={{gap:8,flexWrap:'wrap',marginTop:8}}>
-      <button type="button" className="btn small" style={{minHeight:48}}
+      <button type="button" className="btn small" style={{minHeight:52}}
        onClick={()=>document.getElementById('co-place-order')?.scrollIntoView({behavior:'smooth',block:'center'})}>Order button par jayein</button>
-      <Link className="btn secondary small" style={{minHeight:48}} href={`/s/${slug}/track`}>Pehle track karein</Link>
+      <Link className="btn secondary small" style={{minHeight:52}} href={`/s/${slug}/track`}>Pehle track karein</Link>
      </span></div>}
    {priceConsent&&<div className="error" role="alert" style={{background:'#fffbeb',borderColor:'#f59e0b',color:'#92400e'}}>
      <b>Qeemat badal gayi hai — aapki manzoori chahiye.</b> {priceConsent}
      <div className="row" style={{gap:8,flexWrap:'wrap',marginTop:6}}>
-      <button type="button" className="btn small" style={{minHeight:48}} onClick={()=>setPriceConsent('')}>Nayi qeemat manzoor hai</button>
-      <Link className="btn secondary small" style={{minHeight:48}} href={`/s/${slug}/cart`}>Cart dekhein</Link>
+      <button type="button" className="btn small" style={{minHeight:52}} onClick={()=>setPriceConsent('')}>Nayi qeemat manzoor hai</button>
+      <Link className="btn secondary small" style={{minHeight:52}} href={`/s/${slug}/cart`}>Cart dekhein</Link>
      </div></div>}
    {!checkoutOpen&&<div className="error">{t('checkoutClosed')}</div>}
    <div className="form-grid">
@@ -535,7 +535,7 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
      {pay==='cod'&&!form.email.trim()&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>Email ke baghair order ho jayega — koi farzi email nahi banega. Order number note kar lein; tracking order number + mobile number se hogi, store call/WhatsApp par confirm karega.</p>}
      {pay!=='cod'&&!form.email.trim()&&<p role="alert" style={{margin:'6px 0 0',fontSize:14,color:'#b45309',fontWeight:600}}>Is payment tareeqay ke liye email lazmi hai — receipt aur order ki update email par aayegi, farzi email nahi chalega.{codEnabled?' Email nahi hai to neeche Cash on Delivery chunein, wahan sirf mobile number chalega.':''}</p>}
      {emailTypoFix(form.email)&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>Kya aapka matlab{' '}
-      <button type="button" style={{background:'none',border:0,padding:'10px 2px',minHeight:44,color:'#4d7c0f',fontWeight:800,cursor:'pointer',textDecoration:'underline'}}
+      <button type="button" style={{background:'none',border:0,padding:'10px 2px',minHeight:52,color:'#4d7c0f',fontWeight:800,cursor:'pointer',textDecoration:'underline'}}
        onClick={()=>setForm({...form,email:emailTypoFix(form.email)})}>{emailTypoFix(form.email)}</button> tha? Tap karke theek kar lein.</p>}</div>
     <div><label htmlFor="co-city">{t('city')}</label><input id="co-city" className="input" list="co-cities" required={shipOpt?.kind!=='pickup'&&shipOpt?.source!=='none'} autoComplete="address-level2" placeholder="Lahore, Karachi…" value={form.city} onChange={e=>setForm({...form,city:e.target.value})}/>
      <datalist id="co-cities">{PK_CITIES.map(c=><option key={c} value={c}/>)}</datalist></div>
@@ -546,17 +546,17 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
    <label htmlFor="co-landmark">Qareebi mashhoor jagah / landmark ({t('optional')})</label>
    <input id="co-landmark" className="input" maxLength={120} placeholder="Masalan: masjid, school ya bazaar ke paas" value={landmark} onChange={e=>setLandmark(e.target.value)}/>
    <div className="form-grid">
-    <div><label htmlFor="co-province">Sooba / Province (optional)</label><input id="co-province" className="input" autoComplete="address-level1" placeholder="Masalan: Punjab" value={form.province} onChange={e=>setForm({...form,province:e.target.value})}/></div>
-    <div><label htmlFor="co-postal">Postal code (optional)</label><input id="co-postal" className="input" inputMode="numeric" autoComplete="postal-code" placeholder="Masalan: 54000" value={form.postalCode} onChange={e=>setForm({...form,postalCode:e.target.value})}/></div>
+    <div><label htmlFor="co-province">Sooba / Province (optional — zaroori nahi)</label><input id="co-province" className="input" autoComplete="address-level1" placeholder="Masalan: Punjab" value={form.province} onChange={e=>setForm({...form,province:e.target.value})}/></div>
+    <div><label htmlFor="co-postal">Postal code (optional — zaroori nahi)</label><input id="co-postal" className="input" inputMode="numeric" autoComplete="postal-code" placeholder="Masalan: 54000" value={form.postalCode} onChange={e=>setForm({...form,postalCode:e.target.value})}/></div>
    </div>
    {whatsappNumber&&<p style={{margin:'8px 0 0',fontSize:14}}>Address samjhana mushkil hai?{' '}
     <a href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Assalamualaikum, main order kar raha/rahi hoon. Naam: ${form.name||'-'}, Phone: ${form.phone||'-'}, Address: ${form.address||'-'}${landmark?`, Landmark: ${landmark}`:''}, City: ${form.city||'-'}. Location pin bhi bhej raha/rahi hoon.`)}`}
-     target="_blank" rel="noreferrer" style={{fontWeight:800,color:'#15803d',display:'inline-flex',alignItems:'center',minHeight:44}}>WhatsApp par address + location pin bhej dein</a>
+     target="_blank" rel="noreferrer" style={{fontWeight:800,color:'#15803d',display:'inline-flex',alignItems:'center',minHeight:52}}>WhatsApp par address + location pin bhej dein</a>
     <span className="muted"> — phir yahan order bhi kar dein, dono mil jayenge.</span></p>}
    {co.showOrderNote&&<><label htmlFor="co-note">{co.orderNoteLabel}</label><textarea id="co-note" className="input" rows={2} maxLength={500} required={co.orderNoteRequired} value={form.note} onChange={e=>{setForm({...form,note:e.target.value});if(co.showCartNote)setCartNote(slug,e.target.value)}}/></>}
    {(co.allowDiscountCodes||co.allowGiftCards||loyaltyApp)&&<details open={!!(form.discountCode||form.giftCardCode||appliedDisc||appliedGift)}
      style={{marginTop:18,border:'1px solid #e7e9df',borderRadius:14,padding:'4px 14px 10px',background:'rgba(255,255,255,.55)'}}>
-    <summary style={{cursor:'pointer',fontWeight:700,minHeight:48,display:'flex',alignItems:'center'}}>
+    <summary style={{cursor:'pointer',fontWeight:700,minHeight:52,display:'flex',alignItems:'center'}}>
      Code hai? Discount / gift card yahan likhein <span className="muted" style={{fontWeight:400}}>&nbsp;(optional)</span></summary>
    <UnifiedCode slug={slug} currency={currency} country={market?.country}
     items={items.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))}
@@ -579,7 +579,7 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
    {shipOptions.length>0&&shipOpt?.source!=='none'&&<div style={{marginTop:18}} role="radiogroup" aria-label="Delivery ka tareeqa">
      <span style={{display:'block',fontWeight:600,marginBottom:6}}>Delivery ka tareeqa</span>
      {shipOptions.map(o=>{const fee=market?minorToMajor(optionFeeMinor(o,market),market.currency):o.fee;return (
-      <label key={o.id} className="row" style={{gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}>
+      <label key={o.id} className="row" style={{gap:8,alignItems:'center',minHeight:52,cursor:'pointer'}}>
        <input type="radio" name="ship" checked={shipOpt?.id===o.id} onChange={()=>setShipOptionId(o.id)}/>
        <span><b>{o.kind==='pickup'?`Pickup — ${o.rateName}`:o.kind==='local'?`Local delivery${o.rateName?` — ${o.rateName}`:''}`:(o.rateName||t('shipping'))}</b>
        {' · '}{o.free||fee===0?t('free'):money(fee)}
@@ -587,17 +587,17 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
        {o.info?<span className="muted" style={{display:'block',fontSize:13}}>{o.info}</span>:null}</span>
       </label>)})}
     </div>}
-   {noDelivery&&<div className="error" role="alert" style={{marginTop:18}}>Abhi {form.city||'is address'} par delivery nahi hoti — city ki spelling check karke dobara dekhein.{whatsappNumber&&<> Phir bhi na ho to <a href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Assalamualaikum, checkout par mere city (${form.city||'-'}) par delivery nahi dikh rahi. Mera order: ${items.map(i=>`${i.title}${i.variant?` (${i.variant})`:''} x${i.quantity}`).join(', ')} — kul ${money(exactTotal)}. Kya delivery ho sakti hai?`)}`} target="_blank" rel="noreferrer" style={{fontWeight:800,color:'#15803d',display:'inline-flex',alignItems:'center',minHeight:44}}>WhatsApp par store se pooch lein</a> — order ki tafseel khud likhi jayegi.</>}</div>}
+   {noDelivery&&<div className="error" role="alert" style={{marginTop:18}}>Abhi {form.city||'is address'} par delivery nahi hoti — city ki spelling check karke dobara dekhein.{whatsappNumber&&<> Phir bhi na ho to <a href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Assalamualaikum, checkout par mere city (${form.city||'-'}) par delivery nahi dikh rahi. Mera order: ${items.map(i=>`${i.title}${i.variant?` (${i.variant})`:''} x${i.quantity}`).join(', ')} — kul ${money(exactTotal)}. Kya delivery ho sakti hai?`)}`} target="_blank" rel="noreferrer" style={{fontWeight:800,color:'#15803d',display:'inline-flex',alignItems:'center',minHeight:52}}>WhatsApp par store se pooch lein</a> — order ki tafseel khud likhi jayegi.</>}</div>}
    {co.tipEnabled&&<div style={{marginTop:18}} role="radiogroup" aria-label={co.tipLabel}>
      <span style={{display:'block',fontWeight:600,marginBottom:6}}>{co.tipLabel}</span>
      <div className="row" style={{flexWrap:'wrap',gap:8}}>
-      <button type="button" style={{minHeight:48}} className={!tipPercent&&!tipCustom?'btn small':'btn secondary small'} aria-pressed={!tipPercent&&!tipCustom} onClick={()=>{setTipPercent(0);setTipCustom('')}}>No tip</button>
-      {(co.tipPresets||[]).map((pct:number)=><button key={pct} type="button" style={{minHeight:48}} className={tipPercent===pct?'btn small':'btn secondary small'} aria-pressed={tipPercent===pct} onClick={()=>{setTipPercent(pct);setTipCustom('')}}>{pct}%</button>)}
-      {co.allowCustomTip&&<input aria-label="Custom tip amount" className="input" type="number" min={0} inputMode="decimal" placeholder={`Custom (${displayCurrency})`} value={tipCustom} style={{width:150,minHeight:48}} onChange={e=>{setTipCustom(e.target.value);setTipPercent(0)}}/>}
+      <button type="button" style={{minHeight:52}} className={!tipPercent&&!tipCustom?'btn small':'btn secondary small'} aria-pressed={!tipPercent&&!tipCustom} onClick={()=>{setTipPercent(0);setTipCustom('')}}>Tip nahi</button>
+      {(co.tipPresets||[]).map((pct:number)=><button key={pct} type="button" style={{minHeight:52}} className={tipPercent===pct?'btn small':'btn secondary small'} aria-pressed={tipPercent===pct} onClick={()=>{setTipPercent(pct);setTipCustom('')}}>{pct}%</button>)}
+      {co.allowCustomTip&&<input aria-label="Apni marzi ki tip rakam" className="input" type="number" min={0} inputMode="decimal" placeholder={`Apni rakam (${displayCurrency})`} value={tipCustom} style={{width:150,minHeight:52,maxWidth:'100%',minWidth:0}} onChange={e=>{setTipCustom(e.target.value);setTipPercent(0)}}/>}
      </div>{tipNow>0&&<p className="muted" style={{marginTop:6}}>Tip: {money(tipNow)}</p>}</div>}
    {(co.giftWrapEnabled||co.giftMessageEnabled)&&<div style={{marginTop:18,border:'1px solid #e7e9df',borderRadius:14,padding:'12px 14px',background:'rgba(255,255,255,.55)'}}>
      <b>Gift hai kisi ke liye? <span className="muted" style={{fontWeight:400}}>(optional)</span></b>
-     {co.giftWrapEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:44,flexWrap:'nowrap'}}><input type="checkbox" style={{flex:'none',width:20,height:20}} checked={giftWrap} onChange={e=>setGiftWrap(e.target.checked)}/> Gift wrap{co.giftWrapFee>0?` — ${money(conv(co.giftWrapFee))} kul rakam mein add hoga`:' — free hai'}</label>}
+     {co.giftWrapEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:52,flexWrap:'nowrap'}}><input type="checkbox" style={{flex:'none',width:20,height:20}} checked={giftWrap} onChange={e=>setGiftWrap(e.target.checked)}/> Gift wrap (tohfa bandh kar){co.giftWrapFee>0?` — ${money(conv(co.giftWrapFee))} kul rakam mein add hoga`:' — free hai'}</label>}
      {co.giftMessageEnabled&&<><label htmlFor="co-gift-message">Card par kya likhna hai? (optional)</label>
      <textarea id="co-gift-message" className="input" rows={2} maxLength={300} placeholder="Masalan: Janam din mubarak! — Aapki dost" value={giftMessage} onChange={e=>setGiftMessage(e.target.value)}/>
      <p className="muted" style={{margin:'6px 0 0',fontSize:13}}>{giftMessage.length}/300 · Yehi alfaaz card par likhe jayenge, apna naam likhna na bhoolein.</p></>}
@@ -606,22 +606,22 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
     {/* Shoppers see only methods they can actually pay with — never the
         full 74-method catalog greyed out with seller-side reasons. */}
     {availability?availability.filter(a=>a.available).map(a=>
-      <label key={a.provider} className="row" style={{gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}>
+      <label key={a.provider} className="row" style={{gap:8,alignItems:'center',minHeight:52,cursor:'pointer'}}>
         <input type="radio" name="pay" checked={pay===a.provider}
           onChange={()=>setPay(a.provider)}/>
         <span>{a.label}{a.provider==='cod'&&codFee>0?` (COD fee ${money(conv(codFee))})`:''}
         <span className="muted" style={{display:'block',fontSize:13}}>{a.provider==='cod'?'Paisay parcel milne par rider ko dein — pehle kuch nahi dena.'
          :a.provider==='bank_transfer'?'Apne bank app se transfer karein; store milne par confirm karega.'
          :'Agli screen par card / wallet se pay hoga. Payment pending rahe to dobara pay na karein.'}</span></span></label>)
-    :<>{codEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:44}}><input type="radio" name="pay" checked={pay==='cod'} onChange={()=>setPay('cod')}/> {t('cashOnDelivery')}{codFee>0?` (COD fee ${money(codFee)})`:''}</label>}
-    {bankTransferEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:44}}><input type="radio" name="pay" checked={pay==='bank_transfer'} onChange={()=>setPay('bank_transfer')}/> {t('bankTransfer')}</label>}</>}
+    :<>{codEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:52}}><input type="radio" name="pay" checked={pay==='cod'} onChange={()=>setPay('cod')}/> {t('cashOnDelivery')}{codFee>0?` (COD fee ${money(codFee)})`:''}</label>}
+    {bankTransferEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:52}}><input type="radio" name="pay" checked={pay==='bank_transfer'} onChange={()=>setPay('bank_transfer')}/> {t('bankTransfer')}</label>}</>}
     {pay==='cod'&&<div className="success">COD: <b>{money(exactTotal)}</b> cash ready rakhein — rider ko parcel milne par dein. Khulay paisay hon to asani hogi.</div>}
     {pay==='cod'&&codInstructions&&<div className="success" style={{whiteSpace:'pre-line'}}>{codInstructions}</div>}
     {codBlocked&&<div className="error">Is order par Cash on Delivery nahi milegi — COD sirf{codMinOrder>0?` ${money(conv(codMinOrder))} ya us se baray order par hai`:''}{codMaxOrder>0?` ${money(conv(codMaxOrder))} tak ke order par hai`:''}. Doosra payment tareeqa chunein.</div>}
     {pay==='bank_transfer'&&bankDetails&&<div className="success" style={{whiteSpace:'pre-line'}}>{bankDetails}</div>}
    </div>
-   {co.marketingOptInEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',marginTop:14,minHeight:44,flexWrap:'nowrap'}}><input type="checkbox" style={{flex:'none',width:20,height:20}} checked={mkt} onChange={e=>setMkt(e.target.checked)}/> {co.marketingOptInLabel}</label>}
-   {co.termsRequired&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',marginTop:10,minHeight:44,flexWrap:'nowrap'}}><input type="checkbox" style={{flex:'none',width:20,height:20}} required checked={terms} onChange={e=>setTerms(e.target.checked)}/> {co.termsText}</label>}
+   {co.marketingOptInEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',marginTop:14,minHeight:52,flexWrap:'nowrap'}}><input type="checkbox" style={{flex:'none',width:20,height:20}} checked={mkt} onChange={e=>setMkt(e.target.checked)}/> {co.marketingOptInLabel}</label>}
+   {co.termsRequired&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',marginTop:10,minHeight:52,flexWrap:'nowrap'}}><input type="checkbox" style={{flex:'none',width:20,height:20}} required checked={terms} onChange={e=>setTerms(e.target.checked)}/> {co.termsText}</label>}
    {(form.name||form.phone||form.address)&&<div style={{marginTop:18,border:'1px dashed #cbd5b5',borderRadius:14,padding:'12px 14px',background:'rgba(247,254,231,.6)'}}>
      <b>Order se pehle check kar lein</b>
      <p style={{margin:'8px 0 0',overflowWrap:'anywhere'}}>{form.name}{form.phone&&<> · <b dir="ltr">{phoneReadback(form.phone).display}</b></>}</p>
@@ -630,7 +630,7 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
      <p style={{margin:'4px 0 0'}}>{pay==='cod'?<>Rider ko dene hain: <b>{money(exactTotal)}</b></>:<>Kul rakam (total): <b>{money(exactTotal)}</b></>}</p>
      <div className="row" style={{gap:8,flexWrap:'wrap',marginTop:6}}>
       {[['co-name','Naam badlein'],['co-phone','Number badlein'],['co-email','Email badlein'],['co-address','Address badlein'],['co-city','City badlein']].map(([id,label])=>
-       <button key={id} type="button" className="btn secondary small" style={{minHeight:44}}
+       <button key={id} type="button" className="btn secondary small" style={{minHeight:52}}
         onClick={()=>{const el=document.getElementById(id);el?.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>el?.focus(),350)}}>{label}</button>)}
      </div></div>}
    <p className="muted" style={{fontSize:13}}>Order karne par store aapko call / WhatsApp par confirm kar sakta hai. Marketing messages sirf tab, jab aap upar wala box khud tick karein.</p>
@@ -645,15 +645,15 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
    {appliedGift&&<p className="row between" style={{color:'#65a30d',gap:12,flexWrap:'wrap'}}><span>{t('giftCard')} (••{appliedGift.code.slice(-4)})</span><b>− {money(conv(appliedGift.applied))}</b></p>}
    {pay==='cod'&&codFee>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{t('codFee')}</span><b>{money(conv(codFee))}</b></p>}
    {tipNow>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{co.tipLabel||'Tip'}{tipPercent?` (${tipPercent}%)`:''}</span><b>{money(tipNow)}</b></p>}
-   {wrapNow>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>Gift wrap{' '}
-     <button type="button" aria-label="Remove gift wrap" onClick={()=>setGiftWrap(false)}
-      style={{background:'none',border:0,color:'#b91c1c',fontWeight:700,cursor:'pointer',minHeight:44,padding:'0 6px',textDecoration:'underline'}}>hata dein</button></span><b>{money(wrapNow)}</b></p>}
-   {co.giftWrapEnabled&&giftWrap&&wrapNow===0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>Gift wrap</span><b>{t('free')}</b></p>}
+   {wrapNow>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>Gift wrap (tohfa bandhna){' '}
+     <button type="button" aria-label="Gift wrap hata dein" onClick={()=>setGiftWrap(false)}
+      style={{background:'none',border:0,color:'#b91c1c',fontWeight:700,cursor:'pointer',minHeight:52,padding:'0 6px',textDecoration:'underline'}}>hata dein</button></span><b>{money(wrapNow)}</b></p>}
+   {co.giftWrapEnabled&&giftWrap&&wrapNow===0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>Gift wrap (tohfa bandhna)</span><b>{t('free')}</b></p>}
    {shipQuote
     ?<><p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{shipQuote.kind==='pickup'?'Pickup':shipQuote.kind==='local'?'Local delivery':t('shipping')}{shipQuote.rateName?` (${shipQuote.rateName})`:''}</span><b>{shipQuote.free||shipNet===0?t('free'):<bdi>{money(shipNet)}</bdi>}</b></p>
-      {shipQuote.estimate&&<p className="muted" style={{marginTop:-6}}>{shipQuote.kind==='pickup'?'Ready':t('delivery')}: {shipQuote.estimate}</p>}
+      {shipQuote.estimate&&<p className="muted" style={{marginTop:-6}}>{shipQuote.kind==='pickup'?'Pickup ke liye tayyar':t('delivery')}: {shipQuote.estimate}</p>}
       {shipQuote.info&&<p className="muted" style={{marginTop:-6}}>{shipQuote.info}</p>}
-      {taxQuote&&taxQuote.tax>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{taxQuote.label} ({taxQuote.rate}%){taxQuote.inclusive?' included':''}</span><b>{money(taxQuote.tax)}</b></p>}
+      {taxQuote&&taxQuote.tax>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{taxQuote.label} ({taxQuote.rate}%){taxQuote.inclusive?' qeemat mein shamil':''}</span><b>{money(taxQuote.tax)}</b></p>}
       <hr style={{borderColor:'#f0eef7'}}/>
       <p className="row between" style={{gap:12,flexWrap:'wrap',fontSize:17}} aria-live="polite"><span><b>{pay==='cod'?t('totalPayOnDelivery'):t('total')}</b> <span className="muted">(kul rakam)</span></span><b><bdi>{money(exactTotal)}</bdi></b></p>
       {pay==='cod'&&<p className="muted" style={{marginTop:0}}>Yehi rakam rider ko cash deni hai — is se zyada nahi.</p>}

@@ -36,7 +36,7 @@ const GROUPS:{title:string;items:Item[]}[]=[
   {path:'settings/activity',label:'Activity',keywords:'audit log history staff actions security'},
  ]},
  {title:'Plan',items:[
-  {path:'settings/billing',label:'Billing',keywords:'plan trial free month growth pro subscription invoice renew price'},
+  {path:'settings/billing',label:'Billing',keywords:'plan trial free month growth pro subscription invoice renew price pay payment card pakistan'},
   {path:'settings/features',label:'Features index',keywords:'features index shortcuts all tools products orders customers marketing analytics'},
  ]},
 ];

@@ -45,7 +45,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   // each passed the old count check and exceeded the 20-key cap.
   const k=await prisma.$transaction(async(tx:any)=>{
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'apikey-cap:'+sid}))`;
-   if(await tx.apiKey.count({where:{storeId:sid,revokedAt:null}})>=20)return null;
+   // Expired keys are dead (auth rejects them) — they must not eat
+   // the active-key cap and block rotation until manually revoked.
+   if(await tx.apiKey.count({where:{storeId:sid,revokedAt:null,
+     OR:[{expiresAt:null},{expiresAt:{gt:new Date()}}]}})>=20)return null;
    return tx.apiKey.create({data:{storeId:sid,name:d.name,prefix:g.prefix,keyHash:g.keyHash,
     scopes:JSON.stringify(d.scopes),createdBy:c.user.email,
     expiresAt:d.expiresInDays?new Date(Date.now()+d.expiresInDays*86400_000):null}});});

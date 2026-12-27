@@ -31,12 +31,12 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
   <p className="card" role="status" style={{fontWeight:700,fontSize:16}}>{planLine}</p>
   {businessCountry==='PK'&&<section className="card" aria-label="Paying from Pakistan" style={{borderColor:'rgba(217,119,6,.55)'}}>
    <h2 style={{marginTop:0}}>Paying from Pakistan</h2>
-   <p style={{marginBottom:0}}>Bank / JazzCash / Easypaisa payment is not connected yet.
-   {hosted?' Card payment below works now.':' Card payment is not switched on yet either.'}
-   {' '}Your free month is not affected. Ending soon?</p>
+   <p style={{marginBottom:0}}>No Pakistan bank, JazzCash, Easypaisa or Raast option is connected for plan payment yet — there is no account or number to send plan money to.
+   {hosted?' The only way to pay today is card (Stripe) below.':' Card (Stripe) payment is not switched on yet either, so a plan cannot be bought today.'}
+   {' '}Your free month is not affected.</p>
    {/* Own row: a 44px link inline in the sentence stretched that
        paragraph line into a tall gap on phones. */}
-   <a href="/support" style={{display:"inline-flex",alignItems:"center",minHeight:44,fontWeight:700}}>Contact support ›</a>
+   <a href="/support" style={{display:"inline-flex",alignItems:"center",minHeight:44,fontWeight:700}}>Ask support about paying ›</a>
   </section>}
   {banner&&<p className="card" role="status">{banner}
    {paused&&deletionLabel?` Data kept until ${deletionLabel}.`:' Data kept 90 days after pause.'}</p>}
@@ -55,8 +55,8 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
   {/* Before the prices, not below both cards: a first-time seller
       comparing Rs 1,499 vs Rs 3,499 must see this before choosing.
       (Growth-vs-Pro difference itself is still Muzammil's decision.) */}
-  <p className="muted" style={{margin:'18px 0 0'}}>Growth and Pro include the same features today — only the price differs.
-  Cancel anytime; your store stays Live until the paid period ends.</p>
+  <p role="status" style={{margin:'18px 0 0',fontWeight:700}}>Growth and Pro have identical features today — only the price differs.
+  <span className="muted" style={{fontWeight:400}}> Cancel anytime; your store stays Live until the paid period ends.</span></p>
   <div className="grid" style={{marginTop:18,gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),420px))'}}>
    {(['growth','pro'] as const).map(planId=>(
     <div className="card" key={planId}>
@@ -64,6 +64,7 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
          "✓ Current plan" beside Cancel — same fact twice per card. */}
      <h2 style={{marginTop:0,textTransform:'capitalize'}}>{planId}</h2>
      <div className="price">{fmt(PLAN_PRICES[planId].amountMinor,PLAN_PRICES[planId].currency)}<span className="muted" style={{fontSize:15}}>/month</span></div>
+     <p className="muted" style={{margin:'4px 0 12px'}}>Everything included — same features as {planId==='growth'?'Pro':'Growth'} today.</p>
      <BillingActions slug={storeSlug} planId={planId} hosted={hosted} current={subscribed&&currentPlan===planId} subscribed={subscribed}
       priceLabel={`${fmt(PLAN_PRICES[planId].amountMinor,PLAN_PRICES[planId].currency)}/month`}/>
     </div>))}

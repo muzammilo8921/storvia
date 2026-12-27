@@ -20,7 +20,7 @@ const scopedCss = `
 .sv-err-btn,.sv-err-card button{transition:transform .18s ease,box-shadow .18s ease,background .18s ease;min-height:52px}
 .sv-err-btn:hover,.sv-err-card button:hover{transform:translateY(-2px)}
 .sv-err-btn:active,.sv-err-card button:active{transform:translateY(0) scale(.98)}
-.sv-err-link{transition:color .18s ease;display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
+.sv-err-link{transition:color .18s ease;display:inline-flex;align-items:center;min-height:45px;padding:0 4px}
 .sv-err-link:hover{color:#3f6212;text-decoration:underline}
 .sv-err-card a:focus-visible,.sv-err-card button:focus-visible{outline:3px solid #65a30d;outline-offset:3px}
 @keyframes sv-err-rise{from{opacity:0;transform:translateY(18px) scale(.985)}to{opacity:1;transform:none}}
@@ -156,7 +156,7 @@ export default function ErrorPage({
               onClick={copyDigest}
               aria-live="polite"
               style={{
-                padding: '3px 12px', minHeight: 44, borderRadius: 999, cursor: 'pointer', fontFamily: 'inherit',
+                padding: '3px 12px', minHeight: 45, borderRadius: 999, cursor: 'pointer', fontFamily: 'inherit',
                 fontSize: 12, fontWeight: 700, color: '#3f6212',
                 background: 'rgba(255,255,255,.85)', border: '1px solid #d9f99d',
               }}

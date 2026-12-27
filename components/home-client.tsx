@@ -149,15 +149,34 @@ export function HomeNav({user:initialUser,base='',hideCta=false}:{user:boolean;b
 
 export type HomeApp={key:string;name:string;desc:string;icon:string;category:string};
 
-/** Public apps: real catalog only (10 apps — all visible at once, so
-    no search/filter/count chrome; name + one line each). */
+/** Public apps: real catalog only (10 apps, name + one line each). */
+/** Search + category filter in ONE row (even at 10 apps a first-time
+    visitor should find e.g. WhatsApp without scanning every card).
+    Word-wise match on name/desc/category; count announced politely. */
 export function HomeApps({apps}:{apps:HomeApp[]}){
- return <div className="sv-appgrid">
-  {apps.map(a=><article className="sv-appcard" key={a.key}>
-   <span className="sv-appico" aria-hidden="true"><Icon name={a.icon} size={20}/></span>
-   <span className="sv-apptext"><b>{a.name}</b><small>{a.desc}</small></span>
-  </article>)}
- </div>;
+ const [q,setQ]=useState('');const [cat,setCat]=useState('All');
+ const cats=['All',...new Set(apps.map(a=>a.category))];
+ const words=q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+ const visible=apps.filter(a=>(cat==='All'||a.category===cat)
+  &&words.every(w=>`${a.name} ${a.desc} ${a.category}`.toLowerCase().includes(w)));
+ return <>
+  <div className="sv-apps-tools">
+   <input type="search" value={q} onChange={e=>setQ(e.target.value)}
+    placeholder="Search apps…" aria-label="Search apps" autoComplete="off"/>
+   <select value={cat} onChange={e=>setCat(e.target.value)} aria-label="Filter apps by category">
+    {cats.map(c=><option key={c} value={c}>{c}</option>)}
+   </select>
+  </div>
+  <p className="sv-apps-count" role="status">
+   {visible.length===apps.length?`${apps.length} apps · included in every plan`:`${visible.length} of ${apps.length} apps`}</p>
+  {visible.length?<div className="sv-appgrid">
+   {visible.map(a=><article className="sv-appcard" key={a.key}>
+    <span className="sv-appico" aria-hidden="true"><Icon name={a.icon} size={20}/></span>
+    <span className="sv-apptext"><b>{a.name}</b><small>{a.desc}</small></span>
+   </article>)}
+  </div>:<p className="sv-apps-empty">No app matches. <button type="button"
+    className="sv-apps-clear" onClick={()=>{setQ('');setCat('All')}}>Show all apps</button></p>}
+ </>;
 }
 
 export type HomePlan={slug?:string;name:string;price:number;items:string[];hot:boolean};

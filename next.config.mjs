@@ -33,6 +33,8 @@ const nextConfig={
   {source:'/start-selling',destination:'/signup',permanent:false},
  ]},
  compress:true,poweredByHeader:false,reactStrictMode:true,
+ // Build marker for footer: same commit health reports, inlined at build.
+ env:{NEXT_PUBLIC_BUILD_HASH:(process.env.VERCEL_GIT_COMMIT_SHA||'').slice(0,7)},
  images:{formats:['image/avif','image/webp'],minimumCacheTTL:86400,deviceSizes:[360,640,750,828,1080,1200,1920],imageSizes:[64,96,128,256,384],remotePatterns:[] /* no remote image optimizer: /_next/image?url= must not fetch arbitrary/internal URLs (SSRF); merchant images render via <img> */},
  async headers(){return[{source:'/:path*',headers:[
   {key:'X-Content-Type-Options',value:'nosniff'},

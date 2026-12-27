@@ -37,7 +37,9 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   // them out of tracking their own order (429 victim lockout).
   if (await sharedRateLimited(req, 'track:' + slug, identity + '|' + trustedClientIp(req.headers), 20, 15 * 60_000)
     || await sharedRateLimited(null, 'track-id:' + slug, identity, 100, 15 * 60_000))
-    return NextResponse.json({ error: 'Bohat zyada koshishein ho gayi hain — kuch minute ruk kar dobara try karein.' }, { status: 429, headers: { 'Retry-After': '60' } });
+    // Retry-After matches the 15-min window: '60' sent shoppers back
+  // into a still-closed bucket, and each retry hit extends the count.
+  return NextResponse.json({ error: 'Bohat zyada koshishein ho gayi hain — kuch minute ruk kar dobara try karein.' }, { status: 429, headers: { 'Retry-After': '900' } });
   const digits = (v: string) => v.replace(/\D/g, '').slice(-10);
   // Alternate number spellings (SV-…, bare, imported #1001) can collide
   // across different orders in one store, and imported emails may be

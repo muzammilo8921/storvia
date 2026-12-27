@@ -49,7 +49,7 @@ const en = {
   save: 'Save', cancel: 'Cancel', delete: 'Delete', edit: 'Edit', add: 'Add',
   search: 'Search', back: 'Back', next: 'Next', close: 'Close', loading: 'Loading…',
   view: 'View', create: 'Create', update: 'Update', confirm: 'Confirm', yes: 'Yes', no: 'No',
-  remove: 'Remove', optional: 'optional', free: 'Free', summary: 'Summary', items: 'Items',
+  remove: 'Remove', optional: 'Optional', free: 'Free', variant: 'Variant', summary: 'Summary', items: 'Items',
   skipToContent: 'Skip to main content', language: 'Language',
   login: 'Log in', signup: 'Sign up', logout: 'Log out', email: 'Email', password: 'Password',
   createAccount: 'Create account', welcomeBack: 'Welcome back', account: 'Account',
@@ -80,7 +80,7 @@ const en = {
   shopNow: 'Shop now', continueShopping: 'Continue shopping',
   cartEmpty: 'Cart is empty', clearCart: 'Clear cart', viewCart: 'View cart',
   addedToCart: 'Added to cart.', soldOut: 'Sold out', outOfStock: 'Out of stock',
-  inStock: '{n} in stock', onlyLeft: 'Only {n} left in stock', variant: 'Variant',
+  inStock: '{n} in stock', onlyLeft: 'Only {n} left in stock',
   decreaseQuantity: 'Decrease quantity', increaseQuantity: 'Increase quantity',
   quantityOf: 'Quantity of {title}',
   yourDetails: 'Your details', yourOrder: 'Your order', country: 'Country',
@@ -156,7 +156,7 @@ const ur: Record<LabelKey, string> = {
 };
 
 const roman: Partial<Record<LabelKey, string>> = {
-  optional: 'optional', free: 'Free', summary: 'Khulasa', items: 'Cheezein',
+  optional: 'zaroori nahi', free: 'Free (muft)', remove: 'Hata dein', variant: 'Option chunein', summary: 'Khulasa', items: 'Cheezein',
   email: 'Email', name: 'Naam', company: 'Company',
   home: 'Home', shop: 'Shop', cart: 'Cart', checkout: 'Checkout',
   addToCart: 'Cart mein daalein', buyNow: 'Abhi khareedein', placeOrder: 'Order karein',

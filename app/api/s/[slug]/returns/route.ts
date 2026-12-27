@@ -39,7 +39,7 @@ async function verifiedOrder(req: Request, slug: string, number: string, email?:
   const identity = email ? email.toLowerCase().trim() : 'phone:' + digits(phone || '');
   if (await sharedRateLimited(req, 'returns:' + slug, identity + '|' + trustedClientIp(req.headers), 10, 15 * 60_000)
     || await sharedRateLimited(null, 'returns-id:' + slug, identity, 50, 15 * 60_000))
-    return { error: NextResponse.json({ error: 'Too many attempts. Try again later.' }, { status: 429, headers: { 'Retry-After': '60' } }) };
+    return { error: NextResponse.json({ error: 'Too many attempts. Try again later.' }, { status: 429, headers: { 'Retry-After': '900' } }) };
   // Alternate number spellings (SV-…, bare, imported #1001) may collide
   // across orders: match the contact among all candidates. Draft
   // orders are seller-internal until converted — not order-helpable.

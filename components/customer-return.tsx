@@ -9,6 +9,7 @@ import { RETURN_REASONS } from '@/lib/returns';
 const REASON_ROMAN:Record<string,string>={damaged:'Kharab / tooti hui cheez',wrong_item:'Ghalat cheez bheji gayi',wrong_size:'Size / fit ghalat hai',not_as_described:'Photo / tafseel jaisi nahi hai',changed_mind:'Irada badal gaya',late_delivery:'Bohat dair se mili',quality:'Quality achi nahi hai',duplicate:'Ghalti se / duplicate order ho gaya',other:'Koi aur wajah'};
 const KIND_ROMAN:Record<string,string>={return:'Return — cheez wapas',exchange:'Exchange — doosri cheez / size',refund_only:'Sirf refund',cancel_request:'Order cancel'};
 const STATUS_ROMAN:Record<string,string>={requested:'Request bhej di — store check karega',approved:'Manzoor ho gayi',declined:'Manzoor nahi hui',in_transit:'Parcel wapas ja raha hai',received:'Store ko parcel mil gaya',inspected:'Check ho raha hai',completed:'Mukammal ho gaya',cancelled:'Cancel ho gayi'};
+const REFUND_STATUS_ROMAN:Record<string,string>={pending:'abhi baqi hai',processing:'ho raha hai',completed:'mil gaya',failed:'nahi ho saka — store se pooch lein'};
 const METHOD_ROMAN:Record<string,string>={provider:'Online payment wapas',cod_payout:'COD refund',bank:'Bank transfer',wallet:'JazzCash / EasyPaisa',store_credit:'Store credit',gift_card:'Gift card',manual:'Store khud dega'};
 
 export type ReturnOptions = { enabled?: boolean; selfServe?: boolean; storeCreditEnabled?: boolean; exchangeEnabled?: boolean };
@@ -112,20 +113,20 @@ export function CustomerReturn({ slug, number, email = '', phone = '', items, st
           {c.instructions && c.status === 'approved' ? <><br />{c.instructions}</> : null}
           {c.declineReason ? <><br />{c.declineReason}</> : null}
           {(c.refunds || []).map((r: any, i: number) => (
-            <span key={i}><br />Refund {r.currency} {(/^(rs|pkr)$/i.test(String(r.currency||'')) ? Math.round(r.amountMinor / 100) : r.amountMinor / 100).toLocaleString()} · {METHOD_ROMAN[r.method]||String(r.method).replace('_',' ')} · {STATUS_ROMAN[r.status]||r.status}
-              {r.storeCreditCode ? ` · code ${r.storeCreditCode}` : ''}</span>
+            <span key={i}><br />Refund {r.currency} {(/^(rs|pkr)$/i.test(String(r.currency||'')) ? Math.round(r.amountMinor / 100) : r.amountMinor / 100).toLocaleString()} · {METHOD_ROMAN[r.method]||String(r.method).replace('_',' ')} · {REFUND_STATUS_ROMAN[r.status]||STATUS_ROMAN[r.status]||r.status}
+              {r.storeCreditCode ? ` · code ${r.storeCreditCode} (checkout ke ek hi code box mein likhein — discount/gift wala box)` : ''}</span>
           ))}
         </p>
       ))}
       {msg && <div className="success" role="status">{msg}</div>}
       {loadErr && <div className="error" role="alert">{loadErr}{' '}
-        <button type="button" className="btn secondary small" style={{ minHeight: 48 }} onClick={loadCases}>Dobara check karein</button></div>}
+        <button type="button" className="btn secondary small" style={{ minHeight: 52 }} onClick={loadCases}>Dobara check karein</button></div>}
       {options?.enabled === false || options?.selfServe === false ? (
         <p className="muted" style={{ fontSize: 14 }}>Return ke liye store se rabta karein — online request is store par band hai. Order number <b>{number}</b> bata dein.</p>
       ) : !kinds.length ? (
         <p className="muted" style={{ fontSize: 14 }}>Is order ki halat mein abhi return / cancel ki request nahi bhej sakte. Masla hai to store ko order number <b>{number}</b> bata kar rabta karein — dobara order ya dobara payment na karein.</p>
       ) : !open ? (
-        <button type="button" className="btn secondary small" style={{ minHeight: 48 }} onClick={() => setOpen(true)}>
+        <button type="button" className="btn secondary small" style={{ minHeight: 52 }} onClick={() => setOpen(true)}>
           {preShip ? 'Order cancel ki request bhejein' : 'Return / exchange ki request bhejein'}</button>
       ) : (
         <form onSubmit={submit}>
@@ -163,13 +164,13 @@ export function CustomerReturn({ slug, number, email = '', phone = '', items, st
                   {i.variantOptions!.map(t => <option key={t} value={t}>Badlay mein: {t}{t === i.variant ? ' (wahi — kharab cheez ki jagah nayi)' : ''}</option>)}
                 </CustomSelect>)}
               {kind !== 'cancel_request' && <span className="row" style={{ gap: 0, flex: 'none' }}>
-                <button type="button" className="btn secondary small" style={{ minWidth: 48, minHeight: 48 }}
+                <button type="button" className="btn secondary small" style={{ minWidth: 52, minHeight: 52 }}
                   aria-label={`Kam karein: ${i.title}`} disabled={!(qty[i.id] > 0)}
                   onClick={() => setQty(q => ({ ...q, [i.id]: Math.max(0, (q[i.id] || 0) - 1) }))}>−</button>
-                <input className="input" type="number" inputMode="numeric" min={0} max={i.quantity} style={{ width: 60, minHeight: 48, textAlign: 'center', fontSize: 16 }}
+                <input className="input" type="number" inputMode="numeric" min={0} max={i.quantity} style={{ width: 60, minHeight: 52, textAlign: 'center', fontSize: 16 }}
                   aria-label={`${i.title} ki return quantity`} value={qty[i.id] || 0}
                   onChange={e => setQty(q => ({ ...q, [i.id]: Math.max(0, Math.min(i.quantity, Number(e.target.value) || 0)) }))} />
-                <button type="button" className="btn secondary small" style={{ minWidth: 48, minHeight: 48 }}
+                <button type="button" className="btn secondary small" style={{ minWidth: 52, minHeight: 52 }}
                   aria-label={`Zyada karein: ${i.title}`} disabled={(qty[i.id] || 0) >= i.quantity}
                   onClick={() => setQty(q => ({ ...q, [i.id]: Math.min(i.quantity, (q[i.id] || 0) + 1) }))}>+</button>
               </span>}
@@ -181,8 +182,8 @@ export function CustomerReturn({ slug, number, email = '', phone = '', items, st
           <input id={`ret-photo-${uid}`} className="input" type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={500} style={{ fontSize: 16, minHeight: 52 }} placeholder="Photo ka link yahan paste karein (https://…)" value={photoUrl} onChange={e => setPhotoUrl(e.target.value)} />
           <p className="muted" style={{fontSize:13,margin:'6px 0 0'}}>Photo ka link nahi hai? Koi baat nahi — request bhej dein, phir store ko WhatsApp par photo bhej dein aur order number <b>{number}</b> likh dein. Parcel / product ki saaf photo se case jaldi approve hota hai.</p>
           <div className="row" style={{ gap: 8, marginTop: 14 }}>
-            <button className="btn small" style={{ minHeight: 48 }} disabled={busy}>{busy ? 'Bhej rahe hain…' : 'Request bhejein'}</button>
-            <button type="button" className="btn secondary small" style={{ minHeight: 48 }} onClick={() => setOpen(false)}>Wapas</button>
+            <button className="btn small" style={{ minHeight: 52 }} disabled={busy}>{busy ? 'Bhej rahe hain…' : 'Request bhejein'}</button>
+            <button type="button" className="btn secondary small" style={{ minHeight: 52 }} onClick={() => setOpen(false)}>Wapas</button>
           </div>
         </form>
       )}

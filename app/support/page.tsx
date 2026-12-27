@@ -28,9 +28,13 @@ const CATEGORIES:[string,string,string][]=[
  ['Guides','Developer docs.','/docs'],
 ];
 
-function StatusStrip({guest}:{guest?:boolean}){
+function StatusStrip({guest,email}:{guest?:boolean;email?:string}){
   return <div className="inner-status">
-    <span>{guest?'No login needed · replies by email':'Replies by email'}</span>
+    <span>{guest?'No login needed · ticket anytime':'Ticket anytime'} · replies by email</span>
+    <span>No set support hours or response time yet.</span>
+    {email
+      ?<span>Email: <a className="inner-link support-mail" href={`mailto:${email}`}>{email}</a></span>
+      :<span>No direct support email yet — please use a ticket.</span>}
   </div>;
 }
 
@@ -48,7 +52,7 @@ export default async function Page(){
   // Owner-configured public support email ('' until set in owner settings;
   // never default to a personal address). Suspended users cannot log in,
   // so tickets alone would leave "contact support" with no route.
-  const supportEmail=user?'':(await getPlatformSettings()).supportEmail;
+  const supportEmail=(await getPlatformSettings()).supportEmail;
 
   if(!user)return <div className="auth-glass inner-shell">
     <header className="inner-header"><div className="inner-container inner-header-in"><Logo/>
@@ -62,7 +66,7 @@ export default async function Page(){
         <h1 className="inner-title">How can we help?</h1>
         <p className="inner-sub">Search answers, or open a ticket.</p>
         <HelpSearch/>
-        <StatusStrip guest/>
+        <StatusStrip guest email={supportEmail}/>
       </section>
 
       {/* Human position: the ticket form right under search — someone
@@ -107,7 +111,7 @@ export default async function Page(){
         <h1 className="inner-title">Support</h1>
         <p className="inner-sub">Search answers, or open a ticket.</p>
         <HelpSearch/>
-        <StatusStrip/>
+        <StatusStrip email={supportEmail}/>
       </section>
       <section id="ticket" style={{marginTop:22,scrollMarginTop:96}} aria-label="Your tickets">
         <SupportTickets mode="user" stores={stores}/>

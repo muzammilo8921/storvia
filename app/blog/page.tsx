@@ -41,23 +41,23 @@ export default async function Page(){
   <p style={{lineHeight:1.8}}>There is no product import into a theme. The storefront reads the same database as the dashboard:
   add a product, change a price, sell out a variant — the theme shows it instantly. Use a <b>featured-collection</b> section
   bound to a collection slug to control exactly which products appear on the home page, and tick “Featured” on products for the
-  featured row. Full details: <Link href="/docs" style={{color:'#4d7c0f',fontWeight:700}}>Developer Docs</Link>.</p>
+  featured row. Full details: <Link href="/docs" style={{color:'#4d7c0f',fontWeight:700,display:'inline-block',padding:'11px 2px',margin:'-11px -2px'}}>Developer Docs</Link>.</p>
 
   <h2>3. Build your own sections</h2>
   <p style={{lineHeight:1.8}}>Need something unique? Dashboard → Theme → “Build your own section” accepts your HTML and CSS.
   Scripts are stripped and CSS is scoped to your section, so you can design freely without breaking the store.
-  Section schema and examples: <Link href="/docs/sections" style={{color:'#4d7c0f',fontWeight:700}}>Sections doc</Link>.</p>
+  Section schema and examples: <Link href="/docs/sections" style={{color:'#4d7c0f',fontWeight:700,display:'inline-block',padding:'11px 2px',margin:'-11px -2px'}}>Sections doc</Link>.</p>
 
   <h2>4. Coming from Shopify?</h2>
   <p style={{lineHeight:1.8}}>Upload your Shopify theme .zip in Dashboard → Theme. Storvia converts its sections, headings,
   colors and fonts into a Storvia draft and reports the sections and files it could not convert (Liquid, theme CSS/JS, header/footer and non-home templates do not convert).
-  Mapping table: <Link href="/docs/themes" style={{color:'#4d7c0f',fontWeight:700}}>Themes doc</Link>.</p>
+  Mapping table: <Link href="/docs/themes" style={{color:'#4d7c0f',fontWeight:700,display:'inline-block',padding:'11px 2px',margin:'-11px -2px'}}>Themes doc</Link>.</p>
 
   <h2>5. Apps and pixels</h2>
   <p style={{lineHeight:1.8}}>Reviews, wishlist, loyalty points, abandoned-cart emails and more are one-click apps in
   Dashboard → Apps — installing turns the feature on, uninstalling turns it off. Meta/TikTok/Google pixel IDs go in
   Dashboard → Settings and fire PageView, ViewContent and Purchase events automatically.
-  See <Link href="/docs/api" style={{color:'#4d7c0f',fontWeight:700}}>API &amp; data</Link>.</p>
+  See <Link href="/docs/api" style={{color:'#4d7c0f',fontWeight:700,display:'inline-block',padding:'11px 2px',margin:'-11px -2px'}}>API &amp; data</Link>.</p>
 
   <div className="card" style={{textAlign:'center',padding:36,marginTop:36}}>
    <h2 style={{marginTop:0}}>Ready to build?</h2>

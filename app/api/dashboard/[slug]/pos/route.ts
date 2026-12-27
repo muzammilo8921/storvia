@@ -4,6 +4,8 @@ import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/li
 import {assertStoreSellable,requireWritableStore} from '@/lib/tenant';import {parseJSON,defaultSettings} from '@/lib/utils';
 import {resolveUnitPrice,posTotals,cashChange,netTermsDueDate,paymentMethodError,posPaymentLabel,posDiscountCapError,posNetTermsError,POS_STAFF_DISCOUNT_CAP_PERCENT} from '@/lib/pos-b2b';
 import {jsonRoute} from '@/lib/api-error';
+import {bundleComponents,activatePurchases} from '@/lib/product-types-server';
+import {normalizeKind,isVirtualKind,isPreorder} from '@/lib/product-types';
 export const dynamic='force-dynamic';
 // POS (in-person) selling. Any store member (owner/admin/staff) can run the
 // till — that is the point of POS — but prices/stock/totals are recomputed
@@ -94,13 +96,35 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   if(item.variantId&&!variant)return NextResponse.json({error:'A product variant is unavailable.'},{status:400});
   if(variant&&(variant as any).active===false)return NextResponse.json({error:'A product variant is unavailable.'},{status:400});
   const stock=variant?variant.stock:prod.stock;
-  if(stock<item.quantity)return NextResponse.json({error:`Not enough stock for ${prod.title} (${stock} left).`},{status:400});
   const base=variant?variant.price:prod.price;
   if(!Number.isFinite(base)||base<0||!Number.isFinite(stock))return NextResponse.json({error:'A product is unavailable.'},{status:400});
-  lines.push({productId:prod.id,variantId:variant?.id||null,title:prod.title,
+  // Product-kind parity with checkout: bundle stock lives in its
+  // components (the bundle row's own stock is never sold), digital/
+  // membership never decrement, preorder is deposit+release (not a
+  // delivered till sale). POS previously decremented the bundle/
+  // digital row itself, so components could be sold forever and a
+  // paid digital/membership till sale activated nothing.
+  const kind=normalizeKind((prod as any).kind);
+  if(isPreorder(prod as any))return NextResponse.json({error:`${prod.title} is a pre-order — sell it through the storefront so the deposit and release date are recorded.`},{status:400});
+  let bundleComps:any[]|null=null;
+  if(kind==='bundle'){
+   bundleComps=await bundleComponents(sid,prod.id);
+   if(!bundleComps.length)return NextResponse.json({error:`${prod.title} bundle has no contents yet.`},{status:400});
+   for(const c of bundleComps)if(c.trackStock&&!String(c.backorder).startsWith('allow')&&c.stock<c.qty*item.quantity)
+    return NextResponse.json({error:`Not enough stock for ${prod.title}.`},{status:400});
+  }else if(!isVirtualKind(kind)){
+   const untracked=variant&&(variant as any).trackStock===false;
+   const backorder=variant&&String((variant as any).backorder||'').startsWith('allow');
+   if(!untracked&&!backorder&&stock<item.quantity)return NextResponse.json({error:`Not enough stock for ${prod.title} (${stock} left).`},{status:400});
+  }
+  lines.push({productId:prod.id,variantId:variant?.id||null,title:prod.title,kind,bundleComps,
+   trackStock:!isVirtualKind(kind)&&kind!=='bundle'&&(variant as any)?.trackStock!==false,
+   backorder:(variant as any)?.backorder||'deny',basePrice:base,
    variant:prod.variants.length>1?(variant?.title||''):'',
    unitPrice:resolveUnitPrice(base,prod.id,priceList),quantity:item.quantity});
  }
+ if(lines.some((l:any)=>isVirtualKind(l.kind))&&!(d.customerEmail||company?.email))
+  return NextResponse.json({error:'Digital/membership sales need a customer email — the download/membership is delivered there.'},{status:400});
  const {subtotal,discount,total}=posTotals(lines,d.discountPercent);
  let change:number|null=null;
  if(d.paymentMethod==='pos_cash'&&d.tendered!=null){
@@ -115,8 +139,19 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  try{
   order=await prisma.$transaction(async(tx:any)=>{
    for(const l of lines){
+    if(l.bundleComps){for(const c of l.bundleComps){
+      if(!c.trackStock||String(c.backorder).startsWith('allow'))continue;
+      const need=c.qty*l.quantity;
+      if(c.variantId){const r=await tx.variant.updateMany({where:{id:c.variantId,stock:{gte:need}},data:{stock:{decrement:need}}});
+       if(r.count===0)throw new Error('STOCK:'+l.title);
+       const vars=await tx.variant.findMany({where:{productId:c.componentProductId},select:{stock:true,active:true,trackStock:true}});
+       await tx.product.update({where:{id:c.componentProductId},data:{stock:vars.filter((v:any)=>v.active!==false&&v.trackStock!==false).reduce((s2:number,v:any)=>s2+Math.max(0,v.stock),0)}});}
+      else{const r=await tx.product.updateMany({where:{id:c.componentProductId,stock:{gte:need}},data:{stock:{decrement:need}}});
+       if(r.count===0)throw new Error('STOCK:'+l.title);}
+     }continue}
+    if(!l.trackStock)continue; // digital/membership/untracked: no stock move
     if(l.variantId){
-     const r=await tx.variant.updateMany({where:{id:l.variantId,stock:{gte:l.quantity}},data:{stock:{decrement:l.quantity}}});
+     const r=await tx.variant.updateMany({where:{id:l.variantId,...(String(l.backorder).startsWith('allow')?{}:{stock:{gte:l.quantity}})},data:{stock:{decrement:l.quantity}}});
      if(r.count===0)throw new Error('STOCK:'+l.title);
      const vars=await tx.variant.findMany({where:{productId:l.productId},select:{stock:true,active:true,trackStock:true}});
      await tx.product.update({where:{id:l.productId},data:{stock:vars.filter((v:any)=>v.active!==false&&v.trackStock!==false).reduce((s:number,v:any)=>s+Math.max(0,v.stock),0)}});
@@ -138,7 +173,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     paymentMethod:d.paymentMethod,paymentStatus:d.paymentMethod==='b2b_net'?'pending':'paid',
     currency:settings.currency||'Rs',subtotal,discount,shipping:0,tax:0,total,
     note:[`POS sale by ${ctx.user.email}`,company?`Company: ${company.name}`:'',
-     priceList?`Price list: ${priceList.name}`:'',due?`Net terms due ${due.toISOString().slice(0,10)}`:'',
+     priceList?`Price list: ${priceList.name} (list saving ${Math.round(lines.reduce((s2:number,l:any)=>s2+Math.max(0,l.basePrice-l.unitPrice)*l.quantity,0)*100)/100})`:'',
+     d.paymentMethod==='pos_cash'&&d.tendered!=null?`Cash tendered ${d.tendered}, change ${change}`:'',
+     due?`Net terms due ${due.toISOString().slice(0,10)}`:'',
      d.note].filter(Boolean).join(' · '),
     items:{create:lines.map(l=>({productId:l.productId,title:l.title,variant:l.variant,price:l.unitPrice,quantity:l.quantity}))}}});
   });
@@ -150,10 +187,18 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   if(again)return NextResponse.json({ok:true,number:again.number,total:again.total,duplicate:true});
   return NextResponse.json({error:'Could not complete the sale.'},{status:500});
  }
- await logActivity(ctx.user.email,'pos.sale',`${slug} ${number} total=${total} discount=${d.discountPercent}% role=${ctx.role} ${posPaymentLabel(d.paymentMethod)}`);
+ // Paid till sale delivers digital/membership now (net-terms pending
+ // activates on payment confirmation like checkout); failure is logged,
+ // never silently swallowed, and status re-save retries activation.
+ let activationWarning='';
+ if(lines.some((l:any)=>isVirtualKind(l.kind))){
+  try{await activatePurchases(order.id,{paid:d.paymentMethod!=='b2b_net',origin:new URL(req.url).origin});}
+  catch(e:any){activationWarning='Digital/membership activation failed — open the order and save its status again to retry.';
+   await logActivity(ctx.user.email,'order.activation_failed',`${slug} ${number} ${e?.message||''}`).catch(()=>{});}}
+ await logActivity(ctx.user.email,'pos.sale',`${slug} ${number} total=${total} discount=${d.discountPercent}% role=${ctx.role} ${posPaymentLabel(d.paymentMethod)}${company?` company=${company.name}`:''}${priceList?` priceList=${priceList.name}`:''}${d.tendered!=null?` tendered=${d.tendered}`:''}`);
  return NextResponse.json({ok:true,number:order.number,total,subtotal,discount,change,
   paymentMethod:d.paymentMethod,paymentStatus:order.paymentStatus,
-  dueDate:due?due.toISOString().slice(0,10):null,company:company?.name||null});
+  dueDate:due?due.toISOString().slice(0,10):null,company:company?.name||null,...(activationWarning?{warning:activationWarning}:{})});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

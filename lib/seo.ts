@@ -15,7 +15,7 @@ import { siteUrl as canonicalSiteUrl } from './site-url';
 
 export const SITE_NAME = 'Storvia';
 export const SITE_DESCRIPTION =
-  'Create your online store with Storvia — free for 1 month, everything included, then Growth Rs 1,499/month or Pro Rs 3,499/month. COD checkout, themes and discounts.';
+  'Create your online store with Storvia — free for 1 month, everything included, then Growth Rs 1,499/month (Pro Rs 3,499, same features). COD checkout, themes and discounts.';
 export const DEFAULT_OG_IMAGE = '/logo.webp';
 
 /** Public origin of the deployment. Set NEXT_PUBLIC_SITE_URL in production
@@ -97,6 +97,9 @@ export function buildMetadata(input: BuildMetadataInput): Metadata {
   const image = absUrl(input.image) || absUrl(DEFAULT_OG_IMAGE);
   const images = image ? [{ url: image, alt: input.imageAlt || input.title }] : undefined;
   const other: Record<string, string> = {};
+  // Same build marker /api/health reports (commit SHA, 7 chars).
+  const buildHash = (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7);
+  if (buildHash) other['storvia-build'] = buildHash;
   if (input.type === 'product' && input.price) {
     other['product:price:amount'] = String(input.price.amount);
     other['product:price:currency'] = currencyCode(input.price.currency);

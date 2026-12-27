@@ -188,16 +188,20 @@ export default function Home(){
    </ol>
   </div></section>
 
-  {/* 7 PRICING — identical plans, stated once, no compare-table repeat */}
+  {/* 7 PRICING — identical plans, stated once, no compare-table repeat.
+      No data-reveal here (same as Features): /pricing redirects to
+      /#pricing, and the reveal gate (opacity:0 until IntersectionObserver
+      + 1.05s transition) made the anchor landing / screenshot read as a
+      blank pricing section (recheck FAIL). Prices are always visible. */}
   <section id="pricing"><div className="sv-wrap">
-   <div className="sv-center" data-reveal>
+   <div className="sv-center">
     <span className="sv-eyebrow"><i aria-hidden="true"/>Pricing</span>
     <h2>Simple <em>pricing</em></h2>
     <p className="sv-sub">Free first month, no card. Both plans have identical features — Growth simply costs less.</p>
    </div>
    <p className="sv-plan-included">{plans[0].items.join(' · ')}</p>
    <div className="sv-plans sv-plans2">
-    {plans.map((p,i)=><article key={p.slug} data-reveal data-tilt style={d(i*120)}
+    {plans.map((p,i)=><article key={p.slug} data-tilt
       className={`sv-plan${p.hot?' hot':''}`}>
      {p.hot&&<span className="sv-pop">Recommended</span>}
      <h3>{p.name}</h3>
@@ -206,7 +210,7 @@ export default function Home(){
       label={`Start free with ${p.name}`}/>
     </article>)}
    </div>
-   <p className="sv-plan-terms">After the free month, pay in Settings → Billing. Cancel anytime there; your store stays live to period end.</p>
+   <p className="sv-plan-terms">After the free month, pay in Settings → Billing — plan payment from Pakistan is not confirmed yet. Cancel anytime; your store stays live to period end.</p>
   </div></section>
 
   {/* 8 FAQ (4, compact: no search/pills on homepage) */}

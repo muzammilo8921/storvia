@@ -232,7 +232,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
             </li>))}
         </ul>)}
       {count>0&&showCartNote&&(
-        <label className={styles.noteField}>Order note (optional) — delivery ke liye kuch kehna hai?
+        <label className={styles.noteField}>Order note (optional — zaroori nahi) — delivery ke liye kuch kehna hai?
           <textarea rows={2} maxLength={500} placeholder="Masalan: sham ko deliver karein, gate par call kar lein"
             value={cartNote} onChange={e=>{setCartNoteState(e.target.value);setCartNote(slug,e.target.value)}}/>
         </label>)}

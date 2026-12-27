@@ -216,6 +216,12 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
      Object.assign(data,built.data);
    }
    if(data.collectionId&&!(await prisma.collection.findFirst({where:{id:data.collectionId,storeId:ctx.store.id}})))return err('Collection not found in this store.');
+   if(resource==='products'&&('membershipPlanId' in data||'kind' in data)){
+     const nextKind=data.kind??existing.kind;
+     if(nextKind!=='membership')data.membershipPlanId='';
+     else if('membershipPlanId' in data){data.membershipPlanId=String(data.membershipPlanId||'').slice(0,100);
+       if(data.membershipPlanId&&!(await (prisma as any).membershipPlan.findFirst({where:{id:data.membershipPlanId,storeId:ctx.store.id}}).catch(()=>null)))
+        return err('Membership plan not found in this store.');}}
    if(resource==='products')for(const k of ['upsellIds','crossSellIds'])if(k in data){const ids=parseIdList(data[k]);
      if(ids.length&&await prisma.product.count({where:{storeId:ctx.store.id,id:{in:ids}}})!==ids.length)return err('Upsell/cross-sell product not found in this store.')}
    if(resource==='products'){prepareOptionsMedia(data,existing);

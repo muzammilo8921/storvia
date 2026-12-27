@@ -123,7 +123,7 @@ export function UnifiedCode({slug,currency,items,email,phone,shippingFee,country
  const chip=(label:string,amount:number,remove:()=>void)=>(
   <p role="status" className="row between" style={{gap:10,flexWrap:'wrap',margin:'8px 0 0',background:'rgba(247,254,231,.8)',border:'1px solid #d9f99d',borderRadius:12,padding:'8px 12px'}}>
    <span style={{minWidth:0,overflowWrap:'anywhere'}}>{label} <b>− {fmt(amount)}</b></span>
-   <button type="button" onClick={remove} style={{background:'none',border:0,color:'#b91c1c',fontWeight:700,cursor:'pointer',minHeight:44,padding:'0 6px',textDecoration:'underline'}}>hata dein</button></p>);
+   <button type="button" onClick={remove} style={{background:'none',border:0,color:'#b91c1c',fontWeight:700,cursor:'pointer',minHeight:52,padding:'0 6px',textDecoration:'underline'}}>hata dein</button></p>);
  return <div>
   <label htmlFor={`code-${slug}`}>Discount ya gift card code <span className="muted" style={{fontWeight:400}}>(ek hi box hai)</span></label>
   <div className="row" style={{gap:8,flexWrap:'nowrap'}}>
@@ -139,11 +139,11 @@ export function UnifiedCode({slug,currency,items,email,phone,shippingFee,country
      if((disc||gift)&&typed!==appliedCodes){seq.current++;
       if(disc){setDisc(null);onDiscount(null);onDiscountCode('')}
       if(gift){setGift(null);onGift(null);onGiftCode('')}
-      setMsg('Code badal gaya hai — purana code hata diya hai. Naya code lagane ke liye Apply dabayein, warna kul rakam baghair code ke hogi.')}
+      setMsg('Code badal gaya hai — purana code hata diya hai. Naya code lagane ke liye Code lagayein wala button dabayein, warna kul rakam baghair code ke hogi.')}
      else setMsg('')}}
     onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void apply(value)}}}/>
    <button type="button" className="btn secondary" disabled={busy||norm(value).length<2}
-    style={{minHeight:52,flex:'none'}} onClick={()=>void apply(value)}>{busy?'Check ho raha…':'Apply'}</button>
+    style={{minHeight:52,flex:'none'}} onClick={()=>void apply(value)}>{busy?'Check ho raha…':'Code lagayein'}</button>
   </div>
   <div id={`code-msg-${slug}`} aria-live="polite">
    {msg&&<p role="alert" style={{margin:'8px 0 0',color:'#b91c1c',fontWeight:600,fontSize:14}}>{msg}</p>}

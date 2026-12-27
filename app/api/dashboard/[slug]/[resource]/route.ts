@@ -253,6 +253,12 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
       if(ids.length&&await prisma.product.count({where:{storeId:sid,id:{in:ids}}})!==ids.length)return NextResponse.json({error:'Upsell/cross-sell product not found in this store.'},{status:400});
       rest[k]=normalizeIdList(ids)}
     if(rest.collectionId&&!(await prisma.collection.findFirst({where:{id:rest.collectionId,storeId:sid}})))return NextResponse.json({error:'Collection not found in this store.'},{status:400});
+    // membershipPlanId was the one foreign id never store-checked on
+    // this door (product-types set-kind checks it): another store's
+    // plan id planted here sells a membership that activates nothing.
+    rest.membershipPlanId=rest.kind==='membership'?String(rest.membershipPlanId||''):'';
+    if(rest.membershipPlanId&&!(await (prisma as any).membershipPlan.findFirst({where:{id:rest.membershipPlanId,storeId:sid}}).catch(()=>null)))
+     return NextResponse.json({error:'Membership plan not found in this store.'},{status:400});
     let s=slugify(slugIn||d.title);let base=s,i=2;while(await prisma.product.findFirst({where:{storeId:sid,slug:s}}))s=`${base}-${i++}`;
     const parsedVariants=parseVariants(variants,d.price,d.stock);
     prepareOptionsMedia(rest);

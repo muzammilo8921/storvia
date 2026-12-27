@@ -15,8 +15,8 @@ export default async function Page({params,searchParams}:
  const ctx=await requireStore(storeSlug);
  if(!ctx)return <div className="card" role="alert" style={{padding:20,maxWidth:560}}>
   <h1 style={{marginTop:0}}>Billing</h1>
-  <p><b>Billing abhi nahi khul rahi.</b> Login khatam ho gaya hai ya is store ki access nahi hai.
-  Aapki store aur data safe hain — dobara login karein.</p>
+  <p><b>Billing cannot open.</b> Your login has ended, or you do not have access to this store.
+  Your store and data are safe — log in again.</p>
   <p style={{marginBottom:0}}><a className="btn" style={{minHeight:48,display:'inline-flex',alignItems:'center'}} href="/login">Login again</a></p></div>;
  const rec=planRecordFromStore(ctx.store as any);
  const access=getPlanAccess(rec);

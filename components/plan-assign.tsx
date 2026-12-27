@@ -27,7 +27,7 @@ export function PlanAssignSelect({storeId,plan,plans,storeName}:{storeId:string;
     // Glass confirm modal (ModalProvider in app/layout.tsx) instead of the
     // native dialog; cancel/Escape/backdrop all resolve false and revert.
     const ok=await confirmDialog({title:`Move ${storeName||'this store'} to the "${next}" plan?`,
-     description:`Currently on "${plan}". The store owner will be emailed about the change.`,
+     description:`Currently on "${plan}". No payment is taken — this adds 30 days free. The store owner will be emailed.`,
      confirmLabel:`Assign ${next}`});
     setConfirming(false);
     if(!ok){setValue(plan);return}
@@ -87,9 +87,7 @@ export function PlanAssignPanel(){
   if(!picked.length){setErr('Tick at least one store.');return}
   assigning.current=true;setConfirming(true);
   const ok=await confirmDialog({title:`Assign the "${plan}" plan to ${picked.length} store${picked.length===1?'':'s'}?`,
-   description:`${movers.length} will move to "${plan}"${already?`, ${already} already on it (unchanged)`:''}`
-    +'. '
-    +'Saved to the database immediately. Each changed store owner will be emailed.',
+   description:`${movers.length} will move to "${plan}"${already?`; ${already} already on it get 30 more days`:''}. No payment is taken. Each owner will be emailed.`,
    confirmLabel:`Assign ${plan}`});
   setConfirming(false);
   if(!ok){assigning.current=false;return}
@@ -113,20 +111,19 @@ export function PlanAssignPanel(){
  };
  return <div className="card" style={{marginTop:18}}>
   <h2 style={{marginTop:0}}>Manually assign a plan</h2>
-  <p className="muted">Pick a plan, tick the store(s), assign. Saved to the database immediately and emailed to the store owner.</p>
+  <p className="muted">Owner override: no payment is taken. Assigning adds 30 days free — even to a store already on that plan. Each owner is emailed.</p>
   {msg&&<div className="success" role="status" aria-live="polite">{msg}</div>}{err&&<div className="error" role="alert">{err}</div>}
   <div className="row" style={{gap:10,flexWrap:'wrap',alignItems:'end'}}>
    <div><label htmlFor="plan-assign-plan">Plan</label><CustomSelect id="plan-assign-plan" className="input" style={{minHeight:48}} value={plan} onChange={e=>{setPlan(e.target.value);setMsg('');setErr('');}}>
     {plans.map(p=><option key={p.name} value={p.name}>{plain(p.name)} — Rs {Number(p.price||0).toLocaleString()}/month · everything included</option>)}</CustomSelect></div>
    <div style={{flex:1,minWidth:200}}><label htmlFor="plan-assign-search">Search stores</label>
     <input id="plan-assign-search" className="input" type="search" style={{minHeight:48}} placeholder="Store name, link, owner email or plan" value={q} onChange={e=>{setQ(e.target.value);setMsg('');setErr('');}}/></div>
-   <button className="btn" style={{minHeight:48}} disabled={busy||confirming||!movers.length} onClick={assign}>
+   <button className="btn" style={{minHeight:48}} disabled={busy||confirming||!picked.length} onClick={assign}>
     {busy?'Assigning…':confirming?'Waiting for confirmation…':picked.length?`Assign "${plain(plan)}" to ${picked.length} store${picked.length===1?'':'s'}`:'Tick a store first'}</button>
   </div>
   {picked.length>0&&<div className="row" role="status" aria-live="polite" style={{gap:6,flexWrap:'wrap',alignItems:'center',marginTop:10}}>
    <span className="pill">{movers.length} will move to {plain(plan)}</span>
-   {already>0&&<span className="pill">{already} already on {plain(plan)}</span>}
-   {!movers.length&&<span className="muted" style={{fontSize:13}}>Nothing to change — pick a different plan or other stores.</span>}
+   {already>0&&<span className="pill">{already} already on {plain(plan)} — gets 30 more days</span>}
    <button type="button" className="muted" disabled={busy||confirming} onClick={()=>setPicked([])}
     style={{background:'none',border:0,cursor:'pointer',fontSize:13,textDecoration:'underline',minHeight:44,padding:'0 6px'}}>Clear selection</button>
   </div>}

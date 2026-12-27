@@ -103,6 +103,13 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     buy: ['buy', 'checkout', 'cart'], quick: ['quick', 'buy', 'checkout'],
     guest: ['guest', 'checkout'],
     contact: ['contact', 'support', 'whatsapp'],
+    /* next2: "logo" mapped only to favicon — and no catalogue row says
+       favicon, so searching logo found NOTHING while "Upload store
+       logo" exists. Logo must match itself first. "pay plan" also
+       found nothing (no row says pay + plan together). */
+    logo: ['logo', 'favicon'],
+    pay: ['billing', 'plan', 'payment'],
+    trial: ['trial'],
   };
   /* Plurals are how people type: "coupons", "themes", "invoices",
      "categories" matched nothing (catalogue words are singular). */
@@ -118,6 +125,12 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     'track my order': ['tracking', 'track a parcel'],
     'whatsapp order': ['whatsapp'], 'order on whatsapp': ['whatsapp'],
     'delivery time': ['shipping rate', 'shipping zone', 'delivery'],
+    /* "free month" is how the plan is sold everywhere on the site, but
+       no catalogue row contains both words — it found nothing. The
+       rows are "See trial status / See trial days left" in Billing. */
+    'free month': ['trial'],
+    'free trial': ['trial'],
+    'pay plan': ['pay subscription', 'billing plan'],
   };
   /* Punctuation is how people type on phones: "discount?", "theme,"
      and "e-mail" / "check-out" all matched nothing. Normalise known

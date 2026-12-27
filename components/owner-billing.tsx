@@ -2,7 +2,9 @@
 import {useEffect,useState} from 'react';
 import {formatMoney} from '@/lib/markets';
 import {usePrompt} from './modal-drawer';
-import {toast} from './toast';
+import {toast} from './toast';import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+const plain=(s:any)=>String(s||'—').replace(/_/g,' ').replace(/^\w/,c=>c.toUpperCase());
+const providerLabel=(s:any)=>s==='stripe'?'Card (Stripe)':plain(s);
 const fmt=(m:number,c='PKR')=>formatMoney(m,c); // currency-exponent aware, not /100
 const day=(d:string)=>new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
 export function OwnerBilling(){
@@ -14,12 +16,12 @@ export function OwnerBilling(){
  async function act(body:any,key:string){
   setBusy(key);setMsg('');
   try{const r=await fetch('/api/owner/billing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-   const j=await r.json().catch(()=>({}));setMsg(r.ok?(j.message||'Saved.'):(j.error||'Could not save.'));
+   const j=await r.json().catch(()=>({}));setMsg(r.ok?(j.message||'Saved.'):humanError({status:r.status,server:j.error,action:'That change',dataSafe:'Nothing was changed.'}));
    if(r.ok){await load();}}
-  catch{setMsg('That did not go through — connection problem. Nothing was changed; check your internet and try again.')}
+  catch{setMsg(NETWORK_ERROR('That change'))}
   setBusy('');
  }
- if(!d)return loadErr?<div className="error" role="alert">Billing could not load — nothing was changed. <button type="button" className="btn small secondary" onClick={load}>Try again</button></div>:<p className="muted">Loading…</p>;
+ if(!d)return loadErr?<div className="error" role="alert">Billing could not load — nothing was changed. <button type="button" className="btn small secondary" style={{minHeight:44}} onClick={load}>Try again</button></div>:<p className="muted">Loading…</p>;
  return <div>
   {msg&&<p className="card" role="status">{msg}</p>}
   <h2>Pending plan payments ({d.pending.length})</h2>
@@ -32,15 +34,15 @@ export function OwnerBilling(){
     <td>{p.store?.paymentPendingSince?day(new Date(new Date(p.store.paymentPendingSince).getTime()+7*86400_000).toISOString()):'—'}</td>
     <td style={{whiteSpace:'nowrap'}}>
      {p.provider==='stripe'
-      ?<button className="btn small" disabled={!!busy} onClick={async()=>{const password=await askPw('verify');if(password)act({action:'verify',paymentId:p.id,password},p.id)}}>Verify</button>
-      :<span className="muted">Legacy — Stripe only</span>}{' '}
-     <button className="btn small secondary" disabled={!!busy} onClick={async()=>{const password=await askPw('reject');if(password)act({action:'reject',paymentId:p.id,password},p.id)}}>Reject</button>
+      ?<button className="btn small" style={{minHeight:44}} disabled={!!busy} onClick={async()=>{const password=await askPw('verify');if(password)act({action:'verify',paymentId:p.id,password},p.id)}}>Verify</button>
+      :<span className="muted">Old manual payment — cannot verify here</span>}{' '}
+     <button className="btn small secondary" style={{minHeight:44}} disabled={!!busy} onClick={async()=>{const password=await askPw('reject');if(password)act({action:'reject',paymentId:p.id,password},p.id)}}>Reject</button>
     </td></tr>)}</tbody></table></div>}
   <h2 style={{marginTop:28}}>Stripe</h2>
   {(()=>{const s=(d.providers||[]).find((p:any)=>p.id==='stripe');return <div className="card" style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',width:'100%',boxSizing:'border-box'}}>
    <span><b>Stripe</b> <span className="pill">{s?.connected?`Keys saved · Not tested (${s.source}${s.mode==='test'?' · test':''})`:'Not set'}</span>
-   <span className="muted" style={{display:'block',fontSize:13,marginTop:4}}>Subscription payments sirf Stripe se. Seller ke payment methods unke apne panel mein hain.</span></span>
-   <a className="btn small" href="/owner/settings?tab=payments">{s?.connected?'Stripe settings':'Stripe keys lagayein'}</a>
+   <span className="muted" style={{display:'block',fontSize:13,marginTop:4}}>Plan payment is card (Stripe) only. No Pakistan bank or wallet method is connected for buying a plan. Sellers' own checkout methods live in their panel.</span></span>
+   <a className="btn small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href="/owner/settings?tab=payments">{s?.connected?'Stripe settings':'Add Stripe keys'}</a>
   </div>})()}
   <h2 style={{marginTop:28}}>Stores — trial &amp; plan</h2>
   <div className="card" style={{overflowX:'visible'}}><table className="table">
@@ -52,7 +54,7 @@ export function OwnerBilling(){
   <h2 style={{marginTop:28}}>Invoices</h2>
   {d.invoices.length===0?<p className="muted">None yet.</p>:<div className="card" style={{overflowX:'visible'}}>
    <table className="table"><thead><tr><th>Number</th><th>Store</th><th>Plan</th><th>Amount</th><th>Period</th></tr></thead>
-   <tbody>{d.invoices.map((i:any)=><tr key={i.id}><td><a href={`/owner/billing/invoice/${i.id}`}>{i.number}</a></td><td>{i.store?.name}</td>
+   <tbody>{d.invoices.map((i:any)=><tr key={i.id}><td><a style={{display:'inline-flex',alignItems:'center',minHeight:44}} href={`/owner/billing/invoice/${i.id}`}>{i.number}</a></td><td>{i.store?.name}</td>
     <td style={{textTransform:'capitalize'}}>{i.planId}</td><td>{fmt(i.amountMinor,i.currency)}</td>
     <td>{day(i.periodStartsAt)} – {day(i.periodEndsAt)}</td></tr>)}</tbody></table></div>}
   <h2 style={{marginTop:28}}>Payments</h2>
@@ -61,8 +63,8 @@ export function OwnerBilling(){
    <tbody>{d.payments.map((p:any)=><tr key={p.id}><td>{day(p.createdAt)}</td><td>{p.store?.name}</td>
     <td style={{textTransform:'capitalize'}}>{p.planId}</td>
     <td>{fmt(p.amountMinor,p.currency)}{p.refundedMinor?` (−${fmt(p.refundedMinor,p.currency)})`:''}</td>
-    <td style={{textTransform:'capitalize'}}>{String(p.provider).replace('_',' ')}</td>
-    <td><span className="pill">{String(p.status).replace('_',' ')}</span></td></tr>)}</tbody></table></div>}
+    <td>{providerLabel(p.provider)}</td>
+    <td><span className="pill">{plain(p.status)}</span></td></tr>)}</tbody></table></div>}
   <h2 style={{marginTop:28}}>Audit</h2>
   {d.audit.length===0?<p className="muted">None yet.</p>:<div className="card" style={{overflowX:'visible'}}>
    <table className="table"><thead><tr><th>When</th><th>Action</th><th>By</th></tr></thead>

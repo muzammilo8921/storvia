@@ -50,14 +50,34 @@ export function validateSlug(raw:string):{ok:true;slug:string}|{ok:false;error:s
   if(/^\d+$/.test(slug))return{ok:false,error:'Store address cannot be only numbers.'};
   return{ok:true,slug};
 }
+/** Old-slug reservation: renaming freed the old address instantly, so
+ *  another store could squat it the same minute and inherit the old
+ *  store's shared links/QR/customers (impersonation). The old slug is
+ *  reserved for its store for 30 days (safe default, owner can revisit);
+ *  history lives in settings.slugHistory, written only by rename. */
+export const SLUG_RESERVATION_MS=30*24*3600_000;
+export function slugHistoryOf(settingsJson:string|null|undefined):{slug:string;at:string}[]{
+  const raw=parseJSON<any>(settingsJson||'',{});
+  const h=Array.isArray(raw?.slugHistory)?raw.slugHistory:[];
+  return h.filter((x:any)=>x&&typeof x.slug==='string'&&typeof x.at==='string')
+    .map((x:any)=>({slug:x.slug,at:x.at})).slice(-10);
+}
+export async function slugReservedByOther(slug:string,exceptStoreId?:string):Promise<boolean>{
+  const stores=await prisma.store.findMany({
+    where:{settings:{contains:`"slug":"${slug}"`}},select:{id:true,settings:true},take:25}).catch(()=>[]);
+  const now=Date.now();
+  return stores.some(st=>st.id!==exceptStoreId&&slugHistoryOf(st.settings)
+    .some(h=>h.slug===slug&&now-Date.parse(h.at)<SLUG_RESERVATION_MS));
+}
 export async function slugAvailability(raw:string,exceptStoreId?:string){
   const v=validateSlug(raw);if(!v.ok)return{available:false,slug:normalizeSlug(raw),error:v.error,suggestions:[] as string[]};
   const taken=await prisma.store.findUnique({where:{slug:v.slug},select:{id:true}});
-  if(!taken||taken.id===exceptStoreId)return{available:true,slug:v.slug,error:'',suggestions:[] as string[]};
+  if((!taken||taken.id===exceptStoreId)&&!(await slugReservedByOther(v.slug,exceptStoreId)))
+    return{available:true,slug:v.slug,error:'',suggestions:[] as string[]};
   const suggestions:string[]=[];
   for(const suffix of['-store','-shop','-pk','-online','1','2','3']){
     const cand=(v.slug+suffix).slice(0,40);if(suggestions.length>=3)break;
-    if(!(await prisma.store.findUnique({where:{slug:cand},select:{id:true}})))suggestions.push(cand);
+    if(!(await prisma.store.findUnique({where:{slug:cand},select:{id:true}}))&&!(await slugReservedByOther(cand,exceptStoreId)))suggestions.push(cand);
   }
   return{available:false,slug:v.slug,error:`"${v.slug}" is already taken.`,suggestions};
 }

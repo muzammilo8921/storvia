@@ -9,6 +9,8 @@ import { isOwnerAdmin, assertStoreWritable, requireWritableStore } from '@/lib/t
 import { parseJSON, defaultSettings } from '@/lib/utils';
 import { normalizeTags, parseTags } from '@/lib/customer-segments';
 import { appendOrderTimeline } from '@/lib/order-detail';
+import { bundleComponents } from '@/lib/product-types-server';
+import { normalizeKind, isVirtualKind, isPreorder } from '@/lib/product-types';
 import { COD_OUTCOMES, COD_CHANNELS, codOutcomeTag, orderEditBlock,
   recomputeOrderTotals, stockDeltas, type CodOutcome } from '@/lib/order-fulfilment';
 
@@ -189,6 +191,31 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
             const variant = prod.variants.find((v: any) => v.title === item.variant)
               || (prod.variants.length === 1 ? prod.variants[0] : null);
             if (variant && variant.active === false) throw new Error('GONE:' + item.title);
+            // Kind parity with checkout/POS: bundle stock is its
+            // components, digital/membership never decrement, preorder
+            // needs deposit+release recording (storefront), not a
+            // plain pending conversion that takes stock early.
+            const kind = normalizeKind((prod as any).kind);
+            if (isPreorder(prod as any)) throw new Error('PREORDER:' + item.title);
+            if (isVirtualKind(kind)) continue;
+            if (kind === 'bundle') {
+              const comps = await bundleComponents(sid, prod.id);
+              if (!comps.length) throw new Error('GONE:' + item.title);
+              for (const c of comps) {
+                if (!c.trackStock || String(c.backorder).startsWith('allow')) continue;
+                const need = c.qty * item.quantity;
+                if (c.variantId) {
+                  const r = await tx.variant.updateMany({ where: { id: c.variantId, stock: { gte: need } }, data: { stock: { decrement: need } } });
+                  if (r.count === 0) throw new Error('STOCK:' + item.title);
+                  const vars = await tx.variant.findMany({ where: { productId: c.componentProductId }, select: { stock: true, active: true, trackStock: true } });
+                  await tx.product.update({ where: { id: c.componentProductId }, data: { stock: vars.filter((v: any) => v.active !== false && v.trackStock !== false).reduce((s2: number, v: any) => s2 + Math.max(0, v.stock), 0) } });
+                } else {
+                  const r = await tx.product.updateMany({ where: { id: c.componentProductId, stock: { gte: need } }, data: { stock: { decrement: need } } });
+                  if (r.count === 0) throw new Error('STOCK:' + item.title);
+                }
+              }
+              continue;
+            }
             if (variant && variant.trackStock === false) {
               // Untracked: sells without stock movement (checkout parity).
             } else if (variant) {
@@ -371,7 +398,31 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
             if (!prod) continue; // product deleted since sale: nothing to move
             const variant = prod.variants.find((v: any) => v.title === dl.variant)
               || (prod.variants.length === 1 ? prod.variants[0] : null);
-            if (variant && variant.trackStock === false) {
+            const kind = normalizeKind((prod as any).kind);
+            if (isVirtualKind(kind) || isPreorder(prod as any)) {
+              // No stock ever moved for these at sale time; an edit
+              // must not invent a decrement/restock for them.
+            } else if (kind === 'bundle') {
+              const comps = await bundleComponents(sid, prod.id);
+              for (const c of comps) {
+                if (!c.trackStock) continue;
+                const need = c.qty * Math.abs(dl.delta);
+                if (dl.delta > 0 && !String(c.backorder).startsWith('allow')) {
+                  const rr = c.variantId
+                    ? await tx.variant.updateMany({ where: { id: c.variantId, stock: { gte: need } }, data: { stock: { decrement: need } } })
+                    : await tx.product.updateMany({ where: { id: c.componentProductId, stock: { gte: need } }, data: { stock: { decrement: need } } });
+                  if (rr.count === 0) throw new Error('STOCK:' + dl.title);
+                } else if (c.variantId) {
+                  await tx.variant.update({ where: { id: c.variantId }, data: { stock: { [dl.delta > 0 ? 'decrement' : 'increment']: need } } });
+                } else {
+                  await tx.product.update({ where: { id: c.componentProductId }, data: { stock: { [dl.delta > 0 ? 'decrement' : 'increment']: need } } });
+                }
+                if (c.variantId) {
+                  const vars = await tx.variant.findMany({ where: { productId: c.componentProductId }, select: { stock: true, active: true, trackStock: true } });
+                  await tx.product.update({ where: { id: c.componentProductId }, data: { stock: vars.filter((v: any) => v.active !== false && v.trackStock !== false).reduce((s2: number, v: any) => s2 + Math.max(0, v.stock), 0) } });
+                }
+              }
+            } else if (variant && variant.trackStock === false) {
               // Untracked variant: no stock movement either way.
             } else if (dl.delta > 0) {
               const backorder = variant && String(variant.backorder || '').startsWith('allow');
@@ -389,7 +440,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
               await tx.product.update({ where: { id: prod.id },
                 data: { stock: { increment: -dl.delta } } });
             }
-            if (variant) {
+            if (variant && kind !== 'bundle' && !isVirtualKind(kind)) {
               const vars = await tx.variant.findMany({ where: { productId: prod.id }, select: { stock: true, active: true, trackStock: true } });
               await tx.product.update({ where: { id: prod.id },
                 data: { stock: vars.filter((v: any) => v.active !== false && v.trackStock !== false).reduce((s: number, v: any) => s + Math.max(0, v.stock), 0) } });
@@ -409,6 +460,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   } catch (e: any) {
     const m = String(e?.message || '');
     if (m.startsWith('STOCK:')) return err(`Not enough stock for ${m.slice(6)}. Nothing was changed.`, 409);
+    if (m.startsWith('PREORDER:')) return err(`Pre-order line cannot be converted here: ${m.slice(9)}. Sell it through the storefront so deposit/release are recorded. Draft kept.`, 409);
     if (m.startsWith('GONE:')) return err(`Product no longer exists: ${m.slice(5)}. Draft kept.`, 409);
     if (m === 'CONFLICT') return err('Order changed just now. Refresh and try again.', 409);
     if (m === 'COD_GONE') return err('This order no longer needs COD confirmation.', 409);

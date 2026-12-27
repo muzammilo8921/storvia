@@ -12,7 +12,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
    description:'Your store stays Live until the paid period ends, then it pauses. Your data is kept.',
    confirmLabel:'Cancel at period end',cancelLabel:'Keep my plan',danger:true}))return;
   if(action==='switch'&&!await confirmDialog({title:`Switch to ${planId==='growth'?'Growth':'Pro'} — ${priceLabel}?`,
-   description:'Features stay the same. The price difference is adjusted on your next invoice.',
+   description:'Features stay identical — only the price changes. The difference is adjusted on your next invoice.',
    confirmLabel:'Switch plan',cancelLabel:'Stay on my plan'}))return;
   setBusy(true);setMsg('');
   try{
@@ -32,6 +32,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
   {msg&&<p role="status">{msg}</p>}</div>;
  if(subscribed)return <div>
   <button className="btn" disabled={busy} style={{minHeight:48}} onClick={()=>act('switch')}>{busy?'Switching…':`Switch to ${planId==='growth'?'Growth':'Pro'} — ${priceLabel}`}</button>
+  <p className="muted" style={{margin:'8px 0 0',fontSize:13.5}}>Same features as your current plan — only the price changes.</p>
   {msg&&<p role="status">{msg}</p>}</div>;
  /* No per-card "Card payment off" pill: BillingView already says it
     once above the prices (Pakistan card / muted line), so both plan
@@ -39,7 +40,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
     alone until payment is switched on. */
  if(!hosted)return null;
  return <div>
-  <button className="btn" disabled={busy} style={{minHeight:48}} onClick={()=>act('hosted')}>{busy?'Opening secure payment…':`Pay by card — ${priceLabel}`}</button>
+  <button className="btn" disabled={busy} style={{minHeight:48}} onClick={()=>act('hosted')}>{busy?'Opening secure payment…':`Pay by card (Stripe) — ${priceLabel}`}</button>
   {msg&&<p role="status">{msg}</p>}
  </div>;
 }

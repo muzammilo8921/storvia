@@ -120,8 +120,8 @@ POST  /api/v1/:slug/products       { title, price, stock?, sku?, image?, status?
   PayFast hosted checkout when the seller connects complete merchant keys (Pakistan), and Stripe hosted checkout
   when the seller connects their own Stripe account (Stripe-supported countries only — not Pakistan-registered
   businesses). Direct JazzCash/Easypaisa/Raast connections are keys-saved only: shoppers are never offered a
-  method that cannot take payment. Sellers buy their Storvia plan (Growth Rs 1,499/month or Pro Rs 3,499/month
-  after the free first month) in <b>Settings → Billing</b> — the only billing route. Each account owns one store.</p>
+  method that cannot take payment. Sellers buy their Storvia plan (Growth Rs 1,499/month or Pro Rs 3,499/month,
+  same features, after the free first month) in <b>Settings → Billing</b> — the only billing route. Plan payment from Pakistan is not confirmed yet. Each account owns one store.</p>
 
   <h2>CSV import / export / migration</h2>
   <p style={{lineHeight:1.7}}>Products, customers and orders each export to a CSV that re-imports

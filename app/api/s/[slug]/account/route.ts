@@ -243,7 +243,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    // stays '' — no dummy email is invented to make it fit.
    if(await sharedRateLimited(req,'link-order:'+slug,session.id+'|'+trustedClientIp(req.headers),10,15*60_000)
     ||await sharedRateLimited(null,'link-order-id:'+slug,session.id,50,15*60_000))
-    return NextResponse.json({error:'Bohat zyada koshishein ho gayi hain — kuch minute ruk kar dobara try karein.'},{status:429,headers:{'Retry-After':'60'}});
+    return NextResponse.json({error:'Bohat zyada koshishein ho gayi hain — kuch minute ruk kar dobara try karein.'},{status:429,headers:{'Retry-After':'900'}});
    const digits=(v:string)=>v.replace(/\D/g,'').slice(-10);
    const candidates=await prisma.order.findMany({
     where:{storeId:store.id,number:{in:orderNumberCandidates(d.number)},status:{not:'draft'}},

@@ -14,6 +14,7 @@ import {jsonRoute} from '@/lib/api-error';
 import {isInviteExpired} from '@/lib/staff-roles';
 import {readFormDataCapped,readJsonCapped} from '@/lib/capped-body';
 import {updateStoreThemeCas} from '@/lib/store-settings-cas';
+import {slugReservedByOther} from '@/lib/store-domains';
 
 export const runtime='nodejs';
 
@@ -129,7 +130,10 @@ async function POSTHandler(req:Request){
  // never leave a half-seeded store behind. Slug races retry with -2, -3, …
  let slug=base;let i=2;let store:any=null;
  for(let attempt=0;attempt<10&&!store;attempt++){
-  try{while(await prisma.store.findUnique({where:{slug},select:{id:true}}))slug=`${base}-${i++}`}
+  // Reserved old slugs (renamed away <30d ago) are skipped like taken
+  // ones: a new store must not inherit another store's old address.
+  try{while(await prisma.store.findUnique({where:{slug},select:{id:true}})
+    ||await slugReservedByOther(slug))slug=`${base}-${i++}`}
   catch(e){console.error('[create-store] slug check failed:',e instanceof Error?e.message:e);
    return NextResponse.json({error:'Your store could not be created — nothing was saved. Please try again in a minute. If it keeps failing, contact support.',code:'DB_UNAVAILABLE'},{status:503})}
   try{
