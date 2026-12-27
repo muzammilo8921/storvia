@@ -134,6 +134,14 @@ async function POSTHandler(req:Request){
      const captures=(await Promise.all(ownedStores.map(s=>captureStoreForDelete(s.id))))
        .filter(Boolean) as any[];
      await prisma.$transaction(async tx=>{
+       // Reread owned stores inside the tx, fail closed on any drift:
+       // a store created after the capture list would cascade-delete
+       // with NO slug marker/domain detach/blob purge. Exact set match
+       // or nothing deletes (retry recaptures).
+       const nowOwned=await tx.store.findMany({where:{ownerId:target.id},select:{id:true}});
+       const capturedIds=new Set(captures.map((c:any)=>c.storeId));
+       if(nowOwned.length!==capturedIds.size||nowOwned.some((st:any)=>!capturedIds.has(st.id)))
+         throw Object.assign(new Error('Stores changed while deleting. Try again.'),{code:'STORE_CHANGED'});
        // Slug markers atomic with the cascade delete (same tx + slug
        // lock): a marker failure rolls back, never frees the slugs.
        await writeSlugReservationMarkers(tx,captures,actor);
@@ -142,7 +150,8 @@ async function POSTHandler(req:Request){
        await tx.staff.deleteMany({where:{email:target.email}});
        const del=await tx.user.deleteMany({where:{id:target.id,role:{not:'OWNER'}} as any});
        if(!del.count)throw new Error('owner-protected');
-     }).catch((e:any)=>{if(e?.message==='owner-protected')throw Object.assign(new Error('The platform owner cannot be deleted.'),{ownerProtected:true});throw e});
+     }).catch((e:any)=>{if(e?.message==='owner-protected')throw Object.assign(new Error('The platform owner cannot be deleted.'),{ownerProtected:true});
+       if(e?.code==='STORE_CHANGED')throw Object.assign(new Error(e.message),{storeChanged:true});throw e});
      await clearDeletedAccountBlocks().catch(()=>{});
      for(const cap of captures)await cleanupDeletedStore(cap,actor,{markerWritten:true}).catch(()=>[]);
      await logActivity(actor,d.action,`${target.email} deleted — email can sign up again, trial resumes (no reset)`);
@@ -250,7 +259,10 @@ async function POSTHandler(req:Request){
      if(!r.count)return NextResponse.json({error:'This address unsubscribed. The suppression record must be kept; it clears only if they re-subscribe and confirm.'},{status:409});break}
    default:return NextResponse.json({error:'Unknown action.'},{status:400});
   }
- }catch(e:any){return NextResponse.json({error:'Could not complete action.'},{status:400})}
+ }catch(e:any){
+   if(e?.storeChanged)return NextResponse.json({error:'Stores changed while deleting. Nothing was deleted — try again.'},{status:409});
+   if(e?.ownerProtected)return NextResponse.json({error:'The platform owner cannot be deleted.'},{status:400});
+   return NextResponse.json({error:'Could not complete action.'},{status:400})}
  await logActivity(actor,d.action,d.id||d.name||d.key);
  return NextResponse.json({ok:true});
 }

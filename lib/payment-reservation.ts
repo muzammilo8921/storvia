@@ -229,12 +229,19 @@ export async function createPaymentSessionForOrder(args: {
     // session for the same order (double-pay guard).
     if (args.retry && order.paymentRef) {
       const existing = await retrieveStripeCheckoutSession(creds.secretKey, order.paymentRef);
-      if (existing?.status === 'open' && existing.url) {
+      // Fail closed on unknown state: retrieve failure (null) or an
+      // unrecognised status used to fall through and mint a SECOND
+      // payable session while the first might still be open — the
+      // shopper could pay both. Only a known-expired session may be
+      // replaced; anything else asks them to wait/retry.
+      if (!existing)
+        throw new Error('Payment is confirming. Check your email before paying again.');
+      if (existing.status === 'open' && existing.url) {
         const reuseUrl = httpsPaymentUrl(existing.url);
         if (!reuseUrl) throw new Error('Payment could not start.');
         return {redirectUrl: reuseUrl, paymentRef: order.paymentRef, expiresAt, retryUrl};
       }
-      if (existing?.status === 'complete')
+      if (existing.status !== 'expired')
         throw new Error('Payment is confirming. Check your email before paying again.');
     }
     const session = await createStripeCheckoutSession({

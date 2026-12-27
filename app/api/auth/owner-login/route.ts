@@ -49,7 +49,14 @@ async function POSTHandler(req:Request){
  if(!p.success)return NextResponse.json({error:'Check email and password.'},{status:400});
  const {action,email}=p.data;
  const owner=ownerEmail();
- if(await authRateLimited(req,'owner-login',email,10,15*60_000))
+ // Split buckets: password/setup attempts must not burn the OTP
+ // verify/resend budget (anyone who knows the owner email could
+ // otherwise lock the owner out of code entry for 15 minutes), and
+ // code guesses must not burn the password budget. Verify is already
+ // bounded by the per-code guess cap + delay buckets in lib/auth;
+ // resend requires password/token proof + the 30s same-code gap.
+ const otpAction=action==='verify'||action==='resend';
+ if(await authRateLimited(req,otpAction?'owner-otp':'owner-login',email,otpAction?60:10,15*60_000))
   return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
  // Fail closed when OWNER_EMAIL is unset; never reveal the configured value.
  if(!owner||!isOwnerEmail(email))return invalid();

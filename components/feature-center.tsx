@@ -284,6 +284,14 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     maal: ['product', 'stock'],
     tasdeeq: ['verification', 'verify'],
     chutti: ['pause'], sasti: ['discount', 'sale'],
+    /* next20 probe: gender/spelling variants of mapped words found
+       nothing — "sasta" (sasti mapped), "dukan" (dukaan mapped),
+       "mehnga" (price), "bazaar" (store), "thok" (wholesale rows
+       exist), "parchoon" (retail price rows). */
+    sasta: ['discount', 'sale'], mehnga: ['price'],
+    dukan: ['store'], bazaar: ['store', 'collection'],
+    thok: ['wholesale', 'price list'],
+    parchoon: ['price list', 'product price'],
   };
   /* Plurals are how people type: "coupons", "themes", "invoices",
      "categories" matched nothing (catalogue words are singular). */

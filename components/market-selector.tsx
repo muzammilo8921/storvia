@@ -20,7 +20,7 @@ export function MarketSelector({slug,markets,fg}:{slug:string;markets:{country:s
  if(markets.length<2)return null;
  const hint='Mulk / currency chunein — delivery, COD aur total checkout par is mulk ke hisaab se hoga';
  return <label className="sv-market" style={{display:'flex',alignItems:'center',gap:6,color:fg,fontWeight:600,fontSize:14,margin:0}}>
-  <style>{`.sv-market .sv-select-btn{min-height:48px;font-size:16px}`}</style>
+  <style>{`.sv-market .sv-select-btn{min-height:52px;font-size:16px}`}</style>
   <span className="sr-only">{hint}</span>
   <CustomSelect aria-label={hint} title={hint} value={country}
    onChange={(e:any)=>{setCountry(e.target.value);
@@ -28,7 +28,7 @@ export function MarketSelector({slug,markets,fg}:{slug:string;markets:{country:s
     setNote(m?`Mulk ${m.label} ho gaya hai — delivery, COD aur total checkout par is mulk ke hisaab se hoga.`:'');
     try{localStorage.setItem(marketKey(slug),e.target.value)}catch{}
     window.dispatchEvent(new Event('storvia-market'))}}
-   style={{minHeight:48,maxWidth:190}}>
+   style={{minHeight:52,maxWidth:190}}>
    {markets.map(m=><option key={m.country} value={m.country} data-flag={m.country} data-short={currencySymbol(m.currency)}>{m.label} · {m.currency}</option>)}
   </CustomSelect>
   <span className="sr-only" role="status" aria-live="polite">{note}</span></label>;

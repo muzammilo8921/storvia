@@ -1,4 +1,4 @@
-import {prisma} from './prisma';
+import {withSchemaLock} from './schema-lock';
 
 // Self-healing schema for dashboard reads. The Vercel build's
 // `prisma db push` is non-fatal, so live Postgres can lag
@@ -149,13 +149,18 @@ let ready:Promise<void>|null=null;
 let failedUntil=0;
 export function ensureDashboardSchema():Promise<void>{
  if(!ready&&Date.now()<failedUntil)return Promise.reject(new Error('dashboard schema ensure in failure cooldown'));
- if(!ready)ready=(async()=>{
-  const [colRows,idxRows]=await Promise.all([
-   prisma.$queryRawUnsafe<{table_name:string;column_name:string}[]>(
-    `SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='public'`),
-   prisma.$queryRawUnsafe<{indexname:string}[]>(
-    `SELECT indexname FROM pg_indexes WHERE schemaname='public'`).catch(()=>[] as {indexname:string}[]),
-  ]);
+ // Whole check+DDL under the cross-instance schema lock (lib/schema-
+ // lock): unlocked, two fresh instances racing CREATE UNIQUE INDEX
+ // IF NOT EXISTS could throw in one, which then sat in 60s cooldown
+ // with the unique constraint missing while serving traffic. DDL runs
+ // sequentially on the tx connection (one connection, atomic).
+ if(!ready)ready=withSchemaLock(async(tx)=>{
+  // Sequential on the tx connection (no parallel queries in an
+  // interactive transaction).
+  const colRows=await tx.$queryRawUnsafe(
+   `SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='public'`) as {table_name:string;column_name:string}[];
+  const idxRows=await tx.$queryRawUnsafe(
+   `SELECT indexname FROM pg_indexes WHERE schemaname='public'`).catch(()=>[] as {indexname:string}[]) as {indexname:string}[];
   const have=new Map<string,Set<string>>();
   for(const r of colRows){
    if(!have.has(r.table_name))have.set(r.table_name,new Set());
@@ -167,33 +172,28 @@ export function ensureDashboardSchema():Promise<void>{
   // CREATE TABLE / ADD COLUMN it depends on — the index failed, the
   // whole ensure threw into a 60s cooldown, and the unique constraint
   // (the integrity guarantee) stayed missing until a later request.
-  const jobs:(()=>Promise<void>)[]=[];
-  const indexJobs:(()=>Promise<void>)[]=[];
+  const jobs:string[]=[];
+  const indexJobs:string[]=[];
   for(const [table,cols] of Object.entries(COLUMNS)){
    const existing=have.get(table);
    if(!existing){
     const pk=PRIMARY_KEY[table];
     const defs=pk?cols.map(c=>c.startsWith(`"${pk}"`)?`"${pk}" TEXT NOT NULL PRIMARY KEY`:c):cols;
-    jobs.push(async()=>{await prisma.$executeRawUnsafe(
-     `CREATE TABLE IF NOT EXISTS "${table}" (${pk?'':`"id" TEXT NOT NULL PRIMARY KEY${defs.length?', ':''}`}${defs.join(', ')})`)});
+    jobs.push(`CREATE TABLE IF NOT EXISTS "${table}" (${pk?'':`"id" TEXT NOT NULL PRIMARY KEY${defs.length?', ':''}`}${defs.join(', ')})`);
    }else{
     const missing=cols.filter(c=>!existing.has(c.slice(1,c.indexOf('"',1))));
-    if(missing.length)jobs.push(async()=>{await prisma.$executeRawUnsafe(
-     `ALTER TABLE "${table}" `+missing.map(c=>'ADD COLUMN IF NOT EXISTS '+c).join(', '))});
+    if(missing.length)jobs.push(`ALTER TABLE "${table}" `+missing.map(c=>'ADD COLUMN IF NOT EXISTS '+c).join(', '));
    }
   }
   for(const [idx,ddl] of UNIQUE_INDEXES)
-   if(!haveIdx.has(idx))indexJobs.push(async()=>{await prisma.$executeRawUnsafe(ddl)});
-  if(!jobs.length&&!indexJobs.length)return;
-  let failed=0;
-  for(const phase of [jobs,indexJobs])
-   for(let i=0;i<phase.length;i+=6){
-    const results=await Promise.allSettled(phase.slice(i,i+6).map(j=>j()));
-    for(const r of results)if(r.status==='rejected'){
-     failed++;console.error('[dashboard-schema] DDL failed:',r.reason instanceof Error?r.reason.message:r.reason);}
-   }
-  if(failed)throw new Error(`dashboard-schema: ${failed} DDL statement(s) failed`);
- })().catch(e=>{ready=null;failedUntil=Date.now()+60_000;throw e});
+   if(!haveIdx.has(idx))indexJobs.push(ddl);
+  // A failed statement aborts the tx (Postgres): nothing half-applies,
+  // the error names the statement, next request retries after cooldown.
+  for(const ddl of [...jobs,...indexJobs]){
+   try{await tx.$executeRawUnsafe(ddl)}
+   catch(e){console.error('[dashboard-schema] DDL failed:',ddl.slice(0,120),e instanceof Error?e.message:e);throw e}
+  }
+ }).catch(e=>{ready=null;failedUntil=Date.now()+60_000;throw e});
  return ready;
 }
 

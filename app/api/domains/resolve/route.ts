@@ -33,14 +33,23 @@ async function slugForHostStrict(host:string):Promise<string|null>{
   return store?.slug||null;
  }
  const candidates=[h,...domainHosts(h)].filter((v,i,a)=>a.indexOf(v)===i);
- const stores=await prisma.store.findMany({
-  where:{OR:candidates.map(c=>({settings:{contains:`"customDomain":"${c}"`}}))},
-  select:{slug:true,settings:true},take:25}); // bounded scan (see lib slugForHost)
+ // Cursor-paginated (see lib slugForHost): fixed take:25 could hide the
+ // verified row behind expired claims, or hide a second verified row
+ // and defeat the ambiguity fail-closed.
  const slugs=new Set<string>();
- for(const st of stores){
-  const d=domainOf(st);
-  if(d.customDomain&&domainHosts(d.customDomain).includes(h)
-   &&(d.domainStatus==='verified'||d.domainStatus==='live'))slugs.add(st.slug);
+ let after='';
+ for(;;){
+  const stores=await prisma.store.findMany({
+   where:{OR:candidates.map(c=>({settings:{contains:`"customDomain":"${c}"`}})),
+    ...(after?{id:{gt:after}}:{})},
+   select:{id:true,slug:true,settings:true},orderBy:{id:'asc'},take:500});
+  for(const st of stores){
+   const d=domainOf(st);
+   if(d.customDomain&&domainHosts(d.customDomain).includes(h)
+    &&(d.domainStatus==='verified'||d.domainStatus==='live'))slugs.add(st.slug);
+  }
+  if(slugs.size>1||stores.length<500)break;
+  after=stores[stores.length-1].id;
  }
  return slugs.size===1?[...slugs][0]:null;
 }

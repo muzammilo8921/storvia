@@ -118,7 +118,8 @@ async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string}>
  const body=(await readJsonCapped(req,2097152))??{};
  if(body?.confirmSlug!==slug)return NextResponse.json({error:'Type the store slug exactly to confirm deletion.'},{status:400});
  const {deleteStoreCleanly}=await import('@/lib/store-delete');
- await deleteStoreCleanly(c.store.id,c.user.email);
+ try{await deleteStoreCleanly(c.store.id,c.user.email,{expectedSlug:slug});}
+ catch(e:any){if(e?.code==='STORE_CHANGED')return NextResponse.json({error:e.message},{status:409});throw e}
  return NextResponse.json({ok:true});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.

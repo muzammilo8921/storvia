@@ -2,7 +2,8 @@ import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {getUser} from '@/lib/auth';
 import {sharedRateLimited} from '@/lib/auth-guard';
-import {slugReservedByOther} from '@/lib/store-domains';
+import {slugReservedByOther,validateSlug} from '@/lib/store-domains';
+import {randomBytes} from 'node:crypto';
 import {onboardingSlug} from '@/lib/onboarding';
 import {slugify} from '@/lib/utils';
 import {RESERVED_SLUGS,isImpersonatingSlug} from '@/lib/slug-guard';
@@ -37,20 +38,35 @@ async function GETHandler(req:Request){
    :wanted.length>40?'Store address must be at most 40 characters.'
    :/^\d+$/.test(wanted)?'Store address cannot be only numbers.'
    :'Store address must be at least 3 characters (letters, numbers, hyphens).';
-  return NextResponse.json({slug:wanted,available:false,reserved,error,
-   ...(free?{suggestion:slug}:{})});}
+  // Suggestion must itself be a valid, free address — never promise
+  // a rewrite validateSlug would refuse at create/rename.
+  return NextResponse.json({slug:wanted,available:false,reserved,error,status:'invalid',
+   ...(free&&validateSlug(slug).ok?{suggestion:slug}:{})});}
  // Reserved old slugs (renamed away <30d) are NOT available: create
  // silently suffixes them, so saying available:true here lied to the
  // seller, who then got a different store address than promised.
  const taken=await prisma.store.findUnique({where:{slug},select:{id:true}});
- if(!taken&&!(await slugReservedByOther(slug,undefined,user.email)))return NextResponse.json({slug,available:true,reserved:false});
+ if(!taken&&!(await slugReservedByOther(slug,undefined,user.email)))return NextResponse.json({slug,available:true,reserved:false,status:'available'});
  let i=2;const sugBase=slug.slice(0,36).replace(/-+$/,'');let suggestion=`${sugBase}-${i}`;
  // Bounded: a popular name must not turn one availability check into an
  // unbounded run of database queries.
  while(i<=100&&(await prisma.store.findUnique({where:{slug:suggestion},select:{id:true}})
    ||await slugReservedByOther(suggestion,undefined,user.email)))suggestion=`${sugBase}-${++i}`;
- if(i>100)suggestion=`${sugBase}-${Date.now().toString(36)}`.slice(0,40).replace(/-+$/,'');
- return NextResponse.json({slug,available:false,reserved:!taken,suggestion});
+ if(i>100){
+  // Fallback was returned UNCHECKED (timestamp suffix): it could be
+  // taken/reserved/invalid while the wizard promised "aap ko /s/X
+  // milega". Try a few random suffixes, each fully checked; omit the
+  // suggestion rather than promise an address create would refuse.
+  suggestion='';
+  for(let t=0;t<5&&!suggestion;t++){
+   const cand=`${sugBase}-${randomBytes(3).toString('hex')}`.slice(0,40).replace(/-+$/,'');
+   if(validateSlug(cand).ok
+     &&!(await prisma.store.findUnique({where:{slug:cand},select:{id:true}}))
+     &&!(await slugReservedByOther(cand,undefined,user.email)))suggestion=cand;
+  }
+ }
+ return NextResponse.json({slug,available:false,reserved:!taken,status:taken?'taken':'reserved',
+  ...(suggestion?{suggestion}:{})});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

@@ -59,15 +59,15 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   </form>
   <div className="card ou-table" style={{overflowX:'visible',marginTop:18}}><table>
    <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Stores</th><th>Joined</th><th>Actions</th></tr></thead>
-   <tbody>{users.length===0?<tr><td colSpan={6} className="muted">No users match. <Link href="/owner/users">Clear filters</Link></td></tr>
+   <tbody>{users.length===0?<tr><td colSpan={6} className="muted">No users match.{(q||role||status||verified)&&<> <Link href="/owner/users" style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Clear filters</Link></>}</td></tr>
    :users.map(u=>{const isPrimary=!!PRIMARY_OWNER&&u.email.toLowerCase()===PRIMARY_OWNER;const isSelf=me?.id===u.id;return <tr key={u.id} className="ou-row">
     <td><span className="ou-avatar" aria-hidden="true">{(u.name||u.email).trim().charAt(0).toUpperCase()}</span><b>{u.name||'—'}</b>{isPrimary&&<span className="pill" style={{marginLeft:8}}>Primary owner</span>}{isSelf&&<span className="muted"> (you)</span>}
      <div className="muted">{u.email} · {u.emailVerifiedAt?'verified':'unverified'}</div></td>
-    <td><span className="pill">{(u as any).role}</span></td>
-    <td><span className="pill"><span className="ou-dot" style={{background:(u as any).status==='suspended'?'#f43f5e':'#22c55e'}}/>{(u as any).status}</span></td>
+    <td><span className="pill">{(u as any).role==='OWNER'?'Owner':'User'}</span></td>
+    <td><span className="pill"><span className="ou-dot" style={{background:(u as any).status==='suspended'?'#f43f5e':'#22c55e'}}/>{(u as any).status==='suspended'?'Suspended':'Active'}</span></td>
     <td>{u.stores.length===0?<span className="muted">No stores</span>:<div style={{display:'grid',gap:4}}>{u.stores.map(s=>
-      <span key={s.id}><Link href={`/s/${s.slug}`}>{s.name}</Link> <span className="muted">/{s.slug} · {s.plan} · {s.status}</span></span>)}</div>}</td>
-    <td>{u.createdAt.toLocaleDateString()}</td>
+      <span key={s.id}><Link href={`/owner/stores/${s.id}`} style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>{s.name}</Link> <span className="muted">/{s.slug} · {s.plan} · {s.status==='suspended'?'Suspended':'Active'}</span></span>)}</div>}</td>
+    <td>{u.createdAt.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})}</td>
     <td><OwnerUserActions userId={u.id} email={u.email} status={(u as any).status} role={(u as any).role} isSelf={isSelf} unblockOnly={isPrimary}/></td></tr>})}</tbody></table></div>
   <PanelPagination page={currentPage} perPage={perPage} total={filtered} label="Users pages"
    hrefTemplate={`${qs(1).replace('page=1','page={page}')}&per={per}`}/>

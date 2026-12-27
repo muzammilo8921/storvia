@@ -84,12 +84,16 @@ export type SearchFilters={collectionSlug?:string;sort?:string;take?:number;
  minPrice?:number;maxPrice?:number;sale?:boolean;stockOnly?:boolean;
  tag?:string;vendor?:string;type?:string;minRating?:number};
 async function queryProducts(storeId:string,q:string,opts:SearchFilters={}){
+ // Hard cap whatever a caller passes: opts.take flowed straight into
+ // the DB take (take*4 rows + variants), so one future caller passing
+ // a user-controlled take would unbound a public query.
+ const takeCap=opts.take?Math.min(500,Math.max(1,Math.floor(opts.take))):undefined;
  const terms=searchTerms(q);
  const rows=await prisma.product.findMany({where:{storeId,...listedProductWhere(),
    ...(terms.length?{AND:terms.map(termWhere)}:{}),
    ...(opts.collectionSlug?{collection:{slug:opts.collectionSlug}}:{})},
   include:{collection:{select:{title:true,slug:true}},variants:{where:{active:true},orderBy:{position:'asc'},take:200,select:{id:true,title:true,price:true,compareAt:true,stock:true,sku:true,image:true,optionValues:true,weightKg:true,trackStock:true,backorder:true,requiresShipping:true,active:true,isDefault:true,position:true}}},
-  orderBy:{createdAt:'desc'},take:opts.take?Math.max(opts.take*4,opts.take):500});
+  orderBy:{createdAt:'desc'},take:takeCap?Math.max(takeCap*4,takeCap):500});
  // Rating via DB aggregate, never an unbounded reviews include: one
  // popular product with 100k approved reviews made every public
  // search/catalog request load all of them just to average (same fix
@@ -137,7 +141,7 @@ async function queryProducts(storeId:string,q:string,opts:SearchFilters={}){
  else if(sort==='relevance')scored.sort((a,b)=>b.score-a.score||byNew(a,b));
  /* 'new' keeps DB order (createdAt desc). Unknown sorts fall through to it. */
  const out=publicProducts(scored.map(x=>x.p));
- return opts.take?out.slice(0,opts.take):out;
+ return takeCap?out.slice(0,takeCap):out;
 }
 /** Typo-tolerant matching (E6): a zero-result query retries once with the
  * closest catalog spelling and reports the correction, so pages label

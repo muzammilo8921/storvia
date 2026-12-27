@@ -69,29 +69,54 @@ export function slugHistoryOf(settingsJson:string|null|undefined):{slug:string;a
     .map((x:any)=>({slug:x.slug,at:x.at})).slice(-10);
 }
 export async function slugReservedByOther(slug:string,exceptStoreId?:string,exceptOwnerEmail?:string,client:any=prisma):Promise<boolean>{
-  const stores=await client.store.findMany({
-    where:{settings:{contains:`"slug":"${slug}"`}},select:{id:true,settings:true},take:100}); // fail closed: DB error must not free a reserved slug
+  // Cursor-paginated, early exit: the old take:100 bound let >100
+  // settings blobs containing the same slug string (or >100 delete
+  // markers containing it as a substring) push the real reservation
+  // past the scan, freeing a reserved slug for squatting. Pages are
+  // bounded (500 rows) so memory stays flat however many stores exist.
   const now=Date.now();
-  if(stores.some((st:any)=>st.id!==exceptStoreId&&slugHistoryOf(st.settings)
-    .some(h=>h.slug===slug&&now-Date.parse(h.at)<SLUG_RESERVATION_MS)))return true;
+  let after='';
+  for(;;){
+    const stores=await client.store.findMany({
+      where:{settings:{contains:`"slug":"${slug}"`},...(after?{id:{gt:after}}:{})},
+      select:{id:true,settings:true},orderBy:{id:'asc'},take:500});
+    // fail closed: DB error must not free a reserved slug (throws up)
+    if(stores.some((st:any)=>st.id!==exceptStoreId&&slugHistoryOf(st.settings)
+      .some(h=>h.slug===slug&&now-Date.parse(h.at)<SLUG_RESERVATION_MS)))return true;
+    if(stores.length<500)break;
+    after=stores[stores.length-1].id;
+  }
   // Deleted stores: slugHistory dies with the row, so deletion writes a
-  // store.deleted activity marker (lib/store-delete.ts). Without this a
-  // deleted store's address was instantly squattable and inherited its
-  // shared links/QR/customers. Same 30 days, former owner excepted so
-  // delete+recreate (trial resume) can reclaim its own address.
-  const markers=await client.activityLog.findMany({
-    where:{action:'store.deleted',detail:{contains:slug},
-      createdAt:{gte:new Date(now-SLUG_RESERVATION_MS)}},
-    select:{detail:true},orderBy:{createdAt:'desc'},take:100});
+  // store.deleted activity marker (lib/store-delete.ts). Renames write
+  // store.slug-reserved markers too: slugHistory is capped at 10, so an
+  // 11th rename inside 30 days used to drop the earliest still-live
+  // reservation and free that address for squatting. Same 30 days;
+  // a delete marker excepts the former owner (delete+recreate reclaim),
+  // a rename marker excepts only its own store.
   const mine=(exceptOwnerEmail||'').toLowerCase();
-  return markers.some((m:any)=>{
-    const d=String(m.detail||'');
-    const slugs=[...d.matchAll(/(?:^| )(?:slug|history)=([^ ]+)/g)]
-      .flatMap(x=>x[1].split(','));
-    if(!slugs.includes(slug))return false;
-    const owner=/ owner=([^ ]+)/.exec(d)?.[1]?.toLowerCase()||'';
-    return !mine||owner!==mine;
-  });
+  let afterMarker='';
+  for(;;){
+    const markers=await client.activityLog.findMany({
+      where:{action:{in:['store.deleted','store.slug-reserved']},detail:{contains:slug},
+        createdAt:{gte:new Date(now-SLUG_RESERVATION_MS)},
+        ...(afterMarker?{id:{gt:afterMarker}}:{})},
+      select:{id:true,action:true,detail:true},orderBy:{id:'asc'},take:500});
+    for(const m of markers){
+      const d=String(m.detail||'');
+      const slugs=[...d.matchAll(/(?:^| )(?:slug|history)=([^ ]+)/g)]
+        .flatMap(x=>x[1].split(','));
+      if(!slugs.includes(slug))continue;
+      if(m.action==='store.slug-reserved'){
+        const storeId=/ store=([^ ]+)/.exec(d)?.[1]||'';
+        if(!exceptStoreId||storeId!==exceptStoreId)return true;
+      }else{
+        const owner=/ owner=([^ ]+)/.exec(d)?.[1]?.toLowerCase()||'';
+        if(!mine||owner!==mine)return true;
+      }
+    }
+    if(markers.length<500)return false;
+    afterMarker=markers[markers.length-1].id;
+  }
 }
 export async function slugAvailability(raw:string,exceptStoreId?:string,exceptOwnerEmail?:string){
   const v=validateSlug(raw);if(!v.ok)return{available:false,reserved:RESERVED_SLUGS.has(normalizeSlug(raw))||isImpersonatingSlug(normalizeSlug(raw)),slug:normalizeSlugFull(raw),error:v.error,suggestions:[] as string[]};
@@ -209,12 +234,25 @@ export async function withDomainClaimLock<T>(fn:(tx:any)=>Promise<T>,timeoutMs=2
 }
 export async function domainClaimedByOther(domain:string,exceptStoreId:string,client:any=prisma){
  const hosts=new Set(domainHosts(domain));
- const stores=await client.store.findMany({select:{id:true,settings:true}});
- return stores.some((s:any)=>{
-  if(s.id===exceptStoreId)return false;
-  const d=domainOf(s);
-  return Boolean(d.customDomain)&&domainHosts(d.customDomain as string).some(h=>hosts.has(h))&&!claimExpired(d);
- });
+ // Cursor-paginated with early exit: the old unbounded findMany loaded
+ // EVERY store's settings blob into memory on each claim/verify/detach/
+ // delete — a memory/DoS cliff as the platform grows. A contains-narrow
+ // would be faster but can miss legacy blobs with spaced JSON
+ // ("customDomain": "x"), which would free a claimed domain; paging
+ // keeps the exact domainOf decision with bounded memory.
+ let after='';
+ for(;;){
+  const stores=await client.store.findMany({
+   where:after?{id:{gt:after}}:{},
+   select:{id:true,settings:true},orderBy:{id:'asc'},take:500});
+  if(stores.some((st:any)=>{
+   if(st.id===exceptStoreId)return false;
+   const d=domainOf(st);
+   return Boolean(d.customDomain)&&domainHosts(d.customDomain as string).some(h=>hosts.has(h))&&!claimExpired(d);
+  }))return true;
+  if(stores.length<500)return false;
+  after=stores[stores.length-1].id;
+ }
 }
 /** Resolve an incoming Host header to a store slug: DNS-verified custom
  *  domain (or its twin), or <slug>.<platform domain> for a real store.
@@ -232,13 +270,22 @@ export async function slugForHost(host:string):Promise<string|null>{
  // domain serving never scans every store's settings on a cache miss.
  // Twin hosts are not in the blob, so also try the twin's stored form.
  const candidates=[h,twinDomain(h)].filter(Boolean);
- const stores=await prisma.store.findMany({
-  where:{OR:candidates.map(c=>({settings:{contains:`"customDomain":"${c}"`}}))},
-  select:{slug:true,settings:true},take:25}); // bounded: ambiguity check needs only a few rows
+ // Cursor-paginated: a fixed take:25 let expired/pending claims naming
+ // the same host push the one verified row past the scan (domain stops
+ // serving) or hide a second verified row (ambiguity check defeated).
  const slugs=new Set<string>();
- for(const st of stores){const d=domainOf(st);
-  if(d.customDomain&&domainHosts(d.customDomain).includes(h)
-   &&(d.domainStatus==='verified'||d.domainStatus==='live'))slugs.add(st.slug);}
+ let after='';
+ for(;;){
+  const stores=await prisma.store.findMany({
+   where:{OR:candidates.map(c=>({settings:{contains:`"customDomain":"${c}"`}})),
+    ...(after?{id:{gt:after}}:{})},
+   select:{id:true,slug:true,settings:true},orderBy:{id:'asc'},take:500});
+  for(const st of stores){const d=domainOf(st);
+   if(d.customDomain&&domainHosts(d.customDomain).includes(h)
+    &&(d.domainStatus==='verified'||d.domainStatus==='live'))slugs.add(st.slug);}
+  if(slugs.size>1||stores.length<500)break;
+  after=stores[stores.length-1].id;
+ }
  return slugs.size===1?[...slugs][0]:null;
 }
 /** Live primary domain for a slug (canonical 301 target), or null. Only

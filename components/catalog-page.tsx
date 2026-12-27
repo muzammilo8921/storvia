@@ -149,7 +149,7 @@ export async function CatalogPage({storeSlug,sp,fixedCollectionSlug}:
     :q?'Spelling check karein, kam alfaaz likhein, ya talash saaf karke sab cheezein dekhein.'
     :'Is combination se kuch nahi mila. Filters saaf karein to sab cheezein nazar aayengi.'}
    action={totalActive>0?{label:'Filters saaf karein',href:basePath}:{label:'Store ka pehla page dekhein',href:`/s/${storeSlug}`}}>
-   {suggestion&&<p style={{margin:0}}>Kya aap ka matlab tha <Link href={href({q:suggestion})} style={{color:t.accent,fontWeight:700,display:'inline-flex',alignItems:'center',minHeight:44,padding:'0 4px'}}>{suggestion}</Link>?</p>}
+   {suggestion&&<p style={{margin:0}}>Kya aap ka matlab tha <Link href={href({q:suggestion})} style={{color:t.accent,fontWeight:700,display:'inline-flex',alignItems:'center',minHeight:52,padding:'0 4px'}}>{suggestion}</Link>?</p>}
   </EmptyState>
   :<><ViewToggle view={view} accent={t.accent} hrefFor={v=>href({view:v,page:paged.page})}/>
    <div className={`grid grid4 ${view==='list'?catalogViewStyles.list:''}`}>{products.map((p:any,i:number)=><div key={p.id} className={styles.item} style={{animationDelay:`${Math.min(i,11)*55}ms`}}><ProductCard slug={storeSlug} product={p} currency={currency} accent={t.accent} wishlist={hasApp(store as any,'wishlist')} reviews={reviewsOn}/></div>)}</div>

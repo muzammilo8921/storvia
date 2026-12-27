@@ -13,8 +13,12 @@ export function siteUrl(): string {
       && (process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL)
       ? `https://${(process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '').replace(/^https?:\/\//,'').split('/')[0]}`
       : 'http://localhost:3000');
-  const rawVercelHost = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '';
-  const vercelHost = /^[a-z0-9.-]+$/i.test(rawVercelHost) ? rawVercelHost : '';
+  const rawVercelHost = (process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '')
+    .replace(/^https?:\/\//,'').split('/')[0].toLowerCase();
+  // Strict hostname labels: the old [a-z0-9.-]+ waved through "a..b" /
+  // "-x-" shapes that mint a broken (or lookalike) public origin.
+  const vercelHost = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(rawVercelHost)
+    ? rawVercelHost : '';
   try {
     const u = new URL(raw);
     // Only http(s) origins are ever legitimate: a configured ftp:// or
@@ -28,6 +32,12 @@ export function siteUrl(): string {
     if (process.env.NODE_ENV === 'production' && u.protocol === 'http:'
       && u.hostname !== 'localhost' && u.hostname !== '127.0.0.1')
       u.protocol = 'https:';
+    // Production loopback origin (https://localhost included) strands
+    // every emailed token/billing link on the recipient's own machine;
+    // billing already refuses it. Prefer the deployment's real host.
+    if (process.env.NODE_ENV === 'production' && vercelHost
+      && ['localhost','127.0.0.1','::1','[::1]','0.0.0.0'].includes(u.hostname))
+      return `https://${vercelHost}`;
     return u.origin;
   } catch {
     // Invalid configured origin in production: the deployment's own

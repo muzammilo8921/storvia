@@ -1,6 +1,6 @@
 import {prisma} from './prisma';
 import {logActivity} from './auth';
-import {domainOf,domainHosts,domainClaimedByOther,slugHistoryOf,withDomainClaimLock} from './store-domains';
+import {domainOf,domainHosts,domainClaimedByOther,slugHistoryOf,SLUG_RESERVATION_MS,withDomainClaimLock} from './store-domains';
 import {detachDomain} from './vercel-domains';
 import {deleteBlobUrls} from './uploads';
 
@@ -47,7 +47,11 @@ export async function captureStoreForDelete(storeId: string): Promise<StoreDelet
     storeId: store.id,
     slug: store.slug,
     ownerEmail: String(store.owner?.email || '').toLowerCase(),
-    historySlugs: slugHistoryOf(store.settings).map(h => h.slug),
+    // Only still-live reservations: copying expired history into the
+    // delete marker re-reserved long-freed slugs for another 30 days.
+    historySlugs: slugHistoryOf(store.settings)
+      .filter(h => Date.now() - Date.parse(h.at) < SLUG_RESERVATION_MS)
+      .map(h => h.slug),
     customDomain: domainOf(store).customDomain || '',
     blobUrls: uploads,
     settings: store.settings || '',
@@ -166,9 +170,18 @@ export async function cleanupDeletedStore(
  *  Already-gone store is a no-op success (delete retry). Throws if
  *  capture or the delete transaction fails — nothing is half-deleted
  *  and the caller can retry. Cleanup never throws. */
-export async function deleteStoreCleanly(storeId: string, actorEmail: string): Promise<string[]> {
+export async function deleteStoreCleanly(
+  storeId: string, actorEmail: string, opts: {expectedSlug?: string} = {},
+): Promise<string[]> {
   const cap = await captureStoreForDelete(storeId);
   if (!cap) return [];
+  // Exact-slug reread, fail closed: the seller typed this slug to
+  // confirm; if the store was renamed since the confirm screen loaded,
+  // deleting on the stale confirmation destroys a differently-named
+  // store than the one confirmed. assertCapturesFresh then pins the
+  // same slug+settings inside the delete tx.
+  if (opts.expectedSlug && cap.slug !== opts.expectedSlug)
+    throw Object.assign(new Error('Store address changed. Reload and confirm again.'), {code: 'STORE_CHANGED'});
   await prisma.$transaction(async tx => {
     await writeSlugReservationMarkers(tx, [cap], actorEmail);
     await assertCapturesFresh(tx, [cap]);

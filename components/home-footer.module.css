@@ -65,3 +65,9 @@
  .legal a{display:inline-flex;align-items:center;min-height:45px;padding:0 2px}
  .top{order:2}
 }
+/* dec27-next20: 280px — Account row wrapped "Start free month" over
+   three lines; let the row wrap as whole links instead. */
+@media(max-width:360px){
+ .col:last-child{flex-wrap:wrap;gap:0 16px}
+ .col:last-child a{white-space:nowrap}
+}

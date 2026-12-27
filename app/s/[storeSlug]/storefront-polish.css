@@ -84,3 +84,20 @@
   min-height:52px;padding:12px 16px;border-radius:999px;text-decoration:none;font-weight:700;font-size:14.5px;
   background:rgba(255,255,255,.75);border:1px solid rgba(17,24,39,.12);color:#1f2937;text-align:center}
 .sv-shopper-help a.sv-wa{background:#dcfce7;border-color:#86efac;color:#166534}
+
+/* next20: header/footer thumbs 52px in CSS too, not only the layout's
+   inline <style> (footer links measured 32/44px without it). */
+.sv-storefront .header .nav a,.sv-storefront .header .nav summary,
+.sv-storefront .header .logo,.sv-storefront .footer a{
+  min-height:52px;display:inline-flex;align-items:center}
+.sv-storefront .footer a{max-width:100%;overflow-wrap:anywhere}
+/* next20: mobile header wrap in CSS too (was layout inline <style> only;
+   without it nav/account/cart overlapped the page heading at 390px). */
+.sv-storefront .header-in{flex-wrap:wrap;height:auto;min-height:68px;padding-top:8px;padding-bottom:8px;row-gap:8px}
+@media(max-width:900px){
+  .sv-storefront .header-in>*{min-width:0;max-width:100%}
+  .sv-storefront .header .nav{display:flex;order:10;flex:1 1 100%;flex-wrap:wrap;gap:6px;overflow:visible;white-space:normal}
+  .sv-storefront .header .nav a,.sv-storefront .header .nav summary{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+  .sv-storefront .header .nav details{max-width:100%}
+  .sv-storefront .header .nav details>div{position:static!important;min-width:0!important;max-width:100%;margin-top:8px}
+}

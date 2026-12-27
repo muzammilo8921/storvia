@@ -36,7 +36,7 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
    available:l.available,unavailable:l.unavailable,incoming:incoming.get(r.variantId+':'+l.locationId)||0})),
   incoming:[...incoming.entries()].filter(([k])=>k.startsWith((r.variantId||'')+':'))
    .reduce((s,[,v])=>s+v,0)}));
- const status=u.searchParams.get('status'),q=(u.searchParams.get('q')||'').toLowerCase();
+ const status=u.searchParams.get('status'),q=(u.searchParams.get('q')||'').slice(0,100).toLowerCase(); // capped like every other search q
  const summary=inventorySummary(rows);
  if(status)rows=rows.filter(r=>r.status===status);
  if(q)rows=rows.filter(r=>(r.title+' '+(r.variantTitle||'')+' '+r.sku).toLowerCase().includes(q));

@@ -33,9 +33,10 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
    <h2 style={{marginTop:0}}>Paying from Pakistan</h2>
    <p style={{marginBottom:0}}>No Pakistan bank, JazzCash, Easypaisa or Raast option is connected for plan payment yet — there is no account or number to send plan money to.
    {hosted?' The only way to pay today is card (Stripe) below.':' Card (Stripe) payment is not switched on yet either, so a plan cannot be bought today.'}
-   {/* Free-month reassurance only before any paid plan: an ended
-       paid seller read "Your free month is not affected" under
-       "Paid period ended". */}{!subscribed?' Your free month is not affected.':''}</p>
+   {/* Free-month reassurance only while it is still running: an
+       ended paid seller AND a grace/paused free-month seller read
+       "Your free month is not affected" under "period ended". */}
+   {!subscribed&&!ended?' Your free month is not affected.':''}</p>
    {/* Own row: a 44px link inline in the sentence stretched that
        paragraph line into a tall gap on phones. */}
    <a href="/support" style={{display:"inline-flex",alignItems:"center",minHeight:44,fontWeight:700}}>Ask support about paying ›</a>
@@ -59,14 +60,17 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
   {/* PK sellers already read this inside the Pakistan card above —
       saying it again here put three warnings before the prices. */}
   {!hosted&&!subscribed&&businessCountry!=='PK'&&<p className="muted" role="status" style={{margin:'18px 0 0',fontWeight:700}}>
-   Card payment is not switched on yet. Your store keeps running.</p>}
+   {/* Paused store is NOT running — say so, with the way out. */}
+   {paused?'Card payment is not switched on yet, so a plan cannot be bought here today.'
+    :'Card payment is not switched on yet. Your store keeps running.'}</p>}
   {/* Before the prices, not below both cards: a first-time seller
       comparing Rs 1,499 vs Rs 3,499 must see this before choosing.
       (Growth-vs-Pro difference itself is still Muzammil's decision.) */}
   <p role="status" style={{margin:'18px 0 0',fontWeight:700}}>Growth and Pro have identical features today — only the price differs.
   {/* Ended period: "stays Live until the paid period ends" is past
       tense already — say what paying does now. */}
-  <span className="muted" style={{fontWeight:400}}>{ended?' Pay a plan to keep your store Live.':' Cancel anytime; your store stays Live until the paid period ends.'}</span></p>
+  <span className="muted" style={{fontWeight:400}}>{paused?' Pay a plan to go Live again.'
+   :ended?' Pay a plan to keep your store Live.':' Cancel anytime; your store stays Live until the paid period ends.'}</span></p>
   <div className="grid" style={{marginTop:18,gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),420px))'}}>
    {(['growth','pro'] as const).map(planId=>(
     <div className="card" key={planId}>

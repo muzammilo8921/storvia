@@ -49,6 +49,11 @@ export function PosScreen({slug,currency,products,companies,priceLists,discountC
 
  async function charge(){
   if(!cart.length||busy)return;
+  // A 100% discount (or zero total) gives the sale away free — one stray
+  // tap must not do that silently. Cap % itself is Muzammil's decision.
+  if(totals.total<=0&&!await confirm({title:'Complete this sale for free?',danger:true,
+   description:`${cart.reduce((n,l)=>n+l.qty,0)} item(s) · ${money(totals.subtotal,currency)} with ${discount}% discount = ${money(0,currency)} charged. Stock still goes down.`,
+   confirmLabel:'Give free',cancelLabel:'Go back'}))return;
   setBusy(true);setErr('');
   try{
    const r=await fetch(`/api/dashboard/${slug}/pos`,{method:'POST',headers:{'Content-Type':'application/json'},

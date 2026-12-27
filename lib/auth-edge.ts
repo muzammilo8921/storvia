@@ -117,3 +117,21 @@ export function sameOriginHeadersOk(headers:Headers,requestUrl?:string):boolean{
  if(referer)return matches(referer);
  return true;
 }
+
+/** Customer session cookie, same __Host- migration as the merchant
+ * session above. Constants live here (edge-safe) so middleware can
+ * upgrade a legacy customer cookie in place; lib/customer-account.ts
+ * re-exports them. Without the upgrade the legacy name stayed READ
+ * indefinitely (only login/logout cleared it), so a sibling subdomain
+ * could keep planting a legacy-name customer token (fixation) long
+ * after the __Host- deploy — the merchant cookie got this upgrade,
+ * the customer cookie did not. */
+export const CUSTOMER_COOKIE_LEGACY='storvia_customer';
+export const CUSTOMER_COOKIE_EFFECTIVE=
+ process.env.NODE_ENV==='production'?`__Host-${CUSTOMER_COOKIE_LEGACY}`:CUSTOMER_COOKIE_LEGACY;
+export const CUSTOMER_COOKIE_MAX_AGE=60*60*24*30; // 30 days, matches JWT exp
+export function customerCookieAttrs(maxAge:number=CUSTOMER_COOKIE_MAX_AGE){
+ return {httpOnly:true,
+  secure:CUSTOMER_COOKIE_EFFECTIVE.startsWith('__Host-')?true:process.env.NODE_ENV==='production',
+  sameSite:'lax' as const,path:'/',maxAge,priority:'high' as const};
+}

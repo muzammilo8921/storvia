@@ -67,15 +67,10 @@ async function detachIfOrphaned(domain:string,exceptStoreId:string):Promise<stri
     return[`Could not detach ${domain} from hosting right now. Remove it in the Vercel project settings if it is still attached there.`];
   }
 }
-async function claimedByOtherTx(tx:any,domain:string,exceptStoreId:string){
-  const hosts=new Set(domainHosts(domain));
-  const stores=await tx.store.findMany({select:{id:true,settings:true}});
-  return stores.some((st:any)=>{
-    if(st.id===exceptStoreId)return false;
-    const d=domainOf(st);
-    return Boolean(d.customDomain)&&domainHosts(d.customDomain as string).some(h=>hosts.has(h))&&!claimExpired(d);
-  });
-}
+// One implementation (lib domainClaimedByOther, cursor-paginated): this
+// route's copy loaded every store's settings unbounded on each claim.
+const claimedByOtherTx=(tx:any,domain:string,exceptStoreId:string)=>
+  domainClaimedByOther(domain,exceptStoreId,tx);
 /** Merge a patch into FRESH settings only if this store still claims the
  *  same domain+token and no other store has claimed it meanwhile. Prevents
  *  a slow verify/SSL poll from resurrecting a removed/changed domain by
@@ -205,7 +200,14 @@ async function POSTHandler(req:Request){
           {slug:store.slug,at:new Date().toISOString()}].slice(-10);
         const claimed=await tx.store.updateMany({where:{id:store.id,slug:store.slug,settings:fresh.settings},
           data:{slug:v.slug,settings:JSON.stringify({...cur,slugHistory:hist})}});
-        return{kind:claimed.count===1?'ok' as const:'changed' as const};
+        if(claimed.count!==1)return{kind:'changed' as const};
+        // Durable reservation marker in the same tx: slugHistory caps at
+        // 10, so an 11th rename in 30 days dropped the earliest live
+        // reservation. slugReservedByOther reads this marker (excepts
+        // only this store) for the full 30 days, delete included.
+        await tx.activityLog.create({data:{actor:ctx.user.email,action:'store.slug-reserved',
+          detail:`slug=${store.slug} store=${store.id} owner=${(storeOwner?.email||ctx.user.email).toLowerCase()}`.slice(0,500)}});
+        return{kind:'ok' as const};
       },{maxWait:15_000,timeout:20_000});
       if(outcome.kind==='reserved')return err(`"${v.slug}" is reserved for its previous store for 30 days. Pick another address.`,409);
       if(outcome.kind==='taken')return err(`"${v.slug}" is already taken.`,409);

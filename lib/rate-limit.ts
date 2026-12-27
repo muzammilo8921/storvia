@@ -160,7 +160,11 @@ export function classifyApiRateLimit(pathname: string, method: string): ApiRateR
     // asking for / entering their same 10-minute code. Per-email anti-bomb
     // (30s resend gap, same code) + per-code guess cap live in lib/auth;
     // this is only a per-IP flood ceiling, set far above real use.
-    if (/^\/api\/auth\/(otp|otp-login|signup|verify|forgot-password)$/.test(pathname))
+    // owner-login included: it carries the owner OTP verify/resend, and
+    // sharing the tight password bucket let login abuse (or a shared
+    // NAT) exhaust it and block the owner's same-code verify. Route
+    // caps (per-email password bucket, OTP guess cap) still apply.
+    if (/^\/api\/auth\/(otp|otp-login|signup|verify|forgot-password|owner-login)$/.test(pathname))
       return { bucket: 'auth-otp-write', limit: 600, windowMs: 15 * MIN };
     // Password login / owner login / reset: tighter (per-email limits in routes too).
     return { bucket: 'auth-write', limit: 120, windowMs: 15 * MIN };

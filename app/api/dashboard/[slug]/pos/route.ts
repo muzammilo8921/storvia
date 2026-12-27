@@ -71,7 +71,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
 
  let company:any=null,priceList:any=null;
  if(d.companyId){
-  company=await (prisma as any).company.findFirst({where:{id:d.companyId,storeId:sid},include:{priceList:{include:{items:true}}}});
+  company=await (prisma as any).company.findFirst({where:{id:d.companyId,storeId:sid},
+   // Only this cart's price rows: items:true loaded the company's whole
+   // price list (unbounded) on every till sale to price <=100 lines.
+   include:{priceList:{include:{items:{where:{productId:{in:[...new Set(d.items.map(i=>i.productId))]}}}}}}});
   if(!company)return NextResponse.json({error:'Company not found in this store.'},{status:404});
   priceList=company.priceList||null;
  }

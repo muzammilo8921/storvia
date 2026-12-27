@@ -66,7 +66,7 @@ export function WhatsAppButton({config:rawConfig,storeName}:{config:WhatsAppConf
     <WaIcon size={17}/> Chat shuru karein</a>
    <button type="button" aria-label="WhatsApp card band karein" onClick={()=>setOpen(false)}
      style={{flex:'none',background:'none',border:0,color:'#111',fontSize:20,cursor:'pointer',
-      lineHeight:1,width:48,height:48,padding:0}}>×</button>
+      lineHeight:1,width:52,height:52,padding:0}}>×</button>
   </div>}
   <button type="button" onClick={()=>setOpen(o=>!o)}
    aria-label={`${config.label} — ${storeName} se WhatsApp par baat karein`} aria-expanded={open}

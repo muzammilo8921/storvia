@@ -12,6 +12,7 @@ import { useConfirm } from './modal-drawer';
 import { toast } from './toast';
 import styles from './customers-list.module.css';
 import { PanelPagination } from '@/components/panel-pagination';
+import { SaveStatus } from './save-status';
 import {
   CustomerRow, CustomerSegment, CustomerSort, SEGMENT_LABELS, CUSTOMERS_PAGE_SIZE,
   customerSegment, filterCustomers, sortCustomers, customersCsv, initials,
@@ -29,7 +30,7 @@ const FIELDS = [
 ] as const;
 const B44={minHeight:44} as const;
 const plainStatus=(s:string)=>String(s||'').replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
-const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : '—');
+const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}) : '—');
 
 export default function CustomersList({ slug, rows, currency, canExport = false, segments = [] }: { slug: string; rows: CustomerRow[]; currency: string; canExport?: boolean; segments?: SavedSegment[] }) {
   const router = useRouter();
@@ -78,8 +79,13 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
     setEditing(c || null); setShowForm(true); setErr('');
   }
   async function closeForm() { if (await discardFormOk()) { setShowForm(false); setEditing(null); } }
+  // Adding with an email that already exists silently overwrites that
+  // customer on the server (upsert) — name it and block instead.
+  const dupEmail = showForm && form.email?.trim()
+    ? rows.find((r) => r.id !== editing?.id && r.email.toLowerCase() === form.email.trim().toLowerCase()) : null;
+  const emailBad = showForm && !!form.email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim());
   async function save(e: React.FormEvent) {
-    e.preventDefault(); if (busy) return; setErr(''); setBusy(true);
+    e.preventDefault(); if (busy || dupEmail || emailBad) return; setErr(''); setBusy(true);
     const url = editing ? `/api/dashboard/${slug}/customers/${editing.id}` : `/api/dashboard/${slug}/customers`;
     try {
       const r = await fetch(url, { method: editing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
@@ -155,7 +161,6 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(170px,100%),1fr))', gap: 14, margin: '16px 0' }}>
         {[
           ['Total customers', String(rows.length)], ['Buyers', String(buyers)],
-          ['Repeat + VIP', String(counts.repeat + counts.vip)],
           ['Customer revenue', money(totalSpent, currency)],
           ['Avg spend / buyer', money(buyers ? totalSpent / buyers : 0, currency)],
         ].map(([label, value], i) => (
@@ -216,6 +221,8 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         <form className={`card ${styles.formCard}`} onSubmit={save} style={{ marginBottom: 20 }}>
           <h3 style={{ marginTop: 0 }}>{editing ? `Edit ${editing.name}` : 'New customer'}</h3>
           {err && <div className="error">{err}</div>}
+          {dupEmail && <div className="error" role="alert">A customer with this email already exists ({dupEmail.name}). Saving would overwrite their details — close this and use Edit on their row instead.</div>}
+          {emailBad && <div className="error" role="alert">That email doesn't look complete — check it before saving.</div>}
           <div className="form-grid">
             {FIELDS.map((f) => (
               <div key={f.key}><label htmlFor={`cust-${f.key}`}>{f.label}</label>
@@ -226,7 +233,8 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
             ))}
           </div>
           <div className="row" style={{ marginTop: 18 }}>
-            <button className="btn" style={B44} disabled={busy || !formDirty}>{busy ? 'Saving…' : formDirty ? 'Save' : 'Saved ✓'}</button>
+            <button className="btn" style={B44} disabled={busy || !formDirty || !!dupEmail || emailBad}>{busy ? 'Saving…' : 'Save'}</button>
+            <SaveStatus dirty={formDirty} busy={busy} />
             <button type="button" className="btn secondary" style={B44} onClick={closeForm}>Cancel</button>
           </div>
         </form>
@@ -242,7 +250,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         ) : (
           <table>
             <thead><tr>
-              <th><input type="checkbox" style={{width:22,height:22}} aria-label="Select all shown" checked={pageRows.length > 0 && pageRows.every((c) => selected.has(c.id))}
+              <th><input type="checkbox" style={{width:22,height:22,margin:11}} aria-label="Select all shown" checked={pageRows.length > 0 && pageRows.every((c) => selected.has(c.id))}
                 onChange={(e) => setSelected(e.target.checked ? new Set([...selected, ...pageRows.map((c) => c.id)]) : new Set([...selected].filter((id) => !pageRows.some((c) => c.id === id))))} /></th>
               <th>Customer</th><th>Contact</th><th>City</th><th>Segment</th><th>Tags</th><th>Orders</th>
               <th>Total spent</th><th>Avg order</th><th>Points</th><th>Last order</th><th>Actions</th>
@@ -251,7 +259,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
               {pageRows.map((c, i) => (
                 <Fragment key={c.id}>
                   <tr className={styles.row} style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }}>
-                    <td><input type="checkbox" style={{width:22,height:22}} aria-label={`Select ${c.name}`} checked={selected.has(c.id)}
+                    <td><input type="checkbox" style={{width:22,height:22,margin:11}} aria-label={`Select ${c.name}`} checked={selected.has(c.id)}
                       onChange={(e) => { const n = new Set(selected); if (e.target.checked) n.add(c.id); else n.delete(c.id); setSelected(n); }} /></td>
                     <td><div className="row" style={{ gap: 10 }}>
                       <span aria-hidden className={styles.avatar}>{initials(c.name)}</span>

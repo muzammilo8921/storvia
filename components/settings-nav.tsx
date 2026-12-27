@@ -14,7 +14,7 @@ export type TabDot={tone:'ok'|'warn'|'off';label:string};
 const DOT={ok:'#22c55e',warn:'#f59e0b',off:'#ef4444'} as const;
 const GROUPS:{title:string;items:Item[]}[]=[
  {title:'Store',items:[
-  {path:'settings',label:'General',keywords:'name email phone whatsapp number address currency timezone seo sitemap robots google pixel pause close open logo favicon description contact'},
+  {path:'settings',label:'General',keywords:'name email phone whatsapp number address currency timezone seo sitemap robots google pixel pause close open logo favicon description contact delete remove returns return policy minimum order restocking exchange'},
   {path:'settings/markets',label:'Markets',keywords:'country currency cod international business estimate'},
   {path:'settings/domains',label:'Domains',keywords:'domain slug address dns custom'},
   {path:'settings/languages',label:'Languages',keywords:'urdu english rtl language accessibility contrast translate'},

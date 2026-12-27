@@ -1200,7 +1200,14 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    qimatein:['multi-column','collapsible','product'],
    sasti:['countdown','sale','banner','featured'],
    naam:['logo','rich text'],upar:['banner','hero','logo'],
-   neeche:['rich text','collapsible','faq'],aakhir:['rich text','collapsible','faq']};
+   neeche:['rich text','collapsible','faq'],aakhir:['rich text','collapsible','faq'],
+   /* next20: variants of mapped words — "sasta" (sasti mapped),
+      "dukan" (dukaan mapped), "bazaar" (shop front = collections/
+      products), "mehnga" (price columns). */
+   sasta:['countdown','sale','banner','featured'],
+   dukan:['rich text','collapsible'],
+   bazaar:['collection','product','featured'],
+   mehnga:['multi-column','collapsible']};
   /* 'custom' gets the prominent AI card + library above the grid instead.
      Word-wise: the whole-phrase match failed "photo gallery",
      "customer reviews" orderings and every two-word search whose words

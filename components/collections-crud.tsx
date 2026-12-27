@@ -16,6 +16,7 @@ import { PanelPagination } from '@/components/panel-pagination';
 import { toast } from '@/components/toast';
 import { useConfirm } from '@/components/modal-drawer';
 import { humanError, NETWORK_ERROR } from '@/lib/human-status';
+import { SaveStatus } from '@/components/save-status';
 import {
   CollectionLike, AssignableProduct, CollectionForm, emptyCollectionForm, collectionToForm,
   validateCollectionForm, collectionPayload, assignmentDiff, filterCollections,
@@ -125,9 +126,12 @@ export function CollectionsCrud({ slug, items, products }: {
   }
   async function del(c: CollectionLike) {
     const n = productCountOf(c);
+    const openDirty = show && editing?.id === c.id && dirty;
     const ok = await confirm({ title: `Delete “${c.title}”?`, danger: true, confirmLabel: 'Delete',
-      description: n ? `Its ${n} product(s) are kept and become unassigned.` : 'This collection is empty.' });
+      description: (n ? `Its ${n} product(s) are kept and become unassigned.` : 'This collection is empty.')
+        + (openDirty ? ' Your unsaved edits to it in the open form will be discarded.' : '') });
     if (!ok) return;
+    if (show && editing?.id === c.id) { setShow(false); setEditing(null); }
     setBusy(`del-${c.id}`); setErr('');
     try { await call(`/api/dashboard/${slug}/collections/${c.id}`, 'DELETE'); toast.success(`“${c.title}” deleted.`); router.refresh(); }
     catch (ex: any) { toast.error(ex.message); } finally { setBusy(''); }
@@ -151,10 +155,9 @@ export function CollectionsCrud({ slug, items, products }: {
 
   return <div>
     <div className="row" style={{ margin: '14px 0' }}>
-      <button type="button" className="pill" aria-pressed={filter.only === 'all'} style={{ minHeight: 44, cursor: 'pointer', font: 'inherit' }}
-        onClick={() => setFilterPage({ ...filter, only: 'all' })}>{stats.total} collections</button>
-      <button type="button" className="pill" aria-pressed={filter.only === 'empty'} style={{ minHeight: 44, cursor: 'pointer', font: 'inherit' }}
-        onClick={() => setFilterPage({ ...filter, only: 'empty' })}>{stats.empty} empty</button>
+      {/* Plain stats only — the Show select below is the one filter door. */}
+      <span className="pill" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>{stats.total} collections</span>
+      <span className="pill" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>{stats.empty} empty</span>
       <span className="pill" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>{stats.assigned} products in collections</span>
       <span className="pill" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>{stats.unassigned} products in no collection</span>
     </div>
@@ -171,20 +174,16 @@ export function CollectionsCrud({ slug, items, products }: {
         <option value="newest">Newest first</option><option value="title">Title A–Z</option>
         <option value="products-desc">Most products</option><option value="products-asc">Fewest products</option>
       </CustomSelect>
+      {(filter.q || filter.only !== 'all' || filter.sort !== 'newest') &&
+        <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={() => setFilterPage({ q: '', sort: 'newest', only: 'all' })}>Clear filters</button>}
+      <button className="btn" style={{ minHeight: 44 }} disabled={!!busy} onClick={() => open()}>Add collection</button>
     </div>
-
-    <p className="muted" style={{ margin: '10px 0 0' }} aria-live="polite">Showing {visible.length} of {items.length} collections</p>
-    <div className="row" style={{ margin: '12px 0 18px', justifyContent: 'flex-end' }}>
-      <div className="row">
-        {(filter.q || filter.only !== 'all' || filter.sort !== 'newest') &&
-          <button type="button" className="btn secondary" onClick={() => setFilterPage({ q: '', sort: 'newest', only: 'all' })}>Clear filters</button>}
-        <button className="btn" disabled={!!busy} onClick={() => open()}>Add collection</button>
-      </div>
-    </div>
+    {(filter.q || filter.only !== 'all') &&
+      <p className="muted" style={{ margin: '0 0 14px' }} aria-live="polite">Showing {visible.length} of {items.length} collections</p>}
 
     {show && <form className="card" onSubmit={save} style={{ marginBottom: 20 }}>
       <h3 style={{ marginTop: 0 }}>{editing ? `Edit “${editing.title}”` : 'New collection'}
-        {dirty && <span className="pill" style={{ marginLeft: 10, background: '#fef3c7', color: '#92400e', verticalAlign: 'middle' }}>Unsaved changes</span>}</h3>
+        <span style={{ marginLeft: 10, verticalAlign: 'middle' }}><SaveStatus dirty={dirty} busy={busy === 'save'} /></span></h3>
       {err && <div className="error" role="alert">{err}</div>}
       <div className="form-grid">
         <div><label htmlFor="col-title">Title *</label>

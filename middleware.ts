@@ -3,7 +3,7 @@ import type {NextRequest} from 'next/server';
 import {jwtVerify} from 'jose';
 import {sessionSecretOrNull,sessionVerifyOptions,validSessionClaims,SESSION_MAX_AGE_SECONDS} from './lib/session-security';
 import {checkRateLimit,classifyApiRateLimit,rateLimitHeaders,trustedHost} from './lib/rate-limit';
-import {SESSION_COOKIE_EFFECTIVE,SESSION_COOKIE_LEGACY,sessionCookieAttrs,readSessionToken,hasSessionCookie,sameOriginHeadersOk,trustedClientIp} from './lib/auth-edge';
+import {SESSION_COOKIE_EFFECTIVE,SESSION_COOKIE_LEGACY,sessionCookieAttrs,readSessionToken,hasSessionCookie,sameOriginHeadersOk,trustedClientIp,CUSTOMER_COOKIE_EFFECTIVE,CUSTOMER_COOKIE_LEGACY,CUSTOMER_COOKIE_MAX_AGE,customerCookieAttrs} from './lib/auth-edge';
 
 // CSRF: every non-GET/HEAD/OPTIONS request must be same-origin
 // (scheme+host, lib/auth-edge sameOriginHeadersOk) unless it carries no
@@ -198,7 +198,7 @@ function redirectResponse(req:NextRequest,prefix:string,r:{to:string,code:number
 }
 const noStoreRedirect=(url:URL,code=301)=>{const r=NextResponse.redirect(url,code);r.headers.set('cache-control','no-store');return r};
 
-export async function middleware(req:NextRequest){
+async function middlewareInner(req:NextRequest){
  const path=req.nextUrl.pathname;
  // CSRF on every non-GET/HEAD/OPTIONS path (API + page POSTs), except
  // signed webhooks / secret-gated cron (see crossSiteMutation).
@@ -319,5 +319,47 @@ export async function middleware(req:NextRequest){
   return NextResponse.rewrite(url);
  }
  return noStore(await upgradeLegacyCookie(req,NextResponse.next()),path);
+}
+// Customer legacy-cookie upgrade, applied to EVERY response shape
+// (storefront page, custom-domain rewrite, canonical redirect): the
+// merchant upgrade above only ran on platform/API paths, and the
+// customer cookie had no upgrade at all — its legacy name stayed
+// readable indefinitely, so a sibling subdomain could keep planting
+// a legacy-name customer token (session fixation) after the __Host-
+// deploy. Same rules as the merchant upgrade: safe methods only,
+// never the account API (login/logout set/clear the cookie there and
+// a middleware Set-Cookie for the old token could resurrect it),
+// signature+claims verified, lifetime = JWT remaining life, DB
+// revocation (tokenVersion) still enforced by getCustomerSession.
+// No platform-host restriction: customer sessions legitimately live
+// on seller custom domains too, and the token is store-scoped.
+async function upgradeLegacyCustomerCookie(req:NextRequest,res:NextResponse):Promise<NextResponse>{
+ if(CUSTOMER_COOKIE_EFFECTIVE===CUSTOMER_COOKIE_LEGACY)return res;
+ if(req.method!=='GET'&&req.method!=='HEAD')return res;
+ if(/^\/api\/s\/[^/]+\/account(\/|$)/.test(req.nextUrl.pathname))return res;
+ if(res.status>=400)return res;
+ if(req.cookies.get(CUSTOMER_COOKIE_EFFECTIVE)?.value)return res;
+ const legacy=req.cookies.get(CUSTOMER_COOKIE_LEGACY)?.value;
+ if(!legacy||legacy.length>4096)return res;
+ const secret=sessionSecretOrNull();
+ if(!secret)return res;
+ try{
+  const {payload}=await jwtVerify(legacy,secret,
+   {algorithms:['HS256'],issuer:'storvia',audience:'storvia-customer',
+    clockTolerance:30,maxTokenAge:`${CUSTOMER_COOKIE_MAX_AGE}s`});
+  if(typeof payload.sub!=='string'||!payload.sub
+   ||typeof payload.storeId!=='string'||!payload.storeId
+   ||!Number.isInteger(payload.tv))return res;
+  const remaining=typeof payload.exp==='number'
+   ?Math.max(0,Math.min(CUSTOMER_COOKIE_MAX_AGE,payload.exp-Math.floor(Date.now()/1000)))
+   :CUSTOMER_COOKIE_MAX_AGE;
+  if(remaining<=0)return res;
+  res.cookies.set(CUSTOMER_COOKIE_EFFECTIVE,legacy,customerCookieAttrs(remaining));
+  res.cookies.set(CUSTOMER_COOKIE_LEGACY,'',customerCookieAttrs(0));
+ }catch{/* invalid legacy token: leave it, getCustomerSession rejects it */}
+ return res;
+}
+export async function middleware(req:NextRequest){
+ return upgradeLegacyCustomerCookie(req,await middlewareInner(req));
 }
 export const config={matcher:['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:webp|png|jpg|jpeg|gif|svg|ico|css|js|map|txt|xml|json|woff2?)$).*)','/sitemap.xml','/robots.txt']};

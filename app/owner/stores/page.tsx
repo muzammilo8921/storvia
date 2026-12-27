@@ -61,7 +61,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   <button className="btn" type="submit">Filter</button>
   {(f.q||f.status||f.plan||f.view)&&<Link className="btn secondary" href="/owner/stores">Clear</Link>}
  </form>
- <p className="muted" style={{marginTop:14}}>{total} store{total===1?'':'s'} match · page {page} of {pages}</p>
+ {(f.q||f.status||f.plan||f.view)&&<p className="muted" style={{marginTop:14}}>{total} store{total===1?'':'s'} match your filters</p>}
  <div className="card owner-store-table" style={{overflowX:'visible',marginTop:8,padding:8,animationDelay:'180ms'}}><table>
   <thead><tr><th>Store</th><th>Owner</th><th>Plan (assign)</th><th>Status</th><th>Products</th><th>Customers</th><th>Orders</th><th>Revenue / AOV</th><th>Created</th><th>Actions</th></tr></thead>
   <tbody>{stores.map((s,i)=>{const r=rev.get(s.id)||{revenue:0,paidOrders:0};return <tr key={s.id} style={{animationDelay:`${Math.min(i,12)*45}ms`}}>
@@ -69,19 +69,18 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
     <div className="muted">/s/{s.slug} · {s.category}</div></td>
    <td>{s.owner.name}<div className="muted">{s.owner.email}{(s.owner as any).role==='OWNER'?' · OWNER':''}</div></td>
    <td><PlanSelect storeId={s.id} storeName={s.name} plan={(s as any).plan||'free'} plans={plans.map(p=>p.name)}/></td>
-   <td><span className="pill" style={(s as any).status==='suspended'?{background:'#fee2e2',color:'#b91c1c'}:undefined}><span className="owner-store-dot" aria-hidden="true"/>{(s as any).status}</span></td>
+   <td><span className="pill" style={(s as any).status==='suspended'?{background:'#fee2e2',color:'#b91c1c'}:undefined}><span className="owner-store-dot" aria-hidden="true"/>{(s as any).status==='suspended'?'Suspended':'Active'}</span></td>
    <td>{s._count.products}</td><td>{s._count.customers}</td><td>{s._count.orders}</td>
    <td>{money(r.revenue)}<div className="muted">{r.paidOrders?`AOV ${money(r.revenue/r.paidOrders)}`:'no orders yet'}</div></td>
    <td>{fmtDate(s.createdAt)}</td>
    <td><div className="row" style={{flexWrap:'wrap'}}>
-    <Link className="btn secondary small" href={`/owner/stores/${s.id}`}>Details</Link>
-    <Link className="btn secondary small" href={`/s/${s.slug}`} target="_blank" rel="noopener noreferrer" aria-label={`View store ${s.name} in a new tab`}>View store</Link>
+    <Link className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/s/${s.slug}`} target="_blank" rel="noopener noreferrer" aria-label={`View store ${s.name} in a new tab`}>View store</Link>
     {(s as any).status==='suspended'
       ?<OwnerStoreAction action="store.activate" storeId={s.id} storeName={s.name} label="Unsuspend"/>
       :<OwnerStoreAction action="store.suspend" storeId={s.id} storeName={s.name} label="Suspend"/>}
     <OwnerStoreAction action="store.delete" storeId={s.id} storeName={s.name} label="Delete"/>
    </div></td></tr>})}
-   {stores.length===0&&<tr><td colSpan={10} className="muted" style={{padding:24}}>No stores match. Try clearing the filters.</td></tr>}
+   {stores.length===0&&<tr><td colSpan={10} className="muted" style={{padding:24}}>No stores match.{(f.q||f.status||f.plan||f.view)&&<> <Link href="/owner/stores" style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Clear filters</Link></>}</td></tr>}
   </tbody></table></div>
  <PanelPagination page={page} perPage={perPage} total={total} label="Stores pages"
   hrefTemplate={`/owner/stores${storeQueryString(f,1)}${storeQueryString(f,1)?'&':'?'}page={page}&per={per}`}/></div>

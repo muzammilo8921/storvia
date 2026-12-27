@@ -62,29 +62,48 @@ export default function LanguageToggle({ initialLocale = 'en', enabled = ['en', 
   { initialLocale?: Locale; enabled?: Locale[]; fg?: string }) {
   const { locale } = useLocale(initialLocale);
   const router = useRouter();
-  if (enabled.length < 2) return null;
-  // Cycle in LOCALES order: English -> Roman Urdu -> اردو -> English,
-  // skipping languages the seller has not published.
   const order = LOCALES.filter(l => enabled.includes(l));
-  const next: Locale = order[(order.indexOf(locale) + 1) % order.length] ?? order[0];
-  if (!next || next === locale) return null;
+  // A choice saved on another store must not leak into a store that does
+  // not publish that language: client chrome (checkout) would render a
+  // language the seller turned off while SSR header/footer stayed on the
+  // store default. Clamp back to the server-resolved locale once.
+  useEffect(() => {
+    if (order.length && !order.includes(locale)) { setLocale(initialLocale); router.refresh(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locale]);
+  if (order.length < 2) return null;
+  const current = order.includes(locale) ? locale : initialLocale;
+  // All published languages visible at once, current one pressed: the old
+  // single cycling button labelled the NEXT language ("Zuban: Roman Urdu"
+  // while the page was English), so shoppers could not tell which zuban
+  // was on, and Roman -> English took two taps through اردو. One tap now.
+  const short: Record<Locale, string> = { en: 'English', 'ur-Latn': 'Roman Urdu', ur: 'اردو' };
   return (
-    <button
-      type="button"
-      lang={next}
-      onClick={() => { setLocale(next); router.refresh(); }}
-      aria-label={`Zuban badlein — ${localeName[next]} mein dekhein`}
-      title={`Zuban badlein — ${localeName[next]}`}
-      style={{
-        padding: '8px 16px', borderRadius: 999, cursor: 'pointer', minHeight: 52, lineHeight: 1.7,
-        border: '1px solid rgba(0,0,0,.18)', background: 'rgba(255,255,255,.6)',
-        color: fg, backdropFilter: 'blur(8px)', fontSize: 13, fontWeight: 600,
-        flex: 'none', whiteSpace: 'nowrap', overflow: 'visible',
-        fontFamily: next === 'ur' ? "'Noto Nastaliq Urdu', serif" : undefined,
-      }}
-    >
-      Zuban: {localeName[next]}
-    </button>
+    <span role="group" aria-label="Zuban chunein / Choose language"
+      style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 4, maxWidth: '100%' }}>
+      {order.map(l => (
+        <button
+          key={l}
+          type="button"
+          lang={l}
+          aria-pressed={l === current}
+          aria-label={`${localeName[l]}${l === current ? ' — abhi yehi zuban hai' : ' mein dekhein'}`}
+          title={localeName[l]}
+          onClick={() => { if (l !== current) { setLocale(l); router.refresh(); } }}
+          style={{
+            padding: '8px 12px', borderRadius: 999, cursor: 'pointer', minHeight: 52, lineHeight: 1.7,
+            border: l === current ? '2px solid currentColor' : '1px solid rgba(0,0,0,.18)',
+            background: l === current ? 'rgba(255,255,255,.92)' : 'rgba(255,255,255,.45)',
+            color: fg, backdropFilter: 'blur(8px)', fontSize: l === 'ur' ? 17 : 13,
+            fontWeight: l === current ? 800 : 600,
+            flex: 'none', whiteSpace: 'nowrap', overflow: 'visible',
+            fontFamily: l === 'ur' ? "'Noto Nastaliq Urdu', serif" : undefined,
+          }}
+        >
+          {short[l]}
+        </button>
+      ))}
+    </span>
   );
 }
 

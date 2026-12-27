@@ -118,13 +118,19 @@ export const isExhausted = (d: Pick<DiscountLike, 'usageLimit' | 'usedCount'>) =
 export const discountLabel = (d: Pick<DiscountLike, 'type' | 'value'>, currency = '') =>
   d.type === 'percent' ? `${d.value}% off` : `${currency ? currency + ' ' : ''}${d.value} off`;
 
-/** Random coupon code like SAVE-7K2QX9 (unambiguous alphabet). */
+/** Random coupon code like SAVE-7K2QX9AB (unambiguous alphabet). */
 export function generateCode(prefix = 'SAVE'): string {
   const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  // 8 chars (~39.6 bits; 6 was ~29.7 — guessable against a storefront
+  // discount check) with rejection sampling: b % 31 biased the first
+  // 8 letters. Existing codes are untouched; only new ones lengthen.
+  const limit = 256 - (256 % alphabet.length);
   let s = '';
-  const buf = new Uint8Array(6);
-  (globalThis.crypto ?? require('node:crypto').webcrypto).getRandomValues(buf);
-  for (const b of buf) s += alphabet[b % alphabet.length];
+  while (s.length < 8) {
+    const buf = new Uint8Array(16);
+    (globalThis.crypto ?? require('node:crypto').webcrypto).getRandomValues(buf);
+    for (const b of buf) { if (b < limit && s.length < 8) s += alphabet[b % alphabet.length]; }
+  }
   return `${normalizeCode(prefix) || 'SAVE'}-${s}`;
 }
 

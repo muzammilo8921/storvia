@@ -1,4 +1,4 @@
-import {prisma} from './prisma';
+import {withSchemaLock} from './schema-lock';
 // Self-healing schema for store creation: Vercel build db-push is non-fatal,
 // so live Postgres can lag prisma/schema.prisma (missing new columns ->
 // Prisma P2022 on create -> 'store could not be created'). Idempotently
@@ -157,11 +157,13 @@ const COLUMNS:Record<string,string[]>={
 
 let ready:Promise<void>|null=null;
 export function ensureStoreCreateSchema():Promise<void>{
- if(!ready)ready=(async()=>{
+ // Same cross-instance schema lock as dashboard-schema: unlocked DDL
+ // from two fresh instances racing IF NOT EXISTS can throw in one.
+ if(!ready)ready=withSchemaLock(async(tx)=>{
   for(const [table,cols] of Object.entries(COLUMNS)){
-   await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "${table}" ("id" TEXT NOT NULL PRIMARY KEY)`);
-   await prisma.$executeRawUnsafe(`ALTER TABLE "${table}" `+cols.map(c=>'ADD COLUMN IF NOT EXISTS '+c).join(', '));
+   await tx.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "${table}" ("id" TEXT NOT NULL PRIMARY KEY)`);
+   await tx.$executeRawUnsafe(`ALTER TABLE "${table}" `+cols.map(c=>'ADD COLUMN IF NOT EXISTS '+c).join(', '));
   }
- })().catch(e=>{ready=null;throw e});
+ }).catch(e=>{ready=null;throw e});
  return ready;
 }

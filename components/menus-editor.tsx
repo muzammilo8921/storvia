@@ -6,6 +6,7 @@ import Link from 'next/link';
 import {useConfirm} from './modal-drawer';
 import {toast} from './toast';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+import {SaveStatus} from './save-status';
 /** Menus editor (complete100/078, FEATURE-PARITY §12): named menus for
  * header/footer/mobile, nesting to 3 levels, link picker over the store's
  * real collections/products/pages/posts/policies (targets stored as IDs),
@@ -42,6 +43,7 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
    if(!m.title.trim())issues.push('A menu has no title.');
    if(handles.has(m.handle))issues.push(`Two menus share the link name "${m.handle}" — rename one.`);
    handles.add(m.handle);
+   if(m.location!=='custom'&&!m.items.some(i=>i.visible))issues.push(`"${m.title}" shows in the ${m.location} but has no visible links — customers would see an empty ${m.location}. Add a visible link or set it to Not placed.`);
    if(m.location!=='custom'){const other=placed.get(m.location);
     if(other)issues.push(`"${other}" and "${m.title}" are both set to show in the ${m.location} — only one menu can.`);
     else placed.set(m.location,m.title);}
@@ -140,7 +142,7 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
    <div className="form-grid" style={{marginTop:12}}>
     <div><label htmlFor="menu-title">Title</label><input id="menu-title" className="input" style={{minHeight:44}} value={menu.title}
      onChange={e=>upd({...menu,title:e.target.value,handle:menu.location==='custom'?slugify(e.target.value):menu.handle})}/></div>
-    <div><label htmlFor="menu-handle">Link name</label><input id="menu-handle" className="input" style={{minHeight:44}} value={menu.handle} onChange={e=>upd({...menu,handle:slugify(e.target.value)})}/></div>
+    <div><label htmlFor="menu-handle">Link name</label><input id="menu-handle" className="input" style={{minHeight:44}} value={menu.handle} onChange={e=>upd({...menu,handle:e.target.value.toLowerCase().replace(/\s+/g,'-')})} onBlur={e=>upd({...menu,handle:slugify(e.target.value)})}/></div>
     <div><label htmlFor="menu-location">Show in</label><CustomSelect id="menu-location" className="input" style={{minHeight:44}} value={menu.location} onChange={e=>upd({...menu,location:e.target.value})}>
      <option value="header">Header navigation</option><option value="footer">Footer</option>
      <option value="mobile">Mobile menu</option><option value="custom">Not placed (custom)</option></CustomSelect></div>
@@ -152,8 +154,7 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
    {issues.length>0&&<div className="error" role="alert" style={{marginTop:16}}>
     <b>Fix before saving:</b><ul style={{margin:'6px 0 0',paddingLeft:18}}>
     {[...new Set(issues)].map((s,n)=><li key={n}>{s}</li>)}</ul></div>}
-   <p className="muted" role="status" aria-live="polite" style={{margin:'18px 0 0'}}>
-    {dirty?'● Unsaved changes':'✓ All changes saved'}</p>
+   <div style={{marginTop:18}}><SaveStatus dirty={dirty} busy={busy}/></div>
    <button className="btn" disabled={busy||!dirty||issues.length>0} style={{marginTop:8,width:'100%',justifyContent:'center'}} onClick={save}>
     {busy?'Saving…':dirty?'Save menus':'Saved'}</button>
    <p className="muted" style={{marginTop:12}}><Link href={`/s/${slug}`} target="_blank" style={{color:'#6d28d9',fontWeight:700,display:'inline-flex',alignItems:'center',minHeight:44}}>View storefront ↗</Link></p>

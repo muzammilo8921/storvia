@@ -1,4 +1,5 @@
 import './themes-redo.css';
+import './storefront-polish.css'; // 52px thumbs + no-hscroll on EVERY shopper page (home/wishlist/collections/policies/blog too, not only cart/checkout)
 import './themes-distinct.css';
 
 import Link from 'next/link';import {notFound} from 'next/navigation';

@@ -13,6 +13,7 @@ import {matchesSettingsQuery} from '@/lib/settings-search';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {normalizeWhatsAppNumber,whatsappNumberWarning} from '@/lib/whatsapp';
 import {useUnsavedGuard} from './use-unsaved-guard';
+import {SaveStatus} from './save-status';
 
 type Props={slug:string;role?:string;name:string;category:string;description:string;plan:string;status:string;initial:any;whatsappInstalled?:boolean};
 // Meta Pixel is owned by the MetaPixelConnect card below this form (connect /
@@ -36,6 +37,18 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
  // normalised settings — otherwise the form stays "dirty" forever after saving.
  const [snapshot,setSnapshot]=useState(()=>JSON.stringify({name,category:category||'General',description:description||'',initial:stripMeta(initial)}));
  const dirty=JSON.stringify({name:storeName,category:cat,description:desc,initial:stripMeta(s)})!==snapshot;
+ // Named before save, never silently clamped/saved broken: invalid WhatsApp
+ // number, restocking fee outside 0-100 (server clamps), negative return
+ // window / credit expiry / minimum order.
+ const problems:string[]=[];
+ {const raw=String(s.whatsapp||'').trim();
+  if(raw&&!normalizeWhatsAppNumber(raw))problems.push('WhatsApp number is not valid yet — use country code, e.g. 923001234567, or clear it.');
+  const r=s.returns||{};
+  if(Number(r.restockingFeePercent??0)<0||Number(r.restockingFeePercent??0)>100)problems.push('Restocking fee must be between 0% and 100%.');
+  if(Number(r.windowDays??7)<0)problems.push('Return window cannot be negative (0 = unlimited).');
+  if(Number(r.storeCreditExpiryDays??0)<0)problems.push('Store credit expiry cannot be negative (0 = never).');
+  if(Number(s.minOrderAmount||0)<0)problems.push('Minimum order amount cannot be negative (0 = no minimum).');}
+ const savedCurrency=(()=>{try{return JSON.parse(snapshot).initial?.currency||'PKR'}catch{return 'PKR'}})();
  useUnsavedGuard(dirty,'store settings');
  const num=(k:string,label:string,hint?:string)=>(
   <div><label htmlFor={`gen-${k}`}>{label}</label>
@@ -54,7 +67,7 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
    <span><b>{label}</b><span className="muted" style={{display:'block',fontSize:13}}>{hint}</span></span></label>);
 
  async function save(e:React.FormEvent){
-  e.preventDefault();if(busy)return;
+  e.preventDefault();if(busy||problems.length)return;
   setBusy(true);setMsg('');setErr('');setWarn('');
   // Shipping / Taxes / Payments (COD + bank) have ONE home each in their
   // own Settings tab — never send those keys from General, or a stale
@@ -151,7 +164,8 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
        return w?<p role="alert" style={{margin:'6px 0 0',padding:'10px 12px',borderRadius:10,background:'#fef3c7',color:'#92400e',fontWeight:600}}>{w}</p>:null;})()}</div>
     {text('address','Address')}{text('city','City')}
     <div><label htmlFor="gen-country">Country</label><CountrySelect id="gen-country" valueMode="name" value={s.country||'Pakistan'} onChange={v=>set('country',v)}/></div>
-    <div><label htmlFor="gen-currency">Currency</label><CurrencySelect id="gen-currency" value={s.currency||'PKR'} onChange={v=>set('currency',v)}/></div>
+    <div><label htmlFor="gen-currency">Currency</label><CurrencySelect id="gen-currency" value={s.currency||'PKR'} onChange={v=>set('currency',v)}/>
+     {(s.currency||'PKR')!==savedCurrency&&<p role="alert" style={{margin:'6px 0 0',padding:'10px 12px',borderRadius:10,background:'#fef3c7',color:'#92400e',fontWeight:600}}>Currency change only changes the label — every price and amount stays the same number in {s.currency||'PKR'} until you edit it. Nothing is converted.</p>}</div>
     <div><label htmlFor="gen-timezone">Timezone</label><CustomSelect id="gen-timezone" aria-label="Timezone" className="input" value={s.timezone||'Asia/Karachi'} onChange={e=>set('timezone',e.target.value)}>
      {STORE_TIMEZONES.map(t=><option key={t} value={t}>{t}</option>)}</CustomSelect></div>
    </div></>,'name category email phone whatsapp address city country currency timezone')}
@@ -247,11 +261,9 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
   <div className={`row${dirty||busy?' set-savebar':''}`} role="status" style={{marginTop:20,gap:12,alignItems:'center',
    flexWrap:'wrap',padding:'10px 14px',borderRadius:16,background:'rgba(255,255,255,.92)',
    border:'1px solid rgba(132,204,22,.45)',boxShadow:'0 12px 30px rgba(80,110,40,.16)',backdropFilter:'blur(10px)'}}>
-   <button className="btn" style={{minHeight:48}} disabled={busy||!dirty}>{busy?'Saving…':'Save settings'}</button>
-   <span style={{display:'inline-flex',alignItems:'center',gap:7,fontWeight:650,fontSize:13.5}}>
-    <span aria-hidden="true" style={{width:10,height:10,borderRadius:'50%',flex:'none',
-     background:busy?'#f59e0b':dirty?'#f59e0b':'#22c55e'}}/>
-    {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>
+   <button className="btn" style={{minHeight:48}} disabled={busy||!dirty||problems.length>0}>{busy?'Saving…':'Save settings'}</button>
+   <SaveStatus dirty={dirty} busy={busy}/>
+   {problems.length>0&&<span role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>{problems.join(' ')}</span>}
    <span className="muted" style={{fontSize:12.5}}>Save = live straight away.</span>
   </div>
 
