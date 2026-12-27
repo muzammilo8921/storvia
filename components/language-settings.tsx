@@ -9,6 +9,7 @@ import CustomSelect from './custom-select';
 import { LOCALES, localeName, type Locale } from '@/lib/i18n';
 import { humanError, NETWORK_ERROR } from '@/lib/human-status';
 import { useUnsavedGuard } from './use-unsaved-guard';
+import { SaveStatus } from './save-status';
 
 export function LanguageSettings({ slug, initial }:
   { slug: string; initial: { languages: Locale[]; defaultLanguage: Locale } }) {
@@ -35,14 +36,13 @@ export function LanguageSettings({ slug, initial }:
         body: JSON.stringify({ section: 'languages', languages, defaultLanguage: def }),
       });
       const d = await r.json().catch(() => ({}));
-      if (r.ok) { setMsg('Saved.'); setSnap(JSON.stringify({languages, def})); router.refresh(); }
+      if (r.ok) { setMsg(''); setSnap(JSON.stringify({languages, def})); router.refresh(); }
       else setErr(humanError({status: r.status, server: d.error}));
     } catch { setErr(NETWORK_ERROR()); }
     setBusy(false);
   }
   return <section className="card" style={{ marginTop: 20 }}>
     {msg && <div className="success" role="status">{msg}</div>}
-    {err && <div className="error" role="alert">{err}</div>}
     {LOCALES.map(l => (
       <label key={l} style={{ display: 'flex', gap: 10, alignItems: 'center', cursor: 'pointer', marginTop: 12, minHeight: 44 }}>
         <input type="checkbox" checked={languages.includes(l)} style={{ width: 20, height: 20 }}
@@ -52,6 +52,7 @@ export function LanguageSettings({ slug, initial }:
         {l === 'ur-Latn' && <span className="muted">Urdu in English letters — checkout, COD, tracking, returns</span>}
       </label>
     ))}
+    {err && <p role="alert" style={{margin:'8px 0 0',color:'#b91c1c',fontWeight:650,fontSize:13.5}}>{err}</p>}
     <div style={{ marginTop: 16, maxWidth: 320 }}>
       <label htmlFor="lang-default">Default language</label>
       <CustomSelect id="lang-default" className="input" value={def}
@@ -62,11 +63,8 @@ export function LanguageSettings({ slug, initial }:
     <p className="muted">Shoppers can switch in your store header. Your product names and
       pages stay exactly as you wrote them.</p>
     <button type="button" className="btn" style={{ marginTop: 10, minHeight: 44 }} disabled={busy || !dirty} onClick={save}>
-      {busy ? 'Saving…' : dirty ? 'Save languages' : 'Saved ✓'}
+      {busy ? 'Saving…' : 'Save languages'}
     </button>
-    <span role="status" style={{display:'inline-flex',alignItems:'center',gap:7,marginLeft:12,fontWeight:650,fontSize:13.5}}>
-      <span aria-hidden="true" style={{width:10,height:10,borderRadius:'50%',flex:'none',
-        background:busy||dirty?'#f59e0b':'#22c55e'}}/>
-      {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>
+    <span style={{marginLeft:12}}><SaveStatus busy={busy} dirty={dirty} /></span>
   </section>;
 }

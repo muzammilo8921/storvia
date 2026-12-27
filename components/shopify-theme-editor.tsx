@@ -236,6 +236,12 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  onPublished?:(payload:any)=>void;
  onBack?:()=>void}){
  const router=useRouter();const confirmDialog=useConfirm();
+ /* Double-tap Make Live/Delete queued two confirms (busy is set only
+    after the dialog); confirming both published/deleted twice. */
+ const confirmingRef=useRef(false);
+ const confirmOnce=async(opts:any)=>{if(confirmingRef.current)return false;
+  confirmingRef.current=true;
+  try{return await confirmDialog(opts)}finally{confirmingRef.current=false}};
  const apiSlug=encodeURIComponent(slug);
  const [doc,setDoc]=useState<Doc>(()=>({theme:initialTheme,
   sections:normalizeSections(initialSections),header:initialHeader,footer:initialFooter}));
@@ -535,7 +541,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   if(busy)return;
   if(!publish){setBusy('save');await saveDraft(true);setBusy('');return;}
   if(!requirePw('publish'))return;
-  if(!await confirmDialog({title:'Make this theme Live?',
+  if(!await confirmOnce({title:'Make this theme Live?',
    description:'This Draft becomes your Live storefront right away. The current Live theme is backed up and kept as a Draft, so you can switch back anytime.',
    confirmLabel:'Make Live'}))return;
   setBusy('publish');
@@ -575,11 +581,15 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  function discard(){try{const s=JSON.parse(saved) as Doc;
   past.current=[...past.current,docRef.current];future.current=[];
   docRef.current=s;setDoc(s);setPanel(null);lastPush.current=0;bump(x=>x+1);
-  setSaveState(activeRef.current.id?'saved':'live');setBar({msg:'Changes since the last draft save discarded.'});}catch{/* snapshot is our own JSON */}}
+  setSaveState(activeRef.current.id?'saved':'live');
+  /* One mis-tap threw edits away with no way back named (Undo does
+     restore them) and the Discard button unmounted under focus. */
+  setBar({msg:'Changes since the last draft save discarded — tap Undo (top) to bring them back.'});
+  setTimeout(()=>document.querySelector<HTMLElement>('[aria-label="Undo"]')?.focus(),50);}catch{/* snapshot is our own JSON */}}
  async function goBack(){
   if(dirty||detached){
    const row=await saveDraft(); // try to keep the edits, don't just warn
-   if(!row&&!await confirmDialog({title:'Leave without saving?',
+   if(!row&&!await confirmOnce({title:'Leave without saving?',
     description:'Your theme changes could not be saved to a draft. Leave the editor and lose them?',
     confirmLabel:'Leave',danger:true}))return;
   }
@@ -688,7 +698,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   finally{setLibBusy(false);}
  }
  async function deleteSavedCustom(item:any){
-  if(!await confirmDialog({title:`Delete saved section “${item.name}”?`,
+  if(!await confirmOnce({title:`Delete saved section “${item.name}”?`,
    description:'Removed from My custom sections. Sections already on your home page stay.',
    confirmLabel:'Delete',danger:true}))return;
   const r=await fetch(`/api/dashboard/${apiSlug}/saved-sections/${item.id}`,
@@ -732,7 +742,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      plainly that it edits a Draft (not the Live store) first. Whether
      drafts should be editable at all is Muzammil's pending decision —
      behaviour unchanged, only the honesty of the entry point. */
-  if(!await confirmDialog({title:`Edit Draft “${d.name}”?`,
+  if(!await confirmOnce({title:`Edit Draft “${d.name}”?`,
    description:'This draft is not Live — shoppers keep seeing the Live theme. It replaces what is in the editor now; your current edits autosave to their own draft first. Nothing goes Live until Make Live.',
    confirmLabel:'Edit draft'}))return;
   if(!await saveBeforeSwitch())return;
@@ -743,7 +753,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   if(!requirePw('publish'))return;
   if(activeRef.current.id===d.id){setThemesOpen(false);await persist(true);return;}
   if(!await saveBeforeSwitch())return; // never lose unsaved edits
-  if(!await confirmDialog({title:`Make “${d.name}” Live?`,
+  if(!await confirmOnce({title:`Make “${d.name}” Live?`,
    description:'This Draft becomes your Live storefront theme right away. The current Live theme is backed up and kept as a Draft.',
    confirmLabel:'Make Live'}))return;
   setBusy('publish');
@@ -787,7 +797,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  }
  async function deleteServerDraft(d:ServerTheme){
   if(!requirePw('delete'))return;
-  if(!await confirmDialog({title:`Delete Draft “${d.name}”?`,
+  if(!await confirmOnce({title:`Delete Draft “${d.name}”?`,
    description:activeRef.current.id===d.id
     ?'This is the draft open in the editor. It is removed from your account; the editor content stays on screen (not Live) and your next edit starts a new Draft.'
     :'Removed from your account. Your Live theme is unchanged.',
@@ -862,7 +872,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   if(zipBusy)return;
   if(!/\.zip$/i.test(file.name)){setImportErr('Upload a .zip file.');return}
   if(file.size>25*1024*1024){setImportErr('Theme zip is too large (max 25 MB).');return}
-  if(!await confirmDialog({title:'Upload this theme .zip?',
+  if(!await confirmOnce({title:'Upload this theme .zip?',
    description:'Storvia or Shopify theme zip — added as a server draft for preview. Your Live theme stays until Make Live.',
    confirmLabel:'Upload zip'}))return;
   setZipBusy(true);setImportErr('');

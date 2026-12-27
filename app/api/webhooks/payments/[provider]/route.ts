@@ -274,9 +274,15 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
       let won={count:0};
       const boundPaymentRef=order.paymentRef||'';
       for(let attempt=0;attempt<3&&won.count===0;attempt++){
+        // Cancelled/refunded/returned orders are never credited: the
+        // old CAS pinned whatever status was read, so paying an old
+        // checkout link after seller cancellation marked it paid and
+        // activated digital purchases. Excluded here, the lost CAS
+        // falls through to the late/duplicate refund-needed log.
         won=await prisma.order.updateMany({
           where:{id:order.id,paymentStatus:{in:['awaiting_payment','failed','pending']},
-            status:order.status,paymentRef:order.paymentRef||''},
+            status:{equals:order.status,notIn:['cancelled','refunded','returned']},
+            paymentRef:order.paymentRef||''},
           data:{paymentStatus:'paid',
             ...(providerTxnRef?{paymentRef:providerTxnRef}:{}),
             status:order.status==='pending'||order.status==='awaiting_payment'?'processing':order.status} as any});

@@ -7,6 +7,9 @@ import {useState} from 'react';import {useRouter} from 'next/navigation';
 import {CountdownTimer} from './countdown-timer';
 import type {CountdownConfig} from '@/lib/countdown';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+import {safeCountdownLink} from '@/lib/countdown';
+import {SaveStatus} from './save-status';
+import {useUnsavedGuard} from './use-unsaved-guard';
 export function CountdownSettings({slug,initial}:{slug:string;initial:CountdownConfig}){
  const router=useRouter();
  const [message,setMessage]=useState(initial.message);
@@ -19,14 +22,16 @@ export function CountdownSettings({slug,initial}:{slug:string;initial:CountdownC
  const current={message,endsAt,expiredText,link,evergreen};
  const [snap,setSnap]=useState(()=>JSON.stringify({message:initial.message,endsAt:(initial.endsAt||'').slice(0,16),expiredText:initial.expiredText,link:initial.link,evergreen:initial.evergreen}));
  const dirty=JSON.stringify(current)!==snap;
+ useUnsavedGuard(dirty,'countdown settings');
+ const linkErr=link.trim()&&!safeCountdownLink(link)?'Link must start with / or be a full https:// URL — shoppers cannot open it as typed.':'';
  async function save(){
-  if(busy||!dirty)return;
+  if(busy||!dirty||linkErr)return;
   setBusy(true);setMsg('');setErr('');
   try{
    const r=await fetch(`/api/dashboard/${slug}/countdown`,{method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify(current)});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setSnap(JSON.stringify(current));setMsg(endsAt&&new Date(endsAt).getTime()<=Date.now()&&!evergreen?'Countdown saved — the end date has passed, so shoppers see the "after it ends" text.':'Countdown saved — it is live on your storefront.');router.refresh()}
+   if(r.ok){setSnap(JSON.stringify(current));setMsg(endsAt&&new Date(endsAt).getTime()<=Date.now()&&!evergreen?'The end date has passed, so shoppers see the "after it ends" text.':'Live on your storefront.');router.refresh()}
    else setErr(humanError({status:r.status,server:d.error,action:'Countdown save',dataSafe:'Your saved countdown is unchanged.'}));
   }catch{setErr(NETWORK_ERROR('Countdown save'))}
   finally{setBusy(false)}
@@ -47,18 +52,17 @@ export function CountdownSettings({slug,initial}:{slug:string;initial:CountdownC
     <input id="cd-expired" className="input" maxLength={160} value={expiredText} onChange={e=>edit(()=>setExpiredText(e.target.value))}
      placeholder="Offer ended"/></div>
    <div><label htmlFor="cd-link">Bar link (optional, /path or https://…)</label>
-    <input id="cd-link" className="input" maxLength={500} value={link} onChange={e=>edit(()=>setLink(e.target.value))}
-     placeholder={`/s/${slug}/shop`}/></div>
+    <input id="cd-link" className="input" maxLength={500} value={link} aria-invalid={!!linkErr} onChange={e=>edit(()=>setLink(e.target.value))}
+     placeholder={`/s/${slug}/shop`}/>
+    {linkErr&&<p role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:650,fontSize:13.5}}>{linkErr}</p>}</div>
    <div><label htmlFor="cd-evergreen">Restart daily at midnight</label>
     <CustomSelect id="cd-evergreen" className="input" value={evergreen?'yes':'no'} onChange={e=>edit(()=>setEvergreen(e.target.value==='yes'))}>
      <option value="yes">Yes — always ticking</option>
      <option value="no">No — stop at the end date</option></CustomSelect></div>
   </div>
   <div className="row" style={{marginTop:16,gap:16,alignItems:'center',flexWrap:'wrap'}}>
-   <button className="btn small" style={{minHeight:44}} disabled={busy||!dirty} onClick={save}>{busy?'Saving…':dirty?'Save countdown':'Saved ✓'}</button>
-   <span role="status" style={{display:'inline-flex',alignItems:'center',gap:7,fontSize:13.5,fontWeight:650}}>
-    <span aria-hidden="true" style={{width:9,height:9,borderRadius:99,background:busy||dirty?'#f59e0b':'#22c55e'}}/>
-    {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>
+   <button className="btn small" style={{minHeight:44}} disabled={busy||!dirty||!!linkErr} onClick={save}>{busy?'Saving…':'Save countdown'}</button>
+   <SaveStatus busy={busy} dirty={dirty}/>
    <span className="muted">Preview: {message||'Sale ends soon — order today!'}{' '}
     <CountdownTimer endsAt={endsAt} evergreen={evergreen} variant="bar" expiredText={expiredText||'Offer ended'}/></span>
   </div>

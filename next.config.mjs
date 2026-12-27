@@ -46,6 +46,7 @@ const nextConfig={
   {key:'Origin-Agent-Cluster',value:'?1'},
   {key:'X-DNS-Prefetch-Control',value:'off'},
   {key:'Strict-Transport-Security',value:'max-age=63072000; includeSubDomains'},
+  {key:'Reporting-Endpoints',value:'csp-endpoint="/api/csp-report"'},
   // CSP: custom-section HTML/CSS is sanitized + scoped (lib/sanitize.ts);
   // this is the second wall — merchant markup can never load a script.
   // Allowlist = Next inline bootstrap + the pixel/font hosts the platform
@@ -67,8 +68,10 @@ const nextConfig={
    // (live ipg1 / sandbox ipguat, lib/payment-connections.ts).
    "form-action 'self' https://ipg1.apps.net.pk https://ipguat.apps.net.pk","frame-ancestors 'none'",
    "worker-src 'self' blob:","manifest-src 'self'","child-src 'self' blob:",
-   // Violations land in ActivityLog via /api/csp-report (directive+origin only)
-   "report-uri /api/csp-report",
+   // Violations land in ActivityLog via /api/csp-report (directive+origin only).
+   // report-uri is deprecated and ignored by some browsers; report-to
+   // (with the Reporting-Endpoints header below) is the current path.
+   "report-uri /api/csp-report","report-to csp-endpoint",
    ...(process.env.NODE_ENV==='production'?["upgrade-insecure-requests"]:[]),
   ].join('; ')}
  ]},

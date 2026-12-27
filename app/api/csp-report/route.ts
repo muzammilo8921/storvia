@@ -24,7 +24,10 @@ async function POSTHandler(req:Request){
     text+=dec.decode(value,{stream:true});
     if(text.length>8192){await reader.cancel().catch(()=>{});return new NextResponse(null,{status:204});}}}
   const body=JSON.parse(text||'{}');
-  const r=body['csp-report']||body;
+  // report-uri: {csp-report:{...}}; report-to: [{type,body:{...}}]
+  const r=Array.isArray(body)
+   ?(body.find((x:any)=>x?.type==='csp-violation')?.body||{})
+   :(body['csp-report']||body);
   const directive=String(r['violated-directive']||r.effectiveDirective||'unknown')
    .replace(/[^a-z0-9-]/gi,'').slice(0,80)||'unknown';
   let blocked='unknown';

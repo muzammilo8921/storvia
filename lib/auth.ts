@@ -1,5 +1,5 @@
 import {SignJWT,jwtVerify} from 'jose';
-import {cookies} from 'next/headers';
+import {cookies,headers} from 'next/headers';
 import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
 import {prisma} from './prisma';
 import {withSchemaLock} from './schema-lock';
@@ -11,7 +11,7 @@ export {smtpConfigured,mailReady,MailNotConfiguredError};
 import {randomUUID} from 'node:crypto';
 import {normalizeRole,isInviteExpired} from './staff-roles';
 import {SESSION_ISSUER,SESSION_AUDIENCE,SESSION_MAX_AGE_SECONDS,authSecret,sessionSecret,sessionVerifyOptions,validSessionClaims} from './session-security';
-import {SESSION_COOKIE_EFFECTIVE,SESSION_COOKIE_LEGACY,sessionCookieAttrs,readSessionToken} from './auth-edge';
+import {SESSION_COOKIE_EFFECTIVE,SESSION_COOKIE_LEGACY,sessionCookieAttrs,readSessionToken,cookieValues} from './auth-edge';
 const secret=sessionSecret;
 export async function createSession(user:{id:string;email:string;tokenVersion:number;role?:string|null}){
  // role claim is ONLY used to pick cookie SameSite (Strict for owner) in
@@ -53,9 +53,10 @@ export async function revokeCurrentSession():Promise<boolean>{
  // kept for retry); invalid/absent tokens are idempotent no-ops.
  const names=SESSION_COOKIE_LEGACY!==SESSION_COOKIE_EFFECTIVE
   ?[SESSION_COOKIE_EFFECTIVE,SESSION_COOKIE_LEGACY]:[SESSION_COOKIE_EFFECTIVE];
+ const raw=(await headers()).get('cookie');
  const seen=new Set<string>();let revoked=false;
- for(const name of names){
-  const token=c.get(name)?.value;
+ for(const name of names)for(const tok of [...cookieValues(raw,name),c.get(name)?.value||'']){
+  const token=tok;
   if(!token||token.length>4096||seen.has(token))continue;
   seen.add(token);
   let payload:any;
@@ -384,6 +385,26 @@ async function checkOtp(email:string,purpose:string,code:string,ip:string):Promi
  }
  return{proven:true,recId:rec.id,buckets};
 }
+/** Non-consuming code proof for callers that must consume the code
+ *  inside their own transaction (owner bootstrap promotion): a
+ *  downstream tx failure then leaves the same code valid for retry
+ *  instead of burning it before the pin/promotion/purge commits.
+ *  Same checkOtp path as verifyOtp — same-code 10-min, delay buckets
+ *  and attempt cap unchanged, no lockout added. */
+export type OtpProof={recId:string;buckets:OtpBucket[]};
+export async function proveOtp(email:string,purpose:string,code:string,ip='noip'):Promise<OtpProof|null>{
+ if(!/^\d{6}$/.test(String(code||'')))return null;
+ const check=await checkOtp(email,purpose,code,ip);
+ return check.proven?{recId:check.recId,buckets:check.buckets}:null;
+}
+/** Consume a proven code inside the caller's transaction. */
+export async function consumeOtpProof(tx:any,proof:OtpProof):Promise<boolean>{
+ const used=await tx.otpCode.updateMany({
+  where:{id:proof.recId,usedAt:null,expiresAt:{gt:new Date()}},
+  data:{usedAt:new Date()}});
+ return used.count===1;
+}
+export async function clearOtpBudget(proof:OtpProof){await resetOtpBudget(proof.buckets)}
 export async function verifyOtp(email:string,purpose:string,code:string,ip='noip'){
  if(!/^\d{6}$/.test(String(code||'')))return false; // malformed never touches DB/attempts (routes regex too)
  const check=await checkOtp(email,purpose,code,ip);

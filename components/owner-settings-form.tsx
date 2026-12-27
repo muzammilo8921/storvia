@@ -3,7 +3,7 @@ import {useEffect, useRef, useState} from 'react';
 import {useRouter} from 'next/navigation';
 import type {PlatformSettings} from '@/lib/owner-settings';
 import {useConfirm} from './modal-drawer';
-import {toast} from './toast';
+import {SaveStatus} from './save-status';
 import styles from './owner-settings-form.module.css';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 
@@ -29,7 +29,8 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
   const confirm = useConfirm();
   const [v, setV] = useState<PlatformSettings>(initial);
   const [saved, setSaved] = useState<PlatformSettings>(initial);
-  const [msg, setMsg] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
+  const [fieldErr, setFieldErr] = useState<Record<string,string>>({}); const [busy, setBusy] = useState(false);
   const dirty = JSON.stringify(v) !== JSON.stringify(saved);
   // Warn before leaving with unsaved changes (tab close / reload / external nav).
   useEffect(() => {
@@ -66,13 +67,14 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
   }, [dirty, confirm, router]);
-  const set = (k: keyof PlatformSettings) => (val: string) => { setMsg(''); setErr(''); setV(prev => ({...prev, [k]: val})); };
+  const set = (k: keyof PlatformSettings) => (val: string) => { setMsg(''); setErr(''); setFieldErr(f=>({...f,[k]:''})); setV(prev => ({...prev, [k]: val})); };
+  const fe=(k:string)=>fieldErr[k]?<p role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:650,fontSize:13.5}}>{fieldErr[k]}</p>:null;
 
   return (
-    <form className={styles.form} aria-busy={busy} onSubmit={async e => {
+    <form className={styles.form} aria-busy={busy} noValidate onSubmit={async e => {
       e.preventDefault(); if (busy) return; setMsg(''); setErr('');
-      if (!v.siteName.trim()) { setErr('Site name cannot be blank — type a name, then save.'); return; }
-      if (v.supportEmail.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.supportEmail.trim())) { setErr('Support email looks incomplete — check it, or leave it blank.'); return; }
+      if (!v.siteName.trim()) { setFieldErr({siteName:'Site name cannot be blank — type a name, then save.'}); document.getElementById('os-site')?.focus(); return; }
+      if (v.supportEmail.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.supportEmail.trim())) { setFieldErr({supportEmail:'Support email looks incomplete — check it, or leave it blank.'}); document.getElementById('os-support')?.focus(); return; }
       // Glass confirm dialogs (ModalProvider) instead of native window.confirm.
       if (v.maintenance === 'on' && saved.maintenance !== 'on' &&
           !await confirm({title: 'Turn maintenance mode ON?', danger: true,
@@ -89,25 +91,21 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
           body: JSON.stringify({settings: v}),
         });
         const d = await r.json().catch(() => ({}));
-        if (!r.ok) { const m = humanError({status:r.status,server:d.error,permissionFrom:'an owner account'}); setErr(m); toast.error(m); return; }
-        setV(d.settings); setSaved(d.settings); setMsg('Saved — live on the site now.');
-        toast.success('Platform settings saved'); router.refresh();
-      } catch { const m = NETWORK_ERROR(); setErr(m); toast.error(m); }
+        if (!r.ok) { setErr(humanError({status:r.status,server:d.error,permissionFrom:'an owner account'})); return; }
+        setV(d.settings); setSaved(d.settings); setMsg('Live on the site now.'); router.refresh();
+      } catch { setErr(NETWORK_ERROR()); }
       finally { setBusy(false); }
     }}>
-      {msg && <div className="success" role="status">{msg}</div>}
-      {err && <div className="error" role="alert">{err}</div>}
-
       <label className={styles.label} htmlFor="os-site">Site name <Count value={v.siteName} max={60} /></label>
       <input id="os-site" className={styles.input} value={v.siteName} maxLength={60}
-        onChange={e => set('siteName')(e.target.value)} required disabled={busy} />
+        onChange={e => set('siteName')(e.target.value)} required disabled={busy} aria-invalid={!!fieldErr.siteName} />{fe('siteName')}
 
       <label className={styles.label} htmlFor="os-support">Support email</label>
       {!v.supportEmail.trim() && <p className="muted" role="status" style={{margin:'0 0 6px',fontSize:13}}>
         Blank — people who cannot log in see no support email on the Support page.</p>}
       <input id="os-support" className={styles.input} type="email" value={v.supportEmail}
         placeholder="support@example.com" autoComplete="email"
-        onChange={e => set('supportEmail')(e.target.value)} disabled={busy} />
+        onChange={e => set('supportEmail')(e.target.value)} disabled={busy} aria-invalid={!!fieldErr.supportEmail} />{fe('supportEmail')}
 
       <span className={styles.label} id="os-maint-label">Maintenance mode</span>
       <Toggle value={v.maintenance} onChange={set('maintenance')} ariaLabel="Maintenance mode"
@@ -143,17 +141,18 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
           </div>)}
       </div>
 
+      {msg && <div className="success" role="status">{msg}</div>}
+      {err && <div className="error" role="alert">{err}</div>}
       <div className={styles.bar}>
         <button className={styles.save} disabled={busy || !dirty}>
-          {busy ? 'Saving…' : dirty ? 'Save settings' : 'Saved ✓'}
+          {busy ? 'Saving…' : 'Save settings'}
         </button>
         {dirty && !busy && <button type="button" className={styles.discard}
             onClick={async () => { if (await confirm({title:'Discard your unsaved settings?',danger:true,
               description:'What you typed here has not been saved and will be lost.',
               confirmLabel:'Discard',cancelLabel:'Keep editing'})) { setV(saved); setMsg(''); setErr(''); } }}>Discard changes</button>}
-        <span className={styles.dirty} role="status">
-          <span className={styles.dot} style={{background: dirty||busy ? '#f59e0b' : '#22c55e'}} />
-          {busy ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'} · Save = live on the site</span>
+        <SaveStatus busy={busy} dirty={dirty} />
+        <span className={styles.dirty}>Save = live on the site</span>
       </div>
     </form>
   );

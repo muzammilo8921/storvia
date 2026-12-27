@@ -153,3 +153,13 @@
  .sv-home .sv-price{font-size:31px;white-space:nowrap}
  .sv-home .sv-price small{font-size:14px}
 }
+
+/* dec27-next23 (Zohaib public/mobile): at 280px the hero preview bar
+   ellipsized its honest label to "Preview · example d…" — the
+   example-data honesty was the part cut. Foldable width: drop the
+   window dots, give the label the full bar. */
+@media(max-width:340px){
+ .sv-home .sv-dash-bar i{display:none}
+ .sv-home .sv-hero .sv-dash-bar .url{margin:0 auto;max-width:100%;
+  padding:5px 10px;font-size:11.5px}
+}

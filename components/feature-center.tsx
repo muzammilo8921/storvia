@@ -593,7 +593,10 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
             ? `“${q.trim()}” exists, just not in ${pinnedOnly ? 'Pinned' : cats.find(c => c.id === cat)?.label || 'this category'}. Show all to see ${elsewhere === 1 ? 'it' : 'them'}.`
             : 'Try a shorter search, another category, or turn Pinned off. Nothing is broken.'}</p>
         <button type="button" className="btn secondary" style={{minHeight: 44}}
-          onClick={() => { setQ(''); setCat('all'); setPinnedOnly(false); setHighlight(''); }}>Show all features</button>
+          onClick={() => { setQ(''); setCat('all'); setPinnedOnly(false); setHighlight('');
+            /* This button unmounts with the empty card: focus fell to
+               <body>. Land in the search box, ready to type again. */
+            setTimeout(() => searchRef.current?.focus(), 50); }}>Show all features</button>
       </div>}
       {/* Compact one-line rows, not a card wall */}
       <div aria-label="Feature list"
@@ -635,14 +638,19 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
       {(visible.length > shown.length || limit > 40) && (
         <div style={{marginTop: 14, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center'}}>
           {visible.length > shown.length && (
-          <button type="button" className="btn secondary" style={{minHeight: 48}}
-            onClick={() => setLimit(l => l + 40)}>
+          <button type="button" id="feature-show-more" className="btn secondary" style={{minHeight: 48}}
+            onClick={() => { const last = visible.length - shown.length <= 40;
+              setLimit(l => l + 40);
+              /* Last page: this button unmounts, focus fell to <body>. */
+              if (last) setTimeout(() => document.getElementById('feature-show-fewer')?.focus(), 50); }}>
             Show more · {visible.length - shown.length} left</button>)}
           {/* Way back: expanding to hundreds left a phone seller with
               no collapse — only scrolling all the way up. */}
           {limit > 40 && (
-          <button type="button" className="btn secondary" style={{minHeight: 48}}
-            onClick={() => { setLimit(40); window.scrollTo({top: 0, behavior: 'smooth'}); }}>
+          <button type="button" id="feature-show-fewer" className="btn secondary" style={{minHeight: 48}}
+            onClick={() => { setLimit(40); window.scrollTo({top: 0, behavior: 'smooth'});
+              /* This button unmounts on collapse: focus to Show more. */
+              setTimeout(() => (document.getElementById('feature-show-more') || searchRef.current)?.focus(), 50); }}>
             Show fewer</button>)}
         </div>
       )}

@@ -1,11 +1,14 @@
 import {parseTags} from '@/lib/products';
+import {isPurchasable} from '@/lib/product-options';
 /** Shared storefront catalog filtering/pagination (shop, collection, search).
  * Pure helpers so every listing surface applies price-adjacent facets
  * (rating/tag/vendor/type), sale/stock and paging identically. Price itself
  * stays in lib/search parsePriceFilter + queryProducts. */
+// Shopper-facing labels are Roman Urdu (catalog + search render these
+// directly); English here was a dead-end on the search page (next23).
 export const RATING_FILTERS=[
- {value:'',label:'Any rating'},{value:'4',label:'4★ & up'},
- {value:'3',label:'3★ & up'},{value:'2',label:'2★ & up'},{value:'1',label:'1★ & up'}] as const;
+ {value:'',label:'Koi bhi rating'},{value:'4',label:'4★ ya zyada'},
+ {value:'3',label:'3★ ya zyada'},{value:'2',label:'2★ ya zyada'},{value:'1',label:'1★ ya zyada'}] as const;
 export function parseRatingFilter(v:unknown):number|undefined{
  const n=Number(v);return [1,2,3,4].includes(n)?n:undefined;}
 export const PAGE_SIZES=[12,24,48] as const;
@@ -32,12 +35,30 @@ export function productRating(p:any):{avg:number;count:number}{
   count:revs.length};}
 export type CatalogFacetFilters={tag?:string;vendor?:string;type?:string;
  minRating?:number;sale?:boolean;stockOnly?:boolean};
-export const isOnSale=(p:any)=>!!p?.compareAt&&p.compareAt>p.price;
+// dec27-next23: stock/price truth must match ProductCard/QuickView —
+// variant-only products have product.stock 0 and a base price nobody
+// pays. Buyable = digital/membership, live preorder, any purchasable
+// variant (stock/untracked/backorder), else the product itself.
+export const purchasableVariants=(p:any)=>(Array.isArray(p?.variants)?p.variants:[])
+ .filter((v:any)=>v&&typeof v.price==='number'&&isPurchasable(v));
+export const isBuyable=(p:any)=>['digital','membership'].includes(p?.kind)
+ ||(!!p?.preorderReleaseAt&&new Date(p.preorderReleaseAt)>new Date())
+ ||(Array.isArray(p?.variants)&&p.variants.length?purchasableVariants(p).length>0
+  :isPurchasable({stock:p?.stock??0,trackStock:p?.trackStock,backorder:p?.backorder} as any));
+/** Cheapest price a shopper can actually pay; base price only as the
+ *  sold-out/no-variant fallback so sorting/filtering stay stable. */
+export const minPurchasablePrice=(p:any)=>{const vs=purchasableVariants(p);
+ return vs.length?Math.min(...vs.map((v:any)=>v.price)):(p?.price??0)};
+export const priceRangeOf=(p:any)=>{const vs=purchasableVariants(p).map((v:any)=>v.price);
+ return vs.length>1&&Math.max(...vs)>Math.min(...vs)};
+export const isOnSale=(p:any)=>{const vs=purchasableVariants(p);
+ return vs.length?vs.some((v:any)=>!!v.compareAt&&v.compareAt>v.price)
+  :!!p?.compareAt&&p.compareAt>p.price};
 export function filterCatalog<T extends Record<string,any>>(products:T[],f:CatalogFacetFilters):T[]{
  const tag=(f.tag||'').trim().toLowerCase(),vendor=(f.vendor||'').trim().toLowerCase(),
   type=(f.type||'').trim().toLowerCase();
  return products.filter(p=>
-  (!f.sale||isOnSale(p))&&(!f.stockOnly||p.stock>0)
+  (!f.sale||isOnSale(p))&&(!f.stockOnly||isBuyable(p))
   &&(!tag||parseTags(p.tags).includes(tag))
   &&(!vendor||String(p.vendor||'').trim().toLowerCase()===vendor)
   &&(!type||String(p.productType||'').trim().toLowerCase()===type)
@@ -58,5 +79,5 @@ export function catalogFacets(products:any[]){
   types:facetValues(products.map(p=>p.productType||'')),
   rated:products.filter(p=>productRating(p).count>0).length,
   sale:products.filter(isOnSale).length,
-  inStock:products.filter(p=>p.stock>0).length,
+  inStock:products.filter(isBuyable).length,
  };}

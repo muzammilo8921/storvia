@@ -13,13 +13,13 @@ export const FAQ_CATEGORIES: FaqCategory[] = ['Start', 'Billing', 'Themes', 'Ord
 /** Visitor-facing category name ('Start' alone read as a button). */
 export const faqCategoryLabel = (c: string) => c === 'Start' ? 'Basics' : c;
 const FAQ_ITEMS: FaqItem[] = [
-  { category: 'Start', q: 'How do I create my store on Storvia?', keywords: 'signup sign up register start begin open account verification code not received missing spam dukkan dukaan shop banana kholna',
+  { category: 'Start', q: 'How do I create my store on Storvia?', keywords: 'signup sign up register start begin open account verification code not received missing spam dukkan dukaan shop banana kholna saman tasveer photo product mobile',
     a: 'Sign up with your email, verify the code we send, then name your store and pick its link. You land in your dashboard, ready to add products.' },
   { category: 'Start', q: 'Do I need coding skills to run a store?', keywords: 'developer code technical coding seekhna',
     a: 'No. Everything is managed from the dashboard with a live preview. Developer docs are available too.' },
   { category: 'Start', q: 'Can I run more than one store from one account?', keywords: 'second multiple two another dusri doosri',
     a: 'No. Each account can own one store. You can still be invited as staff to help manage another store without owning it.' },
-  { category: 'Billing', q: 'Is Storvia free?', keywords: 'price pricing cost charge trial muft qeemat paisa daam kitne kitna',
+  { category: 'Billing', q: 'Is Storvia free?', keywords: 'price pricing cost charge trial muft qeemat paisa daam kitne kitna mahina kitnay paisay',
     a: 'Free for 1 month, everything included. Then Growth is Rs 1,499/month or Pro is Rs 3,499/month — same features on both, Growth costs less. No card needed to start; no free-forever plan.' },
   { category: 'Billing', q: 'What happens after the free month?', keywords: 'cancel cancellation refund pause grace expire trial end price pricing muft khatam band paisa wapas',
     a: 'Pick Growth (Rs 1,499/month) or Pro (Rs 3,499/month) in Settings → Billing. Both include everything, with identical features and limits — Growth simply costs less. If you do not pay, there is a 7-day grace period, and your data is kept for 90 days after your store is paused.' },
@@ -37,7 +37,7 @@ const FAQ_ITEMS: FaqItem[] = [
     a: 'You can import Shopify sections and they are converted into Storvia sections you can then edit. Shopify Liquid code itself does not run on Storvia, so imported sections use Storvia rendering and settings.' },
   { category: 'Themes', q: 'Can I use my own domain?', keywords: 'dns website address url link apna naam',
     a: 'Yes, on every plan. Use a custom domain you own — Storvia does not sell domains. Add it in Settings → Domains and follow the DNS records shown there. Your store link works without one.' },
-  { category: 'Orders', q: 'How do my customers pay me?', keywords: 'cod cash delivery checkout payment safepay payfast stripe bank paisa ghar',
+  { category: 'Orders', q: 'How do my customers pay me?', keywords: 'cod cash delivery checkout payment safepay payfast stripe bank paisa ghar gahak charges',
     a: 'Cash on delivery, bank transfer, or your own connected provider — Safepay or PayFast in Pakistan, Stripe where supported (not for Pakistan-registered businesses). Connect it in Settings → Payments.' },
   { category: 'Orders', q: 'Can I offer discounts and gift cards?', keywords: 'coupon promo offer sale code voucher bachat tohfa saste',
     a: 'Yes, on every plan — percentage or fixed codes, plus gift cards redeemable at checkout.' },

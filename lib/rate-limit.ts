@@ -97,7 +97,28 @@ function normalizeIp(raw: string | null | undefined): string | null {
   if (v4) return v4.slice(1).every((o) => Number(o) <= 255) ? v4.slice(1).map(Number).join('.') : null;
   if (ip.length <= 45 && IPV6.test(ip)) {
     const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip); // bucket v4-mapped with the plain v4
-    return mapped ? normalizeIp(mapped[1]) : ip;
+    if (mapped) return normalizeIp(mapped[1]);
+    // Canonicalise + bucket by /64: the raw string let one host mint
+    // fresh limiter buckets by rotating addresses inside its /64 (or
+    // by respelling the same address expanded vs compressed). A /64
+    // is one household/site allocation, the IPv6 analogue of a NAT.
+    const zone = ip.split('%')[0];
+    const [head, tail] = zone.split('::');
+    const expand = (s: string) => s ? s.split(':').filter(Boolean) : [];
+    let groups = [...expand(head), ...expand(tail ?? '')];
+    if (zone.includes('::')) {
+      const missing = 8 - groups.length;
+      groups = [...expand(head), ...Array(Math.max(0, missing)).fill('0'), ...expand(tail ?? '')];
+    }
+    if (groups.length !== 8) return null;
+    const nums = groups.map((g) => parseInt(g, 16));
+    if (nums.some((n) => !Number.isFinite(n) || n < 0 || n > 0xffff)) return null;
+    // v4-mapped in hex form (::ffff:0102:0304) buckets with plain v4.
+    if (nums.slice(0, 5).every((n) => n === 0) && nums[5] === 0xffff)
+      return `${nums[6] >> 8}.${nums[6] & 255}.${nums[7] >> 8}.${nums[7] & 255}`;
+    if (nums.every((n) => n === 0)) return '::';
+    if (nums.slice(0, 7).every((n) => n === 0) && nums[7] === 1) return '::1';
+    return nums.slice(0, 4).map((n) => n.toString(16)).join(':') + '::/64';
   }
   return null;
 }

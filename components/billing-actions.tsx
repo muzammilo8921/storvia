@@ -1,5 +1,6 @@
 'use client';
-import {useState} from 'react';
+import {useRef,useState} from 'react';
+import {useRouter} from 'next/navigation';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useConfirm} from './modal-drawer';
 export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed,cancelled:cancelledProp,pastDue,ended,pendingPlan}:{slug:string;planId:'growth'|'pro';priceLabel:string;hosted?:boolean;current?:boolean;subscribed?:boolean;cancelled?:boolean;pastDue?:boolean;ended?:boolean;pendingPlan?:string}){
@@ -10,9 +11,20 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
     back was Switch to the other plan. Local state flips on a
     cancel/keep done in this visit too, no reload needed. */
  const [cancelled,setCancelled]=useState(!!cancelledProp);
+ /* Switch success used to leave this card offering Switch (and the old
+    card offering Cancel) until a manual reload — a second tap was a
+    second switch. Local pill now; router.refresh() fixes the other
+    card + headline from the server. */
+ const [switched,setSwitched]=useState(false);
+ const router=useRouter();
+ /* busy is only set AFTER the confirm dialog, so a double-tap queued
+    two dialogs and confirming both ran the action twice. */
+ const acting=useRef(false);
  const keep=current&&cancelled;
  const confirmDialog=useConfirm();
  async function act(action:'hosted'|'cancel'|'switch'){
+  if(acting.current)return;acting.current=true;
+  try{
   /* Glass dialog, not the browser's native confirm() popup (unbranded,
      no danger styling, cramped on phones) — same as Themes/owner. */
   if(action==='cancel'&&!await confirmDialog({title:'Cancel this plan?',
@@ -31,17 +43,25 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
    if(r.ok&&d.url){window.location.href=d.url;return;}
    if(r.ok&&action==='cancel')setCancelled(true);
    if(r.ok&&action==='switch'&&keep)setCancelled(false);
+   if(r.ok&&action==='switch'&&!keep)setSwitched(true);
+   if(r.ok&&(action==='cancel'||action==='switch'))router.refresh();
    /* Server says "Switched to growth. Proration…" for a keep — that
       reads as a plan change the seller never made. Say what happened. */
    setMsg(r.ok?(keep&&action==='switch'
     ?'Plan kept — cancellation removed. Your store stays Live.'
+    :action==='switch'
+    ?`Now on ${planId==='growth'?'Growth':'Pro'} — features identical, price updated.`
     :(d.message||'Saved.')):humanError({status:r.status,server:d.error,action:'Payment',dataSafe:'Your store and plan are unchanged.'}));
   }catch{setMsg(NETWORK_ERROR('Payment'))}
   setBusy(false);
+  }finally{acting.current=false;}
  }
  /* This plan's payment is already confirming: its Pay/Switch button
     sat under "Do not pay again" — a second tap was a second payment.
     The other plan stays payable (changing your mind is fine). */
+ if(switched)return <div>
+  <span role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:'#ecfccb',border:'1px solid #65a30d',color:'#3f6212',fontWeight:800}}>✓ Current plan</span>
+  {msg&&<p role="status">{msg}</p>}</div>;
  if(pendingPlan===planId)return <span role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:'#fef3c7',border:'1px solid #d97706',color:'#92400e',fontWeight:800}}>Payment confirming — do not pay again</span>;
  /* Paid period over (grace/paused) but planStatus still says
     cancelled/active: "Live until period ends" + Keep/Switch promised

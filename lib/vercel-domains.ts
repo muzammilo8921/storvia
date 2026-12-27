@@ -72,15 +72,47 @@ export async function domainHostingStatus(domain:string):Promise<DomainAttachRes
  }
 }
 
-export async function detachDomain(domain:string,timeoutMs=10_000):Promise<{ok:boolean;detail:string}>{
+export type DetachResult={ok:boolean;detail:string;retryable?:boolean};
+export async function detachDomain(domain:string,timeoutMs=10_000):Promise<DetachResult>{
  // Unconfigured is not success: callers only surface !ok notes, so
  // ok:true here silently orphaned the host+cert on the project.
  if(!(await vercelDomainsConfigured()))return{ok:false,detail:'Hosting detach skipped (Vercel API not configured); remove the domain from the Vercel project by hand if it was added there.'};
  try{
   const r=await call('DELETE',`/v9/projects/${await project()}/domains/${encodeURIComponent(domain)}`,undefined,timeoutMs);
   if(r.status===200||r.status===404)return{ok:true,detail:`${domain} detached from hosting.`};
-  return{ok:false,detail:`Could not detach ${domain} from hosting (Vercel ${r.status}). Remove it in the Vercel project settings.`};
+  // Only transient failures earn a retry inside the caller's budget:
+  // retrying a 4xx (bad project/token) just starved the twin host.
+  return{ok:false,retryable:r.status===429||r.status>=500,
+   detail:`Could not detach ${domain} from hosting (Vercel ${r.status}). Remove it in the Vercel project settings.`};
  }catch{
-  return{ok:false,detail:`Could not reach Vercel to detach ${domain}. Remove it in the Vercel project settings.`};
+  return{ok:false,retryable:true,detail:`Could not reach Vercel to detach ${domain}. Remove it in the Vercel project settings.`};
  }
+}
+
+/** Detach every host inside ONE total budget (callers hold the global
+ *  domain-claim lock across this). Fair share per remaining host: the
+ *  old loops let the first host's retries consume the whole budget
+ *  and the www/apex twin was never even attempted. Retryable failures
+ *  retry with short backoff only while that host's share remains;
+ *  a budget-skipped host is a note, never success. */
+export async function detachDomainHosts(hosts:string[],totalMs=15_000):Promise<string[]>{
+ const notes:string[]=[];const deadline=Date.now()+totalMs;
+ const sleep=(ms:number)=>new Promise(r=>setTimeout(r,ms));
+ for(let i=0;i<hosts.length;i++){
+  const host=hosts[i];
+  const share=Math.floor((deadline-Date.now())/(hosts.length-i));
+  const hostDeadline=Date.now()+share;
+  let r:DetachResult={ok:false,detail:`Could not detach ${host} from hosting. Remove it in the Vercel project settings.`};
+  for(let attempt=0;attempt<3&&!r.ok;attempt++){
+   const left=hostDeadline-Date.now();
+   if(left<1_000)break;
+   if(attempt)await sleep(Math.min(300*attempt,Math.max(0,left-1_000)));
+   const left2=hostDeadline-Date.now();
+   if(left2<500)break;
+   r=await detachDomain(host,left2).catch(()=>({ok:false,retryable:true,detail:r.detail}));
+   if(!r.retryable)break;
+  }
+  if(!r.ok)notes.push(r.detail);
+ }
+ return notes;
 }

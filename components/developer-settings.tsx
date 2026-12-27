@@ -5,6 +5,7 @@ import {toast} from './toast';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {SaveStatus} from './save-status';
 import {useConfirm} from './modal-drawer';
+import {useUnsavedGuard} from './use-unsaved-guard';
 export function DeveloperSettings({slug}:{slug:string}){
  const confirmDialog=useConfirm();
  const confirmAct=async(title:string,description:string,confirmLabel:string,fn:()=>void)=>{if(await confirmDialog({title,description,confirmLabel,cancelLabel:'Keep it',danger:true}))fn()};
@@ -28,6 +29,11 @@ export function DeveloperSettings({slug}:{slug:string}){
   setBusy('');
  }
  const toggle=(list:string[],set:(v:string[])=>void,v:string)=>set(list.includes(v)?list.filter(x=>x!==v):[...list,v]);
+ // Typed-but-not-created work + a shown-once secret must not vanish on nav.
+ useUnsavedGuard(!!(name.trim()||url.trim()||once),'developer settings (typed name/address or a shown-once key)');
+ const dupKey=!!d&&!!name.trim()&&d.keys.some((k:any)=>!k.revokedAt&&k.name.trim().toLowerCase()===name.trim().toLowerCase());
+ const dupHook=!!d&&!!url.trim()&&d.webhooks.some((w:any)=>w.url.trim().toLowerCase()===url.trim().toLowerCase()
+   &&[...w.events].sort().join()=== [...events].sort().join());
  if(!d)return <div className="card" style={{marginTop:20}}>{err?<><div className="error" role="alert">{err}</div><button className="btn secondary" style={{minHeight:48,marginTop:10}} onClick={()=>{setErr('');load();}}>Try again</button></>:'Loading…'}</div>;
  return <div style={{}}>
   {err&&<div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
@@ -47,10 +53,13 @@ export function DeveloperSettings({slug}:{slug:string}){
    </div>)}
    <div style={{marginTop:14,display:'grid',gap:10}}>
     <label htmlFor="dev-key-name">Key name</label>
-    <input id="dev-key-name" className="input" style={{minHeight:48,fontSize:16}} placeholder="Key name (e.g. Courier integration)" value={name} onChange={e=>setName(e.target.value)} maxLength={80}/>
+    <input id="dev-key-name" className="input" style={{minHeight:48,fontSize:16}} placeholder="Key name (e.g. Courier integration)" value={name} aria-invalid={dupKey} onChange={e=>setName(e.target.value)} maxLength={80}/>
+    {dupKey&&<span role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>A live key already has this name — two same-name keys cannot be told apart when revoking. Pick another name.</span>}
+    {!name.trim()&&<span className="muted" role="status" style={{fontSize:13.5}}>Name the key first — that name is how you will recognise it later.</span>}
+    {!!name.trim()&&!scopes.length&&<span role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>Pick at least one scope — a key with none can do nothing.</span>}
     <div className="row" style={{gap:12,flexWrap:'wrap'}}>{d.scopes.map((s:string)=>
      <label key={s} style={{display:'inline-flex',gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}><input type="checkbox" style={{width:20,height:20}} checked={scopes.includes(s)} onChange={()=>toggle(scopes,setScopes,s)}/> {s}</label>)}</div>
-    <div className="row" style={{gap:10}}><button className="btn" style={{minHeight:44}} disabled={!!busy||!name.trim()||!scopes.length}
+    <div className="row" style={{gap:10}}><button className="btn" style={{minHeight:44}} disabled={!!busy||!name.trim()||!scopes.length||dupKey}
      onClick={()=>call('POST',{kind:'key',name,scopes})}>Create API key</button>
      {name.trim()&&<SaveStatus busy={!!busy} dirty dirtyLabel="Not created yet"/>}</div>
    </div>
@@ -69,10 +78,12 @@ export function DeveloperSettings({slug}:{slug:string}){
     </span></div>)}
    <div style={{marginTop:14,display:'grid',gap:10}}>
     <label htmlFor="dev-webhook-url">Your server address</label>
-    <input id="dev-webhook-url" className="input" type="url" inputMode="url" style={{minHeight:48,fontSize:16}} placeholder="https://your-server.com/webhooks/storvia" value={url} onChange={e=>setUrl(e.target.value)}/>{!!url.trim()&&!/^https:\/\/[^\s]+\.[^\s]+$/.test(url.trim())&&<span role="alert" style={{color:'#b91c1c',fontWeight:650}}>That address must start with https:// — order updates carry customer order details.</span>}
+    <input id="dev-webhook-url" className="input" type="url" inputMode="url" style={{minHeight:48,fontSize:16}} placeholder="https://your-server.com/webhooks/storvia" value={url} aria-invalid={dupHook} onChange={e=>setUrl(e.target.value)}/>{!!url.trim()&&!/^https:\/\/[^\s]+\.[^\s]+$/.test(url.trim())&&<span role="alert" style={{color:'#b91c1c',fontWeight:650}}>That address must start with https:// — order updates carry customer order details.</span>}
+    {dupHook&&<span role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>This address already gets these exact updates — adding it again would send every update twice.</span>}
+    {!!url.trim()&&!events.length&&<span role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>Pick at least one event — with none, nothing is ever sent.</span>}
     <div className="row" style={{gap:12,flexWrap:'wrap'}}>{d.events.filter((e:string)=>e!=='webhook.test').map((e:string)=>
      <label key={e} style={{display:'inline-flex',gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}><input type="checkbox" style={{width:20,height:20}} checked={events.includes(e)} onChange={()=>toggle(events,setEvents,e)}/> {e}</label>)}</div>
-    <div className="row" style={{gap:10}}><button className="btn" style={{minHeight:44}} disabled={!!busy||!/^https:\/\/[^\s]+\.[^\s]+$/.test(url.trim())||!events.length}
+    <div className="row" style={{gap:10}}><button className="btn" style={{minHeight:44}} disabled={!!busy||!/^https:\/\/[^\s]+\.[^\s]+$/.test(url.trim())||!events.length||dupHook}
      onClick={()=>call('POST',{kind:'webhook',url,events})}>Add order updates</button>
      {url.trim()&&<SaveStatus busy={!!busy} dirty dirtyLabel="Not added yet"/>}</div>
    </div>

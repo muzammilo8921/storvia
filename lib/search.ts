@@ -1,6 +1,7 @@
 import {prisma} from '@/lib/prisma';
 import {liveWhere} from './content';import {listedProductWhere} from '@/lib/products';
 import {publicProducts} from './public-product';
+import {isBuyable,isOnSale,minPurchasablePrice,purchasableVariants} from './catalog';
 /** Storefront search (complete100/085): tokenized multi-term matching across
  * title, description, SKU, slug, collection and variant title/SKU, ranked by
  * relevance (exact title > title prefix > title term > sku > collection >
@@ -9,13 +10,15 @@ import {publicProducts} from './public-product';
 export const SEARCH_MAX_Q=100;
 /** Every storefront sort (D3-D7): shop + search selects render from this
  * list so the two pages can never drift apart again. */
+// Labels render directly to shoppers (shop + search): Roman Urdu, same
+// wording catalog-page already mapped to (next23 — search showed English).
 export const CATALOG_SORTS=[
- {value:'relevance',label:'Best match'},{value:'new',label:'Newest'},
- {value:'best-selling',label:'Best selling'},{value:'rating',label:'Highest rated'},
- {value:'price-low',label:'Price: low to high'},{value:'price-high',label:'Price: high to low'},
- {value:'title',label:'Title A-Z'},{value:'title-desc',label:'Title Z-A'},
- {value:'discount',label:'Biggest discount'},{value:'featured',label:'Featured'},
- {value:'oldest',label:'Oldest'}] as const;
+ {value:'relevance',label:'Sab se milti julti pehle'},{value:'new',label:'Nayi pehle'},
+ {value:'best-selling',label:'Zyada bikne wali pehle'},{value:'rating',label:'Zyada star wali pehle'},
+ {value:'price-low',label:'Qeemat: kam se zyada'},{value:'price-high',label:'Qeemat: zyada se kam'},
+ {value:'title',label:'Naam A-Z'},{value:'title-desc',label:'Naam Z-A'},
+ {value:'discount',label:'Sab se bari sale pehle'},{value:'featured',label:'Khaas cheezein pehle'},
+ {value:'oldest',label:'Purani pehle'}] as const;
 export const isCatalogSort=(v:string)=>CATALOG_SORTS.some(x=>x.value===v);
 const STOP=new Set(['the','a','an','for','with','and','of','in','on','to','by']);
 export function searchTerms(q:string){
@@ -69,7 +72,7 @@ export function scoreProduct(p:any,terms:string[],q:string){
   if(vs.some(v=>meta.split(/[^a-z0-9]+/).includes(v)))s+=7; else if(vs.some(v=>meta.includes(v)))s+=4;
   if(vs.some(v=>coll.includes(v)))s+=6; if(vs.some(v=>desc.includes(v)))s+=3;
   if((p.variants||[]).some((v:any)=>vs.some(x=>(v.title||'').toLowerCase().includes(x)||(v.sku||'').toLowerCase()===x)))s+=5; }
- if(p.featured)s+=2; if(p.stock>0)s+=1;
+ if(p.featured)s+=2; if(isBuyable(p))s+=1;
  const r=ratingOf(p); if(r.count)s+=Math.max(-2,Math.min(3,(r.avg-3)*r.count/10));
  return s;
 }
@@ -106,11 +109,14 @@ async function queryProducts(storeId:string,q:string,opts:SearchFilters={}){
    {count:r._count._all,avg:r._avg.rating||0}]));
  for(const r of rows as any[]){const agg=ratingBy.get(r.id);
   r.ratingAverage=agg?agg.avg:0;r.reviewCount=agg?agg.count:0;}
+ const inPrice=(p:any)=>{const vs=purchasableVariants(p).map((v:any)=>v.price);
+   const prices=vs.length?vs:[p.price];
+   return prices.some((n:number)=>(opts.minPrice===undefined||n>=opts.minPrice)
+    &&(opts.maxPrice===undefined||n<=opts.maxPrice))};
  const scored=rows.filter(p=>
-   (opts.minPrice===undefined||p.price>=opts.minPrice)&&
-   (opts.maxPrice===undefined||p.price<=opts.maxPrice)&&
-   (!opts.sale||(!!p.compareAt&&p.compareAt>p.price))&&
-   (!opts.stockOnly||p.stock>0)&&
+   inPrice(p)&&
+   (!opts.sale||isOnSale(p))&&
+   (!opts.stockOnly||isBuyable(p))&&
    (!opts.tag||String(p.tags||'').toLowerCase().split(',').map(t=>t.trim()).includes(opts.tag.toLowerCase()))&&
    (!opts.vendor||String(p.vendor||'').trim().toLowerCase()===opts.vendor.trim().toLowerCase())&&
    (!opts.type||String(p.productType||'').trim().toLowerCase()===opts.type.trim().toLowerCase())&&
@@ -127,15 +133,17 @@ async function queryProducts(storeId:string,q:string,opts:SearchFilters={}){
    _sum:{quantity:true}}).catch(()=>[] as any[]);
   const qty=new Map(sold.map((r:any)=>[r.productId,r._sum.quantity||0]));
   scored.sort((a,b)=>(qty.get(b.p.id)||0)-(qty.get(a.p.id)||0)||b.score-a.score||byNew(a,b));
- }else if(sort==='price-low')scored.sort((a,b)=>a.p.price-b.p.price||b.score-a.score||byTitle(a,b));
- else if(sort==='price-high')scored.sort((a,b)=>b.p.price-a.p.price||b.score-a.score||byTitle(a,b));
+ }else if(sort==='price-low')scored.sort((a,b)=>minPurchasablePrice(a.p)-minPurchasablePrice(b.p)||b.score-a.score||byTitle(a,b));
+ else if(sort==='price-high')scored.sort((a,b)=>minPurchasablePrice(b.p)-minPurchasablePrice(a.p)||b.score-a.score||byTitle(a,b));
  else if(sort==='title')scored.sort(byTitle);
  else if(sort==='title-desc')scored.sort((a,b)=>byTitle(b,a));
  else if(sort==='oldest')scored.sort((a,b)=>-byNew(a,b)||byTitle(a,b));
  else if(sort==='rating')scored.sort((a,b)=>{const ra=ratingOf(a.p),rb=ratingOf(b.p);
    return rb.avg-ra.avg||rb.count-ra.count||b.score-a.score||byNew(a,b);});
  else if(sort==='discount')scored.sort((a,b)=>{
-   const d=(x:any)=>x.compareAt&&x.compareAt>x.price?(x.compareAt-x.price)/x.compareAt:0;
+   const d=(x:any)=>{const vs=purchasableVariants(x);
+    const pairs=vs.length?vs.map((v:any)=>[v.price,v.compareAt]):[[x.price,x.compareAt]];
+    return Math.max(0,...pairs.map(([pr,ca]:any[])=>ca&&ca>pr?(ca-pr)/ca:0))};
    return d(b.p)-d(a.p)||b.score-a.score||byNew(a,b);});
  else if(sort==='featured')scored.sort((a,b)=>Number(!!b.p.featured)-Number(!!a.p.featured)||b.score-a.score||byNew(a,b));
  else if(sort==='relevance')scored.sort((a,b)=>b.score-a.score||byNew(a,b));

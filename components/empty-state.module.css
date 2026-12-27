@@ -22,7 +22,7 @@
 .compact .title{font-size:16px}
 .desc{margin:0;max-width:min(440px,100%);overflow-wrap:anywhere;color:#6b7280;line-height:1.55;font-size:14.5px}
 .actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:14px;max-width:100%}
-.actions>*{min-height:44px;max-width:100%}
+.actions>*{min-height:52px;max-width:100%}
 @media (max-width:560px){.wrap{padding:36px 16px}.actions{width:100%}.actions>*{flex:1;justify-content:center}}
 @media (prefers-reduced-motion:no-preference){
   .wrap{animation:sv-empty-in .45s ease both}

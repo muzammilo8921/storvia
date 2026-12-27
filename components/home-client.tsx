@@ -169,14 +169,17 @@ export type HomeApp={key:string;name:string;desc:string;icon:string;category:str
 export function HomeApps({apps}:{apps:HomeApp[]}){
  const [q,setQ]=useState('');const [cat,setCat]=useState('All');
  const cats=['All',...new Set(apps.map(a=>a.category))];
- const words=q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+ const words=q.trim().toLowerCase().split(/\s+/).filter(w=>w&&!['ho','gaya','ki','ka','ke','se','hai','kar','karo','wala'].includes(w));
  // Roman Urdu words a first-time seller types (bachat, pasand, muft…)
  // expand to the app words that really exist; no match stays honest
  // (tohfa/kapray have no app here, so they still show the empty line).
  const alias:Record<string,string[]>={bachat:['countdown'],saste:['countdown'],
   sasta:['countdown'],pasand:['favourite','wishlist'],pasandeeda:['favourite','wishlist'],
   muft:['free'],sitara:['star','rating'],khatam:['stock'],jaldi:['quick'],
-  waqt:['countdown'],chat:['whatsapp'],points:['loyalty']};
+  waqt:['countdown'],chat:['whatsapp'],points:['loyalty'],
+  raaye:['reviews'],tara:['star'],dil:['favourite','wishlist'],inaam:['loyalty','points'],
+  yaad:['recently','recover'],paigham:['whatsapp','message'],wafadar:['loyalty'],
+  gahak:['reviews','favourite','points'],delivery:['shipping']};
  const visible=apps.filter(a=>(cat==='All'||a.category===cat)
   &&words.every(w=>{const t=`${a.name} ${a.desc} ${a.category}`.toLowerCase();
    return t.includes(w)||(alias[w]??[]).some(x=>t.includes(x))}));

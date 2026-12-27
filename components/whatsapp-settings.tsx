@@ -8,6 +8,7 @@ import {useState} from 'react';import {useRouter} from 'next/navigation';
 import {normalizeWhatsAppNumber,whatsappChatLink,whatsappNumberWarning,type WhatsAppConfig} from '@/lib/whatsapp';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {SaveStatus} from './save-status';
+import {useUnsavedGuard} from './use-unsaved-guard';
 export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:WhatsAppConfig;storeName:string}){
  const router=useRouter();
  const [number,setNumber]=useState(initial.number);
@@ -24,6 +25,8 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
  const [snap,setSnap]=useState(()=>JSON.stringify(initial));
  const current={number,label,greeting,message,agentName,position,showLabel,delaySeconds,hideOnCheckout};
  const dirty=JSON.stringify(current)!==snap;
+ useUnsavedGuard(dirty,'WhatsApp settings');
+ const savedNumber=(()=>{try{return JSON.parse(snap).number||''}catch{return initial.number}})();
  const valid=normalizeWhatsAppNumber(number);
  // Typed delay outside 0-30 was silently clamped (90 saved as 30).
  const delayErr=delayText.trim()===''||!Number.isFinite(Number(delayText))
@@ -37,9 +40,7 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({number,label,greeting,message,agentName,position,showLabel,delaySeconds,hideOnCheckout})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setSnap(JSON.stringify(current));setWarn(d.warning||'');setMsg(number.trim()
-     ?'Saved — live on your store.'
-     :'Saved — button off.');router.refresh()}
+   if(r.ok){setSnap(JSON.stringify(current));setWarn(d.warning||'');setMsg(number.trim()?'Live on your store.':'Button off.');router.refresh()}
    else setErr(humanError({status:r.status,server:d.error,action:'WhatsApp save',dataSafe:'Your saved WhatsApp button is unchanged.'}));
   }catch{setErr(NETWORK_ERROR('WhatsApp save'))}
   finally{setBusy(false);}
@@ -49,7 +50,7 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
  return <details className="card" style={{marginTop:24}}>
   <summary style={{cursor:'pointer',minHeight:44,display:'flex',alignItems:'center',flexWrap:'wrap',gap:4}}>
    <h3 style={{margin:0,display:'inline'}}>WhatsApp Chat</h3>{' '}
-   <span className="muted">{initial.number?`· +${initial.number} · live · not tested`:'· off — add a number'}{dirty?' · unsaved changes':''}</span>
+   <span className="muted">{savedNumber?`· +${savedNumber} · live · not tested`:'· off — add a number'}{dirty?' · unsaved changes':''}</span>
   </summary>
   {msg&&<div className="success" style={{marginTop:12}}>{msg}</div>}
   {err&&<div className="error" style={{marginTop:12}}>{err}</div>}

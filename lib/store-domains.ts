@@ -123,6 +123,20 @@ export async function slugReservedByOther(slug:string,exceptStoreId?:string,exce
   }
 }
 export async function slugAvailability(raw:string,exceptStoreId?:string,exceptOwnerEmail?:string){
+  // Punctuation/space/underscore typed explicitly (my.store, my_store)
+  // normalises to a DIFFERENT address: report invalid with the rewrite
+  // as a suggestion the seller must consent to, never available:true
+  // for an address they did not type (create/check-slug already 400).
+  const typed=String(raw||'').trim().toLowerCase();
+  const rewritten=normalizeSlug(raw);
+  if(typed&&typed!==rewritten){
+    const v0=validateSlug(rewritten);
+    const free=v0.ok&&!(await prisma.store.findUnique({where:{slug:rewritten},select:{id:true}}))
+      &&!(await slugReservedByOther(rewritten,exceptStoreId,exceptOwnerEmail));
+    return{available:false,reserved:false,slug:typed,
+      error:'Store address can only use letters, numbers and hyphens (no spaces, dots or underscores).',
+      suggestions:free?[rewritten]:[]};
+  }
   const v=validateSlug(raw);if(!v.ok)return{available:false,reserved:RESERVED_SLUGS.has(normalizeSlug(raw))||isImpersonatingSlug(normalizeSlug(raw)),slug:normalizeSlugFull(raw),error:v.error,suggestions:[] as string[]};
   const taken=await prisma.store.findUnique({where:{slug:v.slug},select:{id:true}});
   if((!taken||taken.id===exceptStoreId)&&!(await slugReservedByOther(v.slug,exceptStoreId,exceptOwnerEmail)))

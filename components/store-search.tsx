@@ -89,9 +89,9 @@ export function StoreSearch({slug,currency='Rs',accent,fg}:{slug:string;currency
         animationDelay:`${i*45}ms`,background:i===hi?'rgba(109,40,217,.09)':'transparent'}}>
        {p.image?<img src={p.image} alt="" loading="lazy" className={styles.thumb} style={{width:40,height:40,objectFit:'cover',borderRadius:8}}/>
         :<span className={styles.thumb} style={{width:40,height:40,borderRadius:8,background:'#f3f4f6',flexShrink:0}}/>}
-       <span style={{flex:1,minWidth:0}}><b style={{display:'block',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}><Hl text={p.title} q={data.correctedQuery||q}/></b>
+       <span style={{flex:1,minWidth:0}}><b style={{display:'block',overflowWrap:'anywhere',lineHeight:1.3}}><Hl text={p.title} q={data.correctedQuery||q}/></b>
         {p.collection&&<small className="muted">{p.collection}</small>}</span>
-       <span style={{textAlign:'right',flexShrink:0}}><b style={{color:accent||'#6d28d9'}}>{money(p.price,currency)}</b>
+       <span style={{textAlign:'right',flexShrink:0}}><b style={{color:accent||'#6d28d9'}}>{money(p.price,currency)}{p.priceRange&&<span style={{fontWeight:600}}> se shuru</span>}</b>
         {p.compareAt>p.price&&<s className="muted" style={{display:'block',fontSize:12}}>{money(p.compareAt,currency)}</s>}
         {p.stock<=0&&<small style={{display:'block',color:'#b91c1c',fontWeight:700}}>Stock khatam</small>}</span></Link>)}
      </div>

@@ -4,13 +4,13 @@
  * Separate audience from the merchant session so a customer token can never
  * be replayed as a Storvia user session and vice versa. */
 import {SignJWT,jwtVerify} from 'jose';
-import {cookies} from 'next/headers';
+import {cookies,headers} from 'next/headers';
 import {randomUUID} from 'node:crypto';
 import {prisma} from './prisma';
 import {sessionSecret} from './session-security';
 
 export {CUSTOMER_COOKIE_LEGACY} from './auth-edge';
-import {CUSTOMER_COOKIE_LEGACY,CUSTOMER_COOKIE_EFFECTIVE,CUSTOMER_COOKIE_MAX_AGE,customerCookieAttrs} from './auth-edge';
+import {CUSTOMER_COOKIE_LEGACY,CUSTOMER_COOKIE_EFFECTIVE,CUSTOMER_COOKIE_MAX_AGE,customerCookieAttrs,cookieValues} from './auth-edge';
 /** Production uses the __Host- prefix (Secure + Path=/ + no Domain), the
  *  same cookie-tossing / session-fixation defence the merchant session
  *  got in lib/auth-edge.ts: a sibling subdomain (e.g. a seller store
@@ -51,9 +51,10 @@ export async function revokeCustomerSessions():Promise<boolean>{
  const jar=await cookies();
  const names=CUSTOMER_COOKIE!==CUSTOMER_COOKIE_LEGACY
   ?[CUSTOMER_COOKIE,CUSTOMER_COOKIE_LEGACY]:[CUSTOMER_COOKIE];
+ const raw=(await headers()).get('cookie');
  const seen=new Set<string>();let revoked=false;
- for(const name of names){
-  const token=jar.get(name)?.value;
+ for(const name of names)for(const tok of [...cookieValues(raw,name),jar.get(name)?.value||'']){
+  const token=tok;
   if(!token||token.length>4096||seen.has(token))continue;
   seen.add(token);
   let payload:any;

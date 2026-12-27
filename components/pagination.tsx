@@ -16,7 +16,7 @@ export function Pagination({page,totalPages,hrefFor,accent,from,to,total}:
      className={`${styles.btn} ${opts.current?styles.on:''}`}
      style={opts.current&&accent?{background:accent}:undefined}
      aria-current={opts.current?'page':undefined} aria-label={opts.aria}>{label}</Link>;
- return <nav className={styles.wrap} aria-label="Pages">
+ return <nav className={styles.wrap} aria-label="Safhay (pages)">
   {total!==undefined&&<p className={styles.showing} aria-live="polite">
    <b>{from}–{to}</b> / kul <b>{total}</b> cheezein dikh rahi hain</p>}
   <div className={styles.row}>

@@ -66,7 +66,7 @@ export default function Page(){
   <ul style={{lineHeight:2}}>
    <li>Colors must be hex (<code>#65a30d</code>); <code>headerStyle</code> is classic|dark|centered|minimal,
     <code> cardStyle</code> soft|sharp|round|flat, <code>radius</code> 0–40.</li>
-   <li>Section <code>type</code> must be a built-in type (see <a href="/docs/sections">Sections</a>); max 40 sections.
+   <li>Section <code>type</code> must be a built-in type (see <a href="/docs/sections" style={{display:'inline-flex',alignItems:'center',minHeight:44,padding:'0 4px'}}>Sections</a>); max 40 sections.
     Unknown types or bad colors are rejected with a clear error — the draft is not created.</li>
    <li>Export downloads exactly this format, so an exported theme can be re-imported into any store,
     zipped as <code>theme.json</code>, or handed to an AI/developer to modify.</li>

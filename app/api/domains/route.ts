@@ -4,7 +4,7 @@ import {prisma} from '@/lib/prisma';import {getUser,requireStore,requireOwner} f
 import {sharedRateLimited} from '@/lib/auth-guard';
 import {parseJSON} from '@/lib/utils';import {clientIp} from '@/lib/rate-limit';
 import {slugAvailability,slugReservedByOther,slugHistoryOf,SLUG_RESERVATION_MS,validateSlug,validateDomain,domainOf,domainClaimedByOther,claimExpired,newDomainToken,verifyDomainDns,dnsInstructions,storeSubdomain,domainHosts,domainStatusLine,effectiveDomainConfig,withDomainClaimLock} from '@/lib/store-domains';
-import {attachDomain,detachDomain,vercelDomainsConfigured} from '@/lib/vercel-domains';
+import {attachDomain,detachDomainHosts,vercelDomainsConfigured} from '@/lib/vercel-domains';
 import {jsonRoute} from '@/lib/api-error';
 import {requireWritableStore} from '@/lib/tenant';
 export const dynamic='force-dynamic';
@@ -54,20 +54,10 @@ async function detachIfOrphaned(domain:string,exceptStoreId:string):Promise<stri
     const d=self?domainOf(self):null;
     if(d?.customDomain&&domainHosts(d.customDomain).some(h=>domainHosts(domain).includes(h))
        &&(d.domainStatus==='verified'||d.domainStatus==='live'))return notes;
-    // Detach budget: this loop holds the GLOBAL domain-claim lock, so
-    // total HTTP time is capped (was 2 hosts x 2 attempts x 10s = 40s
-    // blocking every claim/verify platform-wide). Retry only while
-    // budget remains; a budget-skipped detach is a note, never success.
-    const deadline=Date.now()+15_000;
-    for(const host of domainHosts(domain)){
-      let r={ok:false,detail:`Could not detach ${host} from hosting. Remove it in the Vercel project settings.`};
-      for(let attempt=0;attempt<2&&!r.ok;attempt++){
-        const left=deadline-Date.now();
-        if(left<1_000)break;
-        r=await detachDomain(host,left).catch(()=>r);
-      }
-      if(!r.ok)notes.push(r.detail);
-    }
+    // Detach budget: this holds the GLOBAL domain-claim lock, so
+    // total HTTP is capped at 15s with a fair share per host
+    // (lib/vercel-domains detachDomainHosts).
+    notes.push(...await detachDomainHosts(domainHosts(domain),15_000));
     return notes;
   },30_000);}catch(e){
     // Lock/DB failure: detach NOT attempted (claim state unknown) and
@@ -194,6 +184,14 @@ async function POSTHandler(req:Request){
 
   if(p.data.action==='rename-slug'){
     const v=validateSlug(p.data.slug||'');if(!v.ok)return err(v.error);
+    // Consent: a typed address validateSlug would rewrite (my.store,
+    // my--store, -my-store-) is refused 400 with the rewrite as a
+    // suggestion — rename must never silently move the store to an
+    // address the seller did not type (create/check-slug rule).
+    const typedSlug=(p.data.slug||'').trim().toLowerCase();
+    if(typedSlug!==v.slug)
+      return NextResponse.json({error:'Store address can only use letters, numbers and hyphens (no spaces, dots or underscores).',
+        slug:typedSlug,suggestions:[v.slug],code:'SLUG_NOT_ALLOWED'},{status:400});
     if(v.slug===store.slug)return NextResponse.json({ok:true,slug:store.slug,unchanged:true});
     const storeOwner=await prisma.user.findUnique({where:{id:store.ownerId},select:{email:true}}).catch(()=>null);
     const avail=await slugAvailability(v.slug,store.id,storeOwner?.email||ctx.user.email);

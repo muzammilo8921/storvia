@@ -1,9 +1,9 @@
 import {NextResponse} from 'next/server';
 import type {NextRequest} from 'next/server';
 import {jwtVerify} from 'jose';
-import {sessionSecretOrNull,sessionVerifyOptions,validSessionClaims,SESSION_MAX_AGE_SECONDS} from './lib/session-security';
+import {sessionSecretOrNull,sessionVerifyOptions,validSessionClaims} from './lib/session-security';
 import {checkRateLimit,classifyApiRateLimit,rateLimitHeaders,trustedHost} from './lib/rate-limit';
-import {SESSION_COOKIE_EFFECTIVE,SESSION_COOKIE_LEGACY,sessionCookieAttrs,readSessionToken,hasSessionCookie,sameOriginHeadersOk,trustedClientIp,CUSTOMER_COOKIE_EFFECTIVE,CUSTOMER_COOKIE_LEGACY,CUSTOMER_COOKIE_MAX_AGE,customerCookieAttrs} from './lib/auth-edge';
+import {readSessionToken,hasSessionCookie,sameOriginHeadersOk,trustedClientIp,CUSTOMER_COOKIE_EFFECTIVE,CUSTOMER_COOKIE_LEGACY,SESSION_COOKIE_LEGACY,SESSION_COOKIE_EFFECTIVE} from './lib/auth-edge';
 
 // CSRF: every non-GET/HEAD/OPTIONS request must be same-origin
 // (scheme+host, lib/auth-edge sameOriginHeadersOk) unless it carries no
@@ -23,7 +23,10 @@ function crossSiteMutation(req:NextRequest):boolean{
  const write=!['GET','HEAD','OPTIONS'].includes(req.method);
  if(!write)return false;
  if(CSRF_EXEMPT.test(req.nextUrl.pathname))return false;
- if(req.headers.get('authorization')&&!hasSessionCookie(n=>req.cookies.get(n)?.value))return false;
+ // Customer cookie is ambient authority too: a dummy Authorization
+ // header must not exempt a cross-site customer-account mutation.
+ if(req.headers.get('authorization')&&!hasSessionCookie(n=>req.cookies.get(n)?.value)
+  &&!req.cookies.get(CUSTOMER_COOKIE_EFFECTIVE)?.value)return false;
  return !sameOriginHeadersOk(req.headers,req.url);
 }
 // Auth/dashboard/owner responses (API + pages) must never be stored by
@@ -41,57 +44,6 @@ function noStore(res:NextResponse,path:string):NextResponse{
   res.headers.set('cache-control','private, no-store');
  return res;
 }
-// Upgrade a valid pre-__Host- legacy session cookie in place: same
-// token, __Host- name, legacy cleared. Signature/claims are verified
-// here; DB revocation (tokenVersion) is still enforced by getUser, so
-// upgrading a revoked token grants nothing. Restrictions:
-//  - Safe methods only, never /api/auth/*: login/logout/reset set or
-//    clear the session cookie in the handler, and a middleware
-//    Set-Cookie for the OLD token on the same response could win the
-//    duplicate-header race and resurrect the previous session.
-//  - Configured platform host only (platform domain / www / APP_URL
-//    host / localhost): isPlatformHost's *.vercel.app + bare-IP
-//    wildcard is for page routing, far too broad for minting a
-//    __Host- session cookie; never on a seller's custom domain.
-//    Without a configured host the upgrade simply waits for the next
-//    login, which mints __Host- directly (legacy read fallback keeps
-//    the session working meanwhile).
-//  - Cookie lifetime = the JWT's remaining life, never a fresh 7 days.
-//  - SameSite: OWNER and unknown-role legacy tokens get Strict
-//    (sessionCookieAttrs fail-safe); only an explicit USER gets Lax.
-function isUpgradeHost(host:string):boolean{
- const platform=(process.env.NEXT_PUBLIC_PLATFORM_DOMAIN||'').toLowerCase();
- const origin=platformOrigin();
- let appHost='';try{appHost=origin?new URL(origin).hostname:''}catch{}
- return host==='localhost'||host.endsWith('.localhost')
-  ||(platform!==''&&(host===platform||host===`www.${platform}`))
-  ||(appHost!==''&&host===appHost);
-}
-async function upgradeLegacyCookie(req:NextRequest,res:NextResponse):Promise<NextResponse>{
- if(SESSION_COOKIE_EFFECTIVE===SESSION_COOKIE_LEGACY)return res;
- if(req.method!=='GET'&&req.method!=='HEAD')return res;
- if(req.nextUrl.pathname.startsWith('/api/auth/'))return res;
- if(req.cookies.get(SESSION_COOKIE_EFFECTIVE)?.value)return res;
- const legacy=req.cookies.get(SESSION_COOKIE_LEGACY)?.value;
- if(!legacy||legacy.length>4096)return res;
- const host=(trustedHost(req.headers)||'').split(':')[0].toLowerCase();
- if(!host||!isUpgradeHost(host))return res;
- const secret=sessionSecretOrNull();
- if(!secret)return res;
- try{
-  const {payload}=await jwtVerify(legacy,secret,sessionVerifyOptions);
-  if(!validSessionClaims(payload as any))return res;
-  const role=typeof (payload as any).role==='string'?(payload as any).role:null;
-  const remaining=typeof payload.exp==='number'
-   ?Math.max(0,Math.min(SESSION_MAX_AGE_SECONDS,payload.exp-Math.floor(Date.now()/1000)))
-   :SESSION_MAX_AGE_SECONDS;
-  if(remaining<=0)return res;
-  res.cookies.set(SESSION_COOKIE_EFFECTIVE,legacy,sessionCookieAttrs(remaining,role));
-  res.cookies.set(SESSION_COOKIE_LEGACY,'',sessionCookieAttrs(0,role));
- }catch{/* invalid legacy token: leave it, getUser rejects it */}
- return res;
-}
-
 // Custom-domain / store-subdomain serving (jan batch 11, parity 17 B13-B15):
 // a verified domain (or <slug>.<platform domain>) rewrites to /s/<slug>[/...].
 // Resolution goes through /api/domains/resolve (Node runtime + Prisma;
@@ -198,6 +150,31 @@ function redirectResponse(req:NextRequest,prefix:string,r:{to:string,code:number
 }
 const noStoreRedirect=(url:URL,code=301)=>{const r=NextResponse.redirect(url,code);r.headers.set('cache-control','no-store');return r};
 
+/** Legacy-cookie removal: login/logout clear the host-only legacy
+ *  name, but a Domain-scoped legacy cookie planted by a sibling
+ *  subdomain (Domain=.platform) is a different cookie jar entry and
+ *  survived every clear — cookies().set() cannot emit both variants.
+ *  Middleware can: whenever a legacy name is presented in production,
+ *  expire host-only AND Domain-scoped variants (request host, plus
+ *  the configured platform domain when this host is under it). The
+ *  legacy names are never read for auth; this just stops them being
+ *  presented forever. Dev (legacy == effective) is untouched. */
+function clearLegacyCookies(res:NextResponse,req:NextRequest):NextResponse{
+ if(process.env.NODE_ENV!=='production')return res;
+ const host=(trustedHost(req.headers)||'').split(':')[0].toLowerCase();
+ const platform=(process.env.NEXT_PUBLIC_PLATFORM_DOMAIN||'').toLowerCase();
+ const domains=[...new Set([host,
+  ...(platform&&(host===platform||host.endsWith('.'+platform))?[platform]:[])])]
+  .filter(d=>/^[a-z0-9.-]+$/.test(d)&&d.includes('.'));
+ for(const name of [SESSION_COOKIE_LEGACY,CUSTOMER_COOKIE_LEGACY]){
+  if(name===SESSION_COOKIE_EFFECTIVE||name===CUSTOMER_COOKIE_EFFECTIVE)continue;
+  if(!req.cookies.get(name)?.value)continue;
+  res.headers.append('set-cookie',`${name}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
+  for(const d of domains)
+   res.headers.append('set-cookie',`${name}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax; Domain=${d}`);
+ }
+ return res;
+}
 async function middlewareInner(req:NextRequest){
  const path=req.nextUrl.pathname;
  // CSRF on every non-GET/HEAD/OPTIONS path (API + page POSTs), except
@@ -209,12 +186,12 @@ async function middlewareInner(req:NextRequest){
   // limits still apply inside sensitive routes via lib/auth.ts rateLimit).
   // IP comes from a trusted header only (lib/auth-edge trustedClientIp).
   const rule=classifyApiRateLimit(path,req.method);
-  if(!rule)return noStore(await upgradeLegacyCookie(req,NextResponse.next()),path);
+  if(!rule)return noStore(NextResponse.next(),path);
   const r=checkRateLimit(`api:${rule.bucket}:${trustedClientIp(req.headers)}`,rule.limit,rule.windowMs);
   if(!r.allowed)return noStore(NextResponse.json({error:'Too many requests. Please try again later.'},{status:429,headers:rateLimitHeaders(r)}),path);
   const res=NextResponse.next();
   for(const[k,v]of Object.entries(rateLimitHeaders(r)))res.headers.set(k,v);
-  return noStore(await upgradeLegacyCookie(req,res),path);
+  return noStore(res,path);
  }
  // Platform pages on a custom domain redirect to the platform host
  // BEFORE auth handling, so login/session cookies never land on the
@@ -236,7 +213,7 @@ async function middlewareInner(req:NextRequest){
   // Server layouts gate sensitive pages by path; overwrite any client-sent
   // x-pathname so it can never be spoofed.
   const reqHeaders=new Headers(req.headers);reqHeaders.set('x-pathname',path);
-  return noStore(await upgradeLegacyCookie(req,NextResponse.next({request:{headers:reqHeaders}})),path);
+  return noStore(NextResponse.next({request:{headers:reqHeaders}}),path);
  }
  const getHead=req.method==='GET'||req.method==='HEAD';
  // Confirmation is proof-only: the signed ?proof= token is the credential,
@@ -318,48 +295,9 @@ async function middlewareInner(req:NextRequest){
   url.pathname=ownMatch?path:`/s/${slug}${path==='/'?'':path}`;
   return NextResponse.rewrite(url);
  }
- return noStore(await upgradeLegacyCookie(req,NextResponse.next()),path);
-}
-// Customer legacy-cookie upgrade, applied to EVERY response shape
-// (storefront page, custom-domain rewrite, canonical redirect): the
-// merchant upgrade above only ran on platform/API paths, and the
-// customer cookie had no upgrade at all — its legacy name stayed
-// readable indefinitely, so a sibling subdomain could keep planting
-// a legacy-name customer token (session fixation) after the __Host-
-// deploy. Same rules as the merchant upgrade: safe methods only,
-// never the account API (login/logout set/clear the cookie there and
-// a middleware Set-Cookie for the old token could resurrect it),
-// signature+claims verified, lifetime = JWT remaining life, DB
-// revocation (tokenVersion) still enforced by getCustomerSession.
-// No platform-host restriction: customer sessions legitimately live
-// on seller custom domains too, and the token is store-scoped.
-async function upgradeLegacyCustomerCookie(req:NextRequest,res:NextResponse):Promise<NextResponse>{
- if(CUSTOMER_COOKIE_EFFECTIVE===CUSTOMER_COOKIE_LEGACY)return res;
- if(req.method!=='GET'&&req.method!=='HEAD')return res;
- if(/^\/api\/s\/[^/]+\/account(\/|$)/.test(req.nextUrl.pathname))return res;
- if(res.status>=400)return res;
- if(req.cookies.get(CUSTOMER_COOKIE_EFFECTIVE)?.value)return res;
- const legacy=req.cookies.get(CUSTOMER_COOKIE_LEGACY)?.value;
- if(!legacy||legacy.length>4096)return res;
- const secret=sessionSecretOrNull();
- if(!secret)return res;
- try{
-  const {payload}=await jwtVerify(legacy,secret,
-   {algorithms:['HS256'],issuer:'storvia',audience:'storvia-customer',
-    clockTolerance:30,maxTokenAge:`${CUSTOMER_COOKIE_MAX_AGE}s`});
-  if(typeof payload.sub!=='string'||!payload.sub
-   ||typeof payload.storeId!=='string'||!payload.storeId
-   ||!Number.isInteger(payload.tv))return res;
-  const remaining=typeof payload.exp==='number'
-   ?Math.max(0,Math.min(CUSTOMER_COOKIE_MAX_AGE,payload.exp-Math.floor(Date.now()/1000)))
-   :CUSTOMER_COOKIE_MAX_AGE;
-  if(remaining<=0)return res;
-  res.cookies.set(CUSTOMER_COOKIE_EFFECTIVE,legacy,customerCookieAttrs(remaining));
-  res.cookies.set(CUSTOMER_COOKIE_LEGACY,'',customerCookieAttrs(0));
- }catch{/* invalid legacy token: leave it, getCustomerSession rejects it */}
- return res;
+ return noStore(NextResponse.next(),path);
 }
 export async function middleware(req:NextRequest){
- return upgradeLegacyCustomerCookie(req,await middlewareInner(req));
+ return clearLegacyCookies(await middlewareInner(req),req);
 }
 export const config={matcher:['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:webp|png|jpg|jpeg|gif|svg|ico|css|js|map|txt|xml|json|woff2?)$).*)','/sitemap.xml','/robots.txt']};

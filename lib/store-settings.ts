@@ -73,7 +73,14 @@ export function normalizeStoreSettings(raw:unknown):StoreSettings{
  };
 }
 export const SECRET_SETTINGS_KEYS=['metaCapiToken','metaCapiTokenEnc','domainToken'];
-export function redactStoreSettings<T extends Record<string,any>>(s:T):T{const o={...s};for(const k of SECRET_SETTINGS_KEYS)delete o[k];return o;}
+/** Secret-shaped unknown keys too: normalizeStoreSettings spreads the
+ *  stored blob, so a legacy/imported `fooToken`/`barSecret` key rode
+ *  into the settings form payload for owner AND admin. Redact by
+ *  shape, not just the three known keys. */
+export const isSecretSettingsKey=(k:string)=>
+ SECRET_SETTINGS_KEYS.includes(k)||/(token|secret|password|passwd|api[-_]?key|private[-_]?key)$/i.test(k);
+export function redactStoreSettings<T extends Record<string,any>>(s:T):T{
+ const o={...s};for(const k of Object.keys(o))if(isSecretSettingsKey(k))delete o[k];return o;}
 export function parseStoreSettings(json:string|null|undefined):StoreSettings{
  return normalizeStoreSettings(parseJSON<any>(json,{}));
 }

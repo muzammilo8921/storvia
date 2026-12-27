@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z} from 'zod';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';
-import {createSession,issueOtp,verifyOtp,logActivity,isOwnerEmail,ownerEmail,verifyBootstrapToken} from '@/lib/auth';
+import {createSession,issueOtp,proveOtp,consumeOtpProof,clearOtpBudget,logActivity,isOwnerEmail,ownerEmail,verifyBootstrapToken} from '@/lib/auth';
 import {authRateLimited,sameOriginOk,requestIp} from '@/lib/auth-guard';
 import {jsonRoute} from '@/lib/api-error';
 import {ensureOwnerBootstrapColumn} from '@/lib/schema-lock';
@@ -115,36 +115,53 @@ async function POSTHandler(req:Request){
 
  if(action==='verify'){
   if(!p.data.code)return NextResponse.json({error:'Enter the 6-digit code.'},{status:400});
-  if(!pendingBootstrap||!user||!(await verifyOtp(owner,'verify',p.data.code,requestIp(req))))
+  // Prove WITHOUT consuming: consumption, promotion pin and the
+  // platform-code purge commit or roll back together. The old flow
+  // burned the code in verifyOtp first, then swallowed promotion-tx
+  // errors as "invalid code" — a transient DB failure stranded the
+  // owner with a dead code and no honest error. Tx failure now logs
+  // server-side, answers the same generic invalid (no validity
+  // oracle), and the same code stays valid for retry.
+  const proof=pendingBootstrap&&user
+   ?await proveOtp(owner,'verify',p.data.code,requestIp(req)):null;
+  if(!proof||!user)return NextResponse.json({error:'Invalid or expired code.'},{status:400});
+  let promotedCount=0;
+  try{
+   promotedCount=await prisma.$transaction(async tx=>{
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'platform-owners'},0))`;
+    // Re-check under the same lock owner-admin uses: another owner minted
+    // while setup was pending closes bootstrap, even mid-verify.
+    if(await tx.user.findFirst({where:{role:'OWNER'},select:{id:true}}))return 0;
+    if(!(await consumeOtpProof(tx,proof)))return 0;
+    // Pin tokenVersion + the exact pending timestamp: a re-setup
+    // (new password, tv bump, fresh pending stamp) between code proof
+    // and promotion must not be promoted by the old code. Bump tv on
+    // promotion so no pre-promotion token can ever become an owner one.
+    // A lost pin throws: rollback un-consumes the code too.
+    const r=await tx.user.updateMany({where:{id:user.id,role:'USER',
+     emailVerifiedAt:null,status:'active',
+     tokenVersion:(user as any).tokenVersion,
+     ownerBootstrapPendingAt:(user as any).ownerBootstrapPendingAt} as any,
+     data:{emailVerifiedAt:new Date(),role:'OWNER',status:'active',ownerBootstrapPendingAt:null,
+      tokenVersion:{increment:1}} as any});
+    if(r.count!==1)throw new Error('bootstrap-pin-lost');
+    // Purge pin atomic: burn every other outstanding platform code in
+    // the SAME tx as promotion (setup already did) — a pre-bootstrap
+    // login/reset code must not survive into the owner era.
+    await tx.otpCode.updateMany({where:{email:owner,
+     purpose:{in:['verify','login','reset']},usedAt:null},data:{usedAt:new Date()}});
+    return r.count;
+   });
+  }catch(e){
+   console.error('[owner-login] bootstrap promotion failed, code not burned:',e instanceof Error?e.message:e);
+   await clearOtpBudget(proof).catch(()=>{});
    return NextResponse.json({error:'Invalid or expired code.'},{status:400});
-  // Conditional promotion: pin the exact pending state read above, so a
-  // row changed meanwhile (suspended, already promoted, re-setup with a
-  // new password) is never silently resurrected into OWNER.
-  const promoted=await prisma.$transaction(async tx=>{
-   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'platform-owners'},0))`;
-   // Re-check under the same lock owner-admin uses: another owner minted
-   // while setup was pending closes bootstrap, even mid-verify.
-   if(await tx.user.findFirst({where:{role:'OWNER'},select:{id:true}}))return{count:0};
-   // Pin tokenVersion + the exact pending timestamp too: a re-setup
-   // (new password, tv bump, fresh pending stamp) between code proof
-   // and promotion must not be promoted by the old code. Bump tv on
-   // promotion so no pre-promotion token can ever become an owner one.
-   const r=await tx.user.updateMany({where:{id:user.id,role:'USER',
-    emailVerifiedAt:null,status:'active',
-    tokenVersion:(user as any).tokenVersion,
-    ownerBootstrapPendingAt:(user as any).ownerBootstrapPendingAt} as any,
-    data:{emailVerifiedAt:new Date(),role:'OWNER',status:'active',ownerBootstrapPendingAt:null,
-     tokenVersion:{increment:1}} as any});
-   // Purge pin atomic: burn every other outstanding platform code in
-   // the SAME tx as promotion (setup already did) — a pre-bootstrap
-   // login/reset code must not survive into the owner era.
-   if(r.count)await tx.otpCode.updateMany({where:{email:owner,
-    purpose:{in:['verify','login','reset']},usedAt:null},data:{usedAt:new Date()}});
-   return r;
-  }).catch(()=>({count:0}));
-  if(!promoted.count)return NextResponse.json({error:'Invalid or expired code.'},{status:400});
+  }
+  await clearOtpBudget(proof).catch(()=>{});
+  if(!promotedCount)return NextResponse.json({error:'Invalid or expired code.'},{status:400});
   const verified=await prisma.user.findUnique({where:{id:user.id}}).catch(()=>null);
-  if(!verified)return NextResponse.json({error:'Invalid or expired code.'},{status:400});
+  if(!verified||verified.role!=='OWNER')
+   return NextResponse.json({error:'Owner setup finished. Sign in with your password.'},{status:409});
   await logActivity(owner,'owner.verify','Owner email verified; bootstrap complete, remove OWNER_BOOTSTRAP_TOKEN from env');
   await createSession(verified);
   return NextResponse.json({ok:true,redirect:'/owner'});

@@ -3,7 +3,7 @@ import {prisma} from './prisma';
 import {authSecret} from './session-security';
 import {logActivity} from './auth';
 import {domainOf,domainHosts,domainClaimedByOther,slugHistoryOf,SLUG_RESERVATION_MS,withDomainClaimLock} from './store-domains';
-import {detachDomain} from './vercel-domains';
+import {detachDomainHosts} from './vercel-domains';
 import {deleteBlobUrls} from './uploads';
 
 /**
@@ -174,19 +174,9 @@ export async function cleanupDeletedStore(
       const detachNotes = await withDomainClaimLock(async tx => {
         const inner: string[] = [];
         if (await domainClaimedByOther(cap.customDomain, cap.storeId, tx)) return inner;
-        // Detach budget under the global lock: 15s total HTTP (was
-        // 2 hosts x 3 attempts x 10s + sleeps blocking all domain work).
-        const deadline = Date.now() + 15_000;
-        for (const host of domainHosts(cap.customDomain)) {
-          let r = {ok: false, detail: ''};
-          for (let attempt = 0; attempt < 3 && !r.ok; attempt++) {
-            const left = deadline - Date.now();
-            if (left < 1_000) break;
-            if (attempt) await sleep(Math.min(300 * attempt, Math.max(0, left - 1_000)));
-            r = await detachDomain(host, deadline - Date.now()).catch(() => ({ok: false, detail: ''}));
-          }
-          if (!r.ok) inner.push(`domain ${host} detach failed${r.detail ? `: ${r.detail}` : ''}`);
-        }
+        // Detach budget under the global lock: 15s total HTTP, fair
+        // share per host, transient-only retries (detachDomainHosts).
+        inner.push(...await detachDomainHosts(domainHosts(cap.customDomain),15_000));
         return inner;
       }, 30_000);
       notes.push(...detachNotes);
@@ -199,36 +189,43 @@ export async function cleanupDeletedStore(
   // written in the delete tx; each marker is deleted only after its
   // objects are gone, so a failure leaves a retryable record.
   {
-    let remaining = 0;
+    // Attempt each marker ONCE per cleanup call: the old loop
+    // re-fetched from the head while any chunk progressed, so a
+    // marker whose row-delete kept failing (objects already gone)
+    // looped forever, and poison chunks were recounted every pass.
+    // Failed/poison markers stay for the cron sweep; notes say so.
+    let remaining = 0, poison = 0, listFailed = false;
+    const attempted = new Set<string>();
     for (;;) {
       const markers = await (prisma as any).activityLog.findMany({
         where: {action: 'store.deleted.blobs',
-          detail: {startsWith: `store=${cap.storeId} `}},
+          detail: {startsWith: `store=${cap.storeId} `},
+          ...(attempted.size ? {id: {notIn: [...attempted]}} : {})},
         select: {id: true, detail: true}, orderBy: {id: 'asc'}, take: 20,
       }).catch(() => null);
-      if (!markers) { remaining = -1; break; }
+      if (!markers) { listFailed = true; break; }
       if (!markers.length) break;
-      let progressed = false;
       for (const m of markers) {
+        attempted.add(m.id);
         const urls = decryptBlobChunk(cap.storeId,
           String(m.detail).slice(`store=${cap.storeId} `.length));
+        if (!urls) { poison++; remaining++; continue; }
         let ok = false;
-        if (urls) {
-          for (let attempt = 0; attempt < 3 && !ok; attempt++) {
-            if (attempt) await sleep(300 * attempt);
-            ok = await deleteBlobUrls(urls).catch(() => false);
-          }
+        for (let attempt = 0; attempt < 3 && !ok; attempt++) {
+          if (attempt) await sleep(300 * attempt);
+          ok = await deleteBlobUrls(urls).catch(() => false);
         }
         if (ok) {
-          await (prisma as any).activityLog.deleteMany({where: {id: m.id}})
-            .catch(() => {});
-          progressed = true;
+          const del = await (prisma as any).activityLog.deleteMany({where: {id: m.id}})
+            .catch(() => ({count: 0}));
+          if (!del.count) remaining++; // objects gone, marker kept for sweep
         } else remaining++;
       }
-      if (!progressed) break; // all remaining chunks failed; markers kept
     }
-    if (remaining !== 0)
-      notes.push('some blob image(s) may remain on CDN (purge markers kept for retry)');
+    if (listFailed)
+      notes.push('blob purge markers could not be listed (kept for retry)');
+    else if (remaining !== 0)
+      notes.push(`${remaining} blob purge chunk(s) may remain on CDN (markers kept for retry${poison ? `; ${poison} unreadable — AUTH_SECRET rotated?` : ''})`);
     else if (!opts.markerWritten && cap.blobCount > 0)
       notes.push(`${cap.blobCount} blob image(s) may remain on CDN`);
   }
@@ -270,30 +267,43 @@ export async function deleteStoreCleanly(
  *  failed at delete time had no retry job — CDN objects leaked until
  *  someone noticed. One bounded pass over the oldest markers: decrypt,
  *  delete objects, delete marker only on success. Undecryptable or
- *  failed markers stay for the next run (counted, never looped on).
+ *  failed markers stay for the next run (counted, cursor-skipped so
+ *  poison at the head cannot block newer purges).
  *  Wired into the daily media-gc cron. */
 export async function sweepBlobPurgeMarkers(
   opts: {limit?: number; deadlineMs?: number} = {},
 ): Promise<{markers: number; purged: number; failed: number; undecryptable: number}> {
   const limit = Math.min(100, Math.max(1, opts.limit ?? 50));
   const deadline = Date.now() + (opts.deadlineMs ?? 120_000);
-  const markers = await (prisma as any).activityLog.findMany({
-    where: {action: 'store.deleted.blobs'},
-    select: {id: true, detail: true}, orderBy: {id: 'asc'}, take: limit,
-  }).catch(() => []);
-  let purged = 0, failed = 0, undecryptable = 0;
-  for (const m of markers) {
-    if (Date.now() > deadline) break;
-    const match = /^store=([A-Za-z0-9_-]+) (v1:.+)$/.exec(String(m.detail || ''));
-    const urls = match ? decryptBlobChunk(match[1], match[2]) : null;
-    if (!urls) { undecryptable++; continue; }
-    const ok = await deleteBlobUrls(urls).catch(() => false);
-    if (ok) {
-      await (prisma as any).activityLog.deleteMany({where: {id: m.id}}).catch(() => {});
-      purged++;
-    } else failed++;
+  // Cursor past poison: taking only the oldest `limit` markers meant
+  // `limit` undecryptable/failed markers at the head blocked every
+  // newer purge forever. Page through up to 10x examined markers,
+  // purging up to `limit` successes; poison stays, counted, skipped.
+  let purged = 0, failed = 0, undecryptable = 0, examined = 0;
+  let after = '';
+  while (purged < limit && examined < limit * 10 && Date.now() <= deadline) {
+    const markers = await (prisma as any).activityLog.findMany({
+      where: {action: 'store.deleted.blobs', ...(after ? {id: {gt: after}} : {})},
+      select: {id: true, detail: true}, orderBy: {id: 'asc'},
+      take: Math.min(50, limit * 10 - examined),
+    }).catch(() => []);
+    if (!markers.length) break;
+    for (const m of markers) {
+      after = m.id; examined++;
+      if (purged >= limit || Date.now() > deadline) break;
+      const match = /^store=([A-Za-z0-9_-]+) (v1:.+)$/.exec(String(m.detail || ''));
+      const urls = match ? decryptBlobChunk(match[1], match[2]) : null;
+      if (!urls) { undecryptable++; continue; }
+      const ok = await deleteBlobUrls(urls).catch(() => false);
+      if (ok) {
+        const del = await (prisma as any).activityLog.deleteMany({where: {id: m.id}})
+          .catch(() => ({count: 0}));
+        if (del.count) purged++; else failed++;
+      } else failed++;
+    }
+    if (markers.length < 50) break;
   }
   if (failed || undecryptable)
-    console.error('[store-delete] blob sweep incomplete:', {purged, failed, undecryptable});
-  return {markers: markers.length, purged, failed, undecryptable};
+    console.error('[store-delete] blob sweep incomplete:', {purged, failed, undecryptable, examined});
+  return {markers: examined, purged, failed, undecryptable};
 }

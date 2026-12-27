@@ -36,6 +36,24 @@ export function sessionCookieAttrs(maxAge:number=SESSION_MAX_AGE_SECONDS,role?:s
  };
 }
 
+/** Every value presented under a cookie name, duplicates included.
+ *  cookies().get() returns only the first: a host-only legacy cookie
+ *  plus a Domain-scoped one planted by a sibling subdomain arrive as
+ *  two same-name pairs, and logout revocation reading only the first
+ *  left the second token replayable. Parse the raw header instead. */
+export function cookieValues(raw:string|null|undefined,name:string):string[]{
+ if(!raw)return[];
+ const out:string[]=[];
+ for(const part of raw.split(';')){
+  const eq=part.indexOf('=');if(eq<1)continue;
+  if(part.slice(0,eq).trim()!==name)continue;
+  let v=part.slice(eq+1).trim();
+  if(v.length>=2&&v.startsWith('"')&&v.endsWith('"'))v=v.slice(1,-1);
+  try{v=decodeURIComponent(v)}catch{/* keep raw */}
+  if(v)out.push(v);
+ }
+ return out;
+}
 /** Read the session token: __Host- name only, never the legacy name. */
 export function readSessionToken(get:(name:string)=>string|undefined):string|undefined{
  return get(SESSION_COOKIE_EFFECTIVE);

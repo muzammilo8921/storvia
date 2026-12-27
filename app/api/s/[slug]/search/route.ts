@@ -4,6 +4,7 @@ import {searchProductsDetailed,searchExtras,suggestQuery,SEARCH_MAX_Q} from '@/l
 import {clientIp} from '@/lib/rate-limit';
 import {sharedRateLimited} from '@/lib/auth-guard';
 import {jsonRoute} from '@/lib/api-error';
+import {isBuyable,minPurchasablePrice,priceRangeOf} from '@/lib/catalog';
 export const dynamic='force-dynamic';
 /** Predictive storefront search: GET /api/s/<slug>/search?q=term
  * Returns top products (relevance-ranked), matching collections/pages/posts,
@@ -19,7 +20,14 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const products=found.products;
  const suggestion=products.length===0?await suggestQuery(store.id,q):null;
  return NextResponse.json({q,suggestion,correctedQuery:found.correctedQuery,
-  products:products.map(p=>({id:p.id,title:p.title,price:p.price,compareAt:p.compareAt,image:p.image,stock:p.stock>0?99:0,collection:p.collection?.title||null})),
+  // dec27-next23: predictive price/stock = cheapest purchasable variant
+  // + buyable truth (variant/backorder/digital/preorder), not base
+  // price + product.stock (0 for variant-only = false "Stock khatam").
+  // Strike only beside a single real price, never beside a range.
+  products:products.map(p=>{const range=priceRangeOf(p);
+   return {id:p.id,title:p.title,price:minPurchasablePrice(p),priceRange:range,
+    compareAt:range?null:p.compareAt,image:p.image,stock:isBuyable(p)?99:0,
+    collection:p.collection?.title||null}}),
   collections:extras.collections.map(c=>({slug:c.slug,title:c.title})),
   pages:extras.pages.map(p=>({slug:p.slug,title:p.title})),
   posts:extras.posts.map(p=>({slug:p.slug,title:p.title}))});

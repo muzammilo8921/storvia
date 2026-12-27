@@ -125,6 +125,13 @@ function LayoutThumb({preset,liveTheme}:any){
 
 export function ThemesHome(props:Props){
  const router=useRouter();const confirmDialog=useConfirm();
+ /* busy is set only after the confirm, so a double-tap on Make Live /
+    Delete queued two dialogs; confirming both ran it twice (second
+    Make Live on the now-Live theme, delete on a gone draft). */
+ const confirmingRef=useRef(false);
+ const confirmOnce=async(opts:any)=>{if(confirmingRef.current)return false;
+  confirmingRef.current=true;
+  try{return await confirmDialog(opts)}finally{confirmingRef.current=false}};
  const canManage=props.canManage!==false;
  const presets=props.presets?.length?props.presets:THEME_PRESETS;
  const [view,setView]=useState<'list'|'editor'>('list');
@@ -198,7 +205,7 @@ export function ThemesHome(props:Props){
  async function activatePreset(p:any){
   if(busy||!canManage||p.key===activeKey)return;
   if(!pw){needPw();return;}
-  if(!await confirmDialog({title:`Make ${p.name} Live?`,
+  if(!await confirmOnce({title:`Make ${p.name} Live?`,
    description:'Shoppers will see this theme right away. Your sections stay, and a backup of the current Live theme is saved first — you can restore it from Backups.',
    confirmLabel:'Make Live'}))return;
   setBusy(p.key);setErr('');
@@ -264,7 +271,7 @@ export function ThemesHome(props:Props){
  async function deleteDraft(d:any){
   if(busy||!canManage)return;
   if(!pw){needPw('Delete');return;}
-  if(!await confirmDialog({title:`Delete Draft “${d.name}”?`,
+  if(!await confirmOnce({title:`Delete Draft “${d.name}”?`,
    description:'Removed from your account. Your Live theme is unchanged.',
    confirmLabel:'Delete draft',danger:true}))return;
   setBusy('delete-'+d.id);setErr('');
@@ -287,7 +294,7 @@ export function ThemesHome(props:Props){
  async function activateDraft(d:any){
   if(busy||!canManage)return;
   if(!pw){needPw();return;}
-  if(!await confirmDialog({title:`Make “${d.name}” Live?`,
+  if(!await confirmOnce({title:`Make “${d.name}” Live?`,
    description:'Shoppers will see this draft right away. A backup of the current Live theme is saved first — you can restore it from Backups.',
    confirmLabel:'Make Live'}))return;
   setBusy(d.id);setErr('');
@@ -320,7 +327,7 @@ export function ThemesHome(props:Props){
  }
  async function restoreBackup(snap:any){
   if(busy||!canManage)return;
-  if(!await confirmDialog({title:`Restore “${snap.name||'backup'}”?`,
+  if(!await confirmOnce({title:`Restore “${snap.name||'backup'}”?`,
    description:'It comes back as a draft. Your Live theme does not change until you Make the draft Live.',
    confirmLabel:'Restore as draft'}))return;
   setBusy('restore-'+snap.id);setErr('');
