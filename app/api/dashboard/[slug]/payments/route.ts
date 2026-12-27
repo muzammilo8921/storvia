@@ -102,6 +102,15 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   }
   if(provider==='stripe'&&!/^(sk|rk)_(live|test)_/.test(creds.secretKey||''))
     return NextResponse.json({error:'That does not look like a Stripe secret key.'},{status:400});
+  // Webhook-signing secrets are the only proof a "paid" event is real:
+  // a short/guessable one lets anyone forge a paid webhook and take
+  // goods free. Stripe issues whsec_… (32+ chars after the prefix);
+  // other providers' signing secrets must at least be long.
+  if(provider==='stripe'&&!/^whsec_[A-Za-z0-9]{16,}$/.test(creds.webhookSecret||''))
+    return NextResponse.json({error:'That does not look like a Stripe webhook signing secret (whsec_…). Copy it from Stripe → Developers → Webhooks.'},{status:400});
+  const weakSecret=fields.find(f=>f.secret&&creds[f.key]&&creds[f.key].length<8);
+  if(weakSecret)
+    return NextResponse.json({error:`The ${weakSecret.label.toLowerCase()} looks too short — paste the full value from ${PROVIDER_META[provider].label}.`},{status:400});
   const mode=body?.mode==='test'||/^(sk|rk)_test_/.test(creds.secretKey||'')?'test':'live';
   let encrypted:string;
   try{encrypted=encryptCredentials(creds)}

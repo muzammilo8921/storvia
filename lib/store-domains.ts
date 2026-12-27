@@ -38,10 +38,11 @@ export async function effectiveDomainConfig(){
 }
 export type DomainConfig=Awaited<ReturnType<typeof effectiveDomainConfig>>;
 
-export const RESERVED_SLUGS=new Set(['admin','api','app','auth','blog','cart','checkout','dashboard','docs','help','login','logout','mail','onboarding','owner','pricing','privacy','register','s','settings','signup','storvia','support','terms','www','assets','static','cdn','dev','test','null','undefined','official','verified','security','billing','payments','refund','refunds','account','accounts','staff','team','system','platform','helpdesk','faq','features','plans','themes','apps','newsletter','unsubscribe','wishlist','track','recover','confirmation','policies','shop','search','product','collections','pages','accessibility']);
+export {RESERVED_SLUGS} from './slug-guard';
+import {RESERVED_SLUGS} from './slug-guard';
 export {isImpersonatingSlug} from './slug-guard';
 import {isImpersonatingSlug,isStorviaLookalike} from './slug-guard';
-export function normalizeSlug(raw:string){return String(raw||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40)}
+export function normalizeSlug(raw:string){return String(raw||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40).replace(/-+$/,'')}
 export function validateSlug(raw:string):{ok:true;slug:string}|{ok:false;error:string}{
   const slug=normalizeSlug(raw);
   if(slug.length<3)return{ok:false,error:'Store address must be at least 3 characters (letters, numbers, hyphens).'};

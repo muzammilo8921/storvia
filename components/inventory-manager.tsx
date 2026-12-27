@@ -51,6 +51,10 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
   return'';});
  const badge=(st:string)=>st==='out'?['Out','#dc2626']:st==='low'?['Low','#d97706']:['In stock','#16a34a'];
  const locNameOf=(id:string)=>locations.find((l:any)=>l.id===id)?.name||'—';
+ const trRow=rows.find((r:any)=>r.variantId===tr.variantId);
+ const trAtOrigin=trRow?(trRow.levels?.find((l:any)=>l.locationId===tr.origin)?.available??trRow.stock):0;
+ const trProblem=tr.origin&&tr.dest&&tr.origin===tr.dest?'From and To are the same location — pick two different ones.':
+  tr.variantId&&tr.origin&&Number(tr.qty)>trAtOrigin?`Only ${trAtOrigin} at ${locNameOf(tr.origin)} — a transfer of ${tr.qty} cannot ship.`:'';
  return <div>
   <style>{`@media(max-width:640px){.inv-table td[data-label]::before{content:attr(data-label);display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#5b6472;margin-bottom:2px}}`}</style>
   {msg&&<p role="status" style={{color:'#16a34a'}}>{msg}</p>}
@@ -84,7 +88,7 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
        value={e.setTo} placeholder={String(stockAt(r))}
        onChange={ev=>set({setTo:ev.target.value.replace(/[^0-9]/g,'')})}
        style={{width:72,minHeight:44,padding:'6px 8px',borderRadius:8,border:'1px solid #d1d5db'}}/>:<b>{stockAt(r)}</b>}</td>
-     <td data-label="Status"><span className="pill" style={{color}}>{label}</span></td>
+     <td data-label="Status"><span className="pill" style={{color}}>{label}</span>{e.setTo!==''&&Number(e.setTo)!==stockAt(r)&&<span className="muted" style={{display:'block',fontSize:12}}>after save: {Number(e.setTo)===0?'Out':Number(e.setTo)<=(e.threshold!==''?Number(e.threshold):r.threshold)?'Low':'In stock'}</span>}</td>
      <td data-label="Incoming">{r.incoming||'—'}</td>
      <td data-label="Low ≤">{canEdit?<input inputMode="numeric" aria-label={`Low-stock threshold for ${r.title}`}
        value={e.threshold} placeholder={String(r.threshold)}
@@ -99,7 +103,7 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
   {history&&<div className="card" style={{marginTop:14}}>
    <h3>Stock history — {history.title}</h3>
    {history.data.length>=50&&<p className="muted">Latest 50 movements.</p>}{history.data.length===0?<p className="muted">No movements yet.</p>:
-   <table><thead><tr><th>When</th><th>Change</th><th>Total</th><th>Reason</th><th>Location</th><th>By</th></tr></thead>
+   <table style={{width:'100%',tableLayout:'fixed',overflowWrap:'anywhere'}}><thead><tr><th>When</th><th>Change</th><th>Total</th><th>Reason</th><th>Location</th><th>By</th></tr></thead>
    <tbody>{history.data.map((m:any)=><tr key={m.id}>
     <td>{new Date(m.createdAt).toLocaleString()}</td>
     <td>{m.deltaAvailable>0?'+':''}{m.deltaAvailable}{m.deltaUnavailable?` (${m.deltaUnavailable>0?'+':''}${m.deltaUnavailable} unavailable)`:''}</td>
@@ -144,21 +148,21 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
        {r.title}{r.variantTitle?` — ${r.variantTitle}`:''} ({r.stock})</option>)}</CustomSelect>
      <input className="input" style={{width:70}} inputMode="numeric" aria-label="Quantity" value={tr.qty}
       onChange={e=>setTr({...tr,qty:e.target.value.replace(/[^0-9]/g,'')})}/>
-     <button className="btn small" style={B44} disabled={busy||!tr.origin||!tr.dest||!tr.variantId||!Number(tr.qty)}
+     <button className="btn small" style={B44} disabled={busy||!tr.origin||!tr.dest||!tr.variantId||!Number(tr.qty)||!!trProblem}
       onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers`,'POST',
        {originLocationId:tr.origin,destinationLocationId:tr.dest,
-        items:[{variantId:tr.variantId,qty:Number(tr.qty)}]});return'Transfer created (draft).';})}>Create</button>
+        items:[{variantId:tr.variantId,qty:Number(tr.qty)}]});setTr({origin:'',dest:'',variantId:'',qty:'1'});return'Transfer created (draft).';})}>Create</button>
     </div>}
-    {canEdit&&activeLocs.length<2&&<p className="muted">Add a second location to transfer stock.</p>}
+    {trProblem&&<p role="alert" style={{color:'#b91c1c',fontWeight:650}}>{trProblem}</p>}{canEdit&&activeLocs.length<2&&<p className="muted">Add a second location to transfer stock.</p>}
     {transfers.length===0?<p className="muted">No transfers yet.</p>:
      transfers.map((t:any)=><div key={t.id} style={{padding:'6px 0',borderTop:'1px solid rgba(0,0,0,.06)'}}>
       <b>{t.number}</b> <span className="pill">{cap(t.status)}</span>{' '}
       <span className="muted">{locNameOf(t.originLocationId)} → {locNameOf(t.destinationLocationId)} ·{' '}
        {t.items.map((i:any)=>`${i.title} × ${i.qty}${i.receivedQty?` (received ${i.receivedQty})`:''}`).join(', ')}</span>{' '}
       {canEdit&&t.status==='draft'&&<button className="btn small" style={B44} disabled={busy}
-        onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'ship'});return'Transfer shipped.';})}>Ship</button>}
+        onClick={async()=>{if(await confirmDialog({title:`Ship transfer ${t.number}?`,description:`${locNameOf(t.originLocationId)} stock leaves now and cannot be sold until it is received at ${locNameOf(t.destinationLocationId)}.`,confirmLabel:'Ship it',cancelLabel:'Not yet'}))run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'ship'});return'Transfer shipped.';});}}>Ship</button>}
       {canEdit&&['in_transit','partially_received'].includes(t.status)&&<button className="btn small" style={B44} disabled={busy}
-        onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'receive'});return'Transfer received.';})}>Receive all</button>}
+        onClick={async()=>{if(await confirmDialog({title:`Receive all of ${t.number}?`,description:`Every item is added to ${locNameOf(t.destinationLocationId)} stock and becomes sellable. Only do this when the boxes are actually there.`,confirmLabel:'Receive all',cancelLabel:'Not yet'}))run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'receive'});return'Transfer received.';});}}>Receive all</button>}
       {canEdit&&['draft','in_transit','partially_received'].includes(t.status)&&<button className="btn small" style={B44} disabled={busy}
         onClick={async()=>{if(await confirmDialog({title:`Cancel transfer ${t.number}?`,description:'Stock stays where it is now.',confirmLabel:'Cancel transfer',cancelLabel:'Keep transfer',danger:true}))run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'cancel'});return'Transfer cancelled.';});}}>Cancel</button>}
      </div>)}

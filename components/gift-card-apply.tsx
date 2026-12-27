@@ -93,7 +93,7 @@ export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApp
     <div className={s.wrap}>
       <label htmlFor={`giftcard-${slug}`}>{balanceOnly ? 'Gift card ka code' : 'Gift card'}</label>
       <div className={s.row}>
-        <input id={`giftcard-${slug}`} className={s.input} placeholder="GIFT-XXXX-XXXX-XXXX (comma for more)" autoComplete="off"
+        <input id={`giftcard-${slug}`} className={s.input} placeholder="GIFT-XXXX-XXXX-XXXX (zyada hon to comma lagayein)" autoComplete="off"
           spellCheck={false} maxLength={520} value={value}
           aria-invalid={state === 'error'} aria-describedby={`giftcard-msg-${slug}`}
           onChange={e => { const v = e.target.value.toUpperCase(); onChange(v);

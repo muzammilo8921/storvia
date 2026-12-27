@@ -88,7 +88,7 @@ async function queryProducts(storeId:string,q:string,opts:SearchFilters={}){
  const rows=await prisma.product.findMany({where:{storeId,...listedProductWhere(),
    ...(terms.length?{AND:terms.map(termWhere)}:{}),
    ...(opts.collectionSlug?{collection:{slug:opts.collectionSlug}}:{})},
-  include:{collection:{select:{title:true,slug:true}},variants:{where:{active:true},orderBy:{position:'asc'},select:{id:true,title:true,price:true,compareAt:true,stock:true,sku:true,image:true,optionValues:true,weightKg:true,trackStock:true,backorder:true,requiresShipping:true,active:true,isDefault:true,position:true}}},
+  include:{collection:{select:{title:true,slug:true}},variants:{where:{active:true},orderBy:{position:'asc'},take:200,select:{id:true,title:true,price:true,compareAt:true,stock:true,sku:true,image:true,optionValues:true,weightKg:true,trackStock:true,backorder:true,requiresShipping:true,active:true,isDefault:true,position:true}}},
   orderBy:{createdAt:'desc'},take:opts.take?Math.max(opts.take*4,opts.take):500});
  // Rating via DB aggregate, never an unbounded reviews include: one
  // popular product with 100k approved reviews made every public
@@ -165,10 +165,13 @@ export async function suggestQuery(storeId:string,q:string):Promise<string|null>
  const terms=searchTerms(q);if(!terms.length)return null;
  const rows:any[]=await prisma.product.findMany({where:{storeId,...listedProductWhere()},
   select:{title:true,tags:true,vendor:true,productType:true,
-   collection:{select:{title:true}},variants:{select:{title:true}}} as any,take:500});
+   collection:{select:{title:true}},variants:{select:{title:true},take:50}} as any,take:500});
+ // Bounded vocabulary: edit-distance over an unbounded word set from
+ // 500 products x 200 variants was the expensive tail of a public,
+ // unauthenticated zero-result search.
  const words=[...new Set(rows.flatMap(r=>[r.title,r.tags,r.vendor,r.productType,
    r.collection?.title||'',...(r.variants||[]).map((v:any)=>v.title)]
-  .join(' ').toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>2)))];
+  .join(' ').toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>2)))].slice(0,20000);
  const fixed=terms.map(t=>{if(words.includes(t)||t.length<3)return t;
   const maxD=t.length<=4?1:2;let best=t,bd=maxD+1;
   for(const w of words){if(Math.abs(w.length-t.length)>maxD)continue;

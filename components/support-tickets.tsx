@@ -16,7 +16,12 @@ const badge = (s: string) => ({
   color: s === 'urgent' || s === 'open' ? '#991b1b' : s === 'resolved' ? '#065f46' : s === 'pending' ? '#92400e' : '#334155',
   background: s === 'urgent' || s === 'open' ? '#fee2e2' : s === 'resolved' ? '#d1fae5' : s === 'pending' ? '#fef3c7' : '#e2e8f0',
 } as React.CSSProperties);
-const when = (d: string) => new Date(d).toLocaleString();
+const when = (d: string) => { const t = new Date(d); if (isNaN(t.getTime())) return '—';
+  const time = t.toLocaleTimeString('en-GB', {hour: 'numeric', minute: '2-digit'});
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(new Date()) - day(t)) / 86400000);
+  if (diff === 0) return `today, ${time}`; if (diff === 1) return `yesterday, ${time}`;
+  return `${t.toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'})}, ${time}`; };
 const plain = (v: string) => String(v || '').replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
 
 export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; stores?: {slug: string; name: string}[]}) {

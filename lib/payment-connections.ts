@@ -5,7 +5,7 @@
 // OAuth app is registered, sellers paste their own keys here instead.
 import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import {prisma} from './prisma';
-import {isPlaceholderEnvValue} from './env-placeholders';
+import {isPlaceholderEnvValue,isUnusableSecretValue} from './env-placeholders';
 import type {ProviderId} from './markets';
 
 export const CREDENTIAL_FIELDS:Partial<Record<ProviderId,{key:string;label:string;secret:boolean}[]>>={
@@ -25,10 +25,10 @@ function encKey():Buffer{
   // encrypting seller payment credentials (or signing retry tokens)
   // under one is plaintext-equivalent. Skip them, fail closed below.
   const raw=process.env.PAYMENT_ENCRYPTION_KEY||'';
-  if(raw.length>=32&&!isPlaceholderEnvValue('PAYMENT_ENCRYPTION_KEY',raw))
+  if(raw.length>=32&&!isUnusableSecretValue('PAYMENT_ENCRYPTION_KEY',raw))
     return createHash('sha256').update(raw).digest();
   const auth=process.env.AUTH_SECRET||'';
-  if(auth.length>=32&&!isPlaceholderEnvValue('AUTH_SECRET',auth))
+  if(auth.length>=32&&!isUnusableSecretValue('AUTH_SECRET',auth))
     return createHash('sha256').update('storvia-payments:'+auth).digest();
   throw new Error('Payment encryption is not configured on the server.');
 }

@@ -115,7 +115,7 @@ export function HomeNav({user:initialUser,base='',hideCta=false}:{user:boolean;b
   const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false);};
   const onDown=(e:PointerEvent)=>{
    if(navRef.current&&!navRef.current.contains(e.target as Node))setOpen(false);};
-  const onResize=()=>{if(window.innerWidth>1080)setOpen(false);};
+  const onResize=()=>{if(window.innerWidth>767)setOpen(false);};
   document.addEventListener('keydown',onKey);
   document.addEventListener('pointerdown',onDown);
   window.addEventListener('resize',onResize);

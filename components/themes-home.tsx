@@ -61,6 +61,15 @@ function LayoutPreview({preset,liveTheme,storeName,contentTheme}:any){
  /* Sample prices in the seller's currency, not always Rs. */
  const cur=currencySymbol(c.currency||liveTheme?.currency||'Rs');
  const dark=t.headerStyle==='dark',centered=t.headerStyle==='centered';
+ /* Preview CTA text was always white: on Bold yellow / Pulse lime /
+    Luxe gold accents "Shop now" was near-invisible, so those themes
+    looked broken in the preview though Make Live sets dark button
+    text for them. Pick by accent luminance, like the real button. */
+ const lum=(hex:string)=>{const m=/^#([0-9a-f]{6})$/i.exec(String(hex||''));
+  if(!m)return 0;const n=parseInt(m[1],16);
+  return (0.299*(n>>16)+0.587*((n>>8)&255)+0.114*(n&255))/255;};
+ const ctaFg=(lum(t.accent)>0.6
+  ||['bold','zero','fresh'].includes(preset?.key))?'#111111':'#ffffff';
  const radius=Math.min(Number(t.radius??14),34);
  const headBg=dark?t.primary:t.background,headFg=dark?'#fff':t.text;
  const key=preset?.custom?'custom':(preset?.key||'minimal');
@@ -71,7 +80,7 @@ function LayoutPreview({preset,liveTheme,storeName,contentTheme}:any){
  return <div className={styles.layout} data-preset={key} role="img"
   aria-label={`${preset?.name||'Theme'} layout preview — header, hero and product grid`}
   style={{background:t.background,color:t.text,fontFamily:t.font}}>
-  {t.announcementOn!==false&&String(t.announcement||'').trim()&&<div className={styles.layoutAnn} style={{background:t.announcementBg||t.primary,color:t.announcementFg||'#fff'}}>{String(t.announcement||'').split('|')[0].trim()}</div>}
+  {t.announcementOn!==false&&String(t.announcement||'').trim()&&<div className={styles.layoutAnn} style={{background:t.announcementBg||t.primary,color:t.announcementFg||'#fff'}}>{/* First message only: storefront rotates |/newline messages, split('|') joined newline ones into one line. */String(t.announcement||'').split(/[|\n]/)[0].trim()}</div>}
   <div className={styles.layoutHead} style={{background:headBg,color:headFg,
    justifyContent:centered?'center':'space-between',textAlign:centered?'center':'left'}}>
    <b>{storeName||'Your store'}</b>
@@ -84,7 +93,7 @@ function LayoutPreview({preset,liveTheme,storeName,contentTheme}:any){
     <span className={styles.layoutEyebrow} style={{color:t.accent}}>{preset?.style||'New season'}</span>
     <strong>{t.heroTitle||'Welcome to our store'}</strong>
     <span>{t.heroText||'Quality products, honest prices.'}</span>
-    <span className={styles.layoutCta} style={{background:t.accent,borderRadius:radius}}>Shop now</span>
+    <span className={styles.layoutCta} style={{background:t.accent,color:ctaFg,borderRadius:radius}}>Shop now</span>
    </div>
    <img src={t.heroImage||themeImage(preset?.key).src} alt="" loading="lazy"
     style={{borderRadius:radius}}/>

@@ -79,12 +79,19 @@ async function attempt(delivery:any,sub:any):Promise<boolean>{
    const pub=addrs.filter((a:any)=>!isPrivateIp(a.address));
    if(!pub.length)throw new Error('PRIVATE_HOST');
    code=await new Promise<number>((resolve,reject)=>{
+    // Absolute deadline + drain cap: the socket `timeout` only fires
+    // on INACTIVITY, so a slow-drip endpoint (1 byte / 5s, endless
+    // body) held the delivery (and the test request) forever.
+    const deadline=setTimeout(()=>req.destroy(new Error('TIMEOUT')),10_000);
     const req=httpsRequest({host:u.hostname,port:443,path:u.pathname+u.search,method:'POST',
      headers,servername:u.hostname,timeout:6000,
      lookup:(_h:string,_o:any,cb:any)=>cb(null,pub[0].address,pub[0].family)},(res)=>{
-      res.resume();res.on('end',()=>resolve(res.statusCode||0));});
+      let drained=0;
+      res.on('data',(chunk:Buffer)=>{drained+=chunk.length;
+       if(drained>65_536)req.destroy(new Error('TIMEOUT'));});
+      res.on('end',()=>{clearTimeout(deadline);resolve(res.statusCode||0);});});
     req.on('timeout',()=>req.destroy(new Error('TIMEOUT')));
-    req.on('error',reject);req.end(body);});
+    req.on('error',(e)=>{clearTimeout(deadline);reject(e);});req.end(body);});
   }else{
    const ctrl=new AbortController();const t=setTimeout(()=>ctrl.abort(),6000);
    const r=await fetch(sub.url,{method:'POST',redirect:'manual',signal:ctrl.signal,headers,body})

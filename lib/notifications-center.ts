@@ -73,17 +73,24 @@ export async function addSuppression(storeId: string, email: string, reason: Sup
         throw err;
       }
     }
-    if (['bounce', 'complaint'].includes(existing.reason)
-      && !['bounce', 'complaint'].includes(reason))
+    // Strength order: bounce/complaint > unsubscribe > manual. A weaker
+    // reason must NEVER overwrite a stronger one — manual overwriting
+    // unsubscribe (the race: opt-out lands between the dashboard's
+    // pre-check and this write) downgraded a recipient opt-out into a
+    // seller-removable manual row.
+    const STRENGTH: Record<string, number> = { manual: 1, unsubscribe: 2, bounce: 3, complaint: 3 };
+    if ((STRENGTH[existing.reason] ?? 99) > STRENGTH[reason])
       return existing; // keep the stronger suppression untouched
     // Refresh createdAt on re-suppression: confirm-freshness compares the
     // token's issued-at against this timestamp, so it must mean "when
     // this suppression last took effect", not first-ever creation. The
-    // reason guard in the WHERE re-checks no-downgrade at write time.
+    // reason guard in the WHERE re-checks no-downgrade at write time:
+    // only rows whose current reason is no stronger than the new one
+    // may be overwritten (unknown legacy reasons are strongest).
+    const weakerOrEqual = Object.keys(STRENGTH)
+      .filter(r => STRENGTH[r] <= STRENGTH[reason]);
     const updated = await db.emailSuppression.updateMany({
-      where: { id: existing.id,
-        ...(['bounce', 'complaint'].includes(reason)
-          ? {} : { reason: { notIn: ['bounce', 'complaint'] } }) },
+      where: { id: existing.id, reason: { in: weakerOrEqual } },
       data: { reason, source: src, createdAt: new Date() } });
     if (updated.count === 1) return suppressionFor(storeId, e, db);
     // Lost a race (row upgraded/deleted under us): re-read and re-decide.

@@ -37,6 +37,14 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
  const editCompany=(c:Company)=>{setCId(c.id);setCName(c.name);setCEmail(c.email||'');setCPhone(c.phone||'');
   setCTax(c.taxId||'');setCTerms(c.paymentTermsDays||0);setCList(c.priceListId||'');};
  const clearCompany=()=>{setCId('');setCName('');setCEmail('');setCPhone('');setCTax('');setCTerms(0);setCList('');};
+ const companyTyped=!!(cName||cEmail||cPhone||cTax||cTerms||cList);
+ const listTyped=!!(lName||lPct||lItems.length);
+ const guardCompany=async()=>!companyTyped||await confirmDialog({title:'Discard the company form?',description:'What you typed below is not saved yet.',confirmLabel:'Discard',cancelLabel:'Keep typing',danger:true});
+ const guardList=async()=>!listTyped||await confirmDialog({title:'Discard the price-list form?',description:'What you typed below is not saved yet.',confirmLabel:'Discard',cancelLabel:'Keep typing',danger:true});
+ const incompleteRows=lItems.filter(r=>!(r.productId&&r.price!=='')).length;
+ const dupRows=lItems.filter(r=>r.productId).length!==new Set(lItems.filter(r=>r.productId).map(r=>r.productId)).size;
+ const badPrice=lItems.some(r=>r.price!==''&&!(Number(r.price)>0));
+ const listProblem=incompleteRows?'A fixed-price row is half filled — pick the product and its price, or Remove that row. Nothing is saved until it is complete.':dupRows?'The same product is in two fixed-price rows — keep one row per product.':badPrice?'A fixed price of 0 would give that product away free — type a real price or Remove the row.':'';
  const editList=(l:PriceList)=>{setLId(l.id);setLName(l.name);setLPct(l.percentOff||0);
   setLItems(l.items.map(i=>({productId:i.productId,price:String(i.price)})));};
  const clearList=()=>{setLId('');setLName('');setLPct(0);setLItems([]);};
@@ -44,6 +52,7 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
  const openTotal=openNetOrders.reduce((s,o)=>s+o.total,0);
 
  return <div style={{display:'grid',gap:16}}>
+  <style>{`@media(max-width:640px){.b2b-table th:nth-child(4),.b2b-table td:nth-child(4){display:none}.b2b-table th{font-size:11px;letter-spacing:0}}`}</style>
   {err&&<p role="alert" style={{color:'#991b1b',fontWeight:700}}>{err}</p>}{msg&&<p role="status" style={{color:'#166534',fontWeight:700}}>{msg}</p>}
   {openNetOrders.length>0&&<section className="card" style={{padding:16}} aria-label="Unpaid net-terms invoices">
    <h2 style={{marginTop:0}}>Unpaid net-terms invoices · {money(openTotal,currency)}</h2>
@@ -54,7 +63,7 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
 
   <section className="card" style={{padding:16}} aria-label="Companies">
    <h2 style={{marginTop:0}}>Companies</h2>
-   {companies.length?<div style={{overflowX:'visible'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr>
+   {companies.length?<div style={{overflowX:'visible'}}><table className="b2b-table" style={{width:'100%',borderCollapse:'collapse',tableLayout:'fixed'}}><colgroup><col style={{width:'38%'}}/><col style={{width:'20%'}}/><col style={{width:'14%'}}/><col style={{width:'10%'}}/><col style={{width:'18%'}}/></colgroup><thead><tr>
      <th style={{textAlign:'left'}}>Company</th><th style={{textAlign:'left'}}>Price list</th>
      <th style={{textAlign:'left'}}>Terms</th><th style={{textAlign:'left'}}>Orders</th><th/></tr></thead><tbody>
      {companies.map(c=><tr key={c.id}>
@@ -62,29 +71,29 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
        <span className="muted" style={{display:'block',fontSize:12}}>{[c.email,c.phone,c.taxId&&`Tax ID ${c.taxId}`].filter(Boolean).join(' · ')}</span></td>
       <td>{c.priceList?.name||'—'}</td><td>{c.paymentTermsDays?`Net ${c.paymentTermsDays}`:'Pay now'}</td>
       <td>{c._count?.orders??0}</td>
-      <td style={{whiteSpace:'nowrap'}}><button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>editCompany(c)}>Edit</button>{' '}
+      <td style={{overflowWrap:'anywhere'}}><span className="row" style={{gap:6,flexWrap:'wrap'}}><button type="button" className="btn secondary small" style={{minHeight:44}} onClick={async()=>{if(await guardCompany())editCompany(c);}}>Edit</button>{' '}
        <button type="button" className="btn danger small" style={{minHeight:44}} disabled={busy==='del-company'}
-        onClick={async()=>{if(await confirmDialog({title:`Delete company ${c.name}?`,danger:true,description:'Past orders stay. The company loses its price list and payment terms.',confirmLabel:'Delete company',cancelLabel:'Keep company'}))send({action:'deleteCompany',id:c.id},'del-company');}}>Delete</button></td>
+        onClick={async()=>{if(await confirmDialog({title:`Delete company ${c.name}?`,danger:true,description:'Past orders stay. The company loses its price list and payment terms.',confirmLabel:'Delete company',cancelLabel:'Keep company'}))send({action:'deleteCompany',id:c.id},'del-company');}}>Delete</button></span></td>
      </tr>)}</tbody></table></div>
     :<p className="muted">No companies yet. Add your first wholesale buyer below.</p>}
    <h3>{cId?'Edit company':'Add company'}</h3>
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(180px,100%),1fr))',gap:10}}>
     <label>Company name<input className="input" value={cName} onChange={e=>setCName(e.target.value)}/></label>
-    <label>Email<input className="input" type="email" value={cEmail} onChange={e=>setCEmail(e.target.value)}/></label>
+    <label>Email<input className="input" type="email" inputMode="email" style={{minHeight:48,fontSize:16}} value={cEmail} onChange={e=>setCEmail(e.target.value)}/>{!!cEmail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cEmail.trim())&&<span role="alert" style={{color:'#b91c1c',fontWeight:650}}>That email looks incomplete.</span>}</label>
     <div><label htmlFor="b2b-phone">Phone</label><PhoneInput id="b2b-phone" ariaLabel="Company phone" value={cPhone} onChange={setCPhone}/></div>
     <label>Tax ID (optional)<input className="input" value={cTax} onChange={e=>setCTax(e.target.value)}/></label>
     <label>Payment terms (days, 0 = pay now)<input className="input" type="number" min={0} max={365}
-     value={cTerms||''} onChange={e=>setCTerms(Math.max(0,Number(e.target.value)||0))}/></label>
+     value={cTerms||''} style={{minHeight:48,fontSize:16}} onChange={e=>setCTerms(Math.min(365,Math.max(0,Number(e.target.value)||0)))}/>{cTerms>=365&&<span className="muted">365 days is the longest terms.</span>}</label>
     <label>Price list<CustomSelect className="input" style={{width:'100%'}} aria-label="Price list" value={cList} onChange={e=>setCList(e.target.value)}>
      <option value="">Normal prices</option>
      {priceLists.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</CustomSelect></label>
    </div>
    <div className="row" style={{gap:10,marginTop:12}}>
-    <button type="button" className="btn" disabled={!cName.trim()||busy==='company'}
+    <button type="button" className="btn" style={{minHeight:48}} disabled={!cName.trim()||busy==='company'||(!!cEmail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cEmail.trim()))}
      onClick={async()=>{if(await send({action:cId?'updateCompany':'createCompany',id:cId||undefined,
       name:cName,email:cEmail,phone:cPhone,taxId:cTax,paymentTermsDays:cTerms,priceListId:cList||null},'company'))clearCompany();}}>
      {cId?'Save company':'Add company'}</button>
-    {cId&&<button type="button" className="btn secondary" onClick={clearCompany}>Cancel</button>}
+    {cId&&<button type="button" className="btn secondary" style={{minHeight:48}} onClick={async()=>{if(await guardCompany())clearCompany();}}>Cancel</button>}
    </div>
   </section>
 
@@ -97,7 +106,7 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
       <li key={i.id}>{i.product?.title||'Product'}: {money(i.price,currency)}
        {i.product&&<span className="muted"> (normal {money(i.product.price,currency)})</span>}</li>)}</ul>}
      <div className="row" style={{gap:10}}>
-      <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>editList(l)}>Edit</button>
+      <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={async()=>{if(await guardList())editList(l);}}>Edit</button>
       <button type="button" className="btn danger small" style={{minHeight:44}} disabled={busy==='del-list'}
        onClick={async()=>{if(await confirmDialog({title:`Delete price list ${l.name}?`,danger:true,description:'Companies using it return to normal prices.',confirmLabel:'Delete price list',cancelLabel:'Keep price list'}))
         send({action:'deletePriceList',id:l.id},'del-list');}}>Delete</button>
@@ -109,7 +118,7 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
     <label>Percent off everything<input className="input" type="number" min={0} max={100}
      value={lPct||''} onChange={e=>setLPct(Math.min(100,Math.max(0,Number(e.target.value)||0)))}/></label>
    </div>
-   <p className="muted" style={{marginBottom:6}}>Fixed prices (optional — these win over the percent off):</p>
+   <p className="muted" style={{marginBottom:6}}>Fixed prices (optional — these win over the percent off):</p>{listProblem&&<p role="alert" style={{color:'#b91c1c',fontWeight:650}}>{listProblem}</p>}{lPct>=100&&<p role="alert" style={{color:'#b91c1c',fontWeight:650}}>100% off — companies on this list pay nothing for products.</p>}
    {lItems.map((row,i)=><div key={i} className="row" style={{gap:10,marginBottom:8,flexWrap:'wrap',width:'100%'}}>
      <CustomSelect className="input" style={{flex:'2 1 200px',minWidth:0}} value={row.productId} aria-label="Product"
       onChange={e=>setLItems(rows=>rows.map((r,j)=>j===i?{...r,productId:e.target.value}:r))}>
@@ -124,13 +133,13 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
    <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>setLItems(rows=>[...rows,{productId:'',price:''}])}>
     + Fixed price</button>
    <div className="row" style={{gap:10,marginTop:12}}>
-    <button type="button" className="btn" disabled={!lName.trim()||busy==='list'}
-     onClick={async()=>{const items=lItems.filter(r=>r.productId&&r.price!=='')
+    <button type="button" className="btn" style={{minHeight:48}} disabled={!lName.trim()||busy==='list'||!!listProblem}
+     onClick={async()=>{if(lPct>=100&&!await confirmDialog({title:'100% off everything?',description:'Companies on this list pay nothing for products. Fixed prices below still apply.',confirmLabel:'Save 100% off',cancelLabel:'Go back',danger:true}))return;const items=lItems.filter(r=>r.productId&&r.price!=='')
        .map(r=>({productId:r.productId,price:Number(r.price)}));
       if(await send({action:lId?'updatePriceList':'createPriceList',id:lId||undefined,
        name:lName,percentOff:lPct,items},'list'))clearList();}}>
      {lId?'Save price list':'Add price list'}</button>
-    {lId&&<button type="button" className="btn secondary" onClick={clearList}>Cancel</button>}
+    {lId&&<button type="button" className="btn secondary" style={{minHeight:48}} onClick={async()=>{if(await guardList())clearList();}}>Cancel</button>}
    </div>
   </section>
  </div>;

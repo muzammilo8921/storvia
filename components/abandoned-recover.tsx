@@ -11,7 +11,7 @@ export function AbandonedRecover({ slug, currency='Rs', whatsappNumber='' }: { s
   const list=(items:CartItem[],label:string)=>(<div style={{textAlign:'start',border:'1px solid #e7e9df',borderRadius:14,padding:'10px 14px',flex:'1 1 240px',minWidth:0}}>
     <b>{label}</b>
     {items.map((i,k)=><p key={k} className="row between" style={{gap:10,flexWrap:'wrap',margin:'8px 0 0'}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity}</span><b>{fmt(i.price*i.quantity)}</b></p>)}
-    <p className="row between" style={{gap:10,borderTop:'1px solid #f0eef7',paddingTop:8,margin:'10px 0 0'}}><span>Subtotal</span><b>{fmt(items.reduce((a,i)=>a+i.price*i.quantity,0))}</b></p>
+    <p className="row between" style={{gap:10,borderTop:'1px solid #f0eef7',paddingTop:8,margin:'10px 0 0'}}><span>Kul (shipping baghair)</span><b>{fmt(items.reduce((a,i)=>a+i.price*i.quantity,0))}</b></p>
     <p className="muted" style={{fontSize:13,margin:'4px 0 0'}}>Shipping checkout par add hogi.</p></div>);
   const router = useRouter();
   const token = useSearchParams().get('t') || '';
@@ -26,7 +26,7 @@ export function AbandonedRecover({ slug, currency='Rs', whatsappNumber='' }: { s
         const d = await r.json().catch(() => ({}));
         if (!live) return;
         if (!r.ok || !Array.isArray(d.items) || !d.items.length) {
-          setErr(d.error || 'Ye recovery link ghalat hai ya expire ho gaya hai.');
+          setErr('Ye recovery link ghalat hai ya expire ho gaya hai.'); // server error English hota hai — shopper ko raw nahi dikhana
           return;
         }
         // Never silently wipe a cart the shopper already built on this

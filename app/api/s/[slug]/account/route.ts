@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {issueOtp,verifyOtp,mailReady} from '@/lib/auth';import {codeSendCapped} from '@/lib/auth-enumeration';import {requestIp} from '@/lib/auth-guard';
-import {customerOtpPurpose,setCustomerSession,clearCustomerSession,getCustomerSession,publicCustomer} from '@/lib/customer-account';
+import {customerOtpPurpose,setCustomerSession,clearCustomerSession,getCustomerSession,publicCustomer,revokeCustomerSessions} from '@/lib/customer-account';
 import {listAddresses,syncDefaultAddress,logCustomerEvent,addressBookTx} from '@/lib/customer-crm';
 import {PAID_EXCLUDED} from '@/lib/customer-segments';
 import {parseWishlist,mergeWishlist,serializeWishlist,downloadEligible,downloadState,reorderQty,anonymisedOrder,WISHLIST_MAX} from '@/lib/customer-account-features';
@@ -176,8 +176,14 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const p=Post.safeParse(await readJsonCapped(req,65536));
  if(!p.success)return NextResponse.json({error:'Invalid request.'},{status:400});
  if(p.data.action==='logout'){
-  const s=await getCustomerSession(store.id);
-  if(s)await prisma.customer.update({where:{id:s.id},data:{tokenVersion:{increment:1}} as any}).catch(()=>{});
+  // Revoke every presented token (both cookie names, any store) before
+  // clearing: the old code bumped only this store's session and
+  // swallowed failures, so a shadowed legacy token stayed replayable
+  // and a failed bump still claimed logout. On failure keep the cookie
+  // and 503 so the shopper can retry (merchant logout pattern).
+  try{await revokeCustomerSessions();}
+  catch(e){console.error('[account/logout] revocation failed:',e instanceof Error?e.message:e);
+   return NextResponse.json({error:'Logout could not be completed. Please try again.'},{status:503,headers:{'cache-control':'private, no-store'}});}
   await clearCustomerSession();return NextResponse.json({ok:true});}
  // --- Signed-in account actions (wishlist / reorder / deletion) ---
  if(['wishlist-merge','wishlist-set','reorder','delete-account','link-order'].includes(p.data.action)){

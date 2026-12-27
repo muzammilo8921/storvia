@@ -1,5 +1,5 @@
 import {prisma} from './prisma';
-import {isPlaceholderEnvValue} from './env-placeholders';
+import {isPlaceholderEnvValue,isUnusableSecretValue} from './env-placeholders';
 export const CRON_JOBS=[
  {id:'trial-reminders',label:'Trial reminders',scheduleUtc:'06:00 UTC daily'},
  {id:'webhooks',label:'Webhook retries',scheduleUtc:'07:00 UTC daily'},
@@ -17,5 +17,5 @@ export async function recordCron(id:string,status:string,result:unknown,trigger=
 export async function cronStatuses(){
  const rows=await prisma.platformSetting.findMany({where:{key:{startsWith:'cron:last:'}}}).catch(()=>[] as any[]);
  const by=Object.fromEntries(rows.map((r:any)=>[r.key.replace('cron:last:',''),r.value]));
- return CRON_JOBS.map(j=>{let last=null;try{last=by[j.id]?JSON.parse(by[j.id]):null}catch{}return{...j,last,secretConfigured:(process.env.CRON_SECRET||'').length>=16&&!isPlaceholderEnvValue('CRON_SECRET',process.env.CRON_SECRET)};});
+ return CRON_JOBS.map(j=>{let last=null;try{last=by[j.id]?JSON.parse(by[j.id]):null}catch{}return{...j,last,secretConfigured:(process.env.CRON_SECRET||'').length>=16&&!isUnusableSecretValue('CRON_SECRET',process.env.CRON_SECRET)};});
 }

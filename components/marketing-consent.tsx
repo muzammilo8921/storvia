@@ -51,10 +51,12 @@ export function MarketingConsent({ mode, apiUrl, backHref, backLabel, brand }: {
       {token === '' && <div className="error" role="alert">{isConfirm
         ? 'Is link mein confirm wala code nahi hai. Dobara subscribe karein, nayi email aa jayegi.'
         : 'Is link mein unsubscribe wala code nahi hai. Kisi email ke neeche diye gaye unsubscribe link par tap karein.'}</div>}
-      <button className="btn" disabled={busy || !token}
+      {/* dec27-next15: no code in the link = no dead green button to
+          tap; the error above + Back link are the whole way out. */}
+      {token !== '' && <button className="btn" disabled={busy || !token}
         style={{ marginTop: 16, width: '100%', justifyContent: 'center', minHeight: 52 }}>
         {busy ? 'Bhej rahay hain…' : token === null ? 'Link check ho raha hai…' : isConfirm ? 'Haan, confirm karein' : 'Haan, unsubscribe karein'}
-      </button>
+      </button>}
       <p style={{ textAlign: 'center', marginTop: 14 }}>
         <Link href={backHref} style={{ fontWeight: 700, display:'inline-flex', alignItems:'center', minHeight:48, padding:'0 6px' }}>{backLabel}</Link>
       </p>

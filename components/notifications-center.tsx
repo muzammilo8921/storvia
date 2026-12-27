@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PanelPagination } from './panel-pagination';
 import { humanError, NETWORK_ERROR } from '@/lib/human-status';
 import { useUnsavedGuard } from './use-unsaved-guard';
+import { useConfirm } from './modal-drawer';
 
 const plain=(s:string)=>String(s||'').replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
 const STATUS_LABEL: Record<string, string> = {
@@ -22,7 +23,7 @@ export function NotificationsCenter({ slug }: { slug: string }) {
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(1); const [per, setPer] = useState(25);
   const [snap, setSnap] = useState('');
-  const snapInit = useRef(false);
+  const snapInit = useRef(false); const confirm = useConfirm();
 
   const load = async (status = filter, pg = page, pp = per) => {
     try {
@@ -50,7 +51,7 @@ export function NotificationsCenter({ slug }: { slug: string }) {
   const m = data?.messaging;
   const dirty = !!m && snap !== '' && JSON.stringify(m) !== snap;
   useUnsavedGuard(dirty, 'notification preferences');
-  if (!data) return <p className="muted">{msg || 'Loading send log…'}</p>;
+  if (!data) return msg ? <div className="card" style={{marginTop:18}}><div className="error" role="alert">{msg}</div><button className="btn secondary" style={{minHeight:48,marginTop:10}} onClick={()=>{setMsg('');load('',1,25);}}>Try again</button></div> : <p className="muted">Loading send log…</p>;
   const setM = (patch: any) => setData({ ...data, messaging: { ...m, ...patch } });
 
   return <div style={{ display: 'grid', gap: 18, marginTop: 18 }}>
@@ -66,8 +67,8 @@ export function NotificationsCenter({ slug }: { slug: string }) {
             style={{minHeight:44,...(filter === s ? { fontWeight: 800 } : {})}}
             onClick={() => { setFilter(s); setPage(1); load(s, 1, per); }}>{s ? STATUS_LABEL[s] : 'All'}</button>)}
       </div>
-      {data.log.length === 0 ? <p className="muted">No emails yet. Order and newsletter emails will appear here.</p> :
-        <div style={{ overflowX:'visible' }}><table>
+      {data.log.length === 0 ? <p className="muted">{filter ? `No ${STATUS_LABEL[filter] || filter} emails — try All.` : 'No emails yet. Order and newsletter emails will appear here.'}</p> :
+        <div style={{ overflowX:'visible' }}><table style={{width:'100%',tableLayout:'fixed',overflowWrap:'anywhere'}}><colgroup><col style={{width:'22%'}}/><col style={{width:'30%'}}/><col style={{width:'26%'}}/><col style={{width:'22%'}}/></colgroup>
           <thead><tr><th>When</th><th>Email</th><th>To</th><th>Status</th></tr></thead>
           <tbody>{data.log.map((l: any) => <tr key={l.id}>
             <td>{new Date(l.createdAt).toLocaleString()}</td>
@@ -86,23 +87,21 @@ export function NotificationsCenter({ slug }: { slug: string }) {
         newsletter adds people here automatically.</p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <input className="input" type="email" aria-label="Email to suppress" autoComplete="off" placeholder="email@example.com" value={email}
-          onChange={e => setEmail(e.target.value)} style={{ flex: '1 1 220px' }} />
-        <select className="input" value={reason} onChange={e => setReason(e.target.value)} style={{ width: 'auto' }} aria-label="Suppression reason">
-          <option value="manual">Manual</option>
-        </select>
-        <button className="btn" disabled={busy || !email.trim()}
-          onClick={async () => { if (await post({ action: 'suppress', email: email.trim(), reason }, 'Added to suppression list.')) setEmail(''); }}>
+          onChange={e => setEmail(e.target.value)} style={{ flex: '1 1 220px', minHeight: 48, fontSize: 16 }} />
+        <button className="btn" style={{minHeight:48}} disabled={busy || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())}
+          onClick={async () => { if (!(await confirm({ title: `Stop marketing email to ${email.trim()}?`, description: 'They get no marketing email again until you remove them below. Order emails still go through.', confirmLabel: 'Suppress', cancelLabel: 'Keep emailing' }))) return; if (await post({ action: 'suppress', email: email.trim(), reason }, 'Added to suppression list.')) setEmail(''); }}>
           Suppress</button>
       </div>
+      {!!email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) && <p role="alert" style={{color:'#b91c1c',fontWeight:650}}>That email looks incomplete — check it before suppressing, or the wrong person stays blocked.</p>}
       {(data.suppressionTotal ?? data.suppressions.length) > data.suppressions.length &&
         <p className="muted" role="status">Showing latest {data.suppressions.length} of {data.suppressionTotal} suppressed addresses.</p>}
       {data.suppressions.length === 0 ? <p className="muted">Nobody suppressed yet.</p> :
-        <table><tbody>{data.suppressions.map((s: any) => <tr key={s.id}>
+        <table style={{width:'100%',tableLayout:'fixed',overflowWrap:'anywhere'}}><tbody>{data.suppressions.map((s: any) => <tr key={s.id}>
           <td>{s.email}</td><td>{plain(s.reason)}{s.source ? ` · ${plain(s.source)}` : ''}</td>
           <td>{new Date(s.createdAt).toLocaleDateString()}</td>
           <td>{s.reason === 'manual'
             ? <button className="btn small" style={{minHeight:44}} disabled={busy}
-              onClick={() => post({ action: 'unsuppress', email: s.email }, 'Removed from suppression list.')}>Remove</button>
+              onClick={async () => { if (await confirm({ title: `Email ${s.email} again?`, description: 'Marketing email can go to them again from the next send.', confirmLabel: 'Remove from list', cancelLabel: 'Keep suppressed' })) post({ action: 'unsuppress', email: s.email }, 'Removed from suppression list.'); }}>Remove</button>
             : <span className="muted" style={{ fontSize: 12 }}>{s.reason === 'unsubscribe' ? 'Clears on re-subscribe + confirm' : 'Cannot be removed'}</span>}</td>
         </tr>)}</tbody></table>}
     </section>

@@ -61,13 +61,13 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
   const SYNONYMS: Record<string, string[]> = {
     coupon: ['discount'], promo: ['discount'], voucher: ['discount', 'gift'],
     jazzcash: ['payment'], easypaisa: ['payment'], bank: ['payment'],
-    cod: ['cash'], customize: ['theme'], customise: ['theme'],
+    cod: ['cash', 'cod'], customize: ['theme'], customise: ['theme'],
     activate: ['theme', 'live'], delivery: ['shipping', 'delivery'],
     courier: ['shipping'], sms: ['notification', 'whatsapp'],
     bill: ['billing', 'invoice'], plan: ['billing', 'plan'],
     customer: ['customer'], buyer: ['customer'], photo: ['image', 'media'],
-    picture: ['image', 'media'], colour: ['color', 'colour'],
-    color: ['color', 'colour'], shop: ['store'], website: ['store', 'domain'],
+    picture: ['image', 'media'], colour: ['color', 'colour', 'option'],
+    color: ['color', 'colour', 'option'], shop: ['store'], website: ['store', 'domain'],
     deal: ['discount', 'offer'], inventory: ['stock', 'inventory'],
     homepage: ['homepage', 'theme'], urdu: ['language'], rtl: ['language'],
     tasveer: ['image', 'media'], rang: ['color', 'colour'],
@@ -86,7 +86,8 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     /* Two-word human searches that found nothing: "change theme",
        "domain name", "track order", "header menu", "delivery
        charges", "stock khatam", "team member", "excel". */
-    change: ['change', 'theme', 'edit', 'logo'], name: ['name', 'domain', 'store'],
+    change: ['change', 'theme', 'edit', 'logo', 'language', 'currency'],
+    name: ['name', 'domain', 'store'],
     track: ['tracking', 'track', 'order'], menu: ['menu', 'header', 'footer'],
     header: ['header', 'menu'], excel: ['csv', 'export', 'download'],
     team: ['staff', 'team'], charges: ['charge', 'shipping', 'fee', 'rate'],
@@ -116,9 +117,39 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
        tier pricing (wholesale / price lists), flash sale, 2FA (OTP). */
     converter: ['convert', 'currency'],
     switcher: ['language', 'currency'],
-    vacation: ['pause'], holiday: ['pause'], mode: ['pause', 'store'],
+    vacation: ['pause'], holiday: ['pause'],
     recurring: ['subscription'], tier: ['wholesale', 'price list'],
     flash: ['discount', 'sale'], '2fa': ['otp'],
+    /* next15 probe (~150 everyday queries measured against the
+       catalogue; only mapped where the row really exists — profit,
+       installment, appointment, opening hours, PayPal, warranty,
+       supplier, referral/affiliate, cookie/age/quick-view/dark-mode/
+       recently-viewed/bogo/duplicate stay honest no-match):
+       "close store", "color options", "backup" alone, "user roles",
+       "change language", "size guide", "shipping fee", "online
+       payment", "star rating", "reward points", "maintenance mode"
+       (mode mapped only to pause/store), "phone number", "hide
+       product", "sold out", "customer groups", "rider", "shipment",
+       "restock alert", "barcode scanner", "arabic", "https",
+       "migrate", "ebook" (matched Rebook/Facebook by substring!),
+       "pos" (47 blog-post rows by substring — POS rows only now). */
+    close: ['pause', 'delete the store'],
+    options: ['option'], option: ['option'],
+    backup: ['snapshot', 'export store'], restore: ['restore', 'snapshot'],
+    user: ['staff', 'role'], users: ['staff', 'role'],
+    guide: ['size', 'option'],
+    /* 'rate' alone matched "Generate a random code" for "cod fee". */
+    fee: ['fee', 'shipping rate'],
+    star: ['rating', 'review'], reward: ['loyalty', 'points'],
+    mode: ['mode', 'pause', 'store'], number: ['phone', 'whatsapp', 'tracking'],
+    hide: ['visibility', 'hide', 'status'], sold: ['out-of-stock'],
+    group: ['segment', 'group'], vip: ['segment', 'loyalty'],
+    rider: ['courier'], shipment: ['shipping', 'courier', 'fulfil'],
+    restock: ['back-in-stock', 'restock'], alert: ['alert', 'back-in-stock'],
+    scanner: ['sku'], arabic: ['language'], https: ['ssl'],
+    migrate: ['import'], ebook: ['digital'], download: ['download', 'digital'],
+    pos: ['open pos', 'pos sales', 'products in pos', 'pos cart',
+      'pos receipt', 'pos payment', 'pos day', 'pos stock', 'pos sale'],
   };
   /* Plurals are how people type: "coupons", "themes", "invoices",
      "categories" matched nothing (catalogue words are singular). */
@@ -148,6 +179,29 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     'gift card': ['gift card'], 'gift cards': ['gift card'],
     'backup store': ['export store', 'snapshot'],
     'two factor': ['otp'], 'two-factor': ['otp'],
+    /* next15: phrases that found nothing though the row exists. */
+    'terms and conditions': ['terms page', 'terms checkbox'],
+    'terms conditions': ['terms page', 'terms checkbox'],
+    'search bar': ['search'], 'top bar': ['announcement bar'],
+    'mega menu': ['navigation menu', 'menu'],
+    'digital download': ['digital', 'download limit', 'download grants'],
+    'live chat': ['whatsapp'], 'sold out': ['out-of-stock'],
+    'contact page': ['add a page', 'edit about page', 'set support'],
+    'email address': ['set support email', 'set notification email',
+      'edit customer email', 'set store address'],
+    'bulk upload': ['import products', 'import orders', 'import customers',
+      'bulk adjust'],
+    'bulk discount': ['wholesale', 'price list', 'automatic discount'],
+    'shopify import': ['import a theme', 'import store data', 'import products'],
+    'migrate from shopify': ['import a theme', 'import store data',
+      'import products'],
+    'gift message': ['gift wrap'],
+    /* Name-only: word-wise "online payment" matched all 48 rows in
+       the Checkout & Payments category through the label alone. */
+    'online payment': ['card payments', 'payment provider', 'payment method'],
+    /* Seller equivalent of platform maintenance is Pause the store;
+       owner index also has the real maintenance rows. */
+    'maintenance mode': ['pause the store', 'maintenance'],
   };
   /* Punctuation is how people type on phones: "discount?", "theme,"
      and "e-mail" / "check-out" all matched nothing. Normalise known

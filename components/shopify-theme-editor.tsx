@@ -874,15 +874,15 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   const q=pickerQ.trim().toLowerCase();
   /* Human words: sellers type slider/photo/discount/sawal, catalogue
      says slideshow/gallery/countdown/faq — those searches found none. */
-  const SYN:Record<string,string[]>={slider:['slideshow','testimonials','gallery'],photo:['gallery','image'],
-   tasveer:['gallery','image'],discount:['countdown','sale'],coupon:['countdown','sale'],
+  const SYN:Record<string,string[]>={slider:['slideshow','testimonials','gallery','logo'],photo:['gallery','image'],
+   tasveer:['gallery','image'],discount:['countdown','sale','banner'],coupon:['countdown','sale','banner'],
    sawal:['faq'],question:['faq'],review:['testimonials'],reviews:['testimonials'],
-   brand:['logo'],email:['newsletter'],timer:['countdown'],offer:['countdown','sale'],
+   brand:['logo'],email:['newsletter'],timer:['countdown'],offer:['countdown','sale','banner'],
    subscribe:['newsletter'],signup:['newsletter'],stars:['testimonials'],
-   rating:['testimonials'],story:['rich text','text','image with text'],
+   rating:['testimonials'],story:['rich text','text','image with text','hero'],
    about:['text','rich text'],trust:['multi-column','logo'],delivery:['multi-column','collapsible'],
    shipping:['multi-column','collapsible'],returns:['multi-column','collapsible'],
-   products:['product'],collection:['collection'],collections:['collection'],
+   products:['product'],collection:['collection','banner'],collections:['collection'],
    categories:['collection'],category:['collection'],
    best:['featured'],sellers:['featured','product'],seller:['featured'],
    arrivals:['product','featured'],arrival:['product'],
@@ -897,7 +897,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       "benefits", "opening hours", "shop all", "before after"… */
    sale:['countdown','sale','banner','slideshow'],
    banner:['banner','slideshow','video'],
-   hero:['hero','image banner'],
+   hero:['hero','image banner','video'],
    pricing:['multi-column'],plan:['multi-column'],table:['multi-column','collapsible'],
    comparison:['multi-column','collapsible'],
    before:['gallery','image with text'],after:['gallery','image with text'],
@@ -918,13 +918,58 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    follow:['logo','gallery','newsletter'],seen:['logo'],
    grid:['gallery','product grid','collection list'],
    item:['featured product','product'],single:['featured product'],
-   buy:['featured product'],button:['button','featured product'],
+   buy:['featured product'],button:['button','featured product','newsletter','rich text'],
    welcome:['hero','rich text'],intro:['hero','rich text','text'],
    cover:['hero','banner'],ends:['countdown'],limited:['countdown'],
    time:['countdown'],lookbook:['gallery'],masonry:['gallery'],
    hotspot:['gallery','image with text'],
    shoppable:['gallery','featured product'],
-   form:['newsletter']};
+   form:['newsletter','rich text','faq'],
+   /* next15 probe (~140 everyday section searches; blog/gift-card/
+      popup/cookie/age/wishlist/compare/filter/currency/language
+      sections do not exist — honest no-match or pointer below):
+      "faq section" (section was a killer word, now filler),
+      "logo slider", "payment icons", "social links", "contact form",
+      "opening times", "meet the team", "stats", "how it works",
+      "why choose us", "money back", "whatsapp/call button",
+      "discount/offer banner", "hero video", "category tiles",
+      "trending/popular/recommended/related", "quick buy",
+      "add to cart", "instagram feed", "shorts", "two columns",
+      "split", "full width", "background image", "flash sale",
+      "deal of the day", "terms/privacy", "subtitle". */
+   payment:['multi-column','logo','collapsible'],
+   icons:['multi-column','logo'],methods:['multi-column','collapsible'],
+   links:['logo','rich text'],times:['collapsible','rich text'],
+   meet:['multi-column','rich text'],stats:['multi-column'],
+   numbers:['multi-column'],counter:['multi-column'],
+   steps:['multi-column'],how:['multi-column','faq'],
+   works:['multi-column'],why:['multi-column'],choose:['multi-column'],
+   money:['multi-column','collapsible'],
+   back:['multi-column','collapsible','returns'],
+   call:['rich text','faq'],video:['video','hero','banner'],
+   tiles:['collection','gallery'],trending:['featured'],
+   popular:['featured'],top:['featured'],selling:['featured'],
+   recommended:['featured','product'],related:['featured','product'],
+   quick:['featured product'],add:['featured product','product'],
+   cart:['featured product'],feed:['gallery','logo','video'],
+   shorts:['video'],two:['multi-column'],three:['multi-column'],
+   split:['image with text','multi-column'],
+   half:['image with text','multi-column'],
+   full:['banner','hero','slideshow'],width:['banner','hero'],
+   screen:['hero','banner','slideshow'],
+   background:['hero','banner','slideshow'],
+   flash:['countdown','sale'],deal:['countdown','sale'],
+   daily:['countdown','sale'],special:['countdown','sale','featured'],
+   day:['countdown','sale'],terms:['collapsible','rich text','faq'],
+   privacy:['collapsible','rich text','faq'],
+   subtitle:['rich text','text','hero'],
+   chat:['rich text','faq'],phone:['rich text','faq','collapsible'],
+   number:['rich text','faq','collapsible'],
+   link:['button','rich text','hero','banner'],
+   layout:['gallery','product grid','collection list','multi-column'],
+   left:['image with text'],right:['image with text'],
+   like:['featured','product'],
+   text:['text','rich text','banner']};
   /* 'custom' gets the prominent AI card + library above the grid instead.
      Word-wise: the whole-phrase match failed "photo gallery",
      "customer reviews" orderings and every two-word search whose words
@@ -934,7 +979,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      punctuation before matching, same as Features search. */
   /* Filler words must not hide a section: "shop all", "shop the look"
      and "follow us" found nothing because all/the/us matched no label. */
-  const STOP=new Set(['the','a','an','all','my','us','for','me','to','of','on','in']);
+  /* 'section'/'it' are filler too: "faq section", "about section"
+     and "how it works" found nothing — no label says section/it. */
+  const STOP=new Set(['the','a','an','all','my','us','for','me','to','of','on','in','section','sections','it','you','may','also']);
   const rawWords=q.replace(/[^a-z0-9\s-]/g,' ').split(/[\s-]+/).filter(Boolean);
   const keptWords=rawWords.filter(w=>!STOP.has(w));
   const words=keptWords.length?keptWords:rawWords;
@@ -955,9 +1002,21 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  const showCustomCard=!pickerQ.trim()
   /* Embed/form/widget searches are Custom-section jobs (paste HTML);
      they used to dead-end at "No section matches". */
-  ||/(^|\s)(custom|ai|code|html|embed|iframe|widget|form)(\s|$)/.test(pickerQ.trim().toLowerCase())
+  ||/(^|\s)(custom|ai|code|html|embed|iframe|widget|form|divider|spacer|separator)(\s|$)/.test(pickerQ.trim().toLowerCase())
   ||customLib.some(item=>pickerQ.trim().toLowerCase().split(/\s+/)
     .every(w=>item.name.toLowerCase().includes(w)));
+ /* Not sections: announcement/header/footer/menu/search/cart live in
+    the left rail, currency/language in Theme settings. Searching
+    them here dead-ended at "No section matches" with no pointer —
+    same trap the announcement pointer fixed, for the rest. */
+ const pickerQL=pickerQ.trim().toLowerCase();
+ const pickerPointer=/(announcement|marquee|ticker|scrolling|top bar|shipping bar|offer bar|promo bar|sticky bar)/.test(pickerQL)
+  ?'The announcement bar is not a section — close this and tap “Announcement bar” in the left rail to edit it.'
+  :/(^|\s)(header|footer|menu|navigation|search|cart)(\s|$)/.test(pickerQL)
+  ?'Header, footer and menu are not sections — close this and tap “Header” or “Footer” in the left rail to edit them.'
+  :/(^|\s)(currency|language)(\s|$)/.test(pickerQL)
+  ?'Currency and language are not sections — close this and open Theme settings in the left rail.'
+  :'';
 
  /* Live preview: shared SectionRenderer, identical to the storefront. */
  const currency=theme.currency||'Rs';
@@ -1465,7 +1524,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     </div>
     <div className={styles.groupLabel}><span>Header</span></div>
     {pinnedRow('announcement','Announcement bar',
-     theme.announcementOn===false?'Hidden':(String(theme.announcement||'').split('|')[0].trim()||'No message'),
+     /* First message only, | or newline separated (storefront
+        rotates both) — split('|') showed both messages joined. */
+     theme.announcementOn===false?'Hidden':(String(theme.announcement||'').split(/[|\n]/)[0].trim()||'No message'),
      TYPE_ICON.newsletter)}
     {pinnedRow('header','Header',header.logoText||storeName,ICON.list)}
 
@@ -1703,14 +1764,11 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     {/* The announcement bar is not a section — searching it here
         dead-ended at "No section matches" with no pointer to the
         Announcement row in the left rail where it is edited. */}
-    {/(announcement|marquee|ticker|scrolling|top bar)/.test(pickerQ.trim().toLowerCase())
-     &&<p role="status" style={{color:'#365314',fontWeight:700,margin:'4px 2px 10px'}}>
-      The announcement bar is not a section — close this and tap
-      “Announcement bar” in the left rail to edit it.</p>}
+    {pickerPointer&&<p role="status" style={{color:'#365314',fontWeight:700,margin:'4px 2px 10px'}}>
+      {pickerPointer}</p>}
     {/* Not when the Custom card above matched: "custom" showed that
         card AND "No section matches custom" underneath it. */}
-    {pickerDefs.length===0&&!showCustomCard
-     &&!/(announcement|marquee|ticker|scrolling|top bar)/.test(pickerQ.trim().toLowerCase())
+    {pickerDefs.length===0&&!showCustomCard&&!pickerPointer
      &&<p style={{color:'#5b6b4a'}}>
      No section matches “{pickerQ}”. <button type="button"
       className={`${styles.btn} ${styles.btnGhost}`} style={{minHeight:44}}

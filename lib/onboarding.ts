@@ -7,7 +7,8 @@ import {isImpersonatingSlug} from './slug-guard';
 /** Create-store onboarding: shared (client+server) catalogue & helpers.
  *  No prisma imports here so the wizard component can import it safely. */
 
-export const RESERVED_SLUGS=['admin','api','dashboard','login','signup','s','onboarding','storvia','owner','docs','blog','support','cart','checkout','official','verified','security','billing','payments','refund','account','staff','team','system','platform','helpdesk','faq','features','plans','themes','apps','newsletter','privacy','terms','pricing','register','auth','help','mail','settings','www','assets','static','cdn','dev','test'];
+export {RESERVED_SLUGS} from './slug-guard';
+import {RESERVED_SLUGS} from './slug-guard';
 
 export interface StarterProduct{title:string;price:number;compareAt?:number;stock:number;featured:boolean;image:string;description:string}
 export interface StoreCategory{key:string;label:string;blurb:string;icon:string;suggestedTheme:string;collection:string;products:StarterProduct[]}
@@ -67,7 +68,7 @@ export const isValidCategory=(key?:string|null)=>STORE_CATEGORIES.some(c=>c.key=
 export function onboardingSlug(name:string,requested?:string){
  let base=slugify(requested||name);
  if(isImpersonatingSlug(base))base='my-store'; // same typosquat guard as rename
- else if(RESERVED_SLUGS.includes(base))base=`${base}-store`;
+ else if(RESERVED_SLUGS.has(base)||base.length<3||/^\d+$/.test(base))base=`${base}-store`;
  return base;
 }
 

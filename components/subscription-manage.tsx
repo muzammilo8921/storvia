@@ -38,7 +38,12 @@ export function SubscriptionManage({slug, token}: {slug: string; token: string})
     } catch { setErr('Internet ka masla lagta hai — kuch save nahi hua, dobara koshish karein.'); }
     setBusy('');
   }
-  if (err && !sub) return <div className="card" style={{maxWidth: 560, margin: '0 auto'}}><div className="error" role="alert">{err}</div></div>;
+  const exits = <div className="row" style={{flexWrap: 'wrap', gap: 8, marginTop: 14}}>
+    <a className="btn" style={{...btn, alignItems: 'center', display: 'inline-flex'}} href={`/s/${slug}/shop`}>Shopping karein</a>
+    <a className="btn secondary" style={{...btn, alignItems: 'center', display: 'inline-flex'}} href={`/s/${slug}/track`}>Order track karein</a>
+    <a className="btn secondary" style={{...btn, alignItems: 'center', display: 'inline-flex'}} href={`/s/${slug}`}>Store par wapas</a>
+  </div>;
+  if (err && !sub) return <div className="card" style={{maxWidth: 560, margin: '0 auto'}}><div className="error" role="alert">{err}</div>{exits}</div>;
   if (!sub) return <div className="card" style={{maxWidth: 560, margin: '0 auto'}} aria-busy="true">Subscription khul rahi hai…</div>;
   const dead = ['cancelled', 'expired'].includes(sub.status);
   const every = `har ${Number(sub.intervalCount) > 1 ? `${sub.intervalCount} ` : ''}${INTERVAL[sub.interval] || sub.interval}`;
@@ -68,5 +73,6 @@ export function SubscriptionManage({slug, token}: {slug: string; token: string})
         <button className="btn secondary" style={btn} disabled={!!busy} onClick={() => setConfirmCancel('')}>Nahi, rehne dein</button>
       </div>
     </div>}
+    {exits}
   </div>;
 }

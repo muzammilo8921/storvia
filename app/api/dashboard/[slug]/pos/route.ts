@@ -23,8 +23,10 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
  const sid=ctx.store.id;
  const [products,companies,priceLists]=await Promise.all([
   prisma.product.findMany({where:{storeId:sid,status:'active'},include:{variants:true},orderBy:{title:'asc'},take:500}),
-  (prisma as any).company.findMany({where:{storeId:sid},orderBy:{name:'asc'},take:5000}),
-  (prisma as any).priceList.findMany({where:{storeId:sid},include:{items:{take:500}},orderBy:{name:'asc'},take:1000}),
+  // Till payload caps: 5000 companies + 1000 price lists x 500 items
+  // was a ~500k-row response to any staff login on every till load.
+  (prisma as any).company.findMany({where:{storeId:sid},orderBy:{name:'asc'},take:1000}),
+  (prisma as any).priceList.findMany({where:{storeId:sid},include:{items:{take:500}},orderBy:{name:'asc'},take:200}),
  ]);
  const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};
  const admin=ctx.role==='owner'||ctx.role==='admin';

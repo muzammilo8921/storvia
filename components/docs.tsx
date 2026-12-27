@@ -178,6 +178,15 @@ export function DocsShell({children}: {children: React.ReactNode}) {
             .sv-docs-header .btn.small{padding:10px 10px;font-size:13.5px}
             .sv-docs-auth{gap:6px!important}
           }
+          /* dec27-next15: 360 (the common phone width) still showed a
+             bare "S" — wordmark fits there with tighter auth pills;
+             only <=344 keeps the bare mark. */
+          @media(min-width:345px) and (max-width:360px){
+            .sv-docs-header .logo span{display:inline}
+            .sv-docs-header .header-in{gap:6px}
+            .sv-docs-header .btn.small{padding:10px 8px;font-size:13px}
+            .sv-docs-auth{gap:5px!important}
+          }
           .header .sv-docs-nav{flex-wrap:nowrap;gap:2px;justify-content:space-between}
           /* held5: 13px/6px still cut "Theme guide" at 360 (global nav
              styles won); header-scoped compact chips fit one row. */

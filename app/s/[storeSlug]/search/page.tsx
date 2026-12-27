@@ -14,8 +14,8 @@ export async function generateMetadata({params,searchParams}:{params:Promise<{st
  const {storeSlug}=await params;const sp=await searchParams;const store=await getStore(storeSlug);
  const q=(sp.q||'').toString().slice(0,100);
  // Search results are per-visitor: noindex (robots.txt disallows /search too).
- return buildMetadata({title:q?`Search “${q}” — ${store?.name||'Store'}`:`Search — ${store?.name||'Store'}`,
-  description:q?`Products matching ${q} at ${store?.name||'this store'}`:'Search this store',
+ return buildMetadata({title:q?`Talash “${q}” — ${store?.name||'Store'}`:`Talash — ${store?.name||'Store'}`,
+  description:q?`${store?.name||'Is store'} mein “${q}” ke results`:'Is store mein product talash karein',
   siteName:store?.name,noindex:true});
 }
 /** Full storefront search results (complete100/085): relevance-ranked products
@@ -68,7 +68,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
   background:'rgba(255,255,255,.65)',border:'1px solid rgba(17,24,39,.09)',color:'#374151',
   backdropFilter:'blur(10px)',WebkitBackdropFilter:'blur(10px)'};
  const pillOn:React.CSSProperties={...pill,background:t.accent,color:'#fff',borderColor:'transparent'};
- return <div><Breadcrumbs jsonLd={false} items={[{name:store.name,href:`/s/${storeSlug}`},{name:'Search'}]}/><h1 style={{letterSpacing:-1}}>Talash / Search{q.trim()?<> for “{q.trim()}”</>:null}</h1>
+ return <div><Breadcrumbs jsonLd={false} items={[{name:store.name,href:`/s/${storeSlug}`},{name:'Talash'}]}/><h1 style={{letterSpacing:-1}}>Talash{q.trim()?<> — “{q.trim()}” ke liye</>:null}</h1>
   <form className="card" style={{marginBottom:16}} action={`/s/${storeSlug}/search`} role="search">
    {sale&&<input type="hidden" name="sale" value="1"/>}{stockOnly&&<input type="hidden" name="stock" value="1"/>}{view==='list'&&<input type="hidden" name="view" value="list"/>}
    <div className="row">
@@ -99,14 +99,14 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    </details>
   <p className="muted" style={{margin:'10px 0 0',fontSize:13}}>Roman Urdu ya English — jaisay &ldquo;kurta&rdquo;, &ldquo;gents shoes&rdquo;, &ldquo;bachon ke kapray&rdquo;. Spelling thodi ghalat ho to bhi qareebi results dikha dein ge.</p>
   </form>
-  {q.trim()&&<nav className="row" style={{gap:8,flexWrap:'wrap',marginBottom:24}} aria-label="Availability and offers">
+  {q.trim()&&<nav className="row" style={{gap:8,flexWrap:'wrap',marginBottom:24}} aria-label="Stock aur sale ki chhant">
    <Link aria-current={sale?'true':undefined} style={sale?pillOn:pill} href={href({sale:!sale})}>{sale?'\u2713 ':''}Sale par hai</Link>
    <Link aria-current={stockOnly?'true':undefined} style={stockOnly?pillOn:pill} href={href({stockOnly:!stockOnly})}>{stockOnly?'\u2713 ':''}Stock mein hai</Link>
-   {(price.min!==undefined||price.max!==undefined)&&<Link style={pill} href={href({min:undefined,max:undefined})} aria-label="Remove price filter">{currency} {price.min??0}–{price.max??'∞'} ×</Link>}
-   {tag&&<Link style={pill} href={href({tag:''})} aria-label={`Remove tag ${tag}`}>#{tag} ×</Link>}
-   {vendor&&<Link style={pill} href={href({vendor:''})} aria-label={`Remove vendor ${vendor}`}>{vendor} ×</Link>}
-   {type&&<Link style={pill} href={href({type:''})} aria-label={`Remove type ${type}`}>{type} ×</Link>}
-   {minRating!==undefined&&<Link style={pill} href={href({rating:undefined})} aria-label="Remove rating filter">{minRating}★ &amp; up ×</Link>}
+   {(price.min!==undefined||price.max!==undefined)&&<Link style={pill} href={href({min:undefined,max:undefined})} aria-label="Qeemat wali chhant hataein">{currency} {price.min??0}–{price.max??'∞'} ×</Link>}
+   {tag&&<Link style={pill} href={href({tag:''})} aria-label={`Tag ${tag} hataein`}>#{tag} ×</Link>}
+   {vendor&&<Link style={pill} href={href({vendor:''})} aria-label={`Brand ${vendor} hataein`}>{vendor} ×</Link>}
+   {type&&<Link style={pill} href={href({type:''})} aria-label={`Qisam ${type} hataein`}>{type} ×</Link>}
+   {minRating!==undefined&&<Link style={pill} href={href({rating:undefined})} aria-label="Rating wali chhant hataein">{minRating}★ ya zyada ×</Link>}
   </nav>}
   {!q.trim()?<EmptyState kind="search" headingLevel={2} title="Kya talash kar rahay hain?"
     description="Product ka naam ya collection likhein — Roman Urdu bhi chalegi."
@@ -114,18 +114,19 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
   :filtered.length===0?<>
     <div style={{marginBottom:24}}><EmptyState kind="search" headingLevel={2}
      title={`Kuch nahi mila:  “${q.trim()}”`}
+     description="Spelling check karein, kam alfaaz likhein, ya saari products dekh lein — Roman Urdu bhi chalegi."
      secondaryAction={{label:'Sab products dekhein',href:`/s/${storeSlug}/shop`}}>
-     {suggestion&&<p style={{margin:0}}>Did you mean <Link href={href({q:suggestion})}
-       style={{color:t.accent,fontWeight:800,display:'inline-flex',alignItems:'center',minHeight:44,padding:'0 4px'}}>{suggestion}</Link>?</p>}
-     {(collection||sale||stockOnly||tag||vendor||type||minRating!==undefined||price.min!==undefined||price.max!==undefined)&&<p style={{margin:'8px 0 0'}}>No matches with these filters — <Link href={href({collection:'',sale:false,stockOnly:false,tag:'',vendor:'',type:'',rating:undefined,min:undefined,max:undefined})}
-       style={{color:t.accent,fontWeight:800,display:'inline-flex',alignItems:'center',minHeight:44,padding:'0 4px'}}>clear filters</Link>.</p>}
+     {suggestion&&<p style={{margin:0}}>Kya aap ka matlab <Link href={href({q:suggestion})}
+       style={{color:t.accent,fontWeight:800,display:'inline-flex',alignItems:'center',minHeight:52,padding:'0 4px'}}>{suggestion}</Link> tha?</p>}
+     {(collection||sale||stockOnly||tag||vendor||type||minRating!==undefined||price.min!==undefined||price.max!==undefined)&&<p style={{margin:'8px 0 0'}}>In chhanton ke saath kuch nahi mila — <Link href={href({collection:'',sale:false,stockOnly:false,tag:'',vendor:'',type:'',rating:undefined,min:undefined,max:undefined})}
+       style={{color:t.accent,fontWeight:800,display:'inline-flex',alignItems:'center',minHeight:52,padding:'0 4px'}}>chhant saaf karein</Link>.</p>}
     </EmptyState></div>
     {popular.length>0&&<><h2>Abhi mashhoor (Popular)</h2>
      <ViewToggle view={view} accent={t.accent} hrefFor={v=>href({view:v,page:paged.page})}/>
      <div className={`grid grid4 sv-stagger ${view==='list'?catalogViewStyles.list:''}`}>{popular.map(p=><ProductCard key={p.id} slug={storeSlug} product={publicProduct(p)} currency={currency} accent={t.accent} wishlist={wishlist} reviews={reviewsOn}/>)}</div></>}
    </>
-  :<><p className="muted" role="status">{filtered.length} result{filtered.length===1?'':'s'}{paged.totalPages>1?<> · page {paged.page} of {paged.totalPages}</>:null}
-     {correctedQuery&&<> — no exact match for &ldquo;{q.trim()}&rdquo;, showing <b>{correctedQuery}</b></>}
+  :<><p className="muted" role="status">{filtered.length} result mile{paged.totalPages>1?<> · page {paged.page} / {paged.totalPages}</>:null}
+     {correctedQuery&&<> — &ldquo;{q.trim()}&rdquo; bilkul waisa nahi mila, qareebi <b>{correctedQuery}</b> dikha rahe hain</>}
     {!correctedQuery&&rq!==q.trim().toLowerCase()&&<> — Roman Urdu samajh kar &ldquo;{rq}&rdquo; ke results</>}</p>
     <TrustBadges compact codEnabled={!!store.settingsObj.codEnabled} bankTransferEnabled={!!(store.settingsObj as any).bankTransferEnabled} trackHref={`/s/${storeSlug}/track`}/>
     <ViewToggle view={view} accent={t.accent} hrefFor={v=>href({view:v,page:paged.page})}/>
@@ -135,9 +136,9 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
   {(extras.collections.length>0||extras.pages.length>0||extras.posts.length>0)&&
    <div className="card" style={{marginTop:24}}><h2 style={{marginTop:0}}>Aur results</h2>
     <div style={{display:'grid',gap:8}}>
-     {extras.collections.map(c=><Link key={c.id} href={`/s/${storeSlug}/collections/${encodeURIComponent(c.slug)}`} style={{display:'flex',alignItems:'center',minHeight:44}}>Collection: <b>{c.title}</b></Link>)}
-     {extras.pages.map(p=><Link key={p.id} href={`/s/${storeSlug}/pages/${p.slug}`} style={{display:'flex',alignItems:'center',minHeight:44}}>Page: <b>{p.title}</b></Link>)}
-     {extras.posts.map(p=><Link key={p.id} href={`/s/${storeSlug}/blog/${p.slug}`} style={{display:'flex',alignItems:'center',minHeight:44}}>Blog: <b>{p.title}</b></Link>)}
+     {extras.collections.map(c=><Link key={c.id} href={`/s/${storeSlug}/collections/${encodeURIComponent(c.slug)}`} style={{display:'flex',alignItems:'center',minHeight:52,overflowWrap:'anywhere'}}>Collection dekhein: <b>{c.title}</b></Link>)}
+     {extras.pages.map(p=><Link key={p.id} href={`/s/${storeSlug}/pages/${p.slug}`} style={{display:'flex',alignItems:'center',minHeight:52,overflowWrap:'anywhere'}}>Page dekhein: <b>{p.title}</b></Link>)}
+     {extras.posts.map(p=><Link key={p.id} href={`/s/${storeSlug}/blog/${p.slug}`} style={{display:'flex',alignItems:'center',minHeight:52,overflowWrap:'anywhere'}}>Blog parhein: <b>{p.title}</b></Link>)}
     </div></div>}
  </div>;
 }

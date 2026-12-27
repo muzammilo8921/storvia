@@ -156,7 +156,7 @@ async function sendSmtpPinned(c:SmtpConfig,port:number,msg:any,allowHostnameFall
 }
 function transportFor(c:SmtpConfig,port:number){
  return nodemailer.createTransport({
-  host:c.host,port,secure:port===465,requireTLS:port===587,
+  host:c.host,port,secure:port===465,requireTLS:port===587||port===2525,
   auth:{user:c.user,pass:c.pass},
   connectionTimeout:10000,greetingTimeout:10000,socketTimeout:20000,
   tls:{servername:c.host,minVersion:'TLSv1.2'},

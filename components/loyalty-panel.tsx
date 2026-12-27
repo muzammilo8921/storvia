@@ -12,12 +12,12 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
   const [cfg, setCfg] = useState<any>(null);
   const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
   const [adjust, setAdjust] = useState({ customerId: '', delta: '', reason: '' });
-  const [busy, setBusy] = useState(false); const [loadErr, setLoadErr] = useState(''); const confirm = useConfirm();
+  const [busy, setBusy] = useState(false); const [cfgSnap, setCfgSnap] = useState(''); const [loadErr, setLoadErr] = useState(''); const confirm = useConfirm();
   const load = useCallback(async () => {
     try {
       const r = await fetch(`/api/dashboard/${slug}/loyalty`);
       const d = await r.json().catch(() => ({}));
-      if (r.ok) { setData(d); setCfg(d.config); setLoadErr(''); }
+      if (r.ok) { setData(d); setCfg(d.config); setCfgSnap(JSON.stringify(d.config)); setLoadErr(''); }
       else setLoadErr(humanError({status:r.status,server:d.error,action:'Loading loyalty points'}));
     } catch { setLoadErr(NETWORK_ERROR('Loading loyalty points')); }
   }, [slug]);
@@ -34,14 +34,21 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
       const r = await fetch(`/api/dashboard/${slug}/loyalty`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(humanError({status:r.status,server:d.error,action:'Loyalty update',dataSafe:'No points were changed.'})); return; }
-      setMsg(okMsg); load();
-    } catch { setErr(NETWORK_ERROR('Loyalty update') + ' No points were changed.'); }
+      if (!r.ok) { setErr(humanError({status:r.status,server:d.error,action:'Loyalty update',dataSafe:'No points were changed.'})); return false; }
+      setMsg(okMsg); load(); return true;
+    } catch { setErr(NETWORK_ERROR('Loyalty update') + ' No points were changed.'); return false; }
     finally { setBusy(false); }
   }
   const num = (k: string, label: string) => (
-    <input className="input" aria-label={label} type="number" step="any" min={0} style={{minHeight:44}}
-      value={cfg?.[k] ?? ''} onChange={e => setCfg({ ...cfg, [k]: e.target.value === '' ? '' : Number(e.target.value) })} />);
+    <input className="input" aria-label={label} type="number" step="any" min={0}
+      value={cfg?.[k] ?? ''} style={{minHeight:48,fontSize:16}} onChange={e => setCfg({ ...cfg, [k]: e.target.value === '' ? '' : Number(e.target.value) })} />);
+  const cfgDirty = !!cfg && cfgSnap !== '' && JSON.stringify(cfg) !== cfgSnap;
+  const cfgProblem = !cfg ? '' :
+    !(Number(cfg.earnPer) >= 1) ? 'Spend to earn 1 point must be at least 1 — blank or 0 would give points away.' :
+    !(Number(cfg.pointValue) >= 0.01) ? 'Value of 1 point must be more than 0, or points are worth nothing at checkout.' :
+    !(Number(cfg.minRedeem) >= 1) ? 'Minimum points to redeem must be at least 1.' :
+    !(Number(cfg.maxRedeemPercent) >= 1 && Number(cfg.maxRedeemPercent) <= 100) ? 'Max % of order payable in points must be between 1 and 100.' :
+    !(Number(cfg.reviewPoints) >= 0) ? 'Points for a verified review cannot be blank or below 0 (0 = off).' : '';
   return (
     <section className="card" style={{ marginTop: 24 }} aria-label="Loyalty points">
       <h2 style={{ marginTop: 0 }}>Loyalty points</h2>
@@ -60,9 +67,13 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
         <div><label>Max % of order payable in points</label>{num('maxRedeemPercent','Max percent of order payable in points')}</div>
         <div><label>Points for a verified review (0 = off)</label>{num('reviewPoints','Points for a verified review')}</div>
       </div>
-      <button className="btn" style={{ marginTop: 12, minHeight: 44 }} disabled={busy}
+      {cfgProblem && <p role="alert" style={{color:'#b91c1c',fontWeight:650,margin:'10px 0 0'}}>{cfgProblem}</p>}
+      <div className="row" style={{gap:10,marginTop:12,alignItems:'center',flexWrap:'wrap'}}>
+      <button className="btn" style={{ minHeight: 48 }} disabled={busy || !cfgDirty || !!cfgProblem}
         onClick={() => post({ action: 'config', config: cfg }, 'Loyalty rules saved.')}>
-        Save rules</button>
+        {cfgDirty ? 'Save rules' : 'Saved ✓'}</button>
+      <span role="status" style={{fontSize:13.5,fontWeight:650}}>{cfgProblem ? 'Fix the rule above first' : cfgDirty ? '● Unsaved rule changes' : '✓ Saved'}</span>
+      </div>
       {data.top?.length > 0 && <>
         <h3>Top balances</h3>
         <div className="form-grid">
@@ -86,9 +97,9 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
             const who = data.top.find((c: any) => c.id === adjust.customerId);
             const delta = Math.trunc(Number(adjust.delta));
             if (!(await confirm({ title: `${delta > 0 ? 'Give' : 'Take back'} ${Math.abs(delta)} points ${delta > 0 ? 'to' : 'from'} ${who?.name || who?.email || 'this customer'}?`,
-              description: `Their balance goes from ${who?.points ?? '?'} to ${(who?.points ?? 0) + delta} points.${adjust.reason ? ` Reason: ${adjust.reason}` : ''}`,
+              description: `Their balance goes from ${who?.points ?? '?'} to ${(who?.points ?? 0) + delta} points.${(who?.points ?? 0) + delta < 0 ? ' That is below zero — they would owe points back before earning again.' : ''}${adjust.reason ? ` Reason: ${adjust.reason}` : ''}`,
               confirmLabel: delta > 0 ? 'Give points' : 'Take back points', cancelLabel: 'Cancel', danger: delta < 0 }))) return;
-            post({ customerId: adjust.customerId, delta, reason: adjust.reason }, 'Points adjusted.');
+            if (await post({ customerId: adjust.customerId, delta, reason: adjust.reason }, 'Points adjusted.')) setAdjust({ customerId: '', delta: '', reason: '' });
           }}>
           Adjust points</button>
       </>}

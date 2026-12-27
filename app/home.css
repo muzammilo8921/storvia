@@ -687,3 +687,25 @@
  .sv-home .sv-navcta,.sv-home .sv-burger,.sv-home .sv-mobile{display:none!important}
  .sv-home .sv-nav{box-shadow:none}
 }
+
+/* dec27-next15 (Zohaib public/mobile): tablet + landscape phone
+   (768-1080) got the phone burger with a mostly empty nav pill —
+   the six links fit from 768 up with tighter padding, so show them
+   and drop the burger there. Phones keep Login + burger. */
+@media(min-width:768px) and (max-width:1080px){
+ .sv-home .sv-links{display:flex;gap:0;margin:0 auto}
+ .sv-home .sv-links a{padding:9px 8px;font-size:13.5px;white-space:nowrap}
+ .sv-home .sv-burger{display:none}
+ .sv-home .sv-nav{gap:8px;padding-left:14px}
+ .sv-home .sv-logo{font-size:19px;gap:8px}
+}
+/* dec27-next15: landscape phone (844x390) hero pushed the Start CTA
+   below the fold — first screen was headline only. Compact the hero
+   when height is short so headline + sub + CTA all show. */
+@media(max-height:500px) and (min-width:601px){
+ .sv-home .sv-navwrap{top:8px;padding-top:8px}
+ .sv-home .sv-hero{padding-top:18px!important;padding-bottom:36px}
+ .sv-home .sv-hero h1{font-size:clamp(34px,5.2vw,46px);margin-top:10px}
+ .sv-home .sv-hero .sv-sub{margin-top:10px;font-size:16px;line-height:1.5}
+ .sv-home .sv-hero .sv-ctas{margin-top:16px}
+}

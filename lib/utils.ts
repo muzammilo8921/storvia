@@ -1,5 +1,5 @@
 import {currencySymbol} from './countries';
-export const slugify=(s:string)=>s.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,60)||'store';
+export const slugify=(s:string)=>s.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,60).replace(/-+$/,'')||'store';
 export const money=(n:number,currency='Rs')=>`${currencySymbol(currency)} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
 export const parseJSON=<T,>(s:string|null|undefined,fallback:T):T=>{try{return s?JSON.parse(s):fallback}catch{return fallback}};
 export type Theme={primary:string;accent:string;background:string;text:string;font:string;headingFont?:string;buttonText?:string;surface?:string;muted?:string;bodySize?:number;headingSize?:number;headingWeight?:number;announcement:string;heroTitle:string;heroText:string;heroImage:string;currency:string;preset?:string;headerStyle?:string;cardStyle?:string;radius?:number;announcementOn?:boolean;announcementLink?:string;announcementBg?:string;announcementFg?:string};

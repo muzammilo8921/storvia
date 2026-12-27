@@ -41,7 +41,8 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
   {banner&&<p className="card" role="status">{banner}
    {paused&&deletionLabel?` Data kept until ${deletionLabel}.`:' Data kept 90 days after pause.'}</p>}
   {pendingError&&<p className="card" role="alert">Payment status could not be loaded — this does not mean nothing is pending.<br/><a href="" style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Retry</a></p>}
-  {pending&&<p className="card" role="status">Payment confirming: {pending.planId==='growth'?'Growth':pending.planId==='pro'?'Pro':pending.planId} plan
+  {/* Long payment refs must wrap, not push the card sideways on phones. */}
+  {pending&&<p className="card" role="status" style={{overflowWrap:'anywhere'}}>Payment confirming: {pending.planId==='growth'?'Growth':pending.planId==='pro'?'Pro':pending.planId} plan
    {pending.manualReference?` · Ref ${pending.manualReference}`:''} · sent {pending.sentLabel}.
    Your store stays live while we verify.</p>}
   {paid==='confirming'&&<p className="card" role="status">Payment received. Confirming… your store stays live.</p>}
@@ -76,7 +77,7 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
     <a key={i.id} href={`/dashboard/${storeSlug}/settings/billing/invoice/${i.id}`}
      aria-label={`View invoice ${i.number}`} title="View invoice"
      style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',padding:'12px 10px',minHeight:44,textDecoration:'none',color:'inherit',borderBottom:ix<shownInvoices.length-1?'1px solid rgba(0,0,0,.07)':'none'}}>
-     <span style={{minWidth:0}}><b>{i.number} ›</b>
+     <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{i.number} ›</b>
       <span className="muted" style={{display:'block',fontSize:13,textTransform:'capitalize'}}>
        {i.planId} · {i.periodLabel}</span></span>
      <span style={{display:'inline-flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>

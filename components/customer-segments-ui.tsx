@@ -177,6 +177,9 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
             Preview: <b>{preview.count}</b> of {rows.length} customers · {currency} {Math.round(preview.revenue).toLocaleString()} revenue
             {preview.count ? ` · avg ${currency} ${Math.round(preview.avgSpent).toLocaleString()} / customer` : ''}
           </p>
+          {preview.count === 0 && rules.every((r) => String(r.value).trim()) &&
+            <p role="alert" style={{ color: '#b91c1c', fontWeight: 650, marginTop: 0 }}>
+              ⚠ No customer matches these rules yet — saving now makes an empty segment. Loosen a rule first, unless you are saving it for later.</p>}
           <div className="row" style={{ gap: 8 }}>
             {rules.length < 10 && <button className="btn secondary" style={{ minHeight: 44 }} onClick={() => setRules([...rules, { field: 'tag', op: '=', value: '' }])}>+ Rule</button>}
             <button className="btn" style={{ minHeight: 44 }} disabled={busy || !name.trim() || rules.some((r) => !String(r.value).trim())} onClick={save}>{busy ? 'Saving…' : 'Save segment'}</button>

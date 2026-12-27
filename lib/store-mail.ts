@@ -39,7 +39,7 @@ function transport(host:string,port:number,username:string,password:string,addre
   // to a private address after assertPublicSmtpHost passed — TOCTOU).
   // TLS SNI + certificate identity stay bound to the real hostname, and
   // EHLO uses the hostname, so providers see a normal connection.
-  return nodemailer.createTransport({host:address||host,port,secure:port===465,requireTLS:port===587,
+  return nodemailer.createTransport({host:address||host,port,secure:port===465,requireTLS:port===587||port===2525,
     name:host,
     auth:{user:username,pass:password},connectionTimeout:10000,greetingTimeout:10000,socketTimeout:20000,
     tls:{servername:host,minVersion:'TLSv1.2'}});

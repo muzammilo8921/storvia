@@ -162,7 +162,13 @@ export function ensureDashboardSchema():Promise<void>{
    have.get(r.table_name)!.add(r.column_name);
   }
   const haveIdx=new Set(idxRows.map(r=>r.indexname));
+  // Two phases: tables/columns FIRST, unique indexes after. Running
+  // them in one parallel pool let a CREATE UNIQUE INDEX race the
+  // CREATE TABLE / ADD COLUMN it depends on — the index failed, the
+  // whole ensure threw into a 60s cooldown, and the unique constraint
+  // (the integrity guarantee) stayed missing until a later request.
   const jobs:(()=>Promise<void>)[]=[];
+  const indexJobs:(()=>Promise<void>)[]=[];
   for(const [table,cols] of Object.entries(COLUMNS)){
    const existing=have.get(table);
    if(!existing){
@@ -177,14 +183,15 @@ export function ensureDashboardSchema():Promise<void>{
    }
   }
   for(const [idx,ddl] of UNIQUE_INDEXES)
-   if(!haveIdx.has(idx))jobs.push(async()=>{await prisma.$executeRawUnsafe(ddl)});
-  if(!jobs.length)return;
+   if(!haveIdx.has(idx))indexJobs.push(async()=>{await prisma.$executeRawUnsafe(ddl)});
+  if(!jobs.length&&!indexJobs.length)return;
   let failed=0;
-  for(let i=0;i<jobs.length;i+=6){
-   const results=await Promise.allSettled(jobs.slice(i,i+6).map(j=>j()));
-   for(const r of results)if(r.status==='rejected'){
-    failed++;console.error('[dashboard-schema] DDL failed:',r.reason instanceof Error?r.reason.message:r.reason);}
-  }
+  for(const phase of [jobs,indexJobs])
+   for(let i=0;i<phase.length;i+=6){
+    const results=await Promise.allSettled(phase.slice(i,i+6).map(j=>j()));
+    for(const r of results)if(r.status==='rejected'){
+     failed++;console.error('[dashboard-schema] DDL failed:',r.reason instanceof Error?r.reason.message:r.reason);}
+   }
   if(failed)throw new Error(`dashboard-schema: ${failed} DDL statement(s) failed`);
  })().catch(e=>{ready=null;failedUntil=Date.now()+60_000;throw e});
  return ready;

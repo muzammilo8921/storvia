@@ -45,6 +45,36 @@ export async function clearCustomerSession(){
  c.set(CUSTOMER_COOKIE,'',cookieOptions(0));
  if(CUSTOMER_COOKIE!==CUSTOMER_COOKIE_LEGACY)c.set(CUSTOMER_COOKIE_LEGACY,'',cookieOptions(0));
 }
+/** Logout revocation, merchant pattern (lib/auth revokeCurrentSession):
+ *  bump tokenVersion for EVERY distinct token presented under either
+ *  cookie name — a legacy-name token for another store/customer shadowed
+ *  by a __Host- cookie must not stay replayable after "logout", and the
+ *  bump is conditional on that token's tv still being current so
+ *  replaying an already-revoked token cannot kill a newer session.
+ *  Throws on DB failure: callers must NOT claim logout succeeded then
+ *  (cookie kept for retry). Invalid/absent tokens are idempotent. */
+export async function revokeCustomerSessions():Promise<boolean>{
+ const jar=await cookies();
+ const names=CUSTOMER_COOKIE!==CUSTOMER_COOKIE_LEGACY
+  ?[CUSTOMER_COOKIE,CUSTOMER_COOKIE_LEGACY]:[CUSTOMER_COOKIE];
+ const seen=new Set<string>();let revoked=false;
+ for(const name of names){
+  const token=jar.get(name)?.value;
+  if(!token||token.length>4096||seen.has(token))continue;
+  seen.add(token);
+  let payload:any;
+  try{payload=(await jwtVerify(token,sessionSecret(),
+   {algorithms:['HS256'],issuer:'storvia',audience:'storvia-customer',
+    clockTolerance:30,maxTokenAge:`${MAX_AGE}s`})).payload}catch{continue}
+  if(typeof payload.sub!=='string'||typeof payload.storeId!=='string'
+   ||!Number.isInteger(payload.tv))continue;
+  await prisma.customer.updateMany({
+   where:{id:payload.sub,storeId:payload.storeId,tokenVersion:payload.tv} as any,
+   data:{tokenVersion:{increment:1}} as any});
+  revoked=true;
+ }
+ return revoked;
+}
 /** Verified customer for THIS store only; a cookie minted at another store
  * (or for a deleted customer) resolves to null. */
 export async function getCustomerSession(storeId:string){

@@ -6,9 +6,10 @@ import { useState } from 'react';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import { useRouter } from 'next/navigation';
 import { FLOW_DEFS, type MarketingConfig, type FlowKey } from '@/lib/marketing-shared';
+import { useConfirm } from './modal-drawer';
 
 export function MarketingAutomations({ slug, initial }: { slug: string; initial: MarketingConfig }) {
-  const router = useRouter();
+  const router = useRouter(); const confirm = useConfirm();
   const [cfg, setCfg] = useState<MarketingConfig>(initial);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
@@ -32,15 +33,23 @@ export function MarketingAutomations({ slug, initial }: { slug: string; initial:
     finally { setBusy(''); }
   }
 
+  const problem = FLOW_DEFS.map(def => { const f = cfg[def.key]; if (!f.enabled) return '';
+    const dv = def.key === 'winback' ? f.delayHours / 24 : f.delayHours;
+    if (def.key !== 'welcome' && !(dv >= def.minDelay && dv <= def.maxDelay))
+      return `${def.label}: ${def.delayLabel.toLowerCase()} must be between ${def.minDelay} and ${def.maxDelay}.`;
+    if ((def.key === 'winback' || def.key === 'postPurchase') && (!f.subject.trim() || !f.body.trim()))
+      return `${def.label}: subject and message cannot be blank — customers would get an empty email.`;
+    return ''; }).find(Boolean) || '';
   return <section className="card" style={{ marginTop: 20 }} aria-label="Automations">
     <h3 style={{ marginTop: 0 }}>Automations</h3>
     <p className="muted">Flows run on a daily sweep (and when you tap Run now). One marketing email per person per day, unsubscribed people are never emailed.</p>
     {msg && <div className="success" role="status">{msg}</div>}
     {err && <div className="error" role="alert">{err}</div>}
+    {problem && <p role="alert" style={{color:'#b91c1c',fontWeight:650}}>{problem}</p>}
     {FLOW_DEFS.map(def => {
       const f = cfg[def.key];
       const isDays = def.key === 'winback';
-      const delayValue = isDays ? Math.round(f.delayHours / 24) : f.delayHours;
+      const delayValue = f.delayHours < 0 ? '' : isDays ? Math.round(f.delayHours / 24) : f.delayHours;
       return <div key={def.key} style={{ borderTop: '1px solid var(--border,#e5e7eb)', padding: '14px 0' }}>
         <label className="row" style={{ gap: 10, alignItems: 'center', cursor: 'pointer', minHeight: 44 }}>
           <input type="checkbox" style={{width:20,height:20}} checked={f.enabled}
@@ -52,7 +61,7 @@ export function MarketingAutomations({ slug, initial }: { slug: string; initial:
           <label>{def.delayLabel}
             <input className="input" aria-label={def.delayLabel} type="number" min={def.minDelay} max={def.maxDelay}
               style={{ width: 110, marginLeft: 8, minHeight: 44 }} value={delayValue}
-              onChange={e => set(def.key, { delayHours: (Number(e.target.value) || def.minDelay) * (isDays ? 24 : 1) })} />
+              onChange={e => set(def.key, { delayHours: e.target.value === '' ? -1 : Number(e.target.value) * (isDays ? 24 : 1) })} />
           </label>
         </div>}
         {f.enabled && (def.key === 'winback' || def.key === 'postPurchase') && <>
@@ -72,21 +81,22 @@ export function MarketingAutomations({ slug, initial }: { slug: string; initial:
       value={password} onChange={e => setPassword(e.target.value)}
       placeholder="Confirm with your password" />
     <div className="row" style={{ gap: 12, marginTop: 8, flexWrap: 'wrap' }}>
-      <button className="btn" style={{minHeight:44}} disabled={!!busy || !dirty || !password}
+      <button className="btn" style={{minHeight:48}} disabled={!!busy || !dirty || !password || !!problem}
         title={!password ? 'Enter your password above first' : !dirty ? 'Nothing to save' : undefined}
         onClick={async () => {
         const d = await post({ action: 'save', automations: cfg, password }, 'save');
-        if (d) { setCfg(d.automations); setSnap(JSON.stringify(d.automations)); setMsg('Automations saved.'); router.refresh(); }
+        if (d) { setCfg(d.automations); setSnap(JSON.stringify(d.automations)); setPassword(''); setMsg('Automations saved.'); router.refresh(); }
       }}>{busy === 'save' ? 'Saving…' : dirty ? 'Save automations' : 'Saved ✓'}</button>
-      <button className="btn secondary" style={{minHeight:44}} disabled={!!busy || dirty || !password}
+      <button className="btn secondary" style={{minHeight:48}} disabled={!!busy || dirty || !password || !!problem}
         title={dirty ? 'Save first — Run uses your saved settings' : !password ? 'Enter your password above first' : undefined}
         onClick={async () => {
-        const d = await post({ action: 'run', password }, 'run');
+        if (!(await confirm({ title: 'Send due automation emails now?', description: 'Everyone due a welcome, abandoned-cart, win-back or thank-you email gets it right away. Sent emails cannot be taken back.', confirmLabel: 'Run and send', cancelLabel: 'Not now' }))) return;
+        const d = await post({ action: 'run', password }, 'run'); setPassword('');
         if (d) { const r = d.result; const total = (r.abandoned||0) + (r.winback||0) + (r.postPurchase||0);
           setMsg(total ? `Sent ${total} email${total===1?'':'s'}: ${r.abandoned} abandoned-cart, ${r.winback} win-back, ${r.postPurchase} thank-you.` : 'Ran just now — nobody was due an email, so nothing was sent.'); }
       }}>{busy === 'run' ? 'Running…' : 'Run flows now'}</button>
       <span role="status" style={{alignSelf:'center',fontSize:13.5,fontWeight:650}}>
-        {dirty ? '● Unsaved changes — save before running' : !password ? 'Enter your password to save or run' : '✓ Saved'}</span>
+        {problem ? 'Fix the flow above first' : dirty ? '● Unsaved changes — save before running' : !password ? 'Enter your password to save or run' : '✓ Saved'}</span>
     </div>
   </section>;
 }
