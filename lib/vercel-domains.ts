@@ -73,7 +73,9 @@ export async function domainHostingStatus(domain:string):Promise<DomainAttachRes
 }
 
 export async function detachDomain(domain:string):Promise<{ok:boolean;detail:string}>{
- if(!(await vercelDomainsConfigured()))return{ok:true,detail:'Hosting detach skipped (Vercel API not configured); remove the domain from the Vercel project by hand if it was added there.'};
+ // Unconfigured is not success: callers only surface !ok notes, so
+ // ok:true here silently orphaned the host+cert on the project.
+ if(!(await vercelDomainsConfigured()))return{ok:false,detail:'Hosting detach skipped (Vercel API not configured); remove the domain from the Vercel project by hand if it was added there.'};
  try{
   const r=await call('DELETE',`/v9/projects/${await project()}/domains/${encodeURIComponent(domain)}`);
   if(r.status===200||r.status===404)return{ok:true,detail:`${domain} detached from hosting.`};

@@ -29,7 +29,9 @@ export default async function Page({params,searchParams}:
  const planLine=store.planStatus==='trialing'
   ?(access.daysLeft!=null?`Free month — ${access.daysLeft} ${access.daysLeft===1?'day':'days'} left. No payment needed until it ends.`:'Free month.')
   :access.level==='grace'
-   ?`Free month ended — ${access.graceDaysLeft??0} grace ${access.graceDaysLeft===1?'day':'days'} left to choose a plan.`
+   /* Grace after a paid period is not "free month ended" (see
+      plan-state banner) — a cancelled/past-due seller paid before. */
+   ?`${store.planStatus==='trialing'?'Free month':'Paid period'} ended — ${access.graceDaysLeft??0} grace ${access.graceDaysLeft===1?'day':'days'} left to ${store.planStatus==='trialing'?'choose':'pay'} a plan.`
    :access.level==='paused'?'Store paused — choose a plan to go live again. Your data is safe.'
    :subscribed?`${currentPlan==='growth'?'Growth':'Pro'} plan${access.daysLeft!=null?` — ${access.daysLeft} ${access.daysLeft===1?'day':'days'} left in this period`:''}.`
    :'No paid plan yet.';
@@ -46,12 +48,21 @@ export default async function Page({params,searchParams}:
  const hosted=!!stripe&&!(stripe.secretKey||'').includes('_test_');
  return <BillingView storeSlug={storeSlug} planLine={planLine}
   businessCountry={businessCountry} hosted={hosted}
-  banner={access.banner} paused={access.level==='paused'}
+  /* Grace/paused: planLine already says it — the banner repeated
+     "Paid period ended…" verbatim under it. Keep the banner only
+     when it adds news (full-period warnings, payment confirming). */
+  banner={access.level==='full'||access.banner?.startsWith('Payment received')?access.banner:null}
+  paused={access.level==='paused'}
   deletionLabel={deletion?day(deletion):null}
   pending={pending?{planId:pending.planId,manualReference:pending.manualReference,
    sentLabel:day(new Date(pending.createdAt))}:null}
   paid={paid} subscribed={subscribed} currentPlan={currentPlan}
   cancelled={store.planStatus==='cancelled'}
+  /* Subscribed on paper but the paid period is over (grace/paused):
+     the card must not say "Live until period ends" / offer Keep or
+     Switch — the Stripe sub is gone, so those taps land in a fresh
+     checkout while promising proration/no-charge. */
+  ended={subscribed&&access.level!=='full'}
   invoicesError={invoicesError} pendingError={pendingError}
   invoices={invoices.map((i:any)=>({id:i.id,number:i.number,planId:i.planId,
    periodLabel:`${day(new Date(i.periodStartsAt))} – ${day(new Date(i.periodEndsAt))}`,

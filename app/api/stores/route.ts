@@ -15,7 +15,8 @@ import {jsonRoute} from '@/lib/api-error';
 import {isInviteExpired} from '@/lib/staff-roles';
 import {readFormDataCapped,readJsonCapped} from '@/lib/capped-body';
 import {updateStoreThemeCas} from '@/lib/store-settings-cas';
-import {slugReservedByOther} from '@/lib/store-domains';
+import {slugReservedByOther,validateSlug} from '@/lib/store-domains';
+import {RESERVED_SLUGS,isImpersonatingSlug} from '@/lib/slug-guard';
 
 export const runtime='nodejs';
 
@@ -126,15 +127,34 @@ async function POSTHandler(req:Request){
  const theme=themeForStore(d.themeKey||cat.suggestedTheme,d.name,d.description,currency);
  const settings={...defaultSettings,email:user.email,phone:d.phone,currency,businessCountry,country:countryByCode(businessCountry)?.name||'Pakistan'};
  const base=onboardingSlug(d.name,d.slug);
+ // Explicit slug, explicit answer: a typed address that onboardingSlug
+ // would rewrite (reserved/impersonating/too short/long/numbers-only)
+ // is refused with the suggestion, never silently replaced. A slug
+ // derived from the store NAME (field left blank) keeps auto-deriving.
+ const requestedSlug=d.slug?.trim()?slugify(d.slug):'';
+ if(requestedSlug&&requestedSlug!==base)
+  return NextResponse.json({error:RESERVED_SLUGS.has(requestedSlug)||isImpersonatingSlug(requestedSlug)
+    ?`"${requestedSlug}" is reserved by Storvia. Pick another address.`
+    :requestedSlug.length>40?'Store address must be at most 40 characters.'
+    :/^\d+$/.test(requestedSlug)?'Store address cannot be only numbers.'
+    :'Store address must be at least 3 characters (letters, numbers, hyphens).',
+   slug:requestedSlug,reserved:RESERVED_SLUGS.has(requestedSlug)||isImpersonatingSlug(requestedSlug),
+   suggestion:base,code:'SLUG_NOT_ALLOWED'},{status:409});
+ const suffixed=(n:number)=>`${base.slice(0,40-String(n).length-1).replace(/-+$/,'')}-${n}`;
 
  // Create store + all starter content in ONE transaction: a failure can
  // never leave a half-seeded store behind. Slug races retry with -2, -3, …
  let slug=base;let i=2;let store:any=null;
  for(let attempt=0;attempt<10&&!store;attempt++){
+  // Defense in depth: the final candidate (derived/suffixed) must pass
+  // the same reserved/invalid rules as rename — never insert a slug
+  // validateSlug would refuse.
+  if(!validateSlug(slug).ok)
+   return NextResponse.json({error:'That store address is not allowed. Pick another address.',slug,code:'SLUG_NOT_ALLOWED'},{status:409});
   // Reserved old slugs (renamed away <30d ago) are skipped like taken
   // ones: a new store must not inherit another store's old address.
   try{while(await prisma.store.findUnique({where:{slug},select:{id:true}})
-    ||await slugReservedByOther(slug,undefined,user.email))slug=`${base}-${i++}`} 
+    ||await slugReservedByOther(slug,undefined,user.email))slug=suffixed(i++)} 
   catch(e){console.error('[create-store] slug check failed:',e instanceof Error?e.message:e);
    return NextResponse.json({error:'Your store could not be created — nothing was saved. Please try again in a minute. If it keeps failing, contact support.',code:'DB_UNAVAILABLE'},{status:503})}
   try{
@@ -153,6 +173,14 @@ async function POSTHandler(req:Request){
      // the one-IP rule applies from the resumed store onward.
      else if(!claim.ipHash&&iHash)await (tx as any).trialClaim.updateMany({where:{emailHash:eHash,ipHash:null},data:{ipHash:iHash}});
     }
+    // Slug-claim lock shared with rename + delete-marker: the reserved/
+    // taken check above ran outside any lock, so a rename freeing (and
+    // reserving) or a delete reserving this slug concurrently could be
+    // squatted in the gap. Re-check under the lock, inside the tx.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'storvia:slug-claim'}))`;
+    if(await tx.store.findUnique({where:{slug},select:{id:true}})
+      ||await slugReservedByOther(slug,undefined,user.email,tx))
+     throw Object.assign(new Error('Slug taken.'),{code:'SLUG_TAKEN'});
     const win=trialWindow(trialStart);
     const s=await tx.store.create({data:{ownerId:user.id,name:d.name,slug,category,description:d.description,plan:'trial',
       planStatus:isOwner?'trialing':win.status,trialStartedAt:trialStart,
@@ -185,9 +213,10 @@ async function POSTHandler(req:Request){
     return s;
    },{maxWait:15000,timeout:60000});
   }catch(e:any){
+   if(e?.code==='SLUG_TAKEN'){slug=suffixed(i++);continue}
    if(e?.code==='ONE_STORE')return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
    if(e?.code==='P2002'&&String(e?.meta?.target||'').match(/emailHash|ipHash/))return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
-   if(String(e?.message||e).includes('Unique')||e?.code==='P2002'){slug=`${base}-${i++}`;continue}
+   if(String(e?.message||e).includes('Unique')||e?.code==='P2002'){slug=suffixed(i++);continue}
    // Never bubble a bare 500 (onboarding could only show a generic
    // "Could not create store"): log the real cause server-side and tell
    // the seller plainly that nothing was created and what to do next.
@@ -218,6 +247,10 @@ async function POSTHandler(req:Request){
  const win=trialWindow(trialStart);
  await logActivity(user.email,'store.create',`${store.slug} (${category}, theme=${theme.preset}, plan=${store.plan}${trialResumed?', trial resumed, ends '+win.endsAt.toISOString():''}${logoUrl?', logo set':''})`).catch(()=>{});
  return NextResponse.json({ok:true,store:storeDto(store,'owner'),
+  // Honest adjustment: taken/reserved typed slug got the shown
+  // suggestion (wizard review already displays it); flag any drift.
+  slugAdjusted:!!requestedSlug&&store.slug!==requestedSlug,
+  ...(requestedSlug?{requestedSlug}:{}),
   trial:{resumed:trialResumed,startedAt:trialStart.toISOString(),endsAt:win.endsAt.toISOString(),daysLeft:win.daysLeft,status:isOwner?'trialing':win.status},
   ...(logoUrl?{logoUrl}:{}),...(logoWarning?{logoWarning}:{})});
 }

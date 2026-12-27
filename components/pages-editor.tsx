@@ -6,6 +6,7 @@ import {PAGE_BODY_MAX,PAGE_TEMPLATES,pageStats,renderPageBody,validatePage,type 
 import {SeoFields,PublishFields,emptySeo,toLocalInput,type SeoValue,type PublishValue} from './seo-fields';
 import {useConfirm} from './modal-drawer';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+import {SaveStatus} from './save-status';
 const B44={minHeight:44} as const;
 
 const TOOLS:{label:string;title:string;wrap?:[string,string];prefix?:string;block?:string}[]=[
@@ -122,7 +123,7 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
  }
  async function duplicate(page:StorePage){
    if(busy)return;setBusy(true);
-   let r:Response;try{r=await fetch(`/api/dashboard/${slug}/pages`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:page.title+' copy',body:page.body,published:false})})}
+   let r:Response;try{r=await fetch(`/api/dashboard/${slug}/pages`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:page.title+' copy',body:page.body,published:false,seoTitle:page.seoTitle||'',seoDescription:page.seoDescription||'',ogImage:page.ogImage||'',noindex:!!page.noindex})})}
    catch{setBusy(false);setErr(NETWORK_ERROR('Duplicate page')+' No copy was made.');return}
    setBusy(false);
    if(r.ok){setMsg(`Duplicated “${page.title}” as a draft.`);router.refresh()}else{const d=await r.json().catch(()=>({}));setErr(humanError({status:r.status,server:d.error,action:'Duplicate page'}))}
@@ -136,18 +137,24 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    else{const d=await r.json().catch(()=>({}));setErr(humanError({status:r.status,server:d.error,action:'Delete page',dataSafe:'The page is still there — nothing was deleted.'}))}
  }
  async function togglePublished(page:StorePage){
-   if(busy)return;setBusy(true);
-   let r:Response;try{r=await fetch(`/api/dashboard/${slug}/pages/${page.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({published:!page.published})})}
+   if(busy)return;
+   const scheduled=!!(page.published&&page.publishAt&&new Date(page.publishAt).getTime()>Date.now());
+   // Taking a live page down (or cancelling its schedule) asks first;
+   // cancel = nothing sent. Publish now clears any old schedule, so it
+   // really goes live instead of silently re-scheduling.
+   if(page.published&&!await confirmDialog({title:scheduled?`Cancel schedule for “${page.title}”?`:`Unpublish “${page.title}”?`,description:scheduled?'It will not go live on its own. It stays a draft until you publish it.':'Customers will no longer see this page until you publish it again.',confirmLabel:scheduled?'Cancel schedule':'Unpublish',cancelLabel:scheduled?'Keep schedule':'Keep it live',danger:true}))return;
+   setBusy(true);
+   let r:Response;try{r=await fetch(`/api/dashboard/${slug}/pages/${page.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({published:!page.published,publishAt:null})})}
    catch{setBusy(false);setErr(NETWORK_ERROR('Change visibility')+' Visibility did not change.');return}setBusy(false);
-   if(r.ok){setMsg(page.published?`“${page.title}” is now a draft — hidden from customers.`:`“${page.title}” is live on your store.`);router.refresh()}else setErr(humanError({status:r.status,action:'Change visibility',dataSafe:'Visibility did not change.'}));
+   if(r.ok){setMsg(scheduled?`Schedule cancelled — “${page.title}” is a draft.` : page.published?`“${page.title}” is now a draft — hidden from customers.`:`“${page.title}” is live on your store.`);router.refresh()}else setErr(humanError({status:r.status,action:'Change visibility',dataSafe:'Visibility did not change.'}));
  }
 
  return <div>
   <div className="row between" style={{margin:'18px 0',flexWrap:'wrap',gap:10,width:'100%'}}>
-   <span className="muted">{pages.length} page{pages.length===1?'':'s'} · {pages.filter(p=>p.published).length} live</span>
+   <span className="muted">{pages.length} page{pages.length===1?'':'s'} · {pages.filter(p=>p.published&&!(p.publishAt&&new Date(p.publishAt).getTime()>Date.now())).length} live{pages.some(p=>p.published&&p.publishAt&&new Date(p.publishAt).getTime()>Date.now())?` · ${pages.filter(p=>p.published&&p.publishAt&&new Date(p.publishAt).getTime()>Date.now()).length} scheduled`:''}</span>
    <div className="row" style={{gap:8,flexWrap:'wrap',flex:'1 1 auto',minWidth:0,width:'auto'}}>
     <input className="input" style={{flex:'1 1 auto',minWidth:0,width:'auto',minHeight:44}} placeholder="Search pages…" aria-label="Search pages" value={query} onChange={e=>setQuery(e.target.value)}/>
-    <CustomSelect className="input" style={{width:190}} value="" onChange={e=>{if(e.target.value)start(undefined,e.target.value)}} aria-label="New page from template">
+    <CustomSelect className="input" style={{width:190}} value="" disabled={busy} onChange={e=>{if(e.target.value)start(undefined,e.target.value)}} aria-label="New page from template">
      <option value="">+ New page from template…</option>
      {PAGE_TEMPLATES.map(t=><option key={t.key} value={t.key}>{t.label}</option>)}
     </CustomSelect>
@@ -158,8 +165,8 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
 
   {open&&<div className="card" style={{marginBottom:20}}>
    <div className="row between" style={{flexWrap:'wrap',gap:8}}>
-    <h3 style={{margin:0}}>{editing?`Edit page`:'New page'}{dirty?' • unsaved changes':''}</h3>
-    {editing&&<a className="btn secondary small" style={B44} href={`/s/${slug}/pages/${editing.slug}`} target="_blank" rel="noreferrer">View on store ↗</a>}
+    <h3 style={{margin:0}}>{editing?`Edit page`:'New page'}</h3>
+    {editing&&<a className="btn secondary small" style={B44} href={`/s/${slug}/pages/${editing.slug}`} target="_blank" rel="noreferrer" title={editing.published?'':'Draft — customers cannot open this link yet'}>{!editing.published?'View draft ↗':(editing.publishAt&&new Date(editing.publishAt).getTime()>Date.now()?'View scheduled ↗':'View on store ↗')}</a>}
    </div>
    {err&&<div className="error" role="alert" style={{marginTop:12}}>{err}</div>}
    <label htmlFor="page-title" style={{display:'block',marginTop:14}}>Title</label>
@@ -192,7 +199,8 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
     fallbackDescription={body.replace(/[#>*`]/g,'').slice(0,155)} urlPrefix={`/s/${slug}/pages/`}/>
    <div className="row" style={{marginTop:16,gap:8}}>
     <button className="btn" disabled={busy} onClick={save}>{busy?'Saving…':'Save page'}</button>
-    <button className="btn secondary" style={B44} onClick={async()=>{if(!dirty||await confirmDialog({title:'Discard unsaved changes?',description:'Your edits on this page have not been saved yet. Discarding loses them — the saved page stays as it is.',confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true})){setOpen(false);setEditing(null)}}}>Cancel</button>
+    <SaveStatus busy={busy} dirty={dirty}/>
+    <button className="btn secondary" style={B44} disabled={busy} onClick={async()=>{if(!dirty||await confirmDialog({title:'Discard unsaved changes?',description:'Your edits on this page have not been saved yet. Discarding loses them — the saved page stays as it is.',confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true})){setOpen(false);setEditing(null)}}}>Cancel</button>
    </div>
   </div>}
 
@@ -205,10 +213,10 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
     <td><span className="pill">{!p.published?'Draft':(p.publishAt&&new Date(p.publishAt).getTime()>Date.now()?'Scheduled':'Live')}</span></td>
     <td>{pageStats(p.body).words}</td>
     <td><div className="row" style={{gap:6,flexWrap:'wrap'}}>
-     <button className="btn secondary small" style={B44} onClick={()=>start(p)}>Edit</button>
+     <button className="btn secondary small" style={B44} disabled={busy} onClick={()=>start(p)}>Edit</button>
      <button className="btn secondary small" style={B44} disabled={busy} onClick={()=>duplicate(p)}>Duplicate</button>
      <button className="btn secondary small" style={B44} disabled={busy} onClick={()=>togglePublished(p)}>{p.published?(p.publishAt&&new Date(p.publishAt).getTime()>Date.now()?'Cancel schedule':'Unpublish'):'Publish now'}</button>
-     <a className="btn secondary small" style={B44} href={`/s/${slug}/pages/${p.slug}`} target="_blank" rel="noreferrer" title={p.published?'':'Draft — customers cannot open this link yet'}>{p.published?'View':'View draft'}</a>
+     <a className="btn secondary small" style={B44} href={`/s/${slug}/pages/${p.slug}`} target="_blank" rel="noreferrer" title={p.published?'':'Draft — customers cannot open this link yet'}>{!p.published?'View draft':(p.publishAt&&new Date(p.publishAt).getTime()>Date.now()?'View scheduled':'View')}</a>
      <button className="btn danger small" style={B44} disabled={busy} onClick={()=>del(p)}>Delete</button>
     </div></td></tr>)}</tbody></table>}
   </div>

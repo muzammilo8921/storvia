@@ -88,3 +88,9 @@ export function assertProductionConfig(env: Record<string, string | undefined> =
   if(env.OWNER_EMAIL&&isPlaceholderEnvValue('OWNER_EMAIL',env.OWNER_EMAIL))problems.push('OWNER_EMAIL is a placeholder value');
   return problems;
 }
+
+/** Platform-account OTP purposes. Customer-account codes use
+ *  `customer:<storeId>` (lib/customer-account) and must never be
+ *  burned by platform actions (owner make/remove/suspend/delete,
+ *  bootstrap, password reset) — scope every platform burn to these. */
+export const PLATFORM_OTP_PURPOSES=['verify','login','reset'];

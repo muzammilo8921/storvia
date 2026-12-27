@@ -18,10 +18,17 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
  const [deleting,setDeleting]=useState<any>(null);const formRef=useRef<HTMLFormElement>(null);
  const [saving,setSaving]=useState(false);const [snap,setSnap]=useState('');
  const [page,setPage]=useState(1);const [perPage,setPerPage]=useState(20);
- const curPage=Math.min(page,Math.max(1,Math.ceil(items.length/perPage)));
- const pageItems=items.slice((curPage-1)*perPage,curPage*perPage);
+ const [query,setQuery]=useState('');
+ // One search for every Crud list (gift cards, discounts, subscribers,
+ // reviews, staff…): matches the shown columns plus common name fields.
+ const q=query.trim().toLowerCase();
+ const shown=q?items.filter((it:any)=>[...columns.map(c=>c.key),'title','name','code','email','subject']
+   .some(k=>String(it?.[k]??'').toLowerCase().includes(q))):items;
+ const curPage=Math.min(page,Math.max(1,Math.ceil(shown.length/perPage)));
+ const pageItems=shown.slice((curPage-1)*perPage,curPage*perPage);
  useEffect(()=>{if(show){formRef.current?.scrollIntoView({behavior:'smooth',block:'start'});formRef.current?.querySelector<HTMLElement>('input,textarea,button.sv-select-btn')?.focus({preventScroll:true});}},[show]);
  async function open(item?:any){
+   if(saving)return; // a save finishing would close the newly opened form
    if(show&&JSON.stringify(form)!==snap&&!(await confirm({title:'Discard unsaved changes?',description:'What you typed here has not been saved. Opening another item discards it.',confirmLabel:'Discard',cancelLabel:'Keep editing',danger:true})))return;
    const f:any={};
    for(const field of fields){
@@ -56,7 +63,8 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
    const label=String(item.title||item.name||item.subject||item.code||item.email||'this item');
    // Glass confirm (mounted ModalProvider) instead of native confirm();
    // danger dialogs focus Cancel, so a reflexive Enter cannot delete.
-   if(!await confirm({title:`Delete “${label}”?`,description:'This cannot be undone.',confirmLabel:'Delete',cancelLabel:'Keep it',danger:true}))return;
+   const unsavedHere=show&&editing?.id===item.id&&JSON.stringify(form)!==snap;
+   if(!await confirm({title:`Delete “${label}”?`,description:'This cannot be undone.'+(unsavedHere?' Your unsaved edits to it are discarded too.':''),confirmLabel:'Delete',cancelLabel:'Keep it',danger:true}))return;
    setDeleting(item.id);setMsg('');
    try{
      const r=await fetch(`/api/dashboard/${slug}/${resource}/${item.id}`,{method:'DELETE'});
@@ -69,8 +77,10 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
  }
  const fmt=(v:any)=>v===true?'Yes':v===false?'No':v==null||v===''?'—':String(v);
  return <div>
-  <div className="row" style={{margin:'18px 0',justifyContent:'flex-end'}}>
-  {fields.length>0&&<button className="btn" style={{minHeight:44}} onClick={()=>open()}>{addLabel}</button>}</div>
+  <div className="row" style={{margin:'18px 0',gap:8,flexWrap:'wrap',width:'100%'}}>
+  {items.length>0&&<input className="input" type="search" style={{flex:'1 1 200px',minWidth:0,width:'auto',minHeight:44}} placeholder="Search…" aria-label="Search this list" value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}}/>}
+  {q&&<span className="muted" role="status">{shown.length} of {items.length}</span>}
+  {fields.length>0&&<button className="btn" style={{minHeight:44,marginLeft:'auto'}} disabled={saving} onClick={()=>open()}>{addLabel}</button>}</div>
   {msg&&<div className="success" role="status">{msg}</div>}
   {show&&<form ref={formRef} className="card" onSubmit={save} style={{marginBottom:20}}>
    <h3 style={{marginTop:0}}>{editing?'Edit':'New'}</h3>{err&&<div className="error" role="alert">{err}</div>}
@@ -85,11 +95,12 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
   </form>}
   <div className="card" style={{padding:8,overflowX:'visible'}}>
    {items.length===0?<EmptyState compact bare kind={emptyKindForResource(resource)} />:
+   shown.length===0?<p className="muted" style={{padding:16}}>Nothing matches “{query.trim()}”. <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>{setQuery('');setPage(1)}}>Clear search</button></p>:
    <table><thead><tr>{columns.map(c=><th key={c.key}>{c.label}</th>)}<th>Actions</th></tr></thead>
    <tbody>{pageItems.map(item=><tr key={item.id}>{columns.map(c=><td key={c.key}>{c.key==='image'&&item[c.key]?<img src={item[c.key]} alt="" loading="lazy" decoding="async" width={52} height={52} style={{width:52,height:52,objectFit:'cover',borderRadius:10}}/>:c.key==='status'||c.key==='role'?<span className="pill">{fmt(item[c.key])}</span>:fmt(item[c.key])}</td>)}
-    <td><div className="row">{fields.length>0&&!readOnly&&<button className="btn secondary small" style={{minHeight:44}} onClick={()=>open(item)}>Edit</button>}{!readOnly&&!hideDelete&&<button className="btn danger small" style={{minHeight:44}} disabled={deleting===item.id} onClick={()=>del(item)}>{deleting===item.id?'Deleting…':'Delete'}</button>}</div></td></tr>)}</tbody></table>}
+    <td><div className="row">{fields.length>0&&!readOnly&&<button className="btn secondary small" style={{minHeight:44}} disabled={saving} onClick={()=>open(item)}>Edit</button>}{!readOnly&&!hideDelete&&<button className="btn danger small" style={{minHeight:44}} disabled={deleting===item.id} onClick={()=>del(item)}>{deleting===item.id?'Deleting…':'Delete'}</button>}</div></td></tr>)}</tbody></table>}
   </div>
-  <PanelPagination page={curPage} perPage={perPage} total={items.length} label="List pages"
+  <PanelPagination page={curPage} perPage={perPage} total={shown.length} label="List pages"
    onSelect={(pg,per)=>{setPerPage(per);setPage(pg);}}/>
  </div>
 }

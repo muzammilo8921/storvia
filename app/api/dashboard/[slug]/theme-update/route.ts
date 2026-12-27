@@ -5,9 +5,9 @@ import {parseJSON,defaultTheme,defaultSections} from '@/lib/utils';import {getOw
 import {THEME_PRESETS} from '@/lib/themes';
 import {createDraft,normalizeThemePayload} from '@/lib/theme-drafts';
 import {normalizeHeaderFooter} from '@/lib/header-footer';
-import {logActivity,rateLimit} from '@/lib/auth';
+import {logActivity} from '@/lib/auth';
 import {jsonRoute} from '@/lib/api-error';
-import {sameOriginOk} from '@/lib/auth-guard';
+import {sameOriginOk,sharedRateLimited} from '@/lib/auth-guard';
 export const dynamic='force-dynamic';
 // Theme versioning: owner edits DEFAULT theme (new version). Store keeps its
 // snapshot until the seller themselves clicks Update here. Content, products
@@ -31,7 +31,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const {slug}=await params;const s=await status(slug);
  if(!s)return NextResponse.json({error:'Store not found.'},{status:404});const __pw=assertStoreWritable((s.ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!['owner','admin'].includes(s.ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
- if(!rateLimit('theme-update:'+s.ctx.store.id,30,3600_000))return NextResponse.json({error:'Too many theme updates. Try again in a while.'},{status:429});
+ if(await sharedRateLimited(null,'theme-update',s.ctx.store.id,30,3600_000))return NextResponse.json({error:'Too many theme updates. Try again in a while.'},{status:429});
  if(!s.def||!s.def.enabled)return NextResponse.json({error:'Theme not available.'},{status:400});
  if(!s.updateAvailable)return NextResponse.json({ok:true,message:'Already up to date.',version:s.storeVersion});
  const presetHero=THEME_PRESETS.find(p=>p.key===s.preset)?.theme.heroImage;

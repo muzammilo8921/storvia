@@ -69,7 +69,9 @@ export function onboardingSlug(name:string,requested?:string){
  let base=slugify(requested||name);
  if(isImpersonatingSlug(base))base='my-store'; // same typosquat guard as rename
  else if(RESERVED_SLUGS.has(base)||base.length<3||/^\d+$/.test(base))base=`${base}-store`;
- return base;
+ // One length everywhere (create/check-slug/rename): cap at the rename
+ // limit so the wizard never promises an address rename would refuse.
+ return base.slice(0,40).replace(/-+$/,'')||'my-store';
 }
 
 /** Full store theme JSON object for the chosen preset (distinct per preset). */

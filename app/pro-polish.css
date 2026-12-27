@@ -144,3 +144,13 @@ h1,h2,h3{overflow-wrap:break-word}
   .sv-home .sv-hero .sv-kpi span{display:block;font-size:11px;line-height:1.35}
   .sv-home .sv-hero .sv-main-head b{font-size:19px}
 }
+
+/* dec27-next19 (Zohaib public/mobile): docs/blog header nav is one
+   nowrap row of 5 equal pills — at 280px (Galaxy Fold) "Overview",
+   "Sections" and "Theme guide" spill out of their pills and overlap
+   each other. Wrap to two rows on small phones; 44px kept. */
+@media(max-width:430px){
+  /* specificity must beat responsive.css .header .nav a{flex:none} */
+  .header.sv-docs-header .nav.sv-docs-nav{flex-wrap:wrap}
+  .header.sv-docs-header .nav.sv-docs-nav a.sv-docs-link{flex:1 1 30%}
+}

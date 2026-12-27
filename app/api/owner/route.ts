@@ -3,7 +3,7 @@ import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireOwner,logActivity} from '@/lib/auth';
 import {sendMail} from '@/lib/mailer';import {escapeHtml} from '@/lib/utils';
 import {normalizeMeta,serializeBody,parseAnnouncement} from '@/lib/announcements';
-import {normalizePlanName,ensureDefaultPlans} from '@/lib/plans';import {isPlatformOwner} from '@/lib/suspension';import {isOwnerEmail} from '@/lib/owner-role';
+import {normalizePlanName,ensureDefaultPlans} from '@/lib/plans';import {isPlatformOwner} from '@/lib/suspension';import {isOwnerEmail,PLATFORM_OTP_PURPOSES} from '@/lib/owner-role';
 import {clearDeletedAccountBlocks} from '@/lib/abuse-guard';
 import {validateSetting} from '@/lib/owner-settings';
 import {jsonRoute} from '@/lib/api-error';
@@ -111,7 +111,7 @@ async function POSTHandler(req:Request){
        ?{id:d.id,role:{not:'OWNER'}} as any:{id:d.id},
        data:status==='suspended'?{status,tokenVersion:{increment:1}} as any:{status} as any});
      if(!r.count)return NextResponse.json({error:'The platform owner cannot be suspended.'},{status:400});
-     if(status==='suspended')await prisma.otpCode.updateMany({where:{email:target.email,usedAt:null},data:{usedAt:new Date()}});
+     if(status==='suspended')await prisma.otpCode.updateMany({where:{email:target.email,purpose:{in:PLATFORM_OTP_PURPOSES},usedAt:null},data:{usedAt:new Date()}});
      await logActivity(actor,d.action,`${target.email} -> ${status}`);
      return NextResponse.json({ok:true,user:{id:target.id,email:target.email,status}});}
    case 'user.delete':{
@@ -129,18 +129,22 @@ async function POSTHandler(req:Request){
      // (the throw rolls back the OTP/staff cleanup too).
      // Capture slug/domain/blob state before the cascade so deletion
      // cleanup (slug reservation, domain detach, CDN purge) can run.
-     const {captureStoreForDelete,cleanupDeletedStore}=await import('@/lib/store-delete');
+     const {captureStoreForDelete,cleanupDeletedStore,writeSlugReservationMarkers,assertCapturesFresh}=await import('@/lib/store-delete');
      const ownedStores=await prisma.store.findMany({where:{ownerId:target.id},select:{id:true}});
      const captures=(await Promise.all(ownedStores.map(s=>captureStoreForDelete(s.id))))
        .filter(Boolean) as any[];
      await prisma.$transaction(async tx=>{
-       await tx.otpCode.deleteMany({where:{email:target.email}});
+       // Slug markers atomic with the cascade delete (same tx + slug
+       // lock): a marker failure rolls back, never frees the slugs.
+       await writeSlugReservationMarkers(tx,captures,actor);
+       await assertCapturesFresh(tx,captures);
+       await tx.otpCode.deleteMany({where:{email:target.email,purpose:{in:PLATFORM_OTP_PURPOSES}}});
        await tx.staff.deleteMany({where:{email:target.email}});
        const del=await tx.user.deleteMany({where:{id:target.id,role:{not:'OWNER'}} as any});
        if(!del.count)throw new Error('owner-protected');
      }).catch((e:any)=>{if(e?.message==='owner-protected')throw Object.assign(new Error('The platform owner cannot be deleted.'),{ownerProtected:true});throw e});
      await clearDeletedAccountBlocks().catch(()=>{});
-     for(const cap of captures)await cleanupDeletedStore(cap,actor).catch(()=>[]);
+     for(const cap of captures)await cleanupDeletedStore(cap,actor,{markerWritten:true}).catch(()=>[]);
      await logActivity(actor,d.action,`${target.email} deleted — email can sign up again, trial resumes (no reset)`);
      return NextResponse.json({ok:true,deleted:target.email});}
    // Primary-only make/remove with cap + conditional write + token bump

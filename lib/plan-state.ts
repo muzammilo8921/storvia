@@ -177,7 +177,12 @@ export function getPlanAccess(recIn: PlanRecord, now: Date = new Date()): PlanAc
       graceDaysLeft,
       banner: pendingProtects
         ? "Payment received. Confirming… your store stays live."
-        : "Free month ended. Choose a plan to keep your store live.",
+        /* Grace also follows a paid period (cancelled / past_due):
+           "Free month ended" told a paying seller their trial had
+           just ended. Name what actually ended. */
+        : rec.status === "trialing"
+          ? "Free month ended. Choose a plan to keep your store live."
+          : "Paid period ended. Pay a plan to keep your store live.",
       reminderDue: true,
       dataError: until === null || (rec.paymentPending && rec.paymentPendingSince === null),
     };

@@ -42,8 +42,13 @@ export {RESERVED_SLUGS} from './slug-guard';
 import {RESERVED_SLUGS} from './slug-guard';
 export {isImpersonatingSlug} from './slug-guard';
 import {isImpersonatingSlug,isStorviaLookalike} from './slug-guard';
-export function normalizeSlug(raw:string){return String(raw||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40).replace(/-+$/,'')}
+const normalizeSlugFull=(raw:string)=>String(raw||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+export function normalizeSlug(raw:string){return normalizeSlugFull(raw).slice(0,40).replace(/-+$/,'')}
+export const MAX_SLUG_LENGTH=40;
 export function validateSlug(raw:string):{ok:true;slug:string}|{ok:false;error:string}{
+  // Explicit length: silently truncating to 40 renamed the store to an
+  // address the seller never typed (and check-slug promised another).
+  if(normalizeSlugFull(raw).length>MAX_SLUG_LENGTH)return{ok:false,error:`Store address must be at most ${MAX_SLUG_LENGTH} characters.`};
   const slug=normalizeSlug(raw);
   if(slug.length<3)return{ok:false,error:'Store address must be at least 3 characters (letters, numbers, hyphens).'};
   if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))return{ok:false,error:'Use only lowercase letters, numbers and single hyphens.'};
@@ -63,18 +68,18 @@ export function slugHistoryOf(settingsJson:string|null|undefined):{slug:string;a
   return h.filter((x:any)=>x&&typeof x.slug==='string'&&typeof x.at==='string')
     .map((x:any)=>({slug:x.slug,at:x.at})).slice(-10);
 }
-export async function slugReservedByOther(slug:string,exceptStoreId?:string,exceptOwnerEmail?:string):Promise<boolean>{
-  const stores=await prisma.store.findMany({
+export async function slugReservedByOther(slug:string,exceptStoreId?:string,exceptOwnerEmail?:string,client:any=prisma):Promise<boolean>{
+  const stores=await client.store.findMany({
     where:{settings:{contains:`"slug":"${slug}"`}},select:{id:true,settings:true},take:100}); // fail closed: DB error must not free a reserved slug
   const now=Date.now();
-  if(stores.some(st=>st.id!==exceptStoreId&&slugHistoryOf(st.settings)
+  if(stores.some((st:any)=>st.id!==exceptStoreId&&slugHistoryOf(st.settings)
     .some(h=>h.slug===slug&&now-Date.parse(h.at)<SLUG_RESERVATION_MS)))return true;
   // Deleted stores: slugHistory dies with the row, so deletion writes a
   // store.deleted activity marker (lib/store-delete.ts). Without this a
   // deleted store's address was instantly squattable and inherited its
   // shared links/QR/customers. Same 30 days, former owner excepted so
   // delete+recreate (trial resume) can reclaim its own address.
-  const markers=await (prisma as any).activityLog.findMany({
+  const markers=await client.activityLog.findMany({
     where:{action:'store.deleted',detail:{contains:slug},
       createdAt:{gte:new Date(now-SLUG_RESERVATION_MS)}},
     select:{detail:true},orderBy:{createdAt:'desc'},take:100});
@@ -89,13 +94,14 @@ export async function slugReservedByOther(slug:string,exceptStoreId?:string,exce
   });
 }
 export async function slugAvailability(raw:string,exceptStoreId?:string,exceptOwnerEmail?:string){
-  const v=validateSlug(raw);if(!v.ok)return{available:false,reserved:RESERVED_SLUGS.has(normalizeSlug(raw))||isImpersonatingSlug(normalizeSlug(raw)),slug:normalizeSlug(raw),error:v.error,suggestions:[] as string[]};
+  const v=validateSlug(raw);if(!v.ok)return{available:false,reserved:RESERVED_SLUGS.has(normalizeSlug(raw))||isImpersonatingSlug(normalizeSlug(raw)),slug:normalizeSlugFull(raw),error:v.error,suggestions:[] as string[]};
   const taken=await prisma.store.findUnique({where:{slug:v.slug},select:{id:true}});
   if((!taken||taken.id===exceptStoreId)&&!(await slugReservedByOther(v.slug,exceptStoreId,exceptOwnerEmail)))
     return{available:true,reserved:false,slug:v.slug,error:'',suggestions:[] as string[]};
   const suggestions:string[]=[];
   for(const suffix of['-store','-shop','-pk','-online','1','2','3']){
-    const cand=(v.slug+suffix).slice(0,40);if(suggestions.length>=3)break;
+    const cand=(v.slug+suffix).slice(0,MAX_SLUG_LENGTH).replace(/-+$/,'');if(suggestions.length>=3)break;
+    if(!validateSlug(cand).ok||suggestions.includes(cand))continue;
     if(!(await prisma.store.findUnique({where:{slug:cand},select:{id:true}}))&&!(await slugReservedByOther(cand,exceptStoreId,exceptOwnerEmail)))suggestions.push(cand);
   }
   const reserved=!taken||taken.id===exceptStoreId;
@@ -190,10 +196,21 @@ export function claimExpired(d:DomainSettings,now=Date.now()):boolean{
 
 /** Another store claiming this domain (or its www/apex twin) blocks reuse
  *  — prevents hijack. Expired unverified claims no longer block. */
-export async function domainClaimedByOther(domain:string,exceptStoreId:string){
+/** Serialize domain claim/verify/remove AND hosting detach under one
+ *  advisory lock: detach re-check-then-HTTP outside the lock left a
+ *  TOCTOU where another store claimed+verified the host between the
+ *  check and the detach, and the detach took their live store offline.
+ *  Detach callers hold the lock across check+detach (rare, bounded). */
+export async function withDomainClaimLock<T>(fn:(tx:any)=>Promise<T>,timeoutMs=20_000):Promise<T>{
+ return prisma.$transaction(async(tx:any)=>{
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'storvia:domain-claim'}))`;
+  return fn(tx);
+ },{maxWait:15_000,timeout:timeoutMs});
+}
+export async function domainClaimedByOther(domain:string,exceptStoreId:string,client:any=prisma){
  const hosts=new Set(domainHosts(domain));
- const stores=await prisma.store.findMany({select:{id:true,settings:true}});
- return stores.some(s=>{
+ const stores=await client.store.findMany({select:{id:true,settings:true}});
+ return stores.some((s:any)=>{
   if(s.id===exceptStoreId)return false;
   const d=domainOf(s);
   return Boolean(d.customDomain)&&domainHosts(d.customDomain as string).some(h=>hosts.has(h))&&!claimExpired(d);

@@ -2,7 +2,7 @@
 import {useState} from 'react';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useConfirm} from './modal-drawer';
-export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed,cancelled:cancelledProp}:{slug:string;planId:'growth'|'pro';priceLabel:string;hosted?:boolean;current?:boolean;subscribed?:boolean;cancelled?:boolean}){
+export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed,cancelled:cancelledProp,ended}:{slug:string;planId:'growth'|'pro';priceLabel:string;hosted?:boolean;current?:boolean;subscribed?:boolean;cancelled?:boolean;ended?:boolean}){
  const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
  /* Cancelled (ends at period end) was invisible on the card: it still
     showed "✓ Current plan" + "Cancel at period end", so a seller who
@@ -39,6 +39,20 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
   }catch{setMsg(NETWORK_ERROR('Payment'))}
   setBusy(false);
  }
+ /* Paid period over (grace/paused) but planStatus still says
+    cancelled/active: "Live until period ends" + Keep/Switch promised
+    no-charge proration, yet the Stripe sub is gone and the tap lands
+    in a fresh checkout. Say period ended; offer paying, honestly. */
+ if(ended)return <div>
+  <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+  {current&&<span role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:'#fef3c7',border:'1px solid #d97706',color:'#92400e',fontWeight:800}}>{cancelled?'Cancelled — period ended':'Period ended'}</span>}
+  {hosted?<button className="btn" disabled={busy} style={{minHeight:48}} onClick={()=>act('hosted')}>{busy?'Opening secure payment…':`Pay by card (Stripe) — ${priceLabel}`}</button>
+   /* Note once, on the current card only — both cards repeating it
+      (plus the Pakistan card) was three warnings for one fact. */
+   :current?<span role="status" style={{display:'inline-flex',alignItems:'center',gap:6,flexWrap:'wrap',minHeight:48}}>
+     Card payment is off, so this plan cannot be paid here.
+     <a href="/support" style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Ask support about paying ›</a></span>:null}</div>
+  {msg&&<p role="status">{msg}</p>}</div>;
  if(current)return <div>
   <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
   {/* Status, not a dead button: a disabled "✓ Current plan" looked

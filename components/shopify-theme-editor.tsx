@@ -1187,7 +1187,20 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    percentage:['countdown','sale','banner'],
    aadhi:['countdown','sale','multi-column'],qeemat:['countdown','sale','multi-column'],
    tohfa:['featured','collection','banner','countdown'],
-   baat:['rich text','faq'],patti:['banner','countdown']};
+   baat:['rich text','faq'],patti:['banner','countdown'],
+   /* next19 probe (~17 fresh Roman queries; wishlist stays honest
+      no-match): "khush amdeed/salaam/mehman" (welcome hero),
+      "tasveerein" (photos), "video lagao" (lagao filler below),
+      "qimatein" (prices), "sasti", "brand naam / logo upar",
+      "beech mein tasveer" (beech/mein filler), "shuru mein banner".
+      "neeche/upar wala hissa" + "aakhir mein" get rail pointers. */
+   khush:['hero','rich text','banner'],amdeed:['hero','rich text','banner'],
+   salaam:['hero','rich text','banner'],mehman:['hero','rich text','banner'],
+   tasveerein:['gallery','image'],tasveeren:['gallery','image'],
+   qimatein:['multi-column','collapsible','product'],
+   sasti:['countdown','sale','banner','featured'],
+   naam:['logo','rich text'],upar:['banner','hero','logo'],
+   neeche:['rich text','collapsible','faq'],aakhir:['rich text','collapsible','faq']};
   /* 'custom' gets the prominent AI card + library above the grid instead.
      Word-wise: the whole-phrase match failed "photo gallery",
      "customer reviews" orderings and every two-word search whose words
@@ -1210,7 +1223,10 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       "join karo", "email likho", "form bharo", "member bano". */
    'lagani','lagana','dikhana','wali','wala','ki','ka','ke','karna',
    'karo','par','kitne','kitna','din','change','hone','aya','aaya',
-   'bano','likho','bharo','dena']);
+   'bano','likho','bharo','dena',
+   /* next19: "video lagao", "beech mein tasveer", "shuru mein
+      banner", "neeche wala hissa" — verb/place filler killers. */
+   'lagao','beech','mein','shuru','hissa']);
   const rawWords=q.replace(/[^a-z0-9\s-]/g,' ').split(/[\s-]+/)
    .filter(w=>w&&!/^\d+$/.test(w));
   const keptWords=rawWords.filter(w=>!STOP.has(w));
@@ -1247,6 +1263,12 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   ?'The announcement bar is not a section — close this and tap “Announcement bar” in the left rail to edit it.'
   :/(^|\s)(header|footer|menu|navigation|search|cart)(\s|$)/.test(pickerQL)
   ?'Header, footer and menu are not sections — close this and tap “Header” or “Footer” in the left rail to edit them.'
+  /* next19 Roman place words for the same rail rows: "neeche wala
+     hissa / aakhir mein" = footer, "upar wala hissa" = header. */
+  :/(neeche|aakhir)/.test(pickerQL)
+  ?'The footer (neeche wala hissa) is not a section — close this and tap “Footer” in the left rail to edit it.'
+  :/upar wala/.test(pickerQL)
+  ?'The header (upar wala hissa) is not a section — close this and tap “Header” in the left rail to edit it.'
   :/(^|\s)(currency|language|favicon)(\s|$)/.test(pickerQL)
   ?'Currency, language and favicon are not sections — close this and open Theme settings in the left rail.'
   :/(whatsapp (button|float)|floating button|chat bubble)/.test(pickerQL)

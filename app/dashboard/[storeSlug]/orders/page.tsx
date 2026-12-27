@@ -67,13 +67,6 @@ export default async function Page({ params, searchParams }: {
   const allTags = [...new Set((tagRows as any[]).flatMap((r) => parseTags(r.tags)))].sort();
   const abandoned = abandonedStats(abandonedCarts as any);
 
-  const tab = (label: string, status: typeof p.status, count: number) => (
-    <Link key={label} href={`${base}${ordersQuery(p, { status, page: 1 })}`}
-      aria-current={p.status === status ? 'page' : undefined}
-      className={`${styles.tab}${p.status === status ? ` ${styles.tabActive}` : ''}`}>
-      {label} <span className={styles.tabCount}>· {count}</span>
-    </Link>
-  );
 
   const statCards = [
     { label: filtered ? 'Matching orders' : 'Total orders', value: String(total), hint: `${allCount} all-time in this store` },
@@ -107,15 +100,16 @@ export default async function Page({ params, searchParams }: {
         ))}
       </div>
 
-      <div className={styles.tabs}>
-        {tab('All', '', allCount)}
-        {ORDER_LIST_STATUSES.map((s) => tab(s.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase()), s, counts[s] || 0))}
-      </div>
-
+      {/* One filter row: search + status (counts in the options) + sort
+          + tag + Filter/Clear. The old status-tab row above it was a
+          second filter row repeating the same counts. */}
       <form method="get" action={base} className={styles.toolbar}>
-        {p.status && <input type="hidden" name="status" value={p.status} />}
         <input type="hidden" name="per" value={perPage} />
         <input className={`input ${styles.search}`} type="search" name="q" defaultValue={p.q} aria-label="Search orders" autoComplete="off" placeholder="Order no, customer, email, phone, city…" />
+        <CustomSelect className={`input ${styles.sort}`} name="status" defaultValue={p.status} aria-label="Filter by status">
+          <option value="">All statuses · {allCount}</option>
+          {ORDER_LIST_STATUSES.map((s) => <option key={s} value={s}>{s.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase())} · {counts[s] || 0}</option>)}
+        </CustomSelect>
         <CustomSelect className={`input ${styles.sort}`} name="sort" defaultValue={p.sort} aria-label="Sort orders">
           <option value="newest">Newest first</option>
           <option value="oldest">Oldest first</option>
@@ -135,7 +129,7 @@ export default async function Page({ params, searchParams }: {
       <div className={`card ${styles.tableWrap}`}>
         {orders.length === 0 ? (
           <EmptyState compact bare kind="orders" filtered={!!filtered}
-            action={filtered ? { label: 'Clear filters', href: base } : { label: 'View your store', href: `/s/${storeSlug}` }} />
+            action={filtered ? undefined : { label: 'View your store', href: `/s/${storeSlug}` }} />
         ) : (
           <OrdersTable slug={storeSlug} currency={currency} canExport={admin}
             rows={orders.map((o) => {

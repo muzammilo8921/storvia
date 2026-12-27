@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
-import {logActivity,rateLimit} from '@/lib/auth';
+import {logActivity} from '@/lib/auth';
+import {sharedRateLimited} from '@/lib/auth-guard';
 import {themeCtx,themeError} from '@/lib/theme-drafts-http';
 import {requireWritableStore} from '@/lib/tenant';
 import {makePreviewToken,ThemeDraftError} from '@/lib/theme-drafts';
@@ -16,7 +17,7 @@ async function POSTHandler(req:Request,
  // (plan-paused preview, a read, stays allowed).
  const w=requireWritableStore(ctx!.store as any,{suspendedOnly:true});
  if(!w.ok)return NextResponse.json({error:w.error,code:w.code},{status:w.status});
- if(!rateLimit('theme-preview-link:'+ctx!.store.id,30,3600_000))
+ if(await sharedRateLimited(null,'theme-preview-link',ctx!.store.id,30,3600_000))
   return NextResponse.json({error:'Too many preview links. Try again in a while.'},{status:429});
  try{
   const row=await (prisma as any).storeTheme.findFirst(

@@ -1,5 +1,5 @@
 import {prisma} from './prisma';
-import {isOwnerEmail, isOwnerUserLike, MAX_PLATFORM_OWNERS} from './owner-role';
+import {isOwnerEmail, isOwnerUserLike, MAX_PLATFORM_OWNERS, PLATFORM_OTP_PURPOSES} from './owner-role';
 
 /**
  * Platform-owner make/remove, shared by /api/owner (user.makeOwner /
@@ -84,7 +84,7 @@ export async function makePlatformOwner(actor: any, targetId: string): Promise<O
       data: {role: 'OWNER', tokenVersion: {increment: 1}} as any,
     });
     if (updated.count !== 1) return fail(409, 'That account changed while saving. Try again.');
-    await tx.otpCode.deleteMany({where: {email: target.email}}); // codes minted pre-promotion die with the role change
+    await tx.otpCode.deleteMany({where: {email: target.email, purpose: {in: PLATFORM_OTP_PURPOSES}}}); // platform codes minted pre-promotion die; customer codes untouched
     return {ok: true as const, email: target.email};
   });
 }
@@ -109,7 +109,7 @@ export async function removePlatformOwner(actor: any, targetId: string): Promise
       data: {role: 'USER', tokenVersion: {increment: 1}} as any,
     });
     if (updated.count !== 1) return fail(409, 'That account changed while saving. Try again.');
-    await tx.otpCode.deleteMany({where: {email: target.email}}); // codes minted while OWNER die with demotion
+    await tx.otpCode.deleteMany({where: {email: target.email, purpose: {in: PLATFORM_OTP_PURPOSES}}}); // platform codes minted while OWNER die; customer codes untouched
     return {ok: true as const, email: target.email};
   });
 }

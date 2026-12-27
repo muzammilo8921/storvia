@@ -429,7 +429,7 @@ export async function resetPasswordWithOtp(email:string,code:string,ip:string,pa
     where:{id:user.id,email,emailVerifiedAt:{not:null},status:'active'},
     data:{passwordHash,tokenVersion:{increment:1}}});
    if(updated.count!==1)throw new Error('reset-user-changed'); // rollback: consume undone, code not burned
-   await tx.otpCode.updateMany({where:{email,usedAt:null},data:{usedAt:new Date()}});
+   await tx.otpCode.updateMany({where:{email,purpose:{in:['verify','login','reset']},usedAt:null},data:{usedAt:new Date()}}); // platform scope; customer codes survive
    return 'ok' as const;
   });
   await resetOtpBudget(check.buckets); // correct code: clear guessing delay whatever the outcome

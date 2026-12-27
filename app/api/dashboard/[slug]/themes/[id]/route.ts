@@ -1,7 +1,8 @@
 import {NextResponse} from 'next/server';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';
-import {logActivity,rateLimit} from '@/lib/auth';
+import {logActivity} from '@/lib/auth';
+import {sharedRateLimited} from '@/lib/auth-guard';
 import {themeCtx,themeError} from '@/lib/theme-drafts-http';
 import {normalizeThemePayload,serializeTheme,ThemeDraftError} from '@/lib/theme-drafts';
 import {defaultTheme} from '@/lib/utils';
@@ -29,7 +30,7 @@ async function PATCHHandler(req:Request,
  const {slug,id}=await params;
  const {ctx,error}=await themeCtx(slug,true,req);
  if(error)return error;
- if(!rateLimit('theme-autosave:'+ctx!.store.id,600,3600_000))
+ if(await sharedRateLimited(null,'theme-autosave',ctx!.store.id,600,3600_000))
   return NextResponse.json({error:'Saving too often. Wait a moment.'},{status:429});
  try{
   const body=await readJsonCapped(req,2097152);
@@ -65,7 +66,7 @@ async function DELETEHandler(req:Request,
  const {slug,id}=await params;
  const {ctx,error}=await themeCtx(slug,true,req);
  if(error)return error;
- if(!rateLimit('theme-delete:'+ctx!.store.id,60,3600_000))
+ if(await sharedRateLimited(null,'theme-delete',ctx!.store.id,60,3600_000))
   return NextResponse.json({error:'Too many deletes. Try again in a while.'},{status:429});
  try{
   const body=await readJsonCapped(req,2097152);

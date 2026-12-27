@@ -51,7 +51,7 @@ export function HelpSearch(){
  return <div className="help-search">
   <label htmlFor="help-search" style={{marginTop:0}}>Search help</label>
   <input id="help-search" ref={inputRef} className="input" type="search" autoComplete="off"
-   placeholder="Refund, billing, themes…"
+   placeholder="Refund, billing…"
    value={q} onChange={e=>setQ(e.target.value)}
    onKeyDown={e=>{if(e.key==='Escape')setQ('')}}
    aria-expanded={!!query} aria-controls="help-results"/>

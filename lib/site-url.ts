@@ -11,10 +11,17 @@ export function siteUrl(): string {
     // host over https, never http://localhost in emailed token links.
     (process.env.NODE_ENV === 'production'
       && (process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL)
-      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL}`
+      ? `https://${(process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '').replace(/^https?:\/\//,'').split('/')[0]}`
       : 'http://localhost:3000');
+  const rawVercelHost = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '';
+  const vercelHost = /^[a-z0-9.-]+$/i.test(rawVercelHost) ? rawVercelHost : '';
   try {
     const u = new URL(raw);
+    // Only http(s) origins are ever legitimate: a configured ftp:// or
+    // javascript: value previously passed through as the public origin
+    // of every emailed token/billing link.
+    if (u.protocol !== 'http:' && u.protocol !== 'https:')
+      throw new Error('bad scheme');
     // Production: an http:// public origin downgrades every emailed
     // token link (unsubscribe, billing, recovery) to cleartext. Upgrade
     // the scheme, keep the configured host; localhost stays as-is.
@@ -23,6 +30,10 @@ export function siteUrl(): string {
       u.protocol = 'https:';
     return u.origin;
   } catch {
+    // Invalid configured origin in production: the deployment's own
+    // https host, never http://localhost in a payable/emailed link.
+    if (process.env.NODE_ENV === 'production' && vercelHost)
+      return `https://${vercelHost}`;
     return 'http://localhost:3000';
   }
 }

@@ -3,7 +3,7 @@ import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {getUser,requireStore,requireOwner} from '@/lib/auth';
 import {sharedRateLimited} from '@/lib/auth-guard';
 import {parseJSON} from '@/lib/utils';import {clientIp} from '@/lib/rate-limit';
-import {slugAvailability,slugReservedByOther,slugHistoryOf,SLUG_RESERVATION_MS,validateSlug,validateDomain,domainOf,domainClaimedByOther,claimExpired,newDomainToken,verifyDomainDns,dnsInstructions,storeSubdomain,domainHosts,domainStatusLine,effectiveDomainConfig} from '@/lib/store-domains';
+import {slugAvailability,slugReservedByOther,slugHistoryOf,SLUG_RESERVATION_MS,validateSlug,validateDomain,domainOf,domainClaimedByOther,claimExpired,newDomainToken,verifyDomainDns,dnsInstructions,storeSubdomain,domainHosts,domainStatusLine,effectiveDomainConfig,withDomainClaimLock} from '@/lib/store-domains';
 import {attachDomain,detachDomain,vercelDomainsConfigured} from '@/lib/vercel-domains';
 import {jsonRoute} from '@/lib/api-error';
 import {requireWritableStore} from '@/lib/tenant';
@@ -43,17 +43,29 @@ async function platformOwnerCtx(storeSlug:string){
  *  take the new owner's live domain offline) and this store no longer
  *  holds a verified/live claim on it. Returns warning notes. */
 async function detachIfOrphaned(domain:string,exceptStoreId:string):Promise<string[]>{
-  const notes:string[]=[];
-  if(!domain)return notes;
-  if(await domainClaimedByOther(domain,exceptStoreId).catch(()=>true))return notes;
-  const self=await prisma.store.findUnique({where:{id:exceptStoreId},select:{settings:true}}).catch(()=>null);
-  const d=self?domainOf(self):null;
-  if(d?.customDomain&&domainHosts(d.customDomain).some(h=>domainHosts(domain).includes(h))
-     &&(d.domainStatus==='verified'||d.domainStatus==='live'))return notes;
-  for(const host of domainHosts(domain)){
-    const r=await detachDomain(host);if(!r.ok)notes.push(r.detail);
+  if(!domain)return[];
+  // Check+detach under the domain-claim lock: outside it, another
+  // store could claim+verify the host between the orphan check and
+  // the hosting detach, and the detach would take THEIR store offline.
+  try{return await withDomainClaimLock(async(tx)=>{
+    const notes:string[]=[];
+    if(await claimedByOtherTx(tx,domain,exceptStoreId))return notes;
+    const self=await tx.store.findUnique({where:{id:exceptStoreId},select:{settings:true}});
+    const d=self?domainOf(self):null;
+    if(d?.customDomain&&domainHosts(d.customDomain).some(h=>domainHosts(domain).includes(h))
+       &&(d.domainStatus==='verified'||d.domainStatus==='live'))return notes;
+    for(const host of domainHosts(domain)){
+      let r=await detachDomain(host).catch(()=>({ok:false,detail:`Could not detach ${host} from hosting. Remove it in the Vercel project settings.`}));
+      if(!r.ok)r=await detachDomain(host).catch(()=>({ok:false,detail:`Could not detach ${host} from hosting. Remove it in the Vercel project settings.`}));
+      if(!r.ok)notes.push(r.detail);
+    }
+    return notes;
+  },60_000);}catch(e){
+    // Lock/DB failure: detach NOT attempted (claim state unknown) and
+    // the caller surfaces this warning instead of claiming success.
+    console.error('[domains] detach lock failed:',e instanceof Error?e.message:e);
+    return[`Could not detach ${domain} from hosting right now. Remove it in the Vercel project settings if it is still attached there.`];
   }
-  return notes;
 }
 async function claimedByOtherTx(tx:any,domain:string,exceptStoreId:string){
   const hosts=new Set(domainHosts(domain));
@@ -141,7 +153,7 @@ async function GETHandler(req:Request){
   if(ctx.store.status==='active'&&d.customDomain&&d.domainStatus==='verified'&&d.sslStatus==='provisioning'&&(await vercelDomainsConfigured())){
     const patch=await provisionHosting(d.customDomain);
     const saved=await saveDomainIfStillClaimed(ctx.store.id,d.customDomain,d.domainToken||'',patch);
-    if(!saved.settings&&saved.error!=='busy')await detachIfOrphaned(d.customDomain,ctx.store.id).catch(()=>[]);
+    if(!saved.settings&&saved.error!=='busy'){const notes=await detachIfOrphaned(d.customDomain,ctx.store.id).catch(()=>['detach check failed']);if(notes.length)console.error('[domains] orphan detach incomplete:',ctx.store.slug,notes.join('; '))}
     if(saved.settings)settings=saved.settings;
     else{const fresh=await prisma.store.findUnique({where:{id:ctx.store.id},select:{settings:true}}).catch(()=>null);
       if(fresh)settings=parseJSON<any>(fresh.settings,{});}
@@ -178,20 +190,28 @@ async function POSTHandler(req:Request){
       // any concurrent settings/domain save landing in between
       // (lost update / resurrected keys), same class store-settings-cas
       // closed for the other writers.
-      for(let attempt=0;attempt<4;attempt++){
-        if(await slugReservedByOther(v.slug,store.id,storeOwner?.email||ctx.user.email))return err(`"${v.slug}" is reserved for its previous store for 30 days. Pick another address.`,409);
-        const fresh=await prisma.store.findUnique({where:{id:store.id},select:{settings:true,slug:true}});
-        if(!fresh||fresh.slug!==store.slug)return err('Store address changed just now. Reload and try again.',409);
+      // Slug-claim lock shared with create + delete-marker: reservation
+      // re-check + CAS write in one locked tx, so a concurrent create
+      // cannot squat the target (or the just-freed old slug) in the gap
+      // between the availability check and this write.
+      const outcome=await prisma.$transaction(async(tx:any)=>{
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'storvia:slug-claim'}))`;
+        if(await slugReservedByOther(v.slug,store.id,storeOwner?.email||ctx.user.email,tx))return{kind:'reserved' as const};
+        if(await tx.store.findUnique({where:{slug:v.slug},select:{id:true}}))return{kind:'taken' as const};
+        const fresh=await tx.store.findUnique({where:{id:store.id},select:{settings:true,slug:true}});
+        if(!fresh||fresh.slug!==store.slug)return{kind:'changed' as const};
         const cur=parseJSON<any>(fresh.settings,{});
         const hist=[...slugHistoryOf(fresh.settings).filter(h=>h.slug!==store.slug&&Date.now()-Date.parse(h.at)<SLUG_RESERVATION_MS),
           {slug:store.slug,at:new Date().toISOString()}].slice(-10);
-        const claimed=await prisma.store.updateMany({where:{id:store.id,slug:store.slug,settings:fresh.settings},
+        const claimed=await tx.store.updateMany({where:{id:store.id,slug:store.slug,settings:fresh.settings},
           data:{slug:v.slug,settings:JSON.stringify({...cur,slugHistory:hist})}});
-        if(claimed.count===1)
-          return NextResponse.json({ok:true,slug:v.slug,path:`/s/${v.slug}`,subdomain:storeSubdomain(v.slug,await effectiveDomainConfig()),
-            note:'Old /s/'+store.slug+' links stop working — share the new address. The old address stays reserved for your store for 30 days.'});
-      }
-      return err('Store settings changed just now. Reload and try again.',409);}
+        return{kind:claimed.count===1?'ok' as const:'changed' as const};
+      },{maxWait:15_000,timeout:20_000});
+      if(outcome.kind==='reserved')return err(`"${v.slug}" is reserved for its previous store for 30 days. Pick another address.`,409);
+      if(outcome.kind==='taken')return err(`"${v.slug}" is already taken.`,409);
+      if(outcome.kind!=='ok')return err('Store address changed just now. Reload and try again.',409);
+      return NextResponse.json({ok:true,slug:v.slug,path:`/s/${v.slug}`,subdomain:storeSubdomain(v.slug,await effectiveDomainConfig()),
+        note:'Old /s/'+store.slug+' links stop working — share the new address. The old address stays reserved for your store for 30 days.'});}
     catch(e:any){if(e?.code==='P2002'||String(e?.message||e).includes('Unique'))return err('That address was just taken. Pick another.',409);
       console.error('[domains] slug rename failed:',e instanceof Error?e.message:e);
       return err('Could not change the store address. Please try again.',500)}

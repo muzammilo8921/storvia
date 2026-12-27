@@ -56,7 +56,9 @@ async function POSTHandler(req:Request){
 
  const user=await prisma.user.findUnique({where:{email:owner}});
  const verifiedOwner=!!user&&!!user.emailVerifiedAt&&user.role==='OWNER';
- const anyOwner=await prisma.user.findFirst({where:{role:'OWNER'},select:{id:true}}).catch(()=>null);
+ // Fail closed: a DB error here must not read as 'no owner exists'
+ // and reopen bootstrap. Throw -> jsonRoute 500, retryable.
+ const anyOwner=await prisma.user.findFirst({where:{role:'OWNER'},select:{id:true}});
  await prisma.$executeRawUnsafe('ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "ownerBootstrapPendingAt" TIMESTAMP(3)').catch(()=>{});
  const pendingBootstrap=!!user&&user.role==='USER'&&!user.emailVerifiedAt&&(user as any).status==='active'&&!!(user as any).ownerBootstrapPendingAt&&!anyOwner;
 
@@ -70,20 +72,28 @@ async function POSTHandler(req:Request){
   // Pending state: unverified + non-owner until the emailed code verifies.
   // Overwriting an unverified/non-owner row is safe here because the
   // bootstrap token holder is the operator; it also undoes any squat.
-  if(user){
-   // Conditional pin: anyOwner was read before bcrypt; a row promoted to
-   // OWNER meanwhile must never be demoted/unverified by this write.
-   const pinned=await prisma.user.updateMany({where:{id:user.id,role:{not:'OWNER'}} as any,data:{
-    name:p.data.name||user.name,passwordHash,role:'USER',status:'active',
-    emailVerifiedAt:null,ownerBootstrapPendingAt:new Date(),tokenVersion:{increment:1}} as any});
-   if(!pinned.count)return NextResponse.json({error:'Owner setup is not available.'},{status:403});
-  }else{
+  // Pin under the platform-owners lock (same lock make/remove/verify
+  // use): anyOwner was read before bcrypt, so recount inside the lock
+  // and pin the exact row snapshot (id+email+role+tokenVersion). A row
+  // promoted to OWNER, reset, or re-setup meanwhile is never demoted,
+  // unverified, or password-overwritten by this stale write.
+  const pinned=await prisma.$transaction(async tx=>{
+   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'platform-owners'},0))`;
+   if(await tx.user.findFirst({where:{role:'OWNER'},select:{id:true}}))return 0;
+   if(user){
+    const r=await tx.user.updateMany({where:{id:user.id,email:owner,role:{not:'OWNER'},
+     tokenVersion:(user as any).tokenVersion} as any,data:{
+     name:p.data.name||user.name,passwordHash,role:'USER',status:'active',
+     emailVerifiedAt:null,ownerBootstrapPendingAt:new Date(),tokenVersion:{increment:1}} as any});
+    return r.count;
+   }
    try{
-    await prisma.user.create({data:{name:p.data.name||'Owner',email:owner,passwordHash,role:'USER',ownerBootstrapPendingAt:new Date()} as any});
-   }catch(e:any){if(e?.code!=='P2002')throw e;
-    return NextResponse.json({error:'Owner setup is not available.'},{status:403});}
-  }
-  await prisma.otpCode.updateMany({where:{email:owner,usedAt:null},data:{usedAt:new Date()}});
+    await tx.user.create({data:{name:p.data.name||'Owner',email:owner,passwordHash,role:'USER',ownerBootstrapPendingAt:new Date()} as any});
+    return 1;
+   }catch(e:any){if(e?.code==='P2002')return 0;throw e}
+  }).catch((e:any)=>{if(e?.code==='P2002')return 0;throw e});
+  if(!pinned)return NextResponse.json({error:'Owner setup is not available.'},{status:403});
+  await prisma.otpCode.updateMany({where:{email:owner,purpose:{in:['verify','login','reset']},usedAt:null},data:{usedAt:new Date()}}); // platform scope only; customer codes untouched
   await logActivity(owner,'owner.setup','Owner bootstrap started, awaiting email verification');
   return sendCode(owner);
  }

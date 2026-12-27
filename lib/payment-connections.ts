@@ -154,7 +154,11 @@ export async function retrieveStripeCheckoutSession(secretKey:string,id:string):
       {headers:{Authorization:`Bearer ${secretKey}`},signal:AbortSignal.timeout(15_000)});
     const d:any=await r.json().catch(()=>({}));
     if(!r.ok)return null;
-    return{url:String(d.url||''),status:String(d.status||''),paymentStatus:String(d.payment_status||'')};
+    // Same destination pin as create: a retrieved session URL is only
+    // ever reused as a redirect, so https+checkout.stripe.com or ''.
+    let url='';try{const u=new URL(String(d.url||''));
+     if(u.protocol==='https:'&&u.hostname==='checkout.stripe.com'&&!u.username&&!u.password)url=u.toString()}catch{}
+    return{url,status:String(d.status||''),paymentStatus:String(d.payment_status||'')};
   }catch{return null}
 }
 /** Best-effort expire an open Stripe session (unbound/orphaned session). */

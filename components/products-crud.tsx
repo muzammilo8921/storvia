@@ -20,6 +20,7 @@ import {
 } from '@/lib/products';
 import { sanitizeHtml } from '@/lib/sanitize';
 import { humanError, NETWORK_ERROR } from '@/lib/human-status';
+import { SaveStatus } from './save-status';
 const STATUS_WORD: Record<string,string> = { active:'Published', draft:'Draft (hidden)', archived:'Trash' };
 const VIS_WORD: Record<string,string> = { visible:'Visible', unlisted:'Link only', hidden:'Hidden' };
 
@@ -215,7 +216,9 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
     await act('bulk', async () => {
       const d = await call(`/api/dashboard/${slug}/products-bulk`, 'POST', { ids, action, value });
       setSelected(new Set()); setBulkTag(''); setBulkPricePct('');
-      if (d.count !== ids.length) throw new Error(`Only ${d.count} of ${ids.length} products were updated.`);
+      if (action === 'delete' && editing && ids.includes(editing.id)) { setShow(false); setEditing(null); }
+      if (d.count !== ids.length) throw new Error(`Only ${d.count} of ${ids.length} products were updated.` +
+        (action === 'price-percent' ? ' Check prices before retrying — retrying would adjust the updated ones again.' : ''));
     }, `${ids.length} product${ids.length > 1 ? 's' : ''} updated.`);
   }
   const togglePick = (k: 'upsellIds' | 'crossSellIds', id: string) =>
@@ -231,7 +234,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
       confirmLabel: 'Delete product', danger: true,
     });
     if (!ok) { setBusy(''); return; }
-    act(`del-${p.id}`, async () => { await call(`/api/dashboard/${slug}/products/${p.id}`, 'DELETE'); }, `“${p.title}” deleted.`);
+    act(`del-${p.id}`, async () => { await call(`/api/dashboard/${slug}/products/${p.id}`, 'DELETE'); if (editing?.id === p.id) { setShow(false); setEditing(null); } }, `“${p.title}” deleted.`);
   };
 
   const filtered = filter.q || filter.status!=='all' || filter.collectionId!=='all' || filter.stock!=='all';
@@ -242,65 +245,57 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
         [`${stats.active} published`, filter.status === 'active', () => setFilter({ ...filter, status: 'active', stock: 'all' })],
         [`${stats.draft} draft`, filter.status === 'draft', () => setFilter({ ...filter, status: 'draft', stock: 'all' })],
         [`${stats.archived} trash`, filter.status === 'archived', () => setFilter({ ...filter, status: 'archived', stock: 'all' })],
-        [`${stats.lowStock} low stock`, filter.stock === 'low', () => setFilter({ ...filter, stock: 'low', status: 'all' })],
-        [`${stats.outOfStock} out of stock`, filter.stock === 'out', () => setFilter({ ...filter, stock: 'out', status: 'all' })],
+        [`${stats.lowStock} low stock`, filter.stock === 'low' && filter.status === 'active', () => setFilter({ ...filter, stock: 'low', status: 'active' })],
+        [`${stats.outOfStock} out of stock`, filter.stock === 'out' && filter.status === 'active', () => setFilter({ ...filter, stock: 'out', status: 'active' })],
       ] as [string, boolean, () => void][]).map(([s, on, go]) =>
         <button key={s} type="button" className="pill" aria-pressed={on} onClick={go}
           style={{ minHeight: 44, cursor: 'pointer', font: 'inherit', ...(on ? { outline: '2px solid #84cc16', fontWeight: 800 } : {}) }}>{s}</button>)}
       <span className="pill" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Inventory value {money(stats.inventoryValue)}</span>
     </div>
     {msg && <div className="success" role="status" aria-live="polite">{msg}
-      {undo && <button type="button" className="btn secondary small" style={{ marginLeft: 10 }}
+      {undo && <button type="button" className="btn secondary small" style={{ marginLeft: 10, minHeight: 44 }}
         onClick={() => undo.run().catch((e: any) => toast.error(e.message))}>{undo.label}</button>}</div>}
     {err && !show && <div className="error">{err}</div>}
 
     <div className="card sv-filter-row" style={{ padding: 16, marginBottom: 16, width: '100%' }}>
         <input className="input" placeholder="Search title, SKU or barcode…" aria-label="Search products" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
-        <CustomSelect className="input" aria-label="Status" value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>
-          <option value="all">All statuses</option><option value="active">Active</option><option value="draft">Draft</option><option value="archived">Archived</option></CustomSelect>
         <CustomSelect className="input" aria-label="Collection" value={filter.collectionId} onChange={(e) => setFilter({ ...filter, collectionId: e.target.value })}>
           <option value="all">All collections</option><option value="none">No collection</option>
           {collections.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</CustomSelect>
-        <CustomSelect className="input" aria-label="Stock" value={filter.stock} onChange={(e) => setFilter({ ...filter, stock: e.target.value })}>
-          <option value="all">Any stock</option><option value="in">In stock</option><option value="low">Low stock</option><option value="out">Out of stock</option></CustomSelect>
         <CustomSelect className="input" aria-label="Sort" value={filter.sort} onChange={(e) => setFilter({ ...filter, sort: e.target.value })}>
           <option value="newest">Newest first</option><option value="title">Title A–Z</option>
           <option value="price-asc">Price low → high</option><option value="price-desc">Price high → low</option>
           <option value="stock-asc">Stock low → high</option><option value="stock-desc">Stock high → low</option></CustomSelect>
-    </div>
-
-    {filtered && <p className="muted" style={{ margin: '10px 0 0' }} aria-live="polite">{visible.length} matching product{visible.length===1?'':'s'}</p>}
-    <div className="row between" style={{ margin: '12px 0 18px' }}>
-      {filtered ? <button type="button" className="btn secondary small" onClick={() => setFilter({ q:'', status:'all', collectionId:'all', stock:'all', sort:filter.sort })}>Clear filters</button> : null}
-      <button className="btn" onClick={() => open()}>Add product</button>
+        {filtered && <span className="muted" role="status">{visible.length} matching</span>}
+        {filtered && <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => setFilter({ q:'', status:'all', collectionId:'all', stock:'all', sort:filter.sort })}>Clear filters</button>}
+        <button className="btn" style={{minHeight:44}} onClick={() => open()}>Add product</button>
     </div>
 
     {selected.size > 0 && <div className="card row" style={{ padding: 12, marginBottom: 16, flexWrap:'wrap', overflowX:'visible', width: '100%', gap: 8 }} role="region" aria-label="Bulk actions">
-      <b>{selected.size} selected</b><span className="muted">of {visible.length} shown · {items.length} total</span>
-      {selected.size < visible.length && <button type="button" className="btn secondary small" onClick={() => setSelected((s) => new Set([...s, ...visible.map((x) => x.id)]))}>Select all {visible.length} shown</button>}
+      <b>{selected.size} selected</b><span className="muted">of {visible.length} shown · {items.length} total{[...selected].some(id=>!visible.some(x=>x.id===id))?` · includes ${[...selected].filter(id=>!visible.some(x=>x.id===id)).length} not shown`:''}</span>
+      {selected.size < visible.length && <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => setSelected((s) => new Set([...s, ...visible.map((x) => x.id)]))}>Select all {visible.length} shown</button>}
       {[['active','Publish'],['draft','Pause'],['archived','Trash'],['feature','Feature'],['unfeature','Unfeature']].map(([a,l]) =>
-        <button key={a} type="button" className="btn secondary small" disabled={!!busy} onClick={() => bulk(a)}>{l}</button>)}
+        <button key={a} type="button" className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={() => bulk(a)}>{l}</button>)}
       <input className="input" style={{ width: 160 }} placeholder="Add tags, comma…" value={bulkTag} onChange={(e) => setBulkTag(e.target.value)} aria-label="Tags to add" />
-      <button type="button" className="btn secondary small" disabled={!!busy || !bulkTag.trim()} onClick={() => bulk('add-tags', bulkTag)}>Add tags</button>
+      <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={!!busy || !bulkTag.trim()} onClick={() => bulk('add-tags', bulkTag)}>Add tags</button>
       <CustomSelect className="input" style={{ width: 180 }} value={bulkCollection} onChange={(e) => setBulkCollection(e.target.value)} aria-label="Move to collection">
         <option value="">No collection</option>{collections.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</CustomSelect>
-      <button type="button" className="btn secondary small" disabled={!!busy} onClick={() => bulk('set-collection', bulkCollection)}>{bulkCollection ? 'Move' : 'Remove from collection'}</button>
+      <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={() => bulk('set-collection', bulkCollection)}>{bulkCollection ? 'Move' : 'Remove from collection'}</button>
       <input className="input" style={{ width: 130 }} type="number" step="any" placeholder="Price % ±" value={bulkPricePct}
         onChange={(e) => setBulkPricePct(e.target.value)} aria-label="Bulk price change percent" />
-      <button type="button" className="btn secondary small"
+      <button type="button" className="btn secondary small" style={{minHeight:44}}
         disabled={!!busy || bulkPricePct.trim() === '' || !Number.isFinite(Number(bulkPricePct)) || Number(bulkPricePct) === 0}
         onClick={() => bulk('price-percent', bulkPricePct)}>Adjust prices</button>
-      <button type="button" className="btn danger small" disabled={!!busy} onClick={() => bulk('delete')}>Delete</button>
-      <button type="button" className="btn secondary small" onClick={() => setSelected(new Set())}>Clear</button>
+      <button type="button" className="btn danger small" style={{minHeight:44}} disabled={!!busy} onClick={() => bulk('delete')}>Delete</button>
+      <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => setSelected(new Set())}>Clear</button>
     </div>}
 
     {show && <form ref={formRef} className="card" onSubmit={save} style={{ marginBottom: 20 }}>
-      <h3 style={{ marginTop: 0 }}>{editing ? `Edit “${editing.title}”` : 'New product'}
-        {dirty && <span className="pill" style={{ marginLeft: 10, background: '#fef3c7', color: '#92400e', verticalAlign: 'middle' }}>Unsaved changes</span>}</h3>
+      <h3 style={{ marginTop: 0 }}>{editing ? `Edit “${editing.title}”` : 'New product'}</h3>
       {err && <div className="error">{err}</div>}
       {!editing && <p className="muted" style={{ fontSize: 13 }}>New products start as <b>Draft (hidden)</b>. Publish only when ready.
         {autosaved && <> Draft autosaved {autosaved === 'restored' ? '— restored from last time.' : `at ${autosaved}.`}
-          <button type="button" className="btn secondary small" style={{ marginLeft: 8 }} onClick={() => { try { localStorage.removeItem(draftKey); } catch {} setAutosaved(''); const n = emptyProductForm(); snapshotRef.current = JSON.stringify(n); setForm(n); }}>Discard autosave</button></>}</p>}
+          <button type="button" className="btn secondary small" style={{ marginLeft: 8, minHeight: 44 }} onClick={() => { try { localStorage.removeItem(draftKey); } catch {} setAutosaved(''); const n = emptyProductForm(); snapshotRef.current = JSON.stringify(n); setForm(n); }}>Discard autosave</button></>}</p>}
       <div className="card" style={{ padding: 12, marginBottom: 14 }} aria-label="Publish checklist">
         <b>Publish checklist</b> <span className="muted">— {publishChecklist(form).filter((c) => c.ok).length}/{publishChecklist(form).length} ready</span>
         <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 8, overflowX: 'visible' }}>
@@ -347,12 +342,12 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
         <div style={{ gridColumn: '1/-1' }}><ProductImageField slug={slug} value={form.image} onChange={(v) => set('image', v)} /></div>
         <div style={{ gridColumn: '1/-1' }}><label>Description</label>
           <div className="row" style={{ gap: 6, marginBottom: 6 }}>
-            <button type="button" className="btn secondary small" onClick={() => wrapDesc('<strong>', '</strong>')}><b>B</b></button>
-            <button type="button" className="btn secondary small" onClick={() => wrapDesc('<em>', '</em>')}><i>I</i></button>
-            <button type="button" className="btn secondary small" onClick={() => wrapDesc('<h3>', '</h3>', 'Heading')}>Heading</button>
-            <button type="button" className="btn secondary small" onClick={() => wrapDesc('<ul>\n<li>', '</li>\n</ul>', 'Item')}>List</button>
-            <button type="button" className="btn secondary small" onClick={() => wrapDesc('<a href="https://">', '</a>', 'link text')}>Link</button>
-            <button type="button" className="btn secondary small" onClick={() => wrapDesc('<p>', '</p>', 'Paragraph')}>Paragraph</button>
+            <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => wrapDesc('<strong>', '</strong>')}><b>B</b></button>
+            <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => wrapDesc('<em>', '</em>')}><i>I</i></button>
+            <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => wrapDesc('<h3>', '</h3>', 'Heading')}>Heading</button>
+            <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => wrapDesc('<ul>\n<li>', '</li>\n</ul>', 'Item')}>List</button>
+            <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => wrapDesc('<a href="https://">', '</a>', 'link text')}>Link</button>
+            <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => wrapDesc('<p>', '</p>', 'Paragraph')}>Paragraph</button>
           </div>
           <textarea ref={descRef} className="input" rows={5} value={form.descriptionHtml} onChange={(e) => set('descriptionHtml', e.target.value)} placeholder="Write the product description…" />
           {form.descriptionHtml.trim() && <><p className="muted" style={{fontSize:12,margin:'8px 0 0'}}>Preview — how shoppers see it</p><div className="card" style={{ padding: 12, marginTop: 8, lineHeight: 1.6 }}
@@ -380,6 +375,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
       <div className="row" style={{ marginTop: 18 }}>
         <button className="btn" disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : form.status === 'active' ? (editing?.status === 'active' ? 'Save changes (stays published)' : 'Publish product') : editing ? 'Save changes' : 'Save draft'}</button>
         <button type="button" className="btn secondary" disabled={busy === 'save'} onClick={closeForm}>Cancel</button>
+        <SaveStatus busy={busy === 'save'} dirty={dirty} />
       </div>
     </form>}
 
@@ -397,18 +393,22 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
           <td>{p.collection?.title || '—'}</td>
           <td>{money(p.price)}{p.compareAt ? <><br /><s className="muted">{money(p.compareAt)}</s></> : null}
             {p.status === 'active' && !(p.price > 0) && <><br /><span className="pill" style={{ background: '#fee2e2', color: '#b91c1c' }}>⚠ Rs 0 live</span></>}</td>
-          <td>{p.stock <= 0 ? <span className="pill" style={{ background: '#fee2e2', color: '#b91c1c' }}>Out of stock</span>
+          {/* Stock alarms only on published products — the low/out pills
+              above count active only, so draft/trash rows showing "low"
+              contradicted the pill count a tap then filtered to. */}
+          <td>{p.status !== 'active' ? p.stock
+            : p.stock <= 0 ? <span className="pill" style={{ background: '#fee2e2', color: '#b91c1c' }}>Out of stock</span>
             : p.stock <= LOW_STOCK ? <span className="pill" style={{ background: '#fef3c7', color: '#92400e' }}>{p.stock} low</span> : p.stock}</td>
           <td>{p.variants?.length || 0}</td>
           <td><span className="pill" data-status={p.status}>{STATUS_WORD[p.status] || p.status}</span>
             {p.visibility && p.visibility !== 'visible' && <><br /><span className="muted" style={{ fontSize: 12 }}>{VIS_WORD[p.visibility] || p.visibility}</span></>}
             {p.publishAt && new Date(p.publishAt) > new Date() && <><br /><span className="muted" style={{ fontSize: 12 }}>publishes {new Date(p.publishAt).toLocaleString()}</span></>}</td>
           <td><div className="row">
-            <button className="btn secondary small" onClick={() => open(p)}>Edit</button>
-            {p.status !== 'archived' && <button className="btn secondary small" disabled={!!busy} onClick={() => toggle(p)}>{p.status === 'active' ? 'Pause' : 'Publish'}</button>}
-            <button className="btn secondary small" disabled={!!busy} onClick={() => archive(p)}>{p.status === 'archived' ? 'Restore' : 'Trash'}</button>
-            <button className="btn secondary small" disabled={!!busy} onClick={() => duplicate(p)}>Duplicate</button>
-            {p.status === 'archived' && <button className="btn danger small" disabled={!!busy} onClick={() => del(p)}>Delete forever</button>}
+            <button className="btn secondary small" style={{minHeight:44}} onClick={() => open(p)}>Edit</button>
+            {p.status !== 'archived' && <button className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={() => toggle(p)}>{p.status === 'active' ? 'Pause' : 'Publish'}</button>}
+            <button className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={() => archive(p)}>{p.status === 'archived' ? 'Restore' : 'Trash'}</button>
+            <button className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={() => duplicate(p)}>Duplicate</button>
+            {p.status === 'archived' && <button className="btn danger small" style={{minHeight:44}} disabled={!!busy} onClick={() => del(p)}>Delete forever</button>}
           </div></td></tr>)}</tbody></table>}
     </div>
     <PanelPagination page={curPage} perPage={perPage} total={visible.length} label="Products pages"

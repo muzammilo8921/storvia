@@ -146,3 +146,10 @@
    font-size, so 200% text scaling blew it into a broken 3-line pill
    with the arrow stranded. Same 15px as every other CTA. */
 .sv-home .sv-plan-link{font-size:15px;text-align:center}
+
+/* dec27-next19 (Zohaib public/mobile): at 280px the pricing amount
+   wrapped as "Rs" / "1,499/month" on two lines. Smaller, one line. */
+@media(max-width:360px){
+ .sv-home .sv-price{font-size:31px;white-space:nowrap}
+ .sv-home .sv-price small{font-size:14px}
+}

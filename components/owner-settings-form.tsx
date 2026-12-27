@@ -71,13 +71,13 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
   return (
     <form className={styles.form} aria-busy={busy} onSubmit={async e => {
       e.preventDefault(); if (busy) return; setMsg(''); setErr('');
+      if (!v.siteName.trim()) { setErr('Site name cannot be blank — type a name, then save.'); return; }
+      if (v.supportEmail.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.supportEmail.trim())) { setErr('Support email looks incomplete — check it, or leave it blank.'); return; }
       // Glass confirm dialogs (ModalProvider) instead of native window.confirm.
       if (v.maintenance === 'on' && saved.maintenance !== 'on' &&
           !await confirm({title: 'Turn maintenance mode ON?', danger: true,
             description: 'Visitors will see the maintenance message instead of the site until you turn it off.',
             confirmLabel: 'Turn maintenance on', cancelLabel: 'Keep site live'})) return;
-      if (!v.siteName.trim()) { setErr('Site name cannot be blank — type a name, then save.'); return; }
-      if (v.supportEmail.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.supportEmail.trim())) { setErr('Support email looks incomplete — check it, or leave it blank.'); return; }
       if (v.signupOpen === 'off' && saved.signupOpen !== 'off' &&
           !await confirm({title: 'Close new signups?', danger: true,
             description: 'New users will not be able to create an account until you reopen signups. Existing users can still log in.',

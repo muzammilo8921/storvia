@@ -38,7 +38,7 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
           <>
             <div className={styles.tools}>
               <input className={`input ${styles.search}`} type="search" data-faq-search
-                placeholder="Search questions…" aria-label="Search frequently asked questions" />
+                placeholder="Search…" aria-label="Search frequently asked questions" />
               <select className={styles.select} data-faq-cat defaultValue="All"
                 aria-label="Filter questions by category">
                 {['All', ...FAQ_CATEGORIES].map(c => <option key={c} value={c}>{faqCategoryLabel(c)}</option>)}

@@ -172,8 +172,11 @@ export async function startPlanCheckout(args: {
   // session whose success/cancel URLs stranded the paying seller on
   // localhost. Localhost stays allowed for local dev only; userinfo in
   // the configured origin is never legitimate.
-  const localDev = base.hostname === "localhost" && process.env.NODE_ENV !== "production";
-  if ((base.protocol !== "https:" && !localDev) || base.username || base.password) {
+  const localHost = base.hostname === "localhost" || base.hostname === "127.0.0.1" || base.hostname === "::1";
+  const localDev = localHost && process.env.NODE_ENV !== "production";
+  // https://localhost in production also strands the paying seller:
+  // local hosts are dev-only regardless of scheme.
+  if ((base.protocol !== "https:" && !localDev) || (localHost && !localDev) || base.username || base.password) {
     throw new Error("Invalid app base URL");
   }
   const session = await args.adapter.createCheckout({

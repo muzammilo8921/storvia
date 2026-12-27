@@ -30,21 +30,26 @@ async function GETHandler(req:Request){
  if(slug!==wanted){
   const free=!(await prisma.store.findUnique({where:{slug},select:{id:true}}))
    &&!(await slugReservedByOther(slug,undefined,user.email));
-  return NextResponse.json({slug:wanted,available:false,
-   reserved:RESERVED_SLUGS.has(wanted)||isImpersonatingSlug(wanted),
-   error:`"${wanted}" is reserved by Storvia. Pick another address.`,
+  const reserved=RESERVED_SLUGS.has(wanted)||isImpersonatingSlug(wanted);
+  // Explicit reason, never a silent rewrite: reserved/impersonating,
+  // too long (>40, the rename limit), too short, or numbers-only.
+  const error=reserved?`"${wanted}" is reserved by Storvia. Pick another address.`
+   :wanted.length>40?'Store address must be at most 40 characters.'
+   :/^\d+$/.test(wanted)?'Store address cannot be only numbers.'
+   :'Store address must be at least 3 characters (letters, numbers, hyphens).';
+  return NextResponse.json({slug:wanted,available:false,reserved,error,
    ...(free?{suggestion:slug}:{})});}
  // Reserved old slugs (renamed away <30d) are NOT available: create
  // silently suffixes them, so saying available:true here lied to the
  // seller, who then got a different store address than promised.
  const taken=await prisma.store.findUnique({where:{slug},select:{id:true}});
  if(!taken&&!(await slugReservedByOther(slug,undefined,user.email)))return NextResponse.json({slug,available:true,reserved:false});
- let i=2;let suggestion=`${slug}-${i}`;
+ let i=2;const sugBase=slug.slice(0,36).replace(/-+$/,'');let suggestion=`${sugBase}-${i}`;
  // Bounded: a popular name must not turn one availability check into an
  // unbounded run of database queries.
  while(i<=100&&(await prisma.store.findUnique({where:{slug:suggestion},select:{id:true}})
-   ||await slugReservedByOther(suggestion,undefined,user.email)))suggestion=`${slug}-${++i}`;
- if(i>100)suggestion=`${slug}-${Date.now().toString(36)}`;
+   ||await slugReservedByOther(suggestion,undefined,user.email)))suggestion=`${sugBase}-${++i}`;
+ if(i>100)suggestion=`${sugBase}-${Date.now().toString(36)}`.slice(0,40).replace(/-+$/,'');
  return NextResponse.json({slug,available:false,reserved:!taken,suggestion});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.

@@ -62,7 +62,7 @@ export function OwnerLoginForm({showSetup=false}:{showSetup?:boolean}){
     <div style={{position:'relative'}}>
      <input id="ol-password" className="ol-input" style={{paddingRight:84}} type={show?'text':'password'} required minLength={mode==='setup'?8:1}
       autoComplete={mode==='setup'?'new-password':'current-password'} autoCapitalize="none" autoCorrect="off" spellCheck={false}
-      placeholder={mode==='setup'?'8+ characters':'Your password'}
+      placeholder={mode==='setup'?'8+ characters':'Password'}
       value={password} onChange={e=>setPassword(e.target.value)}/>
      <button type="button" aria-pressed={show} aria-controls="ol-password" aria-label={show?'Hide password':'Show password'}
       onMouseDown={e=>e.preventDefault()} onClick={()=>setShow(s=>!s)}

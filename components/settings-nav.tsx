@@ -6,7 +6,7 @@
 // settings-shell.css lays the links out exactly as before.
 import {useState} from 'react';
 import Link from 'next/link';
-import {usePathname} from 'next/navigation';
+import {usePathname,useRouter} from 'next/navigation';
 import {matchesSettingsQuery} from '@/lib/settings-search';
 
 type Item={path:string;label:string;keywords:string};
@@ -15,7 +15,7 @@ const DOT={ok:'#22c55e',warn:'#f59e0b',off:'#ef4444'} as const;
 const GROUPS:{title:string;items:Item[]}[]=[
  {title:'Store',items:[
   {path:'settings',label:'General',keywords:'name email phone whatsapp number address currency timezone seo sitemap robots google pixel pause close open logo favicon description contact'},
-  {path:'settings/markets',label:'Markets',keywords:'country currency shipping cod international business'},
+  {path:'settings/markets',label:'Markets',keywords:'country currency cod international business estimate'},
   {path:'settings/domains',label:'Domains',keywords:'domain slug address dns custom'},
   {path:'settings/languages',label:'Languages',keywords:'urdu english rtl language accessibility contrast translate'},
  ]},
@@ -41,7 +41,7 @@ const GROUPS:{title:string;items:Item[]}[]=[
  ]},
 ];
 export function SettingsNav({slug,dots={}}:{slug:string;dots?:Record<string,TabDot>}){
-  const pathname=usePathname()||'';
+  const pathname=usePathname()||'';const router=useRouter();
   const [q,setQ]=useState('');
   const [open,setOpen]=useState(false); // mobile/tablet: tabs collapsed so page content is first, not a 16-tab wall
   const base=`/dashboard/${slug}`;
@@ -75,9 +75,9 @@ export function SettingsNav({slug,dots={}}:{slug:string;dots?:Record<string,TabD
       value={q} onChange={e=>setQ(e.target.value)}
       onKeyDown={e=>{if(e.key==='Escape')setQ('');
         if(e.key==='Enter'&&first){e.preventDefault();
-          window.location.assign(`${base}/${first.path}`)}}}/>
+          router.push(`${base}/${first.path}`)}}}/>
     {query&&first&&<p className="muted" role="status" style={{fontSize:12.5,margin:'2px 6px 8px'}}>
-      “{q.trim()}” → <b>{first.label}</b> tab. Press Enter to open.</p>}
+      “{q.trim()}” → <b>{first.label}</b> tab{groups.reduce((n,g)=>n+g.items.length,0)>1?` (${groups.reduce((n,g)=>n+g.items.length,0)} matches below)`:''}. Press Enter to open.</p>}
     <nav className="set-nav" aria-label="Settings">
       {groups.map(g=><div key={g.title} className="set-groupwrap">
         <div className="set-group">{g.title}</div>

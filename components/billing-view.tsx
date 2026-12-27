@@ -18,11 +18,11 @@ export type BillingPending={planId:string;manualReference?:string|null;
  sentLabel:string};
 
 export function BillingView({storeSlug,planLine,businessCountry,hosted,
- banner,paused,deletionLabel,pending,paid,subscribed,currentPlan,cancelled,invoices,invoicesError,pendingError}:{
+ banner,paused,deletionLabel,pending,paid,subscribed,currentPlan,cancelled,ended,invoices,invoicesError,pendingError}:{
  storeSlug:string;planLine:string;businessCountry?:string;hosted:boolean;
  banner?:string|null;paused?:boolean;deletionLabel?:string|null;
  pending?:BillingPending|null;paid?:string;subscribed:boolean;
- currentPlan:string;cancelled?:boolean;invoices:BillingInvoice[];invoicesError?:boolean;pendingError?:boolean}){
+ currentPlan:string;cancelled?:boolean;ended?:boolean;invoices:BillingInvoice[];invoicesError?:boolean;pendingError?:boolean}){
  const fmt=(minor:number,currency='PKR')=>formatMoney(minor,currency);
  const [showAllInvoices,setShowAllInvoices]=useState(false);
  const shownInvoices=showAllInvoices?invoices:invoices.slice(0,6);
@@ -33,7 +33,9 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
    <h2 style={{marginTop:0}}>Paying from Pakistan</h2>
    <p style={{marginBottom:0}}>No Pakistan bank, JazzCash, Easypaisa or Raast option is connected for plan payment yet — there is no account or number to send plan money to.
    {hosted?' The only way to pay today is card (Stripe) below.':' Card (Stripe) payment is not switched on yet either, so a plan cannot be bought today.'}
-   {' '}Your free month is not affected.</p>
+   {/* Free-month reassurance only before any paid plan: an ended
+       paid seller read "Your free month is not affected" under
+       "Paid period ended". */}{!subscribed?' Your free month is not affected.':''}</p>
    {/* Own row: a 44px link inline in the sentence stretched that
        paragraph line into a tall gap on phones. */}
    <a href="/support" style={{display:"inline-flex",alignItems:"center",minHeight:44,fontWeight:700}}>Ask support about paying ›</a>
@@ -42,6 +44,9 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
    {/* Data-kept line only when actually paused: on a cancelled-but-
        still-Live plan it read as if the store had already paused. */}
    {paused?(deletionLabel?` Data kept until ${deletionLabel}.`:' Data kept 90 days after pause.'):''}</p>}
+  {/* Paused with no banner (planLine carries the pause message):
+      the data-kept date must still show. */}
+  {!banner&&paused&&<p className="card" role="status">{deletionLabel?`Data kept until ${deletionLabel}.`:'Data kept 90 days after pause.'}</p>}
   {pendingError&&<p className="card" role="alert">Payment status could not be loaded — this does not mean nothing is pending.<br/><a href="" style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Retry</a></p>}
   {/* Long payment refs must wrap, not push the card sideways on phones. */}
   {pending&&<p className="card" role="status" style={{overflowWrap:'anywhere'}}>Payment confirming: {pending.planId==='growth'?'Growth':pending.planId==='pro'?'Pro':pending.planId} plan
@@ -59,7 +64,9 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
       comparing Rs 1,499 vs Rs 3,499 must see this before choosing.
       (Growth-vs-Pro difference itself is still Muzammil's decision.) */}
   <p role="status" style={{margin:'18px 0 0',fontWeight:700}}>Growth and Pro have identical features today — only the price differs.
-  <span className="muted" style={{fontWeight:400}}> Cancel anytime; your store stays Live until the paid period ends.</span></p>
+  {/* Ended period: "stays Live until the paid period ends" is past
+      tense already — say what paying does now. */}
+  <span className="muted" style={{fontWeight:400}}>{ended?' Pay a plan to keep your store Live.':' Cancel anytime; your store stays Live until the paid period ends.'}</span></p>
   <div className="grid" style={{marginTop:18,gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),420px))'}}>
    {(['growth','pro'] as const).map(planId=>(
     <div className="card" key={planId}>
@@ -70,7 +77,7 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
      {/* No per-card "same features" line: the bold line above the
         grid already says it once — repeating it on both cards (and
         again under Switch) was three copies of one fact. */}
-     <BillingActions slug={storeSlug} planId={planId} hosted={hosted} current={subscribed&&currentPlan===planId} subscribed={subscribed} cancelled={cancelled}
+     <BillingActions slug={storeSlug} planId={planId} hosted={hosted} current={subscribed&&currentPlan===planId} subscribed={subscribed} cancelled={cancelled} ended={ended}
       priceLabel={`${fmt(PLAN_PRICES[planId].amountMinor,PLAN_PRICES[planId].currency)}/month`}/>
     </div>))}
   </div>

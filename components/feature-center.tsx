@@ -266,6 +266,24 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     islamabad: ['shipping zone', 'delivery'],
     country: ['country', 'market'], account: ['account'],
     generate: ['generate', 'sku', 'code'],
+    /* next19 probe (~33 fresh Roman/Urdu queries; token/advance/
+       baki/udhaar/tankhwah/mehngai/khata stay honest no-match):
+       "riayat/katoti" (discount), "bikri/farokht/aamdani/hisaab"
+       (sales), "mulazim" (staff), "shikayat/raabta" (support),
+       "radd" (cancel), "tabdeeli" (exchange), "godaam" (location),
+       "maal khatam", "tasdeeq" (verification), "chutti" (pause),
+       "sasti cheez", "ghar baithe order" (baithe filler below). */
+    riayat: ['discount'], katoti: ['discount'],
+    bikri: ['sales'], farokht: ['sales'],
+    aamdani: ['sales', 'revenue', 'analytics'],
+    hisaab: ['sales', 'report', 'billing', 'invoice'],
+    mulazim: ['staff'], shikayat: ['support'],
+    raabta: ['contact', 'support', 'whatsapp'],
+    radd: ['cancel'], tabdeeli: ['exchange', 'change'],
+    godaam: ['location', 'inventory'],
+    maal: ['product', 'stock'],
+    tasdeeq: ['verification', 'verify'],
+    chutti: ['pause'], sasti: ['discount', 'sale'],
   };
   /* Plurals are how people type: "coupons", "themes", "invoices",
      "categories" matched nothing (catalogue words are singular). */
@@ -413,6 +431,9 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     'country change': ['store country', 'market'],
     'city change': ['location', 'shipping zone'],
     'change city': ['location', 'shipping zone'],
+    /* next19: "purani qeemat" is the compare-at price, word-wise
+       purani killed it. */
+    'purani qeemat': ['compare-at price'],
   };
   /* Punctuation is how people type on phones: "discount?", "theme,"
      and "e-mail" / "check-out" all matched nothing. Normalise known
@@ -442,7 +463,9 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
        "free shipping over". */
     'par', 'wala', 'wali', 'dena', 'lagani', 'bhejna', 'naya', 'nayi',
     'aya', 'aaya', 'ghar', 'banana', 'ko', 'over', 'kam', 'select',
-    'check', 'give']);
+    'check', 'give',
+    /* next19: "ghar baithe order" — baithe was the killer word. */
+    'baithe']);
   const rawWords = normQ.split(/[\s-]+/).filter(Boolean);
   const keptWords = rawWords.filter(w => !STOP.has(w));
   const words = phrase ? [phrase]

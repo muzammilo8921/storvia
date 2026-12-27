@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';
 import {readJsonCapped} from '@/lib/capped-body';
-import {logActivity,rateLimit} from '@/lib/auth';
+import {logActivity} from '@/lib/auth';
+import {sharedRateLimited} from '@/lib/auth-guard';
 import {themeCtx,themeError} from '@/lib/theme-drafts-http';
 import {listThemes,createDraft,normalizeThemePayload,parsePayload,
  payloadFromStore,serializeTheme,ThemeDraftError,MAX_THEME_DRAFTS} from '@/lib/theme-drafts';
@@ -32,7 +33,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const {slug}=await params;
  const {ctx,error}=await themeCtx(slug,true,req);
  if(error)return error;
- if(!rateLimit('theme-draft-create:'+ctx!.store.id,30,3600_000))
+ if(await sharedRateLimited(null,'theme-draft-create',ctx!.store.id,30,3600_000))
   return NextResponse.json({error:'Too many drafts created. Try again in a while.'},{status:429});
  try{
   const body=await readJsonCapped(req,2097152);

@@ -64,8 +64,9 @@ export default function OrdersTable({ slug, rows, currency, canExport }: {
     }
     setBusy(false);
     if (ok) toast.success(`${ok} order(s) marked ${bulkStatus.replaceAll('_',' ')}${skipped ? ` · ${skipped} skipped` : ''}.`);
-    if (failed.length) toast.error(`Could not update: ${failed.join(', ')}`);
-    setSelected(new Set());
+    if (failed.length) toast.error(`Could not update: ${failed.join(', ')} — still selected, tap Apply to retry.`);
+    // Only the failed orders stay selected, so retry acts on exactly them.
+    setSelected(new Set(targets.filter((r) => failed.includes(r.number)).map((r) => r.id)));
     router.refresh();
   }
 
@@ -99,8 +100,8 @@ export default function OrdersTable({ slug, rows, currency, canExport }: {
       )}
       <table>
         <thead><tr>
-          <th><input type="checkbox" style={{width:20,height:20}} aria-label="Select all orders on this page" checked={allChecked}
-            onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></th>
+          <th><label style={{display:'flex',alignItems:'center',minHeight:44,minWidth:44,cursor:'pointer'}}><input type="checkbox" style={{width:20,height:20}} aria-label="Select all orders on this page" checked={allChecked}
+            onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></label></th>
           <th>Order</th><th>Customer</th><th>Items</th><th>Payment</th><th>Status</th><th>Total</th><th>Date</th>
         </tr></thead>
         <tbody>
@@ -108,8 +109,8 @@ export default function OrdersTable({ slug, rows, currency, canExport }: {
             const d = new Date(o.createdAt);
             return (
               <tr key={o.id} className={styles.row} style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }}>
-                <td><input type="checkbox" style={{width:20,height:20}} aria-label={`Select order ${o.number}`}
-                  checked={selected.has(o.id)} onChange={() => toggle(o.id)} /></td>
+                <td><label style={{display:'flex',alignItems:'center',minHeight:44,minWidth:44,cursor:'pointer'}}><input type="checkbox" style={{width:20,height:20}} aria-label={`Select order ${o.number}`}
+                  checked={selected.has(o.id)} onChange={() => toggle(o.id)} /></label></td>
                 <td>{(o.status==='draft'||orderNextAction(o.status).label)
                   ?<span style={{fontWeight:700}}>{o.number}</span>
                   :<Link href={`${base}/${o.id}`} className={styles.orderLink}>{o.number}</Link>}
