@@ -132,14 +132,21 @@ async function POSTHandler(req:Request){
  // is refused with the suggestion, never silently replaced. A slug
  // derived from the store NAME (field left blank) keeps auto-deriving.
  const requestedSlug=d.slug?.trim()?slugify(d.slug):'';
- if(requestedSlug&&requestedSlug!==base)
+ if(requestedSlug&&requestedSlug!==base){
+  // Suggestion must itself be valid + free (check-slug already checks
+  // its suggestion; this create path returned the rewrite unchecked, so
+  // e.g. a punctuation/short slug promised a taken/reserved address).
+  // A lookup failure omits the suggestion rather than promising blind.
+  const suggestionFree=validateSlug(base).ok&&await (async()=>{
+   try{return !(await prisma.store.findUnique({where:{slug:base},select:{id:true}}))
+     &&!(await slugReservedByOther(base,undefined,user.email))}catch{return false}})();
   return NextResponse.json({error:RESERVED_SLUGS.has(requestedSlug)||isImpersonatingSlug(requestedSlug)
     ?`"${requestedSlug}" is reserved by Storvia. Pick another address.`
     :requestedSlug.length>40?'Store address must be at most 40 characters.'
     :/^\d+$/.test(requestedSlug)?'Store address cannot be only numbers.'
     :'Store address must be at least 3 characters (letters, numbers, hyphens).',
    slug:requestedSlug,reserved:RESERVED_SLUGS.has(requestedSlug)||isImpersonatingSlug(requestedSlug),
-   suggestion:base,code:'SLUG_NOT_ALLOWED'},{status:409});
+   ...(suggestionFree?{suggestion:base}:{}),code:'SLUG_NOT_ALLOWED'},{status:409});}
  const suffixed=(n:number)=>`${base.slice(0,40-String(n).length-1).replace(/-+$/,'')}-${n}`;
 
  // Create store + all starter content in ONE transaction: a failure can

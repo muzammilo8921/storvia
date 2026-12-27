@@ -1,4 +1,5 @@
 import {prisma} from './prisma';
+import {withSchemaLock} from './schema-lock';
 
 /** Owner support tickets: real DB rows (SupportTicket/SupportMessage).
  * Tables are created idempotently so the feature works even before the
@@ -10,8 +11,8 @@ export type TicketStatus = typeof TICKET_STATUSES[number];
 
 let ready: Promise<void> | null = null;
 export function ensureSupportTables(): Promise<void> {
-  if (!ready) ready = (async () => {
-    await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "SupportTicket" (
+  if (!ready) ready = withSchemaLock(async(tx:any)=>{
+    await tx.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "SupportTicket" (
       "id" TEXT NOT NULL PRIMARY KEY, "userId" TEXT, "userEmail" TEXT NOT NULL,
       "userName" TEXT NOT NULL DEFAULT '', "storeId" TEXT, "storeSlug" TEXT NOT NULL DEFAULT '',
       "subject" TEXT NOT NULL, "category" TEXT NOT NULL DEFAULT 'other',
@@ -19,16 +20,22 @@ export function ensureSupportTables(): Promise<void> {
       "assignedTo" TEXT NOT NULL DEFAULT '', "internalNote" TEXT NOT NULL DEFAULT '',
       "lastReplyAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
       "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" TIMESTAMP(3) NOT NULL)`);
-    await prisma.$executeRawUnsafe(`ALTER TABLE "SupportTicket" ALTER COLUMN "userId" DROP NOT NULL`).catch(()=>{});
-    await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "SupportMessage" (
+    // Guarded DO block, not .catch: a failed statement aborts the
+    // schema-lock transaction in Postgres, catch or not.
+    await tx.$executeRawUnsafe(`DO $$ BEGIN
+      IF EXISTS (SELECT 1 FROM information_schema.columns
+        WHERE table_name='SupportTicket' AND column_name='userId') THEN
+        ALTER TABLE "SupportTicket" ALTER COLUMN "userId" DROP NOT NULL;
+      END IF; END $$`);
+    await tx.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "SupportMessage" (
       "id" TEXT NOT NULL PRIMARY KEY, "ticketId" TEXT NOT NULL REFERENCES "SupportTicket"("id") ON DELETE CASCADE,
       "authorId" TEXT NOT NULL DEFAULT '', "authorEmail" TEXT NOT NULL DEFAULT '',
       "authorRole" TEXT NOT NULL DEFAULT 'USER', "body" TEXT NOT NULL,
       "internal" BOOLEAN NOT NULL DEFAULT false,
       "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
-    await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "SupportTicket_status_priority_lastReplyAt_idx" ON "SupportTicket"("status","priority","lastReplyAt")`);
-    await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "SupportMessage_ticketId_createdAt_idx" ON "SupportMessage"("ticketId","createdAt")`);
-  })().catch(e => { ready = null; throw e; });
+    await tx.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "SupportTicket_status_priority_lastReplyAt_idx" ON "SupportTicket"("status","priority","lastReplyAt")`);
+    await tx.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "SupportMessage_ticketId_createdAt_idx" ON "SupportMessage"("ticketId","createdAt")`);
+  }).catch(e => { ready = null; throw e; });
   return ready;
 }
 

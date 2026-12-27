@@ -78,7 +78,11 @@ export async function slugReservedByOther(slug:string,exceptStoreId?:string,exce
   let after='';
   for(;;){
     const stores=await client.store.findMany({
-      where:{settings:{contains:`"slug":"${slug}"`},...(after?{id:{gt:after}}:{})},
+      // Contains the slug value itself (not the exact JSON spelling):
+      // a legacy spaced-JSON blob ('"slug": "x"') missed the exact
+      // pattern and freed the reservation. Substring false positives
+      // are filtered by the exact slugHistoryOf check below.
+      where:{settings:{contains:slug},...(after?{id:{gt:after}}:{})},
       select:{id:true,settings:true},orderBy:{id:'asc'},take:500});
     // fail closed: DB error must not free a reserved slug (throws up)
     if(stores.some((st:any)=>st.id!==exceptStoreId&&slugHistoryOf(st.settings)
@@ -234,16 +238,20 @@ export async function withDomainClaimLock<T>(fn:(tx:any)=>Promise<T>,timeoutMs=2
 }
 export async function domainClaimedByOther(domain:string,exceptStoreId:string,client:any=prisma){
  const hosts=new Set(domainHosts(domain));
- // Cursor-paginated with early exit: the old unbounded findMany loaded
- // EVERY store's settings blob into memory on each claim/verify/detach/
- // delete — a memory/DoS cliff as the platform grows. A contains-narrow
- // would be faster but can miss legacy blobs with spaced JSON
- // ("customDomain": "x"), which would free a claimed domain; paging
- // keeps the exact domainOf decision with bounded memory.
+ // Cursor-paginated with early exit, narrowed by host value: the old
+ // scan loaded EVERY store's settings blob on each claim/verify/
+ // detach/delete — and detach holds the global domain-claim lock
+ // across scan+HTTP, so scan length was lock-hold length. Narrowing
+ // on the exact JSON spelling could miss legacy spaced JSON
+ // ("customDomain": "x") and free a claimed domain; narrowing on the
+ // host VALUE (case-insensitive: domainOf lowercases) cannot miss a
+ // blob whose customDomain is that host, whatever its spacing/case.
+ // Substring false positives are filtered by exact domainOf below.
  let after='';
  for(;;){
   const stores=await client.store.findMany({
-   where:after?{id:{gt:after}}:{},
+   where:{OR:[...hosts].map(h=>({settings:{contains:h,mode:'insensitive'}})),
+    ...(after?{id:{gt:after}}:{})},
    select:{id:true,settings:true},orderBy:{id:'asc'},take:500});
   if(stores.some((st:any)=>{
    if(st.id===exceptStoreId)return false;
@@ -277,7 +285,7 @@ export async function slugForHost(host:string):Promise<string|null>{
  let after='';
  for(;;){
   const stores=await prisma.store.findMany({
-   where:{OR:candidates.map(c=>({settings:{contains:`"customDomain":"${c}"`}})),
+   where:{OR:candidates.map(c=>({settings:{contains:c,mode:'insensitive'}})),
     ...(after?{id:{gt:after}}:{})},
    select:{id:true,slug:true,settings:true},orderBy:{id:'asc'},take:500});
   for(const st of stores){const d=domainOf(st);

@@ -2,7 +2,7 @@
 import {useState} from 'react';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useConfirm} from './modal-drawer';
-export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed,cancelled:cancelledProp,ended}:{slug:string;planId:'growth'|'pro';priceLabel:string;hosted?:boolean;current?:boolean;subscribed?:boolean;cancelled?:boolean;ended?:boolean}){
+export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed,cancelled:cancelledProp,pastDue,ended}:{slug:string;planId:'growth'|'pro';priceLabel:string;hosted?:boolean;current?:boolean;subscribed?:boolean;cancelled?:boolean;pastDue?:boolean;ended?:boolean}){
  const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
  /* Cancelled (ends at period end) was invisible on the card: it still
     showed "✓ Current plan" + "Cancel at period end", so a seller who
@@ -57,7 +57,9 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
   <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
   {/* Status, not a dead button: a disabled "✓ Current plan" looked
       tappable and was a useless tab stop. */}
-  <span role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:cancelled?'#fef3c7':'#ecfccb',border:`1px solid ${cancelled?'#d97706':'#65a30d'}`,color:cancelled?'#92400e':'#3f6212',fontWeight:800}}>{cancelled?'Cancelled — Live until period ends':'✓ Current plan'}</span>
+  {/* Past-due pill: "✓ Current plan" green hid the failed payment
+      the banner above was warning about. */}
+  <span role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:(cancelled||pastDue)?'#fef3c7':'#ecfccb',border:`1px solid ${(cancelled||pastDue)?'#d97706':'#65a30d'}`,color:(cancelled||pastDue)?'#92400e':'#3f6212',fontWeight:800}}>{cancelled?'Cancelled — Live until period ends':pastDue?'Payment failed — Live until period ends':'✓ Current plan'}</span>
   {/* Keep = switch to the same plan server-side, which clears
       cancel-at-period-end. No Keep button when card payment is off:
       it could only fail. */}

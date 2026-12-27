@@ -2,6 +2,7 @@ import {SignJWT,jwtVerify} from 'jose';
 import {cookies} from 'next/headers';
 import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
 import {prisma} from './prisma';
+import {withSchemaLock} from './schema-lock';
 import {ensureDashboardSchemaSafe} from './dashboard-schema';
 import {OWNER_EMAIL,ownerEmail,isOwnerEmail,isOwnerUserLike,ensureOwnerRole,verifyBootstrapToken} from './owner-role';
 export {OWNER_EMAIL,ownerEmail,isOwnerEmail,ensureOwnerRole,verifyBootstrapToken};
@@ -156,11 +157,11 @@ function decryptCode(email:string,purpose:string,enc:string):string|null{
 // can lag the schema): add codeEnc/lastSentAt if missing, once per process.
 let otpColsReady:Promise<void>|null=null;
 function ensureOtpColumns(){
- if(!otpColsReady)otpColsReady=(async()=>{
-  await prisma.$executeRawUnsafe('ALTER TABLE "OtpCode" ADD COLUMN IF NOT EXISTS "codeEnc" TEXT');
-  await prisma.$executeRawUnsafe('ALTER TABLE "OtpCode" ADD COLUMN IF NOT EXISTS "lastSentAt" TIMESTAMP(3)');
-  await prisma.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "OtpVerifyBudget" ("keyHash" TEXT PRIMARY KEY,"fails" INTEGER NOT NULL DEFAULT 0,"lastFailAt" TIMESTAMP(3),"nextAttemptAt" TIMESTAMP(3),"expiresAt" TIMESTAMP(3))');
- })().catch(e=>{otpColsReady=null;throw e});
+ if(!otpColsReady)otpColsReady=withSchemaLock(async(tx:any)=>{
+  await tx.$executeRawUnsafe('ALTER TABLE "OtpCode" ADD COLUMN IF NOT EXISTS "codeEnc" TEXT');
+  await tx.$executeRawUnsafe('ALTER TABLE "OtpCode" ADD COLUMN IF NOT EXISTS "lastSentAt" TIMESTAMP(3)');
+  await tx.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "OtpVerifyBudget" ("keyHash" TEXT PRIMARY KEY,"fails" INTEGER NOT NULL DEFAULT 0,"lastFailAt" TIMESTAMP(3),"nextAttemptAt" TIMESTAMP(3),"expiresAt" TIMESTAMP(3))');
+ }).catch(e=>{otpColsReady=null;throw e});
  return otpColsReady;
 }
 export const OTP_TTL_MS=10*60_000;

@@ -11,7 +11,7 @@ import {shopperError,reorderReasonRoman} from '@/lib/shopper-error';
 /** Storefront customer account (complete100/087): email-OTP sign-in/register,
  * order history with items/status, loyalty points, editable profile/address. */
 type Item={id:string;productId?:string|null;title:string;variant:string;variantOptions?:string[];price:number;quantity:number};
-type Wish={productId:string;title:string;price:number;savedPrice:number;image:string;stock:number};
+type Wish={productId:string;title:string;price:number;savedPrice:number;image:string;stock:number;variantId?:string;variantTitle?:string};
 type Download={orderItemId:string;orderNumber:string;title:string;fileName:string;downloadsUsed:number;downloadLimit:number;remaining:number|null;expiresAt:string|null;expired:boolean;canDownload:boolean};
 type Order={id:string;number:string;status:string;paymentMethod:string;paymentStatus?:string;currency?:string;total:number;discount:number;shipping:number;tax?:number;discountCode?:string|null;createdAt:string;items:Item[]};
 type Customer={name:string;email:string;phone:string;address:string;city:string;points:number};
@@ -97,9 +97,9 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
   setCart(slug,cart);
   setMsg(`Order #${o.number} ke ${d.lines.reduce((a:number,l:any)=>a+l.quantity,0)} item cart mein dal diye hain${d.skipped?.length?`. Ye nahi mile: ${d.skipped.map((x:any)=>`${x.title} (${reorderReasonRoman(x.reason)})`).join(', ')}`:''}. Qeemat checkout par dobara check ho jayegi.`);}
  function wishMove(w:Wish){const cart=getCart(slug);
-  const f=cart.find(c=>c.productId===w.productId&&!c.variantId);
+  const f=cart.find(c=>c.productId===w.productId&&(c.variantId||'')===(w.variantId||''));
   if(f)f.quantity=Math.min(99,f.quantity+1);
-  else cart.push({productId:w.productId,title:w.title,variant:'',price:w.price,image:w.image,quantity:1});
+  else cart.push({productId:w.productId,variantId:w.variantId||undefined,title:w.title,variant:w.variantTitle||'',price:w.price,image:w.image,quantity:1});
   setCart(slug,cart);
   setWishlist(slug,getWishlist(slug).filter(i=>i.id!==w.productId));
   setWishlistState(prev=>prev.filter(i=>i.productId!==w.productId));
@@ -241,7 +241,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    {!wishlist.length&&<p className="muted">Abhi kuch save nahi hai. Kisi product par dil (heart) dabayein — save ki hui cheezein account mein har phone par dikhengi. <Link href={`/s/${slug}/wishlist`} style={{display:'inline-flex',alignItems:'center',minHeight:52,fontWeight:700}}>Wishlist kholein</Link></p>}
    <div style={{display:'grid',gap:10}}>
     {wishlist.map(w=><div key={w.productId} className="row between" style={{gap:10,flexWrap:'wrap'}}>
-     <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{w.title}</b>{w.stock<=0&&<span className="pill" style={{marginLeft:8}}>Stock khatam (sold out)</span>}<br/>
+     <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{w.title}</b>{w.variantTitle&&<span className="muted"> · {w.variantTitle}</span>}{w.stock<=0&&<span className="pill" style={{marginLeft:8}}>Stock khatam (sold out)</span>}<br/>
       <span className="muted">{money(w.price)}{w.savedPrice>w.price?` · qeemat kam hui hai, pehle ${money(w.savedPrice)} thi`:''}</span></span>
      <span className="row" style={{gap:6}}>
       <Link className={`btn small ${styles.ghost}`} style={{minHeight:52}} href={`/s/${slug}/product/${w.productId}`}>Dekhein</Link>

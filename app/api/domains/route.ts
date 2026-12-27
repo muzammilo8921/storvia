@@ -71,12 +71,22 @@ async function detachIfOrphaned(domain:string,exceptStoreId:string):Promise<stri
 // route's copy loaded every store's settings unbounded on each claim.
 const claimedByOtherTx=(tx:any,domain:string,exceptStoreId:string)=>
   domainClaimedByOther(domain,exceptStoreId,tx);
+/** Row-lock the store before a settings read-modify-write inside the
+ *  domain-claim lock. The domain lock serializes domain writers only;
+ *  generic settings saves (CAS, no domain lock) could commit between
+ *  the fresh read and the unconditional update below, and the domain
+ *  write then replayed its stale snapshot over them — resurrecting
+ *  removed bank/payment settings. FOR UPDATE makes the CAS writer wait,
+ *  then its exact-settings CAS fails and it re-merges on fresh state. */
+const lockStoreRow=async(tx:any,storeId:string)=>{
+  await tx.$queryRaw`SELECT "id" FROM "Store" WHERE "id"=${storeId} FOR UPDATE`;};
 /** Merge a patch into FRESH settings only if this store still claims the
  *  same domain+token and no other store has claimed it meanwhile. Prevents
  *  a slow verify/SSL poll from resurrecting a removed/changed domain by
  *  writing back a stale settings snapshot (wrong-tenant serving). */
 async function saveDomainIfStillClaimed(storeId:string,domain:string,token:string,patch:Record<string,unknown>):Promise<{settings?:any;error?:string}>{
   try{return await withDomainLock(async(tx)=>{
+    await lockStoreRow(tx,storeId);
     const fresh=await tx.store.findUnique({where:{id:storeId},select:{settings:true}});
     if(!fresh)return{error:'changed' as const};
     const cur=parseJSON<any>(fresh.settings,{});
@@ -229,6 +239,7 @@ async function POSTHandler(req:Request){
     // serving store offline until the seller re-verified.
     let claim:any;
     try{claim=await withDomainLock(async(tx)=>{
+      await lockStoreRow(tx,store.id);
       const fresh=await tx.store.findUnique({where:{id:store.id},select:{settings:true}});
       const cur=parseJSON<any>(fresh?.settings||'{}',{});
       if(await claimedByOtherTx(tx,v.domain,store.id))
@@ -315,6 +326,7 @@ async function POSTHandler(req:Request){
   // the claim in place pointing at nothing.
   let removed:any;
   try{removed=await withDomainLock(async(tx)=>{
+    await lockStoreRow(tx,store.id);
     const fresh=await tx.store.findUnique({where:{id:store.id},select:{settings:true}});
     const cur=parseJSON<any>(fresh?.settings||'{}',{});
     const previous=typeof cur.customDomain==='string'?cur.customDomain:'';

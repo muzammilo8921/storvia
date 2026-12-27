@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {prisma} from './prisma';
+import {withSchemaLock} from './schema-lock';
 import {mailErrorCode,sendMailImmediate} from './mailer';
 import {sanitizeHeaderValue} from './sanitize';
 
@@ -47,8 +48,8 @@ const RETENTION_MS=30*24*3600_000;
 
 let ready:Promise<void>|null=null;
 export function ensureEmailOutboxTable():Promise<void>{
- if(!ready)ready=(async()=>{
-  await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "EmailOutbox" (
+ if(!ready)ready=withSchemaLock(async(tx:any)=>{
+  await tx.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "EmailOutbox" (
    "id" TEXT NOT NULL PRIMARY KEY, "idempotencyKey" TEXT NOT NULL,
    "kind" TEXT NOT NULL DEFAULT 'transactional', "storeId" TEXT,
    "toEmail" TEXT NOT NULL, "subject" TEXT NOT NULL, "html" TEXT NOT NULL,
@@ -70,14 +71,14 @@ export function ensureEmailOutboxTable():Promise<void>{
    `"lockedAt" TIMESTAMP(3)`,`"lastError" TEXT NOT NULL DEFAULT ''`,`"sentAt" TIMESTAMP(3)`,
    `"createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP`,
    `"updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP`])
-   await prisma.$executeRawUnsafe(`ALTER TABLE "EmailOutbox" ADD COLUMN IF NOT EXISTS ${col}`);
-  await prisma.$executeRawUnsafe(
+   await tx.$executeRawUnsafe(`ALTER TABLE "EmailOutbox" ADD COLUMN IF NOT EXISTS ${col}`);
+  await tx.$executeRawUnsafe(
    `CREATE UNIQUE INDEX IF NOT EXISTS "EmailOutbox_idempotencyKey_key" ON "EmailOutbox"("idempotencyKey")`);
-  await prisma.$executeRawUnsafe(
+  await tx.$executeRawUnsafe(
    `CREATE INDEX IF NOT EXISTS "EmailOutbox_status_nextAttemptAt_idx" ON "EmailOutbox"("status","nextAttemptAt")`);
-  await prisma.$executeRawUnsafe(
+  await tx.$executeRawUnsafe(
    `CREATE INDEX IF NOT EXISTS "EmailOutbox_storeId_createdAt_idx" ON "EmailOutbox"("storeId","createdAt")`);
- })().catch(e=>{ready=null;throw e});
+ }).catch(e=>{ready=null;throw e});
  return ready;
 }
 

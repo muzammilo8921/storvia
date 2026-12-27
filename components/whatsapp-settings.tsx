@@ -7,6 +7,7 @@ import {PhoneInput} from './country-select';
 import {useState} from 'react';import {useRouter} from 'next/navigation';
 import {normalizeWhatsAppNumber,whatsappChatLink,whatsappNumberWarning,type WhatsAppConfig} from '@/lib/whatsapp';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+import {SaveStatus} from './save-status';
 export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:WhatsAppConfig;storeName:string}){
  const router=useRouter();
  const [number,setNumber]=useState(initial.number);
@@ -24,6 +25,10 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
  const current={number,label,greeting,message,agentName,position,showLabel,delaySeconds,hideOnCheckout};
  const dirty=JSON.stringify(current)!==snap;
  const valid=normalizeWhatsAppNumber(number);
+ // Typed delay outside 0-30 was silently clamped (90 saved as 30).
+ const delayErr=delayText.trim()===''||!Number.isFinite(Number(delayText))
+   ||Number(delayText)<0||Number(delayText)>30
+   ?'Delay must be 0–30 seconds.':'';
  const testLink=whatsappChatLink(number,message.replaceAll('{store}',storeName).replaceAll('{page}',''));
  async function save(){
   setBusy(true);setMsg('');setErr('');
@@ -44,7 +49,7 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
  return <details className="card" style={{marginTop:24}}>
   <summary style={{cursor:'pointer',minHeight:44,display:'flex',alignItems:'center',flexWrap:'wrap',gap:4}}>
    <h3 style={{margin:0,display:'inline'}}>WhatsApp Chat</h3>{' '}
-   <span className="muted">{initial.number?`· +${initial.number} · live · not tested`:'· off — add a number'}</span>
+   <span className="muted">{initial.number?`· +${initial.number} · live · not tested`:'· off — add a number'}{dirty?' · unsaved changes':''}</span>
   </summary>
   {msg&&<div className="success" style={{marginTop:12}}>{msg}</div>}
   {err&&<div className="error" style={{marginTop:12}}>{err}</div>}
@@ -71,8 +76,9 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
      <input className="input" type="number" inputMode="numeric" min={0} max={30} value={delayText} style={{minHeight:48}}
       onChange={e=>{setDelayText(e.target.value);setMsg('');setErr('');
        const n=Number(e.target.value);
-       if(e.target.value.trim()!==''&&Number.isFinite(n))setDelaySeconds(Math.min(30,Math.max(0,Math.round(n))));}}
-      onBlur={()=>setDelayText(String(delaySeconds))}/></div>
+       if(e.target.value.trim()!==''&&Number.isFinite(n)&&n>=0&&n<=30)setDelaySeconds(Math.round(n));}}
+      onBlur={()=>{if(!delayErr)setDelayText(String(delaySeconds))}}/>
+     {delayErr&&<p role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:600,fontSize:13.5}}>{delayErr}</p>}</div>
     <div><label>Hide at checkout</label>
      <CustomSelect className="input" value={hideOnCheckout?'yes':'no'} onChange={e=>setHideOnCheckout(e.target.value==='yes')}>
       <option value="yes">Yes</option><option value="no">No</option></CustomSelect></div>
@@ -85,10 +91,8 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
     placeholder="Assalam-o-Alaikum! I have a question about {store}."/>
   </details>
   <div className="row" style={{marginTop:16,gap:16,alignItems:'center',flexWrap:'wrap'}}>
-   <button className="btn small" style={{minHeight:44}} disabled={busy||!dirty||(!!number.trim()&&!valid)} onClick={save}>{busy?'Saving…':dirty?'Save WhatsApp':'Saved ✓'}</button>
-   <span role="status" style={{display:'inline-flex',alignItems:'center',gap:7,fontSize:13.5,fontWeight:650}}>
-    <span aria-hidden="true" style={{width:9,height:9,borderRadius:99,background:busy||dirty?'#f59e0b':'#22c55e'}}/>
-    {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>
+   <button className="btn small" style={{minHeight:44}} disabled={busy||!dirty||!!delayErr||(!!number.trim()&&!valid)} onClick={save}>{busy?'Saving…':'Save WhatsApp'}</button>
+   <SaveStatus busy={busy} dirty={dirty}/>
    {testLink&&<a href={testLink} target="_blank" rel="noreferrer"
      style={{background:'#25d366',color:'#fff',fontWeight:700,padding:'10px 16px',borderRadius:999,textDecoration:'none',display:'inline-flex',alignItems:'center',minHeight:44}}>
      {showLabel?(label||'WhatsApp us'):'💬'} · {dirty?'test typed number (not saved yet)':'test chat'}</a>}

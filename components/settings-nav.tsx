@@ -22,7 +22,7 @@ const GROUPS:{title:string;items:Item[]}[]=[
  {title:'Selling',items:[
   {path:'settings/payments',label:'Payments',keywords:'safepay payfast jazzcash easypaisa raast stripe cod cash bank card money paisa refund payout account iban'},
   {path:'settings/checkout',label:'Checkout',keywords:'fields discount gift card terms note'},
-  {path:'settings/shipping',label:'Shipping',keywords:'zones rates delivery courier postage parcel free shipping fee charges'},
+  {path:'settings/shipping',label:'Shipping',keywords:'zones rates delivery courier postage parcel free shipping fee charges pickup collect'},
   {path:'settings/taxes',label:'Taxes',keywords:'gst vat tax rate inclusive ntn'},
  ]},
  {title:'People & messages',items:[
@@ -36,7 +36,7 @@ const GROUPS:{title:string;items:Item[]}[]=[
   {path:'settings/activity',label:'Activity',keywords:'audit log history staff actions security'},
  ]},
  {title:'Plan',items:[
-  {path:'settings/billing',label:'Billing',keywords:'plan trial free month growth pro subscription invoice renew price pay payment card pakistan'},
+  {path:'settings/billing',label:'Billing',keywords:'plan trial free month growth pro subscription invoice renew price pay payment card pakistan export download backup csv data'},
   {path:'settings/features',label:'Features index',keywords:'features index shortcuts all tools products orders customers marketing analytics'},
  ]},
 ];

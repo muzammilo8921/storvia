@@ -6,6 +6,6 @@ import { MarketingConsent } from '@/components/marketing-consent';
 export default function Page() {
   const params = useParams();
   const slug = String(params.storeSlug || '');
-  return <MarketingConsent mode="unsubscribe" apiUrl={`/api/s/${slug}/unsubscribe`}
+  return <MarketingConsent roman mode="unsubscribe" apiUrl={`/api/s/${slug}/unsubscribe`}
     backHref={`/s/${slug}`} backLabel="Store par wapas jayein" />;
 }

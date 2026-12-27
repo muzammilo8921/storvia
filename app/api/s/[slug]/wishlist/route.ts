@@ -28,7 +28,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(!ids.length)return NextResponse.json({products:[]});
  const rows=await prisma.product.findMany({
   where:{storeId:store.id,...liveProductWhere(),id:{in:ids}},
-  select:{id:true,title:true,price:true,compareAt:true,image:true,stock:true,reviewsEnabled:true,memberOnly:true,
+  select:{id:true,title:true,price:true,compareAt:true,image:true,stock:true,kind:true,preorderReleaseAt:true,reviewsEnabled:true,memberOnly:true,
    variants:{where:{active:true},orderBy:{position:'asc'},
     select:{id:true,title:true,price:true,compareAt:true,stock:true,image:true,trackStock:true,backorder:true}}}});
  // Rating summary via DB aggregate, not every approved review row.
@@ -42,8 +42,16 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   ?rows.filter((r:any)=>!r.memberOnly):rows;
  const byId=new Map(visible.map(r=>{
   const agg=(r as any).reviewsEnabled!==false?ratingBy.get(r.id):undefined;
-  return [r.id,{id:r.id,title:r.title,price:r.price,compareAt:r.compareAt,image:r.image,stock:r.stock>0?99:0,
-   variants:(r.variants||[]).map((v:any)=>({...v,stock:v.stock>0||v.trackStock===false?99:0})),reviewCount:agg?.count||0,
+  // dec27-next21: stock must mean buyable — any purchasable variant
+  // (incl. backorder/untracked), digital/membership, or live preorder.
+  // Product.stock alone is 0 for variant-only products, which showed
+  // "Stock khatam" + disabled cart button for in-stock items.
+  const variantBuyable=(v:any)=>v.stock>0||v.trackStock===false||String(v.backorder||'').startsWith('allow');
+  const buyable=r.stock>0||['digital','membership'].includes(r.kind)
+   ||(r.preorderReleaseAt&&new Date(r.preorderReleaseAt)>new Date())
+   ||(r.variants||[]).some(variantBuyable);
+  return [r.id,{id:r.id,title:r.title,price:r.price,compareAt:r.compareAt,image:r.image,stock:buyable?99:0,
+   variants:(r.variants||[]).map((v:any)=>({...v,stock:variantBuyable(v)?99:0})),reviewCount:agg?.count||0,
    ratingAverage:agg?.count?Math.round(agg.avg*10)/10:0}];
  }));
  return NextResponse.json({products:ids.map(id=>byId.get(id)).filter(Boolean)});

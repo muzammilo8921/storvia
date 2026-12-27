@@ -117,7 +117,10 @@ export function getPlanAccess(recIn: PlanRecord, now: Date = new Date()): PlanAc
     return full(daysLeft, rec.status === "cancelled"
       ? "Plan ends soon. Renew to keep your store live."
       : rec.status === "past_due"
-        ? "Payment failed. Update payment to keep your store live."
+        /* No update-card door exists (hosted pay 409s "already
+           subscribed"), so "Update payment" was a dead end. Say
+           what is true + where help is. */
+        ? "Payment failed. Your store stays Live until the paid period ends — ask support about paying."
         : null);
   }
 

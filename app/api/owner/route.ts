@@ -134,6 +134,12 @@ async function POSTHandler(req:Request){
      const captures=(await Promise.all(ownedStores.map(s=>captureStoreForDelete(s.id))))
        .filter(Boolean) as any[];
      await prisma.$transaction(async tx=>{
+       // Slug-claim lock FIRST, before the owned-store reread: create and
+       // rename hold this lock across their insert/write, so a store
+       // created after the capture list cannot commit between the reread
+       // below and writeSlugReservationMarkers taking the lock — that
+       // gap cascade-deleted the new store with no marker/detach/purge.
+       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'storvia:slug-claim'}))`;
        // Reread owned stores inside the tx, fail closed on any drift:
        // a store created after the capture list would cascade-delete
        // with NO slug marker/domain detach/blob purge. Exact set match
@@ -145,12 +151,12 @@ async function POSTHandler(req:Request){
        // Slug markers atomic with the cascade delete (same tx + slug
        // lock): a marker failure rolls back, never frees the slugs.
        await writeSlugReservationMarkers(tx,captures,actor);
-       await assertCapturesFresh(tx,captures);
+       await assertCapturesFresh(tx,captures,actor);
        await tx.otpCode.deleteMany({where:{email:target.email,purpose:{in:PLATFORM_OTP_PURPOSES}}});
        await tx.staff.deleteMany({where:{email:target.email}});
        const del=await tx.user.deleteMany({where:{id:target.id,role:{not:'OWNER'}} as any});
        if(!del.count)throw new Error('owner-protected');
-     }).catch((e:any)=>{if(e?.message==='owner-protected')throw Object.assign(new Error('The platform owner cannot be deleted.'),{ownerProtected:true});
+     },{maxWait:15_000,timeout:60_000}).catch((e:any)=>{if(e?.message==='owner-protected')throw Object.assign(new Error('The platform owner cannot be deleted.'),{ownerProtected:true});
        if(e?.code==='STORE_CHANGED')throw Object.assign(new Error(e.message),{storeChanged:true});throw e});
      await clearDeletedAccountBlocks().catch(()=>{});
      for(const cap of captures)await cleanupDeletedStore(cap,actor,{markerWritten:true}).catch(()=>[]);

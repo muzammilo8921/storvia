@@ -435,7 +435,7 @@ export function ThemesHome(props:Props){
         onClick={()=>activateDraft(d)}>{busy===d.id?'Making Live…':'Make Live'}</button>
        <button type="button" className={styles.previewBtn} disabled={!!busy||!canManage}
         title="Copy a preview link for this draft (works 7 days) — it does not open here"
-        onClick={()=>previewDraft(d)}>{busy==='preview-'+d.id?'Copying…':'Preview link'}</button>
+        onClick={()=>previewDraft(d)}>{busy==='preview-'+d.id?'Copying…':'Copy preview link'}</button>
        <button type="button" className={styles.deleteBtn} disabled={!!busy||!canManage}
         aria-label={`Delete draft ${d.name}`}
         onClick={()=>deleteDraft(d)}>{busy==='delete-'+d.id?'Deleting…':'Delete'}</button>

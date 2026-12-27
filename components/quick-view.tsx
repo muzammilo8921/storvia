@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {AddToCart} from './storefront';
 import {SafeImage} from './safe-image';
+import {isPurchasable} from '@/lib/product-options';
 const money=(n:number,currency:string)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
 import styles from './quick-view.module.css';
 export type QuickViewProduct={id:string;slug?:string;title:string;price:number;
@@ -59,12 +60,20 @@ export function QuickView({slug,product,currency,accent}:
        {'★'.repeat(Math.round(product.ratingAvg||0))}{'☆'.repeat(5-Math.round(product.ratingAvg||0))}</span>
       {' '}{(product.ratingAvg||0).toFixed(1)} ({product.ratingCount})</p>}
      <p className={styles.price} style={accent?{color:accent}:undefined}>
-      {(()=>{const ps=(product.variants||[]).filter((v:any)=>v.active!==false).map((v:any)=>Number(v.price)).filter((n:number)=>n>0);
+      {(()=>{/* dec27-next21 honest price/stock: "se shuru" is the cheapest
+         PURCHASABLE variant (sold-out cheap size must not promise a price
+         nobody can pay), compare-at only beside a single real price, and
+         stock pill only when nothing at all is buyable — product.stock is
+         0 for variant-only products that are very much in stock. */
+       const vs=(product.variants||[]).filter((v:any)=>v.active!==false);
+       const ps=vs.filter((v:any)=>isPurchasable(v)).map((v:any)=>Number(v.price)).filter((n:number)=>n>0);
        const lo=ps.length?Math.min(...ps):product.price,hi=ps.length?Math.max(...ps):product.price;
-       return hi>lo?`${money(lo,currency)} se shuru`:money(product.price,currency)})()}{' '}
-      {Number(product.compareAt)>product.price&&
-       <s className="muted"> {money(Number(product.compareAt),currency)}</s>}
-      {product.stock<=0&&<span className="pill"> Stock khatam hai</span>}</p>
+       const buyable=vs.length?vs.some((v:any)=>isPurchasable(v))
+         :product.stock>0||['digital','membership'].includes((product as any).kind||'');
+       return <>{hi>lo?`${money(lo,currency)} se shuru`:money(lo,currency)}{' '}
+        {hi<=lo&&Number(product.compareAt)>lo&&
+         <s className="muted"> {money(Number(product.compareAt),currency)}</s>}
+        {!buyable&&<span className="pill"> Stock khatam hai</span>}</>})()}</p>
      {desc&&<p className={styles.desc}>{desc.length>280?desc.slice(0,280)+'…':desc}</p>}
      <AddToCart slug={slug} currency={currency} product={safeProduct}/>
      <Link className={styles.full} href={href} style={accent?{color:accent}:undefined}>

@@ -5,6 +5,8 @@ import {useRouter} from 'next/navigation';
 import {parseRegionRatesText,regionRatesToText,type TaxSettings} from '@/lib/tax-settings';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useUnsavedGuard} from './use-unsaved-guard';
+import {SaveStatus} from './save-status';
+import {canonicalCountryCode} from '@/lib/countries';
 
 const card:React.CSSProperties={marginTop:20};
 function useSave(slug:string){
@@ -23,11 +25,6 @@ function useSave(slug:string){
   }
   return{msg,err,busy,save};
 }
-const SaveDot=({busy,dirty}:{busy:boolean;dirty:boolean})=>(
-  <span role="status" style={{display:'inline-flex',alignItems:'center',gap:7,marginLeft:12,fontWeight:650,fontSize:13.5}}>
-    <span aria-hidden="true" style={{width:10,height:10,borderRadius:'50%',flex:'none',
-      background:busy||dirty?'#f59e0b':'#22c55e'}}/>
-    {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>);
 const toggle=(label:string,checked:boolean,onChange:(v:boolean)=>void)=>(
   <label style={{display:'flex',gap:10,alignItems:'center',cursor:'pointer',marginTop:4,minHeight:44,padding:'6px 0'}}>
     <input type="checkbox" checked={checked} style={{width:20,height:20}}
@@ -39,36 +36,51 @@ export function TaxesSettings({slug,initial}:{slug:string;initial:TaxSettings}){
   const dirty=JSON.stringify(t)!==snap;
   useUnsavedGuard(dirty,'tax settings');
   const {msg,err,busy,save}=useSave(slug);
-  const set=(k:string,v:any)=>setT((p:any)=>({...p,[k]:v}));
-  const [localErr,setLocalErr]=useState('');
-  function validate():string{
-    if(!t.taxEnabled)return '';
+  const set=(k:string,v:any)=>{setT((p:any)=>({...p,[k]:v}));
+    setFieldErr(f=>({...f,[k]:''}))};
+  const [fieldErr,setFieldErr]=useState<Record<string,string>>({});
+  // Field-near errors (was one banner at the top). Also mirrors the server
+  // rules the form let through: 0% with tax on, region rate >100 silently
+  // clamped to 100, "Pakistan" + "PK" duplicate only caught server-side.
+  function validate():Record<string,string>{
+    if(!t.taxEnabled)return {};
+    const fe:Record<string,string>={};
     const pct=String(t.taxPercent).trim();
+    const lines=String(t.regionText||'').split('\n').map((l:string)=>l.trim()).filter(Boolean);
+    const regionRates=lines.map((l:string)=>l.match(/^.+?\s*[:=]\s*([\d.]+)\s*%?$/)?.[1])
+      .filter((x:any)=>x!==undefined).map(Number);
     if(pct===''||Number.isNaN(Number(pct))||Number(pct)<0||Number(pct)>100)
-      return 'Tax rate must be a number between 0 and 100 - or turn Charge tax off.';
+      fe.taxPercent='Tax rate must be a number between 0 and 100 — or turn Charge tax off.';
+    else if(Number(pct)===0&&!regionRates.some((r:number)=>r>0))
+      fe.taxPercent='Tax is on but the rate is 0% — set a rate, add a region rate, or turn Charge tax off.';
     if(!String(t.taxLabel||'').trim())
-      return 'Give the tax a name customers will see, like GST or VAT.';
-    const bad=String(t.regionText||'').split('\n').map((l:string)=>l.trim()).filter(Boolean)
-      .filter((l:string)=>!/^.+?\s*[:=]\s*[\d.]+\s*%?$/.test(l));
-    if(bad.length)return `These region lines won't be saved as written: ${bad.join(' · ')}. Use "City: rate", one per line.`;
-    const regions=String(t.regionText||'').split('\n').map((l:string)=>l.split(/[:=]/)[0].trim().toLowerCase()).filter(Boolean);
-    const dup=regions.find((r:string,i:number)=>regions.indexOf(r)!==i);
-    if(dup)return `"${dup}" is listed twice in region rates - keep one line per region.`;
-    return '';
+      fe.taxLabel='Give the tax a name customers will see, like GST or VAT.';
+    const bad=lines.filter((l:string)=>!/^.+?\s*[:=]\s*[\d.]+\s*%?$/.test(l));
+    const over=lines.filter((l:string)=>{const m=l.match(/[:=]\s*([\d.]+)\s*%?$/);
+      return m&&Number(m[1])>100});
+    const regions=lines.map((l:string)=>l.split(/[:=]/)[0].trim()).filter(Boolean);
+    const keys=regions.map((r:string)=>canonicalCountryCode(r)||r.toLowerCase());
+    const dupIx=keys.findIndex((r:string,i:number)=>keys.indexOf(r)!==i);
+    if(bad.length)fe.regionText=`These lines won't be saved as written: ${bad.join(' · ')}. Use "City: rate", one per line.`;
+    else if(over.length)fe.regionText=`Region rate over 100% in: ${over.join(' · ')} — it would silently save as 100.`;
+    else if(dupIx>=0)fe.regionText=`"${regions[dupIx]}" duplicates an earlier region (Pakistan and PK are the same) — keep one line per region.`;
+    return fe;
   }
+  const fe=(k:string)=>fieldErr[k]
+    ?<p role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:600,fontSize:13.5}}>{fieldErr[k]}</p>:null;
   return <div>
     {msg&&<div className="success" style={{}}>{msg}</div>}
-    {(localErr||err)&&<div className="error" role="alert">{localErr||err}</div>}
+    {err&&<div className="error" role="alert">{err}</div>}
     <section className="card" style={card}>
       {toggle('Charge tax',!!t.taxEnabled,v=>set('taxEnabled',v))}
       {!!t.taxEnabled&&<>
         <div className="form-grid" style={{marginTop:14}}>
           <div><label htmlFor="tax-rate">Tax rate %</label>
             <input id="tax-rate" className="input" type="number" inputMode="decimal" step="any" min={0} max={100} value={t.taxPercent}
-              onChange={e=>set('taxPercent',e.target.value)}/></div>
+              onChange={e=>set('taxPercent',e.target.value)}/>{fe('taxPercent')}</div>
           <div><label htmlFor="tax-name">Tax name</label>
             <input id="tax-name" className="input" autoComplete="off" maxLength={30} value={t.taxLabel}
-              onChange={e=>set('taxLabel',e.target.value)}/></div>
+              onChange={e=>set('taxLabel',e.target.value)}/>{fe('taxLabel')}</div>
           <div><label htmlFor="tax-id">Tax ID / NTN</label>
             <input id="tax-id" className="input" autoComplete="off" maxLength={50} value={t.taxId}
               onChange={e=>set('taxId',e.target.value)}/></div>
@@ -77,14 +89,15 @@ export function TaxesSettings({slug,initial}:{slug:string;initial:TaxSettings}){
         {toggle('Charge tax on shipping',!!t.taxOnShipping,v=>set('taxOnShipping',v))}
         <label htmlFor="tax-regions" style={{display:'block',marginTop:14}}>Region rates (one per line)</label>
         <textarea id="tax-regions" className="input" rows={3} placeholder={'Example — Lahore: 5\nKarachi: 13'}
-          value={t.regionText} onChange={e=>set('regionText',e.target.value)}/>
+          value={t.regionText} onChange={e=>set('regionText',e.target.value)}/>{fe('regionText')}
         <p className="muted">Region = city, province or country. Per-market rate and included/added tax can override this in Markets.</p>
       </>}
       <button type="button" className="btn" style={{marginTop:18,minHeight:44}} disabled={busy||!dirty}
-        onClick={async()=>{const v=validate();setLocalErr(v);if(v)return;
+        onClick={async()=>{const v=validate();setFieldErr(v);
+          if(Object.keys(v).length)return;
           const d=await save({section:'taxes',taxes:{...t,taxPercent:Number(t.taxPercent)||0,
-          taxRegionRates:parseRegionRatesText(t.regionText)}});if(d)setSnap(JSON.stringify(t))}}>{busy?'Saving…':dirty?'Save taxes':'Saved ✓'}</button>
-      <SaveDot busy={busy} dirty={dirty}/>
+          taxRegionRates:parseRegionRatesText(t.regionText)}});if(d)setSnap(JSON.stringify(t))}}>{busy?'Saving…':'Save taxes'}</button>
+      <span style={{marginLeft:12}}><SaveStatus busy={busy} dirty={dirty}/></span>
     </section>
   </div>;
 }
@@ -95,10 +108,10 @@ export function NotificationsSettings({slug,initial}:{
   const dirty=JSON.stringify(n)!==snap;
   useUnsavedGuard(dirty,'notification settings');
   const {msg,err,busy,save}=useSave(slug);
-  const [localErr,setLocalErr]=useState('');
+  const [emailErr,setEmailErr]=useState('');
   return <div>
     {msg&&<div className="success">{msg}</div>}
-    {(localErr||err)&&<div className="error" role="alert">{localErr||err}</div>}
+    {err&&<div className="error" role="alert">{err}</div>}
     <section className="card" style={card}>
       {toggle('Order confirmation email to customer',n.orderConfirmation,
         v=>setN(p=>({...p,orderConfirmation:v})))}
@@ -106,14 +119,15 @@ export function NotificationsSettings({slug,initial}:{
       {n.newOrderSeller&&<div style={{maxWidth:420,marginTop:12}}>
         <label htmlFor="notify-email">Email</label>
         <input id="notify-email" className="input" type="email" inputMode="email" autoComplete="email" value={n.sellerEmail}
-          onChange={e=>setN(p=>({...p,sellerEmail:e.target.value}))}/></div>}
+          onChange={e=>{setN(p=>({...p,sellerEmail:e.target.value}));setEmailErr('')}}/>
+        {emailErr&&<p role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:600,fontSize:13.5}}>{emailErr}</p>}</div>}
       <button type="button" className="btn" style={{marginTop:8,minHeight:44}} disabled={busy||!dirty}
         onClick={async()=>{
           if(n.newOrderSeller&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(n.sellerEmail.trim())){
-            setLocalErr('Enter the email address new-order alerts should go to - or turn that alert off.');return}
-          setLocalErr('');
-          const d=await save({section:'notifications',notifications:n});if(d)setSnap(JSON.stringify(n))}}>{busy?'Saving…':dirty?'Save notifications':'Saved ✓'}</button>
-      <SaveDot busy={busy} dirty={dirty}/>
+            setEmailErr('Enter the email new-order alerts should go to — or turn that alert off.');return}
+          setEmailErr('');
+          const d=await save({section:'notifications',notifications:n});if(d)setSnap(JSON.stringify(n))}}>{busy?'Saving…':'Save notifications'}</button>
+      <span style={{marginLeft:12}}><SaveStatus busy={busy} dirty={dirty}/></span>
     </section>
   </div>;
 }

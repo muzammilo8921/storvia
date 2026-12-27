@@ -292,6 +292,20 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     dukan: ['store'], bazaar: ['store', 'collection'],
     thok: ['wholesale', 'price list'],
     parchoon: ['price list', 'product price'],
+    /* next21 probe: fresh everyday/Roman words that found nothing
+       though the row exists — "bachat" (saving), "mehngi/saste"
+       (variants, like sasta), "tohfa" (gift), "azadi" (sale),
+       "clearance", "english" (language rows), "dollar" (currency
+       rows), "retail" (parchoon counterpart). Advance/partial
+       payment, qist, udhaar, khata, supplier stay honest no-match. */
+    bachat: ['discount', 'sale'], mehngi: ['price'],
+    saste: ['discount', 'sale'], tohfa: ['gift'],
+    azadi: ['discount', 'sale', 'countdown'],
+    clearance: ['discount', 'sale'], english: ['language'],
+    dollar: ['currency'], retail: ['price list', 'product price'],
+    /* Harness probe: "saste kapray" still empty — kapray was only
+       mapped in the editor picker, not here. */
+    kapray: ['product', 'collection'],
   };
   /* Plurals are how people type: "coupons", "themes", "invoices",
      "categories" matched nothing (catalogue words are singular). */

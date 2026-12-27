@@ -19,6 +19,7 @@ import {reverseOrderLoyalty} from './loyalty';
 import {bundleComponents} from './product-types-server';
 import {normalizeKind,isPreorder} from './product-types';
 import {isOnlinePaymentMethod} from './checkout-payment';
+import {siteUrl} from './site-url';
 
 export const RESERVATION_TTL_MS = 2 * 60 * 60_000; // 2 hours to pay online
 export const reservationExpiresAt = (order: {createdAt: Date | string}) =>
@@ -211,13 +212,35 @@ export async function createPaymentSessionForOrder(args: {
     || (originUrl.protocol !== 'https:'
       && !(originUrl.hostname === 'localhost' && process.env.NODE_ENV !== 'production')))
     throw new Error('Payment could not start.');
-  const base = onCustomDomain ? origin : `${origin}/s/${slug}`;
+  // Canonical origin only — never the caller-supplied Host/port. The
+  // success URL carries the signed order proof and the PayFast IPN URL
+  // rides this origin: checkout reached via another store's domain, a
+  // preview/attached host, or a nonstandard port would send the proof
+  // (and IPN) there. Verified custom domain -> its canonical https
+  // host; otherwise the configured platform origin (siteUrl), failing
+  // closed in production when that is loopback/unusable. Dev keeps the
+  // localhost request origin.
+  const canonicalOrigin = (() => {
+    if (onCustomDomain) return `https://${cd}`;
+    if (process.env.NODE_ENV !== 'production'
+      && (originUrl.hostname === 'localhost' || originUrl.hostname === '127.0.0.1'))
+      return originUrl.origin;
+    try {
+      const u = new URL(siteUrl());
+      if (u.protocol === 'https:' && !u.username && !u.password
+        && !['localhost','127.0.0.1','::1','0.0.0.0'].includes(u.hostname))
+        return u.origin;
+    } catch {}
+    return '';
+  })();
+  if (!canonicalOrigin) throw new Error('Payment could not start.');
+  const base = onCustomDomain ? canonicalOrigin : `${canonicalOrigin}/s/${slug}`;
   const amountMinor = args.amountMinor
     ?? Math.round(order.total * 10 ** currencyExponent(order.currency || 'PKR'));
   if (!(amountMinor > 0)) throw new Error('Nothing to pay for this order.');
   const successUrl = `${base}/confirmation?order=${order.number}&proof=${encodeURIComponent(makeOrderProof(store.id, order.id))}`;
   const cancelUrl = `${base}/checkout`;
-  const retryUrl = `${origin}/api/s/${slug}/checkout/retry?order=${encodeURIComponent(order.number)}`
+  const retryUrl = `${canonicalOrigin}/api/s/${slug}/checkout/retry?order=${encodeURIComponent(order.number)}`
     + `&token=${signPaymentRetryToken(slug, order.number, expiresAt)}`;
 
   let redirectUrl = '';
@@ -275,7 +298,7 @@ export async function createPaymentSessionForOrder(args: {
       securedKey: creds.securedKey, mode: conn.mode, amountMinor,
       basketId: order.number, email: order.email, phone: order.phone || '',
       successUrl, failureUrl: cancelUrl,
-      ipnUrl: `${origin}/api/webhooks/payments/payfast`,
+      ipnUrl: `${canonicalOrigin}/api/webhooks/payments/payfast`,
       description: `${store.name} order ${order.number}`});
     if ('error' in form) throw new Error(form.error);
     paymentForm = form; paymentRef = order.number;

@@ -1,4 +1,6 @@
+import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';
 import {prisma} from './prisma';
+import {authSecret} from './session-security';
 import {logActivity} from './auth';
 import {domainOf,domainHosts,domainClaimedByOther,slugHistoryOf,SLUG_RESERVATION_MS,withDomainClaimLock} from './store-domains';
 import {detachDomain} from './vercel-domains';
@@ -27,7 +29,11 @@ import {deleteBlobUrls} from './uploads';
  */
 export type StoreDeleteCapture = {
   storeId: string; slug: string; ownerEmail: string;
-  historySlugs: string[]; customDomain: string; blobUrls: string[];
+  historySlugs: string[]; customDomain: string;
+  /** Blob URL count at capture only — the URLs themselves are written
+   *  chunked+encrypted into purge markers inside the delete tx (see
+   *  assertCapturesFresh), never held as one unbounded in-memory list. */
+  blobCount: number;
   /** Exact settings snapshot: slug history + domain live in it, so a
    *  rename/domain change after capture must abort (recapture), not
    *  delete on stale reservation/detach state. */
@@ -42,7 +48,8 @@ export async function captureStoreForDelete(storeId: string): Promise<StoreDelet
     select: {id: true, slug: true, settings: true, owner: {select: {email: true}}},
   });
   if (!store) return null;
-  const uploads = await blobUrlsOf(prisma, storeId);
+  const blobCount = await (prisma as any).uploadedImage.count({
+    where: {storeId, storage: 'blob', url: {not: ''}}});
   return {
     storeId: store.id,
     slug: store.slug,
@@ -53,35 +60,50 @@ export async function captureStoreForDelete(storeId: string): Promise<StoreDelet
       .filter(h => Date.now() - Date.parse(h.at) < SLUG_RESERVATION_MS)
       .map(h => h.slug),
     customDomain: domainOf(store).customDomain || '',
-    blobUrls: uploads,
+    blobCount,
     settings: store.settings || '',
   };
 }
 
-/** All Blob URLs for a store, cursor-paginated by id: offset paging
- *  skips/duplicates rows when uploads land or vanish mid-scan, and a
- *  silent cap leaked every object past it. Errors throw (fail closed:
- *  abort before delete, retry) — a partial list would delete the
- *  store and leak the rest with no record of their URLs. */
-export async function blobUrlsOf(client: any, storeId: string): Promise<string[]> {
-  const urls: string[] = [];
-  let after = '';
-  for (;;) {
-    const page = await client.uploadedImage.findMany({
-      where: {storeId, storage: 'blob', url: {not: ''}, ...(after ? {id: {gt: after}} : {})},
-      select: {id: true, url: true}, orderBy: {id: 'asc'}, take: 1000,
-    });
-    urls.push(...page.map((u: any) => u.url));
-    if (page.length < 1000) return urls;
-    after = page[page.length - 1].id;
-  }
+/** Blob purge markers: URLs are paged (500/chunk) inside the delete
+ *  tx and stored AES-256-GCM-encrypted in activityLog rows
+ *  (action 'store.deleted.blobs', detail 'store=<id> v1:…'), so memory
+ *  stays bounded however many uploads a store has, the purge list
+ *  survives the cascade delete, and quarantined/pending CDN URLs are
+ *  never plaintext in the owner-visible activity log. Cleanup deletes
+ *  each chunk's objects, then its marker; a failed chunk keeps its
+ *  marker for a later retry instead of leaking untracked objects. */
+const blobPurgeKey = () =>
+  createHash('sha256').update(authSecret() + ':blob-purge:v1').digest();
+function encryptBlobChunk(storeId: string, urls: string[]): string {
+  const iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', blobPurgeKey(), iv);
+  c.setAAD(Buffer.from(storeId));
+  const ct = Buffer.concat([c.update(JSON.stringify(urls), 'utf8'), c.final()]);
+  return ['v1', iv.toString('base64url'), c.getAuthTag().toString('base64url'),
+    ct.toString('base64url')].join(':');
+}
+function decryptBlobChunk(storeId: string, enc: string): string[] | null {
+  try {
+    const [v, iv, tag, ct] = enc.split(':');
+    if (v !== 'v1') return null;
+    const d = createDecipheriv('aes-256-gcm', blobPurgeKey(), Buffer.from(iv, 'base64url'));
+    d.setAAD(Buffer.from(storeId));
+    d.setAuthTag(Buffer.from(tag, 'base64url'));
+    const urls = JSON.parse(Buffer.concat(
+      [d.update(Buffer.from(ct, 'base64url')), d.final()]).toString('utf8'));
+    return Array.isArray(urls) ? urls.filter(u => typeof u === 'string') : null;
+  } catch { return null; }
 }
 
 /** Inside the delete tx: pin each capture to the live row (exact slug
- *  + settings) under the per-store upload lock, and refresh Blob URLs
- *  so uploads landing after capture are purged too, not leaked.
- *  Throws STORE_CHANGED on drift — caller rolls back and retries. */
-export async function assertCapturesFresh(tx: any, caps: StoreDeleteCapture[]): Promise<void> {
+ *  + settings) under the per-store upload lock, and write blob purge
+ *  markers page by page so uploads landing after capture are purged
+ *  too, not leaked. Throws STORE_CHANGED on drift — caller rolls back
+ *  (markers included) and retries. */
+export async function assertCapturesFresh(
+  tx: any, caps: StoreDeleteCapture[], actorEmail = 'system',
+): Promise<void> {
   for (const cap of caps) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${cap.storeId}))`;
     const fresh = await tx.store.findUnique({
@@ -89,7 +111,24 @@ export async function assertCapturesFresh(tx: any, caps: StoreDeleteCapture[]): 
     });
     if (!fresh || fresh.slug !== cap.slug || (fresh.settings || '') !== cap.settings)
       throw Object.assign(new Error('Store changed while deleting. Reload and try again.'), {code: 'STORE_CHANGED'});
-    cap.blobUrls = [...new Set([...cap.blobUrls, ...(await blobUrlsOf(tx, cap.storeId))])];
+    let after = '';
+    cap.blobCount = 0;
+    for (;;) {
+      const page = await tx.uploadedImage.findMany({
+        where: {storeId: cap.storeId, storage: 'blob', url: {not: ''},
+          ...(after ? {id: {gt: after}} : {})},
+        select: {id: true, url: true}, orderBy: {id: 'asc'}, take: 500,
+      });
+      if (!page.length) break;
+      const urls: string[] = [...new Set<string>(page.map((u: any) => u.url as string))];
+      cap.blobCount += urls.length;
+      await tx.activityLog.create({data: {
+        actor: actorEmail, action: 'store.deleted.blobs',
+        detail: `store=${cap.storeId} ${encryptBlobChunk(cap.storeId, urls)}`,
+      }});
+      if (page.length < 500) break;
+      after = page[page.length - 1].id;
+    }
   }
 }
 
@@ -151,13 +190,42 @@ export async function cleanupDeletedStore(
       notes.push(`domain ${cap.customDomain} detach not attempted (lock unavailable) — remove it in the Vercel project settings if still attached`);
     }
   }
-  if (cap.blobUrls.length) {
-    let ok = false;
-    for (let attempt = 0; attempt < 3 && !ok; attempt++) {
-      if (attempt) await sleep(300 * attempt);
-      ok = await deleteBlobUrls(cap.blobUrls).catch(() => false);
+  // Purge blob objects chunk by chunk from the encrypted markers
+  // written in the delete tx; each marker is deleted only after its
+  // objects are gone, so a failure leaves a retryable record.
+  {
+    let remaining = 0;
+    for (;;) {
+      const markers = await (prisma as any).activityLog.findMany({
+        where: {action: 'store.deleted.blobs',
+          detail: {startsWith: `store=${cap.storeId} `}},
+        select: {id: true, detail: true}, orderBy: {id: 'asc'}, take: 20,
+      }).catch(() => null);
+      if (!markers) { remaining = -1; break; }
+      if (!markers.length) break;
+      let progressed = false;
+      for (const m of markers) {
+        const urls = decryptBlobChunk(cap.storeId,
+          String(m.detail).slice(`store=${cap.storeId} `.length));
+        let ok = false;
+        if (urls) {
+          for (let attempt = 0; attempt < 3 && !ok; attempt++) {
+            if (attempt) await sleep(300 * attempt);
+            ok = await deleteBlobUrls(urls).catch(() => false);
+          }
+        }
+        if (ok) {
+          await (prisma as any).activityLog.deleteMany({where: {id: m.id}})
+            .catch(() => {});
+          progressed = true;
+        } else remaining++;
+      }
+      if (!progressed) break; // all remaining chunks failed; markers kept
     }
-    if (!ok) notes.push(`${cap.blobUrls.length} blob image(s) may remain on CDN`);
+    if (remaining !== 0)
+      notes.push('some blob image(s) may remain on CDN (purge markers kept for retry)');
+    else if (!opts.markerWritten && cap.blobCount > 0)
+      notes.push(`${cap.blobCount} blob image(s) may remain on CDN`);
   }
   if (notes.length) {
     console.error('[store-delete] cleanup incomplete:', cap.slug, notes.join('; '));
@@ -184,11 +252,11 @@ export async function deleteStoreCleanly(
     throw Object.assign(new Error('Store address changed. Reload and confirm again.'), {code: 'STORE_CHANGED'});
   await prisma.$transaction(async tx => {
     await writeSlugReservationMarkers(tx, [cap], actorEmail);
-    await assertCapturesFresh(tx, [cap]);
+    await assertCapturesFresh(tx, [cap], actorEmail);
     const del = await tx.store.deleteMany({
       where: {id: storeId, slug: cap.slug, settings: cap.settings},
     });
     if (!del.count) throw Object.assign(new Error('Store changed while deleting. Reload and try again.'), {code: 'STORE_CHANGED'});
-  }, {maxWait: 15_000, timeout: 30_000});
+  }, {maxWait: 15_000, timeout: 60_000});
   return cleanupDeletedStore(cap, actorEmail, {markerWritten: true}).catch(() => []);
 }

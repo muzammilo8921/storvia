@@ -67,6 +67,7 @@ export default async function Page({params,searchParams}:
    sentLabel:day(new Date(pending.createdAt))}:null}
   paid={paid} subscribed={subscribed} currentPlan={currentPlan}
   cancelled={store.planStatus==='cancelled'}
+  pastDue={store.planStatus==='past_due'&&access.level==='full'}
   /* Period over (grace/paused) — paid OR free month: the card must
      not say "Live until period ends" / offer Keep or Switch (the
      Stripe sub is gone, those taps land in a fresh checkout while

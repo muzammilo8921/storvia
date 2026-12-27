@@ -92,15 +92,19 @@ async function POSTHandler(req:Request){
      tokenVersion:(user as any).tokenVersion} as any,data:{
      name:p.data.name||user.name,passwordHash,role:'USER',status:'active',
      emailVerifiedAt:null,ownerBootstrapPendingAt:new Date(),tokenVersion:{increment:1}} as any});
-    return r.count;
+    if(!r.count)return 0;
+   }else{
+    try{
+     await tx.user.create({data:{name:p.data.name||'Owner',email:owner,passwordHash,role:'USER',ownerBootstrapPendingAt:new Date()} as any});
+    }catch(e:any){if(e?.code==='P2002')return 0;throw e}
    }
-   try{
-    await tx.user.create({data:{name:p.data.name||'Owner',email:owner,passwordHash,role:'USER',ownerBootstrapPendingAt:new Date()} as any});
-    return 1;
-   }catch(e:any){if(e?.code==='P2002')return 0;throw e}
+   // Burn outstanding platform codes in the SAME tx as the pin: after
+   // commit there was a gap where a pre-setup code could still verify
+   // against the just-overwritten password/pending state.
+   await tx.otpCode.updateMany({where:{email:owner,purpose:{in:['verify','login','reset']},usedAt:null},data:{usedAt:new Date()}});
+   return 1;
   }).catch((e:any)=>{if(e?.code==='P2002')return 0;throw e});
   if(!pinned)return NextResponse.json({error:'Owner setup is not available.'},{status:403});
-  await prisma.otpCode.updateMany({where:{email:owner,purpose:{in:['verify','login','reset']},usedAt:null},data:{usedAt:new Date()}}); // platform scope only; customer codes untouched
   await logActivity(owner,'owner.setup','Owner bootstrap started, awaiting email verification');
   return sendCode(owner);
  }
@@ -117,9 +121,16 @@ async function POSTHandler(req:Request){
    // Re-check under the same lock owner-admin uses: another owner minted
    // while setup was pending closes bootstrap, even mid-verify.
    if(await tx.user.findFirst({where:{role:'OWNER'},select:{id:true}}))return{count:0};
+   // Pin tokenVersion + the exact pending timestamp too: a re-setup
+   // (new password, tv bump, fresh pending stamp) between code proof
+   // and promotion must not be promoted by the old code. Bump tv on
+   // promotion so no pre-promotion token can ever become an owner one.
    return tx.user.updateMany({where:{id:user.id,role:'USER',
-    emailVerifiedAt:null,status:'active',ownerBootstrapPendingAt:{not:null}} as any,
-    data:{emailVerifiedAt:new Date(),role:'OWNER',status:'active',ownerBootstrapPendingAt:null} as any});
+    emailVerifiedAt:null,status:'active',
+    tokenVersion:(user as any).tokenVersion,
+    ownerBootstrapPendingAt:(user as any).ownerBootstrapPendingAt} as any,
+    data:{emailVerifiedAt:new Date(),role:'OWNER',status:'active',ownerBootstrapPendingAt:null,
+     tokenVersion:{increment:1}} as any});
   }).catch(()=>({count:0}));
   if(!promoted.count)return NextResponse.json({error:'Invalid or expired code.'},{status:400});
   const verified=await prisma.user.findUnique({where:{id:user.id}}).catch(()=>null);

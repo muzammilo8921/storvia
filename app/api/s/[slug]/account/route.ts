@@ -28,15 +28,27 @@ async function resolvedWishlist(store:any,customer:any){
  const entries=parseWishlist((customer as any).wishlist);
  if(!entries.length)return[];
  const products=await prisma.product.findMany({where:{storeId:store.id,id:{in:entries.map(e=>e.productId)},...liveProductWhere()},
-  select:{id:true,title:true,price:true,image:true,stock:true,slug:true,memberOnly:true}});
+  select:{id:true,title:true,price:true,image:true,stock:true,slug:true,memberOnly:true,kind:true,preorderReleaseAt:true,
+   variants:{where:{active:true},orderBy:{position:'asc'},
+    select:{id:true,title:true,price:true,stock:true,trackStock:true,backorder:true}}}});
  const by=new Map(products.map(p=>[p.id,p]));
  const live=entries.filter(e=>by.has(e.productId));
  if(live.length!==entries.length)
   await prisma.customer.update({where:{id:customer.id},data:{wishlist:serializeWishlist(live)} as any}).catch(()=>{});
  // Member-only rows are hidden (not pruned) while membership is inactive.
  const member=products.some((x:any)=>x.memberOnly)?await emailIsMember(store.id,customer.email):false;
- return live.filter(e=>member||!(by.get(e.productId) as any).memberOnly).map(e=>{const p=by.get(e.productId)!;
-  return {productId:p.id,title:p.title,slug:p.slug,price:p.price,savedPrice:e.savedPrice,image:p.image,stock:p.stock>0?99:0,addedAt:e.addedAt};});
+ return live.filter(e=>member||!(by.get(e.productId) as any).memberOnly).map(e=>{const p:any=by.get(e.productId)!;
+  // dec27-next21: buyable = any purchasable variant (backorder/untracked
+  // included), digital/membership, live preorder, or product stock.
+  // Cheapest purchasable variant rides along so account "Cart mein
+  // dalein" adds a real variant line — a variant-less line for a
+  // variant product only failed later at checkout ("option chunein").
+  const vs=(p.variants||[]).filter((v:any)=>v.stock>0||v.trackStock===false||String(v.backorder||'').startsWith('allow'));
+  const v=vs.length>1||((p.variants||[]).length>1&&vs.length)?[...vs].sort((a:any,b:any)=>a.price-b.price)[0]:undefined;
+  const buyable=p.stock>0||vs.length>0||['digital','membership'].includes(p.kind)
+   ||(p.preorderReleaseAt&&new Date(p.preorderReleaseAt)>new Date());
+  return {productId:p.id,title:p.title,slug:p.slug,price:v?v.price:p.price,savedPrice:e.savedPrice,image:p.image,
+   stock:buyable?99:0,variantId:v?.id||'',variantTitle:v?.title||'',addedAt:e.addedAt};});
 }
 
 /** Downloads library: eligible orders' items that have a digital file.

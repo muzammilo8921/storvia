@@ -60,7 +60,7 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
       <table style={{width: '100%', tableLayout: 'fixed'}}>
         <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Category</th><th>Detail</th></tr></thead>
         <tbody>{logs.map(l => <tr key={l.id}>
-          <td style={{overflowWrap: 'anywhere'}}>{l.createdAt.toLocaleString()}</td>
+          <td style={{overflowWrap: 'anywhere'}}>{l.createdAt.toLocaleString('en-US', {month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'})}</td>
           <td style={{overflowWrap: 'anywhere'}}>{l.actor || '—'}</td>
           <td><span className="pill" style={{whiteSpace: 'normal', overflowWrap: 'anywhere'}}>{actionLabel(l.action)}</span></td>
           <td className="muted" style={{overflowWrap: 'anywhere'}}>{categoryOf(l.action)}</td>

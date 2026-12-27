@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {prisma} from './prisma';
+import {withSchemaLock} from './schema-lock';
 
 /**
  * Idempotency-Key support for Developer API v1 POSTs.
@@ -27,19 +28,19 @@ export const IDEMPOTENCY_TTL_MS=24*3600_000;
 
 let ready:Promise<void>|null=null;
 function ensureTable():Promise<void>{
- if(!ready)ready=(async()=>{
-  await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "ApiIdempotencyKey" (
+ if(!ready)ready=withSchemaLock(async(tx:any)=>{
+  await tx.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "ApiIdempotencyKey" (
    "id" TEXT NOT NULL PRIMARY KEY,"storeId" TEXT NOT NULL,"apiKeyId" TEXT NOT NULL,
    "keyHash" TEXT NOT NULL,"method" TEXT NOT NULL DEFAULT 'POST',"resource" TEXT NOT NULL,
    "requestHash" TEXT NOT NULL,"status" TEXT NOT NULL DEFAULT 'in_progress',
    "responseStatus" INTEGER,"responseBody" TEXT NOT NULL DEFAULT '',
    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
    "expiresAt" TIMESTAMP(3) NOT NULL)`);
-  await prisma.$executeRawUnsafe(
+  await tx.$executeRawUnsafe(
    `CREATE UNIQUE INDEX IF NOT EXISTS "ApiIdempotencyKey_store_key_key" ON "ApiIdempotencyKey"("storeId","apiKeyId","keyHash")`);
-  await prisma.$executeRawUnsafe(
+  await tx.$executeRawUnsafe(
    `CREATE INDEX IF NOT EXISTS "ApiIdempotencyKey_expiresAt_idx" ON "ApiIdempotencyKey"("expiresAt")`);
- })().catch(e=>{ready=null;throw e});
+ }).catch(e=>{ready=null;throw e});
  return ready;
 }
 

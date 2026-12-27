@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {prisma} from './prisma';
+import {withSchemaLock} from './schema-lock';
 import {rateLimit} from './rate-limit';
 import {trustedClientIp,sameOriginHeadersOk} from './auth-edge';
 /** Rate-limit IP from a trusted header only (see lib/auth-edge). */
@@ -28,14 +29,14 @@ export const requestIp=(req:Request)=>trustedClientIp(req.headers);
  */
 let bucketTableReady:Promise<void>|null=null;
 function ensureBucketTable():Promise<void>{
- if(!bucketTableReady)bucketTableReady=(async()=>{
-  await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "RateLimitBucket" (
+ if(!bucketTableReady)bucketTableReady=withSchemaLock(async(tx:any)=>{
+  await tx.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "RateLimitBucket" (
    "keyHash" TEXT NOT NULL, "windowStart" INTEGER NOT NULL,
    "count" INTEGER NOT NULL DEFAULT 0, "expiresAt" TIMESTAMP(3) NOT NULL,
    PRIMARY KEY ("keyHash","windowStart"))`);
-  await prisma.$executeRawUnsafe(
+  await tx.$executeRawUnsafe(
    `CREATE INDEX IF NOT EXISTS "RateLimitBucket_expiresAt_idx" ON "RateLimitBucket"("expiresAt")`);
- })().catch(e=>{bucketTableReady=null;throw e});
+ }).catch(e=>{bucketTableReady=null;throw e});
  return bucketTableReady;
 }
 async function hitBucket(action:string,identity:string,limit:number,windowMs:number):Promise<boolean>{

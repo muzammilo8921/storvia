@@ -1,5 +1,6 @@
 import {createHmac} from 'node:crypto';
 import {prisma} from './prisma';
+import {withSchemaLock} from './schema-lock';
 import {trustedClientIp} from './auth-edge';
 import {authSecret} from './session-security';
 // Privacy-safe anti-abuse: only HMAC hashes of canonical email / IP are stored,
@@ -92,19 +93,19 @@ export const ipGuardHash=(req:Request)=>{
 // of failure permanently; schema.prisma models match this DDL.
 let guardReady:Promise<void>|null=null;
 export function ensureGuardTables():Promise<void>{
- if(!guardReady)guardReady=(async()=>{
-  await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "TrialClaim" (
+ if(!guardReady)guardReady=withSchemaLock(async(tx:any)=>{
+  await tx.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "TrialClaim" (
    "id" TEXT NOT NULL PRIMARY KEY, "emailHash" TEXT NOT NULL, "ipHash" TEXT,
    "trialStartedAt" TIMESTAMP(3), "storeId" TEXT,
    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
-  await prisma.$executeRawUnsafe(`ALTER TABLE "TrialClaim" ADD COLUMN IF NOT EXISTS "trialStartedAt" TIMESTAMP(3)`);
-  await prisma.$executeRawUnsafe(`ALTER TABLE "TrialClaim" ADD COLUMN IF NOT EXISTS "storeId" TEXT`);
+  await tx.$executeRawUnsafe(`ALTER TABLE "TrialClaim" ADD COLUMN IF NOT EXISTS "trialStartedAt" TIMESTAMP(3)`);
+  await tx.$executeRawUnsafe(`ALTER TABLE "TrialClaim" ADD COLUMN IF NOT EXISTS "storeId" TEXT`);
   // Legacy claims: the claim row was created with the first store, so its
   // createdAt IS the original trial start.
-  await prisma.$executeRawUnsafe(`UPDATE "TrialClaim" SET "trialStartedAt"="createdAt" WHERE "trialStartedAt" IS NULL`);
-  await prisma.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "TrialClaim_emailHash_key" ON "TrialClaim"("emailHash")`);
-  await prisma.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "TrialClaim_ipHash_key" ON "TrialClaim"("ipHash")`);
- })().catch(e=>{guardReady=null;throw e});
+  await tx.$executeRawUnsafe(`UPDATE "TrialClaim" SET "trialStartedAt"="createdAt" WHERE "trialStartedAt" IS NULL`);
+  await tx.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "TrialClaim_emailHash_key" ON "TrialClaim"("emailHash")`);
+  await tx.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "TrialClaim_ipHash_key" ON "TrialClaim"("ipHash")`);
+ }).catch(e=>{guardReady=null;throw e});
  return guardReady;
 }
 // Owner-deleted emails CAN sign up again (Muzammil, Dec 24 reversal of the

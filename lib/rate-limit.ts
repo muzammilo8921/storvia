@@ -164,7 +164,13 @@ export function classifyApiRateLimit(pathname: string, method: string): ApiRateR
     // sharing the tight password bucket let login abuse (or a shared
     // NAT) exhaust it and block the owner's same-code verify. Route
     // caps (per-email password bucket, OTP guess cap) still apply.
-    if (/^\/api\/auth\/(otp|otp-login|signup|verify|forgot-password|owner-login)$/.test(pathname))
+    // Owner login gets its OWN bucket (same generous ceiling): a seller
+    // OTP flood from a shared NAT must not exhaust the owner's budget,
+    // and owner-login abuse must not block seller code entry. Route
+    // buckets (per-email password 10/15, owner-otp 60/15) still apply.
+    if (pathname === '/api/auth/owner-login')
+      return { bucket: 'auth-owner-write', limit: 600, windowMs: 15 * MIN };
+    if (/^\/api\/auth\/(otp|otp-login|signup|verify|forgot-password)$/.test(pathname))
       return { bucket: 'auth-otp-write', limit: 600, windowMs: 15 * MIN };
     // Password login / owner login / reset: tighter (per-email limits in routes too).
     return { bucket: 'auth-write', limit: 120, windowMs: 15 * MIN };

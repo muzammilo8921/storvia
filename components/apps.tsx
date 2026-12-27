@@ -54,7 +54,9 @@ export function AppsGrid({slug,catalog,installed,truth={}}:{slug:string;catalog:
     {cats.map(c=><button key={c} type="button" aria-pressed={cat===c}
      className={`${styles.chip} ${cat===c?styles.chipOn:''}`} onClick={()=>setCat(c)}>{c}</button>)}
    </div>
-   <span className={styles.count} aria-live="polite">{apps.length} installed · {shown.length} shown</span>
+   {/* Count only while filtered: unfiltered it repeated the Installed
+       chip + every card's On state. */}
+   {(query.trim()||cat!=='All')&&<span className={styles.count} aria-live="polite">{shown.length} of {catalog.length} shown</span>}
   </div>
   {err&&<div className="error" role="alert" style={{marginTop:14}}>{err}</div>}
   {shown.length===0
@@ -67,7 +69,9 @@ export function AppsGrid({slug,catalog,installed,truth={}}:{slug:string;catalog:
    <div className="row between"><AppIcon appKey={a.key} name={a.name}/>
    <span className={styles.badges}>{a.featured&&<span className={styles.featured}
     title="Featured by Storvia — shown first in the marketplace">Featured</span>}
-   <span className="pill">{on?(truth[a.key]&&/not showing|cannot send|nothing to count|but ended/.test(truth[a.key])?`On · not showing`:`On · ${a.category}`):a.category}</span></span></div>
+   {/* Pill = category (or the one warning state); "On" itself is said
+       once, in the next-step line below — not twice per card. */}
+   <span className="pill">{on&&truth[a.key]&&/not showing|cannot send|nothing to count|but ended/.test(truth[a.key])?'On · not showing':a.category}</span></span></div>
    <h3 style={{margin:'14px 0 6px'}}>{a.name}</h3><p className="muted" title={a.desc} style={{margin:0,display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{a.desc}</p>
    {on&&<p style={{fontSize:13,fontWeight:600,margin:'10px 0 0'}}>{truth[a.key]
      ?truth[a.key]
@@ -98,6 +102,11 @@ export function AbandonedList({slug,carts,currency}:{slug:string;carts:any[];cur
   if(body.action==='sendAll'&&!(await confirmDialog({title:`Email all ${waiting.length} waiting shoppers?`,
    description:'Each one gets a recovery email with a link back to their cart. This cannot be unsent.',
    confirmLabel:'Send to all',cancelLabel:'Not yet'})))return;
+  // Resend (force) here had no confirm, unlike the same action in
+  // abandoned-actions — one tap emailed the shopper again.
+  if(body.action==='send'&&body.force&&!(await confirmDialog({title:'Send recovery email again?',
+   description:'This shopper already got one. A second email goes out now and cannot be unsent.',
+   confirmLabel:'Send again',cancelLabel:'Not yet'})))return;
   if(body.action==='dismiss'&&!(await confirmDialog({title:'Dismiss this cart?',danger:true,
    description:'It leaves the waiting list and no recovery email will be sent for it.',
    confirmLabel:'Dismiss',cancelLabel:'Keep it'})))return;
@@ -125,7 +134,7 @@ export function AbandonedList({slug,carts,currency}:{slug:string;carts:any[];cur
   <td className="muted" style={{overflowWrap:'anywhere'}}>{itemsOf(c).map((i:any)=>`${i.title} ×${i.quantity}`).join(', ')||'—'}</td>
   <td>{currency} {Number(c.total).toLocaleString()}</td>
   <td><span className="pill">{c.recovered?'Recovered ✓':c.emailedAt?'Email sent':'Waiting'}</span></td>
-  <td>{new Date(c.createdAt).toLocaleString()}</td>
+  <td>{new Date(c.createdAt).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})}</td>
   <td><div className="row" style={{gap:6}}>{!c.recovered&&<button className="btn secondary small" style={{minHeight:44}} disabled={!!busy}
     onClick={()=>act({action:'send',id:c.id,force:!!c.emailedAt},c.id)}>{busy===c.id?'…':c.emailedAt?'Resend':'Send recovery email'}</button>}
    <button className="btn danger small" style={{minHeight:44}} disabled={!!busy} onClick={()=>act({action:'dismiss',id:c.id},'d'+c.id)}>Dismiss</button></div></td></tr>)}</tbody></table></div>

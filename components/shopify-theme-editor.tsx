@@ -1207,7 +1207,13 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    sasta:['countdown','sale','banner','featured'],
    dukan:['rich text','collapsible'],
    bazaar:['collection','product','featured'],
-   mehnga:['multi-column','collapsible']};
+   mehnga:['multi-column','collapsible'],
+   /* next21: "bachat" (saving banner), "saste/mehngi" variants —
+      same traps as sasta/mehnga. Urdu/dollar get the Theme
+      settings pointer below, like currency/language. */
+   bachat:['countdown','sale','banner','featured'],
+   saste:['countdown','sale','banner','featured'],
+   mehngi:['multi-column','collapsible']};
   /* 'custom' gets the prominent AI card + library above the grid instead.
      Word-wise: the whole-phrase match failed "photo gallery",
      "customer reviews" orderings and every two-word search whose words
@@ -1276,7 +1282,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   ?'The footer (neeche wala hissa) is not a section — close this and tap “Footer” in the left rail to edit it.'
   :/upar wala/.test(pickerQL)
   ?'The header (upar wala hissa) is not a section — close this and tap “Header” in the left rail to edit it.'
-  :/(^|\s)(currency|language|favicon)(\s|$)/.test(pickerQL)
+  :/(^|\s)(currency|language|favicon|urdu|english|dollar|pkr|rupee|rupees)(\s|$)/.test(pickerQL)
   ?'Currency, language and favicon are not sections — close this and open Theme settings in the left rail.'
   :/(whatsapp (button|float)|floating button|chat bubble)/.test(pickerQL)
   ?'The WhatsApp button is not a section — it lives in Apps in your dashboard, not on the home page.'
@@ -2124,7 +2130,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       <button type="button" className={`${styles.btn} ${styles.btnPublish}`}
        disabled={!!busy} onClick={()=>publishDraft(d)}>Make Live</button>
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
-       onClick={()=>copyPreviewLink(d)}>Preview link</button>
+       onClick={()=>copyPreviewLink(d)}>Copy preview link</button>
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`} disabled={libBusy}
        onClick={()=>duplicateServerTheme(d)}>Duplicate</button>
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`}

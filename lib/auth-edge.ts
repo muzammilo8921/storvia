@@ -9,11 +9,12 @@ import {clientIp,trustedHost} from './rate-limit';
  * subdomain (e.g. a seller store subdomain) cannot set/overwrite it
  * (cookie tossing / session fixation). __Host- requires Secure, so it
  * cannot be used on plain-http dev; dev keeps the legacy name.
- * Migration: the legacy name is still READ (fallback only, when no
- * __Host- cookie is present) so existing sessions survive the deploy;
- * middleware upgrades a valid legacy cookie to __Host- and clears the
- * legacy one, and login/logout clear it too. Remove the fallback once
- * pre-deploy cookies have expired (<= SESSION_MAX_AGE_SECONDS).
+ * The legacy name is no longer READ at all: a sibling subdomain can
+ * plant a legacy-name cookie (session fixation), and any read fallback
+ * — or middleware upgrade of a signature-only legacy token — cements
+ * that planted token. Login/logout still clear the legacy name and
+ * logout revocation still covers a presented legacy token; a browser
+ * holding only a legacy cookie simply signs in again (__Host- minted).
  */
 export const SESSION_COOKIE_LEGACY=SESSION_COOKIE;
 export const SESSION_COOKIE_EFFECTIVE=
@@ -35,10 +36,9 @@ export function sessionCookieAttrs(maxAge:number=SESSION_MAX_AGE_SECONDS,role?:s
  };
 }
 
-/** Read the session token from a cookie getter, __Host- first, legacy fallback. */
+/** Read the session token: __Host- name only, never the legacy name. */
 export function readSessionToken(get:(name:string)=>string|undefined):string|undefined{
- return get(SESSION_COOKIE_EFFECTIVE)||
-  (SESSION_COOKIE_EFFECTIVE!==SESSION_COOKIE_LEGACY?get(SESSION_COOKIE_LEGACY):undefined);
+ return get(SESSION_COOKIE_EFFECTIVE);
 }
 export function hasSessionCookie(get:(name:string)=>string|undefined):boolean{
  return !!readSessionToken(get);
@@ -118,14 +118,10 @@ export function sameOriginHeadersOk(headers:Headers,requestUrl?:string):boolean{
  return true;
 }
 
-/** Customer session cookie, same __Host- migration as the merchant
- * session above. Constants live here (edge-safe) so middleware can
- * upgrade a legacy customer cookie in place; lib/customer-account.ts
- * re-exports them. Without the upgrade the legacy name stayed READ
- * indefinitely (only login/logout cleared it), so a sibling subdomain
- * could keep planting a legacy-name customer token (fixation) long
- * after the __Host- deploy — the merchant cookie got this upgrade,
- * the customer cookie did not. */
+/** Customer session cookie, same __Host- rule as the merchant
+ * session above: the legacy name is never read in production
+ * (sibling-subdomain fixation closure); login/logout clear it and
+ * logout revocation still covers a presented legacy token. */
 export const CUSTOMER_COOKIE_LEGACY='storvia_customer';
 export const CUSTOMER_COOKIE_EFFECTIVE=
  process.env.NODE_ENV==='production'?`__Host-${CUSTOMER_COOKIE_LEGACY}`:CUSTOMER_COOKIE_LEGACY;

@@ -40,7 +40,7 @@ async function slugForHostStrict(host:string):Promise<string|null>{
  let after='';
  for(;;){
   const stores=await prisma.store.findMany({
-   where:{OR:candidates.map(c=>({settings:{contains:`"customDomain":"${c}"`}})),
+   where:{OR:candidates.map(c=>({settings:{contains:c,mode:'insensitive'}})),
     ...(after?{id:{gt:after}}:{})},
    select:{id:true,slug:true,settings:true},orderBy:{id:'asc'},take:500});
   for(const st of stores){

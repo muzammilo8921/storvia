@@ -108,11 +108,14 @@ export function HomeNav({user:initialUser,base='',hideCta=false}:{user:boolean;b
    window.removeEventListener('scroll',onScroll);};
  },[]);
  const navRef=useRef<HTMLElement>(null);
+ const burgerRef=useRef<HTMLButtonElement>(null);
  // Mobile menu must not stay open: close on Escape, outside tap, or
  // resize to desktop width where the burger disappears.
  useEffect(()=>{
   if(!open)return;
-  const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false);};
+  // Escape unmounts the focused menu link; return focus to the burger
+  // (accessibility page promises "Escape closes, focus returns").
+  const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape'){setOpen(false);burgerRef.current?.focus();}};
   const onDown=(e:PointerEvent)=>{
    if(navRef.current&&!navRef.current.contains(e.target as Node))setOpen(false);};
   const onResize=()=>{if(window.innerWidth>767)setOpen(false);};
@@ -133,7 +136,7 @@ export function HomeNav({user:initialUser,base='',hideCta=false}:{user:boolean;b
    {user?<Link className="sv-btn sv-nav-auth" href="/dashboard">Dashboard</Link>
     :<><Link className="sv-btn ghost sv-nav-auth" href="/login">Login</Link>
       <Link className="sv-btn sv-nav-start" href="/signup">Start free month</Link></>}
-   <button type="button" className="sv-burger" aria-expanded={open}
+   <button type="button" ref={burgerRef} className="sv-burger" aria-expanded={open}
     aria-controls="sv-mobile-menu" aria-label={open?'Close menu':'Open menu'}
     onClick={()=>setOpen(!open)}>{open?'✕':'☰'}</button>
   </div>

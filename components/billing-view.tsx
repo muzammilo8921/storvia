@@ -18,11 +18,11 @@ export type BillingPending={planId:string;manualReference?:string|null;
  sentLabel:string};
 
 export function BillingView({storeSlug,planLine,businessCountry,hosted,
- banner,paused,deletionLabel,pending,paid,subscribed,currentPlan,cancelled,ended,invoices,invoicesError,pendingError}:{
+ banner,paused,deletionLabel,pending,paid,subscribed,currentPlan,cancelled,pastDue,ended,invoices,invoicesError,pendingError}:{
  storeSlug:string;planLine:string;businessCountry?:string;hosted:boolean;
  banner?:string|null;paused?:boolean;deletionLabel?:string|null;
  pending?:BillingPending|null;paid?:string;subscribed:boolean;
- currentPlan:string;cancelled?:boolean;ended?:boolean;invoices:BillingInvoice[];invoicesError?:boolean;pendingError?:boolean}){
+ currentPlan:string;cancelled?:boolean;pastDue?:boolean;ended?:boolean;invoices:BillingInvoice[];invoicesError?:boolean;pendingError?:boolean}){
  const fmt=(minor:number,currency='PKR')=>formatMoney(minor,currency);
  const [showAllInvoices,setShowAllInvoices]=useState(false);
  const shownInvoices=showAllInvoices?invoices:invoices.slice(0,6);
@@ -44,7 +44,10 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
   {banner&&<p className="card" role="status">{banner}
    {/* Data-kept line only when actually paused: on a cancelled-but-
        still-Live plan it read as if the store had already paused. */}
-   {paused?(deletionLabel?` Data kept until ${deletionLabel}.`:' Data kept 90 days after pause.'):''}</p>}
+   {paused?(deletionLabel?` Data kept until ${deletionLabel}.`:' Data kept 90 days after pause.'):''}
+   {/* Past-due banner says ask support — give the door, not just
+       words. PK sellers already have it in the Pakistan card above. */}
+   {pastDue&&businessCountry!=='PK'&&<><br/><a href="/support" style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Ask support about paying ›</a></>}</p>}
   {/* Paused with no banner (planLine carries the pause message):
       the data-kept date must still show. */}
   {!banner&&paused&&<p className="card" role="status">{deletionLabel?`Data kept until ${deletionLabel}.`:'Data kept 90 days after pause.'}</p>}
@@ -81,7 +84,7 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
      {/* No per-card "same features" line: the bold line above the
         grid already says it once — repeating it on both cards (and
         again under Switch) was three copies of one fact. */}
-     <BillingActions slug={storeSlug} planId={planId} hosted={hosted} current={subscribed&&currentPlan===planId} subscribed={subscribed} cancelled={cancelled} ended={ended}
+     <BillingActions slug={storeSlug} planId={planId} hosted={hosted} current={subscribed&&currentPlan===planId} subscribed={subscribed} cancelled={cancelled} pastDue={pastDue} ended={ended}
       priceLabel={`${fmt(PLAN_PRICES[planId].amountMinor,PLAN_PRICES[planId].currency)}/month`}/>
     </div>))}
   </div>

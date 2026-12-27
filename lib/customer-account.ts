@@ -16,10 +16,9 @@ import {CUSTOMER_COOKIE_LEGACY,CUSTOMER_COOKIE_EFFECTIVE,CUSTOMER_COOKIE_MAX_AGE
  *  got in lib/auth-edge.ts: a sibling subdomain (e.g. a seller store
  *  subdomain) must not be able to plant its own customer session in a
  *  shopper's browser and harvest the address/orders they then enter.
- *  Dev (plain http) keeps the legacy name; the legacy name is still READ
- *  as a fallback so existing customer sessions survive the deploy,
- *  middleware upgrades it to __Host- on the next safe request, and
- *  login/logout clear it. Remove the fallback after 30 days. */
+ *  Dev (plain http) keeps the legacy name; in production the legacy
+ *  name is never read (fixation closure), login/logout clear it, and
+ *  logout revocation still covers a presented legacy token. */
 export const CUSTOMER_COOKIE=CUSTOMER_COOKIE_EFFECTIVE;
 const MAX_AGE=CUSTOMER_COOKIE_MAX_AGE; // 30 days
 export const customerOtpPurpose=(storeId:string)=>`customer:${storeId}`;
@@ -75,8 +74,7 @@ export async function revokeCustomerSessions():Promise<boolean>{
 export async function getCustomerSession(storeId:string){
  try{
   const jar=await cookies();
-  const token=jar.get(CUSTOMER_COOKIE)?.value||
-   (CUSTOMER_COOKIE!==CUSTOMER_COOKIE_LEGACY?jar.get(CUSTOMER_COOKIE_LEGACY)?.value:undefined);
+  const token=jar.get(CUSTOMER_COOKIE)?.value; // __Host- only, never legacy
   if(!token||token.length>4096)return null;
   const {payload}=await jwtVerify(token,sessionSecret(),{algorithms:['HS256'],issuer:'storvia',audience:'storvia-customer',clockTolerance:30,maxTokenAge:`${MAX_AGE}s`});
   if(payload.storeId!==storeId||typeof payload.sub!=='string'||!Number.isInteger(payload.tv))return null;

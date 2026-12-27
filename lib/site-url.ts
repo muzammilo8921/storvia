@@ -14,7 +14,7 @@ export function siteUrl(): string {
       ? `https://${(process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '').replace(/^https?:\/\//,'').split('/')[0]}`
       : 'http://localhost:3000');
   const rawVercelHost = (process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '')
-    .replace(/^https?:\/\//,'').split('/')[0].toLowerCase();
+    .replace(/^https?:\/\//,'').split('/')[0].split(':')[0].toLowerCase(); // strip any port
   // Strict hostname labels: the old [a-z0-9.-]+ waved through "a..b" /
   // "-x-" shapes that mint a broken (or lookalike) public origin.
   const vercelHost = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(rawVercelHost)

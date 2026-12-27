@@ -46,7 +46,13 @@ async function POSTHandler(req:Request){
  if(!(await verifyOtp(email,'verify',code,requestIp(req))))return NextResponse.json({error:'Invalid or expired code.'},{status:400});
  // Code proven: now, and only now, user data is saved.
  if(legacyOwner){
-  const user=await prisma.user.update({where:{email},data:{emailVerifiedAt:new Date()}}).catch(()=>null);
+  // Pin the exact row proven (id+role+unverified+tv) and bump tv: an
+  // unconditional update by email could verify a row replaced/demoted
+  // between the read and here, and pre-verification tokens must die.
+  const r=await prisma.user.updateMany({where:{id:existing!.id,email,role:'OWNER',
+   emailVerifiedAt:null,tokenVersion:(existing as any).tokenVersion} as any,
+   data:{emailVerifiedAt:new Date(),tokenVersion:{increment:1}} as any}).catch(()=>({count:0}));
+  const user=r.count?await prisma.user.findUnique({where:{id:existing!.id}}).catch(()=>null):null;
   if(!user)return NextResponse.json({error:'Account not found.'},{status:404});
   await createSession(user);return NextResponse.json({ok:true,redirect:'/owner'});
  }
