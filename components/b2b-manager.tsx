@@ -3,6 +3,8 @@ import {useState} from 'react';import {useRouter} from 'next/navigation';
 import {money} from '@/lib/utils';
 import {PhoneInput} from './country-select';
 import CustomSelect from './custom-select';
+import {useConfirm} from './modal-drawer';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 
 type Company={id:string;name:string;email:string;phone:string;taxId:string;paymentTermsDays:number;
  priceListId?:string|null;priceList?:{id:string;name:string}|null;_count?:{orders:number;customers:number}};
@@ -13,7 +15,7 @@ type OpenNet={id:string;number:string;total:number;createdAt:string;companyId?:s
 
 export function B2bManager({slug,currency,companies,priceLists,products,openNetOrders}:
  {slug:string;currency:string;companies:Company[];priceLists:PriceList[];products:Product[];openNetOrders:OpenNet[]}){
- const router=useRouter();const [err,setErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState('');
+ const router=useRouter();const confirmDialog=useConfirm();const [err,setErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState('');
  // Company form
  const [cId,setCId]=useState('');const [cName,setCName]=useState('');const [cEmail,setCEmail]=useState('');
  const [cPhone,setCPhone]=useState('');const [cTax,setCTax]=useState('');const [cTerms,setCTerms]=useState(0);
@@ -27,9 +29,9 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
   try{
    const r=await fetch(`/api/dashboard/${slug}/b2b`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    const j=await r.json().catch(()=>({}));
-   if(!r.ok){setErr(j.error||'Could not save.');return false;}
+   if(!r.ok){setErr(humanError({status:r.status,server:j.error,dataSafe:'Nothing was changed.'}));return false;}
    setMsg('Saved.');router.refresh();return true;
-  }catch{setErr('Network error. Try again.');return false;}
+  }catch{setErr(NETWORK_ERROR());return false;}
   finally{setBusy('');}
  }
  const editCompany=(c:Company)=>{setCId(c.id);setCName(c.name);setCEmail(c.email||'');setCPhone(c.phone||'');
@@ -42,7 +44,7 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
  const openTotal=openNetOrders.reduce((s,o)=>s+o.total,0);
 
  return <div style={{display:'grid',gap:16}}>
-  {err&&<p role="alert">{err}</p>}{msg&&<p role="status">{msg}</p>}
+  {err&&<p role="alert" style={{color:'#991b1b',fontWeight:700}}>{err}</p>}{msg&&<p role="status" style={{color:'#166534',fontWeight:700}}>{msg}</p>}
   {openNetOrders.length>0&&<section className="card" style={{padding:16}} aria-label="Unpaid net-terms invoices">
    <h2 style={{marginTop:0}}>Unpaid net-terms invoices · {money(openTotal,currency)}</h2>
    <ul style={{margin:0,paddingLeft:18}}>{openNetOrders.map(o=>
@@ -60,16 +62,16 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
        <span className="muted" style={{display:'block',fontSize:12}}>{[c.email,c.phone,c.taxId&&`Tax ID ${c.taxId}`].filter(Boolean).join(' · ')}</span></td>
       <td>{c.priceList?.name||'—'}</td><td>{c.paymentTermsDays?`Net ${c.paymentTermsDays}`:'Pay now'}</td>
       <td>{c._count?.orders??0}</td>
-      <td style={{whiteSpace:'nowrap'}}><button type="button" className="btn secondary small" onClick={()=>editCompany(c)}>Edit</button>{' '}
-       <button type="button" className="btn danger small" disabled={busy==='del-company'}
-        onClick={()=>{if(confirm(`Delete company ${c.name}? Past orders stay.`))send({action:'deleteCompany',id:c.id},'del-company');}}>Delete</button></td>
+      <td style={{whiteSpace:'nowrap'}}><button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>editCompany(c)}>Edit</button>{' '}
+       <button type="button" className="btn danger small" style={{minHeight:44}} disabled={busy==='del-company'}
+        onClick={async()=>{if(await confirmDialog({title:`Delete company ${c.name}?`,danger:true,description:'Past orders stay. The company loses its price list and payment terms.',confirmLabel:'Delete company',cancelLabel:'Keep company'}))send({action:'deleteCompany',id:c.id},'del-company');}}>Delete</button></td>
      </tr>)}</tbody></table></div>
     :<p className="muted">No companies yet. Add your first wholesale buyer below.</p>}
    <h3>{cId?'Edit company':'Add company'}</h3>
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(180px,100%),1fr))',gap:10}}>
     <label>Company name<input className="input" value={cName} onChange={e=>setCName(e.target.value)}/></label>
     <label>Email<input className="input" type="email" value={cEmail} onChange={e=>setCEmail(e.target.value)}/></label>
-    <div><label>Phone</label><PhoneInput value={cPhone} onChange={setCPhone}/></div>
+    <div><label htmlFor="b2b-phone">Phone</label><PhoneInput id="b2b-phone" ariaLabel="Company phone" value={cPhone} onChange={setCPhone}/></div>
     <label>Tax ID (optional)<input className="input" value={cTax} onChange={e=>setCTax(e.target.value)}/></label>
     <label>Payment terms (days, 0 = pay now)<input className="input" type="number" min={0} max={365}
      value={cTerms||''} onChange={e=>setCTerms(Math.max(0,Number(e.target.value)||0))}/></label>
@@ -95,9 +97,9 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
       <li key={i.id}>{i.product?.title||'Product'}: {money(i.price,currency)}
        {i.product&&<span className="muted"> (normal {money(i.product.price,currency)})</span>}</li>)}</ul>}
      <div className="row" style={{gap:10}}>
-      <button type="button" className="btn secondary small" onClick={()=>editList(l)}>Edit</button>
-      <button type="button" className="btn danger small" disabled={busy==='del-list'}
-       onClick={()=>{if(confirm(`Delete price list ${l.name}? Companies using it return to normal prices.`))
+      <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>editList(l)}>Edit</button>
+      <button type="button" className="btn danger small" style={{minHeight:44}} disabled={busy==='del-list'}
+       onClick={async()=>{if(await confirmDialog({title:`Delete price list ${l.name}?`,danger:true,description:'Companies using it return to normal prices.',confirmLabel:'Delete price list',cancelLabel:'Keep price list'}))
         send({action:'deletePriceList',id:l.id},'del-list');}}>Delete</button>
      </div></div>)
     :<p className="muted">No price lists yet. Example: “Wholesale” with 20% off.</p>}
@@ -116,10 +118,10 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
      </CustomSelect>
      <input className="input" style={{flex:'1 1 120px'}} type="number" min={0} value={row.price} aria-label="Fixed price"
       placeholder="Fixed price" onChange={e=>setLItems(rows=>rows.map((r,j)=>j===i?{...r,price:e.target.value}:r))}/>
-     <button type="button" className="btn secondary small"
+     <button type="button" className="btn secondary small" style={{minHeight:44}}
       onClick={()=>setLItems(rows=>rows.filter((_,j)=>j!==i))}>Remove</button>
     </div>)}
-   <button type="button" className="btn secondary small" onClick={()=>setLItems(rows=>[...rows,{productId:'',price:''}])}>
+   <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>setLItems(rows=>[...rows,{productId:'',price:''}])}>
     + Fixed price</button>
    <div className="row" style={{gap:10,marginTop:12}}>
     <button type="button" className="btn" disabled={!lName.trim()||busy==='list'}

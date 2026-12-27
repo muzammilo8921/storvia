@@ -16,7 +16,7 @@ function NavLink({slug,link,locale='en'}:{slug:string;link:{label:string;href:st
   ? <a href={href} target="_blank" rel="noreferrer">{translateChromeLabel(link.label,locale)}</a>
   : <Link href={href}>{translateChromeLabel(link.label,locale)}</Link>;
 }
-export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEnabled,bankTransferEnabled,markets,locale='en',languages=['en','ur'],menuTargets,showCartNote}:{slug:string;storeName:string;theme:any;wishlistEnabled?:boolean;freeOver?:number;codEnabled?:boolean;bankTransferEnabled?:boolean;markets?:{country:string;currency:string;label:string;isDefault?:boolean;exchangeRate?:number}[];locale?:Locale;languages?:Locale[];menuTargets?:MenuTargets;showCartNote?:boolean}){
+export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEnabled,bankTransferEnabled,markets,locale='en',languages=['en','ur-Latn','ur'],menuTargets,showCartNote}:{slug:string;storeName:string;theme:any;wishlistEnabled?:boolean;freeOver?:number;codEnabled?:boolean;bankTransferEnabled?:boolean;markets?:{country:string;currency:string;label:string;isDefault?:boolean;exchangeRate?:number}[];locale?:Locale;languages?:Locale[];menuTargets?:MenuTargets;showCartNote?:boolean}){
  const {header}=normalizeHeaderFooter(theme);
  const dark=theme.headerStyle==='dark';const centered=theme.headerStyle==='centered';
  const bg=header.background||(dark?theme.primary:undefined);
@@ -45,6 +45,7 @@ export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEn
    ...mobileKids(it.children||[],depth+1)]);
  return (
   <header className={`header${mobileMenu&&liveMenuItems(mobileMenu.items,menuTargets).length?' has-mobile-menu':''}`} style={{...(bg?{background:bg}:{}),color:fg,...(header.sticky?{}:{position:'static' as const})}}>
+   <style>{`.header.header .nav a,.header.header .logo{min-height:48px;display:inline-flex;align-items:center}`}</style>
    <div className="container header-in" style={centered?{flexDirection:'column',height:'auto',padding:'16px 20px',justifyContent:'center'}:{}}>
     <Link href={`/s/${slug}`} className="logo" style={{color:fg}}>
      {header.logoImage
@@ -58,7 +59,7 @@ export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEn
           return <Link key={it.id} href={`/s/${slug}/wishlist`}><WishlistCount slug={slug}/></Link>;
          if(!kids.length)return menuLink(it,it.id);
          return <details key={it.id} style={{position:'relative'}}>
-          <summary style={{cursor:'pointer',listStyle:'none'}}>{translateChromeLabel(it.label,locale)}{it.badge?<span className="pill" style={{marginInlineStart:5}}>{it.badge}</span>:null} ▾</summary>
+          <summary style={{cursor:'pointer',listStyle:'none',minHeight:48,display:'inline-flex',alignItems:'center',padding:'4px 6px'}} aria-label={`${translateChromeLabel(it.label,locale)} menu kholein`}>{translateChromeLabel(it.label,locale)}{it.badge?<span className="pill" style={{marginInlineStart:5}}>{it.badge}</span>:null} ▾</summary>
           <div style={{position:'absolute',top:'calc(100% + 10px)',insetInlineStart:0,zIndex:60,minWidth:200,display:'grid',gap:10,
            padding:'14px 16px',borderRadius:14,background:theme.surface||'#fff',color:theme.text,
            border:'1px solid rgba(0,0,0,.08)',boxShadow:'0 18px 40px rgba(0,0,0,.16)'}}>
@@ -70,13 +71,13 @@ export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEn
     {markets&&markets.length>1&&<MarketSelector slug={slug} markets={markets} fg={fg}/>}
     <LanguageToggle initialLocale={locale} enabled={languages} fg={fg}/>
     <StoreSearch slug={slug} currency={theme.currency||'Rs'} accent={theme.accent} fg={fg}/>
-    <Link href={`/s/${slug}/account`} style={{color:fg,fontWeight:600}}>{t('account',locale)}</Link>
+    <Link href={`/s/${slug}/account`} style={{color:fg,fontWeight:600,minHeight:48,display:'inline-flex',alignItems:'center',padding:'4px 6px'}} aria-label={t('account',locale)}>{t('account',locale)}</Link>
     {header.showCart&&<CartDrawer slug={slug} currency={theme.currency||'Rs'} accent={theme.accent} freeOver={freeOver} codEnabled={codEnabled} bankTransferEnabled={bankTransferEnabled} markets={markets} showCartNote={showCartNote}/>}
    </div>
    {mobileMenu&&liveMenuItems(mobileMenu.items,menuTargets).length>0&&<>
-    <style>{`.sv-mobile-menu{display:none}@media(max-width:900px){.sv-mobile-menu{display:block}}`}</style>
+    <style>{`.sv-mobile-menu{display:none}@media(max-width:900px){.sv-mobile-menu{display:block}}.sv-mobile-menu a{display:inline-flex;align-items:center;min-height:48px;padding:4px 6px;overflow-wrap:anywhere}`}</style>
     <details className="container sv-mobile-menu" style={{paddingBottom:12}}>
-    <summary style={{cursor:'pointer',fontWeight:700,minHeight:44,display:'flex',alignItems:'center'}}>☰ {mobileMenu.title}</summary>
+    <summary style={{cursor:'pointer',fontWeight:700,minHeight:52,display:'flex',alignItems:'center'}} aria-label="Menu kholein ya band karein">☰ {mobileMenu.title}</summary>
     <div style={{display:'grid',gap:10,paddingTop:12}}>
      {mobileKids(liveMenuItems(mobileMenu.items,menuTargets),0)}
     </div></details></>}

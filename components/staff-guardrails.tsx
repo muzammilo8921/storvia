@@ -25,21 +25,21 @@ export function StaffGuardrails({ slug, rows, myRole }: { slug: string; rows: Ro
   }
   async function suspend(r: Row) {
     if (!(await confirm({ title: `Suspend ${r.email} now?`,
-      description: 'They lose dashboard access immediately and their API keys aur order updates band ho jayenge. You can unsuspend later (they must sign in again).',
+      description: 'They lose dashboard access immediately, and their API keys and order updates stop. You can unsuspend later (they must sign in again).',
       confirmLabel: 'Suspend now', danger: true }))) return;
     setBusy(r.id);
     try { await call(r.id, 'PATCH', { status: 'suspended' }); toast.success(`${r.email} suspended — access revoked.`); router.refresh(); }
-    catch (e: any) { toast.error(e.message); } finally { setBusy(''); }
+    catch { toast.error('Could not suspend — nothing changed. Try again.'); } finally { setBusy(''); }
   }
   async function revoke(r: Row) {
     if (!(await confirm({ title: `Remove ${r.email} forever?`,
       description: r.status === 'invited'
         ? 'This cancels their pending invite (invites expire in 48 hours anyway).'
-        : 'Ex-staff removal: account access, API keys aur order updates band ho jayenge. This cannot be undone — re-invite if they return.',
+        : 'Account access, API keys and order updates stop at once. This cannot be undone — re-invite if they return.',
       confirmLabel: 'Remove forever', danger: true }))) return;
     setBusy(r.id);
     try { await call(r.id, 'DELETE'); toast.success(`${r.email} removed.`); router.refresh(); }
-    catch (e: any) { toast.error(e.message); } finally { setBusy(''); }
+    catch { toast.error('Could not remove — nothing changed. Try again.'); } finally { setBusy(''); }
   }
   return <div className="card" style={{ marginBottom: 16 }}>
     <b>Who can do what</b>
@@ -52,13 +52,13 @@ export function StaffGuardrails({ slug, rows, myRole }: { slug: string; rows: Ro
       {myRole !== 'owner' && ' Only the owner can add or remove admins.'}</p>
     {risky.length > 0 && <div style={{ display: 'grid', gap: 8 }}>
       {risky.map((r) => <div key={r.id} className="row between" style={{ flexWrap: 'wrap', gap: 8, overflowX: 'visible' }}>
-        <span><b>{r.email}</b> <span className="muted">· {r.role} · {expired(r) ? 'invite expired — no access' : r.status}
+        <span style={{overflowWrap:'anywhere'}}><b>{r.email}</b> <span className="muted">· {r.role} · {expired(r) ? 'invite expired — no access' : r.status === 'invited' ? 'invite sent — not joined yet' : r.status}
             {r.status === 'invited' && !expired(r) && r.inviteExpiresAt
               ? ` · expires ${new Date(r.inviteExpiresAt).toLocaleString()}` : ''}</span></span>
         <span className="row" style={{ gap: 8 }}>
-          {r.status === 'active' && <button type="button" className="btn secondary small" disabled={!!busy} onClick={() => suspend(r)}>Suspend now</button>}
-          <button type="button" className="btn danger small" disabled={!!busy} onClick={() => revoke(r)}>
-            {expired(r) ? 'Remove expired invite' : r.status === 'invited' ? 'Cancel invite' : 'Remove (ex-staff)'}</button>
+          {r.status === 'active' && <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={() => suspend(r)}>Suspend now</button>}
+          <button type="button" className="btn danger small" style={{minHeight:44}} disabled={!!busy} onClick={() => revoke(r)}>
+            {expired(r) ? 'Remove expired invite' : r.status === 'invited' ? 'Cancel invite' : r.status === 'suspended' ? 'Remove (ex-staff)' : 'Remove'}</button>
         </span>
       </div>)}
     </div>}

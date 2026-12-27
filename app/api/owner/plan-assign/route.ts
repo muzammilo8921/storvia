@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireOwner} from '@/lib/auth';
 import {assignPlanToStore,assignPlanToStores,listAssignablePlans} from '@/lib/plan-assign';
 import {jsonRoute} from '@/lib/api-error';
@@ -25,7 +26,7 @@ async function POSTHandler(req:Request){
  const {assertOwnerFresh}=await import('@/lib/owner-admin');
  const stale=await assertOwnerFresh(o);
  if(stale&&!stale.ok)return NextResponse.json({error:stale.error},{status:stale.status});
- const p=S.safeParse(await req.json().catch(()=>null));
+ const p=S.safeParse(await readJsonCapped(req,1048576));
  if(!p.success)return NextResponse.json({error:'Invalid input: a plan and a store are required.'},{status:400});
  const d=p.data;
  try{

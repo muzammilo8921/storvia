@@ -33,7 +33,11 @@ async function GETHandler(req:Request){
   // Paid-plan legacy rows stay paid (+30d) — never downgrade to trialing.
   if(!store.trialStartedAt&&!store.currentPeriodEndsAt&&store.planStatus!=='paused'){
    const paidPlan=store.plan==='growth'||store.plan==='pro';
-   await prisma.store.update({where:{id:store.id},
+   // Pinned to the legacy shape read: a payment landing mid-cron set
+   // currentPeriodEndsAt/planStatus, and the unconditional write then
+   // downgraded a just-paid store back to trialing (or reset its period).
+   await prisma.store.updateMany({where:{id:store.id,trialStartedAt:null,
+     currentPeriodEndsAt:null,planStatus:store.planStatus} as any,
     data:(paidPlan
      ?{planStatus:'active',currentPeriodEndsAt:new Date(Date.now()+30*86400_000),pausedAt:null}
      :{trialStartedAt:new Date(),planStatus:'trialing'}) as any}).catch(()=>{});
@@ -44,17 +48,30 @@ async function GETHandler(req:Request){
   // of unknown age, defeating the pending cap — leave it unstamped.
   const rec=planRecordFromStore(store);const access=getPlanAccess(rec);
   const stamp=stampPausedIfNeeded(rec,access);
-  if(stamp){paused++;
-   await prisma.store.update({where:{id:store.id},
-    data:{planStatus:'paused',pausedAt:stamp.pausedAt} as any}).catch(()=>{});}
+  if(stamp){
+   // Pin planStatus+period read: paying mid-cron must not be paused over.
+   const r=await prisma.store.updateMany({where:{id:store.id,
+     planStatus:store.planStatus,currentPeriodEndsAt:store.currentPeriodEndsAt??null} as any,
+    data:{planStatus:'paused',pausedAt:stamp.pausedAt} as any}).catch(()=>({count:0}));
+   if(!r.count)continue; // state moved (e.g. just paid): don't mail a stale paused warning
+   paused++;}
   const deletion=dataDeletionDate({...rec,pausedAt:stamp?.pausedAt??rec.pausedAt});
   const finalWarning=!!deletion&&deletion.getTime()-Date.now()<7*86400_000&&deletion.getTime()>Date.now();
   if(!access.reminderDue&&access.level!=='paused'&&!finalWarning)continue;
   const kind=finalWarning?'trial.data_final_warning':access.level==='paused'?'trial.paused':
    access.level==='grace'?'trial.grace':'trial.reminder';
-  const dedupe=await (prisma as any).auditLog.findFirst({
-   where:{storeId:store.id,action:kind,detail:{contains:today}}}); // fail closed: unknown dedupe must not re-mail
-  if(dedupe)continue;
+  // Claim-first under a per-store+kind+day lock: parallel cron runs both
+  // passed the old check-then-mail and double-mailed. Audit row already
+  // deduped even on mail failure, so claiming before sending keeps the
+  // same semantics; sent flag is patched after.
+  const claim=await prisma.$transaction(async(tx:any)=>{
+   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'trial-mail:'+store.id+':'+kind+':'+today}))`;
+   const dupe=await tx.auditLog.findFirst({where:{storeId:store.id,action:kind,detail:{contains:today}}});
+   if(dupe)return null;
+   return tx.auditLog.create({data:{actorType:'system',storeId:store.id,action:kind,
+    detail:JSON.stringify({day:today,sent:false,pending:true,daysLeft:access.daysLeft,graceDaysLeft:access.graceDaysLeft})}});
+  }).catch(()=>null); // fail closed: unknown dedupe must not re-mail
+  if(!claim)continue;
   const link=`${siteUrl()}/dashboard/${store.slug}/settings/billing`;
   const text=finalWarning
    ?`Your store "${store.name}" data will be deleted soon. Choose a plan to restore it: ${link}`
@@ -63,8 +80,8 @@ async function GETHandler(req:Request){
    :`${access.banner||'Your free month is ending.'} Choose a plan: ${link}`;
   const mail=await sendMail(store.owner.email,`Storvia: ${store.name}`,
    `<div style="font-family:sans-serif"><p>${escapeHtml(text)}</p></div>`,text).catch(()=>null);
-  await (prisma as any).auditLog.create({data:{actorType:'system',storeId:store.id,action:kind,
-   detail:JSON.stringify({day:today,sent:!!(mail as any)?.sent,daysLeft:access.daysLeft,graceDaysLeft:access.graceDaysLeft})}}).catch(()=>{});
+  await (prisma as any).auditLog.updateMany({where:{id:claim.id},
+   data:{detail:JSON.stringify({day:today,sent:!!(mail as any)?.sent,daysLeft:access.daysLeft,graceDaysLeft:access.graceDaysLeft})}}).catch(()=>{});
   if((mail as any)?.sent)sent++;
  }
  return NextResponse.json({ok:true,stores:stores.length,sent,paused});

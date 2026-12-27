@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';
 import {createSession,issueOtp,verifyOtp,logActivity,isOwnerEmail,ownerEmail,verifyBootstrapToken} from '@/lib/auth';
 import {authRateLimited,sameOriginOk,requestIp} from '@/lib/auth-guard';
@@ -44,7 +45,7 @@ async function sendCode(owner:string){
 
 async function POSTHandler(req:Request){
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
- const p=S.safeParse(await req.json().catch(()=>null));
+ const p=S.safeParse(await readJsonCapped(req,16384));
  if(!p.success)return NextResponse.json({error:'Check email and password.'},{status:400});
  const {action,email}=p.data;
  const owner=ownerEmail();

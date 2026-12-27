@@ -16,16 +16,16 @@ export function Pagination({page,totalPages,hrefFor,accent,from,to,total}:
      className={`${styles.btn} ${opts.current?styles.on:''}`}
      style={opts.current&&accent?{background:accent}:undefined}
      aria-current={opts.current?'page':undefined} aria-label={opts.aria}>{label}</Link>;
- return <nav className={styles.wrap} aria-label="Pagination">
+ return <nav className={styles.wrap} aria-label="Pages">
   {total!==undefined&&<p className={styles.showing} aria-live="polite">
-   Showing <b>{from}–{to}</b> of <b>{total}</b></p>}
+   <b>{from}–{to}</b> / kul <b>{total}</b> cheezein dikh rahi hain</p>}
   <div className={styles.row}>
-   {btn(page-1,'‹ Prev',{disabled:page<=1,aria:'Previous page'})}
+   {btn(page-1,'‹ Pichla',{disabled:page<=1,aria:'Pichla page'})}
    {nums.map((p,i)=><span key={p} className={styles.slot}>
      {i>0&&nums[i-1]<p-1&&<span className={styles.gap} aria-hidden="true">…</span>}
-     {btn(p,p,{current:p===page,aria:p===page?`Page ${p}, current`:`Page ${p}`})}
+     {btn(p,p,{current:p===page,aria:p===page?`Page ${p}, yehi page khula hai`:`Page ${p} par jayein`})}
     </span>)}
-   {btn(page+1,'Next ›',{disabled:page>=totalPages,aria:'Next page'})}
+   {btn(page+1,'Agla ›',{disabled:page>=totalPages,aria:'Agla page'})}
   </div>
  </nav>;
 }

@@ -44,8 +44,12 @@ export function FunnelTracker({ slug }: { slug: string }) {
       if (product) once(`pr:${product[1]}`, 'product_view', { productId: decodeURIComponent(product[1]) });
       if (pathname === `${base}/checkout`) once('checkout', 'checkout_start');
       if (pathname === `${base}/confirmation`) {
-        const order = new URLSearchParams(window.location.search).get('order') || 'placed';
-        once(`purchase:${order}`, 'purchase');
+        const qs = new URLSearchParams(window.location.search);
+        const order = qs.get('order') || '';
+        // Purchase counts only with the signed order proof from checkout;
+        // visiting /confirmation alone must not fake a conversion.
+        if (order && qs.get('proof'))
+          once(`purchase:${order}`, 'purchase', { order, proof: qs.get('proof') });
       }
     }
 

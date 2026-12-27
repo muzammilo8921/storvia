@@ -14,8 +14,9 @@ const fmtPrice=(n:number,currency:string)=>/^(rs|pkr)$/i.test(String(currency||'
  ?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:money(n,currency);
 // Exact stock is seller-private: client DTOs only carry buyable (99 cap,
 // server revalidates/clamps) vs sold out (0, backorder state preserved).
-const maskStock=(dto:any)=>({...dto,stock:dto.stock>0||dto.trackStock===false?99:0,
- variants:(dto.variants||[]).map((v:any)=>({...v,stock:v.stock>0||v.trackStock===false?99:0}))});
+const bucket=(n:any,track:any)=>track===false?99:n<=0?0:n<=5?n:99;
+const maskStock=(dto:any)=>({...dto,stock:bucket(dto.stock,dto.trackStock),
+ variants:(dto.variants||[]).map((v:any)=>({...v,stock:bucket(v.stock,v.trackStock)}))});
 /** Param is slug (canonical), id (legacy links) or an old slug (redirect). */
 async function resolveProduct(storeId:string,param:string,include?:any){
  const bySlug=await prisma.product.findFirst({where:{storeId,slug:param},...(include?{include}:{})});
@@ -99,8 +100,9 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
     <h1 style={{fontSize:'clamp(27px,7vw,40px)',lineHeight:1.12,overflowWrap:'anywhere',letterSpacing:-1,margin:'12px 0'}}>{product.title}</h1>
     {reviewsOn&&product.reviews.length>0&&<p><a href="#reviews" style={{color:'inherit',textDecoration:'none'}}><Stars n={avg}/> <span className="muted">{avg.toFixed(1)} ({product.reviews.length} reviews)</span></a></p>}
     <div className="row" style={{flexWrap:'wrap',gap:10}}><span style={{fontSize:30,fontWeight:800,color:t.accent}}>{vRange.max>vRange.min?`${fmtPrice(vRange.min,currency)} – ${fmtPrice(vRange.max,currency)}`:fmtPrice(vRange.min,currency)}</span>
-    {product.compareAt&&product.compareAt>vRange.min&&<s className="muted" style={{fontSize:20}}>{fmtPrice(product.compareAt,currency)}</s>}
+    {Number(product.compareAt)>vRange.min&&<s className="muted" style={{fontSize:20}}>{fmtPrice(Number(product.compareAt),currency)}</s>}
     </div>
+    {realVariants&&<p className="muted" style={{margin:'6px 0 0',fontSize:14}}>{vRange.max>vRange.min?'Qeemat size / rang ke hisaab se badalti hai — neechay apna option chunein, usi ki qeemat aur stock saaf dikh jayega.':'Sab options ki qeemat yehi hai — neechay apna option chunein.'}{anySoldOutVariant?' Jo option khatam hai wo band (sold out) dikhega, order nahi hoga.':''}</p>}
     {(product as any).shortDescription&&<p style={{lineHeight:1.7,fontWeight:600}}>{(product as any).shortDescription}</p>}
     {(product as any).descriptionHtml
       ?<div style={{lineHeight:1.7,overflowWrap:'anywhere',maxWidth:'100%'}} dangerouslySetInnerHTML={{__html:sanitizeHtml((product as any).descriptionHtml)}}/>

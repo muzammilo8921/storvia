@@ -6,6 +6,8 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomSelect from './custom-select';
+import { humanError, NETWORK_ERROR } from '@/lib/human-status';
+import { useConfirm } from './modal-drawer';
 
 const STATUS_LABEL: Record<string, string> = {
   booked: 'Booked', picked_up: 'Picked up', in_transit: 'In transit',
@@ -14,10 +16,11 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 export function CourierBooking({ slug, orderId }: { slug: string; orderId: string }) {
-  const router = useRouter();
+  const router = useRouter(); const confirm = useConfirm();
   const api = `/api/dashboard/${slug}/orders/${orderId}/courier`;
   const [data, setData] = useState<any>(null);
-  const [form, setForm] = useState<any>({ courier: 'tcs', trackingNumber: '', trackingUrl: '', fee: 0, note: '', markShipped: true, notifyCustomer: true });
+  const [form, setForm] = useState<any>({ courier: 'tcs', trackingNumber: '', trackingUrl: '', fee: '', note: '', markShipped: true, notifyCustomer: true });
+  const edit = (patch: any) => { setForm((f: any) => ({ ...f, ...patch })); setMsg(''); };
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [loadErr, setLoadErr] = useState('');
@@ -25,8 +28,8 @@ export function CourierBooking({ slug, orderId }: { slug: string; orderId: strin
     try {
       const r = await fetch(api); const d = await r.json().catch(() => null);
       if (r.ok && d) { setData(d); setLoadErr(''); }
-      else setLoadErr(d?.error || 'Could not load courier booking.');
-    } catch { setLoadErr('Could not load courier booking. Check your connection.'); }
+      else setLoadErr(humanError({status:r.status,server:d?.error,action:'Load courier booking',dataSafe:'Booking state is unknown — not "no booking".'}));
+    } catch { setLoadErr(NETWORK_ERROR('Load courier booking')); }
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
   // Never vanish silently on a failed load: seller must know booking state
@@ -34,7 +37,7 @@ export function CourierBooking({ slug, orderId }: { slug: string; orderId: strin
   if (!data) return loadErr ? <div className="card" style={{ marginTop: 18 }}>
     <h3 style={{ marginTop: 0 }}>Courier booking</h3>
     <p role="alert">{loadErr}</p>
-    <button className="btn" onClick={load}>Retry</button></div> : null;
+    <button className="btn" style={{minHeight:44}} onClick={load}>Try again</button></div> : null;
   const latest = data.bookings[0];
   const cur = data.currency || 'PKR';
   const canMarkShipped = ['pending', 'confirmed'].includes(data.orderStatus);
@@ -47,11 +50,14 @@ export function CourierBooking({ slug, orderId }: { slug: string; orderId: strin
 
   const book = async () => {
     if (busy) return;
+    const fee = form.fee === '' ? 0 : Number(form.fee);
+    if (!Number.isFinite(fee) || fee < 0 || fee > 1000000) { setMsg('Courier fee must be between 0 and 1,000,000 — nothing was saved.'); return; }
+    if (form.trackingUrl.trim() && !/^https:\/\//i.test(form.trackingUrl.trim())) { setMsg('Tracking link must start with https:// — nothing was saved.'); return; }
     setBusy(true); setMsg('');
     try {
-      const r = await fetch(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(form) });
+      const r = await fetch(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...form, fee }) });
       const d = await r.json().catch(() => null);
-      if (!r.ok) { setMsg(d?.error || 'Could not save booking.'); return; }
+      if (!r.ok) { setMsg(humanError({status:r.status,server:d?.error,action:'Save booking',dataSafe:'Nothing was saved or emailed.'})); return; }
       setMsg(d.duplicate
         ? '✅ This tracking number is already saved for this order — no duplicate booking or email sent.'
         : `✅ Booking saved${d.shipped ? ', order marked shipped' : ''}${d.emailed ? ', tracking emailed to customer'
@@ -64,13 +70,19 @@ export function CourierBooking({ slug, orderId }: { slug: string; orderId: strin
     finally { setBusy(false); }
   };
   const setStatus = async (status: string) => {
-    if (!latest || busy) return; setBusy(true); setMsg('');
+    if (!latest || busy || status === latest.status) return;
+    if (['delivered','cancelled','returned'].includes(status)
+      && !await confirm({title:`Mark this parcel ${STATUS_LABEL[status].toLowerCase()}?`,danger:status!=='delivered',
+        description:status==='delivered'?'This is the final courier status — it cannot move backwards from here.'
+          :'The parcel will show as '+(status==='cancelled'?'cancelled':'returned (RTO)')+' and cannot move forwards again.',
+        confirmLabel:`Mark ${STATUS_LABEL[status].toLowerCase()}`,cancelLabel:'Keep current status'})) return;
+    setBusy(true); setMsg('');
     try {
       const r = await fetch(api, { method: 'PATCH', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ bookingId: latest.id, status }) });
       if (r.ok) { await load(); router.refresh(); }
-      else { const d = await r.json().catch(() => null); setMsg(d?.error || 'Could not update courier status.'); }
-    } catch { setMsg('Network error — courier status was not updated.'); }
+      else { const d = await r.json().catch(() => null); setMsg(humanError({status:r.status,server:d?.error,action:'Courier status update',dataSafe:'Status is unchanged.'})); }
+    } catch { setMsg(NETWORK_ERROR('Courier status update')); }
     finally { setBusy(false); }
   };
 
@@ -85,46 +97,47 @@ export function CourierBooking({ slug, orderId }: { slug: string; orderId: strin
         {latest.codAmount > 0 && <> · COD to collect: {cur} {latest.codAmount}</>}
         {latest.fee > 0 && <> · Courier fee: {cur} {latest.fee}</>}
         {latest.note && <> · {latest.note}</>}
-        {latest.trackingUrl && /^https:\/\//i.test(latest.trackingUrl) && <> · <a href={latest.trackingUrl} target="_blank" rel="noopener noreferrer">Track parcel</a></>}
+        {latest.trackingUrl && /^https:\/\//i.test(latest.trackingUrl) && <> · <a href={latest.trackingUrl} target="_blank" rel="noopener noreferrer" style={{display:'inline-flex',alignItems:'center',minHeight:44}}>Track parcel</a></>}
         <br /><span className="muted">{STATUS_LABEL[latest.status] || latest.status} · {new Date(latest.createdAt).toLocaleString()}</span></p>
-      <label>Courier status</label>
-      <CustomSelect className="input" value={latest.status} disabled={busy}
+      <label htmlFor="courier-status">Courier status</label>
+      <CustomSelect id="courier-status" className="input" value={latest.status} disabled={busy}
         onChange={e => setStatus(e.target.value)}>
         {allowedStatuses(latest.status).map((s: string) => <option key={s} value={s}>{STATUS_LABEL[s] || s}</option>)}
       </CustomSelect>
       {data.whatsappLink && <p style={{ marginTop: 10 }}>
         <a href={data.whatsappLink} target="_blank" rel="noreferrer"
-          style={{ background: '#25d366', color: '#fff', fontWeight: 700, padding: '9px 16px', borderRadius: 999, textDecoration: 'none' }}>
+          style={{ display:'inline-flex',alignItems:'center',minHeight:44, background: '#25d366', color: '#fff', fontWeight: 700, padding: '9px 16px', borderRadius: 999, textDecoration: 'none' }}>
           WhatsApp customer update</a></p>}
     </div>}
     <div className="form-grid">
-      <div><label>Courier</label>
-        <CustomSelect className="input" value={form.courier} onChange={e => setForm({ ...form, courier: e.target.value })}>
+      <div><label htmlFor="courier-name">Courier</label>
+        <CustomSelect id="courier-name" className="input" value={form.courier} onChange={e => edit({ courier: e.target.value })}>
           {data.couriers.map((c: any) => <option key={c.key} value={c.key}>{c.label}</option>)}
         </CustomSelect></div>
-      <div><label>Tracking / AWB number</label>
-        <input className="input" maxLength={80} value={form.trackingNumber}
-          onChange={e => setForm({ ...form, trackingNumber: e.target.value })} placeholder="From courier slip" /></div>
-      <div><label>Courier fee ({cur})</label>
-        <input className="input" type="number" min={0} value={form.fee}
-          onChange={e => setForm({ ...form, fee: Math.max(0, Math.min(1000000, Number(e.target.value) || 0)) })} /></div>
-      <div><label>Tracking link (optional)</label>
-        <input className="input" maxLength={500} value={form.trackingUrl} placeholder="https://…"
-          onChange={e => setForm({ ...form, trackingUrl: e.target.value })} /></div>
-      <div><label>Note (optional)</label>
-        <input className="input" maxLength={300} value={form.note} placeholder="e.g. Fragile, call before delivery"
-          onChange={e => setForm({ ...form, note: e.target.value })} /></div>
+      <div><label htmlFor="courier-awb">Tracking / AWB number</label>
+        <input id="courier-awb" className="input" maxLength={80} value={form.trackingNumber}
+          onChange={e => edit({ trackingNumber: e.target.value })} placeholder="From courier slip" /></div>
+      <div><label htmlFor="courier-fee">Courier fee ({cur})</label>
+        <input id="courier-fee" className="input" type="number" min={0} inputMode="decimal" value={form.fee} placeholder="0"
+          onChange={e => edit({ fee: e.target.value })} /></div>
+      <div><label htmlFor="courier-url">Tracking link (optional)</label>
+        <input id="courier-url" className="input" maxLength={500} value={form.trackingUrl} placeholder="https://…"
+          onChange={e => edit({ trackingUrl: e.target.value })} /></div>
+      <div><label htmlFor="courier-note">Note (optional)</label>
+        <input id="courier-note" className="input" maxLength={300} value={form.note} placeholder="e.g. Fragile, call before delivery"
+          onChange={e => edit({ note: e.target.value })} /></div>
     </div>
-    <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 12, opacity: canMarkShipped ? 1 : .55 }}>
-      <input type="checkbox" disabled={!canMarkShipped} checked={canMarkShipped && form.markShipped} onChange={e => setForm({ ...form, markShipped: e.target.checked })} />
-      Mark order shipped{canMarkShipped ? '' : ` (order is already ${data.orderStatus})`}</label>
-    <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
-      <input type="checkbox" disabled={!data.hasEmail} checked={data.hasEmail && form.notifyCustomer} onChange={e => setForm({ ...form, notifyCustomer: e.target.checked })} />
+    <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44, marginTop: 12, opacity: canMarkShipped ? 1 : .55 }}>
+      <input type="checkbox" disabled={!canMarkShipped} checked={canMarkShipped && form.markShipped} onChange={e => edit({ markShipped: e.target.checked })} />
+      Mark order shipped{canMarkShipped ? '' : ` (order is already ${String(data.orderStatus).replace(/_/g,' ')})`}</label>
+    <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44, marginTop: 8 }}>
+      <input type="checkbox" disabled={!data.hasEmail} checked={data.hasEmail && form.notifyCustomer} onChange={e => edit({ notifyCustomer: e.target.checked })} />
       Email tracking to customer{data.hasEmail ? '' : ' (order has no email)'}</label>
     {!form.trackingNumber.trim() && <p role="status" style={{ color: '#92400e', fontWeight: 650, fontSize: 13.5, marginTop: 12 }}>
       No tracking number yet — saving now can still mark the order shipped and email the customer
       without tracking. Add the AWB from your courier slip if you have it.</p>}
-    <button className="btn" style={{ marginTop: 14 }} disabled={busy} onClick={book}>
+    {data.bookings.length > 1 && <p className="muted" style={{marginTop:12}}>Showing the latest of {data.bookings.length} bookings for this order.</p>}
+    <button className="btn" style={{ marginTop: 14, minHeight: 44 }} disabled={busy} onClick={book}>
       {busy ? 'Saving…' : latest ? 'Save new booking' : 'Save booking'}</button>
   </div>;
 }

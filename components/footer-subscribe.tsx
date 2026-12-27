@@ -15,20 +15,20 @@ export function FooterSubscribe({slug,title}:{slug:string;title:string}){
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({email:email.trim(),website:trap})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setMsg(d.alreadySubscribed?'You are already subscribed.':'Check your email to confirm your subscription.');setEmail('');}
-   else setErr(d.error||'Enter a valid email.');
-  }catch{setErr('Network error. Please try again.');}
+   if(r.ok){setMsg(d.alreadySubscribed?'Aap pehle se subscribed hain — dobara kuch nahi karna.':'Email check karein — confirm karne ka link bheja hai. Spam folder bhi dekh lein.');setEmail('');}
+   else setErr(/invalid email/i.test(d.error||'')?'Email theek likhein — jaisay name@gmail.com':'Abhi subscribe nahi hua. Thodi dair baad dobara koshish karein.');
+  }catch{setErr('Internet masla hai — subscribe nahi hua. Email yahin hai, dobara koshish karein.');}
   setBusy(false);
  }
  return <form onSubmit={submit} style={{maxWidth:340}} aria-label="Newsletter signup">
   <b style={{color:'inherit'}}>{title}</b>
   <div className="row" style={{marginTop:10}}>
    <input className="input" type="email" required autoComplete="email"
-    inputMode="email" aria-label="Email address" placeholder="Your email"
+    inputMode="email" aria-label="Email address" placeholder="Aap ka email"
     value={email} onChange={e=>setEmail(e.target.value)}
-    style={{flex:1,minWidth:160}}/>
-   <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={trap} onChange={e=>setTrap(e.target.value)} style={{position:'absolute',left:-9999,width:1,height:1,opacity:0}}/><button className="btn small" type="submit" disabled={busy}>
-    {busy?'Joining…':'Join'}
+    style={{flex:1,minWidth:'min(160px,100%)',minHeight:52,fontSize:16}}/>
+   <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={trap} onChange={e=>setTrap(e.target.value)} style={{position:'absolute',left:-9999,width:1,height:1,opacity:0}}/><button className="btn" type="submit" disabled={busy} style={{minHeight:52}}>
+    {busy?'Bhej rahay hain…':'Join karein'}
    </button>
   </div>
   {msg&&<p role="status" style={{margin:'8px 0 0',fontSize:13}}>{msg}</p>}

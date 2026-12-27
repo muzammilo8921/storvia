@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 import {jsonRoute} from '@/lib/api-error';
@@ -24,7 +25,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
- const p=Body.safeParse(await req.json().catch(()=>null));
+ const p=Body.safeParse(await readJsonCapped(req,1048576));
  if(!p.success)return NextResponse.json({error:'Choose origin, destination and at least one item.'},{status:400});
  if(p.data.originLocationId===p.data.destinationLocationId)
   return NextResponse.json({error:'Origin and destination must differ.'},{status:400});

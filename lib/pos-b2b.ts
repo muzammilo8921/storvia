@@ -38,6 +38,18 @@ export function posTotals(lines: PosLine[], discountPercent = 0) {
   return { subtotal, discount, total: round2(subtotal - discount) };
 }
 
+/** Manual till-discount cap for plain staff. DECISION (safe default,
+ *  owner can revisit): staff may discount up to 20% at the till; above
+ *  that needs owner/admin. Without a cap any staff login could sell the
+ *  whole store at 100% off (total 0, stock gone). B2B price-list pricing
+ *  is owner-configured and unaffected. */
+export const POS_STAFF_DISCOUNT_CAP_PERCENT = 20;
+export function posDiscountCapError(role: unknown, discountPercent: number): string | null {
+  const pct = Number(discountPercent) || 0;
+  if ((role === 'owner' || role === 'admin') || pct <= POS_STAFF_DISCOUNT_CAP_PERCENT) return null;
+  return `Staff can give at most ${POS_STAFF_DISCOUNT_CAP_PERCENT}% discount at POS. Ask the owner/admin for a bigger discount.`;
+}
+
 /** Cash tender: change due, or null when tendered amount is short. */
 export function cashChange(total: number, tendered: number): number | null {
   const t = round2(total), paid = round2(tendered);
@@ -49,6 +61,16 @@ export function cashChange(total: number, tendered: number): number | null {
 export function netTermsDueDate(from: Date, termsDays: number): Date {
   const days = Math.min(365, Math.max(0, Math.floor(Number(termsDays) || 0)));
   return new Date(from.getTime() + days * 86_400_000);
+}
+
+/** Net terms = giving goods on credit, delivered + unpaid. That is a
+ *  credit decision, not a till action: owner/admin only. Plain staff
+ *  could otherwise pick any company, take stock at wholesale price and
+ *  leave a pending invoice nobody approved (bypassing the discount cap
+ *  in spirit — the whole total is deferred, not just 20%). */
+export function posNetTermsError(role: unknown, method: string): string | null {
+  if (method !== 'b2b_net' || role === 'owner' || role === 'admin') return null;
+  return 'Net terms need the owner/admin. Take payment now, or ask the owner/admin to create the invoice.';
 }
 
 /** b2b_net is only valid for a company account; walk-ins pay at the till. */

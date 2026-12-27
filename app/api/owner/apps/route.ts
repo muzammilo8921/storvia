@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {requireOwner} from '@/lib/auth';
 import {ownerAppsOverview,setAppEnabled,updateAppMeta,setStoreApp,bulkSetStoreApp} from '@/lib/owner-apps';
 import {jsonRoute} from '@/lib/api-error';
@@ -21,8 +22,13 @@ const S=z.discriminatedUnion('action',[
 async function POSTHandler(req:Request){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
- const p=S.safeParse(await req.json().catch(()=>null));
+ const p=S.safeParse(await readJsonCapped(req,1048576));
  if(!p.success)return NextResponse.json({error:'Invalid input.'},{status:400});
+ // Fresh-bind like billing/cron/plan-assign: a demoted/suspended/reset
+ // owner snapshot must not bulk-install/uninstall apps across stores.
+ const {assertOwnerFresh}=await import('@/lib/owner-admin');
+ const stale=await assertOwnerFresh(owner);
+ if(stale)return NextResponse.json({error:stale.error},{status:stale.status});
  const d=p.data;
  try{
   const r=d.action==='toggle'?await setAppEnabled(owner.email,d.key,d.enabled)

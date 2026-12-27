@@ -5,6 +5,7 @@
 // POSTing every few minutes with the same bearer secret gives tight
 // retries. Optional JSON body / query: {limit?: number} (max 200).
 import {NextResponse} from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import {drainEmailOutbox} from '@/lib/email-outbox';
 import {cronAuthError} from '@/lib/cron-auth';
 import {jsonRoute} from '@/lib/api-error';
@@ -12,7 +13,7 @@ import {recordCron} from '@/lib/cron-jobs';
 export const dynamic='force-dynamic';
 async function handle(req:Request){
  const authError=cronAuthError(req);if(authError)return authError;
- const body:any=await req.json().catch(()=>({}));
+ const body:any=(await readJsonCapped(req,16384))??{};
  const limit=Number(body?.limit)||Number(new URL(req.url).searchParams.get('limit'))||50;
  // Drain in bounded batches while rows keep flowing, so one hit clears
  // a backlog without an unbounded run.

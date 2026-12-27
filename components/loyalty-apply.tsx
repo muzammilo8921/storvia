@@ -40,15 +40,15 @@ export function LoyaltyApply({ slug, currency, email, subtotal, onApplied }: {
   useEffect(() => {
     if (subtotalRef.current !== subtotal) {
       subtotalRef.current = subtotal;
-      if (applied) { setApplied(null); onApplied(null); setErr('Order total changed — apply your points again.'); }
+      if (applied) { setApplied(null); onApplied(null); setErr('Order ka total badal gaya hai — points dobara Apply karein, taake rakam sahi rahe.'); }
     }
   }, [subtotal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (signIn) return (
     <div style={{ marginTop: 18 }}>
-      <label>Loyalty points</label>
+      <label>Loyalty points (points se discount)</label>
       <p className="muted" style={{ margin: '4px 0 8px' }}>
-        <Link href={`/s/${slug}/account`} style={{display:'inline-flex',alignItems:'center',minHeight:44}}>Sign in</Link> with this email to see and spend your points.
+        <Link href={`/s/${slug}/account`} style={{display:'inline-flex',alignItems:'center',minHeight:48}}>Sign in karein</Link> isi email se, phir points nazar aayein ge aur use ho sakein ge. Baghair points ke bhi order ho jayega.
       </p>
     </div>
   );
@@ -56,7 +56,9 @@ export function LoyaltyApply({ slug, currency, email, subtotal, onApplied }: {
   const cfg = info.config || {};
   async function apply() {
     const want = Math.floor(Number(points) || 0);
-    if (want <= 0) { setErr('Enter how many points to use.'); return; }
+    if (want <= 0) { setErr('Kitne points use karne hain, woh number likhein — ya "Saray likhein" dabayein.'); return; }
+    if (want > info.points) { setErr(`Aap ke paas ${info.points} points hain — is se zyada use nahi ho sakte. Number kam kar ke Apply karein.`); return; }
+    if (cfg.minRedeem && want < cfg.minRedeem) { setErr(`Kam az kam ${cfg.minRedeem} points use karne hote hain — number barha kar Apply karein.`); return; }
     setBusy(true); setErr('');
     try {
       const r = await fetch(`/api/s/${slug}/loyalty`, {
@@ -64,36 +66,37 @@ export function LoyaltyApply({ slug, currency, email, subtotal, onApplied }: {
         body: JSON.stringify({ email: email.trim(), points: want, subtotal }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(d.error || 'Could not apply points.'); return; }
+      if (!r.ok) { setErr(/sign in|session|unauthor/i.test(String(d.error||''))?'Points ke liye pehle isi email se sign in karein — baghair points ke bhi order ho jayega.':/min|least/i.test(String(d.error||''))?`Kam az kam ${cfg.minRedeem||''} points use karne hote hain. Number barha kar Apply karein.`:/max|percent|exceed|balance|enough/i.test(String(d.error||''))?'Itne points is order par use nahi ho sakte — number kam kar ke Apply karein.':'Points apply nahi hue — kuch save nahi hua. Dobara Apply karein, ya baghair points ke order kar dein.'); return; }
       const a = { points: d.points, discount: d.discount, balance: d.balance, tier: info.tier };
       setApplied(a); onApplied(a);
-    } catch { setErr('Network error — try again.'); } finally { setBusy(false); }
+    } catch { setErr('Internet ka masla hai — points apply nahi hue, kuch save nahi hua. Dobara Apply karein.'); } finally { setBusy(false); }
   }
   return (
     <div style={{ marginTop: 18 }}>
-      <label htmlFor="co-loyalty">Loyalty points</label>
+      <label htmlFor="co-loyalty">Loyalty points (points se discount)</label>
       <p className="muted" style={{ margin: '4px 0 8px' }}>
-        You have <b>{info.points}</b> points ({info.tier}) worth {currency} {Number(info.value || 0).toLocaleString()}.
-        {info.progress?.nextTier ? ` ${info.progress.pointsToNext} more to ${info.progress.nextTier}.` : ''}
-        {cfg.minRedeem ? ` Redeem at least ${cfg.minRedeem}, up to ${cfg.maxRedeemPercent}% of your items total.` : ''}
+        Aap ke paas <b>{info.points}</b> points hain ({info.tier}), qeemat {/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(info.value||0)).toLocaleString()}`:`${currency} ${Number(info.value||0).toLocaleString(undefined,{maximumFractionDigits:2})}`}.
+        {info.progress?.nextTier ? ` ${info.progress.pointsToNext} points aur hon to ${info.progress.nextTier} ho jayega.` : ''}
+        {cfg.minRedeem ? ` Kam az kam ${cfg.minRedeem} points, zyada se zyada items ke total ka ${cfg.maxRedeemPercent}% use ho sakta hai.` : ''}
       </p>
       {applied ? (
         <div className="success" role="status">
-          Using {applied.points} points — {/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(applied.discount).toLocaleString()}`:`${currency} ${applied.discount.toLocaleString(undefined,{maximumFractionDigits:2})}`} off.{' '}
-          <button type="button" className="btn secondary small"
-            onClick={() => { setApplied(null); onApplied(null); }}>Remove</button>
+          {applied.points} points lag gaye — {/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(applied.discount).toLocaleString()}`:`${currency} ${applied.discount.toLocaleString(undefined,{maximumFractionDigits:2})}`} discount.{' '}
+          <button type="button" className="btn secondary" style={{minHeight:48,marginTop:6}}
+            onClick={() => { setApplied(null); onApplied(null); }}>Points hatayein</button>
         </div>
-      ) : (
-        <div className="row" style={{ gap: 8 }}>
+      ) : (<>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <input id="co-loyalty" className="input" type="number" min={0} max={info.points}
-            inputMode="numeric" placeholder="Points to use" value={points}
-            onChange={e => setPoints(e.target.value)} style={{ flex: 1 }} />
-          <button type="button" className="btn secondary" disabled={busy}
-            onClick={() => setPoints(String(info.points))}>Use all</button>
-          <button type="button" className="btn" disabled={busy} onClick={apply}>
-            {busy ? 'Checking…' : 'Apply'}</button>
+            inputMode="numeric" placeholder="Kitne points?" value={points}
+            onChange={e => setPoints(e.target.value)} style={{ flex: '1 1 130px', minWidth: 0, minHeight: 52, fontSize: 16 }} />
+          <button type="button" className="btn secondary" disabled={busy} style={{ minHeight: 52, flex: '1 1 110px', justifyContent: 'center' }}
+            onClick={() => { setPoints(String(info.points)); setErr(''); }}>Saray likhein</button>
+          <button type="button" className="btn" disabled={busy} onClick={apply} style={{ minHeight: 52, flex: '1 1 110px', justifyContent: 'center' }}>
+            {busy ? 'Check ho raha hai…' : 'Apply karein'}</button>
         </div>
-      )}
+        <p className="muted" style={{ fontSize: 13, margin: '6px 0 0' }}>"Saray likhein" sirf number likhta hai — discount ke liye phir "Apply karein" dabayein.</p>
+      </>)}
       {err && <div className="error" role="alert" style={{ marginTop: 8 }}>{err}</div>}
     </div>
   );

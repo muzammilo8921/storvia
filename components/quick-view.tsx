@@ -35,17 +35,17 @@ export function QuickView({slug,product,currency,accent}:
    isDefault:!!v.isDefault,position:v.position||0}))};
  return <>
   <button type="button" className={styles.trigger}
-   aria-haspopup="dialog" aria-label={`Quick view ${product.title}`}
+   aria-haspopup="dialog" aria-label={`Jaldi dekhein: ${product.title}`}
    onClick={e=>{e.preventDefault();e.stopPropagation();setOpen(true)}}>
    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z"/>
     <circle cx="12" cy="12" r="3"/></svg>
-   Quick view</button>
-  {open&&<dialog ref={ref} className={styles.dialog} aria-label={`Quick view: ${product.title}`}
+   Jaldi dekhein</button>
+  {open&&<dialog ref={ref} className={styles.dialog} aria-label={`Jaldi dekhein: ${product.title}`}
    onClose={()=>setOpen(false)}
    onClick={e=>{if(e.target===ref.current)setOpen(false)}}>
-   <button type="button" className={styles.close} aria-label="Close quick view"
+   <button type="button" className={styles.close} aria-label="Band karein"
     autoFocus onClick={()=>setOpen(false)}>×</button>
    <div className={styles.body}>
     <SafeImage className={styles.img} src={product.image} alt={product.title}
@@ -59,14 +59,16 @@ export function QuickView({slug,product,currency,accent}:
        {'★'.repeat(Math.round(product.ratingAvg||0))}{'☆'.repeat(5-Math.round(product.ratingAvg||0))}</span>
       {' '}{(product.ratingAvg||0).toFixed(1)} ({product.ratingCount})</p>}
      <p className={styles.price} style={accent?{color:accent}:undefined}>
-      {money(product.price,currency)}
-      {product.compareAt&&product.compareAt>product.price&&
-       <s className="muted"> {money(product.compareAt,currency)}</s>}
-      {product.stock<=0&&<span className="pill"> Sold out</span>}</p>
+      {(()=>{const ps=(product.variants||[]).filter((v:any)=>v.active!==false).map((v:any)=>Number(v.price)).filter((n:number)=>n>0);
+       const lo=ps.length?Math.min(...ps):product.price,hi=ps.length?Math.max(...ps):product.price;
+       return hi>lo?`${money(lo,currency)} se shuru`:money(product.price,currency)})()}{' '}
+      {Number(product.compareAt)>product.price&&
+       <s className="muted"> {money(Number(product.compareAt),currency)}</s>}
+      {product.stock<=0&&<span className="pill"> Stock khatam hai</span>}</p>
      {desc&&<p className={styles.desc}>{desc.length>280?desc.slice(0,280)+'…':desc}</p>}
      <AddToCart slug={slug} currency={currency} product={safeProduct}/>
      <Link className={styles.full} href={href} style={accent?{color:accent}:undefined}>
-      View full details →</Link>
+      Poori tafseel dekhein →</Link>
     </div>
    </div>
   </dialog>}

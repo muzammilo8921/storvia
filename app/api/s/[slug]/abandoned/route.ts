@@ -161,7 +161,22 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     // updatedAt (delaying recovery) under that email must require the
     // verified session. First capture wins for guests; a signed-in
     // customer can still refresh their own cart.
-    if (!verifiedSelf) return ok();
+    if (!verifiedSelf) {
+      // Stale-cart escape: a guest-planted cart must not block the real
+      // shopper forever (unique storeId+email, emailedAt final). After
+      // 7 idle days a fresh guest capture may replace it and reset
+      // emailedAt, bounding planting to one recovery mail per week
+      // (victim caps above still apply). Conditional on the exact
+      // updatedAt read, so a concurrent verified refresh wins.
+      const stale = !existing.recovered
+        && Date.now() - new Date(existing.updatedAt).getTime() > 7 * 86400_000;
+      if (!stale || (existing.cart === cart && existing.total === total)) return ok();
+      await prisma.abandonedCart.updateMany({
+        where: { id: existing.id, recovered: false, updatedAt: existing.updatedAt },
+        data: { cart, total, emailedAt: null },
+      });
+      return ok();
+    }
     // Victim-overwrite guard (verifiedSelf only reaches here): a recovered
     // or already-emailed cart is final — never resurrect it, never swap
     // its contents under a recovery link already sent, never reset

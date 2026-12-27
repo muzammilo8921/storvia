@@ -6,9 +6,14 @@ import {money,parseJSON,defaultSettings} from '@/lib/utils';
 import {inventoryRows,inventorySummary} from '@/lib/inventory';
 import {parseStoreSettings} from '@/lib/store-settings';
 import {getPlanAccess,planRecordFromStore} from '@/lib/plan-state';
-import {storeLiveView} from '@/lib/seller-human';
+import {storeLiveView,orderNextAction} from '@/lib/seller-human';
 import {StoreLiveCard} from '@/components/store-live-card';
+import {OrderStatusPill} from '@/components/order-detail-status';
 import {siteUrl} from '@/lib/site-url';
+import {normalizeTimezone,zonedDayKey,zonedDayStart,shiftDayKey} from '@/lib/analytics-insights';
+import {PROVIDER_META,marketsFromSettings,providerUnavailableReason} from '@/lib/markets';
+import {connectionStatuses} from '@/lib/payment-connections';
+import {listedProductWhere} from '@/lib/products';
 export const dynamic='force-dynamic';
 /* Dashboard home (Adaa15): action row (unfulfilled / low stock / billing /
    setup, zero hidden) + numbers (today sales, today orders, 30d sales,
@@ -18,16 +23,23 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  const {storeSlug}=await params;const ctx=await requireStore(storeSlug);if(!ctx)return null;
  const sid=ctx.store.id;const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};
  const base=`/dashboard/${storeSlug}`;
- const today=new Date();today.setHours(0,0,0,0);
- const d30=new Date(today);d30.setDate(d30.getDate()-29);
+ // "Today" = store-timezone day (settings.timezone, default Asia/Karachi),
+ // never server-local midnight — on Vercel that is UTC, 5h behind PKT.
+ const tz=normalizeTimezone(settings.timezone);
+ const todayKey=zonedDayKey(new Date(),tz);
+ const today=zonedDayStart(todayKey,tz);
+ const d30=zonedDayStart(shiftDayKey(todayKey,-29),tz);
  const counted={storeId:sid,status:{notIn:['cancelled','refunded','returned','draft']}};
- const [todayAgg,todayOrders,sales30,unfulfilled,recent,products,stockProducts,events]=await Promise.all([
+ const [todayAgg,todayOrders,sales30,unfulfilled,recent,products,totalProducts,stockProducts,events]=await Promise.all([
   prisma.order.aggregate({where:{...counted,createdAt:{gte:today}},_sum:{total:true}}).catch(()=>({_sum:{total:null}})),
   prisma.order.count({where:{...counted,createdAt:{gte:today}}}).catch(()=>0),
   prisma.order.aggregate({where:{...counted,createdAt:{gte:d30}},_sum:{total:true}}).catch(()=>({_sum:{total:null}})),
   prisma.order.count({where:{storeId:sid,status:{in:['pending','confirmed','ready_for_pickup']}}}).catch(()=>0),
   prisma.order.findMany({where:{storeId:sid},orderBy:[{createdAt:'desc'},{id:'desc'}],take:5,
    select:{id:true,number:true,name:true,status:true,total:true,createdAt:true}}).catch(()=>[]),
+  // Buyable + findable only: a draft/hidden/scheduled product must not
+  // make Home say "shoppers can order" or tick the setup checklist.
+  prisma.product.count({where:{storeId:sid,...listedProductWhere()}}).catch(()=>0),
   prisma.product.count({where:{storeId:sid}}).catch(()=>0),
   prisma.product.findMany({where:{storeId:sid},
    select:{id:true,title:true,sku:true,price:true,stock:true,status:true,
@@ -54,7 +66,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  const store=ctx.store as any;
  const trialEnd=store.trialStartedAt?new Date(store.trialStartedAt).getTime()+30*864e5:null;
  const billing=(store.planStatus==='trialing'&&trialEnd&&trialEnd>Date.now()&&trialEnd-Date.now()<7*864e5
-    ?`free month ends ${new Date(trialEnd).toLocaleDateString()}`:'');
+    ?`free month ends ${new Date(trialEnd).toLocaleDateString(undefined,{timeZone:tz})}`:'');
  // Live or not, why, and the one fix — mirrors the storefront gate
  // (legacy stores with no plan dates are not paused by the plan clock).
  const access=getPlanAccess(planRecordFromStore(store));
@@ -63,28 +75,40 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
   storeOpen:settings.storeOpen!==false,planStatus:store.planStatus,
   planLive:planGateApplies?access.storefrontLive:true,
   planLevel:planGateApplies?access.level:'full',
-  daysLeft:planGateApplies?access.daysLeft:null,graceDaysLeft:planGateApplies?access.graceDaysLeft:null,productCount:products,
+  daysLeft:planGateApplies?access.daysLeft:null,graceDaysLeft:planGateApplies?access.graceDaysLeft:null,productCount:products,unpublishedCount:Math.max(0,totalProducts-products),
   paymentPending:!!store.paymentPending});
+ // A way to pay = COD, bank with details, OR an online method actually
+ // offered in a market with live keys (same rule as Settings > Payments).
+ // Online-only sellers must not be told to enable a payment method.
+ const onlineReady=await (async()=>{try{
+  const {businessCountry,markets}=marketsFromSettings(settings);
+  const offered=new Set(markets.filter(m=>m.active!==false).flatMap(m=>m.paymentMethods));
+  const statuses=await connectionStatuses(sid);
+  return statuses.some(s=>offered.has(s.provider as any)&&PROVIDER_META[s.provider as keyof typeof PROVIDER_META]?.liveCheckout
+   &&s.hasCredentials&&s.mode!=='test'&&!providerUnavailableReason(s.provider as any,businessCountry));
+ }catch{return false}})();
+ const paymentReady=settings.codEnabled!==false
+  ||(settings.bankTransferEnabled&&!!String(settings.bankDetails||'').trim())||onlineReady;
  // Checklist: incomplete items only, each one tap to fix.
  const checklist=[
-  ...(products===0&&liveView.fixLabel!=='Add a product'?[{label:'Add a product',href:`${base}/products`}]:[]),
+  ...(products===0&&!['Add a product','Publish a product'].includes(liveView.fixLabel||'')?[{label:totalProducts>0?'Publish a product':'Add a product',href:`${base}/products`}]:[]),
   ...(!String(store.description||'').trim()?[{label:'Add store description',href:`${base}/settings`}]:[]),
   ...(!settings.email&&!settings.phone?[{label:'Add contact email / phone',href:`${base}/settings`}]:[]),
-  ...(settings.bankTransferEnabled&&!String(settings.bankDetails||'').trim()
-    ?[{label:'Add bank details',href:`${base}/settings/payments`}]:[]),
-  ...(settings.codEnabled===false&&!settings.bankTransferEnabled
-    ?[{label:'Enable a payment method',href:`${base}/settings/payments`}]:[]),
+  ...(!paymentReady?[{label:settings.bankTransferEnabled&&!String(settings.bankDetails||'').trim()
+    ?'Add bank details':'Enable a payment method',href:`${base}/settings/payments`}]:[]),
  ];
+ const setupDone=[products>0,!!String(store.description||'').trim(),
+  !!(settings.email||settings.phone),paymentReady].filter(Boolean).length;
  const actions=[
   ...(unfulfilled>0?[{label:`Unfulfilled · ${unfulfilled}`,href:`${base}/orders`}]:[]),
   ...(low>0?[{label:`Low stock · ${low}`,href:`${base}/inventory?status=low`}]:[]),
   ...(billing?[{label:`Billing · ${billing}`,href:`${base}/settings/billing`}]:[]),
  ];
  const numbers=[
-  {label:'Today sales',value:money(todayAgg._sum.total??0,settings.currency)},
-  {label:'Today orders',value:String(todayOrders)},
-  {label:'Sales · 30 days',value:money(sales30._sum.total??0,settings.currency)},
-  {label:'Conversion · 30 days',value:conversion},
+  {label:'Today sales',value:money(todayAgg._sum.total??0,settings.currency),href:`${base}/analytics`},
+  {label:'Today orders',value:String(todayOrders),href:`${base}/orders`},
+  {label:'Sales · 30 days',value:money(sales30._sum.total??0,settings.currency),href:`${base}/analytics`},
+  {label:'Conversion · 30 days',value:conversion,href:`${base}/analytics/funnel`},
  ];
  return <div className="seller-overview">
   <h1>Home</h1>
@@ -93,21 +117,28 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
    {actions.map(a=><Link key={a.label} href={a.href} className="so-action">{a.label}</Link>)}
   </nav>}
   <div className="kpis so-numbers">
-   {numbers.map(n=><div className="card kpi" key={n.label}>
-    <span className="muted">{n.label}</span><b>{n.value}</b></div>)}
+   {numbers.map(n=><Link className="card kpi" key={n.label} href={n.href}
+     aria-label={`${n.label}: ${n.value}. Open.`} style={{textDecoration:'none',color:'inherit',minHeight:44}}>
+    <span className="muted">{n.label}</span><b>{n.value}</b></Link>)}
   </div>
   <div className="card so-recent">
    <div className="so-cardhead"><h3>Recent orders</h3>
-    <Link href={`${base}/orders`} className="so-link">View all</Link></div>
+    <Link href={`${base}/orders`} className="so-link" style={{display:'inline-flex',alignItems:'center',minHeight:44}}>View all</Link></div>
    {recent.length===0?<p className="muted so-empty">No orders yet — share your store link, and new orders will appear here.</p>:
    <table><thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Total</th><th>Date</th></tr></thead>
    <tbody>{recent.map(o=><tr key={o.id}>
-    <td><Link href={`${base}/orders/${o.id}`} className="so-link" style={{fontWeight:700}}>{o.number}</Link></td>
-    <td>{o.name}</td><td><span className="pill" data-status={o.status}>{o.status.replaceAll('_',' ')}</span></td>
-    <td>{money(o.total,settings.currency)}</td><td>{o.createdAt.toLocaleDateString()}</td></tr>)}</tbody></table>}
+    <td>{(o.status==='draft'||orderNextAction(o.status).label)
+      ?<span style={{fontWeight:700,display:'inline-flex',alignItems:'center',minHeight:44}}>{o.number}</span>
+      :<Link href={`${base}/orders/${o.id}`} className="so-link" style={{fontWeight:700,display:'inline-flex',alignItems:'center',minHeight:44}}>{o.number}</Link>}</td>
+    <td style={{overflowWrap:'anywhere'}}>{o.name}</td><td><OrderStatusPill status={o.status}/>
+     {(()=>{const n=o.status==='draft'?'Open to convert':orderNextAction(o.status).label;
+       return n?<div><Link href={`${base}/orders/${o.id}`}
+        style={{display:'inline-flex',alignItems:'center',minHeight:44,fontSize:13,fontWeight:800,color:'#4d7c0f'}}>Next: {n} →</Link></div>:null})()}</td>
+    <td>{money(o.total,settings.currency)}</td><td>{o.createdAt.toLocaleDateString(undefined,{timeZone:tz})}</td></tr>)}</tbody></table>}
   </div>
   {checklist.length>0&&<div className="card so-setup" id="setup">
-   <h3>Setup</h3>
+   <h3>Setup · {setupDone} of 4 done</h3>
+   <p className="muted" style={{margin:'0 0 4px'}}>Finish these so customers can buy from you.</p>
    {checklist.map(c=><Link key={c.label} href={c.href} className="so-setup-row">
     <span>{c.label}</span><span aria-hidden="true">›</span></Link>)}
   </div>}

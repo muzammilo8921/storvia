@@ -4,7 +4,7 @@
  * there is no duplicate text layer. Used on the homepage (compact,
  * first 4, no search) and /faq (full, search + category). */
 import Link from 'next/link';
-import { FAQS, FAQ_CATEGORIES } from '@/lib/faq';
+import { FAQS, FAQ_CATEGORIES, faqCategoryLabel } from '@/lib/faq';
 import { FaqTools } from './faq-tools';
 import styles from './faq-section.module.css';
 
@@ -26,7 +26,8 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
     seen.add(key);
     return true;
   });
-  const items = compact ? all.slice(0, limit) : all;
+  const compactQs=['Is Storvia free?','What happens after the free month?','How do my customers pay me?','Can I use my own domain?'];
+  const items = compact ? compactQs.map(q=>all.find(f=>f.q===q)).filter(Boolean).slice(0,limit) as typeof all : all;
   const rootId = compact ? 'faq-compact' : 'faq-full';
 
   return (
@@ -40,29 +41,29 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
                 placeholder="Search questions…" aria-label="Search frequently asked questions" />
               <select className={styles.select} data-faq-cat defaultValue="All"
                 aria-label="Filter questions by category">
-                {['All', ...FAQ_CATEGORIES].map(c => <option key={c} value={c}>{c}</option>)}
+                {['All', ...FAQ_CATEGORIES].map(c => <option key={c} value={c}>{faqCategoryLabel(c)}</option>)}
               </select>
             </div>
             <p className={`muted ${styles.count}`} role="status" aria-live="polite" data-faq-count hidden />
           </>
         )}
         <p className="muted" data-faq-empty hidden style={{ textAlign: 'center', padding: 24 }}>
-          No questions match. <Link href={supportHref} style={{ color: '#3f6212', fontWeight: 600 }}>Ask support instead →</Link>
+          No questions match. <Link href={supportHref} style={{ color: '#3f6212', fontWeight: 600, display: 'inline-flex', alignItems: 'center', minHeight: 44, padding: '0 4px' }}>Ask support instead →</Link>
         </p>
         {items.map((f, i) => {
           const id = faqId(f.q);
           return (
-            <div key={f.q} data-faq-item data-cat={f.category}
+            <div key={f.q} data-faq-item data-cat={f.category} data-search={f.keywords??''}
               className={`card ${styles.item}`} style={{ padding: 0, marginBottom: 12, overflow: 'hidden' }}>
               <details id={id} open={i === 0} className={styles.details}>
                 <summary className={styles.question}>
-                  {!compact && <span className="pill" style={{ flex: 'none', marginTop: 2 }}>{f.category}</span>}<span>{f.q}</span>
+                  {!compact && <span className="pill" style={{ flex: 'none', marginTop: 2 }}>{faqCategoryLabel(f.category)}</span>}<span className={styles.qtext}>{f.q}</span>
                   <span aria-hidden className={styles.plus}>+</span>
                 </summary>
                 <div className="muted" style={{ padding: '0 22px 20px', lineHeight: 1.75 }}>{f.a}
                   {!compact && <div style={{ marginTop: 12 }}>
                     <button type="button" className={styles.copyLink} data-faq-copy={id}
-                      aria-label={`Copy link to: ${f.q}`}>Copy link to this answer</button>
+                      aria-label={`Copy link to: ${f.q}`}>Copy link</button>
                   </div>}
                 </div>
               </details>
@@ -73,8 +74,8 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
           <p style={{ textAlign: 'center', marginTop: 24 }}>
             <Link className="btn secondary" href="/faq">See all {all.length} questions</Link></p>
         )}
-        {!compact && <p className="muted" style={{ textAlign: 'center', marginTop: 16 }}>
-          Still stuck? <Link href={supportHref} style={{ color: '#3f6212', fontWeight: 700 }}>Open a support ticket</Link>.</p>}
+        {!compact && <p className="muted" data-faq-still style={{ textAlign: 'center', marginTop: 16 }}>
+          Still stuck? <Link href={supportHref} className={styles.supportLink}>Open a support ticket</Link>.</p>}
         <FaqTools rootId={rootId} />
       </div>
     </section>

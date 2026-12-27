@@ -1,4 +1,5 @@
 import {assertStoreWritable,requireWritableStore} from '@/lib/tenant';
+import {readJsonCapped} from '@/lib/capped-body';
 // Agent 27 — Store settings API (dedicated route; does not touch the shared
 // [resource] route). Owner/admin only. Merges into Store.settings JSON so keys
 // owned by other features survive, syncs currency into theme JSON (the
@@ -38,7 +39,7 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
 }
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
- const p=Body.safeParse(await req.json().catch(()=>null));
+ const p=Body.safeParse(await readJsonCapped(req,2097152));
  if(!p.success)return NextResponse.json({error:p.error.issues[0]?.message||'Invalid input'},{status:400});
  // Presence + nested deep-merge + CAS: only keys actually sent merge
  // over the FRESH stored blob (nested objects like returns/checkout
@@ -47,6 +48,24 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // concurrent save is re-merged, never clobbered.
  const r=await updateStoreSettingsCas(c!.store.id,({store:fresh,settings:stored})=>{
   const incoming={...(p.data.settings as any)};for(const k of SECRET_SETTINGS_KEYS)delete incoming[k];delete incoming.metaPixelId;
+  // Keys owned by dedicated routes (each with its own validation/reauth)
+  // are dropped here: presence-merge keeps the stored value, so the
+  // general form round-tripping the whole blob still works, but this
+  // endpoint cannot bypass e.g. notifications/checkout/shipping-zone/
+  // marketing/loyalty validation or fake Meta verification state.
+  for(const k of ['notifications','checkout','shippingZones','pickupLocations',
+    'shippingUncovered','shippingHidePaidWhenFree','marketing','emailTemplates',
+    'markets','loyalty','metaVerifiedAt','metaConnectedAt','metaPixelName',
+    'metaTestEventCode','messaging',
+    // WhatsApp button config belongs to the Apps route (installed-app +
+    // validateWhatsApp + warning there). The general form only edits the
+    // number itself; letting it also write whatsappOff/label/message
+    // resurrected a button the seller turned off in Apps (whatsappOff
+    // false + phone fallback) with no warning. Presence-merge keeps the
+    // stored values, so form round-trips are unaffected.
+    'whatsappOff','whatsappLabel','whatsappGreeting','whatsappMessage',
+    'whatsappAgentName','whatsappPosition','whatsappShowLabel',
+    'whatsappDelaySeconds','whatsappHideOnCheckout'])delete incoming[k];
   // Partial-save guard: blank/null incoming values never wipe stored email,
   // phone, address, pixels, currency, shipping/tax numbers etc. Explicit
   // clearing goes through clearFields:[...] so intent is unambiguous.
@@ -79,8 +98,14 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  await logActivity(c!.user.email,'store.settings',`${slug} open=${settings.storeOpen} currency=${settings.currency}`,c!.store.id);
  // Same typo warning as the WhatsApp app route: saving the number here
  // must not silently skip the sequential/different-from-phone check.
+ // Effective number too: with no WhatsApp number saved, the button
+ // falls back to the store phone — a sequential/placeholder phone
+ // typed here silently becomes the shoppers' WhatsApp target.
+ const effectiveWhatsApp=settings.whatsapp
+  ||(settings.whatsappOff?'':String(settings.phone||''));
  return NextResponse.json({ok:true,settings:redactStoreSettings(settings),
-  warning:settings.whatsapp?whatsappNumberWarning(settings.whatsapp,String(settings.phone||'')):null});
+  warning:effectiveWhatsApp?whatsappNumberWarning(effectiveWhatsApp,
+   settings.whatsapp?String(settings.phone||''):''):null});
 }
 // Danger zone: only the store owner (not admin/staff, not platform owner via
 // another store) may delete, and only by typing the exact slug. Cascades in schema.
@@ -90,7 +115,7 @@ async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string}>
  // Suspended store cannot be deleted by the seller (support/owner path
  // only); plan-paused owners keep the delete escape hatch.
  const w=requireWritableStore(c.store as any,{suspendedOnly:true});if(!w.ok)return NextResponse.json({error:w.error,code:w.code},{status:w.status});
- const body=await req.json().catch(()=>({}));
+ const body=(await readJsonCapped(req,2097152))??{};
  if(body?.confirmSlug!==slug)return NextResponse.json({error:'Type the store slug exactly to confirm deletion.'},{status:400});
  await prisma.store.delete({where:{id:c.store.id}});
  await logActivity(c.user.email,'store.deleted',slug);

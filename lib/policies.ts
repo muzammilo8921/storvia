@@ -52,3 +52,27 @@ export function policyStatuses(storeSlug:string,pages:StorePage[]):PolicyStatus[
   return {def,page,live:page?!!page.published&&(!page.publishAt||new Date(page.publishAt).getTime()<=Date.now()):true,url:`/s/${storeSlug}/policies/${def.slug}`};
  });
 }
+
+/** Shopper-facing Roman labels for the storefront policy pages only.
+ *  POLICY_DEFS titles stay English for seller panels / menus / SEO. */
+export const POLICY_ROMAN:Record<PolicyKey,{title:string;blurb:string}>={
+ refund:{title:'Wapsi aur refund policy',blurb:'Return, exchange aur refund kaisay hota hai.'},
+ privacy:{title:'Privacy policy',blurb:'Aap ki kaun si maloomat li jati hain aur kyun.'},
+ terms:{title:'Sharaait (Terms)',blurb:'Order karne par kin baaton par razamandi hoti hai.'},
+ shipping:{title:'Delivery policy',blurb:'Delivery ka waqt, charges aur Cash on Delivery.'},
+ contact:{title:'Rabta maloomat',blurb:'Store se rabta kaisay karein.'},
+};
+
+/** Roman rendering of defaultPolicyBody — same terms, word for word in
+ *  meaning, for shoppers. Used only on the storefront when the store has
+ *  not written its own policy (the page says so, plainly). */
+export function defaultPolicyBodyRoman(def:PolicyDef,storeName:string):string{
+ const name=storeName||'hamari store';
+ switch(def.key){
+  case 'refund':return `## Wapsi (Returns)\n\nAgar **${name}** se mangwai gayi cheez kharab, ghalat, ya tasveer/tafseel se mukhtalif niklay, to delivery ke **7 din** ke andar rabta karein — hum masla theek kar dein gay.\n\n1. Order number aur cheez ki photo bhej kar message karein\n2. Hum pickup ka bandobast karein gay ya wapsi ka tareeqa bata dein gay\n3. Cheez wapas milne ke 3–5 working days mein refund ya replacement ho jayega\n\n## Sharaait\n\n- Cheez istemal na hui ho aur asal packing mein ho\n- Sale wali cheez exchange ho sakti hai, refund nahi — siwaye kharab ya ghalat niklay\n\n## Refund\n\nManzoor-shuda refund usi tareeqay se wapas bheja jata hai jis se payment hui thi. Cash on Delivery walay order ka refund bank transfer ya mobile wallet se hota hai.`;
+  case 'privacy':return `## Hum kya maloomat lete hain\n\nJab aap **${name}** se order karte hain to sirf wohi maloomat li jati hain jo order poora karne ke liye chahiyein: aap ka naam, mobile number, delivery ka pata aur order ki tafseel.\n\n## Istemal kaisay hota hai\n\n- Order deliver karne aur us ke baray mein rabta karne ke liye\n- Order ki updates bhejne ke liye, aur newsletter sirf tab jab aap khud subscribe karein\n\n## Hum kabhi nahi karte\n\nAap ki zaati maloomat kabhi nahi bechi jateen. Delivery ki tafseel sirf us courier ko di jati hai jo aap ka parcel la raha ho.\n\n## Aap ke huqooq\n\nApni maloomat dekhne, theek karwane ya delete karwane ke liye kisi bhi waqt rabta karein.`;
+  case 'terms':return `## Order karna\n\n**${name}** par order karke aap razamand hain ke rabta aur delivery ki tafseel durust dein gay aur mangwai gayi cheezein wasool karein gay.\n\n## Qeematein\n\nQeematein store ki currency mein dikhai jati hain aur baghair pehle bataye badal sakti hain. Confirm shuda order ki qeemat wohi rehti hai jo order ke waqt dikhai gayi thi.\n\n## Cash on Delivery\n\nAgar Cash on Delivery chunein to payment parcel milne par deni hai. Confirm shuda parcel baar baar lene se inkaar par is patay ke liye Cash on Delivery band ki ja sakti hai.\n\n## Zimmedari\n\nCourier ki wajah se honay wali dair ya hamaray ikhtiyar se bahar wajah ki zimmedari hum par nahi, lekin parcel track karne mein hum hamesha madad karein gay.`;
+  case 'shipping':return `## Delivery ka waqt\n\n- **Usi shehar mein:** 1–2 working days\n- **Poore mulk mein:** 2–5 working days\n\n## Charges\n\nDelivery charges checkout par order confirm karne se pehle hisaab karke dikhai jate hain. Checkout par dikhai gayi free-shipping hadd se zyada ke order par delivery muft hoti hai.\n\n## Cash on Delivery\n\nParcel milne par paisay dein. Mobile qareeb rakhein taake rider aap tak pohanch sakay.\n\n## Dair ho jaye to\n\nParcel dair se aaye to order number ke saath rabta karein, hum courier se pata karke bata dein gay.`;
+  case 'contact':return `## Rabta karein\n\n**${name}** par order ya kisi cheez ke baray mein sawal hai? Hum ek working day ke andar jawab dete hain.\n\n- **Waqt:** Peer se Hafta, subah 9 se raat 9 bajay tak\n\nStore ke footer mein di gayi rabta tafseel istemal karein, ya order confirmation message ka jawab dein — order number zaroor likhein taake madad jaldi ho sakay.`;
+ }
+}

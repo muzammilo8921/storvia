@@ -19,7 +19,10 @@ async function GETHandler(req: Request, {params}: {params: Promise<{slug: string
   if (hit && !/^https:\/\/[^\s]+$/i.test(hit.url))
     return NextResponse.json({error: 'This download link is invalid, expired or used up. Contact the store.'}, {status: 404});
   if (!hit) return NextResponse.json({error: 'This download link is invalid, expired or used up. Contact the store.'}, {status: 404});
-  return NextResponse.redirect(hit.url, 302);
+  const res = NextResponse.redirect(hit.url, 302);
+  res.headers.set('Cache-Control', 'no-store');
+  res.headers.set('Referrer-Policy', 'no-referrer');
+  return res;
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

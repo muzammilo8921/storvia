@@ -8,8 +8,9 @@
  * router.refresh() there re-renders a deleted store and 404s.
  */
 import {useEffect,useRef,useState} from 'react';
+import {humanError} from '@/lib/human-status';
 import {useRouter} from 'next/navigation';
-import {useConfirm} from './modal-drawer';
+import {useConfirm,usePrompt} from './modal-drawer';
 import {toast} from './toast';
 
 type StoreAction='store.suspend'|'store.activate'|'store.delete';
@@ -43,28 +44,33 @@ export function OwnerStoreAction({action,storeId,storeName,label,redirectTo}:{
 }){
  const router=useRouter();
  const confirm=useConfirm();
+ const promptDialog=usePrompt();
  const [busy,setBusy]=useState(false);
  const [curAction,setCurAction]=useState<StoreAction>(action);
  const [curLabel,setCurLabel]=useState(label);
  useEffect(()=>{setCurAction(action);setCurLabel(label)},[action,label]);
  const busyRef=useRef(false); // guard double-clicks before state lands
  const copy=COPY[curAction];
- return <button type="button" className={copy.danger?'btn danger small':'btn secondary small'}
+ return <button type="button" style={{minHeight:44}} className={copy.danger?'btn danger small':'btn secondary small'}
   disabled={busy} aria-busy={busy||undefined}
   aria-label={`${curLabel} — ${storeName}`}
   onClick={async()=>{
    if(busyRef.current)return;
-   const ok=await confirm({title:copy.confirmTitle(storeName),description:copy.confirmBody,
-    confirmLabel:copy.confirmLabel,cancelLabel:'Keep as is',danger:copy.danger});
-   if(!ok)return;
+   // One dialog, not two: password actions confirm IN the password prompt.
+   if(curAction==='store.activate'){
+    const ok=await confirm({title:copy.confirmTitle(storeName),description:copy.confirmBody,
+     confirmLabel:copy.confirmLabel,cancelLabel:'Keep as is',danger:copy.danger});
+    if(!ok)return;
+   }
    busyRef.current=true;setBusy(true);
    try{
-    const password=curAction!=='store.activate'?(prompt('Enter your owner password to confirm:')||''):'';
+    const pw=curAction!=='store.activate'?((await promptDialog({title:copy.confirmTitle(storeName),description:copy.confirmBody+' Enter your owner password to confirm.',placeholder:'Owner password',inputType:'password',confirmLabel:copy.confirmLabel,cancelLabel:'Keep as is',danger:copy.danger}))||''):'';
+    const password=pw;
     if(curAction!=='store.activate'&&!password){toast.warning('Nothing changed — password not entered, so '+(curAction==='store.delete'?'the store was NOT deleted.':'the store was not suspended.'));return;}
     const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},
      body:JSON.stringify({action:curAction,id:storeId,password})});
     const d=await r.json().catch(()=>({}));
-    if(!r.ok)throw new Error(d.error||'That did not work. Please try again.');
+    if(!r.ok)throw new Error(humanError({status:r.status,server:d.error,action:'Store update',dataSafe:'Nothing was changed.'}));
     toast.success(copy.done(storeName));
     // Flip Suspend <-> Unsuspend immediately, without waiting for refresh.
     if(curAction==='store.suspend'){setCurAction('store.activate');setCurLabel(label.includes('store')?'Unsuspend store':'Unsuspend');}

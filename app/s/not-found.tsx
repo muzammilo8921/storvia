@@ -28,7 +28,7 @@ export default function StoreSlugNotFound() {
             Store not found
           </h1>
           <p className="sv-sub" style={{ margin: '0 auto' }}>
-            This store link may be old or mistyped. Check the address, or start your own store on Storvia.
+            This store link may be old or mistyped. Check the spelling letter by letter — a similar-looking name is a different store, so do not order or pay there. Or start your own store on Storvia.
           </p>
           <div className="sv-ctas" style={{ justifyContent: 'center', marginTop: 28 }}>
             <Link className="sv-btn" href="/">Storvia home</Link>

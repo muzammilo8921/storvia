@@ -13,7 +13,7 @@ export const ORDER_SORTS = ['newest', 'oldest', 'total-desc', 'total-asc'] as co
 export type OrderSort = (typeof ORDER_SORTS)[number];
 export const ORDERS_PAGE_SIZE = 20;
 
-export type OrdersListParams = { q: string; status: OrderListStatus | ''; tag: string; sort: OrderSort; page: number };
+export type OrdersListParams = { q: string; status: OrderListStatus | ''; tag: string; sort: OrderSort; page: number; per?: number };
 
 export function parseOrdersListParams(sp: Record<string, string | string[] | undefined> = {}): OrdersListParams {
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || '';
@@ -61,6 +61,8 @@ export function ordersQuery(p: OrdersListParams, patch: Partial<OrdersListParams
   if (m.tag) u.set('tag', m.tag);
   if (m.sort !== 'newest') u.set('sort', m.sort);
   if (m.page > 1) u.set('page', String(m.page));
+  // Rows-per-page choice survives tab/filter/pagination links (was lost).
+  if (m.per && m.per !== ORDERS_PAGE_SIZE) u.set('per', String(m.per));
   const s = u.toString();
   return s ? `?${s}` : '';
 }

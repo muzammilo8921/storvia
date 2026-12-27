@@ -6,6 +6,7 @@ import { isOwnerAdmin } from '@/lib/tenant';
 import { parseJSON } from '@/lib/utils';
 import { buildExportFiles, stripSecrets } from '@/lib/export-all';
 import {jsonRoute} from '@/lib/api-error';
+import {sharedRateLimited} from '@/lib/auth-guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +28,11 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
   if (!isOwnerAdmin(ctx.role))
     return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
+  // Heaviest read in the panel (~50k rows + zip in memory): a free
+  // trial admin could hammer it in parallel. Durable per-store cap,
+  // generous for real portability use.
+  if (await sharedRateLimited(null, 'export-all', ctx.store.id, 10, 3600_000))
+    return NextResponse.json({ error: 'Too many exports. Try again in a while.' }, { status: 429 });
   const format = new URL(req.url).searchParams.get('format') === 'zip' ? 'zip' : 'json';
   const sid = ctx.store.id;
   const fetchCapped = async (name: string, rows: Promise<any[]>) => {

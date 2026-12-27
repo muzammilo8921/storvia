@@ -33,28 +33,32 @@ export function PaymentRetryForm({slug,initialNumber='',initialEmail='',defaultO
      document.body.appendChild(f);f.submit();return}
     if(r.ok&&d.redirectUrl){window.location.href=d.redirectUrl;return}
     busyRef.current=false;setBusy(false);
+    // Never show raw server English to the shopper; map by status.
     setErr(r.status===404
-     ?'No unpaid order matches that order number, email and phone. Check the phone is exactly the one used at checkout, country code included.'
-     :(d.error||'Payment could not start. Please try again.'));
-   }catch{busyRef.current=false;setBusy(false);setErr('Network error — please try again.')}}}>
-  <h2 style={{marginTop:0}}>Complete your payment</h2>
-  {!open&&<><p className="muted" style={{marginTop:0}}>Payment pending for an online order?</p>
+     ?'Is order number, mobile number aur email par koi pending payment wala order nahi mila. Mobile number wahi likhein jo checkout par diya tha, country code ke saath.'
+     :r.status===429?'Bohat zyada koshish ho gayi hai — kuch minute ruk kar dobara try karein. Paisay nahi katay.'
+     :r.status===409?'Yeh order ab pending payment mein nahi hai — ho sakta hai payment ho chuki ho. Dobara pay na karein, pehle order track karein.'
+     :'Payment shuru nahi ho saki — details check karke dobara try karein. Paisay nahi katay.');
+   }catch{busyRef.current=false;setBusy(false);setErr('Internet ka masla hai — dobara try karein.')}}}>
+  <h2 style={{marginTop:0}}>Pending payment mukammal karein</h2>
+  {!open&&<><p className="muted" style={{marginTop:0}}>Online order ki payment pending hai?</p>
   <button type="button" className="btn secondary" style={{width:'100%',justifyContent:'center',minHeight:52}}
-   onClick={()=>setOpen(true)}>Resume payment</button></>}
+   onClick={()=>setOpen(true)}>Payment dobara shuru karein</button></>}
   {open&&<><p className="muted" style={{marginTop:0}}>Ye <b>dobara payment nahi</b> hai — sirf pending payment complete hoga, naya order nahi banega. Agar paisay kat chuke hain to dobara pay na karein; kuch minute ruk kar order track karein.</p>
   {err&&<div className="error" role="alert" aria-live="polite" style={{overflowWrap:'anywhere'}}>{err}</div>}
   <label htmlFor="pr-number">Order number</label>
-  <input id="pr-number" className="input" required placeholder="SV-…" autoComplete="off"
+  <input id="pr-number" className="input" required placeholder="SV-…" autoComplete="off" style={{minHeight:52,fontSize:16}}
    value={number} onChange={e=>setNumber(e.target.value)}/>
-  <label htmlFor="pr-email">Email</label>
-  <input id="pr-email" className="input" type="email" required autoComplete="email" inputMode="email"
+  <div style={{minWidth:0}}><label htmlFor="pr-phone">Mobile number (jo checkout par diya tha)</label>
+   <PhoneInput id="pr-phone" strictMobile required value={phone} onChange={setPhone}/></div>
+  <label htmlFor="pr-email">Email (jo checkout par diya tha)</label>
+  <p className="muted" style={{fontSize:13,margin:'0 0 6px'}}>Online payment ke liye email lazmi hai taake payment sirf aapke order par lage. COD order ke liye email lazmi nahi hota.</p>
+  <input id="pr-email" className="input" type="email" required autoComplete="email" inputMode="email" style={{minHeight:52,fontSize:16}}
    placeholder="you@example.com" value={email} onChange={e=>setEmail(e.target.value)}/>
-  <div style={{minWidth:0}}><label htmlFor="pr-phone">Phone used at checkout</label>
-   <PhoneInput id="pr-phone" required value={phone} onChange={setPhone}/></div>
-  <p className="muted" style={{fontSize:13}}>Must match the phone on the order exactly, country code included.
-   {phone&&<> Number check: <b dir="ltr">{phoneReadback(phone).display}</b></>}</p>
+  <p className="muted" style={{fontSize:13}}>Number bilkul wahi ho jo order par hai, country code ke saath.
+   {phone&&<> Number check kar lein: <b dir="ltr">{phoneReadback(phone).display}</b></>}</p>
   <p className="muted" style={{fontSize:13}}>COD par switch karna hai? Yahan se payment method change nahi hota — store se WhatsApp / call par keh dein, wo order par note kar dein ge.</p>
   <button className="btn" disabled={busy} style={{width:'100%',justifyContent:'center',minHeight:52}}>
-   {busy?'Starting payment…':'Resume payment'}</button></>}
+   {busy?'Payment shuru ho rahi hai…':'Payment mukammal karein'}</button></>}
  </form>;
 }

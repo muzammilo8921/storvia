@@ -89,6 +89,29 @@ async function ledgerRows(db: any, where: any) {
   return db.loyaltyLedger.findMany({ where, select: { id: true, delta: true, reason: true, note: true } });
 }
 
+/** Absolute-balance write via CAS on the points value just read.
+ *  The per-order / per-customer advisory locks do NOT cover every mover:
+ *  checkout redeem (conditional decrement) and earn/review credits
+ *  (atomic increment) take neither lock, so a read-then-set reversal or
+ *  manual adjustment could resurrect points spent concurrently, or erase
+ *  points earned concurrently (lost update). CAS re-reads and recomputes
+ *  instead; bounded retries, then throw so the caller's tx rolls back
+ *  rather than writing a stale balance. Returns {before, after}. */
+async function casPoints(tx: any, storeId: string, customerId: string,
+  compute: (points: number) => number) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const c = await tx.customer.findFirst({ where: { id: customerId, storeId },
+      select: { id: true, points: true } });
+    if (!c) return null;
+    const next = compute(c.points);
+    if (next === c.points) return { before: c.points, after: next };
+    const r = await tx.customer.updateMany({ where: { id: c.id, points: c.points },
+      data: { points: next } });
+    if (r.count === 1) return { before: c.points, after: next };
+  }
+  throw new Error('LOYALTY_CONFLICT');
+}
+
 /** Award points inside checkout's transaction (or standalone). Ledger-backed.
  *  With an orderId this is idempotent: a second call for the same order
  *  credits nothing (earn ledger row is the marker, lock makes it atomic). */
@@ -174,13 +197,18 @@ export async function reverseOrderLoyalty(order: { id: string; storeId: string; 
     if (rows.some((r: any) => r.reason === 'cancel_restore' || r.reason === 'refund_clawback'))
       return { restored: 0, clawedBack: 0 }; // already reversed
     const credited = rows.some((r: any) => r.reason === 'earn');
-    const c = await t.customer.findFirst({ where: { id: order.customerId!, storeId: order.storeId },
-      select: { id: true, points: true } });
-    if (!c) return { restored: 0, clawedBack: 0 };
-    // Floored at 0: points already spent elsewhere are not clawed into debt.
-    const clawedBack = credited ? Math.min(earned, c.points + redeemed) : 0;
-    const next = Math.max(0, c.points + redeemed - (credited ? earned : 0));
-    await t.customer.update({ where: { id: c.id }, data: { points: next } });
+    // CAS on the balance (see casPoints): a concurrent checkout redeem /
+    // earn credit takes no loyalty-order lock, so read-then-set here
+    // could resurrect spent points or erase earned ones.
+    let clawedBack = 0;
+    const moved = await casPoints(t, order.storeId, order.customerId!, (points) => {
+      // Floored at 0: points already spent elsewhere are not clawed into debt.
+      clawedBack = credited ? Math.min(earned, points + redeemed) : 0;
+      return Math.max(0, points + redeemed - (credited ? earned : 0));
+    });
+    if (!moved) return { restored: 0, clawedBack: 0 };
+    const c = { id: order.customerId! };
+    const next = moved.after;
     if (redeemed) await writeLedger(t, { storeId: order.storeId, customerId: c.id, orderId: order.id,
       delta: redeemed, balanceAfter: next, reason: 'cancel_restore' });
     if (earned) await writeLedger(t, { storeId: order.storeId, customerId: c.id, orderId: order.id,
@@ -238,13 +266,15 @@ export async function adjustPoints(storeId: string, customerId: string, delta: n
   if (!d || Math.abs(d) > 1_000_000) throw new Error('Invalid adjustment');
   return prisma.$transaction(async (tx: any) => {
     await lockKey(tx, 'loyalty-customer:' + customerId);
-    const c = await tx.customer.findFirst({ where: { id: customerId, storeId }, select: { id: true, points: true } });
-    if (!c) throw new Error('Customer not found in this store');
-    const next = Math.max(0, c.points + d);
-    await tx.customer.update({ where: { id: c.id }, data: { points: next } });
-    await writeLedger(tx, { storeId, customerId: c.id, delta: next - c.points,
+    // CAS too: checkout redeem/earn take no customer lock, so the lock
+    // alone left a read-then-set lost-update window (see casPoints).
+    const moved = await casPoints(tx, storeId, customerId,
+      (points) => Math.max(0, points + d));
+    if (!moved) throw new Error('Customer not found in this store');
+    const { before, after: next } = moved;
+    await writeLedger(tx, { storeId, customerId, delta: next - before,
       balanceAfter: next, reason: 'adjust' });
-    return { before: c.points, after: next, applied: next - c.points, tier: tierFor(next) };
+    return { before, after: next, applied: next - before, tier: tierFor(next) };
   });
 }
 

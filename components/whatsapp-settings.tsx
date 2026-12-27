@@ -17,6 +17,7 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
  const [position,setPosition]=useState(initial.position);
  const [showLabel,setShowLabel]=useState(initial.showLabel);
  const [delaySeconds,setDelaySeconds]=useState(initial.delaySeconds);
+ const [delayText,setDelayText]=useState(String(initial.delaySeconds));
  const [hideOnCheckout,setHideOnCheckout]=useState(initial.hideOnCheckout);
  const [busy,setBusy]=useState(false);const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [warn,setWarn]=useState('');
  const [snap,setSnap]=useState(()=>JSON.stringify(initial));
@@ -41,25 +42,25 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
  // Compact by default (jan: card too long): collapsed summary, then only
  // number + save; every other control lives under "More options".
  return <details className="card" style={{marginTop:24}}>
-  <summary style={{cursor:'pointer'}}>
+  <summary style={{cursor:'pointer',minHeight:44,display:'flex',alignItems:'center',flexWrap:'wrap',gap:4}}>
    <h3 style={{margin:0,display:'inline'}}>WhatsApp Chat</h3>{' '}
-   <span className="muted">{initial.number?`· +${initial.number} · live`:'· off — add a number'}</span>
+   <span className="muted">{initial.number?`· +${initial.number} · live · not tested`:'· off — add a number'}</span>
   </summary>
   {msg&&<div className="success" style={{marginTop:12}}>{msg}</div>}
   {err&&<div className="error" style={{marginTop:12}}>{err}</div>}
   <div style={{marginTop:14}}>
    <label>WhatsApp number</label>
-   <PhoneInput format="digits" value={number} onChange={setNumber}/>
-   <p className="muted" style={{margin:'4px 0 0'}}>{number?(valid?`Chats open to +${valid}.`:'Number not valid yet.'):'Empty = off.'}</p>
+   <PhoneInput format="digits" value={number} onChange={v=>{setNumber(v);setWarn('');setMsg('');setErr('');}}/>
+   <p className="muted" style={{margin:'4px 0 0'}}>{number?(valid?`Chats open to +${valid}.`:'Number not valid yet.'):'Empty = off.'} Same number in Settings → General.</p>
    {(warn||whatsappNumberWarning(number))&&<p role="alert" style={{margin:'8px 0 0',padding:'10px 12px',borderRadius:10,background:'#fef3c7',color:'#92400e',fontWeight:600}}>{warn||whatsappNumberWarning(number)}</p>}
   </div>
   <details style={{marginTop:14}}>
-   <summary style={{cursor:'pointer',fontWeight:700}}>More options</summary>
+   <summary style={{cursor:'pointer',fontWeight:700,minHeight:44,display:'flex',alignItems:'center'}}>More options</summary>
    <div className="form-grid" style={{marginTop:12}}>
     <div><label>Button label</label>
-     <input className="input" maxLength={40} value={label} onChange={e=>setLabel(e.target.value)} placeholder="WhatsApp us"/></div>
+     <input className="input" maxLength={40} value={label} onChange={e=>{setLabel(e.target.value);setMsg('');setErr('');}} placeholder="WhatsApp us"/></div>
     <div><label>Agent name</label>
-     <input className="input" maxLength={60} value={agentName} onChange={e=>setAgentName(e.target.value)} placeholder="Support"/></div>
+     <input className="input" maxLength={60} value={agentName} onChange={e=>{setAgentName(e.target.value);setMsg('');setErr('');}} placeholder="Support"/></div>
     <div><label>Position</label>
      <CustomSelect className="input" value={position} onChange={e=>setPosition(e.target.value as 'right'|'left')}>
       <option value="right">Bottom right</option><option value="left">Bottom left</option></CustomSelect></div>
@@ -67,27 +68,30 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
      <CustomSelect className="input" value={showLabel?'yes':'no'} onChange={e=>setShowLabel(e.target.value==='yes')}>
       <option value="yes">Icon + text</option><option value="no">Icon only</option></CustomSelect></div>
     <div><label>Delay (seconds)</label>
-     <input className="input" type="number" min={0} max={30} value={delaySeconds}
-      onChange={e=>setDelaySeconds(Math.min(30,Math.max(0,Number(e.target.value)||0)))}/></div>
+     <input className="input" type="number" inputMode="numeric" min={0} max={30} value={delayText} style={{minHeight:48}}
+      onChange={e=>{setDelayText(e.target.value);setMsg('');setErr('');
+       const n=Number(e.target.value);
+       if(e.target.value.trim()!==''&&Number.isFinite(n))setDelaySeconds(Math.min(30,Math.max(0,Math.round(n))));}}
+      onBlur={()=>setDelayText(String(delaySeconds))}/></div>
     <div><label>Hide at checkout</label>
      <CustomSelect className="input" value={hideOnCheckout?'yes':'no'} onChange={e=>setHideOnCheckout(e.target.value==='yes')}>
       <option value="yes">Yes</option><option value="no">No</option></CustomSelect></div>
    </div>
    <label>Greeting</label>
-   <input className="input" maxLength={300} value={greeting} onChange={e=>setGreeting(e.target.value)}
+   <input className="input" maxLength={300} value={greeting} onChange={e=>{setGreeting(e.target.value);setMsg('');setErr('');}}
     placeholder="Assalam-o-Alaikum! How can we help you today?"/>
    <label>Prefilled message</label>
-   <input className="input" maxLength={500} value={message} onChange={e=>setMessage(e.target.value)}
+   <input className="input" maxLength={500} value={message} onChange={e=>{setMessage(e.target.value);setMsg('');setErr('');}}
     placeholder="Assalam-o-Alaikum! I have a question about {store}."/>
   </details>
   <div className="row" style={{marginTop:16,gap:16,alignItems:'center',flexWrap:'wrap'}}>
-   <button className="btn small" disabled={busy||!dirty||(!!number.trim()&&!valid)} onClick={save}>{busy?'Saving…':dirty?'Save WhatsApp':'Saved ✓'}</button>
+   <button className="btn small" style={{minHeight:44}} disabled={busy||!dirty||(!!number.trim()&&!valid)} onClick={save}>{busy?'Saving…':dirty?'Save WhatsApp':'Saved ✓'}</button>
    <span role="status" style={{display:'inline-flex',alignItems:'center',gap:7,fontSize:13.5,fontWeight:650}}>
     <span aria-hidden="true" style={{width:9,height:9,borderRadius:99,background:busy||dirty?'#f59e0b':'#22c55e'}}/>
     {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>
    {testLink&&<a href={testLink} target="_blank" rel="noreferrer"
-     style={{background:'#25d366',color:'#fff',fontWeight:700,padding:'10px 16px',borderRadius:999,textDecoration:'none'}}>
-     {showLabel?(label||'WhatsApp us'):'💬'} · test chat</a>}
+     style={{background:'#25d366',color:'#fff',fontWeight:700,padding:'10px 16px',borderRadius:999,textDecoration:'none',display:'inline-flex',alignItems:'center',minHeight:44}}>
+     {showLabel?(label||'WhatsApp us'):'💬'} · {dirty?'test typed number (not saved yet)':'test chat'}</a>}
   </div>
  </details>;
 }

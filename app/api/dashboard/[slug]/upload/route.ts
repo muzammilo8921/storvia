@@ -7,6 +7,7 @@ import { verifyImage } from '@/lib/image-verify';
 import { storeVerifiedImage, quarantineUpload, deleteUpload, storageConfig, uploadUsage } from '@/lib/uploads';
 import {jsonRoute} from '@/lib/api-error';
 import {isUploadReferenced} from '@/lib/media-gc';
+import {readFormDataCapped,readJsonCapped} from '@/lib/capped-body';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -52,14 +53,14 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     return NextResponse.json({ error: `Image is too large (max ${MAX_PRODUCT_IMAGE_BYTES / 1024 / 1024} MB).` }, { status: 413 });
   const type = req.headers.get('content-type') || '';
   if (type.includes('application/json')) {
-    const body = await req.json().catch(() => null);
+    const body = await readJsonCapped(req,16384);
     const url = typeof body?.url === 'string' ? body.url.trim() : '';
     if (!url || !isValidProductImageUrl(url))
       return NextResponse.json({ error: productImageError(url) }, { status: 400 });
     return NextResponse.json({ ok: true, url });
   }
 
-  const form = await req.formData().catch(() => null);
+  const form = await readFormDataCapped(req, MAX_PRODUCT_IMAGE_BYTES + 65_536); // streamed cap: chunked body cannot bypass declared-length check
   const file = form?.get('file');
   if (!(file instanceof File)) return NextResponse.json({ error: 'Choose an image file to upload.' }, { status: 400 });
   if (file.size === 0) return NextResponse.json({ error: 'That file is empty.' }, { status: 400 });

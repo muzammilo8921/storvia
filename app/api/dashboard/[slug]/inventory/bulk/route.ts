@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
 import {parseBulkItems,normalizeReason} from '@/lib/inventory';
 import {adjustStock,reconcileVariant,InvError} from '@/lib/inventory-service';
@@ -13,7 +14,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
- const raw=await req.json().catch(()=>null);
+ const raw=await readJsonCapped(req,1048576);
  const parsed=parseBulkItems(raw);
  if(parsed.error)return NextResponse.json({error:parsed.error},{status:400});
  const reason=normalizeReason(raw?.reason||'count');

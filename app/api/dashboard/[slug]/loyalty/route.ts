@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import {assertStoreWritable} from '@/lib/tenant';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireStore, logActivity } from '@/lib/auth';
-import { parseJSON } from '@/lib/utils';
 import { loyaltyEnabled, loyaltyConfig, adjustPoints, tierFor } from '@/lib/loyalty';
 import {jsonRoute,safeErrorMessage} from '@/lib/api-error';
+import {updateStoreSettingsCas} from '@/lib/store-settings-cas';
 
 /** Merchant loyalty admin: overview/liability, rule config, manual adjust. */
 async function GETHandler(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
@@ -49,14 +50,17 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const ctx = await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   if (!ctx || !['owner', 'admin'].includes(ctx.role))
     return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
-  const body = await req.json().catch(() => null);
+  const body = await readJsonCapped(req,1048576);
   if (body?.action === 'config') {
     const p = Config.safeParse(body.config);
     if (!p.success) return NextResponse.json({ error: 'Check loyalty settings.' }, { status: 400 });
-    const settings = { ...parseJSON<any>((ctx.store as any).settings, {}), loyalty: p.data };
-    await prisma.store.update({ where: { id: ctx.store.id }, data: { settings: JSON.stringify(settings) } });
+    // CAS merge over fresh blob: stale-snapshot write resurrected keys
+    // another tab had just removed (domain claim, pixel token, bank).
+    const r = await updateStoreSettingsCas(ctx.store.id, ({settings}) =>
+      ({settings: {...settings, loyalty: p.data}, value: null}));
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     await logActivity(ctx.user.email, 'loyalty.config', slug);
-    return NextResponse.json({ ok: true, config: loyaltyConfig({ settings: JSON.stringify(settings) }) });
+    return NextResponse.json({ ok: true, config: loyaltyConfig({ settings: JSON.stringify(r.settings) }) });
   }
   const p = Adjust.safeParse(body);
   if (!p.success) return NextResponse.json({ error: 'Check adjustment details.' }, { status: 400 });

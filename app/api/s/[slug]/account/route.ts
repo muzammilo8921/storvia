@@ -1,13 +1,18 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {issueOtp,verifyOtp,mailReady} from '@/lib/auth';import {codeSendCapped} from '@/lib/auth-enumeration';import {requestIp} from '@/lib/auth-guard';
 import {customerOtpPurpose,setCustomerSession,clearCustomerSession,getCustomerSession,publicCustomer} from '@/lib/customer-account';
-import {listAddresses,syncDefaultAddress,logCustomerEvent} from '@/lib/customer-crm';
+import {listAddresses,syncDefaultAddress,logCustomerEvent,addressBookTx} from '@/lib/customer-crm';
 import {PAID_EXCLUDED} from '@/lib/customer-segments';
 import {parseWishlist,mergeWishlist,serializeWishlist,downloadEligible,downloadState,reorderQty,anonymisedOrder,WISHLIST_MAX} from '@/lib/customer-account-features';
 import {jsonRoute} from '@/lib/api-error';
 import {hasApp} from '@/lib/apps';
 import {emailIsMember} from '@/lib/member-access';
-import {liveProductWhere} from '@/lib/products';
+import {liveProductWhere,isProductLive} from '@/lib/products';
+import {returnSettingsFromStore} from '@/lib/returns';
+import {orderNumberCandidates} from '@/lib/order-tracking';
+import {sharedRateLimited} from '@/lib/auth-guard';
+import {trustedClientIp} from '@/lib/auth-edge';
 export const dynamic='force-dynamic';
 const PAGE_SIZE=20;
 
@@ -39,7 +44,8 @@ async function resolvedWishlist(store:any,customer:any){
 async function downloadsLibrary(store:any,customer:any){
  const orders=await prisma.order.findMany({where:ownWhere(store,customer),
   select:{id:true,number:true,status:true,paymentStatus:true,createdAt:true,
-   items:{select:{id:true,productId:true,title:true,quantity:true}}}});
+   items:{select:{id:true,productId:true,title:true,quantity:true}}},
+  orderBy:{createdAt:'desc'},take:500}); // bounded library scan
  const eligible=orders.filter(o=>downloadEligible(o));
  const productIds=[...new Set(eligible.flatMap(o=>o.items.map(i=>i.productId).filter(Boolean) as string[]))];
  if(!productIds.length)return[];
@@ -53,10 +59,11 @@ async function downloadsLibrary(store:any,customer:any){
  for(const o of eligible)for(const i of o.items){
   const f=i.productId?fileBy.get(i.productId):null;if(!f)continue;
   const used=grantBy.get(i.id)?.downloadsUsed||0;
+  const revoked=!!grantBy.get(i.id)?.revokedAt;
   const st=downloadState(f,o.createdAt,used);
   out.push({orderItemId:i.id,orderNumber:o.number,title:i.title,fileName:f.name||i.title,
    downloadsUsed:used,downloadLimit:f.downloadLimit,remaining:st.remaining,
-   expiresAt:st.expiresAt,expired:st.expired,canDownload:st.canDownload,orderedAt:o.createdAt});
+   expiresAt:st.expiresAt,expired:st.expired,revoked,canDownload:st.canDownload&&!revoked,orderedAt:o.createdAt});
  }
  return out.sort((a,b)=>String(b.orderedAt).localeCompare(String(a.orderedAt)));
 }
@@ -88,7 +95,16 @@ async function accountPayload(store:any,customer:any,opts:{page?:number;q?:strin
    select:{id:true,number:true}});
   for(const o of os)orderNumberById.set(o.id,o.number);
  }
+ const variantOptionsByProduct:Record<string,string[]>={};
+ const pageProductIds=[...new Set(orders.flatMap(o=>o.items.map(i=>i.productId).filter(Boolean) as string[]))];
+ if(pageProductIds.length){
+  const prods=await prisma.product.findMany({where:{id:{in:pageProductIds},storeId:store.id},
+   select:{id:true,variants:{where:{active:true},select:{title:true},orderBy:{position:'asc'}}}}).catch(()=>[]);
+  for(const pr of prods as any[])variantOptionsByProduct[pr.id]=pr.variants.map((v:any)=>String(v.title)).filter(Boolean);
+ }
+ const rs=returnSettingsFromStore((store as any).settings);
  return {customer:publicCustomer(customer),addresses,wishlist,downloads,
+  returnOptions:{enabled:rs.enabled,selfServe:rs.selfServe,storeCreditEnabled:rs.storeCreditEnabled,exchangeEnabled:rs.exchangeEnabled},
   returns:returnCases.map((c:any)=>({number:c.number,orderId:c.orderId,orderNumber:orderNumberById.get(c.orderId)||'',
    kind:c.kind,status:c.status,outcome:c.outcome,reasonCode:c.reasonCode,
    instructions:c.status==='approved'?c.instructions:'',declineReason:c.declineReason,
@@ -100,7 +116,7 @@ async function accountPayload(store:any,customer:any,opts:{page?:number;q?:strin
    paymentStatus:o.paymentStatus,currency:o.currency,
    subtotal:o.subtotal,discount:o.discount,shipping:o.shipping,tax:o.tax,total:o.total,
    discountCode:o.discountCode,createdAt:o.createdAt,deliveredAt:o.deliveredAt,
-   items:o.items.map(i=>({id:i.id,productId:i.productId,title:i.title,variant:i.variant,price:i.price,quantity:i.quantity}))})),
+   items:o.items.map(i=>({id:i.id,productId:i.productId,title:i.title,variant:i.variant,variantOptions:i.productId?(variantOptionsByProduct[i.productId]||[]):[],price:i.price,quantity:i.quantity}))})),
   ordersPage:{page,pageSize:PAGE_SIZE,total:filteredCount,hasMore:page*PAGE_SIZE<filteredCount},
   statusCounts:Object.fromEntries(statusGroups.map(g=>[g.status,g._count._all])),
   stats:{orders:orderCount,spent:spentAgg._sum.total||0,points:customer.points}};
@@ -115,14 +131,17 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  if(url.searchParams.get('export')==='1'){
   // Privacy self-service (C18): everything held about this customer, JSON.
   const payload=await accountPayload(store,customer,{page:1});
+  // Bounded export (newest 2000) with an honest truncated flag instead of
+  // loading a lifetime of orders+items into memory on one GET.
   const allOrders=await prisma.order.findMany({where:ownWhere(store,customer),
-   include:{items:true},orderBy:{createdAt:'desc'}});
+   include:{items:true},orderBy:{createdAt:'desc'},take:2001});
+  const ordersTruncated=allOrders.length>2000;if(ordersTruncated)allOrders.length=2000;
   const body=JSON.stringify({exportedAt:new Date().toISOString(),store:store.slug,
    customer:payload.customer,addresses:payload.addresses,
    // Privacy export always includes the customer's own stored wishlist,
    // even while the Wishlist app is uninstalled.
    wishlist:await resolvedWishlist(store,customer),
-   downloads:payload.downloads,returns:payload.returns,
+   downloads:payload.downloads,returns:payload.returns,ordersTruncated,
    orders:allOrders.map(o=>({number:o.number,status:o.status,paymentMethod:o.paymentMethod,
     paymentStatus:o.paymentStatus,currency:o.currency,subtotal:o.subtotal,discount:o.discount,
     shipping:o.shipping,tax:o.tax,total:o.total,createdAt:o.createdAt,
@@ -144,6 +163,7 @@ const Post=z.discriminatedUnion('action',[
  z.object({action:z.literal('wishlist-merge'),items:z.array(WishItem).max(WISHLIST_MAX)}),
  z.object({action:z.literal('wishlist-set'),items:z.array(WishItem).max(WISHLIST_MAX)}),
  z.object({action:z.literal('reorder'),orderId:z.string().min(1).max(64)}),
+ z.object({action:z.literal('link-order'),number:z.string().trim().min(3).max(64),phone:z.string().trim().min(7).max(30)}),
  z.object({action:z.literal('delete-account'),confirm:z.literal('DELETE'),email:z.string().email()}),
  z.object({action:z.literal('address-add'),address:z.object({label:z.string().trim().max(40).optional().default('Home'),name:z.string().trim().max(120).optional().default(''),phone:z.string().trim().max(40).optional().default(''),line:z.string().trim().min(1).max(500),city:z.string().trim().max(120).optional().default(''),country:z.string().trim().max(80).optional().default(''),isDefault:z.boolean().optional().default(false)})}),
  z.object({action:z.literal('address-update'),addressId:z.string().max(64),address:z.object({label:z.string().trim().max(40).optional().default('Home'),name:z.string().trim().max(120).optional().default(''),phone:z.string().trim().max(40).optional().default(''),line:z.string().trim().min(1).max(500),city:z.string().trim().max(120).optional().default(''),country:z.string().trim().max(80).optional().default(''),isDefault:z.boolean().optional().default(false)})}),
@@ -153,14 +173,14 @@ const Post=z.discriminatedUnion('action',[
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const store=await storeOf(slug);
  if(!store)return NextResponse.json({error:'Store not found'},{status:404});
- const p=Post.safeParse(await req.json().catch(()=>null));
+ const p=Post.safeParse(await readJsonCapped(req,65536));
  if(!p.success)return NextResponse.json({error:'Invalid request.'},{status:400});
  if(p.data.action==='logout'){
   const s=await getCustomerSession(store.id);
   if(s)await prisma.customer.update({where:{id:s.id},data:{tokenVersion:{increment:1}} as any}).catch(()=>{});
   await clearCustomerSession();return NextResponse.json({ok:true});}
  // --- Signed-in account actions (wishlist / reorder / deletion) ---
- if(['wishlist-merge','wishlist-set','reorder','delete-account'].includes(p.data.action)){
+ if(['wishlist-merge','wishlist-set','reorder','delete-account','link-order'].includes(p.data.action)){
   const session=await getCustomerSession(store.id);
   if(!session)return NextResponse.json({error:'Sign in first.'},{status:401});
   const d:any=p.data;
@@ -195,6 +215,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    const lines:any[]=[];const skipped:any[]=[];
    for(const item of order.items){
     const product=item.productId?by.get(item.productId):null;
+    // Hidden/scheduled (not yet published) products must not resurface
+    // with current title/price/image via reorder — checkout blocks them,
+    // but the line itself leaked the unreleased offer to a past buyer.
+    if(product&&!isProductLive(product as any)){skipped.push({title:item.title,variant:item.variant,reason:'unavailable'});continue;}
     if((product as any)?.memberOnly&&!member){skipped.push({title:item.title,variant:item.variant,reason:'members_only'});continue;}
     const variants=(product?.variants||[]).filter((v:any)=>v.active!==false);
     const variant=item.variant
@@ -211,6 +235,37 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    }
    return NextResponse.json({ok:true,lines,skipped});
   }
+  if(d.action==='link-order'){
+   // Phone-only COD orders (no email, customerId null) are orphans: they
+   // never show in the account. Safe claim = same proof as tracking
+   // (order number + checkout mobile) while signed in. Phone alone in a
+   // profile proves nothing, so no auto-link by phone. The order's email
+   // stays '' — no dummy email is invented to make it fit.
+   if(await sharedRateLimited(req,'link-order:'+slug,session.id+'|'+trustedClientIp(req.headers),10,15*60_000)
+    ||await sharedRateLimited(null,'link-order-id:'+slug,session.id,50,15*60_000))
+    return NextResponse.json({error:'Bohat zyada koshishein ho gayi hain — kuch minute ruk kar dobara try karein.'},{status:429,headers:{'Retry-After':'60'}});
+   const digits=(v:string)=>v.replace(/\D/g,'').slice(-10);
+   const candidates=await prisma.order.findMany({
+    where:{storeId:store.id,number:{in:orderNumberCandidates(d.number)},status:{not:'draft'}},
+    select:{id:true,number:true,email:true,phone:true,customerId:true},take:10});
+   const order=candidates.find(o=>digits(o.phone||'')&&digits(o.phone||'')===digits(d.phone));
+   // One generic answer: wrong number, wrong phone, already another
+   // customer's order, or an order under a different email all look alike.
+   if(!order||(order.customerId&&order.customerId!==session.id)
+    ||(order.email&&order.email.toLowerCase().trim()!==session.email.toLowerCase()))
+    return NextResponse.json({error:'Order nahi mila. Order number aur checkout wala mobile number check kar lein — wahi number jo order karte waqt diya tha.'},{status:404});
+   const claimed=await prisma.order.updateMany({where:{id:order.id,OR:[{customerId:null},{customerId:session.id}]},
+    data:{customerId:session.id}});
+   // Lost a concurrent claim race: another account linked it between
+   // the check above and this write. Same generic 404 — never report
+   // linkedOrder (or plant the phone on this profile) for an order
+   // this account does not own.
+   if(!claimed.count)
+    return NextResponse.json({error:'Order nahi mila. Order number aur checkout wala mobile number check kar lein — wahi number jo order karte waqt diya tha.'},{status:404});
+   if(!session.phone)await prisma.customer.update({where:{id:session.id},data:{phone:d.phone}}).catch(()=>{});
+   const fresh=await prisma.customer.findUnique({where:{id:session.id}});
+   return NextResponse.json({...await accountPayload(store,fresh||session),linkedOrder:order.number});
+  }
   // delete-account: typed DELETE + own email, then PII erased, orders
   // anonymised (totals/items kept), related PII rows removed, cookie dead.
   if(d.email.toLowerCase().trim()!==session.email.toLowerCase())
@@ -226,6 +281,24 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    await tx.stockAlert.deleteMany({where:{storeId:store.id,email}});
    await tx.abandonedCart.deleteMany({where:{storeId:store.id,email}});
    await tx.downloadGrant.deleteMany({where:{storeId:store.id,customerId:session.id}});
+   // Token grants carry the email with customerId null — they survived
+   // deletion as live download links + retained PII.
+   await tx.downloadGrant.deleteMany({where:{storeId:store.id,email}});
+   // Subscriptions keyed by email/customerId survived as ACTIVE rows:
+   // cron renewal kept creating orders (and charges) for a deleted
+   // account, and the manage token stayed valid. Cancel + anonymise.
+   await tx.customerSubscription.updateMany({
+    where:{storeId:store.id,OR:[{email},{customerId:session.id}],
+     status:{notIn:['cancelled','expired']}},
+    data:{status:'cancelled',cancelReason:'account deleted',
+     email:`deleted-${session.id}@deleted.invalid`,customerId:'',tokenHash:''}});
+   await tx.customerSubscription.updateMany({
+    where:{storeId:store.id,OR:[{email},{customerId:session.id}]},
+    data:{email:`deleted-${session.id}@deleted.invalid`,customerId:'',tokenHash:''}});
+   // Gift cards issued to this address keep balance/code (bearer value
+   // may be held by someone else) but not the recipient PII.
+   await tx.giftCard.updateMany({where:{storeId:store.id,recipientEmail:email},
+    data:{recipientEmail:'',recipientName:'',message:''}});
    await tx.otpCode.deleteMany({where:{email,purpose:customerOtpPurpose(store.id)}});
    await tx.customer.delete({where:{id:session.id}}); // addresses/events cascade
   });
@@ -236,33 +309,41 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   const session=await getCustomerSession(store.id);
   if(!session)return NextResponse.json({error:'Sign in first.'},{status:401});
   const d:any=p.data;
-  if(d.action==='address-add'||d.action==='address-update'){
-   const count=await prisma.customerAddress.count({where:{customerId:session.id}});
-   if(d.action==='address-add'&&count>=20)return NextResponse.json({error:'Maximum 20 addresses.'},{status:400});
-   const data={...d.address,isDefault:d.address.isDefault||count===0};
-   let row;
-   if(d.action==='address-add')row=await prisma.customerAddress.create({data:{customerId:session.id,...data}});
-   else{
-    const existing=await prisma.customerAddress.findFirst({where:{id:d.addressId,customerId:session.id}});
-    if(!existing)return NextResponse.json({error:'Address not found.'},{status:404});
-    row=await prisma.customerAddress.update({where:{id:existing.id},data});
+  // Whole mutation under the per-customer address lock: parallel adds
+  // blew the 20 cap and parallel default-sets left two defaults (or
+  // none), with syncDefaultAddress resurrecting the stale one.
+  const outcome:any=await addressBookTx(session.id,async(tx:any)=>{
+   if(d.action==='address-add'||d.action==='address-update'){
+    const count=await tx.customerAddress.count({where:{customerId:session.id}});
+    if(d.action==='address-add'&&count>=20)return{error:'Maximum 20 addresses.',status:400};
+    const data={...d.address,isDefault:d.address.isDefault||count===0};
+    let row;
+    if(d.action==='address-add')row=await tx.customerAddress.create({data:{customerId:session.id,...data}});
+    else{
+     const existing=await tx.customerAddress.findFirst({where:{id:d.addressId,customerId:session.id}});
+     if(!existing)return{error:'Address not found.',status:404};
+     row=await tx.customerAddress.update({where:{id:existing.id},data});
+    }
+    if(data.isDefault)await tx.customerAddress.updateMany({where:{customerId:session.id,NOT:{id:row.id}},data:{isDefault:false}});
+    await syncDefaultAddress(session.id,tx);
+    return{row};
    }
-   if(data.isDefault)await prisma.customerAddress.updateMany({where:{customerId:session.id,NOT:{id:row.id}},data:{isDefault:false}});
-   await syncDefaultAddress(session.id);
-   await logCustomerEvent(store.id,session.id,'address',`Address ${d.action==='address-add'?'added':'updated'} by customer: ${row.label}, ${row.city}`,session.email);
-  }else{
-   const existing=await prisma.customerAddress.findFirst({where:{id:d.addressId,customerId:session.id}});
-   if(!existing)return NextResponse.json({error:'Address not found.'},{status:404});
+   const existing=await tx.customerAddress.findFirst({where:{id:d.addressId,customerId:session.id}});
+   if(!existing)return{error:'Address not found.',status:404};
    if(d.action==='address-delete'){
-    await prisma.customerAddress.delete({where:{id:existing.id}});
-    const next=await prisma.customerAddress.findFirst({where:{customerId:session.id},orderBy:{createdAt:'asc'}});
-    if(next&&existing.isDefault)await prisma.customerAddress.update({where:{id:next.id},data:{isDefault:true}});
+    await tx.customerAddress.delete({where:{id:existing.id}});
+    const next=await tx.customerAddress.findFirst({where:{customerId:session.id},orderBy:{createdAt:'asc'}});
+    if(next&&existing.isDefault)await tx.customerAddress.update({where:{id:next.id},data:{isDefault:true}});
    }else{
-    await prisma.customerAddress.updateMany({where:{customerId:session.id},data:{isDefault:false}});
-    await prisma.customerAddress.update({where:{id:existing.id},data:{isDefault:true}});
+    await tx.customerAddress.updateMany({where:{customerId:session.id},data:{isDefault:false}});
+    await tx.customerAddress.update({where:{id:existing.id},data:{isDefault:true}});
    }
-   await syncDefaultAddress(session.id);
-  }
+   await syncDefaultAddress(session.id,tx);
+   return{row:existing};
+  });
+  if(outcome.error)return NextResponse.json({error:outcome.error},{status:outcome.status});
+  if(d.action==='address-add'||d.action==='address-update')
+   await logCustomerEvent(store.id,session.id,'address',`Address ${d.action==='address-add'?'added':'updated'} by customer: ${outcome.row.label}, ${outcome.row.city}`,session.email);
   const fresh=await prisma.customer.findUnique({where:{id:session.id}});
   return NextResponse.json(await accountPayload(store,fresh||session));
  }
@@ -302,7 +383,7 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string}>}
  if(!store)return NextResponse.json({error:'Store not found'},{status:404});
  const session=await getCustomerSession(store.id);
  if(!session)return NextResponse.json({error:'Sign in first.'},{status:401});
- const p=Patch.safeParse(await req.json().catch(()=>null));
+ const p=Patch.safeParse(await readJsonCapped(req,65536));
  if(!p.success)return NextResponse.json({error:'Check your details.'},{status:400});
  const customer=await prisma.customer.update({where:{id:session.id},data:p.data});
  return NextResponse.json({customer:publicCustomer(customer)});

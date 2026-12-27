@@ -54,7 +54,7 @@ export default async function Page(){
     <header className="inner-header"><div className="inner-container inner-header-in"><Logo/>
       <div className="row">
         <Link className="btn secondary small" href="/login?next=%2Fsupport">Login</Link>
-        <Link className="btn secondary small" href="/signup">Sign up</Link>
+        <Link className="btn small" href="/signup">Start free month</Link>
       </div></div></header>
     <main className="inner-container inner-main">
       <section className="inner-panel">
@@ -65,13 +65,12 @@ export default async function Page(){
         <StatusStrip guest/>
       </section>
 
-      <Categories/>
-
-      {/* Suspended-account route sits lower (by the ticket form it points
-          to), not as the first thing every visitor reads under search. */}
+      {/* Human position: the ticket form right under search — someone
+          who came to contact support should not scroll past six topic
+          cards first. Topics stay below for self-help. */}
       <p className="suspended-note">Suspended or can’t log in? {supportEmail
         ? <>Email <a className="inner-link" href={`mailto:${supportEmail}?subject=${encodeURIComponent('Storvia account suspended')}`}>{supportEmail}</a> from your account email.</>
-        : <>See the <Link className="inner-link" href="/faq#faq-my-account-is-suspended-what-do-i-do-">suspended-account answer</Link>, or open a ticket below.</>}</p>
+        : <>See the <Link className="inner-link" href="/faq#faq-my-account-is-suspended-what-do-i-do-">suspended-account answer</Link>.</>}</p>
 
       <div className="help-cols">
         <section className="inner-panel" id="ticket" style={{scrollMarginTop:96}}>
@@ -81,10 +80,12 @@ export default async function Page(){
         </section>
       </div>
 
+      <Categories/>
+
       <p className="inner-foot">
-        <Link href="/faq">FAQ</Link>{' · '}<Link href="/docs">Guides</Link>{' · '}
-        <Link href="/terms">Terms</Link>{' · '}<Link href="/privacy">Privacy</Link>{' · '}
-        <Link href="/refund">Refund</Link>{' · '}<Link href="/accessibility">Accessibility</Link>
+        <Link href="/faq">FAQ</Link>{' '}<Link href="/docs">Guides</Link>{' '}
+        <Link href="/terms">Terms</Link>{' '}<Link href="/privacy">Privacy</Link>{' '}
+        <Link href="/refund">Refund</Link>{' '}<Link href="/accessibility">Accessibility</Link>
       </p>
     </main>
   </div>;
@@ -108,10 +109,10 @@ export default async function Page(){
         <HelpSearch/>
         <StatusStrip/>
       </section>
-      <Categories/>
       <section id="ticket" style={{marginTop:22,scrollMarginTop:96}} aria-label="Your tickets">
         <SupportTickets mode="user" stores={stores}/>
       </section>
+      <Categories/>
     </main>
   </div>;
 }

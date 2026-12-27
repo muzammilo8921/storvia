@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import bcrypt from 'bcryptjs';
 import {prisma} from '@/lib/prisma';
 import {requireOwner, logActivity, rateLimit} from '@/lib/auth';
@@ -57,7 +58,7 @@ async function reauth(owner: any, password: unknown) {
 async function POSTHandler(req: Request) {
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({error: 'Owner only.'}, {status: 403});
-  const body = await req.json().catch(() => null);
+  const body = await readJsonCapped(req,2097152);
   try {
     if (body?.action === 'testEmail') {
       // Owner-only (requireOwner: OWNER role + verified + active) and the

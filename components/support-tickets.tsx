@@ -115,10 +115,16 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
   return <div>
     {err && <p className="card" role="alert" style={{color: '#b91c1c', padding: 12}}>{err}</p>}
     {owner && stats && <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(130px,100%),1fr))', gap: 12, marginBottom: 16}}>
-      {[['Open', stats.open], ['Pending', stats.pending], ['Resolved', stats.resolved], ['Closed', stats.closed], ['Urgent waiting', stats.urgent], ['Total', stats.total]]
-        .map(([label, v]) => <div key={label as string} className="card" style={{padding: 14}}>
-          <div className="muted" style={{fontSize: 13}}>{label}</div>
-          <div style={{fontSize: 26, fontWeight: 800}}>{v as number}</div></div>)}
+      {([['Open', stats.open, () => {filter(setStatus)('open'); filter(setPriority)('');}],
+         ['Pending', stats.pending, () => {filter(setStatus)('pending'); filter(setPriority)('');}],
+         ['Resolved', stats.resolved, () => {filter(setStatus)('resolved'); filter(setPriority)('');}],
+         ['Closed', stats.closed, () => {filter(setStatus)('closed'); filter(setPriority)('');}],
+         ['Urgent waiting', stats.urgent, () => {filter(setPriority)('urgent'); filter(setStatus)('');}],
+         ['Total', stats.total, () => {filter(setStatus)(''); filter(setPriority)(''); filter(setCategory)(''); filter(setQ)('');}]] as const)
+        .map(([label, v, go]) => <button key={label} type="button" onClick={go} aria-label={`Show ${label.toLowerCase()} tickets`}
+          className="card" style={{padding: 14, textAlign: 'left', cursor: 'pointer', font: 'inherit', minHeight: 44}}>
+          <span className="muted" style={{fontSize: 13, display: 'block'}}>{label} ›</span>
+          <span style={{fontSize: 26, fontWeight: 800, display: 'block'}}>{v as number}</span></button>)}
     </div>}
 
     {!owner && <div className="card" style={{padding: 18, marginBottom: 18}}>
@@ -194,7 +200,7 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
           <div style={{display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 10}}>
             <button className="btn" disabled={busy || !reply.trim()} onClick={sendReply}>{internal ? 'Save internal note' : 'Send reply'}</button>
             {owner && <label style={{display: 'flex', gap: 6, alignItems: 'center'}}>
-              <input type="checkbox" checked={internal} onChange={e => { setInternal(e.target.checked); saveDraft(reply, e.target.checked); }}/> Internal note</label>}
+              <input type="checkbox" style={{width:20,height:20}} checked={internal} onChange={e => { setInternal(e.target.checked); saveDraft(reply, e.target.checked); }}/> Internal note</label>}
             {reply.trim() && <span className="muted" style={{fontSize: 12}}>Draft kept for this ticket if you switch away.</span>}
             {!owner && (sel.status !== 'closed'
               ? <button className="btn secondary" disabled={busy} onClick={closeTicket}>Close ticket</button>
@@ -202,14 +208,14 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
           </div>
           {owner && <div style={{display: 'grid', gap: 10, marginTop: 18, borderTop: '1px solid #e2e8f0', paddingTop: 14}}>
             <div style={{display: 'flex', gap: 10, flexWrap: 'wrap'}}>
-              <label>Status <CustomSelect className="input" value={sel.status} onChange={e => patch({status: e.target.value}, `Ticket marked ${e.target.value}.`)}>
+              <label>Status <CustomSelect aria-label="Ticket status" className="input" value={sel.status} onChange={e => patch({status: e.target.value}, `Ticket marked ${e.target.value}.`)}>
                 {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</CustomSelect></label>
-              <label>Priority <CustomSelect className="input" value={sel.priority} onChange={e => patch({priority: e.target.value}, `Priority set to ${e.target.value}.`)}>
+              <label>Priority <CustomSelect aria-label="Ticket priority" className="input" value={sel.priority} onChange={e => patch({priority: e.target.value}, `Priority set to ${e.target.value}.`)}>
                 {PRIORITIES.map(p => <option key={p} value={p}>{p}</option>)}</CustomSelect></label>
             </div>
-            <input className="input" placeholder="Assigned to (name/email)" defaultValue={sel.assignedTo || ''} key={'a' + sel.id}
+            <input className="input" aria-label="Assigned to (name or email)" placeholder="Assigned to (name/email)" defaultValue={sel.assignedTo || ''} key={'a' + sel.id}
               onBlur={e => e.target.value !== (sel.assignedTo || '') && patch({assignedTo: e.target.value}, e.target.value ? `Assigned to ${e.target.value}.` : 'Assignment cleared.')}/>
-            <textarea className="input" rows={2} placeholder="Owner internal note about this ticket…" defaultValue={sel.internalNote || ''} key={'n' + sel.id}
+            <textarea className="input" rows={2} aria-label="Owner internal note about this ticket" placeholder="Owner internal note about this ticket…" defaultValue={sel.internalNote || ''} key={'n' + sel.id}
               onBlur={e => e.target.value !== (sel.internalNote || '') && patch({internalNote: e.target.value}, 'Internal note saved.')}/>
           </div>}
         </>}

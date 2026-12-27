@@ -1,6 +1,7 @@
 // Settings → Developer: API keys + outbound webhooks. Owner/admin only.
 // Plaintext key/secret are returned exactly once, at creation.
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
 import {isOwnerAdmin,assertStoreWritable,requireWritableStore} from '@/lib/tenant';
 import {API_SCOPES,generateApiKey,validScopes,apiKeyDto} from '@/lib/api-keys';
@@ -16,8 +17,8 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
  const{slug}=await params;const c=await ctx(slug);if(!c)return err('Owner/admin only.',403);
  const sid=c.store.id;
  const[keys,subs,deliveries]=await Promise.all([
-  (prisma as any).apiKey.findMany({where:{storeId:sid},orderBy:{createdAt:'desc'}}),
-  (prisma as any).webhookSubscription.findMany({where:{storeId:sid},orderBy:{createdAt:'desc'}}),
+  (prisma as any).apiKey.findMany({where:{storeId:sid},orderBy:{createdAt:'desc'},take:500}),
+  (prisma as any).webhookSubscription.findMany({where:{storeId:sid},orderBy:{createdAt:'desc'},take:500}),
   (prisma as any).webhookDelivery.findMany({where:{storeId:sid},orderBy:{createdAt:'desc'},take:30,
    select:{id:true,event:true,status:true,attempts:true,lastStatusCode:true,lastError:true,nextAttemptAt:true,createdAt:true,subscriptionId:true}}),
  ]);
@@ -34,16 +35,21 @@ const S=z.discriminatedUnion('kind',[
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const c=await ctx(slug);if(!c)return err('Owner/admin only.',403);
  const w=assertStoreWritable(c.store as any);if(!w.ok)return err(w.error,w.status);
- const p=S.safeParse(await req.json().catch(()=>null));
+ const p=S.safeParse(await readJsonCapped(req,1048576));
  if(!p.success)return err(p.error.issues[0]?.message||'Invalid input');
  const d:any=p.data,sid=c.store.id;
  if(d.kind==='key'){
   if(!validScopes(d.scopes))return err('Choose at least one valid scope.');
-  if(await (prisma as any).apiKey.count({where:{storeId:sid,revokedAt:null}})>=20)return err('Limit: 20 active API keys per store. Revoke one first.');
   const g=generateApiKey();
-  const k=await (prisma as any).apiKey.create({data:{storeId:sid,name:d.name,prefix:g.prefix,keyHash:g.keyHash,
-   scopes:JSON.stringify(d.scopes),createdBy:c.user.email,
-   expiresAt:d.expiresInDays?new Date(Date.now()+d.expiresInDays*86400_000):null}});
+  // Count+create under a per-store advisory lock: parallel creates
+  // each passed the old count check and exceeded the 20-key cap.
+  const k=await prisma.$transaction(async(tx:any)=>{
+   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'apikey-cap:'+sid}))`;
+   if(await tx.apiKey.count({where:{storeId:sid,revokedAt:null}})>=20)return null;
+   return tx.apiKey.create({data:{storeId:sid,name:d.name,prefix:g.prefix,keyHash:g.keyHash,
+    scopes:JSON.stringify(d.scopes),createdBy:c.user.email,
+    expiresAt:d.expiresInDays?new Date(Date.now()+d.expiresInDays*86400_000):null}});});
+  if(!k)return err('Limit: 20 active API keys per store. Revoke one first.');
   await logActivity(c.user.email,'apikey.create',`${slug} ${d.name} ${d.scopes.join(',')}`);
   return NextResponse.json({ok:true,key:g.key,record:apiKeyDto(k),
    message:'Copy this key now — it is shown only once.'});
@@ -51,10 +57,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(d.kind==='webhook'){
   const ue=webhookUrlError(d.url);if(ue)return err(ue);
   const events=parseEvents(d.events);if(!events.length)return err('Choose at least one event.');
-  if(await (prisma as any).webhookSubscription.count({where:{storeId:sid}})>=20)return err('Limit: 20 webhooks per store.');
   const secret=generateWebhookSecret();
   await prisma.$executeRawUnsafe('ALTER TABLE "WebhookSubscription" ADD COLUMN IF NOT EXISTS "createdBy" TEXT DEFAULT \'\'').catch(()=>{});
-  const s=await (prisma as any).webhookSubscription.create({data:{storeId:sid,url:d.url,secret:encryptWebhookSecret(secret),events:JSON.stringify(events),createdBy:c.user.email}});
+  const s=await prisma.$transaction(async(tx:any)=>{
+   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'webhook-cap:'+sid}))`;
+   if(await tx.webhookSubscription.count({where:{storeId:sid}})>=20)return null;
+   return tx.webhookSubscription.create({data:{storeId:sid,url:d.url,secret:encryptWebhookSecret(secret),events:JSON.stringify(events),createdBy:c.user.email}});});
+  if(!s)return err('Limit: 20 webhooks per store.');
   await logActivity(c.user.email,'webhook.create',`${slug} ${d.url} ${events.join(',')}`);
   return NextResponse.json({ok:true,secret,record:subDto(s),
    message:'Copy this signing secret now — it is shown only once.'});
@@ -63,6 +72,12 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   const s=await (prisma as any).webhookSubscription.findFirst({where:{id:d.id,storeId:sid}});
   if(!s)return err('Webhook not found.',404);
   if(!s.active)return err('This webhook is disabled. Enable it first.');
+  // Uncapped test = owner/admin hammering an arbitrary public endpoint
+  // + delivery-row flood (payments/meta-pixel tests capped in silent9;
+  // this one wasn't). Durable, per store+subscription.
+  const {sharedRateLimited}=await import('@/lib/auth-guard');
+  if(await sharedRateLimited(null,'webhook-test',sid+':'+s.id,10,3600_000))
+   return err('Too many webhook tests. Try again later.',429);
   // Test goes only to this subscription (never every matching endpoint,
   // never mutates its subscribed events).
   const r=await emitWebhook(sid,'webhook.test',{message:'Storvia webhook test',store:slug},s.id);

@@ -1,4 +1,5 @@
 import {jsonRoute,safeErrorMessage} from '@/lib/api-error';
+import {readJsonCapped} from '@/lib/capped-body';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireOwner, logActivity } from '@/lib/auth';
@@ -6,7 +7,7 @@ import bcrypt from 'bcryptjs';
 import { sendMail, mailReady } from '@/lib/mailer';
 import {
   AUDIENCES, audienceCounts, loadCampaigns, mutateCampaigns, newCampaign, publicCampaign,
-  resolveAudience, renderCampaignHtml, renderCampaignText, sendCampaign,
+  resolveAudience, AudienceTooLargeError, renderCampaignHtml, renderCampaignText, sendCampaign,
   fillCampaignSubject, claimOwnerTestSlot, type Campaign,
 } from '@/lib/newsletter-campaigns';
 import { sharedRateLimited } from '@/lib/auth-guard';
@@ -63,7 +64,7 @@ async function reauth(owner: any, password: string) {
 async function POSTHandler(req: Request) {
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({ error: 'Owner only.' }, { status: 403 });
-  const p = S.safeParse(await req.json().catch(() => null));
+  const p = S.safeParse(await readJsonCapped(req,1048576));
   if (!p.success) return NextResponse.json({ error: 'Invalid input.' }, { status: 400 });
   const d = p.data;
   try {
@@ -212,7 +213,13 @@ async function POSTHandler(req: Request) {
         if (!d.audience) return NextResponse.json({ error: 'Pick an audience.' }, { status: 400 });
         if (await sharedRateLimited(null, 'owner-campaign-preview', owner.email, 60, 3600_000))
           return NextResponse.json({ error: 'Too many audience previews. Try again in an hour.' }, { status: 429 });
-        return NextResponse.json({ ok: true, recipients: (await resolveAudience(d.audience)).length });
+        try {
+          return NextResponse.json({ ok: true, recipients: (await resolveAudience(d.audience)).length });
+        } catch (e) {
+          if (e instanceof AudienceTooLargeError)
+            return NextResponse.json({ ok: true, recipients: e.cap + 1, overCap: true });
+          throw e;
+        }
       }
       default: return NextResponse.json({ error: 'Unknown action.' }, { status: 400 });
     }

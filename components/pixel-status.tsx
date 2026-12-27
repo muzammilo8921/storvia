@@ -19,7 +19,7 @@ export function PixelStatus(props: {
           {!r.value
             ? <span className="muted">○ Not set</span>
             : r.ok
-              ? <span className="success" style={{ padding: '1px 10px', borderRadius: 99, fontSize: 12 }}>● Loads on your storefront</span>
+              ? <span style={{ padding: '1px 10px', borderRadius: 99, fontSize: 12, background:'rgba(217,119,6,.14)', color:'#b45309', fontWeight:700 }}>● Set · Not tested — format looks right</span>
               : <span className="error" role="alert" style={{ padding: '1px 10px', borderRadius: 99, fontSize: 12 }}>
                   ⚠ Won&apos;t load — should look like {r.example}</span>}
         </div>

@@ -88,3 +88,14 @@
  .bar{top:84px} /* clear the sticky storefront header instead of hiding under it */
 }
 @media(min-width:641px) and (max-width:900px){.bar{top:128px}}
+
+/* silent12: search first, filters collapsed (optional) — phone shopper
+   sees products, not a wall of 9 controls. Inputs 16px/52px (iOS zoom). */
+.bar :global(.input){font-size:16px;min-height:52px}
+.bar :global(.sv-select-btn){min-height:52px;font-size:16px}
+.filters{margin-top:10px}
+.filtersSummary{display:flex;align-items:center;min-height:48px;cursor:pointer;font-weight:700;font-size:14.5px;color:#374151;list-style:none}
+.filtersSummary::-webkit-details-marker{display:none}
+.filtersSummary::after{content:'▾';margin-inline-start:8px;color:#6b7280}
+.filters[open ] .filtersSummary::after{content:'▴'}
+@media(max-width:640px){.filters :global(.row)>:first-child{flex:1 1 calc(50% - 4px)!important}}

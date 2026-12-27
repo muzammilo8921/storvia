@@ -1,11 +1,19 @@
 'use client';
 import {useState} from 'react';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+import {useConfirm} from './modal-drawer';
 export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed}:{slug:string;planId:'growth'|'pro';priceLabel:string;hosted?:boolean;current?:boolean;subscribed?:boolean}){
  const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
+ const confirmDialog=useConfirm();
  async function act(action:'hosted'|'cancel'|'switch'){
-  if(action==='cancel'&&!confirm('Cancel this plan? Your store stays Live until the paid period ends, then it pauses. Your data is kept.'))return;
-  if(action==='switch'&&!confirm(`Switch to ${planId==='growth'?'Growth':'Pro'} at ${priceLabel}? Features stay the same. The price difference is adjusted on your next invoice.`))return;
+  /* Glass dialog, not the browser's native confirm() popup (unbranded,
+     no danger styling, cramped on phones) — same as Themes/owner. */
+  if(action==='cancel'&&!await confirmDialog({title:'Cancel this plan?',
+   description:'Your store stays Live until the paid period ends, then it pauses. Your data is kept.',
+   confirmLabel:'Cancel at period end',cancelLabel:'Keep my plan',danger:true}))return;
+  if(action==='switch'&&!await confirmDialog({title:`Switch to ${planId==='growth'?'Growth':'Pro'} — ${priceLabel}?`,
+   description:'Features stay the same. The price difference is adjusted on your next invoice.',
+   confirmLabel:'Switch plan',cancelLabel:'Stay on my plan'}))return;
   setBusy(true);setMsg('');
   try{
    const r=await fetch(`/api/dashboard/${encodeURIComponent(slug)}/billing`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,planId})});
@@ -17,13 +25,19 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
  }
  if(current)return <div>
   <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-  <button className="btn secondary" disabled style={{minHeight:48}}>✓ Current plan</button>
+  {/* Status, not a dead button: a disabled "✓ Current plan" looked
+      tappable and was a useless tab stop. */}
+  <span role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:'#ecfccb',border:'1px solid #65a30d',color:'#3f6212',fontWeight:800}}>✓ Current plan</span>
   <button className="btn secondary" disabled={busy} style={{minHeight:48}} onClick={()=>act('cancel')}>{busy?'Cancelling…':'Cancel at period end'}</button></div>
   {msg&&<p role="status">{msg}</p>}</div>;
  if(subscribed)return <div>
-  <button className="btn" disabled={busy} style={{minHeight:48}} onClick={()=>act('switch')}>{busy?'Switching…':`Switch to this plan — ${priceLabel}`}</button>
+  <button className="btn" disabled={busy} style={{minHeight:48}} onClick={()=>act('switch')}>{busy?'Switching…':`Switch to ${planId==='growth'?'Growth':'Pro'} — ${priceLabel}`}</button>
   {msg&&<p role="status">{msg}</p>}</div>;
- if(!hosted)return <p className="muted" style={{fontSize:13}}>This plan cannot be bought yet — no payment method is connected. Your store keeps running.</p>;
+ /* No per-card "Card payment off" pill: BillingView already says it
+    once above the prices (Pakistan card / muted line), so both plan
+    cards repeating it was three warnings for one fact. Price stands
+    alone until payment is switched on. */
+ if(!hosted)return null;
  return <div>
   <button className="btn" disabled={busy} style={{minHeight:48}} onClick={()=>act('hosted')}>{busy?'Opening secure payment…':`Pay by card — ${priceLabel}`}</button>
   {msg&&<p role="status">{msg}</p>}

@@ -6,6 +6,7 @@ import {prisma} from './prisma';
 import {lookup} from 'node:dns/promises';
 import {request as httpsRequest} from 'node:https';
 import {encryptCredentials,decryptCredentials} from './payment-connections';
+import {isPrivateIp} from './private-ip';
 
 export const WEBHOOK_EVENTS=['order.created','order.updated','order.refunded','return.requested','return.updated','refund.created','refund.paid','product.created','product.updated','product.deleted','customer.created','webhook.test'] as const;
 export const generateWebhookSecret=()=>'whsec_'+randomBytes(24).toString('base64url');
@@ -44,16 +45,6 @@ export function webhookUrlError(raw:unknown):string{
 const MAX_ATTEMPTS=6;
 const backoffMs=(attempt:number)=>Math.min(6*3600_000,60_000*2**Math.max(0,attempt-1)); // 1m,2m,4m…6h
 
-const isPrivateIp=(ip:string)=>{
- const mapped=/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);if(mapped)ip=mapped[1];
- const m=ip.match(/^(\d+)\.(\d+)\./);
- if(m){const[a,b]=[+m[1],+m[2]];
-  return a===10||a===127||a===0||a>=224||(a===172&&b>=16&&b<=31)||(a===192&&b===168)
-   ||(a===169&&b===254)||(a===100&&b>=64&&b<=127)||(a===198&&b>=18&&b<=19)
-   ||(a===192&&b===0)||(a===198&&b===51)||(a===203&&b===0)
-   ||ip.startsWith('192.31.196.')||ip.startsWith('192.52.193.')||ip.startsWith('192.88.99.')
-   ||ip.startsWith('192.175.48.')||ip.startsWith('198.97.38.')}
- return ip==='::1'||ip==='::'||/^f[cd]/i.test(ip)||/^fe[89ab]/i.test(ip)||/^ff/i.test(ip)};
 async function attempt(delivery:any,sub:any):Promise<boolean>{
  // Fresh subscription state: a sub auto-disabled/deleted/rotated since the
  // caller loaded it must not be sent to with stale url/secret/counts.
@@ -176,7 +167,9 @@ export async function emitWebhook(storeId:string,event:string,data:any,onlySubsc
 export async function retryDueWebhooks(limit=50){
  const now=new Date();
  const due=await (prisma as any).webhookDelivery.findMany({
-  where:{OR:[
+  // Inactive subscriptions are excluded in the query: their deliveries
+  // stay due forever and, oldest-first, starved every active retry.
+  where:{subscription:{active:true},OR:[
    {status:'failed',nextAttemptAt:{lte:now}},
    {status:'pending',createdAt:{lt:new Date(now.getTime()-5*60_000)}},
    {status:'sending',updatedAt:{lt:new Date(now.getTime()-10*60_000)}},

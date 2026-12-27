@@ -42,9 +42,9 @@ export function StoreLogoPicker({file,onChange,storeName}:{file:File|null;onChan
     <b style={{display:'block',color:'#1a2e05'}}>{file?file.name:'Add your store logo'}</b>
     <span style={{fontSize:13,color:'#6b7a52'}}>{file?'Shown in your store header.':'PNG, JPG, WebP, GIF or AVIF, up to 5 MB. Or skip — your store name shows instead.'}</span>
     <div style={{display:'flex',gap:8,marginTop:10,flexWrap:'wrap'}}>
-     <button type="button" className="ob-ghost" style={{padding:'10px 18px'}} onClick={()=>input.current?.click()}>
+     <button type="button" className="ob-ghost" style={{padding:'10px 18px',minHeight:48}} onClick={()=>input.current?.click()}>
       {file?'Change logo':'Upload logo'}</button>
-     {file&&<button type="button" className="ob-ghost" style={{padding:'10px 18px'}}
+     {file&&<button type="button" className="ob-ghost" style={{padding:'10px 18px',minHeight:48}}
       onClick={()=>{onChange(null);setErr('');if(input.current)input.current.value=''}}>Remove</button>}
     </div>
    </div>

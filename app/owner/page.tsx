@@ -17,6 +17,8 @@ const CSS = `
 .ov .kpi{transition:transform .2s ease,box-shadow .2s ease}
 .ov .kpi:hover{transform:translateY(-4px);box-shadow:0 26px 50px rgba(101,163,13,.18),inset 0 1px 0 #fff}
 .ov .kpi b{color:#16240d}
+/* KPI sub-line is a sentence, not a label: no small-caps shouting. */
+.dash .main .ov-kpis .kpi>b+span{display:block;margin-top:4px;text-transform:none;letter-spacing:0;font-weight:600}
 .ov-delta{font-weight:700}
 .ov-up{color:#4d7c0f}.ov-down{color:#dc2626}
 @keyframes ov-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
@@ -32,6 +34,8 @@ const CSS = `
 .ov-cardhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .ov-cardhead h3{margin-top:0}
 .ov-viewall{font-size:13px;white-space:nowrap}
+.ov-viewall{display:inline-flex;align-items:center;min-height:44px}
+.ov-bottom td a{display:inline-flex;align-items:center;min-height:44px;overflow-wrap:anywhere}
 /* Organization: 6 KPIs as 3x2, bottom 3 cards side by side — tracks are
    minmax(0,1fr) so cards always fit the column (no side scrollbar, no
    cut middle card); they stack 2-up then 1-up as width shrinks. */
@@ -86,7 +90,8 @@ export default async function Page() {
   const k = await getOwnerKpis();
   const max = Math.max(...k.dayTotals, 1);
   const up = k.revenueDeltaPct >= 0;
-  const delta = `${up ? '▲' : '▼'} ${Math.abs(k.revenueDeltaPct)}% vs previous 30 days`;
+  const delta = k.revenuePrev30 > 0 ? `${up ? '▲' : '▼'} ${Math.abs(k.revenueDeltaPct)}% vs last 30 days`
+    : k.revenue30 > 0 ? 'First sales' : 'No sales yet';
   const cards: [string, string, string][] = [
     ['Revenue (all stores)', money(k.revenue), `Today: ${money(k.revenueToday)}`],
     ['Revenue — last 30 days', money(k.revenue30), delta],
@@ -100,12 +105,11 @@ export default async function Page() {
   // Only what the answers row above does not already show — no duplicate banner.
   const actions = [
     ...(k.ordersPending > 0 ? [{ label: `Pending orders · ${k.ordersPending}`, href: '/owner/orders?status=pending' }] : []),
-    ...(k.usersSuspended > 0 ? [{ label: `Suspended users · ${k.usersSuspended}`, href: '/owner/users?status=suspended' }] : []),
   ];
   // The five questions owner opens this page for — answered first, tappable.
   const answers = [
-    { n: k.storesLive, label: 'Live stores', href: '/owner/stores?status=active', alert: false },
-    { n: k.storesTrial, label: 'On free month', href: '/owner/stores', alert: false },
+    { n: k.storesLive, label: 'Live stores', href: '/owner/stores?view=live', alert: false },
+    { n: k.storesTrial, label: 'On free month', href: '/owner/stores?view=trial', alert: false },
     { n: k.storesSuspended, label: 'Suspended', href: '/owner/stores?status=suspended', alert: k.storesSuspended > 0 },
     { n: k.openTickets, label: 'Open tickets', href: '/owner/support', alert: k.openTickets > 0 },
     { n: k.billingPending + k.billingPaused, label: 'Billing to check', href: '/owner/billing', alert: k.billingPending + k.billingPaused > 0 },
@@ -138,27 +142,27 @@ export default async function Page() {
     </div>
     <div className="card ov-rise" style={{ animationDelay: '560ms' }}><h3 style={{ marginTop: 0 }}>Platform sales — last 7 days</h3>
       <div className="bars">{k.days.map((d, i) => <div className="bar-wrap" key={i}
-        title={`${d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}: ${money(k.dayTotals[i])}`}>
+        title={`${d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'Asia/Karachi' })}: ${money(k.dayTotals[i])}`}>
         <div className="bar" style={{ height: `${Math.max(4, k.dayTotals[i] / max * 140)}px`, animationDelay: `${620 + i * 70}ms` }} />
-        {d.toLocaleDateString(undefined, { weekday: 'short' })}<br />{money(k.dayTotals[i])}</div>)}</div></div>
+        {d.toLocaleDateString(undefined, { weekday: 'short', timeZone: 'Asia/Karachi' })}<br />{money(k.dayTotals[i])}</div>)}</div></div>
     <div className="ov-bottom">
       <div className="card ov-rise" style={{ animationDelay: '640ms' }}><div className="ov-cardhead"><h3>Top stores by revenue</h3><Link href="/owner/stores" className="ov-link ov-viewall">View all stores →</Link></div>
-        {k.topStores.length === 0 ? <p className="muted">No sales yet — stores appear here after their first order. <Link href="/owner/stores" className="ov-link">See stores →</Link></p> : <table><tbody>{k.topStores.map(r => <tr key={r.store!.id}>
-          <td><Link href={`/s/${r.store!.slug}`} target="_blank" rel="noopener noreferrer" className="ov-link">{r.store!.name}</Link>
+        {k.topStores.length === 0 ? <p className="muted">No sales yet — stores appear here after their first order.</p> : <table><tbody>{k.topStores.map(r => <tr key={r.store!.id}>
+          <td><Link href={`/owner/stores/${r.store!.id}`} className="ov-link">{r.store!.name}</Link>
             <div className="muted">{r.orders} orders</div></td>
-          <td><span className="pill">{r.store!.plan}</span></td><td>{money(r.revenue)}</td></tr>)}</tbody></table>}</div>
+          <td><span className="pill">{r.store!.plan==='trial'?'Free month':r.store!.plan}</span></td><td>{money(r.revenue)}</td></tr>)}</tbody></table>}</div>
       <div className="card ov-rise" style={{ animationDelay: '700ms' }}><div className="ov-cardhead"><h3>Plans &amp; orders by status</h3><Link href="/owner/plans" className="ov-link ov-viewall">Manage plans →</Link></div>
-        {k.planRows.length === 0 ? <p className="muted">No stores yet — plans fill in when the first seller joins. <Link href="/owner/plans" className="ov-link">Check plans →</Link></p> : <table><tbody>
-          {k.planRows.map(r => <tr key={r.plan}><td><span className="pill">{r.plan}</span></td>
+        {k.planRows.length === 0 ? <p className="muted">No stores yet — plans fill in when the first seller joins.</p> : <table><tbody>
+          {k.planRows.map(r => <tr key={r.plan}><td><span className="pill">{r.plan==='trial'?'Free month':r.plan}</span></td>
             <td>{r.stores} stores{r.price > 0 ? ` · ${r.paying} paying` : ''}</td><td>{r.price > 0 ? `${money(r.price)}/mo · MRR ${money(r.mrr)}` : 'Free'}</td></tr>)}
         </tbody></table>}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-          {k.statusRows.map(s => <span className="pill" key={s.status}>{s.status}: {s.count} · {money(s.total)}</span>)}
+          {k.statusRows.map(s => <span className="pill" key={s.status}>{s.status.replaceAll('_', ' ')}: {s.count} · {money(s.total)}</span>)}
         </div></div>
       <div className="card ov-rise" style={{ animationDelay: '760ms' }}><div className="ov-cardhead"><h3>Newest stores</h3></div>
-        {k.recentStores.length === 0 ? <p className="muted">No seller has joined yet. New stores will appear here. <Link href="/" className="ov-link">View signup page →</Link></p> : <table><tbody>{k.recentStores.slice(0, 5).map(s => <tr key={s.id}>
-          <td><Link href={`/s/${s.slug}`} target="_blank" rel="noopener noreferrer" className="ov-link">{s.name}</Link><div className="muted">{s.owner.email}</div></td>
-          <td><span className="pill">{s.plan}</span></td><td>{s._count.products} products<br />{s._count.orders} orders</td></tr>)}</tbody></table>}</div>
+        {k.recentStores.length === 0 ? <p className="muted">No seller has joined yet. New stores will appear here. <Link href="/signup" className="ov-link">View signup page →</Link></p> : <table><tbody>{k.recentStores.slice(0, 5).map(s => <tr key={s.id}>
+          <td><Link href={`/owner/stores/${s.id}`} className="ov-link">{s.name}</Link><div className="muted">{s.owner.email}</div></td>
+          <td><span className="pill">{s.plan==='trial'?'Free month':s.plan}</span></td><td>{s._count.products} products<br />{s._count.orders} orders</td></tr>)}</tbody></table>}</div>
     </div>
     {checklist.length > 0 && <div className="card ov-setup">
       <h3>Setup</h3>

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'; import { z } from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import { prisma } from '@/lib/prisma';
 import { clientIp } from '@/lib/rate-limit';
 import { sharedRateLimited } from '@/lib/auth-guard';
@@ -11,6 +12,7 @@ import {isPreorder,preorderSplit,planPrice} from '@/lib/product-types';
 import {canonicalCountryCode} from '@/lib/countries';
 import {liveProductWhere} from '@/lib/products';
 import {sessionIsMember} from '@/lib/member-access';
+import {discountIdentityContext} from '@/lib/discount-identity';
 
 // Storefront discount preview: "Apply" at checkout shows the saving before
 // the order is placed. Handles an entered code AND automatic discounts
@@ -35,9 +37,16 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   if (!store) return NextResponse.json({ error: 'Store not found' }, { status: 404 });
   const sellable = assertStoreSellable(store as any);
   if (!sellable.ok) return NextResponse.json({ error: sellable.error }, { status: sellable.status });
-  const p = S.safeParse(await req.json().catch(() => null));
+  const p = S.safeParse(await readJsonCapped(req,65536));
   if (!p.success) return NextResponse.json({ error: 'Enter a discount code.' }, { status: 400 });
-  if (await sharedRateLimited(null, 'discount:' + slug, clientIp(req.headers), 30, 3600_000)) return NextResponse.json({ error: 'Too many tries. Try later.' }, { status: 429 });
+  const codes = [...new Set([p.data.code, ...(p.data.codes || [])].map(normalizeCode).filter(Boolean))].slice(0, 5);
+  // Charge the limiter per entered code, not per request: one request may
+  // carry 5 codes, so per-request charging let one IP guess 150 codes/hour
+  // against a 30/hour budget (batch amplification). Automatic-only probe
+  // (no code) still charges once, as before.
+  const charges = await Promise.all(Array.from({ length: Math.max(1, codes.length) },
+    () => sharedRateLimited(null, 'discount:' + slug, clientIp(req.headers), 30, 3600_000)));
+  if (charges.some(Boolean)) return NextResponse.json({ error: 'Too many tries. Try later.' }, { status: 429 });
 
   const lines: CartLine[] = [];
   if (p.data.items?.length) {
@@ -71,24 +80,27 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   }
   const subtotal = Math.round(lines.reduce((a, l) => a + l.price * l.quantity, 0) * 100) / 100;
   const settings = { ...defaultSettings, ...parseJSON<any>(store.settings, {}) };
-  const codes = [...new Set([p.data.code, ...(p.data.codes || [])].map(normalizeCode).filter(Boolean))].slice(0, 5);
   const code = codes[0] || '';
   const email = p.data.email?.toLowerCase();
   const [enteredList, automatics] = await Promise.all([
     codes.length ? prisma.discount.findMany({ where: { storeId: store.id, code: { in: codes } } }) : Promise.resolve([] as any[]),
-    prisma.discount.findMany({ where: { storeId: store.id, method: 'automatic', active: true } }),
+    // Bounded: a store with thousands of automatic rows must not make every
+    // public preview load them all. Window filter is a superset of the
+    // engine's (expiry end-of-day => 24h slack); engine still decides.
+    prisma.discount.findMany({ where: { storeId: store.id, method: 'automatic', active: true,
+      AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: new Date() } }] },
+            { OR: [{ expiresAt: null }, { expiresAt: { gte: new Date(Date.now() - 86400_000) } }] }] },
+      orderBy: { createdAt: 'desc' }, take: 500 }),
   ]);
-  // First-order / per-customer context only when the shopper gave an email;
-  // unknown stays undefined so preview doesn't falsely reject first-order codes.
-  let firstOrder: boolean | undefined; const customerUses: Record<string, number> = {};
-  if (email) {
-    const [prior, redemptions] = await Promise.all([
-      prisma.order.count({ where: { storeId: store.id, email, status: { notIn: ['cancelled', 'refunded', 'returned'] } } }),
-      prisma.discountRedemption.findMany({ where: { storeId: store.id, OR: [{ email }, ...(p.data.phone ? [{ phone: p.data.phone }] : [])] }, select: { discountId: true }, take: 2000 }).catch(() => [] as any[]),
-    ]);
-    firstOrder = prior === 0;
-    for (const r of redemptions as any[]) customerUses[r.discountId] = (customerUses[r.discountId] || 0) + 1;
-  }
+  // First-order / per-customer context from email OR phone (both matched,
+  // phone format-insensitive) — same helper checkout uses, so preview and
+  // checkout agree. Previously email-only: a repeat mobile with a fresh or
+  // absent email previewed as a first order. No identity at all stays
+  // undefined and the engine fails closed for identity-bound codes instead
+  // of promising/revealing them anonymously (WELCOME10 preview leak).
+  const identity = await discountIdentityContext(prisma, store.id, email, p.data.phone);
+  const firstOrder = identity.firstOrder;
+  const customerUses = identity.customerUses;
   const entered = (enteredList as any[])[0] || null;
   const candidates = [...(enteredList as any[]), ...automatics] as any[];
   // Discount country scopes are ISO codes (PK,AE); accept a country name
@@ -109,12 +121,21 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   if (badCode) {
     const code = badCode;
     const drop = resolved.dropped.find(d => (d.discount as any).code === code);
-    const reason = (enteredList as any[]).some((x: any) => x.code === code) ? (drop?.reason || 'not_found') : 'not_found';
+    const rawReason = (enteredList as any[]).some((x: any) => x.code === code) ? (drop?.reason || 'not_found') : 'not_found';
+    // Existence oracle closed: unknown, paused (incl. the seeded inactive
+    // WELCOME10 on every new store), not-yet-started, expired and
+    // usage-exhausted codes all answer
+    // identically — probing cannot confirm a code exists or watch for the
+    // seller activating it. Specific reasons stay only where the shopper
+    // holding a live code needs them (min order, first-order, per-customer).
+    const hidden = ['not_found', 'inactive', 'not_started', 'expired', 'usage_limit'].includes(rawReason);
+    const reason = hidden ? 'not_found' : rawReason;
     const minOrder = drop && 'minOrder' in drop ? (drop as any).minOrder : undefined;
     const shortfall = reason === 'min_order' && minOrder != null
       ? Math.max(0, Math.round((minOrder - subtotal) * 100) / 100) : undefined;
     const error = shortfall != null
       ? `This code needs a minimum order of ${settings.currency} ${Number(minOrder).toLocaleString()}.`
+      : hidden ? 'Discount code is not valid.'
       : (enteredList as any[]).length ? (drop?.message || 'Discount code is not valid.') : 'Discount code is not valid.';
     return NextResponse.json({ ok: false, code, subtotal, discount: 0, reason, minOrder, shortfall, currency: settings.currency, error }, { status: 400 });
   }
@@ -128,7 +149,11 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     ok: true, code: primary.code, title: primary.title, automatic: !code || applied.every(a => a.automatic),
     label: applied.map(a => a.label).join(' + '), type: entered?.type, value: entered?.value,
     subtotal, discount, shippingDiscount: resolved.shippingDiscount, applied, codes,
-    dropped: resolved.dropped.filter(d => codes.includes((d.discount as any).code)).map(d => ({ code: (d.discount as any).code, reason: d.reason, message: d.message })),
+    // Same existence-oracle mask as the error path, for stacked codes.
+    dropped: resolved.dropped.filter(d => codes.includes((d.discount as any).code)).map(d =>
+      ['not_found', 'inactive', 'not_started', 'expired', 'usage_limit'].includes(d.reason)
+        ? { code: (d.discount as any).code, reason: 'not_found', message: 'Discount code is not valid.' }
+        : { code: (d.discount as any).code, reason: d.reason, message: d.message }),
     discountedSubtotal: Math.max(0, subtotal - discount),
     message: applied.map(a => a.automatic ? `${a.title} applied.` : `${a.code} applied.`).join(' '),
   });

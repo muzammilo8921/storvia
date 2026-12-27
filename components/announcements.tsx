@@ -1,10 +1,13 @@
 'use client';
 import CustomSelect from './custom-select';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { AnnouncementView } from '@/lib/announcements';
-import { useConfirm } from './modal-drawer';
+import { useConfirm, usePrompt } from './modal-drawer';
+import { humanError, NETWORK_ERROR } from '@/lib/human-status';
+const AUD_WORD: Record<string,string> = { all:'All signed-in users', sellers:'Store owners / staff only', owner:'Owner only (preview)' };
+const STATUS_WORD: Record<string,string> = { live:'Live now', scheduled:'Scheduled', expired:'Expired', hidden:'Hidden' };
 import { toast } from './toast';
 import { EmptyState } from './empty-state';
 import { PanelPagination } from './panel-pagination';
@@ -74,7 +77,7 @@ export function AnnouncementBanner({ items }: { items: AnnouncementView[] }) {
           </p>}
         </div>
         {a.level !== 'critical' && (
-          <button type="button" aria-label="Dismiss announcement" className="btn secondary small"
+          <button type="button" aria-label="Dismiss announcement" className="btn secondary small" style={{ minWidth: 44, minHeight: 44 }}
             onClick={() => dismiss(a)}>×</button>
         )}
       </div>
@@ -94,9 +97,12 @@ const toLocalInput = (iso: string) => {
 };
 
 async function ownerPost(payload: any) {
-  const r = await fetch('/api/owner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  let r: Response;
+  try { r = await fetch('/api/owner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); }
+  catch { throw new Error(NETWORK_ERROR('That change')); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || 'Failed');
+  if (!r.ok) throw new Error(humanError({ status: r.status, server: d.error, action: 'That change',
+    permissionFrom: 'an owner account', dataSafe: 'Nothing was changed.' }));
   return d;
 }
 
@@ -105,6 +111,7 @@ async function ownerPost(payload: any) {
 export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
   const router = useRouter();
   const confirmDialog = useConfirm();
+  const promptDialog = usePrompt();
   const [v, setV] = useState<Draft>(empty);
   const [msg, setMsg] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<'all'|'live'|'scheduled'|'expired'|'hidden'>('all');
@@ -119,7 +126,7 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
     setBusy(true); setMsg(''); setErr('');
     try { const d = await fn(); const text = d?.sent !== undefined ? `Emailed to ${d.sent} users.` : ok;
       setMsg(text); toast.success(text); router.refresh(); }
-    catch (e: any) { const text = e.message || 'Failed'; setErr(text); toast.error(text); }
+    catch (e: any) { const text = e.message || 'That change didn\'t go through. Nothing was changed.'; setErr(text); toast.error(text); }
     finally { setBusy(false); }
   };
   const submit = (e: React.FormEvent) => {
@@ -135,13 +142,24 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
         name: v.title.trim(), body: v.body, level: v.level, audience: v.audience,
         linkUrl: v.linkUrl, linkLabel: v.linkLabel, pinned: v.pinned,
         startsAt: v.startsAt, expiresAt: v.expiresAt });
-      setV(empty);
-    }, v.id ? 'Announcement updated.' : 'Announcement published.');
+      editSnap.current = empty; setV(empty);
+    }, v.id ? 'Announcement updated.' : (v.startsAt && new Date(v.startsAt) > new Date()
+      ? `Scheduled — sellers see it from ${new Date(v.startsAt).toLocaleString()}.`
+      : v.audience === 'owner' ? 'Saved as owner-only preview — sellers do not see it.' : 'Announcement published — sellers see it now.'));
   };
-  const edit = (a: AnnouncementView) => {
-    setV({ id: a.id, title: a.title, body: a.body, level: a.level,
+  const editSnap = useRef<Draft>(empty);
+  const dirty = JSON.stringify(v) !== JSON.stringify(empty) &&
+    !(v.id && JSON.stringify(v) === JSON.stringify(editSnap.current));
+  const discardOk = async () => !dirty || confirmDialog({
+    title: 'Discard unsaved announcement changes?', danger: true,
+    description: 'What you typed in the form above has not been saved.',
+    confirmLabel: 'Discard', cancelLabel: 'Keep editing' });
+  const edit = async (a: AnnouncementView) => {
+    if (!(await discardOk())) return;
+    const next = { id: a.id, title: a.title, body: a.body, level: a.level,
       audience: a.audience, linkUrl: a.linkUrl, linkLabel: a.linkLabel, pinned: a.pinned,
-      startsAt: toLocalInput(a.startsAt), expiresAt: toLocalInput(a.expiresAt) });
+      startsAt: toLocalInput(a.startsAt), expiresAt: toLocalInput(a.expiresAt) };
+    editSnap.current = next; setV(next);
     requestAnimationFrame(() => document.getElementById('ann-title')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
     setTimeout(() => document.getElementById('ann-title')?.focus({ preventScroll: true }), 350);
   };
@@ -179,45 +197,48 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
       <h2 style={{ marginTop: 0 }}>{v.id ? 'Edit announcement' : 'New announcement'}</h2>
       {msg && <div className="success">{msg}</div>}{err && <div className="error">{err}</div>}
       <div className="form-grid">
-        <div><label>Title * <span className="muted">({v.title.length}/120)</span></label><input id="ann-title" className="input" maxLength={120} placeholder="New: Apps marketplace is live"
+        <div><label htmlFor="ann-title">Title * <span className="muted">({v.title.length}/120)</span></label><input id="ann-title" className="input" maxLength={120} placeholder="New: Apps marketplace is live"
           value={v.title} onChange={e => set('title', e.target.value)} /></div>
-        <div><label>Level</label><CustomSelect className="input" value={v.level} onChange={e => set('level', e.target.value)}>
-          <option value="info">Info</option><option value="success">Success / new</option>
-          <option value="warning">Warning</option><option value="critical">Critical (cannot be dismissed)</option></CustomSelect></div>
-        <div><label>Audience</label><CustomSelect className="input" value={v.audience} onChange={e => set('audience', e.target.value)}>
+        <div><label htmlFor="ann-level">Level (word sellers see)</label><CustomSelect id="ann-level" className="input" value={v.level} onChange={e => set('level', e.target.value)}>
+          <option value="info">Info</option><option value="success">New</option>
+          <option value="warning">Notice</option><option value="critical">Important (cannot be dismissed)</option></CustomSelect></div>
+        <div><label htmlFor="ann-audience">Audience</label><CustomSelect id="ann-audience" className="input" value={v.audience} onChange={e => set('audience', e.target.value)}>
           <option value="all">All signed-in users</option><option value="sellers">Store owners / staff only</option>
           <option value="owner">Owner only (preview)</option></CustomSelect></div>
-        <div><label>Button link (optional, /path or https://…)</label><input className="input" placeholder="/dashboard"
+        <div><label htmlFor="ann-link">Button link (optional, /path or https://…)</label><input id="ann-link" className="input" placeholder="/dashboard"
           value={v.linkUrl} onChange={e => set('linkUrl', e.target.value)} /></div>
-        <div><label>Button label</label><input className="input" maxLength={60} placeholder="Open"
+        <div><label htmlFor="ann-link-label">Button label</label><input id="ann-link-label" className="input" maxLength={60} placeholder="Open"
           value={v.linkLabel} onChange={e => set('linkLabel', e.target.value)} /></div>
-        <div><label>Show from (optional)</label><input className="input" type="datetime-local"
+        <div><label htmlFor="ann-from">Show from (optional)</label><input id="ann-from" className="input" type="datetime-local"
           value={v.startsAt} onChange={e => set('startsAt', e.target.value)} /></div>
-        <div><label>Hide after (optional)</label><input className="input" type="datetime-local"
+        <div><label htmlFor="ann-until">Hide after (optional)</label><input id="ann-until" className="input" type="datetime-local"
           value={v.expiresAt} onChange={e => set('expiresAt', e.target.value)} /></div>
-        <div><label>Pin to top</label><input type="checkbox" checked={v.pinned}
-          onChange={e => set('pinned', e.target.checked)} style={{ width: 20, height: 20 }} /></div>
+        <div><label style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 44, cursor: 'pointer' }}>
+          <input type="checkbox" checked={v.pinned}
+          onChange={e => set('pinned', e.target.checked)} style={{ width: 20, height: 20 }} />Pin to top</label></div>
       </div>
-      <div style={{ marginTop: 12 }}><label>Message <span className="muted">({v.body.length}/4500)</span></label><textarea className="input" rows={4} maxLength={4500}
+      <div style={{ marginTop: 12 }}><label htmlFor="ann-body">Message <span className="muted">({v.body.length}/4500)</span></label><textarea id="ann-body" className="input" rows={4} maxLength={4500}
         value={v.body} onChange={e => set('body', e.target.value)} /></div>
-      {(v.title || v.body) && <div><p className="muted" style={{ margin: '14px 0 0', fontSize: 12 }}>Preview — exactly as sellers see it{v.pinned ? ' · 📌 pinned' : ''} · {v.audience}</p>
+      {(v.title || v.body) && <div><p className="muted" style={{ margin: '14px 0 0', fontSize: 12 }}>Preview — exactly as sellers see it{v.pinned ? ' · 📌 pinned' : ''} · {AUD_WORD[v.audience] || v.audience}</p>
         <div className="ann-rise" style={{ ...glass(v.level), marginTop: 6 }}>
           <span className="pill" style={{ marginRight: 8 }}>{LEVEL[v.level]?.label || 'Info'}</span><b>{v.title || 'Title'}</b>
           {v.body && <p style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{v.body}</p>}
           {v.linkUrl.trim() && <p style={{ margin: '8px 0 0' }}><span className="btn small">{v.linkLabel || 'Open'}</span></p>}
         </div></div>}
       <div className="row" style={{ marginTop: 16 }}>
-        <button className="btn" disabled={busy}>{v.id ? 'Save changes' : 'Publish announcement'}</button>
-        {v.id && <button type="button" className="btn secondary" onClick={() => setV(empty)}>Cancel edit</button>}
+        <button className="btn" disabled={busy} style={{ minHeight: 44 }}>{busy ? 'Saving…' : v.id ? 'Save changes'
+          : (v.startsAt && new Date(v.startsAt) > new Date()) ? 'Schedule announcement' : 'Publish announcement'}</button>
+        {(v.id || dirty) && <button type="button" className="btn secondary" style={{ minHeight: 44 }}
+          onClick={async () => { if (await discardOk()) { editSnap.current = empty; setV(empty); } }}>{v.id ? 'Cancel edit' : 'Clear form'}</button>}
       </div>
     </form>
 
     <div className="row" style={{ marginTop: 18, gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
       {(['all','live','scheduled','expired','hidden'] as const).map(f => (
         <button key={f} type="button" onClick={() => { setFilter(f); setPage(1); }} aria-pressed={filter === f}
-          className="pill ann-chip" style={filter === f
+          className="pill ann-chip" style={{ minHeight: 44, font: 'inherit', ...(filter === f
             ? { background: 'rgba(255,255,255,.92)', border: '1px solid rgba(37,99,235,.55)', color: '#1d4ed8', fontWeight: 700, boxShadow: '0 6px 18px rgba(37,99,235,.14)' }
-            : { background: 'rgba(255,255,255,.55)', border: '1px solid rgba(148,163,184,.35)' }}>
+            : { background: 'rgba(255,255,255,.55)', border: '1px solid rgba(148,163,184,.35)' }) }}>
           {f[0].toUpperCase() + f.slice(1)} ({f === 'all' ? items.length : items.filter(a => statusOf(a) === f).length})
         </button>))}
       <input className="input" style={{ maxWidth: 240, marginLeft: 'auto' }} placeholder="Search announcements…"
@@ -229,23 +250,26 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
         description={items.length === 0 ? 'Publish one above and sellers see it in their panel.' : 'Try another filter or search.'} /></div>}
       {pageItems.map(a => <div className="card ann-card" key={a.id}>
         <div className="row between"><b>{a.pinned ? '📌 ' : ''}{a.title}</b>
-          <span className="pill">{statusOf(a)}{statusHint(a)} · {a.level} · {a.audience}</span></div>
+          <span className="pill">{STATUS_WORD[statusOf(a)]}{statusHint(a)} · {LEVEL[a.level]?.label || 'Info'} · {AUD_WORD[a.audience] || a.audience}</span></div>
         {a.body && <p className="muted" style={{ whiteSpace: 'pre-wrap' }}>{a.body}</p>}
         <p className="muted">{new Date(a.createdAt).toLocaleString()}
           {a.startsAt ? ` · from ${new Date(a.startsAt).toLocaleString()}` : ''}
           {a.expiresAt ? ` · until ${new Date(a.expiresAt).toLocaleString()}` : ''}
           {a.linkUrl ? ` · ${a.linkUrl}` : ''}</p>
         <div className="row">
-          <button className="btn secondary small" disabled={busy} onClick={() => edit(a)}>Edit</button>
-          <button className="btn secondary small" disabled={busy}
+          <button className="btn secondary small" disabled={busy} style={{ minHeight: 44 }} onClick={() => edit(a)}>Edit</button>
+          <button className="btn secondary small" disabled={busy} style={{ minHeight: 44 }}
             onClick={() => run(() => ownerPost({ action: 'announcement.toggle', id: a.id }), 'Updated.')}>{a.active ? 'Hide' : 'Show'}</button>
-          <button className="btn secondary small" disabled={busy}
-            onClick={async () => { if (await confirmDialog({
+          <button className="btn secondary small" disabled={busy} style={{ minHeight: 44 }}
+            onClick={async () => {
+              const pw = await promptDialog({
                 title: 'Email this announcement to all active users?',
-                description: `“${a.title}” will be sent to every active user. This cannot be unsent.`,
-                confirmLabel: 'Email all users', cancelLabel: 'Not yet' }))
-              run(() => ownerPost({ action: 'announcement.email', id: a.id }), 'Emailed.'); }}>Email all users</button>
-          <button className="btn danger small" disabled={busy}
+                description: `“${a.title}” will be sent to every active user, whatever audience is set above. This cannot be unsent. Enter your owner password to confirm.`,
+                placeholder: 'Owner password', inputType: 'password',
+                confirmLabel: 'Email all users', cancelLabel: 'Not yet' });
+              if (!pw) { toast.warning('Nothing sent — password not entered.'); return; }
+              run(() => ownerPost({ action: 'announcement.email', id: a.id, password: pw }), 'Emailed.'); }}>Email all users</button>
+          <button className="btn danger small" disabled={busy} style={{ minHeight: 44 }}
             onClick={async () => { if (await confirmDialog({
                 title: 'Delete this announcement?', danger: true,
                 description: `“${a.title}” will be removed for everyone. This cannot be undone — Hide keeps it for later.`,

@@ -4,6 +4,9 @@
 // code/env edit or redeploy is needed. Env stays only as a fallback.
 import {prisma} from './prisma';
 import {encryptCredentials,decryptCredentials} from './payment-connections';
+import {lookup} from 'node:dns/promises';
+import {request as httpsRequest} from 'node:https';
+import {isPrivateIp} from './private-ip';
 
 const KEY='integrations:platform';
 export interface PlatformIntegrations{
@@ -134,8 +137,22 @@ export async function testPlatformIntegration(group:string){
   // through save-time validation.
   const target=publicSiteUrl(e.siteUrl);
   if(!target)return{ok:false,message:'Site URL plain public https:// address nahi hai — Settings mein theek karein.'};
-  const r=await fetch(target,{method:'HEAD',redirect:'manual',signal:AbortSignal.timeout(10_000)}).catch(()=>null);
-  return r?{ok:r.status<500,message:`${e.siteUrl} jawab de raha hai (${r.status}).`}
+  // A public-looking hostname can still resolve private (rebinding):
+  // resolve once, refuse ANY private answer, and pin the HEAD to that
+  // exact public IP with TLS SNI on the hostname — plain fetch would
+  // re-resolve at connect time and could probe an internal https
+  // service, with the status code as the oracle.
+  const host=new URL(target).hostname;
+  const addrs=await lookup(host,{all:true}).catch(()=>[] as {address:string;family:number}[]);
+  if(!addrs.length||addrs.some(a=>isPrivateIp(a.address)))
+   return{ok:false,message:'Site URL public address par resolve nahi hota — Settings mein theek karein.'};
+  const status=await new Promise<number|null>((resolve)=>{
+   const req=httpsRequest({host,port:443,path:'/',method:'HEAD',servername:host,timeout:10_000,
+    lookup:(_h:string,_o:any,cb:any)=>cb(null,addrs[0].address,addrs[0].family)},
+    (res)=>{res.resume();res.on('end',()=>resolve(res.statusCode||0));});
+   req.on('timeout',()=>req.destroy(new Error('TIMEOUT')));
+   req.on('error',()=>resolve(null));req.end();});
+  return status!==null?{ok:status<500,message:`${e.siteUrl} jawab de raha hai (${status}).`}
    :{ok:false,message:`${e.siteUrl} tak nahi pahuncha.`};
  }
  return{ok:false,message:'Unknown integration.'};

@@ -1,4 +1,5 @@
 import {jsonRoute} from '@/lib/api-error';
+import {readJsonCapped} from '@/lib/capped-body';
 import { NextResponse } from 'next/server';
 import {assertStoreWritable} from '@/lib/tenant';
 import { z } from 'zod';
@@ -36,7 +37,7 @@ async function PUTHandler(req: Request, { params }: { params: Promise<{ slug: st
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
   if (!['owner', 'admin'].includes(ctx.role))
     return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
-  const p = Put.safeParse(await req.json().catch(() => null));
+  const p = Put.safeParse(await readJsonCapped(req,1048576));
   if (!p.success) return NextResponse.json({ error: 'Invalid input' }, { status: 400 });
   const templates: any = {};
   for (const k of TEMPLATE_KEYS) if (p.data.templates[k]) templates[k] = p.data.templates[k];
@@ -58,7 +59,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const { slug } = await params;
   const ctx = await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
-  const p = Post.safeParse(await req.json().catch(() => null));
+  const p = Post.safeParse(await readJsonCapped(req,1048576));
   if (!p.success) return NextResponse.json({ error: 'Invalid input' }, { status: 400 });
   const cfg = parseTemplateSettings(ctx.store.settings);
   const saved = cfg.templates.find(t => t.key === p.data.key)!;
@@ -73,7 +74,10 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
   if (!rateLimit(`email-template-test:${ctx.store.id}`, 10, 3600_000))
     return NextResponse.json({ error: 'Too many test emails. Try again later.' }, { status: 429 });
-  const to = (p.data.to || ctx.user.email).toLowerCase();
+  // Test mail goes to the signed-in seller only (the button says
+  // "Send test to me"): an arbitrary recipient turned this into a
+  // store-branded spam/phishing sender with sample order data.
+  const to = ctx.user.email.toLowerCase();
   // Send the current draft if given, without requiring a save first.
   const rendered = renderTemplate({ ...t, enabled: true }, sampleVars(ctx.store),
     { accent: p.data.accent || cfg.accent, fromName: p.data.fromName ?? cfg.fromName, storeName: ctx.store.name });

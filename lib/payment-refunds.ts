@@ -33,7 +33,7 @@ export async function providerRefund(args: {
     if (paymentIntent.startsWith('cs_')) {
       // Checkout session id stored at checkout; resolve its payment intent.
       const r = await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(paymentIntent)}`,
-        { headers: { Authorization: `Bearer ${creds.secretKey}` } });
+        { headers: { Authorization: `Bearer ${creds.secretKey}` }, signal: AbortSignal.timeout(15_000) });
       const d: any = await r.json().catch(() => ({}));
       paymentIntent = String(d?.payment_intent || '');
       if (!r.ok || !paymentIntent)
@@ -52,7 +52,7 @@ export async function providerRefund(args: {
       headers: { Authorization: `Bearer ${creds.secretKey}`,
         'Content-Type': 'application/x-www-form-urlencoded',
         'Idempotency-Key': `storvia-refund-${args.idempotencyKey}` },
-      body: body.toString(),
+      body: body.toString(), signal: AbortSignal.timeout(15_000),
     });
     const d: any = await r.json().catch(() => ({}));
     if (!r.ok || !d.id)

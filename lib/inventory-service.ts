@@ -68,9 +68,9 @@ export async function reconcileVariant(tx:any,store:any,product:any,variant:any)
  return{levels,locations,def,total};
 }
 async function resyncProduct(tx:any,productId:string){
- const vars=await tx.variant.findMany({where:{productId},select:{stock:true}});
+ const vars=await tx.variant.findMany({where:{productId},select:{stock:true,active:true,trackStock:true}});
  if(vars.length)await tx.product.update({where:{id:productId},
-  data:{stock:vars.reduce((s:number,v:any)=>s+Math.max(0,v.stock),0)}});
+  data:{stock:vars.filter((v:any)=>v.active!==false&&v.trackStock!==false).reduce((s:number,v:any)=>s+Math.max(0,v.stock),0)}});
 }
 /** Recompute every Variant.stock from fulfilling levels (after location toggle). */
 export async function resyncVariantTotals(tx:any,storeId:string){

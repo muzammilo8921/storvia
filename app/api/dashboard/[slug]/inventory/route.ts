@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
 import {inventoryRows,inventorySummary,parseAdjustment} from '@/lib/inventory';
 import {adjustStock,listLocations,incomingMap,InvError} from '@/lib/inventory-service';
@@ -17,7 +18,7 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const storeDefault=parseStoreSettings(ctx.store.settings).lowStockThreshold;
  const rawT=u.searchParams.get('threshold');
  const threshold=rawT===null||rawT===''?storeDefault:Math.min(100000,Math.max(0,parseInt(rawT,10)||0));
- const products=await prisma.product.findMany({where:{storeId:ctx.store.id},include:{variants:true},orderBy:{title:'asc'}});
+ const products=await prisma.product.findMany({where:{storeId:ctx.store.id},include:{variants:true},orderBy:{title:'asc'},take:5000});
  let locations:any[]=[];let levels:any[]=[];let incoming=new Map<string,number>();
  try{
   // GET never mutates: no ensureDefaultLocation/reconcile here (that let
@@ -25,7 +26,7 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
   // a read). Reconciliation happens on the gated POST adjust/bulk paths;
   // until then rows serve single-pool stock with whatever levels exist.
   locations=await listLocations(db,ctx.store.id);
-  levels=await db.inventoryLevel.findMany({where:{storeId:ctx.store.id}});
+  levels=await db.inventoryLevel.findMany({where:{storeId:ctx.store.id},take:20000});
   incoming=await incomingMap(db,ctx.store.id);
  }catch{/* pre-migration DB: single-pool rows still served */}
  const levelByVariant=new Map<string,any[]>();
@@ -50,7 +51,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
- const raw=await req.json().catch(()=>null);
+ const raw=await readJsonCapped(req,1048576);
  const adj=parseAdjustment(raw);if(adj.error)return NextResponse.json({error:adj.error},{status:400});
  const p=Body.safeParse(raw);if(!p.success)return NextResponse.json({error:'Invalid input'},{status:400});
  try{

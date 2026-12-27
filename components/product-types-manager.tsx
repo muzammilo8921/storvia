@@ -1,8 +1,10 @@
 'use client';
 // Digital / bundles / subscriptions / preorders / memberships manager.
 // Minimal text, one screen, every action hits the dashboard API.
-import {useCallback, useEffect, useState} from 'react';
+import {cloneElement, useCallback, useEffect, useId, useState} from 'react';
 import CustomSelect from './custom-select';
+import {useConfirm} from './modal-drawer';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 
 const KINDS = [['physical', 'Physical'], ['digital', 'Digital download'], ['bundle', 'Bundle'], ['membership', 'Membership']];
 const INTERVALS = ['day', 'week', 'month', 'year'];
@@ -12,28 +14,44 @@ export function ProductTypesManager({slug}: {slug: string}) {
   const [data, setData] = useState<any>(null);
   const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
   const [productId, setProductId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const confirmDialog = useConfirm();
+  const uid = useId().replace(/:/g,'');
   const load = useCallback(async () => {
-    const r = await fetch(`/api/dashboard/${slug}/product-types`);
-    const d = await r.json().catch(() => ({}));
-    if (r.ok) { setData(d); if (!productId && d.products?.[0]) setProductId(d.products[0].id); }
-    else setErr(d.error || 'Failed to load');
+    try {
+      const r = await fetch(`/api/dashboard/${slug}/product-types`);
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { setData(d); setErr(''); if (!productId && d.products?.[0]) setProductId(d.products[0].id); }
+      else setErr(humanError({status: r.status, server: d.error, action: 'Load product types',
+        permissionFrom: 'the store owner/admin', dataSafe: 'Nothing was changed.'}));
+    } catch { setErr(NETWORK_ERROR('Load product types')); }
   }, [slug, productId]);
   useEffect(() => { load(); }, []); // eslint-disable-line
-  async function act(body: any, okMsg = 'Saved') {
-    setErr(''); setMsg('');
-    const r = await fetch(`/api/dashboard/${slug}/product-types`, {method: 'POST',
-      headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-    const d = await r.json().catch(() => ({}));
-    if (r.ok) { setMsg(body.action === 'run-sweeps'
-      ? `Renewals: ${d.renewed}, stock-skipped: ${d.skippedStock}, pre-orders released: ${d.released}, memberships expired: ${d.expiredMemberships}`
-      : okMsg); await load(); }
-    else setErr(d.error || 'Failed');
+  async function act(body: any, okMsg = 'Saved ✓', confirmOpts?: any) {
+    if (busy) return;
+    if (confirmOpts && !(await confirmDialog(confirmOpts))) return;
+    setBusy(true); setErr(''); setMsg('');
+    try {
+      const r = await fetch(`/api/dashboard/${slug}/product-types`, {method: 'POST',
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { setMsg(body.action === 'run-sweeps'
+        ? `Done ✓ Renewals: ${d.renewed}, skipped (no stock): ${d.skippedStock}, pre-orders released: ${d.released}, memberships expired: ${d.expiredMemberships}.`
+        : okMsg); await load(); }
+      else setErr(humanError({status: r.status, server: d.error, action: 'Save',
+        permissionFrom: 'the store owner/admin', dataSafe: 'Nothing was changed.'}));
+    } catch { setErr(NETWORK_ERROR('Save') + ' Nothing was changed.'); }
+    finally { setBusy(false); }
   }
-  if (!data) return <div className="card" aria-busy="true">{err || 'Loading…'}</div>;
+  const danger = (title: string, description: string, confirmLabel: string) =>
+    ({title, description, danger: true, confirmLabel, cancelLabel: 'Keep it'});
+  if (!data) return <div className="card" aria-busy={!err}>{err ? <><p role="alert" style={{marginTop:0}}>{err}</p><button type="button" className="btn secondary" style={{minHeight:44}} onClick={load}>Try again</button></> : 'Loading…'}</div>;
   const products = data.products || [];
   const prod = products.find((p: any) => p.id === productId);
   const titleOf = (id: string) => products.find((p: any) => p.id === id)?.title || id.slice(0, 8);
-  const field = (label: string, node: any) => <div><label>{label}</label>{node}</div>;
+  let fieldN = 0;
+  const field = (label: string, node: any) => { const id = `${uid}-f${fieldN++}`;
+    return <div><label htmlFor={id}>{label}</label>{cloneElement(node, {id})}</div>; };
   const input = (props: any) => <input className="input" {...props}/>;
   const select = (props: any, options: any[]) => (
     <CustomSelect className="input" {...props}>{options.map((o: any) =>
@@ -45,6 +63,7 @@ export function ProductTypesManager({slug}: {slug: string}) {
 
     <section className="card">
       <h3 style={{marginTop: 0}}>Product type</h3>
+      {products.length === 0 && <p className="muted">No products yet — add a product first, then come back to set its type.</p>}
       <div className="form-grid">
         {field('Product', select({value: productId, onChange: (e: any) => setProductId(e.target.value)},
           products.map((p: any) => [p.id, `${p.title} (${p.kind || 'physical'})`])))}
@@ -65,10 +84,10 @@ export function ProductTypesManager({slug}: {slug: string}) {
             defaultValue: prod.preorderReleaseAt ? fmtDate(prod.preorderReleaseAt) : ''}))}
           {field('Pre-order deposit % now (blank = full)', input({name: 'preorderDepositPercent', type: 'number', min: 0, max: 100,
             defaultValue: prod.preorderDepositPercent ?? ''}))}
-          <label className="row" style={{gap: 8, alignItems: 'center'}}>
-            <input type="checkbox" name="memberOnly" defaultChecked={!!prod.memberOnly}/> Members only</label>
+          <label className="row" style={{gap: 8, alignItems: 'center', minHeight: 44, cursor: 'pointer'}}>
+            <input type="checkbox" style={{width: 20, height: 20}} name="memberOnly" defaultChecked={!!prod.memberOnly}/> Members only</label>
         </div>
-        <button className="btn" style={{marginTop: 14}}>Save type</button>
+        <button className="btn" disabled={busy} style={{marginTop: 14}}>Save type</button>
         {prod.kind === 'bundle' && <span className="muted" style={{marginLeft: 12}}>
           Bundle stock: {data.bundleAvailability?.[prod.id] ?? '—'}</span>}
       </form>}
@@ -79,7 +98,7 @@ export function ProductTypesManager({slug}: {slug: string}) {
       <p className="muted">Private delivery links — buyers get a token link after payment, never this URL.</p>
       {(data.assets || []).map((a: any) => <p key={a.id} className="row between">
         <span>{titleOf(a.productId)} · {a.name}{a.downloadLimit ? ` · max ${a.downloadLimit}` : ''}{a.expiryDays ? ` · ${a.expiryDays}d` : ''}</span>
-        <button className="btn danger small" onClick={() => act({action: 'delete-asset', id: a.id}, 'Removed')}>Remove</button></p>)}
+        <button className="btn danger small" disabled={busy} onClick={() => act({action: 'delete-asset', id: a.id}, 'File removed ✓', danger('Remove this file?', 'Buyers who already paid keep their download link. New buyers will not get this file.', 'Remove file'))}>Remove</button></p>)}
       <form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget);
           act({action: 'add-asset', productId, name: f.get('name'), url: f.get('url'),
             downloadLimit: f.get('downloadLimit'), expiryDays: f.get('expiryDays')}, 'File added'); e.currentTarget.reset(); }}>
@@ -89,19 +108,19 @@ export function ProductTypesManager({slug}: {slug: string}) {
           {field('Max downloads (blank = unlimited)', input({name: 'downloadLimit', type: 'number', min: 1}))}
           {field('Expiry days (blank = never)', input({name: 'expiryDays', type: 'number', min: 1}))}
         </div>
-        <button className="btn secondary" style={{marginTop: 12}}>Add file to selected product</button>
+        <button className="btn secondary" disabled={busy} style={{marginTop: 12}}>Add file to selected product</button>
       </form>
-      {(data.grants || []).length > 0 && <><h4>Recent downloads</h4>
+      {(data.grants || []).length > 0 && <><h4>Recent downloads</h4>{data.grants.length > 10 && <p className="muted" role="status">Showing latest 10 of {data.grants.length}.</p>}
         {data.grants.slice(0, 10).map((g: any) => <p key={g.id} className="row between">
           <span>{g.email} · {titleOf(g.productId)} · left: {g.downloadsLeft ?? '∞'}{g.revokedAt ? ' · revoked' : ''}</span>
-          {!g.revokedAt && <button className="btn danger small" onClick={() => act({action: 'revoke-grant', id: g.id}, 'Revoked')}>Revoke</button>}</p>)}</>}
+          {!g.revokedAt && <button className="btn danger small" disabled={busy} onClick={() => act({action: 'revoke-grant', id: g.id}, 'Download link revoked ✓', danger('Revoke this download link?', 'This buyer will not be able to download from that link again.', 'Revoke link'))}>Revoke</button>}</p>)}</>}
     </section>
 
     <section className="card">
       <h3 style={{marginTop: 0}}>Bundle contents</h3>
       {(data.bundleItems || []).map((b: any) => <p key={b.id} className="row between">
         <span>{titleOf(b.bundleProductId)} ← {b.qty} × {titleOf(b.componentProductId)}</span>
-        <button className="btn danger small" onClick={() => act({action: 'delete-bundle-item', id: b.id}, 'Removed')}>Remove</button></p>)}
+        <button className="btn danger small" disabled={busy} onClick={() => act({action: 'delete-bundle-item', id: b.id}, 'Component removed ✓', danger('Remove this component?', 'The bundle will no longer include it. Products themselves are not deleted.', 'Remove'))}>Remove</button></p>)}
       <form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget);
           act({action: 'add-bundle-item', bundleProductId: productId,
             componentProductId: f.get('componentProductId'), qty: f.get('qty')}, 'Component added'); }}>
@@ -110,7 +129,7 @@ export function ProductTypesManager({slug}: {slug: string}) {
             products.filter((p: any) => p.id !== productId).map((p: any) => [p.id, p.title])))}
           {field('Qty per bundle', input({name: 'qty', type: 'number', min: 1, max: 99, defaultValue: 1}))}
         </div>
-        <button className="btn secondary" style={{marginTop: 12}}>Add to selected bundle</button>
+        <button className="btn secondary" disabled={busy} style={{marginTop: 12}}>Add to selected bundle</button>
       </form>
     </section>
 
@@ -119,7 +138,7 @@ export function ProductTypesManager({slug}: {slug: string}) {
       <p className="muted">Subscribe &amp; save plans. Each cycle creates an order the buyer pays for — no automatic card charge.</p>
       {(data.plans || []).filter((p: any) => p.active).map((p: any) => <p key={p.id} className="row between">
         <span>{titleOf(p.productId)} · every {p.intervalCount} {p.interval}(s) · −{p.discountPercent}%{p.trialDays ? ` · ${p.trialDays}d trial` : ''}</span>
-        <button className="btn danger small" onClick={() => act({action: 'delete-plan', id: p.id}, 'Plan off')}>Turn off</button></p>)}
+        <button className="btn danger small" disabled={busy} onClick={() => act({action: 'delete-plan', id: p.id}, 'Plan turned off ✓', danger('Turn off this plan?', 'New shoppers cannot subscribe. Existing subscribers stay as they are.', 'Turn off'))}>Turn off</button></p>)}
       <form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget);
           act({action: 'add-plan', productId, interval: f.get('interval'), intervalCount: f.get('intervalCount'),
             discountPercent: f.get('discountPercent'), trialDays: f.get('trialDays'),
@@ -132,20 +151,20 @@ export function ProductTypesManager({slug}: {slug: string}) {
           {field('Min cycles', input({name: 'minCycles', type: 'number', min: 0, defaultValue: 0}))}
           {field('Max cycles (blank = ongoing)', input({name: 'maxCycles', type: 'number', min: 1}))}
         </div>
-        <button className="btn secondary" style={{marginTop: 12}}>Add plan to selected product</button>
+        <button className="btn secondary" disabled={busy} style={{marginTop: 12}}>Add plan to selected product</button>
       </form>
       <h4>Subscribers</h4>
       {(data.subscriptions || []).length === 0 && <p className="muted">None yet.</p>}
       {(data.subscriptions || []).map((s: any) => <p key={s.id} className="row between" style={{flexWrap: 'wrap', gap: 8}}>
         <span>{s.email} · {titleOf(s.productId)} · <span className="pill">{s.status}</span> · cycle {s.cyclesDone} · next {fmtDate(s.nextRenewalAt)}</span>
         <span className="row" style={{gap: 6}}>
-          {s.status === 'active' && <button className="btn secondary small" onClick={() => act({action: 'subscription', id: s.id, op: 'pause'})}>Pause</button>}
-          {s.status === 'paused' && <button className="btn secondary small" onClick={() => act({action: 'subscription', id: s.id, op: 'resume'})}>Resume</button>}
+          {s.status === 'active' && <button className="btn secondary small" disabled={busy} onClick={() => act({action: 'subscription', id: s.id, op: 'pause'})}>Pause</button>}
+          {s.status === 'paused' && <button className="btn secondary small" disabled={busy} onClick={() => act({action: 'subscription', id: s.id, op: 'resume'})}>Resume</button>}
           {!['cancelled', 'expired'].includes(s.status) && <>
-            <button className="btn secondary small" onClick={() => act({action: 'subscription', id: s.id, op: 'skip'})}>Skip</button>
-            <button className="btn danger small" onClick={() => act({action: 'subscription', id: s.id, op: 'cancel'})}>Cancel</button></>}
+            <button className="btn secondary small" disabled={busy} onClick={() => act({action: 'subscription', id: s.id, op: 'skip'})}>Skip</button>
+            <button className="btn danger small" disabled={busy} onClick={() => act({action: 'subscription', id: s.id, op: 'cancel'}, 'Subscription cancelled ✓', danger('Cancel this subscription?', 'No more renewal orders will be created for this subscriber.', 'Cancel subscription'))}>Cancel</button></>}
         </span></p>)}
-      <button className="btn" style={{marginTop: 10}} onClick={() => act({action: 'run-sweeps'})}>Run renewals now</button>
+      <button className="btn" disabled={busy} style={{marginTop: 10}} onClick={() => act({action: 'run-sweeps'})}>Run renewals now</button>
     </section>
 
     <section className="card">
@@ -153,7 +172,7 @@ export function ProductTypesManager({slug}: {slug: string}) {
       <p className="muted">Create a plan, then set a product&apos;s type to Membership and link the plan — buyers join by buying it.</p>
       {(data.membershipPlans || []).filter((m: any) => m.active).map((m: any) => <p key={m.id} className="row between">
         <span>{m.name} · {m.price} / {m.intervalCount} {m.interval}(s) · member −{m.discountPercent}%</span>
-        <button className="btn danger small" onClick={() => act({action: 'delete-membership-plan', id: m.id}, 'Plan off')}>Turn off</button></p>)}
+        <button className="btn danger small" disabled={busy} onClick={() => act({action: 'delete-membership-plan', id: m.id}, 'Plan turned off ✓', danger('Turn off this membership plan?', 'New shoppers cannot join. Existing members keep access until their end date.', 'Turn off'))}>Turn off</button></p>)}
       <form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget);
           act({action: 'add-membership-plan', name: f.get('name'), price: f.get('price'),
             interval: f.get('interval'), intervalCount: f.get('intervalCount'),
@@ -165,13 +184,13 @@ export function ProductTypesManager({slug}: {slug: string}) {
           {field('Interval', select({name: 'interval', defaultValue: 'month'}, INTERVALS.map(i => [i, i])))}
           {field('Member discount %', input({name: 'discountPercent', type: 'number', min: 0, max: 90, defaultValue: 0}))}
         </div>
-        <button className="btn secondary" style={{marginTop: 12}}>Add membership plan</button>
+        <button className="btn secondary" disabled={busy} style={{marginTop: 12}}>Add membership plan</button>
       </form>
       <h4>Members</h4>
       {(data.memberships || []).length === 0 && <p className="muted">None yet.</p>}
       {(data.memberships || []).map((m: any) => <p key={m.id} className="row between">
         <span>{m.email} · <span className="pill">{m.status}</span> · until {fmtDate(m.endsAt)}</span>
-        {m.status === 'active' && <button className="btn danger small" onClick={() => act({action: 'membership', id: m.id, op: 'cancel'})}>Cancel</button>}</p>)}
+        {m.status === 'active' && <button className="btn danger small" disabled={busy} onClick={() => act({action: 'membership', id: m.id, op: 'cancel'}, 'Membership cancelled ✓', danger('Cancel this membership?', 'This member loses member access straight away.', 'Cancel membership'))}>Cancel</button>}</p>)}
     </section>
 
     <section className="card">
@@ -181,8 +200,8 @@ export function ProductTypesManager({slug}: {slug: string}) {
         <span>{r.email} · {titleOf(r.productId)} · <span className="pill">{r.status}</span> · releases {fmtDate(r.releaseAt)}
           {r.balanceDue > 0 ? ` · balance ${r.currency} ${r.balanceDue}` : ''}</span>
         {['reserved', 'released'].includes(r.status) && <span className="row" style={{gap: 6}}>
-          <button className="btn secondary small" onClick={() => act({action: 'preorder', id: r.id, op: 'fulfilled'})}>Fulfilled</button>
-          <button className="btn danger small" onClick={() => act({action: 'preorder', id: r.id, op: 'cancelled'})}>Cancel</button></span>}
+          <button className="btn secondary small" disabled={busy} onClick={() => act({action: 'preorder', id: r.id, op: 'fulfilled'})}>Fulfilled</button>
+          <button className="btn danger small" disabled={busy} onClick={() => act({action: 'preorder', id: r.id, op: 'cancelled'}, 'Pre-order cancelled ✓', danger('Cancel this pre-order?', 'The reservation is released. Any deposit refund is handled from the order.', 'Cancel pre-order'))}>Cancel</button></span>}
       </p>)}
     </section>
   </div>;

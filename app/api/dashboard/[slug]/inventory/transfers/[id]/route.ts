@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {adjustStock,InvError} from '@/lib/inventory-service';
 import {notifyBackInStockSafe} from '@/lib/back-in-stock';import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
@@ -17,11 +18,15 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string;id:
  const {slug,id}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
- const p=Body.safeParse(await req.json().catch(()=>null));
+ const p=Body.safeParse(await readJsonCapped(req,1048576));
  if(!p.success)return NextResponse.json({error:'Invalid action.'},{status:400});
  const restocked:string[]=[];
  try{
   const transfer=await db.$transaction(async(tx:any)=>{
+   // Serialize ship/receive/cancel per transfer: stale-status reads let
+   // concurrent receive+cancel both credit stock (origin refund + dest
+   // receipt) when locations are non-fulfilling (variant CAS is a no-op).
+   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'transfer:'+id}))`;
    const t=await tx.transfer.findFirst({where:{id,storeId:ctx.store.id},include:{items:true}});
    if(!t)throw new InvError('NOT_FOUND','Transfer not found.');
    const move=async(item:any,locationId:string,delta:number,reason:string,deltaUnavailable=0)=>{

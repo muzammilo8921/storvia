@@ -5,6 +5,7 @@ import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import {useConfirm} from './modal-drawer';
 import {toast} from './toast';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 /** Menus editor (complete100/078, FEATURE-PARITY §12): named menus for
  * header/footer/mobile, nesting to 3 levels, link picker over the store's
  * real collections/products/pages/posts/policies (targets stored as IDs),
@@ -39,7 +40,7 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
    known[type]=new Set(targets[key].map(r=>(type==='policy'?r.slug:r.id)||''));
   for(const m of menus){
    if(!m.title.trim())issues.push('A menu has no title.');
-   if(handles.has(m.handle))issues.push(`Two menus share the handle "${m.handle}" — rename one.`);
+   if(handles.has(m.handle))issues.push(`Two menus share the link name "${m.handle}" — rename one.`);
    handles.add(m.handle);
    if(m.location!=='custom'){const other=placed.get(m.location);
     if(other)issues.push(`"${other}" and "${m.title}" are both set to show in the ${m.location} — only one menu can.`);
@@ -75,17 +76,17 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
    const d=await r.json().catch(()=>({}));
    if(r.ok){const norm=(d.data.menus as Menu[]).map(m=>({...m,items:ensure(m.items)}));
     setMenus(norm);setSaved(JSON.stringify(norm));
-    setMsg('Menus saved — header, footer and mobile navigation updated on your storefront.');
+    const placed=[...new Set(norm.filter(m=>m.location!=='custom').map(m=>m.location))];setMsg(placed.length?`Menus saved — now showing in: ${placed.map(l=>({header:'header',footer:'footer',mobile:'mobile menu'} as any)[l]||l).join(', ')}.`:'Menus saved — none is placed in header, footer or mobile menu yet, so customers do not see them.');
     toast.success('Menus saved');router.refresh();}
-   else{const m=d.error||'Failed to save menus.';setErr(m);toast.error(m);}
-  }catch{const m='Could not reach the server — your edits are still here, try saving again.';setErr(m);toast.error(m);}
+   else{const m=humanError({status:r.status,server:d.error,action:'Menu save',dataSafe:'Your saved menus are unchanged — your edits are still here.'});setErr(m);toast.error(m);}
+  }catch{const m=NETWORK_ERROR('Menu save')+' Your edits are still here.';setErr(m);toast.error(m);}
   finally{setBusy(false);}}
  const targetPicker=(it:Item,on:(p:Partial<Item>)=>void)=>{
   const key=TARGET_ROWS[it.type];
-  if(key)return <CustomSelect className="input" style={{flex:2}} value={it.target} onChange={e=>on({target:e.target.value})}>
+  if(key)return <CustomSelect className="input" aria-label={`Pick a ${it.type}`} style={{flex:2,minHeight:44}} value={it.target} onChange={e=>on({target:e.target.value})}>
    <option value="">Pick a {it.type}…</option>
    {targets[key].map(r=><option key={r.id||r.slug} value={it.type==='policy'?r.slug:r.id}>{r.title}</option>)}</CustomSelect>;
-  if(it.type==='custom')return <input className="input" style={{flex:2}} placeholder="/shop or https://…" value={it.href} onChange={e=>on({href:e.target.value})}/>;
+  if(it.type==='custom')return <input className="input" aria-label="Custom link address" style={{flex:2,minHeight:44}} placeholder="/shop or https://…" value={it.href} onChange={e=>on({href:e.target.value})}/>;
   return <span className="muted" style={{flex:2,alignSelf:'center'}}>Links to {TYPES.find(t=>t[0]===it.type)?.[1]}</span>;};
  /* Recursive item editor: depth 0..2 (3 levels). `set` replaces this list. */
  const itemList=(items:Item[],set:(next:Item[])=>void,depth:number):React.ReactNode=>
@@ -95,22 +96,22 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
     return <div key={it.id}>
      <div style={{border:'1px solid #eceaf4',borderRadius:12,padding:10,marginBottom:8,opacity:it.visible?1:.55}}>
       <div className="row" style={{flexWrap:'wrap'}}>
-       <input className="input" style={{flex:1,minWidth:130}} placeholder="Label" value={it.label} onChange={e=>on({label:e.target.value})}/>
-       <CustomSelect className="input" style={{flex:1,minWidth:150}} value={it.type}
+       <input className="input" aria-label="Link label" style={{flex:1,minWidth:130,minHeight:44}} placeholder="Label" value={it.label} onChange={e=>on({label:e.target.value})}/>
+       <CustomSelect className="input" aria-label="Link type" style={{flex:1,minWidth:150,minHeight:44}} value={it.type}
         onChange={e=>on({type:e.target.value,target:'',label:it.label==='New link'?(TYPES.find(t=>t[0]===e.target.value)?.[1].split(' (')[0]||it.label):it.label})}>
         {TYPES.map(([v,l])=><option key={v} value={v}>{l}</option>)}</CustomSelect>
        {targetPicker(it,on)}
       </div>
       <div className="row" style={{marginTop:8,flexWrap:'wrap'}}>
-       <input className="input" style={{width:110}} placeholder="Badge (Sale)" value={it.badge} onChange={e=>on({badge:e.target.value})}/>
-       <label className="row" style={{gap:6,alignItems:'center'}}><input type="checkbox" checked={it.visible} onChange={e=>on({visible:e.target.checked})} style={{width:18,height:18}}/>Visible</label>
-       <label className="row" style={{gap:6,alignItems:'center'}}><input type="checkbox" checked={it.newTab} onChange={e=>on({newTab:e.target.checked})} style={{width:18,height:18}}/>New tab</label>
+       <input className="input" aria-label="Badge text" style={{width:110,minHeight:44}} placeholder="Badge (Sale)" value={it.badge} onChange={e=>on({badge:e.target.value})}/>
+       <label className="row" style={{gap:6,alignItems:'center',minHeight:44,cursor:'pointer'}}><input type="checkbox" checked={it.visible} onChange={e=>on({visible:e.target.checked})} style={{width:20,height:20}}/>Visible</label>
+       <label className="row" style={{gap:6,alignItems:'center',minHeight:44,cursor:'pointer'}}><input type="checkbox" checked={it.newTab} onChange={e=>on({newTab:e.target.checked})} style={{width:20,height:20}}/>New tab</label>
        <span style={{flex:1}}/>
-       <button type="button" className="btn secondary small" disabled={i===0} aria-label={`Move ${it.label} up`} onClick={()=>set(move(items,i,-1))}>↑</button>
-       <button type="button" className="btn secondary small" disabled={i===items.length-1} aria-label={`Move ${it.label} down`} onClick={()=>set(move(items,i,1))}>↓</button>
-       {depth<2&&<button type="button" className="btn secondary small"
+       <button type="button" className="btn secondary small" style={{minHeight:44,minWidth:44}} disabled={i===0} aria-label={`Move ${it.label} up`} onClick={()=>set(move(items,i,-1))}>↑</button>
+       <button type="button" className="btn secondary small" style={{minHeight:44,minWidth:44}} disabled={i===items.length-1} aria-label={`Move ${it.label} down`} onClick={()=>set(move(items,i,1))}>↓</button>
+       {depth<2&&<button type="button" className="btn secondary small" style={{minHeight:44,minWidth:44}}
         onClick={()=>on({children:[...it.children,blank()]})}>+ Sub-item</button>}
-       <button type="button" className="btn danger small" aria-label={`Delete ${it.label}`}
+       <button type="button" className="btn danger small" style={{minHeight:44,minWidth:44}} aria-label={`Delete ${it.label}`}
         onClick={async()=>{if(it.children.length&&!await confirm({title:`Delete "${it.label}" and its sub-items?`,
           danger:true,confirmLabel:'Delete',cancelLabel:'Keep it',
           description:'The whole dropdown goes once you save.'}))return;
@@ -130,37 +131,37 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
  return <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(340px,100%),1fr))',alignItems:'start',marginTop:20}}>
   <div className="card">
    {msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}
-   <label>Menu</label>
-   <div className="row"><CustomSelect className="input" style={{flex:1}} value={menu.id} onChange={e=>setSel(e.target.value)}>
-    {menus.map(m=><option key={m.id} value={m.id}>{m.title} ({m.location})</option>)}</CustomSelect>
-    <button type="button" className="btn secondary small" onClick={addMenu}>+ Menu</button>
-    <button type="button" className="btn secondary small" onClick={duplicate}>Duplicate</button>
-    {menus.length>1&&<button type="button" className="btn danger small" onClick={removeMenu}>Delete</button>}</div>
+   <label htmlFor="menu-pick">Menu</label>
+   <div className="row"><CustomSelect id="menu-pick" className="input" style={{flex:1,minHeight:44}} value={menu.id} onChange={e=>setSel(e.target.value)}>
+    {menus.map(m=><option key={m.id} value={m.id}>{m.title} ({({header:'header',footer:'footer',mobile:'mobile menu',custom:'not placed'} as any)[m.location]||m.location})</option>)}</CustomSelect>
+    <button type="button" className="btn secondary small" style={{minHeight:44,minWidth:44}} onClick={addMenu}>+ Menu</button>
+    <button type="button" className="btn secondary small" style={{minHeight:44,minWidth:44}} onClick={duplicate}>Duplicate</button>
+    {menus.length>1&&<button type="button" className="btn danger small" style={{minHeight:44,minWidth:44}} onClick={removeMenu}>Delete</button>}</div>
    <div className="form-grid" style={{marginTop:12}}>
-    <div><label>Title</label><input className="input" value={menu.title}
+    <div><label htmlFor="menu-title">Title</label><input id="menu-title" className="input" style={{minHeight:44}} value={menu.title}
      onChange={e=>upd({...menu,title:e.target.value,handle:menu.location==='custom'?slugify(e.target.value):menu.handle})}/></div>
-    <div><label>Handle</label><input className="input" value={menu.handle} onChange={e=>upd({...menu,handle:slugify(e.target.value)})}/></div>
-    <div><label>Show in</label><CustomSelect className="input" value={menu.location} onChange={e=>upd({...menu,location:e.target.value})}>
+    <div><label htmlFor="menu-handle">Link name</label><input id="menu-handle" className="input" style={{minHeight:44}} value={menu.handle} onChange={e=>upd({...menu,handle:slugify(e.target.value)})}/></div>
+    <div><label htmlFor="menu-location">Show in</label><CustomSelect id="menu-location" className="input" style={{minHeight:44}} value={menu.location} onChange={e=>upd({...menu,location:e.target.value})}>
      <option value="header">Header navigation</option><option value="footer">Footer</option>
      <option value="mobile">Mobile menu</option><option value="custom">Not placed (custom)</option></CustomSelect></div>
    </div>
    <p className="muted">One menu per location. Sub-items (3 levels) become dropdowns in the header and columns in the footer. Links to pages/collections/posts follow renames automatically.</p>
    <h4>Items</h4>
-   {itemList(menu.items,updItems,0)}
-   <button type="button" className="btn secondary small" onClick={()=>updItems([...menu.items,blank()])}>+ Add item</button>
+   {menu.items.length===0?<p className="muted">No links yet — add your first link below.</p>:itemList(menu.items,updItems,0)}
+   <button type="button" className="btn secondary small" style={{minHeight:44,minWidth:44}} onClick={()=>updItems([...menu.items,blank()])}>+ Add item</button>
    {issues.length>0&&<div className="error" role="alert" style={{marginTop:16}}>
     <b>Fix before saving:</b><ul style={{margin:'6px 0 0',paddingLeft:18}}>
-    {issues.map((s,n)=><li key={n}>{s}</li>)}</ul></div>}
+    {[...new Set(issues)].map((s,n)=><li key={n}>{s}</li>)}</ul></div>}
    <p className="muted" role="status" aria-live="polite" style={{margin:'18px 0 0'}}>
     {dirty?'● Unsaved changes':'✓ All changes saved'}</p>
    <button className="btn" disabled={busy||!dirty||issues.length>0} style={{marginTop:8,width:'100%',justifyContent:'center'}} onClick={save}>
     {busy?'Saving…':dirty?'Save menus':'Saved'}</button>
-   <p className="muted" style={{marginTop:12}}><Link href={`/s/${slug}`} target="_blank" style={{color:'#6d28d9',fontWeight:700}}>View storefront ↗</Link></p>
+   <p className="muted" style={{marginTop:12}}><Link href={`/s/${slug}`} target="_blank" style={{color:'#6d28d9',fontWeight:700,display:'inline-flex',alignItems:'center',minHeight:44}}>View storefront ↗</Link></p>
   </div>
   <div className="card">
    <h3 style={{marginTop:0}}>Preview</h3>
    {menus.map(m=><div key={m.id} style={{marginBottom:22}}>
-    <p style={{margin:'0 0 8px'}}><b>{m.title}</b> <span className="pill">{m.location}</span> <span className="muted">/{m.handle}</span></p>
+    <p style={{margin:'0 0 8px'}}><b>{m.title}</b> <span className="pill">{{header:'Header',footer:'Footer',mobile:'Mobile menu',custom:'Not placed'}[m.location as 'header']||m.location}</span></p>
     {m.items.some(i=>i.visible)?previewItems(m.items,0):<p className="muted">No visible items.</p>}</div>)}
   </div>
  </div>;

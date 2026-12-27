@@ -129,7 +129,7 @@ export default function ToastProvider(){
      a live region inserted into the DOM in the same commit as its first
      toast is missed by some screen readers. Empty it is height-0 and
      pointer-events:none, so nothing shows or blocks clicks. */
-  return <div aria-live="polite" aria-atomic="false" style={{position:'fixed',left:'50%',transform:'translateX(-50%)',bottom:'calc(16px + env(safe-area-inset-bottom, 0px))',zIndex:9999,display:'flex',flexDirection:'column',alignItems:'center',gap:10,width:'min(92vw,440px)',pointerEvents:'none'}}>
+  return <div aria-live="polite" aria-atomic="false" style={{position:'fixed',left:'50%',transform:'translateX(-50%)',bottom:'calc(84px + env(safe-area-inset-bottom, 0px))',zIndex:9999,display:'flex',flexDirection:'column',alignItems:'center',gap:10,width:'min(92vw,440px)',pointerEvents:'none'}}>
     {/* Own entry keyframes with fill "backwards" only: the shared
         .sv-toast rule in animations.css uses fill "both", whose retained
         final keyframe overrides the inline leaving opacity/transform,

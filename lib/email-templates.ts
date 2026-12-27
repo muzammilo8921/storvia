@@ -1,6 +1,7 @@
 import { prisma } from './prisma';
 import { sendMail } from './mailer';
 import { escapeHtml, parseJSON } from './utils';
+import { isImpersonatingSenderName } from './slug-guard';
 
 /**
  * Email templates (Agent 83). Per-store editable transactional templates,
@@ -96,7 +97,10 @@ export function parseTemplateSettings(settingsJson: string | null | undefined): 
       ctaUrl: typeof o.ctaUrl === 'string' ? o.ctaUrl.slice(0, 500) : d.ctaUrl,
     };
   });
-  return { accent, fromName: String(saved.fromName || '').slice(0, 80), templates };
+  // Legacy saved brand names that claim to be Storvia/an official team
+  // are dropped at read time, so old rows cannot keep impersonating.
+  const savedFrom=String(saved.fromName || '').slice(0, 80);
+  return { accent, fromName: isImpersonatingSenderName(savedFrom)?'':savedFrom, templates };
 }
 
 export function sampleVars(store: { name: string; slug: string }): Record<string, string> {
@@ -117,29 +121,29 @@ export function renderTemplate(t: EmailTemplate, vars: Record<string, string>, o
     .map(p => p.trim()).filter(Boolean)
     .map(p => `<p style="margin:0 0 14px;line-height:1.6">${p.replace(/\n/g, '<br>')}</p>`).join('');
   const ctaUrlRaw = fill(t.ctaUrl || '', vars, false).trim();
-  const ctaUrl = /^(https?:\/\/|\/)/i.test(ctaUrlRaw) ? ctaUrlRaw : '';
+  // https or same-site path only: '//evil.example' is protocol-relative
+  // (off-site) and http downgrades the order-email tap.
+  const ctaUrl = /^(https:\/\/|\/(?!\/))/i.test(ctaUrlRaw) ? ctaUrlRaw : '';
   // Fill the label once and reuse it: the plain-text part previously printed the
   // raw label, so a label like "Track {{order_number}}" shipped with the token
   // (and an empty label shipped as ": <url>").
   const ctaLabel = fill(t.ctaLabel || '', vars, false).trim();
   const cta = ctaLabel && ctaUrl
     ? `<p style="margin:22px 0 6px"><a href="${escapeHtml(ctaUrl)}" style="display:inline-block;background:${accent};color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:600">${escapeHtml(ctaLabel)}</a></p>` : '';
-  const brand = escapeHtml(opts.fromName || opts.storeName || vars.store_name || 'Storvia');
+  const safeFrom=isImpersonatingSenderName(opts.fromName)?'':(opts.fromName||'');
+  const brand = escapeHtml(safeFrom || opts.storeName || vars.store_name || 'Storvia');
   const html = `<div style="font-family:Inter,system-ui,sans-serif;background:#f4f7ec;padding:28px 12px"><div style="max-width:560px;margin:0 auto;background:rgba(255,255,255,.92);border-radius:16px;overflow:hidden;border:1px solid rgba(163,230,53,.45);box-shadow:0 10px 30px rgba(77,124,15,.10)"><div style="background:${accent};color:#fff;padding:20px 26px;font-size:20px;font-weight:700">${brand}</div><div style="padding:26px;color:#111827;font-size:15px">${paras}${cta}</div><div style="padding:14px 26px;border-top:1px solid #eef0f4;color:#9ca3af;font-size:12px">Sent by ${brand} via Storvia</div></div></div>`;
   // A subject made only of unknown/empty variables fills to '' — never send a
   // blank subject line; fall back to the store/brand name.
-  return { subject: subject || (opts.fromName || opts.storeName || vars.store_name || 'Storvia'), html,
+  return { subject: subject || (safeFrom || opts.storeName || vars.store_name || 'Storvia'), html,
     text: textBody + (ctaUrl ? `\n\n${ctaLabel ? `${ctaLabel}: ` : ''}${ctaUrl}` : '') };
 }
 
 /** Save overrides, preserving every other key already in Store.settings. */
 export async function saveTemplateSettings(storeId: string, input: EmailTemplateSettings) {
-  const store = await prisma.store.findUnique({ where: { id: storeId }, select: { settings: true } });
-  if (!store) throw new Error('Store not found');
-  const settings = parseJSON<any>(store.settings, {});
   const clean: EmailTemplateSettings = {
     accent: /^#[0-9a-f]{6}$/i.test(input.accent || '') ? input.accent : '#4d7c0f',
-    fromName: String(input.fromName || '').slice(0, 80), templates: {},
+    fromName: isImpersonatingSenderName(input.fromName)?'':String(input.fromName || '').slice(0, 80), templates: {},
   };
   for (const d of DEFAULT_TEMPLATES) {
     const o = input.templates?.[d.key]; if (!o) continue;
@@ -148,8 +152,11 @@ export async function saveTemplateSettings(storeId: string, input: EmailTemplate
       enabled: o.enabled !== false, ctaLabel: String(o.ctaLabel ?? '').slice(0, 60), ctaUrl: String(o.ctaUrl ?? '').slice(0, 500),
     };
   }
-  settings.emailTemplates = clean;
-  await prisma.store.update({ where: { id: storeId }, data: { settings: JSON.stringify(settings) } });
+  // CAS merge: stale-blob write resurrected removed domain/pixel/bank keys.
+  const { updateStoreSettingsCas } = await import('./store-settings-cas');
+  const r = await updateStoreSettingsCas(storeId, ({ settings }) =>
+    ({ settings: { ...settings, emailTemplates: clean }, value: clean }));
+  if (!r.ok) throw new Error(r.error);
   return clean;
 }
 

@@ -89,9 +89,9 @@ function splitPhone(value:string,defaultCode:string):{code:string;number:string;
 
 /** Phone input with flag + dial-code dropdown for every country.
  *  Emits "+92 3001234567" (or digits-only with format='digits', WhatsApp). */
-export function PhoneInput({value,onChange,onCountryChange,defaultCountry='PK',format='intl',className='input',id,placeholder,required,ariaLabel}:{
+export function PhoneInput({value,onChange,onCountryChange,defaultCountry='PK',format='intl',className='input',id,placeholder,required,ariaLabel,strictMobile}:{
  value:string;onChange:(v:string)=>void;onCountryChange?:(c:Country)=>void;defaultCountry?:string;format?:'intl'|'digits';
- className?:string;id?:string;placeholder?:string;required?:boolean;ariaLabel?:string;
+ className?:string;id?:string;placeholder?:string;required?:boolean;ariaLabel?:string;strictMobile?:boolean;
 }){
  const parsed=useMemo(()=>splitPhone(value,defaultCountry),[value,defaultCountry]);
  const [code,setCode]=useState<string|null>(null);
@@ -118,6 +118,8 @@ export function PhoneInput({value,onChange,onCountryChange,defaultCountry='PK',f
   </CustomSelect>
   <input id={id} className={className} type="tel" inputMode="tel" autoComplete="tel-national"
    required={required} aria-label={ariaLabel} placeholder={placeholder||'300 1234567'}
+   {...(strictMobile?{pattern:active.code==='PK'?'3[0-9]{9}':'[0-9]{6,14}',
+     title:active.code==='PK'?'Mobile number 03 se shuru, kul 11 digits (masalan 0300 1234567)':'Enter a valid mobile number'}:{})}
    value={parsed.number} maxLength={15}
    onChange={e=>emit(active,e.target.value,activeDial)}/>
  </div>;

@@ -15,6 +15,7 @@ import { EmptyState } from '@/components/empty-state';
 import { PanelPagination } from '@/components/panel-pagination';
 import { toast } from '@/components/toast';
 import { useConfirm } from '@/components/modal-drawer';
+import { humanError, NETWORK_ERROR } from '@/lib/human-status';
 import {
   CollectionLike, AssignableProduct, CollectionForm, emptyCollectionForm, collectionToForm,
   validateCollectionForm, collectionPayload, assignmentDiff, filterCollections,
@@ -45,6 +46,9 @@ export function CollectionsCrud({ slug, items, products }: {
   // (which moves it to the end of the list) doesn't read as a change.
   const serialize = (f: CollectionForm) => JSON.stringify({ ...f, productIds: [...f.productIds].sort() });
   const snapshotRef = useRef('');
+  // Collection already created in this form session: if assigning products
+  // then fails part-way, retry must reuse it, not create a duplicate.
+  const createdIdRef = useRef('');
   const dirty = show && serialize(form) !== snapshotRef.current;
   useEffect(() => {
     if (!dirty) return;
@@ -66,6 +70,7 @@ export function CollectionsCrud({ slug, items, products }: {
   async function open(item?: CollectionLike) {
     if (busy === 'save') return; // a save finishing would close the new form
     if (!(await discardOk())) return;
+    createdIdRef.current = '';
     const next = item ? collectionToForm(item, products) : emptyCollectionForm();
     snapshotRef.current = serialize(next);
     setForm(next);
@@ -76,9 +81,12 @@ export function CollectionsCrud({ slug, items, products }: {
     if (await discardOk()) setShow(false);
   }
   async function call(url: string, method: string, body?: any) {
-    const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    let r: Response;
+    try { r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); }
+    catch { throw new Error(NETWORK_ERROR('That change')); }
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || `Request failed (${r.status})`);
+    if (!r.ok) throw new Error(humanError({ status: r.status, server: d.error, action: 'That change',
+      dataSafe: 'Nothing else was changed.' }));
     return d;
   }
   async function save(e: any) {
@@ -88,10 +96,10 @@ export function CollectionsCrud({ slug, items, products }: {
     setBusy('save');
     try {
       const payload = collectionPayload(form);
-      let id = editing?.id; let savedSlug = editing?.slug;
-      if (editing) { const d = await call(`/api/dashboard/${slug}/collections/${editing.id}`, 'PATCH', payload); savedSlug = d.data?.slug || savedSlug; }
-      else { const d = await call(`/api/dashboard/${slug}/collections`, 'POST', payload); id = d.data?.id; savedSlug = d.data?.slug; }
-      if (!id) throw new Error('Collection saved but no id returned; refresh to assign products.');
+      let id = editing?.id || createdIdRef.current; let savedSlug = editing?.slug;
+      if (id) { const d = await call(`/api/dashboard/${slug}/collections/${id}`, 'PATCH', payload); savedSlug = d.data?.slug || savedSlug; }
+      else { const d = await call(`/api/dashboard/${slug}/collections`, 'POST', payload); id = d.data?.id; savedSlug = d.data?.slug; createdIdRef.current = id || ''; }
+      if (!id) throw new Error('The collection may be saved — refresh the page and check before adding it again, so you do not get two copies.');
       const { assign, unassign } = assignmentDiff(form.productIds, products, id);
       for (const pid of assign) await call(`/api/dashboard/${slug}/products/${pid}`, 'PATCH', { collectionId: id });
       for (const pid of unassign) await call(`/api/dashboard/${slug}/products/${pid}`, 'PATCH', { collectionId: null });
@@ -99,7 +107,12 @@ export function CollectionsCrud({ slug, items, products }: {
       toast.success(`“${payload.title}” ${editing ? 'updated' : 'created'} · ${form.productIds.length} product(s) assigned.`,
         savedSlug ? { action: { label: 'View', href: `/s/${slug}/collections/${savedSlug}` } } : undefined);
       router.refresh();
-    } catch (ex: any) { setErr(ex.message); router.refresh(); } finally { setBusy(''); }
+    } catch (ex: any) {
+      const m = !editing && createdIdRef.current
+        ? `“${form.title}” itself is saved, but putting products in it didn't finish. Press save again to retry — it uses the same collection, no duplicate. (${ex.message})`
+        : ex.message;
+      setErr(m); router.refresh();
+    } finally { setBusy(''); }
   }
   async function duplicate(c: CollectionLike) {
     setBusy(`dup-${c.id}`); setErr('');
@@ -138,8 +151,12 @@ export function CollectionsCrud({ slug, items, products }: {
 
   return <div>
     <div className="row" style={{ margin: '14px 0' }}>
-      {[`${stats.total} collections`, `${stats.empty} empty`, `${stats.assigned} products assigned`,
-        `${stats.unassigned} products unassigned`].map((s) => <span key={s} className="pill">{s}</span>)}
+      <button type="button" className="pill" aria-pressed={filter.only === 'all'} style={{ minHeight: 44, cursor: 'pointer', font: 'inherit' }}
+        onClick={() => setFilterPage({ ...filter, only: 'all' })}>{stats.total} collections</button>
+      <button type="button" className="pill" aria-pressed={filter.only === 'empty'} style={{ minHeight: 44, cursor: 'pointer', font: 'inherit' }}
+        onClick={() => setFilterPage({ ...filter, only: 'empty' })}>{stats.empty} empty</button>
+      <span className="pill" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>{stats.assigned} products in collections</span>
+      <span className="pill" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>{stats.unassigned} products in no collection</span>
     </div>
 
     <div className="card sv-filter-row" style={{ padding: 16, marginBottom: 16 }}>
@@ -156,7 +173,8 @@ export function CollectionsCrud({ slug, items, products }: {
       </CustomSelect>
     </div>
 
-    <div className="row" style={{ margin: '18px 0', justifyContent: 'flex-end' }}>
+    <p className="muted" style={{ margin: '10px 0 0' }} aria-live="polite">Showing {visible.length} of {items.length} collections</p>
+    <div className="row" style={{ margin: '12px 0 18px', justifyContent: 'flex-end' }}>
       <div className="row">
         {(filter.q || filter.only !== 'all' || filter.sort !== 'newest') &&
           <button type="button" className="btn secondary" onClick={() => setFilterPage({ q: '', sort: 'newest', only: 'all' })}>Clear filters</button>}
@@ -189,9 +207,9 @@ export function CollectionsCrud({ slug, items, products }: {
           <label htmlFor="col-product-filter">Products in this collection ({form.productIds.length} selected)</label>
           <input id="col-product-filter" className="input" type="search" placeholder="Filter products…" value={pq} onChange={(e) => setPq(e.target.value)} />
           {products.length > 0 && <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-            <button type="button" className="btn secondary small" disabled={shownProducts.length === 0 || shownSelected === shownProducts.length}
+            <button type="button" className="btn secondary small" style={{ minHeight: 44 }} disabled={shownProducts.length === 0 || shownSelected === shownProducts.length}
               onClick={selectShown}>Select shown ({shownProducts.length})</button>
-            <button type="button" className="btn secondary small" disabled={shownSelected === 0}
+            <button type="button" className="btn secondary small" style={{ minHeight: 44 }} disabled={shownSelected === 0}
               onClick={unselectShown}>Unselect shown</button>
             <span className="muted" style={{ fontSize: 12 }} aria-live="polite">
               {shownSelected} of {shownProducts.length} shown selected
@@ -203,10 +221,10 @@ export function CollectionsCrud({ slug, items, products }: {
             {products.length === 0 && <p className="muted" style={{ fontSize: 13 }}>No products yet — add products first, then assign them here.</p>}
             {shownProducts.map((p) => {
               const elsewhere = p.collectionId && p.collectionId !== editing?.id;
-              return <label key={p.id} className="row" style={{ gap: 10, fontWeight: 400 }}>
-                <input type="checkbox" style={{ width: 18, height: 18 }}
+              return <label key={p.id} className="row" style={{ gap: 10, fontWeight: 400, minHeight: 44, cursor: 'pointer' }}>
+                <input type="checkbox" style={{ width: 20, height: 20 }}
                   checked={form.productIds.includes(p.id)} onChange={() => toggleProduct(p.id)} />
-                <span>{p.title}{p.status === 'draft' ? ' (draft)' : ''}
+                <span>{p.title}{p.status === 'draft' ? ' (draft — hidden from shoppers)' : p.status === 'archived' ? ' (in trash)' : ''}
                   {elsewhere && <span className="muted"> — currently in “{p.collection?.title || 'another collection'}”, selecting moves it here</span>}
                 </span></label>;
             })}
@@ -229,11 +247,11 @@ export function CollectionsCrud({ slug, items, products }: {
             <td><b>{c.title}</b><br /><span className="muted" style={{ fontSize: 12 }}>{c.slug}</span>
               {c.description ? <><br /><span className="muted" style={{ fontSize: 12 }}>{c.description.slice(0, 90)}{c.description.length > 90 ? '…' : ''}</span></> : null}</td>
             <td>{productCountOf(c) === 0 ? <span className="pill">Empty</span> : productCountOf(c)}</td>
-            <td><a href={`/s/${slug}/collections/${c.slug}`} target="_blank" rel="noreferrer" aria-label={`View ${c.title} on storefront (opens in new tab)`}>View</a></td>
+            <td><a href={`/s/${slug}/collections/${c.slug}`} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, padding: '0 6px' }} aria-label={`View ${c.title} on storefront (opens in new tab)`}>View</a></td>
             <td><div className="row">
-              <button className="btn secondary small" disabled={!!busy} aria-label={`Edit ${c.title}`} onClick={() => open(c)}>Edit</button>
-              <button className="btn secondary small" disabled={!!busy} aria-label={`Duplicate ${c.title}`} onClick={() => duplicate(c)}>{busy === `dup-${c.id}` ? 'Duplicating…' : 'Duplicate'}</button>
-              <button className="btn danger small" disabled={!!busy} aria-label={`Delete ${c.title}`} onClick={() => del(c)}>{busy === `del-${c.id}` ? 'Deleting…' : 'Delete'}</button>
+              <button className="btn secondary small" style={{ minHeight: 44 }} disabled={!!busy} aria-label={`Edit ${c.title}`} onClick={() => open(c)}>Edit</button>
+              <button className="btn secondary small" style={{ minHeight: 44 }} disabled={!!busy} aria-label={`Duplicate ${c.title}`} onClick={() => duplicate(c)}>{busy === `dup-${c.id}` ? 'Duplicating…' : 'Duplicate'}</button>
+              <button className="btn danger small" style={{ minHeight: 44 }} disabled={!!busy} aria-label={`Delete ${c.title}`} onClick={() => del(c)}>{busy === `del-${c.id}` ? 'Deleting…' : 'Delete'}</button>
             </div></td></tr>)}</tbody></table>}
     </div>
     <PanelPagination page={curPage} perPage={perPage} total={visible.length} label="Collections pages"

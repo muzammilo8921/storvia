@@ -29,9 +29,9 @@ export function NewsletterSection({storeSlug,title,text,settings,accent}:{
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({email:email.trim(),website:trap})});
       const d=await r.json().catch(()=>({}));
-      if(r.ok){setMsg(unsub?'You have been unsubscribed.':d.alreadySubscribed?'You are already subscribed.':(s.successText||'Check your email to confirm your subscription.'));setEmail('');}
-      else setErr(d.error||'Something went wrong. Please try again.');
-    }catch{setErr('Network error. Please try again.');}
+      if(r.ok){setMsg(unsub?'Unsubscribe ho gaya — ab offers wali email nahi aayegi. Order wali email phir bhi aayegi.':d.alreadySubscribed?'Aap pehle se subscribed hain — dobara kuch nahi karna.':(s.successText||'Email check karein — confirm karne ka link bheja hai. Spam folder bhi dekh lein.'));setEmail('');}
+      else setErr(/invalid email/i.test(d.error||'')?'Email theek likhein — jaisay name@gmail.com':unsub?'Unsubscribe nahi hua. Email mein diye gaye unsubscribe link se koshish karein.':'Abhi subscribe nahi hua. Thodi dair baad dobara koshish karein.');
+    }catch{setErr('Internet masla hai — kuch save nahi hua. Email yahin hai, dobara koshish karein.');}
     setBusy(false);
   }
   return <section className={style==='card'?'card':undefined} style={wrap} aria-label="Newsletter signup">
@@ -39,27 +39,27 @@ export function NewsletterSection({storeSlug,title,text,settings,accent}:{
     {text&&<p className={style==='gradient'?undefined:'muted'} style={style==='gradient'?{opacity:.85}:undefined}>{text}</p>}
     <form onSubmit={submit} style={{maxWidth:520,margin:'0 auto'}}>
       <div className="row" style={{justifyContent:'center'}}>
-        <input className="input" style={{flex:1,minWidth:220}} type="email" required
+        <input className="input" style={{flex:1,minWidth:'min(220px,100%)',minHeight:52,fontSize:16}} type="email" required inputMode="email"
           autoComplete="email" aria-label="Email address"
-          placeholder={s.placeholder||'Your email'} value={email}
+          placeholder={s.placeholder||'Aap ka email'} value={email}
           onChange={e=>setEmail(e.target.value)}/>
         {/* honeypot: hidden from humans, catches bots */}
         <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={trap}
           onChange={e=>setTrap(e.target.value)}
           style={{position:'absolute',left:-9999,width:1,height:1,opacity:0}}/>
         <button className="btn" disabled={busy}
-          style={accent&&style!=='gradient'?{background:accent}:undefined}>
-          {busy?'Please wait…':unsub?'Unsubscribe':(s.buttonText||'Subscribe')}
+          style={{minHeight:52,...(accent&&style!=='gradient'?{background:accent}:{})}}>
+          {busy?'Bhej rahay hain…':unsub?'Unsubscribe karein':(s.buttonText||'Subscribe karein')}
         </button>
       </div>
       {msg&&<div className="success" role="status">{msg}</div>}
       {err&&<div className="error" role="alert">{err}</div>}
     </form>
     <p style={{fontSize:12,opacity:.75,marginBottom:0}}>
-      {s.note||'No spam — offers and new arrivals only.'}{' '}
+      {s.note||'Spam nahi — sirf offers aur nayi cheezein.'}{' '}
       <button type="button" onClick={()=>{setUnsub(!unsub);setMsg('');setErr('');}}
-        style={{background:'none',border:0,padding:0,cursor:'pointer',textDecoration:'underline',color:'inherit',fontSize:12}}>
-        {unsub?'Subscribe instead':'Unsubscribe'}
+        style={{background:'none',border:0,padding:'6px 8px',minHeight:44,cursor:'pointer',textDecoration:'underline',color:'inherit',fontSize:13}}>
+        {unsub?'Subscribe karna hai?':'Unsubscribe karna hai?'}
       </button>
     </p>
   </section>;

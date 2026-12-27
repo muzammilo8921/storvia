@@ -14,25 +14,33 @@ const lum=(h:string)=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).m
 const contrast=(a:string,b:string)=>{if(!isHex(a)||!isHex(b))return 0;const[x,y]=[lum(a),lum(b)].sort((m,n)=>n-m);return (x+.05)/(y+.05)};
 const blank={name:'',desc:'',theme:{primary:'#111827',accent:'#6d28d9',background:'#ffffff',text:'#111827',font:FONTS[0],headerStyle:'classic',cardStyle:'soft',radius:18}};
 
+const SAMPLE=[{img:'/products/classic-t-shirt.webp',name:'Classic Tee',price:'Rs 1,499'},
+ {img:'/products/leather-wallet.webp',name:'Leather Wallet',price:'Rs 2,299'},
+ {img:'/products/smart-watch.webp',name:'Smart Watch',price:'Rs 8,999'},
+ {img:'/products/wireless-headphones.webp',name:'Headphones',price:'Rs 6,499'}];
 function Preview({t}:{t:OwnerTheme['theme']}){
   const preset=(t as any).preset;
-  if(preset&&['minimal','bold','elegant','fresh','luxe','rose','zero','market','studio'].includes(preset))
-   return <img src={themeImage(preset).src} alt={`${preset} theme homepage preview`} width={1200} height={800} loading="lazy"
-    style={{width:'100%',height:'auto',objectFit:'contain',background:'#fff',borderRadius:14,display:'block',border:'1px solid rgba(15,23,42,.12)'}}/>;
+  /* Distinct layout preview per preset (header/hero/grid geometry),
+     not a lone hero photo: centered arch (elegant), stacked huge type
+     (bold/zero), search + dense deals (market), dark noir (luxe)... */
+  const centered=['elegant','luxe','rose'].includes(preset);
+  const stacked=['bold','zero'].includes(preset)||centered;
+  const cols=preset==='market'?4:preset==='bold'?2:['elegant','zero'].includes(preset)?3:3;
   const dark=t.headerStyle==='dark';
-  return <div style={{background:t.background,color:t.text,fontFamily:t.font,borderRadius:14,overflow:'hidden',border:'1px solid rgba(15,23,42,.12)'}}>
+  return <div data-preset={preset||'custom'} style={{background:t.background,color:t.text,fontFamily:t.font,borderRadius:14,overflow:'hidden',border:'1px solid rgba(15,23,42,.12)'}}>
     <div style={{background:dark?t.primary:'transparent',color:dark?'#fff':t.text,padding:'10px 14px',display:'flex',justifyContent:t.headerStyle==='centered'?'center':'space-between',fontWeight:800,fontSize:14}}>
-      <span>◆ My Store</span>{t.headerStyle!=='centered'&&<span style={{fontWeight:500,fontSize:12,opacity:.75}}>Home · Shop · Cart</span>}
+      <span>◆ My Store</span>{preset==='market'&&<span style={{flex:1,minWidth:0,background:'#fff',color:'#64748b',borderRadius:8,padding:'6px 10px',fontSize:12,fontWeight:500,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>Search products…</span>}{t.headerStyle!=='centered'&&preset!=='market'&&<span style={{fontWeight:500,fontSize:12,opacity:.75,whiteSpace:'nowrap'}}>Home · Shop · Cart</span>}
     </div>
-    <div style={{padding:'14px'}}>
-      <div style={{fontSize:19,fontWeight:800,letterSpacing:-.4}}>New season collection</div>
+    <div style={{padding:'14px',textAlign:centered?'center':'left'}}>
+      {preset&&<img src={themeImage(preset).src} alt="" loading="lazy" style={{width:stacked?'min(420px,100%)':'100%',height:stacked?170:150,objectFit:'cover',display:'block',margin:centered?'0 auto 12px':'0 0 12px',borderRadius:preset==='elegant'?'150px 150px 6px 6px':preset==='rose'?'50%':preset==='fresh'?'44% 56% 20px 20px/36% 44% 20px 20px':Math.min(t.radius,20),border:preset==='luxe'?'1px solid #d4af37':preset==='bold'?'3px solid #111':'1px solid rgba(15,23,42,.12)',boxShadow:preset==='bold'?'7px 7px 0 #ffd400':preset==='zero'?'0 0 28px rgba(163,230,53,.4)':undefined}}/>}
+      <div style={{fontSize:stacked?28:19,fontWeight:preset==='elegant'||preset==='luxe'?500:900,letterSpacing:preset==='luxe'?.14*10:-.4,textTransform:['bold','zero','luxe'].includes(preset)?'uppercase':'none',fontStyle:preset==='elegant'?'italic':'normal'}}>{preset==='market'?'Big deals, every day':preset==='bold'?'RUN LOUD.':preset==='zero'?'FEEL THE PULSE':'New season collection'}</div>
       <div style={{fontSize:12.5,opacity:.72,margin:'4px 0 10px'}}>Quality products, honest prices, fast delivery.</div>
       <span style={{background:t.accent,color:'#fff',padding:'7px 14px',borderRadius:t.radius,fontSize:12.5,fontWeight:700,display:'inline-block'}}>Shop now</span>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(3,minmax(0,1fr))',gap:8,marginTop:12}}>
-        {[0,1,2].map(i=><div key={i} style={{border:'1px solid rgba(15,23,42,.10)',borderRadius:t.cardStyle==='sharp'?4:t.cardStyle==='round'?20:12,padding:8}}>
-          <div style={{height:34,borderRadius:8,background:`linear-gradient(135deg,${t.primary},${t.accent})`,opacity:.85}}/>
-          <div style={{fontSize:11,fontWeight:700,marginTop:6}}>Product {i+1}</div>
-          <div style={{fontSize:11,color:t.accent,fontWeight:800}}>Rs {(i+1)*1500}</div>
+      <div style={{display:'grid',gridTemplateColumns:`repeat(${cols},minmax(0,1fr))`,gap:8,marginTop:12}}>
+        {SAMPLE.slice(0,cols).map(p=><div key={p.name} style={{border:'1px solid rgba(15,23,42,.10)',borderRadius:t.cardStyle==='sharp'?4:t.cardStyle==='round'?20:12,padding:8,minWidth:0}}>
+          <img src={p.img} alt="" loading="lazy" style={{width:'100%',height:64,objectFit:'cover',display:'block',borderRadius:8}}/>
+          <div style={{fontSize:11,fontWeight:700,marginTop:6,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{p.name}</div>
+          <div style={{fontSize:11,color:t.accent,fontWeight:800}}>{p.price}</div>
         </div>)}
       </div>
     </div>
@@ -47,9 +55,9 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
   const [editing,setEditing]=useState<string|null>(null); // key, 'new', or null
   const [form,setForm]=useState<any>(blank);
   const [assignStore,setAssignStore]=useState<Record<string,string>>({});
-  const [pw,setPw]=useState('');
+  const [pw,setPw]=useState('');const [showPw,setShowPw]=useState(false);
   const [q,setQ]=useState('');const [selected,setSelected]=useState<string>('');const [filter,setFilter]=useState<'all'|'enabled'|'custom'|'default'|'used'>('all');
-  const editorRef=useRef<HTMLDivElement>(null);const nameRef=useRef<HTMLInputElement>(null);
+  const editorRef=useRef<HTMLDivElement>(null);const nameRef=useRef<HTMLInputElement>(null);const pwRef=useRef<HTMLInputElement>(null);
   // The editor sits above the grid, so Edit on a card far down the page opened
   // it off-screen and looked like nothing happened. Bring it into view and
   // focus the name field (instant jump when reduced motion is preferred).
@@ -64,13 +72,13 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
     setBusy(label);setMsg('');setErr('');
     try{
       const sensitive=['delete','setDefault','reset','toggle','update'].includes(action);
-      if(sensitive&&!pw)throw new Error('Enter your password (top) to confirm.');
+      if(sensitive&&!pw){pwRef.current?.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>pwRef.current?.focus({preventScroll:true}),350);throw new Error('Enter your password to confirm — we took you to the field.');}
       const r=await fetch('/api/owner/themes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...payload,...(sensitive?{password:pw}:{})})});
       const d=await r.json().catch(()=>({}));
       if(!r.ok||!d.ok)throw new Error(d.error||'Request failed.');
       if(Array.isArray(d.themes))setThemes(d.themes);
       if(action==='setDefault'&&payload.key)setSelected(payload.key);
-      setMsg(d.message||'Saved.');setEditing(null);setPw('');router.refresh();
+      setMsg(d.message||'Saved.');setEditing(null);setPw('');setShowPw(false);router.refresh();
       // Toast as well as the inline banner: actions start from cards far
       // down the grid, where the banner at the top is off-screen.
       toast.success(d.message||'Saved.');
@@ -87,7 +95,7 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
 
   return <div>
     <style>{`.ot-glass{background:linear-gradient(160deg,rgba(255,255,255,.82),rgba(219,234,254,.55));backdrop-filter:blur(14px);border:1px solid rgba(59,130,246,.25);border-radius:18px;box-shadow:0 14px 34px rgba(15,23,42,.10)}
-    .ot-btn{border:1px solid rgba(15,23,42,.16);background:rgba(255,255,255,.75);border-radius:10px;padding:7px 12px;font-weight:650;cursor:pointer;font-size:13px}
+    .ot-btn{min-height:44px;border:1px solid rgba(15,23,42,.16);background:rgba(255,255,255,.75);border-radius:10px;padding:7px 12px;font-weight:650;cursor:pointer;font-size:13px}
     .ot-btn:hover{background:#fff}.ot-btn:disabled{opacity:.5;cursor:wait}.ot-danger{color:#b91c1c;border-color:rgba(185,28,28,.35)}
     .ot-gold{background:linear-gradient(90deg,#f59e0b,#fbbf24);border-color:#d97706;color:#1e293b}
     @keyframes ot-in{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
@@ -97,7 +105,7 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
     .ot-btn:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 6px 16px rgba(15,23,42,.12)}
     .ot-btn:active:not(:disabled){transform:scale(.97)}
     .ot-btn:focus-visible,.ot-chip:focus-visible{outline:3px solid rgba(59,130,246,.45);outline-offset:2px}
-    .ot-chip{border:1px solid rgba(59,130,246,.3);background:rgba(255,255,255,.65);backdrop-filter:blur(8px);border-radius:999px;padding:6px 13px;font-weight:650;font-size:12.5px;cursor:pointer;transition:all .18s ease}
+    .ot-chip{min-height:44px;border:1px solid rgba(59,130,246,.3);background:rgba(255,255,255,.65);backdrop-filter:blur(8px);border-radius:999px;padding:6px 13px;font-weight:650;font-size:12.5px;cursor:pointer;transition:all .18s ease}
     .ot-chip:hover{background:#fff;transform:translateY(-1px)}
     .ot-chip[aria-pressed="true"]{background:linear-gradient(90deg,#2563eb,#38bdf8);color:#fff;border-color:transparent;box-shadow:0 8px 20px rgba(37,99,235,.3)}
     .ot-swatch{width:26px;height:26px;border-radius:9px;border:2px solid rgba(255,255,255,.9);box-shadow:0 3px 9px rgba(15,23,42,.18);transition:transform .18s ease}
@@ -106,15 +114,17 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
     <div className="grid grid3 ot-stats" style={{marginTop:18}}>
       <div className="card ot-glass"><p className="muted">Themes in catalog</p><div className="price">{themes.length}</div><p className="muted">{themes.filter(t=>t.enabled).length} enabled · {themes.filter(t=>!t.builtin).length} custom</p></div>
       <div className="card ot-glass"><p className="muted">Stores</p><div className="price">{totalStores}</div><p className="muted">{customised} with no preset (fully customised)</p></div>
-      <div className="card ot-glass"><p className="muted">Default for new stores</p><div className="price" style={{fontSize:26}}>{themes.find(t=>t.isDefault)?.name||'—'}</div><p className="muted">Change it with “Set default” on any enabled theme.</p></div>
+      <div className="card ot-glass"><p className="muted">Default for new stores</p><div className="price" style={{fontSize:26}}>{themes.find(t=>t.isDefault)?.name||'—'}</div><p className="muted">Change it with “Activate” on any enabled theme. Customize edits the Active one.</p></div>
     </div>
     {msg&&<p role="status" aria-live="polite" className="card" style={{marginTop:14,borderColor:'#86efac',background:'#f0fdf4'}}>{msg}</p>}
     {err&&<p role="alert" className="card" style={{marginTop:14,borderColor:'#fca5a5',background:'#fef2f2',color:'#991b1b'}}>{err}</p>}
     <div className="row" style={{marginTop:18,gap:10,flexWrap:'wrap'}}>
-      <input className="input" style={{maxWidth:320}} aria-label="Search themes" placeholder="Search themes…" value={q} onChange={e=>setQ(e.target.value)}/>
+      <input className="input" style={{maxWidth:'min(320px,100%)',flex:'1 1 200px',minWidth:0}} aria-label="Search themes" placeholder="Search themes…" value={q} onChange={e=>setQ(e.target.value)}/>
       {(['all','enabled','custom','default','used'] as const).map(f=><button key={f} className="ot-chip" aria-pressed={filter===f} onClick={()=>setFilter(f)}>{f[0].toUpperCase()+f.slice(1)}</button>)}
       <span className="muted" style={{fontSize:12.5}}>{shown.length} of {themes.length} shown</span>
-      <input className="input" type="password" autoComplete="current-password" value={pw} onChange={e=>setPw(e.target.value)} placeholder="Password to activate / delete" aria-label="Your password to confirm theme changes" style={{maxWidth:260,minHeight:44}}/>
+      <span style={{display:'flex',gap:8,flex:'1 1 260px',maxWidth:'min(340px,100%)',minWidth:0}}>
+      <input ref={pwRef} className="input" type={showPw?'text':'password'} autoComplete="current-password" value={pw} onChange={e=>setPw(e.target.value)} placeholder="Password to confirm changes" aria-label="Your password to confirm theme changes" style={{flex:1,minWidth:0,minHeight:44,margin:0,fontSize:16}}/>
+      <button type="button" className="ot-btn" aria-pressed={showPw} onClick={()=>setShowPw(v=>!v)} style={{minHeight:44,minWidth:64,flex:'none',borderRadius:12,fontWeight:700}}>{showPw?'Hide':'Show'}</button></span>
       <button className="btn ot-gold" onClick={()=>startEdit()}>+ New custom theme</button>
     </div>
 
@@ -139,7 +149,7 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
             <button className="ot-btn" onClick={()=>setEditing(null)}>Cancel</button>
           </div>
         </div>
-        <div><label>Live preview</label><Preview t={{...form.theme,preset:undefined}}/></div>
+        <div><label>Preview</label><Preview t={{...form.theme,preset:undefined}}/></div>
       </div>
     </div>}
 
@@ -147,14 +157,14 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
       <aside aria-label="Themes" className="card ot-glass" style={{padding:12,position:'sticky',top:12,maxHeight:'calc(100dvh - 24px)',overflow:'auto',minWidth:0}}>
         <h2 style={{margin:'2px 4px 10px',fontSize:18}}>Themes</h2>
         <div style={{display:'grid',gap:6}}>
-        {shown.map(t=><div key={t.key} className={t.isDefault?'ot-active-row':undefined} style={{display:'flex',alignItems:'center',gap:8,padding:6,borderRadius:14,minWidth:0,border:t.isDefault?'1px solid #65a30d':'1px solid transparent',background:sel.key===t.key?'#f7fee7':'transparent'}}>
+        {shown.map(t=><div key={t.key} className={[t.isDefault?'ot-active-row':'',sel.key===t.key?'ot-sel-row':''].join(' ')||undefined} style={{display:'flex',alignItems:'center',gap:8,padding:6,borderRadius:14,minWidth:0,border:t.isDefault?'1px solid #65a30d':'1px solid transparent',background:sel.key===t.key?'#f7fee7':'transparent'}}>
           <button type="button" aria-pressed={sel.key===t.key} onClick={()=>setSelected(t.key)} style={{flex:1,minWidth:0,display:'flex',alignItems:'center',gap:10,background:'none',border:0,cursor:'pointer',textAlign:'left',color:'inherit',font:'inherit',minHeight:44,padding:4}}>
             <span style={{width:34,height:34,flex:'none',borderRadius:9,background:`linear-gradient(135deg,${t.theme.primary},${t.theme.accent})`}}/>
             <span style={{display:'grid',gap:2,minWidth:0}}><b style={{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{t.name}</b>
             {t.isDefault?<span style={{fontSize:12,fontWeight:800,color:'#3f6212'}}>● Active (default)</span>
              :<span style={{fontSize:12,opacity:.65}}>{t.enabled?'Enabled':'Disabled'} · {t.usage} store{t.usage===1?'':'s'}</span>}</span>
           </button>
-          <button type="button" className="ot-btn" style={{minHeight:44,borderRadius:999}} disabled={!!busy||t.isDefault||!t.enabled} title={t.isDefault?'This theme is already active':!t.enabled?'Enable this theme first':undefined} onClick={()=>act('setDefault',{key:t.key},'def'+t.key)}>{busy==='def'+t.key?'Activating…':'Activate'}</button>
+          {!t.isDefault&&<button type="button" className="ot-btn" style={{minHeight:44,borderRadius:999,flex:'none'}} disabled={!!busy||!t.enabled} title={!t.enabled?'Enable this theme first':undefined} onClick={()=>act('setDefault',{key:t.key},'def'+t.key)}>{busy==='def'+t.key?'Activating…':!t.enabled?'Enable first':'Activate'}</button>}
           {t.isDefault&&<button type="button" className="btn" style={{minHeight:44,borderRadius:999,background:'#65a30d',color:'#fff',fontWeight:800,padding:'8px 16px'}} onClick={()=>startEdit(t)}>Customize</button>}
         </div>)}
         </div>
@@ -164,7 +174,7 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
           <div style={{flex:1,minWidth:'min(220px,100%)'}}><h2 style={{margin:0,fontSize:24}}>{sel.name}</h2>
           <p className="muted" style={{margin:'2px 0 0'}}>{sel.desc||'—'}</p></div>
           {sel.isDefault&&<span style={{fontWeight:800,color:'#3f6212'}}>● Active</span>}
-          <button type="button" className="ot-btn" style={{minHeight:48,borderRadius:999,padding:'10px 22px',fontWeight:800}} disabled={!!busy||sel.isDefault||!sel.enabled} title={sel.isDefault?'This theme is already active':!sel.enabled?'Enable this theme first':undefined} onClick={()=>act('setDefault',{key:sel.key},'def'+sel.key)}>{busy==='def'+sel.key?'Activating…':'Activate'}</button>
+          {!sel.isDefault&&<button type="button" className="ot-btn" style={{minHeight:48,borderRadius:999,padding:'10px 22px',fontWeight:800}} disabled={!!busy||!sel.enabled} title={!sel.enabled?'Enable this theme first':undefined} onClick={()=>act('setDefault',{key:sel.key},'def'+sel.key)}>{busy==='def'+sel.key?'Activating…':!sel.enabled?'Enable first':'Activate'}</button>}
           {sel.isDefault&&<button type="button" className="btn" style={{minHeight:48,borderRadius:999,background:'#65a30d',color:'#fff',fontWeight:800,padding:'10px 22px'}} onClick={()=>startEdit(sel)}>Customize</button>}
         </div>
         <Preview t={sel.theme}/>
@@ -185,7 +195,7 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
           Used by: {stores.filter(x=>x.preset===sel.key).slice(0,6).map(x=>x.name).join(', ')}{stores.filter(x=>x.preset===sel.key).length>6?'…':''}</p>}
       </main>
     </div>})()}
-    <style>{`@media (max-width:820px){.ot-themes-wrap{grid-template-columns:minmax(0,1fr)!important}.ot-themes-wrap>aside{position:static!important;max-height:none!important;order:2}.ot-themes-wrap>main{order:1}.ot-themes-wrap aside>div{display:grid}.ot-active-row{order:-1}.ot-stats{display:none!important}.ot-themes-wrap .ot-btn,.ot-themes-wrap .btn{padding-left:10px;padding-right:10px}}`}</style>
+    <style>{`.ot-sel-row>.ot-btn,.ot-sel-row>.btn{display:none} @media (max-width:820px){.ot-themes-wrap{grid-template-columns:minmax(0,1fr)!important}.ot-themes-wrap>aside{position:static!important;max-height:none!important;order:2}.ot-themes-wrap>main{order:1}.ot-themes-wrap aside>div{display:grid}.ot-active-row{order:-1}.ot-stats{display:none!important}.ot-themes-wrap .ot-btn,.ot-themes-wrap .btn{padding-left:10px;padding-right:10px}}`}</style>
     {shown.length===0&&<p className="muted" style={{marginTop:18}}>No themes match. <button className="ot-btn" onClick={()=>{setQ('');setFilter('all')}}>Clear search & filters</button></p>}
   </div>;
 }

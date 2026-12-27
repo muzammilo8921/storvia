@@ -17,6 +17,7 @@ import {confirmProviderRefund} from '@/lib/returns-server';
 import {activatePurchases} from '@/lib/product-types-server';
 import {claimWebhookEventFenced,markWebhookEvent} from '@/lib/payment-webhook-claim';
 import {logActivity} from '@/lib/auth';
+import {readTextCapped} from '@/lib/capped-body';
 import {awardOrderLoyaltyEarn} from '@/lib/loyalty';
 import {sendPurchaseCapiForPaidOrder} from '@/lib/meta-pixel';
 import {parseJSON} from '@/lib/utils';
@@ -39,10 +40,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
   if(!LIVE.includes(provider))return uniformReject();
   if(!checkRateLimit(`pay-webhook:${provider}:${clientIp(req.headers)}`,600,60_000).allowed)
     return NextResponse.json({error:'Too many requests.'},{status:429,headers:{'Retry-After':'60'}});
-  if(Number(req.headers.get('content-length')||0)>262_144)
-    return NextResponse.json({error:'Payload too large'},{status:413});
-  const raw=await req.text();
-  if(raw.length>262_144)return NextResponse.json({error:'Payload too large'},{status:413});
+  // Streamed cap: a chunked body has no content-length, so checking the
+  // header then req.text() buffered an unbounded payload before the 413.
+  const raw=await readTextCapped(req,262_144);
+  if(raw===null)return NextResponse.json({error:'Payload too large'},{status:413});
   let body:any={};
   try{body=JSON.parse(raw)}catch{
     body=Object.fromEntries(new URLSearchParams(raw).entries());

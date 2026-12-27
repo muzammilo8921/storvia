@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { sellerCtx, returnErrorResponse, caseDto } from '@/lib/returns-http';
+import { sellerCtx, returnErrorResponse, caseDto, refundDto } from '@/lib/returns-http';
 import { createReturnCase, receiveCase, settleCase, loadOrder, orderReturnables, createRefundLedger } from '@/lib/returns-server';
 import { toMinor } from '@/lib/returns';
 import {jsonRoute} from '@/lib/api-error';
@@ -20,7 +21,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const { slug, id } = await params;
   const { ctx, error } = await sellerCtx(slug, true);
   if (error) return error;
-  const p = Body.safeParse(await req.json().catch(() => null));
+  const p = Body.safeParse(await readJsonCapped(req,1048576));
   if (!p.success) return NextResponse.json({ error: 'Choose refund/return, an amount and a reason.' }, { status: 400 });
   try {
     const order = await loadOrder(ctx!.store.id, id);
@@ -37,7 +38,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       const refunds = await createRefundLedger({ store: ctx!.store, order, actor: ctx!.user.email,
         amountMinor, reason: p.data.reason, idempotencyKey: p.data.idempotencyKey });
       const updated = await (prisma as any).order.findFirst({ where: { id, storeId: ctx!.store.id } });
-      return NextResponse.json({ ok: true, order: updated ? { ...updated, checkoutKey: null } : updated, refunds });
+      return NextResponse.json({ ok: true, order: updated ? { ...updated, checkoutKey: null } : updated, refunds: refunds.map((r: any) => refundDto(r, true)) });
     }
     const created = await createReturnCase({ store: ctx!.store, orderId: id, createdBy: 'seller',
       kind: p.data.kind === 'return' ? 'return' : 'refund_only', outcome: 'refund',
@@ -51,7 +52,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       amountOverrideMinor: amountMinor, restockingFeePercent: 0, returnShippingFeeMinor: 0,
       idempotencyKey: p.data.idempotencyKey });
     const updated = await (prisma as any).order.findFirst({ where: { id, storeId: ctx!.store.id } });
-    return NextResponse.json({ ok: true, order: updated ? { ...updated, checkoutKey: null } : updated, case: caseDto(settled.case), refunds: settled.refunds });
+    return NextResponse.json({ ok: true, order: updated ? { ...updated, checkoutKey: null } : updated, case: caseDto(settled.case, true), refunds: settled.refunds.map((r: any) => refundDto(r, true)) });
   } catch (e) { return returnErrorResponse(e); }
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.

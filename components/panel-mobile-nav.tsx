@@ -6,7 +6,8 @@ import {Icon} from '@/components/ui';
 
 /**
  * The ONE mobile panel nav (seller + owner): fixed bottom bar with
- * exactly 5 slots — Home / Orders / Products / Apps / More.
+ * exactly 5 slots — 4 primary (seller: Home/Orders/Products/Apps;
+ * owner: Home/Stores/Billing/Support) + More.
  * "More" opens a sheet with every remaining panel link (the desktop
  * sidebar is hidden on mobile, so there is never a drawer AND a
  * bottom nav, and never the old sticky 42dvh chip wall).
@@ -75,7 +76,7 @@ const CSS=`
 `;
 
 export function PanelMobileNav({primary,moreGroups,moreTitle,children}:{
- primary:PanelNavItem[]; // exactly 4: Home, Orders, Products, Apps
+ primary:PanelNavItem[]; // exactly 4 primary slots, then More
  moreGroups:PanelNavGroup[];moreTitle:string;children?:React.ReactNode;
 }){
  const pathname=usePathname()||'';

@@ -1,4 +1,5 @@
 import {assertStoreWritable} from '@/lib/tenant';
+import {readJsonCapped} from '@/lib/capped-body';
 // Seller markets API. Owner/admin only. Business country (provider
 // eligibility) is separate from shopper markets (currency/shipping/COD/
 // methods per country). Stored in Store.settings (businessCountry+markets);
@@ -13,6 +14,7 @@ import {marketsFromSettings,normalizeMarket,validateMarket,minorToMajor,
 import {connectedProviderIds} from '@/lib/payment-connections';
 import {canonicalCountryCode,countryByCode} from '@/lib/countries';
 import {jsonRoute} from '@/lib/api-error';
+import {updateStoreSettingsCas} from '@/lib/store-settings-cas';
 
 async function ctx(slug:string){
   const c=await requireStore(slug);
@@ -31,7 +33,7 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
 }
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
   const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
-  const body=await req.json().catch(()=>null);
+  const body=await readJsonCapped(req,1048576);
   if(!body||typeof body!=='object')return NextResponse.json({error:'Invalid input'},{status:400});
   // Name/alias -> ISO canonical; unknown business country fails closed
   // (provider eligibility must never be guessed).
@@ -65,18 +67,16 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     // validateMarket already rejects a non-positive/huge rate (normalize
     // preserves it for exactly this check instead of resetting to 1).
   }
-  const stored=parseJSON<any>(c!.store.settings,{});
-  const base=(stored&&typeof stored==='object'&&!Array.isArray(stored))?stored:{};
   const def=markets.find(m=>m.isDefault)!;
-  const settings={...base,businessCountry,country:countryByCode(businessCountry)?.name||base.country,markets,
+  const r=await updateStoreSettingsCas(c!.store.id,({settings:base})=>({settings:{...base,businessCountry,country:countryByCode(businessCountry)?.name||base.country,markets,
     // Legacy sync from the default market (major units).
     shippingFee:minorToMajor(def.shippingFeeMinor,def.currency),
     freeShippingOver:def.freeShippingOverMinor==null?0:minorToMajor(def.freeShippingOverMinor,def.currency),
     deliveryEstimate:def.deliveryEstimate||base.deliveryEstimate||'',
     codEnabled:def.codEnabled,
     bankTransferEnabled:def.paymentMethods.includes('bank_transfer')?true:!!base.bankTransferEnabled&&markets.some(m=>m.paymentMethods.includes('bank_transfer')),
-    currency:def.currency==='PKR'?(base.currency||'Rs'):def.currency};
-  await prisma.store.update({where:{id:c!.store.id},data:{settings:JSON.stringify(settings)}});
+    currency:def.currency==='PKR'?(base.currency||'Rs'):def.currency},value:null}));
+  if(!r.ok)return NextResponse.json({error:r.error},{status:r.status});
   await logActivity(c!.user.email,'store.markets',`${slug} business=${businessCountry} markets=${markets.map(m=>m.country).join(',')}`,c!.store.id);
   return NextResponse.json({ok:true,businessCountry,markets,configured:true,connected});
 }

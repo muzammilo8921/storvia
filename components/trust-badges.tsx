@@ -45,13 +45,13 @@ export function TrustBadges({codEnabled, bankTransferEnabled, trackHref, compact
   compact?: boolean;
 }) {
   const badges: {key: string; icon: React.ReactNode; title: string; sub: string; href?: string}[] = [];
-  if (codEnabled) badges.push({key: 'cod', icon: icon.cash, title: 'Cash on delivery', sub: 'Pay when your order arrives'});
-  if (bankTransferEnabled) badges.push({key: 'bank', icon: icon.bank, title: 'Bank transfer', sub: 'Pay from your own bank app'});
-  badges.push({key: 'nocard', icon: icon.lock, title: 'No card details needed', sub: 'Checkout never asks for your card'});
-  if (trackHref) badges.push({key: 'track', icon: icon.track, title: 'Track your order', sub: 'Follow it after you order', href: trackHref});
+  if (codEnabled) badges.push({key: 'cod', icon: icon.cash, title: 'Cash on Delivery', sub: 'Parcel milne par paisay dein'});
+  if (bankTransferEnabled) badges.push({key: 'bank', icon: icon.bank, title: 'Bank transfer', sub: 'Apne bank app se pay karein'});
+  badges.push({key: 'nocard', icon: icon.lock, title: 'Card details nahi chahiyein', sub: 'Checkout card number kabhi nahi maangta'});
+  if (trackHref) badges.push({key: 'track', icon: icon.track, title: 'Order track karein', sub: 'Order ke baad yahan halat dekhein', href: trackHref});
   if (!badges.length) return null;
   return (
-    <ul className={`${styles.row}${compact ? ` ${styles.compact}` : ''}`} aria-label="Payment and ordering information">
+    <ul className={`${styles.row}${compact ? ` ${styles.compact}` : ''}`} aria-label="Payment aur order ki maloomat">
       {badges.map((b, i) => {
         const inner = (
           <>

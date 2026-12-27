@@ -8,7 +8,7 @@ import {
   parseSegmentDef, evaluateSegment, segmentStats, normalizeTags, parseTags, SEGMENT_TEMPLATES,
 } from '@/lib/customer-segments';
 import { parseCustomerCsv, customersExportCsv, CUSTOMER_CSV_TEMPLATE, CUSTOMER_IMPORT_MAX_BYTES } from '@/lib/customer-csv';
-import { loadCrmCustomers, toExportRow, logCustomerEvent, listAddresses, syncDefaultAddress } from '@/lib/customer-crm';
+import { loadCrmCustomers, toExportRow, logCustomerEvent, listAddresses, syncDefaultAddress, addressBookTx } from '@/lib/customer-crm';
 import { csvDownloadResponse } from '@/lib/csv-export';
 import {jsonRoute} from '@/lib/api-error';
 
@@ -21,7 +21,7 @@ const err = (m: string, s = 400) => NextResponse.json({ error: m }, { status: s 
 
 async function segmentRows(storeId: string) {
   const [segments, customers] = await Promise.all([
-    prisma.customerSegment.findMany({ where: { storeId }, orderBy: { createdAt: 'asc' } }),
+    prisma.customerSegment.findMany({ where: { storeId }, orderBy: { createdAt: 'asc' }, take: 1000 }),
     loadCrmCustomers(storeId),
   ]);
   return {
@@ -78,14 +78,20 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
         select: { id: true, rating: true, title: true, status: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 20 }),
       listAddresses(customer),
     ]);
+    // Internal notes are owner/admin (the customers list strips note for
+    // plain staff); this detail read leaked the pinned note AND every
+    // timeline note body to any staff login.
+    const admin = isOwnerAdmin(ctx.role);
     const timeline = [
-      ...events.map((e) => ({ id: e.id, kind: e.type, body: e.body, actor: e.actor, at: e.createdAt.toISOString() })),
+      ...events.filter((e) => admin || e.type !== 'note')
+        .map((e) => ({ id: e.id, kind: e.type, body: e.body, actor: e.actor, at: e.createdAt.toISOString() })),
       ...orders.map((o) => ({ id: `order-${o.id}`, kind: 'order', body: `Order ${o.number} · ${o.status} · ${o.total}`, actor: '', at: o.createdAt.toISOString() })),
       ...reviews.map((r) => ({ id: `review-${r.id}`, kind: 'review', body: `${r.rating}★ ${r.title || 'Review'} (${r.status})`, actor: '', at: r.createdAt.toISOString() })),
       { id: 'joined', kind: 'created', body: 'Customer added', actor: '', at: customer.createdAt.toISOString() },
     ].sort((a, b) => b.at.localeCompare(a.at));
     return NextResponse.json({ data: {
-      tags: parseTags((customer as any).tags), note: (customer as any).note ?? '',
+      tags: parseTags((customer as any).tags),
+      note: admin ? ((customer as any).note ?? '') : '',
       addresses, timeline,
     } });
   }
@@ -149,7 +155,14 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         if (!parsed.ok) return err(parsed.error);
         const rules = JSON.stringify(parsed.def);
         if (d.action === 'segment-create') {
-          const seg = await prisma.customerSegment.create({ data: { storeId: sid, name, rules } });
+          // Creation was uncapped (list reads cap at 1000, silent9):
+          // rows could grow unbounded and segmentRows loads them all.
+          const seg = await prisma.$transaction(async (tx: any) => {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'segment-cap:' + sid}))`;
+            if (await tx.customerSegment.count({ where: { storeId: sid } }) >= 1000) return null;
+            return tx.customerSegment.create({ data: { storeId: sid, name, rules } });
+          });
+          if (!seg) return err('Segment limit reached (1000). Delete one first.');
           await logActivity(actor, 'segment.create', `${slug} ${name}`);
           return NextResponse.json({ ok: true, data: { id: seg.id, name } });
         }
@@ -160,10 +173,19 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       case 'segment-duplicate': {
         const src = await prisma.customerSegment.findFirst({ where: { id: String(d.id || ''), storeId: sid } });
         if (!src) return err('Segment not found.', 404);
-        let name = `${src.name} copy`.slice(0, 80), i = 2;
-        while (await prisma.customerSegment.findFirst({ where: { storeId: sid, name } }))
-          name = `${src.name} copy ${i++}`.slice(0, 80);
-        const seg = await prisma.customerSegment.create({ data: { storeId: sid, name, rules: src.rules } });
+        // Cap + name choice under the same lock, names resolved from one
+        // bounded load: the old while-loop issued a query per existing
+        // copy (unbounded) and parallel duplicates picked the same name.
+        const seg = await prisma.$transaction(async (tx: any) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'segment-cap:' + sid}))`;
+          const existing = await tx.customerSegment.findMany({ where: { storeId: sid }, select: { name: true }, take: 1000 });
+          if (existing.length >= 1000) return null;
+          const taken = new Set(existing.map((s: any) => s.name));
+          let name = `${src.name} copy`.slice(0, 80), i = 2;
+          while (taken.has(name)) name = `${src.name} copy ${i++}`.slice(0, 80);
+          return tx.customerSegment.create({ data: { storeId: sid, name, rules: src.rules } });
+        });
+        if (!seg) return err('Segment limit reached (1000). Delete one first.');
         return NextResponse.json({ ok: true, data: { id: seg.id, name } });
       }
       case 'segment-delete': {
@@ -185,15 +207,22 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         const tags = normalizeTags(d.tags);
         if (!ids.length || !tags.length) return err('Select customers and enter at least one tag.');
         const mode = ['add', 'remove', 'replace'].includes(d.mode) ? d.mode : 'add';
-        const rows = await prisma.customer.findMany({ where: { storeId: sid, id: { in: ids } } });
-        for (const c of rows) {
-          const cur = parseTags((c as any).tags);
-          const next = mode === 'replace' ? tags
-            : mode === 'remove' ? cur.filter((t) => !tags.some((x) => x.toLowerCase() === t.toLowerCase()))
-            : normalizeTags([...cur, ...tags]);
-          await prisma.customer.update({ where: { id: c.id }, data: { tags: JSON.stringify(next) } as any });
+        // Read-modify-write under a per-store lock: parallel bulk-tag
+        // runs (or a tags-set) erased each other's tag changes.
+        const rows = await prisma.$transaction(async (tx: any) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'crm-bulk-tag:' + sid}))`;
+          const fresh = await tx.customer.findMany({ where: { storeId: sid, id: { in: ids } } });
+          for (const c of fresh) {
+            const cur = parseTags((c as any).tags);
+            const next = mode === 'replace' ? tags
+              : mode === 'remove' ? cur.filter((t) => !tags.some((x) => x.toLowerCase() === t.toLowerCase()))
+              : normalizeTags([...cur, ...tags]);
+            await tx.customer.update({ where: { id: c.id }, data: { tags: JSON.stringify(next) } as any });
+          }
+          return fresh;
+        });
+        for (const c of rows)
           await logCustomerEvent(sid, c.id, 'tag', `Bulk ${mode}: ${tags.join(', ')}`, actor);
-        }
         await logActivity(actor, 'customers.bulk-tag', `${slug} ${mode} ${tags.join(',')} n=${rows.length}`);
         return NextResponse.json({ ok: true, updated: rows.length });
       }
@@ -239,39 +268,48 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         if (!customer) return err('Customer not found.', 404);
         const a = Address.safeParse(d.address ?? d);
         if (!a.success) return err(a.error.issues[0]?.message || 'Check the address.');
-        const count = await prisma.customerAddress.count({ where: { customerId: customer.id } });
-        if (d.action === 'address-add' && count >= 20) return err('Maximum 20 addresses per customer.');
-        const data = { ...a.data, isDefault: a.data.isDefault || count === 0 };
-        let row;
-        if (d.action === 'address-add') {
-          row = await prisma.customerAddress.create({ data: { customerId: customer.id, ...data } });
-        } else {
-          const existing = await prisma.customerAddress.findFirst({ where: { id: String(d.addressId || ''), customerId: customer.id } });
-          if (!existing) return err('Address not found.', 404);
-          row = await prisma.customerAddress.update({ where: { id: existing.id }, data });
-        }
-        if (data.isDefault)
-          await prisma.customerAddress.updateMany({ where: { customerId: customer.id, NOT: { id: row.id } }, data: { isDefault: false } });
-        await syncDefaultAddress(customer.id);
-        await logCustomerEvent(sid, customer.id, 'address', `Address ${d.action === 'address-add' ? 'added' : 'updated'}: ${row.label}, ${row.city}`, actor);
-        return NextResponse.json({ ok: true, data: row, addresses: await listAddresses(customer) });
+        // Same per-customer lock as the shopper account page: CRM and
+        // shopper writes raced each other past the cap / two defaults.
+        const outcome: any = await addressBookTx(customer.id, async (tx: any) => {
+          const count = await tx.customerAddress.count({ where: { customerId: customer.id } });
+          if (d.action === 'address-add' && count >= 20) return { error: 'Maximum 20 addresses per customer.', status: 400 };
+          const data = { ...a.data, isDefault: a.data.isDefault || count === 0 };
+          let row;
+          if (d.action === 'address-add') {
+            row = await tx.customerAddress.create({ data: { customerId: customer.id, ...data } });
+          } else {
+            const existing = await tx.customerAddress.findFirst({ where: { id: String(d.addressId || ''), customerId: customer.id } });
+            if (!existing) return { error: 'Address not found.', status: 404 };
+            row = await tx.customerAddress.update({ where: { id: existing.id }, data });
+          }
+          if (data.isDefault)
+            await tx.customerAddress.updateMany({ where: { customerId: customer.id, NOT: { id: row.id } }, data: { isDefault: false } });
+          await syncDefaultAddress(customer.id, tx);
+          return { row };
+        });
+        if (outcome.error) return err(outcome.error, outcome.status);
+        await logCustomerEvent(sid, customer.id, 'address', `Address ${d.action === 'address-add' ? 'added' : 'updated'}: ${outcome.row.label}, ${outcome.row.city}`, actor);
+        return NextResponse.json({ ok: true, data: outcome.row, addresses: await listAddresses(customer) });
       }
       case 'address-delete': case 'address-default': {
         const customer = await ownCustomer(d.customerId);
         if (!customer) return err('Customer not found.', 404);
-        const existing = await prisma.customerAddress.findFirst({ where: { id: String(d.addressId || ''), customerId: customer.id } });
-        if (!existing) return err('Address not found.', 404);
-        if (d.action === 'address-delete') {
-          await prisma.customerAddress.delete({ where: { id: existing.id } });
-          // Promote the oldest remaining address so a default always exists.
-          const next = await prisma.customerAddress.findFirst({ where: { customerId: customer.id }, orderBy: { createdAt: 'asc' } });
-          if (next && existing.isDefault)
-            await prisma.customerAddress.update({ where: { id: next.id }, data: { isDefault: true } });
-        } else {
-          await prisma.customerAddress.updateMany({ where: { customerId: customer.id }, data: { isDefault: false } });
-          await prisma.customerAddress.update({ where: { id: existing.id }, data: { isDefault: true } });
-        }
-        await syncDefaultAddress(customer.id);
+        const outcome: any = await addressBookTx(customer.id, async (tx: any) => {
+          const existing = await tx.customerAddress.findFirst({ where: { id: String(d.addressId || ''), customerId: customer.id } });
+          if (!existing) return { error: 'Address not found.', status: 404 };
+          if (d.action === 'address-delete') {
+            await tx.customerAddress.delete({ where: { id: existing.id } });
+            const next = await tx.customerAddress.findFirst({ where: { customerId: customer.id }, orderBy: { createdAt: 'asc' } });
+            if (next && existing.isDefault)
+              await tx.customerAddress.update({ where: { id: next.id }, data: { isDefault: true } });
+          } else {
+            await tx.customerAddress.updateMany({ where: { customerId: customer.id }, data: { isDefault: false } });
+            await tx.customerAddress.update({ where: { id: existing.id }, data: { isDefault: true } });
+          }
+          await syncDefaultAddress(customer.id, tx);
+          return { ok: true };
+        });
+        if (outcome.error) return err(outcome.error, outcome.status);
         return NextResponse.json({ ok: true, addresses: await listAddresses(customer) });
       }
       case 'import-preview': {

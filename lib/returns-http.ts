@@ -24,7 +24,23 @@ export function returnErrorResponse(e: any) {
   console.error('[returns]', e);
   return NextResponse.json({ error: 'Could not complete that. Try again.' }, { status: 500 });
 }
-export const caseDto = (c: any) => ({
+/** Refund DTO allowlist. storeCreditCode is a live bearer gift-card code:
+ *  only owner/admin (the roles that can issue/settle refunds) may read it.
+ *  Staff read the queue read-only, so handing them the code let any staff
+ *  login redeem a customer's store credit. Internal fields
+ *  (idempotencyKey, providerRef, actorEmail) never leave the server here. */
+export const refundDto = (r: any, canSeeCode: boolean) => ({
+  id: r.id, number: r.number, orderId: r.orderId, returnCaseId: r.returnCaseId,
+  amountMinor: r.amountMinor, currency: r.currency, method: r.method, status: r.status,
+  provider: r.provider, reason: r.reason, reasonCode: r.reasonCode,
+  itemsMinor: r.itemsMinor, shippingMinor: r.shippingMinor, taxMinor: r.taxMinor,
+  restockingFeeMinor: r.restockingFeeMinor, returnShippingFeeMinor: r.returnShippingFeeMinor,
+  giftCardMinor: r.giftCardMinor,
+  storeCreditCode: canSeeCode && r.method === 'store_credit' && r.status === 'paid' ? (r.storeCreditCode || '') : '',
+  note: r.note, paidAt: r.paidAt, createdAt: r.createdAt, updatedAt: r.updatedAt,
+  ...(r.order ? { order: { id: r.order.id, number: r.order.number, email: r.order.email, name: r.order.name } } : {}),
+});
+export const caseDto = (c: any, canSeeCode = false) => ({
   id: c.id, number: c.number, kind: c.kind, status: c.status, outcome: c.outcome,
   reasonCode: c.reasonCode, reasonNote: c.reasonNote, photoUrl: c.photoUrl,
   instructions: c.instructions, declineReason: c.declineReason,
@@ -36,5 +52,5 @@ export const caseDto = (c: any) => ({
     status: c.order.status, paymentMethod: c.order.paymentMethod,
     paymentStatus: c.order.paymentStatus, refundedMinor: c.order.refundedMinor } : undefined,
   lines: (c.lines || []).map((l: any) => ({ ...l })),
-  refunds: (c.refunds || []).map((r: any) => ({ ...r })),
+  refunds: (c.refunds || []).map((r: any) => refundDto(r, canSeeCode)),
 });

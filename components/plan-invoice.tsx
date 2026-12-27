@@ -10,31 +10,45 @@ const fmt = (m: number, c = 'PKR') => formatMoney(m, c);
 
 export function PlanInvoice({ invoice, store, payment }: { invoice: any; store: any; payment?: any }) {
   const refunded = payment?.refundedMinor || 0;
+  const total = invoice.amountMinor + (invoice.taxMinor || 0);
+  const statusLabel = !payment ? 'Status unknown'
+    : payment.status === 'verified' ? 'Paid'
+    : payment.status === 'refunded' ? 'Refunded'
+    : payment.status === 'partially_refunded' ? 'Partially refunded'
+    : payment.status === 'pending' ? 'Confirming'
+    : String(payment.status).replace(/_/g, ' ').replace(/^\w/, (c: string) => c.toUpperCase());
+  const providerLabel = payment?.provider === 'stripe' ? 'Card (Stripe)'
+    : payment?.provider ? String(payment.provider).replace(/_/g, ' ').replace(/^\w/, (c: string) => c.toUpperCase()) : '';
   return (
     <div>
       <p className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <button className="btn small" id="print-invoice" type="button">Print / save PDF</button>
+        <button className="btn small" id="print-invoice" type="button" style={{minHeight:48}}>Print / save PDF</button>
       </p>
       <div className="card" style={{ maxWidth: 720 }}>
         <h1 style={{ marginTop: 0 }}>Storvia invoice</h1>
         <p className="muted">
-          Invoice {invoice.number} · Issued {day(invoice.issuedAt)}
+          Invoice {invoice.number} · Issued {day(invoice.issuedAt)} ·{' '}
+          <b style={{ textTransform: 'capitalize' }}>{statusLabel}</b>
         </p>
-        <table className="table">
+        <table className="table" style={{width:'100%',tableLayout:'fixed',overflowWrap:'anywhere'}}>
           <tbody>
             <tr><td>Store</td><td><b>{store?.name}</b> <span className="muted">/s/{store?.slug}</span></td></tr>
             <tr><td>Plan</td><td style={{ textTransform: 'capitalize' }}>{invoice.planId} — everything included</td></tr>
             <tr><td>Period</td><td>{day(invoice.periodStartsAt)} – {day(invoice.periodEndsAt)}</td></tr>
             <tr><td>Amount</td><td>{fmt(invoice.amountMinor, invoice.currency)}</td></tr>
             <tr><td>Tax</td><td>{fmt(invoice.taxMinor || 0, invoice.currency)}</td></tr>
-            <tr><td><b>Total paid</b></td><td><b>{fmt(invoice.amountMinor + (invoice.taxMinor || 0), invoice.currency)}</b></td></tr>
+            <tr><td><b>{payment?.status === 'verified' ? 'Total paid' : 'Total'}</b></td><td><b>{fmt(total, invoice.currency)}</b></td></tr>
+            {refunded > 0 && (
+              <tr><td>Net after refund</td><td>{fmt(Math.max(0, total - refunded), invoice.currency)}</td></tr>
+            )}
             {payment && (
               <tr>
                 <td>Payment</td>
-                <td style={{ textTransform: 'capitalize' }}>
-                  {String(payment.provider).replace('_', ' ')} · {String(payment.status).replace('_', ' ')}
+                <td>
+                  {/* Status already named at the top — don't repeat the
+                      raw word ("verified") a second time here. */}
+                  {providerLabel}
                   {payment.manualReference ? ` · Ref ${payment.manualReference}` : ''}
-                  {refunded > 0 ? ` · Refunded ${fmt(refunded, invoice.currency)}` : ''}
                 </td>
               </tr>
             )}

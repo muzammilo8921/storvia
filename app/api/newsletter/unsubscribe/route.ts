@@ -3,6 +3,7 @@ import { sharedRateLimited } from '@/lib/auth-guard';
 import { clientIp } from '@/lib/rate-limit';
 import { applyUnsubscribe } from '@/lib/marketing';
 import {jsonRoute} from '@/lib/api-error';
+import {readFormDataCapped,readJsonCapped} from '@/lib/capped-body';
 
 // Platform unsubscribe — signed token, single scope (platform list only;
 // applyUnsubscribe rejects a token minted for any store list, and vice
@@ -36,12 +37,12 @@ async function POSTHandler(req: Request) {
       contentType.includes('multipart/form-data')) {
     // RFC 8058 one-click: token rides the List-Unsubscribe URL, the form
     // body must carry the one-click marker.
-    const form = await req.formData().catch(() => null);
+    const form = await readFormDataCapped(req, 16_384); // public: streamed cap, chunked-safe
     if (String(form?.get('List-Unsubscribe') || '') !== 'One-Click')
       return NextResponse.json({ error: 'This unsubscribe link is invalid or expired.' }, { status: 400 });
     token = new URL(req.url).searchParams.get('t') || '';
   } else {
-    const body: any = await req.json().catch(() => ({}));
+    const body: any = (await readJsonCapped(req,16384)) ?? {};
     token = String(body?.token || '');
   }
   if (!token || token.length > 2000)

@@ -1,5 +1,6 @@
 import Link from 'next/link';import {notFound} from 'next/navigation';
-import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';import {money} from '@/lib/utils';import {OrderDetailStatus,OrderStatusPill} from '@/components/order-detail-status';import {OrderReturns} from '@/components/order-returns';import {isOwnerAdmin} from '@/lib/tenant';import {paymentMethodLabel,orderTotalsMismatch,parseOrderTimeline} from '@/lib/order-detail';import {OrderTimeline} from '@/components/order-timeline';import {parseTags} from '@/lib/customer-segments';import {TaxIdLine} from '@/components/tax-id-line';import {assessOrdersRisk,riskPill} from '@/lib/fraud';import {CourierBooking} from '@/components/courier-booking';import {OrderFulfilmentPanel} from '@/components/order-fulfilment-panel';import {codState,orderEditBlock} from '@/lib/order-fulfilment';import {OrderNextAction} from '@/components/order-next-action';
+import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';import {money,parseJSON,defaultSettings} from '@/lib/utils';
+import {normalizeTimezone} from '@/lib/analytics-insights';import {OrderDetailStatus,OrderStatusPill} from '@/components/order-detail-status';import {OrderReturns} from '@/components/order-returns';import {isOwnerAdmin} from '@/lib/tenant';import {paymentMethodLabel,orderTotalsMismatch,parseOrderTimeline} from '@/lib/order-detail';import {OrderTimeline} from '@/components/order-timeline';import {parseTags} from '@/lib/customer-segments';import {TaxIdLine} from '@/components/tax-id-line';import {assessOrdersRisk,riskPill} from '@/lib/fraud';import {CourierBooking} from '@/components/courier-booking';import {OrderFulfilmentPanel} from '@/components/order-fulfilment-panel';import {codState,orderEditBlock} from '@/lib/order-fulfilment';import {OrderNextAction} from '@/components/order-next-action';
 export const dynamic='force-dynamic';
 export default async function Page({params}:{params:Promise<{storeSlug:string;id:string}>}){
  const {storeSlug,id}=await params;const ctx=await requireStore(storeSlug);if(!ctx)return null;
@@ -25,28 +26,32 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
  const editBlock=orderEditBlock(order as any);
  const editProducts=isOwnerAdmin(ctx.role)?await prisma.product.findMany({where:{storeId:ctx.store.id,status:'active'},select:{id:true,title:true,price:true,stock:true,variants:{select:{id:true,title:true,price:true,stock:true}}},orderBy:{title:'asc'},take:200}).catch(()=>[]):[];
  const cod=codState(parseOrderTimeline((order as any).timeline));
+ const cur=(order as any).currency||'Rs';
+ const tz=normalizeTimezone({...defaultSettings,...parseJSON<any>(ctx.store.settings,{})}.timezone);
  const risk=(await assessOrdersRisk(ctx.store.id,[order]).catch(()=>new Map())).get(order.id);const pill=riskPill(risk);
  return <div><Link href={`/dashboard/${storeSlug}/orders`} className="muted">← Back to orders</Link>
- <h1 style={{marginTop:10}}>{order.number} <OrderStatusPill status={order.status}/>{pill&&<> <span className="pill" style={{background:pill.bg,color:pill.fg}}>{pill.label}</span></>}</h1><p className="muted">Placed {order.createdAt.toLocaleString()} · Updated {order.updatedAt.toLocaleString()} · {paymentMethodLabel(order.paymentMethod)}</p>
+ <h1 style={{marginTop:10,display:'flex',flexWrap:'wrap',gap:10,alignItems:'center'}}>{order.number} <OrderStatusPill status={order.status}/>{pill&&<span className="pill" style={{background:pill.bg,color:pill.fg}}>{pill.label}</span>}</h1>
+ <p style={{margin:'2px 0 0',fontWeight:700}}>{order.name} · {money(order.total,cur)} · {paymentMethodLabel(order.paymentMethod)}{order.phone&&<> · <a href={`tel:${order.phone}`}>{order.phone}</a></>}</p>
+ <p className="muted" style={{marginTop:2}}>Placed {order.createdAt.toLocaleString(undefined,{timeZone:tz})} ({tz.replace('_',' ')})</p>
  {!isDraft&&<OrderNextAction slug={storeSlug} id={order.id} status={order.status}
    paymentMethod={order.paymentMethod} paymentStatus={(order as any).paymentStatus||'pending'}
    shippingMethod={(order as any).shippingMethod} hasCourier={(order as any).courierBookings.length>0}
    codConfirmed={cod.confirmed}/>}
  <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(300px,100%),1fr))',marginTop:20,alignItems:'start'}}>
   <div><div className="card"><h3 style={{marginTop:0}}>Items</h3>
-   <table><tbody>{order.items.map(i=><tr key={i.id}><td>{i.title}{i.variant?` (${i.variant})`:''}<br/><span className="muted">{money(i.price)} × {i.quantity}</span></td><td>{money(i.price*i.quantity)}</td></tr>)}</tbody></table>
+   <table><tbody>{order.items.map(i=><tr key={i.id}><td>{i.title}{i.variant?` (${i.variant})`:''}<br/><span className="muted">{money(i.price,cur)} × {i.quantity}</span></td><td>{money(i.price*i.quantity,cur)}</td></tr>)}</tbody></table>
    <table style={{marginTop:14}}><tbody>
-    <tr><td>Subtotal</td><td>{money(order.subtotal)}</td></tr>
-    {(order as any).promoDiscount>0&&<tr><td>Discount</td><td>-{money((order as any).promoDiscount)}</td></tr>}
-    {(order as any).giftCardAmount>0&&<tr><td>Gift card</td><td>-{money((order as any).giftCardAmount)}</td></tr>}
-    {(order as any).loyaltyDiscount>0&&<tr><td>Loyalty points{(order as any).loyaltyPointsRedeemed?` (${(order as any).loyaltyPointsRedeemed})`:''}</td><td>-{money((order as any).loyaltyDiscount)}</td></tr>}
-    {order.discount>0&&!((order as any).promoDiscount>0)&&!((order as any).giftCardAmount>0)&&<tr><td>Discount</td><td>-{money(order.discount)}</td></tr>}
-    <tr><td>{(order as any).shippingMethod==='pickup'?'Pickup':(order as any).shippingMethod==='local'?'Local delivery':'Shipping'}{(order as any).shippingRate?` (${(order as any).shippingRate}${(order as any).shippingZone?` · ${(order as any).shippingZone}`:''})`:''}</td><td>{money(order.shipping)}</td></tr>
-    {(order as any).codFee>0&&<tr><td>COD fee</td><td>{money((order as any).codFee)}</td></tr>}
-    {(order as any).giftWrap&&<tr><td>Gift wrap</td><td>{money((order as any).giftWrapFee||0)}</td></tr>}
-    {(order as any).tip>0&&<tr><td>Tip</td><td>{money((order as any).tip)}</td></tr>}
-    <tr><td>{(order as any).taxLabel||'Tax'}{(order as any).taxRate?` (${(order as any).taxRate}%)`:''}{(order as any).taxInclusive?' included':''}</td><td>{money(order.tax)}</td></tr>
-    <tr><td><b>Total</b></td><td><b>{money(order.total)}</b></td></tr>
+    <tr><td>Subtotal</td><td>{money(order.subtotal,cur)}</td></tr>
+    {(order as any).promoDiscount>0&&<tr><td>Discount</td><td>-{money((order as any).promoDiscount,cur)}</td></tr>}
+    {(order as any).giftCardAmount>0&&<tr><td>Gift card</td><td>-{money((order as any).giftCardAmount,cur)}</td></tr>}
+    {(order as any).loyaltyDiscount>0&&<tr><td>Loyalty points{(order as any).loyaltyPointsRedeemed?` (${(order as any).loyaltyPointsRedeemed})`:''}</td><td>-{money((order as any).loyaltyDiscount,cur)}</td></tr>}
+    {order.discount>0&&!((order as any).promoDiscount>0)&&!((order as any).giftCardAmount>0)&&<tr><td>Discount</td><td>-{money(order.discount,cur)}</td></tr>}
+    <tr><td>{(order as any).shippingMethod==='pickup'?'Pickup':(order as any).shippingMethod==='local'?'Local delivery':'Shipping'}{(order as any).shippingRate?` (${(order as any).shippingRate}${(order as any).shippingZone?` · ${(order as any).shippingZone}`:''})`:''}</td><td>{money(order.shipping,cur)}</td></tr>
+    {(order as any).codFee>0&&<tr><td>COD fee</td><td>{money((order as any).codFee,cur)}</td></tr>}
+    {(order as any).giftWrap&&<tr><td>Gift wrap</td><td>{money((order as any).giftWrapFee||0,cur)}</td></tr>}
+    {(order as any).tip>0&&<tr><td>Tip</td><td>{money((order as any).tip,cur)}</td></tr>}
+    <tr><td>{(order as any).taxLabel||'Tax'}{(order as any).taxRate?` (${(order as any).taxRate}%)`:''}{(order as any).taxInclusive?' included':''}</td><td>{money(order.tax,cur)}</td></tr>
+    <tr><td><b>Total</b></td><td><b>{money(order.total,cur)}</b></td></tr>
    </tbody></table>
    <TaxIdLine settings={ctx.store.settings} variant="note"/>
    {order.discountCode&&<p className="muted">Discount code: {order.discountCode}</p>}

@@ -29,10 +29,12 @@ type FreshProduct = { id: string; title: string; price: number; compareAt: numbe
 /** "Recently viewed" rail. Shows fresh server data; falls back to the stored
  *  snapshot if the resolver is unreachable. Deleted/archived products are
  *  pruned from history. Shoppers can clear their history. */
-export function RecentlyViewed({ slug, currentId, currency, accent, wishlist, reviews, limit = RECENT_SHOW, heading = 'Recently viewed' }: {
+export function RecentlyViewed({ slug, currentId, currency, accent, wishlist, reviews, limit = RECENT_SHOW, heading = 'Abhi dekha tha (Recently viewed)' }: {
   slug: string; currentId?: string; currency: string; accent?: string; wishlist?: boolean; reviews?: boolean; limit?: number; heading?: string;
 }) {
   const [items, setItems] = useState<FreshProduct[]>([]);
+  const [stale, setStale] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
 
   const load = useCallback(async () => {
     const history = read(slug);
@@ -52,9 +54,13 @@ export function RecentlyViewed({ slug, currentId, currency, accent, wishlist, re
       if (currentId) keep.add(currentId);
       const pruned = pruneRecent(history, keep);
       if (pruned.length !== history.length) write(slug, pruned);
+      setStale(false);
       setItems(fresh.slice(0, limit));
     } catch {
-      // Offline / resolver down: show the snapshot rather than nothing.
+      // Offline / resolver down: show the snapshot rather than nothing,
+      // but label it — snapshot price/stock may be old, never present
+      // it as today's price.
+      setStale(true);
       setItems(wanted.slice(0, limit).map(i => ({
         id: i.id, title: i.title, price: i.price, compareAt: null, image: i.image, stock: 1,
       })));
@@ -74,11 +80,22 @@ export function RecentlyViewed({ slug, currentId, currency, accent, wishlist, re
     <section style={{ marginTop: 50 }} aria-label={heading}>
       <div className="row between" style={{ alignItems: 'baseline' }}>
         <h2>{heading}</h2>
-        <button type="button" className="btn secondary small"
-          onClick={() => { try { localStorage.removeItem(recentKey(slug)); } catch {} setItems([]); }}>
-          Clear history
-        </button>
+        {confirmClear
+          ? <span className="row" style={{gap:8}}>
+              <button type="button" className="btn secondary" style={{minHeight:48}}
+                onClick={() => { try { localStorage.removeItem(recentKey(slug)); } catch {} setItems([]); }}>
+                Haan, history saaf karein
+              </button>
+              <button type="button" className="btn secondary" style={{minHeight:48}} onClick={() => setConfirmClear(false)}>
+                Nahi, rehne dein
+              </button>
+            </span>
+          : <button type="button" className="btn secondary" style={{minHeight:48}}
+              onClick={() => setConfirmClear(true)}>
+              History saaf karein
+            </button>}
       </div>
+      {stale&&<p className="muted" role="status" style={{margin:'0 0 12px'}}>Internet nahi mila — yeh purani dekhi hui cheezein hain, qeemat badal sakti hai. Product khol kar qeemat confirm kar lein.</p>}
       <div className="grid grid4">
         {items.map(p => (
           <div key={p.id} style={{ position: 'relative' }}>
@@ -87,7 +104,7 @@ export function RecentlyViewed({ slug, currentId, currency, accent, wishlist, re
               title="Remove from history"
               onClick={() => { write(slug, removeRecent(read(slug), p.id));
                 setItems(prev => prev.filter(x => x.id !== p.id)); }}
-              style={{ position: 'absolute', top: 10, left: 10, zIndex: 2, width: 28, height: 28,
+              style={{ position: 'absolute', top: 6, left: 6, zIndex: 2, width: 44, height: 44, fontSize: 18,
                 borderRadius: 999, border: '1px solid rgba(0,0,0,.08)', cursor: 'pointer',
                 background: 'rgba(255,255,255,.85)', color: '#64748b', lineHeight: 1 }}>×</button>
           </div>))}

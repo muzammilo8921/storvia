@@ -38,6 +38,13 @@ export async function subscribeStockAlert(storeSlug:string,productId:string,emai
  const existing=await (prisma as any).stockAlert.findUnique({
   where:{productId_variantId_email:{productId,variantId,email}}});
  if(existing?.status==='pending')return{ok:true,already:true};
+ // Cross-store victim cap, charged only at write time (a capture that
+ // stores nothing must not burn the victim's budget — same rule as
+ // abandoned-cart): per-store caps alone let rotating IPs plant one
+ // victim's email on many stores/products, each mailing on restock.
+ const {sharedRateLimited}=await import('./auth-guard');
+ if(await sharedRateLimited(null,'backinstock-victim',email,10,3600_000))
+  return{ok:false,status:429,error:'Too many requests. Try again later.'};
  try{
   // createdAt doubles as the alert-cycle start: resetting it on
   // re-subscribe gives the notify mail a fresh idempotency key, so a

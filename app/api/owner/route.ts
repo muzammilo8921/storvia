@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireOwner,logActivity} from '@/lib/auth';
 import {sendMail} from '@/lib/mailer';import {escapeHtml} from '@/lib/utils';
 import {normalizeMeta,serializeBody,parseAnnouncement} from '@/lib/announcements';
@@ -15,6 +16,17 @@ import {makePlatformOwner,removePlatformOwner,assertOwnerFresh} from '@/lib/owne
 // (rate/count/log), queued idempotent delivery, signed unsubscribe
 // footer + one-click headers. Previously this path had no daily cap at
 // all — announcement/newsletter blasts could repeat unlimited times.
+// Memory-bounded audience load for blasts: resolveAudience stops at
+// cap+1 accepted recipients (suppression-filtered per page) instead of
+// an unpaged findMany loading every user/subscriber, then cap-checking.
+async function blastAudience(kind:'users'|'platform'):Promise<{emails:string[]}|{error:string,status:number}>{
+ const {resolveAudience,AudienceTooLargeError}=await import('@/lib/newsletter-campaigns');
+ try{return{emails:await resolveAudience(kind)}}
+ catch(e:any){
+  if(e instanceof AudienceTooLargeError)return{error:e.message,status:413};
+  throw e;
+ }
+}
 async function ownerBlast(actor:string,emails:string[],subject:string,bodyHtml:string,bodyText:string,source='blast'){
  const {makeConsentToken}=await import('@/lib/marketing-core');
  const {siteUrl}=await import('@/lib/site-url');
@@ -61,9 +73,16 @@ const S=z.object({action:z.string().max(60),id:z.string().max(100).optional().de
 async function POSTHandler(req:Request){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
- const p=S.safeParse(await req.json().catch(()=>null));
+ const p=S.safeParse(await readJsonCapped(req,1048576));
  if(!p.success)return NextResponse.json({error:'Invalid input.'},{status:400});
  const d=p.data;const actor=owner.email;
+ // Fresh-bind EVERY action, not only SENSITIVE: a demoted/suspended/reset
+ // owner snapshot could still setting.save, plan.create/update/delete/
+ // toggle, store.plan (free plan assign), store.activate, announcement.*
+ // and subscriber.delete — silent6/7 fresh-bound the other owner routes,
+ // this main route only checked inside the reauth branch.
+ const stale0=await assertOwnerFresh(owner);
+ if(stale0&&!stale0.ok)return NextResponse.json({error:stale0.error},{status:stale0.status});
  const SENSITIVE=['user.delete','user.suspend','user.makeOwner','user.removeOwner','store.delete','store.suspend','plan.create','plan.update','plan.delete','announcement.email','newsletter.send'];
  if(SENSITIVE.includes(d.action)){
   if(!rateLimit('owner-reauth:'+owner.id,20,3600_000))return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
@@ -150,7 +169,10 @@ async function POSTHandler(req:Request){
        if(name!==cur.name)await tx.store.updateMany({where:{plan:cur.name} as any,data:{plan:name} as any});
      });break}
    case 'plan.toggle':{const pl=await prisma.plan.findUnique({where:{id:d.id}});if(!pl)return NextResponse.json({error:'Plan not found.'},{status:404});
-     await prisma.plan.update({where:{id:d.id},data:{active:!pl.active}});break}
+     // CAS on the value read: two parallel toggles both wrote !active
+     // from the same stale read (net one flip, both reported ok).
+     const r=await prisma.plan.updateMany({where:{id:d.id,active:pl.active},data:{active:!pl.active}});
+     if(!r.count)return NextResponse.json({error:'Plan just changed. Refresh and retry.'},{status:409});break}
    case 'plan.delete':{const pl=await prisma.plan.findUnique({where:{id:d.id}});
      if(!pl)return NextResponse.json({error:'Plan not found.'},{status:404});
      await ensureDefaultPlans();
@@ -169,15 +191,18 @@ async function POSTHandler(req:Request){
      else{const ex=await prisma.announcement.findUnique({where:{id:d.id}});if(!ex)return NextResponse.json({error:'Announcement not found.'},{status:404});
        await prisma.announcement.update({where:{id:d.id},data});}
      break}
-   case 'announcement.toggle':{const a=await prisma.announcement.findUnique({where:{id:d.id}});if(!a)return NextResponse.json({error:'Announcement not found.'},{status:404});await prisma.announcement.update({where:{id:d.id},data:{active:!a.active}});break}
-   case 'announcement.delete':{const a=await prisma.announcement.findUnique({where:{id:d.id}});if(!a)return NextResponse.json({error:'Announcement not found.'},{status:404});await prisma.announcement.delete({where:{id:d.id}});break}
+   case 'announcement.toggle':{const a=await prisma.announcement.findUnique({where:{id:d.id}});if(!a)return NextResponse.json({error:'Announcement not found.'},{status:404});
+     const r=await prisma.announcement.updateMany({where:{id:d.id,active:a.active},data:{active:!a.active}});
+     if(!r.count)return NextResponse.json({error:'Announcement just changed. Refresh and retry.'},{status:409});break}
+   case 'announcement.delete':{const r=await prisma.announcement.deleteMany({where:{id:d.id}});if(!r.count)return NextResponse.json({error:'Announcement not found.'},{status:404});break}
    case 'announcement.email':{
      const row=await prisma.announcement.findUnique({where:{id:d.id}});
      if(!row)return NextResponse.json({error:'Announcement not found.'},{status:404});
      const a=parseAnnouncement(row);
-     const users=await prisma.user.findMany({where:{status:'active',emailVerifiedAt:{not:null}},select:{email:true}});
+     const aud=await blastAudience('users');
+     if('error' in aud)return NextResponse.json({error:aud.error},{status:aud.status});
      const html=`<div style="font-family:sans-serif"><h2>${escapeHtml(a.title)}</h2><p>${escapeHtml(a.body).replace(/\n/g,'<br>')}</p>${a.linkUrl?`<p>${escapeHtml(a.linkUrl)}</p>`:''}<p style="color:#6b7280">— Storvia</p></div>`;
-     const r=await ownerBlast(actor,users.map(u=>u.email),a.title,html,`${a.title}\n\n${a.body}`,'announcement:'+a.id);
+     const r=await ownerBlast(actor,aud.emails,a.title,html,`${a.title}\n\n${a.body}`,'announcement:'+a.id);
      if('error' in r)return NextResponse.json({error:r.error},{status:(r as any).status||413});
      await logActivity(actor,d.action,`id=${a.id} sent=${r.sent} queued=${r.queued} failed=${r.failed} recipients=${r.recipients}`);
      return NextResponse.json({ok:true,...r});
@@ -189,9 +214,10 @@ async function POSTHandler(req:Request){
      await logActivity(actor,'setting.save',d.key); // audit key only, never the value
      return NextResponse.json({ok:true});}
    case 'newsletter.send':{
-     const subs=await prisma.subscriber.findMany({where:{storeId:null,status:'subscribed'},select:{email:true}});
+     const aud=await blastAudience('platform');
+     if('error' in aud)return NextResponse.json({error:aud.error},{status:aud.status});
      const html=`<div style="font-family:sans-serif">${escapeHtml(d.body).replace(/\n/g,'<br>')}</div>`;
-     const r=await ownerBlast(actor,subs.map(x=>x.email),d.subject||'Storvia news',html,d.body,'newsletter:platform');
+     const r=await ownerBlast(actor,aud.emails,d.subject||'Storvia news',html,d.body,'newsletter:platform');
      if('error' in r)return NextResponse.json({error:r.error},{status:(r as any).status||413});
      await logActivity(actor,d.action,`sent=${r.sent} queued=${r.queued} failed=${r.failed} recipients=${r.recipients}`);
      return NextResponse.json({ok:true,...r});
@@ -202,7 +228,11 @@ async function POSTHandler(req:Request){
      // Suppression clears only via their fresh confirm, never deletion.
      if(sub.status!=='subscribed'&&sub.status!=='pending')
       return NextResponse.json({error:'This address unsubscribed. The suppression record must be kept; it clears only if they re-subscribe and confirm.'},{status:409});
-     await prisma.subscriber.delete({where:{id:d.id}});break}
+     // Pin the checked status in the delete: an unsubscribe landing
+     // between read and delete must not lose its suppression row
+     // (dashboard subscriber delete was pinned in silent10; owner wasn't).
+     const r=await prisma.subscriber.deleteMany({where:{id:d.id,status:{in:['subscribed','pending']}}});
+     if(!r.count)return NextResponse.json({error:'This address unsubscribed. The suppression record must be kept; it clears only if they re-subscribe and confirm.'},{status:409});break}
    default:return NextResponse.json({error:'Unknown action.'},{status:400});
   }
  }catch(e:any){return NextResponse.json({error:'Could not complete action.'},{status:400})}

@@ -45,7 +45,7 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
    ?.scrollIntoView({behavior:'smooth',inline:'center',block:'nearest'})},[pathname]);
  const allGroups:Group[]=[
   {title:'Platform',items:[
-   {href:'/owner',label:'Overview',icon:'layers',exact:true},
+   {href:'/owner',label:'Home',icon:'layers',exact:true},
    {href:'/owner/analytics',label:'Analytics',icon:'chart'},
    {href:'/owner/revenue',label:'Revenue',icon:'gift'},
    {href:'/owner/users',label:'Users',icon:'users',badge:counts.users},
@@ -75,11 +75,13 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
  const firstMatch=q?groups[0]?.items[0]:undefined;
  const matchCount=q?groups.reduce((n,g)=>n+g.items.length,0):0;
  const isActive=(i:Item)=>i.exact?pathname===i.href:pathname===i.href||pathname.startsWith(i.href+'/');
+ // Owner daily jobs on mobile: stores, plan money, tickets — not the
+ // seller-like Orders/Products/Apps (those stay in More, badges kept).
  const primary:PanelNavItem[]=[
   {href:'/owner',label:'Home',icon:'layers',exact:true},
-  {href:'/owner/orders',label:'Orders',icon:'cart',badge:counts.pendingOrders,badgeLabel:'unfulfilled orders'},
-  {href:'/owner/products',label:'Products',icon:'box'},
-  {href:'/owner/apps',label:'Apps',icon:'zap'}];
+  {href:'/owner/stores',label:'Stores',icon:'box'},
+  {href:'/owner/billing',label:'Billing',icon:'gift',badge:counts.pendingPayments,badgeLabel:'pending plan payments'},
+  {href:'/owner/support',label:'Support',icon:'shield',badge:counts.openTickets,badgeLabel:'open support tickets'}];
  const primaryHrefs=new Set(primary.map(i=>i.href));
  const moreGroups=allGroups.map(g=>({title:g.title,
   items:g.items.filter(i=>!primaryHrefs.has(i.href)).map(i=>({href:i.href,

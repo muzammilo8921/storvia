@@ -1,5 +1,6 @@
 
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';
 import {requireStore,logActivity,rateLimit} from '@/lib/auth';import {isOwnerAdmin,assertStoreWritable,mergeSettingsBlob,STORE_CAMPAIGN_MAX_RECIPIENTS,STORE_CAMPAIGN_MAX_PER_DAY} from '@/lib/tenant';import {productsExportCsv} from '@/lib/product-csv';import {ordersExportCsv} from '@/lib/order-csv';import {slugify,escapeHtml} from '@/lib/utils';import {sendMail} from '@/lib/mailer';import {APP_KEYS,installedApps} from '@/lib/apps';import {isAppEnabled,toggleStoreAppAtomic} from '@/lib/owner-apps';import {sanitizeHtml,scopeCss,csvCell,sanitizeHeaderValue} from '@/lib/sanitize';import {parseVariants,variantPriceRange,totalVariantStock} from '@/lib/variants';import {normalizeTags,htmlToText,parseIdList,normalizeIdList} from '@/lib/products';import {isValidProductImageUrl} from '@/lib/product-images';import {isHexColor,isSafeFont,sanitizeColorsFonts} from '@/lib/theme-editor';import {normalizeGiftCode,generateGiftCode} from '@/lib/gift-cards';
 import {normalizeCode,withDiscountScope,discountFromForm} from '@/lib/discounts';
@@ -23,7 +24,7 @@ const schemas:any={
  collections:z.object({title:z.string().min(1),description:str,image:img,...seoFields}),
  customers:z.object({name:z.string().min(1),email:z.string().email(),phone:str,address:str,city:str,tags:z.union([z.string().max(2000),z.array(z.string().max(40)).max(30)]).optional(),note:z.string().max(2000).optional()}),
  discounts:z.object({code:z.string().max(50).optional(),title:z.string().max(100).optional(),method:z.enum(['code','automatic']).default('code'),kind:z.enum(['order','products','bxgy','shipping']).default('order'),type:z.enum(['percent','fixed']).default('percent'),value:z.coerce.number().positive('Value must be more than 0.').max(100000000),minOrder:z.coerce.number().min(0).default(0),minQty:z.preprocess(v=>v===''||v==null?null:v,z.coerce.number().int().min(1).max(999).nullable().optional()),maxDiscount:z.preprocess(v=>v===''||v==null?null:v,z.coerce.number().positive().max(100000000).nullable().optional()),usageLimit:z.preprocess(v=>v===''||v==null?null:v,z.coerce.number().int().min(1).nullable().optional()),startsAt:z.preprocess(v=>v===''||v==null?null:v,z.coerce.date().nullable().optional()),expiresAt:z.preprocess(v=>v===''||v==null?null:v,z.coerce.date().nullable().optional()),perCustomerLimit:z.preprocess(v=>v===''||v==null?null:v,z.coerce.number().int().min(1).nullable().optional()),maxOrder:z.preprocess(v=>v===''||v==null?null:v,z.coerce.number().positive().nullable().optional()),productIds:str,collectionIds:str,excludeProductIds:str,perItem:z.boolean().default(false),eligibleEmails:str,countries:str,buyQty:z.preprocess(v=>v===''||v==null?undefined:v,z.coerce.number().min(1).max(99).optional().default(2)),getQty:z.preprocess(v=>v===''||v==null?undefined:v,z.coerce.number().min(1).max(99).optional().default(1)),buyProductIds:str,getProductIds:str,getPercent:z.preprocess(v=>v===''||v==null?undefined:v,z.coerce.number().min(1).max(100).optional().default(100)),combineProduct:z.boolean().default(false),combineOrder:z.boolean().default(false),combineShipping:z.boolean().default(false),firstOrderOnly:z.boolean().default(false),excludeSale:z.boolean().default(false),excludeSaleItems:z.boolean().optional(),active:z.boolean().default(true)}).refine(d=>d.type!=='percent'||d.value<=100,{message:'Percent discount cannot exceed 100.'}).refine(d=>!d.startsAt||!d.expiresAt||d.startsAt<=d.expiresAt,{message:'Start date must be before expiry.'}),
- giftcards:z.object({code:z.preprocess(v=>typeof v==='string'&&!v.trim()?undefined:v,z.string().trim().min(3,'Code must be at least 3 characters, or blank for auto.').max(50,'Code must be 50 characters or less.').optional()),balance:z.coerce.number().min(1,'Amount must be at least 1.').max(100000000).refine(v=>Math.round(v*100)===v*100,'Amount can have at most 2 decimals.'),expiresAt:z.preprocess(v=>v===''||v==null?null:v,z.coerce.date().nullable().optional()),active:z.boolean().default(true),recipientEmail:z.string().max(200).optional(),recipientName:z.string().max(100).optional(),message:z.string().max(500).optional(),currency:z.string().max(10).optional()}),
+ giftcards:z.object({code:z.preprocess(v=>typeof v==='string'&&!v.trim()?undefined:v,z.string().trim().min(10,'Code must be at least 10 characters, or blank for auto.').max(50,'Code must be 50 characters or less.').optional()),balance:z.coerce.number().min(1,'Amount must be at least 1.').max(100000000).refine(v=>Math.round(v*100)===v*100,'Amount can have at most 2 decimals.'),expiresAt:z.preprocess(v=>v===''||v==null?null:v,z.coerce.date().nullable().optional()),active:z.boolean().default(true),recipientEmail:z.string().max(200).optional(),recipientName:z.string().max(100).optional(),message:z.string().max(500).optional(),currency:z.string().max(10).optional()}),
  pages:z.object({title:z.string().min(1).max(200),body:z.string().max(50000).optional(),published:z.boolean().default(true),...seoFields}),
  posts:z.object({title:z.string().min(1).max(200),excerpt:z.string().max(1000).optional(),body:z.string().max(50000).optional(),image:img,imageAlt:z.string().max(200).optional(),authorName:z.string().max(80).optional(),tags:z.string().max(500).optional(),published:z.boolean().default(true),...seoFields}),
  staff:z.object({email:z.string().email(),role:z.enum(['admin','staff']).default('staff')}),
@@ -39,13 +40,13 @@ const schemas:any={
 async function GETHandler(req:Request,{params}:{params:Promise<{slug:string,resource:string}>}){
  const {slug,resource}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
- const sid=ctx.store.id;let data:any=[];const _u=new URL(req.url);const take=Math.min(1000,Math.max(1,parseInt(_u.searchParams.get('take')||'',10)||1000));const skip=Math.max(0,parseInt(_u.searchParams.get('skip')||'',10)||0);const page={take,skip};
+ const sid=ctx.store.id;let data:any=[];const _u=new URL(req.url);const take=Math.min(1000,Math.max(1,parseInt(_u.searchParams.get('take')||'',10)||1000));const skip=Math.min(100_000,Math.max(0,parseInt(_u.searchParams.get('skip')||'',10)||0)); const page={take,skip}; // skip capped: unbounded OFFSET = DB scan lever
  // Plain staff: fulfilment data only. Staff list, gift-card codes (bearer
  // money), subscriber/abandoned emails and every CSV export are owner/admin.
  if(['staff','giftcards','discounts','subscribers','abandoned','marketing','export-products','export-orders','export-customers'].includes(resource)&&!isOwnerAdmin(ctx.role))
   return NextResponse.json({error:'Owner/admin only.'},{status:403});
  if(resource==='products')data=await prisma.product.findMany({where:{storeId:sid},include:{variants:true,collection:true},orderBy:{createdAt:'desc'},...page});
- else if(resource==='collections')data=await prisma.collection.findMany({where:{storeId:sid},include:{_count:{select:{products:true}}}});
+ else if(resource==='collections')data=await prisma.collection.findMany({where:{storeId:sid},include:{_count:{select:{products:true}}},take:5000}); // bounded: seller-created rows, no creation cap
  else if(resource==='orders'){data=await prisma.order.findMany({where:{storeId:sid},include:{items:true},orderBy:{createdAt:'desc'},...page});
    // Gift-card code on an order is spendable bearer money (giftcards list is
    // owner/admin above) — plain staff fulfil orders without seeing it.
@@ -57,13 +58,13 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string,reso
    // tokenVersion is session-revocation state, never shipped; plain
    // staff fulfil without internal note/wishlist.
    data=data.map((c:any)=>({...c,tokenVersion:undefined,...(isOwnerAdmin(ctx.role)?{}:{note:'',wishlist:'[]'})}));}
- else if(resource==='discounts')data=await prisma.discount.findMany({where:{storeId:sid}});
- else if(resource==='giftcards')data=await prisma.giftCard.findMany({where:{storeId:sid}});
+ else if(resource==='discounts')data=await prisma.discount.findMany({where:{storeId:sid},take:5000});
+ else if(resource==='giftcards')data=await prisma.giftCard.findMany({where:{storeId:sid},take:5000});
  else if(resource==='subscribers')data=await prisma.subscriber.findMany({where:{storeId:sid},orderBy:{createdAt:'desc'},...page});
- else if(resource==='pages')data=await prisma.page.findMany({where:{storeId:sid}});
- else if(resource==='posts')data=await prisma.blogPost.findMany({where:{storeId:sid},orderBy:{createdAt:'desc'}});
+ else if(resource==='pages')data=await prisma.page.findMany({where:{storeId:sid},take:1000}); // body up to 50k/row
+ else if(resource==='posts')data=await prisma.blogPost.findMany({where:{storeId:sid},orderBy:{createdAt:'desc'},take:1000});
  else if(resource==='reviews')data=await prisma.review.findMany({where:{storeId:sid},include:{product:true},orderBy:{createdAt:'desc'},...page});
- else if(resource==='staff')data=await prisma.staff.findMany({where:{storeId:sid}});
+ else if(resource==='staff')data=await prisma.staff.findMany({where:{storeId:sid},take:5000});
  else if(resource==='abandoned')data=await prisma.abandonedCart.findMany({where:{storeId:sid},orderBy:{createdAt:'desc'},...page});
  else if(resource==='marketing'){const m=await import('@/lib/marketing');
    const [counts,pending]=await Promise.all([m.segmentCounts(sid),
@@ -98,7 +99,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
  if(resource==='staff'&&!canManageStaff(ctx.role,'staff'))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const writable=assertStoreWritable(ctx.store as any);if(!writable.ok)return NextResponse.json({error:writable.error},{status:writable.status});
  const schema=schemas[resource];if(!schema)return NextResponse.json({error:'Unknown resource'},{status:404});
- const p=schema.safeParse(await req.json().catch(()=>null));
+ const p=schema.safeParse(await readJsonCapped(req,2097152));
  if(!p.success)return NextResponse.json({error:p.error.issues[0]?.message||'Invalid input'},{status:400});
  const d:any=p.data;const sid=ctx.store.id;
  try{
@@ -209,20 +210,31 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
       const v=Number(d.value);
       if(!Number.isFinite(v)||(d.action==='price-percent'&&(v<=-100||v>1000))||(d.action==='price-set'&&(v<0||v>100000000)))
        return NextResponse.json({error:d.action==='price-percent'?'Enter a percent change between -99 and 1000 (e.g. -10 or 5).':'Enter a price of 0 or more.'},{status:400});
-      const rows=await prisma.product.findMany({where,include:{variants:true}});
       const adj=(n:number)=>Math.max(0,Math.round((d.action==='price-set'?v:n*(1+v/100))*100)/100);
-      await prisma.$transaction(rows.flatMap((r:any)=>[
-        prisma.product.update({where:{id:r.id},data:{price:adj(r.price),
-          ...(r.compareAt!=null&&d.action==='price-percent'?{compareAt:adj(r.compareAt)}:{})}}),
-        ...r.variants.map((x:any)=>prisma.variant.update({where:{id:x.id},data:{price:adj(x.price),
-          ...(x.compareAt!=null&&d.action==='price-percent'?{compareAt:adj(x.compareAt)}:{})}})),
-      ]));
-      count=rows.length;}
+      // Read-modify-write under a per-store bulk lock: two parallel
+      // price-percent runs read the same prices and one adjustment was
+      // silently lost (both reported ok); a concurrent product edit
+      // price was likewise overwritten by the stale absolute value.
+      count=await prisma.$transaction(async(tx:any)=>{
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'products-bulk:'+sid}))`;
+        const rows=await tx.product.findMany({where,include:{variants:true}});
+        for(const r of rows){
+          await tx.product.update({where:{id:r.id},data:{price:adj(r.price),
+            ...(r.compareAt!=null&&d.action==='price-percent'?{compareAt:adj(r.compareAt)}:{})}});
+          for(const x of r.variants)
+            await tx.variant.update({where:{id:x.id},data:{price:adj(x.price),
+              ...(x.compareAt!=null&&d.action==='price-percent'?{compareAt:adj(x.compareAt)}:{})}});
+        }
+        return rows.length;});}
     else if(d.action==='add-tags'){
       const add=normalizeTags(d.value);if(!add)return NextResponse.json({error:'Enter at least one tag.'},{status:400});
-      const rows=await prisma.product.findMany({where,select:{id:true,tags:true}});
-      await prisma.$transaction(rows.map(r=>prisma.product.update({where:{id:r.id},data:{tags:normalizeTags([r.tags,add].filter(Boolean).join(','))}})));
-      count=rows.length;}
+      // Same lock: parallel add-tags runs erased each other's tags.
+      count=await prisma.$transaction(async(tx:any)=>{
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'products-bulk:'+sid}))`;
+        const rows=await tx.product.findMany({where,select:{id:true,tags:true}});
+        for(const r of rows)
+          await tx.product.update({where:{id:r.id},data:{tags:normalizeTags([r.tags,add].filter(Boolean).join(','))}});
+        return rows.length;});}
     await logActivity(ctx.user.email,'products.bulk',`${slug} ${d.action} count=${count}`);
     return NextResponse.json({ok:true,count});
   }
@@ -279,6 +291,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
     // owner > admin > staff: admin invites plain staff only, never touches an admin row.
     if(!canManageStaff(ctx.role,existing?.role||'staff',d.role))
      return NextResponse.json({error:'Only the store owner can invite or change admins.'},{status:403});
+    // Invite mail is store-branded and sent to an arbitrary address:
+    // uncapped re-invites were a mail-bomb / sender-reputation lever
+    // (campaign/abandoned/subscriber sends already have durable caps).
+    const {sharedRateLimited}=await import('@/lib/auth-guard');
+    if(await sharedRateLimited(null,'staff-invite:'+sid,email,3,3600_000)
+      ||await sharedRateLimited(null,'staff-invite-store',sid,60,3600_000))
+     return NextResponse.json({error:'Too many staff invites. Try again later.'},{status:429});
     const u=await prisma.user.findUnique({where:{email}});
     // Invite (and re-invite/resend) resets to pending with a fresh 7-day expiry.
     const invite={role:d.role,userId:u?.id||null,status:'invited',invitedById:ctx.user.id,inviteExpiresAt:inviteExpiry(),suspendedAt:null};

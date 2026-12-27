@@ -58,10 +58,20 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
   ro.observe(el);return()=>ro.disconnect();
  },[dismissed]);
 
+ // Mirror the main buy box: choosing a variant up there (or here) moves
+ // both. Without this the sticky bar silently sold the default variant
+ // after the shopper had picked another size/colour above.
+ useEffect(()=>{
+  const onSync=(e:Event)=>{const d=(e as CustomEvent).detail;
+   if(!d||d.productId!==product.id||!d.variantId||d.variantId===variantId)return;
+   if(variants.some((v:any)=>v.id===d.variantId)){setVariantId(d.variantId);setQty(1);setMsg('');}};
+  window.addEventListener('storvia-variant-select',onSync);
+  return()=>window.removeEventListener('storvia-variant-select',onSync);
+ });
  const variant=variants.find((v:any)=>v.id===variantId);
  const price=variant?variant.price:product.price;
  const stock=variant?variant.stock:product.stock;const buyable=variant?isPurchasable(variant):stock>0;const capQty=variant?purchasableCap(variant):Math.min(99,Math.max(0,stock));
- const compareAt=product.compareAt&&product.compareAt>price?product.compareAt:null;
+ const compareAtRaw=variant?.compareAt??product.compareAt;const compareAt=compareAtRaw&&compareAtRaw>price?compareAtRaw:null;
  const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
 
  function add(goCheckout=false){
@@ -71,12 +81,13 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
   const found=items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId);
   const cap=Math.max(1,capQty);
   const already=found?found.quantity:0;
-  if(already>=cap){setMsg('All available items are already in your cart.');return}
-  if(found)found.quantity=Math.min(cap,found.quantity+qty);
+  if(already>=cap){setMsg('Available sab cheezein pehle hi cart mein hain.');return}
+  const added=Math.min(qty,cap-already);
+  if(found)found.quantity=already+added;
   else items.push({productId:product.id,variantId:variantId||undefined,title:product.title,
-   variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:Math.min(cap,qty)});
+   variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:added});
   setCart(slug,items);
-  setMsg('Added to cart.');
+  setMsg(added<qty?`Sirf ${added} aur dal sakay — stock itna hi hai, cart mein kul ${already+added} ho gaye.`:'Cart mein dal diya.');
   if(goCheckout){const others=items.some(i=>!(i.productId===product.id&&(i.variantId||'')===variantId));
    router.push(`/s/${slug}/${others?'cart':'checkout'}`)}
  }
@@ -102,27 +113,30 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
     <span className="row" style={{gap:8,flexWrap:'wrap'}}>
      <b style={accent?{color:accent}:undefined}>{fmt(price)}</b>
      {compareAt&&<s className="muted">{fmt(compareAt)}</s>}
-     <span className="muted">{buyable?'In stock':'Out of stock'}</span>
+     <span className="muted">{buyable?'Stock mein hai':'Stock khatam hai'}</span>
     </span>
-    {msg&&<span role="status" style={{display:'block',fontSize:13}}>{msg} <Link href={`/s/${slug}/cart`} style={{fontWeight:700}}>View cart</Link></span>}
+    {msg&&<span role="status" style={{display:'block',fontSize:13}}>{msg} <Link href={`/s/${slug}/cart`} style={{fontWeight:700,display:'inline-flex',alignItems:'center',minHeight:44}}>Cart dekhein</Link></span>}
    </div>
    {realVariants&&<CustomSelect className="input" aria-label="Variant" value={variantId}
-     style={{width:'auto',maxWidth:'min(180px,100%)',minHeight:44}}
-     onChange={e=>{setVariantId(e.target.value);setQty(1);setMsg('')}}>
+     style={{width:'auto',maxWidth:'min(180px,100%)',minHeight:52,fontSize:16}}
+     onChange={e=>{setVariantId(e.target.value);setQty(1);setMsg('');
+      window.dispatchEvent(new CustomEvent('storvia-variant-select',{detail:{productId:product.id,variantId:e.target.value}}));
+      const v=variants.find((x:any)=>x.id===e.target.value);
+      window.dispatchEvent(new CustomEvent('storvia-variant-image',{detail:{image:v?.image||'',variantTitle:v?.title||''}}));}}>
     {variants.map((v:any)=><option key={v.id} value={v.id} disabled={!isPurchasable(v)}>
-     {v.title} — {fmt(v.price)}{!isPurchasable(v)?' (Sold out)':''}</option>)}
+     {v.title} — {fmt(v.price)}{!isPurchasable(v)?' (stock khatam)':''}</option>)}
    </CustomSelect>}
    <div className="row" style={{gap:6,alignItems:'center'}}>
-    <button type="button" className="btn secondary small" aria-label="Decrease quantity"
+    <button type="button" className="btn secondary" style={{minWidth:48,minHeight:48,justifyContent:'center',padding:'8px 0'}} aria-label="Quantity kam karein"
      disabled={!buyable||qty<=1} onClick={()=>setQty(Math.max(1,qty-1))}>−</button>
-    <span aria-label="Quantity" style={{minWidth:24,textAlign:'center',fontWeight:700}}>{qty}</span>
-    <button type="button" className="btn secondary small" aria-label="Increase quantity"
+    <span aria-label="Quantity (kitne)" style={{minWidth:24,textAlign:'center',fontWeight:700}}>{qty}</span>
+    <button type="button" className="btn secondary" style={{minWidth:48,minHeight:48,justifyContent:'center',padding:'8px 0'}} aria-label="Quantity barhayein"
      disabled={!buyable||qty>=Math.max(1,capQty)} onClick={()=>setQty(Math.min(Math.max(1,capQty),qty+1))}>+</button>
    </div>
-   <button type="button" className="btn small" disabled={!buyable} onClick={()=>add(false)}>
-    {!buyable?'Sold out':'Add to cart'}</button>
-   <button type="button" className="btn secondary small" disabled={!buyable} onClick={()=>add(true)}>Buy now</button>
-   <button type="button" aria-label="Dismiss buy bar" onClick={()=>setDismissed(true)}
+   <button type="button" className="btn" style={{minHeight:52,flex:'1 1 130px',justifyContent:'center'}} disabled={!buyable} onClick={()=>add(false)}>
+    {!buyable?'Stock khatam':'Cart mein dalein'}</button>
+   <button type="button" className="btn secondary" style={{minHeight:52,flex:'1 1 130px',justifyContent:'center'}} disabled={!buyable} onClick={()=>add(true)}>Abhi khareedein</button>
+   <button type="button" aria-label="Yeh bar band karein" onClick={()=>setDismissed(true)}
     style={{background:'none',border:'none',cursor:'pointer',fontSize:18,lineHeight:1,color:'inherit',
      padding:4,minWidth:44,minHeight:44,flexShrink:0}}>×</button>
   </div>

@@ -17,17 +17,25 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
   for (const k of ['q', 'action', 'category', 'actor', 'from', 'to'] as const)
     if (filter[k]) keep[k] = String(filter[k]);
   const csvHref = '/api/owner/activity?' + new URLSearchParams({...keep, format: 'csv'}).toString();
-  const statCards: [string, number][] = [['Total events', stats.total], ['Last 24 hours', stats.today], ['Last 7 days', stats.week], ['Matching filter', total]];
+  const day = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  const statCards: [string, number, string | null][] = [
+    ['Total events', stats.total, '/owner/activity'],
+    ['Last 24 hours', stats.today, qs({ from: day(1) }, {})],
+    ['Last 7 days', stats.week, qs({ from: day(7) }, {})],
+    ['Matching filter', total, null]];
 
   return <div>
     <h1>Activity log</h1>
     <p className="muted">Newest first.</p>
 
     <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(150px,100%),1fr))', gap: 14, marginTop: 18}}>
-      {statCards.map(([label, value]) => <div key={label} className="card" style={{padding: 16}}>
-        <div className="muted" style={{fontSize: 13}}>{label}</div>
-        <div style={{fontSize: 28, fontWeight: 800}}>{value.toLocaleString()}</div>
-      </div>)}
+      {statCards.map(([label, value, href]) => href
+        ? <Link key={label} href={href} className="card" style={{padding: 16, minHeight: 44, textDecoration: 'none', color: 'inherit'}} aria-label={`Show ${label.toLowerCase()}`}>
+          <div className="muted" style={{fontSize: 13}}>{label} ›</div>
+          <div style={{fontSize: 28, fontWeight: 800}}>{value.toLocaleString()}</div></Link>
+        : <div key={label} className="card" style={{padding: 16}}>
+          <div className="muted" style={{fontSize: 13}}>{label}</div>
+          <div style={{fontSize: 28, fontWeight: 800}}>{value.toLocaleString()}</div></div>)}
     </div>
 
     <form method="get" className="card sv-filter-row" style={{marginTop: 18, width: '100%', boxSizing: 'border-box'}}><input type="hidden" name="per" value={perPage}/>
@@ -38,28 +46,28 @@ export default async function Page({searchParams}: {searchParams: Promise<Record
       </CustomSelect>
       <CustomSelect className="input" name="action" aria-label="Action" defaultValue={filter.action || ''}>
         <option value="">All actions</option>
-        {stats.actions.map(a => <option key={a.action} value={a.action}>{a.action} ({a.count})</option>)}
+        {stats.actions.map(a => <option key={a.action} value={a.action}>{actionLabel(a.action)} ({a.count})</option>)}
       </CustomSelect>
       <input className="input" name="actor" defaultValue={filter.actor || ''} placeholder="Actor email…" aria-label="Actor email"/>
       <input className="input" type="date" name="from" defaultValue={filter.from || ''} aria-label="From date"/>
       <input className="input" type="date" name="to" defaultValue={filter.to || ''} aria-label="To date"/>
-      <button className="btn" type="submit">Filter</button>
-      <Link className="btn secondary" href="/owner/activity">Clear</Link>
-      <a className="btn secondary" href={csvHref}>↓ CSV</a>
+      <button className="btn" style={{minHeight: 44}} type="submit">Filter</button>
+      <Link className="btn secondary" style={{minHeight: 44, display: 'inline-flex', alignItems: 'center'}} href="/owner/activity">Clear</Link>
+      <a className="btn secondary" style={{minHeight: 44, display: 'inline-flex', alignItems: 'center'}} href={csvHref}>↓ CSV</a>
     </form>
 
     <div className="card" style={{overflowX:'visible', marginTop: 18}}>
-      <table>
+      <table style={{width: '100%', tableLayout: 'fixed'}}>
         <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Category</th><th>Detail</th></tr></thead>
         <tbody>{logs.map(l => <tr key={l.id}>
-          <td style={{whiteSpace: 'nowrap'}}>{l.createdAt.toLocaleString()}</td>
-          <td>{l.actor || '—'}</td>
-          <td><span className="pill" title={l.action}>{actionLabel(l.action)}</span></td>
-          <td className="muted">{categoryOf(l.action)}</td>
-          <td className="muted">{l.detail}</td>
+          <td style={{overflowWrap: 'anywhere'}}>{l.createdAt.toLocaleString()}</td>
+          <td style={{overflowWrap: 'anywhere'}}>{l.actor || '—'}</td>
+          <td><span className="pill" style={{whiteSpace: 'normal', overflowWrap: 'anywhere'}}>{actionLabel(l.action)}</span></td>
+          <td className="muted" style={{overflowWrap: 'anywhere'}}>{categoryOf(l.action)}</td>
+          <td className="muted" style={{overflowWrap: 'anywhere'}}>{l.detail}</td>
         </tr>)}</tbody>
       </table>
-      {logs.length === 0 && <p className="muted">No activity matches. Events appear here as soon as owner actions, orders or theme imports happen.</p>}
+      {logs.length === 0 && <p className="muted" role="status">No activity matches — Clear the filter to see everything. Events appear here as soon as owner actions, orders or theme imports happen.</p>}
     </div>
 
     <PanelPagination page={page} perPage={perPage} total={total} label="Activity pages"

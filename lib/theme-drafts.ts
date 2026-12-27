@@ -242,10 +242,20 @@ export async function publishTheme(store:any,actor:string,themeId:string,
    }
   }
   const publishedAt=new Date();
+  // Menus and currency live only on Store.theme (payload normalization
+  // strips menus; currency is synced there by store-settings), so a
+  // publish that rewrote the blob from the payload alone wiped the
+  // seller's menus and resurrected the draft's stale currency. Carry
+  // both over from the fresh row (inside the store lock).
+  const freshStore=await tx.store.findUnique(
+   {where:{id:store.id},select:{theme:true}}).catch(()=>null);
+  const freshTheme=parseJSON<any>(freshStore?.theme||'{}',{});
   const theme={...finalPayload.theme,published:true,
    publishedAt:publishedAt.toISOString(),
    header:finalPayload.header,footer:finalPayload.footer,
-   announcementOn:finalPayload.header.showAnnouncement};
+   announcementOn:finalPayload.header.showAnnouncement,
+   ...(freshTheme.menus!==undefined?{menus:freshTheme.menus}:{}),
+   ...(freshTheme.currency?{currency:freshTheme.currency}:{})};
   const updated=await tx.storeTheme.update({where:{id:row.id},data:{
    status:'live',payload:JSON.stringify(finalPayload),
    version:{increment:1},publishedAt,updatedBy:actor}});

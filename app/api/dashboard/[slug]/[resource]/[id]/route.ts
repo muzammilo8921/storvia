@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import {sendStoreTemplate} from '@/lib/email-templates';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';import {slugify} from '@/lib/utils';import {parseVariants,variantPriceRange,totalVariantStock} from '@/lib/variants';import {isValidProductImageUrl} from '@/lib/product-images';import {notifyBackInStockSafe} from '@/lib/back-in-stock';
 import {reverseOrderLoyalty,reapplyOrderLoyalty,awardOrderLoyaltyEarn} from '@/lib/loyalty';
@@ -8,7 +9,7 @@ import {canManageStaff,inviteExpiry} from '@/lib/staff-roles';
 import {emitWebhook,orderWebhookData,productWebhookData} from '@/lib/webhooks-out';import {sanitizeHtml} from '@/lib/sanitize';import {normalizeTags,htmlToText,parseIdList,normalizeIdList} from '@/lib/products';
 import {normalizeTags as normalizeCustomerTags} from '@/lib/customer-segments';
 import {appendOrderTimeline,canOrderTransition} from '@/lib/order-detail';
-import {collectedMinorOf} from '@/lib/returns';
+import {collectedMinorOf,toMinor,toMajor} from '@/lib/returns';
 import {normalizeTags as normalizePostTags} from '@/lib/content';
 import {prepareOptionsMedia,syncVariants,skuConflict,barcodeConflict,parseOptions} from '@/lib/product-variants-server';
 import {activatePurchases,revokePurchases,bundleComponents} from '@/lib/product-types-server';
@@ -84,8 +85,8 @@ async function moveOrderStock(tx:any,storeId:string,order:any,dir:1|-1){
    else{const r=await tx.product.updateMany({where:{id:prod.id,stock:{gte:item.quantity}},data:{stock:{decrement:item.quantity}}});
     if(r.count===0)throw new Error('STOCK:'+item.title);}
   }
-  if(variant){const vars=await tx.variant.findMany({where:{productId:prod.id},select:{stock:true}});
-   await tx.product.update({where:{id:prod.id},data:{stock:vars.reduce((s:number,v:any)=>s+Math.max(0,v.stock),0)}});}
+  if(variant){const vars=await tx.variant.findMany({where:{productId:prod.id},select:{stock:true,active:true,trackStock:true}});
+   await tx.product.update({where:{id:prod.id},data:{stock:vars.filter((v:any)=>v.active!==false&&v.trackStock!==false).reduce((s:number,v:any)=>s+Math.max(0,v.stock),0)}});}
  }
 }
 
@@ -98,7 +99,7 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
  if(['giftcards','discounts','customers','subscribers'].includes(resource)&&!admin)return err('Owner/admin only.',403);
  if(resource==='staff'&&!isOwnerAdmin(ctx.role))return err('Owner/admin only.',403);
  const model=models[resource];if(!model)return err('Unknown',404);
- const body=await req.json().catch(()=>({}));
+ const body=(await readJsonCapped(req,2097152))??{};
  const allowed=admin?FIELDS[resource]:(STAFF_FIELDS[resource]||[]);
  if(!admin&&!allowed.length)return err('Owner/admin only.',403);
  const data:any={};for(const k of allowed)if(k in body)data[k]=body[k];
@@ -171,7 +172,9 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
  if('code' in data){
    data.code=resource==='discounts'?normalizeCode(data.code):normalizeGiftCode(data.code);
    if(resource==='discounts'&&data.code.length<2)data.code=data.code||null; // validated vs method below
-   if(resource==='giftcards'&&(data.code.length<3||data.code.length>50))return err('Code must be 3–50 characters.');
+   // Same 10-char floor as creation: editing must not shorten a gift code
+   // back into guessable range (held-round minimum, verified Dec 27).
+   if(resource==='giftcards'&&(data.code.length<10||data.code.length>50))return err('Code must be 10–50 characters.');
  }
  if(!data.collectionId&&'collectionId' in data)data.collectionId=null;
  try{
@@ -196,6 +199,11 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
    if('name' in data&&resource==='customers'){data.name=data.name.trim();if(!data.name)return err('Name is required.')}
    if(!admin&&['pages','posts'].includes(resource)&&existing.published)
      return err('Staff can edit drafts only. Ask an owner/admin to unpublish it first.',403);
+   // Staff = orders + draft products only (staff guardrails): without
+   // this, plain staff could rewrite a LIVE product's title,
+   // description, image and collection on the storefront.
+   if(!admin&&resource==='products'&&existing.status!=='draft')
+     return err('Staff can edit draft products only. Ask an owner/admin to change a live product.',403);
    if(data.slug&&data.slug!==existing.slug&&['products','pages','posts','collections'].includes(resource)
      &&await (prisma as any)[model].findFirst({where:{storeId:ctx.store.id,slug:data.slug,NOT:{id}}}))
      return err(`That web address is already used by another ${resource.slice(0,-1)}.`);
@@ -245,19 +253,47 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
          if(existing.orderDiscounts?.length)for(const od of existing.orderDiscounts)if(od.discountId)await tx.discount.updateMany({where:{id:od.discountId,storeId:ctx.store.id,usedCount:{gt:0}},data:{usedCount:{decrement:1}}});
          else if(existing.discountCode)await tx.discount.updateMany({where:{storeId:ctx.store.id,code:existing.discountCode,usedCount:{gt:0}},data:{usedCount:{decrement:1}}});
          await tx.discountRedemption.deleteMany({where:{orderId:id}});
-         if(existing.orderGiftCards?.length){for(const og of existing.orderGiftCards){const back=og.baseAmount>0?og.baseAmount:og.amount;if(!(back>0))continue;
+         // Gift wallet preserve, exactly once: restore only the gift
+         // portion not already refunded (giftRefundedMinor), and keep
+         // it out of the cash refund due below — collectedMinorOf
+         // includes the gift value, so restoring the balance AND
+         // refunding the full collected amount paid the gift twice.
+         const giftTotalMinor=Math.max(0,Math.floor(Number(existing.giftCardMinor)||0))
+           ||toMinor(Number(existing.giftCardAmount)||0,existing.currency||'PKR')
+           ||(existing.giftCardCode&&!existing.discountCode&&!existing.orderDiscounts?.length
+             ?toMinor(Number(existing.discount)||0,existing.currency||'PKR'):0);
+         let giftRestoreMinor=Math.max(0,giftTotalMinor-(existing.giftRefundedMinor||0));
+         let giftRestoredMinor=giftRestoreMinor;
+         if(existing.orderGiftCards?.length){for(const og of existing.orderGiftCards){
+           if(giftRestoreMinor<=0)break;
+           const ogMinor=toMinor(Number(og.amount)||0,existing.currency||'PKR');
+           const partMinor=ogMinor>0?Math.min(ogMinor,giftRestoreMinor):giftRestoreMinor;
+           const fullBack=og.baseAmount>0?og.baseAmount:og.amount;
+           const back=ogMinor>0?Math.round(fullBack*(partMinor/ogMinor)*100)/100:fullBack;
+           if(!(back>0))continue;
+           giftRestoreMinor-=partMinor;
            const card=og.giftCardId?await tx.giftCard.findFirst({where:{id:og.giftCardId,storeId:ctx.store.id}}):await tx.giftCard.findFirst({where:{storeId:ctx.store.id,code:og.code}});
+           if(!card)giftRestoredMinor-=partMinor; // card gone: cash refund must cover it
            if(card){await tx.giftCard.update({where:{id:card.id},data:{balance:{increment:back}}});
              await tx.giftCardLedger.create({data:{storeId:ctx.store.id,giftCardId:card.id,orderId:id,delta:back,balanceAfter:Math.round((card.balance+back)*100)/100,reason:'cancel_restore',note:existing.number}});}}}
-         else{const giftBack=existing.giftCardAmount>0?existing.giftCardAmount:(!existing.discountCode&&!existing.orderDiscounts?.length?existing.discount:0);
+         else{const giftBackFull=existing.giftCardAmount>0?existing.giftCardAmount:(!existing.discountCode&&!existing.orderDiscounts?.length?existing.discount:0);
+           const giftBack=Math.min(giftBackFull,toMajor(giftRestoreMinor,existing.currency||'PKR'));
            if(existing.giftCardCode&&giftBack>0){const card=await tx.giftCard.findFirst({where:{storeId:ctx.store.id,code:existing.giftCardCode}});
+             if(!card)giftRestoredMinor=0;
              if(card){await tx.giftCard.update({where:{id:card.id},data:{balance:{increment:giftBack}}});
                await tx.giftCardLedger.create({data:{storeId:ctx.store.id,giftCardId:card.id,orderId:id,delta:giftBack,balanceAfter:Math.round((card.balance+giftBack)*100)/100,reason:'cancel_restore',note:existing.number}});}}}
          await reverseOrderLoyalty(existing,tx);
-         const due=Math.max(0,collectedMinorOf(existing)-(existing.refundedMinor||0));
+         const collectedMinor=collectedMinorOf(existing);
+         const due=Math.max(0,collectedMinor-(existing.refundedMinor||0)-giftRestoredMinor);
          if(due>0){
            await tx.refund.create({data:{storeId:ctx.store.id,orderId:id,number:'RF-CANCEL-'+existing.number,amountMinor:due,currency:existing.currency||'PKR',method:existing.paymentMethod==='cod'?'cod_payout':'manual',status:'pending',idempotencyKey:`cancel:${id}:${existing.refundedMinor||0}`,reason:'Paid order cancelled — refund due',actorEmail:ctx.user.email}});
-           await tx.order.update({where:{id},data:{refundedMinor:{increment:due},paymentStatus:'refunded',discountRestored:true}});
+         }
+         // Account the gift leg in refundedMinor too (a fully
+         // gift-paid cancelled order is refunded, not still 'paid').
+         if(collectedMinor>0&&(due>0||giftRestoredMinor>0)){
+           const refundedAfter=(existing.refundedMinor||0)+due+giftRestoredMinor;
+           await tx.order.update({where:{id},data:{refundedMinor:{increment:due+giftRestoredMinor},
+             paymentStatus:refundedAfter>=collectedMinor?'refunded':'partially_refunded',discountRestored:true}});
          }
        }
        if(from==='cancelled'){
@@ -274,13 +310,25 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
          }
          for(const od of existing.orderDiscounts||[])if(od.discountId)
            await tx.discountRedemption.create({data:{storeId:ctx.store.id,discountId:od.discountId,orderId:id,email:existing.email,phone:existing.phone||'',amount:(od.amount||0)+(od.shippingAmount||0)}});
-         if(existing.orderGiftCards?.length){for(const og of existing.orderGiftCards){const again=og.baseAmount>0?og.baseAmount:og.amount;if(!(again>0))continue;
+         const giftAgainTotalMinor=Math.max(0,(Math.max(0,Math.floor(Number(existing.giftCardMinor)||0))
+           ||toMinor(Number(existing.giftCardAmount)||0,existing.currency||'PKR')
+           ||(existing.giftCardCode&&!existing.discountCode&&!existing.orderDiscounts?.length
+             ?toMinor(Number(existing.discount)||0,existing.currency||'PKR'):0))-(existing.giftRefundedMinor||0));
+         let giftAgainMinor=giftAgainTotalMinor;
+         if(existing.orderGiftCards?.length){for(const og of existing.orderGiftCards){
+           if(giftAgainMinor<=0)break;
+           const ogMinor=toMinor(Number(og.amount)||0,existing.currency||'PKR');
+           const partMinor=ogMinor>0?Math.min(ogMinor,giftAgainMinor):giftAgainMinor;
+           const fullAgain=og.baseAmount>0?og.baseAmount:og.amount;
+           const again=ogMinor>0?Math.round(fullAgain*(partMinor/ogMinor)*100)/100:fullAgain;
+           if(!(again>0))continue;
+           giftAgainMinor-=partMinor;
            const card=og.giftCardId?await tx.giftCard.findFirst({where:{id:og.giftCardId,storeId:ctx.store.id}}):await tx.giftCard.findFirst({where:{storeId:ctx.store.id,code:og.code}});
            if(!card)throw new Error('GIFT_SPENT');
            const r2=await tx.giftCard.updateMany({where:{id:card.id,balance:{gte:again}},data:{balance:{decrement:again}}});
            if(r2.count===0)throw new Error('GIFT_SPENT');
            await tx.giftCardLedger.create({data:{storeId:ctx.store.id,giftCardId:card.id,orderId:id,delta:-again,balanceAfter:Math.round((card.balance-again)*100)/100,reason:'reactivate',note:existing.number}});}}
-         else{const giftAgain=existing.giftCardAmount>0?existing.giftCardAmount:(!existing.discountCode&&!existing.orderDiscounts?.length?existing.discount:0);
+         else{const giftAgain=Math.min(existing.giftCardAmount>0?existing.giftCardAmount:(!existing.discountCode&&!existing.orderDiscounts?.length?existing.discount:0),toMajor(giftAgainTotalMinor,existing.currency||'PKR'));
            if(existing.giftCardCode&&giftAgain>0){
              const card=await tx.giftCard.findFirst({where:{storeId:ctx.store.id,code:existing.giftCardCode}});
              const r2=await tx.giftCard.updateMany({where:{storeId:ctx.store.id,code:existing.giftCardCode,balance:{gte:giftAgain}},data:{balance:{decrement:giftAgain}}});
@@ -334,12 +382,22 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
      if(!admin)return err('Owner/admin only.',403);
      data.tokenVersion={increment:1}; // kill every live customer session now
    }
-   if(resource==='giftcards'&&'balance' in data&&data.balance!==existing.balance){
+   // Unchanged balance in a full-form PATCH must not be written back:
+   // the absolute value read above would resurrect a checkout spend
+   // that landed between the read and the generic update below.
+   if(resource==='giftcards'&&'balance' in data&&data.balance===existing.balance)delete data.balance;
+   if(resource==='giftcards'&&'balance' in data){
      const delta=Math.round((data.balance-existing.balance)*100)/100;
+     // CAS on the exact balance read (same class as loyalty casPoints):
+     // a concurrent checkout decrement / refund increment between read
+     // and write must not be overwritten by the absolute adjustment,
+     // and the ledger delta must match the committed change.
      const updated=await prisma.$transaction(async(tx:any)=>{
-       const card=await tx.giftCard.update({where:{id},data});
+       const r=await tx.giftCard.updateMany({where:{id,storeId:ctx.store.id,balance:existing.balance},data});
+       if(r.count===0)return null;
        await tx.giftCardLedger.create({data:{storeId:ctx.store.id,giftCardId:id,delta,balanceAfter:data.balance,reason:'adjust',note:`Adjusted by ${ctx.user.email}`}});
-       return card});
+       return tx.giftCard.findFirst({where:{id,storeId:ctx.store.id}})});
+     if(!updated)return err('Gift card balance just changed (a checkout or refund used it). Refresh and try again.',409);
      await logActivity(ctx.user.email,'giftcards.adjust',`${slug} ${id} delta=${delta} balance=${data.balance}`);
      return NextResponse.json({ok:true,data:dto(resource,updated,admin)});
    }
@@ -353,7 +411,14 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
          contentPath(resource,existing.slug),contentPath(resource,data.slug));
      });
    }else{
-     const wr=await (prisma as any)[model].updateMany({where:{id,storeId:ctx.store.id},data});
+     // Pin the draft condition in the write itself: an admin publishing
+     // between the read above and this update must not let a staff edit
+     // land on the now-live row.
+     const wr=await (prisma as any)[model].updateMany({where:{id,storeId:ctx.store.id,
+       ...(!admin&&resource==='products'?{status:'draft'}:{}),
+       ...(!admin&&['pages','posts'].includes(resource)?{published:false}:{})},data});
+     if(!admin&&['products','pages','posts'].includes(resource)&&wr.count===0)
+       return err('Staff can edit drafts only. This was just published — ask an owner/admin.',403);
    if(resource==='staff'&&(data.role==='staff'&&existing.role==='admin'||data.status==='suspended')){
      await (prisma as any).apiKey.updateMany({where:{storeId:ctx.store.id,createdBy:existing.email,revokedAt:null},data:{revokedAt:new Date()}}).catch(()=>{});
      await prisma.$executeRawUnsafe(`ALTER TABLE "WebhookSubscription" ADD COLUMN IF NOT EXISTS "createdBy" TEXT DEFAULT ''`).catch(()=>{});
@@ -422,8 +487,17 @@ async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string,r
    await prisma.$executeRawUnsafe(`ALTER TABLE "WebhookSubscription" ADD COLUMN IF NOT EXISTS "createdBy" TEXT DEFAULT ''`).catch(()=>{});
    await (prisma as any).webhookSubscription.deleteMany({where:{storeId:ctx.store.id,createdBy:existing.email}}).catch(()=>{});
  }
- const dr=await (prisma as any)[model].deleteMany({where:{id,storeId:ctx.store.id}});
- if(dr.count===0)return err('Not found',404);
+ // Pin the checked condition in the delete itself: an unsubscribe
+ // landing between read and delete must not lose its suppression row,
+ // and a staff member promoted to admin in between must not be removed
+ // by an admin who could only remove plain staff.
+ const dr=await (prisma as any)[model].deleteMany({where:{id,storeId:ctx.store.id,
+   ...(resource==='subscribers'?{status:{in:['subscribed','pending']}}:{}),
+   ...(resource==='staff'?{role:existing.role,email:existing.email}:{})}});
+ if(dr.count===0)return err(resource==='subscribers'
+   ?'Unsubscribed addresses are retained as suppression records and cannot be deleted.'
+   :resource==='staff'?'That staff member just changed. Refresh and try again.'
+   :'Not found',resource==='subscribers'||resource==='staff'?409:404);
  await logActivity(ctx.user.email,`${resource}.delete`,`${slug} ${id}${resource==='staff'?` ${existing.email} role=${existing.role}`:''}`,{storeId:ctx.store.id,resource,resourceId:id});
  if(resource==='products')emitWebhook(ctx.store.id,'product.deleted',productWebhookData(existing)).catch(()=>{});
  return NextResponse.json({ok:true});

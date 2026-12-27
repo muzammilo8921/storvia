@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
 import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 import {isHttpsUrl} from '@/lib/customer-account-features';
@@ -11,7 +12,7 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
  const {slug}=await params;const ctx=await requireStore(slug);
  // File rows carry the secret download URLs — plain staff must not list them.
  if(!ctx||!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
- const files=await (prisma as any).digitalFile.findMany({where:{storeId:ctx.store.id}});
+ const files=await (prisma as any).digitalFile.findMany({where:{storeId:ctx.store.id},take:5000});
  return NextResponse.json({files});
 }
 const Body=z.discriminatedUnion('action',[
@@ -26,7 +27,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(!ctx||!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const writable=assertStoreWritable(ctx.store as any);
  if(!writable.ok)return NextResponse.json({error:writable.error},{status:writable.status});
- const p=Body.safeParse(await req.json().catch(()=>null));
+ const p=Body.safeParse(await readJsonCapped(req,1048576));
  if(!p.success)return NextResponse.json({error:'Check the download details.'},{status:400});
  const d=p.data as any;
  const product=await prisma.product.findFirst({where:{id:d.productId,storeId:ctx.store.id}});

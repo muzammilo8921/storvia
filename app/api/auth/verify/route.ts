@@ -1,5 +1,6 @@
 
 import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {verifyOtp,createSession,logActivity} from '@/lib/auth';
 import {sameOriginOk,requestIp} from '@/lib/auth-guard';import {isSuspended,SUSPENDED_MESSAGE} from '@/lib/suspension';
 import {isSignupOpen} from '@/lib/owner-settings';
@@ -17,7 +18,7 @@ const S=z.object({
 });
 async function POSTHandler(req:Request){
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
- const p=S.safeParse(await req.json().catch(()=>null));
+ const p=S.safeParse(await readJsonCapped(req,16384));
  if(!p.success)return NextResponse.json({error:'Enter the 6-digit code.'},{status:400});
  const {email,code,name,password}=p.data;
  // OWNER_EMAIL is exempt from public verify: the pending bootstrap row

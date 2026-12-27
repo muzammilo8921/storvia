@@ -6,6 +6,7 @@ import { parseCartItems, verifyRecoveryToken } from '@/lib/abandoned-cart';
 import {jsonRoute} from '@/lib/api-error';
 import {liveProductWhere} from '@/lib/products';
 import {emailIsMember} from '@/lib/member-access';
+import {assertStoreSellable} from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +25,10 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
   const v = verifyRecoveryToken(token);
   if (!v) return NextResponse.json({ error: 'This recovery link is invalid or expired.' }, { status: 400 });
   const store = await prisma.store.findUnique({ where: { slug } });
-  if (!store || store.id !== v.storeId || store.status !== 'active')
+  // Same sellability gate as capture/checkout/retry: a paused or
+  // plan-paused store (not only a suspended one) must not hand back a
+  // live cart + shopper email that checkout would then refuse.
+  if (!store || store.id !== v.storeId || !assertStoreSellable(store as any).ok)
     return NextResponse.json({ error: 'This recovery link is invalid or expired.' }, { status: 400 });
   const cart = await prisma.abandonedCart.findFirst({ where: { id: v.cartId, storeId: store.id } });
   if (!cart) return NextResponse.json({ error: 'This cart is no longer available.' }, { status: 404 });

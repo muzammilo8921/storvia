@@ -1,5 +1,6 @@
 import {assertStoreWritable} from '@/lib/tenant';
-// Taxes + Notifications settings sections. Owner/admin only, allowlisted
+import {readJsonCapped} from '@/lib/capped-body';
+// Taxes + Notifications + Payments (COD/bank) sections. Owner/admin only, allowlisted
 // merge into Store.settings (other screens' keys survive).
 import {NextResponse} from 'next/server';
 import {requireStore,logActivity} from '@/lib/auth';
@@ -26,7 +27,7 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
 }
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
   const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
-  const body:any=await req.json().catch(()=>null);
+  const body:any=await readJsonCapped(req,2097152);
   if(!body||typeof body!=='object')return NextResponse.json({error:'Invalid input'},{status:400});
   // Presence only, CAS write: each section merges just the keys sent
   // over the fresh stored blob. Normalizing the request alone filled
@@ -41,6 +42,24 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
       const invalid=validateTaxSettings(taxes);
       if(invalid)return{error:invalid};
       Object.assign(settings,taxes);
+    }else if(body.section==='payments'){
+      // COD + bank transfer live ONLY in Settings -> Payments now.
+      const patch=presentPatch(body.payments,
+        ['codEnabled','codFee','codMinOrder','codMaxOrder','codInstructions',
+         'bankTransferEnabled','bankDetails']);
+      const num=(v:any)=>Math.max(0,Number(v)||0);
+      if('codFee' in patch)patch.codFee=num(patch.codFee);
+      if('codMinOrder' in patch)patch.codMinOrder=num(patch.codMinOrder);
+      if('codMaxOrder' in patch)patch.codMaxOrder=num(patch.codMaxOrder);
+      if('codEnabled' in patch)patch.codEnabled=!!patch.codEnabled;
+      if('bankTransferEnabled' in patch)patch.bankTransferEnabled=!!patch.bankTransferEnabled;
+      if('codInstructions' in patch)patch.codInstructions=String(patch.codInstructions||'').slice(0,1000);
+      if('bankDetails' in patch)patch.bankDetails=String(patch.bankDetails||'').slice(0,2000);
+      const merged={...stored,...patch};
+      if(Number(merged.codMinOrder)>0&&Number(merged.codMaxOrder)>0&&
+         Number(merged.codMinOrder)>Number(merged.codMaxOrder))
+        return{error:'COD minimum order cannot be higher than the COD maximum order.'};
+      Object.assign(settings,patch);
     }else if(body.section==='notifications'){
       const patch=presentPatch(body.notifications,
         ['orderConfirmation','newOrderSeller','sellerEmail']);

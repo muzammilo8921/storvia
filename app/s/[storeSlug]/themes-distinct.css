@@ -525,3 +525,16 @@
  border:1px solid #111}
 .sv-storefront.theme-studio .ft-head h2{font-weight:900;letter-spacing:-.03em}
 @media(max-width:640px){.sv-storefront.theme-studio .ft-hero-copy{margin:14px;padding:20px}}
+
+/* jan human5: Studio is a crisp showroom — no scroll-fade. The home
+   reveal (storefront-home.css, imported after this file) held every
+   section below the hero at ~15% opacity until 55% entered, so
+   Featured/Collections looked washed-out/broken on scroll, anchor
+   jumps and screenshots. Studio content is simply visible. */
+.sv-storefront.theme-studio .sv-store-home>section,
+.sv-storefront.theme-studio .sv-store-home .grid4>.product-card{
+  animation:none!important;opacity:1;transform:none}
+/* Wide first showroom tile keeps a banner crop, not a tall 4/3 image
+   that stretches the whole row and leaves empty card bodies. */
+.sv-storefront.theme-studio .sv-store-home .grid4>.product-card:first-child img{
+  aspect-ratio:16/8;max-height:340px}

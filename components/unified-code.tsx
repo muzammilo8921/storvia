@@ -13,9 +13,9 @@ import {discountStorageKey} from './discount-apply';
 import type {AppliedGiftCard} from './gift-card-apply';
 const norm=(c:unknown)=>String(c??'').trim().toUpperCase().replace(/\s+/g,'');
 
-export function UnifiedCode({slug,currency,items,email,shippingFee,country,totalDue,allowDiscount=true,allowGift=true,discountValue,giftValue,onDiscountCode,onGiftCode,onDiscount,onGift}:{
+export function UnifiedCode({slug,currency,items,email,phone,shippingFee,country,totalDue,allowDiscount=true,allowGift=true,discountValue,giftValue,onDiscountCode,onGiftCode,onDiscount,onGift}:{
  slug:string;currency:string;items:{productId:string;variantId?:string;sellingPlanId?:string;quantity:number}[];
- email?:string;shippingFee?:number;country?:string;totalDue?:number;
+ email?:string;phone?:string;shippingFee?:number;country?:string;totalDue?:number;
  allowDiscount?:boolean;allowGift?:boolean;
  discountValue:string;giftValue:string;
  onDiscountCode:(v:string)=>void;onGiftCode:(v:string)=>void;
@@ -27,17 +27,30 @@ export function UnifiedCode({slug,currency,items,email,shippingFee,country,total
  const [gift,setGift]=useState<AppliedGiftCard|null>(null);
  const seq=useRef(0);
  const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
- const cartKey=JSON.stringify(items)+'|'+(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email||'')?email:'')+'|'+(shippingFee||0)+'|'+(country||'');
+ const phoneDigits=String(phone||'').replace(/\D/g,'');
+ const cartKey=JSON.stringify(items)+'|'+(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email||'')?email:'')+'|'+phoneDigits.slice(-10)+'|'+(shippingFee||0)+'|'+(country||'');
+ // Code is waiting on identity (per-customer / first-order code): keep it
+ // in the box and re-check by itself once mobile/email is complete.
+ const [needIdentity,setNeedIdentity]=useState(false);
 
- async function tryDiscount(codes:string[],quiet=false):Promise<boolean>{
+ async function tryDiscount(codes:string[],quiet=false):Promise<boolean|'identity'>{
   const r=await fetch(`/api/s/${slug}/discount`,{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({code:codes[0]||'',codes,shippingFee,country:country||undefined,
-    email:email&&email.includes('@')?email:undefined,items})});
+    // Phone is identity too: email-optional COD shoppers have no email,
+    // and per-customer codes fail closed without email OR mobile.
+    email:email&&email.includes('@')?email:undefined,
+    phone:phoneDigits.length>=7?phone:undefined,items})});
   const d=await r.json().catch(()=>({}));
   if(r.ok&&d.ok){const a:AppliedDiscount={code:d.code||'',label:d.label,discount:d.discount,
     subtotal:d.subtotal,discountedSubtotal:d.discountedSubtotal,message:d.message,
     automatic:!!d.automatic,title:d.title,shippingDiscount:d.shippingDiscount||0,applied:d.applied||[]};
    setDisc(a);onDiscount(a);if(codes.length)onDiscountCode(codes.join(','));return true}
+  if(d.reason==='identity_required'){
+   // Not a spelling mistake: say what is missing, keep the code in the
+   // box, and stop (no gift-card guess, no generic invalid-code text).
+   setNeedIdentity(true);
+   if(!quiet)setMsg('Ye code check karne ke liye pehle upar apna mobile number likh dein (email hai to wo bhi chalega). Code yahin likha rahega — number mukammal hote hi khud check ho jayega. COD par email lazmi nahi, mobile number hi aapki pehchan hai.');
+   return 'identity';}
   if(!quiet&&d.reason==='min_order'&&d.shortfall>0)
    setMsg(`${d.error||'Code abhi nahi lag sakta.'} ${fmt(d.shortfall)} ki aur shopping kar lein to ye code lag jayega.`);
   return false;
@@ -58,12 +71,17 @@ export function UnifiedCode({slug,currency,items,email,shippingFee,country,total
   try{
    // GIFT-… shape goes straight to gift; anything else discount first.
    const giftFirst=codes.length>0&&codes.every(c=>c.startsWith('GIFT'));
-   let ok=false;
+   let ok:boolean|'identity'=false;
    if(giftFirst&&allowGift)ok=await tryGift(codes);
    if(!ok&&allowDiscount&&(codes.length||quiet))ok=await tryDiscount(codes,quiet);
+   if(ok==='identity'){
+    if(my!==seq.current)return;
+    // Preview cannot promise this code yet; checkout re-validates with
+    // the real phone/email and stays authoritative either way.
+    setDisc(null);onDiscount(null);setBusy(false);return;}
    if(!ok&&!giftFirst&&allowGift&&codes.length)ok=await tryGift(codes);
    if(my!==seq.current)return;
-   if(ok)setMsg('');
+   if(ok){setMsg('');setNeedIdentity(false)}
    else if(!quiet)setMsg(prev=>prev||'Ye code nahi chala — spelling check karke dobara likhein. Discount code ho ya gift card, yehi box dono ke liye hai.');
    else{setDisc(null);onDiscount(null)}
   }catch{if(my===seq.current&&!quiet)setMsg('Code check nahi ho saka — internet check karke dobara try karein.')}
@@ -85,6 +103,12 @@ export function UnifiedCode({slug,currency,items,email,shippingFee,country,total
   return()=>clearTimeout(t);
   // eslint-disable-next-line react-hooks/exhaustive-deps
  },[cartKey]);
+ useEffect(()=>{if(!needIdentity||!norm(value))return;
+  if(phoneDigits.length<10&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email||''))return;
+  const t=setTimeout(()=>{setNeedIdentity(false);void apply(value)},700);
+  return()=>clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[needIdentity,phoneDigits,email]);
  // Gift applied/remaining split follows amount due locally (no refetch).
  const giftBalance=gift?.balance;
  useEffect(()=>{if(!gift||totalDue==null)return;
@@ -104,9 +128,19 @@ export function UnifiedCode({slug,currency,items,email,shippingFee,country,total
   <label htmlFor={`code-${slug}`}>Discount ya gift card code <span className="muted" style={{fontWeight:400}}>(ek hi box hai)</span></label>
   <div className="row" style={{gap:8,flexWrap:'nowrap'}}>
    <input id={`code-${slug}`} className="input" autoComplete="off" autoCapitalize="characters" spellCheck={false}
-    maxLength={260} placeholder="Code likhein, masalan WELCOME10" value={value}
-    style={{flex:1,minWidth:0}} aria-describedby={`code-msg-${slug}`}
-    onChange={e=>{setValue(e.target.value.toUpperCase());setMsg('')}}
+    maxLength={260} placeholder="Apna discount / gift code likhein" value={value}
+    style={{flex:1,minWidth:0,fontSize:16,minHeight:52}} aria-describedby={`code-msg-${slug}`}
+    onChange={e=>{const v=e.target.value.toUpperCase();setValue(v);
+     // Editing the box after a code applied must not leave the OLD code
+     // in the total while the shopper sees a different code typed: clear
+     // the applied preview + parent codes until Apply is tapped again.
+     const typed=[...new Set(v.split(',').map(norm).filter(Boolean))].join(',');
+     const appliedCodes=[disc?.code,gift?.code].filter(Boolean).join(',');
+     if((disc||gift)&&typed!==appliedCodes){seq.current++;
+      if(disc){setDisc(null);onDiscount(null);onDiscountCode('')}
+      if(gift){setGift(null);onGift(null);onGiftCode('')}
+      setMsg('Code badal gaya hai — purana code hata diya hai. Naya code lagane ke liye Apply dabayein, warna kul rakam baghair code ke hogi.')}
+     else setMsg('')}}
     onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void apply(value)}}}/>
    <button type="button" className="btn secondary" disabled={busy||norm(value).length<2}
     style={{minHeight:52,flex:'none'}} onClick={()=>void apply(value)}>{busy?'Check ho raha…':'Apply'}</button>
@@ -115,9 +149,9 @@ export function UnifiedCode({slug,currency,items,email,shippingFee,country,total
    {msg&&<p role="alert" style={{margin:'8px 0 0',color:'#b91c1c',fontWeight:600,fontSize:14}}>{msg}</p>}
    {disc&&chip(disc.automatic&&!disc.code?`Discount lag gaya (${disc.title||'automatic'})`:`Discount code ${disc.code} lag gaya`,
      disc.discount+(disc.shippingDiscount||0),
-     ()=>{seq.current++;setDisc(null);onDiscount(null);onDiscountCode('');try{localStorage.removeItem(discountStorageKey(slug))}catch{}})}
+     ()=>{seq.current++;setDisc(null);onDiscount(null);onDiscountCode('');setValue('');setMsg('');try{localStorage.removeItem(discountStorageKey(slug))}catch{}})}
    {gift&&chip(`Gift card ••${gift.code.slice(-4)} lag gaya — balance ${fmt(gift.balance)}, is order ke baad ${fmt(gift.remainingBalance)} bachega`,
-     gift.applied,()=>{seq.current++;setGift(null);onGift(null);onGiftCode('')})}
+     gift.applied,()=>{seq.current++;setGift(null);onGift(null);onGiftCode('');setValue('');setMsg('')})}
   </div>
  </div>;
 }

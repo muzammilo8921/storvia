@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {requireStore,rateLimit} from '@/lib/auth';
 import {startPlanCheckout,type PlanId} from '@/lib/billing';
 import {billingAdapter,billingDeps,stripeTestBlocked,activeBillingSubs,cancelBillingSub,switchBillingPlan} from '@/lib/billing-server';
@@ -21,7 +22,7 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(ctx.role!=='owner'&&ctx.user.role!=='OWNER')
   return NextResponse.json({error:'Store owner only.'},{status:403});
- const p=Body.safeParse(await req.json().catch(()=>null));
+ const p=Body.safeParse(await readJsonCapped(req,1048576));
  if(!p.success)return NextResponse.json({error:'Choose a plan.'},{status:400});
  if(p.data.action==='manual')
   return NextResponse.json({error:'Bank transfer is not available. Pay by card (Stripe).'},{status:410});

@@ -143,35 +143,72 @@ export function fillCampaignSubject(subject: string, store = 'Storvia'): string 
     .replace(/\s+/g, ' ').trim() || subject;
 }
 
-/** Resolve a real audience from the database; always de-duplicated + lower-cased. */
-export async function resolveAudience(audience: Audience): Promise<string[]> {
+/** Thrown when an audience exceeds the caller's cap: resolution stops
+ *  as soon as cap+1 accepted recipients are known instead of loading the
+ *  whole list into memory and only then discovering it is over cap. */
+export class AudienceTooLargeError extends Error {
+  constructor(public cap: number) {
+    super(`Audience has more than ${cap} recipients — over the ${cap} per-campaign cap. Split the audience instead of sending a partial blast.`);
+    this.name = 'AudienceTooLargeError';
+  }
+}
+
+/** Resolve a real audience from the database; de-duplicated + lower-cased,
+ *  suppression-filtered per page, and memory-bounded: at most cap+1
+ *  accepted emails are ever held (default: the per-campaign cap). Throws
+ *  AudienceTooLargeError past the cap — refuse, never truncate-send. */
+export async function resolveAudience(
+  audience: Audience, cap: number = OWNER_CAMPAIGN_MAX_RECIPIENTS,
+): Promise<string[]> {
   const emails = new Set<string>();
-  const add = (e?: string | null) => { const v = (e || '').toLowerCase().trim(); if (v.includes('@')) emails.add(v); };
-  // Page every source by id cursor: an unpaged findMany is fine until
-  // the platform outgrows one query's implicit limits, then the blast
-  // silently partial-sends. Audiences are verified accounts only
-  // (AUDIENCES hint): unverified/suspended owners are never mailed.
-  const page = async <T extends { id: string }>(find: (c?: string) => Promise<T[]>) => {
-    const out: T[] = []; let cursor: string | undefined;
+  const seen = new Set<string>();
+  // Stream page by page (id cursor): collect only fresh, unsuppressed
+  // emails and stop the moment the cap is exceeded. Suppression is
+  // checked per page so a heavily-suppressed list that lands under the
+  // cap is not refused early.
+  const consume = async (raw: (string | null | undefined)[]) => {
+    const fresh: string[] = [];
+    // Bound the dedupe set too: a huge suppressed/duplicate tail must
+    // not grow memory without limit. Clearing only costs a suppression
+    // re-check; accepted emails stay in `emails` (cap-bounded).
+    if (seen.size > 20000) seen.clear();
+    for (const e of raw) {
+      const v = (e || '').toLowerCase().trim();
+      if (v.includes('@') && !seen.has(v)) { seen.add(v); fresh.push(v); }
+    }
+    if (!fresh.length) return;
+    const suppressed = await platformSuppressedEmails(fresh);
+    for (const v of fresh) {
+      if (suppressed.has(v)) continue;
+      emails.add(v);
+      if (emails.size > cap) throw new AudienceTooLargeError(cap);
+    }
+  };
+  const page = async <T extends { id: string }>(
+    find: (c?: string) => Promise<T[]>, pick: (row: T) => string | null | undefined,
+  ) => {
+    let cursor: string | undefined;
     for (;;) {
       const batch = await find(cursor);
-      out.push(...batch);
-      if (batch.length < 5000) return out;
+      await consume(batch.map(pick));
+      if (batch.length < 1000) return;
       cursor = batch[batch.length - 1].id;
     }
   };
   const cur = (c?: string): any => c ? { cursor: { id: c }, skip: 1 } : {};
+  // Audiences are verified accounts only (AUDIENCES hint):
+  // unverified/suspended owners are never mailed.
   if (audience === 'platform' || audience === 'all') {
-    (await page(c => prisma.subscriber.findMany({
+    await page(c => prisma.subscriber.findMany({
       where: { storeId: null, status: 'subscribed' },
-      select: { id: true, email: true }, orderBy: { id: 'asc' }, take: 5000, ...cur(c) })))
-      .forEach(s => add(s.email));
+      select: { id: true, email: true }, orderBy: { id: 'asc' }, take: 1000, ...cur(c) }),
+      s => s.email);
   }
   if (audience === 'users' || audience === 'all') {
-    (await page(c => prisma.user.findMany({
+    await page(c => prisma.user.findMany({
       where: { status: 'active', emailVerifiedAt: { not: null } },
-      select: { id: true, email: true }, orderBy: { id: 'asc' }, take: 5000, ...cur(c) })))
-      .forEach(u => add(u.email));
+      select: { id: true, email: true }, orderBy: { id: 'asc' }, take: 1000, ...cur(c) }),
+      u => u.email);
   }
   if (audience === 'storeOwners' || audience === 'freePlan' || audience === 'paidPlan') {
     const where: any = { status: 'active',
@@ -181,17 +218,24 @@ export async function resolveAudience(audience: Audience): Promise<string[]> {
     // as paid. Paid = known paid plans only; unknown values fail closed.
     if (audience === 'freePlan') where.plan = { in: ['free', 'trial'] };
     if (audience === 'paidPlan') where.plan = { in: ['growth', 'pro'] };
-    const stores = await page(c => prisma.store.findMany({ where,
+    await page(c => prisma.store.findMany({ where,
       select: { id: true, owner: { select: { email: true } } },
-      orderBy: { id: 'asc' }, take: 5000, ...cur(c) }));
-    stores.forEach((s: any) => add(s.owner?.email));
+      orderBy: { id: 'asc' }, take: 1000, ...cur(c) }),
+      (s: any) => s.owner?.email);
   }
-  const suppressed = await platformSuppressedEmails([...emails]);
-  return [...emails].filter(e => !suppressed.has(e));
+  return [...emails];
 }
 export async function audienceCounts(): Promise<Record<Audience, number>> {
   const out = {} as Record<Audience, number>;
-  for (const a of AUDIENCES) out[a.id] = (await resolveAudience(a.id)).length;
+  for (const a of AUDIENCES) {
+    try { out[a.id] = (await resolveAudience(a.id)).length; }
+    catch (e) {
+      // Over cap: report cap+1 (send will refuse) instead of loading
+      // the entire audience just to count it.
+      if (e instanceof AudienceTooLargeError) out[a.id] = OWNER_CAMPAIGN_MAX_RECIPIENTS + 1;
+      else throw e;
+    }
+  }
   return out;
 }
 
@@ -248,7 +292,7 @@ const startOfUtcDay = () => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); r
  *  advisory-lock transaction, so parallel blasts cannot both pass a
  *  count-then-send check and the log exists even if sending crashes.
  *  Throws on DB failure — fail closed, never blast uncounted. */
-export async function claimOwnerCampaignSlot(actor: string, detail: string): Promise<boolean> {
+export async function claimOwnerCampaignSlot(actor: string, detail: string, excludeCampaignId = ''): Promise<boolean> {
   return prisma.$transaction(async (tx: any) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('owner-campaign-cap'))`;
     // Claim rows and final send logs describe the same campaigns:
@@ -263,9 +307,9 @@ export async function claimOwnerCampaignSlot(actor: string, detail: string): Pro
     // Campaigns claimed/sent today in the blob also consume budget even
     // before their send log lands (mirrors sendCampaign's CAS check).
     const { list } = await loadRaw();
-    const blobUsed = list.filter(x =>
-      (x.status === 'sending' && new Date(x.heartbeatAt || 0) >= startOfUtcDay())
-      || (x.sentAt && new Date(x.sentAt) >= startOfUtcDay())).length;
+    const blobUsed = list.filter(x => x.id !== excludeCampaignId &&
+      ((x.status === 'sending' && new Date(x.heartbeatAt || 0) >= startOfUtcDay())
+      || (x.sentAt && new Date(x.sentAt) >= startOfUtcDay()))).length;
     if (Math.max(used, blobUsed) >= OWNER_CAMPAIGN_MAX_PER_DAY) return false;
     await tx.activityLog.create({ data: { actor, action: OWNER_CAMPAIGN_CLAIM_ACTION,
       detail: String(detail).slice(0, 500) } });
@@ -298,10 +342,14 @@ export async function sendCampaign(id: string, actor: string) {
     return { error: 'Campaign is already sending.' as const };
   if (!before.subject.trim() || (!before.body.trim() && !before.html?.trim()))
     return { error: 'Subject and message (or HTML design) are required before sending.' as const };
-  const recipients = await resolveAudience(before.audience);
+  let recipients: string[];
+  try { recipients = await resolveAudience(before.audience); }
+  catch (e) {
+    if (e instanceof AudienceTooLargeError)
+      return { error: e.message as string, recipients: OWNER_CAMPAIGN_MAX_RECIPIENTS + 1 };
+    throw e;
+  }
   if (!recipients.length) return { error: 'This audience has no recipients yet.' as const };
-  if (recipients.length > OWNER_CAMPAIGN_MAX_RECIPIENTS)
-    return { error: `Audience has ${recipients.length} recipients — over the ${OWNER_CAMPAIGN_MAX_RECIPIENTS} per-campaign cap. Split the audience instead of sending a partial blast.` as const, recipients: recipients.length };
   if (!(await mailReady())) {
     const lastError = 'Email is not configured (Owner → Settings → Email / OTP), so nothing was sent.';
     await mutateCampaigns(list => {
@@ -312,20 +360,14 @@ export async function sendCampaign(id: string, actor: string) {
     return { error: lastError, smtpConfigured: false, recipients: recipients.length };
   }
   const startOfDay = new Date(); startOfDay.setUTCHours(0, 0, 0, 0);
-  // Shared daily budget claimed ATOMICALLY before any mail: campaigns and
-  // owner blasts (announcement/newsletter.send) draw on one cap, and the
-  // old count-then-CAS sequence raced — a blast could claim the last
-  // slot after this campaign counted, and both sent. claimOwnerCampaignSlot
-  // counts claim/send logs + blob sends inside an advisory lock and
-  // writes this campaign's claim row before it returns. Resuming a
-  // same-day stale send already holds its slot; do not claim twice.
   const resumingSameDay = before.status === 'sending'
     && new Date(before.heartbeatAt || before.updatedAt || 0) >= startOfDay;
-  if (!resumingSameDay
-    && !(await claimOwnerCampaignSlot(actor, `campaign ${before.id} ${before.name}`.slice(0, 500))))
-    return { error: `Campaign limit reached (${OWNER_CAMPAIGN_MAX_PER_DAY} per day). Try tomorrow.` as const };
-
-  // Atomic claim of the campaign itself (status CAS via the blob).
+  // Atomic claim of the campaign itself FIRST (status CAS via the blob,
+  // bound to the exact snapshot the audience was resolved from: an edit
+  // between resolve and claim must not blast the old audience with new
+  // content, or vice versa). Claiming the daily slot before this CAS
+  // burned one of only OWNER_CAMPAIGN_MAX_PER_DAY slots whenever a
+  // concurrent manual+cron send lost the CAS and sent nothing.
   const claimId = randomUUID();
   const claim = await mutateCampaigns(list => {
     const c = list.find(x => x.id === id);
@@ -333,6 +375,11 @@ export async function sendCampaign(id: string, actor: string) {
     if (c.status === 'sent') return { write: false, value: { error: 'Campaign already sent. Duplicate it to send again.' as const } };
     if (c.status === 'sending' && !isStaleSending(c))
       return { write: false, value: { error: 'Campaign is already sending.' as const } };
+    if (c.updatedAt !== before.updatedAt)
+      return { write: false, value: { error: 'Campaign changed just now. Review it and send again.' as const } };
+    const prior = { status: c.status, claimId: c.claimId || '', heartbeatAt: c.heartbeatAt ?? null,
+      updatedAt: c.updatedAt, recipients: c.recipients, sent: c.sent, failed: c.failed,
+      skipped: c.skipped, queued: c.queued, sentTo: [...(c.sentTo || [])], lastError: c.lastError };
     const resuming = c.status === 'sending';
     if (!resuming) {
       c.sent = 0; c.failed = 0; c.skipped = 0; c.queued = 0; c.sentTo = [];
@@ -340,9 +387,36 @@ export async function sendCampaign(id: string, actor: string) {
     c.status = 'sending'; c.claimId = claimId;
     c.heartbeatAt = new Date().toISOString(); c.updatedAt = c.heartbeatAt;
     c.recipients = recipients.length; c.lastError = '';
-    return { write: true, value: { campaign: { ...c, sentTo: [...(c.sentTo || [])] } } };
+    return { write: true, value: { campaign: { ...c, sentTo: [...(c.sentTo || [])] }, prior } };
   });
   if ('error' in claim) return claim;
+  // Shared daily budget claimed ATOMICALLY before any mail (after the
+  // campaign CAS, excluding this campaign from the blob count so it does
+  // not count itself). On denial/failure the campaign claim is reverted
+  // to its exact prior state — no slot burned, nothing half-claimed.
+  // Resuming a same-day stale send already holds its slot.
+  if (!resumingSameDay) {
+    let slot = false;
+    try {
+      slot = await claimOwnerCampaignSlot(actor,
+        `campaign ${before.id} ${before.name}`.slice(0, 500), id);
+    } catch (e) {
+      await mutateCampaigns(list => {
+        const row = list.find(x => x.id === id);
+        if (row && row.claimId === claimId) Object.assign(row, claim.prior);
+        return { write: true, value: undefined };
+      }).catch(() => {});
+      throw e;
+    }
+    if (!slot) {
+      await mutateCampaigns(list => {
+        const row = list.find(x => x.id === id);
+        if (row && row.claimId === claimId) Object.assign(row, claim.prior);
+        return { write: true, value: undefined };
+      }).catch(() => {});
+      return { error: `Campaign limit reached (${OWNER_CAMPAIGN_MAX_PER_DAY} per day). Try tomorrow.` as const };
+    }
+  }
   const c = claim.campaign;
   const alreadySent = new Set((c.sentTo || []).map((e: string) => e.toLowerCase()));
   let sent = c.sent || 0, failed = c.failed || 0, skipped = c.skipped || 0, queued = c.queued || 0, lastError = '';

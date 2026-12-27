@@ -403,3 +403,13 @@
  .sv-storefront.theme-studio .grid4,.sv-storefront.theme-studio .ft-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px}
  .sv-storefront.theme-market .sv-store-home>section:not(.store-hero){margin:10px;border-radius:10px}
 }
+
+/* jan human6 (Studio): store name must not clip to "Harness" on mobile;
+   language/search header buttons get a readable 44px target. */
+.sv-storefront.theme-studio .header .logo{white-space:nowrap;overflow:visible;text-overflow:clip;flex:none}
+.sv-storefront.theme-studio .header-in{flex-wrap:wrap;row-gap:8px}
+.sv-storefront.theme-studio .header button{min-width:44px;min-height:44px;font-size:15px}
+@media(max-width:720px){
+ .sv-storefront.theme-studio .header .nav{order:5;width:100%}
+ .sv-storefront.theme-studio .store-hero{min-height:min(72svh,640px)}
+}

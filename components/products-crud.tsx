@@ -19,6 +19,9 @@ import {
   productPayload, productStats, filterProducts, formatVariants, LOW_STOCK, publishChecklist,
 } from '@/lib/products';
 import { sanitizeHtml } from '@/lib/sanitize';
+import { humanError, NETWORK_ERROR } from '@/lib/human-status';
+const STATUS_WORD: Record<string,string> = { active:'Published', draft:'Draft (hidden)', archived:'Trash' };
+const VIS_WORD: Record<string,string> = { visible:'Visible', unlisted:'Link only', hidden:'Hidden' };
 
 import { money as moneyFmt } from '@/lib/utils';
 import { currencySymbol } from '@/lib/countries';
@@ -55,6 +58,9 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
   // Snapshot of the form as opened, so Cancel / switching rows can warn
   // instead of silently discarding typed edits.
   const snapshotRef = useRef('');
+  // Product row already created in this form session: if the digital-file
+  // step then fails, retry must PATCH it, not POST a duplicate product.
+  const createdIdRef = useRef('');
   const dirty = show && JSON.stringify(form) !== snapshotRef.current;
   // Draft autosave: a half-typed NEW product survives reload / session drop.
   useEffect(() => {
@@ -90,6 +96,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
     let next = item ? productToForm(item) : emptyProductForm();
     if (!item) { try { const raw = localStorage.getItem(draftKey); const d = raw && JSON.parse(raw);
       if (d && (d.title || d.price)) { next = { ...emptyProductForm(), ...d, status: 'draft' }; setAutosaved('restored'); } } catch {} }
+    createdIdRef.current = '';
     snapshotRef.current = JSON.stringify(next);
     setForm(next);
     setEditing(item || null); setShow(true); setErr(''); setMsg('');
@@ -99,9 +106,12 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
     if (await discardOk()) setShow(false);
   }
   async function call(url: string, method: string, body?: any) {
-    const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    let r: Response;
+    try { r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); }
+    catch { throw new Error(NETWORK_ERROR('That change')); }
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || `Request failed (${r.status})`);
+    if (!r.ok) throw new Error(humanError({ status: r.status, server: d.error, action: 'That change',
+      dataSafe: 'Nothing else was changed.' }));
     return d;
   }
   async function save(e: any) {
@@ -118,10 +128,10 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
     setBusy('save');
     try {
       const payload = productPayload(form);
-      let productId = editing?.id || '';
-      if (editing) await call(`/api/dashboard/${slug}/products/${editing.id}`, 'PATCH', payload);
+      let productId = editing?.id || createdIdRef.current;
+      if (productId) await call(`/api/dashboard/${slug}/products/${productId}`, 'PATCH', payload);
       else { const created = await call(`/api/dashboard/${slug}/products`, 'POST', payload);
-        productId = created?.data?.id || created?.id || ''; }
+        productId = created?.data?.id || created?.id || ''; createdIdRef.current = productId; }
       // Digital download file (C12): private endpoint, never on the product.
       if (productId && (form.digitalUrl.trim() || editing?.digitalFile))
         await call(`/api/dashboard/${slug}/digital-files`, 'POST', form.digitalUrl.trim()
@@ -132,7 +142,13 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
       if (!editing) { try { localStorage.removeItem(draftKey); } catch {} setAutosaved(''); }
       setShow(false); setMsg(done); toast.success(done);
       router.refresh();
-    } catch (ex: any) { setErr(ex.message); toast.error(ex.message); } finally { setBusy(''); }
+    } catch (ex: any) {
+      // Partial save truth: product row may already exist (digital step failed).
+      const m = !editing && createdIdRef.current
+        ? `“${form.title}” itself is saved, but the download link didn't save. Press save again to retry the link — it updates the same product, no duplicate. (${ex.message})`
+        : ex.message;
+      setErr(m); toast.error(m);
+    } finally { setBusy(''); }
   }
   async function act(key: string, fn: () => Promise<void>, done: string) {
     setBusy(key); setErr(''); setMsg('');
@@ -153,7 +169,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
     const prev = p.status;
     await act(`tog-${p.id}`, async () => {
       await call(`/api/dashboard/${slug}/products/${p.id}`, 'PATCH', { status });
-      setUndo({ label: `Undo — back to ${prev}`, run: async () => {
+      setUndo({ label: `Undo — back to ${STATUS_WORD[prev] || prev}`, run: async () => {
         await call(`/api/dashboard/${slug}/products/${p.id}`, 'PATCH', { status: prev }); setUndo(null); router.refresh(); } });
     }, done);
   };
@@ -188,6 +204,10 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
       title: `${action === 'active' ? 'Publish' : action === 'draft' ? 'Pause' : 'Move to trash'} ${ids.length} product${ids.length > 1 ? 's' : ''}?`,
       description: action === 'active' ? 'All selected products go live for shoppers at once.' : 'Selected products hide from shoppers. Past orders stay.',
       confirmLabel: 'Yes, do it' }))) return;
+    if (action === 'set-collection' && !value && !(await confirmDialog({
+      title: `Remove ${ids.length} product${ids.length > 1 ? 's' : ''} from their collection?`,
+      description: 'They stay in your store, just not in any collection.',
+      confirmLabel: 'Remove from collection' }))) return;
     if (action === 'delete' && !(await confirmDialog({
       title: `Delete ${ids.length} product${ids.length > 1 ? 's' : ''}?`,
       description: 'Variants and reviews are removed too. Past orders keep their line items. This cannot be undone.',
@@ -217,9 +237,17 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
   const filtered = filter.q || filter.status!=='all' || filter.collectionId!=='all' || filter.stock!=='all';
   return <div className="sv-products">
     <div className="row sv-stats" style={{ margin: '14px 0', flexWrap:'wrap', overflowX:'visible', width: '100%', paddingBottom: 2 }}>
-      {[`${stats.total} products`, `${stats.active} active`, `${stats.draft} draft`, `${stats.archived} archived`, `${stats.featured} featured`,
-        `${stats.lowStock} live low stock (≤${LOW_STOCK})`, `${stats.outOfStock} live out of stock`,
-        `Inventory value ${money(stats.inventoryValue)}`].map((s) => <span key={s} className="pill">{s}</span>)}
+      {([
+        [`${stats.total} products`, filter.status === 'all' && filter.stock === 'all', () => setFilter({ ...filter, status: 'all', stock: 'all' })],
+        [`${stats.active} published`, filter.status === 'active', () => setFilter({ ...filter, status: 'active', stock: 'all' })],
+        [`${stats.draft} draft`, filter.status === 'draft', () => setFilter({ ...filter, status: 'draft', stock: 'all' })],
+        [`${stats.archived} trash`, filter.status === 'archived', () => setFilter({ ...filter, status: 'archived', stock: 'all' })],
+        [`${stats.lowStock} low stock`, filter.stock === 'low', () => setFilter({ ...filter, stock: 'low', status: 'all' })],
+        [`${stats.outOfStock} out of stock`, filter.stock === 'out', () => setFilter({ ...filter, stock: 'out', status: 'all' })],
+      ] as [string, boolean, () => void][]).map(([s, on, go]) =>
+        <button key={s} type="button" className="pill" aria-pressed={on} onClick={go}
+          style={{ minHeight: 44, cursor: 'pointer', font: 'inherit', ...(on ? { outline: '2px solid #84cc16', fontWeight: 800 } : {}) }}>{s}</button>)}
+      <span className="pill" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Inventory value {money(stats.inventoryValue)}</span>
     </div>
     {msg && <div className="success" role="status" aria-live="polite">{msg}
       {undo && <button type="button" className="btn secondary small" style={{ marginLeft: 10 }}
@@ -241,21 +269,22 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
           <option value="stock-asc">Stock low → high</option><option value="stock-desc">Stock high → low</option></CustomSelect>
     </div>
 
-    <div className="row between" style={{ margin: '18px 0' }}>
+    <p className="muted" style={{ margin: '10px 0 0' }} aria-live="polite">Showing {visible.length} of {items.length} products{filtered ? ' (filtered)' : ''}</p>
+    <div className="row between" style={{ margin: '12px 0 18px' }}>
       {filtered ? <button type="button" className="btn secondary small" onClick={() => setFilter({ q:'', status:'all', collectionId:'all', stock:'all', sort:filter.sort })}>Clear filters</button> : null}
       <button className="btn" onClick={() => open()}>Add product</button>
     </div>
 
     {selected.size > 0 && <div className="card row" style={{ padding: 12, marginBottom: 16, flexWrap:'wrap', overflowX:'visible', width: '100%', gap: 8 }} role="region" aria-label="Bulk actions">
       <b>{selected.size} selected</b><span className="muted">of {visible.length} shown · {items.length} total</span>
-      {selected.size < visible.length && <button type="button" className="btn secondary small" onClick={() => setSelected(new Set(visible.map((x) => x.id)))}>Select all {visible.length} shown</button>}
+      {selected.size < visible.length && <button type="button" className="btn secondary small" onClick={() => setSelected((s) => new Set([...s, ...visible.map((x) => x.id)]))}>Select all {visible.length} shown</button>}
       {[['active','Publish'],['draft','Pause'],['archived','Trash'],['feature','Feature'],['unfeature','Unfeature']].map(([a,l]) =>
         <button key={a} type="button" className="btn secondary small" disabled={!!busy} onClick={() => bulk(a)}>{l}</button>)}
       <input className="input" style={{ width: 160 }} placeholder="Add tags, comma…" value={bulkTag} onChange={(e) => setBulkTag(e.target.value)} aria-label="Tags to add" />
       <button type="button" className="btn secondary small" disabled={!!busy || !bulkTag.trim()} onClick={() => bulk('add-tags', bulkTag)}>Add tags</button>
       <CustomSelect className="input" style={{ width: 180 }} value={bulkCollection} onChange={(e) => setBulkCollection(e.target.value)} aria-label="Move to collection">
         <option value="">No collection</option>{collections.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</CustomSelect>
-      <button type="button" className="btn secondary small" disabled={!!busy} onClick={() => bulk('set-collection', bulkCollection)}>Move</button>
+      <button type="button" className="btn secondary small" disabled={!!busy} onClick={() => bulk('set-collection', bulkCollection)}>{bulkCollection ? 'Move' : 'Remove from collection'}</button>
       <input className="input" style={{ width: 130 }} type="number" step="any" placeholder="Price % ±" value={bulkPricePct}
         onChange={(e) => setBulkPricePct(e.target.value)} aria-label="Bulk price change percent" />
       <button type="button" className="btn secondary small"
@@ -282,16 +311,16 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
         <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>Save = keep changes · Publish = shoppers can buy · Pause = hide, keep orders · Customize = theme look (Theme page), not product data.</p>
       </div>
       <div className="form-grid">
-        <div><label>Title *</label><input ref={titleRef} className="input" required maxLength={200} value={form.title} onChange={(e) => set('title', e.target.value)} placeholder="e.g. Classic Cotton Hoodie" /></div>
+        <div><label htmlFor="prod-title">Title *</label><input id="prod-title" ref={titleRef} className="input" required maxLength={200} value={form.title} onChange={(e) => set('title', e.target.value)} placeholder="e.g. Classic Cotton Hoodie" /></div>
         <div><label>Collection</label><CustomSelect className="input" value={form.collectionId} onChange={(e) => set('collectionId', e.target.value)}>
           <option value="">No collection</option>{collections.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</CustomSelect>
           {collections.length === 0 && <p className="muted" style={{ fontSize: 12 }}>No collections yet — create one under Collections first.</p>}</div>
-        <div><label>Price ({cur}) *</label><input className="input" type="number" min="0" step="0.01" required value={form.price} onChange={(e) => set('price', e.target.value)} />
+        <div><label htmlFor="prod-price">Price ({cur}) *</label><input id="prod-price" className="input" type="number" min="0" step="0.01" required value={form.price} onChange={(e) => set('price', e.target.value)} />
           {form.price !== '' && Number(form.price) === 0 && <p role="alert" style={{ color: '#b91c1c', fontSize: 12, fontWeight: 700 }}>⚠ Price 0 — if published, shoppers order this free.</p>}</div>
         <div><label>Compare-at price ({cur}, optional)</label><input className="input" type="number" min="0" step="0.01" value={form.compareAt} onChange={(e) => set('compareAt', e.target.value)} placeholder="Higher original price" /></div>
-        <div><label>Stock *</label><input className="input" type="number" min="0" step="1" required value={form.stock} onChange={(e) => set('stock', e.target.value)} />
+        <div><label htmlFor="prod-stock">Stock *</label><input id="prod-stock" className="input" type="number" min="0" step="1" required value={form.stock} onChange={(e) => set('stock', e.target.value)} />
           {editing && Number(form.stock) !== editing.stock && <p className="muted" style={{ fontSize: 12 }}>{editing.stock} → {form.stock || 0} ({Number(form.stock) - editing.stock > 0 ? '+' : ''}{Number(form.stock) - editing.stock})</p>}</div>
-        <div><label>SKU</label><input className="input" value={form.sku} onChange={(e) => set('sku', e.target.value)} placeholder="e.g. HOODIE-BLK-M" /></div>
+        <div><label htmlFor="prod-sku">SKU (your own code, optional)</label><input id="prod-sku" className="input" value={form.sku} onChange={(e) => set('sku', e.target.value)} placeholder="e.g. HOODIE-BLK-M" /></div>
         <div><label>Status</label><CustomSelect className="input" value={form.status} onChange={(e) => set('status', e.target.value)}>
           <option value="active">Published (shoppers can buy)</option><option value="draft">Draft / Paused (hidden)</option><option value="archived">Trash / Archived (hidden)</option></CustomSelect></div>
         <div><label>Visibility</label><CustomSelect className="input" value={form.visibility} onChange={(e) => set('visibility', e.target.value)}>
@@ -304,11 +333,10 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
         <div><label>Product type</label><input className="input" list="sv-types" value={form.productType} onChange={(e) => set('productType', e.target.value)} />
           <datalist id="sv-types">{types.map((v) => <option key={v} value={v} />)}</datalist></div>
         <div><label>Tags (comma separated)</label><input className="input" value={form.tags} onChange={(e) => set('tags', e.target.value)} placeholder="summer, sale, cotton" /></div>
-        <div><label>Featured</label><input type="checkbox" checked={form.featured} onChange={(e) => set('featured', e.target.checked)} style={{ width: 20, height: 20 }} /></div>
-        <div><label>Final sale (no returns)</label><input type="checkbox" checked={form.finalSale} onChange={(e) => set('finalSale', e.target.checked)} style={{ width: 20, height: 20 }} /></div>
-        <div><label>Reviews on this product</label><input type="checkbox" checked={form.reviewsEnabled} onChange={(e) => set('reviewsEnabled', e.target.checked)} style={{ width: 20, height: 20 }} /></div>
+        {[['featured','Featured'],['finalSale','Final sale (no returns)'],['reviewsEnabled','Reviews on this product'],['requiresShipping','Requires shipping']].map(([k,l]) =>
+          <div key={k}><label style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 44, cursor: 'pointer' }}>
+            <input type="checkbox" checked={(form as any)[k]} onChange={(e) => set(k as keyof ProductForm, e.target.checked)} style={{ width: 20, height: 20 }} />{l}</label></div>)}
         <div><label>Weight (kg, for per-kg shipping)</label><input className="input" type="number" min="0" max="1000" step="0.01" value={form.weightKg} onChange={(e) => set('weightKg', e.target.value)} placeholder="0.5" /></div>
-        <div><label>Requires shipping</label><input type="checkbox" checked={form.requiresShipping} onChange={(e) => set('requiresShipping', e.target.checked)} style={{ width: 20, height: 20 }} /></div>
         <div style={{ gridColumn: '1/-1' }}><label>Digital download link (https, optional — buyers get it in My account → Downloads; leave empty for physical products)</label>
           <input className="input" type="url" placeholder="https://your-storage.example/file.pdf" value={form.digitalUrl} onChange={(e) => set('digitalUrl', e.target.value)} /></div>
         <div><label>Download file name (optional)</label><input className="input" maxLength={200} value={form.digitalName} onChange={(e) => set('digitalName', e.target.value)} placeholder="e.g. Ebook PDF" /></div>
@@ -327,8 +355,8 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
             <button type="button" className="btn secondary small" onClick={() => wrapDesc('<p>', '</p>', 'Paragraph')}>Paragraph</button>
           </div>
           <textarea ref={descRef} className="input" rows={5} value={form.descriptionHtml} onChange={(e) => set('descriptionHtml', e.target.value)} placeholder="Write the product description…" />
-          {form.descriptionHtml.trim() && <div className="card" style={{ padding: 12, marginTop: 8, lineHeight: 1.6 }}
-            dangerouslySetInnerHTML={{ __html: sanitizeHtml(form.descriptionHtml) }} />}</div>
+          {form.descriptionHtml.trim() && <><p className="muted" style={{fontSize:12,margin:'8px 0 0'}}>Preview — how shoppers see it</p><div className="card" style={{ padding: 12, marginTop: 8, lineHeight: 1.6 }}
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(form.descriptionHtml) }} /></>}</div>
         <div><label>SEO title</label><input className="input" maxLength={120} value={form.seoTitle} onChange={(e) => set('seoTitle', e.target.value)} placeholder="Defaults to product title" /></div>
         <div><label>SEO description</label><input className="input" maxLength={300} value={form.seoDescription} onChange={(e) => set('seoDescription', e.target.value)} placeholder="Defaults to description" /></div>
         {(['upsellIds','crossSellIds'] as const).map((k) => <div key={k}>
@@ -336,9 +364,9 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
           <div style={{ maxHeight: 132, overflowY: 'auto', display: 'grid', gap: 4 }}>
             {items.filter((x) => x.id !== editing?.id).length === 0
               ? <span className="muted" style={{ fontSize: 12 }}>Add another product first.</span>
-              : items.filter((x) => x.id !== editing?.id).map((x) => <label key={x.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 400 }}>
+              : items.filter((x) => x.id !== editing?.id).map((x) => <label key={x.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 400, minHeight: 44, cursor: 'pointer' }}>
                   <input type="checkbox" checked={form[k].includes(x.id)} onChange={() => togglePick(k, x.id)} />{x.title}
-                  <span className="muted" style={{ fontSize: 12 }}>{x.status}</span></label>)}
+                  <span className="muted" style={{ fontSize: 12 }}>{STATUS_WORD[x.status] || x.status}</span></label>)}
           </div></div>)}
         <div style={{ gridColumn: '1/-1' }}><label>Variants (Title | Price | Stock | SKU | Weight kg | Compare-at | Image URL | Flags: notrack, backorder, default, inactive, noship | Barcode — one per line, leave empty for a single default variant)</label>
           <textarea className="input" rows={4} value={form.variants} onChange={(e) => set('variants', e.target.value)} placeholder={'Small | 1499 | 20 | SKU-S\nLarge | 1699 | 12 | SKU-L'} /></div>
@@ -359,9 +387,10 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
       {visible.length === 0 ? <EmptyState compact bare kind="products" filtered={items.length > 0}  /> :
       <table><thead><tr><th><input type="checkbox" aria-label="Select all shown products"
           checked={pageRows.length > 0 && pageRows.every((p) => selected.has(p.id))}
-          onChange={(e) => setSelected(e.target.checked ? new Set(pageRows.map((p) => p.id)) : new Set())} /></th><th>Image</th><th>Title</th><th>Collection</th><th>Price</th><th>Stock</th><th>Variants</th><th>Status</th><th>Actions</th></tr></thead>
+          onChange={(e) => setSelected((s) => { const n = new Set(s);
+            pageRows.forEach((p) => e.target.checked ? n.add(p.id) : n.delete(p.id)); return n; })} /></th><th>Image</th><th>Title</th><th>Collection</th><th>Price</th><th>Stock</th><th>Variants</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody>{pageRows.map((p, i) => <tr key={p.id} style={{ ['--sv-i' as any]: i }}>
-          <td><input type="checkbox" aria-label={`Select ${p.title}`} checked={selected.has(p.id)}
+          <td><input type="checkbox" style={{ width: 22, height: 22 }} aria-label={`Select ${p.title}`} checked={selected.has(p.id)}
             onChange={(e) => setSelected((s) => { const n = new Set(s); if (e.target.checked) n.add(p.id); else n.delete(p.id); return n; })} /></td>
           <td>{p.image ? <img src={p.image} alt="" loading="lazy" decoding="async" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 10 }} /> : '—'}</td>
           <td><b>{p.title}</b>{p.featured ? ' ★' : ''}<br /><span className="muted" style={{ fontSize: 12 }}>{p.sku || p.slug || ''}</span></td>
@@ -371,8 +400,8 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
           <td>{p.stock <= 0 ? <span className="pill" style={{ background: '#fee2e2', color: '#b91c1c' }}>Out of stock</span>
             : p.stock <= LOW_STOCK ? <span className="pill" style={{ background: '#fef3c7', color: '#92400e' }}>{p.stock} low</span> : p.stock}</td>
           <td>{p.variants?.length || 0}</td>
-          <td><span className="pill" data-status={p.status}>{p.status}</span>
-            {p.visibility && p.visibility !== 'visible' && <><br /><span className="muted" style={{ fontSize: 12 }}>{p.visibility}</span></>}
+          <td><span className="pill" data-status={p.status}>{STATUS_WORD[p.status] || p.status}</span>
+            {p.visibility && p.visibility !== 'visible' && <><br /><span className="muted" style={{ fontSize: 12 }}>{VIS_WORD[p.visibility] || p.visibility}</span></>}
             {p.publishAt && new Date(p.publishAt) > new Date() && <><br /><span className="muted" style={{ fontSize: 12 }}>publishes {new Date(p.publishAt).toLocaleString()}</span></>}</td>
           <td><div className="row">
             <button className="btn secondary small" onClick={() => open(p)}>Edit</button>

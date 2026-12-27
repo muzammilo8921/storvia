@@ -1,14 +1,14 @@
 'use client';
-import {useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
-import {FAQS} from '@/lib/faq';
+import {FAQS,faqCategoryLabel} from '@/lib/faq';
 
 /* Help search over the FAQ plus direct topic pages, so words people
    actually type (refund, cancel, domain, suspended) always match.
    Results render in flow (never covering the status strip below). */
 const faqId=(q:string)=>`faq-${q.replace(/[^a-z0-9]+/gi,'-').toLowerCase()}`;
 const TOPICS:{title:string;keys:string;href:string;sub:string}[]=[
- {title:'Refunds & cancellation',keys:'refund cancel cancellation money back plan billing charge card',href:'/refund',sub:'Direct page'},
+ {title:'Refunds & cancellation',keys:'refund cancel cancellation money back plan billing charge card',href:'/refund',sub:'Refund page'},
  {title:'Plans & billing',keys:'billing price pricing growth pro free month card pay payment stripe',href:'/faq#faq-is-storvia-free-',sub:'Billing'},
  {title:'Themes & store look',keys:'theme themes design look colors fonts template minimal',href:'/faq#faq-can-i-change-how-my-store-looks-',sub:'Themes'},
  {title:'Customer payments',keys:'payments payment cod cash on delivery safepay payfast bank checkout',href:'/faq#faq-how-do-my-customers-pay-me-',sub:'Orders'},
@@ -21,32 +21,41 @@ const TOPICS:{title:string;keys:string;href:string;sub:string}[]=[
 ];
 export function HelpSearch(){
  const [q,setQ]=useState('');
+ const inputRef=useRef<HTMLInputElement>(null);
+ // First paint: a visitor who typed before hydration must not lose
+ // the query when React takes over the controlled input.
+ useEffect(()=>{const v=inputRef.current?.value;if(v)setQ(v);},[]);
  const query=q.trim().toLowerCase();
  const results=useMemo(()=>{
   if(!query)return[];
   // Ranked word match, not all-or-nothing: natural queries ("code not
   // received", "how do I pay") rarely match every word of an answer.
   const stop=new Set(['how','do','does','i','my','the','a','an','to','can','is','what','why','me','for','on','in','of']);
-  const words=query.split(/[^a-z0-9]+/).filter(w=>w.length>1&&!stop.has(w));
-  if(!words.length)return[];
+  // Stem a trailing s: "prices"/"refunds"/"domains" must match the
+  // singular copy (was: "prices" -> No match, open a ticket).
+  const words=query.split(/[^a-z0-9]+/).filter(w=>w.length>1&&!stop.has(w))
+   .map(w=>w.length>3&&w.endsWith('s')?w.slice(0,-1):w);
+  if(!words.length)return null; // only stopwords typed: hint, not "no match"
   const score=(text:string)=>{const t=text.toLowerCase();
    return words.filter(w=>t.includes(w)).length;};
   const need=words.length>2?2:1;
   const ranked=[
    ...TOPICS.map(t=>({title:t.title,href:t.href,sub:t.sub,n:score(`${t.title} ${t.keys}`)})),
-   ...FAQS.map(f=>({title:f.q,href:`/faq#${faqId(f.q)}`,sub:f.category,n:score(`${f.q} ${f.a} ${f.category}`)})),
+   // Include keyword aliases (voucher/register/ban/employee…): /faq
+   // search already matches them, support search said "No match".
+   ...FAQS.map(f=>({title:f.q,href:`/faq#${faqId(f.q)}`,sub:faqCategoryLabel(f.category),n:score(`${f.q} ${f.a} ${f.category} ${f.keywords??''}`)})),
   ].filter(r=>r.n>=need).sort((a,b)=>b.n-a.n);
   const seen=new Set<string>();
   return ranked.filter(r=>!seen.has(r.href)&&(seen.add(r.href),true)).slice(0,6);
  },[query]);
  return <div className="help-search">
   <label htmlFor="help-search" style={{marginTop:0}}>Search help</label>
-  <input id="help-search" className="input" type="search" autoComplete="off"
+  <input id="help-search" ref={inputRef} className="input" type="search" autoComplete="off"
    placeholder="Refund, billing, themes…"
    value={q} onChange={e=>setQ(e.target.value)}
    onKeyDown={e=>{if(e.key==='Escape')setQ('')}}
    aria-expanded={!!query} aria-controls="help-results"/>
-  {query&&<ul className="help-results" id="help-results">
+  {query&&results!==null&&<ul className="help-results" id="help-results">
    {results.length?results.map(r=><li key={r.href+r.title}>
      <Link href={r.href}>{r.title}<small>{r.sub}</small></Link>
     </li>)

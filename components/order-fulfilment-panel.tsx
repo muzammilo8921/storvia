@@ -11,6 +11,7 @@ import { whatsappChatLink } from '@/lib/whatsapp';
 import { codConfirmMessage, recomputeOrderTotals, type CodState } from '@/lib/order-fulfilment';
 import { humanError, NETWORK_ERROR } from '@/lib/human-status';
 import type { DraftProduct } from './order-draft-create';
+import { useConfirm } from './modal-drawer';
 
 export type FulfilmentOrder = {
   id: string; number: string; status: string; paymentMethod: string;
@@ -27,6 +28,7 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
   canEdit: boolean; editBlock: string | null; products: DraftProduct[];
 }) {
   const router = useRouter();
+  const confirm = useConfirm();
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [channel, setChannel] = useState('phone');
@@ -39,7 +41,11 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
   const [lines, setLines] = useState<Line[]>(order.items.map((i) => ({
     itemId: i.id, productId: i.productId || '', variantId: '',
     title: i.title, variant: i.variant, price: i.price, quantity: i.quantity })));
-  const set = (k: string) => (e: any) => setForm({ ...form, [k]: e.target.value });
+  const set = (k: string) => (e: any) => { setErr(''); setForm({ ...form, [k]: e.target.value }); };
+  const editDirty = JSON.stringify(form) !== JSON.stringify({ name: order.name, email: order.email, phone: order.phone,
+    address: order.address, city: order.city, province: order.province, postalCode: order.postalCode,
+    note: order.note, shipping: String(order.shipping), discount: String(order.discount) })
+    || lines.some((l, i) => !order.items[i] || l.quantity !== order.items[i].quantity || !l.itemId);
 
   const isCod = (order.paymentMethod || 'cod') === 'cod';
   const needsCod = isCod && ['pending', 'confirmed'].includes(order.status);
@@ -69,9 +75,15 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
   }
 
   const outcomeBtn = (outcome: string, label: string, cls = 'btn secondary small') => (
-    <button key={outcome} className={cls} disabled={!!busy}
-      onClick={() => void act('cod-confirm', { outcome, channel, note: codNote },
-        outcome === 'confirmed' ? 'COD confirmed.' : `Recorded: ${label}.`).then((ok) => ok && setCodNote(''))}>
+    <button key={outcome} className={cls} style={{ minHeight: 44 }} disabled={!!busy}
+      onClick={async () => {
+        if ((outcome === 'refused' || outcome === 'wrong-number') && !(await confirm({
+          title: `Record “${label}”?`, danger: true,
+          description: 'This marks the order as do-not-dispatch until you have spoken to the customer. The order itself is not cancelled.',
+          confirmLabel: 'Record it', cancelLabel: 'Not yet',
+        }))) return;
+        void act('cod-confirm', { outcome, channel, note: codNote },
+        outcome === 'confirmed' ? 'COD confirmed.' : `Recorded: ${label}.`).then((ok) => ok && setCodNote('')); }}>
       {label}</button>
   );
 
@@ -80,13 +92,13 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
       <h3 style={{ marginTop: 0 }}>Fulfilment</h3>
       {err && <div className="error" role="alert">{err}</div>}
       <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-        <a className="btn secondary small" target="_blank" rel="noreferrer"
+        <a className="btn secondary small" style={{ minHeight: 44 }} target="_blank" rel="noreferrer"
           href={`/dashboard/${slug}/orders/${order.id}/packing-slip`}>Packing slip</a>
-        <a className="btn secondary small" target="_blank" rel="noreferrer"
+        <a className="btn secondary small" style={{ minHeight: 44 }} target="_blank" rel="noreferrer"
           href={`/dashboard/${slug}/orders/${order.id}/invoice`}>
           {order.status === 'draft' ? 'Draft invoice' : 'Invoice'}</a>
         {canEdit && !editBlock && !editing &&
-          <button className="btn secondary small" onClick={() => setEditing(true)}>
+          <button className="btn secondary small" style={{ minHeight: 44 }} onClick={() => setEditing(true)}>
             {order.status === 'draft' ? 'Edit draft' : 'Edit order'}</button>}
       </div>
       {editBlock && order.status !== 'draft' &&
@@ -104,11 +116,11 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
           </span>
           {needsCod && <>
             <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-              {order.phone && <a className="btn secondary small" href={`tel:${order.phone}`}>Call {order.phone}</a>}
+              {order.phone && <a className="btn secondary small" style={{ minHeight: 44 }} href={`tel:${order.phone}`} onClick={() => setChannel('phone')}>Call {order.phone}</a>}
               {waLink
-                ? <a className="btn secondary small" target="_blank" rel="noreferrer" href={waLink}>WhatsApp confirmation</a>
+                ? <a className="btn secondary small" style={{ minHeight: 44 }} target="_blank" rel="noreferrer" href={waLink} onClick={() => setChannel('whatsapp')}>WhatsApp confirmation</a>
                 : <span className="muted" style={{ fontSize: 13 }}>No usable phone for WhatsApp.</span>}
-              <CustomSelect className="input" style={{ width: 'auto' }} value={channel}
+              <CustomSelect className="input" style={{ width: 'auto', minHeight: 44 }} value={channel}
                 aria-label="Confirmation channel" onChange={(e: any) => setChannel(e.target.value)}>
                 <option value="phone">By phone</option>
                 <option value="whatsapp">By WhatsApp</option>
@@ -116,7 +128,7 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
               </CustomSelect>
             </div>
             <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
-              <input className="input" style={{ flex: '1 1 200px' }} value={codNote}
+              <input className="input" style={{ flex: '1 1 200px', minHeight: 44 }} value={codNote}
                 aria-label="Confirmation note" placeholder="Note (optional)"
                 onChange={(e) => setCodNote(e.target.value)} />
               {outcomeBtn('confirmed', 'Customer confirmed', 'btn small')}
@@ -135,6 +147,10 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
         <form style={{ borderTop: '1px solid #e5e7eb', paddingTop: 12, marginTop: 12 }}
           onSubmit={async (e) => {
             e.preventDefault();
+            if (lines.some((l) => !l.itemId && !l.productId)) { setErr('Choose a product for the new line, or set its quantity to 0 to drop it.'); return; }
+            if (lines.some((l) => !l.itemId && l.productId && (() => { const p = products.find((x) => x.id === l.productId); return p && p.variants.length > 1 && !l.variantId; })())) { setErr('Choose a variant for the new product — the price depends on it.'); return; }
+            if (!lines.some((l) => l.quantity > 0)) { setErr('An order needs at least one item. Set a quantity above 0, or cancel the order instead.'); return; }
+            if ((Number(form.shipping) || 0) < 0 || (Number(form.discount) || 0) < 0) { setErr('Shipping and discount cannot be below zero.'); return; }
             const items = lines.map((l) => l.itemId
               ? { itemId: l.itemId, quantity: l.quantity }
               : { productId: l.productId, variantId: l.variantId || null, quantity: l.quantity });
@@ -198,7 +214,7 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
                     </>}
                 <label style={{ fontSize: 13 }}>Qty
                   <input className="input" type="number" min="0" max="999" style={{ width: 80 }}
-                    value={l.quantity} aria-label={`Quantity ${l.title}`}
+                    value={l.quantity || ''} aria-label={`Quantity ${l.title || 'new product'}`}
                     onChange={(e) => {
                       const next = [...lines];
                       next[idx] = { ...l, quantity: Math.max(0, Math.min(999, Math.floor(Number(e.target.value) || 0))) };
@@ -208,7 +224,7 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
               </div>
             ))}
           </div>
-          <button type="button" className="btn secondary small" style={{ marginTop: 8 }}
+          <button type="button" className="btn secondary small" style={{ marginTop: 8, minHeight: 44 }}
             onClick={() => setLines([...lines, { productId: '', variantId: '', title: '', variant: '', price: 0, quantity: 1 }])}>
             Add product</button>
           <p style={{ marginTop: 12 }}>
@@ -217,9 +233,14 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
             {' '}· <b>New total {money(totals.total, order.currency)}</b>
             <span className="muted"> (was {money(order.total, order.currency)})</span></p>
           <div className="row" style={{ gap: 8 }}>
-            <button className="btn small" disabled={!!busy} type="submit">
+            <button className="btn small" style={{ minHeight: 44 }} disabled={!!busy} type="submit">
               {busy === 'order-edit' ? 'Saving…' : 'Save changes'}</button>
-            <button className="btn secondary small" type="button" onClick={() => setEditing(false)}>Cancel</button>
+            <button className="btn secondary small" style={{ minHeight: 44 }} type="button" onClick={async () => {
+              if (editDirty && !(await confirm({ title: 'Throw away these edits?', danger: true,
+                description: 'Nothing has been saved yet — your changes to this order will be lost.',
+                confirmLabel: 'Throw away', cancelLabel: 'Keep editing' }))) return;
+              setEditing(false);
+            }}>Cancel</button>
           </div>
         </form>
       )}

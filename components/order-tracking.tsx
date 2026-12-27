@@ -1,11 +1,12 @@
 'use client';
 // Order tracking (agent 88): glass card, status timeline, itemised totals.
-// Reuses the real /api/s/[slug]/track endpoint (order number + checkout email).
+// Reuses /api/s/[slug]/track (order number + mobile number ya email).
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { TrackedOrder } from '@/lib/order-tracking';
 import { CustomerReturn } from './customer-return';
 import { emailTypoFix, phoneReadback } from './storefront';
+import { whatsappChatLink } from '@/lib/whatsapp';
 
 const glass: React.CSSProperties = {
   background: 'rgba(255,255,255,.72)', backdropFilter: 'blur(18px) saturate(1.4)',
@@ -15,6 +16,7 @@ const glass: React.CSSProperties = {
 const fmt = (c: string, n: number) => /^(rs|pkr)$/i.test(String(c||'').trim()) ? `Rs ${Math.round(Number(n||0)).toLocaleString()}` : `${c} ${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 const STATUS_ROMAN:Record<string,string>={pending:'Order mil gaya — store confirm karega',confirmed:'Confirm ho gaya',processing:'Pack ho raha hai',shipped:'Parcel nikal gaya hai',delivered:'Mil gaya',cancelled:'Cancel ho gaya',refunded:'Paisay wapas ho gaye',partially_refunded:'Kuch paisay wapas hue',returned:'Wapas ho gaya',awaiting_payment:'Payment ka intezar hai',failed:'Payment nahi hui',draft:'Order confirm nahi hua'};
 const STEP_ROMAN:Record<string,string>={pending:'Order mila',confirmed:'Confirm',processing:'Packing',shipped:'Nikal gaya',delivered:'Mil gaya',cancelled:'Cancel'};
+const COURIER_ROMAN:Record<string,string>={booked:'Courier book ho gaya hai',picked_up:'Courier ne parcel utha liya hai',in_transit:'Parcel raste mein hai',out_for_delivery:'Rider aaj delivery ke liye nikla hai',delivered:'Courier ke mutabiq mil gaya hai',returned:'Parcel store ko wapas ja raha hai'};
 const when = (iso: string) => { try { return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); } catch { return iso; } };
 
 export default function OrderTracking({ slug, storeName, initialNumber = '', whatsappNumber = '' }: { slug: string; storeName?: string; initialNumber?: string; whatsappNumber?: string }) {
@@ -31,6 +33,8 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
   // 20-lookups/15-min limit (two open tabs alone can exhaust it).
   const backoffUntil = useRef(0);
   const [copied, setCopied] = useState(false);
+  const [copiedAwb, setCopiedAwb] = useState(false);
+  const [copyFail, setCopyFail] = useState('');
   const [remember, setRemember] = useState(false);
   // Shared phones are common: saving the email is opt-in only.
   useEffect(() => { try {
@@ -136,7 +140,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
 
   async function copyNumber() {
     if (!order) return;
-    try { await navigator.clipboard.writeText(order.number); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* clipboard unavailable */ }
+    try { await navigator.clipboard.writeText(order.number); setCopied(true); setCopyFail(''); setTimeout(() => setCopied(false), 1800); } catch { setCopyFail(`Copy nahi ho saka — order number ${order.number} yahin se note kar lein.`); }
   }
 
   const cancelled = order?.status === 'cancelled';
@@ -157,35 +161,37 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
         @media (prefers-reduced-motion:reduce){.sv-track-in,.sv-track-fill,.sv-track-dot{animation:none}.sv-track-item{transition:none}}
       `}</style>
       <div style={glass}>
-        <h1 style={{ textAlign: 'center', margin: '4px 0 6px' }}>Track your order</h1>
+        <h1 style={{ textAlign: 'center', margin: '4px 0 6px' }}>Order track karein</h1>
         <p className="muted" style={{ textAlign: 'center', marginTop: 0 }}>
-          {storeName ? `${storeName} · ` : ''}Order number aur checkout wala email ya mobile number likhein.
+          {storeName ? `${storeName} · ` : ''}Order number aur checkout wala mobile number likhein — email diya tha to wo bhi chalega.
         </p>
         <form onSubmit={lookup}>
           {err && <div className="error" role="alert">{err}</div>}
           <label htmlFor="sv-track-number">Order number</label>
           <input id="sv-track-number" name="number" className="input" required placeholder="SV-…" autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus={!initialNumber} value={form.number}
             onChange={(e) => setForm({ ...form, number: e.target.value.replace(/\s+/g, '').toUpperCase() })} />
-          <label htmlFor="sv-track-contact">Email ya mobile number</label>
-          <input id="sv-track-contact" name="contact" className="input" required autoComplete="email" spellCheck={false} autoFocus={!!initialNumber} placeholder="name@gmail.com ya 0300 1234567" value={form.contact}
+          <label htmlFor="sv-track-contact">Mobile number ya email</label>
+          <input id="sv-track-contact" name="contact" className="input" required autoComplete="off" autoCapitalize="none" spellCheck={false} autoFocus={!!initialNumber} placeholder="0300 1234567 ya name@gmail.com" value={form.contact}
             onChange={(e) => setForm({ ...form, contact: e.target.value })} />
           {emailTypoFix(form.contact) && <p role="status" style={{ margin: '6px 0 0', fontSize: 14 }}>Kya aapka matlab{' '}
             <button type="button" style={{ background: 'none', border: 0, padding: '10px 2px', minHeight: 44, color: '#4d7c0f', fontWeight: 800, cursor: 'pointer', textDecoration: 'underline' }}
               onClick={() => setForm({ ...form, contact: emailTypoFix(form.contact) })}>{emailTypoFix(form.contact)}</button> tha? Tap karke theek kar lein.</p>}
-          {/^[+0-9][0-9\s().-]*$/.test(form.contact.trim()) && form.contact.replace(/\D/g, '').length >= 10 &&
-            <p role="status" style={{ margin: '6px 0 0', fontSize: 14 }}>Number check kar lein: <b dir="ltr">{phoneReadback(form.contact).display}</b></p>}
-          <label className="row" style={{ gap: 8, alignItems: 'center', minHeight: 48, cursor: 'pointer' }}>
+          {/^[+0-9][0-9\s().-]*$/.test(form.contact.trim()) && form.contact.replace(/\D/g, '').length >= 4 && (() => { const rb = phoneReadback(form.contact); return rb.warn
+            ? <p role="alert" style={{ margin: '6px 0 0', fontSize: 14, color: '#b45309', fontWeight: 600 }}>{rb.warn}</p>
+            : form.contact.replace(/\D/g, '').length >= 10
+              ? <p role="status" style={{ margin: '6px 0 0', fontSize: 14 }}>Number check kar lein: <b dir="ltr">{rb.display}</b></p> : null; })()}
+          <label className="row" style={{ gap: 8, alignItems: 'center', minHeight: 48, cursor: 'pointer', flexWrap: 'nowrap' }}>
             <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)}
               style={{ width: 20, height: 20, flex: 'none' }} />
             <span>Is phone par yaad rakhein <span className="muted">(shared phone hai to tick na karein)</span></span>
           </label>
           <button className="btn" disabled={busy || retryIn > 0} style={{ marginTop: 10, width: '100%', justifyContent: 'center', minHeight: 56, fontSize: 16 }}>
-            {busy ? 'Dhoond rahe hain…' : retryIn > 0 ? `Dobara try karein ${Math.floor(retryIn / 60)}:${String(retryIn % 60).padStart(2, '0')} baad` : 'Track order'}
+            {busy ? 'Dhoond rahe hain…' : retryIn > 0 ? `Dobara try karein ${Math.floor(retryIn / 60)}:${String(retryIn % 60).padStart(2, '0')} baad` : 'Order track karein'}
           </button>
           <p className="muted" style={{ fontSize: 13 }}>
             Email nahi diya tha (COD)? Koi baat nahi — order number + wahi mobile number likhein jo checkout par diya tha.
-            Order number yaad nahi? Confirmation email / WhatsApp message check karein.
-            {whatsappNumber && <> {' '}<a href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Assalamualaikum, mera order track nahi ho raha. Order number: ${form.number || '-'} (tracking nahi ho rahi). Mera phone number yehi hai.`)}`}
+            Order number yaad nahi? Confirmation message (email diya tha to email, warna store ki call / WhatsApp) check karein.
+            {whatsappChatLink(whatsappNumber,`Assalamualaikum, mera order track nahi ho raha. Order number: ${form.number || '-'} (tracking nahi ho rahi). Mera phone number yehi hai.`) && <> {' '}<a href={whatsappChatLink(whatsappNumber,`Assalamualaikum, mera order track nahi ho raha. Order number: ${form.number || '-'} (tracking nahi ho rahi). Mera phone number yehi hai.`)!}
               target="_blank" rel="noreferrer" style={{ fontWeight: 800, color: '#15803d', display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>WhatsApp par order number bhej kar pooch lein</a></>}
           </p>
         </form>
@@ -195,10 +201,12 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
             Address / number ghalat, paisay kat gaye lekin order pending, ya parcel nahi aaya —
             dobara order ya dobara payment na karein. Store ko order number
             {form.number ? <> <b>{form.number}</b></> : ''} aur masla bata dein
-            {whatsappNumber ? <>: <a href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Assalamualaikum, mere order ${form.number || '-'} mein masla hai: `)}`}
+            {whatsappChatLink(whatsappNumber,`Assalamualaikum, mere order ${form.number || '-'} mein masla hai: `) ? <>: <a href={whatsappChatLink(whatsappNumber,`Assalamualaikum, mere order ${form.number || '-'} mein masla hai: `)!}
               target="_blank" rel="noreferrer" style={{ fontWeight: 800, color: '#15803d', display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>WhatsApp par order help lein</a></>
             : ' — store ke contact page / confirmation message se rabta karein'}.
-            Payment ka screenshot hai to woh bhi bhej dein, card number kabhi na bhejein.
+            {whatsappChatLink(whatsappNumber,'x')
+              ? 'Payment ka screenshot hai to woh bhi WhatsApp par bhej dein, card number kabhi na bhejein.'
+              : 'Payment ka screenshot apne paas rakhein aur store se rabta karke dikhayein, card number kabhi na bhejein.'}
           </p>
         </div>
 
@@ -208,9 +216,9 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
             <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
               <span className="row" style={{ gap: 8, alignItems: 'center' }}>
                 <b>Order {order.number}</b>
-                <button type="button" onClick={copyNumber} aria-label="Copy order number"
+                <button type="button" onClick={copyNumber} aria-label="Order number copy karein"
                   style={{ border: '1px solid rgba(100,116,139,.35)', background: 'rgba(255,255,255,.7)', borderRadius: 999, padding: '2px 12px', minHeight: 44, fontSize: 12, cursor: 'pointer', transition: 'all .2s ease' }}>
-                  {copied ? '✓ Copied' : 'Copy'}
+                  {copied ? '✓ Copy ho gaya' : 'Copy karein'}
                 </button>
               </span>
               <span className="pill" style={cancelled ? { background: '#fee2e2', color: '#991b1b' } : undefined}>{STATUS_ROMAN[order.status]||order.statusLabel}</span>
@@ -227,6 +235,7 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
                 {rateLimited ? 'Bohat zyada check ho gaya — ' : 'Abhi refresh nahi ho saka — '}aakhri maloom halat dikha rahe hain{lastChecked ? ` (${lastChecked.toLocaleTimeString(undefined, { timeStyle: 'short' })})` : ''}. {live ? 'Khud dobara try karte rahenge.' : 'Kuch minute baad Refresh dabayein.'}
               </p>
             )}
+            {copyFail && <p role="alert" style={{ margin: '8px 0 0', fontSize: 14, color: '#b45309', fontWeight: 600 }}>{copyFail}</p>}
             {order.statusHint && <p className="muted" style={{ margin: '6px 0 0' }}>{order.statusHint}</p>}
             <p className="muted" style={{ margin: '4px 0 0' }}>
               Order diya: {when(order.createdAt)}{order.updatedAt !== order.createdAt ? ` · Aakhri tabdeeli: ${when(order.updatedAt)}` : ''}
@@ -255,6 +264,28 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
               </div>
             )}
 
+            {order.courier ? (
+              <div style={{ marginTop: 18, border: '1px solid rgba(22,163,74,.35)', background: 'rgba(220,252,231,.55)', borderRadius: 16, padding: '14px 16px' }}>
+                <b>Courier: {order.courier.label}</b>
+                <p style={{ margin: '6px 0 0' }}>{COURIER_ROMAN[order.courier.status] || 'Parcel courier ke paas hai'}.</p>
+                {order.courier.trackingNumber && (
+                  <p style={{ margin: '8px 0 0', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <span>Tracking number: <b dir="ltr" style={{ overflowWrap: 'anywhere' }}>{order.courier.trackingNumber}</b></span>
+                    <button type="button" aria-label="Courier tracking number copy karein"
+                      onClick={async () => { try { await navigator.clipboard.writeText(order.courier!.trackingNumber); setCopiedAwb(true); setCopyFail(''); setTimeout(() => setCopiedAwb(false), 1800); } catch { setCopyFail(`Copy nahi ho saka — tracking number ${order.courier!.trackingNumber} yahin se note kar lein.`); } }}
+                      style={{ border: '1px solid rgba(100,116,139,.35)', background: 'rgba(255,255,255,.8)', borderRadius: 999, padding: '2px 12px', minHeight: 44, fontSize: 12, cursor: 'pointer' }}>
+                      {copiedAwb ? '✓ Copy ho gaya' : 'Copy karein'}</button>
+                  </p>)}
+                {order.courier.trackingUrl && (
+                  <a href={order.courier.trackingUrl} target="_blank" rel="noreferrer"
+                    style={{ display: 'inline-flex', alignItems: 'center', minHeight: 48, fontWeight: 800, color: '#15803d' }}>
+                    {order.courier.label} ki website par parcel track karein{order.courier.trackingNumber ? ' — tracking number wahan likhein' : ''} ↗</a>)}
+                <p className="muted" style={{ margin: '2px 0 0', fontSize: 13 }}>Courier ki website par jo halat dikhe wahi aakhri hai — yahan store ki di hui maloomat hai.</p>
+              </div>
+            ) : (order.status === 'shipped' && (
+              <p className="muted" style={{ marginTop: 16 }}>Parcel nikal gaya hai, lekin store ne courier ka tracking number abhi yahan nahi diya. Number chahiye to store se order number <b>{order.number}</b> bata kar pooch lein.</p>
+            ))}
+
             <h3 style={{ marginBottom: 4 }}>Cheezein</h3>
             {order.items.map((i, idx) => (
               <p key={idx} className="row between sv-track-item sv-track-in" style={{ margin: '8px 0', animationDelay: `${0.15 + idx * 0.07}s` }}>
@@ -274,12 +305,12 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
             <div className="row" style={{ marginTop: 18, flexWrap: 'wrap' }}>
               <button type="button" className="btn secondary small" style={{minHeight:48}} disabled={busy} onClick={() => lookup(undefined, false, true)}>Refresh karein</button>
               <button type="button" className="btn secondary small" style={{minHeight:48}} disabled={busy} onClick={trackAnother}>Doosra order track karein</button>
-              <Link className="btn secondary small" href={`/s/${slug}/shop`}>Shopping jaari rakhein</Link>
+              <Link className="btn secondary small" style={{minHeight:48}} href={`/s/${slug}/shop`}>Shopping jaari rakhein</Link>
             </div>
             <CustomerReturn slug={slug} number={order.number}
               email={(creds.current?.contact || form.contact).includes('@') ? (creds.current?.contact || form.contact) : ''}
               phone={(creds.current?.contact || form.contact).includes('@') ? '' : (creds.current?.contact || form.contact)}
-              items={order.items} status={order.status} />
+              items={order.items} status={order.status} options={order.returnOptions} />
           </div>
         )}
       </div>

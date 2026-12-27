@@ -1,5 +1,6 @@
 'use client';
 import CustomSelect from './custom-select';
+import {humanError} from '@/lib/human-status';
 import {useState} from 'react';import {useRouter} from 'next/navigation';
 import {useConfirm} from './modal-drawer';import {toast} from './toast';
 export function OwnerAction({action,id,label,confirmText,danger,extra}:{action:string;id?:string;label:string;confirmText?:string;danger?:boolean;extra?:any}){
@@ -13,7 +14,7 @@ export function OwnerAction({action,id,label,confirmText,danger,extra}:{action:s
   try{
    const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id:id||'',...(extra||{})})});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok){toast.error(d.error||'That action failed. Please try again.');return}
+   if(!r.ok){toast.error(humanError({status:r.status,server:d.error,action:'That action',dataSafe:'Nothing was changed.'}));return}
    toast.success(`${label} done.`);
    router.refresh();
   }catch{
@@ -33,7 +34,7 @@ export function OwnerForm({action,fields,button,initial,extra}:{action:string;fi
  return <form className="card" style={{marginTop:18}} onSubmit={async e=>{e.preventDefault();setMsg('');setErr('');
   const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...(extra||{}),...v})});
   const d=await r.json().catch(()=>({}));
-  if(r.ok){setMsg(d.sent!==undefined?`Sent to ${d.sent} subscribers.`:'Saved.');if(!initial)setV({});router.refresh()}else setErr(d.error||'Failed')}}>
+  if(r.ok){setMsg(d.sent!==undefined?`Sent to ${d.sent} subscribers.`:'Saved.');if(!initial)setV({});router.refresh()}else setErr(humanError({status:r.status,server:d.error,action:'That action',dataSafe:'Nothing was changed.'}))}}>
   {msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}
   <div className="form-grid">{fields.map(f=><div key={f.name}><label>{f.label}</label>
    {f.type==='textarea'?<textarea className="input" rows={4} placeholder={f.placeholder} value={v[f.name]||''} onChange={e=>setV({...v,[f.name]:e.target.value})}/>

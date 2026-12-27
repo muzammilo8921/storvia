@@ -1,5 +1,6 @@
 'use client';
 import CustomSelect from './custom-select';
+import {humanError} from '@/lib/human-status';
 import { Fragment, useMemo, useState } from 'react';
 import { CustomerSegmentsBar, type SavedSegment } from './customer-segments-ui';
 import { evaluateSegment } from '@/lib/customer-segments';
@@ -26,6 +27,8 @@ const FIELDS = [
   { key: 'name', label: 'Name' }, { key: 'email', label: 'Email', type: 'email' },
   { key: 'phone', label: 'Phone' }, { key: 'address', label: 'Address' }, { key: 'city', label: 'City' },
 ] as const;
+const B44={minHeight:44} as const;
+const plainStatus=(s:string)=>String(s||'').replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : '—');
 
 export default function CustomersList({ slug, rows, currency, canExport = false, segments = [] }: { slug: string; rows: CustomerRow[]; currency: string; canExport?: boolean; segments?: SavedSegment[] }) {
@@ -73,7 +76,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
       const r = await fetch(url, { method: editing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
       const d = await r.json().catch(() => ({}));
       if (r.ok) { setShowForm(false); setEditing(null); toast.success(editing ? 'Customer updated.' : 'Customer added.'); router.refresh(); }
-      else setErr(d.error || 'Failed to save');
+      else setErr(humanError({status:r.status,server:d.error,action:'Customer update'}));
     } catch {
       // Network failure: keep the form (and typed values) open so the seller can retry.
       setErr('Could not reach the server. Check your connection and try again.');
@@ -94,7 +97,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         toast.success('Customer deleted.'); router.refresh();
       } else {
         const d = await r.json().catch(() => ({}));
-        setErr(d.error || 'Delete failed. Please try again.');
+        setErr(humanError({status:r.status,server:d.error,action:'Customer update'}));
       }
     } catch {
       setErr('Could not reach the server. Check your connection and try again.');
@@ -108,7 +111,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'bulk-tag', ids: [...selected], tags: bulkTag, mode }) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || 'Bulk tag failed.');
+      if (!r.ok) throw new Error(humanError({status:r.status,server:d.error,action:'Customer update'}));
       toast.success(`${mode === 'add' ? 'Tagged' : 'Untagged'} ${d.updated} customer(s).`);
       setSelected(new Set()); setBulkTag(''); router.refresh();
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
@@ -125,7 +128,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'bulk-status', ids: [...selected], status }) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || 'Bulk update failed.');
+      if (!r.ok) throw new Error(humanError({status:r.status,server:d.error,action:'Customer update'}));
       toast.success(`${status === 'blocked' ? 'Blocked' : 'Unblocked'} ${d.updated} customer(s).`);
       setSelected(new Set()); router.refresh();
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
@@ -167,19 +170,19 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
       {allTags.length > 0 && <div className="row" style={{ gap: 6, flexWrap:'wrap', overflowX:'visible', width: '100%', marginBottom: 12, paddingBottom: 2 }}>
         <span className="muted" style={{ fontSize: 13 }}>Tags:</span>
         {allTags.map((t) => <button key={t} aria-pressed={tagFilter === t} className="pill"
-          style={tagFilter === t ? { background: 'var(--accent,#7c3aed)', color: '#fff' } : undefined}
+          style={{minHeight:44,padding:'8px 14px',cursor:'pointer',...(tagFilter === t ? { background: 'var(--accent,#7c3aed)', color: '#fff' } : {})}}
           onClick={() => { setTagFilter(tagFilter === t ? '' : t); setPage(1); }}>{t}</button>)}
       </div>}
       {selected.size > 0 && <div className="card row" style={{ gap: 8, flexWrap:'wrap', overflowX:'visible', width: '100%', marginBottom: 12, alignItems: 'center' }}>
         <b>{selected.size} selected</b>
         <input className="input" style={{ width: 200 }} placeholder="Tag(s), comma separated" value={bulkTag}
           onChange={(e) => setBulkTag(e.target.value)} aria-label="Bulk tag" />
-        <button className="btn secondary small" disabled={busy || !bulkTag.trim()} onClick={() => bulkTagApply('add')}>Add tag</button>
-        <button className="btn secondary small" disabled={busy || !bulkTag.trim()} onClick={() => bulkTagApply('remove')}>Remove tag</button>
-        {canExport && <a className="btn secondary small" href={`/api/dashboard/${slug}/crm?export=csv&ids=${[...selected].join(',')}`}>Export selected CSV</a>}
-        <button className="btn secondary small" disabled={busy} onClick={() => bulkStatusApply('blocked')}>Block</button>
-        <button className="btn secondary small" disabled={busy} onClick={() => bulkStatusApply('active')}>Unblock</button>
-        <button className="btn secondary small" onClick={() => setSelected(new Set())}>Clear</button>
+        <button className="btn secondary small" style={B44} disabled={busy || !bulkTag.trim()} onClick={() => bulkTagApply('add')}>Add tag</button>
+        <button className="btn secondary small" style={B44} disabled={busy || !bulkTag.trim()} onClick={() => bulkTagApply('remove')}>Remove tag</button>
+        {canExport && <a className="btn secondary small" style={{...B44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${slug}/crm?export=csv&ids=${[...selected].join(',')}`}>Export selected CSV</a>}
+        <button className="btn secondary small" style={B44} disabled={busy} onClick={() => bulkStatusApply('blocked')}>Block</button>
+        <button className="btn secondary small" style={B44} disabled={busy} onClick={() => bulkStatusApply('active')}>Unblock</button>
+        <button className="btn secondary small" style={B44} onClick={() => setSelected(new Set())}>Clear</button>
       </div>}
       <div className="row between" style={{ gap: 10, flexWrap:'wrap', width: '100%', marginBottom: 14 }}>
         <div className={styles.searchWrap}>
@@ -192,8 +195,8 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
           <CustomSelect className="input" aria-label="Sort customers" style={{ width: 180 }} value={sort} onChange={(e) => { setSort(e.target.value as CustomerSort); setPage(1); }}>
             {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </CustomSelect>
-          {canExport&&<button className="btn secondary" onClick={exportCsv} disabled={!visible.length}>Export all CSV</button>}
-          <button className="btn" onClick={() => openForm()}>Add customer</button>
+          {canExport&&<button className="btn secondary" style={B44} onClick={exportCsv} disabled={!visible.length}>Export shown CSV ({visible.length})</button>}
+          <button className="btn" style={B44} onClick={() => openForm()}>Add customer</button>
         </div>
       </div>
       {err && !showForm && <div className="error" role="alert">{err}</div>}
@@ -204,8 +207,9 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
           {err && <div className="error">{err}</div>}
           <div className="form-grid">
             {FIELDS.map((f) => (
-              <div key={f.key}><label>{f.label}</label>
-                <input className="input" type={'type' in f ? f.type : 'text'} required={f.key === 'name' || f.key === 'email'}
+              <div key={f.key}><label htmlFor={`cust-${f.key}`}>{f.label}</label>
+                <input id={`cust-${f.key}`} className="input" type={'type' in f ? f.type : 'text'} required={f.key === 'name' || f.key === 'email'}
+                  autoComplete={f.key==='email'?'email':f.key==='phone'?'tel':f.key==='name'?'name':f.key==='city'?'address-level2':'street-address'}
                   value={form[f.key] || ''} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
               </div>
             ))}
@@ -224,7 +228,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         ) : (
           <table>
             <thead><tr>
-              <th><input type="checkbox" aria-label="Select all shown" checked={pageRows.length > 0 && pageRows.every((c) => selected.has(c.id))}
+              <th><input type="checkbox" style={{width:22,height:22}} aria-label="Select all shown" checked={pageRows.length > 0 && pageRows.every((c) => selected.has(c.id))}
                 onChange={(e) => setSelected(e.target.checked ? new Set([...selected, ...pageRows.map((c) => c.id)]) : new Set([...selected].filter((id) => !pageRows.some((c) => c.id === id))))} /></th>
               <th>Customer</th><th>Contact</th><th>City</th><th>Segment</th><th>Tags</th><th>Orders</th>
               <th>Total spent</th><th>Avg order</th><th>Points</th><th>Last order</th><th>Actions</th>
@@ -233,27 +237,27 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
               {pageRows.map((c, i) => (
                 <Fragment key={c.id}>
                   <tr className={styles.row} style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }}>
-                    <td><input type="checkbox" aria-label={`Select ${c.name}`} checked={selected.has(c.id)}
+                    <td><input type="checkbox" style={{width:22,height:22}} aria-label={`Select ${c.name}`} checked={selected.has(c.id)}
                       onChange={(e) => { const n = new Set(selected); if (e.target.checked) n.add(c.id); else n.delete(c.id); setSelected(n); }} /></td>
                     <td><div className="row" style={{ gap: 10 }}>
                       <span aria-hidden className={styles.avatar}>{initials(c.name)}</span>
-                      <span><Link href={`/dashboard/${slug}/customers/${c.id}`}><b>{c.name}</b></Link><br /><span className="muted" style={{ fontSize: 12 }}>since {fmtDate(c.createdAt)}</span></span>
+                      <span><Link href={`/dashboard/${slug}/customers/${c.id}`} style={{display:'inline-flex',alignItems:'center',minHeight:44}}><b>{c.name}</b></Link><br /><span className="muted" style={{ fontSize: 12 }}>since {fmtDate(c.createdAt)}</span></span>
                     </div></td>
-                    <td>{c.email}{c.phone && <><br /><span className="muted">{c.phone}</span></>}</td>
-                    <td>{c.city || '—'}</td>
-                    <td><span className="pill">{SEGMENT_LABELS[customerSegment(c)]}</span></td>
-                    <td>{(c.tags || []).length ? c.tags.map((t) => <span key={t} className="pill" style={{ marginRight: 4 }}>{t}</span>) : '—'}</td>
-                    <td>{c.ordersCount}{c.cancelledCount > 0 && <span className="muted"> (+{c.cancelledCount} cancelled)</span>}</td>
-                    <td><b>{money(c.totalSpent, currency)}</b></td>
-                    <td>{c.ordersCount ? money(c.avgOrder, currency) : '—'}</td>
-                    <td>{c.points}</td>
-                    <td>{fmtDate(c.lastOrderAt)}</td>
+                    <td data-label="Contact">{c.email}{c.phone && <><br /><span className="muted">{c.phone}</span></>}</td>
+                    <td data-label="City">{c.city || '—'}</td>
+                    <td data-label="Segment"><span className="pill">{SEGMENT_LABELS[customerSegment(c)]}</span></td>
+                    <td data-label="Tags">{(c.tags || []).length ? c.tags.map((t) => <span key={t} className="pill" style={{ marginRight: 4 }}>{t}</span>) : '—'}</td>
+                    <td data-label="Orders">{c.ordersCount}{c.cancelledCount > 0 && <span className="muted"> (+{c.cancelledCount} cancelled)</span>}</td>
+                    <td data-label="Total spent"><b>{money(c.totalSpent, currency)}</b></td>
+                    <td data-label="Avg order">{c.ordersCount ? money(c.avgOrder, currency) : '—'}</td>
+                    <td data-label="Points">{c.points}</td>
+                    <td data-label="Last order">{fmtDate(c.lastOrderAt)}</td>
                     <td><div className="row" style={{ gap: 6 }}>
-                      <button className="btn secondary small" aria-expanded={openId === c.id} onClick={() => setOpenId(openId === c.id ? null : c.id)}>
+                      <button className="btn secondary small" style={B44} aria-expanded={openId === c.id} onClick={() => setOpenId(openId === c.id ? null : c.id)}>
                         {openId === c.id ? 'Hide' : 'History'}
                       </button>
-                      <button className="btn secondary small" onClick={() => openForm(c)}>Edit</button>
-                      <button className="btn danger small" disabled={busy} onClick={() => del(c)}>Delete</button>
+                      <button className="btn secondary small" style={B44} onClick={() => openForm(c)}>Edit</button>
+                      <button className="btn danger small" style={B44} disabled={busy} onClick={() => del(c)}>Delete</button>
                     </div></td>
                   </tr>
                   {openId === c.id && (
@@ -267,7 +271,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
                               {c.recentOrders.map((o) => (
                                 <li key={o.id}>
                                   <Link href={`/dashboard/${slug}/orders/${o.id}`} className={styles.orderLink}>{o.number}</Link>
-                                  {' '}· <span className="pill">{o.status}</span> · {money(o.total, currency)} · {fmtDate(o.createdAt)}
+                                  {' '}· <span className="pill">{plainStatus(o.status)}</span> · {money(o.total, currency)} · {fmtDate(o.createdAt)}
                                 </li>
                               ))}
                             </ul>}

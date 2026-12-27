@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { EMAIL_TEMPLATES, EMAIL_BLOCKS, sanitizeEmailHtml, fillEmailVars } from '@/lib/email-html';
+import { useConfirm } from './modal-drawer';
+const B44 = { minHeight: 44 } as const;
 
 /**
  * Newsletter design studio: Simple text OR full HTML editor with a live
@@ -10,6 +12,7 @@ import { EMAIL_TEMPLATES, EMAIL_BLOCKS, sanitizeEmailHtml, fillEmailVars } from 
 export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject, storeName, brand }:
   { body: string; setBody: (v: string) => void; html: string; setHtml: (v: string) => void;
     subject: string; setSubject?: (v: string) => void; storeName?: string; brand?: string }) {
+  const confirmDialog = useConfirm();
   const [mode, setMode] = useState<'simple' | 'html'>(html ? 'html' : 'simple');
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
   const ta = useRef<HTMLTextAreaElement>(null);
@@ -42,13 +45,14 @@ export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject
     requestAnimationFrame(() => { el.focus(); el.selectionStart = el.selectionEnd = s + snippet.length; });
   }
   const tab = (m: 'simple' | 'html', label: string) =>
-    <button type="button" className={mode === m ? 'btn small' : 'btn secondary small'} aria-pressed={mode === m}
-      onClick={() => {
+    <button type="button" className={mode === m ? 'btn small' : 'btn secondary small'} style={B44} aria-pressed={mode === m}
+      onClick={async () => {
         if (m === mode) return;
         // Switching to Simple discards the HTML design (the server prefers
-        // HTML when present) — never do that silently.
+        // HTML when present) — never do that silently, and never with the
+        // browser's native popup.
         if (m === 'simple' && html.trim()
-          && !window.confirm('Switch to Simple text? Your HTML design will be discarded.')) return;
+          && !await confirmDialog({ title: 'Switch to Simple text?', description: 'Your HTML design will be discarded. The simple text message stays.', confirmLabel: 'Discard design', cancelLabel: 'Keep design', danger: true })) return;
         setMode(m);
         if (m === 'simple') setHtmlTracked('');
         else if (!html.trim()) setHtmlTracked(EMAIL_TEMPLATES[0].html);
@@ -58,31 +62,36 @@ export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '14px 0 10px' }}>
       <b>Design</b>{tab('simple', 'Simple text')}{tab('html', 'HTML editor')}
       <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-        <button type="button" className={device === 'desktop' ? 'btn small' : 'btn secondary small'} onClick={() => setDevice('desktop')}>Desktop</button>
-        <button type="button" className={device === 'mobile' ? 'btn small' : 'btn secondary small'} onClick={() => setDevice('mobile')}>Mobile</button>
+        <button type="button" className={device === 'desktop' ? 'btn small' : 'btn secondary small'} style={B44} aria-pressed={device === 'desktop'} onClick={() => setDevice('desktop')}>Desktop</button>
+        <button type="button" className={device === 'mobile' ? 'btn small' : 'btn secondary small'} style={B44} aria-pressed={device === 'mobile'} onClick={() => setDevice('mobile')}>Mobile</button>
       </span>
     </div>
 
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(300px,100%),1fr))', gap: 16, alignItems: 'start' }}>
       <div>
         {mode === 'simple' ? <>
-          <label>Message</label>
-          <textarea className="input" rows={10} value={body} onChange={e => setBody(e.target.value)}
+          <label htmlFor="email-body">Message</label>
+          <textarea id="email-body" className="input" rows={10} value={body} onChange={e => setBody(e.target.value)}
             placeholder={'Assalam o Alaikum,\n\nWrite your update here. Blank lines make new paragraphs.'} />
         </> : <>
           <label>Start from a template</label>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '6px 0 12px' }}>
-            {EMAIL_TEMPLATES.map(t => <button key={t.id} type="button" className="btn secondary small"
-              onClick={() => { setHtmlTracked(t.html); if (t.subject && setSubject && !subject.trim()) setSubject(t.subject); }}>{t.name}</button>)}
+            {EMAIL_TEMPLATES.map(t => <button key={t.id} type="button" className="btn secondary small" style={B44}
+              onClick={async () => {
+                // A template replaces the whole design — never silently.
+                if (html.trim() && html !== t.html
+                  && !await confirmDialog({ title: `Start from “${t.name}”?`, description: 'Your current HTML design will be replaced.', confirmLabel: 'Replace design', cancelLabel: 'Keep mine', danger: true })) return;
+                setHtmlTracked(t.html); if (t.subject && setSubject && !subject.trim()) setSubject(t.subject);
+              }}>{t.name}</button>)}
           </div>
           <label>Insert block</label>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '6px 0 12px' }}>
-            {EMAIL_BLOCKS.map(b => <button key={b.label} type="button" className="btn secondary small" onClick={() => insert(b.html)}>{b.label}</button>)}
+            {EMAIL_BLOCKS.map(b => <button key={b.label} type="button" className="btn secondary small" style={B44} onClick={() => insert(b.html)}>{b.label}</button>)}
             {['{{name}}', '{{store}}', '{{store_url}}', '{{unsubscribe_url}}'].map(v =>
-              <button key={v} type="button" className="btn secondary small" onClick={() => insert(v)}>{v}</button>)}
+              <button key={v} type="button" className="btn secondary small" style={B44} onClick={() => insert(v)}>{v}</button>)}
           </div>
-          <label>HTML</label>
-          <textarea ref={ta} className="input" rows={16} value={html} onChange={e => setHtmlTracked(e.target.value)} spellCheck={false}
+          <label htmlFor="email-html">HTML</label>
+          <textarea ref={ta} id="email-html" className="input" rows={16} value={html} onChange={e => setHtmlTracked(e.target.value)} spellCheck={false}
             style={{ fontFamily: 'ui-monospace,Menlo,Consolas,monospace', fontSize: 13, lineHeight: 1.5 }}
             placeholder="<div style=&quot;...&quot;>Your email HTML</div>" />
           <p className="muted" style={{ fontSize: 13 }}>Unsafe code is removed before sending. Unsubscribe footer is added automatically.</p>
@@ -90,7 +99,7 @@ export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject
       </div>
 
       <div>
-        <label>Live preview</label>
+        <label>Live preview <span className="muted" style={{fontWeight:400}}>(sample name — each reader sees their own)</span></label>
         <div style={{ marginTop: 6, background: '#e8eedd', borderRadius: 18, padding: 12, display: 'flex', justifyContent: 'center' }}>
           <iframe title="Email preview" sandbox="" srcDoc={preview}
             style={{ width: device === 'mobile' ? 375 : '100%', maxWidth: '100%', height: 560, border: 0, borderRadius: 14, background: '#fff', transition: 'width .25s ease' }} />

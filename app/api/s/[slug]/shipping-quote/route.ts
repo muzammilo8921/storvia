@@ -1,9 +1,11 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';
 import {parseJSON,defaultSettings} from '@/lib/utils';
 import {pickOption} from '@/lib/shipping-zones';import {shippingOptionsFor,optionFeeMinor} from '@/lib/checkout-shipping';
 import {assertStoreSellable} from '@/lib/tenant';import {marketsFromSettings,marketForCountry,minorToMajor,countryName} from '@/lib/markets';
 import {jsonRoute} from '@/lib/api-error';
+import {clientIp} from '@/lib/rate-limit';import {sharedRateLimited} from '@/lib/auth-guard';
 
 const S=z.object({city:z.string().max(100).optional().default(''),
  province:z.string().max(100).optional().default(''),postalCode:z.string().max(20).optional().default(''),
@@ -16,9 +18,13 @@ const S=z.object({city:z.string().max(100).optional().default(''),
 // checkout re-prices the chosen option id server-side from DB weights.
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
+ // Durable cap (middleware is per-instance): full settings parse +
+ // zone/market compute per call, legit use is a few quotes per checkout.
+ if(await sharedRateLimited(null,'ship-quote:'+slug,clientIp(req.headers),120,60_000))
+  return NextResponse.json({error:'Too many requests. Try again in a minute.'},{status:429,headers:{'Retry-After':'60'}});
  const store=await prisma.store.findUnique({where:{slug}});
  if(!store)return NextResponse.json({error:'Store not found'},{status:404});
- const p=S.safeParse(await req.json().catch(()=>({})));
+ const p=S.safeParse((await readJsonCapped(req,65536)) ?? {});
  if(!p.success)return NextResponse.json({error:'Invalid quote request.'},{status:400});
  const settings={...defaultSettings,...parseJSON<any>(store.settings,{})};
  const sellable=assertStoreSellable(store as any,settings);

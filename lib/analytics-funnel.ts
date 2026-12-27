@@ -34,8 +34,8 @@ const clean = (v: unknown, max: number) => String(v ?? '').replace(/[^\w\-./?=&%
 
 export async function recordFunnelEvent(input: {
   storeId: string; step: FunnelStep; sessionId: string;
-  productId?: string; value?: number; path?: string;
-}) {
+  productId?: string; value?: number; path?: string; orderId?: string;
+}, db: any = prisma) {
   const sessionId = clean(input.sessionId, 64);
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(sessionId)) return false;
   const detail = JSON.stringify({
@@ -43,8 +43,9 @@ export async function recordFunnelEvent(input: {
     ...(input.productId ? { p: clean(input.productId, 64) } : {}),
     ...(Number.isFinite(input.value) ? { v: Math.max(0, Math.min(10_000_000, Number(input.value))) } : {}),
     ...(input.path ? { path: clean(input.path, 160) } : {}),
+    ...(input.orderId ? { o: clean(input.orderId, 64) } : {}),
   }).slice(0, 480);
-  await prisma.activityLog.create({
+  await db.activityLog.create({
     data: { actor: input.storeId, action: `funnel.${input.step}`, detail },
   });
   return true;

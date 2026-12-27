@@ -19,6 +19,7 @@ export function OwnerTools(){
  const [open,setOpen]=useState(false);const [q,setQ]=useState('');
  const [results,setResults]=useState<Result[]>(PAGES);const [hi,setHi]=useState(0);
  const [notes,setNotes]=useState<Note[]>([]);const [notesOpen,setNotesOpen]=useState(false);
+ const [notesErr,setNotesErr]=useState(false);const [searchErr,setSearchErr]=useState(false);const searchSeq=useRef(0);
  const inputRef=useRef<HTMLInputElement>(null);
  useEffect(()=>{
   const onKey=(e:KeyboardEvent)=>{
@@ -29,15 +30,20 @@ export function OwnerTools(){
  },[]);
  useEffect(()=>{if(open)setTimeout(()=>inputRef.current?.focus(),30);},[open]);
  useEffect(()=>{
-  fetch('/api/owner/notifications').then(r=>r.ok?r.json():null).then(d=>{if(d)setNotes(d.items||[])}).catch(()=>{});
+  fetch('/api/owner/notifications').then(r=>r.ok?r.json():Promise.reject()).then(d=>{setNotes(d.items||[]);setNotesErr(false);}).catch(()=>setNotesErr(true));
  },[]);
  useEffect(()=>{
-  const query=q.trim();
-  if(query.length<2){setResults(PAGES.filter(p=>p.label.toLowerCase().includes(query.toLowerCase())));setHi(0);return;}
+  const query=q.trim();const seq=++searchSeq.current;
+  if(query.length<2){setSearchErr(false);setResults(PAGES.filter(p=>p.label.toLowerCase().includes(query.toLowerCase())));setHi(0);return;}
   const t=setTimeout(()=>{
-   fetch(`/api/owner/search?q=${encodeURIComponent(query)}`).then(r=>r.ok?r.json():null)
-    .then(d=>{const pages=PAGES.filter(p=>p.label.toLowerCase().includes(query.toLowerCase()));
-     setResults([...pages,...(d?.results||[])]);setHi(0);}).catch(()=>{});
+   fetch(`/api/owner/search?q=${encodeURIComponent(query)}`).then(r=>r.ok?r.json():Promise.reject())
+    .then(d=>{if(seq!==searchSeq.current)return; // a slow earlier reply must not overwrite newer typing
+     setSearchErr(false);
+     const pages=PAGES.filter(p=>p.label.toLowerCase().includes(query.toLowerCase()));
+     const seen=new Set(pages.map(p=>p.href));
+     setResults([...pages,...(d?.results||[]).filter((r:Result)=>!seen.has(r.href))]);setHi(0);})
+    .catch(()=>{if(seq!==searchSeq.current)return;setSearchErr(true);
+     setResults(PAGES.filter(p=>p.label.toLowerCase().includes(query.toLowerCase())));setHi(0);});
   },220);
   return ()=>clearTimeout(t);
  },[q]);
@@ -56,7 +62,7 @@ export function OwnerTools(){
    .ot-panel{position:absolute;top:54px;right:0;width:min(360px,calc(100vw - 32px));padding:8px;border-radius:20px;
     background:rgba(255,255,255,.97);backdrop-filter:blur(20px);border:1px solid rgba(190,242,100,.95);
     box-shadow:0 28px 60px rgba(60,90,10,.24);animation:svMenuIn .18s cubic-bezier(.22,1,.36,1) both}
-   .ot-note{display:flex;align-items:center;gap:10px;padding:12px;border-radius:13px;font-size:14px;font-weight:600;color:#26351a}
+   .ot-note{display:flex;align-items:center;gap:10px;min-height:44px;padding:12px;border-radius:13px;font-size:14px;font-weight:600;color:#26351a}
    .ot-note:hover{background:#f7fee7}
    .ot-dot{width:9px;height:9px;border-radius:50%;flex:none}
    .ot-empty{padding:16px;color:#7d8f66;font-size:14px;text-align:center}
@@ -66,7 +72,7 @@ export function OwnerTools(){
     border:1px solid rgba(190,242,100,.95);box-shadow:0 36px 90px rgba(40,60,5,.35);animation:svMenuIn .2s cubic-bezier(.22,1,.36,1) both}
    .ot-cmd input{width:100%;border:0;outline:none;padding:19px 22px;font:inherit;font-size:17px;color:#1c2a12;background:transparent}
    .ot-list{max-height:52vh;overflow-y:auto;padding:8px;border-top:1px solid rgba(190,242,100,.7)}
-   .ot-item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;background:transparent;cursor:pointer;
+   .ot-item{display:flex;align-items:center;gap:12px;min-height:44px;width:100%;text-align:left;border:0;background:transparent;cursor:pointer;
     padding:11px 13px;border-radius:14px;font:inherit;color:#26351a}
    .ot-item.hi{background:linear-gradient(90deg,#ecfccb,#f7fee7)}
    .ot-kind{flex:none;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#3f6212;
@@ -82,12 +88,13 @@ export function OwnerTools(){
    {notes.length>0&&<span className="ot-count">{notes.length}</span>}
   </button>
   {notesOpen&&<div className="ot-panel" role="menu">
-   {notes.length===0?<div className="ot-empty">All clear ✓</div>
+   {notesErr?<div className="ot-empty" role="alert">Notifications could not load — not necessarily all clear.</div>
+    :notes.length===0?<div className="ot-empty">All clear ✓</div>
     :notes.map((n,i)=><Link key={i} href={n.href} className="ot-note" onClick={()=>setNotesOpen(false)}>
       <span className="ot-dot" style={{background:n.tone==='alert'?'#dc2626':n.tone==='warn'?'#d97706':'#65a30d'}}/>{n.label}</Link>)}
   </div>}
   {open&&<div className="ot-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setOpen(false)}}>
-   <div className="ot-cmd" role="dialog" aria-label="Search stores">
+   <div className="ot-cmd" role="dialog" aria-modal="true" aria-label="Search stores">
     <input ref={inputRef} value={q} onChange={e=>setQ(e.target.value)} placeholder="Search stores, users, pages…"
      aria-label="Search stores"
      onKeyDown={e=>{
@@ -96,7 +103,8 @@ export function OwnerTools(){
       else if(e.key==='Enter'){e.preventDefault();go(results[hi]);}
      }}/>
     <div className="ot-list">
-     {results.length===0?<div className="ot-empty">No results</div>
+     {searchErr&&<div className="ot-empty" role="alert">Store/user search could not load — showing pages only.</div>}
+     {results.length===0&&!searchErr?<div className="ot-empty">No results for “{q.trim()}”</div>
       :results.map((r,i)=><button type="button" key={`${r.href}-${r.label}-${i}`} className={`ot-item${i===hi?' hi':''}`}
         onMouseEnter={()=>setHi(i)} onClick={()=>go(r)}>
         <span className="ot-kind">{r.kind}</span>

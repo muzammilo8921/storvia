@@ -1,11 +1,13 @@
 // Customer subscription self-service via the emailed manage token
 // (hashed at rest). Pause / resume / skip / cancel (min-cycles honoured).
 import {NextResponse} from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import {z} from 'zod';
 import {prisma} from '@/lib/prisma';
 import {addInterval} from '@/lib/product-types';
 import {hashToken} from '@/lib/product-types-server';
 import {sharedRateLimited} from '@/lib/auth-guard';
+import {trustedClientIp} from '@/lib/auth-edge';
 import {jsonRoute} from '@/lib/api-error';
 
 const db = prisma as any;
@@ -28,6 +30,12 @@ const view = (x: any) => ({title: x.title, status: x.sub.status, email: x.sub.em
 async function GETHandler(req: Request, {params}: {params: Promise<{slug: string}>}) {
   const {slug} = await params;
   const token = new URL(req.url).searchParams.get('token') || '';
+  // POST was capped, GET was not: unbounded token-lookup flood against
+  // the DB (token is 256-bit, so this bounds load, not guessing).
+  // Per-IP only, never per-token, so rotating forged tokens gain nothing
+  // and a real holder is not locked out by someone else's guesses.
+  if (await sharedRateLimited(null, 'sub-manage-get:' + slug, trustedClientIp(req.headers), 120, 3600_000))
+    return NextResponse.json({error: 'Too many attempts. Try later.'}, {status: 429});
   const x = await findSub(slug, token);
   if (!x) return NextResponse.json({error: 'Link invalid'}, {status: 404});
   return NextResponse.json({subscription: view(x), storeName: x.store.name});
@@ -37,7 +45,7 @@ const S = z.object({token: z.string().min(10).max(200),
   reason: z.string().max(200).optional().default('')});
 async function POSTHandler(req: Request, {params}: {params: Promise<{slug: string}>}) {
   const {slug} = await params;
-  const p = S.safeParse(await req.json().catch(() => null));
+  const p = S.safeParse(await readJsonCapped(req,16384));
   if (!p.success) return NextResponse.json({error: 'Bad request'}, {status: 400});
   if (await sharedRateLimited(req, 'sub-manage:' + slug, p.data.token.slice(0, 16), 20, 3600_000))
     return NextResponse.json({error: 'Too many attempts. Try later.'}, {status: 429});
@@ -50,19 +58,43 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{slug: strin
     return NextResponse.json({error: 'This store is temporarily unavailable. Contact the store.'}, {status: 403});
   if (['cancelled', 'expired'].includes(sub.status))
     return NextResponse.json({error: `This subscription is already ${sub.status}.`}, {status: 400});
+  // Transition allowlist: a manage token must never activate an unpaid
+  // (pending_payment) or held (on_hold) subscription by "resuming" it,
+  // pause an unpaid one into a resumable state, or skip its renewal
+  // date forward. Pause/skip need a live subscription; resume needs a
+  // paused one; cancel stays available from every non-terminal state
+  // so customers can always stop future charges.
+  const live = ['active', 'trialing'].includes(sub.status);
   let data: any;
-  if (p.data.op === 'pause') data = {status: 'paused'};
-  else if (p.data.op === 'resume') data = {status: 'active', cancelAtPeriodEnd: false,
-    nextRenewalAt: sub.nextRenewalAt < new Date() ? addInterval(new Date(), sub.interval, sub.intervalCount) : sub.nextRenewalAt};
-  else if (p.data.op === 'skip') data = {nextRenewalAt: addInterval(sub.nextRenewalAt, sub.interval, sub.intervalCount)};
-  else {
+  if (p.data.op === 'pause') {
+    if (!live && sub.status !== 'paused')
+      return NextResponse.json({error: 'This subscription cannot be paused right now.'}, {status: 400});
+    data = {status: 'paused'};
+  } else if (p.data.op === 'resume') {
+    if (!live && sub.status !== 'paused')
+      return NextResponse.json({error: 'This subscription cannot be resumed. Contact the store.'}, {status: 400});
+    data = {status: sub.status === 'trialing' ? 'trialing' : 'active', cancelAtPeriodEnd: false,
+      nextRenewalAt: sub.nextRenewalAt < new Date() ? addInterval(new Date(), sub.interval, sub.intervalCount) : sub.nextRenewalAt};
+  } else if (p.data.op === 'skip') {
+    if (!live)
+      return NextResponse.json({error: 'Only an active subscription can skip a cycle.'}, {status: 400});
+    data = {nextRenewalAt: addInterval(sub.nextRenewalAt, sub.interval, sub.intervalCount)};
+  } else {
     if (sub.minCycles && sub.cyclesDone < sub.minCycles)
       return NextResponse.json({error: `Minimum ${sub.minCycles} cycles — ${sub.cyclesDone} done. Contact the store to cancel earlier.`}, {status: 400});
     data = p.data.op === 'cancel'
       ? {status: 'cancelled', cancelReason: p.data.reason}
       : {cancelAtPeriodEnd: true, cancelReason: p.data.reason};
   }
-  const updated = await db.customerSubscription.update({where: {id: sub.id}, data});
+  // CAS on the exact state read: a concurrent double-submit (skip
+  // especially) wins once; the replay sees count 0 instead of
+  // advancing the renewal date a second time.
+  const r = await db.customerSubscription.updateMany({
+    where: {id: sub.id, status: sub.status, nextRenewalAt: sub.nextRenewalAt,
+      cancelAtPeriodEnd: sub.cancelAtPeriodEnd}, data});
+  if (!r.count)
+    return NextResponse.json({error: 'This subscription just changed. Reload and try again.'}, {status: 409});
+  const updated = await db.customerSubscription.findUnique({where: {id: sub.id}});
   return NextResponse.json({ok: true, subscription: view({...x, sub: updated})});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.

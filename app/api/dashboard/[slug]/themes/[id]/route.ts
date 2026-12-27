@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';
 import {logActivity,rateLimit} from '@/lib/auth';
 import {themeCtx,themeError} from '@/lib/theme-drafts-http';
@@ -31,12 +32,12 @@ async function PATCHHandler(req:Request,
  if(!rateLimit('theme-autosave:'+ctx!.store.id,600,3600_000))
   return NextResponse.json({error:'Saving too often. Wait a moment.'},{status:429});
  try{
-  const body=await req.json().catch(()=>null);
+  const body=await readJsonCapped(req,2097152);
   if(!body||typeof body!=='object')throw new ThemeDraftError('Invalid request.');
   const row=await find(ctx,id);
   if(row.status==='live'&&body.payload)
    throw new ThemeDraftError(
-    'The live theme cannot be edited directly — save a draft, then Publish.',409);
+    'The Live theme cannot be edited directly — save a Draft, then Make Live.',409);
   const data:any={updatedBy:ctx!.user.email};
   if(body.payload)data.version={increment:1}; // rename-only must not break autosave locking or revoke preview links
   if(typeof body.name==='string'&&body.name.trim())data.name=body.name.trim().slice(0,80);
@@ -67,17 +68,17 @@ async function DELETEHandler(req:Request,
  if(!rateLimit('theme-delete:'+ctx!.store.id,60,3600_000))
   return NextResponse.json({error:'Too many deletes. Try again in a while.'},{status:429});
  try{
-  const body=await req.json().catch(()=>null);
+  const body=await readJsonCapped(req,2097152);
   const denied=await themeReauthError(req,ctx!.user,body?.password);
   if(denied)return denied;
   const row=await find(ctx,id);
   if(row.status==='live')
-   throw new ThemeDraftError('The live theme cannot be deleted. Publish another draft first.',409);
+   throw new ThemeDraftError('The Live theme cannot be deleted. Make another Draft Live first.',409);
   // Atomic: a publish racing this delete must not lose the live row.
   const del=await db().storeTheme.deleteMany(
    {where:{id:row.id,storeId:ctx!.store.id,status:'draft'}});
   if(del.count!==1)
-   throw new ThemeDraftError('The live theme cannot be deleted. Publish another draft first.',409);
+   throw new ThemeDraftError('The Live theme cannot be deleted. Make another Draft Live first.',409);
   await logActivity(ctx!.user.email,'theme.draft.delete',`${slug}: ${row.name}`);
   return NextResponse.json({ok:true});
  }catch(e){return themeError(e);}

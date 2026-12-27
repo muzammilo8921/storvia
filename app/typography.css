@@ -72,6 +72,9 @@ code,pre,kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation 
   background:linear-gradient(90deg,transparent,var(--sv-accent,rgba(132,204,22,.75)),transparent);
 }
 .sv-prose a{
+  /* Bigger thumb hit-area inside seller-written paragraphs without
+   * stretching the line box (inline vertical padding). */
+  padding:.75em .12em;
   font-weight:600;text-decoration:underline;text-underline-offset:3px;
   text-decoration-color:var(--sv-accent,#65a30d);text-decoration-thickness:1.5px;
 }

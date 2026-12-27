@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import CustomSelect from './custom-select';
 import { LOCALES, localeName, type Locale } from '@/lib/i18n';
 import { humanError, NETWORK_ERROR } from '@/lib/human-status';
+import { useUnsavedGuard } from './use-unsaved-guard';
 
 export function LanguageSettings({ slug, initial }:
   { slug: string; initial: { languages: Locale[]; defaultLanguage: Locale } }) {
@@ -17,11 +18,12 @@ export function LanguageSettings({ slug, initial }:
   const [msg, setMsg] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const [snap, setSnap] = useState(() => JSON.stringify({languages: initial.languages, def: initial.defaultLanguage}));
   const dirty = JSON.stringify({languages, def}) !== snap;
+  useUnsavedGuard(dirty, 'language settings');
 
   function toggle(l: Locale, on: boolean) {
     const next = on ? [...new Set([...languages, l])] : languages.filter(x => x !== l);
     if (!next.length) { setErr('Keep at least one language on.'); return; }
-    setErr(''); setLanguages(next);
+    setErr(''); setMsg(''); setLanguages(next);
     if (!next.includes(def)) setDef(next[0]);
   }
   async function save() {
@@ -41,23 +43,24 @@ export function LanguageSettings({ slug, initial }:
     {msg && <div className="success" role="status">{msg}</div>}
     {err && <div className="error" role="alert">{err}</div>}
     {LOCALES.map(l => (
-      <label key={l} style={{ display: 'flex', gap: 10, alignItems: 'center', cursor: 'pointer', marginTop: 12, minHeight: 32 }}>
+      <label key={l} style={{ display: 'flex', gap: 10, alignItems: 'center', cursor: 'pointer', marginTop: 12, minHeight: 44 }}>
         <input type="checkbox" checked={languages.includes(l)} style={{ width: 20, height: 20 }}
           onChange={e => toggle(l, e.target.checked)} />
         <b lang={l}>{localeName[l]}</b>
         {l === 'ur' && <span className="muted">right-to-left storefront + checkout</span>}
+        {l === 'ur-Latn' && <span className="muted">Urdu in English letters — checkout, COD, tracking, returns</span>}
       </label>
     ))}
     <div style={{ marginTop: 16, maxWidth: 320 }}>
       <label htmlFor="lang-default">Default language</label>
       <CustomSelect id="lang-default" className="input" value={def}
-        onChange={(e: any) => setDef(e.target.value)}>
+        onChange={(e: any) => { setMsg(''); setDef(e.target.value); }}>
         {languages.map(l => <option key={l} value={l}>{localeName[l]}</option>)}
       </CustomSelect>
     </div>
     <p className="muted">Shoppers can switch in your store header. Your product names and
       pages stay exactly as you wrote them.</p>
-    <button type="button" className="btn" style={{ marginTop: 10 }} disabled={busy || !dirty} onClick={save}>
+    <button type="button" className="btn" style={{ marginTop: 10, minHeight: 44 }} disabled={busy || !dirty} onClick={save}>
       {busy ? 'Saving…' : dirty ? 'Save languages' : 'Saved ✓'}
     </button>
     <span role="status" style={{display:'inline-flex',alignItems:'center',gap:7,marginLeft:12,fontWeight:650,fontSize:13.5}}>

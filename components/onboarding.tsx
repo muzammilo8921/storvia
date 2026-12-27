@@ -22,7 +22,7 @@ type SlugState={status:'idle'|'checking'|'available'|'taken'|'error';slug:string
 const DRAFT_KEY='storvia-onboarding-draft';
 const DEFAULT_FORM={name:'',slug:'',category:'Clothing',themeKey:'minimal',description:'',phone:'',country:'PK',currency:'PKR',seedProducts:false};
 
-export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:number;intent?:AuthIntent}){
+export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{existingStores?:number;existingSlug?:string;intent?:AuthIntent}){
  const router=useRouter();
  const [step,setStep]=useState(1);
  const [form,setForm]=useState({...DEFAULT_FORM,...(intent.theme?{themeKey:intent.theme}:{})});
@@ -182,8 +182,17 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
  if(existingStores>0)return <div className="ob-success">
   <div className="ob-tick" aria-hidden="true">✓</div>
   <h2>Your store is already set up</h2>
-  <p className="ob-hint">Each account can own one store. Open your dashboard to manage it.</p>
-  <div className="ob-actions"><Link className="ob-btn" href="/dashboard">Open dashboard</Link></div>
+  <p className="ob-hint">Each account can own one store, so no new store was created.</p>
+  {intent.theme&&<p className="ob-hint" role="note" style={{color:'#92400e',fontWeight:700}}>
+   Note: the {THEME_PRESETS.find(t=>t.key===intent.theme)?.name||'selected'} theme was <b>not</b> applied automatically — your current store look is unchanged.
+   To use it: Dashboard → Theme → <b>Activate</b> it first, then <b>Customize</b> (Customize only works on the active theme).</p>}
+  {intent.plan&&intent.plan!=='free'&&<p className="ob-hint" role="note">
+   {planName(intent.plan)} plan was not bought here — check it in Settings → Billing when you are ready.</p>}
+  <div className="ob-actions">
+   {intent.theme&&existingSlug&&<Link className="ob-ghost" href={`/dashboard/${existingSlug}/theme`}>Open Theme page</Link>}
+   {intent.plan&&intent.plan!=='free'&&existingSlug&&<Link className="ob-ghost" href={`/dashboard/${existingSlug}/settings/billing`}>Open Billing</Link>}
+   <Link className="ob-btn" href={existingSlug?`/dashboard/${existingSlug}`:'/dashboard'}>Open dashboard</Link>
+  </div>
  </div>;
  const step1Ok=form.name.trim().length>=2&&slugState.status!=='checking';
  const phoneDigits=form.phone.replace(/\D/g,'');
@@ -194,7 +203,7 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
   <div className="ob-steps">{['Store','Theme','Launch'].map((l,i)=>
    <span key={l} className={step===i+1?'on':''} aria-current={step===i+1?'step':undefined}>{i+1} · {l}</span>)}</div>
   {intentLabel(intent)&&<p className="ob-hint" role="status">{intentLabel(intent)}</p>}
-  {restored&&<p className="ob-hint" role="status">Draft restored. <button type="button" onClick={startFresh} style={{background:'none',border:'none',padding:0,cursor:'pointer',color:'#65a30d',fontWeight:800,textDecoration:'underline'}}>Start fresh</button></p>}
+  {restored&&<p className="ob-hint" role="status">Draft restored. <button type="button" onClick={startFresh} style={{background:'none',border:'none',padding:'0 6px',minHeight:44,cursor:'pointer',color:'#65a30d',fontWeight:800,textDecoration:'underline'}}>Start fresh</button></p>}
   {err&&<div className="ob-err" role="alert">{err}</div>}
 
   {step===1&&<div className="ob-step" key="s1">
@@ -216,6 +225,7 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
     {STORE_CATEGORIES.map(c=><option key={c.key} value={c.key} data-short={`${c.icon} ${c.label}`} data-search={`${c.label} ${c.key} ${c.blurb}`}>{c.icon} {c.label} — {c.blurb}</option>)}
    </CustomSelect>
    <p className="ob-hint">{categoryByKey(form.category).icon} {categoryByKey(form.category).blurb}</p>
+   {!step1Ok&&<p className="ob-hint" role="status">{form.name.trim().length<2?'Store ka naam likhein (kam az kam 2 harf) — phir Continue chalega.':'Store link check ho raha hai — aik lamha rukain.'}</p>}
    <div className="ob-actions"><button className="ob-btn" disabled={!step1Ok} onClick={()=>setStep(2)}>Continue →</button></div>
   </div>}
 
@@ -227,14 +237,14 @@ export function OnboardingWizard({existingStores=0,intent={}}:{existingStores?:n
       <img src={themeImage(t.key).src} alt={t.name+' homepage preview'} loading="lazy" decoding="async" width={themeImage(t.key).width} height={themeImage(t.key).height}/>
       <b>{t.name}</b><span>{demoProductsForTheme(t.key).length} starter products (optional)</span></button>)}
    </div>
-   <label htmlFor="ob-desc">Short description</label>
+   <label htmlFor="ob-desc">Short description <span style={{fontWeight:600}}>(optional — baad mein bhi likh saktay hain)</span></label>
    <textarea id="ob-desc" className="ob-input" rows={2} maxLength={300} placeholder="Quality products, honest prices." value={form.description} onChange={e=>set({description:e.target.value})}/>
    <div className="ob-row">
     <div><label htmlFor="ob-country">Store country</label>
      <CountrySelect id="ob-country" className="ob-input" value={form.country}
       onChange={code=>{const c=countryByCode(code);
        set({country:code,...(!currencyTouched.current&&c&&CURRENCIES.includes(c.currency)?{currency:c.currency}:{})});}}/></div>
-    <div style={{flex:'1.5 1 220px'}}><label htmlFor="ob-phone">Phone / WhatsApp</label>
+    <div style={{flex:'1.5 1 220px'}}><label htmlFor="ob-phone">Phone / WhatsApp <span style={{fontWeight:600}}>(optional)</span></label>
      <PhoneInput id="ob-phone" className="ob-input" value={form.phone} defaultCountry={form.country} onChange={phone=>set({phone})}
       onCountryChange={c=>set({country:c.code,...(!currencyTouched.current&&CURRENCIES.includes(c.currency)?{currency:c.currency}:{})})}/></div>
     <div><label htmlFor="ob-currency">Currency</label>

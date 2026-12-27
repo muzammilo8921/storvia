@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireOwner,logActivity} from '@/lib/auth';
 import {slugify} from '@/lib/utils';
@@ -24,7 +25,10 @@ async function GETHandler(){
 async function POSTHandler(req:Request){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
- const body=await req.json().catch(()=>null);
+ const body=await readJsonCapped(req,1048576);
+ const {assertOwnerFresh}=await import('@/lib/owner-admin');
+ const stale=await assertOwnerFresh(owner);
+ if(stale)return NextResponse.json({error:stale.error},{status:stale.status});
  if(body?.action==='delete'){
   await (prisma as any).platformPost.delete({where:{id:String(body.id||'')}}).catch(()=>null);
   await logActivity(owner.email,'blog.delete',String(body.id||''));

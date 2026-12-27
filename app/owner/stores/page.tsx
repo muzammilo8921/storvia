@@ -4,8 +4,25 @@ import {prisma} from '@/lib/prisma';import {OwnerStoreAction} from '@/components
 import {parseStoreFilters,storeWhere,revenueByStore,fmtDate,themeSummary,storeQueryString,STORE_PAGE_SIZE} from '@/lib/owner-stores';
 export const dynamic='force-dynamic';
 import {PanelPagination} from '@/components/panel-pagination';import {parsePerPage} from '@/components/panel-pagination-util';
+import {getPlanAccess,planRecordFromStore} from '@/lib/plan-state';
 export default async function Page({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
  const sp=await searchParams;const f=parseStoreFilters(sp);const where=storeWhere(f);const perPage=parsePerPage(sp.per,STORE_PAGE_SIZE);
+ // Tile views (live / free month) use the SAME computation as the owner-home
+ // tile counts (lib/owner-kpis) so tile number == list count, always.
+ if(f.view){
+  const rows=await prisma.store.findMany({where:{status:'active'},
+   select:{id:true,status:true,settings:true,plan:true,planStatus:true,trialStartedAt:true,
+    currentPeriodEndsAt:true,paymentPending:true,paymentPendingSince:true,pausedAt:true} as any}).catch(()=>[] as any[]);
+  const now=new Date();
+  const ids=(rows as any[]).filter(st=>{
+   const gate=st.planStatus==='paused'||st.trialStartedAt||st.currentPeriodEndsAt;
+   const access=gate?getPlanAccess(planRecordFromStore(st),now):null;
+   if(f.view==='trial')return st.planStatus==='trialing'&&(!gate||access?.level==='full');
+   let open=true;try{open=JSON.parse(st.settings||'{}').storeOpen!==false}catch{}
+   return (access?access.storefrontLive:true)&&open;
+  }).map(st=>st.id);
+  where.id={in:ids};delete where.status;
+ }
  const orderBy:any=[f.sort==='oldest'?{createdAt:'asc'}:f.sort==='name'?{name:'asc'}:{createdAt:'desc'},{id:'desc'}];
  const [total,plans,allCount,activeCount,suspendedCount,revAll]=await Promise.all([
   prisma.store.count({where}),prisma.plan.findMany({where:{active:true},orderBy:{price:'asc'}}),
@@ -35,13 +52,14 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(150px,100%),1fr))',gap:14,marginTop:18}}>
   {stat('Total stores',allCount,0)}{stat('Active',activeCount,70)}{stat('Suspended',suspendedCount,140)}{stat('Platform revenue',money(totalRevenue),210)}
  </div>
- <form method="get" className="card sv-filter-row" style={{marginTop:16,padding:16}}><input type="hidden" name="per" value={perPage}/>
+ <form method="get" className="card sv-filter-row" style={{marginTop:16,padding:16}}><input type="hidden" name="per" value={perPage}/>{f.view&&<input type="hidden" name="view" value={f.view}/>}
+  {f.view&&<span className="pill" style={{alignSelf:'center'}}>{f.view==='live'?'Live stores':'On free month'}</span>}
   <input className="input" name="q" defaultValue={f.q} placeholder="Search…" aria-label="Search stores"/>
   <CustomSelect className="input" name="status" aria-label="Status" defaultValue={f.status}><option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option></CustomSelect>
   <CustomSelect className="input" name="plan" aria-label="Plan" defaultValue={f.plan}><option value="">All plans</option>{[...new Set(['free',...plans.map(p=>p.name)])].map(p=><option key={p} value={p}>{p}</option>)}</CustomSelect>
   <CustomSelect className="input" name="sort" aria-label="Sort" defaultValue={f.sort}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="name">Name A–Z</option><option value="revenue">Revenue</option><option value="orders">Most orders</option></CustomSelect>
   <button className="btn" type="submit">Filter</button>
-  {(f.q||f.status||f.plan)&&<Link className="btn secondary" href="/owner/stores">Clear</Link>}
+  {(f.q||f.status||f.plan||f.view)&&<Link className="btn secondary" href="/owner/stores">Clear</Link>}
  </form>
  <p className="muted" style={{marginTop:14}}>{total} store{total===1?'':'s'} match · page {page} of {pages}</p>
  <div className="card owner-store-table" style={{overflowX:'visible',marginTop:8,padding:8,animationDelay:'180ms'}}><table>

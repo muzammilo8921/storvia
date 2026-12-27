@@ -1,9 +1,8 @@
 import {requireStore} from '@/lib/auth';
 import {prisma} from '@/lib/prisma';
-import {PLAN_PRICES} from '@/lib/billing';
 import {getPlanAccess,planRecordFromStore,dataDeletionDate} from '@/lib/plan-state';
 import {ownerProviderCredentials} from '@/lib/billing-server';
-import {BillingActions} from '@/components/billing-actions';
+import {BillingView} from '@/components/billing-view';
 export const dynamic='force-dynamic';
 import {formatMoney,marketsFromSettings} from '@/lib/markets';
 import {parseJSON} from '@/lib/utils';
@@ -34,61 +33,27 @@ export default async function Page({params,searchParams}:
    :access.level==='paused'?'Store paused — choose a plan to go live again. Your data is safe.'
    :subscribed?`${currentPlan==='growth'?'Growth':'Pro'} plan${access.daysLeft!=null?` — ${access.daysLeft} ${access.daysLeft===1?'day':'days'} left in this period`:''}.`
    :'No paid plan yet.';
+ /* A failed load must not read as "no invoices / nothing pending". */
+ let invoicesError=false,pendingError=false;
  const [stripe,invoices,pending]=await Promise.all([
   ownerProviderCredentials('stripe').catch(()=>null),
-  (prisma as any).invoice.findMany({where:{storeId:ctx.store.id},orderBy:{issuedAt:'desc'},take:24}).catch(()=>[]),
+  (prisma as any).invoice.findMany({where:{storeId:ctx.store.id},orderBy:{issuedAt:'desc'},take:24,
+   include:{payment:{select:{status:true,refundedMinor:true}}}})
+   .catch(()=>{invoicesError=true;return[];}),
   (prisma as any).payment.findFirst({where:{storeId:ctx.store.id,status:'pending'},
-   orderBy:{createdAt:'asc'}}).catch(()=>null),
+   orderBy:{createdAt:'asc'}}).catch(()=>{pendingError=true;return null;}),
  ]);
  const hosted=!!stripe&&!(stripe.secretKey||'').includes('_test_');
- return <div>
-  <h1>Billing</h1>
-  <p className="muted">First month free — no card. Then pick a plan to stay Live. Growth and Pro include the same features today; only the price differs, so Growth is enough for most stores.</p>
-  <p className="card" role="status" style={{fontWeight:700,fontSize:16}}>{planLine}</p>
-  {businessCountry==='PK'&&<section className="card" aria-label="Paying from Pakistan" style={{borderColor:'rgba(217,119,6,.55)'}}>
-   <h2 style={{marginTop:0}}>Paying from Pakistan</h2>
-   <p style={{marginBottom:0}}>Plan payment from Pakistan is not connected yet
-   (bank / JazzCash / Easypaisa is still being decided).
-   {hosted?' Card payment below is the only way to pay right now.'
-     :' That is why the pay buttons below are off.'}
-   {' '}Your store and free month are not affected. If your free month is
-   about to end, contact support before it ends.</p>
-  </section>}
-  {access.banner&&<p className="card" role="status">{access.banner}
-   {access.level==='paused'&&deletion?` Data kept until ${day(deletion)}.`:' Data kept 90 days after pause.'}</p>}
-  {pending&&<p className="card" role="status">Payment confirming: {pending.planId==='growth'?'Growth':pending.planId==='pro'?'Pro':pending.planId} plan
-   {pending.manualReference?` · Ref ${pending.manualReference}`:''} · sent {day(new Date(pending.createdAt))}.
-   Your store stays live while we verify.</p>}
-  {paid==='confirming'&&<p className="card" role="status">Payment received. Confirming… your store stays live.</p>}
-  {paid==='cancelled'&&<p className="card" role="status">Payment cancelled. Your store is unchanged.</p>}
-  <p className="muted" role="status" style={{margin:'14px 0 0'}}><b>What happens next:</b> 1. Pick a plan below. 2. Pay by card (when connected). 3. Your store stays Live — cancel anytime, it stays Live until the paid period ends.</p>
-  <div className="grid grid3" style={{marginTop:18}}>
-   {(['growth','pro'] as const).map(planId=>(
-    <div className="card" key={planId}>
-     <h2 style={{marginTop:0,textTransform:'capitalize'}}>{planId}</h2>
-     <div className="price">{fmt(PLAN_PRICES[planId].amountMinor,PLAN_PRICES[planId].currency)}<span className="muted" style={{fontSize:15}}>/month</span></div>
-     <p className="muted">Every feature included{subscribed&&currentPlan===planId?' · this is your plan':''}. Cancel anytime — your store stays Live until the paid period ends.</p>
-     <BillingActions slug={storeSlug} planId={planId} hosted={hosted} current={subscribed&&currentPlan===planId} subscribed={subscribed}
-      priceLabel={`${fmt(PLAN_PRICES[planId].amountMinor,PLAN_PRICES[planId].currency)}/month`}/>
-    </div>))}
-  </div>
-  <h2 style={{marginTop:28}}>Invoices</h2>
-  {invoices.length===0?<p className="muted">No invoices yet — your first invoice appears here after your first payment.</p>:
-   <div className="card" style={{padding:8}}>{invoices.map((i:any)=>
-    <div key={i.id} style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',padding:'12px 10px',borderBottom:'1px solid rgba(0,0,0,.07)'}}>
-     <span style={{minWidth:0}}><a href={`/dashboard/${storeSlug}/settings/billing/invoice/${i.id}`}
-      style={{fontWeight:800}}>{i.number}</a>
-      <span className="muted" style={{display:'block',fontSize:13,textTransform:'capitalize'}}>
-       {i.planId} · {day(new Date(i.periodStartsAt))} – {day(new Date(i.periodEndsAt))}</span></span>
-     <b>{fmt(i.amountMinor,i.currency)}</b>
-    </div>)}</div>}
-  <h2 style={{marginTop:28}}>Export data</h2>
-  <p style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-   <a className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${storeSlug}/export-products`}>Products CSV</a>
-   <a className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${storeSlug}/export-orders`}>Orders CSV</a>
-   <a className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${storeSlug}/export-customers`}>Customers CSV</a>
-   <a className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${storeSlug}/export-all?format=zip`}>All data ZIP (CSVs + JSON)</a>
-   <a className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${storeSlug}/export-all`}>All data JSON</a>
-  </p>
-</div>;
+ return <BillingView storeSlug={storeSlug} planLine={planLine}
+  businessCountry={businessCountry} hosted={hosted}
+  banner={access.banner} paused={access.level==='paused'}
+  deletionLabel={deletion?day(deletion):null}
+  pending={pending?{planId:pending.planId,manualReference:pending.manualReference,
+   sentLabel:day(new Date(pending.createdAt))}:null}
+  paid={paid} subscribed={subscribed} currentPlan={currentPlan}
+  invoicesError={invoicesError} pendingError={pendingError}
+  invoices={invoices.map((i:any)=>({id:i.id,number:i.number,planId:i.planId,
+   periodLabel:`${day(new Date(i.periodStartsAt))} – ${day(new Date(i.periodEndsAt))}`,
+   amountLabel:fmt(i.amountMinor+(i.taxMinor||0),i.currency),amountMinor:i.amountMinor+(i.taxMinor||0),
+   status:i.payment?.status||'unknown',refundedMinor:i.payment?.refundedMinor||0,currency:i.currency}))}/>;
 }

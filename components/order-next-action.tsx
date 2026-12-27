@@ -51,7 +51,7 @@ export function OrderNextAction({slug,id,status,paymentMethod,paymentStatus,ship
 
  const line=(label:string,text:string)=>(
   <p style={{margin:'6px 0 0',display:'flex',gap:8,flexWrap:'wrap'}}>
-   <b style={{flex:'0 0 108px'}}>{label}</b><span style={{flex:'1 1 180px',minWidth:0}}>{text}</span></p>);
+   <b style={{flex:'0 0 92px'}}>{label}</b><span style={{flex:'1 1 160px',minWidth:0}}>{text}</span></p>);
 
  return <section className="card" aria-label="Next step" style={{marginTop:18}}>
   <div className="row" style={{gap:10,flexWrap:'wrap',alignItems:'center'}}>

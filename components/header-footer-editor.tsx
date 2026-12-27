@@ -4,6 +4,7 @@ import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import {useConfirm} from './modal-drawer';
 import {toast} from './toast';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 /** Header & footer editor (complete100/050): edits theme.header/theme.footer
  * via POST /api/dashboard/[slug]/header-footer, with live preview. */
 type LinkT={label:string;href:string};
@@ -25,7 +26,7 @@ export function HeaderFooterEditor({slug,storeName,theme,initialHeader,initialFo
    description:`Its ${n} link${n===1?'':'s'} will be removed from your footer when you save. Nothing changes on your store until then.`,
    confirmLabel:'Remove column',cancelLabel:'Keep it'})))return;
   setFv('columns',(f.columns||[]).filter((c:any)=>c!==col))}
- const set=(k:string,v:any)=>setH((p:any)=>({...p,[k]:v}));const setFv=(k:string,v:any)=>setF((p:any)=>({...p,[k]:v}));
+ const set=(k:string,v:any)=>{setMsg('');setH((p:any)=>({...p,[k]:v}))};const setFv=(k:string,v:any)=>{setMsg('');setF((p:any)=>({...p,[k]:v}))};
  const move=(arr:any[],i:number,dir:number)=>{const a=[...arr];const j=i+dir;if(j<0||j>=a.length)return a;[a[i],a[j]]=[a[j],a[i]];return a};
  async function save(){setMsg('');setErr('');
   // Clean before POST: blank rows from "+ Add link/column" would fail the API
@@ -37,6 +38,15 @@ export function HeaderFooterEditor({slug,storeName,theme,initialHeader,initialFo
   const footer={...f,about:(f.about||'').trim(),background:(f.background||'').trim(),textColor:(f.textColor||'').trim(),
    newsletterTitle:(f.newsletterTitle||'').trim()||'Get offers first',copyright:(f.copyright||'').trim(),
    columns:(f.columns||[]).filter((c:any)=>c.title?.trim()).map((c:any)=>({...c,title:c.title.trim(),links:cleanLinks(c.links)}))};
+  // Nothing typed may vanish silently on save: a link address with no
+  // label, or a column of links with no title, stops here with a fix.
+  const orphan=[...(h.nav||[]),...(f.columns||[]).flatMap((c:any)=>c.links||[])]
+   .find((l:LinkT)=>!l.label?.trim()&&(l.href||'').trim()&&(l.href||'').trim()!=='/');
+  if(orphan){setErr(`A link to "${orphan.href.trim()}" has no label - add a label, or remove that row, so it isn't dropped.`);return}
+  const untitled=(f.columns||[]).find((c:any)=>!c.title?.trim()&&(c.links||[]).some((l:LinkT)=>l.label?.trim()));
+  if(untitled){setErr("A footer column has links but no title - add a title, or remove the column, so its links aren't dropped.");return}
+  if(h.logoWidth!==undefined&&h.logoWidth!==null&&(Number(h.logoWidth)<24||Number(h.logoWidth)>320)){
+   setErr('Logo width must be between 24 and 320 px.');return}
   const bad=[...header.nav,...footer.columns.flatMap((c:any)=>c.links)].find((l:LinkT)=>!/^(https?:\/\/|mailto:|tel:|#|\/)/i.test(l.href));
   if(bad){setErr(`Link “${bad.label}” must start with /, https://, mailto:, tel: or # (e.g. /shop).`);return}
   // Mirror the API schema (lib/header-footer.ts) so these fail here with a
@@ -57,48 +67,49 @@ export function HeaderFooterEditor({slug,storeName,theme,initialHeader,initialFo
     setMsg('Header & footer saved. Open your store to see them.');
     toast.success('Header & footer saved — live on your store.',{action:{label:'View store',href:`/s/${slug}`}});
     router.refresh()}
-   else{const m=d.error||'Failed to save.';setErr(m);toast.error(m)}
-  }catch{const m='Could not reach the server. Check your connection and try again.';setErr(m);toast.error(m)}
+   else{const m=humanError({status:r.status,server:d.error,action:'Save header & footer',dataSafe:'Your live header and footer are unchanged.'});setErr(m);toast.error(m)}
+  }catch{const m=NETWORK_ERROR('Save header & footer');setErr(m);toast.error(m)}
   finally{setBusy(false)}}
- const check=(label:string,v:boolean,on:(v:boolean)=>void)=><label className="row" style={{gap:8,alignItems:'center'}}>
+ const check=(label:string,v:boolean,on:(v:boolean)=>void)=><label className="row" style={{gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}>
   <input type="checkbox" checked={!!v} onChange={e=>on(e.target.checked)} style={{width:20,height:20}}/>{label}</label>;
  const colorField=(label:string,v:string,on:(v:string)=>void)=><div><label>{label} (blank = theme)</label>
-  <div className="row"><input type="color" value={/^#[0-9a-f]{6}$/i.test(v||'')?v:'#111827'} onChange={e=>on(e.target.value)} style={{width:52,height:44,border:0,background:'none'}}/>
-  <input className="input" style={{flex:1}} placeholder="#111827" value={v||''} onChange={e=>on(e.target.value)}/>
-  {v&&<button type="button" className="btn secondary small" onClick={()=>on('')}>Clear</button>}</div></div>;
+  <div className="row"><input type="color" aria-label={`${label} colour picker`} value={/^#[0-9a-f]{6}$/i.test(v||'')?v:'#111827'} onChange={e=>on(e.target.value)} style={{width:52,height:44,border:0,background:'none'}}/>
+  <input className="input" style={{flex:1,minWidth:0}} aria-label={`${label} hex colour`} placeholder="#111827" value={v||''} onChange={e=>on(e.target.value)}/>
+  {v&&<button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>on('')}>Clear</button>}</div></div>;
  const linkRows=(links:LinkT[],on:(l:LinkT[])=>void)=><div>
-  {links.map((l,i)=><div key={i} className="row" style={{marginBottom:8}}>
-   <input className="input" style={{flex:1}} placeholder="Label" maxLength={60} value={l.label} onChange={e=>{const a=[...links];a[i]={...a[i],label:e.target.value};on(a)}}/>
-   <input className="input" style={{flex:2}} placeholder="/shop or https://…" maxLength={500} value={l.href} onChange={e=>{const a=[...links];a[i]={...a[i],href:e.target.value};on(a)}}/>
-   <button type="button" className="btn secondary small" aria-label={`Move link ${i+1} up`} title="Move up" disabled={i===0} onClick={()=>on(move(links,i,-1))}>↑</button>
-   <button type="button" className="btn secondary small" aria-label={`Move link ${i+1} down`} title="Move down" disabled={i===links.length-1} onClick={()=>on(move(links,i,1))}>↓</button>
-   <button type="button" className="btn danger small" aria-label={`Remove link ${i+1}`} title="Remove link" onClick={()=>on(links.filter((_,j)=>j!==i))}>✕</button>
+  {links.map((l,i)=><div key={i} className="row" style={{marginBottom:8,flexWrap:'wrap'}}>
+   <input className="input" style={{flex:'1 1 120px',minWidth:0}} aria-label={`Link ${i+1} label`} placeholder="Label" maxLength={60} value={l.label} onChange={e=>{const a=[...links];a[i]={...a[i],label:e.target.value};on(a)}}/>
+   <input className="input" style={{flex:'2 1 160px',minWidth:0}} aria-label={`Link ${i+1} address`} placeholder="/shop or https://…" maxLength={500} value={l.href} onChange={e=>{const a=[...links];a[i]={...a[i],href:e.target.value};on(a)}}/>
+   <button type="button" className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={`Move link ${i+1} up`} title="Move up" disabled={i===0} onClick={()=>on(move(links,i,-1))}>↑</button>
+   <button type="button" className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={`Move link ${i+1} down`} title="Move down" disabled={i===links.length-1} onClick={()=>on(move(links,i,1))}>↓</button>
+   <button type="button" className="btn danger small" style={{minWidth:44,minHeight:44}} aria-label={`Remove link ${i+1}${l.label?` (${l.label})`:''}`} title="Remove link" onClick={()=>on(links.filter((_,j)=>j!==i))}>✕</button>
   </div>)}
-  <button type="button" className="btn secondary small" disabled={links.length>=12}
+  <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={links.length>=12}
    title={links.length>=12?'Maximum 12 links here':undefined}
    onClick={()=>on([...links,{label:'',href:'/'}])}>+ Add link</button>
-  {links.length>=10&&<span className="muted" style={{marginLeft:8}}>{links.length}/12 links</span>}
+  {links.length>=12?<span className="muted" role="status" style={{marginLeft:8}}>12/12 - remove a link to add another</span>:links.length>=10&&<span className="muted" style={{marginLeft:8}}>{links.length}/12 links</span>}
  </div>;
  const dark=theme.headerStyle==='dark';
  return <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(340px,100%),1fr))',alignItems:'start',marginTop:20}}>
   <div className="card">
    <div aria-live="polite">{msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}</div>
    <h3 style={{marginTop:0}}>Header</h3>
-   <label>Logo text (blank = store name)</label><input className="input" maxLength={80} value={h.logoText||''} onChange={e=>set('logoText',e.target.value)} placeholder={storeName}/>
-   <label>Logo image URL (blank = text logo)</label><input className="input" maxLength={2000} inputMode="url" value={h.logoImage||''} onChange={e=>set('logoImage',e.target.value)} placeholder="https://…/logo.png"/>
-   <label>Logo width (px)</label><input className="input" type="number" min={24} max={320} value={h.logoWidth??140} onChange={e=>set('logoWidth',Number(e.target.value))}/>
+   <label htmlFor="hf-logo-text">Logo text (blank = store name)</label><input id="hf-logo-text" className="input" maxLength={80} value={h.logoText||''} onChange={e=>set('logoText',e.target.value)} placeholder={storeName}/>
+   <label htmlFor="hf-logo-img">Logo image URL (blank = text logo)</label><input id="hf-logo-img" className="input" maxLength={2000} inputMode="url" value={h.logoImage||''} onChange={e=>set('logoImage',e.target.value)} placeholder="https://…/logo.png"/>
+   <label htmlFor="hf-logo-w">Logo width (px, 24-320)</label><input id="hf-logo-w" className="input" type="number" inputMode="numeric" min={24} max={320} value={h.logoWidth??140} onChange={e=>set('logoWidth',Number(e.target.value))}/>
    <div className="form-grid">{colorField('Header background',h.background,v=>set('background',v))}{colorField('Header text',h.textColor,v=>set('textColor',v))}</div>
    <div className="grid" style={{gap:10,margin:'14px 0'}}>
     {check('Sticky header (stays on scroll)',h.sticky,v=>set('sticky',v))}
     {check('Show announcement bar (text set in Theme)',h.showAnnouncement,v=>set('showAnnouncement',v))}
     {check('Show cart button',h.showCart,v=>set('showCart',v))}
    </div>
-   <label>Announcement link (optional)</label><input className="input" maxLength={500} value={h.announcementLink||''} onChange={e=>set('announcementLink',e.target.value)} placeholder="/shop"/>
+   <label htmlFor="hf-ann-link">Announcement link (optional)</label><input id="hf-ann-link" className="input" maxLength={500} value={h.announcementLink||''} onChange={e=>set('announcementLink',e.target.value)} placeholder="/shop"/>
+   {h.announcementLink&&!h.showAnnouncement&&<p className="muted" role="status">Announcement bar is off above - this link won't show until you turn it on.</p>}
    <h4>Navigation menu</h4>
    <p className="muted">Paths are store-relative: <code>/</code> home, <code>/shop</code>, <code>/blog</code>, <code>/track</code>, <code>/pages/about</code> — or a full https:// link.</p>
    {linkRows(h.nav||[],l=>set('nav',l))}
    <h3 style={{marginTop:28}}>Footer</h3>
-   <label>About text (blank = store description)</label><textarea className="input" rows={3} maxLength={1000} value={f.about||''} onChange={e=>setFv('about',e.target.value)}/>
+   <label htmlFor="hf-about">About text (blank = store description)</label><textarea id="hf-about" className="input" rows={3} maxLength={1000} value={f.about||''} onChange={e=>setFv('about',e.target.value)}/>
    <div className="form-grid">{colorField('Footer background',f.background,v=>setFv('background',v))}{colorField('Footer text',f.textColor,v=>setFv('textColor',v))}</div>
    <div className="grid" style={{gap:10,margin:'14px 0'}}>
     {check('Show contact details (from Settings)',f.showContact,v=>setFv('showContact',v))}
@@ -107,24 +118,26 @@ export function HeaderFooterEditor({slug,storeName,theme,initialHeader,initialFo
     {check('Show newsletter signup (real subscribers)',f.showNewsletter,v=>setFv('showNewsletter',v))}
     {check('Show “Powered by Storvia”',f.showPoweredBy,v=>setFv('showPoweredBy',v))}
    </div>
-   {f.showNewsletter&&<><label>Newsletter title</label><input className="input" maxLength={120} value={f.newsletterTitle||''} onChange={e=>setFv('newsletterTitle',e.target.value)}/></>}
-   <label>Copyright line (blank = © year + store name)</label><input className="input" maxLength={300} value={f.copyright||''} onChange={e=>setFv('copyright',e.target.value)}/>
+   {f.showNewsletter&&<><label htmlFor="hf-news-title">Newsletter title</label><input id="hf-news-title" className="input" maxLength={120} value={f.newsletterTitle||''} onChange={e=>setFv('newsletterTitle',e.target.value)}/></>}
+   <label htmlFor="hf-copy">Copyright line (blank = © year + store name)</label><input id="hf-copy" className="input" maxLength={300} value={f.copyright||''} onChange={e=>setFv('copyright',e.target.value)}/>
    <h4>Footer columns (max 4)</h4>
    {(f.columns||[]).map((col:any,i:number)=><div key={i} style={{border:'1px solid #eceaf4',borderRadius:12,padding:12,marginBottom:12}}>
     <div className="row" style={{marginBottom:10}}>
-     <input className="input" style={{flex:1}} placeholder="Column title" maxLength={60} value={col.title}
+     <input className="input" style={{flex:1,minWidth:0}} aria-label={`Footer column ${i+1} title`} placeholder="Column title" maxLength={60} value={col.title}
       onChange={e=>{const a=[...f.columns];a[i]={...a[i],title:e.target.value};setFv('columns',a)}}/>
-     <button type="button" className="btn secondary small" aria-label={`Move column ${i+1} up`} title="Move up" disabled={i===0} onClick={()=>setFv('columns',move(f.columns,i,-1))}>↑</button>
-     <button type="button" className="btn secondary small" aria-label={`Move column ${i+1} down`} title="Move down" disabled={i===f.columns.length-1} onClick={()=>setFv('columns',move(f.columns,i,1))}>↓</button>
-     <button type="button" className="btn danger small" aria-label={`Remove column ${i+1}${col.title?` (${col.title})`:''}`} title="Remove column" onClick={()=>removeColumn(col)}>Remove</button>
+     <button type="button" className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={`Move column ${i+1} up`} title="Move up" disabled={i===0} onClick={()=>setFv('columns',move(f.columns,i,-1))}>↑</button>
+     <button type="button" className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={`Move column ${i+1} down`} title="Move down" disabled={i===f.columns.length-1} onClick={()=>setFv('columns',move(f.columns,i,1))}>↓</button>
+     <button type="button" className="btn danger small" style={{minHeight:44}} aria-label={`Remove column ${i+1}${col.title?` (${col.title})`:''}`} title="Remove column" onClick={()=>removeColumn(col)}>Remove</button>
     </div>
     {linkRows(col.links||[],l=>{const a=[...f.columns];a[i]={...a[i],links:l};setFv('columns',a)})}
    </div>)}
-   {(f.columns||[]).length<4&&<button type="button" className="btn secondary small"
-    onClick={()=>setFv('columns',[...(f.columns||[]),{title:'Links',links:[{label:'Shop',href:'/shop'}]}])}>+ Add column</button>}
+   {(f.columns||[]).length<4
+    ?<button type="button" className="btn secondary small" style={{minHeight:44}}
+      onClick={()=>setFv('columns',[...(f.columns||[]),{title:'',links:[]}])}>+ Add column</button>
+    :<p className="muted" role="status">4/4 columns - remove one to add another.</p>}
    <button className="btn" disabled={busy||!dirty} style={{marginTop:22,width:'100%',justifyContent:'center'}} onClick={save}>{busy?'Saving…':dirty?'Save header & footer':'Saved ✓'}</button>
    {dirty&&!busy&&<p className="muted" style={{marginTop:8,textAlign:'center'}}>Unsaved changes</p>}
-   <p className="muted" style={{marginTop:12}}><Link href={`/s/${slug}`} target="_blank" style={{color:'#6d28d9',fontWeight:700}}>View storefront ↗</Link></p>
+   <p style={{marginTop:12}}><Link className="btn secondary small" href={`/s/${slug}`} target="_blank" style={{minHeight:44}}>View storefront ↗</Link></p>
   </div>
   <div className="card" style={{padding:0,overflow:'hidden',background:theme.background,color:theme.text,fontFamily:theme.font}}>
    <p className="muted" style={{padding:'12px 16px 0'}}>Live preview</p>
@@ -132,7 +145,7 @@ export function HeaderFooterEditor({slug,storeName,theme,initialHeader,initialFo
    <div className="row between" style={{padding:'14px 18px',background:h.background||(dark?theme.primary:'transparent'),color:h.textColor||(dark?'#fff':theme.text),borderBottom:'1px solid #eceaf4',flexWrap:'wrap'}}>
     {h.logoImage?<img src={h.logoImage} alt="" style={{width:h.logoWidth||140,maxHeight:48,objectFit:'contain'}}/>:<b style={{fontSize:20}}>{h.logoText||storeName}</b>}
     <span className="row" style={{flexWrap:'wrap'}}>{(h.nav||[]).filter((l:LinkT)=>l.label).map((l:LinkT,i:number)=><span key={i}>{l.label}</span>)}
-     {h.showCart&&<span className="btn small" style={{background:theme.accent}}>Cart</span>}</span>
+     {h.showCart&&<span aria-hidden="true" style={{background:theme.accent,borderRadius:999,padding:'6px 14px',fontWeight:650}}>Cart</span>}</span>
    </div>
    <div style={{padding:'36px 18px',textAlign:'center'}} className="muted">— your store pages —</div>
    <div style={{background:f.background||theme.primary,color:f.textColor||'#d1d5db',padding:'24px 18px'}}>

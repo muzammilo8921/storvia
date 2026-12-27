@@ -1,7 +1,8 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';import {randomBytes} from 'node:crypto';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
 import {assertStoreSellable,requireWritableStore} from '@/lib/tenant';import {parseJSON,defaultSettings} from '@/lib/utils';
-import {resolveUnitPrice,posTotals,cashChange,netTermsDueDate,paymentMethodError,posPaymentLabel} from '@/lib/pos-b2b';
+import {resolveUnitPrice,posTotals,cashChange,netTermsDueDate,paymentMethodError,posPaymentLabel,posDiscountCapError,posNetTermsError,POS_STAFF_DISCOUNT_CAP_PERCENT} from '@/lib/pos-b2b';
 import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 // POS (in-person) selling. Any store member (owner/admin/staff) can run the
@@ -20,11 +21,19 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
  const sid=ctx.store.id;
  const [products,companies,priceLists]=await Promise.all([
   prisma.product.findMany({where:{storeId:sid,status:'active'},include:{variants:true},orderBy:{title:'asc'},take:500}),
-  (prisma as any).company.findMany({where:{storeId:sid},orderBy:{name:'asc'}}),
-  (prisma as any).priceList.findMany({where:{storeId:sid},include:{items:true},orderBy:{name:'asc'}}),
+  (prisma as any).company.findMany({where:{storeId:sid},orderBy:{name:'asc'},take:5000}),
+  (prisma as any).priceList.findMany({where:{storeId:sid},include:{items:{take:500}},orderBy:{name:'asc'},take:1000}),
  ]);
  const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};
- return NextResponse.json({data:{currency:settings.currency||'Rs',products,companies,priceLists}});
+ const admin=ctx.role==='owner'||ctx.role==='admin';
+ return NextResponse.json({data:{currency:settings.currency||'Rs',
+  products:products.map((p:any)=>({id:p.id,title:p.title,price:p.price,stock:p.stock,sku:p.sku||'',image:p.image||'',
+   variants:(p.variants||[]).map((v:any)=>({id:v.id,title:v.title,price:v.price,stock:v.stock,sku:v.sku||''}))})),
+  companies:companies.map((c:any)=>({id:c.id,name:c.name,paymentTermsDays:c.paymentTermsDays,priceListId:c.priceListId||null})),
+  priceLists:priceLists.map((l:any)=>({id:l.id,name:l.name,percentOff:l.percentOff,
+   items:(l.items||[]).map((i:any)=>({productId:i.productId,price:i.price}))})),
+  canNetTerms:admin,
+  discountCapPercent:admin?100:POS_STAFF_DISCOUNT_CAP_PERCENT}});
 }
 
 const Body=z.object({
@@ -44,7 +53,7 @@ const Body=z.object({
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
- const p=Body.safeParse(await req.json().catch(()=>null));
+ const p=Body.safeParse(await readJsonCapped(req,1048576));
  if(!p.success)return NextResponse.json({error:'Check the sale details.'},{status:400});
  const d=p.data,sid=ctx.store.id;
  const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};
@@ -62,6 +71,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   if(!company)return NextResponse.json({error:'Company not found in this store.'},{status:404});
   priceList=company.priceList||null;
  }
+ const capErr=posDiscountCapError(ctx.role,d.discountPercent);
+ if(capErr)return NextResponse.json({error:capErr,code:'POS_STAFF_DISCOUNT_CAP',capPercent:POS_STAFF_DISCOUNT_CAP_PERCENT},{status:403});
+ const netErr=posNetTermsError(ctx.role,d.paymentMethod);
+ if(netErr)return NextResponse.json({error:netErr,code:'POS_NET_TERMS_ADMIN'},{status:403});
  const pmErr=paymentMethodError(d.paymentMethod,!!company);
  if(pmErr)return NextResponse.json({error:pmErr},{status:400});
  if(d.customerEmail&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.customerEmail))
@@ -105,8 +118,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     if(l.variantId){
      const r=await tx.variant.updateMany({where:{id:l.variantId,stock:{gte:l.quantity}},data:{stock:{decrement:l.quantity}}});
      if(r.count===0)throw new Error('STOCK:'+l.title);
-     const vars=await tx.variant.findMany({where:{productId:l.productId},select:{stock:true}});
-     await tx.product.update({where:{id:l.productId},data:{stock:vars.reduce((s:number,v:any)=>s+Math.max(0,v.stock),0)}});
+     const vars=await tx.variant.findMany({where:{productId:l.productId},select:{stock:true,active:true,trackStock:true}});
+     await tx.product.update({where:{id:l.productId},data:{stock:vars.filter((v:any)=>v.active!==false&&v.trackStock!==false).reduce((s:number,v:any)=>s+Math.max(0,v.stock),0)}});
     }else{
      const r=await tx.product.updateMany({where:{id:l.productId,stock:{gte:l.quantity}},data:{stock:{decrement:l.quantity}}});
      if(r.count===0)throw new Error('STOCK:'+l.title);
@@ -137,7 +150,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   if(again)return NextResponse.json({ok:true,number:again.number,total:again.total,duplicate:true});
   return NextResponse.json({error:'Could not complete the sale.'},{status:500});
  }
- await logActivity(ctx.user.email,'pos.sale',`${slug} ${number} total=${total} ${posPaymentLabel(d.paymentMethod)}`);
+ await logActivity(ctx.user.email,'pos.sale',`${slug} ${number} total=${total} discount=${d.discountPercent}% role=${ctx.role} ${posPaymentLabel(d.paymentMethod)}`);
  return NextResponse.json({ok:true,number:order.number,total,subtotal,discount,change,
   paymentMethod:d.paymentMethod,paymentStatus:order.paymentStatus,
   dueDate:due?due.toISOString().slice(0,10):null,company:company?.name||null});

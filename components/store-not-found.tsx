@@ -19,24 +19,25 @@ export function StoreNotFound(){
  // Store home itself missing = the store does not exist: clean 404 with
  // no search/shop/blog links into a dead slug (app/s/not-found.tsx is the
  // primary boundary for this; this keeps any other path here honest too).
- if(!rel||rel==='/')return <div style={{width:'100%',maxWidth:640,margin:'40px auto',textAlign:'center',padding:'0 16px'}}>
+ if(!rel||rel==='/')return <div style={{width:'100%',maxWidth:640,margin:'clamp(24px,8vw,40px) auto',textAlign:'center',padding:'0 16px'}}>
   <p className="muted" style={{fontSize:14,letterSpacing:2}}>404</p>
-  <h1>Store not found</h1>
-  <p className="muted">This store link may be old or mistyped.</p>
-  <div style={{marginTop:22}}><Link className="btn" href="/">Storvia home</Link></div>
+  <h1>Store nahi mila</h1>
+  <p className="muted">Yeh store link purana hai ya ghalat likha gaya hai. Link dobara check kar lein.</p>
+  <div style={{marginTop:22}}><Link className="btn" href="/" style={{minHeight:52,padding:'14px 22px'}}>Storvia home par jayein</Link></div>
  </div>;
  return <div style={{width:'100%',maxWidth:640,margin:'40px auto',textAlign:'center',padding:'0 16px'}}>
   <p className="muted" style={{fontSize:14,letterSpacing:2}}>404</p>
-  <h1>This page could not be found</h1>
-  <p className="muted">The link may be old, or the page may have moved. Search the store, or browse what is available.</p>
-  <form method="get" action={`${base}/shop`} style={{display:'flex',gap:10,margin:'22px auto',maxWidth:480}}>
-   <input className="input" type="search" name="q" placeholder="Search products…" aria-label="Search products"/>
-   <button className="btn" type="submit">Search</button>
+  <h1>Yeh page nahi mila</h1>
+  <p className="muted">Link purana ho sakta hai ya page hat gaya hai. Neeche product talash karein, ya store mein jo available hai wo dekhein. Agar order ke liye aaye hain to order track bhi kar sakte hain.</p>
+  <form method="get" action={`${base}/shop`} style={{display:'flex',gap:10,margin:'22px auto',maxWidth:480,flexWrap:'wrap'}}>
+   <input className="input" type="search" name="q" placeholder="Product likhein — kurta, shoes…" aria-label="Product talash karein" enterKeyHint="search" style={{flex:'1 1 200px',minWidth:0,width:'auto',minHeight:52,fontSize:16}}/>
+   <button className="btn" type="submit" style={{minHeight:52,padding:'14px 22px',flex:'1 1 120px',justifyContent:'center'}}>Talash karein</button>
   </form>
   <div style={{display:'flex',gap:10,justifyContent:'center',flexWrap:'wrap'}}>
-   <Link className="btn" href={base||'/'}>Store home</Link>
-   <Link className="btn secondary" href={`${base}/shop`}>Shop</Link>
-   <Link className="btn secondary" href={`${base}/blog`}>Blog</Link>
+   <Link className="btn" href={base||'/'} style={{minHeight:52,padding:'14px 22px'}}>Store home</Link>
+   <Link className="btn secondary" href={`${base}/shop`} style={{minHeight:52,padding:'14px 22px'}}>Sab cheezein dekhein</Link>
+   <Link className="btn secondary" href={`${base}/blog`} style={{minHeight:52,padding:'14px 22px'}}>Blog</Link>
+   <Link className="btn secondary" href={`${base}/track`} style={{minHeight:52,padding:'14px 22px'}}>Order track karein</Link>
   </div>
  </div>;
 }

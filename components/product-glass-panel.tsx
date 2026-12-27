@@ -21,17 +21,17 @@ export function ProductGlassPanel({stock,price,compareAt,currency='Rs',codEnable
   const pct=save?Math.round((save/compareAt!)*100):0;
   const state=out?'out':'in';
   // Availability only — exact stock counts are seller-private.
-  const label=out?'Out of stock':'In stock';
+  const label=out?'Stock khatam hai (sold out)':'Stock mein hai';
   return (
     <section className={styles.panel} aria-label="Availability and checkout information">
       <div className={`${styles.stock} ${styles[state]}`} role="status">
         <span className={styles.dot} aria-hidden="true"/>
         <span>{label}</span>
-        {pct>0&&<span className={styles.save}>Save {pct}% · {fmt(save,currency)} off</span>}
+        {pct>0&&<span className={styles.save}>Bachat {pct}% · {fmt(save,currency)} kam</span>}
       </div>
       <ul className={styles.chips}>
-        {codEnabled&&<li>Cash on delivery</li>}
-        {bankTransferEnabled&&<li>Bank transfer</li>}
+        {codEnabled&&<li>Cash on delivery — paisay parcel milne par</li>}
+        {bankTransferEnabled&&<li>Bank transfer bhi chalega</li>}
       </ul>
     </section>
   );

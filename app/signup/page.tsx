@@ -8,8 +8,10 @@ import {parseAuthIntent,onboardingPath} from '@/lib/auth-intent';
 import {safeInternalPath} from '@/lib/sanitize';
 
 export const metadata:Metadata={
-  title:'Create your Storvia account',
-  description:'Sign up for Storvia and start selling in minutes — create your store, pick a theme, and take your first order.',
+  // No brand in the title: root template appends "· Storvia"
+  // (was "Create your Storvia account · Storvia" in the tab).
+  title:'Create your account',
+  description:'Sign up for Storvia: free first month, no card needed. Create your store, pick a theme, and start taking COD orders.',
 };
 
 export default async function Page({searchParams}:{searchParams:Promise<{next?:string|string[];theme?:string|string[];plan?:string|string[]}>}){

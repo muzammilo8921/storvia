@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import {requireOwner} from '@/lib/auth';
 import {prisma} from '@/lib/prisma';
 import {getPlatformSettings} from '@/lib/owner-settings';
@@ -11,13 +10,9 @@ import {OwnerPaymentsSection, OwnerMailSection, OwnerOwnersSection, OwnerPasswor
 import {platformIntegrationsStatus} from '@/lib/platform-integrations';
 import {FeatureCenter} from '@/components/feature-center';
 import {cronStatuses} from '@/lib/cron-jobs';import {OwnerCronSection} from '@/components/owner-cron';
+import {OwnerSettingsNav} from '@/components/owner-settings-nav';
 
 export const dynamic = 'force-dynamic';
-
-const chip = (ok: boolean): React.CSSProperties => ({
-  display: 'inline-block', padding: '4px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700,
-  background: ok ? 'rgba(34,197,94,.14)' : 'rgba(239,68,68,.14)', color: ok ? '#15803d' : '#b91c1c',
-});
 
 /* Left tabs, plain words: what it is + its live status on the right,
    so the owner sees what needs attention without opening each tab. */
@@ -32,7 +27,7 @@ const TABS = [
   {id: 'features', label: 'Features', icon: '✨', hint: 'Indexed outcomes, tab wise'},
 ];
 
-export default async function Page({searchParams}: {searchParams: Promise<{tab?: string; cat?: string}>}) {
+export default async function Page({searchParams}: {searchParams: Promise<{tab?: string; cat?: string; q?: string; f?: string}>}) {
   const owner = await requireOwner();
   const sp = await searchParams;
   const tab = TABS.some(t => t.id === sp.tab) ? sp.tab! : 'general';
@@ -60,31 +55,11 @@ export default async function Page({searchParams}: {searchParams: Promise<{tab?:
   };
   return (
     <div className="set-shell">
-      <aside className="set-side">
-        <h2>Settings</h2>
-        <p className="set-sub">Ek tab chunein — har setting apni jagah.</p>
-        <nav className="set-nav" aria-label="Settings">
-          {TABS.map(t => (
-            <Link key={t.id} href={`/owner/settings?tab=${t.id}`}
-              className={`set-link${tab === t.id ? ' on' : ''}`} aria-current={tab === t.id ? 'page' : undefined}>
-              <span aria-hidden>{t.icon}</span>
-              <span>{t.label}<small style={{display: 'block', fontWeight: 500, opacity: .65, fontSize: 11.5}}>{t.hint}</small></span>
-              {status[t.id] && <span className="n">{status[t.id]}</span>}
-            </Link>
-          ))}
-        </nav>
-        {/* Feature categories live once, in the FeatureCenter tablist. */}
-      </aside>
+      <OwnerSettingsNav tabs={TABS} tab={tab} status={status} />
       <div className="set-main">
         {tab === 'general' && <>
           <h1>General</h1>
-          <div style={{display: 'flex', gap: 8, flexWrap: 'wrap', margin: '12px 0 18px'}}>
-            <span style={chip(settings.maintenance === 'off')}>{settings.maintenance === 'on' ? 'Maintenance' : 'Site live'}</span>
-            <span style={chip(settings.signupOpen === 'on')}>{settings.signupOpen === 'on' ? 'Signups open' : 'Signups closed'}</span>
-            <span style={chip(!!mail.configured)}>Email {mail.configured ? 'on' : 'off'}</span>
-            <span style={chip(connected > 0)}>Stripe {connected ? 'keys saved · not tested' : 'not set'}</span>
-            <span style={chip(true)}>{owners.length} owner{owners.length === 1 ? '' : 's'}</span>
-          </div>
+          {/* Status lives once, in the left tabs — no duplicate chip row. */}
           <OwnerSettingsForm initial={settings} />
         </>}
         {tab === 'payments' && <><h1>Payments · Stripe</h1><p className="muted">Sirf Stripe — users apni Storvia subscription yahan se dete hain. Seller ke apne payment methods unke panel mein hain.</p><OwnerPaymentsSection initial={providers} /></>}
@@ -92,7 +67,7 @@ export default async function Page({searchParams}: {searchParams: Promise<{tab?:
         {tab === 'owners' && <><h1>Owners</h1><p className="muted">Jo owner hai, wo ye panel khol sakta hai.</p><OwnerOwnersSection initial={owners} meEmail={owner?.email || ''} /></>}
         {tab === 'password' && <><h1>My password</h1><p className="muted">Email par code aayega, phir naya password set hoga. Sab sessions logout ho jayenge.</p><OwnerPasswordSection meEmail={owner?.email || ''} /></>}
         {tab === 'integrations' && <><h1>Integrations</h1><p className="muted">Owner integrations yahin panel se. Site/domain routing server setting se bhi bandha hai — panel value aur server value alag hon to routing server wali chalegi.</p><OwnerIntegrationsSection initial={integrations} /></>}
-        {tab === 'features' && <><h1>Features</h1><p className="muted">Har feature apni jagah — Open se asli control khulta hai.</p><FeatureCenter audience="all" initialCat={cat} /></>}
+        {tab === 'features' && <><h1>Features</h1><p className="muted">Har feature apni jagah — Open se asli control khulta hai.</p><FeatureCenter audience="all" initialCat={cat} initialQ={sp.q || ''} initialFeature={sp.f || ''} /></>}
         {tab === 'cron' && <><h1>Scheduled jobs</h1><p className="muted">Har job ka schedule, last run aur Run now.</p><OwnerCronSection initial={cronJobs} /></>}
       </div>
     </div>

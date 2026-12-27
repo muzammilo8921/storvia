@@ -19,10 +19,10 @@ export function parsePagination(
     ? Math.min(Math.floor(rawLimit), max)
     : (opts.defaultLimit ?? DEFAULT_PAGE_SIZE);
   const rawPage = Number(get('page'));
-  const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
+  const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.min(2000, Math.floor(rawPage)) : 1; // bounded OFFSET
   const rawSkip = Number(get('skip'));
   const skip = Number.isFinite(rawSkip) && rawSkip >= 0 && get('page') === undefined
-    ? Math.floor(rawSkip)
+    ? Math.min(100_000, Math.floor(rawSkip))
     : (page - 1) * limit;
   return { take: limit, skip, page, limit };
 }

@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import {assertStoreWritable} from '@/lib/tenant';
 import {z} from 'zod';
 import {requireStore,rateLimit,logActivity} from '@/lib/auth';
@@ -17,7 +18,7 @@ const Body=z.object({provider:z.string().max(30),host:z.string().max(200).option
  alerts:z.record(z.string(),z.boolean()).optional()});
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const c=await ctx(slug,true);if(!c)return NextResponse.json({error:'Owner/admin only'},{status:403});const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
- const raw=await req.json().catch(()=>null);
+ const raw=await readJsonCapped(req,1048576);
  if(raw?.action==='test'){
    if(!rateLimit(`mail-test:${c.store.id}`,5,3600_000))return NextResponse.json({error:'Too many test emails'},{status:429});
    try{const r=await sendViaStoreMail(c.store.id,c.user.email,`Test email from ${c.store.name}`,

@@ -1,5 +1,6 @@
 'use client';
 import CustomSelect from './custom-select';
+import {humanError} from '@/lib/human-status';
 import {useState} from 'react';import {useRouter} from 'next/navigation';
 import {AppIcon} from './app-icon';
 import {useConfirm} from './modal-drawer';import {toast} from './toast';
@@ -7,7 +8,7 @@ import styles from './owner-apps.module.css';
 type App={key:string;name:string;desc:string;icon:string;category:string;enabled:boolean;featured:boolean;installs:number;adoption:number};
 type Store={id:string;name:string;slug:string;plan:string;status:string;ownerEmail:string;apps:string[]};
 async function post(body:any){const r=await fetch('/api/owner/apps',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
- const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Failed');return d}
+ const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(humanError({status:r.status,server:d.error,action:'App update',dataSafe:'Nothing was changed.'}));return d}
 export function OwnerAppsPanel({catalog,stores}:{catalog:App[];stores:Store[]}){
  const router=useRouter();const confirmDialog=useConfirm();const [busy,setBusy]=useState('');const [msg,setMsg]=useState('');const [q,setQ]=useState('');
  const [edit,setEdit]=useState<Record<string,{name:string;desc:string;category:string}>>({});
@@ -51,7 +52,7 @@ export function OwnerAppsPanel({catalog,stores}:{catalog:App[];stores:Store[]}){
        if(a.enabled&&!await confirmDialog({title:`Disable ${a.name} everywhere?`,danger:true,confirmLabel:'Disable everywhere',cancelLabel:'Keep enabled',
         description:`It will be uninstalled from ${a.installs} store(s) and blocked from re-install until you enable it again.`}))return;
        run(a.key,{action:'toggle',key:a.key,enabled:!a.enabled},a.enabled?`${a.name} disabled.`:`${a.name} enabled.`)}}>
-      {busy===a.key?'...':a.enabled?'Disable everywhere':'Enable'}</button>
+      {busy===a.key?'Working…':a.enabled?'Disable everywhere':'Enable'}</button>
      <button className="btn secondary small" disabled={!!busy}
       onClick={()=>run(a.key+'f',{action:'meta',key:a.key,featured:!a.featured},a.featured?'Unfeatured.':'Featured.')}>
       {a.featured?'Unfeature':'Feature'}</button>
@@ -68,29 +69,33 @@ export function OwnerAppsPanel({catalog,stores}:{catalog:App[];stores:Store[]}){
        run(a.key+'u',{action:'bulk',key:a.key,install:false},`${a.name} removed.`)}}>
       Remove from all</button>
     </div>
-    <details style={{marginTop:12}}><summary style={{cursor:'pointer'}}>Edit name / description</summary>
+    <details style={{marginTop:12}}><summary className={styles.editSummary}>Edit name / description</summary>
      <div style={{display:'grid',gap:8,marginTop:10}}>
       <input className="input" value={e.name} maxLength={60} aria-label="Name" onChange={ev=>setEdit({...edit,[a.key]:{...e,name:ev.target.value}})}/>
       <input className="input" value={e.category} maxLength={40} aria-label="Category" onChange={ev=>setEdit({...edit,[a.key]:{...e,category:ev.target.value}})}/>
       <textarea className="input" rows={2} value={e.desc} maxLength={240} aria-label="Description" onChange={ev=>setEdit({...edit,[a.key]:{...e,desc:ev.target.value}})}/>
-      <button className="btn small" disabled={!!busy}
-       onClick={()=>run(a.key+'m',{action:'meta',key:a.key,...e},`${a.key} updated.`)}>Save</button>
+      <button className="btn small" style={{minHeight:44}}
+       disabled={!!busy||(e.name===a.name&&e.desc===a.desc&&e.category===a.category)}
+       onClick={()=>run(a.key+'m',{action:'meta',key:a.key,...e},`${a.name} updated ✓`)}>{busy===a.key+'m'?'Saving…':'Save changes'}</button>
      </div></details>
    </div>})}
   </div>}
   <h2 style={{marginTop:32}}>Apps per store</h2>
-  <input className="input" placeholder="Search store, slug or owner email…" value={q} onChange={e=>setQ(e.target.value)} style={{maxWidth:420}}/>
+  <div className="row" style={{gap:10,flexWrap:'wrap',alignItems:'center'}}>
+   <input className="input" type="search" aria-label="Search stores by name, store link or owner email" placeholder="Search store, link or owner email…" value={q} onChange={e=>setQ(e.target.value)} style={{maxWidth:420,flex:'1 1 240px'}}/>
+   <span className="muted" role="status">{shown.length} of {stores.length} stores</span></div>
   <div className={`card ${styles.tableWrap}`} style={{marginTop:14}}>
-   {shown.length===0?<p className="muted">No stores match.</p>:
+   {shown.length===0?<p className="muted">No stores match “{q}”. <button type="button" className="btn small secondary" style={{minHeight:44}} onClick={()=>setQ('')}>Show all stores</button></p>:
    <table><thead><tr><th>Store</th><th>Owner</th><th>Plan</th>{catalog.map(a=><th key={a.key} title={a.name}>{a.name}</th>)}</tr></thead>
    <tbody>{shown.map(s=><tr key={s.id}>
     <td><b>{s.name}</b><br/><span className="muted">/s/{s.slug} · {s.status}</span></td>
     <td>{s.ownerEmail}</td><td><span className="pill">{s.plan}</span></td>
     {catalog.map(a=>{const on=s.apps.includes(a.key);const id=s.id+a.key;return <td key={a.key}>
      <button className={on?'btn small':'btn secondary small'} disabled={!!busy||(!on&&!a.enabled)}
+      aria-pressed={on} aria-label={`${a.name} on ${s.name}: ${on?'on':'off'}${!a.enabled?' (disabled platform-wide)':''}. Tap to ${on?'uninstall':'install'}.`}
       title={!a.enabled?'Disabled platform-wide':on?'Uninstall':'Install'}
       onClick={()=>run(id,{action:'store',storeId:s.id,key:a.key,install:!on},`${a.name} ${on?'removed from':'installed on'} ${s.name}.`)}>
-      {busy===id?'...':on?'On':'Off'}</button></td>})}
+      {busy===id?'…':on?'On':'Off'}</button></td>})}
    </tr>)}</tbody></table>}
   </div>
  </div>

@@ -4,5 +4,5 @@ import { privatePageMetadata } from '@/lib/seo';
 // indexable homepage metadata + canonical from the root layout).
 export const metadata = privatePageMetadata('Unsubscribe');
 export default function Page() {
-  return <MarketingConsent mode="unsubscribe" apiUrl="/api/newsletter/unsubscribe" backHref="/" backLabel="Back to Storvia" />;
+  return <MarketingConsent mode="unsubscribe" apiUrl="/api/newsletter/unsubscribe" backHref="/" backLabel="Back to Storvia" brand />;
 }

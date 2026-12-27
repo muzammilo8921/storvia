@@ -39,22 +39,22 @@ export function AnnouncementBar({slug,theme}:{slug:string;theme:any}){
  const safeLink=link.startsWith('/')&&!link.startsWith('//')?link:(/^https:\/\//i.test(link)?link:'');
  const cur=i%messages.length;const text=messages[cur];
  const step=(d:number)=>setI(v=>(v+d+messages.length)%messages.length);
- return <div className={`announce ${styles.bar}`} style={style} role="region" aria-label="Announcement"
+ return <div className={`announce ${styles.bar}`} style={style} role="region" aria-label="Store ki khabar"
   onMouseEnter={()=>setPaused(true)} onMouseLeave={()=>setPaused(false)}
   onFocus={()=>setPaused(true)} onBlur={()=>setPaused(false)}
   onTouchStart={e=>{touchX.current=e.touches[0].clientX;setPaused(true)}}
   onTouchEnd={e=>{const x=touchX.current;touchX.current=null;setPaused(false);
    if(x!==null&&messages.length>1){const dx=e.changedTouches[0].clientX-x;
     if(Math.abs(dx)>40)step(dx<0?1:-1);}}}>
-  {messages.length>1&&<button type="button" className={styles.btn} aria-label="Previous announcement" onClick={()=>step(-1)}>‹</button>}
+  {messages.length>1&&<button type="button" className={styles.btn} aria-label="Pichli khabar" onClick={()=>step(-1)}>‹</button>}
   <span key={cur} className={styles.msg}>{safeLink
     ?(safeLink.startsWith('/')?<Link href={safeLink}>{text}</Link>
       :<a href={safeLink} target="_blank" rel="noreferrer">{text}</a>)
     :text}</span>
-  {messages.length>1&&<button type="button" className={styles.btn} aria-label="Next announcement" onClick={()=>step(1)}>›</button>}
+  {messages.length>1&&<button type="button" className={styles.btn} aria-label="Agli khabar" onClick={()=>step(1)}>›</button>}
   {messages.length>1&&<span className={styles.dots} aria-hidden="true">
    {messages.map((_,d)=><span key={d} className={`${styles.dot} ${d===cur?styles.dotOn:''}`}/>)}</span>}
-  <button type="button" className={`${styles.btn} ${styles.dismiss}`} aria-label="Dismiss announcement"
+  <button type="button" className={`${styles.btn} ${styles.dismiss}`} aria-label="Yeh khabar band karein"
    onClick={()=>{setHidden(true);try{sessionStorage.setItem(key,'1')}catch{}}}>×</button>
  </div>;
 }

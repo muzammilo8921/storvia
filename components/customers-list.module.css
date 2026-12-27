@@ -26,7 +26,7 @@
 .segment {
   flex: none; white-space: nowrap;
   cursor: pointer;
-  padding: 7px 14px;
+  padding: 7px 14px; min-height: 44px; display:inline-flex; align-items:center;
   transition: transform .18s ease, background .2s ease, color .2s ease, box-shadow .2s ease;
 }
 .segment:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(132, 204, 22, .22); }
@@ -42,10 +42,10 @@
 }
 
 .searchWrap { position: relative; flex: 1 1 260px; min-width: 0; }
-.searchWrap input { width: 100%; padding-right: 38px; }
+.searchWrap input { width: 100%; padding-right: 48px; }
 .clearBtn {
   position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
-  width: 28px; height: 28px; border: none; border-radius: 999px; cursor: pointer;
+  width: 44px; height: 44px; right: 0; border: none; border-radius: 999px; cursor: pointer;
   background: rgba(236, 252, 203, .9); color: #3f6212; font-weight: 800; line-height: 1;
   transition: background .2s ease, transform .15s ease;
 }
@@ -63,7 +63,7 @@
 .row:hover .avatar { transform: scale(1.08); box-shadow: 0 6px 16px rgba(132, 204, 22, .35); }
 
 .historyCell { background: rgba(236, 252, 203, .45) !important; animation: custRowIn .3s ease both; }
-.orderLink { color: #4d7c0f; font-weight: 700; text-decoration: none; }
+.orderLink { display:inline-flex; align-items:center; min-height:44px; color: #4d7c0f; font-weight: 700; text-decoration: none; }
 .orderLink:hover { color: #365314; text-decoration: underline; }
 
 .formCard { animation: custRise .45s cubic-bezier(.22, 1, .36, 1) both; }
@@ -74,3 +74,5 @@
   .kpi, .segment, .avatar, .clearBtn { transition: none; }
   .kpi:hover, .segment:hover { transform: none; }
 }
+
+@media (max-width:640px){.tableCard td[data-label]::before{content:attr(data-label);display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#5b6472;margin-bottom:2px}}

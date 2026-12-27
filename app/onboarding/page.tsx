@@ -13,12 +13,13 @@ export default async function Page({searchParams}:{searchParams:Promise<{theme?:
  const user=await getUser();
  if(!user)redirect(`/login?next=${encodeURIComponent('/onboarding'+intentQuery(intent))}${intentQuery(intent).replace('?','&')}`);
  if(user.role==='OWNER')redirect('/owner');
- const existingStores=await prisma.store.count({where:{ownerId:user.id}}).catch(()=>0);
+ const existing=await prisma.store.findFirst({where:{ownerId:user.id},select:{slug:true},orderBy:{createdAt:'asc'}}).catch(()=>null);
+ const existingStores=existing?1:0;
  return <div className="ob-page">
   <div className="ob-orb ob-orb-a" aria-hidden="true"/><div className="ob-orb ob-orb-b" aria-hidden="true"/>
   <div className="ob-card">
    <div className="ob-head"><Logo/><h1>Create your store</h1><p>3 quick steps. Edit everything later.</p></div>
-   <OnboardingWizard existingStores={existingStores} intent={intent}/>
+   <OnboardingWizard existingStores={existingStores} existingSlug={existing?.slug||''} intent={intent}/>
   </div>
  </div>;
 }

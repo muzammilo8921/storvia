@@ -4,6 +4,7 @@
 // the full list stays in Apps. Owner/admin only — the page only renders
 // this for them, and the API re-checks.
 import { useState } from 'react';
+import {humanError} from '@/lib/human-status';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useConfirm } from './modal-drawer';
@@ -26,6 +27,16 @@ export default function AbandonedActions({ slug, carts, currency, installed, wai
 
   async function act(body: Record<string, unknown>, label: string) {
     if (busy) return;
+    if (body.action === 'sendAll' && !(await confirm({
+      title: `Email all ${waiting} waiting customers?`,
+      description: 'Each waiting customer gets one recovery email now. Customers already emailed are not emailed again.',
+      confirmLabel: 'Send to all', cancelLabel: 'Not yet',
+    }))) return;
+    if (body.action === 'send' && body.force && !(await confirm({
+      title: 'Email this customer again?',
+      description: 'They already got a recovery email for this cart. Sending again can feel like spam.',
+      confirmLabel: 'Send again', cancelLabel: 'Keep it',
+    }))) return;
     if (body.action === 'dismiss' && !(await confirm({
       title: 'Dismiss this cart?', danger: true,
       description: 'It leaves the waiting list and no recovery email will be sent for it.',
@@ -37,8 +48,8 @@ export default function AbandonedActions({ slug, carts, currency, installed, wai
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { toast.error(d.error || 'That did not work.'); return; }
-      const m = d.dev ? 'SMTP is not configured yet — nothing was actually sent.'
+      if (!r.ok) { toast.error(humanError({status:r.status,server:d.error,action:'Recovery email',dataSafe:'Nothing was sent or changed.'})); return; }
+      const m = d.dev ? 'No mail is connected yet — nothing was actually sent. Connect mail in Settings → Integrations first.'
         : body.action === 'sendAll' ? `Recovery emails sent: ${d.sent}${d.failed ? `, failed: ${d.failed}` : ''}`
         : body.action === 'dismiss' ? 'Cart dismissed.' : 'Recovery email sent.';
       (d.dev ? toast.warning : toast.success)(m);
@@ -56,31 +67,32 @@ export default function AbandonedActions({ slug, carts, currency, installed, wai
       {!installed
         ? <p className="muted" style={{ marginBottom: 0 }}>
             Install the Abandoned Cart Email app in{' '}
-            <Link href={`/dashboard/${slug}/apps`}>Apps</Link> to send recovery emails.</p>
+            <Link className="btn secondary small" style={{ minHeight: 44 }} href={`/dashboard/${slug}/apps`}>Open Apps</Link>{' '}to send recovery emails.</p>
         : <>
-          <table style={{ marginTop: 10 }}><tbody>
+          <p className="muted" style={{ fontSize: 12.5, margin: '10px 0 0' }}>Showing the latest {carts.length} here — the full list is in Apps.</p>
+          <table style={{ marginTop: 6, tableLayout: 'fixed', width: '100%' }}><tbody>
             {carts.map((c) => (
               <tr key={c.id}>
-                <td>{c.email}<br /><span className="muted" style={{ fontSize: 12 }}>
-                  {c.items.map((i) => `${i.title} × ${i.quantity}`).join(', ') || 'Cart'}
-                  {' · '}{new Date(c.createdAt).toLocaleDateString()}
-                  {c.emailedAt ? ` · emailed ${new Date(c.emailedAt).toLocaleDateString()}` : ''}</span></td>
+                <td style={{ overflowWrap: 'anywhere' }}>{c.email}<br /><span className="muted" style={{ fontSize: 12 }}>
+                  {c.items.map((i) => `${i.title} × ${i.quantity}`).join(', ') || 'Items not listed'}
+                  {' · left '}{new Date(c.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                  {c.emailedAt ? ` · emailed ${new Date(c.emailedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : ' · not emailed yet'}</span></td>
                 <td><b>{money(c.total, currency)}</b></td>
                 <td><div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                  <button className="btn secondary small" disabled={!!busy}
+                  <button className="btn secondary small" style={{ minHeight: 44 }} disabled={!!busy}
                     onClick={() => act({ action: 'send', id: c.id, force: !!c.emailedAt }, c.id)}>
                     {busy === c.id ? 'Sending…' : c.emailedAt ? 'Resend recovery' : 'Send recovery'}</button>
-                  <button className="btn secondary small" disabled={!!busy}
+                  <button className="btn secondary small" style={{ minHeight: 44 }} disabled={!!busy}
                     onClick={() => act({ action: 'dismiss', id: c.id }, `d-${c.id}`)}>Dismiss</button>
                 </div></td>
               </tr>
             ))}
           </tbody></table>
           <div className="row" style={{ marginTop: 12, flexWrap: 'wrap', gap: 8 }}>
-            {waiting > 0 && <button className="btn small" disabled={!!busy}
+            {waiting > 0 && <button className="btn small" style={{ minHeight: 44 }} disabled={!!busy}
               onClick={() => act({ action: 'sendAll' }, 'all')}>
               {busy === 'all' ? 'Sending…' : `Send recovery to all ${waiting} waiting`}</button>}
-            <Link className="btn secondary small" href={`/dashboard/${slug}/apps`}>All abandoned carts</Link>
+            <Link className="btn secondary small" style={{ minHeight: 44 }} href={`/dashboard/${slug}/apps`}>All abandoned carts</Link>
           </div>
         </>}
     </div>

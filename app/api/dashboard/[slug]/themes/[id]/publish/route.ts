@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import {logActivity,rateLimit} from '@/lib/auth';
 import {themeCtx,themeError} from '@/lib/theme-drafts-http';
 import {publishTheme,normalizeThemePayload,serializeTheme} from '@/lib/theme-drafts';
@@ -16,7 +17,7 @@ async function POSTHandler(req:Request,
  if(!rateLimit('theme-publish:'+ctx!.store.id,30,3600_000))
   return NextResponse.json({error:'Too many publishes. Try again in a while.'},{status:429});
  try{
-  const body=await req.json().catch(()=>({}));
+  const body=(await readJsonCapped(req,1048576))??{};
   // Publish = activate: sensitive, password reauth (own password).
   const denied=await themeReauthError(req,ctx!.user,body?.password);
   if(denied)return denied;

@@ -67,9 +67,9 @@ export async function releaseOrderReservation(
           const need = c.qty * item.quantity;
           if (c.variantId) {
             await tx.variant.update({where: {id: c.variantId}, data: {stock: {increment: need}}});
-            const vars = await tx.variant.findMany({where: {productId: c.componentProductId}, select: {stock: true}});
+            const vars = await tx.variant.findMany({where: {productId: c.componentProductId}, select: {stock: true, active: true, trackStock: true}});
             await tx.product.update({where: {id: c.componentProductId},
-              data: {stock: vars.reduce((s: number, v: any) => s + Math.max(0, v.stock), 0)}});
+              data: {stock: vars.filter((v: any) => v.active !== false && v.trackStock !== false).reduce((s: number, v: any) => s + Math.max(0, v.stock), 0)}});
           } else {
             await tx.product.update({where: {id: c.componentProductId}, data: {stock: {increment: need}}});
           }
@@ -81,9 +81,9 @@ export async function releaseOrderReservation(
       if (variant) {
         if ((variant as any).trackStock === false) continue; // checkout took none
         await tx.variant.update({where: {id: variant.id}, data: {stock: {increment: item.quantity}}});
-        const vars = await tx.variant.findMany({where: {productId: prod.id}, select: {stock: true}});
+        const vars = await tx.variant.findMany({where: {productId: prod.id}, select: {stock: true, active: true, trackStock: true}});
         await tx.product.update({where: {id: prod.id},
-          data: {stock: vars.reduce((s: number, v: any) => s + Math.max(0, v.stock), 0)}});
+          data: {stock: vars.filter((v: any) => v.active !== false && v.trackStock !== false).reduce((s: number, v: any) => s + Math.max(0, v.stock), 0)}});
       } else {
         await tx.product.update({where: {id: prod.id}, data: {stock: {increment: item.quantity}}});
       }

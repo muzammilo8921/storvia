@@ -9,13 +9,17 @@ import {PhoneInput,CountrySelect} from './country-select';
 import {currencySymbol} from '@/lib/countries';
 /** Storefront customer account (complete100/087): email-OTP sign-in/register,
  * order history with items/status, loyalty points, editable profile/address. */
-type Item={id:string;productId?:string|null;title:string;variant:string;price:number;quantity:number};
+type Item={id:string;productId?:string|null;title:string;variant:string;variantOptions?:string[];price:number;quantity:number};
 type Wish={productId:string;title:string;price:number;savedPrice:number;image:string;stock:number};
 type Download={orderItemId:string;orderNumber:string;title:string;fileName:string;downloadsUsed:number;downloadLimit:number;remaining:number|null;expiresAt:string|null;expired:boolean;canDownload:boolean};
 type Order={id:string;number:string;status:string;paymentMethod:string;paymentStatus?:string;currency?:string;total:number;discount:number;shipping:number;tax?:number;discountCode?:string|null;createdAt:string;items:Item[]};
 type Customer={name:string;email:string;phone:string;address:string;city:string;points:number};
 type Address={id:string;label:string;name:string;phone:string;line:string;city:string;country:string;isDefault:boolean;landmark?:string};
-const STATUS:Record<string,string>={pending:'Pending',confirmed:'Confirmed',processing:'Processing',shipped:'Shipped',delivered:'Delivered',cancelled:'Cancelled',refunded:'Refunded',partially_refunded:'Partially refunded',returned:'Returned'};
+const STATUS:Record<string,string>={pending:'Order mil gaya (Pending)',confirmed:'Confirm ho gaya',processing:'Pack ho raha hai',shipped:'Parcel nikal gaya (Shipped)',delivered:'Mil gaya (Delivered)',cancelled:'Cancel ho gaya',refunded:'Paisay wapas (Refunded)',partially_refunded:'Kuch paisay wapas hue',returned:'Wapas ho gaya'};
+const RETURN_KIND:Record<string,string>={return:'Return — cheez wapas',exchange:'Exchange — doosri cheez / size',refund_only:'Sirf refund',cancel_request:'Order cancel'};
+const RETURN_STATUS:Record<string,string>={requested:'Request bhej di — store check karega',approved:'Manzoor ho gayi',declined:'Manzoor nahi hui',in_transit:'Parcel wapas ja raha hai',received:'Store ko parcel mil gaya',inspected:'Check ho raha hai',completed:'Mukammal ho gaya',cancelled:'Cancel ho gayi'};
+const REFUND_METHOD:Record<string,string>={provider:'Online payment wapas',cod_payout:'COD refund',bank:'Bank transfer',wallet:'JazzCash / EasyPaisa',store_credit:'Store credit',gift_card:'Gift card',manual:'Store khud dega'};
+const REFUND_STATUS:Record<string,string>={pending:'abhi baqi hai',processing:'ho raha hai',completed:'mil gaya',failed:'nahi ho saka — store se pooch lein'};
 
 export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyaltyEnabled,whatsappNumber=''}:{slug:string;storeName:string;currency:string;wishlistEnabled?:boolean;loyaltyEnabled?:boolean;whatsappNumber?:string}){
  const api=`/api/s/${slug}/account`;
@@ -33,6 +37,8 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
  const [wishlist,setWishlistState]=useState<Wish[]>([]);
  const [downloads,setDownloads]=useState<Download[]>([]);
  const [returns,setReturns]=useState<any[]>([]);
+ const [returnOptions,setReturnOptions]=useState<any>(undefined);
+ const [linkForm,setLinkForm]=useState({number:'',phone:''});const [linkOpen,setLinkOpen]=useState(false);
  const [ordersPage,setOrdersPage]=useState({page:1,total:0,hasMore:false});
  const [statusCounts,setStatusCounts]=useState<Record<string,number>>({});
  const [deleteText,setDeleteText]=useState('');const [reordering,setReordering]=useState('');
@@ -44,7 +50,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
  // Store-currency money() remains for wishlist/stats (current catalog).
  const money=(n:number,cur?:string)=>{const c=cur?currencySymbol(cur):currency;return /^(rs|pkr)$/i.test(String(c||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${c} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`};
  const apply=(d:any)=>{setCustomer(d.customer);setAddresses(d.addresses||[]);setOrders(d.orders||[]);setStats(d.stats||{orders:0,spent:0,points:d.customer?.points||0});
-  setWishlistState(d.wishlist||[]);setDownloads(d.downloads||[]);setReturns(d.returns||[]);
+  setWishlistState(d.wishlist||[]);setDownloads(d.downloads||[]);setReturns(d.returns||[]);setReturnOptions(d.returnOptions);
   if(d.ordersPage)setOrdersPage(d.ordersPage);if(d.statusCounts)setStatusCounts(d.statusCounts);
   if(d.customer)setForm({name:d.customer.name||'',phone:d.customer.phone||'',address:d.customer.address||'',city:d.customer.city||''});
   // Merge guest wishlist into the account once per sign-in (C13).
@@ -68,7 +74,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    const d=await r.json().catch(()=>({}));
    if(!r.ok){setMsg(d.error||'Something went wrong.');return null;}
    return d;
-  }catch{setMsg('Network error. Try again.');return null;}finally{setBusy(false);}
+  }catch{setMsg('Internet ka masla hai — dobara try karein. Aapki likhi hui details yahin hain, dobara likhna nahi parega.');return null;}finally{setBusy(false);}
  }
  async function requestOtp(e:{preventDefault():void}){e.preventDefault();
   const d=await post({action:'request-otp',email});if(!d)return;
@@ -77,18 +83,18 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
   setMsg(d.devOtp?`Dev code: ${d.devOtp}`:(d.cooldown?'Code pehle hi bheja gaya tha aur abhi bhi chalta hai — wahi code likhein, naya nahi aayega.':'Email par 6-digit code bhej diya hai. 10 minute mein khatam ho jayega — spam / promotions folder bhi check kar lein.'));}
  async function verify(e:React.FormEvent){e.preventDefault();
   const d=await post({action:'verify',email,code,name:name||undefined});if(d)apply(d);}
- async function addressAction(body:any){const d=await post(body);if(d){apply(d);setAddrForm(null);setMsg('Address saved.');}}
+ async function addressAction(body:any){const d=await post(body);if(d){apply(d);setAddrForm(null);setMsg('Address save ho gaya hai — checkout par khud aa jayega.');}}
  async function logout(){await post({action:'logout'});localStorage.removeItem(wishSyncedKey(slug));
   mergedFor.current='';searchReady.current=false;setCustomer(null);setOrders([]);setWishlistState([]);setDownloads([]);setReturns([]);setStep('email');setCode('');}
  async function reorder(o:Order){setReordering(o.id);setMsg('');
   const d=await post({action:'reorder',orderId:o.id});setReordering('');
   if(!d)return;
-  if(!d.lines?.length){setMsg(`Nothing from order #${o.number} can be reordered${d.skipped?.length?`: ${d.skipped.map((x:any)=>`${x.title} (${x.reason})`).join(', ')}`:''}.`);return;}
+  if(!d.lines?.length){setMsg(`Order #${o.number} ki koi cheez dobara nahi mil sakti${d.skipped?.length?`: ${d.skipped.map((x:any)=>`${x.title} (${x.reason})`).join(', ')}`:''} — stock khatam ho sakta hai.`);return;}
   const cart=getCart(slug);
   for(const l of d.lines){const f=cart.find(c=>c.productId===l.productId&&(c.variantId||'')===(l.variantId||''));
    if(f)f.quantity=Math.min(99,f.quantity+l.quantity);else cart.push(l);}
   setCart(slug,cart);
-  setMsg(`${d.lines.reduce((a:number,l:any)=>a+l.quantity,0)} item(s) from #${o.number} added to cart${d.skipped?.length?`. Skipped: ${d.skipped.map((x:any)=>`${x.title} (${x.reason})`).join(', ')}`:''}.`);}
+  setMsg(`Order #${o.number} ke ${d.lines.reduce((a:number,l:any)=>a+l.quantity,0)} item cart mein dal diye hain${d.skipped?.length?`. Ye nahi mile: ${d.skipped.map((x:any)=>`${x.title} (${x.reason})`).join(', ')}`:''}. Qeemat checkout par dobara check ho jayegi.`);}
  function wishMove(w:Wish){const cart=getCart(slug);
   const f=cart.find(c=>c.productId===w.productId&&!c.variantId);
   if(f)f.quantity=Math.min(99,f.quantity+1);
@@ -96,7 +102,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
   setCart(slug,cart);
   setWishlist(slug,getWishlist(slug).filter(i=>i.id!==w.productId));
   setWishlistState(prev=>prev.filter(i=>i.productId!==w.productId));
-  setMsg(`${w.title} moved to cart.`);}
+  setMsg(`"${w.title}" cart mein dal diya hai.`);}
  function wishRemove(w:Wish){setWishlist(slug,getWishlist(slug).filter(i=>i.id!==w.productId));
   setWishlistState(prev=>prev.filter(i=>i.productId!==w.productId));}
  async function deleteAccount(e:React.FormEvent){e.preventDefault();
@@ -108,25 +114,33 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
  async function saveProfile(e:React.FormEvent){e.preventDefault();setBusy(true);setMsg('');
   try{const r=await fetch(api,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok)setMsg(d.error||'Could not save.');else{setCustomer(d.customer);setMsg('Profile saved.');}
-  }catch{setMsg('Network error.');}finally{setBusy(false);}}
+   if(!r.ok)setMsg(d.error||'Save nahi ho saka — dobara try karein.');else{setCustomer(d.customer);setMsg('Profile save ho gaya hai.');}
+  }catch{setMsg('Internet ka masla hai — profile save nahi hua, dobara try karein.');}finally{setBusy(false);}}
 
  if(loading)return <div className={`${styles.card} ${styles.loading}`} role="status" aria-label="Loading your account"><div className={styles.skeleton}><div className={styles.bar}/><div className={`${styles.bar} ${styles.barShort}`}/></div><p className="muted">Loading your account…</p></div>;
 
  if(!customer)return <div className={`${styles.card} ${styles.auth}`}>
-  <h1 style={{marginTop:0}}>My account</h1>
+  <h1 style={{marginTop:0}}>My account <span className="muted" style={{fontSize:16,fontWeight:600,whiteSpace:'nowrap'}}>— mera account</span></h1>
   <p className="muted">Sign in to {storeName} with an emailed code — no password. New here? It creates your account.</p>
   {step==='email'
    ? <form onSubmit={requestOtp} style={{display:'grid',gap:12}}>
-      <input className="input" type="email" required aria-label="Email" placeholder="you@example.com" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false}/>
+      <label htmlFor="acct-email" style={{fontWeight:700}}>Email</label>
+      <input id="acct-email" className="input" type="email" required placeholder="you@example.com" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false}/>
       {emailTypoFix(email)&&<p role="status" style={{margin:0,fontSize:14}}>Kya aapka matlab <button type="button" style={{background:'none',border:0,padding:'10px 2px',minHeight:44,color:'#4d7c0f',fontWeight:800,cursor:'pointer',textDecoration:'underline'}} onClick={()=>setEmail(emailTypoFix(email))}>{emailTypoFix(email)}</button> tha?</p>}
-      <button className="btn" disabled={busy}>{busy?'Sending…':'Email me a code'}</button>
+      <button className="btn" style={{minHeight:56,fontSize:16}} disabled={busy}>{busy?'Code bhej rahe hain…':'Email par code bhejein'}</button>
       <p className="muted" style={{margin:0,fontSize:14}}>Account sirf email se banta hai. Email nahi hai? COD order email ke baghair ho sakta hai, aur tracking order number + mobile number se hogi — account zaroori nahi.</p>
+      <div style={{borderTop:'1px solid #f0eef7',paddingTop:12,display:'grid',gap:10}}>
+       <b>Email nahi hai? Account ke baghair bhi ho jayega:</b>
+       <Link className="btn secondary" style={{minHeight:52,justifyContent:'center'}} href={`/s/${slug}/track`}>Order track karein — order number + mobile number</Link>
+       <Link className="btn secondary" style={{minHeight:52,justifyContent:'center'}} href={`/s/${slug}/shop`}>Shopping karein — COD par email zaroori nahi</Link>
+      </div>
      </form>
    : <form onSubmit={verify} style={{display:'grid',gap:12}}>
       <p className="muted" style={{margin:0}}>Code sent to <b>{email}</b></p>
-      <input className="input otp-input" inputMode="numeric" enterKeyHint="done" maxLength={6} pattern="[0-9]{6}" title="Enter the 6-digit code from your email" aria-label="6-digit code" autoFocus required placeholder="6-digit code" value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} autoComplete="one-time-code"/>
-      <input className="input" aria-label="Your name (new customers)" placeholder="Your name (new customers)" value={name} onChange={e=>setName(e.target.value)} autoComplete="name"/>
+      <label htmlFor="acct-code" style={{fontWeight:700}}>Email par aaya 6-digit code</label>
+      <input id="acct-code" className="input otp-input" inputMode="numeric" enterKeyHint="done" maxLength={6} pattern="[0-9]{6}" title="Enter the 6-digit code from your email" aria-label="6-digit code" autoFocus required placeholder="6-digit code" value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))} autoComplete="one-time-code"/>
+      <label htmlFor="acct-name" style={{fontWeight:700}}>Naam <span className="muted" style={{fontWeight:400}}>(sirf naye customer ke liye)</span></label>
+      <input id="acct-name" className="input" placeholder="Apna naam" value={name} onChange={e=>setName(e.target.value)} autoComplete="name"/>
       <button className="btn" disabled={busy||code.length!==6}>{busy?'Checking…':'Sign in'}</button>
       <button type="button" className={`btn ${styles.ghost}`} onClick={()=>{setStep('email');setCode('');setCooldown(0);}}>Use a different email</button>
       <button type="button" className={`btn ${styles.ghost}`} disabled={busy||cooldown>0} onClick={requestOtp}>{cooldown>0?`Dobara code bhejein ${cooldown>60?`${Math.floor(cooldown/60)}:${String(cooldown%60).padStart(2,'0')}`:`${cooldown}s`} baad`:'Code dobara bhejein (wahi code aayega)'}</button>
@@ -158,6 +172,29 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
   <section className={styles.card} style={{'--i':4} as React.CSSProperties}>
    <h2 style={{marginTop:0}}>Order history</h2>
    {!orders.length&&<p className="muted">No orders yet. <Link href={`/s/${slug}/shop`}>Browse the shop</Link> — orders you place with {customer.email} will appear here.</p>}
+   <div style={{border:'1px dashed rgba(100,116,139,.45)',borderRadius:14,padding:orders.length?'8px 14px':'12px 14px',marginBottom:14}}>
+    <b>Mobile number se order kiya tha (email nahi diya tha)?</b>
+    {!orders.length&&<p className="muted" style={{margin:'6px 0 0',fontSize:14}}>Wo order yahan khud nahi aata, kyunke us par email nahi hai. Order number aur wahi mobile number likh kar usay apne account mein jod lein — phir wo yahin dikhega.</p>}
+    {!linkOpen
+     ?<button type="button" className="btn secondary small" style={{minHeight:48,marginTop:10}} onClick={()=>setLinkOpen(true)}>Phone wala order account mein jodein</button>
+     :<form style={{display:'grid',gap:10,marginTop:12}} onSubmit={async e=>{e.preventDefault();
+        const d=await post({action:'link-order',number:linkForm.number.trim(),phone:linkForm.phone.trim()});
+        if(d){apply(d);setLinkOpen(false);setLinkForm({number:'',phone:''});
+         setMsg(`Order ${d.linkedOrder||''} aapke account mein jud gaya hai — ab wo order history mein dikhega.`);}}}>
+       <div className="form-grid">
+        <div><label htmlFor="link-number">Order number</label>
+         <input id="link-number" className="input" required placeholder="SV-…" autoComplete="off" autoCapitalize="characters" spellCheck={false}
+          value={linkForm.number} onChange={e=>setLinkForm({...linkForm,number:e.target.value.replace(/\s+/g,'').toUpperCase()})}/></div>
+        <div style={{minWidth:0}}><label htmlFor="link-phone">Checkout wala mobile number</label>
+         <PhoneInput id="link-phone" strictMobile required value={linkForm.phone} onChange={v=>setLinkForm({...linkForm,phone:v})}/>
+         {linkForm.phone&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>{phoneReadback(linkForm.phone).warn||<>Number check kar lein: <b dir="ltr">{phoneReadback(linkForm.phone).display}</b></>}</p>}</div>
+       </div>
+       <div className="row" style={{gap:8,flexWrap:'wrap'}}>
+        <button className="btn small" style={{minHeight:48}} disabled={busy}>{busy?'Jod rahe hain…':'Order jodein'}</button>
+        <button type="button" className="btn secondary small" style={{minHeight:48}} onClick={()=>setLinkOpen(false)}>Wapas</button>
+       </div>
+      </form>}
+   </div>
    {stats.orders>1&&<div className={styles.orderTools}>
     <input className={`input ${styles.orderSearch}`} type="search" placeholder="Search order # or product…" aria-label="Search your orders"
      value={orderQuery} onChange={e=>setOrderQuery(e.target.value)}/>
@@ -182,15 +219,16 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
      </ul>
      <p className="muted" style={{margin:0}}>
       Payment: {o.paymentMethod.toUpperCase()}{o.shipping?` · Shipping ${money(o.shipping,o.currency)}`:''}{o.tax?` · Tax ${money(o.tax,o.currency)}`:''}{o.discount?` · Discount${o.discountCode?` (${o.discountCode})`:''} −${money(o.discount,o.currency)}`:''}
-      {' · '}<Link href={`/s/${slug}/track?order=${encodeURIComponent(o.number)}`} aria-label={`Track order ${o.number}`}>Track</Link>
+      {' · '}<Link href={`/s/${slug}/track?order=${encodeURIComponent(o.number)}`} aria-label={`Track order ${o.number}`} style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Order track karein</Link>
      </p>
      <div className="row" style={{gap:8,marginTop:10,flexWrap:'wrap'}}>
-      <button type="button" className="btn small" disabled={reordering===o.id} onClick={()=>reorder(o)}>
-       {reordering===o.id?'Adding…':'Buy again'}</button>
-      <Link className={`btn small ${styles.ghost}`} href={`/s/${slug}/cart`}>View cart</Link>
+      <button type="button" className="btn small" style={{minHeight:48}} disabled={reordering===o.id} onClick={()=>reorder(o)}>
+       {reordering===o.id?'Cart mein dal rahe hain…':'Dobara khareedein (Buy again)'}</button>
+      <Link className={`btn small ${styles.ghost}`} style={{minHeight:48}} href={`/s/${slug}/cart`}>Cart dekhein</Link>
      </div>
      <CustomerReturn slug={slug} number={o.number} email={customer.email} status={o.status}
-      items={o.items} initialCases={returns.filter((c:any)=>c.orderId===o.id)}/>
+      items={o.items.map(i=>({...i,productId:i.productId||undefined}))} options={returnOptions}
+      initialCases={returns.filter((c:any)=>c.orderId===o.id)}/>
     </article>)}
    {ordersPage.hasMore&&<button type="button" className={`btn ${styles.ghost}`} disabled={busy}
      onClick={()=>fetchOrders(ordersPage.page+1,true)}>
@@ -202,12 +240,12 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    {!wishlist.length&&<p className="muted">Nothing saved yet. Tap the heart on any product — saved items stay on your account across devices. <Link href={`/s/${slug}/wishlist`}>Open wishlist</Link></p>}
    <div style={{display:'grid',gap:10}}>
     {wishlist.map(w=><div key={w.productId} className="row between" style={{gap:10,flexWrap:'wrap'}}>
-     <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{w.title}</b>{w.stock<=0&&<span className="pill" style={{marginLeft:8}}>Sold out</span>}<br/>
-      <span className="muted">{money(w.price)}{w.savedPrice>w.price?` · price dropped from ${money(w.savedPrice)}`:''}</span></span>
+     <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{w.title}</b>{w.stock<=0&&<span className="pill" style={{marginLeft:8}}>Stock khatam (sold out)</span>}<br/>
+      <span className="muted">{money(w.price)}{w.savedPrice>w.price?` · qeemat kam hui hai, pehle ${money(w.savedPrice)} thi`:''}</span></span>
      <span className="row" style={{gap:6}}>
-      <Link className={`btn small ${styles.ghost}`} href={`/s/${slug}/product/${w.productId}`}>View</Link>
-      <button className="btn small" disabled={w.stock<=0} onClick={()=>wishMove(w)}>Move to cart</button>
-      <button className={`btn small ${styles.ghost}`} onClick={()=>wishRemove(w)}>Remove</button>
+      <Link className={`btn small ${styles.ghost}`} style={{minHeight:48}} href={`/s/${slug}/product/${w.productId}`}>Dekhein</Link>
+      <button className="btn small" style={{minHeight:48}} disabled={w.stock<=0} onClick={()=>wishMove(w)}>Cart mein dalein</button>
+      <button className={`btn small ${styles.ghost}`} style={{minHeight:48}} onClick={()=>wishRemove(w)}>Hata dein</button>
      </span></div>)}
    </div>
   </section>}
@@ -219,7 +257,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
       {d.remaining!==null?` · ${d.remaining} of ${d.downloadLimit} downloads left`:' · unlimited downloads'}
       {d.expiresAt?` · ${d.expired?'expired':'expires'} ${new Date(d.expiresAt).toLocaleDateString()}`:''}</span></span>
      {d.canDownload
-      ?<a className="btn small" href={`/api/s/${slug}/account/download?item=${encodeURIComponent(d.orderItemId)}`}>Download</a>
+      ?<a className="btn small" style={{minHeight:48}} href={`/api/s/${slug}/account/download?item=${encodeURIComponent(d.orderItemId)}`}>Download karein</a>
       :<span className="pill">{d.expired?'Expired':'Limit reached'}</span>}
     </div>)}
    </div>
@@ -228,12 +266,12 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    <h2 style={{marginTop:0}}>Returns &amp; refunds</h2>
    <div style={{display:'grid',gap:8}}>
     {returns.map((c:any)=><p key={c.number} style={{margin:0}}>
-     <b>{c.number}</b> · order #{c.orderNumber} · {String(c.kind).replace('_',' ')} · <b>{String(c.status).replace('_',' ')}</b>
+     <b>{c.number}</b> · order #{c.orderNumber} · {RETURN_KIND[c.kind]||String(c.kind).replace('_',' ')} · <b>{RETURN_STATUS[c.status]||String(c.status).replace('_',' ')}</b>
      {c.instructions?<><br/><span className="muted">{c.instructions}</span></>:null}
      {c.declineReason?<><br/><span className="muted">{c.declineReason}</span></>:null}
      {(c.refunds||[]).map((r:any,i:number)=><span key={i}><br/><span className="muted">
-      Refund {money((r.amountMinor||0)/100,r.currency)} · {String(r.method).replace('_',' ')} · {r.status}
-      {r.storeCreditCode?` · code ${r.storeCreditCode}`:''}</span></span>)}
+      Refund {money((r.amountMinor||0)/100,r.currency)} · {REFUND_METHOD[r.method]||String(r.method).replace('_',' ')} · {REFUND_STATUS[r.status]||r.status}
+      {r.storeCreditCode?` · code ${r.storeCreditCode} (checkout ke ek hi code box mein likhein)`:''}</span></span>)}
     </p>)}
    </div>
   </section>}
@@ -245,9 +283,9 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
      <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{a.label}</b>{a.isDefault&&<span className="pill" style={{marginLeft:8}}>Default</span>}<br/>
       <span className="muted">{[a.name,a.line,a.city,a.country,a.phone].filter(Boolean).join(' · ')}</span></span>
      <span className="row" style={{gap:6}}>
-      {!a.isDefault&&<button className={`btn ${styles.ghost}`} disabled={busy} onClick={()=>addressAction({action:'address-default',addressId:a.id})}>Make default</button>}
-      <button className={`btn ${styles.ghost}`} onClick={()=>{const m=String(a.line||'').split(' — Landmark: ');setAddrForm({...a,line:m[0],landmark:m.slice(1).join(' — Landmark: ')});}}>Edit</button>
-      <button className={`btn ${styles.ghost}`} disabled={busy} onClick={()=>addressAction({action:'address-delete',addressId:a.id})}>Delete</button>
+      {!a.isDefault&&<button className={`btn ${styles.ghost}`} disabled={busy} onClick={()=>addressAction({action:'address-default',addressId:a.id})}>Default banayein</button>}
+      <button className={`btn ${styles.ghost}`} onClick={()=>{const m=String(a.line||'').split(' — Landmark: ');setAddrForm({...a,line:m[0],landmark:m.slice(1).join(' — Landmark: ')});}}>Badlein</button>
+      <button className={`btn ${styles.ghost}`} disabled={busy} onClick={()=>addressAction({action:'address-delete',addressId:a.id})}>Hata dein</button>
      </span>
     </div>)}
    </div>

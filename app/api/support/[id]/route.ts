@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import {getUser, isOwnerUser, logActivity, rateLimit} from '@/lib/auth';
 import {clean, ensureSupportTables, oneOf, publicTicket, TICKET_PRIORITIES, TICKET_STATUSES, ticketMessages, tickets} from '@/lib/support-tickets';
 import {jsonRoute} from '@/lib/api-error';
@@ -34,7 +35,7 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{id: string}
   if (r.error) return r.error;
   if (!rateLimit(`support-reply:${r.user!.id}`, 60, 3600_000))
     return NextResponse.json({error: 'Too many replies. Please wait.'}, {status: 429});
-  const b = await req.json().catch(() => ({}));
+  const b = (await readJsonCapped(req,65536)) ?? {};
   const body = clean(b.body, 5000);
   if (body.length < 1) return NextResponse.json({error: 'Write a reply first.'}, {status: 400});
   const internal = !!r.owner && b.internal === true;
@@ -46,9 +47,19 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{id: string}
   });
   const status = internal ? r.ticket.status
     : r.owner ? (r.ticket.status === 'closed' ? 'closed' : 'pending') : 'open';
-  const ticket = await tickets().update({
-    where: {id: r.ticket.id}, data: {status, lastReplyAt: new Date()},
+  // CAS on the status read at load: an owner close (or customer
+  // reopen) landing while this reply was composed must not be
+  // overwritten by the stale transition. On a pin miss the message
+  // still lands and lastReplyAt moves; status stays the fresh one.
+  const claimed = await tickets().updateMany({
+    where: {id: r.ticket.id, status: r.ticket.status},
+    data: {status, lastReplyAt: new Date()},
   });
+  const ticket = claimed.count
+    ? {...r.ticket, status}
+    : await tickets().update({
+        where: {id: r.ticket.id}, data: {lastReplyAt: new Date()},
+      });
   await logActivity(r.user!.email, internal ? 'support.ticket.note' : 'support.ticket.reply', r.ticket.id);
   return NextResponse.json({ok: true, message, ticket: publicTicket(ticket, !!r.owner)});
 }
@@ -57,7 +68,9 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{id: string}
 async function PATCHHandler(req: Request, {params}: {params: Promise<{id: string}>}) {
   const r = await load((await params).id);
   if (r.error) return r.error;
-  const b = await req.json().catch(() => ({}));
+  if (!rateLimit(`support-patch:${r.user!.id}`, 60, 3600_000))
+    return NextResponse.json({error: 'Too many updates. Please wait.'}, {status: 429});
+  const b = (await readJsonCapped(req,65536)) ?? {};
   const data: Record<string, unknown> = {};
   if (b.status !== undefined) {
     const status = oneOf(b.status, TICKET_STATUSES, r.ticket.status);
@@ -71,8 +84,20 @@ async function PATCHHandler(req: Request, {params}: {params: Promise<{id: string
     if (b.internalNote !== undefined) data.internalNote = clean(b.internalNote, 2000);
   }
   if (!Object.keys(data).length) return NextResponse.json({error: 'Nothing to update.'}, {status: 400});
-  const ticket = await tickets().update({where: {id: r.ticket.id}, data});
-  await logActivity(r.user!.email, 'support.ticket.update', `${r.ticket.id} ${JSON.stringify(data).slice(0, 200)}`);
+  // CAS on updatedAt: parallel owner/customer edits must not
+  // lost-update each other (e.g. close overwritten by a stale
+  // internal-note save carrying the old status).
+  const claimed = await tickets().updateMany({
+    where: {id: r.ticket.id, updatedAt: r.ticket.updatedAt}, data,
+  });
+  if (!claimed.count)
+    return NextResponse.json({error: 'Ticket changed just now. Reload and try again.'}, {status: 409});
+  const ticket = {...r.ticket, ...data};
+  // Field names only: the old log embedded the data JSON, copying
+  // the owner's internalNote into the activity log (and its CSV
+  // export) — a second, wider-visible home for internal text.
+  await logActivity(r.user!.email, 'support.ticket.update',
+    `${r.ticket.id} fields=${Object.keys(data).join(',')}`);
   return NextResponse.json({ok: true, ticket: publicTicket(ticket, !!r.owner)});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.

@@ -8,7 +8,7 @@ import './scroll-spy.css';
 import './theme-store.css';
 import {Icon} from '@/components/ui';
 import {FaqSection} from '@/components/faq-section';
-import {HomeApps,HomeFx,HomeNav} from '@/components/home-client';
+import {HomeApps,HomeCta,HomeFx,HomeNav} from '@/components/home-client';
 import {ThemeStore} from '@/components/theme-store';
 import {HomeFooter} from '@/components/home-footer';
 import {MarqueeStrip} from '@/components/marquee-strip';
@@ -16,6 +16,7 @@ import {PLAN_PRICES} from '@/lib/billing';
 import {THEME_PRESETS,THEME_CATEGORIES} from '@/lib/themes';
 import {APP_CATALOG} from '@/lib/apps';
 import {SECTION_TYPES} from '@/lib/sections';
+import {STORE_CATEGORY_OPTIONS} from '@/lib/store-categories';
 import {JsonLd} from '@/components/json-ld';
 import {platformJsonLd} from '@/lib/seo';
 // ISR, not force-dynamic: first paint must not wait on auth/DB.
@@ -33,7 +34,7 @@ const FEATURES:[string,string][]=[
  ['Themes','Colours, fonts, sections. Live preview.'],
  ['Discounts','Codes, gift cards, offers.'],
  ['Analytics','Sales, orders, top products.'],
- ['WhatsApp','WhatsApp chat on your storefront.'],
+ ['WhatsApp','Chat button on your storefront.'],
 ];
 const STEPS:[string,number,number,string,string][]=[
  ['/home-16.webp',1280,800,'Name','Pick your store name, link and category.'],
@@ -42,10 +43,11 @@ const STEPS:[string,number,number,string,string][]=[
 ];
 // Identical on both plans (Muzammil decision): same list, same limits.
 // Growth is recommended only because it costs less; Pro stays listed.
-const INCLUDED=['All themes & apps','COD + your own payment provider','Discounts & newsletter','Staff accounts'];
+const INCLUDED=['All themes & apps','COD + your payment provider','Discounts & newsletter','Staff accounts'];
 
 export default function Home(){
- const user=false;
+ // Signed-in CTAs resolve client-side (useSignedIn) — no hardcoded
+ // guest state, and first paint still waits on no auth/DB (ISR).
  const plans=(['growth','pro'] as const).map(slug=>({slug,
    name:slug==='growth'?'Growth':'Pro',
    price:PLAN_PRICES[slug].amountMinor/100,
@@ -56,33 +58,31 @@ export default function Home(){
   desc:`${t.desc.trim().replace(/\.+$/,'')}.`,
   category:t.category,style:t.style,
   img:`/themes/preview-${t.key}.webp`,accent:t.theme.accent}));
- const cta=user?'/dashboard':'/signup';
- const ctaLabel=user?'Open dashboard':'Start free month';
  return <div className="sv-home" id="top">
   <JsonLd data={platformJsonLd(plans.map(p=>({name:p.name,price:p.price})))}/>
-  <HomeFx/><HomeNav user={!!user} hideCta/>
+  <HomeFx/><HomeNav user={false} hideCta/>
 
   {/* 1 HERO */}
   <section className="sv-hero"><div className="sv-wrap">
    <h1>Open your store.<br/>Own your <span className="accent">future.</span></h1>
    <p className="sv-hero-sub">Storefront, COD checkout, discounts and email — everything to sell, in one place.</p>
    <div className="sv-ctas">
-    <Link className="sv-btn" href={cta}>{ctaLabel} <span aria-hidden="true">→</span></Link>
+    <HomeCta/>
     <a className="sv-btn ghost" href="#themes">See themes</a>
    </div>
 
    <div className="sv-hero-visual">
     <div className="sv-float sv-f1" aria-hidden="true">✓ Order placed<small>Cash on delivery</small></div>
-    <div className="sv-float sv-f2" aria-hidden="true">↗ Sales growing<small>Live analytics</small></div>
+    <div className="sv-float sv-f2" aria-hidden="true">↗ Sales + orders<small>One dashboard</small></div>
     <div className="sv-dash" data-tilt role="img" aria-label="Illustrative preview of a Storvia store dashboard with example numbers">
      <div className="sv-dash-bar"><i style={{background:'#fca5a5'}}/><i style={{background:'#fde68a'}}/><i style={{background:'#a3e635'}}/>
-      <span className="url">Dashboard preview · example data</span></div>
+      <span className="url">Preview · example data</span></div>
      <div className="sv-dash-body">
       <aside className="sv-side" aria-hidden="true">
        <span className="sv-logo"><img src="/logo-96.webp" alt="" width={34} height={34} decoding="async"/>Storvia</span>
-       {[['chart','Home',1],['box','Products',0],['cart','Orders',0],['users','Customers',0],
-         ['palette','Themes',0],['layers','Apps',0],['tag','Discounts',0],['gear','Settings',0]]
-        .map(([icon,label,on]:any)=><span key={label} className={on?'on':''}><Icon name={icon} size={18}/>{label}</span>)}
+       {[['chart','Home',1],['box','Products',0],['cart','Orders',0],
+         ['palette','Themes',0],['gear','Settings',0]]
+        .map(([icon,label,on]:any)=><span key={label} className={on?'on':''}><Icon name={icon} size={18}/><em>{label}</em></span>)}
       </aside>
       <div className="sv-main">
        <div className="sv-main-head"><div><b>Your store today</b></div></div>
@@ -119,7 +119,7 @@ export default function Home(){
   <section className="sv-proof" aria-label="Made for every seller"><div className="sv-wrap">
    <MarqueeStrip cats={cats}/>
    <div className="sv-stats">
-    {[[THEME_PRESETS.length,'Themes'],[SECTION_TYPES.length,'Sections'],[APP_CATALOG.length,'Apps'],[cats.length,'Categories']]
+    {[[THEME_PRESETS.length,'Themes'],[SECTION_TYPES.length,'Theme sections'],[APP_CATALOG.length,'Apps'],[STORE_CATEGORY_OPTIONS.length,'Store categories']]
      .map(([n,label],i)=><div className="sv-stat" key={label as string} data-reveal style={d(i*110)}>
       <b>{n as number}</b><span>{label}</span></div>)}
    </div>
@@ -148,7 +148,7 @@ export default function Home(){
     <h2>A look for <em>every brand</em></h2>
     <p className="sv-sub">Preview one, then make it yours.</p>
    </div>
-   <ThemeStore themes={themes} categories={THEME_CATEGORIES} user={!!user}/>
+   <ThemeStore themes={themes} categories={THEME_CATEGORIES} user={false}/>
   </div></section>
 
   {/* 5 APPS — real catalog, search/filter, one-line cards */}
@@ -195,23 +195,22 @@ export default function Home(){
     <h2>Simple <em>pricing</em></h2>
     <p className="sv-sub">Free first month, no card. Both plans have identical features — Growth simply costs less.</p>
    </div>
+   <p className="sv-plan-included">{plans[0].items.join(' · ')}</p>
    <div className="sv-plans sv-plans2">
     {plans.map((p,i)=><article key={p.slug} data-reveal data-tilt style={d(i*120)}
       className={`sv-plan${p.hot?' hot':''}`}>
      {p.hot&&<span className="sv-pop">Recommended</span>}
      <h3>{p.name}</h3>
      <div className="sv-price">Rs {p.price.toLocaleString('en-PK')}<small>/month</small></div>
-     <ul>{p.items.map(x=><li key={x}><span aria-hidden="true">✓</span>{x}</li>)}</ul>
-     <Link className="sv-plan-link" href={user?'/dashboard':`/signup?plan=${p.slug}`}
-      aria-label={user?undefined:`Choose ${p.name}, Rs ${p.price.toLocaleString('en-PK')} per month after the free first month`}>
-      {user?'Open dashboard':`Start free with ${p.name}`} <span aria-hidden="true">→</span></Link>
+     <HomeCta plan={p.slug} className="sv-plan-link"
+      label={`Start free with ${p.name}`}/>
     </article>)}
    </div>
-   <p className="sv-plan-terms">After the free month, pay by card (Stripe) in Settings → Billing. Cancel anytime there; store stays live to period end.</p>
+   <p className="sv-plan-terms">After the free month, pay in Settings → Billing. Cancel anytime there; your store stays live to period end.</p>
   </div></section>
 
   {/* 8 FAQ (4, compact: no search/pills on homepage) */}
-  <FaqSection limit={4} showSearch={false} heading="Questions, answered" signedIn={!!user}/>
+  <FaqSection limit={4} showSearch={false} heading="Questions, answered"/>
 
   {/* 9 FINAL */}
   <section aria-labelledby="sv-final-title"><div className="sv-wrap">
@@ -219,11 +218,11 @@ export default function Home(){
     <h2 id="sv-final-title">Your store is <em>waiting</em></h2>
     <p className="sv-sub">Free for 1 month. No card needed.</p>
     <div className="sv-ctas">
-     <Link className="sv-btn" href={cta}>{ctaLabel} <span aria-hidden="true">→</span></Link>
+     <HomeCta/>
     </div>
    </div>
   </div></section>
 
-  <HomeFooter user={!!user}/>
+  <HomeFooter user={false}/>
  </div>;
 }

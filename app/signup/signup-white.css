@@ -131,7 +131,7 @@
    labels, pill fields, focus and disabled states as login (auth-glass) ---- */
 .signup-white .auth-card::after{content:none}
 .signup-white .auth-card p.muted{margin:14px 0 0}
-.signup-white .auth-card p.muted a{padding:6px 2px}
+.signup-white .auth-card p.muted a{padding:11px 2px;margin:-11px -2px} /* dec27-silent7: 44px tap */
 @media(max-height:800px){
   .signup-white .auth-card .logo img{width:34px;height:34px}
   .signup-white .auth-card p.muted{margin-top:11px}

@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { getPlanAccess, planRecordFromStore } from '@/lib/plan-state';
+import { zonedDayKey, zonedDayStart, shiftDayKey, DEFAULT_TIMEZONE } from '@/lib/analytics-insights';
 
 // Owner dashboard KPIs — real aggregates from the database (no demo data).
 // Revenue excludes orders that never kept money — cancelled, refunded,
@@ -13,7 +14,9 @@ export async function getOwnerKpis(now = new Date()) {
   const d7 = new Date(now.getTime() - 7 * DAY);
   const d30 = new Date(now.getTime() - 30 * DAY);
   const d60 = new Date(now.getTime() - 60 * DAY);
-  const startToday = new Date(now); startToday.setHours(0, 0, 0, 0);
+  // Platform "today" = Asia/Karachi day, not server-local (UTC on Vercel).
+  const todayKey = zonedDayKey(now, DEFAULT_TIMEZONE);
+  const startToday = zonedDayStart(todayKey, DEFAULT_TIMEZONE);
 
   const [
     users, usersNew7, usersSuspended,
@@ -55,7 +58,7 @@ export async function getOwnerKpis(now = new Date()) {
     prisma.store.groupBy({ by: ['plan'], _count: { _all: true } }),
     prisma.plan.findMany({ select: { name: true, price: true, active: true } }),
     prisma.order.findMany({
-      where: { ...LIVE, createdAt: { gte: new Date(startToday.getTime() - 6 * DAY) } },
+      where: { ...LIVE, createdAt: { gte: zonedDayStart(shiftDayKey(todayKey, -6), DEFAULT_TIMEZONE) } },
       select: { total: true, createdAt: true },
     }),
     prisma.order.groupBy({
@@ -113,9 +116,9 @@ export async function getOwnerKpis(now = new Date()) {
   const mrr = planRows.reduce((a, r) => a + r.mrr, 0);
   const paidStores = planRows.reduce((a, r) => a + r.paying, 0);
 
-  const days = [...Array(7)].map((_, i) => new Date(startToday.getTime() - (6 - i) * DAY));
-  const dayTotals = days.map(d => last7Orders
-    .filter(o => o.createdAt >= d && o.createdAt < new Date(d.getTime() + DAY))
+  const days = [...Array(7)].map((_, i) => zonedDayStart(shiftDayKey(todayKey, -(6 - i)), DEFAULT_TIMEZONE));
+  const dayTotals = days.map((d, i) => last7Orders
+    .filter(o => o.createdAt >= d && o.createdAt < (days[i + 1] ?? new Date(d.getTime() + DAY)))
     .reduce((a, o) => a + o.total, 0));
 
   const topStoresRaw = await prisma.store.findMany({

@@ -16,7 +16,9 @@ const MANAGE:Record<string,(slug:string)=>{href:string;label:string}>={
  quickbuy:s=>({href:`/s/${s}/shop`,label:'View storefront'}),
 };
 const PANEL_APPS=['freeshipping','countdown','whatsapp','abandoned'];
-export function AppsGrid({slug,catalog,installed}:{slug:string;catalog:any[];installed:string[]}){
+export function AppsGrid({slug,catalog,installed,truth={}}:{slug:string;catalog:any[];installed:string[];
+ /** Server-proven state for panel apps (on ≠ showing). Key = app key. */
+ truth?:Record<string,string>}){
  const router=useRouter();const confirmDialog=useConfirm();const [apps,setApps]=useState<string[]>(installed);const [busy,setBusy]=useState('');
  const [query,setQuery]=useState('');const [cat,setCat]=useState('All');const [err,setErr]=useState('');
  const cats=useMemo(()=>['All','Installed',...Array.from(new Set(catalog.map(a=>a.category).filter(Boolean)))],[catalog]);
@@ -65,12 +67,14 @@ export function AppsGrid({slug,catalog,installed}:{slug:string;catalog:any[];ins
    <div className="row between"><AppIcon appKey={a.key} name={a.name}/>
    <span className={styles.badges}>{a.featured&&<span className={styles.featured}
     title="Featured by Storvia — shown first in the marketplace">Featured</span>}
-   <span className="pill">{on?'On · Not tested':a.category}</span></span></div>
+   <span className="pill">{on?(truth[a.key]&&/not showing|cannot send|nothing to count|but ended/.test(truth[a.key])?`On · not showing`:`On · ${a.category}`):a.category}</span></span></div>
    <h3 style={{margin:'14px 0 6px'}}>{a.name}</h3><p className="muted" title={a.desc} style={{margin:0,display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{a.desc}</p>
-   {on&&<p style={{fontSize:13,fontWeight:600,margin:'10px 0 0'}}>{PANEL_APPS.includes(a.key)
+   {on&&<p style={{fontSize:13,fontWeight:600,margin:'10px 0 0'}}>{truth[a.key]
+     ?truth[a.key]
+     :PANEL_APPS.includes(a.key)
      ?'On — next step: set it up below, then it shows on your store.'
      :MANAGE[a.key]?`On — next step: ${MANAGE[a.key](slug).label.toLowerCase()}.`
-     :'On · Not tested — open your store once to check it shows.'}</p>}
+     :'On — open your store once to check it shows.'}</p>}
    <div className="row" style={{gap:8,flexWrap:'wrap',marginTop:10}}>
    <button className={on?'btn danger small':'btn small'} disabled={!!busy} aria-busy={busy===a.key}
     aria-label={busy===a.key?`${on?'Uninstalling':'Installing'} ${a.name}…`:`${on?'Uninstall':'Install'} ${a.name}`}
@@ -113,16 +117,16 @@ export function AbandonedList({slug,carts,currency}:{slug:string;carts:any[];cur
  return <div>{msg&&<div className="success">{msg}</div>}
  <div className="row between" style={{flexWrap:'wrap',gap:10,marginBottom:12}}>
   <span className="muted">{waiting.length} waiting · {recovered} recovered · {currency} {recoverable.toLocaleString()} recoverable</span>
-  {waiting.length>0&&<button className="btn small" disabled={!!busy} onClick={()=>act({action:'sendAll'},'all')}>
+  {waiting.length>0&&<button className="btn small" style={{minHeight:44}} disabled={!!busy} onClick={()=>act({action:'sendAll'},'all')}>
    {busy==='all'?'Sending…':`Send recovery email to all ${waiting.length} waiting`}</button>}
  </div>
- <table><thead><tr><th>Email</th><th>Items</th><th>Total</th><th>Status</th><th>When</th><th></th></tr></thead>
- <tbody>{carts.map(c=><tr key={c.id}><td>{c.email}</td>
-  <td className="muted">{itemsOf(c).map((i:any)=>`${i.title} ×${i.quantity}`).join(', ')||'—'}</td>
+ <table style={{tableLayout:'fixed',width:'100%'}}><thead><tr><th>Email</th><th>Items</th><th>Total</th><th>Status</th><th>When</th><th></th></tr></thead>
+ <tbody>{carts.map(c=><tr key={c.id}><td style={{overflowWrap:'anywhere'}}>{c.email}</td>
+  <td className="muted" style={{overflowWrap:'anywhere'}}>{itemsOf(c).map((i:any)=>`${i.title} ×${i.quantity}`).join(', ')||'—'}</td>
   <td>{currency} {Number(c.total).toLocaleString()}</td>
-  <td><span className="pill">{c.recovered?'recovered':c.emailedAt?'emailed':'waiting'}</span></td>
+  <td><span className="pill">{c.recovered?'Recovered ✓':c.emailedAt?'Email sent':'Waiting'}</span></td>
   <td>{new Date(c.createdAt).toLocaleString()}</td>
-  <td><div className="row" style={{gap:6}}>{!c.recovered&&<button className="btn secondary small" disabled={!!busy}
+  <td><div className="row" style={{gap:6}}>{!c.recovered&&<button className="btn secondary small" style={{minHeight:44}} disabled={!!busy}
     onClick={()=>act({action:'send',id:c.id,force:!!c.emailedAt},c.id)}>{busy===c.id?'…':c.emailedAt?'Resend':'Send recovery email'}</button>}
-   <button className="btn danger small" disabled={!!busy} onClick={()=>act({action:'dismiss',id:c.id},'d'+c.id)}>Dismiss</button></div></td></tr>)}</tbody></table></div>
+   <button className="btn danger small" style={{minHeight:44}} disabled={!!busy} onClick={()=>act({action:'dismiss',id:c.id},'d'+c.id)}>Dismiss</button></div></td></tr>)}</tbody></table></div>
 }

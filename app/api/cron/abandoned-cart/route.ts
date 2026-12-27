@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import { sendDueRecoveryEmails } from '@/lib/abandoned-cart';
 import { cronAuthError } from '@/lib/cron-auth';
 import {jsonRoute} from '@/lib/api-error';
@@ -21,7 +22,7 @@ export const dynamic = 'force-dynamic';
 async function handle(req: Request) {
   const authError = cronAuthError(req);
   if (authError) return authError;
-  const body: any = await req.json().catch(() => ({}));
+  const body: any = (await readJsonCapped(req,16384))??{};
   const result = await sendDueRecoveryEmails({
     olderThanMinutes: Number(body?.olderThanMinutes) || undefined,
     limit: Number(body?.limit) || undefined,

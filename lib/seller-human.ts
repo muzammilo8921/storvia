@@ -40,8 +40,11 @@ export function storeLiveView(input: {
   daysLeft?: number | null;
   graceDaysLeft?: number | null;
   paymentPending?: boolean;
-  /** 0 = link works but nothing to buy yet — never say "can order". */
+  /** Buyable + findable by shoppers. 0 = link works but nothing to buy
+   *  yet — never say "can order" (draft/hidden/scheduled don't count). */
   productCount?: number;
+  /** Products that exist but shoppers cannot buy/find yet (draft etc.). */
+  unpublishedCount?: number;
 }): StoreLiveView {
   const base = `/dashboard/${input.slug}`;
   if (input.status && input.status !== 'active' && input.status !== 'suspended') return {
@@ -72,13 +75,19 @@ export function storeLiveView(input: {
     fixLabel: input.paymentPending ? null : 'Choose a plan',
     fixHref: input.paymentPending ? null : `${base}/settings/billing`,
   };
-  if (input.productCount === 0) return {
+  if (input.productCount === 0) {
+    const unpub = input.unpublishedCount ?? 0;
+    const trial = input.planStatus === 'trialing' && input.daysLeft != null
+      ? ` Free month: ${days(input.daysLeft)} left.` : '';
+    return {
     live: true, label: '● Live · empty',
-    reason: input.planStatus === 'trialing'
-      ? `Your link works, but there is no product yet — shoppers cannot order until you add one.${input.daysLeft != null ? ` Free month: ${days(input.daysLeft)} left.` : ''}`
-      : 'Your link works, but there is no product yet — shoppers cannot order until you add one.',
-    fixLabel: 'Add a product', fixHref: `${base}/products`,
-  };
+    reason: unpub > 0
+      ? `Your link works, but your ${unpub} product${unpub === 1 ? ' is' : 's are'} not published for shoppers yet (draft, hidden or scheduled) — shoppers cannot order until you publish one.${trial}`
+      : `Your link works, but there is no product yet — shoppers cannot order until you add one.${trial}`,
+    fixLabel: unpub > 0 ? 'Publish a product' : 'Add a product',
+    fixHref: `${base}/products`,
+    };
+  }
   if (input.planStatus === 'trialing') return {
     live: true, label: '● Live',
     reason: input.daysLeft != null

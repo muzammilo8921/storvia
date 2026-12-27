@@ -62,3 +62,199 @@
 /* jan human3: Live pill must ellipsize, never slide under buttons */
 .activePill{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .itemText{overflow:hidden}
+
+/* jan human6: descriptions wrap (2 lines) instead of truncating to
+   "Monochrome editorial. S…"; mobile shows Customize once (top card),
+   not again in the list below it. */
+.desc{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35}
+/* jan4: mobile no longer hides the Live row's Customize — with another
+   theme selected it is the only Customize on screen. The .item.sel rule
+   below still hides it when Live itself is selected (big button shows),
+   so exactly one Customize is ever visible. */
+
+/* jan human7: Live theme first at every width (desktop list had it last,
+   below the fold, Customize hidden); descriptions show in full instead of
+   2-line clamp ellipsis; Customize lives once, on the Live card only —
+   the list row for the Live theme is just its Live pill. */
+.item.isActive{order:-1}
+.list .item:not(.isActive):not(.draftItem){order:1}
+.list .groupDraft{order:2}.list .draftItem{order:3}
+.list .groupBackup{order:4}.list .backupItem{order:5}
+.desc{display:block;-webkit-line-clamp:unset;overflow:visible}
+
+/* jan held2: layout preview (header/hero/grid in preset colours+font),
+   not a full-bleed stock photo. One column flow, never h-scrolls. */
+.layout{border:1px solid rgba(15,23,42,.14);border-radius:14px;overflow:hidden;max-width:100%}
+.layoutAnn{color:#fff;text-align:center;font-size:12px;font-weight:700;padding:6px 10px}
+.layoutHead{display:flex;align-items:center;gap:12px;padding:14px 18px;font-size:18px;min-width:0}
+.layoutHead b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.layoutNav{font-size:13px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.layoutNavRow{text-align:center;font-size:13px;padding:0 12px 12px;opacity:.9}
+.layoutHero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:center;padding:22px 18px}
+.layoutHero img{width:100%;height:220px;object-fit:cover;display:block}
+.layoutHeroText{display:grid;gap:10px;justify-items:start;min-width:0}
+.layoutHeroText strong{font-size:30px;line-height:1.12}
+.layoutHeroText>span{opacity:.8}
+.layoutEyebrow{font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;opacity:1!important}
+.layoutCta{color:#fff;font-weight:800;padding:11px 20px}
+.layoutGridTitle{font-size:20px;font-weight:800;padding:4px 18px 10px}
+.layoutGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:0 18px 20px}
+.layoutCard{display:grid;gap:5px;border:1px solid;padding:8px;min-width:0}
+.layoutCardArt{height:74px;display:block}
+.layoutCard b,.layoutCard span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thumb{width:46px;height:34px;flex:none;display:grid;grid-template-rows:7px 13px 1fr;gap:2px;padding:3px;border:1px solid rgba(15,23,42,.16);border-radius:9px;box-sizing:border-box;overflow:hidden}
+.thumb>span{display:block;border-radius:3px}
+.thumbGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;background:none!important}
+.thumbGrid i{display:block;border-radius:2px}
+@media(max-width:820px){
+ .layoutHero{grid-template-columns:minmax(0,1fr);padding:16px 14px;gap:12px}
+ .layoutHero img{height:170px}
+ .layoutHeroText strong{font-size:24px}
+ .layoutGrid{grid-template-columns:repeat(2,minmax(0,1fr));padding:0 14px 16px}
+ .layoutHead{padding:12px 14px}
+ .layoutNav{display:none}
+ .thumb{width:42px;height:32px}
+}
+
+/* dec27-silent: DISTINCT preview geometry per preset (not recolors).
+   Header form, hero placement, grid density, card shape differ. */
+.deleteBtn{min-height:44px;padding:8px 11px;font-size:13.5px;border-radius:999px;font-weight:800;cursor:pointer;border:1px solid #fecaca;background:#fff;color:#b91c1c;white-space:nowrap}
+.deleteBtn:disabled{opacity:.55}
+.layoutSearch{flex:1;min-width:0;background:#fff;color:#64748b;border-radius:8px;padding:7px 12px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.layoutChips{display:flex;gap:8px;flex-wrap:wrap;padding:2px 18px 0}
+.layoutChips span{font-size:12px;font-weight:700;border:1px solid rgba(15,23,42,.18);border-radius:999px;padding:5px 12px}
+.layoutCardArt{position:relative}
+.layoutBadge{position:absolute;top:6px;left:6px;font-style:normal;font-size:11px;font-weight:800;background:#dc2626;color:#fff;border-radius:6px;padding:2px 7px}
+.layout[data-preset=minimal] .layoutHero{grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr)}
+.layout[data-preset=minimal] .layoutHero img{height:260px;border-radius:0!important}
+.layout[data-preset=minimal] .layoutHeroText strong{font-weight:500;letter-spacing:-.02em}
+.layout[data-preset=minimal] .layoutCard{border:0;padding:0}
+.layout[data-preset=bold] .layoutAnn{background:repeating-linear-gradient(45deg,#ffd400 0 16px,#111 16px 32px);color:#fff;text-shadow:0 1px 2px #000}
+.layout[data-preset=bold] .layoutHero{grid-template-columns:minmax(0,1fr);padding-top:14px}
+.layout[data-preset=bold] .layoutHeroText strong{font-size:44px;text-transform:uppercase;font-weight:900;line-height:.95}
+.layout[data-preset=bold] .layoutHero img{height:180px;border:3px solid #111;border-radius:0!important;box-shadow:8px 8px 0 #ffd400}
+.layout[data-preset=bold] .layoutGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.layout[data-preset=bold] .layoutCard{border:2px solid #111;box-shadow:5px 5px 0 #111;border-radius:0!important}
+.layout[data-preset=elegant] .layoutHero,.layout[data-preset=luxe] .layoutHero,.layout[data-preset=rose] .layoutHero{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center}
+.layout[data-preset=elegant] .layoutHeroText,.layout[data-preset=luxe] .layoutHeroText,.layout[data-preset=rose] .layoutHeroText{justify-items:center}
+.layout[data-preset=elegant] .layoutHero img{width:min(340px,100%);height:250px;border-radius:170px 170px 6px 6px!important;border:1px solid #a67c2e}
+.layout[data-preset=elegant] .layoutHeroText strong{font-style:italic;font-weight:500}
+.layout[data-preset=elegant] .layoutGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.layout[data-preset=elegant] .layoutCard{border-color:rgba(166,124,46,.45);background:rgba(255,255,255,.5)}
+.layout[data-preset=fresh] .layoutHead{margin:10px 14px 0;border-radius:999px;border:1px solid rgba(101,163,13,.4)}
+.layout[data-preset=fresh] .layoutHero img{border-radius:48% 52% 24px 24px/38% 42% 24px 24px!important}
+.layout[data-preset=fresh] .layoutCard{border-radius:26px 6px 26px 6px!important}
+.layout[data-preset=fresh] .layoutChips span{background:#ecfccb;border-color:#bef264}
+.layout[data-preset=luxe] .layoutHero img{width:min(420px,100%);height:230px;border:1px solid #d4af37;border-radius:2px!important}
+.layout[data-preset=luxe] .layoutHeroText strong{letter-spacing:.14em;text-transform:uppercase;font-weight:500}
+.layout[data-preset=luxe] .layoutCard{background:#1a1a1a;border-color:rgba(212,175,55,.5)}
+.layout[data-preset=rose] .layoutHero img{width:min(300px,100%);height:240px;border-radius:50%!important;border:6px solid #fce7f3}
+.layout[data-preset=rose] .layoutCard{border-radius:24px!important;background:#fff;box-shadow:0 8px 22px rgba(236,72,153,.14)}
+.layout[data-preset=rose] .layoutChips span{background:#fdf2f8;border-color:#fbcfe8;color:#9d174d}
+.layout[data-preset=zero] .layoutHero{grid-template-columns:minmax(0,1fr)}
+.layout[data-preset=zero] .layoutHeroText strong{font-size:42px;text-transform:uppercase;font-weight:900;color:#a3e635}
+.layout[data-preset=zero] .layoutHero img{height:190px;border:1px solid rgba(163,230,53,.6);box-shadow:0 0 34px rgba(163,230,53,.35)}
+.layout[data-preset=zero] .layoutGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.layout[data-preset=zero] .layoutCard{background:#101410;border-color:rgba(163,230,53,.4)}
+.layout[data-preset=market] .layoutHero{grid-template-columns:minmax(0,1.4fr) minmax(0,.6fr);padding:14px 18px}
+.layout[data-preset=market] .layoutHero img{height:130px}
+.layout[data-preset=market] .layoutHeroText strong{font-size:24px}
+.layout[data-preset=market] .layoutGrid{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.layout[data-preset=market] .layoutCard{background:#fff;padding:6px}
+.layout[data-preset=market] .layoutCardArt{height:52px}
+.layout[data-preset=market] .layoutPrice{font-size:17px;font-weight:900}
+.layout[data-preset=studio] .layoutHero{grid-template-columns:minmax(0,.7fr) minmax(0,1.3fr);background:#f3f6fa}
+.layout[data-preset=studio] .layoutHero img{height:240px;border-radius:4px!important}
+.layout[data-preset=studio] .layoutCard{border-radius:4px!important;background:#fff}
+.layout[data-preset=studio] .layoutPrice{background:#ffdb00;color:#111!important;font-weight:900;padding:2px 8px;justify-self:start}
+.thumb[data-preset=bold]{grid-template-rows:7px 18px 1fr}.thumb[data-preset=bold] .thumbGrid{grid-template-columns:repeat(2,1fr)}
+.thumb[data-preset=elegant] .thumbGrid,.thumb[data-preset=zero] .thumbGrid{grid-template-columns:repeat(3,1fr)}
+.thumb[data-preset=market] .thumbGrid{grid-template-columns:repeat(4,1fr)}
+.thumb[data-preset=rose]{border-radius:16px}.thumb[data-preset=fresh]{border-radius:14px 4px 14px 4px}
+@media(max-width:820px){
+ .layoutChips{padding:2px 14px 0}
+ .layout[data-preset=bold] .layoutHeroText strong,.layout[data-preset=zero] .layoutHeroText strong{font-size:32px}
+ .layout[data-preset=market] .layoutHero{grid-template-columns:minmax(0,1fr)}
+ .layout[data-preset=market] .layoutGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .layout[data-preset=elegant] .layoutGrid,.layout[data-preset=zero] .layoutGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .layout[data-preset=studio] .layoutHero{grid-template-columns:minmax(0,1fr)}
+ .layoutHead{gap:8px}.layoutSearch{font-size:12px;padding:6px 9px}
+ .mainHead .activateBig,.mainHead .customizeBig{flex:1 1 auto}
+ .rowBtns button{flex:1 1 30%}
+}
+
+/* jan held5: ONE Customize / ONE Make Live per theme. The selected theme's
+   action lives in the main head (big); its sidebar row button is hidden at
+   every width (desktop showed both). Non-selected rows keep Make Live,
+   Live row keeps Customize when another theme is selected. */
+.item.sel .activate,.item.sel .customize{display:none}
+/* jan held5: Studio preview = actual storefront (themes-redo.css):
+   white header + 4px yellow rule, blue logo, full-bleed hero image with
+   white copy card left, pill blue CTA, first grid card spans 2, yellow
+   price tag with hard shadow. Was: split hero on grey, black logo,
+   square CTA, 4 equal cards, invented room chips. */
+.layout[data-preset=studio] .layoutHead{border-bottom:4px solid #ffdb00;background:#fff}
+.layout[data-preset=studio] .layoutHead b{color:#0058a3;font-weight:950;letter-spacing:-.02em}
+.layout[data-preset=studio] .layoutHero{position:relative;grid-template-columns:minmax(0,1fr);padding:26px 18px;background:#fff;overflow:hidden}
+.layout[data-preset=studio] .layoutHero img{position:absolute;inset:0;width:100%;height:100%;border-radius:0!important}
+.layout[data-preset=studio] .layoutHeroText{position:relative;z-index:1;background:#fff;max-width:400px;padding:22px;border-radius:4px;box-shadow:0 24px 60px -24px rgba(0,0,0,.35)}
+.layout[data-preset=studio] .layoutHeroText strong{color:#111}
+.layout[data-preset=studio] .layoutCta{background:#0058a3!important;border-radius:999px!important}
+.layout[data-preset=studio] .layoutGrid>.layoutCard:first-child{grid-column:span 2}
+.layout[data-preset=studio] .layoutPrice{box-shadow:2px 2px 0 #111;border-radius:2px}
+@media(max-width:820px){.layout[data-preset=studio] .layoutHero{padding:16px 12px}.layout[data-preset=studio] .layoutHeroText{max-width:100%;padding:16px}}
+
+/* dec27-silent jan2: sample product photos fill card art (was grey blocks) */
+.layoutCardArt{overflow:hidden}
+.layoutCardArt img{width:100%;height:100%;object-fit:cover;display:block}
+.layout[data-preset=market] .layoutCardArt{height:64px}
+@media(max-width:820px){
+ /* preset hero columns must not beat the mobile stack (Minimal was squeezed side-by-side at 320px) */
+ .layout[data-preset] .layoutHero{grid-template-columns:minmax(0,1fr)}
+ .layout[data-preset=minimal] .layoutHero img{height:190px}
+}
+
+/* dec27-silent3 jan: draft Make Live is the filled primary action;
+   mobile preview gets scroll margin so select-scroll does not tuck
+   the theme name under any sticky chrome. */
+.activatePrimary{background:#65a30d;color:#fff;border-color:#65a30d;box-shadow:0 8px 20px rgba(101,163,13,.3)}
+.activatePrimary:disabled{opacity:.55}
+.main{scroll-margin-top:12px}
+/* dec27-silent3 jan: draft action buttons wrap instead of overlapping
+   ("Copy preview link" ran under Delete in the 344px sidebar). */
+.draftItem .rowBtns{flex-wrap:wrap}
+.draftItem .rowBtns button{flex:1 1 auto}
+
+/* dec27-silent4 jan: mobile lands on the preview, theme list is a full
+   preview below — one jump button beside the status line (desktop
+   already shows the list, so hidden there). */
+.browseBtn{display:none}
+@media(max-width:820px){.browseBtn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border-radius:12px;border:1px solid rgba(63,98,18,.4);background:#fff;font-weight:800;white-space:nowrap;cursor:pointer;color:#26351a}}
+
+/* dec27-silent12 jan: preview grids must not end in an orphan card with
+   empty space beside it (Studio mobile: featured span-2 + 2 + 1 alone;
+   Elegant/Zero desktop 3-col: 3 + 1 alone). The last card takes the
+   full row as a wide featured card instead. */
+@media(max-width:820px){
+ .layout[data-preset=studio] .layoutGrid>.layoutCard:last-child{grid-column:span 2}
+ .layout[data-preset=studio] .layoutGrid>.layoutCard:last-child .layoutCardArt{height:110px}
+}
+@media(min-width:821px){
+ .layout[data-preset=elegant] .layoutGrid>.layoutCard:last-child,
+ .layout[data-preset=zero] .layoutGrid>.layoutCard:last-child{grid-column:span 3}
+ .layout[data-preset=elegant] .layoutGrid>.layoutCard:last-child .layoutCardArt,
+ .layout[data-preset=zero] .layoutGrid>.layoutCard:last-child .layoutCardArt{height:110px}
+}
+/* Studio desktop too: featured span-2 + 1 + 1 fills row 1, the 4th card
+   sat alone on row 2 with 3 empty columns beside it. */
+@media(min-width:821px){
+ .layout[data-preset=studio] .layoutGrid>.layoutCard:last-child{grid-column:span 4}
+ .layout[data-preset=studio] .layoutGrid>.layoutCard:last-child .layoutCardArt{height:110px}
+}
+
+/* jan14: a long seller announcement / hero title must not turn the
+   preview into a wall of text or push a long word sideways. Preview
+   only — the Live storefront shows the full words. */
+.layoutAnn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.layoutHeroText strong,.layoutHeroText>span{overflow-wrap:anywhere}
+.mainHead h2{overflow-wrap:anywhere}

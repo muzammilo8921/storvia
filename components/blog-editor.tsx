@@ -1,5 +1,8 @@
 'use client';
 import {useMemo,useRef,useState} from 'react';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+import {useConfirm} from './modal-drawer';
+const B44={minHeight:44} as const;
 import {useRouter} from 'next/navigation';
 import {renderBlogBody,autoExcerpt,readingMinutes,postDate} from '@/lib/blog';
 import {SeoFields,PublishFields,emptySeo,toLocalInput,type SeoValue,type PublishValue} from './seo-fields';
@@ -23,7 +26,7 @@ const TOOLS:{label:string;title:string;wrap?:[string,string];prefix?:string;bloc
 const statusOf=(p:StorePost)=>!p.published?'Draft':
  (p.publishAt&&new Date(p.publishAt).getTime()>Date.now()?'Scheduled':'Live');
 export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
- const router=useRouter();
+ const router=useRouter();const confirmDialog=useConfirm();
  const [query,setQuery]=useState('');const [filter,setFilter]=useState('all');
  const [editing,setEditing]=useState<StorePost|null>(null);const [open,setOpen]=useState(false);
  const [title,setTitle]=useState('');const [excerpt,setExcerpt]=useState('');const [body,setBody]=useState('');
@@ -38,7 +41,12 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   (filter==='all'||statusOf(p).toLowerCase()===filter)&&
   (p.title+' '+p.slug+' '+(p.tags||'')).toLowerCase().includes(query.toLowerCase())),[posts,query,filter]);
  const words=body.trim()?body.trim().split(/\s+/).length:0;
- function start(post?:StorePost){
+ const dirty=open&&(!editing?!!(title||body||excerpt):editing.title!==title||editing.body!==body||editing.excerpt!==excerpt||editing.image!==image||(editing.imageAlt||'')!==imageAlt||(editing.authorName||'')!==authorName||editing.tags!==tags||editing.published!==pub.published||toLocalInput(editing.publishAt)!==pub.publishAt||(editing.slug||'')!==seo.slug||(editing.seoTitle||'')!==seo.seoTitle||(editing.seoDescription||'')!==seo.seoDescription||(editing.ogImage||'')!==seo.ogImage||!!editing.noindex!==seo.noindex);
+ async function discardGuard(){
+  return !dirty||await confirmDialog({title:'Discard unsaved changes?',description:'Your edits on this post have not been saved yet. Discarding loses them — the saved post stays as it is.',confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true});
+ }
+ async function start(post?:StorePost){
+  if(!await discardGuard())return;
   setEditing(post||null);
   setTitle(post?.title||'');setExcerpt(post?.excerpt||'');setBody(post?.body||'');
   setImage(post?.image||'');setImageAlt(post?.imageAlt||'');
@@ -72,12 +80,13 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   setBusy(true);setErr('');
   const payload={title:title.trim(),excerpt,body,image,imageAlt,authorName,tags,
    published:pub.published,publishAt:pub.publishAt?new Date(pub.publishAt).toISOString():null,...seo};
-  const r=await fetch(editing?`/api/dashboard/${slug}/posts/${editing.id}`:`/api/dashboard/${slug}/posts`,
-   {method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  let r:Response;try{r=await fetch(editing?`/api/dashboard/${slug}/posts/${editing.id}`:`/api/dashboard/${slug}/posts`,
+   {method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})}
+  catch{setBusy(false);setErr(NETWORK_ERROR('Save post'));return}
   const d=await r.json().catch(()=>({}));setBusy(false);
   if(r.ok){setMsg(`Saved “${title.trim()}” — ${statusOf({...payload,publishAt:payload.publishAt} as any).toLowerCase()}.`);
    setOpen(false);setEditing(null);router.refresh()}
-  else setErr(d.error||'Failed to save');
+  else setErr(humanError({status:r.status,server:d.error,action:'Save post'}));
  }
  async function duplicate(post:StorePost){
   setBusy(true);
@@ -85,30 +94,40 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
    body:JSON.stringify({title:post.title+' copy',excerpt:post.excerpt,body:post.body,image:post.image,
     imageAlt:post.imageAlt||'',authorName:post.authorName||'',tags:post.tags||'',published:false})});
   setBusy(false);
-  if(r.ok){setMsg(`Duplicated “${post.title}” as a draft.`);router.refresh()}else setErr('Duplicate failed');
+  if(r.ok){setMsg(`Duplicated “${post.title}” as a draft.`);router.refresh()}else{const d=await r.json().catch(()=>({}));setErr(humanError({status:r.status,server:d.error,action:'Duplicate post'}))}
  }
  async function del(post:StorePost){
-  if(!confirm(`Delete post “${post.title}”?`))return;
-  const r=await fetch(`/api/dashboard/${slug}/posts/${post.id}`,{method:'DELETE'});
-  if(r.ok)router.refresh();else setErr('Delete failed');
+  if(busy)return;
+  if(!await confirmDialog({title:`Delete post “${post.title}”?`,description:'Customers will no longer see it and its link will stop working. This cannot be undone.',confirmLabel:'Delete post',cancelLabel:'Keep post',danger:true}))return;
+  setBusy(true);let r:Response;try{r=await fetch(`/api/dashboard/${slug}/posts/${post.id}`,{method:'DELETE'})}
+  catch{setBusy(false);setErr(NETWORK_ERROR('Delete post')+' The post is still there.');return}setBusy(false);
+  if(r.ok){setMsg(`Deleted “${post.title}”.`);if(editing?.id===post.id){setOpen(false);setEditing(null)}router.refresh()}
+  else{const d=await r.json().catch(()=>({}));setErr(humanError({status:r.status,server:d.error,action:'Delete post',dataSafe:'The post is still there — nothing was deleted.'}))}
  }
  async function bulk(action:'publish'|'unpublish'|'delete'){
   const ids=[...selected];if(!ids.length)return;
-  if(action==='delete'&&!confirm(`Delete ${ids.length} post(s)?`))return;
-  setBusy(true);
+  if(action==='delete'&&!await confirmDialog({title:`Delete ${ids.length} post${ids.length===1?'':'s'}?`,description:'Customers will no longer see them and their links will stop working. This cannot be undone.',confirmLabel:'Delete posts',cancelLabel:'Keep posts',danger:true}))return;
+  setBusy(true);setErr('');setMsg('');
+  let done=0;
   for(const id of ids){
-   if(action==='delete')await fetch(`/api/dashboard/${slug}/posts/${id}`,{method:'DELETE'});
-   else await fetch(`/api/dashboard/${slug}/posts/${id}`,{method:'PATCH',
-    headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({published:action==='publish',...(action==='publish'?{publishAt:null}:{})})});
+   try{
+    const r=action==='delete'?await fetch(`/api/dashboard/${slug}/posts/${id}`,{method:'DELETE'})
+     :await fetch(`/api/dashboard/${slug}/posts/${id}`,{method:'PATCH',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({published:action==='publish',...(action==='publish'?{publishAt:null}:{})})});
+    if(r.ok)done++;
+   }catch{/* counted below — never claim a bulk action fully worked */}
   }
-  setBusy(false);setSelected(new Set());router.refresh();
+  setBusy(false);if(done===ids.length)setSelected(new Set());router.refresh();
+  const verb=action==='delete'?'Deleted':action==='publish'?'Published':'Unpublished';
+  if(done===ids.length)setMsg(`${verb} ${done} post${done===1?'':'s'}.`);
+  else setErr(`${verb} ${done} of ${ids.length} posts — the rest did not go through and are unchanged. Refresh and try those again.`);
  }
  const toggleSel=(id:string)=>setSelected(prev=>{const n=new Set(prev);
   if(n.has(id))n.delete(id);else n.add(id);return n});
  return <div>
   <div className="row between" style={{margin:'18px 0',flexWrap:'wrap',gap:10,width:'100%'}}>
-   <span className="muted">{posts.length} post{posts.length===1?'':'s'} · {posts.filter(p=>statusOf(p)==='Live').length} live
+   <span className="muted">Showing {filtered.length} of {posts.length} · {posts.length} post{posts.length===1?'':'s'} · {posts.filter(p=>statusOf(p)==='Live').length} live
     {posts.some(p=>statusOf(p)==='Scheduled')?` · ${posts.filter(p=>statusOf(p)==='Scheduled').length} scheduled`:''}</span>
    <div className="sv-filter-row" style={{gap:8}}>
     <input className="input" placeholder="Search…" aria-label="Search posts" value={query} onChange={e=>setQuery(e.target.value)}/>
@@ -119,42 +138,42 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
     <button type="button" className="btn" onClick={()=>start()}>+ New post</button>
    </div>
   </div>
-  {msg&&<div className="success">{msg}</div>}
-  {err&&!open&&<div className="error">{err}</div>}
+  {msg&&<div className="success" role="status">{msg}</div>}
+  {err&&!open&&<div className="error" role="alert">{err}</div>}
   {selected.size>0&&<div className="row" style={{gap:8,marginBottom:12,flexWrap:'wrap'}}>
    <b>{selected.size} selected</b>
-   <button type="button" className="btn secondary small" disabled={busy} onClick={()=>bulk('publish')}>Publish</button>
-   <button type="button" className="btn secondary small" disabled={busy} onClick={()=>bulk('unpublish')}>Unpublish</button>
-   <button type="button" className="btn danger small" disabled={busy} onClick={()=>bulk('delete')}>Delete</button>
+   <button type="button" className="btn secondary small" style={B44} disabled={busy} onClick={()=>bulk('publish')}>Publish</button>
+   <button type="button" className="btn secondary small" style={B44} disabled={busy} onClick={()=>bulk('unpublish')}>Unpublish</button>
+   <button type="button" className="btn danger small" style={B44} disabled={busy} onClick={()=>bulk('delete')}>Delete</button>
   </div>}
   {open&&<div className="card" style={{marginBottom:20}}>
    <div className="row between" style={{flexWrap:'wrap',gap:8}}>
-    <h3 style={{margin:0}}>{editing?'Edit post':'New post'}</h3>
-    {editing&&<a className="btn secondary small" href={`/s/${slug}/blog/${editing.slug}`} target="_blank" rel="noreferrer">View on store ↗</a>}
+    <h3 style={{margin:0}}>{editing?'Edit post':'New post'}{dirty?' • unsaved changes':''}</h3>
+    {editing&&<a className="btn secondary small" style={B44} href={`/s/${slug}/blog/${editing.slug}`} target="_blank" rel="noreferrer">View on store ↗</a>}
    </div>
-   {err&&<div className="error" style={{marginTop:12}}>{err}</div>}
-   <label style={{display:'block',marginTop:14}}>Title</label>
-   <input className="input" value={title} maxLength={200} placeholder="Post title" onChange={e=>setTitle(e.target.value)}/>
+   {err&&<div className="error" role="alert" style={{marginTop:12}}>{err}</div>}
+   <label htmlFor="post-title" style={{display:'block',marginTop:14}}>Title</label>
+   <input id="post-title" className="input" value={title} maxLength={200} placeholder="Post title" onChange={e=>setTitle(e.target.value)}/>
    <div className="form-grid" style={{marginTop:12}}>
-    <div><label>Author</label><input className="input" value={authorName} maxLength={80}
+    <div><label htmlFor="post-author">Author</label><input id="post-author" className="input" value={authorName} maxLength={80}
      placeholder="Blank = store name" onChange={e=>setAuthorName(e.target.value)}/></div>
-    <div><label>Tags <span className="muted">(comma separated)</span></label>
-     <input className="input" value={tags} placeholder="guides, sale, new arrivals" onChange={e=>setTags(e.target.value)}/></div>
-    <div><label>Featured image URL</label><input className="input" value={image}
+    <div><label htmlFor="post-tags">Tags <span className="muted">(comma separated)</span></label>
+     <input id="post-tags" className="input" value={tags} placeholder="guides, sale, new arrivals" onChange={e=>setTags(e.target.value)}/></div>
+    <div><label htmlFor="post-image">Featured image URL</label><input id="post-image" className="input" value={image}
      placeholder="https://…" onChange={e=>setImage(e.target.value)}/></div>
-    <div><label>Image alt text</label><input className="input" value={imageAlt} maxLength={200}
+    <div><label htmlFor="post-image-alt">Image alt text</label><input id="post-image-alt" className="input" value={imageAlt} maxLength={200}
      placeholder="Describe the image" onChange={e=>setImageAlt(e.target.value)}/></div>
    </div>
    {image&&<img src={image} alt={imageAlt} style={{maxWidth:320,borderRadius:12,marginTop:10}}/>}
-   <label style={{display:'block',marginTop:12}}>Excerpt <span className="muted">(blank = automatic)</span></label>
-   <textarea className="input" rows={2} value={excerpt} maxLength={1000} onChange={e=>setExcerpt(e.target.value)}/>
-   <label style={{display:'block',marginTop:16}}>Content</label>
+   <label htmlFor="post-excerpt" style={{display:'block',marginTop:12}}>Excerpt <span className="muted">(blank = automatic)</span></label>
+   <textarea id="post-excerpt" className="input" rows={2} value={excerpt} maxLength={1000} onChange={e=>setExcerpt(e.target.value)}/>
+   <label htmlFor="post-body" style={{display:'block',marginTop:16}}>Content</label>
    <div className="row" style={{gap:6,flexWrap:'wrap',marginBottom:8}}>
-    {TOOLS.map(t=><button key={t.label} type="button" title={t.title} className="btn secondary small" onClick={()=>applyTool(t)}>{t.label}</button>)}
+    {TOOLS.map(t=><button key={t.label} type="button" title={t.title} aria-label={t.title} style={B44} className="btn secondary small" onClick={()=>applyTool(t)}>{t.label}</button>)}
    </div>
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(280px,100%),1fr))',gap:16}}>
     <div>
-     <textarea ref={taRef} className="input" rows={16} value={body} onChange={e=>setBody(e.target.value)}
+     <textarea ref={taRef} id="post-body" className="input" rows={16} value={body} onChange={e=>setBody(e.target.value)}
       placeholder={'Write your post here.\n\n## A heading\n- A bullet point\n[Shop the collection](/shop)'} />
      <p className="muted" style={{fontSize:13}}>{words} words · ~{readingMinutes(body)} min read</p>
     </div>
@@ -172,24 +191,25 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
     fallbackDescription={autoExcerpt({excerpt,body},155)} urlPrefix={`/s/${slug}/blog/`}/>
    <div className="row" style={{marginTop:16,gap:8}}>
     <button className="btn" disabled={busy} onClick={save}>{busy?'Saving…':'Save post'}</button>
-    <button className="btn secondary" onClick={()=>{setOpen(false);setEditing(null)}}>Cancel</button>
+    <button className="btn secondary" style={B44} onClick={async()=>{if(await discardGuard()){setOpen(false);setEditing(null)}}}>Cancel</button>
    </div>
   </div>}
   <div className="card" style={{padding:8,overflowX:'visible'}}>
-   {filtered.length===0?<p className="muted" style={{padding:16}}>{posts.length?'No posts match.':'No posts yet — write your first story, guide or announcement.'}</p>:
+   {filtered.length===0?<p className="muted" style={{padding:16}}>{posts.length?<>No posts match. <button type="button" className="btn secondary small" style={B44} onClick={()=>{setQuery('');setFilter('all')}}>Clear search and filter</button></>:'No posts yet — write your first story, guide or announcement.'}</p>:
    <table><thead><tr><th></th><th>Title</th><th>Status</th><th>Tags</th><th>Date</th><th>Actions</th></tr></thead>
    <tbody>{filtered.map(p=><tr key={p.id}>
-    <td><input type="checkbox" checked={selected.has(p.id)} onChange={()=>toggleSel(p.id)}
-     aria-label={`Select ${p.title}`} style={{width:18,height:18}}/></td>
-    <td><strong>{p.title}</strong><div className="muted" style={{fontSize:12}}>/blog/{p.slug}</div></td>
+    <td><label style={{display:'inline-flex',alignItems:'center',minWidth:44,minHeight:44,cursor:'pointer'}}>
+     <input type="checkbox" checked={selected.has(p.id)} onChange={()=>toggleSel(p.id)}
+     aria-label={`Select ${p.title}`} style={{width:20,height:20}}/></label></td>
+    <td style={{overflowWrap:'anywhere'}}><strong>{p.title}</strong><div className="muted" style={{fontSize:12}}>/blog/{p.slug}</div></td>
     <td><span className="pill">{statusOf(p)}</span></td>
     <td className="muted">{p.tags||'—'}</td>
     <td className="muted">{postDate(p.publishAt||p.createdAt)}</td>
     <td><div className="row" style={{gap:6,flexWrap:'wrap'}}>
-     <button className="btn secondary small" onClick={()=>start(p)}>Edit</button>
-     <button className="btn secondary small" disabled={busy} onClick={()=>duplicate(p)}>Duplicate</button>
-     <a className="btn secondary small" href={`/s/${slug}/blog/${p.slug}`} target="_blank" rel="noreferrer">View</a>
-     <button className="btn danger small" onClick={()=>del(p)}>Delete</button>
+     <button className="btn secondary small" style={B44} onClick={()=>start(p)}>Edit</button>
+     <button className="btn secondary small" style={B44} disabled={busy} onClick={()=>duplicate(p)}>Duplicate</button>
+     <a className="btn secondary small" style={B44} href={`/s/${slug}/blog/${p.slug}`} target="_blank" rel="noreferrer">View</a>
+     <button className="btn danger small" style={B44} disabled={busy} onClick={()=>del(p)}>Delete</button>
     </div></td></tr>)}</tbody></table>}
   </div>
  </div>;

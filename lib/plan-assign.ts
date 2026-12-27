@@ -44,13 +44,35 @@ export async function assignPlanToStore(opts:{
  const r=await resolvePlan(opts.plan);
  if('error'in r&&r.error)return{ok:false,status:400,error:r.error};
  const plan=r.plan;
- const previousPlan=(store as any).plan||'trial';
+ let previousPlan=(store as any).plan||'trial';
  const changed=true; // assigning always extends 30 days, even same plan
  if(changed){
-  const rec=planRecordFromStore(store as any);
-  const {periodEndsAt}=nextPeriod(rec,plan.periodDays);
-  try{await prisma.store.update({where:{id:store.id},data:{plan:plan.name,planId:plan.name,planStatus:'active',currentPeriodEndsAt:periodEndsAt,paymentPending:false,paymentPendingSince:null,pausedAt:null}as any});}
-  catch{await prisma.store.update({where:{id:store.id},data:{plan:plan.name}as any});} // pre-migration DB
+  // CAS on the exact plan state the period was computed from, with
+  // recompute on a pin miss: a seller payment (or a second assign)
+  // landing between read and write used to be overwritten by the
+  // stale period end — the paying seller silently lost paid days.
+  let periodEndsAt:Date|null=null;
+  for(let attempt=0;attempt<3&&!periodEndsAt;attempt++){
+   const fresh:any=attempt===0?store
+    :await prisma.store.findUnique({where:{id:store.id}});
+   if(!fresh)return{ok:false,status:404,error:'Store not found.'};
+   previousPlan=fresh.plan||'trial';
+   const rec=planRecordFromStore(fresh);
+   const next=nextPeriod(rec,plan.periodDays);
+   try{
+    const w=await (prisma.store as any).updateMany({
+     where:{id:store.id,plan:fresh.plan,planStatus:fresh.planStatus,
+      currentPeriodEndsAt:fresh.currentPeriodEndsAt??null},
+     data:{plan:plan.name,planId:plan.name,planStatus:'active',currentPeriodEndsAt:next.periodEndsAt,paymentPending:false,paymentPendingSince:null,pausedAt:null}});
+    if(w.count)periodEndsAt=next.periodEndsAt;
+   }catch{
+    // Pre-migration DB (plan columns absent): legacy plan-only write.
+    await prisma.store.update({where:{id:store.id},data:{plan:plan.name}as any});
+    periodEndsAt=next.periodEndsAt;
+   }
+  }
+  if(!periodEndsAt)
+   return{ok:false,status:409,error:'Store plan changed just now. Try assigning again.'};
   await auditBilling('owner',null,store.id,'plan.assigned',{plan:plan.name,previousPlan,periodEndsAt:periodEndsAt.toISOString()});
   await logActivity(opts.actor,'store.plan.assign',
    `${store.slug} (${store.owner.email}): ${previousPlan} -> ${plan.name} (${money(plan.price)}/mo, owner override)`);

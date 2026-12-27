@@ -20,13 +20,19 @@ export const metaCurrency=isoCurrency;
 export const sha256=(v:string)=>createHash('sha256').update(v.trim().toLowerCase()).digest('hex');
 export const maskToken=(t?:string)=>t?`••••${t.slice(-4)}`:'';
 
-export type MetaStatus={connected:boolean;pixelId:string;pixelName:string;capiConfigured:boolean;capiTokenMasked:string;testEventCode:string;connectedAt:string};
+export type MetaStatus={connected:boolean;pixelId:string;pixelName:string;capiConfigured:boolean;capiTokenMasked:string;testEventCode:string;connectedAt:string;verified:boolean;verifiedAt:string};
 export function metaStatus(settings:any):MetaStatus{
  const s=settings&&typeof settings==='object'?settings:{};
  const pixelId=validMetaPixelId(s.metaPixelId)?String(s.metaPixelId).trim():'';
  return{connected:!!pixelId,pixelId,pixelName:String(s.metaPixelName||''),
   capiConfigured:validCapiToken(getMetaCapiToken(s)),capiTokenMasked:maskToken(getMetaCapiToken(s)),
-  testEventCode:String(s.metaTestEventCode||''),connectedAt:String(s.metaConnectedAt||'')};
+  testEventCode:String(s.metaTestEventCode||''),connectedAt:String(s.metaConnectedAt||''),
+  // Verified ONLY when Meta accepted this pixel+token pair (metaVerifiedAt
+  // is stamped by the connect route at that moment). A saved token alone
+  // proves nothing: the pixel ID can be changed later with the old token
+  // kept, and legacy saves predate verification stamping.
+  verified:!!pixelId&&validCapiToken(getMetaCapiToken(s))&&!!String(s.metaVerifiedAt||''),
+  verifiedAt:String(s.metaVerifiedAt||'')};
 }
 
 const GRAPH='https://graph.facebook.com/v21.0';

@@ -151,7 +151,7 @@ export function activityWhere(f: ActivityFilter): any {
 export async function queryActivity(f: ActivityFilter) {
   maybePruneActivity();
   const pageSize = Math.min(200, Math.max(1, f.pageSize || 50));
-  const page = Math.max(1, f.page || 1);
+  const page = Math.min(2000, Math.max(1, f.page || 1)); // bounded OFFSET
   const where = activityWhere(f);
   const [total, logs] = await Promise.all([
     prisma.activityLog.count({where}),

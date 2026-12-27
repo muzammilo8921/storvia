@@ -65,10 +65,10 @@ export function ProductGallery({image,title,media}:{
  },[open,go]);
 
  if(!current){
-  return <div className={styles.placeholder} role="img" aria-label={`No photo yet for ${title}`}>
+  return <div className={styles.placeholder} role="img" aria-label={`${title} ki photo abhi nahi hai`}>
    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L6 21"/></svg>
    <strong>{title}</strong>
-   <span>Photo coming soon</span>
+   <span>Photo jald aayegi</span>
   </div>;
  }
 
@@ -109,7 +109,7 @@ export function ProductGallery({image,title,media}:{
    : <button ref={triggerRef} type="button" className={styles.frame}
       onClick={()=>current.kind==='external'?setPlaying(true):setOpen(true)}
       onMouseMove={current.kind==='image'?onMove:undefined} onMouseLeave={()=>setZoom(false)}
-      aria-label={current.kind==='external'?`Play video of ${title}`:`Enlarge photo of ${title}`}
+      aria-label={current.kind==='external'?`${title} ki video chalayein`:`${title} ki photo bari dekhein`}
       aria-haspopup={current.kind==='image'?'dialog':undefined}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={current.kind==='external'?(thumb||image||''):current.url}
@@ -119,22 +119,22 @@ export function ProductGallery({image,title,media}:{
        style={{transformOrigin:origin}}/>
       <span className={styles.hint} aria-hidden="true">
        {current.kind==='external'
-        ? <><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Play video</>
-        : <><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/></svg>Click to enlarge</>}
+        ? <><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Video chalayein</>
+        : <><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/></svg>Photo bari dekhein</>}
       </span>
      </button>}
   {visible.length>1&&<>
-   <button type="button" className={`${styles.arrow} ${styles.prev}`} aria-label="Previous photo" onClick={()=>go(-1)}>‹</button>
-   <button type="button" className={`${styles.arrow} ${styles.next}`} aria-label="Next photo" onClick={()=>go(1)}>›</button>
+   <button type="button" className={`${styles.arrow} ${styles.prev}`} aria-label="Pichli photo" onClick={()=>go(-1)}>‹</button>
+   <button type="button" className={`${styles.arrow} ${styles.next}`} aria-label="Agli photo" onClick={()=>go(1)}>›</button>
   </>}
   </div>
-  {visible.length>1&&<div className={styles.thumbs} role="tablist" aria-label="Product photos">
+  {visible.length>1&&<div className={styles.thumbs} role="tablist" aria-label="Product ki photos">
    {visible.map((m,i)=>(
     <button key={m.url} type="button" role="tab" id={`sv-gallery-tab-${i}`}
      aria-selected={!variantImage&&i===index} aria-controls="sv-gallery-panel"
      tabIndex={i===index?0:-1}
      ref={el=>{thumbRefs.current[i]=el}}
-     aria-label={m.alt||`Photo ${i+1} of ${title}`}
+     aria-label={m.alt||`${title} ki photo ${i+1}`}
      className={!variantImage&&i===index?`${styles.thumb} ${styles.thumbActive}`:styles.thumb}
      onClick={()=>{setVariantImage('');setPlaying(false);setIndex(i)}}
      onKeyDown={e=>onThumbKey(e,i)}>
@@ -145,16 +145,16 @@ export function ProductGallery({image,title,media}:{
     </button>))}
   </div>}
   {open&&current.kind==='image'&&<div className={styles.backdrop} onClick={()=>setOpen(false)}>
-   <figure className={styles.lightbox} role="dialog" aria-modal="true" aria-label={`Photo of ${title}`}
+   <figure className={styles.lightbox} role="dialog" aria-modal="true" aria-label={`${title} ki photo`}
     onClick={e=>e.stopPropagation()}>
     {/* eslint-disable-next-line @next/next/no-img-element */}
     <img src={current.url} alt={current.alt} decoding="async" onError={()=>{markBroken(current.url);setOpen(false);}}/>
     <figcaption>{current.alt||title}{visible.length>1?` · ${Math.min(index+1,visible.length)} / ${visible.length}`:''}</figcaption>
     {visible.length>1&&<>
-     <button type="button" className={`${styles.arrow} ${styles.prev}`} aria-label="Previous photo" onClick={()=>go(-1)}>‹</button>
-     <button type="button" className={`${styles.arrow} ${styles.next}`} aria-label="Next photo" onClick={()=>go(1)}>›</button>
+     <button type="button" className={`${styles.arrow} ${styles.prev}`} aria-label="Pichli photo" onClick={()=>go(-1)}>‹</button>
+     <button type="button" className={`${styles.arrow} ${styles.next}`} aria-label="Agli photo" onClick={()=>go(1)}>›</button>
     </>}
-    <button ref={closeRef} type="button" className={styles.close} onClick={()=>setOpen(false)} aria-label="Close enlarged photo">
+    <button ref={closeRef} type="button" className={styles.close} onClick={()=>setOpen(false)} aria-label="Bari photo band karein">
      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
     </button>
    </figure>

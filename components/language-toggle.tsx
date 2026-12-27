@@ -13,14 +13,14 @@
  */
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { LOCALE_COOKIE, localeDir, localeName, resolveLocale, t, type LabelKey, type Locale } from '@/lib/i18n';
+import { LOCALES, LOCALE_COOKIE, isLocale, localeDir, localeName, resolveLocale, t, type LabelKey, type Locale } from '@/lib/i18n';
 
 const EVENT = 'storvia-locale-change';
 
 function readLocale(): Locale | null {
   try {
     const v = localStorage.getItem(LOCALE_COOKIE);
-    return v === 'ur' || v === 'en' ? v : null;
+    return isLocale(v) ? v : null;
   } catch { return null; }
 }
 function applyLocale(l: Locale) {
@@ -47,7 +47,7 @@ export function useLocale(initialLocale: Locale = 'en'):
     // Server layouts stamp the resolved locale on <html> via inline
     // script before hydration; trust it over the 'en' default so a
     // store whose default language is Urdu renders Urdu checkout too.
-    const stamped = document.documentElement.lang === 'ur' ? 'ur' as Locale : null;
+    const stamped = isLocale(document.documentElement.lang) ? document.documentElement.lang as Locale : null;
     const initial = saved ?? stamped ?? initialLocale;
     setState(initial); applyLocale(initial);
     const onChange = (e: Event) => setState((e as CustomEvent<Locale>).detail);
@@ -58,13 +58,16 @@ export function useLocale(initialLocale: Locale = 'en'):
   return { locale, t: (key, vars) => t(key, locale, vars) };
 }
 
-export default function LanguageToggle({ initialLocale = 'en', enabled = ['en', 'ur'], fg }:
+export default function LanguageToggle({ initialLocale = 'en', enabled = ['en', 'ur-Latn', 'ur'], fg }:
   { initialLocale?: Locale; enabled?: Locale[]; fg?: string }) {
   const { locale } = useLocale(initialLocale);
   const router = useRouter();
   if (enabled.length < 2) return null;
-  const next: Locale = locale === 'en' ? 'ur' : 'en';
-  if (!enabled.includes(next)) return null;
+  // Cycle in LOCALES order: English -> Roman Urdu -> اردو -> English,
+  // skipping languages the seller has not published.
+  const order = LOCALES.filter(l => enabled.includes(l));
+  const next: Locale = order[(order.indexOf(locale) + 1) % order.length] ?? order[0];
+  if (!next || next === locale) return null;
   return (
     <button
       type="button"
@@ -73,12 +76,14 @@ export default function LanguageToggle({ initialLocale = 'en', enabled = ['en', 
       aria-label={`Switch language to ${localeName[next]}`}
       title={localeName[next]}
       style={{
-        padding: '6px 12px', borderRadius: 999, cursor: 'pointer', minHeight: 44,
+        padding: '8px 16px', borderRadius: 999, cursor: 'pointer', minHeight: 48, lineHeight: 1.7,
         border: '1px solid rgba(0,0,0,.18)', background: 'rgba(255,255,255,.6)',
         color: fg, backdropFilter: 'blur(8px)', fontSize: 13, fontWeight: 600,
+        flex: 'none', whiteSpace: 'nowrap', overflow: 'visible',
+        fontFamily: next === 'ur' ? "'Noto Nastaliq Urdu', serif" : undefined,
       }}
     >
-      {locale === 'en' ? 'اردو' : 'English'}
+      {localeName[next]}
     </button>
   );
 }

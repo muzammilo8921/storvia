@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { sellerCtx, returnErrorResponse, caseDto } from '@/lib/returns-http';
+import { sellerCtx, returnErrorResponse, caseDto, refundDto } from '@/lib/returns-http';
 import { decideCase, receiveCase, settleCase } from '@/lib/returns-server';
 import { toMinor } from '@/lib/returns';
 import {jsonRoute} from '@/lib/api-error';
@@ -26,19 +27,19 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const { slug, caseId, action } = await params;
   const { ctx, error } = await sellerCtx(slug, true);
   if (error) return error;
-  const p = Body.safeParse(await req.json().catch(() => ({})));
+  const p = Body.safeParse((await readJsonCapped(req,1048576))??{});
   if (!p.success) return NextResponse.json({ error: 'Check the values and try again.' }, { status: 400 });
   try {
     if (action === 'approve' || action === 'decline') {
       const c = await decideCase({ store: ctx!.store, caseId,
         action: action === 'approve' ? 'approve' : 'decline',
         instructions: p.data.instructions, declineReason: p.data.declineReason, actor: ctx!.user.email });
-      return NextResponse.json({ ok: true, case: caseDto(c) });
+      return NextResponse.json({ ok: true, case: caseDto(c, true) });
     }
     if (action === 'receive') {
       const c = await receiveCase({ store: ctx!.store, caseId, actor: ctx!.user.email,
         lines: p.data.lines, returnTracking: p.data.returnTracking });
-      return NextResponse.json({ ok: true, case: caseDto(c) });
+      return NextResponse.json({ ok: true, case: caseDto(c, true) });
     }
     if (action === 'settle') {
       const existing: any = await (prisma as any).returnCase.findFirst({
@@ -52,7 +53,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         amountOverrideMinor: p.data.amountOverride != null ? toMinor(p.data.amountOverride, cur) : null,
         storeCreditMinor: p.data.storeCreditAmount != null ? toMinor(p.data.storeCreditAmount, cur) : 0,
         idempotencyKey: p.data.idempotencyKey, note: p.data.note });
-      return NextResponse.json({ ok: true, case: caseDto(settled.case), refunds: settled.refunds,
+      return NextResponse.json({ ok: true, case: caseDto(settled.case, true), refunds: settled.refunds.map((r: any) => refundDto(r, true)),
         replacementOrder: (settled as any).replacementOrder ? { id: (settled as any).replacementOrder.id, number: (settled as any).replacementOrder.number, total: (settled as any).replacementOrder.total } : undefined });
     }
     return NextResponse.json({ error: 'Unknown action.' }, { status: 404 });

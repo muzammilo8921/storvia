@@ -13,7 +13,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
   variantCount:p.variants.length>1?p.variants.length:0,
   variantStock:p.variants.reduce((a:number,v:any)=>a+Math.max(0,v.stock||0),0)}));
  return <div><h1>Products</h1>
- {isOwnerAdmin(ctx.role)&&<div className="row" style={{gap:10,alignItems:'flex-start',marginBottom:14}}><a className="btn small secondary" href={`/api/dashboard/${storeSlug}/export-products`}>Export CSV</a><ProductImport slug={storeSlug}/></div>}
+ {isOwnerAdmin(ctx.role)&&<div className="row" style={{gap:10,alignItems:'flex-start',marginBottom:14}}><a className="btn small secondary" style={{minHeight:44}} href={`/api/dashboard/${storeSlug}/export-products`}>Export CSV</a><ProductImport slug={storeSlug}/></div>}
  <ProductsCrud slug={storeSlug} items={plain} collections={collections} currency={parseJSON((ctx.store as any).settings,defaultSettings).currency||'Rs'}/>
  </div>
 }

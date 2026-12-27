@@ -4,6 +4,7 @@ import {parseJSON,defaultSettings} from '@/lib/utils';
 import {parseReportType,parsePeriod,salesReportCsv} from '@/lib/sales-report';
 import {csvDownloadResponse} from '@/lib/csv-export';
 import {jsonRoute} from '@/lib/api-error';
+import {sharedRateLimited} from '@/lib/auth-guard';
 export const dynamic='force-dynamic';
 // GET /api/dashboard/:slug/sales-report?type=summary|daily|products|customers|orders|payments|refusals
 //   &range=7|30|90|all   OR   &from=YYYY-MM-DD&to=YYYY-MM-DD
@@ -12,6 +13,9 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
+ // Full-period order scan per hit; durable cap like export-all.
+ if(await sharedRateLimited(null,'sales-report',ctx.store.id,30,3600_000))
+  return NextResponse.json({error:'Too many reports. Try again in a while.'},{status:429});
  const sp=new URL(req.url).searchParams;
  const type=parseReportType(sp.get('type'));
  const settings={...defaultSettings,...parseJSON<any>(ctx.store.settings,{})};

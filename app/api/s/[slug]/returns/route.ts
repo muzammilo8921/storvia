@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { rateLimit } from '@/lib/auth';
+import { sharedRateLimited } from '@/lib/auth-guard';
+import { trustedClientIp } from '@/lib/auth-edge';
 import { getStore } from '@/lib/store';
-import { normalizeOrderNumber } from '@/lib/order-tracking';
+import { orderNumberCandidates } from '@/lib/order-tracking';
 import { createReturnCase, ReturnError } from '@/lib/returns-server';
 import {jsonRoute} from '@/lib/api-error';
 export const dynamic = 'force-dynamic';
@@ -25,19 +27,32 @@ const Body = z.object({
   returnTracking: z.string().max(100).optional().default(''),
   lines: z.array(Line).min(1).max(50),
 });
-async function verifiedOrder(slug: string, number: string, email?: string, phone?: string) {
+async function verifiedOrder(req: Request, slug: string, number: string, email?: string, phone?: string) {
   const store = await getStore(slug).catch(() => null);
   if (!store) return { error: NextResponse.json({ error: 'Store not found' }, { status: 404 }) };
-  const identity = (email || phone || '').toLowerCase();
-  if (!rateLimit('returns:' + slug + ':' + identity, 10, 15 * 60_000))
-    return { error: NextResponse.json({ error: 'Too many attempts. Try again later.' }, { status: 429 }) };
   const digits = (s: string) => s.replace(/\D/g, '').slice(-10);
-  const order: any = await (prisma as any).order.findFirst({
-    where: { storeId: store.id, number: normalizeOrderNumber(number) },
+  // Durable shared limits (the old in-memory per-instance bucket reset
+  // per server and phone-format rotation — 03xx/+923xx/923xx — minted
+  // fresh buckets). Identity is normalized; identity+IP is strict, the
+  // identity-global ceiling is higher so an attacker cannot lock the
+  // real customer out of order help (same shape as the track route).
+  const identity = email ? email.toLowerCase().trim() : 'phone:' + digits(phone || '');
+  if (await sharedRateLimited(req, 'returns:' + slug, identity + '|' + trustedClientIp(req.headers), 10, 15 * 60_000)
+    || await sharedRateLimited(null, 'returns-id:' + slug, identity, 50, 15 * 60_000))
+    return { error: NextResponse.json({ error: 'Too many attempts. Try again later.' }, { status: 429, headers: { 'Retry-After': '60' } }) };
+  // Alternate number spellings (SV-…, bare, imported #1001) may collide
+  // across orders: match the contact among all candidates. Draft
+  // orders are seller-internal until converted — not order-helpable.
+  const candidates: any[] = await (prisma as any).order.findMany({
+    where: { storeId: store.id, number: { in: orderNumberCandidates(number) },
+      status: { not: 'draft' } },
     include: { items: true, returnCases: { include: { lines: true, refunds: true }, orderBy: { createdAt: 'desc' } } },
+    take: 10,
   });
-  const ok = order && ((email && order.email.toLowerCase() === email.toLowerCase().trim())
-    || (phone && digits(order.phone || '') && digits(order.phone) === digits(phone)));
+  const order: any = candidates.find(o =>
+    (email && String(o.email || '').toLowerCase().trim() === email.toLowerCase().trim())
+    || (phone && digits(o.phone || '') && digits(o.phone) === digits(phone)));
+  const ok = !!order;
   if (!ok) return { error: NextResponse.json(
     { error: 'Order not found. Check the order number and the email/phone you used at checkout.' }, { status: 404 }) };
   return { store, order };
@@ -53,10 +68,10 @@ const publicCase = (c: any) => ({ number: c.number, kind: c.kind, status: c.stat
     storeCreditCode: r.method === 'store_credit' && r.status === 'paid' ? r.storeCreditCode : '' })) });
 async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const p = Body.safeParse(await req.json().catch(() => null));
+  const p = Body.safeParse(await readJsonCapped(req,65536));
   if (!p.success || (!p.data.email && !p.data.phone))
     return NextResponse.json({ error: 'Enter your order number, email or phone, and choose items.' }, { status: 400 });
-  const v: any = await verifiedOrder(slug, p.data.number, p.data.email, p.data.phone);
+  const v: any = await verifiedOrder(req, slug, p.data.number, p.data.email, p.data.phone);
   if (v.error) return v.error;
   // Suspended store: status lookup (PUT) stays, but no new case is
   // created into a store whose seller cannot act on it. Verified-order
@@ -79,9 +94,15 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
 // Status lookup for the customer's own cases.
 async function PUTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const body = await req.json().catch(() => ({}));
-  const v: any = await verifiedOrder(slug, String(body?.number || ''),
-    body?.email ? String(body.email) : undefined, body?.phone ? String(body.phone) : undefined);
+  const body = (await readJsonCapped(req,65536)) ?? {};
+  // Same caps as POST: unbounded strings here fed the limiter hash and
+  // the candidate-number DB query with attacker-sized input.
+  const num=String(body?.number||'').slice(0,64);
+  const em=body?.email?String(body.email).slice(0,254):undefined;
+  const ph=body?.phone?String(body.phone).slice(0,30):undefined;
+  if(num.length<3||(!em&&!ph))
+    return NextResponse.json({ error: 'Order not found. Check the order number and the email/phone you used at checkout.' }, { status: 404 });
+  const v: any = await verifiedOrder(req, slug, num, em, ph);
   if (v.error) return v.error;
   return NextResponse.json({ ok: true, cases: (v.order.returnCases || []).map(publicCase),
     items: v.order.items.map((i: any) => ({ id: i.id, title: i.title, variant: i.variant,

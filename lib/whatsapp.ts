@@ -89,3 +89,35 @@ export function validateWhatsApp(cfg:WhatsAppConfig,rawNumber:string):string|nul
   return 'Add a WhatsApp number (with country code) so the button can open a chat.';
  return null;
 }
+
+export type WhatsAppTruth={installed:boolean;number:string;live:boolean;
+ label:string;tone:'ok'|'warn'|'off';line:string;next:string};
+/** One truth for every WhatsApp door (Integrations / General / Apps /
+ *  Notifications). The storefront button renders ONLY when the WhatsApp
+ *  Chat app is installed AND whatsappConfig has a usable number
+ *  (whatsapp number, else store-phone fallback, unless whatsappOff).
+ *  A saved number alone is NOT a live button. Canonical home (Apps vs
+ *  General) is still Muzammil's decision — this only states the truth
+ *  and every door points at the full button editor in Apps. */
+export function whatsappTruth(settings:any,installed:boolean):WhatsAppTruth{
+ const s=(settings&&typeof settings==='object')?settings:{};
+ const cfg=whatsappConfig(s);
+ const saved=normalizeWhatsAppNumber(s.whatsapp);
+ const fromPhone=!!cfg.number&&!saved;
+ if(!installed)return{installed,number:cfg.number,live:false,
+  label:saved?'Number saved · app off':'Not set',tone:saved?'warn':'off',
+  line:saved?`Number +${saved} saved, but WhatsApp Chat app is off — no button on your store.`
+   :'WhatsApp Chat app is off — no button on your store.',
+  next:'Next: install WhatsApp Chat in Apps.'};
+ if(s.whatsappOff)return{installed,number:'',live:false,
+  label:'Off',tone:'off',line:'App on, button off (number cleared).',
+  next:'Next: add a number in Apps to turn it on.'};
+ if(!cfg.number)return{installed,number:'',live:false,
+  label:'App on · no number',tone:'warn',
+  line:'App on, but no usable WhatsApp/store-phone number — no button shows.',
+  next:'Next: add a number with country code in Apps.'};
+ return{installed,number:cfg.number,live:true,
+  label:'Live · Not tested',tone:'warn',
+  line:`Button opens +${cfg.number}${fromPhone?' (your store phone)':''}.`,
+  next:'Next: open your store and tap the WhatsApp button once.'};
+}

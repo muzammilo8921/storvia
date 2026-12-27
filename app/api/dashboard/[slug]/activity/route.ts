@@ -5,6 +5,7 @@ import { isOwnerAdmin } from '@/lib/tenant';
 import { csvRow } from '@/lib/sanitize';
 import { csvDownloadResponse } from '@/lib/csv-export';
 import {jsonRoute} from '@/lib/api-error';
+import {sharedRateLimited} from '@/lib/auth-guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +35,9 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
   if (q) where.AND.push({ OR: [
     { actor: { contains: q } }, { action: { contains: q } }, { detail: { contains: q } },
   ] });
+  if (u.searchParams.get('format') === 'csv'
+    && await sharedRateLimited(null, 'activity-export', ctx.store.id, 30, 3600_000))
+    return NextResponse.json({ error: 'Too many exports. Try again in a while.' }, { status: 429 });
   const logs = await (prisma as any).activityLog.findMany({
     where, orderBy: { createdAt: 'desc' }, take: u.searchParams.get('format') === 'csv' ? 5000 : take,
     select: { id: true, actor: true, action: true, detail: true, resource: true, resourceId: true, createdAt: true },

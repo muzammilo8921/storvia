@@ -19,10 +19,10 @@ export const metadata = buildMetadata({
 
 // Same shell as the homepage: nav + footer (incl. Refund link).
 export default function FaqPage() {
-  const user = false;
+  // Signed-in nav/footer resolve client-side (useSignedIn), not hardcoded.
   return <div className="sv-home" id="top">
-    <HomeNav user={!!user} base="/" />
-    <FaqSection headingAs="h1" signedIn={!!user} />
-    <HomeFooter user={!!user} base="/" />
+    <HomeNav user={false} base="/" />
+    <FaqSection headingAs="h1" />
+    <HomeFooter user={false} base="/" />
   </div>;
 }

@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { sellerCtx, returnErrorResponse, caseDto } from '@/lib/returns-http';
+import { sellerCtx, returnErrorResponse, caseDto, refundDto } from '@/lib/returns-http';
+import { isOwnerAdmin } from '@/lib/tenant';
 import { createReturnCase, receiveCase, settleCase, loadOrder, orderReturnables, createRefundLedger } from '@/lib/returns-server';
 import { toMinor } from '@/lib/returns';
 import {jsonRoute} from '@/lib/api-error';
@@ -34,7 +36,8 @@ async function GETHandler(_req: Request, { params }: { params: Promise<{ slug: s
   try {
     const order = await loadOrder(ctx!.store.id, id);
     return NextResponse.json({ ok: true,
-      cases: order.returnCases.map(caseDto), refunds: order.refunds,
+      cases: order.returnCases.map((c: any) => caseDto(c, isOwnerAdmin(ctx!.role))),
+      refunds: (order.refunds || []).map((r: any) => refundDto(r, isOwnerAdmin(ctx!.role))),
       returnables: orderReturnables(order).map((r: any) => ({
         orderItemId: r.item.id, title: r.item.title, variant: r.item.variant,
         quantity: r.item.quantity, refundableQty: r.refundableQty, unitPaidMinor: r.unitPaidMinor })),
@@ -45,7 +48,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const { slug, id } = await params;
   const { ctx, error } = await sellerCtx(slug, true);
   if (error) return error;
-  const p = Body.safeParse(await req.json().catch(() => null));
+  const p = Body.safeParse(await readJsonCapped(req,1048576));
   if (!p.success) return NextResponse.json({ error: 'Choose items and quantities.' }, { status: 400 });
   try {
     const order = await (prisma as any).order.findFirst({ where: { id, storeId: ctx!.store.id } });
@@ -57,12 +60,12 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         method: p.data.method, reason: p.data.reasonNote, reasonCode: p.data.reasonCode,
         shippingMinor: p.data.includeShipping ? toMinor(order.shipping, order.currency || 'PKR') : 0,
         idempotencyKey: p.data.idempotencyKey, note: p.data.note });
-      return NextResponse.json({ ok: true, refunds });
+      return NextResponse.json({ ok: true, refunds: refunds.map((r: any) => refundDto(r, true)) });
     }
     const created = await createReturnCase({ store: ctx!.store, orderId: id, createdBy: 'seller',
       kind: p.data.kind, outcome: p.data.outcome, reasonCode: p.data.reasonCode,
       reasonNote: p.data.reasonNote, lines: p.data.lines.filter(l => l.qty > 0) });
-    if (!p.data.settle) return NextResponse.json({ ok: true, case: caseDto(created) });
+    if (!p.data.settle) return NextResponse.json({ ok: true, case: caseDto(created, true) });
     // Seller one-shot: items in hand -> receive (restock per line) -> settle.
     if (['return', 'exchange'].includes(p.data.kind) || p.data.lines.some(l => l.qty > 0 && l.restock)) {
       const byItem = new Map(p.data.lines.map(l => [l.orderItemId, l]));
@@ -80,7 +83,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       amountOverrideMinor: p.data.amountOverride != null ? toMinor(p.data.amountOverride, cur) : null,
       storeCreditMinor: p.data.storeCreditAmount != null ? toMinor(p.data.storeCreditAmount, cur) : 0,
       idempotencyKey: p.data.idempotencyKey, note: p.data.note });
-    return NextResponse.json({ ok: true, case: caseDto(settled.case), refunds: settled.refunds,
+    return NextResponse.json({ ok: true, case: caseDto(settled.case, true), refunds: settled.refunds.map((r: any) => refundDto(r, true)),
       replacementOrder: (settled as any).replacementOrder ? { id: (settled as any).replacementOrder.id, number: (settled as any).replacementOrder.number, total: (settled as any).replacementOrder.total } : undefined });
   } catch (e) { return returnErrorResponse(e); }
 }

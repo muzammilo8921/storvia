@@ -49,7 +49,7 @@
  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);z-index:1}
 .row{animation:orders-in .45s cubic-bezier(.22,1,.36,1) both;transition:background .18s ease}
 .row:hover{background:rgba(237,233,254,.55)}
-.orderLink{color:#6d28d9;font-weight:700;text-decoration:none}
+.orderLink{color:#6d28d9;font-weight:700;text-decoration:none;display:inline-flex;align-items:center;min-height:44px;overflow-wrap:anywhere}
 .orderLink:hover{text-decoration:underline;text-underline-offset:3px}
 .total{font-weight:700;white-space:nowrap}
 .date{white-space:nowrap;color:#4b5563}
@@ -59,3 +59,21 @@
  .page,.stat,.row{animation:none}
  .export,.stat,.tab{transition:none}
  .export:hover,.stat:hover,.tab:hover,.export:active,.tab:active{transform:none}}
+
+/* Adaa human7: thumb-size tabs/export; phone stats compact 2-up with
+   hints off so the orders themselves start higher; search+sort share
+   one row, Filter/Clear share the next. No sideways scroll. */
+.tab{display:inline-flex;align-items:center;min-height:44px}
+.export{display:inline-flex;align-items:center;min-height:44px}
+@media(max-width:640px){
+ .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+ .stat{padding:12px 14px}
+ .statHint{display:none}
+ .tabs{margin-top:14px}
+ .tab{flex:1 1 calc(33.333% - 6px);justify-content:center;padding:8px 6px}
+ .toolbar{padding:10px;gap:8px}
+ .search{flex:1 1 100%}
+ .sort{flex:1 1 52%}
+ .toolbar .btn{flex:1 1 calc(50% - 4px);justify-content:center;min-height:44px}
+ .tableWrap{padding:4px 6px;margin-top:14px}
+}

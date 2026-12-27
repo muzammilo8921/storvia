@@ -83,7 +83,7 @@ export async function testOwnerProvider(provider:BillingProviderId):Promise<{ok:
  if(!creds)return{ok:false,message:'Not connected. Add Stripe keys first.'};
  try{
   const r=await fetch('https://api.stripe.com/v1/balance',
-   {headers:{Authorization:`Bearer ${creds.secretKey}`}});
+   {headers:{Authorization:`Bearer ${creds.secretKey}`},signal:AbortSignal.timeout(15_000)});
   if(r.ok)return{ok:true,message:`Stripe keys verified (${(creds.secretKey||'').includes('_test_')?'test':'live'} mode). Webhook events needed: invoice.paid, invoice.payment_failed, customer.subscription.deleted, charge.refunded.`};
   return{ok:false,message:'Stripe rejected these keys. Check and save again.'};
  }catch{return{ok:false,message:'Could not reach Stripe. Try again.'};}
@@ -232,7 +232,7 @@ export async function billingAdapter(provider:BillingProviderId):Promise<Provide
    const r=await fetch('https://api.stripe.com/v1/checkout/sessions',{method:'POST',
     headers:{Authorization:`Bearer ${creds.secretKey}`,'Content-Type':'application/x-www-form-urlencoded',
      'Idempotency-Key':`storvia-plan-${a.storeId}-${a.planId}-${Math.floor(Date.now()/60000)}`},
-    body:body.toString()});
+    body:body.toString(),signal:AbortSignal.timeout(15_000)});
    const d:any=await r.json().catch(()=>({}));
    if(!r.ok||!d.url||!d.id)throw new Error('Card payment could not start. Try again.');
    // Subscription id usually does not exist until checkout completes;
@@ -296,7 +296,7 @@ export async function activeBillingSubs(storeId:string){
  const rows=await (prisma as any).checkoutSession.findMany({where:{storeId,provider:'stripe',providerRef:{startsWith:'sub_'}},orderBy:{createdAt:'desc'}}).catch(()=>[]);
  const out:any[]=[];
  for(const r of rows){if(r.status==='cancelled'||r.status==='superseded')continue;
-  const s=await fetch(`https://api.stripe.com/v1/subscriptions/${r.providerRef}`,{headers:{Authorization:`Bearer ${creds.secretKey}`}}).then(x=>x.ok?x.json():null).catch(()=>null);
+  const s=await fetch(`https://api.stripe.com/v1/subscriptions/${r.providerRef}`,{headers:{Authorization:`Bearer ${creds.secretKey}`},signal:AbortSignal.timeout(15_000)}).then(x=>x.ok?x.json():null).catch(()=>null);
   if(s&&['active','trialing','past_due'].includes(s.status))out.push({row:r,sub:s,planId:r.planId});}
  return out;
 }
@@ -305,7 +305,7 @@ export async function cancelBillingSub(storeId:string){
  const subs=await activeBillingSubs(storeId);if(!subs.length)throw new Error('No active subscription.');
  for(const {row,sub} of subs){
   const body=new URLSearchParams({cancel_at_period_end:'true'});
-  const r=await fetch(`https://api.stripe.com/v1/subscriptions/${sub.id}`,{method:'POST',headers:{Authorization:`Bearer ${creds.secretKey}`,'Content-Type':'application/x-www-form-urlencoded'},body:body.toString()});
+  const r=await fetch(`https://api.stripe.com/v1/subscriptions/${sub.id}`,{method:'POST',headers:{Authorization:`Bearer ${creds.secretKey}`,'Content-Type':'application/x-www-form-urlencoded'},body:body.toString(),signal:AbortSignal.timeout(15_000)});
   if(!r.ok)throw new Error('Cancel failed. Try again.');
   await (prisma as any).checkoutSession.update({where:{id:row.id},data:{status:'cancel_at_period_end'}}).catch(()=>{});
  }
@@ -320,11 +320,11 @@ export async function switchBillingPlan(storeId:string,planId:PlanId){
   'items[0][price_data][unit_amount]':String(price.amountMinor),'items[0][price_data][recurring][interval]':'month',
   'items[0][price_data][product_data][name]':`Storvia ${planId} plan — monthly`,
   proration_behavior:'create_prorations','metadata[planId]':planId,'metadata[storeId]':storeId,cancel_at_period_end:'false'});
- const r=await fetch(`https://api.stripe.com/v1/subscriptions/${sub.id}`,{method:'POST',headers:{Authorization:`Bearer ${creds.secretKey}`,'Content-Type':'application/x-www-form-urlencoded'},body:body.toString()});
+ const r=await fetch(`https://api.stripe.com/v1/subscriptions/${sub.id}`,{method:'POST',headers:{Authorization:`Bearer ${creds.secretKey}`,'Content-Type':'application/x-www-form-urlencoded'},body:body.toString(),signal:AbortSignal.timeout(15_000)});
  if(!r.ok)throw new Error('Plan switch failed. Try again.');
  await (prisma as any).checkoutSession.update({where:{id:row.id},data:{planId,status:'created'}}).catch(()=>{});
  // supersede duplicates
- for(const extra of subs.slice(1)){await fetch(`https://api.stripe.com/v1/subscriptions/${extra.sub.id}`,{method:'DELETE',headers:{Authorization:`Bearer ${creds.secretKey}`}}).catch(()=>null);
+ for(const extra of subs.slice(1)){await fetch(`https://api.stripe.com/v1/subscriptions/${extra.sub.id}`,{method:'DELETE',headers:{Authorization:`Bearer ${creds.secretKey}`},signal:AbortSignal.timeout(15_000)}).catch(()=>null);
   await (prisma as any).checkoutSession.update({where:{id:extra.row.id},data:{status:'superseded'}}).catch(()=>{});}
  return{planId};
 }

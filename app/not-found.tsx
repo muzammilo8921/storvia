@@ -30,6 +30,14 @@ export default function NotFound() {
           <div className="sv-ctas" style={{ justifyContent: 'center', marginTop: 28 }}>
             <Link className="sv-btn" href="/">Back to home</Link>
           </div>
+          {/* dec27-silent4: a mistyped link should not dead-end at home
+              only — the pages visitors usually wanted, one tap each. */}
+          <nav aria-label="Popular pages" style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center', marginTop: 18 }}>
+            {[['Pricing', '/#pricing'], ['Themes', '/#themes'], ['FAQ', '/faq'], ['Support', '/support']].map(([label, href]) => (
+              <Link key={href} className="sv-btn ghost" href={href}
+                style={{ minHeight: 44, padding: '10px 20px' }}>{label}</Link>
+            ))}
+          </nav>
         </div>
       </section>
       <HomeFooter user={false} base="/" />

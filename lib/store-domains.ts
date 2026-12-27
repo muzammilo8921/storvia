@@ -17,17 +17,30 @@ export const CNAME_TARGET=(process.env.STORVIA_CNAME_TARGET||`stores.${PLATFORM_
  *  but validation, DNS instructions/verification, subdomain display and
  *  host resolution all read only the env constants above, so a panel
  *  change silently did nothing. CNAME defaults to stores.<platform>. */
+let domainCfgCache:{at:number;value:{platformDomain:string;cnameTarget:string;subdomainsLive:boolean}}|null=null;
+let domainCfgInflight:Promise<{platformDomain:string;cnameTarget:string;subdomainsLive:boolean}>|null=null;
 export async function effectiveDomainConfig(){
- const e=await platformIntegrations().catch(()=>null);
- const platformDomain=(e?.platformDomain||PLATFORM_DOMAIN).toLowerCase();
- const cnameTarget=(e?.cnameTarget||`stores.${platformDomain}`).toLowerCase();
- return{platformDomain,cnameTarget,subdomainsLive:e?.subdomainsLive==='1'};
+ // 5s cache + single-flight: the domain resolver calls this on every
+ // middleware cache miss, so uncached it was one DB read + decrypt per
+ // request (amplification under random-host traffic). 5s matches the
+ // middleware resolve cache, so panel changes apply within ~5s.
+ if(domainCfgCache&&Date.now()-domainCfgCache.at<5_000)return domainCfgCache.value;
+ if(domainCfgInflight)return domainCfgInflight;
+ domainCfgInflight=(async()=>{
+  const e=await platformIntegrations().catch(()=>null);
+  const platformDomain=(e?.platformDomain||PLATFORM_DOMAIN).toLowerCase();
+  const cnameTarget=(e?.cnameTarget||`stores.${platformDomain}`).toLowerCase();
+  const value={platformDomain,cnameTarget,subdomainsLive:e?.subdomainsLive==='1'};
+  domainCfgCache={at:Date.now(),value};
+  return value;
+ })().finally(()=>{domainCfgInflight=null;});
+ return domainCfgInflight;
 }
 export type DomainConfig=Awaited<ReturnType<typeof effectiveDomainConfig>>;
 
 export const RESERVED_SLUGS=new Set(['admin','api','app','auth','blog','cart','checkout','dashboard','docs','help','login','logout','mail','onboarding','owner','pricing','privacy','register','s','settings','signup','storvia','support','terms','www','assets','static','cdn','dev','test','null','undefined','official','verified','security','billing','payments','refund','refunds','account','accounts','staff','team','system','platform','helpdesk','faq','features','plans','themes','apps','newsletter','unsubscribe','wishlist','track','recover','confirmation','policies','shop','search','product','collections','pages','accessibility']);
 export {isImpersonatingSlug} from './slug-guard';
-import {isImpersonatingSlug} from './slug-guard';
+import {isImpersonatingSlug,isStorviaLookalike} from './slug-guard';
 export function normalizeSlug(raw:string){return String(raw||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40)}
 export function validateSlug(raw:string):{ok:true;slug:string}|{ok:false;error:string}{
   const slug=normalizeSlug(raw);
@@ -70,6 +83,16 @@ export function validateDomain(raw:string,platformDomain:string=PLATFORM_DOMAIN)
   if(!/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(domain))return{ok:false,error:'That domain format is not valid.'};
   if(domain===platformDomain||domain.endsWith(`.${platformDomain}`))return{ok:false,error:`${platformDomain} addresses are assigned automatically from your store slug — no need to add one.`};
   if(['localhost','example.com','example.org','example.net'].includes(domain)||domain.endsWith('.local')||domain.endsWith('.internal'))return{ok:false,error:'That domain cannot be connected.'};
+  // Reserved/non-public suffixes and hosting-platform subdomains can
+  // never prove TXT ownership here; a pending claim on one only squats
+  // it and invites lookalike serving if hosting ever attaches it.
+  if(/\.(test|invalid|example|localhost|local|internal|home\.arpa)$/.test(domain)||domain==='vercel.app'||domain.endsWith('.vercel.app'))
+    return{ok:false,error:'That domain cannot be connected. Use a domain you own.'};
+  // Platform impersonation, same shapes the slug guard refuses
+  // (storvia-login.com, login.storvia.example.com, st0rvia.com):
+  // a verified lookalike storefront harvests trust and codes.
+  if(domain.split('.').slice(0,-1).some(label=>isStorviaLookalike(label)))
+    return{ok:false,error:'That domain looks like Storvia itself, so it cannot be connected. Use your own brand domain.'};
   return{ok:true,domain};
 }
 export type DomainStatus='pending'|'ownership-verified'|'verified'|'live'|'failed';
@@ -154,7 +177,7 @@ export async function slugForHost(host:string):Promise<string|null>{
  const candidates=[h,twinDomain(h)].filter(Boolean);
  const stores=await prisma.store.findMany({
   where:{OR:candidates.map(c=>({settings:{contains:`"customDomain":"${c}"`}}))},
-  select:{slug:true,settings:true}});
+  select:{slug:true,settings:true},take:25}); // bounded: ambiguity check needs only a few rows
  const slugs=new Set<string>();
  for(const st of stores){const d=domainOf(st);
   if(d.customDomain&&domainHosts(d.customDomain).includes(h)

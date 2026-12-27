@@ -74,3 +74,70 @@
   overflow:hidden;text-overflow:ellipsis}
  .sv-home .sv-plan .sv-pop{font-size:11px;padding:6px 14px}
 }
+
+/* dec27-human5 (Zohaib public/mobile): dashboard preview shows sooner on
+   phones (entrance delay made first screen look empty under the CTAs),
+   mock side-nav rows compact so KPIs peek into the first screen, and
+   pricing copy balances instead of leaving an orphan word. */
+@media(max-width:520px){
+ .sv-home .sv-hero .sv-dash{animation-delay:.05s;margin-top:32px}
+ .sv-home .sv-hero{padding-top:36px!important}
+ .sv-home .sv-hero-sub{margin-top:18px}
+ .sv-home .sv-ctas{margin-top:24px;gap:10px}
+ .sv-home .sv-side{padding:12px;gap:2px}
+ .sv-home .sv-side .sv-logo{margin:2px 6px 12px}
+ .sv-home .sv-side>span:not(.sv-logo){padding:8px 12px;font-size:13.5px}
+ .sv-home #pricing .sv-sub,.sv-home .sv-plan-terms{text-wrap:balance}
+ .sv-home .sv-plan li{font-size:15px}
+}
+
+/* dec27-human7 (Zohaib public/mobile): hero CTAs one row on phones
+   (was two full-width rows pushing preview below fold), step cards
+   compact (image+padding made each step a full screen). */
+@media(max-width:520px){
+ .sv-home .sv-hero .sv-ctas{flex-direction:row;flex-wrap:nowrap;gap:10px}
+ .sv-home .sv-hero .sv-ctas .sv-btn{flex:1 1 0;width:auto;min-width:0;
+  min-height:52px;padding:13px 8px;font-size:15px;white-space:nowrap}
+ .sv-home .sv-hero .sv-ctas .sv-btn:first-child{flex-grow:1.35}
+ .sv-home .sv-final .sv-ctas{flex-direction:row;justify-content:center}
+ .sv-home .sv-final .sv-ctas .sv-btn{flex:0 1 auto;width:auto;min-width:min(240px,100%)}
+ .sv-home .sv-steps{gap:14px;margin-top:28px}
+ .sv-home .sv-step img{height:138px}
+ .sv-home .sv-step .in2{padding:18px 20px 20px}
+ .sv-home .sv-apps-tools{margin-top:24px}
+ .sv-home .sv-appgrid{margin-top:14px;gap:10px}
+ .sv-home .sv-appcard{min-height:0;padding:14px 16px}
+}
+
+/* dec27-held2 (Zohaib public/mobile): hero mock sidebar — 5 rows on
+   desktop; on phones one icon-only row (was 8 labelled rows in 4
+   wrapped rows pushing KPIs below the fold). Mock is aria-hidden. */
+.sv-home .sv-side>span:not(.sv-logo) em{font-style:normal}
+@media(max-width:820px){
+ .sv-home .sv-side{flex-wrap:nowrap;justify-content:space-between;
+  align-items:center;padding:10px 14px;gap:6px}
+ .sv-home .sv-side>span:not(.sv-logo){flex:none;padding:9px 12px;margin:0}
+ .sv-home .sv-side>span:not(.sv-logo) em{display:none}
+}
+
+/* dec27-silent4 (Zohaib public/mobile): hero mock icon row on phones
+   was 5 unlabelled icons; one row kept, tiny label under each icon. */
+@media(max-width:820px){
+ .sv-home .sv-side>span:not(.sv-logo){flex-direction:column;gap:3px;padding:7px 8px}
+ .sv-home .sv-side>span:not(.sv-logo) em{display:block;font-size:10.5px;font-weight:700;line-height:1}
+}
+
+/* dec27-silent11 (Zohaib public/mobile): 320px hero mock icon row —
+   Settings was cut at the mock edge ("Sett"); five items share width. */
+@media(max-width:360px){
+ .sv-home .sv-side{padding:10px 8px;gap:2px}
+ .sv-home .sv-side>span:not(.sv-logo){flex:1 1 0;min-width:0;padding:7px 2px}
+ .sv-home .sv-side>span:not(.sv-logo) em{font-size:9.5px}
+}
+
+/* dec27-silent13 (Zohaib public/mobile): 280px fold — hero CTA text
+   spilled past the pill ("tart free month"); smaller type fits. */
+@media(max-width:340px){
+ .sv-home .sv-hero .sv-ctas{gap:8px}
+ .sv-home .sv-hero .sv-ctas .sv-btn{padding:13px 4px;font-size:13px;gap:4px}
+}

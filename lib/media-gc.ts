@@ -30,19 +30,32 @@ type UploadRow={id:string;storeId:string;status:string;storage:string;url:string
 
 /** Every text blob of a store that can contain an upload URL/id. */
 async function storeReferenceText(storeId:string):Promise<string>{
- const [store,products,variants,collections,pages,posts,themes,snapshots,sections]=await Promise.all([
-  prisma.store.findUnique({where:{id:storeId},select:{theme:true,sections:true,settings:true}}),
-  prisma.product.findMany({where:{storeId},select:{image:true,media:true,options:true,description:true,descriptionHtml:true}}),
+ // Every field a seller/owner/shopper can paste an upload URL into.
+ // The earlier list missed store.apps/description, digital-file/asset
+ // delivery URLs, return-case photoUrl and the platform blog — an
+ // image referenced only there was deleted as an "orphan" (and the
+ // dashboard DELETE 409 guard had the same blind spot).
+ const [store,products,variants,collections,pages,posts,themes,snapshots,sections,
+  digitalFiles,digitalAssets,returnCases,platformPosts,announcements]=await Promise.all([
+  prisma.store.findUnique({where:{id:storeId},select:{theme:true,sections:true,settings:true,apps:true,description:true,name:true}}),
+  prisma.product.findMany({where:{storeId},select:{image:true,media:true,options:true,description:true,descriptionHtml:true,shortDescription:true,seoTitle:true,seoDescription:true}}),
   prisma.variant.findMany({where:{product:{storeId}},select:{image:true}}),
-  prisma.collection.findMany({where:{storeId},select:{image:true,ogImage:true,description:true}}),
-  (prisma as any).page.findMany({where:{storeId},select:{body:true,ogImage:true}}),
-  (prisma as any).blogPost.findMany({where:{storeId},select:{body:true,image:true,ogImage:true}}),
+  prisma.collection.findMany({where:{storeId},select:{image:true,ogImage:true,description:true,seoTitle:true,seoDescription:true}}),
+  (prisma as any).page.findMany({where:{storeId},select:{body:true,ogImage:true,seoTitle:true,seoDescription:true}}),
+  (prisma as any).blogPost.findMany({where:{storeId},select:{body:true,image:true,ogImage:true,excerpt:true,seoTitle:true,seoDescription:true}}),
   (prisma as any).storeTheme.findMany({where:{storeId},select:{payload:true}}),
   (prisma as any).themeSnapshot.findMany({where:{storeId},select:{payload:true}}),
   (prisma as any).savedSection.findMany({where:{storeId},select:{section:true}}),
+  (prisma as any).digitalFile.findMany({where:{storeId},select:{url:true,name:true}}),
+  (prisma as any).digitalAsset.findMany({where:{storeId},select:{url:true,name:true}}),
+  (prisma as any).returnCase.findMany({where:{storeId},select:{photoUrl:true}}),
+  (prisma as any).platformPost.findMany({select:{body:true,image:true,excerpt:true}}),
+  prisma.announcement.findMany({select:{title:true,body:true}}),
  ]);
- const parts:string[]=[store?.theme||'',store?.sections||'',store?.settings||''];
- for(const r of [...products,...variants,...collections,...pages,...posts,...themes,...snapshots,...sections])
+ const parts:string[]=[store?.theme||'',store?.sections||'',store?.settings||'',
+  (store as any)?.apps||'',store?.description||'',store?.name||''];
+ for(const r of [...products,...variants,...collections,...pages,...posts,...themes,...snapshots,...sections,
+  ...digitalFiles,...digitalAssets,...returnCases,...platformPosts,...announcements])
   for(const v of Object.values(r as any))if(typeof v==='string'&&v)parts.push(v);
  return parts.join('\n');
 }
@@ -71,27 +84,42 @@ export async function collectOrphanedMedia(opts?:{dryRun?:boolean;limit?:number;
  const now=(opts?.now||new Date()).getTime();
  const out:MediaGcResult={scanned:0,deletedPending:0,deletedQuarantined:0,deletedOrphaned:0,
   keptReferenced:0,keptBlobDeleteFailed:0,skippedStores:0,bytesFreed:0,dryRun};
- const candidates:UploadRow[]=await (prisma as any).uploadedImage.findMany({
-  where:{OR:[
-   {status:'pending',createdAt:{lt:new Date(now-MEDIA_GC_PENDING_MAX_MS)}},
-   {status:'quarantined',createdAt:{lt:new Date(now-MEDIA_GC_QUARANTINE_RETENTION_MS)}},
-   {status:'ready',createdAt:{lt:new Date(now-MEDIA_GC_READY_GRACE_MS)}},
-  ]},
-  orderBy:{createdAt:'asc'},take:limit,
-  select:{id:true,storeId:true,status:true,storage:true,url:true,ext:true,size:true,createdAt:true},
- }).catch((e:any)=>{console.error('[media-gc] candidate query failed:',e instanceof Error?e.message:e);return[]});
+ // Per-class windows: one shared oldest-first take let >limit old
+ // REFERENCED ready rows (kept every run, still oldest next run)
+ // starve pending/quarantined cleanup and every younger orphan
+ // forever. Ready also rotates its window by day so referenced rows
+ // at the head cannot block the tail indefinitely.
+ const sel={id:true,storeId:true,status:true,storage:true,url:true,ext:true,size:true,createdAt:true};
+ const readyWhere={status:'ready',createdAt:{lt:new Date(now-MEDIA_GC_READY_GRACE_MS)}};
+ const readyCount=await (prisma as any).uploadedImage.count({where:readyWhere}).catch(()=>0);
+ const readySkip=readyCount>limit?Math.floor(now/86400_000)*limit%readyCount:0;
+ const [pending,quarantined,ready]=await Promise.all([
+  (prisma as any).uploadedImage.findMany({where:{status:'pending',createdAt:{lt:new Date(now-MEDIA_GC_PENDING_MAX_MS)}},
+   orderBy:{createdAt:'asc'},take:limit,select:sel}),
+  (prisma as any).uploadedImage.findMany({where:{status:'quarantined',createdAt:{lt:new Date(now-MEDIA_GC_QUARANTINE_RETENTION_MS)}},
+   orderBy:{createdAt:'asc'},take:limit,select:sel}),
+  (prisma as any).uploadedImage.findMany({where:readyWhere,
+   orderBy:{createdAt:'asc'},skip:readySkip,take:limit,select:sel}),
+ ]).catch((e:any)=>{console.error('[media-gc] candidate query failed:',e instanceof Error?e.message:e);return[[],[],[]]});
+ // Ready grouped by store so each store's reference scan is taken
+ // immediately before its deletes (the old all-stores pre-scan left
+ // a window where a seller re-attaching an old upload mid-run still
+ // lost it to a stale "unreferenced" verdict).
+ const readyByStore=new Map<string,UploadRow[]>();
+ for(const row of ready as UploadRow[]){
+  const g=readyByStore.get(row.storeId)||[];g.push(row);readyByStore.set(row.storeId,g);
+ }
+ const candidates:UploadRow[]=[...pending,...quarantined,
+  ...[...readyByStore.values()].flat()];
  out.scanned=candidates.length;
- // Reference text once per store (only stores with ready candidates).
  const refText=new Map<string,string|null>();
  for(const row of candidates){
-  if(row.status==='ready'&&!refText.has(row.storeId)){
-   try{refText.set(row.storeId,await storeReferenceText(row.storeId))}
-   catch(e){console.error('[media-gc] reference scan failed, skipping store:',row.storeId,e instanceof Error?e.message:e);
-    refText.set(row.storeId,null);out.skippedStores++;}
-  }
- }
- for(const row of candidates){
   if(row.status==='ready'){
+   if(!refText.has(row.storeId)){
+    try{refText.set(row.storeId,await storeReferenceText(row.storeId))}
+    catch(e){console.error('[media-gc] reference scan failed, skipping store:',row.storeId,e instanceof Error?e.message:e);
+     refText.set(row.storeId,null);out.skippedStores++;}
+   }
    const text=refText.get(row.storeId);
    if(text==null)continue; // unknown -> keep
    if(await isUploadReferenced(row,text)){out.keptReferenced++;continue}

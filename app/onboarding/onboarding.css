@@ -35,7 +35,7 @@
 .ob-theme img{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:14px;display:block;margin-bottom:10px}
 .ob-theme b{padding:0 6px}.ob-theme span{padding:0 6px 4px;display:block}
 .ob-row{display:flex;gap:12px;flex-wrap:wrap}.ob-row>*{flex:1;min-width:180px}
-.ob-check{display:flex!important;gap:10px;align-items:center;font-weight:600!important;color:#365314!important;cursor:pointer}
+.ob-check{display:flex!important;gap:10px;align-items:center;min-height:44px;font-weight:600!important;color:#365314!important;cursor:pointer}
 .ob-check input{width:20px;height:20px;accent-color:#65a30d}
 .ob-actions{display:flex;gap:12px;margin-top:28px}
 .ob-btn{flex:1;padding:16px;border:0;border-radius:999px;cursor:pointer;font-size:16px;font-weight:800;color:#213a02;

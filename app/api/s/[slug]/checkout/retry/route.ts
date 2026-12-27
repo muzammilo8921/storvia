@@ -16,6 +16,7 @@ import {escapeHtml} from '@/lib/utils';
 import {assertStoreSellable} from '@/lib/tenant';
 import {readTextCapped} from '@/lib/capped-body';
 import {trustedClientIp} from '@/lib/auth-edge';
+import {normalizePhone} from '@/lib/fraud';
 export const dynamic='force-dynamic';
 
 async function retry(req:Request,slug:string,orderNumber:string,authorized:boolean){
@@ -129,9 +130,13 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  // email alone never authorizes a new payment session: when the order
  // has a phone, the exact phone must also match (same generic 404 via
  // retry() either way — no existence oracle).
- const orderPhone=String(order?.phone||'').replace(/\D/g,'');
+ // Format-insensitive like tracking/discount identity: the shopper who
+ // typed 03xx at checkout and +923xx (or 00923xx) here is the same
+ // person — exact-digit compare 404'd the real buyer. PK trunk/country
+ // unified; other numbers still compare digit-for-digit.
+ const orderPhone=normalizePhone(order?.phone);
  const authorized=!!order&&String(order.email||'').toLowerCase()===email
-  &&orderPhone.length>=7&&phone===orderPhone;
+  &&orderPhone.length>=7&&normalizePhone(phone)===orderPhone;
  const r:any=await retry(req,slug,orderNumber,authorized);
  if(r instanceof NextResponse)return r;
  return NextResponse.json({ok:true,number:orderNumber,

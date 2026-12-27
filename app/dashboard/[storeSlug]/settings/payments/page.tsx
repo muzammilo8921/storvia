@@ -27,7 +27,10 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
   &&p.hasCredentials&&p.mode!=='test'&&!p.unavailableReason).map(p=>p.label);
  return <div><h1>Payments</h1>
   <PaymentsSettings slug={storeSlug} businessCountry={businessCountry} providers={providers}
-   codEnabled={settings.codEnabled!==false}
-   bankTransferEnabled={!!settings.bankTransferEnabled}
-   bankReady={!!String(settings.bankDetails||'').trim()} onlineOffered={onlineOffered}/></div>;
+   onlineOffered={onlineOffered}
+   codBank={{codEnabled:settings.codEnabled!==false,codFee:Number(settings.codFee)||0,
+    codMinOrder:Number(settings.codMinOrder)||0,codMaxOrder:Number(settings.codMaxOrder)||0,
+    codInstructions:String(settings.codInstructions||''),
+    bankTransferEnabled:!!settings.bankTransferEnabled,
+    bankDetails:String(settings.bankDetails||''),currency:String(settings.currency||'PKR')}}/></div>;
 }

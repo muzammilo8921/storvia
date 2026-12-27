@@ -78,8 +78,10 @@ OWNER_BOOTSTRAP_TOKEN=""
    seller login's own domain (Gmail/Outlook/Yahoo-style logins: exactly
    the login address), and the sender name cannot claim to be Storvia
    or an official/security/billing team — no sending as another brand.
-   New stores get a `WELCOME10` discount seeded **inactive**; the seller
-   enables it deliberately in Dashboard → Discounts.
+   New stores get a starter discount seeded **inactive** with an
+   unguessable suffix; the seller enables it deliberately in
+   Dashboard → Discounts. (Its code is seller-side information —
+   never advertise a predictable code to shoppers.)
 5. Restart `npm run dev`. Now OTP codes, order confirmations, staff invites and
    newsletter campaigns are sent as real email. (In production the OTP is never shown on screen.)
 
@@ -91,7 +93,10 @@ same locally and in production):
 1. Create a free Postgres database (e.g. Neon or Supabase) and copy its connection string.
 2. Push this folder to GitHub, import it in **Vercel**, and set environment variables there:
    `DATABASE_URL` (Postgres string), `AUTH_SECRET` (long random), `OWNER_EMAIL`, and the `SMTP_*` vars.
-3. Deploy. The build runs `prisma generate` and `prisma db push`, creating tables automatically.
+3. Deploy. The build runs `prisma generate` only — it never mutates the
+   database. Create/update tables deliberately, once, from a trusted
+   machine with `DATABASE_URL` set: `npm run db:sync` (back up first;
+   schema changes can drop data).
 4. Add your custom domain in Vercel → Settings → Domains.
 
 ## Notes
@@ -105,7 +110,11 @@ same locally and in production):
   and security design. Keep the repository private unless the owner
   deliberately decides to publish it.
 
-- Passwords are bcrypt-hashed; OTP codes are stored only as hashes (10-min expiry, max 5 tries).
+- Passwords are bcrypt-hashed. OTP codes expire in 10 minutes; resends reuse
+  the same code (30s between emails), wrong guesses are delayed and capped
+  per code, and a fresh code is issued after expiry/use — there is no
+  account lockout for asking again. Verification compares a hash; the
+  resend copy is stored encrypted, never in plain text.
 - Sessions are JWTs in an httpOnly cookie. `/dashboard` is protected by middleware.
 - Cart is saved per store in the browser (localStorage). Orders/customers save to the database.
 - Data lives in PostgreSQL via `DATABASE_URL` (back up the database to keep your data).

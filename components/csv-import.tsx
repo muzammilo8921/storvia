@@ -8,6 +8,7 @@
 // never updated, so orders get no policy toggle.
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { humanError, NETWORK_ERROR } from '@/lib/human-status';
 
 export type CsvImportKind = 'products' | 'orders' | 'customers';
 const SOURCE_LABEL: Record<string, string> = {
@@ -26,6 +27,9 @@ export function CsvImport({ slug, kind, template }: {
   const [partial, setPartial] = useState(false);
   const [decrementStock, setDecrementStock] = useState(false);
   const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
+  const [fileName, setFileName] = useState('');
+  const [stale, setStale] = useState(false);
+  const [resultNotes, setResultNotes] = useState<string[]>([]);
 
   async function post(previewOnly: boolean, nextPolicy = policy, nextPartial = partial, nextDecrement = decrementStock, text = csv) {
     const body: any = { csv: text, preview: previewOnly,
@@ -42,17 +46,20 @@ export function CsvImport({ slug, kind, template }: {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || 'Import failed.');
+    if (!r.ok) throw new Error(humanError({status:r.status,server:d.error,action:previewOnly?'Preview import':'Import',dataSafe:'Nothing was imported or changed.'}));
     return d;
   }
   async function onFile(file: File) {
     if (busy) return;
-    if (file.size > 2_000_000) { setErr('CSV is too large (max 2 MB).'); return; }
-    setBusy(true); setMsg(''); setErr(''); setPreview(null);
+    if (!/\.csv$/i.test(file.name) && file.type && !file.type.includes('csv')) {
+      setErr('That is not a CSV file - export a .csv and try again.'); return; }
+    if (file.size > 2_000_000) { setErr('CSV is too large (max 2 MB). Split it into smaller files.'); return; }
+    setBusy(true); setMsg(''); setErr(''); setPreview(null); setStale(false);
+    setResultNotes([]); setFileName(file.name);
     try {
       const text = await file.text(); setCsv(text);
       setPreview(await post(true, policy, partial, decrementStock, text));
-    } catch (e: any) { setErr(e?.message || 'Could not read that file.'); }
+    } catch (e: any) { setErr(e?.message && e.message.includes("didn't go through") ? e.message : NETWORK_ERROR('Preview import')); setCsv(''); }
     finally { setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
   }
   async function repreview(next: Partial<{ policy: 'update' | 'skip'; partial: boolean; decrementStock: boolean }>) {
@@ -60,8 +67,10 @@ export function CsvImport({ slug, kind, template }: {
     setPolicy(p); setPartial(pa); setDecrementStock(de);
     if (!csv || busy) return;
     setBusy(true); setErr('');
-    try { setPreview(await post(true, p, pa, de)); }
-    catch (e: any) { setErr(e?.message || 'Preview failed.'); }
+    try { setPreview(await post(true, p, pa, de)); setStale(false); }
+    catch (e: any) { setStale(true);
+      setErr((e?.message && e.message.includes("didn't go through") ? e.message : NETWORK_ERROR('Preview import'))
+        + ' The counts below are from before this change, so Import is paused - tap the option again to re-check.'); }
     finally { setBusy(false); }
   }
   async function confirm() {
@@ -72,11 +81,10 @@ export function CsvImport({ slug, kind, template }: {
       setMsg(`Imported${d.source ? ` (${SOURCE_LABEL[d.source] || d.source})` : ''}: ${d.created} created` +
         (kind === 'orders' ? '' : `, ${d.updated} updated`) +
         (d.skipped ? `, ${d.skipped} skipped` : '') +
-        (d.duplicates ? `, ${d.duplicates} duplicate row(s) merged` : '') + '.' +
-        (d.errors?.length ? ` Errors: ${d.errors.join(' ')}` : '') +
-        (d.warnings?.length ? ` Notes: ${d.warnings.join(' ')}` : ''));
-      setPreview(null); setCsv(''); router.refresh();
-    } catch (e: any) { setErr(e?.message || 'Import failed.'); }
+        (d.duplicates ? `, ${d.duplicates} duplicate row(s) merged` : '') + '.');
+      setResultNotes([...(d.errors||[]).map((x:string)=>'Skipped: '+x), ...(d.warnings||[])]);
+      setPreview(null); setCsv(''); setFileName(''); router.refresh();
+    } catch (e: any) { setErr(e?.message && e.message.includes("didn't go through") ? e.message : NETWORK_ERROR('Import')); }
     finally { setBusy(false); }
   }
   function downloadTemplate() {
@@ -111,11 +119,11 @@ export function CsvImport({ slug, kind, template }: {
   return (
     <span style={{ display: 'inline-flex', flexDirection: 'column', gap: 6, maxWidth: 560 }}>
       <span className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <button type="button" className="btn small secondary" disabled={busy}
+        <button type="button" className="btn small secondary" style={{minHeight:44}} disabled={busy}
           onClick={() => fileRef.current?.click()}>
           {busy ? 'Working…' : 'Import CSV'}
         </button>
-        {template && <button type="button" className="btn small secondary" onClick={downloadTemplate}>Template</button>}
+        {template && <button type="button" className="btn small secondary" style={{minHeight:44}} onClick={downloadTemplate}>Template</button>}
         <input ref={fileRef} type="file" accept=".csv,text/csv" hidden
           aria-label={`Upload ${kind} CSV (Storvia, Shopify or WooCommerce)`}
           onChange={e => { const f = e.target.files?.[0]; if (f) onFile(f); }} />
@@ -123,7 +131,7 @@ export function CsvImport({ slug, kind, template }: {
       {preview && (
         <span role="status" style={{ fontSize: 13, display: 'grid', gap: 6 }}>
           <span>
-            <b>{SOURCE_LABEL[preview.source] || preview.source}</b> · {unit} ·{' '}
+            {fileName&&<><b>{fileName}</b> · </>}<b>{SOURCE_LABEL[preview.source] || preview.source}</b> · {unit} ·{' '}
             {kind === 'orders'
               ? `${preview.wouldCreate} new · ${preview.wouldSkip} skipped (existing orders are never updated)`
               : `${preview.wouldCreate} new · ${preview.wouldUpdate} updated · ${preview.wouldSkip} skipped`}
@@ -149,43 +157,53 @@ export function CsvImport({ slug, kind, template }: {
           )}
           {phonePreview && <span>📱 Phone check (فون نمبر): {phonePreview.sample.join(' · ') || 'no numbers found'}
             {phonePreview.bad > 0 ? ` — ⚠ ${phonePreview.bad} of ${phonePreview.total} look invalid, check before import.` : ` — ${phonePreview.total} number(s) look OK.`}</span>}
-          {preview.warnings?.length > 0 && <span>Notes: {preview.warnings.join(' ')}</span>}
+          {preview.warnings?.length > 0 && <span>Notes ({preview.warnings.length}): {preview.warnings.slice(0,5).join(' ')}
+            {preview.warnings.length>5?` Showing first 5 of ${preview.warnings.length}.`:''}</span>}
           {preview.errors?.length > 0 && (
-            <span style={{ color: '#991b1b' }}>Row errors: {preview.errors.join(' ')}</span>
+            <span style={{ color: '#991b1b' }}>{preview.errors.length} row{preview.errors.length===1?'':'s'} will be skipped: {preview.errors.slice(0,5).join(' ')}
+            {preview.errors.length>5?` Showing first 5 of ${preview.errors.length}.`:''}</span>
           )}
           <span className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
             <span className="muted">Existing:</span>
             {kind === 'orders' && <span>Skip — order import is create-only</span>}
             {kind !== 'orders' && (['update', 'skip'] as const).map(p => (
               <button key={p} type="button" className="pill" aria-pressed={policy === p} disabled={busy}
-                style={policy === p ? { background: 'var(--accent,#7c3aed)', color: '#fff' } : undefined}
+                style={{ minHeight: 44, padding: '0 16px', ...(policy === p ? { background: 'var(--accent,#7c3aed)', color: '#fff' } : {}) }}
                 onClick={() => repreview({ policy: p })}>
                 {p === 'update' ? 'Update' : 'Skip'}
               </button>
             ))}
             {kind === 'products' && (
-              <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+              <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', minHeight: 44, cursor: 'pointer' }}>
                 <input type="checkbox" checked={partial} disabled={busy}
                   onChange={e => repreview({ partial: e.target.checked })} />
-                Sirf file wale columns update (price/stock CSV ke liye)
+                Only update the columns in the file (for price/stock CSVs)
               </label>
             )}
             {kind === 'orders' && (
-              <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+              <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', minHeight: 44, cursor: 'pointer' }}>
                 <input type="checkbox" checked={decrementStock} disabled={busy}
                   onChange={e => repreview({ decrementStock: e.target.checked })} />
                 Reduce stock
               </label>
             )}
           </span>
-          <span className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn small" disabled={busy} onClick={confirm}>Confirm import</button>
-            <button type="button" className="btn small secondary" disabled={busy}
-              onClick={() => { setPreview(null); setCsv(''); }}>Cancel</button>
+          <span className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button type="button" className="btn small" style={{minHeight:44}}
+              disabled={busy||stale||!((preview.wouldCreate||0)+(preview.wouldUpdate||0))} onClick={confirm}>
+              {busy?'Working…':'Confirm import'}</button>
+            <button type="button" className="btn small secondary" style={{minHeight:44}} disabled={busy}
+              onClick={() => { setPreview(null); setCsv(''); setFileName(''); setErr(''); setStale(false); }}>Cancel</button>
+            {!stale&&!((preview.wouldCreate||0)+(preview.wouldUpdate||0))&&
+              <span role="status">Nothing new to import - every row would be skipped.</span>}
+            {stale&&<span role="status">Counts need a re-check before importing.</span>}
           </span>
         </span>
       )}
-      {msg && <span className="muted" role="status" style={{ fontSize: 13 }}>{msg}</span>}
+      {msg && <span className="success" role="status" style={{ fontSize: 13 }}>{msg}</span>}
+      {resultNotes.length>0&&<span role="status" style={{fontSize:13}}>
+        {resultNotes.slice(0,5).join(' ')}
+        {resultNotes.length>5?` Showing first 5 of ${resultNotes.length} notes.`:''}</span>}
       {err && <span role="alert" style={{ color: '#991b1b', fontSize: 13, fontWeight: 600 }}>{err}</span>}
     </span>
   );

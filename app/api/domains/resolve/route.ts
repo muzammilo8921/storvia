@@ -35,7 +35,7 @@ async function slugForHostStrict(host:string):Promise<string|null>{
  const candidates=[h,...domainHosts(h)].filter((v,i,a)=>a.indexOf(v)===i);
  const stores=await prisma.store.findMany({
   where:{OR:candidates.map(c=>({settings:{contains:`"customDomain":"${c}"`}}))},
-  select:{slug:true,settings:true}});
+  select:{slug:true,settings:true},take:25}); // bounded scan (see lib slugForHost)
  const slugs=new Set<string>();
  for(const st of stores){
   const d=domainOf(st);
@@ -43,6 +43,28 @@ async function slugForHostStrict(host:string):Promise<string|null>{
    &&(d.domainStatus==='verified'||d.domainStatus==='live'))slugs.add(st.slug);
  }
  return slugs.size===1?[...slugs][0]:null;
+}
+
+/* DB-amplification guard: middleware already caches resolves 5s per
+ * instance, but direct/random-host traffic bypassed it and every miss
+ * cost DB queries (settings-contains scan). Same 5s window here, plus
+ * single-flight coalescing of concurrent identical lookups and a hard
+ * map cap — a domain change still applies within ~5s, exactly as the
+ * middleware cache already allowed. Failures are never cached. */
+const resolveCache=new Map<string,{at:number;body:any}>();
+const resolveInflight=new Map<string,Promise<any>>();
+async function cachedResolve(key:string,fn:()=>Promise<any>):Promise<any>{
+ const hit=resolveCache.get(key);
+ if(hit&&Date.now()-hit.at<5_000)return hit.body;
+ const flying=resolveInflight.get(key);
+ if(flying)return flying;
+ const p=fn().then(body=>{
+   if(resolveCache.size>1000)resolveCache.clear();
+   resolveCache.set(key,{at:Date.now(),body});
+   return body;
+ }).finally(()=>resolveInflight.delete(key));
+ resolveInflight.set(key,p);
+ return p;
 }
 
 async function GETHandler(req:Request){
@@ -54,12 +76,21 @@ async function GETHandler(req:Request){
  try{
   if(q.get('slug')!==null){
    const slug=(q.get('slug')||'').slice(0,40);
-   if(!/^[a-z0-9-]+$/.test(slug))return NextResponse.json({domain:null},{headers});
-   return NextResponse.json({domain:await liveDomainForSlug(slug)},{headers});
+   if(!/^[a-z0-9-]+$/.test(slug))return NextResponse.json({domain:null,exists:false},{headers});
+   // exists lets middleware answer a true 404 for an unknown store slug:
+   // the storefront loading shell otherwise streams a 200 before the
+   // layout's notFound() can set the status (soft-404). Existence of a
+   // public store slug is not private data.
+   const body=await cachedResolve(`slug:${slug}`,async()=>{
+    const [domain,store]=await Promise.all([liveDomainForSlug(slug),
+     prisma.store.findUnique({where:{slug},select:{id:true}})]);
+    return {domain,exists:!!store};
+   });
+   return NextResponse.json(body,{headers});
   }
   const host=(q.get('host')||'').slice(0,253);
   if(!host||!/^[a-z0-9.-]+$/i.test(host))return NextResponse.json({slug:null},{headers});
-  return NextResponse.json({slug:await slugForHostStrict(host)},{headers});
+  return NextResponse.json(await cachedResolve(`host:${host.toLowerCase()}`,async()=>({slug:await slugForHostStrict(host)})),{headers});
  }catch{
   return NextResponse.json({error:'Domain lookup unavailable.'},{status:503,headers});
  }

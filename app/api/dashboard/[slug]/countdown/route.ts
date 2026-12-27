@@ -1,4 +1,5 @@
 import {assertStoreWritable} from '@/lib/tenant';
+import {readJsonCapped} from '@/lib/capped-body';
 // Agent 60 — Announcement Countdown app settings (dedicated route; does not
 // touch the shared [resource] route). Owner/admin only. Merges countdown*
 // keys into Store.settings JSON, preserving every other key.
@@ -7,6 +8,7 @@ import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';import {hasApp} from '@/lib/apps';
 import {countdownConfig,validateCountdown} from '@/lib/countdown';
 import {jsonRoute} from '@/lib/api-error';
+import {updateStoreSettingsCas} from '@/lib/store-settings-cas';
 export const dynamic='force-dynamic';
 async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);
@@ -28,7 +30,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   return NextResponse.json({error:'Owner/admin only.'},{status:403});
  if(!hasApp(ctx.store as any,'countdown'))
   return NextResponse.json({error:'Install the Announcement Countdown app first.'},{status:400});
- const parsed=Body.safeParse(await req.json().catch(()=>null));
+ const parsed=Body.safeParse(await readJsonCapped(req,1048576));
  if(!parsed.success)return NextResponse.json({error:'Invalid countdown settings.'},{status:400});
  const d=parsed.data;
  const config={message:d.message.trim(),endsAt:d.endsAt.trim(),
@@ -36,14 +38,14 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const invalid=validateCountdown({...config,
   message:config.message||'x',expiredText:config.expiredText||'x'});
  if(invalid)return NextResponse.json({error:invalid},{status:400});
- const stored=parseJSON<any>(ctx.store.settings,{});
- const settings={...(stored&&typeof stored==='object'?stored:{}),
-  countdownMessage:config.message,countdownEndsAt:config.endsAt,
-  countdownExpiredText:config.expiredText,countdownLink:config.link,
-  countdownEvergreen:config.evergreen};
- await prisma.store.update({where:{id:ctx.store.id},
-  data:{settings:JSON.stringify(settings)}});
- return NextResponse.json({ok:true,config:countdownConfig(settings)});
+ const r=await updateStoreSettingsCas(ctx.store.id,({settings:stored})=>{
+  const settings={...stored,
+   countdownMessage:config.message,countdownEndsAt:config.endsAt,
+   countdownExpiredText:config.expiredText,countdownLink:config.link,
+   countdownEvergreen:config.evergreen};
+  return{settings,value:settings};});
+ if(!r.ok)return NextResponse.json({error:r.error},{status:r.status});
+ return NextResponse.json({ok:true,config:countdownConfig(r.value)});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

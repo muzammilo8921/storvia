@@ -1,24 +1,24 @@
 # Storvia — free deployment on Render (https://render.com)
 # Render dashboard: New > Blueprint > connect this GitHub repo > Apply.
 # Free plan notes: service sleeps after ~15 min idle (first visit then takes
-# ~30-60s to wake), 750 free hours/month, and the filesystem is EPHEMERAL:
-# the SQLite database is wiped on every redeploy/restart. Good for a live
-# demo / first users; move to Postgres (Neon free) before real orders matter.
+# ~30-60s to wake). The Prisma schema is PostgreSQL — DATABASE_URL must be a
+# Postgres URL (e.g. Neon free), never a local SQLite file. Builds/starts
+# never mutate the database: run `npm run db:sync` once, deliberately, from
+# a trusted machine with DATABASE_URL set (back up first).
 services:
   - type: web
     name: storvia
     runtime: node
     plan: free
     region: singapore # closest free region to Pakistan; or frankfurt
-    buildCommand: npm install && npx prisma generate && npx prisma db push && npm run build
-    # db push again at start so tables exist after an ephemeral-disk restart
-    startCommand: npx prisma db push && npm run start -- -p $PORT
+    buildCommand: npm install && npx prisma generate && npm run build
+    startCommand: npm run start -- -p $PORT
     healthCheckPath: /
     envVars:
       - key: NODE_VERSION
-        value: "20"
+        value: "22"
       - key: DATABASE_URL
-        value: file:./dev.db
+        sync: false # Postgres URL (e.g. Neon), set in dashboard
       - key: AUTH_SECRET
         generateValue: true # Render generates a strong random secret
       - key: CRON_SECRET

@@ -1,4 +1,5 @@
 import {assertStoreWritable} from '@/lib/tenant';
+import {readJsonCapped} from '@/lib/capped-body';
 // Agent 82 — Checkout settings API. Owner/admin only. Merges into
 // Store.settings.checkout, preserving every other feature's keys.
 import {NextResponse} from 'next/server';
@@ -20,7 +21,7 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
 }
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
- const body=await req.json().catch(()=>null);
+ const body=await readJsonCapped(req,1048576);
  if(!body||typeof body!=='object')return NextResponse.json({error:'Invalid input'},{status:400});
  // Presence only: merge the keys actually sent over the FRESH stored
  // checkout object, then normalize. The old normalize(body) filled every

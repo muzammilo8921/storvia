@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {csvCell} from '@/lib/sanitize';import {requireOwner,logActivity} from '@/lib/auth';
 import {parseOwnerProductFilters,ownerProductWhere,ownerProductOrderBy,productSales,ownerProductStats} from '@/lib/owner-products';
 import {csvDownloadResponse} from '@/lib/csv-export';
@@ -32,8 +33,11 @@ const Patch=z.object({id:z.string().min(1).max(100),status:z.enum(['active','dra
 async function PATCHHandler(req:Request){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
- const p=Patch.safeParse(await req.json().catch(()=>null));
+ const p=Patch.safeParse(await readJsonCapped(req,1048576));
  if(!p.success)return NextResponse.json({error:'Invalid product or status.'},{status:400});
+ const {assertOwnerFresh}=await import('@/lib/owner-admin');
+ const stale=await assertOwnerFresh(owner);
+ if(stale)return NextResponse.json({error:stale.error},{status:stale.status});
  const product=await prisma.product.findUnique({where:{id:p.data.id},
   select:{title:true,status:true,store:{select:{slug:true}}}});
  if(!product)return NextResponse.json({error:'Product not found.'},{status:404});

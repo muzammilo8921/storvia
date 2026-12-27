@@ -1,3 +1,4 @@
+import '../storefront-polish.css';
 import {notFound,permanentRedirect} from 'next/navigation';
 import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';
 import {CatalogPage} from '@/components/catalog-page';

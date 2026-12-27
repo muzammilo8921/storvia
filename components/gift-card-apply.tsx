@@ -40,7 +40,7 @@ export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApp
   async function apply(codeRaw: string) {
     const codes = [...new Set(String(codeRaw || '').split(',').map(normalizeGiftCode).filter(Boolean))].slice(0, 10);
     const code = codes[0] || '';
-    if (code.length < 3) { setState('error'); setMsg('Enter a gift card code.'); return; }
+    if (code.length < 3) { setState('error'); setMsg('Gift card ka code likhein.'); return; }
     const my = ++seq.current;
     setState('checking'); setMsg('');
     try {
@@ -56,10 +56,15 @@ export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApp
         setApplied(a); setState('applied'); onChange(codes.join(',')); onApplied?.(a);
       } else {
         setApplied(null); setState('error'); onApplied?.(null);
-        setMsg(d.error || 'Gift card is not valid.');
+        // Server errors are English; map the known ones, never show raw.
+        const raw = String(d.error || '');
+        setMsg(/too many/i.test(raw) ? 'Bohat zyada koshish ho gayi — kuch dair baad phir dekhein.'
+          : /not accepted/i.test(raw) ? 'Is store par gift card nahi chalta.'
+          : /expired/i.test(raw) ? 'Is gift card ki muddat khatam ho gayi hai.'
+          : 'Ye code nahi mila — code dobara check karke likhein.');
       }
     } catch {
-      if (my === seq.current) { setState('error'); setMsg('Could not check the gift card. Try again.'); }
+      if (my === seq.current) { setState('error'); setMsg('Internet ka masla lagta hai — code yahin hai, phir koshish karein.'); }
     }
   }
 
@@ -80,12 +85,13 @@ export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApp
   }, [totalDue, appliedBalance]);
 
   const fmt = (n: number) => /^(rs|pkr)$/i.test(String(currency||'').trim()) ? `Rs ${Math.round(Number(n||0)).toLocaleString()}` : `${currency} ${Number(n||0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  const balanceOnly = totalDue == null; // balance page: checking must not look like spending
   const last4 = applied ? applied.code.slice(-4) : '';
   const usedPct = applied && applied.balance > 0
     ? Math.min(100, Math.round((applied.applied / applied.balance) * 100)) : 0;
   return (
     <div className={s.wrap}>
-      <label htmlFor={`giftcard-${slug}`}>Gift card</label>
+      <label htmlFor={`giftcard-${slug}`}>{balanceOnly ? 'Gift card ka code' : 'Gift card'}</label>
       <div className={s.row}>
         <input id={`giftcard-${slug}`} className={s.input} placeholder="GIFT-XXXX-XXXX-XXXX (comma for more)" autoComplete="off"
           spellCheck={false} maxLength={520} value={value}
@@ -95,7 +101,7 @@ export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApp
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void apply(value); } }} />
         <button type="button" className={s.apply} disabled={state === 'checking' || normalizeGiftCode(value).length < 3}
           onClick={() => void apply(value)}>
-          {state === 'checking' ? 'Checking…' : applied ? 'Applied ✓' : 'Check'}
+          {state === 'checking' ? 'Dekh rahe hain…' : applied ? (balanceOnly ? 'Balance mil gaya ✓' : 'Lag gaya ✓') : (balanceOnly ? 'Balance dekhein' : 'Check karein')}
         </button>
       </div>
       <div id={`giftcard-msg-${slug}`} aria-live="polite">
@@ -103,20 +109,22 @@ export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApp
           <div className={s.card} role="status">
             <div className={s.cardTop}>
               <b>••{last4}</b>
-              <span className={s.saving}>− {fmt(applied.applied)}</span>
-              <button type="button" className={s.remove} aria-label="Remove gift card"
+              <span className={s.saving}>{balanceOnly ? fmt(applied.balance) : `− ${fmt(applied.applied)}`}</span>
+              <button type="button" className={s.remove} aria-label="Gift card hataein"
                 onClick={() => clear()}>×</button>
             </div>
-            <div className={s.bar} aria-hidden="true"><span style={{ width: `${usedPct}%` }} /></div>
+            {!balanceOnly && <div className={s.bar} aria-hidden="true"><span style={{ width: `${usedPct}%` }} /></div>}
             <p className={s.detail}>
-              Balance {fmt(applied.balance)} · {fmt(applied.remainingBalance)} left after this order{(applied.cards?.length || 0) > 1 ? ` · ${applied.cards!.length} cards` : ''}
-              {applied.expiresAt ? ` · expires ${new Date(applied.expiresAt).toLocaleDateString()}` : ''}
+              {balanceOnly
+                ? <>Itna balance hai — sirf check karne se paisay nahi katte. Checkout par code lagayein ge to kam hoga.{(applied.cards?.length || 0) > 1 ? ` (${applied.cards!.length} cards ka kul)` : ''}</>
+                : <>Balance {fmt(applied.balance)} · order ke baad {fmt(applied.remainingBalance)} bache ga{(applied.cards?.length || 0) > 1 ? ` · ${applied.cards!.length} cards` : ''}</>}
+              {applied.expiresAt ? ` · Aakhri tareekh: ${new Date(applied.expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}
             </p>
           </div>
         ) : msg ? (
           <p className={`${s.msg} ${s.err}`} role="alert">{msg}</p>
         ) : (
-          <p className={`${s.msg} ${s.hint}`}>Have a gift card? Check its balance before you order.</p>
+          <p className={`${s.msg} ${s.hint}`}>{balanceOnly ? 'Code likh kar balance dekhein — check karne se paisay nahi katte.' : 'Gift card hai? Order se pehle balance check kar lein.'}</p>
         )}
       </div>
     </div>

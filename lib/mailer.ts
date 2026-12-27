@@ -137,6 +137,23 @@ async function sendViaHttpProvider(to:string,subject:string,html:string,text:str
  }finally{clearTimeout(timer)}
 }
 const CONNECTION_ERRORS=new Set(['ECONNECTION','ETIMEDOUT','ESOCKET','ECONNRESET','ECONNREFUSED','EAI_AGAIN','ENOTFOUND','EGREETING','ETLS']);
+/** Send through a DNS-pinned transport (lib/store-mail withPinnedSmtp):
+ *  resolve once, refuse private answers, connect to that exact public
+ *  IP with TLS identity bound to the hostname — a rebinding flip
+ *  between validation and connect can no longer reach a private host.
+ *  `allowHostnameFallback` is ONLY for operator env config (trusted,
+ *  may legitimately be an internal relay / IP literal): if pinning
+ *  refuses it, fall back to the plain hostname transport. Owner-panel
+ *  saved config gets no fallback — it was validated public on save. */
+async function sendSmtpPinned(c:SmtpConfig,port:number,msg:any,allowHostnameFallback:boolean){
+ try{
+  const {withPinnedSmtp}=await import('./store-mail');
+  return await withPinnedSmtp(c.host,port,c.user,c.pass,t=>t.sendMail(msg));
+ }catch(e:any){
+  if(!allowHostnameFallback||String(e?.message||'')!=='Enter a valid public SMTP host.')throw e;
+  return transportFor(c,port).sendMail(msg);
+ }
+}
 function transportFor(c:SmtpConfig,port:number){
  return nodemailer.createTransport({
   host:c.host,port,secure:port===465,requireTLS:port===587,
@@ -202,8 +219,8 @@ export async function sendMailImmediate(to:string,rawSubject:string,html:string,
   let lastError:any=null;
   for(const port of ports){
    try{
-    await transportFor({host:saved.host,port,user:saved.user,pass:saved.pass,from},port)
-     .sendMail({from,to,subject,html,text:body,headers});
+    await sendSmtpPinned({host:saved.host,port,user:saved.user,pass:saved.pass,from},port,
+     {from,to,subject,html,text:body,headers},false);
     return{dev:false,sent:true,via:storeMailError?'platform-fallback':'platform-saved',port,...(storeMailError?{storeMailError}:{})};
    }catch(e:any){lastError=e;
     console.error('[Storvia mail] saved-config send failed',{code:mailErrorCode(e),host:saved.host,port});
@@ -229,8 +246,8 @@ export async function sendMailImmediate(to:string,rawSubject:string,html:string,
  let lastError:any=null;
  for(const port of ports){
   try{
-   await transportFor(c,port).sendMail({from:c.from,to,subject,html,
-    text:text||html.replace(/<[^>]+>/g,' '),headers});
+   await sendSmtpPinned(c,port,{from:c.from,to,subject,html,
+    text:text||html.replace(/<[^>]+>/g,' '),headers},true);
    return{dev:false,sent:true,via:storeMailError?'platform-fallback':'platform',port,...(storeMailError?{storeMailError}:{})};
   }catch(e:any){
    lastError=e;

@@ -17,10 +17,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 const scopedCss = `
 .sv-err-card{animation:sv-err-rise .55s cubic-bezier(.22,1,.36,1) both}
 .sv-err-icon{animation:sv-err-float 3.2s ease-in-out infinite}
-.sv-err-btn,.sv-err-card button{transition:transform .18s ease,box-shadow .18s ease,background .18s ease}
+.sv-err-btn,.sv-err-card button{transition:transform .18s ease,box-shadow .18s ease,background .18s ease;min-height:52px}
 .sv-err-btn:hover,.sv-err-card button:hover{transform:translateY(-2px)}
 .sv-err-btn:active,.sv-err-card button:active{transform:translateY(0) scale(.98)}
-.sv-err-link{transition:color .18s ease}
+.sv-err-link{transition:color .18s ease;display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
 .sv-err-link:hover{color:#3f6212;text-decoration:underline}
 .sv-err-card a:focus-visible,.sv-err-card button:focus-visible{outline:3px solid #65a30d;outline-offset:3px}
 @keyframes sv-err-rise{from{opacity:0;transform:translateY(18px) scale(.985)}to{opacity:1;transform:none}}
@@ -43,6 +43,12 @@ export default function ErrorPage({
   digest,
   compact = false,
   children,
+  homeHref = '/',
+  homeLabel = 'Back to home',
+  secondaryHref = '/faq',
+  secondaryLabel = 'Help & FAQ',
+  showPlatformLinks = true,
+  roman = false,
 }: {
   code: string;
   title: string;
@@ -50,6 +56,14 @@ export default function ErrorPage({
   digest?: string;
   compact?: boolean;
   children?: ReactNode;
+  /** Storefront shoppers must land back in THEIR store, not on the
+   * Storvia platform home / seller dashboard / signup. */
+  homeHref?: string;
+  homeLabel?: string;
+  secondaryHref?: string;
+  secondaryLabel?: string;
+  showPlatformLinks?: boolean;
+  roman?: boolean;
 }) {
   // Start optimistic (matches SSR markup, no hydration mismatch), then sync
   // to the real connection state and follow online/offline transitions.
@@ -124,7 +138,7 @@ export default function ErrorPage({
           {code === '404' ? '🧭' : '⚠️'}
         </div>
         <p style={{ margin: 0, fontWeight: 800, letterSpacing: '.22em', fontSize: 13, color: '#4d7c0f' }}>
-          ERROR {code}
+          {roman ? `Masla ${code}` : `ERROR ${code}`}
         </p>
         <h1 style={{ margin: '10px 0 10px', fontSize: 'clamp(28px,5vw,40px)', lineHeight: 1.1, letterSpacing: '-.02em' }}>
           {title}
@@ -135,19 +149,19 @@ export default function ErrorPage({
         {digest ? (
           <p style={{ margin: '16px auto 0', fontSize: 12, color: '#78716c', display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap' }}>
             <span>
-              Reference: <code style={{ background: 'rgba(255,255,255,.8)', padding: '2px 8px', borderRadius: 999 }}>{digest}</code>
+              {roman ? 'Hawala number:' : 'Reference:'} <code style={{ background: 'rgba(255,255,255,.8)', padding: '2px 8px', borderRadius: 999 }}>{digest}</code>
             </span>
             <button
               type="button"
               onClick={copyDigest}
               aria-live="polite"
               style={{
-                padding: '3px 12px', borderRadius: 999, cursor: 'pointer', fontFamily: 'inherit',
+                padding: '3px 12px', minHeight: 44, borderRadius: 999, cursor: 'pointer', fontFamily: 'inherit',
                 fontSize: 12, fontWeight: 700, color: '#3f6212',
                 background: 'rgba(255,255,255,.85)', border: '1px solid #d9f99d',
               }}
             >
-              {copied ? 'Copied ✓' : 'Copy'}
+              {copied ? (roman ? 'Copy ho gaya ✓' : 'Copied ✓') : (roman ? 'Copy karein' : 'Copy')}
             </button>
           </p>
         ) : null}
@@ -160,7 +174,7 @@ export default function ErrorPage({
               color: '#92400e', fontSize: 14, fontWeight: 600, lineHeight: 1.5,
             }}
           >
-            📴 You appear to be offline. Reconnect to the internet, then try again — nothing on your store is lost.
+            📴 {roman ? 'Lagta hai internet band hai. Internet chala kar dobara koshish karein — aapka kuch bhi zaya nahi hua.' : 'You appear to be offline. Reconnect to the internet, then try again — nothing on your store is lost.'}
           </p>
         ) : null}
         <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap', marginTop: 28 }}>
@@ -175,7 +189,7 @@ export default function ErrorPage({
             </span>
           ) : null}
           <Link
-            href="/"
+            href={homeHref}
             className="sv-err-btn"
             style={{
               display: 'inline-flex', alignItems: 'center', padding: '12px 22px', borderRadius: 999,
@@ -183,12 +197,12 @@ export default function ErrorPage({
               boxShadow: '0 10px 24px rgba(26,46,5,.25)',
             }}
           >
-            Back to home
+            {homeLabel}
           </Link>
           {/* /support requires login (redirects anonymous visitors), so the
               public error surface links to the public FAQ instead. */}
           <Link
-            href="/faq"
+            href={secondaryHref}
             className="sv-err-btn"
             style={{
               display: 'inline-flex', alignItems: 'center', padding: '12px 22px', borderRadius: 999,
@@ -196,21 +210,21 @@ export default function ErrorPage({
               textDecoration: 'none', border: '1px solid #d9f99d',
             }}
           >
-            Help &amp; FAQ
+            {secondaryLabel}
           </Link>
         </div>
-        <p style={{ margin: '22px 0 0', fontSize: 13, color: '#78716c' }}>
+        {showPlatformLinks ? <p style={{ margin: '22px 0 0', fontSize: 13, color: '#78716c' }}>
           <Link href="/dashboard" className="sv-err-link" style={{ color: '#4d7c0f', fontWeight: 600 }}>Go to your dashboard</Link>
           {' · '}
           <Link href="/signup" className="sv-err-link" style={{ color: '#4d7c0f', fontWeight: 600 }}>Create a store</Link>
-        </p>
+        </p> : null}
       </section>
     </main>
   );
 }
 
 export const retryButtonStyle: React.CSSProperties = {
-  display: 'inline-flex', alignItems: 'center', padding: '12px 22px', borderRadius: 999,
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minHeight: 52, padding: '12px 22px', borderRadius: 999,
   background: 'linear-gradient(145deg,#bef264,#84cc16)', color: '#1a2e05', fontWeight: 800,
   fontSize: 15, border: 0, cursor: 'pointer', boxShadow: '0 10px 24px rgba(132,204,22,.4)',
   fontFamily: 'inherit',

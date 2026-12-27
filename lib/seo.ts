@@ -233,12 +233,15 @@ export interface StoreLike {
   status?: string | null; settingsObj?: any; themeObj?: any;
 }
 export const storePath = (slug: string) => `/s/${encodeURIComponent(slug)}`;
-/** Verified custom domain = canonical origin (FEATURE-PARITY §12 #40):
+/** LIVE custom domain = canonical origin (FEATURE-PARITY §12 #40):
  * canonical/OG/JSON-LD/sitemap/RSS point at https://<domain>/... with no
- * /s/<slug> prefix. Unverified/absent domain keeps the platform origin. */
+ * /s/<slug> prefix. 'verified' only proves DNS — hosting/SSL may not
+ * serve yet, so pointing canonicals there sends shoppers/search to a
+ * dead origin; and a 'live' domain must not lose its canonicals.
+ * Anything but live keeps the platform origin. */
 export function verifiedDomain(settingsObj?: any): string | null {
   const d = String(settingsObj?.customDomain || '').trim().toLowerCase();
-  if (!d || settingsObj?.domainStatus !== 'verified') return null;
+  if (!d || settingsObj?.domainStatus !== 'live') return null;
   return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(d) ? d : null;
 }
 export const storeOrigin = (store: { slug: string; settingsObj?: any }) => {

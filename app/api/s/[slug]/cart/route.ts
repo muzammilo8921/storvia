@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';
 import {isPurchasable,purchasableCap,featuredImage} from '@/lib/product-options';
 import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,intervalLabel} from '@/lib/product-types';
@@ -16,7 +17,7 @@ const S=z.object({items:z.array(z.object({productId:z.string().min(1).max(100),v
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
  const store=await prisma.store.findUnique({where:{slug},select:{id:true,status:true}});if(!store||store.status!=='active')return NextResponse.json({error:'Store not found'},{status:404});
- const p=S.safeParse(await req.json().catch(()=>null));if(!p.success)return NextResponse.json({error:'Invalid cart.'},{status:400});
+ const p=S.safeParse(await readJsonCapped(req,65536));if(!p.success)return NextResponse.json({error:'Invalid cart.'},{status:400});
  const ids=[...new Set(p.data.items.map(i=>i.productId))];
  const products=ids.length?await prisma.product.findMany({where:{id:{in:ids},storeId:store.id,...liveProductWhere()},include:{variants:true}}):[];
  const byId=new Map(products.map(pr=>[pr.id,pr]));

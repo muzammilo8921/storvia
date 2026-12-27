@@ -21,10 +21,10 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
   const valid = !!disc && disc.active && !isScheduled(disc) && !isExpired(disc);
   if (!valid) {
     return (
-      <div className="card" style={{ maxWidth: 420, margin: '48px auto', textAlign: 'center' }}>
-        <p style={{ margin: 0 }}><b>{code || 'Discount'}</b></p>
-        <p className="muted">This discount is not available.</p>
-        <a className="btn" href={`/s/${storeSlug}/shop`}>Continue shopping</a>
+      <div className="card" style={{ maxWidth: 420, margin: 'clamp(16px,6vw,48px) auto', textAlign: 'center' }}>
+        <p style={{ margin: 0, overflowWrap: 'anywhere' }}><b>{code || 'Discount code'}</b></p>
+        <p className="muted">Ye code ab nahi chal raha — muddat khatam ho sakti hai ya code ghalat likha gaya hai. Baghair code ke bhi order ho jayega.</p>
+        <a className="btn" style={{ minHeight: 52, justifyContent: 'center' }} href={`/s/${storeSlug}/shop`}>Shopping karein</a>
       </div>
     );
   }

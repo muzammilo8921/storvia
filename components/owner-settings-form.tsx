@@ -76,6 +76,8 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
           !await confirm({title: 'Turn maintenance mode ON?', danger: true,
             description: 'Visitors will see the maintenance message instead of the site until you turn it off.',
             confirmLabel: 'Turn maintenance on', cancelLabel: 'Keep site live'})) return;
+      if (!v.siteName.trim()) { setErr('Site name cannot be blank — type a name, then save.'); return; }
+      if (v.supportEmail.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.supportEmail.trim())) { setErr('Support email looks incomplete — check it, or leave it blank.'); return; }
       if (v.signupOpen === 'off' && saved.signupOpen !== 'off' &&
           !await confirm({title: 'Close new signups?', danger: true,
             description: 'New users will not be able to create an account until you reopen signups. Existing users can still log in.',
@@ -88,7 +90,7 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
         });
         const d = await r.json().catch(() => ({}));
         if (!r.ok) { const m = humanError({status:r.status,server:d.error,permissionFrom:'an owner account'}); setErr(m); toast.error(m); return; }
-        setV(d.settings); setSaved(d.settings); setMsg('Settings saved to database.');
+        setV(d.settings); setSaved(d.settings); setMsg('Saved — live on the site now.');
         toast.success('Platform settings saved'); router.refresh();
       } catch { const m = NETWORK_ERROR(); setErr(m); toast.error(m); }
       finally { setBusy(false); }
@@ -101,6 +103,8 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
         onChange={e => set('siteName')(e.target.value)} required disabled={busy} />
 
       <label className={styles.label} htmlFor="os-support">Support email</label>
+      {!v.supportEmail.trim() && <p className="muted" role="status" style={{margin:'0 0 6px',fontSize:13}}>
+        Blank — people who cannot log in see no support email on the Support page.</p>}
       <input id="os-support" className={styles.input} type="email" value={v.supportEmail}
         placeholder="support@example.com" autoComplete="email"
         onChange={e => set('supportEmail')(e.target.value)} disabled={busy} />
@@ -129,7 +133,7 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
         placeholder="e.g. New themes are live!" onChange={e => set('announcementBar')(e.target.value)} disabled={busy} />
 
       <div className={styles.preview} aria-live="polite">
-        <div className={styles.previewTitle}>Live preview — what visitors see</div>
+        <div className={styles.previewTitle}>{dirty ? 'Preview of your unsaved changes — visitors still see the saved version' : 'Live preview — what visitors see now'}</div>
         {v.announcementBar.trim()
           ? <div className={styles.announceBar}>{v.announcementBar}</div>
           : <div className={styles.previewEmpty}>No announcement bar (hidden).</div>}
@@ -144,7 +148,9 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
           {busy ? 'Saving…' : dirty ? 'Save settings' : 'Saved ✓'}
         </button>
         {dirty && !busy && <button type="button" className={styles.discard}
-            onClick={() => { setV(saved); setMsg(''); setErr(''); }}>Discard changes</button>}
+            onClick={async () => { if (await confirm({title:'Discard your unsaved settings?',danger:true,
+              description:'What you typed here has not been saved and will be lost.',
+              confirmLabel:'Discard',cancelLabel:'Keep editing'})) { setV(saved); setMsg(''); setErr(''); } }}>Discard changes</button>}
         <span className={styles.dirty} role="status">
           <span className={styles.dot} style={{background: dirty||busy ? '#f59e0b' : '#22c55e'}} />
           {busy ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'} · Save = live on the site</span>

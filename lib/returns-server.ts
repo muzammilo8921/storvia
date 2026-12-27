@@ -55,9 +55,9 @@ async function restockLine(tx: any, storeId: string, productId: string | null, v
     || (prod.variants.length === 1 ? prod.variants[0] : null);
   if (variant) {
     await tx.variant.update({ where: { id: variant.id }, data: { stock: { increment: qty } } });
-    const vars = await tx.variant.findMany({ where: { productId: prod.id }, select: { stock: true } });
+    const vars = await tx.variant.findMany({ where: { productId: prod.id }, select: { stock: true, active: true, trackStock: true } });
     await tx.product.update({ where: { id: prod.id },
-      data: { stock: vars.reduce((s: number, v: any) => s + Math.max(0, v.stock), 0) } });
+      data: { stock: vars.filter((v: any) => v.active !== false && v.trackStock !== false).reduce((s: number, v: any) => s + Math.max(0, v.stock), 0) } });
   } else {
     await tx.product.update({ where: { id: prod.id }, data: { stock: { increment: qty } } });
   }
@@ -164,7 +164,9 @@ export async function createReturnCase(args: {
       status: args.createdBy === 'seller' ? 'approved' : 'requested',
       reasonCode: isReasonCode(args.reasonCode) ? args.reasonCode : 'other',
       reasonNote: String(args.reasonNote || '').slice(0, 500),
-      photoUrl: /^https?:\/\/[^\s]+$|^\/(?!\/)[^\s]*$/.test(String(args.photoUrl || '').trim()) ? String(args.photoUrl).trim().slice(0, 500) : '',
+      // https (or same-site path) only: the seller taps this link, so
+      // an http/protocol-relative customer URL is a phishing downgrade.
+      photoUrl: /^https:\/\/[^\s]+$|^\/(?!\/)[^\s]*$/.test(String(args.photoUrl || '').trim()) ? String(args.photoUrl).trim().slice(0, 500) : '',
       customerEmail: order.email, customerPhone: order.phone || '',
       instructions: settings.instructions,
       returnTracking: String(args.returnTracking || '').slice(0, 100),
@@ -333,9 +335,9 @@ export async function settleCase(args: { store: any; caseId: string; actor: stri
           const r = await tx.variant.updateMany({ where: { id: variant.id, stock: { gte: qty } },
             data: { stock: { decrement: qty } } });
           if (r.count === 0) err(`Not enough stock for ${prod.title}.`, 409);
-          const vars = await tx.variant.findMany({ where: { productId: prod.id }, select: { stock: true } });
+          const vars = await tx.variant.findMany({ where: { productId: prod.id }, select: { stock: true, active: true, trackStock: true } });
           await tx.product.update({ where: { id: prod.id },
-            data: { stock: vars.reduce((s: number, v: any) => s + Math.max(0, v.stock), 0) } });
+            data: { stock: vars.filter((v: any) => v.active !== false && v.trackStock !== false).reduce((s: number, v: any) => s + Math.max(0, v.stock), 0) } });
         } else {
           const r = await tx.product.updateMany({ where: { id: prod.id, stock: { gte: qty } },
             data: { stock: { decrement: qty } } });

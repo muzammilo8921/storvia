@@ -66,7 +66,7 @@ export function OwnerLoginForm({showSetup=false}:{showSetup?:boolean}){
       value={password} onChange={e=>setPassword(e.target.value)}/>
      <button type="button" aria-pressed={show} aria-controls="ol-password" aria-label={show?'Hide password':'Show password'}
       onMouseDown={e=>e.preventDefault()} onClick={()=>setShow(s=>!s)}
-      style={{position:'absolute',right:8,top:'50%',transform:'translateY(-50%)',border:0,background:'rgba(163,230,53,.3)',borderRadius:999,padding:'6px 12px',fontWeight:700,cursor:'pointer'}}>{show?'Hide':'Show'}</button>
+      style={{position:'absolute',right:8,top:'50%',transform:'translateY(-50%)',border:0,background:'rgba(163,230,53,.3)',borderRadius:999,padding:'13px 14px',fontWeight:700,cursor:'pointer'}}>{show?'Hide':'Show'}</button>
     </div>
    </>}
    {mode==='setup'&&<>
@@ -87,8 +87,8 @@ export function OwnerLoginForm({showSetup=false}:{showSetup?:boolean}){
    </button>
    {mode==='verify'&&<button type="button" className="ol-ghost" disabled={busy||cooldown>0} onClick={resend}>{cooldown>0?`Resend code in ${cooldown>60?`${Math.floor(cooldown/60)}:${String(cooldown%60).padStart(2,'0')}`:`${cooldown}s`}`:'Resend code'}</button>}
    {mode==='login'&&<p className="ol-alt"><Link href="/forgot-password?from=owner">Forgot password?</Link></p>}
-   {mode==='login'&&showSetup&&<p className="ol-alt">First time? <button type="button" style={{background:'none',border:'none',padding:0,cursor:'pointer',font:'inherit',textDecoration:'underline',color:'inherit'}} onClick={()=>switchMode('setup')}>Set up owner</button></p>}
-   {mode==='setup'&&<p className="ol-alt"><button type="button" style={{background:'none',border:'none',padding:0,cursor:'pointer',font:'inherit',textDecoration:'underline',color:'inherit'}} onClick={()=>switchMode('login')}>Back to owner login</button></p>}
+   {mode==='login'&&showSetup&&<p className="ol-alt">First time? <button type="button" style={{background:'none',border:'none',cursor:'pointer',font:'inherit',textDecoration:'underline',color:'inherit'}} onClick={()=>switchMode('setup')}>Set up owner</button></p>}
+   {mode==='setup'&&<p className="ol-alt"><button type="button" style={{background:'none',border:'none',cursor:'pointer',font:'inherit',textDecoration:'underline',color:'inherit'}} onClick={()=>switchMode('login')}>Back to owner login</button></p>}
    <p className="ol-alt">Seller? <Link href="/login">Seller login</Link></p>
   </form>
  </div>;

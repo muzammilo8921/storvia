@@ -1,19 +1,24 @@
+'use client';
 import Link from 'next/link';
+import {useSignedIn} from './home-client';
 import s from './home-footer.module.css';
 
-// Only links to sections/pages that exist. Legal row uses plain <a>
+// Only links to sections/pages that exist. Support lives only in the
+// legal row below (was duplicated in Company/Account columns too).
+// Legal row uses plain <a>
 // with exact labels so Privacy/Terms/Refund/Support are always in
 // the page text layer (Zohaib recheck).
 const COLS:{title:string;links:[string,string][]}[]=[
- {title:'Product',links:[['Features','#features'],['Themes','#themes'],['How it works','#how'],['Pricing','#pricing']]},
- {title:'Company',links:[['Blog','/blog'],['Support','/support'],['FAQ','/faq'],['Docs','/docs']]},
+ {title:'Product',links:[['Features','#features'],['Themes','#themes'],['Apps','#apps'],['How it works','#how'],['Pricing','#pricing']]},
+ {title:'Help',links:[['Theme guide','/blog'],['FAQ','/faq'],['Developer docs','/docs']]},
 ];
 
 /** Homepage footer. No repeat CTA button — nav/hero/pricing/final carry it. */
-export function HomeFooter({user,base=''}:{user:boolean;base?:string}){
+export function HomeFooter({user:initialUser,base=''}:{user:boolean;base?:string}){
+ const user=useSignedIn(initialUser);
  const cols=[...COLS,{title:'Account',links:(user
-  ?[['Dashboard','/dashboard'],['Support','/support']]
-  :[['Login','/login'],['Sign up','/signup']]) as [string,string][]}];
+  ?[['Dashboard','/dashboard']]
+  :[['Login','/login'],['Start free month','/signup']]) as [string,string][]}];
  return <footer className={s.footer}>
   <div className={s.panel} data-reveal>
    <span className={s.sheen} aria-hidden="true"/>
@@ -35,11 +40,11 @@ export function HomeFooter({user,base=''}:{user:boolean;base?:string}){
    </div>
    <div className={s.bottom}>
     <span>© {new Date().getFullYear()} Storvia</span>
-    <span>
-     <a href="/privacy">Privacy</a>{' · '}
-     <a href="/terms">Terms</a>{' · '}
-     <a href="/refund">Refund</a>{' · '}
-     <a href="/support">Support</a>{' · '}
+    <span className={s.legal}>
+     <a href="/privacy">Privacy</a>
+     <a href="/terms">Terms</a>
+     <a href="/refund">Refund</a>
+     <a href="/support">Support</a>
      <a href="/accessibility">Accessibility</a>
     </span>
     <a className={s.top} href={`${base}#top`} aria-label="Back to top">↑<span>Top</span></a>

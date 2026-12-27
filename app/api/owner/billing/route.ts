@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';import bcrypt from 'bcryptjs';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireOwner,logActivity,rateLimit} from '@/lib/auth';
 import {PLAN_PRICES,type BillingProviderId,type PlanId} from '@/lib/billing';
 import {onPaymentVerified,planRecordFromStore,getPlanAccess} from '@/lib/plan-state';
@@ -46,7 +47,7 @@ const Body=z.object({
 async function POSTHandler(req:Request){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
- const p=Body.safeParse(await req.json().catch(()=>null));
+ const p=Body.safeParse(await readJsonCapped(req,1048576));
  if(!p.success)return NextResponse.json({error:'Invalid input.'},{status:400});
  const db:any=prisma;
  try{

@@ -6,6 +6,7 @@ import {handlePaymentWebhook,type BillingProviderId} from '@/lib/billing';
 import {billingAdapter,billingDeps} from '@/lib/billing-server';
 import {checkRateLimit,clientIp} from '@/lib/rate-limit';
 import {jsonRoute} from '@/lib/api-error';
+import {readTextCapped} from '@/lib/capped-body';
 export const dynamic='force-dynamic';
 // Pre-signature failures are uniform: "not connected" vs "bad signature"
 // must not tell an unauthenticated caller how owner billing is configured.
@@ -20,10 +21,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
   return NextResponse.json({error:'Too many requests.'},{status:429,headers:{'Retry-After':'60'}});
  const adapter=await billingAdapter(provider as BillingProviderId).catch(()=>null);
  if(!adapter)return uniformReject();
- if(Number(req.headers.get('content-length')||0)>262_144)
-  return NextResponse.json({error:'Payload too large'},{status:413});
- const rawBody=await req.text();
- if(rawBody.length>262_144)return NextResponse.json({error:'Payload too large'},{status:413});
+ const rawBody=await readTextCapped(req,262_144); // streamed cap (chunked-safe)
+ if(rawBody===null)return NextResponse.json({error:'Payload too large'},{status:413});
  const headers:Record<string,string|undefined>={};
  req.headers.forEach((v,k)=>{headers[k.toLowerCase()]=v;});
  try{

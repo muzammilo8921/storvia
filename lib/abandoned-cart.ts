@@ -212,23 +212,46 @@ export async function sendDueRecoveryEmails(opts: { olderThanMinutes?: number; l
   const olderThanMinutes = Math.max(5, opts.olderThanMinutes ?? 60);
   const limit = Math.min(200, Math.max(1, opts.limit ?? 50));
   const cutoff = new Date(Date.now() - olderThanMinutes * 60_000);
-  const due = await prisma.abandonedCart.findMany({
-    where: { recovered: false, emailedAt: null, updatedAt: { lt: cutoff } },
-    orderBy: { updatedAt: 'asc' }, take: limit,
-  });
-  let sent = 0, dev = 0, skipped = 0, failed = 0;
+  // Scan past ineligible carts (suspended/deleted store, app removed,
+  // suppressed address): they stay due forever, so taking only the
+  // oldest `limit` rows let them starve every later cart on every cron
+  // run. Keyset-page (updatedAt,id) until `limit` sends are attempted
+  // or a bounded scan cap is hit.
+  let sent = 0, dev = 0, skipped = 0, failed = 0, scanned = 0, attempted = 0;
+  const maxScan = Math.min(1000, limit * 20);
   const storeCache = new Map<string, any>();
-  for (const cart of due) {
-    if (!storeCache.has(cart.storeId))
-      storeCache.set(cart.storeId, await prisma.store.findUnique({ where: { id: cart.storeId } }));
-    const store = storeCache.get(cart.storeId);
-    if (!store || !hasApp(store, 'abandoned')) { skipped++; continue; }
-    try {
-      const r = await sendRecoveryEmail(cart.id, cart.storeId);
-      if (r.ok && r.dev) dev++; else if (r.ok) sent++; else skipped++;
-    } catch { failed++; }
+  let cursor: { updatedAt: Date; id: string } | null = null;
+  while (attempted < limit && scanned < maxScan) {
+    const batch: any[] = await prisma.abandonedCart.findMany({
+      where: { recovered: false, emailedAt: null, updatedAt: { lt: cutoff },
+        ...(cursor ? { OR: [{ updatedAt: { gt: cursor.updatedAt, lt: cutoff } },
+          { updatedAt: cursor.updatedAt, id: { gt: cursor.id } }] } : {}) },
+      orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+      take: Math.min(50, maxScan - scanned),
+    });
+    if (!batch.length) break;
+    for (const cart of batch) {
+      scanned++;
+      cursor = { updatedAt: cart.updatedAt, id: cart.id };
+      if (attempted >= limit) break;
+      if (!storeCache.has(cart.storeId))
+        storeCache.set(cart.storeId, await prisma.store.findUnique({ where: { id: cart.storeId } }));
+      const store = storeCache.get(cart.storeId);
+      if (!store || store.status !== 'active' || !hasApp(store, 'abandoned')) { skipped++; continue; }
+      // Suppressed carts also stay due forever; skip without spending
+      // an attempt (sendRecoveryEmail re-checks at send time).
+      const { blockedBySuppression } = await import('./notifications-center');
+      if (await blockedBySuppression(cart.storeId, cart.email, 'abandoned_cart')
+        .catch(() => true)) { skipped++; continue; }
+      attempted++;
+      try {
+        const r = await sendRecoveryEmail(cart.id, cart.storeId);
+        if (r.ok && r.dev) dev++; else if (r.ok) sent++; else skipped++;
+      } catch { failed++; }
+    }
+    if (batch.length < 50) break;
   }
-  return { due: due.length, sent, dev, skipped, failed, smtpConfigured: smtpConfigured() };
+  return { due: scanned, sent, dev, skipped, failed, smtpConfigured: smtpConfigured() };
 }
 
 export async function dismissAbandonedCart(cartId: string, storeId: string) {

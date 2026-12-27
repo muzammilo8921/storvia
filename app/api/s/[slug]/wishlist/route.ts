@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import {z} from 'zod';
 import {prisma} from '@/lib/prisma';
 import {hasApp} from '@/lib/apps';
@@ -19,7 +20,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(!store)return NextResponse.json({error:'Store not found'},{status:404});
  if(store.status!=='active'||!hasApp(store,'wishlist'))
   return NextResponse.json({products:[],disabled:true});
- const parsed=bodySchema.safeParse(await req.json().catch(()=>null));
+ const parsed=bodySchema.safeParse(await readJsonCapped(req,65536));
  if(!parsed.success)return NextResponse.json({error:'Invalid ids.'},{status:400});
  const ids=[...new Set(parsed.data.ids)];
  if(!ids.length)return NextResponse.json({products:[]});
@@ -27,15 +28,21 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   where:{storeId:store.id,...liveProductWhere(),id:{in:ids}},
   select:{id:true,title:true,price:true,compareAt:true,image:true,stock:true,reviewsEnabled:true,memberOnly:true,
    variants:{where:{active:true},orderBy:{position:'asc'},
-    select:{id:true,title:true,price:true,compareAt:true,stock:true,image:true,trackStock:true,backorder:true}},
-   reviews:{where:{status:'approved'},select:{rating:true}}}});
+    select:{id:true,title:true,price:true,compareAt:true,stock:true,image:true,trackStock:true,backorder:true}}}});
+ // Rating summary via DB aggregate, not every approved review row.
+ const ratingRows=hasApp(store,'reviews')&&rows.length
+  ?await prisma.review.groupBy({by:['productId'],
+     where:{storeId:store.id,productId:{in:rows.map(r=>r.id)},status:'approved'},
+     _count:{_all:true},_avg:{rating:true}}).catch(()=>[])
+  :[];
+ const ratingBy=new Map(ratingRows.map(r=>[r.productId,{count:r._count._all,avg:r._avg.rating||0}]));
  const visible=(rows as any[]).some(r=>r.memberOnly)&&!(await sessionIsMember(store.id))
   ?rows.filter((r:any)=>!r.memberOnly):rows;
  const byId=new Map(visible.map(r=>{
-  const ratings=hasApp(store,'reviews')&&(r as any).reviewsEnabled!==false?r.reviews.map(x=>x.rating):[];
+  const agg=(r as any).reviewsEnabled!==false?ratingBy.get(r.id):undefined;
   return [r.id,{id:r.id,title:r.title,price:r.price,compareAt:r.compareAt,image:r.image,stock:r.stock>0?99:0,
-   variants:(r.variants||[]).map((v:any)=>({...v,stock:v.stock>0||v.trackStock===false?99:0})),reviewCount:ratings.length,
-   ratingAverage:ratings.length?Math.round(ratings.reduce((a,b)=>a+b,0)/ratings.length*10)/10:0}];
+   variants:(r.variants||[]).map((v:any)=>({...v,stock:v.stock>0||v.trackStock===false?99:0})),reviewCount:agg?.count||0,
+   ratingAverage:agg?.count?Math.round(agg.avg*10)/10:0}];
  }));
  return NextResponse.json({products:ids.map(id=>byId.get(id)).filter(Boolean)});
 }

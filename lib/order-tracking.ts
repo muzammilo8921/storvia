@@ -20,7 +20,13 @@ export type TrackedOrder = {
   total: number;
   createdAt: string;
   updatedAt: string;
-  items: { id: string; title: string; variant: string; price: number; quantity: number; lineTotal: number }[];
+  items: { id: string; productId: string; title: string; variant: string; variantOptions: string[]; price: number; quantity: number; lineTotal: number }[];
+  /** Latest courier booking the seller recorded (manual AWB — Storvia
+   *  never invents one). Null until the seller books/pastes it. */
+  courier: { label: string; trackingNumber: string; trackingUrl: string; status: string } | null;
+  /** What this store actually allows, so the returns form never offers
+   *  a choice the server will reject. */
+  returnOptions: { enabled: boolean; selfServe: boolean; storeCreditEnabled: boolean; exchangeEnabled: boolean };
   refundedMinor: number; paymentStatus: string;
   shippingMethod: string; shippingRate: string; deliveryEstimate: string; pickupLocation: string;
 };
@@ -45,13 +51,19 @@ export function orderNumberCandidates(raw: string): string[] {
     `#${bare}`, normalizeOrderNumber(exact)].filter(Boolean))];
 }
 
-export function toTrackedOrder(order: any, currency = 'Rs'): TrackedOrder {
+export function toTrackedOrder(order: any, currency = 'Rs', extra: {
+  courier?: TrackedOrder['courier'];
+  variantOptionsByProduct?: Record<string, string[]>;
+  returnOptions?: TrackedOrder['returnOptions'];
+} = {}): TrackedOrder {
   const status = String(order?.status || 'pending').toLowerCase();
   const meta = (ORDER_STATUS_META as any)[status];
   const items = (Array.isArray(order?.items) ? order.items : []).map((i: any) => ({
     id: String(i.id || ''),
+    productId: String(i.productId || ''),
     title: String(i.title || 'Item'),
     variant: String(i.variant || ''),
+    variantOptions: (extra.variantOptionsByProduct?.[String(i.productId || '')] || []).slice(0, 50),
     price: Number(i.price) || 0,
     quantity: Math.max(1, Math.floor(Number(i.quantity) || 1)),
     lineTotal: (Number(i.price) || 0) * Math.max(1, Math.floor(Number(i.quantity) || 1)),
@@ -80,5 +92,7 @@ export function toTrackedOrder(order: any, currency = 'Rs'): TrackedOrder {
     shippingRate: String(order.shippingRate || ''),
     deliveryEstimate: String(order.deliveryEstimate || ''),
     pickupLocation: String(order.pickupLocation || ''),
+    courier: extra.courier ?? null,
+    returnOptions: extra.returnOptions ?? { enabled: true, selfServe: true, storeCreditEnabled: true, exchangeEnabled: true },
   };
 }

@@ -17,6 +17,7 @@ async function GETHandler(req: Request, {params}: {params: Promise<{slug: string
   const membershipPlans = await db.membershipPlan.findMany({
     where: {storeId: store.id, active: true}, orderBy: {position: 'asc'},
     select: {id: true, name: true, description: true, price: true, interval: true, intervalCount: true, discountPercent: true},
+    take: 100, // bounded: public route, seller-created rows
   }).catch(() => []);
   if (!productId) return NextResponse.json({membershipPlans});
   const prod: any = await prisma.product.findFirst({where: {id: productId, storeId: store.id, ...liveProductWhere()}});
@@ -25,9 +26,9 @@ async function GETHandler(req: Request, {params}: {params: Promise<{slug: string
   if (prod.memberOnly && !(await sessionIsMember(store.id)))
     return NextResponse.json({error: 'Product not found'}, {status: 404});
   const [plans, assets, components] = await Promise.all([
-    db.sellingPlan.findMany({where: {storeId: store.id, productId, active: true}, orderBy: {position: 'asc'}}).catch(() => []),
+    db.sellingPlan.findMany({where: {storeId: store.id, productId, active: true}, orderBy: {position: 'asc'}, take: 100}).catch(() => []),
     db.digitalAsset.findMany({where: {storeId: store.id, productId, active: true},
-      select: {id: true, name: true, downloadLimit: true, expiryDays: true}}).catch(() => []),
+      select: {id: true, name: true, downloadLimit: true, expiryDays: true}, take: 100}).catch(() => []),
     normalizeKind(prod.kind) === 'bundle' ? bundleComponents(store.id, productId) : Promise.resolve([]),
   ]);
   return NextResponse.json({

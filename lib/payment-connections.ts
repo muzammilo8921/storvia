@@ -129,7 +129,7 @@ export async function createStripeCheckoutSession(args:{
       method:'POST',
       headers:{Authorization:`Bearer ${args.secretKey}`,'Content-Type':'application/x-www-form-urlencoded',
         'Idempotency-Key':args.idempotencyKey||`storvia-${args.storeSlug}-${args.orderNumber}`},
-      body:body.toString()});
+      body:body.toString(),signal:AbortSignal.timeout(15_000)});
     const d:any=await r.json().catch(()=>({}));
     if(!r.ok||!d.url)return{error:'Card payment could not start. Try another method.'};
     return{url:d.url,id:d.id};
@@ -143,7 +143,7 @@ export async function retrieveStripeCheckoutSession(secretKey:string,id:string):
   if(!secretKey||!/^cs_/.test(id))return null;
   try{
     const r=await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(id)}`,
-      {headers:{Authorization:`Bearer ${secretKey}`}});
+      {headers:{Authorization:`Bearer ${secretKey}`},signal:AbortSignal.timeout(15_000)});
     const d:any=await r.json().catch(()=>({}));
     if(!r.ok)return null;
     return{url:String(d.url||''),status:String(d.status||''),paymentStatus:String(d.payment_status||'')};
@@ -153,7 +153,7 @@ export async function retrieveStripeCheckoutSession(secretKey:string,id:string):
 export async function expireStripeCheckoutSession(secretKey:string,id:string):Promise<void>{
   if(!secretKey||!/^cs_/.test(id))return;
   await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(id)}/expire`,
-    {method:'POST',headers:{Authorization:`Bearer ${secretKey}`}}).catch(()=>null);
+    {method:'POST',headers:{Authorization:`Bearer ${secretKey}`},signal:AbortSignal.timeout(15_000)}).catch(()=>null);
 }
 
 /** Signed payment-retry token: binds store slug + order number + the
@@ -226,11 +226,11 @@ export async function createSafepayCheckout(args:{
     const r=await fetch(`${host}/order/payments/v3/`,{method:'POST',headers,body:JSON.stringify({
       merchant_api_key:args.apiKey,intent:'CYBERSOURCE',mode:'payment',entry_mode:'raw',
       currency:args.currency,amount:args.amountMinor,
-      metadata:{source:'hosted',order_id:args.orderId,...(args.metadata||{})}})});
+      metadata:{source:'hosted',order_id:args.orderId,...(args.metadata||{})}}),signal:AbortSignal.timeout(15_000)});
     const d:any=await r.json().catch(()=>({}));
     const tracker=String(d?.data?.tracker?.token||d?.tracker?.token||'');
     if(!r.ok||!tracker)return{error:'Safepay payment could not start. Try another method.'};
-    const t=await fetch(`${host}/client/passport/v1/token`,{method:'POST',headers,body:'{}'});
+    const t=await fetch(`${host}/client/passport/v1/token`,{method:'POST',headers,body:'{}',signal:AbortSignal.timeout(15_000)});
     const td:any=await t.json().catch(()=>({}));
     const tbt=typeof td?.data==='string'?td.data:String(td?.data?.token||'');
     if(!t.ok||!tbt)return{error:'Safepay payment could not start. Try another method.'};
@@ -265,7 +265,7 @@ export async function createPayFastCheckout(args:{
     const body=new URLSearchParams({merchant_id:args.merchantId,secured_key:args.securedKey,
       grant_type:'client_credentials',basket_id:args.basketId,txnamt:amount,currency_code:'PKR'});
     const r=await fetch(`${payfastHost(args.mode)}/GetAccessToken`,{method:'POST',
-      headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body.toString()});
+      headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body.toString(),signal:AbortSignal.timeout(15_000)});
     const d:any=await r.json().catch(()=>({}));
     const token=String(d?.token||d?.access_token||d?.Token||'');
     if(!r.ok||!token)return{error:'PayFast payment could not start. Try another method.'};

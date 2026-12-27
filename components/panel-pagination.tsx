@@ -41,7 +41,8 @@ export function PanelPagination({page,perPage,total:rawTotal,hrefTemplate,onSele
       rel={aria.startsWith('Previous')?'prev':'next'}>{text}</Link>;
  return <nav className={styles.row} aria-label={`${label}, page ${cur} of ${pages}`}>
   <span className={styles.showing} aria-live="polite">
-   <span className={styles.word}>Showing </span><b>{from}–{to}</b> of <b>{total}</b>
+   {total===0?<><span className={styles.word}>Showing </span><b>0</b> of <b>0</b></>
+    :<><span className={styles.word}>Showing </span><b>{from}–{to}</b> of <b>{total}</b></>}
   </span>
   {!hidePerPage&&<label className={styles.per}>
    <span className={styles.word}>Per page</span>

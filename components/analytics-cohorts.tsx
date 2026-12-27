@@ -41,7 +41,7 @@ export function CohortHeatmap({report,actorLabel,currency='Rs',basePath,csvPath}
   ['Avg retention · month 1',pct(s.avgRetention.m1)],
   ['Avg retention · month 3',pct(s.avgRetention.m3)],
   [`Cohort revenue · ${cur}`,m(s.totalRevenue)],
-  [`Avg LTV / ${actorLabel.replace(/s$/,'').toLowerCase()} · ${cur}`,m(s.avgLtv)],
+  [`Lifetime value / ${actorLabel.replace(/s$/,'').toLowerCase()} · ${cur}`,m(s.avgLtv)],
  ];
  // Pooled benchmark row: per offset, total active / total size over only the
  // cohorts old enough to observe it (same weighting as summary.avgRetention,
@@ -57,9 +57,10 @@ export function CohortHeatmap({report,actorLabel,currency='Rs',basePath,csvPath}
   <div style={{display:'flex',gap:8,flexWrap:'wrap',overflowX:'visible',width:'100%',margin:'12px 0',paddingBottom:2}}>
    {[6,12,18,24].map(n=><Link key={n} href={`${basePath}?months=${n}`} className="btn small"
      aria-current={report.months===n?'page':undefined}
-     style={report.months===n?{}:{background:'#fff',color:'#111827',border:'1px solid #e5e7eb'}}>
+     style={{minHeight:44,display:'inline-flex',alignItems:'center',...(report.months===n?{}:{background:'#fff',color:'#111827',border:'1px solid #e5e7eb'})}}>
+     
      {n} months</Link>)}
-   <a className="btn small secondary" href={`${csvPath}?months=${report.months}&format=csv`}
+   <a className="btn small secondary" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`${csvPath}?months=${report.months}&format=csv`}
      aria-label={`Export ${report.months}-month cohort retention as CSV`}>Export CSV</a>
   </div>
   <p className="muted" style={{fontSize:13,margin:'0 0 12px',overflowWrap:'anywhere'}}>
@@ -70,23 +71,28 @@ export function CohortHeatmap({report,actorLabel,currency='Rs',basePath,csvPath}
    <div className="card kpi sv-cohort-kpi" key={label} style={{animationDelay:`${i*70}ms`}}><span className="muted">{label}</span><b>{val}</b></div>)}</div>
   <div className="card" style={{overflowX:'visible'}}>
    <h3 style={{marginTop:0}}>Retention by cohort month</h3>
-   <p className="muted" style={{fontSize:13}}>Each row is a cohort; M0 is their first month.
-    A cell shows the % of the cohort active again that many months later (hover for counts &amp; revenue).
-    Blank cells have not happened yet. The bottom row is the size-weighted average across all
-    cohorts old enough to observe that month. Only counted orders count, at net revenue.</p>
+   <p className="muted" style={{fontSize:13}}>Each row is one month&apos;s new {actorLabel.toLowerCase()}; M0 is their first month,
+    M1 the next, and so on. A cell shows the % who ordered again that many months later.
+    Blank cells have not happened yet. The bottom row is the average across all
+    cohorts old enough to observe that month. Only counted orders count, at net revenue.
+    {report.months>6?' On a phone, 6 months reads best — wider views squeeze the numbers.':''}</p>
+   {report.rows.length>0&&(()=>{const r=report.rows[report.rows.length-1];const c1=r.cells[1];
+    return <p style={{fontSize:13,margin:'0 0 10px'}}>Latest cohort ({r.label}): {r.size} {actorLabel.toLowerCase()}
+     {c1&&c1.retention!==null?<> · month 1: <b>{pct(c1.retention)}</b> ordered again ({c1.active} of {r.size})</>:' · month 1 has not happened yet'}
+     {' '}· lifetime value {m(r.ltv)} each.</p>;})()}
    <p aria-hidden="true" style={{display:'flex',alignItems:'center',gap:8,fontSize:12,margin:'0 0 10px'}}>
     <span className="muted">Less retained</span>
     <span className="sv-cohort-legend" style={{width:120,height:10,borderRadius:999,border:'1px solid rgba(132,204,22,.35)',
      background:'linear-gradient(90deg,rgba(132,204,22,.07),rgba(132,204,22,.9),rgba(132,204,22,.07))'}}/>
     <span className="muted">More retained</span></p>
    {report.rows.length===0
-    ?<p className="muted">No cohort data yet — this fills in automatically as real orders arrive.</p>
+    ?<p className="muted">No cohort data yet — this fills in automatically as real orders arrive. Nothing to set up.</p>
     :<table className="sv-cohort-table" style={{borderCollapse:'separate',borderSpacing:3,fontSize:12.5,width:'100%',minWidth:0}}>
       <caption className="sr-only">{actorLabel} retention by cohort month, M0 to M{report.months-1}</caption>
       <thead><tr>
        <th scope="col" style={{textAlign:'left',padding:'6px 8px'}}>Cohort</th>
        <th scope="col" style={{textAlign:'right',padding:'6px 8px'}}>{actorLabel}</th>
-       <th scope="col" className="sv-cohort-ltv" style={{textAlign:'right',padding:'6px 8px'}}>LTV · {cur}</th>
+       <th scope="col" className="sv-cohort-ltv" style={{textAlign:'right',padding:'6px 8px'}}>Lifetime value · {cur}</th>
        {Array.from({length:report.months},(_,i)=>
         <th scope="col" key={i} style={{padding:'6px 2px'}}>M{i}</th>)}
       </tr></thead>

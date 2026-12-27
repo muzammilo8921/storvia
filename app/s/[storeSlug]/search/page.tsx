@@ -1,3 +1,4 @@
+import '../storefront-polish.css';
 import CustomSelect from '../../../../components/custom-select';
 import Link from 'next/link';import {notFound} from 'next/navigation';
 import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';
@@ -62,58 +63,64 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
  const suggestion=q.trim()&&filtered.length===0?await suggestQuery(store.id,rq):null;
  const popular=q.trim()&&filtered.length===0
   ?await prisma.product.findMany({where:{storeId:store.id,...listedProductWhere()},orderBy:[{featured:'desc'},{createdAt:'desc'}],take:8}):[];
- const pill:React.CSSProperties={display:'inline-flex',alignItems:'center',minHeight:44,padding:'8px 16px',touchAction:'manipulation',WebkitTapHighlightColor:'transparent',
+ const pill:React.CSSProperties={display:'inline-flex',alignItems:'center',minHeight:52,padding:'8px 16px',touchAction:'manipulation',WebkitTapHighlightColor:'transparent',
   borderRadius:999,fontSize:13.5,fontWeight:600,textDecoration:'none',
   background:'rgba(255,255,255,.65)',border:'1px solid rgba(17,24,39,.09)',color:'#374151',
   backdropFilter:'blur(10px)',WebkitBackdropFilter:'blur(10px)'};
  const pillOn:React.CSSProperties={...pill,background:t.accent,color:'#fff',borderColor:'transparent'};
- return <div><Breadcrumbs jsonLd={false} items={[{name:store.name,href:`/s/${storeSlug}`},{name:'Search'}]}/><h1 style={{letterSpacing:-1}}>Search{q.trim()?<> for “{q.trim()}”</>:null}</h1>
+ return <div><Breadcrumbs jsonLd={false} items={[{name:store.name,href:`/s/${storeSlug}`},{name:'Search'}]}/><h1 style={{letterSpacing:-1}}>Talash / Search{q.trim()?<> for “{q.trim()}”</>:null}</h1>
   <form className="card" style={{marginBottom:16}} action={`/s/${storeSlug}/search`} role="search">
    {sale&&<input type="hidden" name="sale" value="1"/>}{stockOnly&&<input type="hidden" name="stock" value="1"/>}{view==='list'&&<input type="hidden" name="view" value="list"/>}
    <div className="row">
-   <input className="input" type="search" name="q" placeholder="Product likhein — jaisay kurta, shoes, watch…" defaultValue={q} autoFocus maxLength={100} enterKeyHint="search" autoComplete="off" aria-label="Search this store" style={{flex:'2 1 200px',minWidth:'min(200px,100%)'}}/>
-   <CustomSelect className="input" name="collection" defaultValue={collection} aria-label="Filter by collection" style={{flex:'1 1 160px',minWidth:'min(160px,100%)'}}>
-    <option value="">All collections</option>{collections.map(c=><option key={c.id} value={c.slug}>{c.title}</option>)}</CustomSelect>
-   <CustomSelect className="input" name="sort" defaultValue={sort} aria-label="Sort results" style={{flex:'1 1 160px',minWidth:'min(160px,100%)'}}>
+   <input className="input" type="search" name="q" placeholder="Product likhein — jaisay kurta, shoes, watch…" defaultValue={q} autoFocus={!q.trim()} maxLength={100} enterKeyHint="search" autoComplete="off" aria-label="Store mein talash karein" style={{flex:'2 1 200px',minWidth:'min(200px,100%)'}}/>
+   <button className="btn" style={{background:t.accent,minHeight:52}}>Talash karein</button>
+   </div>
+   <details open={!!(collection||sort!=='relevance'||price.min!==undefined||price.max!==undefined||tag||vendor||type||minRating!==undefined||perPage!==DEFAULT_PAGE_SIZE)}
+    style={{marginTop:12,border:'1px solid rgba(17,24,39,.09)',borderRadius:14,padding:'2px 12px 12px'}}>
+    <summary style={{cursor:'pointer',fontWeight:700,minHeight:48,display:'flex',alignItems:'center'}}>Filters / Tarteeb <span className="muted" style={{fontWeight:400}}>&nbsp;(optional — collection, qeemat, sort)</span></summary>
+    <div className="row">
+   <CustomSelect className="input" name="collection" defaultValue={collection} aria-label="Collection chunein" style={{flex:'1 1 160px',minWidth:'min(160px,100%)'}}>
+    <option value="">Sab collections</option>{collections.map(c=><option key={c.id} value={c.slug}>{c.title}</option>)}</CustomSelect>
+   <CustomSelect className="input" name="sort" defaultValue={sort} aria-label="Tarteeb (sort)" style={{flex:'1 1 160px',minWidth:'min(160px,100%)'}}>
     {CATALOG_SORTS.filter(x=>reviewsOn||x.value!=='rating').map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</CustomSelect>
-   <input className="input" type="number" name="min" min={0} inputMode="decimal" aria-label={`Minimum price (${currency})`} placeholder={`Min ${currency}`} defaultValue={price.min??''} style={{flex:'1 1 110px',minWidth:'min(110px,100%)'}}/>
-   <input className="input" type="number" name="max" min={0} inputMode="decimal" aria-label={`Maximum price (${currency})`} placeholder={`Max ${currency}`} defaultValue={price.max??''} style={{flex:'1 1 110px',minWidth:'min(110px,100%)'}}/>
-   {facets.tags.length>0&&<CustomSelect className="input" name="tag" aria-label="Tag" defaultValue={tag} style={{flex:'1 1 140px',minWidth:'min(140px,100%)'}}>
-    <option value="">All tags</option>{facets.tags.map(v=><option key={v} value={v}>{v}</option>)}</CustomSelect>}
-   {facets.vendors.length>0&&<CustomSelect className="input" name="vendor" aria-label="Vendor" defaultValue={vendor} style={{flex:'1 1 140px',minWidth:'min(140px,100%)'}}>
-    <option value="">All vendors</option>{facets.vendors.map(v=><option key={v} value={v}>{v}</option>)}</CustomSelect>}
-   {facets.types.length>0&&<CustomSelect className="input" name="type" aria-label="Product type" defaultValue={type} style={{flex:'1 1 140px',minWidth:'min(140px,100%)'}}>
-    <option value="">All types</option>{facets.types.map(v=><option key={v} value={v}>{v}</option>)}</CustomSelect>}
-   {reviewsOn&&facets.rated>0&&<CustomSelect className="input" name="rating" aria-label="Minimum rating" defaultValue={minRating?String(minRating):''} style={{flex:'1 1 140px',minWidth:'min(140px,100%)'}}>
+   <input className="input" type="number" name="min" min={0} inputMode="decimal" aria-label={`Minimum price (${currency})`} placeholder={`Kam se kam (${currency})`} defaultValue={price.min??''} style={{flex:'1 1 110px',minWidth:'min(110px,100%)'}}/>
+   <input className="input" type="number" name="max" min={0} inputMode="decimal" aria-label={`Maximum price (${currency})`} placeholder={`Zyada se zyada (${currency})`} defaultValue={price.max??''} style={{flex:'1 1 110px',minWidth:'min(110px,100%)'}}/>
+   {facets.tags.length>0&&<CustomSelect className="input" name="tag" aria-label="Tag chunein" defaultValue={tag} style={{flex:'1 1 140px',minWidth:'min(140px,100%)'}}>
+    <option value="">Sab tags</option>{facets.tags.map(v=><option key={v} value={v}>{v}</option>)}</CustomSelect>}
+   {facets.vendors.length>0&&<CustomSelect className="input" name="vendor" aria-label="Brand chunein" defaultValue={vendor} style={{flex:'1 1 140px',minWidth:'min(140px,100%)'}}>
+    <option value="">Sab brands</option>{facets.vendors.map(v=><option key={v} value={v}>{v}</option>)}</CustomSelect>}
+   {facets.types.length>0&&<CustomSelect className="input" name="type" aria-label="Qisam chunein" defaultValue={type} style={{flex:'1 1 140px',minWidth:'min(140px,100%)'}}>
+    <option value="">Sab qismein</option>{facets.types.map(v=><option key={v} value={v}>{v}</option>)}</CustomSelect>}
+   {reviewsOn&&facets.rated>0&&<CustomSelect className="input" name="rating" aria-label="Kam se kam rating" defaultValue={minRating?String(minRating):''} style={{flex:'1 1 140px',minWidth:'min(140px,100%)'}}>
     {RATING_FILTERS.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</CustomSelect>}
-   <CustomSelect className="input" name="per" aria-label="Products per page" defaultValue={String(perPage)} style={{flex:'1 1 120px',minWidth:'min(120px,100%)'}}>
+   <CustomSelect className="input" name="per" aria-label="Har page par kitnay" defaultValue={String(perPage)} style={{flex:'1 1 120px',minWidth:'min(120px,100%)'}}>
     {PAGE_SIZES.map(n=><option key={n} value={n}>{n} / page</option>)}</CustomSelect>
-   <button className="btn" style={{background:t.accent,minHeight:52}}>Search</button>
-  </div>
+    </div>
+   </details>
   <p className="muted" style={{margin:'10px 0 0',fontSize:13}}>Roman Urdu ya English — jaisay &ldquo;kurta&rdquo;, &ldquo;gents shoes&rdquo;, &ldquo;bachon ke kapray&rdquo;. Spelling thodi ghalat ho to bhi qareebi results dikha dein ge.</p>
   </form>
   {q.trim()&&<nav className="row" style={{gap:8,flexWrap:'wrap',marginBottom:24}} aria-label="Availability and offers">
-   <Link aria-current={sale?'true':undefined} style={sale?pillOn:pill} href={href({sale:!sale})}>{sale?'\u2713 ':''}On sale</Link>
-   <Link aria-current={stockOnly?'true':undefined} style={stockOnly?pillOn:pill} href={href({stockOnly:!stockOnly})}>{stockOnly?'\u2713 ':''}In stock</Link>
+   <Link aria-current={sale?'true':undefined} style={sale?pillOn:pill} href={href({sale:!sale})}>{sale?'\u2713 ':''}Sale par hai</Link>
+   <Link aria-current={stockOnly?'true':undefined} style={stockOnly?pillOn:pill} href={href({stockOnly:!stockOnly})}>{stockOnly?'\u2713 ':''}Stock mein hai</Link>
    {(price.min!==undefined||price.max!==undefined)&&<Link style={pill} href={href({min:undefined,max:undefined})} aria-label="Remove price filter">{currency} {price.min??0}–{price.max??'∞'} ×</Link>}
    {tag&&<Link style={pill} href={href({tag:''})} aria-label={`Remove tag ${tag}`}>#{tag} ×</Link>}
    {vendor&&<Link style={pill} href={href({vendor:''})} aria-label={`Remove vendor ${vendor}`}>{vendor} ×</Link>}
    {type&&<Link style={pill} href={href({type:''})} aria-label={`Remove type ${type}`}>{type} ×</Link>}
    {minRating!==undefined&&<Link style={pill} href={href({rating:undefined})} aria-label="Remove rating filter">{minRating}★ &amp; up ×</Link>}
   </nav>}
-  {!q.trim()?<EmptyState kind="search" headingLevel={2} title="What are you looking for?"
-    description="Search by product name or collection."
-    secondaryAction={{label:'Browse all products',href:`/s/${storeSlug}/shop`}}/>
+  {!q.trim()?<EmptyState kind="search" headingLevel={2} title="Kya talash kar rahay hain?"
+    description="Product ka naam ya collection likhein — Roman Urdu bhi chalegi."
+    secondaryAction={{label:'Sab products dekhein',href:`/s/${storeSlug}/shop`}}/>
   :filtered.length===0?<>
     <div style={{marginBottom:24}}><EmptyState kind="search" headingLevel={2}
-     title={`No products found for “${q.trim()}”`}
-     secondaryAction={{label:'Browse all products',href:`/s/${storeSlug}/shop`}}>
+     title={`Kuch nahi mila:  “${q.trim()}”`}
+     secondaryAction={{label:'Sab products dekhein',href:`/s/${storeSlug}/shop`}}>
      {suggestion&&<p style={{margin:0}}>Did you mean <Link href={href({q:suggestion})}
-       style={{color:t.accent,fontWeight:700}}>{suggestion}</Link>?</p>}
+       style={{color:t.accent,fontWeight:800,display:'inline-flex',alignItems:'center',minHeight:44,padding:'0 4px'}}>{suggestion}</Link>?</p>}
      {(collection||sale||stockOnly||tag||vendor||type||minRating!==undefined||price.min!==undefined||price.max!==undefined)&&<p style={{margin:'8px 0 0'}}>No matches with these filters — <Link href={href({collection:'',sale:false,stockOnly:false,tag:'',vendor:'',type:'',rating:undefined,min:undefined,max:undefined})}
-       style={{color:t.accent,fontWeight:700}}>clear filters</Link>.</p>}
+       style={{color:t.accent,fontWeight:800,display:'inline-flex',alignItems:'center',minHeight:44,padding:'0 4px'}}>clear filters</Link>.</p>}
     </EmptyState></div>
-    {popular.length>0&&<><h2>Popular right now</h2>
+    {popular.length>0&&<><h2>Abhi mashhoor (Popular)</h2>
      <ViewToggle view={view} accent={t.accent} hrefFor={v=>href({view:v,page:paged.page})}/>
      <div className={`grid grid4 sv-stagger ${view==='list'?catalogViewStyles.list:''}`}>{popular.map(p=><ProductCard key={p.id} slug={storeSlug} product={publicProduct(p)} currency={currency} accent={t.accent} wishlist={wishlist} reviews={reviewsOn}/>)}</div></>}
    </>
@@ -126,11 +133,11 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
     <Pagination page={paged.page} totalPages={paged.totalPages} accent={t.accent}
      from={paged.from} to={paged.to} total={paged.total} hrefFor={p=>href({page:p})}/></>}
   {(extras.collections.length>0||extras.pages.length>0||extras.posts.length>0)&&
-   <div className="card" style={{marginTop:24}}><h2 style={{marginTop:0}}>More results</h2>
+   <div className="card" style={{marginTop:24}}><h2 style={{marginTop:0}}>Aur results</h2>
     <div style={{display:'grid',gap:8}}>
-     {extras.collections.map(c=><Link key={c.id} href={`/s/${storeSlug}/collections/${encodeURIComponent(c.slug)}`}>Collection: <b>{c.title}</b></Link>)}
-     {extras.pages.map(p=><Link key={p.id} href={`/s/${storeSlug}/pages/${p.slug}`}>Page: <b>{p.title}</b></Link>)}
-     {extras.posts.map(p=><Link key={p.id} href={`/s/${storeSlug}/blog/${p.slug}`}>Blog: <b>{p.title}</b></Link>)}
+     {extras.collections.map(c=><Link key={c.id} href={`/s/${storeSlug}/collections/${encodeURIComponent(c.slug)}`} style={{display:'flex',alignItems:'center',minHeight:44}}>Collection: <b>{c.title}</b></Link>)}
+     {extras.pages.map(p=><Link key={p.id} href={`/s/${storeSlug}/pages/${p.slug}`} style={{display:'flex',alignItems:'center',minHeight:44}}>Page: <b>{p.title}</b></Link>)}
+     {extras.posts.map(p=><Link key={p.id} href={`/s/${storeSlug}/blog/${p.slug}`} style={{display:'flex',alignItems:'center',minHeight:44}}>Blog: <b>{p.title}</b></Link>)}
     </div></div>}
  </div>;
 }

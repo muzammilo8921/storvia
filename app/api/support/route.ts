@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';
 import {getUser, logActivity, rateLimit} from '@/lib/auth';
 import {clean, ensureSupportTables, oneOf, publicTicket, TICKET_CATEGORIES, TICKET_PRIORITIES, ticketMessages, tickets} from '@/lib/support-tickets';
@@ -21,7 +22,7 @@ async function GETHandler() {
 // POST /api/support {subject, body, category?, priority?, storeSlug?}
 async function POSTHandler(req: Request) {
   const user = await getUser();
-  const b0 = await req.clone().json().catch(() => ({}));
+  const b0 = (await readJsonCapped(req,65536)) ?? {}; // capped once: clone().json() buffered unbounded before guest rate limit
   if (!user) {
     const email = clean(b0.email, 200).toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({error:'Add a valid email.'},{status:400});
@@ -41,7 +42,7 @@ async function POSTHandler(req: Request) {
   }
   if (!rateLimit(`support:${user.id}`, 10, 3600_000))
     return NextResponse.json({error: 'Too many tickets this hour. Please wait.'}, {status: 429});
-  const b = await req.json().catch(() => ({}));
+  const b = b0;
   const subject = clean(b.subject, 160), body = clean(b.body, 5000);
   if (subject.length < 3 || body.length < 5)
     return NextResponse.json({error: 'Add a subject and describe the issue.'}, {status: 400});

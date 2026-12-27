@@ -1,6 +1,7 @@
 'use client';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
+import {useSignedIn} from './home-client';
 
 /**
  * Homepage theme store (Storvia original):
@@ -168,8 +169,9 @@ function ThemeMock({themeKey,full}:{themeKey:string;full?:boolean}){
  </div>;
 }
 
-export function ThemeStore({themes,categories,user}:
+export function ThemeStore({themes,categories,user:initialUser}:
  {themes:StoreTheme[];categories:readonly string[];user:boolean}){
+ const user=useSignedIn(initialUser);
  const [cat,setCat]=useState('All');
  const [openKey,setOpenKey]=useState<string|null>(null);
  const [device,setDevice]=useState<'desktop'|'mobile'>('desktop');
@@ -221,7 +223,7 @@ export function ThemeStore({themes,categories,user}:
  },[open,close,step]);
 
  const openPreview=(t:StoreTheme,el:HTMLElement)=>{
-  lastFocus.current=el;setDevice('desktop');setOpenKey(t.key);};
+  lastFocus.current=el;setDevice(window.innerWidth<640?'mobile':'desktop');setOpenKey(t.key);};
 
  /* Arrow/Home/End move between filter pills (all remain Tab-reachable). */
  const onFilterKeys=(e:React.KeyboardEvent)=>{
@@ -268,12 +270,11 @@ export function ThemeStore({themes,categories,user}:
      <div className="sv-tcard-body">
       <div className="sv-tcard-head">
        <h3><span className="sv-tcard-dot" style={{background:t.accent}} aria-hidden="true"/>{t.name}</h3>
-       <span className="sv-tcard-free">Included</span>
+       <span className="sv-tcard-preview-chip" aria-hidden="true">Preview ↑</span>
       </div>
-      <p className="sv-tcard-style">{t.style} · {t.category}</p>
       <p className="sv-tcard-desc">{t.desc}</p>
       <div className="sv-tcard-actions">
-       <Link className="sv-btn" href={useHref(t)}>Start free with {t.name}</Link>
+       <Link className="sv-btn" href={useHref(t)}>{user?`Use ${t.name}`:`Start with ${t.name}`}</Link>
       </div>
      </div>
     </article>;})}
@@ -287,7 +288,7 @@ export function ThemeStore({themes,categories,user}:
     <div className="sv-tmodal-head">
      <div>
       <h3 id="sv-tmodal-title">{open.name}</h3>
-      <p>{open.style} · {open.category} · Included</p>
+      <p>{open.style} · {open.category}</p>
       <p id="sv-tmodal-sample" className="sv-tmodal-sample">
        Sample preview — not a live store.</p>
      </div>
@@ -317,10 +318,9 @@ export function ThemeStore({themes,categories,user}:
     <div className="sv-tmodal-foot">
      <button type="button" className="sv-btn ghost" onClick={()=>step(-1)}
       aria-label="Previous theme">← Prev</button>
-     <p className="sv-tmodal-desc">{open.desc}</p>
+     <Link className="sv-btn" href={useHref(open)}>{user?`Use ${open.name}`:`Start with ${open.name}`}</Link>
      <button type="button" className="sv-btn ghost" onClick={()=>step(1)}
       aria-label="Next theme">Next →</button>
-     <Link className="sv-btn" href={useHref(open)}>Start free with {open.name}</Link>
     </div>
    </div>
   </div>}

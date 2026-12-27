@@ -1,4 +1,5 @@
 import {assertStoreWritable} from '@/lib/tenant';
+import {readJsonCapped} from '@/lib/capped-body';
 // Agent 67 — Meta Pixel connect API (owner/admin of the store only).
 // GET    -> connection status (token masked, never returned raw)
 // POST   -> {pixelId, capiToken?, testEventCode?} connect (verifies with Meta
@@ -10,6 +11,8 @@ import {requireStore,logActivity} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';
 import {metaStatus,validMetaPixelId,validCapiToken,validTestEventCode,verifyMetaPixel,sendCapiEvent,encryptMetaCapiToken,getMetaCapiToken} from '@/lib/meta-pixel';
 import {jsonRoute} from '@/lib/api-error';
+import {updateStoreSettingsCas} from '@/lib/store-settings-cas';
+import {sharedRateLimited} from '@/lib/auth-guard';
 export const dynamic='force-dynamic';
 
 async function ctx(slug:string){
@@ -19,8 +22,14 @@ async function ctx(slug:string){
  const settings=parseJSON<any>(c.store.settings,{});
  return{c,settings:(settings&&typeof settings==='object'&&!Array.isArray(settings))?settings:{}};
 }
-async function save(storeId:string,settings:any){
- await prisma.store.update({where:{id:storeId},data:{settings:JSON.stringify(settings)}});
+// CAS merge over fresh blob; patch keys only, so a concurrent domain/
+ // bank/token removal is never resurrected by this stale snapshot.
+async function save(storeId:string,patch:any){
+ const r=await updateStoreSettingsCas(storeId,({settings})=>{
+  const p=typeof patch==='function'?patch(settings):patch;
+  const next={...settings,...p};return{settings:next,value:next};});
+ if(!r.ok)throw Object.assign(new Error(r.error),{status:r.status});
+ return r.value;
 }
 async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const{error,settings}=await ctx(slug);if(error)return error;
@@ -28,8 +37,10 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
 }
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const{error,c,settings}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
- const body=await req.json().catch(()=>({}));
+ const body=(await readJsonCapped(req,1048576))??{};
  if(body?.action==='test'){
+  if(await sharedRateLimited(null,'meta-pixel-test',c!.store.id,10,3600_000))
+   return NextResponse.json({error:'Too many test events. Try again later.'},{status:429});
   const st=metaStatus(settings);
   if(!st.connected)return NextResponse.json({error:'Connect a Meta Pixel first.'},{status:400});
   if(!st.capiConfigured)return NextResponse.json({ok:true,browserOnly:true,
@@ -55,19 +66,29 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   if(!v.ok)return NextResponse.json({error:`Meta could not verify this pixel/token: ${v.error}`},{status:400});
   pixelName=v.name||pixelName;
  }
- let enc='';try{enc=encryptMetaCapiToken(capiToken||getMetaCapiToken(settings));}catch{if(capiToken)return NextResponse.json({error:'Encryption is not configured on the server yet.'},{status:503});}
- const next={...settings,metaPixelId:pixelId,metaPixelName:pixelName,
-  metaTestEventCode:testEventCode,metaConnectedAt:new Date().toISOString(),
-  metaCapiToken:'',...(enc&&(capiToken||getMetaCapiToken(settings))?{metaCapiTokenEnc:enc}:{})};
- await save(c!.store.id,next);
+ let enc='';try{enc=capiToken?encryptMetaCapiToken(capiToken):'';}catch{if(capiToken)return NextResponse.json({error:'Encryption is not configured on the server yet.'},{status:503});}
+ // No new token: preserve the FRESH stored token inside the CAS merge
+ // (never write back the snapshot's, which may have been disconnected).
+ const base:any={metaPixelId:pixelId,metaPixelName:pixelName,
+  metaTestEventCode:testEventCode,metaConnectedAt:new Date().toISOString(),metaCapiToken:''};
+ if(capiToken){base.metaCapiTokenEnc=enc;base.metaVerifiedAt=new Date().toISOString();}
+ // Decided on the FRESH blob inside the CAS merge, not the snapshot:
+ // same-pixel re-save keeps token+stamp; a pixel CHANGE without a new
+ // token must drop the old dataset's CAPI token + verified stamp —
+ // otherwise server events keep firing at the new pixel with the old
+ // pixel's credential and the panel claims CAPI is configured.
+ const next=await save(c!.store.id,(fresh:any)=>({...base,
+  ...(!capiToken&&String(fresh.metaPixelId||'')!==pixelId
+    ?{metaCapiTokenEnc:'',metaVerifiedAt:''}:{})})).catch((e:any)=>null);
+ if(!next)return NextResponse.json({error:'Settings were just changed in another tab. Reload and save again.'},{status:409});
  await logActivity(c!.user.email,'store.meta_pixel.connect',`${slug} pixel=${pixelId} capi=${!!capiToken||!!getMetaCapiToken(settings)}`);
  return NextResponse.json({ok:true,...metaStatus(next),
   message:capiToken?'Meta Pixel connected and verified with Meta.':'Meta Pixel connected. Events now fire on your storefront.'});
 }
 async function DELETEHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const{error,c,settings}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
- const next={...settings,metaPixelId:'',metaCapiToken:'',metaCapiTokenEnc:'',metaTestEventCode:'',metaPixelName:'',metaConnectedAt:''};
- await save(c!.store.id,next);
+ const next=await save(c!.store.id,{metaPixelId:'',metaCapiToken:'',metaCapiTokenEnc:'',metaTestEventCode:'',metaPixelName:'',metaConnectedAt:'',metaVerifiedAt:''}).catch(()=>null);
+ if(!next)return NextResponse.json({error:'Settings were just changed in another tab. Reload and save again.'},{status:409});
  await logActivity(c!.user.email,'store.meta_pixel.disconnect',slug);
  return NextResponse.json({ok:true,...metaStatus(next),message:'Meta Pixel disconnected.'});
 }

@@ -1,7 +1,8 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';import {prisma} from '@/lib/prisma';
-import {rateLimit} from '@/lib/auth';import {clientIp} from '@/lib/rate-limit';
+import {readJsonCapped} from '@/lib/capped-body';
+import {clientIp} from '@/lib/rate-limit';import {sharedRateLimited} from '@/lib/auth-guard';
 import {loyaltyEnabled,loyaltyConfig,awardReviewPoints} from '@/lib/loyalty';import {hasApp} from '@/lib/apps';
-import {reviewSummary,isVerifiedBuyer,publicReview,looksLikeSpam} from '@/lib/reviews';
+import {isVerifiedBuyer,publicReview,looksLikeSpam} from '@/lib/reviews';
 import {jsonRoute} from '@/lib/api-error';import {getCustomerSession} from '@/lib/customer-account';
 import {sessionIsMember} from '@/lib/member-access';
 import {isProductLive} from '@/lib/products';
@@ -32,7 +33,7 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  if(!prod)return NextResponse.json({error:'Product not found'},{status:404});
  if((prod as any).reviewsEnabled===false)return NextResponse.json({error:'Reviews are off for this product.'},{status:403});
  const rating=Math.min(5,Math.max(0,Number(q.get('rating'))||0));
- const page=Math.max(1,Number(q.get('page'))||1);
+ const page=Math.min(500,Math.max(1,Math.floor(Number(q.get('page'))||1))); // bounded skip: page=1e9 was an unbounded-offset DB probe
  const perPage=Math.min(50,Math.max(1,Number(q.get('perPage'))||10));
  const sort=q.get('sort')||'newest';
  const orderBy:any=sort==='oldest'?{createdAt:'asc'}:sort==='highest'?[{rating:'desc'},{createdAt:'desc'}]
@@ -43,23 +44,35 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const where:any={storeId:store!.id,productId,status:'approved',...(rating?{rating}:{}),
   ...(search?{OR:[{title:{contains:search,mode:'insensitive'}},{body:{contains:search,mode:'insensitive'}},{authorName:{contains:search,mode:'insensitive'}}]}:{})};
  if(verifiedOnly)where.verifiedBuyer=true;
- const [rows,total,all]=await Promise.all([
+ const [rows,total,groups]=await Promise.all([
   prisma.review.findMany({where,orderBy,skip:(page-1)*perPage,take:perPage}),
   prisma.review.count({where}),
-  prisma.review.findMany({where:{storeId:store!.id,productId,status:'approved'},select:{rating:true}})]);
+  // Summary from rating groups, not every approved row: a product with
+  // 100k reviews previously loaded 100k rows on every public GET.
+  prisma.review.groupBy({by:['rating'],where:{storeId:store!.id,productId,status:'approved'},_count:{_all:true}})]);
+ // Weighted equivalent of reviewSummary(groups expanded) — same clamp/
+ // rounding, O(5) rows regardless of review count.
+ const gcount=(groups as any[]).reduce((a,g)=>a+g._count._all,0);
+ const gavg=gcount?(groups as any[]).reduce((a,g)=>a+Math.min(5,Math.max(1,g.rating||0))*g._count._all,0)/gcount:0;
+ const summary={count:gcount,average:Math.round(gavg*10)/10,
+  distribution:[5,4,3,2,1].map(stars=>{const n=(groups as any[]).filter(g=>Math.round(g.rating)===stars).reduce((a,g)=>a+g._count._all,0);
+   return {stars,count:n,percent:gcount?Math.round(n/gcount*100):0}}),
+  recommendPercent:gcount?Math.round((groups as any[]).filter(g=>g.rating>=4).reduce((a,g)=>a+g._count._all,0)/gcount*100):0};
  return NextResponse.json({reviews:rows.map(r=>publicReview(r)),total,page,perPage,
-  hasMore:page*perPage<total,summary:reviewSummary(all)});
+  hasMore:page*perPage<total,summary});
 }
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const {store,error}=await gatedStore(slug);if(error)return error;
- const raw=await req.json().catch(()=>null);
+ const raw=await readJsonCapped(req,16384);
  // "Was this helpful?" — one vote per review per shopper enforced client-side
  // (localStorage) plus IP+review rate limit here; count is atomic.
  if(raw?.action==='helpful'){
   const reviewId=String(raw.reviewId||'');
   if(!reviewId||reviewId.length>64)return NextResponse.json({error:'Review not found'},{status:404});
   const ip=clientIp(req.headers);
-  if(!rateLimit('review-helpful:'+reviewId+':'+ip,1,86400_000))
+  // Durable (DB) bucket: the in-memory one reset per serverless instance,
+  // so one IP could re-vote once per instance per day.
+  if(await sharedRateLimited(null,'review-helpful:'+slug,reviewId+'|'+ip,1,86400_000))
    return NextResponse.json({error:'Already counted.'},{status:429});
   const rev:any=await prisma.review.findFirst({where:{id:reviewId,storeId:store!.id,status:'approved'},select:{productId:true}});
   if(!rev||!(await productGate(store!.id,rev.productId)))
@@ -72,7 +85,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  }
  const p=S.safeParse(raw);
  if(!p.success)return NextResponse.json({error:p.error.issues[0]?.message||'Check review details.'},{status:400});
- if(!rateLimit('review:'+p.data.productId+':'+(p.data.authorEmail||p.data.authorName).toLowerCase(),3,3600_000))
+ // Durable layered caps: the old in-memory bucket keyed only by typed
+ // email, so rotating emails (and instances) flooded the seller's
+ // moderation queue / DB at middleware speed. Per-email stays 3/hour;
+ // per-IP 20/hour/store bounds rotation while leaving shared-NAT
+ // shoppers room. Charged before product lookup: burns only own IP.
+ if(await sharedRateLimited(null,'review-ip:'+slug,clientIp(req.headers),20,3600_000)
+  ||await sharedRateLimited(null,'review:'+slug,p.data.productId+':'+p.data.authorEmail.toLowerCase(),3,3600_000))
   return NextResponse.json({error:'Too many reviews. Please try again later.'},{status:429});
  const prod=await productGate(store!.id,p.data.productId);
  if(!prod)return NextResponse.json({error:'Product not found'},{status:404});
@@ -89,7 +108,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // seller's moderation queue as 'pending' — never auto-approved.
  const verified=authenticated&&await isVerifiedBuyer(store!.id,p.data.productId,email);
  data.verifiedBuyer=verified; // badge/points/auto-approve all key off the session, never the typed email
- const status=verified&&!looksLikeSpam(p.data.title,p.data.body)?'approved':'pending';
+ // Seller-hidden is a moderation decision: a verified buyer editing the
+ // review must not resurrect it to approved (points included) — only the
+ // seller un-hides. Content edit still saves, status stays hidden.
+ const status=existing?.status==='hidden'?'hidden'
+  :verified&&!looksLikeSpam(p.data.title,p.data.body)?'approved':'pending';
  if(existing&&!authenticated)return NextResponse.json({ok:true,updated:false,verified:false,status:'pending',pointsAwarded:0});
  const review=existing
   ?await prisma.review.update({where:{id:existing.id},data:{...data,status}})

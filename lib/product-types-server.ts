@@ -185,6 +185,12 @@ export async function revokePurchases(orderId: string) {
   const order = await prisma.order.findUnique({where: {id: orderId}});
   if (!order) return;
   await db.downloadGrant.updateMany({where: {orderId, revokedAt: null}, data: {revokedAt: new Date()}}).catch(() => null);
+  // Account-library grants predate orderId stamping (orderId=''): revoke
+  // by the order's item ids too, or a cancelled order kept downloading.
+  const itemIds = await db.orderItem.findMany({where: {orderId}, select: {id: true}, take: 1000})
+    .then((r: any[]) => r.map((x) => x.id)).catch(() => [] as string[]);
+  if (itemIds.length) await db.downloadGrant.updateMany(
+    {where: {orderItemId: {in: itemIds}, revokedAt: null}, data: {revokedAt: new Date()}}).catch(() => null);
   await db.customerSubscription.updateMany({where: {storeId: order.storeId, lastOrderId: orderId,
     status: {in: ['pending_payment', 'trialing', 'active', 'paused']}}, data: {status: 'cancelled'}}).catch(() => null);
   await db.membership.updateMany({where: {storeId: order.storeId, orderId, status: 'active'},
@@ -210,7 +216,11 @@ export async function claimDownload(storeId: string, token: string) {
       data: {downloadsLeft: {decrement: 1}, downloadsUsed: {increment: 1}, lastDownloadAt: new Date()}});
     if (r.count === 0) return null;
   } else {
-    await db.downloadGrant.update({where: {id: grant.id}, data: {downloadsUsed: {increment: 1}, lastDownloadAt: new Date()}});
+    // Conditional: a revoke landing after the read must win.
+    const r = await db.downloadGrant.updateMany({
+      where: {id: grant.id, revokedAt: null},
+      data: {downloadsUsed: {increment: 1}, lastDownloadAt: new Date()}});
+    if (r.count === 0) return null;
   }
   return {url: asset.url, name: asset.name};
 }
@@ -218,26 +228,30 @@ export async function claimDownload(storeId: string, token: string) {
 /** Renewal + preorder-release + membership-expiry sweep (cron + dashboard
  *  "run now"). Manual renewal: creates a pending order per cycle; the
  *  buyer pays by COD/bank/online link — no auto-charge is claimed. */
-export async function runProductTypeSweeps(limit = 50, origin = '') {
+export async function runProductTypeSweeps(limit = 50, origin = '', storeId?: string) {
+  // storeId set = seller dashboard "run now": ONLY that store. Unscoped
+  // is cron/owner only — a store admin must never trigger renewal
+  // orders/mail/expiry in other tenants.
+  const scope = storeId ? {storeId} : {};
   const now = new Date();
   let renewed = 0, skippedStock = 0, released = 0, expiredMemberships = 0;
   const due = await db.customerSubscription.findMany({
-    where: {status: {in: ['active', 'trialing']}, nextRenewalAt: {lte: now}},
+    where: {...scope, status: {in: ['active', 'trialing']}, nextRenewalAt: {lte: now}},
     orderBy: {nextRenewalAt: 'asc'}, take: limit}).catch(() => []);
   for (const sub of due) {
     if (sub.cancelAtPeriodEnd) {
-      await db.customerSubscription.update({where: {id: sub.id}, data: {status: 'cancelled'}});
+      await db.customerSubscription.updateMany({where: {id: sub.id, status: sub.status, nextRenewalAt: sub.nextRenewalAt}, data: {status: 'cancelled'}});
       continue;
     }
     if (sub.maxCycles && sub.cyclesDone >= sub.maxCycles) {
-      await db.customerSubscription.update({where: {id: sub.id}, data: {status: 'expired'}});
+      await db.customerSubscription.updateMany({where: {id: sub.id, status: sub.status, nextRenewalAt: sub.nextRenewalAt}, data: {status: 'expired'}});
       continue;
     }
     const store = await prisma.store.findUnique({where: {id: sub.storeId}});
     const prod: any = await prisma.product.findFirst({where: {id: sub.productId, storeId: sub.storeId}, include: {variants: true}});
     // Suspended/closed store: no renewal order, stock move or mail.
     if (!store || store.status !== 'active' || !prod || prod.status !== 'active') {
-      await db.customerSubscription.update({where: {id: sub.id}, data: {status: 'on_hold'}}).catch(() => null);
+      await db.customerSubscription.updateMany({where: {id: sub.id, status: sub.status, nextRenewalAt: sub.nextRenewalAt}, data: {status: 'on_hold'}}).catch(() => null);
       continue;
     }
     const kind = normalizeKind(prod.kind);
@@ -282,11 +296,15 @@ export async function runProductTypeSweeps(limit = 50, origin = '') {
         await tx.subscriptionRenewal.updateMany({where: {subscriptionId: sub.id, cycle}, data: {orderId: created.id}});
         let next = addInterval(sub.nextRenewalAt, sub.interval, sub.intervalCount);
         while (next <= now) next = addInterval(next, sub.interval, sub.intervalCount); // catch-up: one order
-        await tx.customerSubscription.update({where: {id: sub.id}, data: {
+        // CAS: a cancel/pause landing mid-sweep wins — roll back the
+        // renewal order + stock instead of resurrecting the sub.
+        const cas = await tx.customerSubscription.updateMany({
+          where: {id: sub.id, status: sub.status, nextRenewalAt: sub.nextRenewalAt}, data: {
           cyclesDone: cycle, status: 'active', trialEndsAt: null, nextRenewalAt: next,
           lastOrderId: created.id,
           ...(sub.maxCycles && cycle >= sub.maxCycles ? {status: 'expired'} : {}),
         }});
+        if (!cas.count) throw new Error('RACE:sub-changed');
         return created;
       });
       renewed++;
@@ -297,7 +315,7 @@ export async function runProductTypeSweeps(limit = 50, origin = '') {
     } catch (e: any) {
       if (String(e?.message || '').startsWith('STOCK:')) {
         skippedStock++;
-        await db.customerSubscription.update({where: {id: sub.id},
+        await db.customerSubscription.updateMany({where: {id: sub.id, status: sub.status, nextRenewalAt: sub.nextRenewalAt},
           data: {nextRenewalAt: new Date(now.getTime() + 86400_000)}}).catch(() => null);
         await mail(sub.email, `Subscription delayed — ${store.name}`,
           `${prod.title} is out of stock; your renewal will retry tomorrow. No charge was made.`, store.id);
@@ -305,19 +323,23 @@ export async function runProductTypeSweeps(limit = 50, origin = '') {
     }
   }
   const preorders = await db.preorderReservation.findMany({
-    where: {status: 'reserved', releaseAt: {lte: now}}, take: limit}).catch(() => []);
+    where: {...scope, status: 'reserved', releaseAt: {lte: now}}, take: limit}).catch(() => []);
   for (const r of preorders) {
     const store = await prisma.store.findUnique({where: {id: r.storeId}});
     const prod = await prisma.product.findFirst({where: {id: r.productId, storeId: r.storeId}});
     if (!store || store.status !== 'active') continue; // suspended: hold, don't release/mail
-    await db.preorderReservation.update({where: {id: r.id}, data: {status: 'released', notifiedAt: now}});
+    // Pin reserved: a seller cancel landing mid-sweep must not be
+    // overwritten to released (and mailed as released).
+    const rel = await db.preorderReservation.updateMany(
+      {where: {id: r.id, status: 'reserved'}, data: {status: 'released', notifiedAt: now}});
+    if (!rel.count) continue;
     released++;
     if (store) await mail(r.email, `Pre-order released — ${store.name}`,
       `${prod?.title || 'Your pre-order'} is released.${r.balanceDue > 0 ? ` Balance due: ${r.currency} ${r.balanceDue}.` : ''} The store will fulfil your order now.`,
       store.id);
   }
   const exp = await db.membership.updateMany({
-    where: {status: 'active', endsAt: {lte: now}}, data: {status: 'expired'}}).catch(() => ({count: 0}));
+    where: {...scope, status: 'active', endsAt: {lte: now}}, data: {status: 'expired'}}).catch(() => ({count: 0}));
   expiredMemberships = exp.count || 0;
   return {renewed, skippedStock, released, expiredMemberships};
 }

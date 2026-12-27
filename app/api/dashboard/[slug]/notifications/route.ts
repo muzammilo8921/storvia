@@ -1,4 +1,5 @@
 import {jsonRoute} from '@/lib/api-error';
+import {readJsonCapped} from '@/lib/capped-body';
 import { NextResponse } from 'next/server';
 import {assertStoreWritable} from '@/lib/tenant';
 import { z } from 'zod';
@@ -29,7 +30,7 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
   const sp = new URL(req.url).searchParams;
   const status = sp.get('status') || '';
   const per = [10,20,25,50,100].includes(Number(sp.get('per'))) ? Number(sp.get('per')) : 25;
-  const page = Math.max(1, Math.floor(Number(sp.get('page'))) || 1);
+  const page = Math.min(2000, Math.max(1, Math.floor(Number(sp.get('page'))) || 1)); // bounded OFFSET
   const where: any = { storeId: c!.store.id };
   if (['sent', 'failed', 'dev', 'skipped', 'suppressed'].includes(status)) where.status = status;
   const [log, logTotal, suppressions, suppressionTotal, counts] = await Promise.all([
@@ -68,10 +69,15 @@ const Body = z.discriminatedUnion('action', [
     whatsappCodConfirm: z.boolean().optional(), senderId: z.string().max(20).optional() }),
 ]);
 
+// Same allowlist as the GET list — raw rows would ship storeId and any
+// future column to the browser for no reason.
+const suppressionDto = (r: any) => ({ id: r.id, email: r.email,
+  reason: r.reason, source: r.source || '', createdAt: r.createdAt });
+
 async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const { error, c } = await ctx(slug); if (error) return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
-  const p = Body.safeParse(await req.json().catch(() => null));
+  const p = Body.safeParse(await readJsonCapped(req,1048576));
   if (!p.success) return NextResponse.json({ error: 'Invalid input.' }, { status: 400 });
   const d = p.data;
   try {
@@ -86,14 +92,14 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         where: { storeId_email: { storeId: c!.store.id, email } } });
       if (existing && existing.reason !== 'manual') {
         await prisma.subscriber.updateMany({ where: { storeId: c!.store.id, email }, data: { status: 'unsubscribed' } });
-        return NextResponse.json({ ok: true, suppression: existing,
+        return NextResponse.json({ ok: true, suppression: suppressionDto(existing),
           message: `Already suppressed (${existing.reason}); that record is kept.` });
       }
       const row = await addSuppression(c!.store.id, email, 'manual', 'dashboard');
       // Race guard: a concurrent unsubscribe/bounce landing between the
       // check and the write must not have been overwritten to manual.
       if (row.reason !== 'manual')
-        return NextResponse.json({ ok: true, suppression: row,
+        return NextResponse.json({ ok: true, suppression: suppressionDto(row),
           message: `Already suppressed (${row.reason}); that record is kept.` });
       // Keep the newsletter list in step: suppressed = unsubscribed there too.
       await prisma.subscriber.updateMany({ where: { storeId: c!.store.id, email: row.email }, data: { status: 'unsubscribed' } });
@@ -101,7 +107,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       // Freshness instant: a confirm token minted before this manual
       // suppression must not clear it (see lib/marketing confirmSubscription).
       await logActivity(row.email, 'subscriber.unsubscribe', c!.store.id, { storeId: c!.store.id });
-      return NextResponse.json({ ok: true, suppression: row });
+      return NextResponse.json({ ok: true, suppression: suppressionDto(row) });
     }
     if (d.action === 'unsuppress') {
       const r = await removeSuppression(c!.store.id, d.email);

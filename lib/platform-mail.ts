@@ -6,6 +6,7 @@
 import {prisma} from './prisma';
 import {encryptCredentials,decryptCredentials} from './payment-connections';
 import {sanitizeHeaderValue} from './sanitize';
+import {assertPublicSmtpHost,smtpHostAllowedForSender,storeMailError,withPinnedSmtp} from './store-mail';
 
 const KEY='mail:platform';
 export type PlatformMailProvider='smtp'|'brevo'|'resend';
@@ -28,7 +29,12 @@ export async function getPlatformMailConfig():Promise<PlatformMailConfig|null>{
    user:String(c.user||'').toLowerCase(),pass:String(c.pass||''),
    fromEmail:String(c.fromEmail||'').toLowerCase(),
    fromName:String(c.fromName||'Storvia'),apiKey:String(c.apiKey||'')};
-  if(cfg.provider==='smtp')return cfg.host&&cfg.user&&cfg.pass?cfg:null;
+  // Legacy saved rows predate the host binding: OTP codes must never
+  // be routed through a foreign SMTP server. Refusing here makes
+  // sendMail fall back to env config; re-saving in Owner Settings
+  // re-validates host + password before anything is stored.
+  if(cfg.provider==='smtp')return cfg.host&&cfg.user&&cfg.pass
+   &&smtpHostAllowedForSender(cfg.host,cfg.user.split('@')[1]||'')?cfg:null;
   return cfg.apiKey&&EMAIL.test(cfg.fromEmail)?cfg:null;
  }catch{return null}
 }
@@ -76,6 +82,16 @@ export async function savePlatformMailConfig(input:any){
   if(!pass)throw new Error('Enter the app password for that email.');
   if(host==='smtp.gmail.com'&&pass.length!==16)
    throw new Error('Gmail needs a 16-character App Password, not the normal password.');
+  // Same sender-domain rules as store mail: a public-looking host can
+  // resolve private (SSRF), and an arbitrary SMTP server proves no
+  // ownership of the From domain. Verify before saving so a wrong app
+  // password never replaces a working OTP sender.
+  await assertPublicSmtpHost(host);
+  if(!smtpHostAllowedForSender(host,user.split('@')[1]))
+   throw new Error('SMTP host must belong to your mail provider or your own domain (e.g. smtp.gmail.com for Gmail, or mail.yourdomain.com).');
+  try{
+   await withPinnedSmtp(host,port,user,pass,t=>t.verify());
+  }catch(e:any){throw new Error(storeMailError(e));}
   cfg={provider,host,port,user,pass,fromEmail:user,fromName,apiKey:''};
  }else{
   const fromEmail=String(input?.fromEmail||'').trim().toLowerCase();

@@ -9,7 +9,7 @@ import {countdownParts,countdownTarget,pad2} from '@/lib/countdown';
  * evergreen: with no (or a past) endsAt, count to tonight midnight so the
  * app works the moment it is installed; rolls over daily.
  */
-export function CountdownTimer({endsAt,evergreen=false,variant='section',expiredText='Offer ended',hideWhenExpired=false}:{
+export function CountdownTimer({endsAt,evergreen=false,variant='section',expiredText='Offer khatam ho gayi hai',hideWhenExpired=false}:{
  endsAt?:string;evergreen?:boolean;variant?:'section'|'bar';
  expiredText?:string;hideWhenExpired?:boolean;
 }){
@@ -49,14 +49,14 @@ export function CountdownTimer({endsAt,evergreen=false,variant='section',expired
  }
  if(variant==='bar'){
   const parts=[...(p.days>0?[`${p.days}d`]:[]),`${pad2(p.hours)}h`,`${pad2(p.minutes)}m`,`${pad2(p.seconds)}s`];
-  return <span role="timer" aria-label={`Ends in ${parts.join(' ')}`}
+  return <span role="timer" aria-label={`Offer khatam honay mein ${p.days>0?`${p.days} din `:''}${p.hours} ghantay ${p.minutes} minute ${p.seconds} second baqi hain`}
    style={{fontVariantNumeric:'tabular-nums',fontWeight:800,whiteSpace:'nowrap'}}>{parts.join(' : ')}</span>;
  }
- const cell=(v:string,l:string)=><span key={l} style={{display:'inline-flex',flexDirection:'column',minWidth:64,padding:'10px 6px',borderRadius:12,background:'rgba(255,255,255,.16)'}}>
+ const cell=(v:string,l:string)=><span key={l} style={{display:'inline-flex',flexDirection:'column',minWidth:64,flex:'0 1 80px',padding:'10px 6px',borderRadius:12,background:'rgba(17,24,39,.07)'}}>
   <b style={{fontSize:28,lineHeight:1,fontVariantNumeric:'tabular-nums'}}>{v}</b>
-  <small style={{opacity:.8,textTransform:'uppercase',letterSpacing:1}}>{l}</small></span>;
+  <small style={{opacity:.8,textTransform:'uppercase',letterSpacing:.5,fontSize:11,whiteSpace:'nowrap'}}>{l}</small></span>;
  return <div className="row" role="timer" style={{justifyContent:'center',gap:10,margin:'16px 0',flexWrap:'wrap'}}>
-  {p.days>0&&cell(String(p.days),'days')}{cell(pad2(p.hours),'hrs')}{cell(pad2(p.minutes),'min')}{cell(pad2(p.seconds),'sec')}</div>;
+  {p.days>0&&cell(String(p.days),'din')}{cell(pad2(p.hours),'ghantay')}{cell(pad2(p.minutes),'minute')}{cell(pad2(p.seconds),'second')}</div>;
 }
 /** Announcement Countdown app bar: message + live timer, optional link. */
 export function CountdownBar({message,endsAt,evergreen,expiredText,link,background}:{
@@ -69,5 +69,5 @@ export function CountdownBar({message,endsAt,evergreen,expiredText,link,backgrou
  const style:React.CSSProperties={background,display:'flex',alignItems:'center',justifyContent:'center',gap:12,flexWrap:'wrap',textAlign:'center'};
  return link
   ?<a className="announce" href={link} style={{...style,textDecoration:'none',color:'inherit'}}>{inner}</a>
-  :<div className="announce" style={style} role="region" aria-label="Sale countdown">{inner}</div>;
+  :<div className="announce" style={style} role="region" aria-label="Sale khatam honay ka waqt">{inner}</div>;
 }

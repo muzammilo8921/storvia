@@ -14,9 +14,9 @@ export function DiscountShare({ slug, code }: { slug: string; code: string }) {
     router.replace(`/s/${slug}/${hasCart ? 'checkout' : 'shop'}?discount=${encodeURIComponent(code)}`);
   }, [slug, code, router]);
   return (
-    <div className="card" style={{ maxWidth: 420, margin: '48px auto', textAlign: 'center' }} aria-busy="true">
-      <p style={{ margin: 0 }}>🎟️ <b>{code}</b></p>
-      <p className="muted">Applying your discount…</p>
+    <div className="card" style={{ maxWidth: 420, margin: 'clamp(16px,6vw,48px) auto', textAlign: 'center' }} aria-busy="true">
+      <p style={{ margin: 0, overflowWrap: 'anywhere' }}>🎟️ <b>{code}</b></p>
+      <p className="muted">Code lag raha hai — checkout par discount khud lag jayega…</p>
     </div>
   );
 }

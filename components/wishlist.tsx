@@ -41,21 +41,21 @@ export function WishlistHeart({slug,product}:{slug:string;product:any}){const it
  return <><style>{`.sv-wish-heart{transition:transform .18s ease,color .18s ease,background .18s ease}.sv-wish-heart:hover{transform:scale(1.12)}.sv-wish-heart:active{transform:scale(.92)}.sv-wish-heart:focus-visible{outline:2px solid #65a30d;outline-offset:2px}@keyframes sv-wish-pop{0%{transform:scale(.6)}55%{transform:scale(1.35)}100%{transform:scale(1)}}.sv-wish-pop{display:inline-block;animation:sv-wish-pop .32s ease}@media (prefers-reduced-motion:reduce){.sv-wish-heart,.sv-wish-pop{transition:none;animation:none}}`}</style>
  <button type="button" className="sv-wish-heart" aria-label={on?'Remove from wishlist':'Add to wishlist'} aria-pressed={on} title={on?'Saved':'Save for later'}
   onClick={e=>{e.preventDefault();e.stopPropagation();toggleWishlist(slug,product)}}
-  style={{background:'rgba(255,255,255,.72)',backdropFilter:'blur(10px) saturate(1.4)',WebkitBackdropFilter:'blur(10px) saturate(1.4)',border:'1px solid rgba(255,255,255,.75)',boxShadow:'0 4px 14px rgba(0,0,0,.12)',borderRadius:999,width:36,height:36,padding:0,display:'grid',placeItems:'center',cursor:'pointer',color:on?'#e11d48':'#64748b'}}><span key={String(on)} className={on?'sv-wish-pop':undefined} style={{display:'grid',placeItems:'center'}}><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill={on?'currentColor':'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.8 4.6a5.5 5.5 0 00-7.8 0L12 5.6l-1-1a5.5 5.5 0 00-7.8 7.8l1 1L12 21.2l7.8-7.8 1-1a5.5 5.5 0 000-7.8z"/></svg></span></button></>}
+  style={{background:'rgba(255,255,255,.72)',backdropFilter:'blur(10px) saturate(1.4)',WebkitBackdropFilter:'blur(10px) saturate(1.4)',border:'1px solid rgba(255,255,255,.75)',boxShadow:'0 4px 14px rgba(0,0,0,.12)',borderRadius:999,width:44,height:44,padding:0,display:'grid',placeItems:'center',cursor:'pointer',color:on?'#e11d48':'#64748b'}}><span key={String(on)} className={on?'sv-wish-pop':undefined} style={{display:'grid',placeItems:'center'}}><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill={on?'currentColor':'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.8 4.6a5.5 5.5 0 00-7.8 0L12 5.6l-1-1a5.5 5.5 0 00-7.8 7.8l1 1L12 21.2l7.8-7.8 1-1a5.5 5.5 0 000-7.8z"/></svg></span></button></>}
 export type CatalogItem={id:string;title:string;price:number;image:string;stock:number;variants?:any[];ratingAverage?:number;reviewCount?:number};
 type LiveItem=WishItem&{stock:number;savedPrice:number;variants:any[];ratingAverage:number;reviewCount:number};
 export function WishlistViewFull({slug,currency,catalog}:{slug:string;currency:string;catalog?:CatalogItem[]}){
  const saved=useWishlist(slug);const [msg,setMsg]=useState('');const confirmDialog=useConfirm();
  const [resolved,setResolved]=useState<CatalogItem[]|null>(catalog||null);
  const [sort,setSort]=useState<WishSort>('saved');
- const [variantPick,setVariantPick]=useState<Record<string,string>>({});
+ const [variantPick,setVariantPick]=useState<Record<string,string>>({});const [shareUrl,setShareUrl]=useState('');
  // Share-link import: ?share=id~variant,id — merge into this browser's list.
  useEffect(()=>{try{const share=new URLSearchParams(window.location.search).get('share');
    const incoming=decodeWishShare(share);if(!incoming.length)return;
    const cur=getWishlist(slug);const have=new Set(cur.map(wishItemKey));
    const add=incoming.filter(i=>!have.has(wishItemKey(i)))
      .map(i=>({id:i.id,title:'',price:0,image:'',variantId:i.variantId,addedAt:Date.now()}));
-   if(add.length){setWishlist(slug,[...cur,...add]);setMsg(`${add.length} shared item(s) added to your wishlist.`)}
+   if(add.length){setWishlist(slug,[...cur,...add]);setMsg(`${add.length} shared item aapki wishlist mein daal diye hain.`)}
    window.history.replaceState(null,'',window.location.pathname);
   }catch{}},[slug]);
  // Resolve saved ids against the live catalog (bounded resolver endpoint —
@@ -79,27 +79,36 @@ export function WishlistViewFull({slug,currency,catalog}:{slug:string;currency:s
  useEffect(()=>{if(liveMap&&items.length!==saved.length)
   setWishlist(slug,saved.filter(i=>liveMap.has(i.id)))},[slug,saved.length,items.length]); // eslint-disable-line
  const keep=(list:LiveItem[])=>list.map(x=>({id:x.id,title:x.title,price:x.savedPrice,image:x.image,variantId:x.variantId,variantTitle:x.variantTitle,addedAt:x.addedAt}));
+ // Real purchasable cap for the chosen variant (backorder/untracked = 99).
+ const capOf=(i:LiveItem,v:any)=>v?(v.trackStock===false||String(v.backorder||'').startsWith('allow')?99:Math.max(0,v.stock)):Math.max(0,i.stock);
  const move=(i:LiveItem)=>{
   const pickId=variantPick[wishItemKey(i)]||i.variantId||'';
   const v=(i.variants||[]).find((x:any)=>x.id===pickId);
-  if(i.variants.length>1&&!v){setMsg(`Choose a variant for ${i.title} first.`);return}
+  if(i.variants.length>1&&!v){setMsg(`Pehle "${i.title}" ka variant chunein, phir cart mein daalein.`);return}
+  const cap=capOf(i,v);
+  if(cap<=0){setMsg(`"${i.title}"${v?` (${v.title})`:''} sold out hai — wishlist mein hi rakha hai, stock aaye to yahin se cart mein daal lein.`);return}
   const cart=getCart(slug);
   const f=cart.find(c=>c.productId===i.id&&(c.variantId||'')===(v?.id||''));
-  if(f)f.quantity=Math.min(99,f.quantity+1);
+  // Cart already holds every available piece: do not claim a move, and
+  // do not drop it from the wishlist for nothing.
+  if(f&&f.quantity>=cap){setMsg(`Cart mein pehle se hi "${i.title}" ke ${cap} hain — stock itna hi hai, aur nahi daala gaya. Wishlist mein rakha hai.`);return}
+  if(f)f.quantity=Math.min(cap,f.quantity+1);
   else cart.push({productId:i.id,variantId:v?.id,title:i.title,variant:v?.title||'',price:v?v.price:i.price,image:(v&&v.image)||i.image,quantity:1});
   setCart(slug,cart);
   setWishlist(slug,keep(items.filter(x=>wishItemKey(x)!==wishItemKey(i))));
-  setMsg(`${i.title} moved to cart.`);
-  toast.success(`${i.title} moved to cart.`,{action:{label:'View cart',href:`/s/${slug}/cart`}})};
+  setMsg(`"${i.title}" cart mein daal diya hai.`);
+  toast.success(`"${i.title}" cart mein daal diya hai.`,{action:{label:'Cart dekhein',href:`/s/${slug}/cart`}})};
  if(!items.length)return <EmptyState kind="wishlist" action={{label:'Shop now',href:`/s/${slug}/shop`}}>{msg&&<div className="success" role="status" aria-live="polite">{msg} <Link href={`/s/${slug}/cart`}>View cart</Link></div>}</EmptyState>;
  const shown=sortWishlist(items,sort);
  const total=items.filter(i=>i.stock>0).reduce((a,i)=>a+i.price,0);
  const soldOut=items.some(i=>i.stock<=0);const drops=items.filter(i=>i.savedPrice>i.price).length;
  const share=async()=>{const url=`${window.location.origin}/s/${slug}/wishlist?share=${encodeWishShare(saved)}`;
   try{if(navigator.share){await navigator.share({title:'My wishlist',url});return}}catch{}
-  try{await navigator.clipboard.writeText(url);setMsg('Wishlist link copied — anyone opening it can add these items.')}
-  catch{setMsg(url)}};
- return <div>{msg&&<div className="success" role="status" aria-live="polite" style={{marginBottom:14}}>{msg} <Link href={`/s/${slug}/cart`}>View cart</Link></div>}
+  try{await navigator.clipboard.writeText(url);setShareUrl('');setMsg('Wishlist ka link copy ho gaya — jo bhi kholega, ye items apni wishlist mein daal sakega.')}
+  catch{setShareUrl(url);setMsg('Link copy nahi ho saka — neeche wale box se long-press karke copy kar lein.')}};
+ return <div>{msg&&<div className="success" role="status" aria-live="polite" style={{marginBottom:14,overflowWrap:'anywhere'}}>{msg} <Link href={`/s/${slug}/cart`} style={{display:'inline-flex',alignItems:'center',minHeight:44,padding:'0 6px',fontWeight:800}}>Cart dekhein</Link>
+  {shareUrl&&<input readOnly value={shareUrl} aria-label="Wishlist link — long-press karke copy karein" onFocus={e=>e.currentTarget.select()}
+   style={{display:'block',width:'100%',minHeight:48,fontSize:16,marginTop:10,padding:'10px 12px',borderRadius:12,border:'1px solid rgba(17,24,39,.18)',background:'rgba(255,255,255,.9)',color:'#111827'}}/>}</div>}
   <div className="row between" style={{marginBottom:14,flexWrap:'wrap',gap:10}}><span className="muted">{items.length} saved item{items.length>1?'s':''} · {soldOut?'in-stock total':'total'} {currency} {total.toLocaleString()}{drops?` · ♥ ${drops} price drop${drops>1?'s':''} since you saved`:''}</span>
   <span className="row" style={{gap:8,flexWrap:'wrap'}}>
   <CustomSelect className="input" style={{width:'auto'}} value={sort} aria-label="Sort wishlist"
@@ -107,19 +116,21 @@ export function WishlistViewFull({slug,currency,catalog}:{slug:string;currency:s
    <option value="saved">Recently saved</option><option value="drops">Biggest price drop</option>
    <option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option>
    <option value="title">Name A–Z</option></CustomSelect>
-  <button className="btn secondary small" onClick={share}>Share wishlist</button>
-  <button className="btn small" disabled={!items.some(i=>i.stock>0)} onClick={()=>{
+  <button className="btn secondary small" style={{minHeight:48}} onClick={share}>Share wishlist</button>
+  <button className="btn small" style={{minHeight:48}} disabled={!items.some(i=>i.stock>0)} onClick={()=>{
    const ready=items.filter(i=>i.stock>0&&i.variants.length<=1);
    const needVariant=items.filter(i=>i.stock>0&&i.variants.length>1);
-   ready.forEach(i=>{const v=i.variants[0];const cart=getCart(slug);
+   const moved:LiveItem[]=[];let capped=0;
+   ready.forEach(i=>{const v=i.variants[0];const cap=capOf(i,v);const cart=getCart(slug);
     const f=cart.find(c=>c.productId===i.id&&(c.variantId||'')===(v?.id||''));
-    if(f)f.quantity=Math.min(99,f.quantity+1);
+    if(cap<=0||(f&&f.quantity>=cap)){capped++;return}
+    if(f)f.quantity=Math.min(cap,f.quantity+1);
     else cart.push({productId:i.id,variantId:v?.id,title:i.title,variant:v?.title||'',price:v?v.price:i.price,image:i.image,quantity:1});
-    setCart(slug,cart)});
-   setWishlist(slug,keep(items.filter(i=>!ready.includes(i))));
-   const m=`${ready.length} item(s) moved to cart.${needVariant.length?` ${needVariant.length} need a variant choice first.`:''}${soldOut?' Sold-out items stay saved.':''}`;
-   setMsg(m);toast.success(m,{action:{label:'View cart',href:`/s/${slug}/cart`}})}}>Move all to cart</button>
-  <button className="btn secondary small" onClick={async()=>{if(!(await confirmDialog({title:'Clear your wishlist?',danger:true,description:`All ${items.length} saved item${items.length>1?'s':''} will be removed. You can undo straight after.`,confirmLabel:'Clear wishlist',cancelLabel:'Keep them'})))return;const snapshot=keep(items);setWishlist(slug,[]);setMsg('Wishlist cleared.');toast.info('Wishlist cleared.',{action:{label:'Undo',onClick:()=>setWishlist(slug,snapshot)}})}}>Clear</button></span></div>
+    setCart(slug,cart);moved.push(i)});
+   setWishlist(slug,keep(items.filter(i=>!moved.includes(i))));
+   const m=`${moved.length} item cart mein daal diye.${capped?` ${capped} ka stock cart mein pehle se poora hai — woh wishlist mein rakhe hain.`:''}${needVariant.length?` ${needVariant.length} ke liye pehle variant chunein.`:''}${soldOut?' Sold-out items wishlist mein saved rahenge.':''}`;
+   setMsg(m);toast.success(m,{action:{label:'Cart dekhein',href:`/s/${slug}/cart`}})}}>Move all to cart</button>
+  <button className="btn secondary small" style={{minHeight:48}} onClick={async()=>{if(!(await confirmDialog({title:'Clear your wishlist?',danger:true,description:`All ${items.length} saved item${items.length>1?'s':''} will be removed. You can undo straight after.`,confirmLabel:'Clear wishlist',cancelLabel:'Keep them'})))return;const snapshot=keep(items);setWishlist(slug,[]);setMsg('Wishlist cleared.');toast.info('Wishlist cleared.',{action:{label:'Undo',onClick:()=>setWishlist(slug,snapshot)}})}}>Clear</button></span></div>
   <div className="grid grid4">{shown.map(i=><div className="product-card" key={wishItemKey(i)}>
    {i.image?<img src={i.image} alt={i.title} loading="lazy"/>:<img src="/product-placeholder.webp" alt="" aria-hidden="true" width={800} height={600} loading="lazy" decoding="async"/>}
    <div className="product-body"><b>{i.title}</b>{i.variantTitle&&<span className="muted"> · {i.variantTitle}</span>}{i.stock<=0&&<span className="pill" style={{marginLeft:8}}>Sold out</span>}
@@ -132,7 +143,7 @@ export function WishlistViewFull({slug,currency,catalog}:{slug:string;currency:s
      {i.variants.map((v:any)=><option key={v.id} value={v.id} disabled={v.trackStock!==false&&v.stock<=0&&!String(v.backorder||'').startsWith('allow')}>
       {v.title} — {currency} {Number(v.price).toLocaleString()}{v.trackStock!==false&&v.stock<=0?' (sold out)':''}</option>)}
     </CustomSelect>}
-   <div className="row" style={{marginTop:10,flexWrap:'wrap',gap:8}}><Link className="btn small" href={`/s/${slug}/product/${i.id}`}>View</Link>
-   <button className="btn small" disabled={i.stock<=0} onClick={()=>move(i)}>Move to cart</button>
-   <button className="btn danger small" onClick={()=>{setWishlist(slug,keep(items.filter(x=>wishItemKey(x)!==wishItemKey(i))));toast.info(`${i.title} removed from wishlist.`,{action:{label:'Undo',onClick:()=>{const cur=getWishlist(slug);if(!cur.some(x=>wishItemKey(x)===wishItemKey(i)))setWishlist(slug,[...cur,...keep([i])])}}})}}>Remove</button></div>
+   <div className="row" style={{marginTop:10,flexWrap:'wrap',gap:8}}><Link className="btn small" style={{minHeight:48}} href={`/s/${slug}/product/${i.id}`}>View</Link>
+   <button className="btn small" style={{minHeight:48}} disabled={i.stock<=0} onClick={()=>move(i)}>Move to cart</button>
+   <button className="btn danger small" style={{minHeight:48}} onClick={()=>{setWishlist(slug,keep(items.filter(x=>wishItemKey(x)!==wishItemKey(i))));toast.info(`${i.title} removed from wishlist.`,{action:{label:'Undo',onClick:()=>{const cur=getWishlist(slug);if(!cur.some(x=>wishItemKey(x)===wishItemKey(i)))setWishlist(slug,[...cur,...keep([i])])}}})}}>Remove</button></div>
    </div></div>)}</div></div>}

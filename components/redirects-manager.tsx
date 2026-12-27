@@ -3,13 +3,15 @@ import {useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {PanelPagination} from './panel-pagination';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+import {useConfirm} from './modal-drawer';
+import {useUnsavedGuard} from './use-unsaved-guard';
 /** Redirects manager (FEATURE-PARITY §12): old -> new address, 301/302,
  * CSV import/export, hit counts, 404 monitor with one-click redirect. */
 type Redirect={id:string;fromPath:string;toPath:string;statusCode:number;hits:number;lastHitAt?:string|null};
 type NotFound={id:string;path:string;hits:number;referrer:string;lastHitAt:string};
 export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,notFoundTotal}:
  {slug:string;initial:Redirect[];notFound:NotFound[];canEdit:boolean;redirectTotal?:number;notFoundTotal?:number}){
- const router=useRouter();
+ const router=useRouter();const confirm=useConfirm();
  const [rows,setRows]=useState(initial);
  const [fromPath,setFromPath]=useState('');const [toPath,setToPath]=useState('');
  const [statusCode,setStatusCode]=useState(301);
@@ -17,6 +19,17 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
  const [err,setErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
  const [importErrors,setImportErrors]=useState<string[]>([]);
  const [page,setPage]=useState(1);const [per,setPer]=useState(25);
+ const [busyId,setBusyId]=useState('');
+ const formDirty=!!(fromPath.trim()||toPath.trim()||editing);
+ useUnsavedGuard(formDirty,'redirect changes');
+ // Typed-but-unsaved form must never be silently overwritten by Edit /
+ // Cancel / a 404 row's Redirect button.
+ async function guardForm(next:()=>void){
+  if(formDirty&&!await confirm({title:'Discard the redirect you are typing?',danger:true,
+   description:'The old/new address in the form above has not been saved yet.',
+   confirmLabel:'Discard it',cancelLabel:'Keep typing'}))return;
+  next();
+ }
  const total=redirectTotal??rows.length;
  const shown=rows.slice((page-1)*per,page*per);
  const fileRef=useRef<HTMLInputElement>(null);
@@ -30,6 +43,8 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
  }
  async function save(){
   if(busy)return;
+  if(fromPath.trim()&&fromPath.trim()===toPath.trim()){
+   setErr('Old and new address are the same - pick a different new address.');return}
   setBusy(true);setErr('');setMsg('');
   try{
    const r=await fetch(editing?`/api/dashboard/${slug}/redirects/${editing}`:`/api/dashboard/${slug}/redirects`,
@@ -43,51 +58,59 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
   finally{setBusy(false)}
  }
  async function del(row:Redirect){
-  if(!confirm(`Delete redirect ${row.fromPath} → ${row.toPath}? The old address will show a 404 again.`))return;
+  if(busyId)return;
+  if(!await confirm({title:`Delete redirect ${row.fromPath} → ${row.toPath}?`,danger:true,description:'The old address will show a 404 again.',confirmLabel:'Delete redirect',cancelLabel:'Keep it'}))return;
+  setBusyId(row.id);
   try{const r=await fetch(`/api/dashboard/${slug}/redirects/${row.id}`,{method:'DELETE'});
    const d=await r.json().catch(()=>({}));
    if(r.ok)refresh();
    else setErr(humanError({status:r.status,server:d.error,action:'Delete redirect',dataSafe:'The redirect is still saved.'}));
   }catch{setErr(NETWORK_ERROR('Delete redirect'))}
+  finally{setBusyId('')}
  }
  async function importCsv(file:File){
-  setBusy(true);setErr('');setImportErrors([]);
+  if(busy)return;
+  if(!await confirm({title:`Import redirects from "${file.name}"?`,
+   description:'Rows are saved straight away. A row whose old address already exists updates that redirect to the new address in the file.',
+   confirmLabel:'Import redirects',cancelLabel:'Cancel'}))return;
+  setBusy(true);setErr('');setMsg('');setImportErrors([]);
   try{
    const csv=await file.text();
    const r=await fetch(`/api/dashboard/${slug}/redirects`,{method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({csv})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setMsg(`Imported ${d.saved} redirect(s).`);setImportErrors(d.errors||[]);refresh()}
+   if(r.ok){setMsg(d.saved?`Imported ${d.saved} redirect${d.saved===1?'':'s'} - they are live now.`:'Nothing was imported - check the skipped rows below.');setImportErrors(d.errors||[]);refresh()}
    else setErr(humanError({status:r.status,server:d.error,action:'Import',dataSafe:'Your saved redirects are unchanged.'}));
   }catch{setErr(NETWORK_ERROR('Import'))}
   finally{setBusy(false)}
  }
  return <div>
-  {msg&&<div className="success">{msg}</div>}
-  {err&&<div className="error">{err}</div>}
-  {importErrors.length>0&&<div className="error" role="alert"><b>Skipped rows:</b>
-   <ul style={{margin:'6px 0 0',paddingLeft:18}}>{importErrors.map((e,i)=><li key={i}>{e}</li>)}</ul></div>}
+  {msg&&<div className="success" role="status">{msg}</div>}
+  {err&&<div className="error" role="alert">{err}</div>}
+  {importErrors.length>0&&<div className="error" role="alert"><b>{importErrors.length} row{importErrors.length===1?'':'s'} skipped:</b>
+   <ul style={{margin:'6px 0 0',paddingLeft:18}}>{importErrors.slice(0,10).map((e,i)=><li key={i}>{e}</li>)}</ul>
+   {importErrors.length>10&&<p style={{margin:'6px 0 0'}}>Showing first 10 of {importErrors.length} skipped rows - fix the file and import again.</p>}</div>}
   {canEdit&&<div className="card" style={{marginBottom:20}}>
    <h3 style={{marginTop:0}}>{editing?'Edit redirect':'Add redirect'}</h3>
    <div className="form-grid">
-    <div><label>Old address</label><input className="input" value={fromPath}
-     placeholder="/old-page" onChange={e=>setFromPath(e.target.value)}/></div>
-    <div><label>New address</label><input className="input" value={toPath}
-     placeholder="/pages/about or https://…" onChange={e=>setToPath(e.target.value)}/></div>
-    <div><label>Type</label><select className="input" value={statusCode}
+    <div><label htmlFor="rd-from">Old address</label><input id="rd-from" className="input" value={fromPath} autoComplete="off" spellCheck={false}
+     placeholder="/old-page" onChange={e=>{setMsg('');setFromPath(e.target.value)}}/></div>
+    <div><label htmlFor="rd-to">New address</label><input id="rd-to" className="input" value={toPath} autoComplete="off" spellCheck={false}
+     placeholder="/pages/about or https://…" onChange={e=>{setMsg('');setToPath(e.target.value)}}/></div>
+    <div><label htmlFor="rd-type">Type</label><select id="rd-type" className="input" value={statusCode}
      onChange={e=>setStatusCode(Number(e.target.value))}>
      <option value={301}>301 — permanent</option><option value={302}>302 — temporary</option>
     </select></div>
    </div>
    <div className="row" style={{marginTop:14,gap:8,flexWrap:'wrap'}}>
-    <button className="btn" disabled={busy||!fromPath.trim()||!toPath.trim()} onClick={save}>
+    <button className="btn" style={{minHeight:44}} disabled={busy||!fromPath.trim()||!toPath.trim()} onClick={save}>
      {busy?'Saving…':editing?'Save redirect':'Add redirect'}</button>
-    {editing&&<button className="btn secondary" onClick={()=>{setEditing(null);setFromPath('');setToPath('')}}>Cancel</button>}
+    {editing&&<button className="btn secondary" style={{minHeight:44}} onClick={()=>guardForm(()=>{setEditing(null);setFromPath('');setToPath('')})}>Cancel</button>}
     <span style={{flex:1}}/>
-    <input ref={fileRef} type="file" accept=".csv,text/csv" style={{display:'none'}}
+    <input ref={fileRef} type="file" aria-label="Import redirects CSV file" accept=".csv,text/csv" style={{display:'none'}}
      onChange={e=>{const f=e.target.files?.[0];if(f)importCsv(f);e.target.value=''}}/>
-    <button type="button" className="btn secondary" disabled={busy} onClick={()=>fileRef.current?.click()}>Import CSV</button>
-    <a className="btn secondary" href={`/api/dashboard/${slug}/redirects?export=1`}>Export CSV</a>
+    <button type="button" className="btn secondary" style={{minHeight:44}} disabled={busy} onClick={()=>fileRef.current?.click()}>Import CSV</button>
+    <a className="btn secondary" style={{minHeight:44}} href={`/api/dashboard/${slug}/redirects?export=1`}>Export CSV</a>
    </div>
    <p className="muted" style={{fontSize:13}}>Links are inside your store (no /s/… part needed). Renaming a page or post link keeps the old link working automatically. CSV columns: Redirect from, Redirect to, Status.</p>
   </div>}
@@ -95,11 +118,13 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
    {rows.length===0?<p className="muted" style={{padding:16}}>No redirects yet. Add one when you move a page, or import your old Shopify/WordPress URLs.</p>:
    <table><thead><tr><th>Old address</th><th>New address</th><th>Type</th><th>Hits</th><th>Actions</th></tr></thead>
    <tbody>{shown.map(r=><tr key={r.id}>
-    <td><code>{r.fromPath}</code></td><td><code>{r.toPath}</code></td>
-    <td><span className="pill">{r.statusCode}</span></td><td>{r.hits}</td>
+    <td style={{wordBreak:'break-all',minWidth:0}}><code>{r.fromPath}</code></td>
+    <td style={{wordBreak:'break-all',minWidth:0}}><code>{r.toPath}</code></td>
+    <td><span className="pill">{r.statusCode} · {r.statusCode===301?'Permanent':'Temporary'}</span></td>
+    <td>{r.hits}{r.lastHitAt&&<div className="muted" style={{fontSize:12}}>last {new Date(r.lastHitAt).toLocaleDateString(undefined,{day:'numeric',month:'short'})}</div>}</td>
     <td>{canEdit&&<div className="row" style={{gap:6}}>
-     <button className="btn secondary small" onClick={()=>{setEditing(r.id);setFromPath(r.fromPath);setToPath(r.toPath);setStatusCode(r.statusCode);window.scrollTo({top:0,behavior:'smooth'})}}>Edit</button>
-     <button className="btn danger small" onClick={()=>del(r)}>Delete</button>
+     <button className="btn secondary small" style={{minHeight:44}} disabled={!!busyId} onClick={()=>guardForm(()=>{setEditing(r.id);setFromPath(r.fromPath);setToPath(r.toPath);setStatusCode(r.statusCode);window.scrollTo({top:0,behavior:'smooth'})})}>Edit</button>
+     <button className="btn danger small" style={{minHeight:44}} disabled={!!busyId} onClick={()=>del(r)}>{busyId===r.id?'Deleting…':'Delete'}</button>
     </div>}</td></tr>)}</tbody></table>}
    {rows.length>0&&<PanelPagination page={page} perPage={per} total={rows.length} label="Redirects"
      onSelect={(pg,pp)=>{setPage(pg);setPer(pp)}}/>}
@@ -110,10 +135,10 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
    {notFound.length===0?<p className="muted" style={{padding:16}}>No missing addresses recorded. When a visitor lands on a dead link in your store, it appears here.</p>:
    <table><thead><tr><th>Missing address</th><th>Hits</th><th>Last seen</th><th></th></tr></thead>
    <tbody>{notFound.map(n=><tr key={n.id}>
-    <td><code>{n.path}</code>{n.referrer&&<div className="muted" style={{fontSize:12}}>from {n.referrer}</div>}</td>
+    <td style={{wordBreak:'break-all',minWidth:0}}><code>{n.path}</code>{n.referrer&&<div className="muted" style={{fontSize:12,wordBreak:'break-all'}}>from {n.referrer}</div>}</td>
     <td>{n.hits}</td><td className="muted">{new Date(n.lastHitAt).toLocaleString()}</td>
-    <td>{canEdit&&<button className="btn secondary small"
-     onClick={()=>{setEditing(null);setFromPath(n.path);setToPath('');window.scrollTo({top:0,behavior:'smooth'})}}>
+    <td>{canEdit&&<button className="btn secondary small" style={{minHeight:44}}
+     onClick={()=>guardForm(()=>{setEditing(null);setFromPath(n.path);setToPath('');window.scrollTo({top:0,behavior:'smooth'})})}>
      Redirect…</button>}</td></tr>)}</tbody></table>}
    {(notFoundTotal??notFound.length)>notFound.length&&<p className="muted" role="status" style={{padding:'0 16px'}}>Showing latest {notFound.length} of {notFoundTotal} missing addresses.</p>}
   </div>

@@ -22,11 +22,10 @@ export default function Page() {
    <header className="inner-header"><div className="inner-container inner-header-in"><Logo/>
     <div className="row">
      <Link className="btn secondary small" href="/login">Login</Link>
-     <Link className="btn small" href="/signup">Sign up</Link>
+     <Link className="btn small" href="/signup">Start free month</Link>
     </div></div></header>
    <main className="inner-container inner-main">
     <section className="inner-panel legal-body" style={{ maxWidth: 820, margin: '0 auto' }}>
-    <p className="inner-eyebrow">Storvia</p>
     <h1 className="inner-title">Accessibility</h1>
     <p>Storvia aims to meet <b>WCAG 2.2 AA</b> for the platform itself — storefront,
       checkout, dashboard and owner panel — on phone and desktop, in English and
@@ -51,7 +50,7 @@ export default function Page() {
     <p>Tell us the page and what blocked you via <Link href="/support">Support</Link> and
       we will fix the platform side or help the seller fix their content.</p>
     </section>
-    <p className="inner-foot"><Link href="/terms">Terms</Link>{' · '}<Link href="/privacy">Privacy</Link>{' · '}<Link href="/refund">Refund</Link>{' · '}<Link href="/support">Support</Link>{' · '}<Link href="/accessibility" aria-current="page">Accessibility</Link></p>
+    <p className="inner-foot"><Link href="/terms">Terms</Link>{' '}<Link href="/privacy">Privacy</Link>{' '}<Link href="/refund">Refund</Link>{' '}<Link href="/support">Support</Link>{' '}<Link href="/accessibility" aria-current="page">Accessibility</Link></p>
    </main>
   </div>;
 }

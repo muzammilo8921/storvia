@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {resyncVariantTotals} from '@/lib/inventory-service';
 import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
@@ -18,10 +19,11 @@ async function patch(req:Request,slug:string,id:string,forceDeactivate=false){
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});
  if(!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const __pw=assertStoreWritable(ctx.store as any);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
- const p=Body.safeParse(forceDeactivate?{active:false}:await req.json().catch(()=>null));
+ const p=Body.safeParse(forceDeactivate?{active:false}:await readJsonCapped(req,1048576));
  if(!p.success||!Object.keys(p.data).length)return NextResponse.json({error:'Invalid input'},{status:400});
  try{
   const loc=await db.$transaction(async(tx:any)=>{
+   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'locations:'+ctx.store.id}))`;
    const cur=await tx.location.findFirst({where:{id,storeId:ctx.store.id}});
    if(!cur)throw Object.assign(new Error('Location not found.'),{status:404});
    if(p.data.active===false&&cur.active){
@@ -42,7 +44,8 @@ async function patch(req:Request,slug:string,id:string,forceDeactivate=false){
    return updated;
   });
   return NextResponse.json({ok:true,data:loc});
- }catch(e:any){console.error('[inventory/locations]',e instanceof Error?e.message:e);return NextResponse.json({error:'Could not update location.'},{status:500});}
+ }catch(e:any){if(e?.status)return NextResponse.json({error:e.message},{status:e.status});
+  console.error('[inventory/locations]',e instanceof Error?e.message:e);return NextResponse.json({error:'Could not update location.'},{status:500});}
 }
 async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string;id:string}>}){
  const{slug,id}=await params;return patch(req,slug,id);}

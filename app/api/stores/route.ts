@@ -12,6 +12,8 @@ import {ensureStoreCreateSchema} from '@/lib/store-create-schema';
 import {currencyCodeOf,canonicalCountryCode,countryByCode} from '@/lib/countries';
 import {jsonRoute} from '@/lib/api-error';
 import {isInviteExpired} from '@/lib/staff-roles';
+import {readFormDataCapped,readJsonCapped} from '@/lib/capped-body';
+import {updateStoreThemeCas} from '@/lib/store-settings-cas';
 
 export const runtime='nodejs';
 
@@ -43,10 +45,10 @@ async function POSTHandler(req:Request){
  // signup/create-store wizard's store-logo picker.
  let raw:any=null;let logoFile:File|null=null;
  if((req.headers.get('content-type')||'').includes('multipart/form-data')){
-  const fd=await req.formData().catch(()=>null);
+  const fd=await readFormDataCapped(req,MAX_PRODUCT_IMAGE_BYTES+65_536); // streamed cap (chunked-safe)
   try{raw=JSON.parse(String(fd?.get('data')||'null'))}catch{raw=null}
   const f=fd?.get('logo');if(f instanceof File&&f.size>0)logoFile=f;
- }else raw=await req.json().catch(()=>null);
+ }else raw=await readJsonCapped(req,16384);
  const p=S.safeParse(raw);
  if(!p.success)return NextResponse.json({error:'Enter a store name (2-80 characters).'},{status:400});
  const phoneDigits=p.data.phone.replace(/\D/g,'');
@@ -169,9 +171,12 @@ async function POSTHandler(req:Request){
     ]});
     await tx.blogPost.create({data:{storeId:s.id,title:'Welcome to our store',slug:'welcome',excerpt:'Our story begins.',
       body:'Thank you for visiting. New products arrive every week.',image:cat.products[0]?.image||''}});
-    // Seeded INACTIVE: a predictable live 10% code on every new store is
-    // free money for anyone who guesses it. Seller enables it knowingly.
-    await tx.discount.create({data:{storeId:s.id,code:'WELCOME10',type:'percent',value:10,active:false}});
+    // Seeded INACTIVE with an unguessable suffix: a predictable live 10%
+    // code on every new store is free money for anyone who guesses it,
+    // even after the seller enables it. Seller sees/renames it in
+    // Dashboard → Discounts and enables it knowingly.
+    const welcomeSuffix=globalThis.crypto.randomUUID().replace(/-/g,'').slice(0,8).toUpperCase();
+    await tx.discount.create({data:{storeId:s.id,code:`WELCOME10-${welcomeSuffix}`,type:'percent',value:10,active:false,perCustomerLimit:1}});
     return s;
    },{maxWait:15000,timeout:60000});
   }catch(e:any){
@@ -195,8 +200,11 @@ async function POSTHandler(req:Request){
   try{
    const stored=await storeVerifiedImage(store.id,logo.bytes,logo.sniffed,logo.width,logo.height,logo.stripped);
    logoUrl=stored.url;
-   const nextTheme={...theme,header:{...((theme as any).header||{}),logoImage:logoUrl,logoText:'',logoWidth:140}};
-   await prisma.store.update({where:{id:store.id},data:{theme:JSON.stringify(nextTheme)}});
+   // CAS-merge the logo into the FRESH theme: writing the create-time
+   // snapshot back wiped any theme edit the owner saved meanwhile.
+   const cas=await updateStoreThemeCas(store.id,({theme:fresh})=>({value:true,
+    theme:{...fresh,header:{...((fresh as any).header||{}),logoImage:logoUrl,logoText:'',logoWidth:140}}}));
+   if(!cas.ok)throw new Error(cas.error);
   }catch(e){
    logoWarning='Your store is live, but the logo could not be saved. Add it again in Dashboard → Theme → Header.';
    console.error('[create-store] logo save failed:',e instanceof Error?e.message:e);

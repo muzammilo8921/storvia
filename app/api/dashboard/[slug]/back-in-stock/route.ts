@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {assertStoreWritable} from '@/lib/tenant';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';import {isOwnerAdmin} from '@/lib/tenant';
 import {listStockAlerts,notifyBackInStock} from '@/lib/back-in-stock';
@@ -34,7 +35,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // Manual notify blasts mail: durable cap, honest 429 (never fake sent).
  if(await sharedRateLimited(null,'backinstock-manual-notify',ctx.store.id,30,3600_000))
   return NextResponse.json({error:'Too many notify sends. Try again later.'},{status:429});
- const p=z.object({productId:z.string().min(1).max(100)}).safeParse(await req.json().catch(()=>null));
+ const p=z.object({productId:z.string().min(1).max(100)}).safeParse(await readJsonCapped(req,1048576));
  if(!p.success)return NextResponse.json({error:'Invalid input'},{status:400});
  const product=await prisma.product.findFirst({where:{id:p.data.productId,storeId:ctx.store.id},
   select:{id:true,stock:true,variants:{select:{stock:true,trackStock:true,backorder:true,active:true}}}});
@@ -50,7 +51,7 @@ async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string}>
  const {slug}=await params;const ctx=await requireStore(slug);
  if(!ctx||!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const __pw=assertStoreWritable(ctx.store as any);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
- const p=z.object({id:z.string().min(1).max(100)}).safeParse(await req.json().catch(()=>null));
+ const p=z.object({id:z.string().min(1).max(100)}).safeParse(await readJsonCapped(req,1048576));
  if(!p.success)return NextResponse.json({error:'Invalid input'},{status:400});
  const r=await (prisma as any).stockAlert.deleteMany({where:{id:p.data.id,storeId:ctx.store.id}});
  await logActivity(ctx.user.email,'back-in-stock.delete',`${slug} id=${p.data.id}`,ctx.store.id);

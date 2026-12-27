@@ -1,8 +1,13 @@
+import '../../storefront-polish.css';
 import {notFound} from 'next/navigation';import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';
 import {renderPageBody} from '@/lib/pages-editor';
 import {JsonLd} from '@/components/json-ld';
 import {buildMetadata,webPageJsonLd,faqJsonLdForBody,breadcrumbJsonLd,storeCanonicalUrl,metaDescription} from '@/lib/seo';
 import {liveWhere} from '@/lib/content';
+import Link from 'next/link';
+import {Breadcrumbs} from '@/components/breadcrumbs';
+import {ShopperHelp} from '../../shopper-help';
+import {hasApp} from '@/lib/apps';import {whatsappConfig} from '@/lib/whatsapp';
 export const dynamic='force-dynamic';
 async function load(storeSlug:string,pageSlug:string){
  const store=await getStore(storeSlug);if(!store)return null;
@@ -33,7 +38,15 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;pa
    breadcrumbJsonLd([{name:store.name,path:storeCanonicalUrl(store as any,'/')},
     {name:page.title,path:storeCanonicalUrl(store as any,`/pages/${page.slug}`)}]),
    ...(faq?[faq]:[])]}/>
-  <h1>{page.title}</h1>
+  <Breadcrumbs items={[{name:store.name,href:`/s/${storeSlug}`},{name:page.title,href:`/s/${storeSlug}/pages/${page.slug}`}]}/>
+  <h1 style={{overflowWrap:'anywhere'}}>{page.title}</h1>
   <div className="sv-prose" dangerouslySetInnerHTML={{__html:renderPageBody(page.body)}}/>
+  {/* A custom page (About / size guide / …) must not dead-end a phone
+   * shopper: clear 52px ways back to shopping and to order help. */}
+  <nav aria-label="Aagay kahan jayein" style={{display:'flex',flexWrap:'wrap',gap:10,marginTop:28}}>
+   <Link href={`/s/${storeSlug}/shop`} className="btn" style={{minHeight:52,display:'inline-flex',alignItems:'center',flex:'1 1 180px',justifyContent:'center'}}>Products dekhein</Link>
+   <Link href={`/s/${storeSlug}`} className="btn secondary" style={{minHeight:52,display:'inline-flex',alignItems:'center',flex:'1 1 180px',justifyContent:'center'}}>Store par wapas</Link>
+  </nav>
+  <ShopperHelp slug={storeSlug} context="order" whatsappNumber={hasApp(store as any,'whatsapp')?whatsappConfig((store as any).settingsObj).number:''}/>
  </div>;
 }

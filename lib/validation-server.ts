@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';
 import type {ZodTypeAny, z} from 'zod';
 import {validate, type FieldErrors} from './validation';
+import {readJsonCapped} from './capped-body';
 
 /**
  * Server side of form validation. Usage in any API route:
@@ -19,7 +20,7 @@ export type ParseBodyResult<T> =
 export async function parseBody<T extends ZodTypeAny>(
   req: Request, schema: T,
 ): Promise<ParseBodyResult<z.infer<T>>> {
-  const body = await req.json().catch(() => null);
+  const body = await readJsonCapped(req, 262144); // streamed cap: zod caps run too late otherwise
   const p = validate(schema, body);
   if (p.success) return {success: true, data: p.data};
   return {

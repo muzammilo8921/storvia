@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {issueOtp,mailReady} from '@/lib/auth';
 import {sameOriginOk} from '@/lib/auth-guard';
 import {isSignupOpen} from '@/lib/owner-settings';
@@ -28,7 +29,7 @@ const S=z.object({
 async function POSTHandler(req:Request){
  const startedAt=Date.now();
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
- const body=await req.json().catch(()=>null);const p=S.safeParse(body);
+ const body=await readJsonCapped(req,16384);const p=S.safeParse(body);
  if(!p.success)return NextResponse.json({error:p.error.issues[0]?.message||'Check name, email and password (8+ chars).'},{status:400});
  const {email}=p.data; // name/password deliberately discarded here, never persisted
  // Uniform for every email, before any account lookup: signups closed or

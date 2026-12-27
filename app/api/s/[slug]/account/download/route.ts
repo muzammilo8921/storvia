@@ -30,13 +30,18 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const grant=await (prisma as any).downloadGrant.upsert({
   where:{orderItemId_assetId:{orderItemId:item.id,assetId:''}},
   update:{},
-  create:{storeId:store.id,customerId:customer.id,productId:item.productId,orderItemId:item.id}});
+  create:{storeId:store.id,customerId:customer.id,productId:item.productId,orderItemId:item.id,
+   orderId:order.id,email:customer.email}});
+ // Seller revoke-grant / order-cancel revocation must bite here too:
+ // this endpoint previously ignored revokedAt entirely, so a revoked
+ // account-library grant kept downloading (token path already checked).
+ if(grant.revokedAt)return NextResponse.json({error:'This download was revoked. Contact the store.'},{status:410});
  const st=downloadState(file,order.createdAt,grant.downloadsUsed);
  if(st.expired)return NextResponse.json({error:'This download has expired.'},{status:410});
  if(!st.canDownload)return NextResponse.json({error:'Download limit reached.'},{status:410});
  // Atomic claim: only succeeds while still under the limit (race-safe).
  const claimed=await (prisma as any).downloadGrant.updateMany({
-  where:{id:grant.id,...(file.downloadLimit>0?{downloadsUsed:{lt:file.downloadLimit}}:{})},
+  where:{id:grant.id,revokedAt:null,...(file.downloadLimit>0?{downloadsUsed:{lt:file.downloadLimit}}:{})},
   data:{downloadsUsed:{increment:1},lastDownloadAt:new Date()}});
  if(!claimed.count)return NextResponse.json({error:'Download limit reached.'},{status:410});
  const res=NextResponse.redirect(file.url,302);

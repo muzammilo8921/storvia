@@ -1,13 +1,16 @@
 'use client';
 import {useMemo,useState} from 'react';import {useRouter} from 'next/navigation';
 import CustomSelect from './custom-select';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+import {useConfirm} from './modal-drawer';
+const B44={minHeight:44} as const;const cap=(s:string)=>s.replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
 // Bulk grid + locations + transfers + history for the Inventory page.
 // Stock edits are pending until "Save changes": one bulk POST with
 // expectedStock per row, so a sale during editing yields a 409, not overwrite.
 const REASONS=['count','correction','received','damaged','quality_control','safety_stock','promotion','theft_loss','return_restock','other'];
 export function InventoryManager({slug,rows,locations,transfers,canEdit,threshold}:
  {slug:string;rows:any[];locations:any[];transfers:any[];canEdit:boolean;threshold:number}){
- const router=useRouter();
+ const router=useRouter();const confirmDialog=useConfirm();
  const activeLocs=locations.filter((l:any)=>l.active);
  const[locId,setLocId]=useState(''); // '' = sellable total
  const[edits,setEdits]=useState<Record<string,{setTo:string;threshold:string}>>({});
@@ -22,11 +25,15 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
   return (e.setTo!==''&&Number(e.setTo)!==stockAt(r))||(e.threshold!==''&&Number(e.threshold)!==r.threshold);}),
   [rows,edits,locId]); // eslint-disable-line react-hooks/exhaustive-deps
  async function call(url:string,method:string,body?:any){
-  const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},
-   body:body?JSON.stringify(body):undefined});
+  let r:Response;
+  try{r=await fetch(url,{method,headers:{'Content-Type':'application/json'},
+   body:body?JSON.stringify(body):undefined});}
+  catch{throw new Error(NETWORK_ERROR('Save')+' Nothing was changed.');}
   const d=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(d.conflicts?d.error+' '+d.conflicts.map((c:any)=>
-   `${c.title}: expected ${c.expectedStock}, now ${c.currentStock}`).join('; '):(d.error||'Failed'));
+  if(!r.ok)throw new Error(d.conflicts?.length
+   ?'Stock changed while you were editing — nothing was overwritten. '+d.conflicts.map((c:any)=>
+    `${c.title}: you saw ${c.expectedStock}, now ${c.currentStock}`).join('; ')+'. Check the new numbers and save again.'
+   :humanError({status:r.status,server:d.error,action:'Save',dataSafe:'Nothing was changed.'}));
   return d;}
  async function run(fn:()=>Promise<string>){setBusy(true);setErr('');setMsg('');
   try{setMsg(await fn());router.refresh();}catch(e:any){setErr(e.message);}setBusy(false);}
@@ -45,24 +52,25 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
  const badge=(st:string)=>st==='out'?['Out','#dc2626']:st==='low'?['Low','#d97706']:['In stock','#16a34a'];
  const locNameOf=(id:string)=>locations.find((l:any)=>l.id===id)?.name||'—';
  return <div>
+  <style>{`@media(max-width:640px){.inv-table td[data-label]::before{content:attr(data-label);display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#5b6472;margin-bottom:2px}}`}</style>
   {msg&&<p role="status" style={{color:'#16a34a'}}>{msg}</p>}
   {err&&<p role="alert" style={{color:'#dc2626'}}>{err}</p>}
   <div style={{display:'flex',gap:8,flexWrap:'wrap',overflowX:'visible',width:'100%',alignItems:'center',margin:'0 0 12px',paddingBottom:2}}>
    {activeLocs.length>1&&<label>Location <CustomSelect className="input" aria-label="Location" value={locId}
-     onChange={e=>{setLocId(e.target.value);setEdits({});}} style={{width:220}}>
+     onChange={async e=>{const v=e.target.value;if(changed.length&&!await confirmDialog({title:'Discard unsaved stock edits?',description:`${changed.length} edited item(s) are not saved yet. Switching location discards them.`,confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true}))return;setLocId(v);setEdits({});}} style={{width:220}}>
      <option value="">All locations (sellable total)</option>
      {activeLocs.map((l:any)=><option key={l.id} value={l.id}>{l.name}{l.isDefault?' (default)':''}</option>)}
     </CustomSelect></label>}
    {canEdit&&<><label>Reason <CustomSelect className="input" aria-label="Reason" value={reason}
      onChange={e=>setReason(e.target.value)} style={{width:170}}>
-     {REASONS.map(r=><option key={r} value={r}>{r.replace(/_/g,' ')}</option>)}</CustomSelect></label>
-    <button className="btn small" disabled={busy||!changed.length} onClick={saveBulk}>
+     {REASONS.map(r=><option key={r} value={r}>{cap(r)}</option>)}</CustomSelect></label>
+    <button className="btn small" style={B44} disabled={busy||!changed.length} onClick={saveBulk}>
      Save changes{changed.length?` (${changed.length})`:''}</button>
-    {!!changed.length&&<button className="btn small" disabled={busy} onClick={()=>setEdits({})}>Discard</button>}</>}
+    {!!changed.length&&<button className="btn small" style={B44} disabled={busy} onClick={async()=>{if(await confirmDialog({title:'Discard unsaved stock edits?',description:`${changed.length} edited item(s) will go back to their saved numbers.`,confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true}))setEdits({});}}>Discard</button>}</>}
   </div>
   <div className="card" style={{overflowX:'visible'}}>
-   {rows.length===0?<p className="muted">No inventory rows match.</p>:
-   <table><thead><tr><th>Product</th><th>SKU / Barcode</th><th>Weight</th><th>Price</th>
+   {rows.length===0?<p className="muted">No inventory rows match. Add products first, or clear the search/filter above.</p>:
+   <table className="inv-table"><thead><tr><th>Product</th><th>SKU / Barcode</th><th>Weight</th><th>Price</th>
     <th>{locId?'Stock here':'Stock'}</th><th>Status</th><th>Incoming</th>
     <th>Low ≤</th><th>Value</th><th>History</th></tr></thead>
    <tbody>{rows.map(r=>{const[label,color]=badge(r.status);const e=edits[key(r)]||{setTo:'',threshold:''};
@@ -71,53 +79,53 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
      <td><b>{r.title}</b>{r.variantTitle?` — ${r.variantTitle}`:''}{r.productStatus!=='active'?' (draft)':''}
       {activeLocs.length>1&&!locId&&r.levels?.length>0&&<span className="muted" style={{display:'block',fontSize:12}}>
        {r.levels.map((l:any)=>`${locNameOf(l.locationId)}: ${l.available}`).join(' · ')}</span>}</td>
-     <td>{r.sku||'—'}{r.barcode?<span className="muted" style={{display:'block',fontSize:12}}>{r.barcode}</span>:null}</td><td>{r.weightKg?`${r.weightKg} kg`:'—'}</td><td>{r.price.toLocaleString()}</td>
-     <td>{canEdit?<input inputMode="numeric" aria-label={`Stock for ${r.title}`}
+     <td data-label="SKU / Barcode">{r.sku||'—'}{r.barcode?<span className="muted" style={{display:'block',fontSize:12}}>{r.barcode}</span>:null}</td><td data-label="Weight">{r.weightKg?`${r.weightKg} kg`:'—'}</td><td data-label="Price">{r.price.toLocaleString()}</td>
+     <td data-label={locId?'Stock here':'Stock'}>{canEdit?<input inputMode="numeric" aria-label={`Stock for ${r.title}`}
        value={e.setTo} placeholder={String(stockAt(r))}
        onChange={ev=>set({setTo:ev.target.value.replace(/[^0-9]/g,'')})}
-       style={{width:72,padding:'6px 8px',borderRadius:8,border:'1px solid #d1d5db'}}/>:<b>{stockAt(r)}</b>}</td>
-     <td><span className="pill" style={{color}}>{label}</span></td>
-     <td>{r.incoming||'—'}</td>
-     <td>{canEdit?<input inputMode="numeric" aria-label={`Low-stock threshold for ${r.title}`}
+       style={{width:72,minHeight:44,padding:'6px 8px',borderRadius:8,border:'1px solid #d1d5db'}}/>:<b>{stockAt(r)}</b>}</td>
+     <td data-label="Status"><span className="pill" style={{color}}>{label}</span></td>
+     <td data-label="Incoming">{r.incoming||'—'}</td>
+     <td data-label="Low ≤">{canEdit?<input inputMode="numeric" aria-label={`Low-stock threshold for ${r.title}`}
        value={e.threshold} placeholder={String(r.threshold)}
        onChange={ev=>set({threshold:ev.target.value.replace(/[^0-9]/g,'')})}
-       style={{width:56,padding:'6px 8px',borderRadius:8,border:'1px solid #d1d5db'}}/>:r.threshold}</td>
-     <td>{r.value.toLocaleString()}</td>
-     <td><button className="btn small" disabled={busy} onClick={()=>showHistory(r)}>History</button></td>
+       style={{width:64,minHeight:44,padding:'6px 8px',borderRadius:8,border:'1px solid #d1d5db'}}/>:r.threshold}</td>
+     <td data-label="Value">{r.value.toLocaleString()}</td>
+     <td><button className="btn small" style={B44} disabled={busy} onClick={()=>showHistory(r)}>History</button></td>
     </tr>;})}</tbody></table>}
   </div>
   <p className="muted">Low = at or below the item threshold (store default {threshold}, Settings).
    Edit stock / threshold, then Save changes.</p>
   {history&&<div className="card" style={{marginTop:14}}>
    <h3>Stock history — {history.title}</h3>
-   {history.data.length===0?<p className="muted">No movements yet.</p>:
+   {history.data.length>=50&&<p className="muted">Latest 50 movements.</p>}{history.data.length===0?<p className="muted">No movements yet.</p>:
    <table><thead><tr><th>When</th><th>Change</th><th>Total</th><th>Reason</th><th>Location</th><th>By</th></tr></thead>
    <tbody>{history.data.map((m:any)=><tr key={m.id}>
     <td>{new Date(m.createdAt).toLocaleString()}</td>
     <td>{m.deltaAvailable>0?'+':''}{m.deltaAvailable}{m.deltaUnavailable?` (${m.deltaUnavailable>0?'+':''}${m.deltaUnavailable} unavailable)`:''}</td>
-    <td>{m.beforeQty} → {m.afterQty}</td><td>{m.reason.replace(/_/g,' ')}{m.note?` · ${m.note}`:''}</td>
+    <td>{m.beforeQty} → {m.afterQty}</td><td>{cap(m.reason)}{m.note?` · ${m.note}`:''}</td>
     <td>{locNameOf(m.locationId)}</td><td>{m.actor||'—'}</td></tr>)}</tbody></table>}
-   <button className="btn small" onClick={()=>setHistory(null)}>Close</button></div>}
+   <button className="btn small" style={B44} onClick={()=>setHistory(null)}>Close</button></div>}
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(300px,100%),1fr))',gap:14,marginTop:14}}>
    <div className="card"><h3>Locations</h3>
     {locations.map((l:any)=><div key={l.id} style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',padding:'6px 0'}}>
      <b>{l.name}</b>{l.isDefault&&<span className="pill">Default</span>}
      {!l.active&&<span className="pill">Inactive</span>}
      <span className="muted">{l.city||''}{l.fulfillOnline?' · fulfils online':' · not online'}{l.pickupEnabled?' · pickup':''}</span>
-     {canEdit&&l.active&&!l.isDefault&&<button className="btn small" disabled={busy}
+     {canEdit&&l.active&&!l.isDefault&&<button className="btn small" style={B44} disabled={busy}
        onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/locations/${l.id}`,'PATCH',{isDefault:true});return'Default location updated.';})}>Make default</button>}
-     {canEdit&&l.active&&<button className="btn small" disabled={busy}
+     {canEdit&&l.active&&<button className="btn small" style={B44} disabled={busy}
        onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/locations/${l.id}`,'PATCH',{fulfillOnline:!l.fulfillOnline});return'Location updated.';})}>
        {l.fulfillOnline?'Stop online fulfilment':'Fulfil online'}</button>}
-     {canEdit&&l.active&&!l.isDefault&&<button className="btn small" disabled={busy}
-       onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/locations/${l.id}`,'DELETE');return'Location deactivated.';})}>Deactivate</button>}
+     {canEdit&&l.active&&!l.isDefault&&<button className="btn small" style={B44} disabled={busy}
+       onClick={async()=>{if(await confirmDialog({title:`Deactivate ${l.name}?`,description:'It stops being used for stock and fulfilment. Stock records stay.',confirmLabel:'Deactivate',cancelLabel:'Keep location',danger:true}))run(async()=>{await call(`/api/dashboard/${slug}/inventory/locations/${l.id}`,'DELETE');return'Location deactivated.';});}}>Deactivate</button>}
     </div>)}
     {canEdit&&<div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:10}}>
-     <input className="input" placeholder="New location name" value={locName} style={{width:180}}
+     <input className="input" aria-label="New location name" placeholder="New location name" value={locName} style={{width:180}}
       onChange={e=>setLocName(e.target.value)}/>
-     <input className="input" placeholder="City" value={locCity} style={{width:120}}
+     <input className="input" aria-label="New location city" placeholder="City" value={locCity} style={{width:120}}
       onChange={e=>setLocCity(e.target.value)}/>
-     <button className="btn small" disabled={busy||!locName.trim()}
+     <button className="btn small" style={B44} disabled={busy||!locName.trim()}
       onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/locations`,'POST',
        {name:locName.trim(),city:locCity.trim()});setLocName('');setLocCity('');return'Location added.';})}>Add location</button>
     </div>}
@@ -136,7 +144,7 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
        {r.title}{r.variantTitle?` — ${r.variantTitle}`:''} ({r.stock})</option>)}</CustomSelect>
      <input className="input" style={{width:70}} inputMode="numeric" aria-label="Quantity" value={tr.qty}
       onChange={e=>setTr({...tr,qty:e.target.value.replace(/[^0-9]/g,'')})}/>
-     <button className="btn small" disabled={busy||!tr.origin||!tr.dest||!tr.variantId||!Number(tr.qty)}
+     <button className="btn small" style={B44} disabled={busy||!tr.origin||!tr.dest||!tr.variantId||!Number(tr.qty)}
       onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers`,'POST',
        {originLocationId:tr.origin,destinationLocationId:tr.dest,
         items:[{variantId:tr.variantId,qty:Number(tr.qty)}]});return'Transfer created (draft).';})}>Create</button>
@@ -144,15 +152,15 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
     {canEdit&&activeLocs.length<2&&<p className="muted">Add a second location to transfer stock.</p>}
     {transfers.length===0?<p className="muted">No transfers yet.</p>:
      transfers.map((t:any)=><div key={t.id} style={{padding:'6px 0',borderTop:'1px solid rgba(0,0,0,.06)'}}>
-      <b>{t.number}</b> <span className="pill">{t.status.replace(/_/g,' ')}</span>{' '}
+      <b>{t.number}</b> <span className="pill">{cap(t.status)}</span>{' '}
       <span className="muted">{locNameOf(t.originLocationId)} → {locNameOf(t.destinationLocationId)} ·{' '}
        {t.items.map((i:any)=>`${i.title} × ${i.qty}${i.receivedQty?` (received ${i.receivedQty})`:''}`).join(', ')}</span>{' '}
-      {canEdit&&t.status==='draft'&&<button className="btn small" disabled={busy}
+      {canEdit&&t.status==='draft'&&<button className="btn small" style={B44} disabled={busy}
         onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'ship'});return'Transfer shipped.';})}>Ship</button>}
-      {canEdit&&['in_transit','partially_received'].includes(t.status)&&<button className="btn small" disabled={busy}
+      {canEdit&&['in_transit','partially_received'].includes(t.status)&&<button className="btn small" style={B44} disabled={busy}
         onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'receive'});return'Transfer received.';})}>Receive all</button>}
-      {canEdit&&['draft','in_transit','partially_received'].includes(t.status)&&<button className="btn small" disabled={busy}
-        onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'cancel'});return'Transfer cancelled.';})}>Cancel</button>}
+      {canEdit&&['draft','in_transit','partially_received'].includes(t.status)&&<button className="btn small" style={B44} disabled={busy}
+        onClick={async()=>{if(await confirmDialog({title:`Cancel transfer ${t.number}?`,description:'Stock stays where it is now.',confirmLabel:'Cancel transfer',cancelLabel:'Keep transfer',danger:true}))run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'cancel'});return'Transfer cancelled.';});}}>Cancel</button>}
      </div>)}
    </div>
   </div>

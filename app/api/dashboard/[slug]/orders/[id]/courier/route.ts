@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireStore, logActivity } from '@/lib/auth';
@@ -42,7 +43,7 @@ async function GETHandler(_req: Request, { params }: { params: Promise<{ slug: s
   const { slug, id } = await params;
   const { error, c, order } = await load(slug, id); if (error) return error;
   const bookings = await (prisma as any).courierBooking.findMany({
-    where: { orderId: id, storeId: c!.store.id }, orderBy: { createdAt: 'desc' },
+    where: { orderId: id, storeId: c!.store.id }, orderBy: { createdAt: 'desc' }, take: 100,
   });
   return NextResponse.json({ ok: true, bookings, couriers: COURIERS, statuses: COURIER_STATUSES,
     orderStatus: order.status, currency: order.currency || 'PKR', hasEmail: !!order.email,
@@ -64,7 +65,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const { error, c, order } = await load(slug, id); if (error) return error;
   const writable = assertStoreWritable(c!.store as any, { fulfil: true });
   if (!writable.ok) return NextResponse.json({ error: writable.error }, { status: writable.status });
-  const p = Post.safeParse(await req.json().catch(() => null));
+  const p = Post.safeParse(await readJsonCapped(req,1048576));
   if (!p.success) return NextResponse.json({ error: 'Invalid booking.' }, { status: 400 });
   const d = p.data;
   if (d.trackingUrl && !/^https:\/\//i.test(d.trackingUrl))
@@ -83,6 +84,12 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     if (existing) return NextResponse.json({ ok: true, booking: existing, duplicate: true,
       shipped: false, emailed: false, whatsappLink: waLink(order, c!.store.name, existing) });
   }
+  // Bound rows per order: staff could mint unbounded bookings (each a
+  // fresh tracking-email idempotency key; mail itself is capped above).
+  const bookingCount = await (prisma as any).courierBooking.count(
+    { where: { orderId: id, storeId: c!.store.id } });
+  if (bookingCount >= 50)
+    return NextResponse.json({ error: 'Too many courier bookings for this order (50).' }, { status: 409 });
   const booking = await (prisma as any).courierBooking.create({
     data: { storeId: c!.store.id, orderId: id, courier: d.courier,
       trackingNumber, trackingUrl: d.trackingUrl.trim(),
@@ -95,8 +102,16 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       where: { id, storeId: c!.store.id, status: order!.status }, data: { status: 'shipped' } });
     shipped = r.count > 0;
   }
-  let emailed = false; let emailQueued = false;
+  let emailed = false; let emailQueued = false; let emailRateLimited = false;
+  // Each new tracking number mints a fresh idempotency key, so plain
+  // staff could mail the customer unbounded "shipped" notices for one
+  // order. Cap notices per order (durable); the booking itself still
+  // saves, only the email is skipped and reported.
   if (d.notifyCustomer && order!.email) {
+    const { sharedRateLimited } = await import('@/lib/auth-guard');
+    emailRateLimited = await sharedRateLimited(null, 'courier-notify', id, 10, 3600_000);
+  }
+  if (d.notifyCustomer && order!.email && !emailRateLimited) {
     const r: any = await sendStoreTemplate(c!.store as any, 'order_shipped', order!.email, {
       customer_name: order!.name, order_number: order!.number,
       order_total: `${order!.currency || 'Rs'} ${order!.total}`,
@@ -111,7 +126,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     { storeId: c!.store.id, resource: 'orders', resourceId: id });
   return NextResponse.json({ ok: true, booking, shipped, emailed, emailQueued,
     emailSkipped: d.notifyCustomer && !emailed && !emailQueued
-      ? (order!.email ? 'mail-not-sent' : 'no-customer-email') : '',
+      ? (emailRateLimited ? 'rate-limited' : order!.email ? 'mail-not-sent' : 'no-customer-email') : '',
     whatsappLink: waLink(order, c!.store.name, booking) });
 }
 
@@ -127,7 +142,7 @@ async function PATCHHandler(req: Request, { params }: { params: Promise<{ slug: 
   const { error, c, order } = await load(slug, id); if (error) return error;
   const writable = assertStoreWritable(c!.store as any, { fulfil: true });
   if (!writable.ok) return NextResponse.json({ error: writable.error }, { status: writable.status });
-  const p = Patch.safeParse(await req.json().catch(() => null));
+  const p = Patch.safeParse(await readJsonCapped(req,1048576));
   if (!p.success) return NextResponse.json({ error: 'Invalid update.' }, { status: 400 });
   const current = await (prisma as any).courierBooking.findFirst({
     where: { id: p.data.bookingId, orderId: id, storeId: c!.store.id } });
@@ -143,13 +158,16 @@ async function PATCHHandler(req: Request, { params }: { params: Promise<{ slug: 
   if (!allowed) return NextResponse.json(
     { error: `Courier status cannot go from ${current.status.replace(/_/g, ' ')} to ${p.data.status.replace(/_/g, ' ')}. Save a new booking instead.` },
     { status: 409 });
+  // Pin the status the transition was validated against: concurrent
+  // delivered-vs-cancelled both passed the read check and last-writer
+  // won, leaving booking and mirrored order status contradicting.
   const r = await (prisma as any).courierBooking.updateMany({
-    where: { id: p.data.bookingId, orderId: id, storeId: c!.store.id },
+    where: { id: p.data.bookingId, orderId: id, storeId: c!.store.id, status: current.status },
     data: { status: p.data.status,
       ...(p.data.trackingNumber !== undefined ? { trackingNumber: p.data.trackingNumber.trim() } : {}),
       ...(p.data.fee !== undefined ? { fee: p.data.fee } : {}) },
   });
-  if (r.count === 0) return NextResponse.json({ error: 'Booking not found.' }, { status: 404 });
+  if (r.count === 0) return NextResponse.json({ error: 'Booking just changed. Reload and try again.' }, { status: 409 });
   // Courier outcome mirrors onto the order (never backwards, never over a
   // cancelled/refunded order). Delivered also stamps deliveredAt (COD
   // collection / returns window depend on it) even when the seller never

@@ -3,6 +3,7 @@
 // Entries are merged server-side: stored Order.timeline events (status /
 // note / tag / draft) + derived courier/refund/return rows — see the page.
 import { useState } from 'react';
+import {humanError} from '@/lib/human-status';
 import { useRouter } from 'next/navigation';
 import { useConfirm } from './modal-drawer';
 import { toast } from './toast';
@@ -28,7 +29,7 @@ export function OrderTimeline({ slug, orderId, status, tags, events, canManageDr
         body: JSON.stringify({ action, orderId, ...extra }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(d.error || 'That did not work.'); return false; }
+      if (!r.ok) { setErr(humanError({status:r.status,server:d.error,action:'Order update',dataSafe:'The order was not changed.'})); return false; }
       toast.success(okMsg);
       router.refresh();
       return true;

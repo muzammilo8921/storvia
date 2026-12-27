@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
 import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 import {jsonRoute} from '@/lib/api-error';
@@ -21,11 +22,11 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
  if(!ctx)return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const sid=ctx.store.id;
  const [companies,priceLists,products,openNet]=await Promise.all([
-  (prisma as any).company.findMany({where:{storeId:sid},include:{priceList:{select:{id:true,name:true}},_count:{select:{orders:true,customers:true}}},orderBy:{name:'asc'}}),
-  (prisma as any).priceList.findMany({where:{storeId:sid},include:{items:{include:{product:{select:{id:true,title:true,price:true}}}}},orderBy:{name:'asc'}}),
+  (prisma as any).company.findMany({where:{storeId:sid},include:{priceList:{select:{id:true,name:true}},_count:{select:{orders:true,customers:true}}},orderBy:{name:'asc'},take:5000}),
+  (prisma as any).priceList.findMany({where:{storeId:sid},include:{items:{include:{product:{select:{id:true,title:true,price:true}}},take:500}},orderBy:{name:'asc'},take:1000}),
   prisma.product.findMany({where:{storeId:sid},select:{id:true,title:true,price:true,status:true},orderBy:{title:'asc'},take:500}),
   prisma.order.findMany({where:{storeId:sid,paymentMethod:'b2b_net',paymentStatus:'pending'} as any,
-   select:{id:true,number:true,total:true,createdAt:true,companyId:true} as any,orderBy:{createdAt:'asc'}}),
+   select:{id:true,number:true,total:true,createdAt:true,companyId:true} as any,orderBy:{createdAt:'asc'},take:5000}),
  ]);
  return NextResponse.json({data:{companies,priceLists,products,openNetOrders:openNet}});
 }
@@ -45,7 +46,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(!ctx)return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const writable=assertStoreWritable(ctx.store as any);
  if(!writable.ok)return NextResponse.json({error:writable.error},{status:writable.status});
- const raw=await req.json().catch(()=>null);
+ const raw=await readJsonCapped(req,1048576);
  const head=Body.safeParse(raw);
  if(!head.success)return NextResponse.json({error:'Invalid action.'},{status:400});
  const {action,id}=head.data,sid=ctx.store.id;
@@ -75,7 +76,15 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    const data={name:p.data.name,email:p.data.email.toLowerCase(),phone:p.data.phone,taxId:p.data.taxId,
     paymentTermsDays:p.data.paymentTermsDays,priceListId:priceListId||null};
    if(action==='createCompany'){
-    const c=await (prisma as any).company.create({data:{storeId:sid,...data}});
+    // Cap under lock: creates were unbounded while GET reads take:5000
+    // (rows past the cap invisible + unbounded storage per store).
+    const c=await prisma.$transaction(async(tx:any)=>{
+     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'b2b:'+sid}))`;
+     if(await tx.company.count({where:{storeId:sid}})>=5000)
+      throw Object.assign(new Error('cap'),{code:'B2B_CAP'});
+     return tx.company.create({data:{storeId:sid,...data}});
+    }).catch((e:any)=>{if(e?.code==='B2B_CAP')return null;throw e});
+    if(!c)return bad('Company limit reached (5000). Delete one first.',409);
     await logActivity(ctx.user.email,'b2b.company.create',`${slug} ${c.name}`);
     return NextResponse.json({ok:true,data:c});
    }
@@ -96,8 +105,14 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    const items=await validItems(p.data.items);
    if(!items)return bad('A product in the list is not in this store.',404);
    if(action==='createPriceList'){
-    const list=await (prisma as any).priceList.create({data:{storeId:sid,name:p.data.name,
-     percentOff:p.data.percentOff,items:{create:items}},include:{items:true}});
+    const list=await prisma.$transaction(async(tx:any)=>{
+     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'b2b:'+sid}))`;
+     if(await tx.priceList.count({where:{storeId:sid}})>=1000)
+      throw Object.assign(new Error('cap'),{code:'B2B_CAP'});
+     return tx.priceList.create({data:{storeId:sid,name:p.data.name,
+      percentOff:p.data.percentOff,items:{create:items}},include:{items:true}});
+    }).catch((e:any)=>{if(e?.code==='B2B_CAP')return null;throw e});
+    if(!list)return bad('Price list limit reached (1000). Delete one first.',409);
     await logActivity(ctx.user.email,'b2b.pricelist.create',`${slug} ${list.name}`);
     return NextResponse.json({ok:true,data:list});
    }
@@ -105,6 +120,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    const existing=await (prisma as any).priceList.findFirst({where:{id,storeId:sid},select:{id:true}});
    if(!existing)return bad('Price list not found.',404);
    await prisma.$transaction(async(tx:any)=>{
+    // Serialize item replacement per list: parallel updates interleaved
+    // deleteMany/createMany into duplicate/mixed item sets.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'b2b-list:'+id}))`;
+    const still=await tx.priceList.findFirst({where:{id,storeId:sid},select:{id:true}});
+    if(!still)throw Object.assign(new Error('gone'),{code:'B2B_GONE'});
     await tx.priceList.update({where:{id},data:{name:p.data.name,percentOff:p.data.percentOff}});
     await tx.priceListItem.deleteMany({where:{priceListId:id}});
     if(items.length)await tx.priceListItem.createMany({data:items.map(i=>({priceListId:id,...i}))});
@@ -117,7 +137,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   if(!r.count)return bad('Price list not found.',404);
   await logActivity(ctx.user.email,'b2b.pricelist.delete',`${slug} ${id}`);
   return NextResponse.json({ok:true});
- }catch{return bad('Could not save. Try again.',500);}
+ }catch(e:any){if(e?.code==='B2B_GONE')return bad('Price list not found.',404);
+  return bad('Could not save. Try again.',500);}
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

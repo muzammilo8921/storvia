@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { sharedRateLimited } from '@/lib/auth-guard';
@@ -6,6 +7,8 @@ import { trustedClientIp } from '@/lib/auth-edge';
 import { getStore } from '@/lib/store';
 import { orderNumberCandidates, toTrackedOrder } from '@/lib/order-tracking';
 import {jsonRoute} from '@/lib/api-error';
+import { COURIERS, courierLabel } from '@/lib/notifications-center';
+import { returnSettingsFromStore } from '@/lib/returns';
 
 // Order tracking: order number + checkout email OR mobile prove ownership
 // (email-optional COD orders have no email — phone is their identity).
@@ -19,7 +22,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const { slug } = await params;
   const store = await getStore(slug).catch(() => null);
   if (!store) return NextResponse.json({ error: 'Store not found' }, { status: 404 });
-  const p = S.safeParse(await req.json().catch(() => null));
+  const p = S.safeParse(await readJsonCapped(req,16384));
   if (!p.success) return NextResponse.json({ error: 'Order number aur email ya mobile number likhein.' }, { status: 400 });
   const contact = String(p.data.contact || '').trim();
   const email = (p.data.email || (contact.includes('@') ? contact : '')).toLowerCase().trim();
@@ -36,17 +39,57 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     || await sharedRateLimited(null, 'track-id:' + slug, identity, 100, 15 * 60_000))
     return NextResponse.json({ error: 'Bohat zyada koshishein ho gayi hain — kuch minute ruk kar dobara try karein.' }, { status: 429, headers: { 'Retry-After': '60' } });
   const digits = (v: string) => v.replace(/\D/g, '').slice(-10);
-  const found = await prisma.order.findFirst({
+  // Alternate number spellings (SV-…, bare, imported #1001) can collide
+  // across different orders in one store, and imported emails may be
+  // mixed-case: fetch every candidate and match the contact in code
+  // (case-insensitive email, last-10 phone) instead of findFirst +
+  // exact-email where, which could 404 the real owner or pick the
+  // wrong order. Draft orders are seller-internal until converted —
+  // never trackable, even with the right contact.
+  const candidates = await prisma.order.findMany({
     where: { storeId: store.id, number: { in: orderNumberCandidates(p.data.number) },
-      ...(email ? { email } : {}) },
-    include: { items: true },
+      status: { not: 'draft' } },
+    include: { items: true }, take: 10,
   });
-  const order = found && (email || (digits(found.phone || '') && digits(found.phone) === digits(phone))) ? found : null;
+  const order = candidates.find(o => email
+    ? String(o.email || '').trim().toLowerCase() === email
+    : !!(digits(o.phone || '') && digits(o.phone) === digits(phone))) || null;
   // Same message whether the number or the contact is wrong (no enumeration).
   if (!order) return NextResponse.json({ error: 'Order nahi mila. Order number aur checkout wala email / mobile number check kar lein.' }, { status: 404 });
+  // Courier booking the seller recorded (manual AWB in their own courier
+  // account): shopper finally sees it here, not only in the shipped email.
+  // Fee/note/COD amount stay seller-side. A seller-pasted URL is only
+  // linked when it is https; otherwise the courier's own tracking page.
+  const booking = await (prisma as any).courierBooking.findFirst({
+    where: { orderId: order.id, storeId: store.id, status: { not: 'cancelled' } },
+    orderBy: { createdAt: 'desc' } }).catch(() => null);
+  const courier = booking ? {
+    label: courierLabel(String(booking.courier || 'other')),
+    trackingNumber: String(booking.trackingNumber || '').slice(0, 100),
+    trackingUrl: /^https:\/\/[^\s]+$/.test(String(booking.trackingUrl || '').trim())
+      ? String(booking.trackingUrl).trim().slice(0, 500)
+      : (COURIERS.find(c => c.key === booking.courier)?.trackingPage || ''),
+    status: String(booking.status || 'booked'),
+  } : null;
+  // Variant titles per ordered product, for a real same-product exchange
+  // choice in the returns form (server validates the exact title).
+  const productIds = [...new Set(order.items.map((i: any) => i.productId).filter(Boolean))] as string[];
+  const variantOptionsByProduct: Record<string, string[]> = {};
+  if (productIds.length) {
+    const products = await prisma.product.findMany({
+      where: { id: { in: productIds }, storeId: store.id },
+      select: { id: true, variants: { where: { active: true }, select: { title: true }, orderBy: { position: 'asc' } } },
+    }).catch(() => []);
+    for (const pr of products as any[])
+      variantOptionsByProduct[pr.id] = pr.variants.map((v: any) => String(v.title)).filter(Boolean);
+  }
+  const rs = returnSettingsFromStore((store as any).settings);
   // Order's own currency (market orders), never the store default.
   return NextResponse.json({ order: toTrackedOrder(order,
-    (order as any).currency === 'PKR' ? 'Rs' : ((order as any).currency || store.themeObj?.currency || 'Rs')) });
+    (order as any).currency === 'PKR' ? 'Rs' : ((order as any).currency || store.themeObj?.currency || 'Rs'),
+    { courier, variantOptionsByProduct,
+      returnOptions: { enabled: rs.enabled, selfServe: rs.selfServe,
+        storeCreditEnabled: rs.storeCreditEnabled, exchangeEnabled: rs.exchangeEnabled } }) });
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const POST=jsonRoute(POSTHandler);

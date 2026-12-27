@@ -254,7 +254,7 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
     'Filter returns by status','Notify customer of refund','See exchange items',
     'Cancel a return case','Add internal return note','See refund total this month',
     'Escalate a dispute']},
-  {id:'staff-security',label:'Staff & Security',icon:'🔐',audience:'seller',route:'staff',items:[
+  {id:'staff-security',label:'Staff & Security',icon:'🔐',audience:'seller',route:'settings/staff',items:[
     'Invite a staff member','See staff list','Set staff role','Change staff permissions',
     'Remove a staff member','Resend staff invite','See pending invites','Deactivate staff access',
     ['See activity log','settings/activity'],['Search activity log','settings/activity'],

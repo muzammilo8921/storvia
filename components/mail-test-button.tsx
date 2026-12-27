@@ -1,12 +1,25 @@
 'use client';
 import {useState} from 'react';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+/* Owner test-email: never show raw mail-server text, SMTP user or
+   password length — a plain result the owner can act on only. */
 export function MailTestButton(){
- const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);const [pw,setPw]=useState('');
- async function run(){setBusy(true);setMsg('');
+ const [msg,setMsg]=useState('');const [bad,setBad]=useState(false);
+ const [busy,setBusy]=useState(false);const [pw,setPw]=useState('');
+ async function run(){if(busy||!pw)return;setBusy(true);setMsg('');setBad(false);
   try{const r=await fetch('/api/owner/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'testEmail',password:pw})});
    const d=await r.json().catch(()=>({}));
-   setMsg(d.ok?`Test email sent via ${d.via} to ${d.to} — check inbox/spam.`:`Failed (${d.mailError||r.status}). ${d.mailDetail||d.error||''} SMTP user: ${d.smtp?.smtpUser||'—'}, pass length: ${d.smtp?.passLength??'—'}, provider: ${d.smtp?.provider||'smtp'}.`);
-  }catch{setMsg('Network error — try again.')}finally{setBusy(false)}}
- return <div style={{marginTop:10,display:'flex',gap:8,flexWrap:'wrap'}}><input className="input" type="password" autoComplete="current-password" placeholder="Your password" aria-label="Your password" value={pw} onChange={e=>setPw(e.target.value)} style={{maxWidth:220}}/><button type="button" onClick={run} disabled={busy||!pw} style={{padding:'8px 16px',borderRadius:999,border:'1px solid #84cc16',background:'#ecfccb',fontWeight:700,cursor:'pointer'}}>{busy?'Sending…':'Send test email to me'}</button>
- {msg?<p style={{fontSize:13,margin:'8px 0 0'}}>{msg}</p>:null}</div>;
+   if(d.ok){setMsg('Test email sent — check your inbox and spam folder.');setPw('');}
+   else{setBad(true);setMsg(humanError({status:r.status,action:'Test email',permissionFrom:'an owner account',dataSafe:'Your saved email settings are unchanged.'}));}
+  }catch{setBad(true);setMsg(NETWORK_ERROR('Test email'));}finally{setBusy(false)}}
+ return <div style={{marginTop:10}}>
+  <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+   <input className="input" type="password" autoComplete="current-password" placeholder="Your password" aria-label="Your password" value={pw}
+    onChange={e=>{setPw(e.target.value);setMsg('');}} style={{maxWidth:260,minHeight:48,fontSize:16}}/>
+   <button type="button" className="btn small" onClick={run} disabled={busy||!pw} style={{minHeight:48}}>
+    {busy?'Sending…':'Send test email to me'}</button>
+   {!pw&&<span className="muted" style={{fontSize:13}}>Type your password first.</span>}
+  </div>
+  {msg?<p role={bad?'alert':'status'} style={{fontSize:13.5,margin:'8px 0 0',color:bad?'#b91c1c':'#15803d',fontWeight:600}}>{msg}</p>:null}
+ </div>;
 }

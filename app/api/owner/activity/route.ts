@@ -31,6 +31,10 @@ async function GETHandler(req: Request) {
 async function DELETEHandler(req: Request) {
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({error: 'Owner only.'}, {status: 403});
+  // Pruning the audit log is destructive: fresh-bind the actor first.
+  const {assertOwnerFresh}=await import('@/lib/owner-admin');
+  const stale=await assertOwnerFresh(owner);
+  if(stale)return NextResponse.json({error:stale.error},{status:stale.status});
   const days = Math.min(3650, Math.max(1, parseInt(new URL(req.url).searchParams.get('days') || '90', 10) || 90));
   const cutoff = new Date(Date.now() - days * 24 * 3600 * 1000);
   const {count} = await prisma.activityLog.deleteMany({where: {createdAt: {lt: cutoff}}});

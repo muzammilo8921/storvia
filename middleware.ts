@@ -29,7 +29,12 @@ function crossSiteMutation(req:NextRequest):boolean{
 // Auth/dashboard/owner responses (API + pages) must never be stored by
 // browsers or shared caches. next.config sets this for the API prefixes
 // too; middleware is the guarantee for pages, redirects and errors.
-const SENSITIVE_API=/^\/api\/(auth|dashboard|owner|v1|domains)(\/|$)/; // v1 = API-key customer/order data; domains = member state + TXT token
+// v1 = API-key customer/order data; domains = member state + TXT token;
+// support/my-stores/stores/newsletter + shopper account/loyalty/checkout/
+// track/returns/gift-card/discount/recover/download/unsubscribe carry PII,
+// balances or bearer-token state — same private,no-store guarantee, so a
+// browser/shared cache can never replay one person's response to another.
+const SENSITIVE_API=/^\/api\/(auth|dashboard|owner|v1|domains|support|my-stores|stores|newsletter)(\/|$)|^\/api\/s\/[^/]+\/(account|loyalty|subscriptions|checkout|track|returns|gift-card|discount|recover|download|unsubscribe)(\/|$)/;
 const SENSITIVE_PAGE=/^\/(dashboard|owner|onboarding)(\/|$)/;
 function noStore(res:NextResponse,path:string):NextResponse{
  if(SENSITIVE_API.test(path)||SENSITIVE_PAGE.test(path))
@@ -98,7 +103,7 @@ async function upgradeLegacyCookie(req:NextRequest,res:NextResponse):Promise<Nex
 // UNKNOWN host gets a plain 404, never the platform homepage or another
 // store. A lookup failure is 503 (retry), distinct from unknown.
 const domainCache=new Map<string,{slug:string|null,expires:number}>();
-const liveDomainCache=new Map<string,{domain:string|null,expires:number}>();
+const liveDomainCache=new Map<string,{domain:string|null,exists:boolean|null,expires:number}>();
 function platformOrigin():string{
  const raw=process.env.NEXT_PUBLIC_APP_URL||process.env.APP_URL||process.env.NEXT_PUBLIC_URL||'';
  try{if(raw)return new URL(raw).origin}catch{}
@@ -144,15 +149,18 @@ async function slugForRequestHost(req:NextRequest,host:string):Promise<{slug:str
  domainCache.set(host,{slug,expires:Date.now()+5_000});
  return{slug,failed:false};
 }
-async function liveDomainForRequestSlug(req:NextRequest,slug:string):Promise<string|null>{
+async function liveDomainForRequestSlug(req:NextRequest,slug:string):Promise<{domain:string|null,exists:boolean|null}>{
  const hit=liveDomainCache.get(slug);
- if(hit&&Date.now()<hit.expires)return hit.domain;
+ if(hit&&Date.now()<hit.expires)return hit;
  const{data,failed}=await resolveViaApi(req,{slug});
- if(failed)return null; // canonical redirect is best-effort, serving is not
+ // Lookup failure: exists=null (unknown) — fail open and serve the page
+ // (its own notFound still answers), never 404 a real store on a DB hiccup.
+ if(failed)return{domain:null,exists:null};
  const domain=typeof data?.domain==='string'?data.domain:null;
+ const exists=typeof data?.exists==='boolean'?data.exists:null;
  if(liveDomainCache.size>500)liveDomainCache.clear();
- liveDomainCache.set(slug,{domain,expires:Date.now()+5_000});
- return domain;
+ liveDomainCache.set(slug,{domain,exists,expires:Date.now()+5_000});
+ return{domain,exists};
 }
 const plain=(status:number,text:string)=>new NextResponse(text,{status,headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'}});
 
@@ -231,6 +239,19 @@ export async function middleware(req:NextRequest){
   return noStore(await upgradeLegacyCookie(req,NextResponse.next({request:{headers:reqHeaders}})),path);
  }
  const getHead=req.method==='GET'||req.method==='HEAD';
+ // Confirmation is proof-only: the signed ?proof= token is the credential,
+ // never a bare ?email= (order numbers are time+24-bit-random, so email +
+ // approximate order time was a brute-forceable oracle with no rate limit
+ // on this page). Strip email before the page can honour it — also keeps
+ // the address out of history/logs/referrers. Checkout and payment-success
+ // links already carry proof; email-only visitors land on the page's
+ // "link not working / track instead" state. Covers the custom-domain
+ // shape (/confirmation) as well as /s/<slug>/confirmation.
+ if(getHead&&(/^\/(s\/[a-zA-Z0-9-]+\/)?confirmation\/?$/.test(path))
+  &&req.nextUrl.searchParams.has('email')){
+  const url=req.nextUrl.clone();url.searchParams.delete('email');
+  return noStoreRedirect(url,302);
+ }
  const host=(trustedHost(req.headers)||'').split(':')[0].toLowerCase();
  const customHost=Boolean(host)&&!isPlatformHost(host)&&!path.startsWith('/_next/');
  const platformPath=/^\/(login|signup|owner-login|owner|dashboard|onboarding|blog|docs|faq|features|pricing|support|terms|forgot-password)(\/|$)/.test(path);
@@ -245,10 +266,24 @@ export async function middleware(req:NextRequest){
  // Canonical: /s/<slug> on the platform host 301s to the store's live
  // custom domain (no duplicate-content split). A session cookie means the
  // seller is previewing — keep them on the platform address.
- const storeMatch=getHead?path.match(/^\/s\/([a-z0-9-]+)(\/.*)?$/):null;
- if(storeMatch&&!customHost&&!readSessionToken(n=>req.cookies.get(n)?.value)){
-  const domain=await liveDomainForRequestSlug(req,storeMatch[1]);
-  if(domain&&/^[a-z0-9.-]+$/.test(domain)){
+ const storeMatch=getHead?path.match(/^\/s\/([a-zA-Z0-9-]+)(\/.*)?$/):null;
+ if(storeMatch&&!customHost){
+  const slugLower=storeMatch[1].toLowerCase();
+  const{domain,exists}=await liveDomainForRequestSlug(req,slugLower);
+  // Alternate casing of a real slug canonicalises instead of soft-404.
+  if(exists&&storeMatch[1]!==slugLower)
+   return noStoreRedirect(new URL(`/s/${slugLower}${storeMatch[2]||''}`+req.nextUrl.search,req.url),301);
+  // Unknown store: true 404, not the streamed loading shell's soft-404
+  // 200. Rewrite to a route that does not exist so the pretty root
+  // not-found page answers with a real 404 status. exists=null (lookup
+  // failed) fails open below.
+  if(exists===false&&!/\.(xml|txt)$/.test(path)){
+   const url=req.nextUrl.clone();url.pathname='/__storvia_store_not_found__';url.search='';
+   const res=NextResponse.rewrite(url);res.headers.set('cache-control','no-store');
+   return res;
+  }
+  if(domain&&/^[a-z0-9.-]+$/.test(domain)
+   &&!readSessionToken(n=>req.cookies.get(n)?.value)){
    const rest=storeMatch[2]&&storeMatch[2]!=='/'?storeMatch[2]:'/';
    return noStoreRedirect(new URL(rest+req.nextUrl.search,`https://${domain}`),301);
   }

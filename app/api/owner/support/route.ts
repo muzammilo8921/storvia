@@ -20,7 +20,7 @@ async function GETHandler(req: Request) {
     {subject: {contains: q}}, {userEmail: {contains: q}},
     {userName: {contains: q}}, {storeSlug: {contains: q}}, {id: {contains: q}},
   ];
-  const page = Math.max(1, parseInt(sp.get('page') || '1', 10) || 1), pageSize = 50;
+  const page = Math.min(2000, Math.max(1, parseInt(sp.get('page') || '1', 10) || 1)), pageSize = 50; // bounded OFFSET
   const [rows, total, stats] = await Promise.all([
     tickets().findMany({
       where, orderBy: [{status: 'asc'}, {lastReplyAt: 'desc'}],

@@ -37,9 +37,10 @@
 @media(max-width:760px){
   .sv-checkout{padding:20px 14px 110px}
   .sv-checkout .grid>.card:last-child{position:static}
-  /* Keep Place order reachable without scrolling past the summary. */
-  .sv-checkout form.card .btn.sv-place-order{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:30;
-    box-shadow:0 16px 34px rgba(17,24,39,.28)}
+  /* Place order stays in flow at the form end (after the review box):
+     a sticky pill covered the mobile-number label on a valid/prefilled
+     form and invited premature taps. Nothing covers form text. */
+  .sv-checkout .btn.sv-place-order{box-shadow:0 16px 34px rgba(17,24,39,.22)}
 }
 @media(prefers-reduced-motion:reduce){
   .sv-checkout *,.sv-checkout *::before,.sv-checkout *::after{
@@ -60,3 +61,8 @@
 .sv-checkout .btn.secondary{background:rgba(255,255,255,.9);color:#111827;
   border:1px solid #d6dbc8;box-shadow:none}
 .sv-checkout .btn.secondary:hover:not(:disabled){background:#fff;transform:none;box-shadow:none}
+
+/* Summary sits beside the form on desktop; on phones it is below the
+   whole form, so a one-row jump with the exact total sits on top. */
+.sv-checkout .sv-co-summary-jump{display:none!important}
+@media(max-width:760px){.sv-checkout .sv-co-summary-jump{display:flex!important}}

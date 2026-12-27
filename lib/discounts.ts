@@ -79,8 +79,10 @@ export function evaluateDiscount(d: DiscountLike | null | undefined, subtotal: n
   if (d.minQty != null && d.minQty > 0 && ctx.quantity != null && ctx.quantity < d.minQty)
     return { ok: false, amount: 0, reason: 'min_qty', minQty: d.minQty, message: `This discount needs at least ${d.minQty} item${d.minQty === 1 ? '' : 's'} in the cart.` };
   const scope = discountScope(d);
-  if (scope.firstOrderOnly && ctx.isFirstOrder === false)
-    return { ok: false, amount: 0, reason: 'first_order', message: 'This discount is for first orders only.' };
+  // Fail closed on unknown identity: undefined must not read as "first
+  // order" (preview without email/phone promised identity-bound codes).
+  if (scope.firstOrderOnly && ctx.isFirstOrder !== true)
+    return { ok: false, amount: 0, reason: 'first_order', message: ctx.isFirstOrder === false ? 'This discount is for first orders only.' : 'Enter your email or mobile number to check this code.' };
   const eligible = ctx.eligibleSubtotal != null ? Math.min(ctx.eligibleSubtotal, subtotal) : subtotal;
   if (scope.excludeSale && eligible <= 0)
     return { ok: false, amount: 0, reason: 'no_eligible', message: 'This discount does not apply to sale items.' };
@@ -241,6 +243,11 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
   if (d.startsAt && new Date(d.startsAt) > now) return fail('not_started', `${name} has not started yet.`);
   if (d.expiresAt && expiryInstant(d.expiresAt) < now) return fail('expired', `${name} has expired.`);
   if (d.usageLimit != null && d.usedCount >= d.usageLimit) return fail('usage_limit', `${name} has reached its usage limit.`);
+  // Fail closed on unknown identity: customerUses undefined = no email/
+  // phone given, so a per-customer code (e.g. seeded WELCOME10, limit 1)
+  // must neither apply nor reveal its value in an anonymous preview.
+  if (d.perCustomerLimit != null && ctx.customerUses === undefined)
+    return fail('identity_required', 'Enter your email or mobile number to check this code.');
   if (d.perCustomerLimit != null && d.id && (ctx.customerUses?.[d.id] || 0) >= d.perCustomerLimit)
     return fail('per_customer_limit', `${name} can only be used ${d.perCustomerLimit} time${d.perCustomerLimit === 1 ? '' : 's'} per customer.`);
   const scope = scopeOf(d);
@@ -249,6 +256,8 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
     const allowed = scope.emails.some(e => e === email || (e.startsWith('*@') && email.endsWith(e.slice(1))));
     if (!allowed) return fail('not_eligible', `${name} is not available for this email.`);
   }
+  if (scope.firstOrderOnly && (ctx.firstOrder ?? ctx.isFirstOrder) === undefined)
+    return fail('identity_required', 'Enter your email or mobile number to check this code.');
   if (scope.firstOrderOnly && (ctx.firstOrder ?? ctx.isFirstOrder) === false) return fail('not_eligible', `${name} is for first orders only.`);
   if (scope.countries.length) {
     // Fail closed: a country-scoped discount needs a resolvable shopper

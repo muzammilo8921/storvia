@@ -27,10 +27,10 @@ export const money=(currency:string,n:number)=>`${currency} ${Math.round(n).toLo
 export function freeShippingMessage(p:FreeShippingProgress,currency:string):string{
  switch(p.state){
   case 'disabled':return '';
-  case 'unlocked':return 'You unlocked FREE shipping!';
-  case 'empty':return `Free shipping on orders over ${money(currency,p.threshold)}`;
-  case 'almost':return `Almost there — add ${money(currency,p.remaining)} more for FREE shipping`;
-  default:return `Add ${money(currency,p.remaining)} more for free shipping`;
+  case 'unlocked':return 'Delivery muft ho gayi hai — checkout par delivery charges nahi lagenge.';
+  case 'empty':return `${money(currency,p.threshold)} ya zyada ke order par delivery muft hai.`;
+  case 'almost':return `Bas ${money(currency,p.remaining)} aur add karein — delivery muft ho jayegi.`;
+  default:return `Delivery muft karne ke liye ${money(currency,p.remaining)} aur add karein.`;
  }
 }
 /** True when the app is installed but can never show (threshold off). */

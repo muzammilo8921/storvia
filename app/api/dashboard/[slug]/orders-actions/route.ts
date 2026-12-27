@@ -1,4 +1,5 @@
 import {jsonRoute} from '@/lib/api-error';
+import {readJsonCapped} from '@/lib/capped-body';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
@@ -40,13 +41,33 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   if (!ctx) return err('Not allowed', 403);
   const sid = ctx.store.id;
   const admin = isOwnerAdmin(ctx.role);
-  const p = Body.safeParse(await req.json().catch(() => null));
+  const p = Body.safeParse(await readJsonCapped(req,1048576));
   if (!p.success) return err('Invalid request.');
   const d: any = p.data;
   const actor = ctx.user.email;
 
   const ownOrder = async (id: unknown) =>
     typeof id === 'string' ? prisma.order.findFirst({ where: { id, storeId: sid }, include: { items: true } }) : null;
+
+  // Timeline/tags are read-modify-write JSON: an unconditional update
+  // erased a concurrent note/tag/status entry (audit-trail loss, and a
+  // staff note-add could wipe an admin's just-added entry). CAS on the
+  // exact timeline+tags read, re-append over the fresh row, bounded.
+  const casOrderFields = async (orderId: string,
+    build: (fresh: any) => { data: any; extraWhere?: any }) => {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const fresh: any = await prisma.order.findFirst(
+        { where: { id: orderId, storeId: sid } });
+      if (!fresh) return null;
+      const { data, extraWhere } = build(fresh);
+      const r = await prisma.order.updateMany({
+        where: { id: orderId, storeId: sid, timeline: fresh.timeline,
+          tags: fresh.tags, ...(extraWhere || {}) } as any,
+        data });
+      if (r.count === 1) return fresh;
+    }
+    return 'conflict' as const;
+  };
 
   try {
     switch (d.action) {
@@ -57,8 +78,10 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         if (!order) return err('Order not found.', 404);
         const body = String(d.body || '').trim().slice(0, 2000);
         if (!body) return err('Write a note first.');
-        const timeline = appendOrderTimeline((order as any).timeline, { kind: 'note', body, actor });
-        await prisma.order.update({ where: { id: order.id }, data: { timeline } as any });
+        const r = await casOrderFields(order.id, (fresh) => ({ data: {
+          timeline: appendOrderTimeline(fresh.timeline, { kind: 'note', body, actor }) } as any }));
+        if (!r) return err('Order not found.', 404);
+        if (r === 'conflict') return err('Order changed just now. Refresh and try again.', 409);
         return NextResponse.json({ ok: true });
       }
       case 'tags-set': {
@@ -67,10 +90,12 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         const order = await ownOrder(d.orderId);
         if (!order) return err('Order not found.', 404);
         const tags = normalizeTags(d.tags);
-        const timeline = appendOrderTimeline((order as any).timeline,
-          { kind: 'tag', body: tags.length ? `Tags: ${tags.join(', ')}` : 'Tags cleared', actor });
-        await prisma.order.update({ where: { id: order.id },
-          data: { tags: JSON.stringify(tags), timeline } as any });
+        const r = await casOrderFields(order.id, (fresh) => ({ data: {
+          tags: JSON.stringify(tags),
+          timeline: appendOrderTimeline(fresh.timeline,
+            { kind: 'tag', body: tags.length ? `Tags: ${tags.join(', ')}` : 'Tags cleared', actor }) } as any }));
+        if (!r) return err('Order not found.', 404);
+        if (r === 'conflict') return err('Order changed just now. Refresh and try again.', 409);
         return NextResponse.json({ ok: true, tags });
       }
       case 'draft-create': {
@@ -172,9 +197,9 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
                 where: { id: variant.id, ...(backorder ? {} : { stock: { gte: item.quantity } }) },
                 data: { stock: { decrement: item.quantity } } });
               if (r.count === 0) throw new Error('STOCK:' + item.title);
-              const vars = await tx.variant.findMany({ where: { productId: prod.id }, select: { stock: true } });
+              const vars = await tx.variant.findMany({ where: { productId: prod.id }, select: { stock: true, active: true, trackStock: true } });
               await tx.product.update({ where: { id: prod.id },
-                data: { stock: vars.reduce((s: number, v: any) => s + Math.max(0, v.stock), 0) } });
+                data: { stock: vars.filter((v: any) => v.active !== false && v.trackStock !== false).reduce((s: number, v: any) => s + Math.max(0, v.stock), 0) } });
             } else {
               const r = await tx.product.updateMany({
                 where: { id: prod.id, stock: { gte: item.quantity } },
@@ -200,7 +225,11 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         const order = await ownOrder(d.orderId);
         if (!order) return err('Order not found.', 404);
         if (order.status !== 'draft') return err('Only a draft order can be deleted here.', 409);
-        await prisma.order.delete({ where: { id: order.id } });
+        // Pin draft in the delete itself: a concurrent draft-convert
+        // (stock taken, live order) must not be deleted by this stale read.
+        const del = await prisma.order.deleteMany(
+          { where: { id: order.id, storeId: sid, status: 'draft' } });
+        if (!del.count) return err('Only a draft order can be deleted here.', 409);
         await logActivity(actor, 'order.draft.delete', `${slug} ${order.number}`);
         return NextResponse.json({ ok: true });
       }
@@ -218,20 +247,30 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         const channel = (COD_CHANNELS as readonly string[]).includes(String(d.channel))
           ? String(d.channel) : 'phone';
         const note = String(d.note || '').trim().slice(0, 500);
-        const timeline = appendOrderTimeline((order as any).timeline, {
-          kind: 'cod-confirm',
-          body: `COD ${outcome} via ${channel}${note ? ` — ${note}` : ''}`, actor });
         const tag = codOutcomeTag(outcome);
-        const tags = tag
-          ? normalizeTags([...parseTags((order as any).tags), tag])
-          : parseTags((order as any).tags).filter((t) => !t.startsWith('cod-'));
-        // CAS on status so a concurrent cancel/ship can never be overwritten
-        // back to confirmed; a confirmed COD order leaves pending exactly once.
-        const nextStatus = outcome === 'confirmed' ? 'confirmed' : order.status;
-        const r = await prisma.order.updateMany({
-          where: { id: order.id, storeId: sid, status: order.status },
-          data: { status: nextStatus, timeline, tags: JSON.stringify(tags) } as any });
-        if (r.count === 0) return err('Order changed just now. Refresh and try again.', 409);
+        // CAS on status+timeline+tags (recomputed over the fresh row) so a
+        // concurrent cancel/ship is never overwritten back to confirmed
+        // and a concurrent note/tag entry is never erased/resurrected.
+        let nextStatus = order.status;
+        const r = await casOrderFields(order.id, (fresh) => {
+          // Re-check eligibility on the fresh row each retry: a cancel/
+          // ship landing mid-CAS must win, not receive a COD entry.
+          if ((fresh.paymentMethod || 'cod') !== 'cod'
+            || !['pending', 'confirmed'].includes(fresh.status))
+            throw new Error('COD_GONE');
+          nextStatus = outcome === 'confirmed' ? 'confirmed' : fresh.status;
+          const tags = tag
+            ? normalizeTags([...parseTags(fresh.tags), tag])
+            : parseTags(fresh.tags).filter((t: string) => !t.startsWith('cod-'));
+          return { extraWhere: { status: fresh.status,
+              paymentMethod: fresh.paymentMethod },
+            data: { status: nextStatus, tags: JSON.stringify(tags),
+              timeline: appendOrderTimeline(fresh.timeline, {
+                kind: 'cod-confirm',
+                body: `COD ${outcome} via ${channel}${note ? ` — ${note}` : ''}`, actor }) } as any };
+        });
+        if (!r) return err('Order not found.', 404);
+        if (r === 'conflict') return err('Order changed just now. Refresh and try again.', 409);
         await logActivity(actor, 'order.cod.confirm', `${slug} ${order.number} ${outcome} via ${channel}`);
         return NextResponse.json({ ok: true, data: { status: nextStatus, outcome } });
       }
@@ -351,9 +390,9 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
                 data: { stock: { increment: -dl.delta } } });
             }
             if (variant) {
-              const vars = await tx.variant.findMany({ where: { productId: prod.id }, select: { stock: true } });
+              const vars = await tx.variant.findMany({ where: { productId: prod.id }, select: { stock: true, active: true, trackStock: true } });
               await tx.product.update({ where: { id: prod.id },
-                data: { stock: vars.reduce((s: number, v: any) => s + Math.max(0, v.stock), 0) } });
+                data: { stock: vars.filter((v: any) => v.active !== false && v.trackStock !== false).reduce((s: number, v: any) => s + Math.max(0, v.stock), 0) } });
             }
           }
           await tx.orderItem.deleteMany({ where: { orderId: order.id } });
@@ -372,6 +411,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     if (m.startsWith('STOCK:')) return err(`Not enough stock for ${m.slice(6)}. Nothing was changed.`, 409);
     if (m.startsWith('GONE:')) return err(`Product no longer exists: ${m.slice(5)}. Draft kept.`, 409);
     if (m === 'CONFLICT') return err('Order changed just now. Refresh and try again.', 409);
+    if (m === 'COD_GONE') return err('This order no longer needs COD confirmation.', 409);
     return err('Could not save. Please try again.', 500);
   }
 }

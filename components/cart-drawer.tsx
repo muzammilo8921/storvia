@@ -40,7 +40,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
   const open=openProp!==undefined?openProp:openState;
   const setOpen=useCallback((v:boolean)=>{setOpenState(v);onOpenChange?.(v);},[onOpenChange]);
   const [items,setItems]=useState<CartItem[]>([]);
-  const [removed,setRemoved]=useState<{item:CartItem;index:number}|null>(null);
+  const [removedList,setRemovedList]=useState<{id:number;item:CartItem;index:number}[]>([]);const removedSeq=useRef(0);
   const [notice,setNotice]=useState('');
   const [cartNote,setCartNoteState]=useState('');
   const [marketCountry,setMarketCountry]=useState('');
@@ -60,7 +60,6 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
   const displayCurrency=market?currencySymbol(market.currency):currency;
   const conv=(base:number)=>Math.round(base*rate*100)/100;
   const [bump,setBump]=useState(0);
-  const undoTimer=useRef<number|undefined>(undefined);
   const firstSync=useRef(true);
 
   const prevCount=useRef(0);
@@ -80,7 +79,6 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
     return()=>{window.removeEventListener('storvia-cart',sync);window.removeEventListener('storage',g);};
   },[sync]);
 
-  useEffect(()=>()=>window.clearTimeout(undoTimer.current),[]);
 
   // Revalidate on open (r4-036): the cart page already refreshes stored lines
   // against the server (price/title/image, stock clamp, drop unavailable), but
@@ -101,9 +99,9 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
         if(JSON.stringify(getCart(slug))!==JSON.stringify(cur))return;
         const notes:string[]=[];const next:CartItem[]=[];
         d.lines.forEach((l:any,idx:number)=>{const old=cur[idx];if(!old)return;
-          if(!l.available){notes.push(l.reason==='members_only'?'A members-only item was removed — sign in with your member account to buy it.':`"${old.title||'An item'}" was removed (${l.reason==='out_of_stock'?'out of stock':'no longer available'}).`);return;}
-          if(l.price!==old.price)notes.push(`Price of "${l.title}" updated to ${fmtRef.current(l.price)}.`);
-          if(l.quantity<old.quantity)notes.push(`Quantity of "${l.title}" was adjusted to what is available.`);
+          if(!l.available){notes.push(l.reason==='members_only'?'Members-only item cart se hata diya — member account se sign in karke khareedein.':`"${old.title||'Ek item'}" cart se hata diya (${l.reason==='out_of_stock'?'stock khatam ho gaya':'ab available nahi hai'}).`);return;}
+          if(l.price!==old.price)notes.push(`"${l.title}" ki qeemat badal kar ${fmtRef.current(l.price)} ho gayi hai — kul rakam check kar lein.`);
+          if(l.quantity<old.quantity)notes.push(`"${l.title}" ki quantity available stock ke mutabiq ${l.quantity} kar di hai.`);
           next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false});});
         if(JSON.stringify(next)!==JSON.stringify(cur)){setItems(next);setCart(slug,next);}
         if(notes.length)setNotice(notes.join(' '));
@@ -121,17 +119,23 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
     if(qty<1)return remove(idx);
     update(items.map((i,k)=>k===idx?{...i,quantity:Math.min(99,qty)}:i));
   }
+  // Undo slots stack (max 3): removing a second item must not erase the
+  // first item's Undo. Restore merges into the live cart, so items added
+  // since the removal are never lost.
   function remove(idx:number){
     const item=items[idx];if(!item)return;
     update(items.filter((_,k)=>k!==idx));
-    setRemoved({item,index:idx});
-    window.clearTimeout(undoTimer.current);
-    undoTimer.current=window.setTimeout(()=>setRemoved(null),9000);
+    const id=++removedSeq.current;
+    setRemovedList(list=>[...list.slice(-2),{id,item,index:idx}]);
+    window.setTimeout(()=>setRemovedList(list=>list.filter(r=>r.id!==id)),9000);
   }
-  function undo(){
-    if(!removed)return;
-    const next=[...items];next.splice(Math.min(removed.index,next.length),0,removed.item);
-    update(next);setRemoved(null);window.clearTimeout(undoTimer.current);
+  function undo(id:number){
+    const entry=removedList.find(r=>r.id===id);if(!entry)return;
+    const next=[...getCart(slug)];
+    const k=next.findIndex(i=>i.productId===entry.item.productId&&(i.variantId||'')===(entry.item.variantId||'')&&(i.sellingPlanId||'')===(entry.item.sellingPlanId||''));
+    if(k>=0)next[k]={...next[k],quantity:Math.min(99,next[k].quantity+entry.item.quantity)};
+    else next.splice(Math.min(entry.index,next.length),0,entry.item);
+    update(next);setRemovedList(list=>list.filter(r=>r.id!==id));
   }
   // Clear-all (r3-036): first real useConfirm + toast call sites. Confirm
   // stacks over the drawer (modal-drawer overlay stack); the toast's Undo
@@ -143,13 +147,13 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
     if(clearing||items.length<2)return;
     setClearing(true);
     try{
-      const ok=await confirm({title:'Clear your cart?',danger:true,confirmLabel:'Clear cart',
-        description:`All ${count} item${count===1?'':'s'} (${fmt(total)}) will be removed. You can undo right after.`});
+      const ok=await confirm({title:'Cart khaali kar dein?',danger:true,confirmLabel:'Cart khaali karein',
+        description:`Sab ${count} item (${fmt(total)}) hat jayenge. Foran baad Undo se wapas la sakte hain.`});
       if(!ok)return;
       const snapshot=items;const noteSnapshot=cartNote;
-      setRemoved(null);window.clearTimeout(undoTimer.current);
+      // keep earlier undo slots: they merge back independently
       update([]);setCartNote(slug,'');setCartNoteState('');
-      toast.success('Cart cleared',{duration:8000,action:{label:'Undo',onClick:()=>{
+      toast.success('Cart khaali kar diya',{duration:8000,action:{label:'Undo',onClick:()=>{
         if(noteSnapshot){setCartNote(slug,noteSnapshot);setCartNoteState(noteSnapshot);}
         const merged=[...getCart(slug)];
         for(const s of snapshot){
@@ -166,14 +170,14 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
     {!hideTrigger&&(
       <button type="button" className={styles.trigger} onClick={()=>setOpen(true)}
         aria-haspopup="dialog" aria-expanded={open}
-        aria-label={count?`Open cart, ${count} item${count===1?'':'s'}`:'Open cart'}>
+        aria-label={count?`Cart kholein, ${count} cheezein hain`:'Cart kholein'}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
         <span>{label}</span>
         {count>0&&<span key={bump} className={styles.badge} aria-hidden="true">{count>99?'99+':count}</span>}
       </button>)}
     <Drawer open={open} onClose={()=>setOpen(false)} side="right" width="min(420px,94vw)"
-      title={count?`Your cart (${count})`:'Your cart'}
-      description={count?'Review items, adjust quantities, then check out.':undefined}
+      title={count?`Aapka cart (${count})`:'Aapka cart'}
+      description={count?'Cheezein check kar lein, quantity theek karein, phir checkout karein.':undefined}
       footer={count>0?<div className={styles.foot}>
         <div className={styles.totalRow}><span>{t('subtotal')}</span><b key={total} className={styles.total}>{fmt(total)}</b></div>
         <p className={styles.note}>Delivery charges checkout par add honge — kul rakam wahan saaf dikhegi.</p>
@@ -184,23 +188,23 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
         <TrustBadges compact codEnabled={codEnabled} bankTransferEnabled={bankTransferEnabled}/>
         <div className={styles.footRow}>
           <Link className={styles.viewCart} href={`/s/${slug}/cart`} onClick={()=>setOpen(false)}>{t('viewFullCart')}</Link>
-          {items.length>1&&<button type="button" className={styles.clear} disabled={clearing} onClick={clearCart}>{clearing?'Clearing…':'Clear cart'}</button>}
+          {items.length>1&&<button type="button" className={styles.clear} disabled={clearing} onClick={clearCart}>{clearing?'Khaali ho raha…':'Cart khaali karein'}</button>}
         </div>
       </div>:undefined}>
       {freeOver!==undefined&&<FreeShippingBar total={conv(total)} over={conv(freeOver)} currency={displayCurrency} accent={accent}/>}
       {notice&&<div className={styles.notice} role="status">
         <span>{notice}</span>
-        <button type="button" aria-label="Dismiss cart update notice" onClick={()=>setNotice('')}>×</button>
+        <button type="button" aria-label="Cart ki khabar band karein" onClick={()=>setNotice('')}>×</button>
       </div>}
-      {removed&&<div className={styles.undo} role="status">
-        <span>Removed “{removed.item.title}”.</span>
-        <button type="button" onClick={undo}>{t('undo')}</button>
-      </div>}
+      {removedList.map(r=><div key={r.id} className={styles.undo} role="status">
+        <span>“{r.item.title}” cart se hata diya.</span>
+        <button type="button" onClick={()=>undo(r.id)}>{t('undo')} · Wapas lao</button>
+      </div>)}
       {items.length===0?(
         <div className={styles.empty}>
           <div className={styles.emptyIcon} aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" focusable="false"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg></div>
           <b>{t('cartEmpty')}</b>
-          <p>Add something you love and it will show up here.</p>
+          <p>Cart abhi khaali hai — pasand ki cheez add karein, yahan dikhegi.</p>
           <Link className={styles.checkout} href={`/s/${slug}/shop`} onClick={()=>setOpen(false)}>{t('shopNow')}</Link>
         </div>
       ):(
@@ -214,12 +218,12 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
                 <b className={styles.title}>{i.title}</b>
                 {i.variant&&<span className={styles.variant}>{i.variant}</span>}
                 {i.planLabel&&<span className={styles.variant}>{i.planLabel}</span>}
-                <span className={styles.unit}>{fmt(i.price)} each</span>
+                <span className={styles.unit}>{fmt(i.price)} fi cheez</span>
                 <div className={styles.controls}>
-                  <div className={styles.stepper} role="group" aria-label={`Quantity for ${i.title}`}>
-                    <button type="button" aria-label={i.quantity<=1?`Remove ${i.title}`:`Decrease quantity of ${i.title}`} onClick={()=>setQty(idx,i.quantity-1)}>−</button>
-                    <span aria-live="polite" aria-label={`Quantity of ${i.title}: ${i.quantity}`}>{i.quantity}</span>
-                    <button type="button" aria-label={`Increase quantity of ${i.title}`} disabled={i.quantity>=99} onClick={()=>setQty(idx,i.quantity+1)}>+</button>
+                  <div className={styles.stepper} role="group" aria-label={`${i.title} ki quantity`}>
+                    <button type="button" aria-label={i.quantity<=1?`${i.title} cart se hatayein`:`${i.title} ki quantity kam karein`} onClick={()=>setQty(idx,i.quantity-1)}>−</button>
+                    <span aria-live="polite" aria-label={`${i.title} ki quantity: ${i.quantity}`}>{i.quantity}</span>
+                    <button type="button" aria-label={`${i.title} ki quantity barhayein`} disabled={i.quantity>=99} onClick={()=>setQty(idx,i.quantity+1)}>+</button>
                   </div>
                   <button type="button" className={styles.remove} onClick={()=>remove(idx)}>{t('remove')}</button>
                 </div>
@@ -228,8 +232,8 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
             </li>))}
         </ul>)}
       {count>0&&showCartNote&&(
-        <label className={styles.noteField}>Order note (optional)
-          <textarea rows={2} maxLength={500} placeholder="Delivery instructions or a message for the store"
+        <label className={styles.noteField}>Order note (optional) — delivery ke liye kuch kehna hai?
+          <textarea rows={2} maxLength={500} placeholder="Masalan: sham ko deliver karein, gate par call kar lein"
             value={cartNote} onChange={e=>{setCartNoteState(e.target.value);setCartNote(slug,e.target.value)}}/>
         </label>)}
     </Drawer>

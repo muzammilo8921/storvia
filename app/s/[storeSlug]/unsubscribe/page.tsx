@@ -7,5 +7,5 @@ export default function Page() {
   const params = useParams();
   const slug = String(params.storeSlug || '');
   return <MarketingConsent mode="unsubscribe" apiUrl={`/api/s/${slug}/unsubscribe`}
-    backHref={`/s/${slug}`} backLabel="Back to store" />;
+    backHref={`/s/${slug}`} backLabel="Store par wapas jayein" />;
 }

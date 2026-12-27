@@ -7,7 +7,11 @@ export const metadata={title:'Invoice'};
 export default async function Page({params}:{params:Promise<{id:string}>}){
  const {id}=await params;
  const invoice=await (prisma as any).invoice.findUnique({
-  where:{id},include:{payment:true,store:{select:{name:true,slug:true}}}}).catch(()=>null);
+  where:{id},include:{payment:true,store:{select:{name:true,slug:true}}}}).catch(()=>'error' as const);
+ if(invoice==='error')return <div className="card" role="alert" style={{padding:20,maxWidth:560}}>
+  <h1 style={{marginTop:0}}>Invoice</h1>
+  <p>Invoice could not be loaded — it is not deleted. Retry.</p>
+  <p style={{marginBottom:0}}><a className="btn" style={{minHeight:48,display:'inline-flex',alignItems:'center'}} href="">Retry</a></p></div>;
  if(!invoice)notFound();
  return <div><h1>Invoice</h1><PlanInvoice invoice={invoice} store={invoice.store} payment={invoice.payment}/></div>;
 }

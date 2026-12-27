@@ -48,25 +48,25 @@ export function WhatsAppButton({config,storeName}:{config:WhatsAppConfig;storeNa
  return <div style={{position:'fixed',bottom:pathname.includes('/product/')?'calc(118px + env(safe-area-inset-bottom,0px))':'calc(18px + env(safe-area-inset-bottom,0px))',zIndex:70,...side,
    display:'flex',flexDirection:'column',alignItems:config.position==='left'?'flex-start':'flex-end',gap:10,
    fontFamily:'inherit'}}>
-  {open&&<div role="dialog" aria-label={`Chat with ${storeName} on WhatsApp`}
+  {open&&<div role="dialog" aria-label={`${storeName} se WhatsApp par baat karein`}
     style={{width:'min(340px,calc(100vw - 36px))',boxSizing:'border-box',background:'#fff',color:'#111',
      borderRadius:24,boxShadow:'0 18px 50px rgba(0,0,0,.28)',display:'flex',alignItems:'center',
-     gap:10,padding:'8px 8px 8px 12px',whiteSpace:'nowrap'}}>
+     gap:10,padding:'8px 8px 8px 12px',flexWrap:'wrap'}}>
    <span style={{background:'#25d366',color:'#fff',borderRadius:'50%',width:36,height:36,
      display:'grid',placeItems:'center',flex:'none'}}><WaIcon size={20}/></span>
-   <span style={{flex:1,minWidth:0}}><b title={config.greeting||storeName}
+   <span style={{flex:'1 1 150px',minWidth:0}}><b title={config.greeting||storeName}
      style={{display:'block',overflow:'hidden',textOverflow:'ellipsis',fontSize:15}}>{storeName}</b>
-    <small style={{display:'block',color:'#555',fontSize:12,overflow:'hidden',textOverflow:'ellipsis'}}>+{config.number} · check this number before you chat</small></span>
+    <small style={{display:'block',color:'#555',fontSize:12,overflow:'hidden',textOverflow:'ellipsis'}}>+{config.number} · chat se pehle number check kar lein</small></span>
    <a href={link||'#'} target="_blank" rel="noreferrer"
      style={{flex:'none',display:'flex',alignItems:'center',gap:7,background:'#25d366',color:'#fff',
-      fontWeight:700,fontSize:14,padding:'10px 14px',borderRadius:999,textDecoration:'none'}}>
-    <WaIcon size={17}/> Start chat</a>
-   <button type="button" aria-label="Close WhatsApp chat" onClick={()=>setOpen(false)}
+      fontWeight:700,fontSize:14,padding:'10px 14px',minHeight:52,borderRadius:999,textDecoration:'none',whiteSpace:'nowrap'}}>
+    <WaIcon size={17}/> Chat shuru karein</a>
+   <button type="button" aria-label="WhatsApp card band karein" onClick={()=>setOpen(false)}
      style={{flex:'none',background:'none',border:0,color:'#111',fontSize:20,cursor:'pointer',
-      lineHeight:1,width:36,height:36,padding:0}}>×</button>
+      lineHeight:1,width:48,height:48,padding:0}}>×</button>
   </div>}
   <button type="button" onClick={()=>setOpen(o=>!o)}
-   aria-label={`${config.label} — chat with ${storeName} on WhatsApp`} aria-expanded={open}
+   aria-label={`${config.label} — ${storeName} se WhatsApp par baat karein`} aria-expanded={open}
    style={{display:'flex',alignItems:'center',gap:9,background:'#25d366',color:'#fff',border:0,cursor:'pointer',
     padding:config.showLabel?'13px 18px':'14px',minHeight:52,minWidth:52,borderRadius:999,fontWeight:700,fontSize:15,fontFamily:'inherit',
     boxShadow:'0 10px 30px rgba(0,0,0,.28)'}}>

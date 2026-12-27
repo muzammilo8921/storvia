@@ -1,21 +1,44 @@
 'use client';
 import {useState} from 'react';import {useRouter} from 'next/navigation';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+import {useConfirm} from './modal-drawer';
 // Inline restock/correction: type a delta (+10 / -2) or an absolute set value.
 export function InventoryAdjust({slug,productId,variantId,stock}:{slug:string;productId:string;variantId:string|null;stock:number}){
- const router=useRouter();const [val,setVal]=useState('');const [busy,setBusy]=useState(false);const [err,setErr]=useState('');
- async function send(body:any){setBusy(true);setErr('');
-  const r=await fetch(`/api/dashboard/${slug}/inventory`,{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({productId,variantId,...body})});
-  const d=await r.json().catch(()=>({}));setBusy(false);
-  if(!r.ok){setErr(d.error||'Failed');return;} setVal('');router.refresh();}
- const n=parseInt(val,10);
+ const router=useRouter();const confirm=useConfirm();
+ const [val,setVal]=useState('');const [busy,setBusy]=useState(false);
+ const [err,setErr]=useState('');const [ok,setOk]=useState('');
+ async function send(body:any,label:string){
+  if(busy)return;
+  if(body.setTo===0&&stock>0&&!(await confirm({title:'Mark out of stock?',danger:true,
+   description:`Stock goes from ${stock} to 0 and shoppers cannot buy this until you restock.`,
+   confirmLabel:'Mark out',cancelLabel:'Keep stock'})))return;
+  setBusy(true);setErr('');setOk('');
+  try{
+   const r=await fetch(`/api/dashboard/${slug}/inventory`,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({productId,variantId,...body})});
+   const d=await r.json().catch(()=>({}));
+   if(!r.ok){setErr(humanError({status:r.status,server:d.error,action:'Stock update',dataSafe:'Stock was not changed.'}));return;}
+   setVal('');setOk(label);router.refresh();
+  }catch{setErr(NETWORK_ERROR('Stock update')+' Stock was not changed.');}
+  finally{setBusy(false);}
+ }
+ const valid=/^-?\d+$/.test(val.trim());
+ const n=valid?parseInt(val,10):NaN;
+ const btn={minHeight:44} as const;
  return <span style={{display:'inline-flex',gap:6,alignItems:'center',flexWrap:'wrap'}}>
-  <input value={val} onChange={e=>setVal(e.target.value)} inputMode="numeric" placeholder="qty"
-   style={{width:64,padding:'6px 8px',borderRadius:8,border:'1px solid #d1d5db'}} aria-label="Stock quantity"/>
-  <button className="btn small" disabled={busy||!Number.isInteger(n)||n===0||stock+n<0} onClick={()=>send({delta:n})}>+/- Adjust</button>
-  <button className="btn small" disabled={busy||!Number.isInteger(n)||n<0} onClick={()=>send({setTo:n})}>Set</button>
-  <button className="btn small" disabled={busy||stock===0} onClick={()=>send({setTo:0})}>Mark out</button>
-{Number.isInteger(n)&&n!==0&&<span className="muted" style={{fontSize:12}}>{stock} → {stock+n} ({n>0?'+':''}{n}){stock+n<0?' ⚠ below zero':''}</span>}
-  {err&&<span style={{color:'#dc2626',fontSize:12}}>{err}</span>}
+  <input value={val} onChange={e=>{setVal(e.target.value);setErr('');setOk('');}} inputMode="numeric"
+   placeholder="e.g. 10 or -2"
+   style={{width:110,minHeight:44,padding:'6px 8px',borderRadius:8,border:'1px solid #d1d5db'}}
+   aria-label="Stock quantity to add, remove, or set"/>
+  <button className="btn small" style={btn} disabled={busy||!valid||n===0||stock+n<0}
+   onClick={()=>send({delta:n},`Stock ${stock} → ${stock+n}.`)}>{busy?'Saving…':n>0?`Add ${n}`:n<0?`Remove ${-n}`:'Add / remove'}</button>
+  <button className="btn small" style={btn} disabled={busy||!valid||n<0||n===stock}
+   onClick={()=>send({setTo:n},`Stock set to ${n}.`)}>Set to {valid&&n>=0?n:'…'}</button>
+  <button className="btn small" style={btn} disabled={busy||stock===0}
+   onClick={()=>send({setTo:0},'Marked out of stock.')}>Mark out</button>
+  {val.trim()&&!valid&&<span role="alert" style={{color:'#b45309',fontSize:12}}>Whole numbers only — e.g. 10 to add, -2 to remove.</span>}
+  {valid&&n!==0&&<span className="muted" style={{fontSize:12}}>{stock} → {stock+n} ({n>0?'+':''}{n}){stock+n<0?' ⚠ below zero — remove less':''}</span>}
+  {ok&&<span role="status" style={{color:'#15803d',fontSize:12}}>{ok}</span>}
+  {err&&<span role="alert" style={{color:'#dc2626',fontSize:12,overflowWrap:'anywhere'}}>{err}</span>}
  </span>;
 }

@@ -58,3 +58,7 @@
   .sv-products *{animation:none!important;transition:none!important}
   .sv-products .sv-table-wrap{scroll-behavior:auto}
 }
+
+.dash .sv-products .btn.small,.dash .sv-products td .btn.small{min-height:44px}
+.sv-products .input{min-height:44px}
+.sv-products table{min-width:0}

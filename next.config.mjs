@@ -27,6 +27,10 @@ const nextConfig={
   {source:'/terms-and-conditions',destination:'/terms',permanent:false},
   {source:'/domain',destination:'/faq#faq-can-i-use-my-own-domain-',permanent:false},
   {source:'/domains',destination:'/faq#faq-can-i-use-my-own-domain-',permanent:false},
+  {source:'/about',destination:'/',permanent:false},
+  {source:'/contact-us',destination:'/support',permanent:false},
+  {source:'/sell',destination:'/signup',permanent:false},
+  {source:'/start-selling',destination:'/signup',permanent:false},
  ]},
  compress:true,poweredByHeader:false,reactStrictMode:true,
  images:{formats:['image/avif','image/webp'],minimumCacheTTL:86400,deviceSizes:[360,640,750,828,1080,1200,1920],imageSizes:[64,96,128,256,384],remotePatterns:[] /* no remote image optimizer: /_next/image?url= must not fetch arbitrary/internal URLs (SSRF); merchant images render via <img> */},
@@ -47,7 +51,9 @@ const nextConfig={
   // because product/section images may be any merchant https URL.
   {key:'Content-Security-Policy',value:[
    "default-src 'self'",
-   "script-src 'self' 'unsafe-inline' https://connect.facebook.net https://analytics.tiktok.com https://www.googletagmanager.com",
+   // Dev only: Next HMR/react-refresh evals modules; without this the
+   // whole app fails to hydrate locally (every button dead). Prod unchanged.
+   `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV==='production'?'':" 'unsafe-eval'"} https://connect.facebook.net https://analytics.tiktok.com https://www.googletagmanager.com`,
    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
    "img-src 'self' data: blob: https:",
    "font-src 'self' data: https://fonts.gstatic.com",

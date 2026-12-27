@@ -12,6 +12,7 @@ export default function Loading() {
           <Logo />
           <h1>Welcome back</h1>
           <p className="muted" style={{ textAlign: 'center' }}>Loading…</p>
+          <noscript><p className="muted" style={{ textAlign: 'center' }}>JavaScript is off — turn it on to log in, or <a href="/support" style={{textDecoration:'underline'}}>open Support</a>.</p></noscript>
         </div>
       </div>
     </div>

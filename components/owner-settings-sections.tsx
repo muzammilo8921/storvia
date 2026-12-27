@@ -3,6 +3,8 @@ import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {toast} from './toast';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+import {SaveStatus} from './save-status';
+import {useConfirm} from './modal-drawer';
 
 /* Owner → Settings sections: Payments, Email/OTP, Owners.
    Secrets are write-only here: fields start blank, are never prefilled,
@@ -21,14 +23,14 @@ async function post(url: string, body: any) {
       body: JSON.stringify(body)});
   } catch { throw new Error(NETWORK_ERROR('Owner settings save')); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(humanError({status: r.status, server: d.error || d.mailDetail,
+  if (!r.ok) throw new Error(humanError({status: r.status, server: d.error,
     action: 'Owner settings save', permissionFrom: 'an owner account',
     dataSafe: 'Your previously saved owner settings are unchanged.'}));
   return d;
 }
 
 export function OwnerPaymentsSection({initial}: {initial: any[]}) {
-  const router = useRouter();
+  const router = useRouter(); const confirm = useConfirm();
   const [providers, setProviders] = useState<any[]>(initial || []);
   const [vals, setVals] = useState<Record<string, string>>({});
   const [pw, setPw] = useState(''); const [busy, setBusy] = useState('');
@@ -46,7 +48,7 @@ export function OwnerPaymentsSection({initial}: {initial: any[]}) {
   return (
     <section className="card" style={{marginTop: 18}}>
       {providers.filter((p: any) => p.id === 'stripe').length === 0 &&
-        <p className="muted" style={{margin: 0}}>Stripe abhi set nahi. Keys yahin paste karein.</p>}
+        <p className="muted" style={{margin: 0}}>Stripe is not set yet. Paste its keys here.</p>}
       <div className="owner-payments-grid">
         {providers.filter((p:any)=>p.id==='stripe').map((p: any) => (
           <div key={p.id} className="owner-payment-card" style={{border: '1px solid rgba(190,242,100,.8)', borderRadius: 16, padding: 16,
@@ -56,8 +58,8 @@ export function OwnerPaymentsSection({initial}: {initial: any[]}) {
               <span style={chip(!!p.connected)}>{p.connected ? 'Keys saved · Not tested' : 'Not set'}</span>
             </div>
             {p.connected && <p className="muted" style={{fontSize: 12, margin: '6px 0'}}>
-              {p.source === 'saved' ? 'Saved here' : 'From server env'}{p.mode === 'test' ? ' · test mode' : ''}
-              {' '}— next step: press Test (password chahiye). Test kamyab ho tab hi paisa lena proven hai.</p>}
+              {p.source === 'saved' ? 'Saved here' : 'From server settings'}{p.mode === 'test' ? ' · test mode' : ''}
+              {' '}— press Test next. Taking money is only proven once a test passes.</p>}
             <p className="muted" style={{fontSize: 12, wordBreak: 'break-all', margin: '6px 0'}}>
               Payment updates address: {typeof window !== 'undefined' ? window.location.origin : ''}/api/webhooks/billing/stripe</p>
             <div style={{display: 'grid', gap: 8, marginTop: 10}}>
@@ -81,7 +83,8 @@ export function OwnerPaymentsSection({initial}: {initial: any[]}) {
               <input className="input" style={{flex: '1 1 220px'}} type="password"
                 autoComplete="current-password" placeholder="Your password (to save)"
                 aria-label="Your password" value={pw} onChange={e => setPw(e.target.value)} />
-              <button type="button" className="btn small" disabled={!!busy || !pw} onClick={() => {
+              <button type="button" className="btn small" style={{minHeight:48}}
+                disabled={!!busy || !pw || (p.connected && !Object.entries(vals).some(([k,v])=>k.startsWith(p.id+':')&&v!==''&&v!==(p.mode||'live')))} onClick={() => {
                 const values: Record<string, string> = {};
                 (p.fieldKeys || []).forEach((k: string, i: number) => {
                   values[k] = vals[p.id + ':' + i] ??
@@ -89,11 +92,20 @@ export function OwnerPaymentsSection({initial}: {initial: any[]}) {
                 });
                 act({action: 'connect', provider: p.id, values, password: pw}, p.id);
               }}>{p.connected ? 'Update' : 'Connect'}</button>
-              {p.connected && <button type="button" className="btn small secondary" disabled={!!busy || !pw}
+              {p.connected && <button type="button" className="btn small secondary" style={{minHeight:48}}
+                disabled={!!busy || !pw || Object.entries(vals).some(([k,v])=>k.startsWith(p.id+':')&&v!==''&&v!==(p.mode||'live'))}
                 onClick={() => act({action: 'test', provider: p.id, password: pw}, p.id)}>Test</button>}
               {p.connected && p.source === 'saved' &&
-                <button type="button" className="btn small secondary" disabled={!!busy || !pw}
-                  onClick={() => act({action: 'disconnect', provider: p.id, password: pw}, p.id)}>Disconnect</button>}
+                <button type="button" className="btn small secondary" style={{minHeight:48}} disabled={!!busy || !pw}
+                  onClick={async () => { if (await confirm({title:'Disconnect Stripe?',danger:true,
+                    description:'Card payment for plans stops until keys are saved again.',
+                    confirmLabel:'Disconnect',cancelLabel:'Keep connected'}))
+                    act({action: 'disconnect', provider: p.id, password: pw}, p.id); }}>Disconnect</button>}
+              {!pw && <span className="muted" style={{fontSize:13}}>Type your password first.</span>}
+              {p.connected && Object.entries(vals).some(([k,v])=>k.startsWith(p.id+':')&&v!==''&&v!==(p.mode||'live')) &&
+                <span className="muted" style={{fontSize:13}}>Unsaved key changes — Test uses the saved keys, so save first.</span>}
+              <SaveStatus busy={!!busy} savedLabel={p.connected?'Keys saved':'Not set yet'}
+                dirty={Object.entries(vals).some(([k,v])=>k.startsWith(p.id+':')&&v!==''&&v!==(p.mode||'live'))}/>
             </div>
           </div>
         ))}
@@ -103,7 +115,7 @@ export function OwnerPaymentsSection({initial}: {initial: any[]}) {
 }
 
 export function OwnerMailSection({initial}: {initial: any}) {
-  const router = useRouter();
+  const router = useRouter(); const confirm = useConfirm();
   const [mail, setMail] = useState<any>(initial);
   const [provider, setProvider] = useState(initial?.provider || 'smtp');
   const [host, setHost] = useState(initial?.host || 'smtp.gmail.com');
@@ -113,11 +125,15 @@ export function OwnerMailSection({initial}: {initial: any}) {
   const [fromName, setFromName] = useState(initial?.fromName || 'Storvia');
   const [secret, setSecret] = useState(''); const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState('');
+  const mailSnap = () => JSON.stringify({provider,host,port,user,fromEmail,fromName});
+  const [savedSnap, setSavedSnap] = useState(mailSnap);
+  const mailDirty = !!secret || mailSnap() !== savedSnap;
   async function run(body: any) {
     setBusy(true); setMsg('');
     try {
       const d = await post('/api/owner/settings', body);
       if (d.mail) setMail(d.mail);
+      if (body.action === 'mail.save') setSavedSnap(mailSnap());
       setSecret(''); setPw('');
       toast.success(d.message || 'Saved.'); router.refresh();
       return d;
@@ -127,9 +143,9 @@ export function OwnerMailSection({initial}: {initial: any}) {
   return (
     <section className="card" style={{marginTop: 18}}>
       <div style={{...row, justifyContent: 'space-between'}}>
-        <b>{mail?.user || mail?.fromEmail || 'Koi email set nahi'}</b>
+        <b>{mail?.user || mail?.fromEmail || 'No email set yet'}</b>
         <span style={chip(!!mail?.configured)}>
-          {mail?.configured ? `On · ${mail.provider}${mail.source === 'saved' ? ' · saved here' : ' · server env'}` : 'Not set up'}
+          {mail?.configured ? `Set · Not tested${mail.source === 'saved' ? ' · saved here' : ' · server settings'}` : 'Not set up'}
         </span>
       </div>
 
@@ -172,24 +188,31 @@ export function OwnerMailSection({initial}: {initial: any}) {
         <input className="input" style={{maxWidth: 280}} type="password" autoComplete="current-password"
           placeholder="Your password (to save)" aria-label="Your password"
           value={pw} onChange={e => setPw(e.target.value)} />
-        <button type="button" className="btn small" disabled={busy || !pw} onClick={() => run({
+        <button type="button" className="btn small" style={{minHeight:48}} disabled={busy || !pw || !mailDirty} onClick={() => run({
           action: 'mail.save', password: pw,
           mail: provider === 'smtp'
             ? {provider, host, port: Number(port), user, pass: secret, fromName}
             : {provider, fromEmail, apiKey: secret, fromName},
         })}>Save email</button>
-        <button type="button" className="btn small secondary" disabled={busy || !pw} onClick={async () => {
+        <button type="button" className="btn small secondary" style={{minHeight:48}} disabled={busy || !pw || mailDirty} onClick={async () => {
           setBusy(true); setMsg('');
           try {
             const d = await post('/api/owner/settings', {action: 'testEmail', password: pw});
-            setMsg(`Test email sent via ${d.via} to ${d.to} — check inbox/spam.`);
+            setMsg('Test email sent — check your inbox and spam folder.');
             toast.success('Test email sent');
           } catch (e: any) { setMsg(e.message); toast.error(e.message); }
           setBusy(false);
         }}>Send test email</button>
         {mail?.source === 'saved' &&
-          <button type="button" className="btn small secondary" disabled={busy || !pw}
-            onClick={() => run({action: 'mail.clear', password: pw})}>Remove saved</button>}
+          <button type="button" className="btn small secondary" style={{minHeight:48}} disabled={busy || !pw}
+            onClick={async () => { if (await confirm({title:'Remove saved email settings?',danger:true,
+              description:'Login codes and store email stop sending until email is set up again.',
+              confirmLabel:'Remove',cancelLabel:'Keep them'}))
+              run({action: 'mail.clear', password: pw}); }}>Remove saved</button>}
+        {!pw && <span className="muted" style={{fontSize:13}}>Type your password first.</span>}
+        {mailDirty && <span className="muted" style={{fontSize:13}}>Unsaved changes — the test uses the saved email, so save first.</span>}
+        <SaveStatus busy={busy} dirty={mailDirty}
+          savedLabel={mail?.configured?'Email saved':'Not set yet'}/>
       </div>
       {msg && <p role="status" style={{fontSize: 13}}>{msg}</p>}
     </section>
@@ -197,7 +220,8 @@ export function OwnerMailSection({initial}: {initial: any}) {
 }
 
 export function OwnerOwnersSection({initial, meEmail}: {initial: any[]; meEmail: string}) {
-  const router = useRouter();
+  const router = useRouter(); const confirm = useConfirm();
+  const [err, setErr] = useState('');
   const [owners, setOwners] = useState<any[]>(initial || []);
   const [email, setEmail] = useState(''); const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
@@ -212,7 +236,7 @@ export function OwnerOwnersSection({initial, meEmail}: {initial: any[]; meEmail:
   }
   return (
     <section className="card" style={{marginTop: 18}}>
-      <p className="muted" style={{marginTop: 0}}>Add by email — pehle wo sign up + email verify karein, phir yahan add karein.</p>
+      <p className="muted" style={{marginTop: 0}}>Add by email — they sign up and verify their email first, then add them here.</p>
       <div style={{display: 'grid', gap: 8}}>
         {owners.map((o: any) => (
           <div key={o.id} style={{...row, justifyContent: 'space-between',
@@ -224,9 +248,11 @@ export function OwnerOwnersSection({initial, meEmail}: {initial: any[]; meEmail:
               <span style={chip(o.verified && o.status !== 'suspended')}>
                 {o.status === 'suspended' ? 'Suspended' : o.verified ? 'Verified' : 'Unverified'}</span></span>
             {!o.primary && o.email !== meEmail &&
-              <button type="button" className="btn small secondary" disabled={busy || !pw}
-                title={pw ? undefined : 'Pehle neeche apna password likhein'}
-                onClick={() => run({action: 'owner.remove', id: o.id, password: pw})}>Remove</button>}
+              <button type="button" className="btn small secondary" style={{minHeight:48}} disabled={busy || !pw}
+                onClick={async () => { if (await confirm({title:`Remove owner ${o.email}?`,danger:true,
+                  description:'They lose owner access straight away. Their normal account stays.',
+                  confirmLabel:'Remove owner',cancelLabel:'Keep owner'}))
+                  run({action: 'owner.remove', id: o.id, password: pw}); }}>Remove</button>}
           </div>
         ))}
       </div>
@@ -236,9 +262,13 @@ export function OwnerOwnersSection({initial, meEmail}: {initial: any[]; meEmail:
         <input className="input" style={{flex: '1 1 200px'}} type="password" autoComplete="current-password"
           placeholder="Your password (to save)" aria-label="Your password"
           value={pw} onChange={e => setPw(e.target.value)} />
-        <button type="button" className="btn small" disabled={busy || !email || !pw}
-          onClick={() => run({action: 'owner.add', email, password: pw})}>Add owner</button>
+        <button type="button" className="btn small" style={{minHeight:48}} disabled={busy || !email.trim() || !pw}
+          onClick={() => { if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
+              setErr('That email looks incomplete — check it before adding.'); return; }
+            setErr(''); run({action: 'owner.add', email: email.trim(), password: pw}); }}>Add owner</button>
+        {!pw && <span className="muted" style={{fontSize:13}}>Type your password first — Remove and Add need it.</span>}
       </div>
+      {err && <p role="alert" style={{fontSize:13.5,color:'#b91c1c',fontWeight:600}}>{err}</p>}
     </section>
   );
 }
@@ -255,18 +285,18 @@ export function OwnerPasswordSection({meEmail}: {meEmail: string}) {
     setBusy(true); setMsg('');
     try {
       await post('/api/auth/forgot-password', {email: meEmail});
-      setSent(true); setMsg(`Code ${meEmail} par bhej diya — inbox/spam check karein.`);
+      setSent(true); setMsg(`Code sent to ${meEmail} — check inbox and spam.`);
       toast.success('Code sent');
     } catch (e: any) { setMsg(e.message); toast.error(e.message); }
     setBusy(false);
   }
   async function change() {
-    if (pw1.length < 8) { setMsg('Password kam az kam 8 characters ho.'); return; }
-    if (pw1 !== pw2) { setMsg('Dono passwords same nahi hain.'); return; }
+    if (pw1.length < 8) { setMsg('New password needs at least 8 characters.'); return; }
+    if (pw1 !== pw2) { setMsg('The two new passwords do not match.'); return; }
     setBusy(true); setMsg('');
     try {
       await post('/api/auth/reset-password', {email: meEmail, code, password: pw1});
-      toast.success('Password badal gaya — dobara login karein');
+      toast.success('Password changed — log in again');
       router.push('/owner-login'); router.refresh();
     } catch (e: any) { setMsg(e.message); toast.error(e.message); setBusy(false); }
   }
@@ -274,8 +304,8 @@ export function OwnerPasswordSection({meEmail}: {meEmail: string}) {
     <section className="card" style={{marginTop: 18}}>
       <p style={{marginTop: 0}}><b>{meEmail}</b></p>
       {!sent ? (
-        <button type="button" className="btn small" disabled={busy || !meEmail} onClick={sendCode}>
-          {busy ? 'Bhej raha hai…' : 'Email par code bhejein'}</button>
+        <button type="button" className="btn small" style={{minHeight:48}} disabled={busy || !meEmail} onClick={sendCode}>
+          {busy ? 'Sending…' : 'Email me a code'}</button>
       ) : (<>
         <div style={{...row, width: '100%'}}>
           <input className="input" style={{flex: '1 1 140px'}} inputMode="numeric" autoComplete="one-time-code"
@@ -287,11 +317,11 @@ export function OwnerPasswordSection({meEmail}: {meEmail: string}) {
           <input className="input" style={{flex: '2 1 200px'}} type="password" autoComplete="new-password"
             placeholder="New password again" aria-label="Confirm new password" value={pw2}
             onChange={e => setPw2(e.target.value)} />
-          <button type="button" className="btn small" disabled={busy || code.length !== 6 || !pw1 || !pw2}
-            onClick={change}>{busy ? 'Saving…' : 'Password badlein'}</button>
+          <button type="button" className="btn small" style={{minHeight:48}} disabled={busy || code.length !== 6 || !pw1 || !pw2}
+            onClick={change}>{busy ? 'Saving…' : 'Change password'}</button>
         </div>
-        <button type="button" className="btn small secondary" style={{marginTop: 10}}
-          disabled={busy} onClick={sendCode}>Code dobara bhejein</button>
+        <button type="button" className="btn small secondary" style={{marginTop: 10, minHeight:48}}
+          disabled={busy} onClick={sendCode}>Send code again</button>
       </>)}
       {msg && <p role="status" style={{fontSize: 13}}>{msg}</p>}
     </section>
@@ -301,11 +331,12 @@ export function OwnerPasswordSection({meEmail}: {meEmail: string}) {
 /* Owner integrations: Vercel domains/SSL, Blob image storage, site/domain.
    All from this panel — no code, no env, no redeploy. Secrets write-only. */
 export function OwnerIntegrationsSection({initial}: {initial: any}) {
-  const router = useRouter();
+  const router = useRouter(); const confirm = useConfirm();
   const [st, setSt] = useState<any>(initial || {});
   const [vals, setVals] = useState<Record<string, string>>({});
   const [live, setLive] = useState(!!initial?.site?.subdomainsLive);
   const [pw, setPw] = useState(''); const [busy, setBusy] = useState('');
+  const [liveSnap, setLiveSnap] = useState(!!initial?.site?.subdomainsLive);
   const v = (k: string, fb = '') => vals[k] ?? fb;
   const set = (k: string, val: string) => setVals(x => ({...x, [k]: val}));
   async function act(body: any, key: string) {
@@ -313,34 +344,42 @@ export function OwnerIntegrationsSection({initial}: {initial: any}) {
     try {
       const d = await post('/api/owner/settings', body);
       if (d.integrations) setSt(d.integrations);
-      toast.success(d.message || 'Saved.'); setPw(''); router.refresh();
+      toast.success(d.message || 'Saved.'); setPw(''); setVals({});
+      if (body.action === 'integration.save' && body.group === 'site') setLiveSnap(live);
+      router.refresh();
     } catch (e: any) { toast.error(e.message); }
     setBusy('');
   }
-  const card = (title: string, ok: boolean, source: string, children: any, group: string, values: any) => (
+  const card = (title: string, ok: boolean, source: string, children: any, group: string, values: any, dirty = false) => (
     <section className="card" style={{marginTop: 14}}>
       <div style={{...row, justifyContent: 'space-between'}}>
         <b>{title}</b>
-        <span style={chip(ok)}>{ok ? 'Set · Not tested' : 'Not set'}{source === 'env' ? ' · server se' : source === 'saved' ? ' · panel se' : ''}</span>
+        <span style={chip(ok)}>{ok ? 'Set · Not tested' : 'Not set'}{source === 'env' ? ' · server settings' : source === 'saved' ? ' · saved here' : ''}</span>
       </div>
       <div style={{display: 'grid', gap: 8, marginTop: 10}}>{children}</div>
       <div style={{...row, marginTop: 12}}>
-        <button type="button" className="btn small" disabled={!!busy || !pw}
+        <button type="button" className="btn small" style={{minHeight:48}} disabled={!!busy || !pw || !dirty}
           onClick={() => act({action: 'integration.save', group, values, password: pw}, group + 'save')}>
-          {busy === group + 'save' ? 'Saving…' : 'Save'}</button>
-        <button type="button" className="btn small ghost" disabled={!!busy || !pw}
+          {busy === group + 'save' ? 'Saving…' : dirty ? 'Save' : 'Saved ✓'}</button>
+        <button type="button" className="btn small ghost" style={{minHeight:48}} disabled={!!busy || !pw || dirty}
           onClick={() => act({action: 'integration.test', group, password: pw}, group + 'test')}>
           {busy === group + 'test' ? 'Testing…' : 'Test'}</button>
-        {source === 'saved' && <button type="button" className="btn small ghost" disabled={!!busy || !pw}
-          onClick={() => act({action: 'integration.clear', group, password: pw}, group + 'clear')}>Remove</button>}
+        {source === 'saved' && <button type="button" className="btn small ghost" style={{minHeight:48}} disabled={!!busy || !pw}
+          onClick={async () => { if (await confirm({title:`Remove saved ${title} settings?`,danger:true,
+            description:'This stops working until the settings are saved again.',
+            confirmLabel:'Remove',cancelLabel:'Keep them'}))
+            act({action: 'integration.clear', group, password: pw}, group + 'clear'); }}>Remove</button>}
+        {dirty && <span className="muted" style={{fontSize:13}}>Unsaved changes — Test uses the saved settings, so save first.</span>}
+        <SaveStatus busy={busy === group + 'save'} dirty={dirty}
+          savedLabel={ok?'Set':'Not set yet'}/>
       </div>
     </section>
   );
   return (<>
     <section className="card" style={{marginTop: 18}}>
-      <b>Apna password</b>
+      <b>Your password</b>
       <p className="muted" style={{fontSize: 12.5, margin: '6px 0 10px'}}>
-        Har integration yahin se lagegi — coding ya server setting nahi chahiye. Save ke liye password likhein.</p>
+        Every integration is set up here — no coding or server settings. Type your password to save.</p>
       <input className="input" type="password" autoComplete="current-password"
         placeholder="Your password (to save)" aria-label="Your password"
         value={pw} onChange={e => setPw(e.target.value)} />
@@ -352,18 +391,19 @@ export function OwnerIntegrationsSection({initial}: {initial: any}) {
       <div style={grid2}>
         <input className="input" aria-label="Vercel project ID" placeholder="Project ID"
           value={v('vProject', st.vercel?.projectId || '')} onChange={e => set('vProject', e.target.value)} />
-        <input className="input" aria-label="Vercel team ID" placeholder="Team ID (agar team hai)"
+        <input className="input" aria-label="Vercel team ID" placeholder="Team ID (if you have a team)"
           value={v('vTeam', st.vercel?.teamId || '')} onChange={e => set('vTeam', e.target.value)} />
       </div>
-      <p className="muted" style={{fontSize: 12.5, margin: 0}}>Seller ka custom domain verify hote hi SSL khud lag jayega.</p>
-    </>, 'vercel', {token: v('vToken'), projectId: v('vProject', st.vercel?.projectId || ''), teamId: v('vTeam', st.vercel?.teamId || '')})}
+      <p className="muted" style={{fontSize: 12.5, margin: 0}}>A seller's custom domain gets its secure certificate automatically once verified.</p>
+    </>, 'vercel', {token: v('vToken'), projectId: v('vProject', st.vercel?.projectId || ''), teamId: v('vTeam', st.vercel?.teamId || '')},
+      !!(vals.vToken||vals.vProject!==undefined&&vals.vProject!==(st.vercel?.projectId||'')||vals.vTeam!==undefined&&vals.vTeam!==(st.vercel?.teamId||'')))}
     {card('Image storage — Vercel Blob', !!st.blob?.configured, st.blob?.source || 'none', <>
       <input className="input" type="password" autoComplete="off" aria-label="Blob token"
         placeholder={st.blob?.hasToken ? 'Blob token (saved — paste to change)' : 'Blob token (vercel_blob_rw_…)'}
         value={v('bToken')} onChange={e => set('bToken', e.target.value)} />
       <p className="muted" style={{fontSize: 12.5, margin: 0}}>
-        {st.blob?.backend === 'blob' ? 'Nayi images Blob storage par jati hain.' : 'Abhi images database mein save hoti hain — token lagayein to Blob par jayengi.'}</p>
-    </>, 'blob', {token: v('bToken')})}
+        {st.blob?.backend === 'blob' ? 'New images go to Blob storage.' : 'Images are saved in the database for now — add a token to use Blob storage.'}</p>
+    </>, 'blob', {token: v('bToken')}, !!vals.bToken)}
     {card('Site & domain', !!st.site?.siteUrl, st.site?.source || 'none', <>
       <input className="input" aria-label="Site URL" placeholder="Site URL — https://storvia.example.com"
         value={v('sUrl', st.site?.siteUrl || '')} onChange={e => set('sUrl', e.target.value)} />
@@ -373,17 +413,18 @@ export function OwnerIntegrationsSection({initial}: {initial: any}) {
         <input className="input" aria-label="CNAME target" placeholder="CNAME target"
           value={v('sCname', st.site?.cnameTarget || '')} onChange={e => set('sCname', e.target.value)} />
       </div>
-      <label style={{...row, fontSize: 13.5}}>
-        <input type="checkbox" checked={live} onChange={e => setLive(e.target.checked)} />
-        Store subdomain live hai (slug.domain)
+      <label style={{...row, fontSize: 13.5, minHeight: 44, cursor: 'pointer'}}>
+        <input type="checkbox" style={{width:20,height:20}} checked={live} onChange={e => setLive(e.target.checked)} />
+        Store subdomains are live (store-name.your-domain)
       </label>
     </>, 'site', {siteUrl: v('sUrl', st.site?.siteUrl || ''), platformDomain: v('sDomain', st.site?.platformDomain || ''),
-      cnameTarget: v('sCname', st.site?.cnameTarget || ''), subdomainsLive: live})}
+      cnameTarget: v('sCname', st.site?.cnameTarget || ''), subdomainsLive: live},
+      live!==liveSnap||!!(vals.sUrl!==undefined&&vals.sUrl!==(st.site?.siteUrl||'')||vals.sDomain!==undefined&&vals.sDomain!==(st.site?.platformDomain||'')||vals.sCname!==undefined&&vals.sCname!==(st.site?.cnameTarget||'')))}
     <section className="card" style={{marginTop: 14}}>
-      <b>Baaki owner integrations</b>
+      <b>Other owner integrations</b>
       <p className="muted" style={{fontSize: 12.5, margin: '6px 0 0'}}>
-        Stripe subscription ke liye Payments tab, OTP email ke liye Email / OTP tab — wo bhi yahin panel se lagte hain.
-        Seller ki integrations (payment methods, store email, pixels, WhatsApp, API) unke apne panel mein hain.</p>
+        Stripe for subscriptions is in the Payments tab and login-code email in the Email tab — both set up in this panel.
+        Seller integrations (payment methods, store email, pixels, WhatsApp) live in each seller's own panel.</p>
     </section>
   </>);
 }

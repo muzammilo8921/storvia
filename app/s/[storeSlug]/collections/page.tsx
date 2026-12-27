@@ -29,24 +29,26 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
    items:collections.map(c=>({name:c.title,
     path:storeCanonicalUrl(store as any,`/collections/${encodeURIComponent(c.slug)}`),
     image:c.image||c.products[0]?.image}))})}/>
-  <Breadcrumbs items={[{name:store.name,href:`/s/${storeSlug}`},{name:'Collections',href:`/s/${storeSlug}/collections`}]}/>
-  <h1 style={{letterSpacing:-1,marginBottom:4}}>Collections</h1>
-  <p className="muted" style={{marginTop:0}}>{collections.length} {collections.length===1?'collection':'collections'}</p>
+  <Breadcrumbs items={[{name:store.name,href:`/s/${storeSlug}`},{name:'Collections (majmooay)',href:`/s/${storeSlug}/collections`}]}/>
+  <h1 style={{letterSpacing:-1,marginBottom:4,overflowWrap:'anywhere'}}>Collections <span className="muted" style={{fontSize:18,fontWeight:600}}>(majmooay)</span></h1>
+  <p className="muted" style={{marginTop:0}}>{collections.length===0?'Abhi koi collection nahi':`${collections.length} collection${collections.length===1?'':'s'} — jo pasand aye, usay kholein`}</p>
   {collections.length===0
-   ?<EmptyState kind="products" headingLevel={2} title="No collections yet"
-     description="This store has not created any collections yet."
-     action={{label:'Browse all products',href:`/s/${storeSlug}/shop`}}/>
+   ?<EmptyState kind="products" headingLevel={2} title="Abhi koi collection nahi"
+     description="Is store ne abhi collections nahi banayein — saari products seedha shop mein dekhein."
+     action={{label:'Saari products dekhein',href:`/s/${storeSlug}/shop`}}/>
    :<div className="grid grid4">{collections.map(c=>
      <Link key={c.id} href={`/s/${storeSlug}/collections/${encodeURIComponent(c.slug)}`}
       className="product-card" style={{display:'block',color:'inherit',textDecoration:'none'}}>
       <SafeImage src={c.image||c.products[0]?.image} alt={c.title} width={800} height={600}
        loading="lazy" decoding="async"/>
-      <div className="product-body"><b>{c.title}</b>
+      <div className="product-body"><b style={{overflowWrap:'anywhere'}}>{c.title}</b>
        <div className="muted" style={{marginTop:4,fontSize:13}}>
-        {c._count.products} {c._count.products===1?'product':'products'}</div>
+        {c._count.products===0?'Abhi is mein koi product nahi':`${c._count.products} product${c._count.products===1?'':'s'}`}</div>
        {c.description&&<div className="muted" style={{marginTop:6,fontSize:13.5,lineHeight:1.55}}>
         {c.description.length>120?c.description.slice(0,120)+'…':c.description}</div>}
-       <div style={{marginTop:10,fontWeight:700,color:t.accent}}>Shop collection →</div>
+       {c._count.products>0
+       ?<div style={{marginTop:10,fontWeight:700,color:t.accent,minHeight:44,display:'flex',alignItems:'center'}}>Ye collection dekhein →</div>
+       :<div className="muted" style={{marginTop:10,fontSize:13.5,minHeight:44,display:'flex',alignItems:'center'}}>Products jald aa sakti hain — baaki shop dekhein</div>}
       </div></Link>)}</div>}
  </div>;
 }

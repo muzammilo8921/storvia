@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {csvCell} from '@/lib/sanitize';import {requireOwner,logActivity} from '@/lib/auth';
 import {csvDownloadResponse} from '@/lib/csv-export';
 import {jsonRoute} from '@/lib/api-error';
@@ -37,11 +38,23 @@ const Patch=z.object({id:z.string().min(1).max(100),status:z.enum(['pending','co
 async function PATCHHandler(req:Request){
  const owner=await requireOwner();
  if(!owner)return NextResponse.json({error:'Owner only.'},{status:403});
- const p=Patch.safeParse(await req.json().catch(()=>null));
+ const p=Patch.safeParse(await readJsonCapped(req,1048576));
  if(!p.success)return NextResponse.json({error:'Invalid order or status.'},{status:400});
+ const {assertOwnerFresh}=await import('@/lib/owner-admin');
+ const stale=await assertOwnerFresh(owner);
+ if(stale)return NextResponse.json({error:stale.error},{status:stale.status});
  const order=await prisma.order.findUnique({where:{id:p.data.id},select:{number:true,status:true,store:{select:{slug:true}}}});
  if(!order)return NextResponse.json({error:'Order not found.'},{status:404});
- await prisma.order.update({where:{id:p.data.id},data:{status:p.data.status}});
+ // Money-terminal / seller-internal states are not owner-correctable
+ // here: refunded/returned/partially_refunded/draft orders must not be
+ // resurrected to pending/delivered by this select (stock, gift-card
+ // and refund ledgers would no longer match the status).
+ if(!STATUSES.includes(order.status))
+  return NextResponse.json({error:`This order is ${order.status} and cannot change status here.`},{status:409});
+ // CAS on the status read: a concurrent seller refund/cancel wins
+ // instead of being overwritten by a stale owner select.
+ const r=await prisma.order.updateMany({where:{id:p.data.id,status:order.status},data:{status:p.data.status}});
+ if(!r.count)return NextResponse.json({error:'Order status changed just now. Reload and try again.'},{status:409});
  await logActivity(owner.email,'owner.order.status',`${order.number} @${order.store.slug}: ${order.status} -> ${p.data.status}`);
  return NextResponse.json({ok:true,number:order.number,status:p.data.status});
 }

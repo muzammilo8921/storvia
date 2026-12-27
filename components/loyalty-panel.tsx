@@ -1,6 +1,9 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
+import {humanError} from '@/lib/human-status';
 import CustomSelect from './custom-select';
+import {useConfirm} from './modal-drawer';
+import {NETWORK_ERROR} from '@/lib/human-status';
 
 /** Merchant loyalty admin: liability, tiers, rules, manual adjust, ledger.
  *  Rendered on the Customers page when the Loyalty app is installed. */
@@ -9,24 +12,36 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
   const [cfg, setCfg] = useState<any>(null);
   const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
   const [adjust, setAdjust] = useState({ customerId: '', delta: '', reason: '' });
+  const [busy, setBusy] = useState(false); const [loadErr, setLoadErr] = useState(''); const confirm = useConfirm();
   const load = useCallback(async () => {
-    const r = await fetch(`/api/dashboard/${slug}/loyalty`);
-    const d = await r.json().catch(() => ({}));
-    if (r.ok) { setData(d); setCfg(d.config); }
+    try {
+      const r = await fetch(`/api/dashboard/${slug}/loyalty`);
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { setData(d); setCfg(d.config); setLoadErr(''); }
+      else setLoadErr(humanError({status:r.status,server:d.error,action:'Loading loyalty points'}));
+    } catch { setLoadErr(NETWORK_ERROR('Loading loyalty points')); }
   }, [slug]);
   useEffect(() => { load(); }, [load]);
-  if (!data) return null;
+  if (!data) return loadErr ? <section className="card" style={{ marginTop: 24 }} aria-label="Loyalty points">
+    <h2 style={{ marginTop: 0 }}>Loyalty points</h2>
+    <div className="error" role="alert">{loadErr}</div>
+    <button className="btn secondary" style={{minHeight:44,marginTop:10}} onClick={load}>Try again</button>
+  </section> : null;
   async function post(body: any, okMsg: string) {
-    setErr(''); setMsg('');
-    const r = await fetch(`/api/dashboard/${slug}/loyalty`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) { setErr(d.error || 'Failed.'); return; }
-    setMsg(okMsg); load();
+    if (busy) return;
+    setBusy(true); setErr(''); setMsg('');
+    try {
+      const r = await fetch(`/api/dashboard/${slug}/loyalty`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setErr(humanError({status:r.status,server:d.error,action:'Loyalty update',dataSafe:'No points were changed.'})); return; }
+      setMsg(okMsg); load();
+    } catch { setErr(NETWORK_ERROR('Loyalty update') + ' No points were changed.'); }
+    finally { setBusy(false); }
   }
-  const num = (k: string) => (
-    <input className="input" type="number" step="any" min={0} value={cfg?.[k] ?? ''}
-      onChange={e => setCfg({ ...cfg, [k]: Number(e.target.value) })} />);
+  const num = (k: string, label: string) => (
+    <input className="input" aria-label={label} type="number" step="any" min={0} style={{minHeight:44}}
+      value={cfg?.[k] ?? ''} onChange={e => setCfg({ ...cfg, [k]: e.target.value === '' ? '' : Number(e.target.value) })} />);
   return (
     <section className="card" style={{ marginTop: 24 }} aria-label="Loyalty points">
       <h2 style={{ marginTop: 0 }}>Loyalty points</h2>
@@ -39,43 +54,50 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
           ? ` · ${Object.entries(data.tiers).map(([t, n]) => `${t}: ${n}`).join(' · ')}` : ''}
       </p>
       <div className="form-grid">
-        <div><label>Spend to earn 1 point ({currency})</label>{num('earnPer')}</div>
-        <div><label>Value of 1 point ({currency})</label>{num('pointValue')}</div>
-        <div><label>Minimum points to redeem</label>{num('minRedeem')}</div>
-        <div><label>Max % of order payable in points</label>{num('maxRedeemPercent')}</div>
-        <div><label>Points for a verified review (0 = off)</label>{num('reviewPoints')}</div>
+        <div><label>Spend to earn 1 point ({currency})</label>{num('earnPer','Spend to earn 1 point')}</div>
+        <div><label>Value of 1 point ({currency})</label>{num('pointValue','Value of 1 point')}</div>
+        <div><label>Minimum points to redeem</label>{num('minRedeem','Minimum points to redeem')}</div>
+        <div><label>Max % of order payable in points</label>{num('maxRedeemPercent','Max percent of order payable in points')}</div>
+        <div><label>Points for a verified review (0 = off)</label>{num('reviewPoints','Points for a verified review')}</div>
       </div>
-      <button className="btn" style={{ marginTop: 12 }}
+      <button className="btn" style={{ marginTop: 12, minHeight: 44 }} disabled={busy}
         onClick={() => post({ action: 'config', config: cfg }, 'Loyalty rules saved.')}>
         Save rules</button>
       {data.top?.length > 0 && <>
         <h3>Top balances</h3>
         <div className="form-grid">
-          <div><label>Customer</label>
-            <CustomSelect className="input" style={{width:'100%'}} aria-label="Customer" value={adjust.customerId}
+          <div><label htmlFor="loy-customer">Customer</label>
+            <CustomSelect id="loy-customer" className="input" style={{width:'100%',minHeight:44}} aria-label="Customer" value={adjust.customerId}
               onChange={e => setAdjust({ ...adjust, customerId: e.target.value })}>
               <option value="">Choose…</option>
               {data.top.map((c: any) => (
                 <option key={c.id} value={c.id}>{c.name} ({c.email}) — {c.points} pts · {c.tier}</option>))}
             </CustomSelect></div>
-          <div><label>Adjust (+ grant / − claw back)</label>
-            <input className="input" type="number" step="1" value={adjust.delta}
+          <div><label htmlFor="loy-delta">Adjust (+ give / − take back)</label>
+            <input id="loy-delta" className="input" style={{minHeight:44}} type="number" step="1" value={adjust.delta}
               onChange={e => setAdjust({ ...adjust, delta: e.target.value })} /></div>
-          <div><label>Reason</label>
-            <input className="input" maxLength={200} value={adjust.reason}
+          <div><label htmlFor="loy-reason">Reason</label>
+            <input id="loy-reason" className="input" style={{minHeight:44}} maxLength={200} value={adjust.reason}
               onChange={e => setAdjust({ ...adjust, reason: e.target.value })} /></div>
         </div>
-        <button className="btn secondary" style={{ marginTop: 12 }}
-          disabled={!adjust.customerId || !Number(adjust.delta)}
-          onClick={() => post({ customerId: adjust.customerId, delta: Math.trunc(Number(adjust.delta)), reason: adjust.reason },
-            'Points adjusted.')}>
+        <button className="btn secondary" style={{ marginTop: 12, minHeight: 44 }}
+          disabled={busy || !adjust.customerId || !Number(adjust.delta)}
+          onClick={async () => {
+            const who = data.top.find((c: any) => c.id === adjust.customerId);
+            const delta = Math.trunc(Number(adjust.delta));
+            if (!(await confirm({ title: `${delta > 0 ? 'Give' : 'Take back'} ${Math.abs(delta)} points ${delta > 0 ? 'to' : 'from'} ${who?.name || who?.email || 'this customer'}?`,
+              description: `Their balance goes from ${who?.points ?? '?'} to ${(who?.points ?? 0) + delta} points.${adjust.reason ? ` Reason: ${adjust.reason}` : ''}`,
+              confirmLabel: delta > 0 ? 'Give points' : 'Take back points', cancelLabel: 'Cancel', danger: delta < 0 }))) return;
+            post({ customerId: adjust.customerId, delta, reason: adjust.reason }, 'Points adjusted.');
+          }}>
           Adjust points</button>
       </>}
       {data.ledger?.length > 0 && <>
         <h3>Recent points activity</h3>
+        {data.ledger.length > 15 && <p className="muted" role="status">Showing latest 15 of {data.ledger.length}.</p>}
         {data.ledger.slice(0, 15).map((l: any) => (
           <p key={l.id} className="row between" style={{ margin: '6px 0' }}>
-            <span>{l.customer?.name || l.customer?.email || 'Customer'} · {l.reason}
+            <span style={{overflowWrap:'anywhere'}}>{l.customer?.name || l.customer?.email || 'Customer'} · {String(l.reason||'').replace(/_/g,' ')}
               <span className="muted"> · {new Date(l.createdAt).toLocaleDateString()}</span></span>
             <b style={{ color: l.delta >= 0 ? '#65a30d' : '#dc2626' }}>
               {l.delta >= 0 ? '+' : ''}{l.delta} → {l.balanceAfter}</b>

@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {issueOtp,mailReady} from '@/lib/auth';
 import {sameOriginOk} from '@/lib/auth-guard';
 import {isSuspended} from '@/lib/suspension';
@@ -15,7 +16,7 @@ const S=z.object({email:z.string().trim().toLowerCase().email().max(254)});
 async function POSTHandler(req:Request){
  const startedAt=Date.now();
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
- const p=S.safeParse(await req.json().catch(()=>null));
+ const p=S.safeParse(await readJsonCapped(req,16384));
  if(!p.success)return NextResponse.json({error:'Invalid email.'},{status:400});
  const email=p.data.email;
  if(process.env.NODE_ENV==='production'&&!(await mailReady()))return mailUnavailableResponse();

@@ -62,7 +62,39 @@ export function HomeFx(){
   <ScrollSpy/></>;
 }
 
-export function HomeNav({user,base='',hideCta=false}:{user:boolean;base?:string;hideCta?:boolean}){
+/* Signed-in state for static/ISR public pages: first paint stays
+   auth-free (no DB wait), then one shared /api/auth/me check swaps
+   Start-free CTAs to Dashboard for a signed-in seller. The prop is
+   only the initial paint value. One fetch per page load, shared by
+   nav/hero/pricing/themes/footer. */
+let signedInPromise:Promise<boolean>|null=null;
+export function useSignedIn(initial=false){
+ const [signedIn,setSignedIn]=useState(initial);
+ useEffect(()=>{
+  if(initial)return;
+  signedInPromise??=fetch('/api/auth/me',{credentials:'same-origin'})
+   .then(r=>r.ok).catch(()=>false);
+  let live=true;
+  signedInPromise.then(v=>{if(live&&v)setSignedIn(true);});
+  return ()=>{live=false;};
+ },[initial]);
+ return signedIn;
+}
+
+/** Primary public CTA: Start free month, or Dashboard when signed in.
+    `plan` keeps the pricing choice (signup?plan=…) for guests. */
+export function HomeCta({plan,className='sv-btn',label}:
+ {plan?:string;className?:string;label?:string}){
+ const signedIn=useSignedIn();
+ if(signedIn)return <Link className={className} href="/dashboard">
+  Open dashboard <span aria-hidden="true">→</span></Link>;
+ return <Link className={className}
+  href={plan?`/signup?plan=${plan}`:'/signup'}>
+  {label??'Start free month'} <span aria-hidden="true">→</span></Link>;
+}
+
+export function HomeNav({user:initialUser,base='',hideCta=false}:{user:boolean;base?:string;hideCta?:boolean}){
+ const user=useSignedIn(initialUser);
  const [open,setOpen]=useState(false);
  const [scrolled,setScrolled]=useState(false);
  // Opaque pill once scrolled: page content must not bleed through.
@@ -91,16 +123,16 @@ export function HomeNav({user,base='',hideCta=false}:{user:boolean;base?:string;
    document.removeEventListener('pointerdown',onDown);
    window.removeEventListener('resize',onResize);};
  },[open]);
- const links:[string,string][]=[['Features','#features'],['Themes','#themes'],['Apps','#apps'],['How','#how'],['Pricing','#pricing'],['FAQ','#faq']]
+ const links:[string,string][]=[['Features','#features'],['Themes','#themes'],['Apps','#apps'],['How it works','#how'],['Pricing','#pricing'],['FAQ','#faq']]
   .map(([l,h])=>[l,`${base}${h}`] as [string,string]);
- return <header className={`sv-navwrap${scrolled?' is-scrolled':''}`} ref={navRef}><div className="sv-nav">
+ return <header className={`sv-navwrap${scrolled?' is-scrolled':''}${hideCta?' cta-on-scroll':''}`} ref={navRef}><div className="sv-nav">
   <Link href="/" className="sv-logo" aria-label="Storvia home"><img src="/logo-96.webp" alt="" width={34} height={34} decoding="async" fetchPriority="high"/><span className="sv-wordmark">Storvia</span></Link>
   <nav className="sv-links" aria-label="Main">{links.map(([l,h])=><a key={h} href={h}>{l}</a>)}
    </nav>
   <div className="sv-navcta">
-   {user?<Link className="sv-btn" href="/dashboard">Dashboard</Link>
-    :<><Link className="sv-btn ghost" href="/login">Login</Link>
-      {!hideCta&&<Link className="sv-btn" href="/signup">Start free month</Link>}</>}
+   {user?<Link className="sv-btn sv-nav-auth" href="/dashboard">Dashboard</Link>
+    :<><Link className="sv-btn ghost sv-nav-auth" href="/login">Login</Link>
+      <Link className="sv-btn sv-nav-start" href="/signup">Start free month</Link></>}
    <button type="button" className="sv-burger" aria-expanded={open}
     aria-controls="sv-mobile-menu" aria-label={open?'Close menu':'Open menu'}
     onClick={()=>setOpen(!open)}>{open?'✕':'☰'}</button>
@@ -108,40 +140,24 @@ export function HomeNav({user,base='',hideCta=false}:{user:boolean;base?:string;
   {open&&<nav className="sv-mobile" id="sv-mobile-menu" aria-label="Mobile">
    {links.map(([l,h])=><a key={h} href={h} onClick={()=>setOpen(false)}>{l}</a>)}
    
-   {!user&&<Link href="/login" onClick={()=>setOpen(false)}>Login</Link>}
-   <Link className="sv-btn" href={user?'/dashboard':'/signup'} onClick={()=>setOpen(false)}>{user?'Dashboard':'Start free month'}</Link>
+   {/* Login/Dashboard already sits as a pill in the header row —
+       the menu keeps only the links + Start free (guest), no repeat. */}
+   {!user&&<Link className="sv-btn" href="/signup" onClick={()=>setOpen(false)}>Start free month</Link>}
   </nav>}
  </div></header>;
 }
 
 export type HomeApp={key:string;name:string;desc:string;icon:string;category:string};
 
-/** Public apps: real catalog only. Search + category in one row. */
+/** Public apps: real catalog only (10 apps — all visible at once, so
+    no search/filter/count chrome; name + one line each). */
 export function HomeApps({apps}:{apps:HomeApp[]}){
- const [q,setQ]=useState('');
- const [cat,setCat]=useState('All');
- const cats=['All',...Array.from(new Set(apps.map(a=>a.category)))];
- const needle=q.trim().toLowerCase();
- const shown=apps.filter(a=>(cat==='All'||a.category===cat)&&
-  (!needle||`${a.name} ${a.desc} ${a.category}`.toLowerCase().includes(needle)));
- return <>
-  <div className="sv-apps-tools">
-   <input type="search" value={q} onChange={e=>setQ(e.target.value)}
-    placeholder="Search apps" aria-label="Search apps"/>
-   <select value={cat} onChange={e=>setCat(e.target.value)} aria-label="Filter apps by category">
-    {cats.map(c=><option key={c} value={c}>{c}</option>)}
-   </select>
-  </div>
-  <p className="sv-apps-count" role="status" aria-live="polite">
-   {shown.length} of {apps.length} apps</p>
-  {shown.length?<div className="sv-appgrid">
-   {shown.map(a=><article className="sv-appcard" key={a.key}>
-    <span className="sv-appico" aria-hidden="true"><Icon name={a.icon} size={20}/></span>
-    <span className="sv-apptext"><b>{a.name}</b><small title={a.desc}>{a.desc}</small></span>
-    <span className="sv-appcat">{a.category}</span>
-   </article>)}
-  </div>:<p className="sv-apps-empty">No apps match.</p>}
- </>;
+ return <div className="sv-appgrid">
+  {apps.map(a=><article className="sv-appcard" key={a.key}>
+   <span className="sv-appico" aria-hidden="true"><Icon name={a.icon} size={20}/></span>
+   <span className="sv-apptext"><b>{a.name}</b><small>{a.desc}</small></span>
+  </article>)}
+ </div>;
 }
 
 export type HomePlan={slug?:string;name:string;price:number;items:string[];hot:boolean};

@@ -21,8 +21,10 @@
 .badge{font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;background:#ecfccb;color:#3f6212;border:1px solid #bef264;white-space:nowrap}
 .badgeDraft{background:#fef3c7;color:#92400e;border-color:#fde68a}
 .spacer{flex:1}
-.templateSelect{display:inline-flex;align-items:center;height:36px;border-radius:999px;border:1px solid rgba(190,242,100,.95);background:rgba(255,255,255,.9);
- padding:0 12px;font:inherit;font-size:13.5px;font-weight:700;color:#33431f}
+/* jan held5: plain label — was a pill that looked like a dropdown but
+   opened nothing. No border/background/chevron affordance. */
+.templateSelect{display:inline-flex;align-items:center;height:36px;padding:0 4px;
+ font:inherit;font-size:13.5px;font-weight:700;color:#5b6b4a;white-space:nowrap}
 .toggle{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:rgba(28,42,18,.07);border:1px solid rgba(255,255,255,.9)}
 .toggle button{border:0;background:transparent;color:#4b5a3a;cursor:pointer;font:inherit;font-size:12.5px;font-weight:700;
  padding:6px 13px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;transition:background .22s,color .22s,transform .18s}
@@ -111,7 +113,7 @@
 .field{margin-top:14px}
 .field label{display:block;font-size:12.5px;font-weight:700;color:#43542e;margin-bottom:6px}
 .field .hint{font-size:11.5px;color:#7d8f66;margin-top:5px;line-height:1.5}
-.input{width:100%;box-sizing:border-box;border:1px solid rgba(163,230,53,.75);background:rgba(255,255,255,.94);
+.input{width:100%;min-height:44px;box-sizing:border-box;border:1px solid rgba(163,230,53,.75);background:rgba(255,255,255,.94);
  border-radius:12px;padding:10px 12px;font:inherit;font-size:14px;color:#1c2a12;transition:border-color .18s,box-shadow .18s}
 .input:focus{outline:none;border-color:#84cc16;box-shadow:0 0 0 4px rgba(163,230,53,.28)}
 textarea.input{resize:vertical;line-height:1.55}
@@ -225,7 +227,8 @@ textarea.input{resize:vertical;line-height:1.55}
  .iconBtn{width:42px;height:42px}
  .themeName{font-size:14px;flex:1;min-width:0}
  .themeName small{display:block}
- .badge{display:none}
+ .badge{display:inline-flex}
+ .themeName small{display:none}
  .canvas{padding:10px 6px 90px}
  .previewBar{font-size:11.5px;flex-wrap:wrap}
  .deviceMobile{max-width:100%}
@@ -284,6 +287,10 @@ textarea.input{resize:vertical;line-height:1.55}
    screens instead of permanently eating 125px of title width (opacity
    alone still reserved the space, truncating every section title). */
 .pwInput{flex:0 1 180px;min-width:0;width:min(180px,100%)}
+.pwShowBtn{min-height:44px;min-width:56px;flex:none;padding:0 10px;border-radius:12px;border:1px solid rgba(101,163,13,.45);background:#fff;font-weight:700;cursor:pointer}
+/* Mobile bottom bar (password+Save+Make Live) has no room for Show;
+   the Drafts modal password field carries Show/Hide + Forgot instead. */
+@media(max-width:760px){.pwShowBtn{display:none}}
 @media(hover:hover){
  .rowActions{position:absolute;right:6px;top:50%;transform:translateY(-50%);
   background:rgba(255,255,255,.97);border:1px solid rgba(190,242,100,.95);
@@ -349,4 +356,124 @@ textarea.input{resize:vertical;line-height:1.55}
  .saveBtn{right:122px;padding:0 12px}
  .publishBtn{padding:0 12px}
  .miniBtn{min-width:36px;min-height:44px}
+}
+
+/* jan human5: mobile thumb bar reads as one solid bar, not a stray
+   floating password field over the preview; canvas gets bottom room
+   so the bar never covers the section being edited. */
+@media(max-width:760px){
+ .pwInput{height:48px;border:1px solid rgba(101,163,13,.45);border-radius:14px;
+  padding:0 14px;font-size:16px}
+ .saveBtn,.publishBtn{border-radius:14px}
+ .canvas{padding-bottom:140px}
+}
+
+/* jan human6: mobile password+Save+MakeLive sit on one solid bar so
+   they read as editor controls, not floating over the preview. */
+@media(max-width:760px){
+ .pwInput{bottom:calc(66px + env(safe-area-inset-bottom));box-shadow:0 12px 32px rgba(28,42,18,.28)}
+ .saveBtn,.publishBtn{box-shadow:0 12px 32px rgba(28,42,18,.28)}
+ .canvas{padding-bottom:160px}
+}
+
+/* jan human7: rail actions must be truly hidden until hover/focus/selected
+   (visibility, not opacity alone — faint pills sat over section titles in
+   shots), and when they appear the title ellipsizes before the pill instead
+   of running underneath it. Mobile topbar: drop the small store·status
+   line (badge already says Live/Draft) so the theme name is not "Stu…". */
+@media(min-width:761px){
+ .rowActions{visibility:hidden}
+ .row:hover .rowActions,.row:focus-within .rowActions,.rowSel .rowActions{visibility:visible}
+ .row:hover .rowMain,.row:focus-within .rowMain,.rowSel .rowMain{padding-right:132px}
+}
+@media(max-width:760px){
+ .themeName small{display:none}
+ .themeName{flex:1 1 auto;min-width:0}
+}
+
+/* jan held2: mobile password joins Save/Make Live on ONE bottom bar row
+   (was a full-width field floating a row above them over the preview). */
+@media(max-width:760px){
+ .pwInput{left:10px;right:auto;width:calc(100vw - 252px);min-width:86px;
+  bottom:calc(10px + env(safe-area-inset-bottom));height:48px}
+ .saveBtn{right:120px;width:108px;height:48px;padding:0 6px;white-space:nowrap}
+ .publishBtn{right:10px;width:102px;height:48px;padding:0 6px;white-space:nowrap}
+ .canvas{padding-bottom:86px}
+ .toastBar{bottom:calc(66px + env(safe-area-inset-bottom))}
+}
+
+/* dec27-silent: bottom bar must fit 320px — pw min-width 86px overlapped
+   Save (right:120+108 wide). Exact budget: 10+pw+8+100+8+96+10=100vw. */
+@media(max-width:760px){
+ .pwInput{width:calc(100vw - 232px);min-width:0}
+ .saveBtn{right:114px;width:100px}
+ .publishBtn{width:96px}
+ .root{max-width:100vw;overflow-x:clip}
+ .topbar{max-width:100vw;box-sizing:border-box}
+}
+@media(max-width:380px){
+ .saveBtn{right:106px;width:92px;font-size:13px}
+ .publishBtn{width:88px;font-size:13px}
+ .pwInput{width:calc(100vw - 216px)}
+}
+
+/* dec27-silent jan3: clean Live editor has no bottom bar on mobile
+   (Save status alone floated over preview); preview bar one row. */
+@media(max-width:760px){
+ .saveClean{display:none}
+ /* canvas keeps bottom room: bar appears on first edit */
+ .previewBar{flex-wrap:nowrap;min-width:0}
+ .previewBar>span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+ .pwInput{padding:0 10px!important}
+}
+@media(max-width:420px){.previewBar .url{display:none}}
+
+/* dec27-silent2 jan: 44px targets in editor chrome (was 36/38/25px) */
+.iconBtn{width:44px;height:44px}
+.btn{min-height:44px;height:auto;padding-top:8px;padding-bottom:8px}
+.toggle button{min-height:40px}
+.miniBtn{width:34px;height:40px}
+.themeBtns .btn,.aiBtns .btn{min-height:44px;height:auto}
+@media(min-width:761px){.row:hover .rowMain,.row:focus-within .rowMain,.rowSel .rowMain{padding-right:148px}}
+@media(max-width:760px){.iconBtn{width:44px;height:44px}.topbar .btn{height:auto;min-height:44px}.topbar .toggle button{min-height:44px}.miniBtn{width:40px;height:44px}.seg button{min-height:44px}.themeBtns .btn{min-height:44px}}
+.rowMain{min-height:44px}
+.toggle button{min-height:44px}
+.addBtn{min-height:44px}
+
+/* dec27-silent3 jan: draft rename field is a real 44px touch target
+   (measured 26px desktop / 30px mobile in the Drafts modal audit),
+   16px text so phones do not zoom on focus. */
+.renameInput{min-height:44px;font-size:16px;box-sizing:border-box}
+
+/* dec27-silent7 jan: preview-bar "Live store" is a real 44px link at
+   every width (was a dead pill, hidden under 420px, so phones had no
+   view-Live route in the editor). Disabled undo/redo hide on phones:
+   two pale mystery circles pushed the Live pill onto its own third
+   topbar row; they appear once there is something to undo/redo. */
+.previewBar .url{display:inline-flex;align-items:center;min-height:44px;
+ flex:none;text-decoration:none;color:#3f6212;font-weight:800}
+@media(max-width:760px){.undoBtn:disabled{display:none}}
+
+/* dec27-silent10 jan: device toggle icon-only on phones was 35px wide */
+.toggle button{min-width:44px}
+
+/* dec27-silent12 jan: last sub-44 editor targets. Rail/block/nav/picker
+   mini actions were 34x40 desktop / 40x44 mobile (jan10/11 gap); seg,
+   colour, checkbox and range rows were ~32-42px on desktop. All 44 now.
+   Selected rail row puts its 5 actions on their own line (titles stay
+   readable; a 224px hover pill over a 308px rail hid the title). */
+.miniBtn{width:44px;height:44px;min-width:44px;min-height:44px;flex:none}
+.seg button{min-height:44px}
+.colorRow input[type=color]{height:44px}
+.checkRow{min-height:44px;box-sizing:border-box}
+.rangeRow input[type=range]{min-height:44px}
+.grip{min-width:32px;min-height:44px;align-items:center;justify-content:center}
+@media(max-width:760px){.grip{min-width:44px}.miniBtn{width:44px;height:44px}}
+@media(min-width:761px){
+ .row:hover .rowMain,.row:focus-within .rowMain{padding-right:232px}
+ .row.rowSel{flex-wrap:wrap}
+ .row.rowSel .rowMain,.row.rowSel:hover .rowMain,.row.rowSel:focus-within .rowMain{padding-right:2px}
+ .row.rowSel .rowActions{position:static;transform:none;order:3;width:100%;
+  justify-content:flex-end;visibility:visible;opacity:1;pointer-events:auto;
+  background:transparent;border:0;box-shadow:none;padding:0}
 }

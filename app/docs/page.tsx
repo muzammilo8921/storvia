@@ -6,21 +6,24 @@ export const dynamic='force-static';
 export const metadata=buildMetadata({title:'Developer Docs',description:'Build themes and sections for Storvia stores: theme settings, section types, storefront and dashboard APIs, apps and pixels.',path:'/docs'});
 export default function Page(){
  return <DocsShell>
-  <span className="badge">Developer Docs</span>
+  {/* dec27-silent zohaib4: footer "Developer docs" landed unlabelled;
+      name the page + give sellers an exit (mirrors /blog signpost).
+      zohaib5: exit goes to pricing — header already shows the one
+      Start free month CTA on this screen, no duplicate. */}
+  <p style={{fontSize:12,fontWeight:800,letterSpacing:2,textTransform:'uppercase',color:'#4d7c0f',margin:'0 0 8px'}}>Developer docs</p>
   <h1 style={{fontSize:'clamp(30px,8vw,44px)',lineHeight:1.1,letterSpacing:-1.5}}>Build themes &amp; sections for Storvia</h1>
-  <p style={{fontSize:18,lineHeight:1.7}}>A Storvia theme is not code that runs on our server. It is a <b>theme settings object</b> plus an ordered list of <b>sections</b>.
-  Products, collections, prices and stock always come live from the store dashboard — your theme only decides how they look. That is how products “sync” into a theme:
-  there is nothing to copy, the storefront reads the same database the dashboard writes.</p>
+  <p style={{fontSize:18,lineHeight:1.7}}>A theme is <b>settings + sections</b> — never server code. Products, prices and stock come live from your dashboard; the theme only decides how they look.</p>
+  <p className="muted">Selling instead? <Link href="/#pricing" style={{color:'#4d7c0f',fontWeight:700,display:'inline-block',padding:'11px 2px',margin:'-11px -2px'}}>See pricing →</Link></p>
 
 
   <h2>How a storefront is assembled</h2>
   <pre>{`Store (dashboard)
- ├─ theme settings   colors, fonts, header/card style, hero
- ├─ sections[]       ordered home-page sections (hero, products, custom…)
- ├─ products[]       title, price, compareAt, image, stock, variants, collection
- ├─ collections[]    title, slug, image
- └─ settings         shipping, tax, COD, pixel IDs
-        ↓  rendered live at /s/<store-slug>`}</pre>
+ ├─ theme       colors, fonts, hero
+ ├─ sections[]  ordered home sections
+ ├─ products[]  title, price, stock…
+ ├─ collections[] title, slug
+ └─ settings    shipping, COD, pixels
+        ↓ live at /s/<store-slug>`}</pre>
 
   <h2>Data available to a theme</h2>
   <table><thead><tr><th>Variable</th><th>Fields</th></tr></thead><tbody>

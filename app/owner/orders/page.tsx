@@ -2,6 +2,7 @@ import CustomSelect from '../../../components/custom-select';
 import Link from 'next/link';
 import {prisma} from '@/lib/prisma';import {money} from '@/lib/utils';
 import {OwnerOrderStatus,ORDER_STATUSES} from '@/components/owner-orders';
+import {zonedDayKey,zonedDayStart,shiftDayKey,DEFAULT_TIMEZONE} from '@/lib/analytics-insights';
 export const dynamic='force-dynamic';
 import {PanelPagination} from '@/components/panel-pagination';import {parsePerPage} from '@/components/panel-pagination-util';
 const PAGE=50;
@@ -19,8 +20,10 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
  if(days)where.createdAt={gte:new Date(Date.now()-days*86400_000)};
  // Platform-wide KPIs / breakdowns come from DB aggregates, not an unbounded
  // findMany of every order row (which grew with the whole platform's history).
- const startToday=new Date();startToday.setHours(0,0,0,0);
- const startTomorrow=new Date(startToday);startTomorrow.setDate(startTomorrow.getDate()+1);
+ // "Today" = Asia/Karachi day, not server-local (UTC on Vercel).
+ const todayKey=zonedDayKey(new Date(),DEFAULT_TIMEZONE);
+ const startToday=zonedDayStart(todayKey,DEFAULT_TIMEZONE);
+ const startTomorrow=zonedDayStart(shiftDayKey(todayKey,1),DEFAULT_TIMEZONE);
  const todayWhere={createdAt:{gte:startToday,lt:startTomorrow}};
  const [total,totalAll,liveAgg,todayCount,todayLiveAgg,statusGroups,topGroups,stores]=await Promise.all([
   prisma.order.count({where}),

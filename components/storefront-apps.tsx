@@ -11,11 +11,11 @@ export function WishlistButton({slug,product}:{slug:string;product:any}){
  useEffect(()=>{const f=()=>setOn(getWishlist(slug).some(i=>i.id===product.id));
   f();window.addEventListener('storvia-wishlist',f);
   return()=>window.removeEventListener('storvia-wishlist',f)},[slug,product.id]);
- return <button type="button" className="btn secondary" aria-pressed={on} onClick={()=>{
+ return <button type="button" className="btn secondary" style={{minHeight:52}} aria-pressed={on} onClick={()=>{
   const r=toggleWishItem(getWishlist(slug) as any,product);
   localStorage.setItem(wishKey(slug),JSON.stringify(r.list));
   window.dispatchEvent(new Event('storvia-wishlist'));setOn(r.on);
- }}>{on?'♥ Saved to wishlist':'♡ Add to wishlist'}</button>
+ }}>{on?'♥ Wishlist mein saved hai':'♡ Wishlist mein dalein'}</button>
 }
 export function WishlistView({slug,currency}:{slug:string;currency:string}){
  const [items,setItems]=useState<WishItem[]>([]);
@@ -54,7 +54,7 @@ export function TrackRecent({slug,product}:{slug:string;product:any}){
 }
 export function BackInStockForm({slug,productId,variants}:{slug:string;productId:string;variants?:any[]}){
  const soldOut=(variants||[]).filter((v:any)=>v&&v.active!==false&&v.trackStock!==false&&v.stock<=0&&!String(v.backorder||'').startsWith('allow'));
- const [email,setEmail]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);const [done,setDone]=useState(false);
+ const [email,setEmail]=useState('');const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState(false);const [done,setDone]=useState(false);
  const [variantId,setVariantId]=useState(soldOut.length===1?soldOut[0].id:'');
  // Scoped removal token: subscribe returns it ONLY when this call created/
  // reset the alert; unsubscribe without it (or a member session / email
@@ -71,7 +71,7 @@ export function BackInStockForm({slug,productId,variants}:{slug:string;productId
   if(saved){setEmail(saved.email);setToken(saved.token);setDone(true)}
   else{setToken('');setDone(false)}},[slug,productId,variantId]); // eslint-disable-line
  const submit=async(action:'subscribe'|'unsubscribe')=>{
-  if(busy)return;setBusy(true);
+  if(busy)return;setBusy(true);setErr('');
   const saved=readToken(variantId);
   const proof=action==='unsubscribe'?(token||(saved&&saved.email===email.trim().toLowerCase()?saved.token:'')):'';
   try{const r=await fetch(`/api/s/${slug}/back-in-stock`,{method:'POST',headers:{'Content-Type':'application/json'},
@@ -79,27 +79,29 @@ export function BackInStockForm({slug,productId,variants}:{slug:string;productId
   const d=await r.json().catch(()=>({}));
   if(r.ok){if(action==='unsubscribe'){
     try{localStorage.removeItem(tokenKey(variantId))}catch{}
-    setToken('');setDone(false);setMsg('Removed — we will not email you about this.')}
+    setToken('');setDone(false);setMsg('Hata diya — ab is cheez ke stock ki email nahi aayegi.') }
    else{setDone(true);
     if(typeof d.token==='string'&&d.token){setToken(d.token);
      try{localStorage.setItem(tokenKey(variantId),
       JSON.stringify({email:email.trim().toLowerCase(),token:d.token}))}catch{}}
-    setMsg(d.already?'You are already on the list — we will email you when it is back.':'We will email you when it is back in stock.')}}
-  else setMsg(d.error||'Please enter a valid email.')}catch{setMsg('Something went wrong, please try again.')}finally{setBusy(false)}};
+    setMsg(d.already?'Aap pehle se list mein hain — stock aate hi email bhejein ge. Spam folder bhi dekh lena.':'Ho gaya — stock aate hi is email par khabar bhejein ge. Spam folder bhi dekh lena.') }}
+  else setErr(/email/i.test(String(d.error||''))?'Email sahi likhein, maslan naam@gmail.com — khabar isi par aayegi.':/already|exists/i.test(String(d.error||''))?'Aap pehle se list mein hain — stock aate hi email aayegi.':'Save nahi hua — email yahin likha hai, dobara dabayein.')}catch{setErr('Internet ka masla hai — kuch save nahi hua, email yahin hai. Dobara dabayein.')}finally{setBusy(false)}};
  return <form className="card" style={{marginTop:18}} onSubmit={e=>{e.preventDefault();if(!done)submit('subscribe')}}>
-  <b>{soldOut.length&&soldOut.length<(variants||[]).length?'Get notified when a sold-out option is back':'Sold out — get notified when it is back'}</b>
-  {msg&&<div className="success" role="status" style={{overflowWrap:'anywhere'}}>{msg}</div>}
+  <b>{soldOut.length&&soldOut.length<(variants||[]).length?'Jo option stock mein nahi, woh aaye to khabar dein':'Stock khatam hai — wapas aaye to khabar dein'}</b>
+  <p className="muted" style={{margin:'6px 0 0',fontSize:13.5}}>Sirf stock ki khabar ke liye email chahiye — order ke liye email lazmi nahi hota.</p>
+  {msg&&<div className="success" role="status" style={{overflowWrap:'anywhere',marginTop:10}}>{msg}</div>}
+  {err&&<div className="error" role="alert" aria-live="polite" style={{overflowWrap:'anywhere',marginTop:10}}>{err}</div>}
   {!done&&<>
-   {soldOut.length>1&&<div style={{marginTop:10}}><label htmlFor="bis-variant">Variant</label>
-    <CustomSelect id="bis-variant" className="input" value={variantId}
+   {soldOut.length>1&&<div style={{marginTop:10}}><label htmlFor="bis-variant">Kaunsa option?</label>
+    <CustomSelect id="bis-variant" className="input" style={{minHeight:52,fontSize:16}} value={variantId}
      onChange={(e:any)=>setVariantId(e.target.value)}>
-     <option value="">Any variant</option>
+     <option value="">Koi bhi option</option>
      {soldOut.map((v:any)=><option key={v.id} value={v.id}>{v.title}</option>)}
     </CustomSelect></div>}
-   <div className="row" style={{marginTop:10,flexWrap:'wrap'}}><input className="input" type="email" required placeholder="Your email" aria-label="Your email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} style={{flex:'1 1 200px',minWidth:0}}/>
-   <button className="btn" disabled={busy} style={{minHeight:52,flex:'1 1 140px',justifyContent:'center'}}>{busy?'Saving…':'Notify me'}</button></div></>}
-  {done&&<button type="button" className="btn secondary small" style={{marginTop:10,minHeight:44}} disabled={busy}
-   onClick={()=>submit('unsubscribe')}>No longer interested</button>}
+   <div className="row" style={{marginTop:10,flexWrap:'wrap'}}><input className="input" type="email" required placeholder="Aap ka email" aria-label="Aap ka email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} style={{flex:'1 1 200px',minWidth:0,minHeight:52,fontSize:16}}/>
+   <button className="btn" disabled={busy} style={{minHeight:52,flex:'1 1 140px',justifyContent:'center'}}>{busy?'Save ho raha hai…':'Khabar dein'}</button></div></>}
+  {done&&<button type="button" className="btn secondary" style={{marginTop:10,minHeight:48}} disabled={busy}
+   onClick={()=>submit('unsubscribe')}>Ab khabar nahi chahiye</button>}
  </form>
 }
 export {FreeShippingBar} from './free-shipping-bar';

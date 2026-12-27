@@ -21,11 +21,8 @@ type Item={path:string;label:string;icon:string};
 type Group={title:string;items:Item[]};
 
 const GROUPS:Group[]=[
- {title:'Overview',items:[
-  {path:'',label:'Overview',icon:'chart'},
-  {path:'analytics',label:'Analytics',icon:'chart'},
-  {path:'analytics/funnel',label:'Funnel',icon:'chart'},
-  {path:'analytics/cohorts',label:'Cohorts',icon:'users'},
+ {title:'Home',items:[
+  {path:'',label:'Home',icon:'chart'},
  ]},
  {title:'Sell',items:[
   {path:'products',label:'Products',icon:'box'},
@@ -51,8 +48,13 @@ const GROUPS:Group[]=[
   {path:'menus',label:'Menus',icon:'layers'},
   {path:'pages',label:'Pages',icon:'file'},
   {path:'blog',label:'Blog',icon:'file'},
-  {path:'content',label:'Content',icon:'file'},
+  {path:'content',label:'Reviews',icon:'file'},
   {path:'policies',label:'Policies',icon:'shield'},
+ ]},
+ {title:'Reports',items:[
+  {path:'analytics',label:'Analytics',icon:'chart'},
+  {path:'analytics/funnel',label:'Funnel',icon:'chart'},
+  {path:'analytics/cohorts',label:'Cohorts',icon:'users'},
  ]},
  {title:'Manage',items:[
   // Staff + Shipping live in Settings left tabs — not duplicated here.

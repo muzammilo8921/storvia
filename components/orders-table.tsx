@@ -86,20 +86,20 @@ export default function OrdersTable({ slug, rows, currency, canExport }: {
             aria-label="Bulk status" onChange={(e: any) => setBulkStatus(e.target.value)}>
             {BULK_STATUSES.map((s) => <option key={s} value={s}>{s.replaceAll('_',' ')}</option>)}
           </CustomSelect>
-          <button className="btn small" disabled={busy} onClick={applyBulk}>
+          <button className="btn small" style={{minHeight:44}} disabled={busy} onClick={applyBulk}>
             {busy ? 'Updating…' : 'Apply status'}
           </button>
-          {canExport && <button className="btn secondary small" disabled={busy} onClick={exportSelected}>
+          {canExport && <button className="btn secondary small" style={{minHeight:44}} disabled={busy} onClick={exportSelected}>
             Export selected CSV
           </button>}
-          <button className="btn secondary small" disabled={busy} onClick={() => setSelected(new Set())}>
+          <button className="btn secondary small" style={{minHeight:44}} disabled={busy} onClick={() => setSelected(new Set())}>
             Clear
           </button>
         </div>
       )}
       <table>
         <thead><tr>
-          <th><input type="checkbox" aria-label="Select all orders on this page" checked={allChecked}
+          <th><input type="checkbox" style={{width:20,height:20}} aria-label="Select all orders on this page" checked={allChecked}
             onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></th>
           <th>Order</th><th>Customer</th><th>Items</th><th>Payment</th><th>Status</th><th>Total</th><th>Date</th>
         </tr></thead>
@@ -108,23 +108,26 @@ export default function OrdersTable({ slug, rows, currency, canExport }: {
             const d = new Date(o.createdAt);
             return (
               <tr key={o.id} className={styles.row} style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }}>
-                <td><input type="checkbox" aria-label={`Select order ${o.number}`}
+                <td><input type="checkbox" style={{width:20,height:20}} aria-label={`Select order ${o.number}`}
                   checked={selected.has(o.id)} onChange={() => toggle(o.id)} /></td>
-                <td><Link href={`${base}/${o.id}`} className={styles.orderLink}>{o.number}</Link>
-                  {o.risk && <><br /><span className="pill" title={o.risk.title} style={{ background: o.risk.bg, color: o.risk.fg }}>{o.risk.label}</span></>}
+                <td>{(o.status==='draft'||orderNextAction(o.status).label)
+                  ?<span style={{fontWeight:700}}>{o.number}</span>
+                  :<Link href={`${base}/${o.id}`} className={styles.orderLink}>{o.number}</Link>}
+                  {o.risk && <><br /><span className="pill" style={{ background: o.risk.bg, color: o.risk.fg }}>{o.risk.label}</span>
+                    {o.risk.title && <span className="muted" style={{ display: 'block', fontSize: 12, marginTop: 2, overflowWrap: 'anywhere' }}>{o.risk.title} — check before dispatch.</span>}</>}
                   {o.tags.length > 0 && <div style={{ marginTop: 4 }}>
                     {o.tags.map((t) => <span key={t} className="pill" style={{ marginRight: 4 }}>{t}</span>)}
                   </div>}</td>
-                <td><Link href={`${base}/${o.id}`} className={styles.orderLink}>{o.name}</Link>
-                  <br /><span className="muted">{o.email}{o.city ? ` · ${o.city}` : ''}</span></td>
+                <td><span style={{fontWeight:650}}>{o.name}</span>
+                  <br /><span className="muted" style={{ overflowWrap: 'anywhere' }}>{o.email}{o.city ? ` · ${o.city}` : ''}</span></td>
                 <td>{o.itemsCount}</td>
                 <td>{paymentMethodLabel(o.paymentMethod)}</td>
                 <td>{o.status === 'draft'
                   ? <span className="pill" style={{ background: '#e5e7eb', color: '#374151' }}>Draft</span>
                   : <OrderStatusSelect slug={slug} id={o.id} status={o.status} number={o.number} />}
                   {(()=>{const n=o.status==='draft'?'Open to convert':orderNextAction(o.status).label;
-                    return n?<div style={{marginTop:4}}><Link href={`${base}/${o.id}`}
-                      style={{fontSize:12.5,fontWeight:700,color:'#4d7c0f'}}>Next: {n} →</Link></div>:null})()}</td>
+                    return n?<div><Link href={`${base}/${o.id}`}
+                      style={{display:'inline-flex',alignItems:'center',minHeight:44,fontSize:13,fontWeight:800,color:'#4d7c0f'}}>Next: {n} →</Link></div>:null})()}</td>
                 <td className={styles.total}>{money(o.total, currency)}</td>
                 <td className={styles.date} title={d.toLocaleString()}>
                   {d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}

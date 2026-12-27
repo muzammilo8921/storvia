@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { ORDER_STATUSES } from '@/lib/orders-list';
 import { useConfirm } from './modal-drawer';
 import { toast } from './toast';
+import { humanError, NETWORK_ERROR } from '@/lib/human-status';
+const plainStatus=(s:string)=>({ready_for_pickup:'Ready for pickup',partially_refunded:'Partially refunded'} as Record<string,string>)[s]||s.replace(/_/g,' ').replace(/^\w/,c=>c.toUpperCase());
 
 /**
  * Inline status changer for the seller orders list; PATCHes the existing
@@ -43,9 +45,10 @@ export default function OrderStatusSelect({ slug, id, status, number }: { slug: 
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: next }),
       });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error || 'Update failed');
+      if (!r.ok) { const d=await r.json().catch(() => ({}));
+        throw new Error(humanError({status:r.status,server:d?.error,action:'Status change',dataSafe:'The order status was not changed.'})); }
       confirmedRef.current = next;
-      toast.success(`Order${number ? ` ${number}` : ''} marked ${next}`, opts.isUndo ? undefined : {
+      toast.success(`Order${number ? ` ${number}` : ''} marked ${plainStatus(next)}`, opts.isUndo ? undefined : {
         duration: 6000,
         // Only undo if this change is still the latest one (don't clobber a
         // newer status the seller picked after this toast appeared).
@@ -54,19 +57,24 @@ export default function OrderStatusSelect({ slug, id, status, number }: { slug: 
       router.refresh();
     } catch (e: any) {
       setV(prev);
-      const msg = e?.message || 'Update failed';
+      const msg = e?.message && !/failed to fetch|networkerror|load failed/i.test(e.message)
+        ? e.message : NETWORK_ERROR('Status change');
       setErr(msg); toast.error(msg);
     } finally { setBusy(false); busyRef.current = false; }
   }
 
   return (
     <span>
-      <CustomSelect aria-label={`Status for order${number ? ` ${number}` : ''}`} className="input" style={{ width: 140, padding: '8px 10px', textTransform: 'capitalize' }}
+      <CustomSelect aria-label={`Status for order${number ? ` ${number}` : ''}`} className="input" style={{ width: 205, maxWidth:'100%', minHeight: 44, padding: '8px 10px' }}
         value={v} disabled={busy} onChange={(e) => { void apply(e.target.value); }}>
-        {ORDER_STATUSES.filter((s) => s !== 'refunded' && s !== 'returned').map((s) => <option key={s} value={s}>{s}</option>)}
-        {!(ORDER_STATUSES as readonly string[]).includes(v) && <option value={v}>{v}</option>}
+        {/* Refunded/returned are set from the returns flow, not picked here —
+            but when the order IS in one of those states it must still show,
+            or the select silently displays the first option (Pending). */}
+        {ORDER_STATUSES.filter((s) => (s !== 'refunded' && s !== 'returned') || s === v)
+          .map((s) => <option key={s} value={s}>{plainStatus(s)}</option>)}
+        {!(ORDER_STATUSES as readonly string[]).includes(v) && <option value={v}>{plainStatus(v)}</option>}
       </CustomSelect>
-      {err && <span className="error" role="alert" style={{ display: 'block', marginTop: 6, padding: '6px 10px' }}>{err}</span>}
+      {err && <span className="error" role="alert" style={{ display: 'block', marginTop: 6, padding: '6px 10px', overflowWrap:'anywhere' }}>{err}</span>}
     </span>
   );
 }

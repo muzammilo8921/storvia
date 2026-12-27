@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useConfirm } from '@/components/modal-drawer';
 import { toast } from '@/components/toast';
-export type DiscountSummary = { id: string; code?: string | null; title?: string | null; active: boolean;
+export type DiscountSummary = { id: string; code?: string | null; title?: string | null; active: boolean; live?: boolean;
   type?: string; value?: number; maxDiscount?: number | null; usageLimit?: number | null };
 
 function randomCode() {
@@ -17,7 +17,7 @@ function randomCode() {
 
 export function DiscountTools({ slug, codes, discounts = [] }: { slug: string; codes: string[]; discounts?: DiscountSummary[] }) {
   const router = useRouter(); const confirm = useConfirm(); const [pausing, setPausing] = useState(false);
-  const live = discounts.filter((d) => d.active);
+  const live = discounts.filter((d) => d.live ?? d.active);
   const uncapped = live.filter((d) => d.type === 'percent' && (d.value || 0) >= 50 && !d.maxDiscount && !d.usageLimit);
   async function pauseAll() {
     if (!live.length || pausing) return;
@@ -31,13 +31,15 @@ export function DiscountTools({ slug, codes, discounts = [] }: { slug: string; c
       if (r?.ok) done++;
     }
     setPausing(false);
-    toast[done === live.length ? 'success' : 'error'](`${done} of ${live.length} discounts paused.`);
+    toast[done === live.length ? 'success' : 'error'](done === live.length ? `${done} live discount${done===1?'':'s'} paused.` : `${done} of ${live.length} paused — the rest are still live. Try again.`);
     router.refresh();
   }
   const [generated, setGenerated] = useState('');
   const [copied, setCopied] = useState('');
+  const [copyFail, setCopyFail] = useState('');
   const copy = async (text: string, key: string) => {
-    try { await navigator.clipboard.writeText(text); setCopied(key); setTimeout(() => setCopied(''), 1600); } catch { /* clipboard blocked */ }
+    try { await navigator.clipboard.writeText(text); setCopied(key); setCopyFail(''); setTimeout(() => setCopied(''), 1600); }
+    catch { setCopyFail(text); }
   };
   const shareUrl = (code: string) =>
     `${typeof window !== 'undefined' ? window.location.origin : ''}/s/${slug}/discount/${encodeURIComponent(code)}`;
@@ -47,27 +49,29 @@ export function DiscountTools({ slug, codes, discounts = [] }: { slug: string; c
         <b>Generate code</b>
         <span className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           {generated && <code className="pill">{generated}</code>}
-          <button type="button" className="btn secondary small" onClick={() => setGenerated(randomCode())}>Generate</button>
+          <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => {setGenerated(randomCode()); setCopyFail('');}}>Generate</button>
           {generated && (
-            <button type="button" className="btn secondary small" onClick={() => copy(generated, 'gen')}>
+            <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => copy(generated, 'gen')}>
               {copied === 'gen' ? 'Copied ✓' : 'Copy'}
             </button>
           )}
         </span>
       </div>
+      {generated && <p className="muted" role="status" style={{fontSize:13,margin:'8px 0 0'}}>This code does nothing yet — paste it into a new discount below and save, then it works at checkout.</p>}
+      {copyFail && <p role="alert" style={{fontSize:13,margin:'8px 0 0'}}>Copy did not work on this device — select and copy it yourself: <code style={{overflowWrap:'anywhere',userSelect:'all'}}>{copyFail}</code></p>}
       {uncapped.length > 0 && <p role="alert" style={{ color: '#b91c1c', fontWeight: 700, fontSize: 13 }}>
         ⚠ {uncapped.map((d) => d.code || d.title || 'Discount').join(', ')}: 50%+ off with no max cap and no usage limit — one big order can take a huge amount off. Add a cap.</p>}
       {live.length > 0 && <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-        <button type="button" className="btn danger small" disabled={pausing} onClick={pauseAll}>
+        <button type="button" className="btn danger small" style={{minHeight:44}} disabled={pausing} onClick={pauseAll}>
           {pausing ? 'Pausing…' : `⏸ Pause all ${live.length} live discounts (kill switch)`}</button>
         <span className="muted" style={{ fontSize: 13 }}>Leaked code? Pause first, fix after.</span>
       </div>}
       {codes.length > 0 && (
         <div style={{ marginTop: 12 }}>
-          <p className="muted" style={{ margin: '0 0 8px' }}>Share link — code applies itself at checkout</p>
+          <p className="muted" style={{ margin: '0 0 8px' }}>Share link for a live code — it applies itself at checkout</p>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             {codes.map(code => (
-              <button key={code} type="button" className="btn secondary small" onClick={() => copy(shareUrl(code), code)}>
+              <button key={code} type="button" className="btn secondary small" style={{minHeight:44,overflowWrap:'anywhere'}} onClick={() => copy(shareUrl(code), code)}>
                 {copied === code ? 'Copied ✓' : `Copy ${code} link`}
               </button>
             ))}

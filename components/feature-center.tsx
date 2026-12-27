@@ -8,15 +8,28 @@ import {useEffect, useMemo, useState} from 'react';
 import Link from 'next/link';
 import {FEATURE_CATEGORIES, FEATURES, featureHref, type FeatureAudience} from '@/lib/features-catalog';
 
-export function FeatureCenter({audience, slug, initialCat = 'all'}:
-  {audience: FeatureAudience | 'all'; slug?: string; initialCat?: string}) {
+export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = '', initialFeature = ''}:
+  {audience: FeatureAudience | 'all'; slug?: string; initialCat?: string;
+   initialQ?: string; initialFeature?: string}) {
   const cats = FEATURE_CATEGORIES.filter(c => audience === 'all' || c.audience === audience);
   const all = FEATURES.filter(f => audience === 'all' || f.audience === audience);
-  const [cat, setCat] = useState(cats.some(c => c.id === initialCat) ? initialCat : 'all');
-  const [q, setQ] = useState('');
+  const deepCat = FEATURES.find(f => f.id === initialFeature)?.category;
+  const [cat, setCat] = useState(deepCat && cats.some(c => c.id === deepCat) ? deepCat
+    : cats.some(c => c.id === initialCat) ? initialCat : 'all');
+  const deep = all.find(f => f.id === initialFeature);
+  const [q, setQ] = useState(deep ? '' : initialQ.slice(0, 80));
+  const [highlight, setHighlight] = useState(deep?.id || '');
   const [pinnedOnly, setPinnedOnly] = useState(false);
+  /* Just-unpinned rows kept in the Pinned view: unpinning there made
+     the row vanish under the finger with no way to undo a mis-tap. */
+  const [kept, setKept] = useState<string[]>([]);
   const [pins, setPins] = useState<string[]>([]);
-  const [limit, setLimit] = useState(24);
+  /* Order snapshot from page load: pinning a row used to teleport it
+     to the top instantly, so it vanished from under the seller's
+     finger. Rows keep their place this visit; pinned-first applies
+     on the next visit (and in the Pinned filter right away). */
+  const [sortPins, setSortPins] = useState<string[]>([]);
+  const [limit, setLimit] = useState(40);
   const pinKey = `storvia-feature-pins-${audience}`;
 
   useEffect(() => {
@@ -24,97 +37,239 @@ export function FeatureCenter({audience, slug, initialCat = 'all'}:
       const saved: unknown = JSON.parse(localStorage.getItem(pinKey) || '[]');
       // Drop pins from older catalogues whose ids no longer exist.
       const valid = new Set(all.map(f => f.id));
-      setPins(Array.isArray(saved) ? saved.filter((id): id is string =>
-        typeof id === 'string' && valid.has(id)) : []);
+      const loaded = Array.isArray(saved) ? saved.filter((id): id is string =>
+        typeof id === 'string' && valid.has(id)) : [];
+      setPins(loaded); setSortPins(loaded);
     } catch { /* ignore */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pinKey]);
-  const togglePin = (id: string) => setPins(prev => {
+  const togglePin = (id: string) => {
+    if (pinnedOnly && pins.includes(id)) setKept(k => k.includes(id) ? k : [...k, id]);
+    else setKept(k => k.filter(x => x !== id));
+    setPins(prev => {
     const next = prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id];
     try { localStorage.setItem(pinKey, JSON.stringify(next)); } catch { /* ignore */ }
     return next;
-  });
+    });
+  };
 
-  useEffect(() => { setLimit(24); }, [q, cat, pinnedOnly]);
-  const query = q.trim().toLowerCase();
-  const visible = useMemo(() => all.filter(f =>
-    (cat === 'all' || f.category === cat) &&
-    (!pinnedOnly || pins.includes(f.id)) &&
-    (!query || `${f.name} ${f.categoryLabel}`.toLowerCase().includes(query))),
-  [all, cat, pinnedOnly, pins, query]);
-  const shown = visible.slice(0, limit);
-  const perCat = cats[0]?.items.length ?? 0;
+  useEffect(() => { setLimit(40); }, [q, cat, pinnedOnly]);
+  /* Human words, not catalogue words: sellers search "coupon",
+     "JazzCash", "customize theme" — none of those strings exist in the
+     catalogue, so search returned "No feature matches" for real
+     features. Expand each word to its catalogue synonyms (any match). */
+  const SYNONYMS: Record<string, string[]> = {
+    coupon: ['discount'], promo: ['discount'], voucher: ['discount', 'gift'],
+    jazzcash: ['payment'], easypaisa: ['payment'], bank: ['payment'],
+    cod: ['cash'], customize: ['theme'], customise: ['theme'],
+    activate: ['theme', 'live'], delivery: ['shipping', 'delivery'],
+    courier: ['shipping'], sms: ['notification', 'whatsapp'],
+    bill: ['billing', 'invoice'], plan: ['billing', 'plan'],
+    customer: ['customer'], buyer: ['customer'], photo: ['image', 'media'],
+    picture: ['image', 'media'], colour: ['color', 'colour'],
+    color: ['color', 'colour'], shop: ['store'], website: ['store', 'domain'],
+    deal: ['discount', 'offer'], inventory: ['stock', 'inventory'],
+    homepage: ['homepage', 'theme'], urdu: ['language'], rtl: ['language'],
+    tasveer: ['image', 'media'], rang: ['color', 'colour'],
+    qeemat: ['price'], dukaan: ['store'], grahak: ['customer'],
+    paisa: ['payment'], paisay: ['payment'], order: ['order'],
+    slider: ['hero', 'slideshow'], instagram: ['social'], facebook: ['social', 'pixel'],
+    tiktok: ['social', 'pixel'], barcode: ['sku'], favicon: ['logo'],
+    chat: ['whatsapp', 'support'], sticky: ['header', 'announcement'],
+    wapis: ['return', 'refund'], wapsi: ['return', 'refund'],
+    munafa: ['analytics', 'report'], kharcha: ['billing', 'invoice'],
+    muft: ['free'], daam: ['price'], gahak: ['customer'],
+    video: ['video'], location: ['location', 'address'],
+    address: ['address'], password: ['password'], otp: ['otp'],
+    login: ['login', 'sign'], popup: ['popup'], wishlist: ['wishlist'],
+    loyalty: ['loyalty'], points: ['loyalty', 'points'],
+    /* Two-word human searches that found nothing: "change theme",
+       "domain name", "track order", "header menu", "delivery
+       charges", "stock khatam", "team member", "excel". */
+    change: ['change', 'theme', 'edit', 'logo'], name: ['name', 'domain', 'store'],
+    track: ['tracking', 'track', 'order'], menu: ['menu', 'header', 'footer'],
+    header: ['header', 'menu'], excel: ['csv', 'export', 'download'],
+    team: ['staff', 'team'], charges: ['charge', 'shipping', 'fee', 'rate'],
+    khatam: ['stock', 'out-of-stock'],
+    /* jan14: everyday searches that returned nothing — "hero image",
+       "footer menu", "add staff", "size chart", "bulk edit",
+       "related products", "printer", "swatches", "buy now",
+       "guest checkout", "contact us" (stopwords below). */
+    image: ['image', 'hero', 'media'],
+    add: ['add', 'invite', 'create'], size: ['size', 'option'],
+    chart: ['size', 'guide'], bulk: ['bulk'], edit: ['edit', 'bulk', 'adjust'],
+    related: ['related', 'cross-sell', 'upsell'], printer: ['print', 'label', 'receipt'],
+    swatch: ['colour', 'color'], swatches: ['colour', 'color'],
+    buy: ['buy', 'checkout', 'cart'], quick: ['quick', 'buy', 'checkout'],
+    guest: ['guest', 'checkout'],
+    contact: ['contact', 'support', 'whatsapp'],
+  };
+  /* Plurals are how people type: "coupons", "themes", "invoices",
+     "categories" matched nothing (catalogue words are singular). */
+  const singular = (w: string) => w.length > 4 && w.endsWith('ies')
+    ? w.slice(0, -3) + 'y'
+    : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w;
+  /* Whole phrases that are one idea: "track order" word-by-word matched
+     73 rows led by "Manage preorders" / "Reorder product images"
+     (order inside preorder/reorder) — the tracking rows were buried. */
+  const PHRASES: Record<string, string[]> = {
+    'track order': ['tracking', 'track a parcel'],
+    'order tracking': ['tracking', 'track a parcel'],
+    'track my order': ['tracking', 'track a parcel'],
+    'whatsapp order': ['whatsapp'], 'order on whatsapp': ['whatsapp'],
+    'delivery time': ['shipping rate', 'shipping zone', 'delivery'],
+  };
+  /* Punctuation is how people type on phones: "discount?", "theme,"
+     and "e-mail" / "check-out" all matched nothing. Normalise known
+     compounds, strip punctuation, drop filler words ("about us",
+     "how do i add…") — a filler word must not hide a real feature. */
+  const normQ = q.trim().toLowerCase()
+    .replace(/e-?mail/g, 'email').replace(/check-?out/g, 'checkout')
+    .replace(/sign-?up/g, 'signup').replace(/[^a-z0-9\s-]/g, ' ');
+  const phrase = PHRASES[normQ.replace(/\s+/g, ' ').trim()];
+  const STOP = new Set(['us', 'my', 'the', 'a', 'an', 'to', 'for', 'me',
+    'how', 'do', 'i', 'can', 'now', 'please', 'on', 'in', 'of']);
+  const rawWords = normQ.split(/[\s-]+/).filter(Boolean);
+  const keptWords = rawWords.filter(w => !STOP.has(w));
+  const words = phrase ? [phrase]
+    : (keptWords.length ? keptWords : rawWords)
+    .map(w => SYNONYMS[w] || SYNONYMS[singular(w)] || [w, singular(w)]);
+  const visible = useMemo(() => {
+    const pinSet = new Set(pins);
+    const matched = all.filter(f =>
+      (cat === 'all' || f.category === cat) &&
+      (!pinnedOnly || pinSet.has(f.id) || kept.includes(f.id)) &&
+      words.every(alts => alts.some(w =>
+        `${f.name} ${f.categoryLabel}`.toLowerCase().includes(w))));
+    // Pinned first so ★ items are one tap away — by the load-time
+    // snapshot (sortPins), so a fresh pin does not move its own row.
+    const sortSet = new Set(sortPins);
+    return pinnedOnly ? matched
+      : [...matched.filter(f => sortSet.has(f.id)), ...matched.filter(f => !sortSet.has(f.id))];
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [all, cat, pinnedOnly, pins, sortPins, q, kept]);
+  /* Search hit something, but the category/Pinned filter hides it:
+     "No feature matches" then reads as "Storvia doesn't have it". */
+  const elsewhere = q.trim() && visible.length === 0
+    ? all.filter(f => words.every(alts => alts.some(w =>
+        `${f.name} ${f.categoryLabel}`.toLowerCase().includes(w)))).length : 0;
+  const deepIdx = highlight ? visible.findIndex(f => f.id === highlight) : -1;
+  const shown = visible.slice(0, Math.max(limit, deepIdx + 1));
+  // Deep-link (?cat=&q=&f=): keep the URL in sync without a reload, so
+  // refresh/share/back land on the same view. Other params (owner tab=)
+  // are preserved.
+  useEffect(() => {
+    const u = new URL(window.location.href);
+    const set = (k: string, v: string) => v ? u.searchParams.set(k, v) : u.searchParams.delete(k);
+    set('cat', cat === 'all' ? '' : cat); set('q', q.trim()); set('f', highlight);
+    window.history.replaceState(null, '', u);
+  }, [cat, q, highlight]);
+  useEffect(() => {
+    if (!highlight) return;
+    document.getElementById(`feature-${highlight}`)
+      ?.scrollIntoView({block: 'center', behavior: 'smooth'});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Blank-proof: no reveal/animation gate on this index — content is
   // visible in SSR and first paint even if JS/hydration is slow.
   return (
     <div style={{opacity: 1, visibility: 'visible', animation: 'none', minWidth: 0}}>
-      <p className="muted" style={{margin: '4px 0 14px', maxWidth: 720}}>
-        Search or pick a category, pin {'★'} what you use often — <b>Open</b> goes
-        to the page where it lives. ({all.length} entries
-        {audience === 'all' ? ` = ${FEATURES.filter(f => f.audience === 'seller').length} seller + ${FEATURES.filter(f => f.audience === 'owner').length} owner` : ''}.)
-      </p>
-      <noscript><p className="card" role="status">Search and pinning need JavaScript,
-        but every feature below is listed and its Open link works without it.</p></noscript>
-      {all.length === 0 && <div className="card" role="alert" style={{padding: 16, marginBottom: 12}}>
-        <b>Features could not load.</b>
-        <p className="muted" style={{margin: '6px 0 10px'}}>Your store and data are safe. Reload this page — if it stays empty, contact support.</p>
-        <button type="button" className="btn" style={{minHeight: 48}}
-          onClick={() => window.location.reload()}>Reload page</button>
-      </div>}
-      <div style={{display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end', marginBottom: 14}}>
-        <label style={{flex: '1 1 220px', maxWidth: 360, margin: 0}}>Search
-          <input className="input" type="search" aria-label="Search features"
-            placeholder="e.g. discount, shipping, theme…" value={q}
-            onChange={e => setQ(e.target.value)} style={{minHeight: 48}} /></label>
-        <label style={{flex: '1 1 200px', maxWidth: 320, margin: 0}}>Category
-          <select className="input" aria-label="Feature category" value={cat}
-            onChange={e => setCat(e.target.value)} style={{minHeight: 48}}>
-            <option value="all">All categories · {all.length}</option>
-            {cats.map(c => <option key={c.id} value={c.id}>
-              {c.label} · {c.items.length}{audience === 'all' ? ` · ${c.audience === 'seller' ? 'Seller' : 'Owner'}` : ''}
-            </option>)}
-          </select></label>
+      {/* One row: search · category · pinned · count (count once, no intro) */}
+      <div style={{display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '4px 0 12px'}}>
+        <input className="input" type="search" aria-label="Search features"
+          placeholder="Search…" title="Search — e.g. discount, shipping, theme"
+          value={q} onChange={e => { setQ(e.target.value); setHighlight(''); }}
+          style={{flex: '2 1 100px', minWidth: 0, minHeight: 48, margin: 0, fontSize: 16}} />
+        {q && <button type="button" className="btn secondary" aria-label="Clear search"
+          onClick={() => { setQ(''); setHighlight(''); }}
+          style={{minHeight: 48, minWidth: 48, flex: 'none', padding: '0 12px'}}>✕</button>}
+        <select className="input" aria-label="Feature category" title="Category" value={cat}
+          onChange={e => { setCat(e.target.value); setHighlight(''); }}
+          style={{flex: '1 1 88px', minWidth: 0, minHeight: 48, margin: 0, fontSize: 16}}>
+          {/* "All", not "All categories": at 390px the one-row toolbar
+              truncated it to "All cat". Full words are in the open list. */}
+          <option value="all">All</option>
+          {cats.map(c => <option key={c.id} value={c.id}>
+            {c.label}{audience === 'all' ? ` · ${c.audience === 'seller' ? 'Seller' : 'Owner'}` : ''}
+          </option>)}
+        </select>
         <button type="button" className={pinnedOnly ? 'btn' : 'btn secondary'} aria-pressed={pinnedOnly}
-          onClick={() => setPinnedOnly(v => !v)} style={{minHeight: 48}}>
+          onClick={() => { setPinnedOnly(v => !v); setKept([]); }} style={{minHeight: 48, whiteSpace: 'nowrap', padding: '0 12px'}}>
           ★ Pinned ({pins.length})
         </button>
-        <span className="muted" role="status" style={{paddingBottom: 12}}>
-          {visible.length === all.length ? `${all.length} features` : `${visible.length} of ${all.length} features`}</span>
       </div>
+      <p className="muted" role="status" style={{fontSize: 12.5, margin: '0 2px 10px'}}>
+        {/* Just-unpinned kept rows are in `visible` but not pinned:
+            counting them said "1 of 800" beside "★ Pinned (0)". */}
+        {pinnedOnly && kept.length > 0
+          ? `${pins.length} pinned · ${kept.length} just unpinned below — tap ☆ to re-pin it.`
+          : <>{shown.length < visible.length ? `Showing ${shown.length} of ${visible.length} features`
+            : visible.length === all.length ? `${all.length} features` : `${visible.length} of ${all.length} features`}
+            {cat !== 'all' ? ` in ${cats.find(c => c.id === cat)?.label || ''}` : ''}
+            {' · shortcuts only — each opens its real page.'}</>}</p>
       {shown.length === 0 && <div className="card" role="status" style={{padding: 16}}>
-        <b>No feature matches that.</b>
-        <p className="muted" style={{margin: '6px 0 10px'}}>Try a shorter search, another category, or turn Pinned off. Nothing is broken.</p>
+        <b>{pinnedOnly && pins.length === 0 ? 'Nothing pinned yet.'
+          : elsewhere > 0 ? `${elsewhere} match${elsewhere === 1 ? '' : 'es'} — hidden by your filter.`
+          : 'No feature matches that.'}</b>
+        <p className="muted" style={{margin: '6px 0 10px'}}>
+          {pinnedOnly && pins.length === 0
+            ? 'Tap ☆ on any feature to pin it here.'
+            : elsewhere > 0
+            ? `“${q.trim()}” exists, just not in ${pinnedOnly ? 'Pinned' : cats.find(c => c.id === cat)?.label || 'this category'}. Show all to see ${elsewhere === 1 ? 'it' : 'them'}.`
+            : 'Try a shorter search, another category, or turn Pinned off. Nothing is broken.'}</p>
         <button type="button" className="btn secondary" style={{minHeight: 44}}
-          onClick={() => { setQ(''); setCat('all'); setPinnedOnly(false); }}>Show all features</button>
+          onClick={() => { setQ(''); setCat('all'); setPinnedOnly(false); setHighlight(''); }}>Show all features</button>
       </div>}
+      {/* Compact one-line rows, not a card wall */}
       <div aria-label="Feature list"
-        style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(min(230px,100%),1fr))', gap: 10}}>
-        {shown.map(f => (
-          <div key={f.id} className="card" style={{padding: 14, display: 'flex', flexDirection: 'column', gap: 8}}>
-            <div style={{display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'start'}}>
-              <strong style={{fontSize: 14}}>{f.name}</strong>
-              <button type="button" aria-label={pins.includes(f.id) ? `Unpin ${f.name}` : `Pin ${f.name}`}
-                aria-pressed={pins.includes(f.id)} onClick={() => togglePin(f.id)}
-                style={{background: 'none', border: 'none', cursor: 'pointer', fontSize: 18, minWidth: 44, minHeight: 44, margin: -8,
-                  color: pins.includes(f.id) ? '#4d7c0f' : '#5b6472'}}>
-                {pins.includes(f.id) ? '★' : '☆'}
-              </button>
-            </div>
-            <span className="muted" style={{fontSize: 12}}>
-              {f.categoryLabel} · {f.audience === 'seller' ? 'Seller panel' : 'Owner portal'}
+        style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(min(420px,100%),1fr))', gap: 8}}>
+        {shown.map(f => {
+          const pinned = pins.includes(f.id);
+          return (
+          <div key={f.id} id={`feature-${f.id}`} className="card"
+            style={{padding: '4px 4px 4px 14px', display: 'flex', alignItems: 'center', gap: 6, minWidth: 0,
+              ...(highlight === f.id ? {outline: '2px solid #65a30d', outlineOffset: -2} : {})}}>
+            <span style={{flex: 1, minWidth: 0}}>
+              {/* Name is plain text: Open is the row's one action (the name
+                  was a second identical link/tab stop). */}
+              {/* No 44px floor on the name itself: Open/pin carry the
+                  touch target, and the floor + category line made every
+                  row ~84px tall (5 rows per phone screen). */}
+              <strong title={f.name} style={{display: 'block',
+                fontSize: 14, lineHeight: 1.3, overflowWrap: 'anywhere'}}>{f.name}</strong>
+              {(cat === 'all' || audience === 'all') &&
+              <span className="muted" style={{display: 'block', fontSize: 12, lineHeight: 1.3}}>
+                {cat === 'all' ? f.categoryLabel : ''}{audience === 'all' ? `${cat === 'all' ? ' · ' : ''}${f.audience === 'seller' ? 'Seller' : 'Owner'}` : ''}
+              </span>}
             </span>
+            <button type="button" aria-label={pinned ? `Unpin ${f.name}` : `Pin ${f.name}`}
+              aria-pressed={pinned} onClick={() => togglePin(f.id)} title={pinned ? 'Unpin' : 'Pin'}
+              style={{background: 'none', border: 'none', cursor: 'pointer', fontSize: 18,
+                minWidth: 44, minHeight: 44, flex: 'none', padding: 0,
+                color: pinned ? '#4d7c0f' : '#5b6472'}}>
+              {pinned ? '★' : '☆'}
+            </button>
             <Link href={featureHref(f, slug)} className="btn secondary" aria-label={`Open: ${f.name}`}
-              style={{marginTop: 'auto', textAlign: 'center', minHeight: 44}}>Open →</Link>
-          </div>
-        ))}
+              style={{flex: 'none', minHeight: 44, padding: '0 16px',
+                display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap'}}>
+              Open →
+            </Link>
+          </div>);
+        })}
       </div>
-      {visible.length > shown.length && (
+      {(visible.length > shown.length || limit > 40) && (
         <div style={{marginTop: 14, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center'}}>
+          {visible.length > shown.length && (
           <button type="button" className="btn secondary" style={{minHeight: 48}}
-            onClick={() => setLimit(l => l + 24)}>
-            Show more · {visible.length - shown.length} left</button>
-          <span className="muted" role="status">{shown.length} of {visible.length} shown</span>
+            onClick={() => setLimit(l => l + 40)}>
+            Show more · {visible.length - shown.length} left</button>)}
+          {/* Way back: expanding to hundreds left a phone seller with
+              no collapse — only scrolling all the way up. */}
+          {limit > 40 && (
+          <button type="button" className="btn secondary" style={{minHeight: 48}}
+            onClick={() => { setLimit(40); window.scrollTo({top: 0, behavior: 'smooth'}); }}>
+            Show fewer</button>)}
         </div>
       )}
     </div>

@@ -1,9 +1,13 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {formatMoney} from '@/lib/markets';
+import {usePrompt} from './modal-drawer';
+import {toast} from './toast';
 const fmt=(m:number,c='PKR')=>formatMoney(m,c); // currency-exponent aware, not /100
 const day=(d:string)=>new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
 export function OwnerBilling(){
+ const promptDialog=usePrompt();
+ const askPw=async(verb:string)=>{const pw=await promptDialog({title:`Enter your owner password to ${verb} this payment`,placeholder:'Owner password',inputType:'password',confirmLabel:verb==='verify'?'Verify':'Reject',cancelLabel:'Keep as is',danger:verb!=='verify'});if(!pw)toast.warning('Nothing changed — password not entered.');return pw||''};
  const [d,setD]=useState<any>(null);const [msg,setMsg]=useState('');const [busy,setBusy]=useState('');
  const [loadErr,setLoadErr]=useState(false);const load=()=>{setLoadErr(false);fetch('/api/owner/billing').then(r=>r.ok?r.json():Promise.reject()).then(setD).catch(()=>setLoadErr(true))};
  useEffect(()=>{load()},[]);
@@ -28,9 +32,9 @@ export function OwnerBilling(){
     <td>{p.store?.paymentPendingSince?day(new Date(new Date(p.store.paymentPendingSince).getTime()+7*86400_000).toISOString()):'—'}</td>
     <td style={{whiteSpace:'nowrap'}}>
      {p.provider==='stripe'
-      ?<button className="btn small" disabled={!!busy} onClick={()=>{const password=prompt('Enter your owner password to verify this Stripe payment:')||'';if(password)act({action:'verify',paymentId:p.id,password},p.id)}}>Verify</button>
+      ?<button className="btn small" disabled={!!busy} onClick={async()=>{const password=await askPw('verify');if(password)act({action:'verify',paymentId:p.id,password},p.id)}}>Verify</button>
       :<span className="muted">Legacy — Stripe only</span>}{' '}
-     <button className="btn small secondary" disabled={!!busy} onClick={()=>{const password=prompt('Enter your owner password to reject this payment:')||'';if(password)act({action:'reject',paymentId:p.id,password},p.id)}}>Reject</button>
+     <button className="btn small secondary" disabled={!!busy} onClick={async()=>{const password=await askPw('reject');if(password)act({action:'reject',paymentId:p.id,password},p.id)}}>Reject</button>
     </td></tr>)}</tbody></table></div>}
   <h2 style={{marginTop:28}}>Stripe</h2>
   {(()=>{const s=(d.providers||[]).find((p:any)=>p.id==='stripe');return <div className="card" style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',width:'100%',boxSizing:'border-box'}}>

@@ -28,8 +28,8 @@ export default async function Page({ params, searchParams }: {
   const ctx = await requireStore(storeSlug);
   if (!ctx) return null;
   const sp = await searchParams;
-  const p = parseOrdersListParams(sp);
   const perPage = parsePerPage(sp.per, ORDERS_PAGE_SIZE);
+  const p = { ...parseOrdersListParams(sp), per: perPage };
   const currency = parseJSON((ctx.store as any).settings, defaultSettings).currency || 'Rs';
   const where = ordersWhere(ctx.store.id, p);
 
@@ -75,13 +75,16 @@ export default async function Page({ params, searchParams }: {
     </Link>
   );
 
+  const awaiting = (counts.pending || 0) + (counts.confirmed || 0) + (counts.ready_for_pickup || 0);
   const statCards = [
     { label: filtered ? 'Matching orders' : 'Total orders', value: String(total), hint: `${allCount} all-time in this store` },
     ...(p.status !== 'cancelled' ? [
       { label: 'Revenue', value: money(revenueAgg._sum.total || 0, currency), hint: filtered ? 'For current filter' : 'Excl. cancelled/refunded/draft' },
       { label: 'Average order', value: money(revenueAgg._avg.total || 0, currency), hint: revenueAgg._count._all > 0 ? `Across ${revenueAgg._count._all} order${revenueAgg._count._all === 1 ? '' : 's'}${p.status ? '' : ' (excl. cancelled)'}` : 'No orders yet' },
     ] : []),
-    { label: 'Awaiting action', value: String(counts.pending || 0), hint: (counts.pending || 0) > 0 ? 'Pending orders to confirm' : 'All caught up' },
+    { label: 'Awaiting action', value: String(awaiting), hint: awaiting > 0
+      ? `${counts.pending || 0} to confirm · ${counts.confirmed || 0} to pack · ${counts.ready_for_pickup || 0} ready`
+      : 'All caught up' },
   ];
 
   return (
@@ -133,7 +136,7 @@ export default async function Page({ params, searchParams }: {
           </CustomSelect>
         )}
         <button className="btn" type="submit">Filter</button>
-        {filtered && <Link className="btn secondary" href={base}>Clear</Link>}
+        {filtered && <Link className="btn secondary" href={`${base}${ordersQuery({ ...p, q: '', status: '', tag: '' }, { page: 1 })}`}>Clear</Link>}
       </form>
 
       <div className={`card ${styles.tableWrap}`}>
@@ -169,7 +172,7 @@ export default async function Page({ params, searchParams }: {
       )}
 
       <PanelPagination page={page} perPage={perPage} total={total} label="Orders pages"
-        hrefTemplate={`${base}${ordersQuery(p, { page: 1 })}${ordersQuery(p, { page: 1 }) ? '&' : '?'}page={page}&per={per}`} />
+        hrefTemplate={`${base}${ordersQuery({ ...p, per: undefined }, { page: 1 })}${ordersQuery({ ...p, per: undefined }, { page: 1 }) ? '&' : '?'}page={page}&per={per}`} />
     </div>
   );
 }

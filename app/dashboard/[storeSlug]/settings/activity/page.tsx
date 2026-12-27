@@ -4,6 +4,7 @@ import { isOwnerAdmin } from '@/lib/tenant';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { PanelPagination } from '@/components/panel-pagination';
+import { actionLabel } from '@/lib/activity';
 import { parsePerPage } from '@/components/panel-pagination-util';
 
 export const dynamic = 'force-dynamic';
@@ -51,20 +52,20 @@ export default async function Page({ params, searchParams }:
         <input className="input" type="search" name="q" defaultValue={query}
           aria-label="Search activity" placeholder="Search actor, action…"
           style={{ flex: '1 1 200px', minWidth: 0 }} />
-        <button className="btn small" type="submit">Filter</button>
-        {query && <Link className="btn small secondary" href={base}>Clear</Link>}
-        <a className="btn small secondary"
+        <button className="btn small" style={{ minHeight: 44 }} type="submit">Filter</button>
+        {query && <Link className="btn small secondary" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }} href={base}>Clear</Link>}
+        <a className="btn small secondary" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}
           href={`/api/dashboard/${storeSlug}/activity?format=csv${query ? `&q=${encodeURIComponent(query)}` : ''}`}>Export CSV</a>
       </form>
       {logs.length === 0
-        ? <p className="muted" role="status">No activity{query ? ` matches “${query}”` : ' yet'}.</p>
-        : <div style={{ overflowX: 'auto', maxWidth: '100%' }}><table>
+        ? <p className="muted" role="status">No activity{query ? ` matches “${query}” — try a shorter search, or Clear.` : ' yet — staff, settings and money actions will appear here.'}</p>
+        : <div className="card" style={{ overflowX: 'visible', maxWidth: '100%' }}><table style={{ width: '100%', tableLayout: 'fixed' }}>
             <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead>
             <tbody>{logs.map((l: any) => (
               <tr key={l.id}>
-                <td style={{ whiteSpace: 'nowrap' }}>{new Date(l.createdAt).toLocaleString()}</td>
+                <td style={{ overflowWrap: 'anywhere' }}>{new Date(l.createdAt).toLocaleString()}</td>
                 <td style={{ overflowWrap: 'anywhere' }}>{l.actor}</td>
-                <td><span className="pill">{l.action}</span></td>
+                <td><span className="pill" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{actionLabel(l.action)}</span></td>
                 <td style={{ overflowWrap: 'anywhere' }}>{l.detail}</td>
               </tr>))}
             </tbody>

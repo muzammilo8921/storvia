@@ -9,7 +9,7 @@ import {parseTestimonials,summarizeTestimonials,testimonialInitials,
 
 function Stars({rating}:{rating:number}){
  const full=Math.floor(rating),half=rating-full>=0.5;
- return <span className="stars" role="img" aria-label={`Rated ${rating} out of 5 stars`}
+ return <span className="stars" role="img" aria-label={`5 mein se ${rating} stars`}
   style={{fontSize:17,letterSpacing:2}}>
   {'★'.repeat(full)}{half?'⯨':''}<span style={{opacity:.28}}>{'★'.repeat(5-full-(half?1:0))}</span>
  </span>;
@@ -25,10 +25,10 @@ function Card({t,accent,list}:{t:Testimonial;accent:string;list?:boolean}){
      display:'grid',placeItems:'center',fontWeight:800,color:'#fff',fontSize:14,
      background:`linear-gradient(135deg,${accent},${accent}99)`,
      boxShadow:`0 6px 18px ${accent}55`}}>{testimonialInitials(t.name)}</span>
-   <span style={{textAlign:'left',lineHeight:1.35}}>
+   <span style={{textAlign:'left',lineHeight:1.35,minWidth:0,overflowWrap:'anywhere'}}>
     <b style={{display:'block',fontSize:14.5}}>{t.name}
-     {t.verified&&<span title="Verified buyer" style={{color:accent,marginLeft:5}}>✓</span>}</b>
-    {t.city&&<span className="muted" style={{fontSize:13}}>{t.city}{t.verified?' · Verified buyer':''}</span>}
+     {t.verified&&<span title="Tasdeeq-shuda khareedar" style={{color:accent,marginLeft:5}}>✓</span>}</b>
+    {t.city&&<span className="muted" style={{fontSize:13}}>{t.city}{t.verified?' · Tasdeeq-shuda khareedar':''}</span>}
    </span>
   </figcaption>
  </figure>;
@@ -42,14 +42,14 @@ export function TestimonialsSection({section,accent='#6d28d9'}:
  const sum=summarizeTestimonials(list);
  const showAverage=section.settings?.showAverage!=='0'&&sum.count>1;
  const safeAccent=/^#[0-9a-fA-F]{3,8}$/.test(accent)?accent:'#6d28d9';
- return <section style={{marginBottom:44}} aria-label={section.title||'Customer reviews'}>
-  <h2 style={{textAlign:'center',marginBottom:showAverage?10:24}}>{section.title||'What customers say'}</h2>
+ return <section style={{marginBottom:44}} aria-label={section.title||'Khareedaron ki raye'}>
+  <h2 style={{textAlign:'center',marginBottom:showAverage?10:24}}>{section.title||'Khareedaron ki raye'}</h2>
   {showAverage&&<div style={{display:'flex',justifyContent:'center',marginBottom:26}}>
-   <div style={{display:'flex',alignItems:'center',gap:12,padding:'10px 20px',borderRadius:999,
+   <div style={{display:'flex',alignItems:'center',justifyContent:'center',flexWrap:'wrap',textAlign:'center',gap:'6px 12px',padding:'10px 20px',borderRadius:24,maxWidth:'100%',
      background:'rgba(255,255,255,.55)',backdropFilter:'blur(14px)',WebkitBackdropFilter:'blur(14px)',
      border:`1px solid ${safeAccent}33`,boxShadow:`0 10px 30px ${safeAccent}22`}}>
     <b style={{fontSize:22}}>{sum.average.toFixed(1)}</b><Stars rating={sum.average}/>
-    <span className="muted" style={{fontSize:13.5}}>average of {sum.count} rated review{sum.count===1?'':'s'} shown here</span>
+    <span className="muted" style={{fontSize:13.5}}>yahan dikhai gayi {sum.count} raye ka average</span>
    </div></div>}
   {layout==='carousel'
    ?<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(280px,100%),1fr))',

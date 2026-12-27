@@ -27,3 +27,6 @@
 @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
 @media (max-width:760px){.toolbar{flex-wrap:wrap}.search{flex:1 1 100%}}
 @media (prefers-reduced-motion:reduce){.card,.empty{animation:none;transition:none}.card:hover{transform:none}.card::after{display:none}.featured::before{animation:none}}
+
+.chip{min-height:44px}
+.card :global(button.btn),.card :global(a.btn){min-height:44px;display:inline-flex;align-items:center}

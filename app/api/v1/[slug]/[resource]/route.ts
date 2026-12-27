@@ -21,6 +21,7 @@ import {randomBytes} from 'node:crypto';
 import {z} from 'zod';
 import {rateLimit} from '@/lib/auth';
 import {jsonRoute} from '@/lib/api-error';
+import {readTextCapped} from '@/lib/capped-body';
 const SCOPES:Record<string,ApiScope>={products:'read:products',orders:'read:orders',customers:'read:customers'};
 async function GETHandler(req:Request,{params}:{params:Promise<{slug:string;resource:string}>}){
  const{slug,resource}=await params;
@@ -235,8 +236,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string;res
  const key=req.headers.get('idempotency-key');
  const keyErr=idempotencyKeyError(key);
  if(keyErr)return NextResponse.json({error:keyErr},{status:400});
- const raw=await req.text();
- if(raw.length>200_000)return NextResponse.json({error:'Request body too large.'},{status:413});
+ const raw=await readTextCapped(req,200_000); // streamed cap (chunked-safe)
+ if(raw===null)return NextResponse.json({error:'Request body too large.'},{status:413});
  const claim=await claimIdempotency({storeId:a.ctx.store.id,apiKeyId:a.ctx.key.id,
   key:key!,resource,requestHash:hashRequestBody(raw)});
  if(claim.kind==='replay')

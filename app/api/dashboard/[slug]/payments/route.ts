@@ -1,4 +1,5 @@
 import {assertStoreWritable,requireWritableStore} from '@/lib/tenant';
+import {readJsonCapped} from '@/lib/capped-body';
 // Seller payment providers API. Owner/admin only. Credentials are accepted
 // once, encrypted at rest, and NEVER returned (masked status only).
 // Saving keys = "keys_saved" (ready-to-connect), not a fake "connected":
@@ -10,6 +11,7 @@ import {parseJSON} from '@/lib/utils';
 import {ALL_PROVIDERS,PROVIDER_META,marketsFromSettings,providerUnavailableReason,providerKeysUnavailableReason,type ProviderId} from '@/lib/markets';
 import {CREDENTIAL_FIELDS,REQUIRED_FIELDS,connectionStatuses,encryptCredentials,getCredentials} from '@/lib/payment-connections';
 import {jsonRoute} from '@/lib/api-error';
+import {sharedRateLimited} from '@/lib/auth-guard';
 
 async function ctx(slug:string){
   const c=await requireStore(slug);
@@ -42,7 +44,7 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
 }
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
   const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;
-  const body:any=await req.json().catch(()=>null);
+  const body:any=await readJsonCapped(req,1048576);
   const provider=String(body?.provider||'') as ProviderId;
   const action=String(body?.action||'save');
   if(!ALL_PROVIDERS.includes(provider)||PROVIDER_META[provider].kind!=='online')
@@ -64,9 +66,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   }
   const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   if(action==='test'){
+    if(await sharedRateLimited(null,'payments-test',c!.store.id,10,3600_000))
+      return NextResponse.json({error:'Too many test attempts. Try again later.'},{status:429});
     const existing=await getCredentials(c!.store.id,provider).catch(()=>null);
     if(!existing)return NextResponse.json({error:'Save keys first, then test.'},{status:400});
-    if(provider==='stripe'){try{const r=await fetch('https://api.stripe.com/v1/balance',{headers:{Authorization:`Bearer ${existing.secretKey}`}});
+    if(provider==='stripe'){try{const r=await fetch('https://api.stripe.com/v1/balance',{headers:{Authorization:`Bearer ${existing.secretKey}`},signal:AbortSignal.timeout(15_000)});
       if(!r.ok)return NextResponse.json({ok:false,message:'Stripe rejected these keys — check you pasted the right secret key. Nothing was changed.'});
       const now=new Date();await db.updateMany({where:{storeId:c!.store.id,provider},data:{status:'connected',lastVerifiedAt:now}});
       return NextResponse.json({ok:true,status:'connected',lastVerifiedAt:now.toISOString(),message:'Stripe keys verified with Stripe.'});

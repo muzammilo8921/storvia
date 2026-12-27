@@ -19,7 +19,7 @@ export default async function Layout({children}:{children:React.ReactNode}){
  let counts={users:0,stores:0,subscribers:0,openTickets:0,pendingPayments:0,pendingOrders:0};
  try{
   const [users,stores,subscribers,openTickets,pendingPayments,pendingOrders]=await Promise.all([
-   prisma.user.count(),prisma.store.count(),prisma.subscriber.count({where:{storeId:null}}),
+   prisma.user.count(),prisma.store.count(),prisma.subscriber.count({where:{storeId:null,status:'subscribed'}}),
    prisma.supportTicket.count({where:{status:'open'}}),
    (prisma as any).payment.count({where:{status:'pending'}}).catch(()=>0),
    prisma.order.count({where:{status:{in:['pending','confirmed','ready_for_pickup']}}}).catch(()=>0),
@@ -29,8 +29,12 @@ export default async function Layout({children}:{children:React.ReactNode}){
  return <div className="dash">
   <style>{`.main .sv-filter-row{width:100%;box-sizing:border-box;flex-wrap:wrap}
    .main .sv-filter-row>*{min-width:0}
-   @media(max-width:860px){.main .sv-filter-row{flex-wrap:wrap}}`}</style>
+   @media(max-width:860px){.main .sv-filter-row{flex-wrap:wrap}}
+   .owner-mobile-banner{display:none}
+   @media(max-width:820px){.owner-mobile-banner{display:block;margin:0 0 14px;padding:12px 14px;border-radius:18px;background:linear-gradient(135deg,#ede9fe,#f5f3ff);border:1px solid #c4b5fd;box-shadow:inset 0 1px 0 #fff,0 8px 20px rgba(124,58,237,.14)}
+   .owner-mobile-banner b{color:#5b21b6;font-size:11px;letter-spacing:.14em}
+   .owner-mobile-banner span{display:block;color:#5b6b4a;font-size:12.5px;margin-top:3px;word-break:break-all}}`}</style>
   <OwnerSidebar email={owner.email} counts={counts}/>
-  <main className="main"><OwnerTools/>{children}</main>
+  <main className="main"><div className="owner-mobile-banner" role="note"><b>OWNER PANEL · WHOLE PLATFORM</b><span>{owner.email}</span></div><OwnerTools/>{children}</main>
  </div>
 }

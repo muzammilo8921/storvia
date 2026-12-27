@@ -1,7 +1,9 @@
 'use client';
 import CustomSelect from './custom-select';
+import {humanError} from '@/lib/human-status';
 import {useEffect,useRef,useState} from 'react';import {useRouter} from 'next/navigation';
 import {useConfirm} from './modal-drawer';import {toast} from './toast';
+const plain=(s:string)=>String(s||'').replace(/_/g,' ').replace(/^\w/,c=>c.toUpperCase());
 
 // Drop-in replacement for components/owner PlanSelect (same props) with
 // busy state, real error surfacing, confirmation and success feedback.
@@ -17,7 +19,7 @@ export function PlanAssignSelect({storeId,plan,plans,storeName}:{storeId:string;
  const[value,setValue]=useState(plan);useEffect(()=>{setValue(plan)},[plan]);
  const options=[...new Set([...plans,plan])]; // keep current (maybe inactive) plan visible
  return <span className="row" style={{alignItems:'center',gap:6}}>
-  <CustomSelect className="input" style={{width:140,padding:'7px 10px'}} value={value} disabled={busy||confirming}
+  <CustomSelect className="input" style={{width:150,maxWidth:'100%',minHeight:44,padding:'7px 10px'}} value={value} disabled={busy||confirming}
    aria-label={`Plan for ${storeName||'store'}`}
    onChange={async e=>{
     const next=e.target.value;setValue(next);if(next===plan)return;
@@ -34,12 +36,12 @@ export function PlanAssignSelect({storeId,plan,plans,storeName}:{storeId:string;
      const r=await fetch('/api/owner/plan-assign',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({storeId,plan:next})});
      const d=await r.json().catch(()=>({}));
-     if(!r.ok){setValue(plan);toast.error(d.error||'Could not assign plan.');}
+     if(!r.ok){setValue(plan);toast.error(humanError({status:r.status,server:d.error,action:'Plan change',dataSafe:'No plan was changed.'}));}
      else{setDone('✓ assigned');toast.success(`${storeName||'Store'} moved to the ${next} plan.`);}
     }catch{setValue(plan);toast.error('Network error — plan not changed.')}
     setBusy(false);router.refresh();
    }}>
-   {options.map(p=><option key={p} value={p}>{p}{p===plan&&!plans.includes(p)&&p!=='trial'?' (inactive)':''}</option>)}
+   {options.map(p=><option key={p} value={p}>{plain(p)}{p===plan&&!plans.includes(p)&&p!=='trial'?' (inactive)':''}</option>)}
   </CustomSelect>
   <span className="muted" role="status" aria-live="polite">{busy?'saving…':done}</span>
  </span>;
@@ -59,17 +61,17 @@ export function PlanAssignPanel(){
  // Assign queues two confirm dialogs and confirming both POSTs the bulk
  // assign twice. The ref also covers clicks before the state re-renders.
  const[confirming,setConfirming]=useState(false);const assigning=useRef(false);
- const[loading,setLoading]=useState(true);
+ const[loading,setLoading]=useState(true);const[loadFailed,setLoadFailed]=useState(false);
  const loaded=useRef(false);
  const load=async()=>{setLoading(true);
   try{const r=await fetch('/api/owner/plan-assign');const d=await r.json().catch(()=>({}));
   // Keep the owner's picked plan across reloads (e.g. after a bulk assign);
   // only default to the first plan on the initial load / if the pick vanished.
-  if(r.ok){setStores(d.stores||[]);setPlans(d.plans||[]);
+  if(r.ok){setLoadFailed(false);setErr('');setStores(d.stores||[]);setPlans(d.plans||[]);
    if(d.plans?.length)setPlan(prev=>loaded.current&&d.plans.some((p:PlanRow)=>p.name===prev)?prev:d.plans[0].name);
    loaded.current=true}
-  else setErr(d.error||'Could not load stores.')}
-  catch{setErr('Network error — could not load stores.')}
+  else{setLoadFailed(true);setErr(humanError({status:r.status,server:d.error,action:'Loading stores',dataSafe:'Nothing was changed.'}))}}
+  catch{setLoadFailed(true);setErr('Connection problem — stores could not load. Nothing was changed.')}
   finally{setLoading(false)}};
  useEffect(()=>{load()},[]);
  const shown=stores.filter(s=>!q||`${s.name} ${s.slug} ${s.ownerEmail} ${s.plan}`.toLowerCase().includes(q.toLowerCase()));
@@ -105,7 +107,7 @@ export function PlanAssignPanel(){
     // failures / over-limit stores warn instead of claiming clean success.
     if(d.failed)toast.warning(summary);else toast.success(summary);
     setPicked([]);await load();router.refresh()}
-   else{setErr(d.error||'Could not assign plan.');toast.error(d.error||'Could not assign plan.');}
+   else{setErr(humanError({status:r.status,server:d.error,action:'Plan change',dataSafe:'No plan was changed.'}));toast.error(humanError({status:r.status,server:d.error,action:'Plan change',dataSafe:'No plan was changed.'}));}
   }catch{setErr('Network error — nothing changed.');toast.error('Network error — nothing changed.')}
   setBusy(false);assigning.current=false;
  };
@@ -114,30 +116,37 @@ export function PlanAssignPanel(){
   <p className="muted">Pick a plan, tick the store(s), assign. Saved to the database immediately and emailed to the store owner.</p>
   {msg&&<div className="success" role="status" aria-live="polite">{msg}</div>}{err&&<div className="error" role="alert">{err}</div>}
   <div className="row" style={{gap:10,flexWrap:'wrap',alignItems:'end'}}>
-   <div><label htmlFor="plan-assign-plan">Plan</label><CustomSelect id="plan-assign-plan" className="input" value={plan} onChange={e=>setPlan(e.target.value)}>
-    {plans.map(p=><option key={p.name} value={p.name}>{p.name} — Rs {p.price}/mo · everything included</option>)}</CustomSelect></div>
+   <div><label htmlFor="plan-assign-plan">Plan</label><CustomSelect id="plan-assign-plan" className="input" style={{minHeight:48}} value={plan} onChange={e=>{setPlan(e.target.value);setMsg('');setErr('');}}>
+    {plans.map(p=><option key={p.name} value={p.name}>{plain(p.name)} — Rs {Number(p.price||0).toLocaleString()}/month · everything included</option>)}</CustomSelect></div>
    <div style={{flex:1,minWidth:200}}><label htmlFor="plan-assign-search">Search stores</label>
-    <input id="plan-assign-search" className="input" type="search" placeholder="Store name, slug, owner email or current plan" value={q} onChange={e=>setQ(e.target.value)}/></div>
-   <button className="btn" disabled={busy||confirming||!movers.length} onClick={assign}>
-    {busy?'Assigning…':confirming?'Waiting for confirmation…':`Assign "${plan}" to ${picked.length||''} store${picked.length===1?'':'s'}`}</button>
+    <input id="plan-assign-search" className="input" type="search" style={{minHeight:48}} placeholder="Store name, link, owner email or plan" value={q} onChange={e=>{setQ(e.target.value);setMsg('');setErr('');}}/></div>
+   <button className="btn" style={{minHeight:48}} disabled={busy||confirming||!movers.length} onClick={assign}>
+    {busy?'Assigning…':confirming?'Waiting for confirmation…':picked.length?`Assign "${plain(plan)}" to ${picked.length} store${picked.length===1?'':'s'}`:'Tick a store first'}</button>
   </div>
   {picked.length>0&&<div className="row" role="status" aria-live="polite" style={{gap:6,flexWrap:'wrap',alignItems:'center',marginTop:10}}>
-   <span className="pill">{movers.length} will move to {plan}</span>
-   {already>0&&<span className="pill">{already} already on {plan}</span>}
+   <span className="pill">{movers.length} will move to {plain(plan)}</span>
+   {already>0&&<span className="pill">{already} already on {plain(plan)}</span>}
    {!movers.length&&<span className="muted" style={{fontSize:13}}>Nothing to change — pick a different plan or other stores.</span>}
    <button type="button" className="muted" disabled={busy||confirming} onClick={()=>setPicked([])}
-    style={{background:'none',border:0,cursor:'pointer',fontSize:13,textDecoration:'underline'}}>Clear selection</button>
+    style={{background:'none',border:0,cursor:'pointer',fontSize:13,textDecoration:'underline',minHeight:44,padding:'0 6px'}}>Clear selection</button>
   </div>}
-  <div style={{overflowX:'visible',marginTop:14}}><table>
-   <thead><tr><th><input type="checkbox" aria-label="Select all shown stores"
+  <p className="muted" role="status" style={{fontSize:13,margin:'12px 0 0'}}>
+   {loading?'Loading stores…':loadFailed?'Stores did not load — this is not an empty list.':`Showing ${shown.length} of ${stores.length} stores`}
+   {!loading&&!loadFailed&&picked.some(id=>!shown.some(s=>s.id===id))?' · some ticked stores are hidden by search — they still count above':''}
+   {loadFailed&&<> <button type="button" className="btn secondary" style={{minHeight:44,marginLeft:8}} onClick={()=>load()}>Try again</button></>}
+  </p>
+  <div style={{overflowX:'visible',marginTop:8}}><table style={{tableLayout:'fixed',width:'100%'}}>
+   <thead><tr><th style={{width:52}}><label style={{display:'inline-flex',alignItems:'center',justifyContent:'center',minWidth:44,minHeight:44,cursor:'pointer'}}><input type="checkbox" aria-label="Select all shown stores" style={{width:20,height:20}}
      checked={shown.length>0&&shown.every(s=>picked.includes(s.id))}
      ref={el=>{if(el)el.indeterminate=shown.some(s=>picked.includes(s.id))&&!shown.every(s=>picked.includes(s.id))}}
-     onChange={e=>setPicked(p=>e.target.checked?[...new Set([...p,...shown.map(s=>s.id)])]:p.filter(id=>!shown.some(s=>s.id===id)))}/></th>
+     onChange={e=>setPicked(p=>e.target.checked?[...new Set([...p,...shown.map(s=>s.id)])]:p.filter(id=>!shown.some(s=>s.id===id)))}/></label></th>
     <th>Store</th><th>Owner</th><th>Current plan</th><th>Products / Orders</th><th>Status</th></tr></thead>
    <tbody>{shown.map(s=><tr key={s.id}>
-    <td><input type="checkbox" checked={picked.includes(s.id)} onChange={()=>toggle(s.id)} aria-label={`Select ${s.name}`}/></td>
-    <td><b>{s.name}</b><div className="muted">/s/{s.slug}</div></td><td>{s.ownerEmail}</td>
-    <td><span className="pill">{s.plan}</span></td><td>{s.products} / {s.orders}</td><td>{s.status}</td></tr>)}
-   {shown.length===0&&<tr><td colSpan={6} className="muted">{loading?'Loading stores…':'No stores match.'}</td></tr>}</tbody></table></div>
+    <td><label style={{display:'inline-flex',alignItems:'center',justifyContent:'center',minWidth:44,minHeight:44,cursor:'pointer'}}><input type="checkbox" style={{width:20,height:20}} checked={picked.includes(s.id)} onChange={()=>{toggle(s.id);setMsg('');setErr('');}} aria-label={`Select ${s.name}`}/></label></td>
+    <td style={{overflowWrap:'anywhere'}}><b>{s.name}</b><div className="muted">/s/{s.slug}</div></td>
+    <td style={{overflowWrap:'anywhere'}}>{s.ownerEmail}</td>
+    <td><span className="pill">{plain(s.plan)}</span></td><td>{s.products} / {s.orders}</td>
+    <td>{s.status==='active'?'Store open':s.status==='suspended'?'Suspended':plain(s.status)}</td></tr>)}
+   {shown.length===0&&<tr><td colSpan={6} className="muted">{loading?'Loading stores…':loadFailed?'Could not load — use Try again above.':stores.length===0?'No stores yet.':'No stores match that search.'}</td></tr>}</tbody></table></div>
  </div>;
 }

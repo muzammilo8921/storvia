@@ -1,7 +1,7 @@
 import Link from 'next/link';import {notFound} from 'next/navigation';
 import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';
 import {renderPageBody} from '@/lib/pages-editor';
-import {POLICY_DEFS,defaultPolicyBody,findPolicyPage,policyByKey} from '@/lib/policies';
+import {POLICY_DEFS,POLICY_ROMAN,defaultPolicyBody,defaultPolicyBodyRoman,findPolicyPage,policyByKey} from '@/lib/policies';
 import {PolicyIcon} from '../policy-icon';
 import {JsonLd} from '@/components/json-ld';
 import {buildMetadata,breadcrumbJsonLd,storeCanonicalUrl,webPageJsonLd,metaDescription} from '@/lib/seo';
@@ -24,7 +24,11 @@ async function load(storeSlug:string,policy:string){
  // same visibility rule as the policies index page.
  const others=POLICY_DEFS.filter(p=>p.key!==def.key)
   .filter(p=>{const q=findPolicyPage(pages,p);return !q||isLive(q)});
- return {store,def,others,page,title:page?.title||def.title,body:page?.body?.trim()?page.body:defaultPolicyBody(def,store.name)};
+ const sellerBody=page?.body?.trim()||'';
+ const isDefault=!sellerBody||sellerBody===defaultPolicyBody(def,store.name).trim();
+ return {store,def,others,page,isDefault,
+  title:(page?.title&&page.title!==def.title)?page.title:POLICY_ROMAN[def.key].title,
+  body:isDefault?defaultPolicyBodyRoman(def,store.name):sellerBody};
 }
 export async function generateMetadata({params}:{params:Promise<{storeSlug:string;policy:string}>}){
  const {storeSlug,policy}=await params;const found=await load(storeSlug,policy);
@@ -49,24 +53,25 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;po
    webPageJsonLd({store:found.store as any,title:found.title,
     relPath:`/policies/${found.def.slug}`,description:metaDescription(found.body),
     updatedAt:found.page?.updatedAt})]}/>
-  <nav aria-label="Breadcrumb" className={styles.crumb}>
+  <nav aria-label="Safhay ka rasta" className={styles.crumb}>
    <Link href={`/s/${storeSlug}`}>{found.store.name}</Link>
    <span className={styles.crumbSep} aria-hidden="true">/</span>
-   <Link href={`/s/${storeSlug}/policies`}>Policies</Link>
+   <Link href={`/s/${storeSlug}/policies`}>Store ki policies</Link>
    <span className={styles.crumbSep} aria-hidden="true">/</span>
-   <span aria-current="page">{found.def.title}</span>
+   <span aria-current="page">{found.title}</span>
   </nav>
   <div className={styles.head}>
    <span className={styles.icon}><PolicyIcon policyKey={found.def.key}/></span>
    <h1>{found.title}</h1>
   </div>
+  {found.isDefault&&<p className={styles.defaultNote} role="note">Ye aam rehnumai hai — <b>{found.store.name}</b> ne apni policy abhi khud nahi likhi. Order se pehle wapsi, delivery aur refund ki sharaait store se confirm kar lein.</p>}
   <div className="sv-prose" dangerouslySetInnerHTML={{__html:renderPageBody(found.body)}}/>
   <hr className={styles.rule}/>
-  <nav aria-label="Store policies" className={styles.nav}>
-   <Link className={styles.pill} href={`/s/${storeSlug}/policies`}>All policies</Link>
-   <span className={`${styles.pill} ${styles.pillCurrent}`} aria-current="page">{found.def.title}</span>
+  <nav aria-label="Store ki sab policies" className={styles.nav}>
+   <Link className={styles.pill} href={`/s/${storeSlug}/policies`}>Sab policies</Link>
+   <span className={`${styles.pill} ${styles.pillCurrent}`} aria-current="page">{found.title}</span>
    {found.others.map(p=>
-    <Link key={p.key} className={styles.pill} href={`/s/${storeSlug}/policies/${p.slug}`}>{p.title}</Link>)}
+    <Link key={p.key} className={styles.pill} href={`/s/${storeSlug}/policies/${p.slug}`}>{POLICY_ROMAN[p.key].title}</Link>)}
   </nav>
  </div>;
 }

@@ -14,9 +14,10 @@ const card: React.CSSProperties = {
   background: 'rgba(255,255,255,.72)', backdropFilter: 'blur(12px)',
 };
 const h: React.CSSProperties = { margin: '0 0 10px', fontSize: 15, fontWeight: 700 };
-const table: React.CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 13 };
+const table: React.CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 13, tableLayout: 'fixed' };
+const plain = (s: string) => s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const th: React.CSSProperties = { textAlign: 'left', padding: '6px 8px', opacity: 0.65, fontWeight: 600 };
-const td: React.CSSProperties = { padding: '6px 8px', borderTop: '1px solid rgba(15,23,42,.07)' };
+const td: React.CSSProperties = { padding: '6px 8px', borderTop: '1px solid rgba(15,23,42,.07)', overflowWrap: 'anywhere' };
 const pill = (bg: string): React.CSSProperties => ({
   display: 'inline-block', padding: '2px 8px', borderRadius: 999, fontSize: 11,
   fontWeight: 700, background: bg,
@@ -34,10 +35,10 @@ const STATUS_LABEL: Record<ForecastRow['status'], { label: string; bg: string }>
 
 export function ReorderInsights({ rows, currency = 'Rs' }: { rows: ForecastRow[]; currency?: string }) {
   const summary = forecastSummary(rows);
-  const reorder = reorderList(rows).slice(0, 20);
-  const attention = rows
-    .filter((r) => r.status === 'dead_stock' || r.status === 'overstock')
-    .sort((a, b) => b.inventoryValue - a.inventoryValue).slice(0, 5);
+  const reorderAll = reorderList(rows); const reorder = reorderAll.slice(0, 20);
+  const attentionAll = rows.filter((r) => r.status === 'dead_stock' || r.status === 'overstock')
+    .sort((a, b) => b.inventoryValue - a.inventoryValue);
+  const attention = attentionAll.slice(0, 5);
   return (
     <section style={card} aria-label="Reorder insights">
       <h3 style={h}>Reorder insights</h3>
@@ -46,6 +47,7 @@ export function ReorderInsights({ rows, currency = 'Rs' }: { rows: ForecastRow[]
         stock value {currency} {summary.inventoryValue.toLocaleString()}
         {summary.deadStockValue > 0 && <> · {currency} {summary.deadStockValue.toLocaleString()} in dead stock</>}
       </p>
+      <p style={{ margin: '0 0 12px', fontSize: 12.5, opacity: 0.7 }}>Cover = how long current stock lasts · Order = suggested quantity to buy{reorderAll.length > reorder.length ? ` · showing the 20 most urgent of ${reorderAll.length}` : ''}</p>
       {reorder.length === 0 ? (
         <p style={{ margin: 0, fontSize: 13, opacity: 0.7 }}>Nothing needs reordering.</p>
       ) : (
@@ -53,7 +55,7 @@ export function ReorderInsights({ rows, currency = 'Rs' }: { rows: ForecastRow[]
           <table style={table}>
             <thead><tr>
               <th style={th}>Product</th><th style={th}>Status</th><th style={th}>Stock</th>
-              <th style={th}>Cover</th><th style={th}>Order</th><th style={th}>Class</th>
+              <th style={th}>Stock lasts</th><th style={th}>Buy</th><th style={th}>Sales class</th>
             </tr></thead>
             <tbody>
               {reorder.map((r) => (
@@ -61,7 +63,7 @@ export function ReorderInsights({ rows, currency = 'Rs' }: { rows: ForecastRow[]
                   <td style={td}>{r.title || r.sku || r.id}{r.sku && r.title ? <span style={{ opacity: 0.6 }}> · {r.sku}</span> : null}</td>
                   <td style={td}><span style={pill(STATUS_LABEL[r.status].bg)}>{STATUS_LABEL[r.status].label}</span></td>
                   <td style={td}>{r.available}{r.incoming > 0 ? ` (+${r.incoming} coming)` : ''}</td>
-                  <td style={td}>{r.daysOfCover === null ? '—' : `${Math.floor(r.daysOfCover)}d`}</td>
+                  <td style={td}>{r.daysOfCover === null ? '—' : `${Math.floor(r.daysOfCover)} days`}</td>
                   <td style={{ ...td, fontWeight: 700 }}>{r.suggestedOrderQty}</td>
                   <td style={td}>{r.abc ?? '—'}{r.xyz ?? ''}</td>
                 </tr>
@@ -72,7 +74,7 @@ export function ReorderInsights({ rows, currency = 'Rs' }: { rows: ForecastRow[]
       )}
       {attention.length > 0 && (
         <p style={{ margin: '12px 0 0', fontSize: 13, opacity: 0.8 }}>
-          Slow stock: {attention.map((r) => `${r.title || r.sku} (${currency} ${r.inventoryValue.toLocaleString()})`).join(' · ')}
+          Slow stock{attentionAll.length > attention.length ? ` (top ${attention.length} of ${attentionAll.length} by value)` : ''}: {attention.map((r) => `${r.title || r.sku} (${currency} ${r.inventoryValue.toLocaleString()})`).join(' · ')}
         </p>
       )}
     </section>
@@ -109,7 +111,7 @@ export function PickListView({ pickList }: { pickList: PickList }) {
       )}
       {pickList.exceptions.length > 0 && (
         <p style={{ margin: '12px 0 0', fontSize: 13, color: '#b45309' }}>
-          Check: {pickList.exceptions.map((e) => `#${e.orderRef} ${e.title} (${e.reason})`).join(' · ')}
+          Check before packing: {pickList.exceptions.map((e) => `#${e.orderRef} ${e.title} (${plain(String(e.reason))})`).join(' · ')}
         </p>
       )}
     </section>
@@ -125,13 +127,13 @@ export function BackupStatus({ result, exportedAt }: { result: VerifyResult; exp
       <p style={{ margin: 0, fontSize: 13, opacity: 0.85 }}>
         {result.totalRecords.toLocaleString()} records
         {exportedAt ? ` · ${new Date(exportedAt).toLocaleDateString()}` : ''}
-        {' · '}{Object.entries(result.collections).map(([k, v]) => `${k} ${v}`).join(' · ')}
+        {' · '}{Object.entries(result.collections).map(([k, v]) => `${plain(k)} ${v}`).join(' · ')}
       </p>
       {result.errors.map((e) => (
-        <p key={e} style={{ margin: '8px 0 0', fontSize: 13, color: '#b91c1c' }}>{e}</p>
+        <p key={e} role="alert" style={{ margin: '8px 0 0', fontSize: 13, color: '#b91c1c', overflowWrap: 'anywhere' }}>{plain(e)}</p>
       ))}
       {result.warnings.map((w) => (
-        <p key={w} style={{ margin: '8px 0 0', fontSize: 13, color: '#b45309' }}>{w}</p>
+        <p key={w} style={{ margin: '8px 0 0', fontSize: 13, color: '#b45309', overflowWrap: 'anywhere' }}>{plain(w)}</p>
       ))}
     </section>
   );

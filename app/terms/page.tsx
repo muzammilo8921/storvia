@@ -20,11 +20,10 @@ export default function Page(){
   <header className="inner-header"><div className="inner-container inner-header-in"><Logo/>
    <div className="row">
     <Link className="btn secondary small" href="/login">Login</Link>
-    <Link className="btn small" href="/signup">Sign up</Link>
+    <Link className="btn small" href="/signup">Start free month</Link>
    </div></div></header>
   <main className="inner-container inner-main">
    <section className="inner-panel">
-    <p className="inner-eyebrow">Storvia</p>
     <h1 className="inner-title">Terms</h1>
     <p className="inner-sub">The rules for selling on Storvia.</p>
     <p className="legal-meta">Effective 26 December 2026</p>
@@ -44,7 +43,7 @@ export default function Page(){
      </div>
     </div>
    </section>
-   <p className="inner-foot"><Link href="/terms" aria-current="page">Terms</Link>{' · '}<Link href="/privacy">Privacy</Link>{' · '}<Link href="/refund">Refund</Link>{' · '}<Link href="/support">Support</Link>{' · '}<Link href="/accessibility">Accessibility</Link></p>
+   <p className="inner-foot"><Link href="/terms" aria-current="page">Terms</Link>{' '}<Link href="/privacy">Privacy</Link>{' '}<Link href="/refund">Refund</Link>{' '}<Link href="/support">Support</Link>{' '}<Link href="/accessibility">Accessibility</Link></p>
   </main>
  </div>;
 }

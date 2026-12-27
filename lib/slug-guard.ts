@@ -5,7 +5,13 @@
  * claiming to be an official/verified/support/billing channel is
  * refused, so a lookalike store cannot pose as Storvia itself. */
 export function isImpersonatingSlug(slug:string){
- if(slug.includes('storvia')||/^(official|verified|support|admin|security|billing|payments|helpdesk)(-|$)/.test(slug)||/-(official|verified)$/.test(slug))return true;
+ if(/^(official|verified|support|admin|security|billing|payments|helpdesk)(-|$)/.test(slug)||/-(official|verified)$/.test(slug))return true;
+ return isStorviaLookalike(slug);
+}
+/** Only the platform-name shape (storvia / leet / edit-distance-1),
+ *  without the official/support claim words — for custom-domain labels,
+ *  where support.brand.com and brand.support are legitimate. */
+export function isStorviaLookalike(slug:string){
  // Typosquats: leet-fold each hyphen segment (st0rvia, storv1a) and
  // refuse edit-distance-1 spellings of the platform name (strvia,
  // storviaa, storiva) — lookalike storefronts harvest trust/codes.
@@ -28,4 +34,22 @@ export function isImpersonatingSlug(slug:string){
  if(joined.includes('storvia')||near(joined,'storvia'))return true;
  return slug.split('-').some(seg=>{const f=leet(seg);
   return f.includes('storvia')||near(f,'storvia')});
+}
+
+/** Sender/display-name impersonation: inbox shows the name first, so
+ *  "S.t.o.r.v.i.a", "ST0RVIA", "Stor Via Support" or "Official Security
+ *  Team" must not pass just because the plain substring/regex missed
+ *  the spacing, leet or homoglyph spelling. A plain trade word alone
+ *  ("Security Shoes", "Official Store") stays allowed. */
+export function isImpersonatingSenderName(raw:unknown):boolean{
+ const conf:Record<string,string>={'а':'a','е':'e','о':'o','р':'p','с':'c','у':'y','х':'x','і':'i','ј':'j','ѕ':'s','һ':'h','ԁ':'d','ɡ':'g','ν':'v','α':'a','ο':'o','ρ':'p','τ':'t','ι':'i'};
+ const folded=String(raw??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
+  .toLowerCase().split('').map(c=>conf[c]||c).join('')
+  .replace(/0/g,'o').replace(/1/g,'i').replace(/3/g,'e').replace(/4/g,'a').replace(/5/g,'s').replace(/7/g,'t').replace(/@/g,'a').replace(/\$/g,'s');
+ const joined=folded.replace(/[^a-z]/g,'');
+ if(joined.includes('storvia'))return true;
+ const words=folded.split(/[^a-z]+/).filter(Boolean);
+ const claim=new Set(['official','security','billing','support','account','admin','helpdesk','verified','payments','refund','refunds']);
+ const team=new Set(['team','department','desk','center','centre','support','official','security','billing','account','admin','helpdesk']);
+ return words.some((w,i)=>claim.has(w)&&team.has(words[i+1]||''));
 }

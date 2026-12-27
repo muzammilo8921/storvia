@@ -7,7 +7,7 @@ export type CountdownConfig={
  message:string;endsAt:string;expiredText:string;link:string;evergreen:boolean;
 };
 export const defaultCountdown:CountdownConfig={
- message:'Sale ends soon — order today!',endsAt:'',expiredText:'Offer ended',
+ message:'Sale jald khatam ho rahi hai — aaj hi order karein!',endsAt:'',expiredText:'Offer khatam ho gayi hai',
  link:'',evergreen:true,
 };
 const str=(v:any,max:number)=>typeof v==='string'?v.slice(0,max):'';

@@ -32,10 +32,17 @@ function SuspendedSupport(){return <p className="muted" style={{textAlign:'cente
 const CODE_HINT='Expires in 10 minutes. Check spam/junk if it is not in your inbox. Never share this code — Storvia will never ask for it by email, WhatsApp, call or support ticket.';
 function IntentChip({intent}:{intent:AuthIntent}){
  const parts:string[]=[];const t=themeName(intent.theme);const p=planName(intent.plan);
- if(t)parts.push(`${t} theme preselected`);
- if(p)parts.push(intent.plan==='free'?'Free first month':`${p} plan noted`);
- if(!parts.length)return null;
- return <p className="success" role="status" style={{textAlign:'center',overflowWrap:'break-word'}}>{parts.join(' · ')}.</p>;
+ if(t)parts.push(`${t} theme`);
+ if(p&&intent.plan!=='free')parts.push(`${p} plan`);
+ if(!parts.length&&!p)return null;
+ // The free-month line rides on the chip itself: picking Growth/Pro
+ // must never read as "pay now" (was a vague "plan noted" banner with
+ // the free month in a separate line above it). No plan difference is
+ // claimed here — that decision is still the owner's.
+ parts.push('Free first month · no card');
+ return <div role="status" style={{display:'flex',flexWrap:'wrap',justifyContent:'center',gap:6,marginTop:12}}>
+  {parts.map(part=><span key={part} style={{display:'inline-flex',alignItems:'center',minHeight:32,padding:'6px 12px',borderRadius:999,background:'#f7fee7',border:'1px solid rgba(101,163,13,.45)',color:'#365314',fontSize:13.5,fontWeight:700,lineHeight:1.3,textAlign:'center',overflowWrap:'break-word'}}>{part}</span>)}
+ </div>;
 }
 
 export {NewsletterForm} from './newsletter-form';
@@ -56,28 +63,29 @@ export function SignupForm({intent={}}:{intent?:AuthIntent}){
   cd.start(d.retryAfterSeconds);if(!r.ok){setErr(d.error||'Could not send the code.');return}
   setMsg('If this email can register, the same code was sent again.')}
  return <div className="auth-wrap"><div className="card auth-card">
-  <Logo/><h1>Create account</h1><p className="muted">Free first month. No card needed.</p><IntentChip intent={intent}/>
+  <Logo/><h1>Create account</h1>{!(intent.theme||intent.plan)&&<p className="muted">Free first month. No card needed.</p>}<IntentChip intent={intent}/>
   {(err||f.formError)&&<div className="error" role="alert">{err||f.formError}</div>}{suspended&&<SuspendedSupport/>}{msg&&<div className="success" role="status">{msg}</div>}
   {step===1?<form noValidate onSubmit={signup}>
-   <label htmlFor="signup-name">Name</label><input id="signup-name" className="input" required autoComplete="name" {...f.inputProps('name')}/><FieldError error={f.errors.name} id="name-error"/>
-   <label htmlFor="signup-email">Email</label><input id="signup-email" className="input" type="email" required autoComplete="email" {...f.inputProps('email')}/><FieldError error={f.errors.email} id="email-error"/>
+   <label htmlFor="signup-name">Name</label><input id="signup-name" className="input" required autoComplete="name" placeholder="Your name" {...f.inputProps('name')}/><FieldError error={f.errors.name} id="name-error"/>
+   <label htmlFor="signup-email">Email</label><input id="signup-email" className="input" type="email" required autoComplete="email" placeholder="you@email.com" {...f.inputProps('email')}/><FieldError error={f.errors.email} id="email-error"/>
    <LoginPasswordField id="signup-password" name="password" autoComplete="new-password" describedBy="signup-password-hint"
     ariaInvalid={!!f.errors.password} value={f.values.password}
     onChange={v=>f.setField('password',v)} onBlur={()=>f.blurField('password')}/>
-   <FieldError error={f.errors.password} id="password-error"/><p className="field-hint" id="signup-password-hint">At least 8 characters.</p><SignupPasswordStrength password={f.values.password}/>
-   <label style={{display:'flex',gap:8,alignItems:'flex-start',marginTop:16,cursor:'pointer',minHeight:44}}>
+   <FieldError error={f.errors.password} id="password-error"/>{!f.values.password&&<p className="field-hint" id="signup-password-hint">At least 8 characters.</p>}<SignupPasswordStrength password={f.values.password}/>
+   <label className="terms-row" style={{display:'flex',gap:8,alignItems:'flex-start',marginTop:16,cursor:'pointer',minHeight:44}}>
     <input type="checkbox" checked={terms} aria-invalid={!!termsErr||undefined} aria-describedby={termsErr?'terms-error':undefined}
-     onChange={e=>{setTerms(e.target.checked);if(e.target.checked)setTermsErr('')}} style={{marginTop:3,width:18,height:18}}/>
+     onChange={e=>{setTerms(e.target.checked);if(e.target.checked)setTermsErr('')}} style={{marginTop:2,width:20,height:20,flex:'none'}}/>
     <span>I agree to the <Link href="/terms" target="_blank" style={{color:'#4d7c0f',fontWeight:700}}>Terms</Link> and <Link href="/privacy" target="_blank" style={{color:'#4d7c0f',fontWeight:700}}>Privacy</Link></span></label>
    <FieldError error={termsErr} id="terms-error"/>
    <button className="btn" style={{width:'100%',justifyContent:'center',marginTop:22}} disabled={busy}>{busy?'Sending code...':'Send verification code'}</button>
+   <p className="field-hint" style={{textAlign:'center'}}>Next: enter the code we email you, then name your store.</p>
   </form>:<form onSubmit={verify}>
    <p className="muted" style={{margin:'14px 0 0'}}>Code sent to <strong>{f.values.email}</strong></p>
    <label htmlFor="signup-code">Verification code</label><input id="signup-code" className="input otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" title="Enter the 6-digit code from your email" autoFocus required value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,''))} placeholder="000000"/>
    <button className="btn" style={{width:'100%',justifyContent:'center',marginTop:22}} disabled={busy}>{busy?'Verifying...':'Verify & continue'}</button>
    <p className="field-hint" style={{textAlign:'center'}}>{CODE_HINT}</p>
    <button type="button" className="btn secondary" style={{width:'100%',justifyContent:'center',marginTop:10}} disabled={busy||cd.left>0} onClick={resend}>{cd.left>0?`Resend code in ${fmtCountdown(cd.left)}`:'Resend code'}</button>
-   <p className="muted" style={{textAlign:'center',marginTop:14}}>Wrong email? <button type="button" onClick={()=>{setStep(1);setCode('');setErr('');setMsg('')}} style={{background:'none',border:0,padding:0,font:'inherit',color:'#4d7c0f',fontWeight:700,cursor:'pointer',textDecoration:'underline',textUnderlineOffset:3}}>Use a different email</button></p>
+   <p className="muted" style={{textAlign:'center',marginTop:14}}>Wrong email? <button type="button" onClick={()=>{setStep(1);setCode('');setErr('');setMsg('')}} style={{background:'none',border:0,padding:'11px 4px',margin:'-11px -4px',font:'inherit',color:'#4d7c0f',fontWeight:700,cursor:'pointer',textDecoration:'underline',textUnderlineOffset:3}}>Use a different email</button></p>
   </form>}
   <p className="muted" style={{textAlign:'center'}}>Already have an account? <Link href={`/login${intentQuery(intent)}`} style={{color:'#4d7c0f',fontWeight:700}}>Login</Link></p>
  </div></div>
@@ -105,18 +113,18 @@ export function LoginForm({intent={}}:{intent?:AuthIntent}){
   if(!res.r.ok)res=await post('/api/auth/verify',{email:form.email,code});
   setBusy(false);if(res.r.ok)go(res.d);else{setSuspended(!!res.d.suspended);setErr(res.d.error||'Invalid code')}}
  return <div className="auth-wrap"><div className="card auth-card">
-  <Logo/><h1>Welcome back</h1><IntentChip intent={intent}/>
+  <Logo/><h1>Welcome back</h1><p className="muted">Use your password or an email code.</p><IntentChip intent={intent}/>
   {err&&<div className="error" role="alert">{err}</div>}{suspended&&<SuspendedSupport/>}{msg&&<div className="success" role="status">{msg}</div>}
   <div className="row" style={{margin:'16px 0'}}>
    <button type="button" aria-pressed={mode==='password'} className={mode==='password'?'btn small':'btn small secondary'} onClick={()=>{setMode('password');setStep(1);setErr('');setMsg('');setCode('')}}>Password</button>
    <button type="button" aria-pressed={mode==='otp'} className={mode==='otp'?'btn small':'btn small secondary'} onClick={()=>{setMode('otp');setStep(1);setErr('');setMsg('');setCode('')}}>Email code</button>
   </div>
   {mode==='password'?<form onSubmit={login}>
-   <label htmlFor="login-email">Email</label><input id="login-email" className="input" type="email" required autoComplete="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/>
+   <label htmlFor="login-email">Email</label><input id="login-email" className="input" type="email" required autoComplete="email" placeholder="you@email.com" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/>
    <LoginPasswordField value={form.password} onChange={password=>setForm({...form,password})}/>
    <button className="btn" style={{width:'100%',justifyContent:'center',marginTop:22}} disabled={busy}>{busy?'Logging in...':'Login'}</button>
   </form>:step===1?<form onSubmit={requestOtp}>
-   <label htmlFor="login-otp-email">Email</label><input id="login-otp-email" className="input" type="email" required autoComplete="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/>
+   <label htmlFor="login-otp-email">Email</label><input id="login-otp-email" className="input" type="email" required autoComplete="email" placeholder="you@email.com" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/>
    <button className="btn" style={{width:'100%',justifyContent:'center',marginTop:22}} disabled={busy}>{busy?'Sending...':'Send login code'}</button>
   </form>:<form onSubmit={verifyOtp}>
    <p className="muted" style={{margin:'14px 0 0'}}>Code sent to <strong>{form.email}</strong></p>
@@ -127,7 +135,7 @@ export function LoginForm({intent={}}:{intent?:AuthIntent}){
    <button type="button" className="btn secondary" style={{width:'100%',justifyContent:'center',marginTop:10}} disabled={busy} onClick={()=>{setStep(1);setCode('');setErr('');setMsg('')}}>Use a different email</button>
   </form>}
   <p className="muted" style={{textAlign:'center'}}><Link href="/forgot-password" style={{color:'#4d7c0f',fontWeight:700}}>Forgot password?</Link></p>
-  <p className="muted" style={{textAlign:'center'}}>New to Storvia? <Link href={`/signup${intentQuery(intent)}`} style={{color:'#4d7c0f',fontWeight:700}}>Sign up</Link></p>
+  <p className="muted" style={{textAlign:'center'}}>New to Storvia? <Link href={`/signup${intentQuery(intent)}`} style={{color:'#4d7c0f',fontWeight:700}}>Start free month</Link></p>
  </div></div>
 }
 

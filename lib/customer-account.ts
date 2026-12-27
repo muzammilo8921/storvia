@@ -36,7 +36,7 @@ export async function getCustomerSession(storeId:string){
   if(payload.storeId!==storeId||typeof payload.sub!=='string'||!Number.isInteger(payload.tv))return null;
   const customer=await prisma.customer.findFirst({where:{id:payload.sub,storeId}});
   // Revoked (tokenVersion bump: logout/block/seller revoke) or blocked = dead session.
-  if(!customer||(customer as any).status==='blocked'||(customer as any).tokenVersion!==payload.tv||customer.email.toLowerCase()!==String(payload.email).toLowerCase())return null;
+  if(!customer||(customer as any).status!=='active'||(customer as any).tokenVersion!==payload.tv||customer.email.toLowerCase()!==String(payload.email).toLowerCase())return null;
   return customer;
  }catch{return null}
 }

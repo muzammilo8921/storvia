@@ -90,7 +90,7 @@ export function validateCheckoutSubmission(s:CheckoutSettings,d:CheckoutSubmissi
   // Sequential / repeating-pattern fakes that passed before
   // (03001234567, 03123456789, 03003003003) and landlines typed as
   // COD mobiles (042…, 021…): courier confirmation can never reach them.
-  ||/0123456|1234567|2345678|3456789|9876543|8765432/.test(digits)
+  ||/^(?:923|03)(?:0123456|1234567|2345678|3456789|9876543|8765432)$/.test(digits)
   ||/^(?:92|0)(\d{3})\1+$/.test(digits)
   ||(/^(?:92|0)/.test(digits)&&!/^(?:923\d{9}|03\d{9})$/.test(digits))
   // Near-constant subscriber part (03000000001, 03211111112, alternating
@@ -98,7 +98,7 @@ export function validateCheckoutSubmission(s:CheckoutSettings,d:CheckoutSubmissi
   // fake, not a reachable courier number.
   ||(/^(?:923|03)\d{9}$/.test(digits)
     &&new Set(digits.slice(digits.startsWith('92')?3:2)).size<=2)))
-  return 'Enter a valid mobile number so we can confirm your cash-on-delivery order.';
+  return 'Ye mobile number theek nahi lag raha — apna asal number likhein, rider isi par call karega.';
  if(s.companyField==='required'&&!(d.company||'').trim())return 'Company name is required.';
  if(s.orderNoteRequired&&!(d.note||'').trim())return `${s.orderNoteLabel.replace(/\s*\(optional\)\s*$/i,'')} is required.`;
  // Singular AND array forms: checkout accepts both, so checking only the

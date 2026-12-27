@@ -1,5 +1,6 @@
 
 import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {createSession,issueOtp} from '@/lib/auth';
 import {authRateLimited,sameOriginOk} from '@/lib/auth-guard';import {isSuspended,SUSPENDED_MESSAGE} from '@/lib/suspension';
 import {isOwnerEmail} from '@/lib/owner-role';
@@ -7,7 +8,7 @@ import {jsonRoute} from '@/lib/api-error';
 const S=z.object({email:z.string().trim().toLowerCase().email().max(254),password:z.string().min(1).max(200)});
 async function POSTHandler(req:Request){
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
- const p=S.safeParse(await req.json().catch(()=>null));if(!p.success)return NextResponse.json({error:'Invalid login.'},{status:400});
+ const p=S.safeParse(await readJsonCapped(req,16384));if(!p.success)return NextResponse.json({error:'Invalid login.'},{status:400});
  const email=p.data.email.toLowerCase().trim();
  if(await authRateLimited(req,'login',email,10,15*60_000))return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
  const user=await prisma.user.findUnique({where:{email}});

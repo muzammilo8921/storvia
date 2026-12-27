@@ -29,7 +29,7 @@ export const metadata:Metadata=platformMetadata();
    dir=rtl) without reading cookies() here, which would force every
    route dynamic. Server layouts that are already dynamic (storefront,
    dashboard) resolve the same cookie for SSR chrome strings. */
-const LOCALE_SCRIPT=`try{var m=document.cookie.match(/(?:^|; )storvia-locale=(ur|en)/);var l=m?m[1]:(localStorage.getItem('storvia-locale')==='ur'?'ur':'en');document.documentElement.lang=l;document.documentElement.dir=l==='ur'?'rtl':'ltr'}catch(e){}`;
+const LOCALE_SCRIPT=`try{var m=document.cookie.match(/(?:^|; )storvia-locale=(ur-Latn|ur|en)/);var s=localStorage.getItem('storvia-locale');var l=m?m[1]:((s==='ur'||s==='ur-Latn')?s:'en');document.documentElement.lang=l;document.documentElement.dir=l==='ur'?'rtl':'ltr'}catch(e){}`;
 export default function RootLayout({children}:{children:React.ReactNode}){
  return <html lang="en" suppressHydrationWarning><body>
   <script dangerouslySetInnerHTML={{__html:LOCALE_SCRIPT}}/>

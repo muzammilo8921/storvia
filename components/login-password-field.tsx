@@ -44,6 +44,7 @@ export function LoginPasswordField({value,onChange,id='login-password',label='Pa
     type={show?'text':'password'}
     required
     autoComplete={autoComplete}
+    placeholder="Your password"
     autoCapitalize="none"
     autoCorrect="off"
     spellCheck={false}

@@ -101,18 +101,18 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
               {s.name} · {s.count}
             </button>
             {canManage && <>
-              <button className="btn secondary small" aria-label={`Edit ${s.name}`} onClick={() => startEdit(s)}>Edit</button>
-              <button className="btn secondary small" aria-label={`Duplicate ${s.name}`} disabled={busy} onClick={() => act('segment-duplicate', s)}>Copy</button>
-              <a className="btn secondary small" href={`/api/dashboard/${slug}/crm?export=csv&segmentId=${s.id}`}>CSV</a>
-              <button className="btn danger small" aria-label={`Delete ${s.name}`} disabled={busy} onClick={() => act('segment-delete', s)}>×</button>
+              <button className="btn secondary small" style={{minHeight:44}} aria-label={`Edit ${s.name}`} onClick={() => startEdit(s)}>Edit</button>
+              <button className="btn secondary small" style={{minHeight:44}} aria-label={`Duplicate ${s.name}`} disabled={busy} onClick={() => act('segment-duplicate', s)}>Copy</button>
+              <a className="btn secondary small" style={{minHeight:44}} href={`/api/dashboard/${slug}/crm?export=csv&segmentId=${s.id}`}>CSV</a>
+              <button className="btn danger small" style={{minHeight:44,minWidth:44}} aria-label={`Delete ${s.name}`} disabled={busy} onClick={() => act('segment-delete', s)}>×</button>
             </>}
           </span>
         ))}
-        {canManage && <button className="btn secondary small" onClick={() => (open ? setOpen(false) : startNew())}>
+        {canManage && <button className="btn secondary small" style={{minHeight:44}} onClick={() => (open ? setOpen(false) : startNew())}>
           {open ? 'Close builder' : '+ New segment'}</button>}
         {canManage && <>
           <CsvImport slug={slug} kind="customers" />
-          <a className="btn secondary small" href={`/api/dashboard/${slug}/crm?template=csv`}>Template</a>
+          <a className="btn secondary small" style={{minHeight:44}} href={`/api/dashboard/${slug}/crm?template=csv`}>Template</a>
         </>}
       </div>
       {err && <div className="error" role="alert" style={{ marginTop: 10 }}>{err}</div>}
@@ -149,7 +149,7 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
                 </CustomSelect>
                 <input className="input" aria-label="Rule value" style={{ width: 180 }} value={r.value}
                   onChange={(e) => setRule(i, { value: e.target.value })} />
-                {rules.length > 1 && <button className="btn danger small" aria-label="Remove rule"
+                {rules.length > 1 && <button className="btn danger small" style={{minHeight:44,minWidth:44}} aria-label="Remove rule"
                   onClick={() => setRules(rules.filter((_, n) => n !== i))}>×</button>}
               </div>
             ))}

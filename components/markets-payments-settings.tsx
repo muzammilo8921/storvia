@@ -1,10 +1,12 @@
 'use client';
 // Markets + Payments settings. Minimal text, white glass + lime (global
 // .card/.btn/.input), custom dropdowns anchored below their trigger.
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import CustomSelect from './custom-select';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+import {useUnsavedGuard} from './use-unsaved-guard';
+import {useConfirm} from './modal-drawer';
 import {CountrySelect,CurrencySelect} from './country-select';
 import {COUNTRIES,PROVIDER_META,ALL_PROVIDERS,countryName,currencyExponent,isValidExchangeRate,
   providersForBusinessCountry,providerUnavailableReason,type Market,type ProviderId} from '@/lib/markets';
@@ -14,14 +16,13 @@ const greyed:React.CSSProperties={opacity:.5};
 
 export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,connected,bankReady}:{
   slug:string;businessCountry:string;markets:Market[];connected:ProviderId[];bankReady:boolean}){
-  const router=useRouter();
+  const router=useRouter();const confirmDialog=useConfirm();
   const [biz,setBiz]=useState(biz0);
   const [markets,setMarkets]=useState<Market[]>(markets0);
   const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
   const [snap,setSnap]=useState(()=>JSON.stringify({biz:biz0,markets:markets0}));
   const dirty=JSON.stringify({biz,markets})!==snap;
-  useEffect(()=>{if(!dirty)return;const w=(e:BeforeUnloadEvent)=>e.preventDefault();
-    window.addEventListener('beforeunload',w);return()=>window.removeEventListener('beforeunload',w)},[dirty]);
+  useUnsavedGuard(dirty,'market settings');
   const eligible=providersForBusinessCountry(biz);
   const patch=(i:number,p:Partial<Market>)=>setMarkets(ms=>ms.map((m,k)=>k===i?{...m,...p}:m));
   const major=(m:Market,minor:number|null)=>minor==null?'':String(minor/10**currencyExponent(m.currency));
@@ -59,28 +60,31 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
       <div className="row between" style={{flexWrap:'wrap',gap:10}}>
         <h3 style={{margin:0,display:'flex',alignItems:'center',gap:8}}><img src={`https://flagcdn.com/w40/${m.country.toLowerCase()}.png`} alt="" width={22} height={16} style={{borderRadius:3,objectFit:'cover'}}/> {countryName(m.country)} · {m.currency}{m.isDefault?' · Default':''}</h3>
         <div className="row" style={{gap:8}}>
-          {!m.isDefault&&<button type="button" className="btn secondary small"
+          {!m.isDefault&&<button type="button" className="btn secondary small" style={{minHeight:44}}
             onClick={()=>setMarkets(ms=>ms.map((x,k)=>({...x,isDefault:k===i})))}>Make default</button>}
-          {markets.length>1&&<button type="button" className="btn danger small"
-            onClick={()=>setMarkets(ms=>ms.filter((_,k)=>k!==i).map((x,k,arr)=>({...x,isDefault:x.isDefault||(k===0&&!arr.some(y=>y.isDefault))})))}>Remove</button>}
+          {markets.length>1&&<button type="button" className="btn danger small" style={{minHeight:44}}
+            onClick={async()=>{if(await confirmDialog({title:`Remove ${countryName(m.country)} market?`,danger:true,
+              description:'Shoppers there can no longer check out in this market after you save. Nothing changes until you tap Save markets — leave without saving to undo.',
+              confirmLabel:'Remove market',cancelLabel:'Keep market'}))
+              setMarkets(ms=>ms.filter((_,k)=>k!==i).map((x,k,arr)=>({...x,isDefault:x.isDefault||(k===0&&!arr.some(y=>y.isDefault))})));}}>Remove</button>}
         </div>
       </div>
       <div className="form-grid" style={{marginTop:14}}>
-        <div><label>Country</label>
-          <CountrySelect value={m.country} ariaLabel="Market country"
+        <div><label htmlFor={`mkt-${i}-country`}>Country</label>
+          <CountrySelect id={`mkt-${i}-country`} value={m.country} ariaLabel="Market country"
             disabledValues={markets.filter(x=>x.country!==m.country).map(x=>x.country)}
             onChange={v=>{const c=COUNTRIES.find(x=>x.code===v);
               patch(i,{country:v,currency:c?.currency||m.currency});}}/></div>
-        <div><label>Currency</label>
-          <CurrencySelect value={m.currency} onChange={v=>patch(i,{currency:v})}/></div>
-        <div><label>Shipping fee ({m.currency})</label>
-          <input className="input" type="number" min={0} value={major(m,m.shippingFeeMinor)}
+        <div><label htmlFor={`mkt-${i}-currency`}>Currency</label>
+          <CurrencySelect id={`mkt-${i}-currency`} ariaLabel="Market currency" value={m.currency} onChange={v=>patch(i,{currency:v})}/></div>
+        <div><label htmlFor={`mkt-${i}-ship`}>Shipping fee ({m.currency})</label>
+          <input className="input" type="number" min={0} id={`mkt-${i}-ship`} value={major(m,m.shippingFeeMinor)}
             onChange={e=>patch(i,{shippingFeeMinor:toMinor(m,e.target.value)??0})}/></div>
-        <div><label>Free shipping over ({m.currency})</label>
-          <input className="input" type="number" min={0} placeholder="Off" value={major(m,m.freeShippingOverMinor)}
+        <div><label htmlFor={`mkt-${i}-free`}>Free shipping over ({m.currency})</label>
+          <input className="input" type="number" min={0} placeholder="Off" id={`mkt-${i}-free`} value={major(m,m.freeShippingOverMinor)}
             onChange={e=>patch(i,{freeShippingOverMinor:toMinor(m,e.target.value)})}/></div>
-        <div><label>Exchange rate (1 base = ? {m.currency})</label>
-          <input className="input" type="number" min={0} step="any" value={m.exchangeRate??1}
+        <div><label htmlFor={`mkt-${i}-fx`}>Exchange rate (1 base = ? {m.currency})</label>
+          <input className="input" type="number" min={0} step="any" id={`mkt-${i}-fx`} value={m.exchangeRate??1}
             aria-invalid={!isValidExchangeRate(m.exchangeRate??1)}
             onChange={e=>patch(i,{exchangeRate:e.target.value.trim()===''?0:Number(e.target.value)})}/>
           {!isValidExchangeRate(m.exchangeRate??1)
@@ -90,26 +94,26 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
             ?<p role="alert" style={{color:'#b45309',fontWeight:700,margin:'6px 0 0',fontSize:13}}>
               Rate is 1 — shoppers in {countryName(m.country)} pay base prices converted 1:1 into {m.currency}. Set the real rate if that is not intended.</p>
             :null}</div>
-        <div><label>Tax % (blank = store tax)</label>
+        <div><label htmlFor={`mkt-${i}-tax`}>Tax % (blank = store tax)</label>
           <input className="input" type="number" min={0} max={100} placeholder="Store tax"
-            value={m.taxPercent==null?'':m.taxPercent}
+            id={`mkt-${i}-tax`} value={m.taxPercent==null?'':m.taxPercent}
             onChange={e=>patch(i,{taxPercent:e.target.value.trim()===''?null:Math.min(100,Math.max(0,Number(e.target.value)||0))})}/></div>
-        <div><label>Prices include tax?</label>
-          <CustomSelect className="input" aria-label="Tax included in prices"
+        <div><label htmlFor={`mkt-${i}-taxincl`}>Prices include tax?</label>
+          <CustomSelect id={`mkt-${i}-taxincl`} className="input" aria-label="Tax included in prices"
             value={m.taxInclusive==null?'store':m.taxInclusive?'included':'added'}
             onChange={(e:any)=>patch(i,{taxInclusive:e.target.value==='store'?null:e.target.value==='included'})}>
             <option value="store">Store tax setting</option>
             <option value="included">Included in price</option>
             <option value="added">Added at checkout</option>
           </CustomSelect></div>
-        <div><label>Delivery estimate</label>
-          <input className="input" maxLength={80} value={m.deliveryEstimate}
+        <div><label htmlFor={`mkt-${i}-eta`}>Delivery estimate</label>
+          <input className="input" maxLength={80} id={`mkt-${i}-eta`} value={m.deliveryEstimate}
             onChange={e=>patch(i,{deliveryEstimate:e.target.value})}/></div>
       </div>
-      <label style={{display:'flex',gap:10,alignItems:'center',cursor:'pointer',marginTop:14}}>
+      <label style={{display:'flex',gap:10,alignItems:'center',cursor:'pointer',marginTop:8,minHeight:44}}>
         <input type="checkbox" checked={m.active!==false} style={{width:20,height:20}}
           onChange={e=>patch(i,{active:e.target.checked})}/><b>Active</b></label>
-      <label style={{display:'flex',gap:10,alignItems:'center',cursor:'pointer',marginTop:8}}>
+      <label style={{display:'flex',gap:10,alignItems:'center',cursor:'pointer',marginTop:0,minHeight:44}}>
         <input type="checkbox" checked={m.codEnabled} style={{width:20,height:20}}
           onChange={e=>patch(i,{codEnabled:e.target.checked,
             paymentMethods:e.target.checked?[...new Set([...m.paymentMethods,'cod' as ProviderId])]:m.paymentMethods.filter(x=>x!=='cod')})}/>
@@ -120,24 +124,23 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
             const on=m.paymentMethods.includes(p);
             const reason=providerUnavailableReason(p,biz)
               ||(PROVIDER_META[p].kind==='online'&&!connected.includes(p)?'Connect in Payments first.':null)
-              ||(p==='bank_transfer'&&!bankReady?'Add bank details in General settings.':null)
+              ||(p==='bank_transfer'&&!bankReady?'Add bank details in Settings → Payments.':null)
               ||(p==='cod'&&!m.codEnabled?'COD is off above.':null);
             const disabled=!!reason&&!on;
             return <button key={p} type="button" disabled={disabled} aria-pressed={on}
               title={reason||undefined}
-              className={on?'btn small':'btn secondary small'}
-              style={disabled?greyed:undefined}
+              className={on?'btn small':'btn secondary small'} style={{minHeight:44,textAlign:'left',...(disabled?greyed:{})}}
               onClick={()=>patch(i,{paymentMethods:on?m.paymentMethods.filter(x=>x!==p):[...m.paymentMethods,p],
                 ...(p==='cod'?{codEnabled:!on}:{})})}>
-              {PROVIDER_META[p].label}{disabled?' — unavailable':''}</button>;
+              {PROVIDER_META[p].label}{disabled&&reason?<span style={{display:'block',fontSize:12,fontWeight:600}}>{reason}</span>:null}</button>;
           })}
         </div>
         <p className="muted" style={{marginBottom:0}}>Live at checkout in {countryName(biz)}: {eligible.map(p=>PROVIDER_META[p].label).join(', ')}. Other methods are keys-ready in Payments — not offered here until checkout is live. PayFast: PKR only. Safepay: PKR/USD only.</p>
       </div>
     </section>)}
-    <div className="row" style={{marginTop:20,gap:12}}>
-      <button type="button" className="btn secondary" onClick={addMarket}>Add market</button>
-      <button type="button" className="btn" disabled={busy||!dirty||markets.some(m=>!isValidExchangeRate(m.exchangeRate??1))} onClick={save}>{busy?'Saving…':dirty?'Save markets':'Saved ✓'}</button>
+    <div className={`row${dirty||busy?' set-savebar':''}`} style={{marginTop:20,gap:12,flexWrap:'wrap',alignItems:'center',padding:'10px 14px',borderRadius:16,background:'rgba(255,255,255,.92)',border:'1px solid rgba(132,204,22,.45)',boxShadow:'0 12px 30px rgba(80,110,40,.16)',backdropFilter:'blur(10px)'}}>
+      <button type="button" className="btn secondary" style={{minHeight:48}} onClick={addMarket}>Add market</button>
+      <button type="button" className="btn" style={{minHeight:48}} disabled={busy||!dirty||markets.some(m=>!isValidExchangeRate(m.exchangeRate??1))} onClick={save}>{busy?'Saving…':'Save markets'}</button>
       <span role="status" style={{alignSelf:'center',display:'inline-flex',alignItems:'center',gap:7,fontSize:13.5,fontWeight:650}}>
         <span aria-hidden="true" style={{width:9,height:9,borderRadius:99,background:busy||dirty?'#f59e0b':'#22c55e'}}/>
         {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>
@@ -148,27 +151,76 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
 interface ProviderRow{provider:ProviderId;label:string;unavailableReason:string|null;keysUnavailableReason?:string|null;
   liveCheckout:boolean;fields:{key:string;label:string;secret:boolean}[];
   status:string;mode:string;publicLabel:string;hasCredentials:boolean;lastVerifiedAt?:string|null}
-export function PaymentsSettings({slug,businessCountry,providers:initial,codEnabled,bankTransferEnabled,bankReady,onlineOffered=[]}:{
-  slug:string;businessCountry:string;providers:ProviderRow[];
-  codEnabled:boolean;bankTransferEnabled:boolean;bankReady:boolean;
+export type CodBank={codEnabled:boolean;codFee:number;codMinOrder:number;codMaxOrder:number;
+  codInstructions:string;bankTransferEnabled:boolean;bankDetails:string;currency:string};
+export function PaymentsSettings({slug,businessCountry,providers:initial,codBank,onlineOffered=[]}:{
+  slug:string;businessCountry:string;providers:ProviderRow[];codBank:CodBank;
   /** Labels of online methods actually offered at checkout (Markets). */
   onlineOffered?:string[]}){
-  const router=useRouter();
+  const router=useRouter();const confirmDialog=useConfirm();
   const [providers,setProviders]=useState(initial);
   const [box,setBox]=useState(false);
   const [q,setQ]=useState('');const [showAll,setShowAll]=useState(false);
   const [sel,setSel]=useState<ProviderRow|null>(null);
   const [creds,setCreds]=useState<Record<string,string>>({});const [mode,setMode]=useState<'test'|'live'>('live');
   const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState('');
+  const [addrCopied,setAddrCopied]=useState(false);const [addrShown,setAddrShown]=useState(false);
+  // COD + bank transfer: ONE home, here in Payments (was duplicated in General).
+  const [cb,setCb]=useState<CodBank>(codBank);
+  const [cbSnap,setCbSnap]=useState(()=>JSON.stringify(codBank));
+  const boxRef=useRef<HTMLDivElement>(null);const returnFocus=useRef<Element|null>(null);
+  useEffect(()=>{ // Add-method dialog: Esc closes, Tab stays inside, focus returns.
+    if(!box)return;returnFocus.current=document.activeElement;
+    const t=setTimeout(()=>(boxRef.current?.querySelector<HTMLElement>('input:not([disabled])')||boxRef.current?.querySelector<HTMLElement>('button:not([disabled])'))?.focus(),30);
+    const onKey=(e:KeyboardEvent)=>{
+      if(e.key==='Escape'){e.preventDefault();setBox(false);setSel(null);return;}
+      if(e.key!=='Tab'||!boxRef.current)return;
+      const els=[...boxRef.current.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled])')]
+        .filter(el=>el.getClientRects().length>0);
+      if(!els.length)return;const first=els[0],last=els[els.length-1];
+      if(!boxRef.current.contains(document.activeElement)){e.preventDefault();(e.shiftKey?last:first).focus();}
+      else if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}
+      else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
+    };
+    document.addEventListener('keydown',onKey,true);
+    return ()=>{clearTimeout(t);document.removeEventListener('keydown',onKey,true);
+      const r=returnFocus.current as HTMLElement|null;if(r&&document.contains(r))r.focus?.();};
+  },[box]);
+  const cbDirty=JSON.stringify(cb)!==cbSnap;
+  useUnsavedGuard(cbDirty,'payment settings');
+  // Summary = SAVED state (snapshot), never unsaved toggles: flipping COD
+  // off must not claim shoppers already cannot pay before Save is tapped.
+  const savedCb:CodBank=JSON.parse(cbSnap);
+  const codEnabled=savedCb.codEnabled,bankTransferEnabled=savedCb.bankTransferEnabled;
+  const bankReady=!!savedCb.bankDetails.trim();
+  const setCbField=(k:keyof CodBank,v:any)=>setCb(p=>({...p,[k]:v}));
+  const cbInvalid=Number(cb.codMinOrder)>0&&Number(cb.codMaxOrder)>0&&Number(cb.codMinOrder)>Number(cb.codMaxOrder);
+  async function saveCodBank(){
+    if(busy||cbInvalid)return;setBusy('codbank');setMsg('');setErr('');
+    try{
+      const {currency:_c,...payments}=cb;
+      const r=await fetch(`/api/dashboard/${slug}/settings-section`,{method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({section:'payments',payments:{...payments,
+          codFee:Math.max(0,Number(cb.codFee)||0),codMinOrder:Math.max(0,Number(cb.codMinOrder)||0),
+          codMaxOrder:Math.max(0,Number(cb.codMaxOrder)||0)}})});
+      const d=await r.json().catch(()=>({}));
+      if(r.ok){setCbSnap(JSON.stringify(cb));setMsg('Saved. Checkout now uses these values.');router.refresh();}
+      else setErr(humanError({status:r.status,server:d.error}));
+    }catch{setErr(NETWORK_ERROR())}
+    setBusy('');
+  }
   async function act(provider:ProviderId,action:'save'|'disconnect'|'test',force=false){
-    if(action==='disconnect'&&!force&&!confirm('Disconnect this payment method?'))return;
+    if(action==='disconnect'&&!force&&!(await confirmDialog({title:`Disconnect ${PROVIDER_META[provider].label}?`,danger:true,
+      description:'Shoppers will no longer see this method at checkout. Cash on Delivery and bank transfer are not changed. You can reconnect later with your keys.',
+      confirmLabel:'Disconnect',cancelLabel:'Keep it'})))return;
     if(busy)return;setBusy(provider);setMsg('');setErr('');
     try{
       const r=await fetch(`/api/dashboard/${slug}/payments`,{method:'POST',
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({provider,action,credentials:creds,mode,force})});
       const d=await r.json().catch(()=>({}));
-      if(r.ok&&d.ok===false){setErr(d.message||'Test did not pass — nothing was changed.');}
+      if(r.ok&&d.ok===false){setErr(`Test didn't pass${d.message?`: ${String(d.message).replace(/\.$/,'')}`:''}. Your saved payment setup is unchanged — check the keys and try again.`);}
       else if(r.ok){
         setProviders(ps=>ps.map(p=>p.provider===provider
           ?{...p,status:d.status||p.status,mode:d.mode||p.mode,publicLabel:d.publicLabel??p.publicLabel,
@@ -181,7 +233,9 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
             :`${PROVIDER_META[provider].label} keys saved (keys-ready). Checkout is not live for it yet, so shoppers won't see it.`)
           :`${PROVIDER_META[provider].label} disconnected.`);
         router.refresh();
-      }else if(r.status===409&&d.pending&&confirm(d.error)){setBusy('');return act(provider,'disconnect',true);}
+      }else if(r.status===409&&d.pending&&(await confirmDialog({title:'Payments still pending',danger:true,
+        description:'Some payments are still pending for this method. Disconnect anyway? Pending payments may not finish.',
+        confirmLabel:'Disconnect anyway',cancelLabel:'Keep it'}))){setBusy('');return act(provider,'disconnect',true);}
       else setErr(humanError({status:r.status,server:d.error,action:'Payment setup',dataSafe:'Your saved payment setup is unchanged.'}));
     }catch{setErr(NETWORK_ERROR('Payment setup'))}
     setBusy('');
@@ -193,15 +247,23 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
     {err&&<div className="error" role="alert">{err}</div>}
     <section className="card" style={card} aria-label="How customers can pay you">
       <h3 style={{marginTop:0}}>How customers can pay you</h3>
+      {cbDirty&&<p role="status" style={{margin:'0 0 4px',color:'#b45309',fontWeight:700}}>Unsaved changes below — checkout still uses the saved setup until you tap Save COD &amp; bank.</p>}
+      <p role="status" style={{margin:'0 0 4px',fontWeight:700}}>
+        {(()=>{const ways=[codEnabled?'Cash on Delivery':null,
+          bankTransferEnabled&&bankReady?'Bank transfer':null,
+          ...onlineOffered].filter(Boolean);
+          return ways.length?`✓ Customers can pay by: ${ways.join(' · ')}`
+            :'✕ No way to pay is on yet — fix one row below.'})()}
+      </p>
       {([
         {label:'Cash on Delivery',ok:codEnabled,
          state:codEnabled?'On — customers pay cash when the order arrives.':'Off — customers cannot choose cash.',
-         action:codEnabled?null:'Turn on',href:`/dashboard/${slug}/settings#settings-payments`},
+         action:codEnabled?'Edit':'Turn on',href:'#pay-cod'},
         {label:'Bank transfer',ok:bankTransferEnabled&&bankReady,
          state:bankTransferEnabled?(bankReady?'On — your bank details show at checkout.':'On, but bank details are missing — customers cannot pay.')
            :'Off — customers cannot pay by bank transfer.',
-         action:bankTransferEnabled&&bankReady?null:(bankTransferEnabled?'Add bank details':'Turn on'),
-         href:`/dashboard/${slug}/settings#settings-payments`},
+         action:bankTransferEnabled&&bankReady?'Edit':(bankTransferEnabled?'Add bank details':'Turn on'),
+         href:'#pay-bank'},
         {label:'Online payment',ok:onlineOffered.length>0,
          state:onlineOffered.length?`On — ${onlineOffered.join(', ')} at checkout.`
            :connected.some(p=>p.liveCheckout&&p.mode!=='test')
@@ -221,41 +283,69 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
           :<button type="button" className="btn secondary small" style={{minHeight:44}}
              onClick={()=>{setBox(true);setSel(null);setQ('');}}>{r.action}</button>)}
       </div>)}
-      {!codEnabled&&!(bankTransferEnabled&&bankReady)&&!onlineOffered.length&&
-        <p role="alert" style={{color:'#991b1b',fontWeight:700,marginBottom:0}}>
-          No way to pay is on — shoppers cannot finish checkout. Turn on at least one above.</p>}
+      <div id="cod-bank" style={{scrollMarginTop:90,marginTop:16,paddingTop:14,borderTop:'1px solid rgba(101,163,13,.25)'}}>
+        <h4 style={{margin:'0 0 4px'}}>Cash on Delivery &amp; bank transfer</h4>
+        <label id="pay-cod" style={{display:'flex',gap:12,alignItems:'flex-start',cursor:'pointer',margin:'10px 0',minHeight:44,scrollMarginTop:90}}>
+          <input type="checkbox" checked={cb.codEnabled} onChange={e=>setCbField('codEnabled',e.target.checked)} style={{width:22,height:22,marginTop:2}}/>
+          <span><b>Cash on Delivery</b><span className="muted" style={{display:'block',fontSize:13}}>Customers pay in cash when the order arrives.</span></span></label>
+        {cb.codEnabled&&<>
+          <div className="form-grid">
+            <div><label htmlFor="pay-cod-fee">COD fee ({cb.currency})</label><input className="input" type="number" min={0} id="pay-cod-fee" value={cb.codFee} onChange={e=>setCbField('codFee',e.target.value)}/>
+              <p className="muted" style={{fontSize:12,marginTop:4}}>Extra charge on COD orders. 0 = no fee.</p></div>
+            <div><label htmlFor="pay-cod-min">COD minimum order</label><input className="input" type="number" min={0} id="pay-cod-min" value={cb.codMinOrder} onChange={e=>setCbField('codMinOrder',e.target.value)}/>
+              <p className="muted" style={{fontSize:12,marginTop:4}}>On items total, before shipping. 0 = no minimum.</p></div>
+            <div><label htmlFor="pay-cod-max">COD maximum order</label><input className="input" type="number" min={0} id="pay-cod-max" value={cb.codMaxOrder} onChange={e=>setCbField('codMaxOrder',e.target.value)}/>
+              <p className="muted" style={{fontSize:12,marginTop:4}}>Above this, customers pay another way. 0 = no maximum.</p></div>
+          </div>
+          {cbInvalid&&<p className="error" role="alert">COD minimum is higher than COD maximum — fix this to save.</p>}
+          <label htmlFor="pay-cod-note">COD instructions for customers</label>
+          <textarea className="input" rows={2} maxLength={1000} placeholder="e.g. Please keep exact cash ready. Our rider will call before arriving." id="pay-cod-note" value={cb.codInstructions} onChange={e=>setCbField('codInstructions',e.target.value)}/>
+        </>}
+        <label id="pay-bank" style={{display:'flex',gap:12,alignItems:'flex-start',cursor:'pointer',margin:'10px 0',minHeight:44,scrollMarginTop:90}}>
+          <input type="checkbox" checked={cb.bankTransferEnabled} onChange={e=>setCbField('bankTransferEnabled',e.target.checked)} style={{width:22,height:22,marginTop:2}}/>
+          <span><b>Bank transfer</b><span className="muted" style={{display:'block',fontSize:13}}>Show your bank details at checkout for advance payment.</span></span></label>
+        {cb.bankTransferEnabled&&<><label htmlFor="pay-bank-details">Bank account details</label>
+          <p className="muted" style={{fontSize:12,margin:'2px 0 6px'}}>Shown to customers at checkout. Double-check the account/IBAN — wrong digits send money to the wrong account.</p>
+          <textarea className="input" rows={3} maxLength={2000} placeholder={'Bank name\nAccount title\nAccount / IBAN number'} id="pay-bank-details" value={cb.bankDetails} onChange={e=>setCbField('bankDetails',e.target.value)}/></>}
+        <div className="row" style={{gap:12,alignItems:'center',flexWrap:'wrap',marginTop:14}}>
+          {(cbDirty||busy==='codbank')&&<button type="button" className="btn" style={{minHeight:48}} disabled={!!busy||cbInvalid} onClick={saveCodBank}>{busy==='codbank'?'Saving…':'Save COD & bank'}</button>}
+          <span role="status" style={{display:'inline-flex',alignItems:'center',gap:7,fontWeight:650,fontSize:13.5}}>
+            <span aria-hidden="true" style={{width:10,height:10,borderRadius:'50%',flex:'none',background:cbDirty?'#f59e0b':'#22c55e'}}/>
+            {busy==='codbank'?'Saving…':cbDirty?'Unsaved changes':'Saved'}</span>
+        </div>
+      </div>
       <div className="row between" style={{flexWrap:'wrap',gap:10,marginTop:16,paddingTop:14,borderTop:'1px solid rgba(101,163,13,.25)'}}>
         <h4 style={{margin:0}}>Online methods · {countryName(businessCountry)}</h4>
-        {onlineOffered.length>0&&<button type="button" className="btn" onClick={()=>{setBox(true);setSel(null);setQ('');}}>＋ Add another method</button>}
+        {(onlineOffered.length>0||connected.some(p=>p.liveCheckout&&p.mode!=='test'))&&<button type="button" className="btn" style={{minHeight:44}} onClick={()=>{setBox(true);setSel(null);setQ('');}}>+ Add method</button>}
       </div>
-      <p className="muted">Live at checkout: Safepay, PayFast, Stripe (where available), COD, bank transfer. Others are keys-ready — save keys now, shoppers see them only when checkout goes live.</p>
+      <p className="muted">Live: Safepay · PayFast · Stripe (where available). Others: keys only — not at checkout yet.</p>
       <div style={{display:'grid',gap:8}}>
-        {connected.map(p=><div key={p.provider} className="row between" style={{flexWrap:'wrap',gap:8}}>
-          <span><b>{p.label}</b> <span className="muted">{p.lastVerifiedAt?`Connected · verified ${new Date(p.lastVerifiedAt).toLocaleDateString()}`:p.mode==='test'?'Set · Not tested — test keys, not at checkout':p.liveCheckout?'Set · Not tested — offer in Markets, first verified payment proves it':'Set · Not tested — checkout not live yet'}</span></span>
-          <span className="row" style={{gap:8}}>
-            <button type="button" className="btn secondary small" onClick={()=>{setSel(p);setBox(true);setCreds({});setMode(p.mode==='test'?'test':'live');}}>Update keys</button>
-            <button type="button" className="btn secondary small" disabled={busy===p.provider} onClick={()=>act(p.provider,'test')}>Test</button>
-            <button type="button" className="btn danger small" disabled={busy===p.provider} onClick={()=>act(p.provider,'disconnect')}>Disconnect</button>
+        {connected.map(p=><div key={p.provider} className="row between" style={{flexWrap:'wrap',gap:8,padding:'10px 0',borderTop:'1px solid rgba(101,163,13,.18)'}}>
+          <span style={{flex:'1 1 220px',minWidth:0,overflowWrap:'anywhere'}}><b>{p.label}</b> <span className="muted">{p.lastVerifiedAt?`Connected · verified ${new Date(p.lastVerifiedAt).toLocaleDateString()}`:p.mode==='test'?'Set · Not tested — test keys, not at checkout':p.liveCheckout?'Set · Not tested — offer in Markets, first verified payment proves it':'Set · Not tested — checkout not live yet'}</span></span>
+          <span className="row" style={{gap:8,flex:'1 1 260px',flexWrap:'wrap'}}>
+            <button type="button" className="btn secondary small" style={{flex:'1 1 auto',minHeight:44,justifyContent:'center'}} onClick={()=>{setSel(p);setBox(true);setCreds({});setMode(p.mode==='test'?'test':'live');}}>Update keys</button>
+            <button type="button" className="btn secondary small" style={{flex:'1 1 auto',minHeight:44,justifyContent:'center'}} disabled={busy===p.provider} onClick={()=>act(p.provider,'test')}>Test</button>
+            <button type="button" className="btn secondary small" style={{flex:'1 1 auto',minHeight:44,justifyContent:'center',color:'#b91c1c',borderColor:'#fca5a5'}} disabled={busy===p.provider} onClick={()=>act(p.provider,'disconnect')}>Disconnect</button>
           </span></div>)}
         {!connected.length&&<p className="muted" style={{margin:0}}>No online method yet.</p>}
       </div>
     </section>
 
     {box&&<div role="dialog" aria-modal="true" aria-label="Add payment method"
-      style={{position:'fixed',inset:0,zIndex:80,background:'rgba(20,30,20,.45)',backdropFilter:'blur(6px)',
+      style={{position:'fixed',inset:0,zIndex:120,background:'rgba(20,30,20,.45)',backdropFilter:'blur(6px)',
         display:'flex',alignItems:'center',justifyContent:'center',padding:16}}
       onClick={()=>setBox(false)}>
-      <div className="card" style={{width:'min(860px,100%)',maxHeight:'88vh',overflowY:'auto',overflowX:'clip',margin:0}}
+      <div ref={boxRef} className="card" style={{width:'min(860px,100%)',maxHeight:'88vh',overflowY:'auto',overflowX:'clip',margin:0}}
         onClick={e=>e.stopPropagation()}>
         {!sel?<>
           <div className="row between" style={{flexWrap:'wrap',gap:10}}>
             <h3 style={{margin:0}}>Add payment method</h3>
-            <button type="button" className="btn secondary small" onClick={()=>setBox(false)}>Close</button>
+            <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>setBox(false)}>Close</button>
           </div>
           <div className="row" style={{gap:8,flexWrap:'wrap',marginTop:12}}>
             <input className="input" style={{flex:'1 1 240px'}} placeholder="Search payment methods…"
               value={q} onChange={e=>setQ(e.target.value)} aria-label="Search payment methods"/>
-            <button type="button" className={showAll?'btn small':'btn secondary small'}
+            <button type="button" style={{minHeight:44}} className={showAll?'btn small':'btn secondary small'}
               onClick={()=>setShowAll(v=>!v)}>{showAll?'Showing all countries':'Showing '+countryName(businessCountry)+' only'}</button>
           </div>
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(min(190px,100%),1fr))',gap:10,marginTop:14}}>
@@ -271,27 +361,28 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codEnab
         </>:<>
           <div className="row between" style={{flexWrap:'wrap',gap:10}}>
             <h3 style={{margin:0}}>Connect {sel.label}</h3>
-            <button type="button" className="btn secondary small" onClick={()=>setSel(null)}>← All methods</button>
+            <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>setSel(null)}>← All methods</button>
           </div>
           {sel.fields.map(f=><div key={f.key} style={{marginTop:10}}>
-            <label>{f.label}</label>
-            <input className="input" type={f.secret?'password':'text'} autoComplete="off"
+            <label htmlFor={`pay-cred-${f.key}`}>{f.label}</label>
+            <input id={`pay-cred-${f.key}`} className="input" type={f.secret?'password':'text'} autoComplete="off"
               placeholder={sel.hasCredentials?'Saved — leave blank to keep':''} value={creds[f.key]||''} onChange={e=>setCreds(c=>({...c,[f.key]:e.target.value}))}/>
           </div>)}
-          <div style={{marginTop:10}}><label>Mode</label>
-            <CustomSelect className="input" value={mode} aria-label="Provider mode"
+          <div style={{marginTop:10}}><label htmlFor="pay-mode">Mode</label>
+            <CustomSelect id="pay-mode" className="input" value={mode} aria-label="Provider mode"
               onChange={(e:any)=>setMode(e.target.value)}>
               <option value="live">Live</option><option value="test">Test / sandbox</option>
             </CustomSelect></div>
           <p className="muted">Keys encrypted, never shown again.
-            {sel.liveCheckout?<> Offer it in Markets after saving. Test keys never show at checkout. Payment updates address — paste this in the provider if it asks for one: <span style={{wordBreak:'break-all'}}>{typeof window!=='undefined'?window.location.origin:''}/api/webhooks/payments/{sel.provider}</span></>
+            {sel.liveCheckout?<> Offer it in Markets after saving. Test keys never show at checkout. If the provider asks for a payment updates address, <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={async()=>{const u=`${window.location.origin}/api/webhooks/payments/${sel.provider}`;try{await navigator.clipboard.writeText(u);setAddrCopied(true);setAddrShown(false)}catch{setAddrShown(true)}}}>{addrCopied?'Copied ✓':'Copy payment updates address'}</button>{addrShown&&<span style={{display:'block',wordBreak:'break-all',userSelect:'all',marginTop:6}}>{typeof window!=='undefined'?window.location.origin:''}/api/webhooks/payments/{sel.provider}</span>}</>
             :['applepay','googlepay','samsungpay','pix','upi','ideal','bancontact','blik','twint','vipps','swish','mobilepay','mbway','bizum','oxxo','boleto'].includes(sel.provider)
             ?' Keys-ready only: this is usually switched on inside a gateway (e.g. Stripe/Adyen), not connected directly. Checkout is not live for it yet, so it will not appear in Markets or at checkout.'
             :' Keys-ready only: checkout is not live for this provider yet, so it will not appear in Markets or at checkout.'}</p>
+          {!sel.hasCredentials&&sel.fields.some(f=>!String(creds[f.key]||'').trim())&&<p className="muted" role="status">Fill every field above to save — half a set of keys cannot take payments.</p>}
           <div className="row" style={{gap:10}}>
-            <button type="button" className="btn" disabled={busy===sel.provider}
+            <button type="button" className="btn" style={{minHeight:44}} disabled={busy===sel.provider||(!sel.hasCredentials&&sel.fields.some(f=>!String(creds[f.key]||'').trim()))}
               onClick={()=>act(sel.provider,'save')}>{busy===sel.provider?'Saving…':'Save keys'}</button>
-            <button type="button" className="btn secondary" onClick={()=>setBox(false)}>Cancel</button>
+            <button type="button" className="btn secondary" style={{minHeight:44}} onClick={()=>setBox(false)}>Cancel</button>
           </div>
         </>}
       </div>

@@ -66,7 +66,32 @@
 .seller-overview .so-live-pill.off{background:#fee2e2;color:#991b1b}
 .seller-overview .so-live-reason{margin:8px 0 0;font-weight:600;color:#26351a}
 .seller-overview .so-live-link{margin:6px 0 0;font-size:13.5px;color:#4b5563;overflow-wrap:anywhere}
-.seller-overview .so-live-link a{color:#4d7c0f;font-weight:700}
+.seller-overview .so-live-link a{color:#4d7c0f;font-weight:700;display:inline-flex;align-items:center;min-height:44px;overflow-wrap:anywhere}
 .seller-overview .so-live-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start}
 .seller-overview .so-live-btn{min-height:48px;display:inline-flex;align-items:center;justify-content:center}
 @media(max-width:640px){.seller-overview .so-live-actions{flex:1 1 100%}.seller-overview .so-live-btn{flex:1 1 0;min-width:0}}
+
+/* Round5: recent orders fit a phone — Date column hides, names wrap. */
+@media(max-width:640px){
+ .seller-overview .so-recent table{width:100%;min-width:0;table-layout:fixed}
+ .seller-overview .so-recent th:nth-child(5),.seller-overview .so-recent td:nth-child(5){display:none!important}
+ .seller-overview .so-recent th,.seller-overview .so-recent td{padding:10px 6px;overflow-wrap:anywhere}
+ .seller-overview .so-recent td:nth-child(1){width:26%}
+ .seller-overview .so-recent td:nth-child(3){width:30%}
+}
+
+/* Adaa human5: mobile live-card actions equal height, centred text (was uneven ovals) */
+@media(max-width:640px){.seller-overview .so-live-actions{align-items:stretch}.seller-overview .so-live-btn{text-align:center;padding:10px 8px;line-height:1.25}}
+
+/* Adaa human7: primary fix full-width on phone, Copy/View share one row
+   (was 3 uneven ovals, "Copy store link" wrapping to 3 lines). Recent
+   orders: total pinned top-right of each phone card, status under name. */
+@media(max-width:640px){
+ .seller-overview .so-live-fix{flex:1 1 100%}
+ .seller-overview .so-live-actions .so-live-btn:not(.so-live-fix){flex:1 1 calc(50% - 4px)}
+ .seller-overview .so-recent tbody tr{position:relative;padding-right:104px!important}
+ .seller-overview .so-recent td:nth-child(4){position:absolute;top:12px;right:12px;width:auto!important;
+  font-weight:800;font-size:15px;text-align:right;padding:0!important}
+ .seller-overview .so-recent td:nth-child(3){padding-top:6px!important}
+ .seller-overview .so-numbers .kpi{padding:14px}
+}

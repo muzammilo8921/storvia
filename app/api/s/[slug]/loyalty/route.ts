@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { rateLimit } from '@/lib/auth';
+import { sharedRateLimited } from '@/lib/auth-guard';
+import { clientIp } from '@/lib/rate-limit';
 import { loyaltyEnabled, loyaltyConfig, loyaltyBalance, quoteRedemption, pointsForAmount, loyaltyHistory } from '@/lib/loyalty';
 import { getCustomerSession } from '@/lib/customer-account';
 import {jsonRoute} from '@/lib/api-error';
@@ -19,14 +21,17 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
   if (!store) return NextResponse.json({ error: 'Loyalty is not enabled for this store.' }, { status: 404 });
   const email = (new URL(req.url).searchParams.get('email') || '').toLowerCase().trim();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return NextResponse.json({ error: 'Enter a valid email.' }, { status: 400 });
-  if (!rateLimit('loyalty:' + slug + ':' + email, 20, 3600_000))
-    return NextResponse.json({ error: 'Too many lookups. Try later.' }, { status: 429 });
   // Balance is spendable value: a bare email proves nothing, so balance,
   // tier and history are only shown to the signed-in owner of that email
   // (same rule checkout enforces when spending). No email-alone lookup.
   const session = await getCustomerSession(store.id).catch(() => null);
   if (!session || session.email.toLowerCase() !== email)
     return NextResponse.json({ error: 'Sign in with your account to see and spend loyalty points.', signInRequired: true }, { status: 401 });
+  // Cap AFTER the session check, keyed email+IP, durable: the old
+  // pre-auth in-memory bucket keyed by email alone let anyone burn a
+  // victim's 20 lookups/hour and lock them out of their own balance.
+  if (await sharedRateLimited(null, 'loyalty:' + slug, email + '|' + clientIp(req.headers), 60, 3600_000))
+    return NextResponse.json({ error: 'Too many lookups. Try later.' }, { status: 429 });
   const cfg = loyaltyConfig(store as any);
   const bal = await loyaltyBalance(store.id, email);
   const history = bal ? await loyaltyHistory(store.id, bal.customerId) : undefined;
@@ -40,13 +45,13 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const { slug } = await params;
   const store = await storeOr404(slug);
   if (!store) return NextResponse.json({ error: 'Loyalty is not enabled for this store.' }, { status: 404 });
-  const p = S.safeParse(await req.json().catch(() => null));
+  const p = S.safeParse(await readJsonCapped(req,16384));
   if (!p.success) return NextResponse.json({ error: 'Check loyalty details.' }, { status: 400 });
-  if (!rateLimit('loyalty-quote:' + slug + ':' + p.data.email.toLowerCase(), 30, 3600_000))
-    return NextResponse.json({ error: 'Too many requests. Try later.' }, { status: 429 });
   const session = await getCustomerSession(store.id).catch(() => null);
   if (!session || session.email.toLowerCase() !== p.data.email.toLowerCase())
     return NextResponse.json({ error: 'Sign in with your account to spend loyalty points.', signInRequired: true }, { status: 401 });
+  if (await sharedRateLimited(null, 'loyalty-quote:' + slug, p.data.email.toLowerCase() + '|' + clientIp(req.headers), 60, 3600_000))
+    return NextResponse.json({ error: 'Too many requests. Try later.' }, { status: 429 });
   const cfg = loyaltyConfig(store as any);
   const bal = await loyaltyBalance(store.id, p.data.email);
   const q = quoteRedemption(bal?.points ?? 0, p.data.points, p.data.subtotal, cfg);

@@ -370,51 +370,133 @@ async function pageAll<T extends { id: string }>(
 const cursorArgs = (cursor?: string): any =>
   cursor ? { cursor: { id: cursor }, skip: 1 } : {};
 
-export async function customerFacts(storeId: string): Promise<CustomerFacts[]> {
-  const [customers, orders] = await Promise.all([
-    pageAll(c => prisma.customer.findMany({ where: { storeId },
-      select: { id: true, email: true, status: true } as any, orderBy: { id: 'asc' }, take: 5000, ...cursorArgs(c) })),
-    pageAll(c => prisma.order.findMany({
+/** Stream rows page by page without retaining them: memory stays
+ *  bounded no matter how large the store's lists grow. */
+async function pageEach<T extends { id: string }>(
+  find: (cursor: string | undefined) => Promise<T[]>,
+  fn: (batch: T[]) => void | Promise<void>, pageSize = 5000,
+): Promise<void> {
+  let cursor: string | undefined;
+  for (;;) {
+    const batch = await find(cursor);
+    await fn(batch);
+    if (batch.length < pageSize) return;
+    cursor = batch[batch.length - 1].id;
+  }
+}
+
+/** Customer facts, optionally scoped to a set of emails. Scoped calls
+ *  filter IN THE DATABASE (case-insensitive, chunked in-lists, incl.
+ *  imported mixed-case rows): the old full scan retained little but
+ *  re-read every customer/order of the store for EACH 5000-subscriber
+ *  chunk, so segmentCounts on a big store was quadratic DB load.
+ *  Unscoped calls still page without retaining rows. */
+export async function customerFacts(
+  storeId: string, onlyEmails?: Set<string>,
+): Promise<CustomerFacts[]> {
+  const map = new Map<string, CustomerFacts>();
+  const want = (e: string) => !onlyEmails || onlyEmails.has(e);
+  // [null] = unscoped; otherwise 1000-email in-list chunks.
+  const scopes: (string[] | null)[] = [];
+  if (!onlyEmails) scopes.push(null);
+  else {
+    const all = [...onlyEmails];
+    for (let i = 0; i < all.length; i += 1000) scopes.push(all.slice(i, i + 1000));
+    if (!scopes.length) return [];
+  }
+  for (const scope of scopes) {
+    const emailWhere: any = scope ? { email: { in: scope, mode: 'insensitive' } } : {};
+    await pageEach(c => prisma.customer.findMany({ where: { storeId, ...emailWhere },
+      select: { id: true, email: true, status: true } as any,
+      orderBy: { id: 'asc' }, take: 5000, ...cursorArgs(c) }),
+    batch => {
+      for (const c of batch as any[]) {
+        const e = norm(c.email);
+        if (want(e)) map.set(e, { email: e, paidOrders: 0, totalSpent: 0,
+          lastOrderAt: null, blocked: c.status === 'blocked' });
+      }
+    });
+    await pageEach(c => prisma.order.findMany({
       // Draft/failed/awaiting-payment orders are not buyers: counting them
       // put fake/abandoned COD into repeat/VIP campaign audiences.
-      where: { storeId, status: { notIn: [...PAID_EXCLUDED, 'draft', 'failed'] },
+      where: { storeId, ...emailWhere, status: { notIn: [...PAID_EXCLUDED, 'draft', 'failed'] },
         paymentStatus: { notIn: ['awaiting_payment', 'failed', 'expired'] } } as any,
       select: { id: true, email: true, total: true, createdAt: true },
       orderBy: { id: 'asc' }, take: 5000, ...cursorArgs(c),
-    })),
-  ]);
-  const map = new Map<string, CustomerFacts>();
-  for (const c of customers as any[]) map.set(norm(c.email), { email: norm(c.email), paidOrders: 0, totalSpent: 0, lastOrderAt: null, blocked: c.status === 'blocked' });
-  for (const o of orders) {
-    const e = norm(o.email);
-    const f = map.get(e) || { email: e, paidOrders: 0, totalSpent: 0, lastOrderAt: null };
-    f.paidOrders++; f.totalSpent += Number(o.total) || 0;
-    if (!f.lastOrderAt || new Date(o.createdAt) > new Date(f.lastOrderAt)) f.lastOrderAt = o.createdAt;
-    map.set(e, f);
+    }), batch => {
+      for (const o of batch) {
+        const e = norm(o.email);
+        if (!want(e)) continue;
+        const f = map.get(e) || { email: e, paidOrders: 0, totalSpent: 0, lastOrderAt: null };
+        f.paidOrders++; f.totalSpent += Number(o.total) || 0;
+        if (!f.lastOrderAt || new Date(o.createdAt) > new Date(f.lastOrderAt)) f.lastOrderAt = o.createdAt;
+        map.set(e, f);
+      }
+    });
   }
   return [...map.values()];
 }
 
-export async function resolveSegmentRecipients(storeId: string, seg: SegmentId): Promise<string[]> {
-  if (!isSegmentId(seg)) throw new Error('Unknown segment.');
-  const subs = await pageAll(c => prisma.subscriber.findMany({
+/** Confirmed subscribers in bounded chunks (deduped within the chunk;
+ *  the unique storeId+email index makes cross-chunk dupes impossible
+ *  for store lists). */
+async function subscriberChunks(
+  storeId: string, fn: (emails: string[]) => Promise<void>,
+): Promise<void> {
+  await pageEach(c => prisma.subscriber.findMany({
     where: { storeId, status: 'subscribed' }, select: { id: true, email: true },
     orderBy: { id: 'asc' }, take: 5000, ...cursorArgs(c),
-  }));
-  const emails = subs.map(s => s.email);
-  // Facts even for 'all': blocked-customer exclusion needs them.
-  if (seg === 'all') return segmentRecipients(seg, emails, await customerFacts(storeId));
-  return segmentRecipients(seg, emails, await customerFacts(storeId));
+  }), async batch => {
+    const emails = [...new Set(batch.map(x => norm(x.email)).filter(e => e.includes('@')))];
+    if (emails.length) await fn(emails);
+  });
+}
+
+export class SegmentTooLargeError extends Error {
+  constructor(public cap: number) {
+    super(`Audience has more than ${cap} recipients — over the ${cap} per-campaign cap. Choose a smaller segment instead of sending a partial blast.`);
+    this.name = 'SegmentTooLargeError';
+  }
+}
+
+/** Segment recipients with suppression applied and memory bounded:
+ *  subscribers are processed in chunks, facts are scoped to the chunk,
+ *  and resolution stops as soon as cap+1 unsuppressed recipients are
+ *  known (SegmentTooLargeError) instead of loading the whole audience
+ *  and cap-checking afterwards. */
+export async function resolveSegmentAudience(
+  storeId: string, seg: SegmentId, cap: number = STORE_CAMPAIGN_MAX_RECIPIENTS,
+): Promise<{ recipients: string[]; suppressedCount: number }> {
+  if (!isSegmentId(seg)) throw new Error('Unknown segment.');
+  const recipients: string[] = [];
+  let suppressedCount = 0;
+  await subscriberChunks(storeId, async emails => {
+    const facts = await customerFacts(storeId, new Set(emails));
+    const matched = segmentRecipients(seg, emails, facts);
+    if (!matched.length) return;
+    const suppressed = await suppressedEmails(storeId, matched);
+    for (const e of matched) {
+      if (suppressed.has(norm(e))) { suppressedCount++; continue; }
+      recipients.push(e);
+      if (recipients.length > cap) throw new SegmentTooLargeError(cap);
+    }
+  });
+  return { recipients, suppressedCount };
+}
+
+export async function resolveSegmentRecipients(storeId: string, seg: SegmentId): Promise<string[]> {
+  // Back-compat wrapper: suppression-filtered, cap-bounded retention.
+  const { recipients } = await resolveSegmentAudience(storeId, seg);
+  return recipients;
 }
 
 export async function segmentCounts(storeId: string): Promise<Record<SegmentId, number>> {
-  const subs = await pageAll(c => prisma.subscriber.findMany({
-    where: { storeId, status: 'subscribed' }, select: { id: true, email: true },
-    orderBy: { id: 'asc' }, take: 5000, ...cursorArgs(c),
-  }));
-  const facts = await customerFacts(storeId);
   const out = {} as Record<SegmentId, number>;
-  for (const s of SEGMENTS) out[s.id] = segmentRecipients(s.id, subs.map(x => x.email), facts).length;
+  for (const s of SEGMENTS) out[s.id] = 0;
+  await subscriberChunks(storeId, async emails => {
+    const facts = await customerFacts(storeId, new Set(emails));
+    for (const s of SEGMENTS) out[s.id] += segmentRecipients(s.id, emails, facts).length;
+  });
   return out;
 }
 
@@ -550,10 +632,16 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
   };
   try {
     // Caps are checked inside the lock so concurrent sends cannot both pass.
-    const allRecipients = await resolveSegmentRecipients(store.id, input.segment);
-    let suppressed = await suppressedEmails(store.id, allRecipients);
-    const recipients = allRecipients.filter(e => !suppressed.has(norm(e)));
-    const suppressedCount = allRecipients.length - recipients.length;
+    let recipients: string[]; let suppressedCount = 0;
+    try {
+      const resolved = await resolveSegmentAudience(store.id, input.segment);
+      recipients = resolved.recipients; suppressedCount = resolved.suppressedCount;
+    } catch (e) {
+      if (e instanceof SegmentTooLargeError)
+        return { ok: false as const, status: 413, error: e.message };
+      throw e;
+    }
+    let suppressed = await suppressedEmails(store.id, recipients);
     const day = new Date().toISOString().slice(0, 10);
     // Hash covers EVERYTHING that changes the mail — segment (audience),
     // preheader and CTA included. Omitting CTA/preheader treated a
@@ -584,11 +672,24 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
         error: `Campaign limit reached (${STORE_CAMPAIGN_MAX_PER_DAY} per day). Try tomorrow.` };
 
     const { logEmail } = await import('./store-mail');
-    let sent = 0, queued = 0, failed = 0, dev = 0, skippedAlready = 0, skippedSuppressed = 0, sinceBeat = 0, processed = 0, lastBeatAt = Date.now();
-    let lastError = ''; let lockLost = false;
+    let sent = 0, queued = 0, failed = 0, dev = 0, skippedAlready = 0, skippedSuppressed = 0, sinceBeat = 0, processed = 0, seen = 0, lastBeatAt = Date.now();
+    let lastError = ''; let lockLost = false; let suspendedMidSend = false;
     for (const to of recipients) {
       if (alreadySent.has(norm(to))) { skippedAlready++; continue; }
-      if (processed > 0 && processed % 100 === 0) suppressed = await suppressedEmails(store.id, recipients);
+      // Refresh on SEEN, not attempted: suppressed skips never advanced
+      // `processed`, so the old check either never refreshed (stale
+      // suppression set for the rest of the blast) or, once processed
+      // hit a multiple of 100, refreshed on every suppressed recipient.
+      // Same cadence re-checks suspension: a store suspended mid-blast
+      // (up to 1000 recipients) must stop mailing, not finish the list
+      // on the strength of the pre-send check alone.
+      if (seen > 0 && seen % 100 === 0) {
+        suppressed = await suppressedEmails(store.id, recipients);
+        const freshNow = await prisma.store.findUnique(
+          { where: { id: store.id }, select: { status: true } }).catch(() => null);
+        if (!freshNow || freshNow.status !== 'active') { suspendedMidSend = true; break; }
+      }
+      seen++;
       if (suppressed.has(norm(to))) { skippedSuppressed++; continue; }
       const m = render(to);
       try {
@@ -612,6 +713,10 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
     await logActivity(actorEmail, 'store.campaign',
       `${store.slug} segment=${input.segment} sent=${sent} queued=${queued} failed=${failed} suppressed=${suppressedCount + skippedSuppressed} alreadySent=${skippedAlready} recipients=${recipients.length}`,
       { storeId: store.id });
+    if (suspendedMidSend) return { ok: false as const, status: 403,
+      error: 'This store was suspended while sending, so the campaign stopped part-way. Already-mailed recipients are skipped if it is sent again after reinstatement.',
+      sent, queued, failed, dev, suppressed: suppressedCount + skippedSuppressed,
+      alreadySent: skippedAlready, recipients: recipients.length, segment: input.segment, lastError };
     if (lockLost) return { ok: false as const, status: 409,
       error: 'Another send took over this campaign; this run stopped part-way. Already-mailed recipients are skipped on retry.',
       sent, queued, failed, dev, suppressed: suppressedCount + skippedSuppressed,
@@ -673,11 +778,24 @@ export async function runMarketingFlows(opts: { storeId?: string } = {}): Promis
       // --- abandoned series: step1 at delay, step2 +24h, step3 +72h ---
       if (cfg.abandoned.enabled && hasApp(store, 'abandoned')) {
         const { sendRecoveryEmail } = await import('./abandoned-cart');
-        const carts = await prisma.abandonedCart.findMany({
-          where: { storeId: store.id, recovered: false, updatedAt: { lt: new Date(now - cfg.abandoned.delayHours * 3600_000) } },
-          orderBy: { updatedAt: 'asc' }, take: 50,
+        // Keyset-scan past finished/waiting/suppressed carts (they stay
+        // unrecovered forever): oldest-50-only starved every newer cart.
+        // Bounded: at most 50 sends attempted, 500 rows scanned.
+        let attempted = 0, scanned = 0;
+        let cursor: { updatedAt: Date; id: string } | null = null;
+        const dueBefore = new Date(now - cfg.abandoned.delayHours * 3600_000);
+        while (attempted < 50 && scanned < 500) {
+        const carts: any[] = await prisma.abandonedCart.findMany({
+          where: { storeId: store.id, recovered: false, updatedAt: { lt: dueBefore },
+            ...(cursor ? { OR: [{ updatedAt: { gt: cursor.updatedAt, lt: dueBefore } },
+              { updatedAt: cursor.updatedAt, id: { gt: cursor.id } }] } : {}) },
+          orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], take: Math.min(50, 500 - scanned),
         });
+        if (!carts.length) break;
         for (const cart of carts) {
+          scanned++;
+          cursor = { updatedAt: cart.updatedAt, id: cart.id };
+          if (attempted >= 50) break;
           const logs = await (prisma as any).emailLog.findMany({
             where: { storeId: store.id, templateKey: { startsWith: `marketing_abandoned:${cart.id}:` }, status: { in: ['sent', 'queued'] } },
             orderBy: { createdAt: 'asc' }, select: { createdAt: true },
@@ -691,23 +809,26 @@ export async function runMarketingFlows(opts: { storeId?: string } = {}): Promis
           if (lastAt && now - lastAt < waitH * 3600_000) { out.skipped++; continue; }
           if (await isSuppressed(store.id, cart.email)) { out.skipped++; continue; }
           if (stepsDone > 0 && await recentlyEmailed(store.id, cart.email)) { out.skipped++; continue; }
+          attempted++;
           const r = await sendRecoveryEmail(cart.id, store.id, { force: true, step: stepsDone + 1 });
           if (r.ok && !r.dev) out.abandoned++; else if (r.ok) out.skipped++; else out.failed++;
         }
+        if (carts.length < 50) break;
+        }
       }
       // --- win-back + post-purchase need confirmed subscribers only ---
-      if (cfg.winback.enabled || cfg.postPurchase.enabled) {
-        const subRows = await pageAll(c => prisma.subscriber.findMany({
-          where: { storeId: store.id, status: 'subscribed' },
-          select: { id: true, email: true }, orderBy: { id: 'asc' },
-          take: 5000, ...cursorArgs(c),
-        }));
-        const suppressed = await suppressedEmails(store.id, subRows.map(s => s.email));
-        const subs = new Set(subRows.map(s => norm(s.email)).filter(e => !suppressed.has(e)));
-        if (cfg.winback.enabled && subs.size) {
-          const facts = await customerFacts(store.id);
-          const cutoff = now - cfg.winback.delayHours * 3600_000;
-          let batch = 0;
+      // Memory-bounded: subscribers are chunked (never one giant set),
+      // win-back facts are scoped to the chunk, post-purchase checks
+      // the (<=50) order emails directly.
+      if (cfg.winback.enabled) {
+        const cutoff = now - cfg.winback.delayHours * 3600_000;
+        let batch = 0;
+        await subscriberChunks(store.id, async emails => {
+          if (batch >= 50) return;
+          const suppressed = await suppressedEmails(store.id, emails);
+          const subs = new Set(emails.filter(e => !suppressed.has(e)));
+          if (!subs.size) return;
+          const facts = await customerFacts(store.id, subs);
           for (const f of facts) {
             if (batch >= 50) break;
             if (!subs.has(f.email) || f.paidOrders < 1 || !f.lastOrderAt) continue;
@@ -722,27 +843,29 @@ export async function runMarketingFlows(opts: { storeId?: string } = {}): Promis
               fillVars(cfg.winback.subject, vars), fillVars(cfg.winback.body, vars));
             batch++; if (r === 'sent') out.winback++; else if (r === 'queued') out.queued++; else if (r === 'failed') out.failed++; else out.skipped++;
           }
-        }
-        if (cfg.postPurchase.enabled && subs.size) {
-          const dueBefore = new Date(now - cfg.postPurchase.delayHours * 3600_000);
-          const dueAfter = new Date(now - cfg.postPurchase.delayHours * 3600_000 - 7 * 86400_000);
-          const orders = await prisma.order.findMany({
-            where: { storeId: store.id, status: { notIn: PAID_EXCLUDED }, createdAt: { lte: dueBefore, gte: dueAfter } },
-            select: { number: true, email: true, name: true }, take: 50, orderBy: { createdAt: 'asc' },
-          });
-          for (const o of orders) {
-            const email = norm(o.email);
-            if (!subs.has(email)) { out.skipped++; continue; }
-            const key = `marketing_thankyou:${o.number}`;
-            const done = await (prisma as any).emailLog.findFirst({
-              where: { storeId: store.id, templateKey: key, status: { in: ['sent', 'queued'] } }, select: { id: true },
-            }); // fail closed: unknown dedupe must not re-mail
-            if (done || await recentlyEmailed(store.id, email)) { out.skipped++; continue; }
-            const vars = { store_name: store.name, customer_name: o.name || email, order_number: o.number };
-            const r = await sendFlowMail(store, key, email,
-              fillVars(cfg.postPurchase.subject, vars), fillVars(cfg.postPurchase.body, vars));
-            if (r === 'sent') out.postPurchase++; else if (r === 'queued') out.queued++; else if (r === 'failed') out.failed++; else out.skipped++;
-          }
+        });
+      }
+      if (cfg.postPurchase.enabled) {
+        const dueBefore = new Date(now - cfg.postPurchase.delayHours * 3600_000);
+        const dueAfter = new Date(now - cfg.postPurchase.delayHours * 3600_000 - 7 * 86400_000);
+        const orders = await prisma.order.findMany({
+          where: { storeId: store.id, status: { notIn: PAID_EXCLUDED }, createdAt: { lte: dueBefore, gte: dueAfter } },
+          select: { number: true, email: true, name: true }, take: 50, orderBy: { createdAt: 'asc' },
+        });
+        for (const o of orders) {
+          const email = norm(o.email);
+          const sub = await prisma.subscriber.findFirst({
+            where: { storeId: store.id, email, status: 'subscribed' }, select: { id: true } });
+          if (!sub || await isSuppressed(store.id, email)) { out.skipped++; continue; }
+          const key = `marketing_thankyou:${o.number}`;
+          const done = await (prisma as any).emailLog.findFirst({
+            where: { storeId: store.id, templateKey: key, status: { in: ['sent', 'queued'] } }, select: { id: true },
+          }); // fail closed: unknown dedupe must not re-mail
+          if (done || await recentlyEmailed(store.id, email)) { out.skipped++; continue; }
+          const vars = { store_name: store.name, customer_name: o.name || email, order_number: o.number };
+          const r = await sendFlowMail(store, key, email,
+            fillVars(cfg.postPurchase.subject, vars), fillVars(cfg.postPurchase.body, vars));
+          if (r === 'sent') out.postPurchase++; else if (r === 'queued') out.queued++; else if (r === 'failed') out.failed++; else out.skipped++;
         }
       }
     } catch { out.failed++; }

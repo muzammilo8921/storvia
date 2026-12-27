@@ -35,6 +35,11 @@ export async function updateStoreSettingsCas<T>(
     const out = mutate({store, settings});
     if ('error' in out)
       return {ok: false, error: out.error, status: out.status || 400};
+    // Hard blob cap: settings is parsed on every storefront render, so an
+    // arbitrary-key save must not bloat it into a per-request parse DoS.
+    // Legit blobs (templates/zones/markets included) are far below this.
+    if (JSON.stringify(out.settings).length > 512_000)
+      return {ok: false, error: 'Settings are too large to save.', status: 413};
     const writesTheme = !!out.extra && 'theme' in out.extra;
     const claimed = await prisma.store.updateMany({
       where: {
@@ -49,6 +54,40 @@ export async function updateStoreSettingsCas<T>(
   }
   return {ok: false, status: 409,
     error: 'Settings were just changed in another tab. Reload and save again.'};
+}
+
+/** Same CAS discipline for the Store.theme JSON blob (menus/header-footer
+ *  editors): merge only the caller's keys over the FRESH blob and claim
+ *  on the exact previous theme string, so a concurrent publish/settings
+ *  currency sync/other-tab chrome edit is re-merged, never resurrected
+ *  from the auth-time snapshot. Bounded retries, then 409. */
+export async function updateStoreThemeCas<T>(
+  storeId: string,
+  mutate: (fresh: {store: any; theme: Record<string, any>}) =>
+    {theme: Record<string, any>; value: T} | {error: string; status?: number},
+): Promise<{ok: true; value: T; theme: Record<string, any>}
+  | {ok: false; error: string; status: number}> {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const store: any = await prisma.store.findUnique({where: {id: storeId}});
+    if (!store) return {ok: false, error: 'Store not found.', status: 404};
+    const themeRaw = store.theme ?? '';
+    const parsed = parseJSON<any>(themeRaw, {});
+    const theme = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed : {};
+    const out = mutate({store, theme});
+    if ('error' in out)
+      return {ok: false, error: out.error, status: out.status || 400};
+    if (JSON.stringify(out.theme).length > 512_000)
+      return {ok: false, error: 'Theme is too large to save.', status: 413};
+    const claimed = await prisma.store.updateMany({
+      where: {id: storeId, theme: themeRaw} as any,
+      data: {theme: JSON.stringify(out.theme)} as any,
+    });
+    if (claimed.count === 1)
+      return {ok: true, value: out.value, theme: out.theme};
+  }
+  return {ok: false, status: 409,
+    error: 'Theme was just changed in another tab. Reload and save again.'};
 }
 
 /** Only the keys actually present (own property, not undefined) in a

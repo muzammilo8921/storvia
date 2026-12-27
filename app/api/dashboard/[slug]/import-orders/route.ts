@@ -146,6 +146,48 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   if (renames.length)
     warnings.push(`${renames.length} order number(s) already exist on Storvia and will be saved with a -${slug} suffix (e.g. ${renames[0].target}).`);
 
+  // Scoped product lookup: only rows this file can reference (by SKU —
+  // product or variant — or by title), never the whole catalog. A large
+  // store's preview/confirm previously loaded every product+variant on
+  // each of 10 imports/hr. Case-insensitive chunked OR, exact fallback.
+  const loadFileProducts = async () => {
+    const skus = [...new Set(plan.flatMap(p => p.row.items
+      .map(i => (i.sku || '').trim().toLowerCase()).filter(Boolean)))];
+    const titles = [...new Set(plan.flatMap(p => p.row.items
+      .map(i => (i.title || '').trim().toLowerCase()).filter(Boolean)))];
+    const select = { id: true, title: true, sku: true, stock: true,
+      variants: { select: { id: true, title: true, sku: true, stock: true } } };
+    const byId = new Map<string, any>();
+    const run = async (where: any) => {
+      const rows = await prisma.product.findMany(
+        { where: { storeId: sid, ...where }, select,
+          orderBy: { createdAt: 'asc' } }).catch(() => []);
+      for (const r of rows as any[]) byId.set(r.id, r);
+    };
+    for (let i = 0; i < skus.length; i += 100) {
+      const chunk = skus.slice(i, i + 100);
+      const before = byId.size;
+      await run({ OR: [
+        ...chunk.map(s => ({ sku: { equals: s, mode: 'insensitive' as const } })),
+        { variants: { some: { OR: chunk.map(s =>
+          ({ sku: { equals: s, mode: 'insensitive' as const } })) } } },
+      ] });
+      if (byId.size === before) await run({ OR: [
+        { sku: { in: chunk.flatMap(s => [s, s.toUpperCase()]) } },
+        { variants: { some: { sku: { in: chunk.flatMap(s => [s, s.toUpperCase()]) } } } },
+      ] });
+    }
+    for (let i = 0; i < titles.length; i += 100) {
+      const chunk = titles.slice(i, i + 100);
+      const before = byId.size;
+      await run({ OR: chunk.map(t =>
+        ({ title: { equals: t, mode: 'insensitive' as const } })) });
+      if (byId.size === before)
+        await run({ title: { in: chunk } });
+    }
+    return [...byId.values()];
+  };
+
   if (preview) {
     const wouldCreate = plan.filter(p => !p.reason).length;
     // Conditional stock preview: simulate confirm's conditional
@@ -153,11 +195,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     // file order) so shortfalls are visible before confirming.
     const stockWarnings: string[] = [];
     if (decrementStock) {
-      const prods = await prisma.product.findMany({
-        where: { storeId: sid },
-        select: { id: true, sku: true, stock: true,
-          variants: { select: { id: true, sku: true, stock: true } } },
-      });
+      const prods = await loadFileProducts();
       const stockBySku = new Map<string, {productId: string; variantId?: string}>();
       const productStock = new Map(prods.map(x => [x.id, x.stock]));
       const variantStock = new Map<string, number>();
@@ -201,12 +239,9 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     });
   }
 
-  // Product lookup for item linking + optional stock decrement.
-  const products = await prisma.product.findMany({
-    where: { storeId: sid },
-    select: { id: true, title: true, sku: true, stock: true,
-      variants: { select: { id: true, title: true, sku: true, stock: true } } },
-  });
+  // Product lookup for item linking + optional stock decrement (scoped
+  // to this file's SKUs/titles — see loadFileProducts).
+  const products = await loadFileProducts();
   const bySku = new Map<string, { productId: string; variantId?: string }>();
   const byTitle = new Map<string, string>();
   for (const p of products) {

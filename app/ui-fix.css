@@ -93,7 +93,7 @@ html{scroll-behavior:smooth}
 .sv-select-search input:focus{border-color:#65a30d;box-shadow:0 0 0 3px rgba(132,204,22,.35)}
 .sv-select-search input:focus-visible{outline:3px solid #4d7c0f;outline-offset:1px}
 .sv-phone{display:flex;gap:8px;align-items:stretch}
-.sv-phone .sv-select-wrap{flex:none}
+.sv-phone .sv-select-wrap{flex:none;width:auto}
 .sv-phone .sv-select-btn{width:auto;min-width:106px;padding-left:11px;padding-right:9px}
 .sv-phone>input{flex:1;min-width:0}
 

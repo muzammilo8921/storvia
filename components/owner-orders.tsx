@@ -2,7 +2,9 @@
 import CustomSelect from './custom-select';
 import {useEffect,useRef,useState} from 'react';import {useRouter} from 'next/navigation';
 import styles from './owner-orders.module.css';
-import {useConfirm} from './modal-drawer';import {toast} from './toast';
+import {useConfirm} from './modal-drawer';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+const plain=(s:string)=>s.replace(/_/g,' ').replace(/^\w/,c=>c.toUpperCase());
 export const ORDER_STATUSES=['pending','confirmed','shipped','delivered','cancelled'];
 const DOT:Record<string,string>={pending:'#f59e0b',confirmed:'#6d28d9',shipped:'#2563eb',delivered:'#16a34a',cancelled:'#dc2626'};
 export function OwnerOrderStatus({id,status,number}:{id:string;status:string;number?:string}){
@@ -41,15 +43,16 @@ export function OwnerOrderStatus({id,status,number}:{id:string;status:string;num
      try{
       const r=await fetch('/api/owner/orders',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,status:next})});
       const d=await r.json().catch(()=>({}));
-      if(!r.ok)throw new Error(d.error||'Could not update order.');
-      setConfirmed(next);flash('ok',`Saved · ${next}`);
-      toast.success(`Order${number?` ${number}`:''} marked ${next}`);router.refresh();
+      if(!r.ok)throw new Error(humanError({status:r.status,action:'Status change',permissionFrom:'an owner account',dataSafe:'The order status was not changed.'}));
+      setConfirmed(next);flash('ok',`Saved · ${plain(next)}`);router.refresh();
      }catch(err){
       setVal(confirmed);
-      const msg=err instanceof Error?err.message:'Could not update order.';
-      flash('err',msg);toast.error(msg);
+      flash('err',err instanceof Error&&err.message.includes("didn't go through")?err.message:NETWORK_ERROR('Status change'));
      }finally{setBusy(false)}
-    }}>{ORDER_STATUSES.map(s=><option key={s} value={s}>{s}</option>)}</CustomSelect>
+    }}>{ORDER_STATUSES.map(s=><option key={s} value={s}>{plain(s)}</option>)}
+    {/* Current state outside the pickable list (e.g. refunded) must
+        still show — else the select silently reads Pending. */}
+    {!ORDER_STATUSES.includes(val)&&<option value={val}>{plain(val)}</option>}</CustomSelect>
    {busy&&<span className={styles.spin} aria-hidden="true"/>}
   </span>
   <span aria-live="polite" className={`${styles.hint} ${busy||note?styles.show:''} ${note?styles[note.kind]:''}`}>

@@ -7,22 +7,25 @@
  * batch 19 rule. Anything missing falls back to English.
  *
  * Seller control lives in Store.settings JSON:
- *   languages: ['en','ur']   enabled storefront languages (default both)
+ *   languages: ['en','ur-Latn','ur']  enabled storefront languages
+ * Roman Urdu (ur-Latn, LTR) covers shopper chrome — checkout/COD,
+ * tracking, returns, confirmation — the way PK shoppers actually type;
+ * missing keys fall back to English (seller panels stay English).
  *   defaultLanguage: 'en'    used when the shopper has not chosen
  * Shopper/seller choice persists in the `storvia-locale` cookie +
  * localStorage (components/language-toggle.tsx) and sets <html lang/dir>.
  * Usage: t('orders', locale) · t('onlyLeft', locale, {n:3})
  */
-export type Locale = 'en' | 'ur';
-export const LOCALES: Locale[] = ['en', 'ur'];
+export type Locale = 'en' | 'ur-Latn' | 'ur';
+export const LOCALES: Locale[] = ['en', 'ur-Latn', 'ur'];
 export const DEFAULT_LOCALE: Locale = 'en';
 export const LOCALE_COOKIE = 'storvia-locale';
 export const localeDir = (l: Locale): 'ltr' | 'rtl' => (l === 'ur' ? 'rtl' : 'ltr');
-export const localeName: Record<Locale, string> = { en: 'English', ur: 'اردو' };
+export const localeName: Record<Locale, string> = { en: 'English', 'ur-Latn': 'Roman Urdu', ur: 'اردو' };
 export const intlLocale = (l: Locale): string => (l === 'ur' ? 'ur-PK' : 'en-PK');
 
-export function isLocale(v: unknown): v is Locale { return v === 'en' || v === 'ur'; }
-export function resolveLocale(v: string | null | undefined): Locale { return v === 'ur' ? 'ur' : 'en'; }
+export function isLocale(v: unknown): v is Locale { return v === 'en' || v === 'ur-Latn' || v === 'ur'; }
+export function resolveLocale(v: string | null | undefined): Locale { return isLocale(v) ? v : 'en'; }
 
 /** Normalized seller language settings from a Store.settings blob. */
 export function storeLanguageSettings(settings: unknown): { languages: Locale[]; defaultLanguage: Locale } {
@@ -30,7 +33,7 @@ export function storeLanguageSettings(settings: unknown): { languages: Locale[];
     ? settings as Record<string, unknown> : {};
   const raw = Array.isArray(o.languages) ? o.languages.filter(isLocale) : [];
   const languages = [...new Set(raw)] as Locale[];
-  if (!languages.length) languages.push('en', 'ur');
+  if (!languages.length) languages.push('en', 'ur-Latn', 'ur');
   const def = isLocale(o.defaultLanguage) && languages.includes(o.defaultLanguage)
     ? o.defaultLanguage : languages[0];
   return { languages, defaultLanguage: def };
@@ -152,7 +155,40 @@ const ur: Record<LabelKey, string> = {
   delivered: 'ڈیلیور ہو گیا', cancelled: 'منسوخ',
 };
 
-const dict: Record<Locale, Partial<Record<LabelKey, string>>> = { en, ur };
+const roman: Partial<Record<LabelKey, string>> = {
+  optional: 'optional', free: 'Free', summary: 'Khulasa', items: 'Cheezein',
+  email: 'Email', name: 'Naam', company: 'Company',
+  home: 'Home', shop: 'Shop', cart: 'Cart', checkout: 'Checkout',
+  addToCart: 'Cart mein daalein', buyNow: 'Abhi khareedein', placeOrder: 'Order karein',
+  orderPlaced: 'Order ho gaya', cashOnDelivery: 'Cash on Delivery — parcel milne par paisay',
+  price: 'Qeemat', quantity: 'Quantity', total: 'Kul rakam', subtotal: 'Subtotal',
+  shipping: 'Delivery charges', address: 'Address', phone: 'Mobile number', city: 'Sheher',
+  wishlist: 'Pasandeeda', trackOrder: 'Order track karein', unsubscribe: 'Unsubscribe',
+  shopNow: 'Shopping karein', continueShopping: 'Shopping jaari rakhein',
+  cartEmpty: 'Cart khaali hai', clearCart: 'Cart khaali karein', viewCart: 'Cart dekhein',
+  addedToCart: 'Cart mein daal diya.', soldOut: 'Khatam ho gaya', outOfStock: 'Stock mein nahi',
+  inStock: '{n} stock mein', onlyLeft: 'Sirf {n} bache hain',
+  decreaseQuantity: 'Quantity kam karein', increaseQuantity: 'Quantity zyada karein',
+  quantityOf: '{title} ki quantity',
+  yourDetails: 'Aapki details', yourOrder: 'Aapka order', country: 'Mulk',
+  paymentMethod: 'Payment ka tareeqa', bankTransfer: 'Bank transfer',
+  discount: 'Discount', giftCard: 'Gift card', codFee: 'COD fee',
+  delivery: 'Delivery', totalPayOnDelivery: 'Rider ko dene wali kul rakam',
+  placingOrder: 'Order ho raha hai…',
+  placeOrderPayOnDelivery: 'Order karein — parcel milne par {amount} dein',
+  placeOrderAmount: 'Order karein — {amount}',
+  checkoutClosed: 'Checkout abhi band hai.',
+  enterCityForShipping: 'Sheher likhein — delivery charges sahi nazar aayenge.',
+  loadingCart: 'Cart load ho raha hai…', orderNumber: 'Order number',
+  tax: 'Tax', viewFullCart: 'Poora cart dekhein', undo: 'Wapas laayein',
+  pending: 'Intezar mein', confirmed: 'Confirm ho gaya', shipped: 'Parcel nikal gaya',
+  delivered: 'Mil gaya', cancelled: 'Cancel ho gaya',
+  search: 'Dhoondein', back: 'Wapas', close: 'Band karein', account: 'Account',
+  login: 'Login karein', signup: 'Account banayein', logout: 'Logout',
+  language: 'Zuban', policies: 'Policies', support: 'Madad',
+};
+
+const dict: Record<Locale, Partial<Record<LabelKey, string>>> = { en, 'ur-Latn': roman, ur };
 
 /** Translate a label; falls back to English, then to the key itself. */
 export function t(key: LabelKey, locale: Locale = DEFAULT_LOCALE,

@@ -53,3 +53,19 @@
 /* Seller sidebar hover nudge points toward reading direction. */
 [dir="rtl"] .ssb nav a:hover,[dir="rtl"] .ssb .ssb-foot a:hover{transform:translateX(-2px)}
 [dir="rtl"] .ssb h4{letter-spacing:0} /* Urdu script must not be letterspaced */
+
+/* dec27-silent14: public marketing/auth/docs pages are English-only
+   (no i18n layer), but a shopper who picked Urdu on a storefront
+   carries storvia-locale=ur here and <html dir=rtl> flipped English
+   punctuation to line-start (".Open your store", "?Forgot password")
+   and right-aligned every card. Keep these English shells LTR with
+   the Latin font stack; translated storefront/dashboard chrome is
+   outside these shells and stays RTL. */
+[dir="rtl"] .sv-home,[dir="rtl"] .auth-glass,[dir="rtl"] .ol-wrap,
+[dir="rtl"] .sv-docs-header,[dir="rtl"] .sv-docs-main,[dir="rtl"] .sv-docs-footer{
+  direction:ltr;text-align:start;
+  font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  line-height:normal;
+}
+[dir="rtl"] .sv-home h1,[dir="rtl"] .sv-home h2,[dir="rtl"] .sv-home h3,
+[dir="rtl"] .auth-glass h1,[dir="rtl"] .auth-glass h2,[dir="rtl"] .auth-glass h3{line-height:1.15}

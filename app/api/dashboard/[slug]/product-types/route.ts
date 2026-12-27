@@ -1,6 +1,7 @@
 // Seller management for digital / bundles / subscriptions / preorders /
 // memberships. Owner/admin only (money + private delivery links).
 import {NextResponse} from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import {z} from 'zod';
 import {prisma} from '@/lib/prisma';
 import {requireStore, logActivity} from '@/lib/auth';
@@ -27,12 +28,12 @@ async function GETHandler(_req: Request, {params}: {params: Promise<{slug: strin
         select: {id: true, title: true, price: true, stock: true, status: true, kind: true,
           memberOnly: true, membershipPlanId: true, digitalDelivery: true,
           preorderReleaseAt: true, preorderDepositPercent: true,
-          variants: {select: {id: true, title: true, price: true, stock: true}}} as any}),
-      db.digitalAsset.findMany({where: {storeId: sid}, orderBy: {position: 'asc'}}).catch(() => []),
-      db.bundleItem.findMany({where: {storeId: sid}, orderBy: {position: 'asc'}}).catch(() => []),
-      db.sellingPlan.findMany({where: {storeId: sid}, orderBy: {position: 'asc'}}).catch(() => []),
+          variants: {select: {id: true, title: true, price: true, stock: true}}, take: 5000} as any}),
+      db.digitalAsset.findMany({where: {storeId: sid}, orderBy: {position: 'asc'}, take: 5000}).catch(() => []),
+      db.bundleItem.findMany({where: {storeId: sid}, orderBy: {position: 'asc'}, take: 5000}).catch(() => []),
+      db.sellingPlan.findMany({where: {storeId: sid}, orderBy: {position: 'asc'}, take: 5000}).catch(() => []),
       db.customerSubscription.findMany({where: {storeId: sid}, orderBy: {createdAt: 'desc'}, take: 200}).catch(() => []),
-      db.membershipPlan.findMany({where: {storeId: sid}, orderBy: {position: 'asc'}}).catch(() => []),
+      db.membershipPlan.findMany({where: {storeId: sid}, orderBy: {position: 'asc'}, take: 5000}).catch(() => []),
       db.membership.findMany({where: {storeId: sid}, orderBy: {createdAt: 'desc'}, take: 200}).catch(() => []),
       db.preorderReservation.findMany({where: {storeId: sid}, orderBy: {releaseAt: 'asc'}, take: 200}).catch(() => []),
       db.downloadGrant.findMany({where: {storeId: sid}, orderBy: {createdAt: 'desc'}, take: 100,
@@ -54,7 +55,7 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{slug: strin
   const c = await ctx(slug); if (!c) return err('Not allowed', 403);
   const writable = assertStoreWritable(c.store as any);
   if (!writable.ok) return err(writable.error, writable.status);
-  const p = S.safeParse(await req.json().catch(() => null));
+  const p = S.safeParse(await readJsonCapped(req,1048576));
   if (!p.success) return err('Bad request');
   const d: any = p.data; const sid = c.store.id;
   const product = async (id: string) => prisma.product.findFirst({where: {id: String(id || ''), storeId: sid}});
@@ -151,24 +152,43 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{slug: strin
         const sub = await db.customerSubscription.findFirst({where: {id: String(d.id || ''), storeId: sid}});
         if (!sub) return err('Subscription not found', 404);
         const {addInterval} = await import('@/lib/product-types');
+        // Transition allowlist (seller variant: resume also clears an
+        // on_hold the seller has fixed; never resurrect cancelled/
+        // expired, never activate pending_payment without payment).
+        const live = ['active', 'trialing'].includes(sub.status);
+        const allowed = d.op === 'pause' ? (live || sub.status === 'paused')
+          : d.op === 'resume' ? (live || ['paused', 'on_hold'].includes(sub.status))
+          : d.op === 'skip' ? live
+          : d.op === 'cancel' ? !['cancelled', 'expired'].includes(sub.status)
+          : false;
+        if (!allowed) return err('Bad operation for this subscription status', 400);
         const data: any = d.op === 'pause' ? {status: 'paused'}
-          : d.op === 'resume' ? {status: 'active', nextRenewalAt: sub.nextRenewalAt < new Date() ? addInterval(new Date(), sub.interval, sub.intervalCount) : sub.nextRenewalAt}
+          : d.op === 'resume' ? {status: sub.status === 'trialing' ? 'trialing' : 'active', nextRenewalAt: sub.nextRenewalAt < new Date() ? addInterval(new Date(), sub.interval, sub.intervalCount) : sub.nextRenewalAt}
           : d.op === 'skip' ? {nextRenewalAt: addInterval(sub.nextRenewalAt, sub.interval, sub.intervalCount)}
-          : d.op === 'cancel' ? {status: 'cancelled', cancelReason: String(d.reason || 'seller').slice(0, 200)}
-          : null;
-        if (!data) return err('Bad operation');
-        const updated = await db.customerSubscription.update({where: {id: sub.id}, data});
+          : {status: 'cancelled', cancelReason: String(d.reason || 'seller').slice(0, 200)};
+        // CAS on the state read: concurrent double-submit wins once.
+        const r = await db.customerSubscription.updateMany({
+          where: {id: sub.id, status: sub.status, nextRenewalAt: sub.nextRenewalAt}, data});
+        if (!r.count) return err('Subscription just changed. Reload and try again.', 409);
+        const updated = await db.customerSubscription.findUnique({where: {id: sub.id}});
         await logActivity(c.user.email, 'subscription.' + d.op, `${slug} ${sub.email} ${sub.id}`);
-        return NextResponse.json({ok: true, subscription: updated});
+        // Same DTO as GET: tokenHash never ships, even to admins.
+        const {tokenHash: _th, ...subDto} = updated || {};
+        return NextResponse.json({ok: true, subscription: subDto});
       }
       case 'membership': { // cancel | extend handled by purchase; seller cancel only
         if (d.op !== 'cancel') return err('Bad operation');
-        await db.membership.updateMany({where: {id: String(d.id || ''), storeId: sid}, data: {status: 'cancelled'}});
+        const r = await db.membership.updateMany({where: {id: String(d.id || ''), storeId: sid, status: {not: 'cancelled'}}, data: {status: 'cancelled'}});
+        if (!r.count) return err('Membership not found or already cancelled', 409);
         return NextResponse.json({ok: true});
       }
       case 'preorder': {
         if (!['fulfilled', 'cancelled'].includes(String(d.op))) return err('Bad operation');
-        await db.preorderReservation.updateMany({where: {id: String(d.id || ''), storeId: sid}, data: {status: String(d.op)}});
+        // Terminal states are terminal: a cancelled reservation must not
+        // flip to fulfilled (or back) — pin the live statuses.
+        const r = await db.preorderReservation.updateMany(
+          {where: {id: String(d.id || ''), storeId: sid, status: {in: ['reserved', 'released']}}, data: {status: String(d.op)}});
+        if (!r.count) return err('Pre-order not found or already finished', 409);
         return NextResponse.json({ok: true});
       }
       case 'revoke-grant': {
@@ -177,8 +197,13 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{slug: strin
         return NextResponse.json({ok: true});
       }
       case 'run-sweeps': {
+        // Scoped to THIS store (unscoped sweep is cron/owner only) and
+        // capped: each call does renewal/stock/mail work.
+        const {sharedRateLimited} = await import('@/lib/auth-guard');
+        if (await sharedRateLimited(null, 'run-sweeps', sid, 10, 3600_000))
+          return err('Too many renewal runs. Try again later.', 429);
         const origin = new URL(req.url).origin;
-        return NextResponse.json({ok: true, ...(await runProductTypeSweeps(50, origin))});
+        return NextResponse.json({ok: true, ...(await runProductTypeSweeps(50, origin, sid))});
       }
       default: return err('Unknown action');
     }

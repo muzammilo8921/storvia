@@ -1,7 +1,8 @@
 'use client';
 import {useState} from 'react';
+import {humanError} from '@/lib/human-status';
 import {useRouter} from 'next/navigation';
-import {useConfirm} from './modal-drawer';
+import {useConfirm,usePrompt} from './modal-drawer';
 import {toast} from './toast';
 
 /**
@@ -25,21 +26,25 @@ export function OwnerUserActions({userId,email,status,role,isSelf,unblockOnly=fa
 }){
  const router=useRouter();
  const confirm=useConfirm();
+ const promptDialog=usePrompt();
  const [busy,setBusy]=useState<Action|null>(null);
  const [curStatus,setCurStatus]=useState(status);
  const [gone,setGone]=useState(false);
 
  async function run(action:Action,opts?:{title:string;description?:string;confirmLabel:string;danger?:boolean}){
   if(busy)return;
-  if(opts&&!(await confirm(opts)))return;
+  const needsPw0=['user.delete','user.suspend','user.makeOwner','user.removeOwner'].includes(action);
+  if(opts&&!needsPw0&&!(await confirm(opts)))return; // pw actions confirm in the prompt
   setBusy(action);
   try{
-   const password=['user.delete','user.suspend','user.makeOwner','user.removeOwner'].includes(action)?(prompt('Enter your owner password to confirm:')||''):'';
-   if(['user.delete','user.suspend','user.makeOwner','user.removeOwner'].includes(action)&&!password)return;
+   const needsPw=['user.delete','user.suspend','user.makeOwner','user.removeOwner'].includes(action);
+   const pw=needsPw?((await promptDialog({title:opts?.title||'Enter your owner password to confirm',description:(opts?.description?opts.description+' ':'')+'Enter your owner password to confirm.',placeholder:'Owner password',inputType:'password',confirmLabel:opts?.confirmLabel||'Confirm',cancelLabel:'Keep as is',danger:opts?.danger}))||''):'';
+   const password=pw;
+   if(needsPw&&!password){toast.warning('Nothing changed — password not entered.');return;}
    const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({action,id:userId,password})});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok){toast.error(d.error||'That action failed. Please try again.');return;}
+   if(!r.ok){toast.error(humanError({status:r.status,server:d.error,action:'That action',dataSafe:'Nothing was changed.'}));return;}
    toast.success(`${email} ${DONE[action]}.`);
    if(action==='user.suspend')setCurStatus('suspended');
    if(action==='user.activate')setCurStatus('active');
@@ -53,7 +58,7 @@ export function OwnerUserActions({userId,email,status,role,isSelf,unblockOnly=fa
  }
 
  const btn=(action:Action,label:string,className:string,opts?:Parameters<typeof run>[1])=>(
-  <button type="button" className={className} disabled={busy!==null}
+  <button type="button" className={className} style={{minHeight:44}} disabled={busy!==null}
    aria-busy={busy===action} onClick={()=>run(action,opts)}>
    {busy===action?'Working…':label}
   </button>

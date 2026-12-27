@@ -1,35 +1,47 @@
 'use client';
-import {useEffect,useState} from 'react';
-import {humanError} from '@/lib/human-status';
+import {useEffect,useRef,useState} from 'react';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+import {SaveStatus} from './save-status';
+import {useConfirm} from './modal-drawer';
 const glass:React.CSSProperties={background:'rgba(255,255,255,.55)',backdropFilter:'blur(18px)',border:'1px solid rgba(255,255,255,.7)',borderRadius:20,padding:20,marginTop:20,boxShadow:'0 12px 40px rgba(30,27,75,.12)'};
 export function DomainSettings({slug}:{slug:string}){
+  const confirm=useConfirm();const slugReq=useRef('');
   const [state,setState]=useState<any>(null);const [newSlug,setNewSlug]=useState('');const [domain,setDomain]=useState('');
   const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);const [avail,setAvail]=useState<any>(null);const [loadErr,setLoadErr]=useState('');
-  const load=()=>fetch(`/api/domains?store=${encodeURIComponent(slug)}`).then(async r=>{const d=await r.json().catch(()=>null);if(!r.ok||!d)throw new Error(d?.error||'Could not load domain settings.');return d}).then(d=>{setLoadErr('');setState(d);setDomain(d.customDomain||'')}).catch(e=>setLoadErr(e.message||'Could not load domain settings.'));
+  const load=()=>fetch(`/api/domains?store=${encodeURIComponent(slug)}`).then(async r=>{const d=await r.json().catch(()=>null);if(!r.ok||!d)throw new Error(humanError({status:r.status,server:d?.error,action:'Load',dataSafe:'Your store link and domain are unchanged.'}));return d}).then(d=>{setLoadErr('');setState(d);setDomain(d.customDomain||'')}).catch(e=>setLoadErr(e?.message&&String(e.message).includes("didn't go through")?e.message:NETWORK_ERROR('Load')));
   useEffect(()=>{load()},[slug]);
   useEffect(()=>{if(state?.sslStatus!=='provisioning')return;const t=setInterval(load,15000);return()=>clearInterval(t)},[state?.sslStatus,slug]);
   async function act(body:any,after?:(d:any)=>void){setBusy(true);setMsg('');
-    const r=await fetch('/api/domains',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({store:slug,...body})});
+    let r:Response;try{r=await fetch('/api/domains',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({store:slug,...body})});}
+    catch{setBusy(false);setMsg(NETWORK_ERROR('Domain save')+' Your store link is unchanged.');return}
     const d=await r.json().catch(()=>({}));setBusy(false);
     if(!r.ok&&body.action!=='verify-domain'){setMsg(humanError({status:r.status,server:d.error,dataSafe:'Your store link is unchanged.'})+(d.suggestions?.length?' Try: '+d.suggestions.join(', '):''));return}
     setMsg(d.warning||d.statusLine||d.detail||d.note||'Saved.');after?.(d);if(body.action==='rename-slug'&&d.slug&&d.slug!==slug)location.href=`/dashboard/${d.slug}/settings`;else load();}
-  async function checkSlug(v:string){setNewSlug(v);if(v.trim().length<3){setAvail(null);return}
-    const d=await fetch(`/api/domains?slug=${encodeURIComponent(v)}`).then(r=>r.json()).catch(()=>null);setAvail(d)}
-  if(!state)return <section style={glass}><h2 style={{marginTop:0}}>Store link &amp; domain</h2>{loadErr?<p role="alert">{loadErr} <button onClick={load}>Retry</button></p>:<p className="muted">Loading…</p>}</section>;
+  async function checkSlug(v:string){setNewSlug(v);setAvail(null);slugReq.current=v;if(v.trim().length<3)return;
+    const d=await fetch(`/api/domains?slug=${encodeURIComponent(v)}`).then(r=>r.json()).catch(()=>null);
+    if(slugReq.current===v)setAvail(d)}
+  if(!state)return <section style={glass}><h2 style={{marginTop:0}}>Store link &amp; domain</h2>{loadErr?<p role="alert">{loadErr} <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={load}>Retry</button></p>:<p className="muted">Loading…</p>}</section>;
   return <section style={glass}><h2 style={{marginTop:0}}>Store link &amp; domain</h2>
-    <p className="muted">Your store lives at <a href={state.path} target="_blank" rel="noreferrer"><b>{state.path}</b></a>{state.subdomain?<> · subdomain <b>{state.subdomain}</b></>:null}{state.customDomain?<> · custom domain {state.live?<a href={`https://${state.customDomain}`} target="_blank" rel="noreferrer"><b>{state.customDomain}</b></a>:<b>{state.customDomain}</b>}</>:null}</p>
+    <p className="muted">Your store lives at <a href={state.path} target="_blank" rel="noreferrer" style={{display:'inline-flex',alignItems:'center',minHeight:44}}><b>{state.path}</b></a>{state.subdomain?<> · subdomain <b>{state.subdomain}</b></>:null}{state.customDomain?<> · custom domain {state.live?<a href={`https://${state.customDomain}`} target="_blank" rel="noreferrer"><b>{state.customDomain}</b></a>:<b>{state.customDomain}</b>}</>:null}</p>
     {state.statusLine&&<p role="status"><b>{state.statusLine}</b></p>}
     {state.detail&&state.domainStatus!=='live'&&<p className="muted" style={{fontSize:13}}>{state.detail}</p>}
-    <label>Change your store link name</label>
-    <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input value={newSlug} onChange={e=>checkSlug(e.target.value)} placeholder={state.slug} style={{flex:1,minWidth:180}}/>
-      <button disabled={busy||!avail?.available} onClick={()=>act({action:'rename-slug',slug:newSlug})}>Rename</button></div>
-    {avail&&<p className="muted">{avail.available?`✓ /s/${avail.slug} is available`:(avail.error+(avail.suggestions?.length?' Try: '+avail.suggestions.join(', '):''))}</p>}
-    <label style={{display:'block',marginTop:16}}>Custom domain</label>
-    <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input value={domain} onChange={e=>setDomain(e.target.value)} placeholder="shop.yourbrand.com" style={{flex:1,minWidth:180}}/>
-      <button disabled={busy||!domain.trim()||domain.trim().toLowerCase()===state.customDomain} onClick={()=>act({action:'set-domain',domain})}>{domain.trim().toLowerCase()===state.customDomain&&state.customDomain?(state.live?'Live ✓':'Saved · DNS pending'):'Connect'}</button>
-      {state.customDomain&&<><button disabled={busy} onClick={()=>act({action:'verify-domain'})}>Verify DNS</button>
-      <button disabled={busy} onClick={()=>{if(confirm(`Remove ${state.customDomain}? It will stop serving your store.`))act({action:'remove-domain'})}}>Remove</button></>}</div>
+    <label htmlFor="domain-slug">Change your store link name</label>
+    <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}><input id="domain-slug" className="input" aria-label="New store link name" value={newSlug} onChange={e=>checkSlug(e.target.value)} placeholder={state.slug} style={{flex:'1 1 180px',minWidth:0}}/>
+      <button className="btn small" style={{minHeight:44}} disabled={busy||!avail?.available} onClick={async()=>{if(await confirm({title:`Change your store link to /s/${avail.slug}?`,description:'The old link stops working. Share the new link after this.',confirmLabel:'Change link',cancelLabel:'Keep old link'}))act({action:'rename-slug',slug:newSlug})}}>Rename</button>
+      {newSlug.trim()&&<SaveStatus busy={busy} dirty dirtyLabel="Not saved yet — tap Rename"/>}</div>
+    {avail&&<p className="muted" role="status">{avail.available?`✓ /s/${avail.slug} is available`:(`That link can't be used — try another name.`+(avail.suggestions?.length?' Try: '+avail.suggestions.join(', '):''))}</p>}
+    <label htmlFor="domain-custom" style={{display:'block',marginTop:16}}>Custom domain</label>
+    <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}><input id="domain-custom" className="input" aria-label="Custom domain" value={domain} onChange={e=>setDomain(e.target.value)} placeholder="shop.yourbrand.com" style={{flex:'1 1 180px',minWidth:0}}/>
+      <button className="btn small" style={{minHeight:44}} disabled={busy||!domain.trim()||domain.trim().toLowerCase()===state.customDomain} onClick={()=>act({action:'set-domain',domain})}>{domain.trim().toLowerCase()===state.customDomain&&state.customDomain?(state.live?'Live ✓':'Saved · DNS pending'):'Connect'}</button>
+      {state.customDomain&&<><button className="btn small secondary" style={{minHeight:44}} disabled={busy} onClick={()=>act({action:'verify-domain'})}>Verify DNS</button>
+      <button className="btn small secondary" style={{minHeight:44}} disabled={busy} onClick={async()=>{if(await confirm({title:`Remove ${state.customDomain}?`,danger:true,description:'It will stop serving your store. Your /s/ link keeps working.',confirmLabel:'Remove domain',cancelLabel:'Keep it'}))act({action:'remove-domain'})}}>Remove</button></>}</div>
     {!state.live&&state.instructions?.length>0&&<div className="muted" style={{marginTop:12}}><b>Add these DNS records at your registrar:</b>
-      {state.instructions.map((i:any,k:number)=><div key={k} style={{fontFamily:'monospace',fontSize:13,marginTop:6}}>{i.type} · host <b>{i.host}</b> → <b style={{wordBreak:'break-all'}}>{i.value}</b><div style={{fontFamily:'inherit'}}>{i.note}</div></div>)}</div>}
+      {state.instructions.map((i:any,k:number)=><div key={k} style={{fontFamily:'monospace',fontSize:13,marginTop:10}}>{i.type} · host <b>{i.host}</b> → <b style={{wordBreak:'break-all'}}>{i.value}</b>
+      <span style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:6,fontFamily:'inherit'}}>
+       <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={async()=>{try{await navigator.clipboard.writeText(i.host);setMsg('Host copied — paste it at your registrar.')}catch{setMsg('Copy failed — select the host text above and copy it manually.')}}}>Copy host</button>
+       <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={async()=>{try{await navigator.clipboard.writeText(i.value);setMsg('Value copied — paste it at your registrar.')}catch{setMsg('Copy failed — select the value text above and copy it manually.')}}}>Copy value</button></span>
+      <div style={{fontFamily:'inherit'}}>{i.note}</div></div>)}</div>}
+    {domain.trim()&&domain.trim().toLowerCase()!==(state.customDomain||'')&&
+     <p style={{margin:'6px 0 0'}}><SaveStatus busy={busy} dirty dirtyLabel="Unsaved domain — tap Connect to save it"/></p>}
     {msg&&<p role="status">{msg}</p>}</section>;
 }

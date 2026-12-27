@@ -15,7 +15,7 @@ export const metadata=buildMetadata({
 export default async function Page(){
  const posts=(await (prisma as any).platformPost?.findMany({where:{published:true},orderBy:{createdAt:'desc'},take:30})?.catch(()=>[]))??[];
  return <DocsShell>
-  {posts.length>0&&<><span className="badge">Blog</span><p style={{fontSize:'clamp(28px,7vw,40px)',fontWeight:800,letterSpacing:-1.2,margin:'14px 0 6px'}}>Latest posts</p>
+  {posts.length>0&&<><p style={{fontSize:'clamp(28px,7vw,40px)',fontWeight:800,letterSpacing:-1.2,margin:'0 0 6px'}}>Latest posts</p>
   <div className="grid" style={{gridTemplateColumns:'repeat(auto-fill,minmax(min(260px,100%),1fr))',margin:'18px 0 36px'}}>
    {posts.map((post:any)=><Link key={post.id} href={`/blog/${post.slug}`} className="card" style={{padding:0,overflow:'hidden',display:'block'}}>
     {post.image&&<img src={post.image} alt={post.title} loading="lazy" style={{width:'100%',height:150,objectFit:'cover',display:'block'}}/>}
@@ -24,9 +24,13 @@ export default async function Page(){
     <p className="muted" style={{fontSize:13,marginTop:10}}>{post.createdAt.toLocaleDateString()}{post.tags?` · ${post.tags}`:''}</p></div>
    </Link>)}
   </div></>}
-  <span className="badge">Blog · Developer guide</span>
-  <h1 style={{fontSize:'clamp(28px,7.5vw,42px)',lineHeight:1.15,letterSpacing:-1.2}}>How to build a theme for Storvia (and how products sync into it)</h1>
-  <p className="muted">For developers and store owners who want their own look — without touching server code.</p>
+  {/* dec27-silent4: footer "Blog" landed on an unlabelled developer
+      guide; name the page so visitors know where they are. */}
+  <p style={{fontSize:12,fontWeight:800,letterSpacing:2,textTransform:'uppercase',color:'#4d7c0f',margin:'0 0 8px'}}>Blog · Developer guide</p>
+  <h1 style={{fontSize:'clamp(28px,7.5vw,42px)',lineHeight:1.15,letterSpacing:-1.2}}>Build a theme for Storvia</h1>
+  {/* dec27-silent7: header already carries Start free month on this
+      screen — signpost goes to pricing, not a second identical CTA. */}
+  <p className="muted">For theme builders: your own look, no server code — products sync into it automatically. Selling instead? <Link href="/#pricing" style={{color:'#4d7c0f',fontWeight:700,whiteSpace:'nowrap',display:'inline-block',padding:'11px 2px',margin:'-11px -2px'}}>See pricing →</Link></p>
 
   <h2>1. A Storvia theme is settings + sections</h2>
   <p style={{lineHeight:1.8}}>Unlike Shopify’s Liquid, a Storvia theme never runs code. It is a settings object (colors, fonts,
@@ -57,7 +61,7 @@ export default async function Page(){
 
   <div className="card" style={{textAlign:'center',padding:36,marginTop:36}}>
    <h2 style={{marginTop:0}}>Ready to build?</h2>
-   <p className="muted">Start your free month — everything included, then Growth Rs 1,499/month or Pro Rs 3,499/month in Settings → Billing — and open Dashboard → Theme.</p>
+   <p className="muted">Start your free month, then open Dashboard → Theme.</p>
    <Link className="btn" href="/signup">Start free month</Link>
   </div>
  </DocsShell>

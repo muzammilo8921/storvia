@@ -10,35 +10,37 @@ import {usePathname} from 'next/navigation';
 import {matchesSettingsQuery} from '@/lib/settings-search';
 
 type Item={path:string;label:string;keywords:string};
+export type TabDot={tone:'ok'|'warn'|'off';label:string};
+const DOT={ok:'#22c55e',warn:'#f59e0b',off:'#ef4444'} as const;
 const GROUPS:{title:string;items:Item[]}[]=[
  {title:'Store',items:[
-  {path:'settings',label:'General',keywords:'name email phone whatsapp number address currency timezone seo sitemap robots google pixel pause close open'},
+  {path:'settings',label:'General',keywords:'name email phone whatsapp number address currency timezone seo sitemap robots google pixel pause close open logo favicon description contact'},
   {path:'settings/markets',label:'Markets',keywords:'country currency shipping cod international business'},
   {path:'settings/domains',label:'Domains',keywords:'domain slug address dns custom'},
   {path:'settings/languages',label:'Languages',keywords:'urdu english rtl language accessibility contrast translate'},
  ]},
  {title:'Selling',items:[
-  {path:'settings/payments',label:'Payments',keywords:'safepay payfast jazzcash easypaisa raast stripe cod cash bank card money paisa'},
+  {path:'settings/payments',label:'Payments',keywords:'safepay payfast jazzcash easypaisa raast stripe cod cash bank card money paisa refund payout account iban'},
   {path:'settings/checkout',label:'Checkout',keywords:'fields discount gift card terms note'},
   {path:'settings/shipping',label:'Shipping',keywords:'zones rates delivery courier postage parcel free shipping fee charges'},
   {path:'settings/taxes',label:'Taxes',keywords:'gst vat tax rate inclusive ntn'},
  ]},
  {title:'People & messages',items:[
-  {path:'staff',label:'Staff',keywords:'team roles invite admin'},
-  {path:'settings/notifications',label:'Notifications',keywords:'email alerts order confirmation'},
+  {path:'settings/staff',label:'Staff',keywords:'team roles invite admin'},
+  {path:'settings/notifications',label:'Notifications',keywords:'email alerts order confirmation sms whatsapp message'},
  ]},
  {title:'System',items:[
-  {path:'settings/integrations',label:'Integrations',keywords:'integration connect payment email pixel whatsapp domain api webhook'},
-  {path:'settings/developer',label:'Developer',keywords:'api key webhook developer integration'},
+  {path:'settings/integrations',label:'Integrations',keywords:'integration integrations connect connected status email sender smtp otp pixel meta facebook google analytics mail'},
+  {path:'settings/developer',label:'Developer',keywords:'api key webhook developer'},
   {path:'settings/redirects',label:'Redirects',keywords:'redirect url slug 301 old link'},
   {path:'settings/activity',label:'Activity',keywords:'audit log history staff actions security'},
  ]},
  {title:'Plan',items:[
-  {path:'settings/billing',label:'Billing',keywords:'plan trial growth pro subscription'},
-  {path:'settings/features',label:'Features · 800',keywords:'features all tools products orders customers marketing analytics'},
+  {path:'settings/billing',label:'Billing',keywords:'plan trial free month growth pro subscription invoice renew price'},
+  {path:'settings/features',label:'Features index',keywords:'features index shortcuts all tools products orders customers marketing analytics'},
  ]},
 ];
-export function SettingsNav({slug}:{slug:string}){
+export function SettingsNav({slug,dots={}}:{slug:string;dots?:Record<string,TabDot>}){
   const pathname=usePathname()||'';
   const [q,setQ]=useState('');
   const [open,setOpen]=useState(false); // mobile/tablet: tabs collapsed so page content is first, not a 16-tab wall
@@ -66,7 +68,9 @@ export function SettingsNav({slug}:{slug:string}){
     `}</style>
     <h2>Settings</h2>
     <button type="button" className="set-toggle" aria-expanded={expanded}
-      onClick={()=>setOpen(v=>!v)}>{expanded?'Hide settings tabs':'All settings tabs'} {expanded?'▴':'▾'}</button>
+      onClick={()=>setOpen(v=>!v)}>{expanded?'Hide settings tabs':'All settings tabs'} {expanded?'▴':'▾'}
+      {!expanded&&Object.values(dots).some(d=>d.tone!=='ok')&&<span aria-label="Some settings need attention"
+       style={{width:9,height:9,borderRadius:99,flex:'none',marginLeft:8,background:'#f59e0b'}}/>}</button>
     <input className="input set-search" type="search" aria-label="Search settings tabs" placeholder="Search settings — e.g. delivery, bank, phone…"
       value={q} onChange={e=>setQ(e.target.value)}
       onKeyDown={e=>{if(e.key==='Escape')setQ('');
@@ -80,8 +84,13 @@ export function SettingsNav({slug}:{slug:string}){
         {g.items.map(i=>{
           const href=`${base}/${i.path}`;
           const active=pathname===href||(i.path!=='settings'&&pathname.startsWith(href+'/'));
+          const dot=dots[i.path];
           return <Link key={i.path} href={href} className={`set-link${active?' on':''}`}
-            aria-current={active?'page':undefined}>{i.label}</Link>;
+            aria-current={active?'page':undefined}
+            aria-label={dot?`${i.label} — ${dot.label}`:undefined} title={dot?.label}>
+            <span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.label}</span>
+            {dot&&<span aria-hidden="true" style={{width:9,height:9,borderRadius:99,flex:'none',marginLeft:'auto',background:DOT[dot.tone]}}/>}
+          </Link>;
         })}
       </div>)}
       {empty&&<span className="muted" role="status">Nothing in Settings matches “{q.trim()}” — try “delivery”, “bank” or “phone”. <button type="button"

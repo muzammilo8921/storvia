@@ -80,7 +80,7 @@
 .login-white .auth-card .row:has(>button[aria-pressed])>button{min-height:44px;flex:1 1 0;min-width:0}
 .login-white .auth-card form+p,.login-white .auth-card p.muted{margin:14px 0 0}
 .login-white .auth-card p.muted+p.muted{margin-top:8px}
-.login-white .auth-card p.muted a{padding:6px 2px}
+.login-white .auth-card p.muted a{padding:11px 2px;margin:-11px -2px} /* dec27-silent7: 44px tap */
 @media(max-height:800px){
   .login-white .auth-card .logo img{width:34px;height:34px}
   .login-white .auth-card .row:has(>button[aria-pressed]){margin-top:12px!important}
@@ -99,3 +99,13 @@
  background:#fff;color:#1c2417}
 .login-white .input:focus-visible{outline:3px solid rgba(77,124,15,.55);
  outline-offset:2px;border-color:#365314}
+
+/* dec27-silent public: short phones (<=640px tall) — whole login card,
+   Forgot + Sign up included, fits one screen without scrolling. */
+@media(max-height:640px){
+  .login-white{padding:12px 14px}
+  .login-white .auth-card{padding:20px 20px 16px}
+  .login-white .auth-card h1{margin:12px 0 2px;font-size:25px}
+  .login-white .auth-card .row:has(>button[aria-pressed]){margin:10px 0 0!important}
+  .login-white .auth-card form .btn{margin-top:16px!important}
+}

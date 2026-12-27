@@ -14,17 +14,22 @@ export function FaqTools({ rootId }: { rootId: string }) {
     const select = root.querySelector<HTMLSelectElement>('[data-faq-cat]');
     const count = root.querySelector<HTMLElement>('[data-faq-count]');
     const empty = root.querySelector<HTMLElement>('[data-faq-empty]');
+    const still = root.querySelector<HTMLElement>('[data-faq-still]');
 
     const apply = () => {
       const q = (search?.value ?? '').trim().toLowerCase();
       // Word-by-word, not exact phrase: "free month" / "pay plan" must
-      // match answers that never contain that exact phrase.
-      const words = q.split(/[^a-z0-9]+/).filter(w => w.length > 2);
+      // match answers that never contain that exact phrase. Stopwords
+      // dropped and a trailing s stemmed, like support search:
+      // "prices" / "how do I pay" must not return zero questions.
+      const stop = new Set(['how', 'do', 'does', 'i', 'my', 'the', 'a', 'an', 'to', 'can', 'is', 'what', 'why', 'me', 'for', 'on', 'in', 'of']);
+      const words = q.split(/[^a-z0-9]+/).filter(w => w.length > 1 && !stop.has(w))
+        .map(w => w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w);
       const cat = select?.value ?? 'All';
       let shown = 0;
       for (const item of items) {
         const hit = (cat === 'All' || item.dataset.cat === cat) &&
-          (!words.length || words.every(w => (item.textContent ?? '').toLowerCase().includes(w)));
+          (!words.length || words.every(w => `${item.textContent ?? ''} ${item.dataset.search ?? ''}`.toLowerCase().includes(w)));
         item.hidden = !hit;
         if (hit) shown++;
       }
@@ -34,12 +39,16 @@ export function FaqTools({ rootId }: { rootId: string }) {
           (cat !== 'All' ? ` in ${cat}` : '') + (q ? ` matching “${search!.value.trim()}”` : '') + '.';
       }
       if (empty) empty.hidden = shown !== 0;
+      // Empty state already links to support — don't repeat it below.
+      if (still) still.hidden = shown === 0;
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && search?.value) { search.value = ''; apply(); }
     };
     search?.addEventListener('input', apply);
     search?.addEventListener('keydown', onKey);
+    // First paint: honour a query typed before hydration.
+    if (search?.value) apply();
     select?.addEventListener('change', apply);
 
     // One open at a time (accordion), and reflect it in the URL hash.
@@ -62,7 +71,7 @@ export function FaqTools({ rootId }: { rootId: string }) {
       const url = `${location.origin}${location.pathname}#${id}`;
       try { await navigator.clipboard.writeText(url); btn.textContent = 'Link copied ✓'; }
       catch { history.replaceState(null, '', `#${id}`); btn.textContent = 'Link is in the address bar'; }
-      setTimeout(() => { btn.textContent = 'Copy link to this answer'; }, 2500);
+      setTimeout(() => { btn.textContent = 'Copy link'; }, 2500);
     };
     root.addEventListener('click', onClick);
 

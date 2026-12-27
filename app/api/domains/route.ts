@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {getUser,requireStore,requireOwner,rateLimit} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';import {clientIp} from '@/lib/rate-limit';
 import {slugAvailability,validateSlug,validateDomain,domainOf,domainClaimedByOther,claimExpired,newDomainToken,verifyDomainDns,dnsInstructions,storeSubdomain,domainHosts,domainStatusLine,effectiveDomainConfig} from '@/lib/store-domains';
@@ -152,7 +153,7 @@ const Body=z.object({store:z.string().min(1),action:z.enum(['rename-slug','set-d
 async function POSTHandler(req:Request){
   const user=await getUser().catch(()=>null);
   if(!user?.id)return err('Login required.',401);
-  const p=Body.safeParse(await req.json().catch(()=>null));if(!p.success)return err('Invalid request.');
+  const p=Body.safeParse(await readJsonCapped(req,16384));if(!p.success)return err('Invalid request.');
   const ctx=await requireStore(p.data.store).catch(()=>null)??await platformOwnerCtx(p.data.store);
   if(!ctx)return err('Not found.',404);
   if(ctx.user?.id!==user.id)return err('Login required.',401);

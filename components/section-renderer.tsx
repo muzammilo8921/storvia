@@ -176,7 +176,7 @@ export function SectionRenderer({section:s,storeSlug,storeName,theme,currency,
    background:sectionBg(s)||theme.primary,color:setting(s,'textColor')||'#fff'}}>
    <h2>{s.title}</h2><p>{s.text||'Limited time offer — order today!'}</p>
    <CountdownTimer endsAt={setting(s,'endsAt')} evergreen={!setting(s,'endsAt')}
-    expiredText={setting(s,'expiredText','Offer ended')}/>
+    expiredText={setting(s,'expiredText','Offer khatam ho gayi hai')}/>
    {preview?<span className="btn" style={{background:theme.accent}}>{btnText||'Shop the sale'}</span>
     :<Link className="btn" href={btnLink} style={{background:theme.accent}}>{btnText||'Shop the sale'}</Link>}
   </section>;

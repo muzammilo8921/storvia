@@ -52,7 +52,7 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
    {count>0&&<div className="muted" style={{marginTop:4}}><span className="stars">{'★'.repeat(Math.round(avg))}{'☆'.repeat(5-Math.round(avg))}</span> {Number(avg).toFixed(1)} ({count})</div>}
    <div className="row" style={{marginTop:8,flexWrap:'wrap',gap:8,alignItems:'baseline'}}>
     <b style={{color:accent||'#6d28d9'}}>{fmtPrice(minPrice,currency)}{priceRange&&<span style={{fontWeight:600}}> se shuru</span>}</b>
-    {!priceRange&&product.compareAt&&product.compareAt>minPrice&&<s className="muted">{fmtPrice(product.compareAt,currency)}</s>}
+    {!priceRange&&Number(product.compareAt)>minPrice&&<s className="muted">{fmtPrice(product.compareAt,currency)}</s>}
     {priceRange&&<span className="muted" style={{fontSize:13}}>size / option par qeemat badal sakti hai</span>}
     {!buyable&&<span className="pill">Sold out — stock khatam</span>}
    </div>

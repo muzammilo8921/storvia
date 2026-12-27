@@ -10,11 +10,12 @@ import {EmailBuilder} from '@/components/email-builder';
 import {PanelPagination} from '@/components/panel-pagination';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 export type Field={key:string;label:string;type?:string;options?:string[];placeholder?:string};
-export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly=false}:{slug:string;resource:string;items:any[];fields:Field[];columns:{key:string;label:string}[];addLabel?:string;readOnly?:boolean}){
+export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly=false,hideDelete=false}:{slug:string;resource:string;items:any[];fields:Field[];columns:{key:string;label:string}[];addLabel?:string;readOnly?:boolean;hideDelete?:boolean}){
  const router=useRouter();const confirm=useConfirm();const alertDialog=useAlert();
  const [editing,setEditing]=useState<any>(null);const [show,setShow]=useState(false);
  const [form,setForm]=useState<any>({});const [err,setErr]=useState('');const [msg,setMsg]=useState('');
  const [deleting,setDeleting]=useState<any>(null);const formRef=useRef<HTMLFormElement>(null);
+ const [saving,setSaving]=useState(false);const [snap,setSnap]=useState('');
  const [page,setPage]=useState(1);const [perPage,setPerPage]=useState(20);
  const curPage=Math.min(page,Math.max(1,Math.ceil(items.length/perPage)));
  const pageItems=items.slice((curPage-1)*perPage,curPage*perPage);
@@ -31,17 +32,22 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
      if(field.type==='select'&&!item)v=field.key==='role'&&field.options?.includes('staff')?'staff':(field.options?.[0]||'');
      f[field.key]=v??'';
    }
-   setForm(f);setEditing(item||null);setShow(true);setErr('');setMsg('');
+   setForm(f);setSnap(JSON.stringify(f));setEditing(item||null);setShow(true);setErr('');setMsg('');
+ }
+ async function cancel(){
+   if(JSON.stringify(form)!==snap&&!(await confirm({title:'Discard unsaved changes?',description:'What you typed here has not been saved. Discard it?',confirmLabel:'Discard',cancelLabel:'Keep editing',danger:true})))return;
+   setShow(false);setErr('');
  }
  async function save(e:any){
-   e.preventDefault();setErr('');
+   e.preventDefault();if(saving)return;setSaving(true);setErr('');
    const url=editing?`/api/dashboard/${slug}/${resource}/${editing.id}`:`/api/dashboard/${slug}/${resource}`;
    try{
    const r=await fetch(url,{method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setShow(false);setMsg('Saved.');router.refresh()}
+   if(r.ok){setShow(false);setSnap(JSON.stringify(form));setMsg('Saved.');router.refresh()}
    else setErr(humanError({status:r.status,server:d.error}));
    }catch{setErr(NETWORK_ERROR())}
+   setSaving(false);
  }
  async function del(item:any){
    if(deleting)return;
@@ -54,7 +60,7 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
      const r=await fetch(`/api/dashboard/${slug}/${resource}/${item.id}`,{method:'DELETE'});
      if(r.ok){if(editing?.id===item.id){setShow(false);setEditing(null);}router.refresh();}
      else{const d=await r.json().catch(()=>({}));
-       await alertDialog({title:'Delete failed',description:d.error||'The item could not be deleted. Please try again.',confirmLabel:'OK'});}
+       await alertDialog({title:'Delete failed',description:humanError({status:r.status,server:d.error,action:'Delete',dataSafe:'The item was not deleted.'}),confirmLabel:'OK'});}
    }catch{
      await alertDialog({title:'Delete failed',description:'Network error — check your connection and try again.',confirmLabel:'OK'});
    }finally{setDeleting(null);}
@@ -62,10 +68,10 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
  const fmt=(v:any)=>v===true?'Yes':v===false?'No':v==null||v===''?'—':String(v);
  return <div>
   <div className="row" style={{margin:'18px 0',justifyContent:'flex-end'}}>
-  {fields.length>0&&<button className="btn" onClick={()=>open()}>{addLabel}</button>}</div>
-  {msg&&<div className="success">{msg}</div>}
+  {fields.length>0&&<button className="btn" style={{minHeight:44}} onClick={()=>open()}>{addLabel}</button>}</div>
+  {msg&&<div className="success" role="status">{msg}</div>}
   {show&&<form ref={formRef} className="card" onSubmit={save} style={{marginBottom:20}}>
-   <h3 style={{marginTop:0}}>{editing?'Edit':'New'}</h3>{err&&<div className="error">{err}</div>}
+   <h3 style={{marginTop:0}}>{editing?'Edit':'New'}</h3>{err&&<div className="error" role="alert">{err}</div>}
    <div className="form-grid">{fields.map(f=><div key={f.key} style={f.type==='textarea'?{gridColumn:'1/-1'}:{}}>
     <label htmlFor={`crud-${resource}-${f.key}`}>{f.label}</label>
     {f.type==='textarea'?<textarea id={`crud-${resource}-${f.key}`} className="input" rows={f.key==='variants'?4:6} placeholder={f.placeholder} value={form[f.key]||''} onChange={e=>setForm({...form,[f.key]:e.target.value})}/>
@@ -73,13 +79,13 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
     :f.type==='checkbox'?<input id={`crud-${resource}-${f.key}`} type="checkbox" checked={!!form[f.key]} onChange={e=>setForm({...form,[f.key]:e.target.checked})} style={{width:20,height:20}}/>
     :<input id={`crud-${resource}-${f.key}`} className="input" type={f.type||'text'} placeholder={f.placeholder} value={form[f.key]??''} onChange={e=>setForm({...form,[f.key]:e.target.value})}/>}
    </div>)}</div>
-   <div className="row" style={{marginTop:18}}><button className="btn">Save</button><button type="button" className="btn secondary" onClick={()=>setShow(false)}>Cancel</button></div>
+   <div className="row" style={{marginTop:18,gap:10,flexWrap:'wrap'}}><button className="btn" style={{minHeight:44}} disabled={saving}>{saving?'Saving…':'Save'}</button><button type="button" className="btn secondary" style={{minHeight:44}} disabled={saving} onClick={cancel}>Cancel</button>{JSON.stringify(form)!==snap&&<span className="muted" role="status">• unsaved changes</span>}</div>
   </form>}
   <div className="card" style={{padding:8,overflowX:'visible'}}>
    {items.length===0?<EmptyState compact bare kind={emptyKindForResource(resource)} />:
    <table><thead><tr>{columns.map(c=><th key={c.key}>{c.label}</th>)}<th>Actions</th></tr></thead>
    <tbody>{pageItems.map(item=><tr key={item.id}>{columns.map(c=><td key={c.key}>{c.key==='image'&&item[c.key]?<img src={item[c.key]} alt="" loading="lazy" decoding="async" width={52} height={52} style={{width:52,height:52,objectFit:'cover',borderRadius:10}}/>:c.key==='status'||c.key==='role'?<span className="pill">{fmt(item[c.key])}</span>:fmt(item[c.key])}</td>)}
-    <td><div className="row">{fields.length>0&&!readOnly&&<button className="btn secondary small" onClick={()=>open(item)}>Edit</button>}{!readOnly&&<button className="btn danger small" disabled={deleting===item.id} onClick={()=>del(item)}>{deleting===item.id?'Deleting…':'Delete'}</button>}</div></td></tr>)}</tbody></table>}
+    <td><div className="row">{fields.length>0&&!readOnly&&<button className="btn secondary small" style={{minHeight:44}} onClick={()=>open(item)}>Edit</button>}{!readOnly&&!hideDelete&&<button className="btn danger small" style={{minHeight:44}} disabled={deleting===item.id} onClick={()=>del(item)}>{deleting===item.id?'Deleting…':'Delete'}</button>}</div></td></tr>)}</tbody></table>}
   </div>
   <PanelPagination page={curPage} perPage={perPage} total={items.length} label="List pages"
    onSelect={(pg,per)=>{setPerPage(per);setPage(pg);}}/>

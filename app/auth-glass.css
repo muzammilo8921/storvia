@@ -81,6 +81,10 @@
   transition:color .2s ease}
 .auth-glass a:hover{color:var(--gold-deep)!important;text-decoration:underline;text-underline-offset:3px}
 .auth-glass .logo{font-weight:800}
+/* dec27-silent7: auth footer links (Forgot password? / Start free
+   month / Back to login) measured 34px tall on desktop — 44px tap
+   area, negative margins keep the card layout identical. */
+.auth-glass .auth-card p.muted a{display:inline-block;padding:11px 2px;margin:-11px -2px}
 
 /* ---- labels & fields ---- */
 .auth-glass label{display:block;margin:18px 0 7px;color:var(--ink-soft);
@@ -97,7 +101,7 @@
   box-shadow:0 0 0 4px rgba(163,230,53,.38),0 8px 24px rgba(101,163,13,.14)}
 .auth-glass .input:-webkit-autofill{-webkit-text-fill-color:var(--ink);
   -webkit-box-shadow:0 0 0 60px #fffdf4 inset;box-shadow:0 0 0 60px #fffdf4 inset;transition:background-color 9999s}
-.auth-glass input[type="checkbox"]{accent-color:var(--lime);width:18px;height:18px}
+.auth-glass input[type="checkbox"]{accent-color:var(--lime);width:22px;height:22px;flex:none;cursor:pointer}
 /* OTP / verification / reset code: centred, spaced, dark with lime caret */
 .auth-glass .otp-input{text-align:center;font-size:28px;font-weight:800;letter-spacing:.42em;
   text-indent:.42em;color:var(--ink);padding:14px 10px}
@@ -280,7 +284,9 @@
 .inner-header-in{display:flex;align-items:center;justify-content:space-between;gap:14px;
   min-height:66px;padding-block:10px;flex-wrap:wrap}
 .inner-header .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
-.inner-header .btn.small{min-height:42px;padding:9px 18px}
+.inner-header .btn.small{min-height:44px;padding:9px 18px}
+.auth-glass .logo{display:inline-flex;align-items:center;min-height:44px}
+.inner-foot a{display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
 .inner-email{color:var(--muted);font-size:14px;overflow-wrap:anywhere}
 .inner-main{padding-block:36px 64px}
 .inner-eyebrow{margin:0 0 8px;color:var(--lime-deep);font-size:12px;font-weight:800;
@@ -297,7 +303,7 @@
 .inner-panel .muted{color:var(--muted);line-height:1.6}
 .inner-link{color:var(--lime-deep)!important;font-weight:800}
 .inner-btn-block{width:100%;justify-content:center;margin-top:20px}
-.inner-foot{margin-top:26px;text-align:center;color:var(--muted);font-size:14.5px}
+.inner-foot{margin-top:26px;text-align:center;color:var(--muted);font-size:14.5px;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;column-gap:6px}
 .inner-foot a{padding:8px 2px;color:#365314;font-weight:650}
 .inner-foot a[aria-current="page"]{color:var(--ink)!important;text-decoration:underline;text-underline-offset:4px}
 
@@ -316,7 +322,7 @@
   list-style:none;border-radius:22px;background:rgba(255,255,255,.97);
   border:1px solid rgba(201,162,39,.25);box-shadow:0 24px 56px rgba(120,100,40,.20)}
 .help-results a{display:flex;justify-content:space-between;gap:14px;align-items:center;
-  padding:11px 14px;border-radius:14px;color:var(--ink)!important;font-weight:650}
+  padding:11px 14px;border-radius:14px;color:var(--ink)!important;font-weight:650;text-decoration:none;min-height:44px}
 .help-results a:hover{background:rgba(247,254,231,.95);text-decoration:none}
 .help-results small{flex:none;color:var(--lime-deep);font-size:12px;font-weight:800;
   letter-spacing:.05em;text-transform:uppercase}
@@ -353,7 +359,7 @@
   color:#3f6212;font-size:13.5px;font-weight:800}
 .legal-layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:clamp(22px,4vw,52px);margin-top:8px}
 .legal-nav{position:sticky;top:96px;align-self:start;display:grid;gap:2px}
-.legal-nav a{padding:8px 12px;border-radius:12px;color:var(--ink-soft)!important;font-weight:650;font-size:14.5px}
+.legal-nav a{display:flex;align-items:center;min-height:44px;padding:8px 12px;border-radius:12px;color:var(--ink-soft)!important;font-weight:650;font-size:14.5px}
 .legal-nav a:hover{background:rgba(247,254,231,.95);color:var(--lime-deep)!important;text-decoration:none}
 .legal-body{min-width:0;max-width:74ch}
 .legal-body section{padding:20px 0;border-top:1px solid rgba(201,162,39,.20);scroll-margin-top:96px}
@@ -417,4 +423,57 @@
  .auth-glass.inner-shell .inner-header .logo{font-size:19px;gap:7px}
  .auth-glass.inner-shell .inner-header .logo img{width:34px;height:34px}
  .auth-glass.inner-shell .inner-header .btn.small{padding:8px 11px;font-size:13.5px}
+}
+
+/* dec27-human5 (Zohaib/Sebastian51): inner header actions stay one row
+   at 360/390 — Login + Sign up never wrap under the wordmark. */
+.auth-glass.inner-shell .inner-header .row{flex-wrap:nowrap;flex:none}
+.auth-glass.inner-shell .inner-header .btn.small{white-space:nowrap}
+
+/* dec27-human5 (Zohaib public/mobile): legal jump chips tighter on phones
+   (44px tap height kept) so Terms/Privacy/Refund start higher. */
+@media(max-width:560px){
+ .legal-nav{gap:5px}
+ .legal-nav a{padding:7px 11px;font-size:13.5px}
+}
+
+/* dec27-silent4 (Zohaib public/mobile): terms checkbox 20px (global
+   ui-fix/accessibility rules won on order); 22px in auth shell. */
+.auth-glass.auth-glass input[type="checkbox"]{width:22px;height:22px}
+/* dec27-silent8: legal header CTA is "Start free month" like everywhere
+   else — keep logo + Login + CTA on one row at 360px. */
+@media(max-width:430px){
+ .auth-glass.inner-shell .inner-header-in{gap:8px}
+ .auth-glass.inner-shell .inner-header .row{flex-wrap:nowrap;gap:6px}
+ .auth-glass.inner-shell .inner-header .btn.small{padding:8px 10px;font-size:13px;white-space:nowrap}
+}
+/* dec27-silent11 (Zohaib public/mobile): 320px inner header wrapped to
+   two rows (support/legal); tighten so logo+Login+CTA stay one row.
+   Signup terms line orphaned "Privacy" at 320 — smaller, one line. */
+@media(max-width:350px){
+ .auth-glass.inner-shell .inner-header-in{flex-wrap:nowrap;gap:6px}
+ .auth-glass.inner-shell .inner-header .logo{font-size:17px;gap:6px}
+ .auth-glass.inner-shell .inner-header .logo img{width:30px;height:30px}
+ .auth-glass.inner-shell .inner-header .btn.small{padding:8px 8px;font-size:12.5px}
+ .auth-glass.auth-glass .terms-row{font-size:13px;line-height:1.35}
+}
+/* dec27-silent13 (Zohaib public/mobile): 280px fold — inner header
+   CTA cut at the edge ("Start free mon"), signup terms orphaned
+   "Privacy" again; tighten both, still one row / one line. */
+@media(max-width:300px){
+ .auth-glass.inner-shell .inner-header-in{gap:4px}
+ .auth-glass.inner-shell .inner-header .logo{font-size:15px;gap:4px}
+ .auth-glass.inner-shell .inner-header .logo img{width:26px;height:26px}
+ .auth-glass.inner-shell .inner-header .row{gap:4px}
+ .auth-glass.inner-shell .inner-header .btn.small{padding:8px 6px;font-size:11.5px}
+ .auth-glass.auth-glass label.terms-row span{font-size:11.5px;white-space:nowrap}
+}
+
+/* dec27-silent14: safe-area for notched landscape (viewport-fit=cover)
+   + print: drop sticky header controls and legal TOC pills so terms/
+   privacy/support print as a clean document, logo kept once. */
+@media (orientation:landscape){.auth-glass .inner-container{padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,env(safe-area-inset-right))}}
+@media print{
+ .auth-glass .inner-header{position:static}
+ .auth-glass .inner-header .row,.auth-glass .legal-nav{display:none!important}
 }

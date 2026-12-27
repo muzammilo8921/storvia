@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z} from 'zod';
+import {readJsonCapped} from '@/lib/capped-body';
 import {resetPasswordWithOtp,logActivity,clearSession} from '@/lib/auth';
 import {sameOriginOk,requestIp} from '@/lib/auth-guard';
 import {SUSPENDED_MESSAGE} from '@/lib/suspension';
@@ -34,7 +35,7 @@ async function floored(startedAt:number,res:NextResponse){
 async function POSTHandler(req:Request){
  const startedAt=Date.now();
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
- const p=S.safeParse(await req.json().catch(()=>null));
+ const p=S.safeParse(await readJsonCapped(req,16384));
  if(!p.success)return NextResponse.json({error:'Enter the 6-digit code and a password of 8+ characters.'},{status:400});
  const {email,code,password}=p.data;
  const passwordHash=await bcrypt.hash(password,12); // always: timing parity, and no burn-then-hash failure

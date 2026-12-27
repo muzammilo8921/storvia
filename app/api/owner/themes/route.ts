@@ -1,4 +1,5 @@
 import {jsonRoute} from '@/lib/api-error';
+import {readJsonCapped} from '@/lib/capped-body';
 import {sameOriginOk} from '@/lib/auth-guard';
 import {themeReauthError} from '@/lib/theme-reauth';
 import {NextResponse} from 'next/server';
@@ -39,7 +40,7 @@ async function POSTHandler(req: Request) {
     return NextResponse.json({error: 'Cross-site request blocked.'}, {status: 403});
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({error: 'Owner only.'}, {status: 403});
-  const body = await req.json().catch(() => null);
+  const body = await readJsonCapped(req,2097152);
   const action = String(body?.action || '');
   const key = String(body?.key || '');
   // Sensitive catalog actions (activate/delete/reset/toggle/update-as-
@@ -49,6 +50,12 @@ async function POSTHandler(req: Request) {
     const denied = await themeReauthError(req, owner, body?.password);
     if (denied) return denied;
   }
+  // Fresh-bind like every other owner mutation (round 6): requireOwner +
+  // reauth read a snapshot; a demoted/suspended/reset owner must not act
+  // on it. Covers create/duplicate too (session-only, still mutations).
+  const {assertOwnerFresh} = await import('@/lib/owner-admin');
+  const stale = await assertOwnerFresh(owner);
+  if (stale) return NextResponse.json({error: stale.error}, {status: stale.status});
   let result: {ok: boolean; message?: string; error?: string};
   switch (action) {
     case 'create': result = await createOwnerTheme(body?.input); break;

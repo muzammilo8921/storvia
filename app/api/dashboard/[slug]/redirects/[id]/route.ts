@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';
+import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';
 import {requireStore,logActivity} from '@/lib/auth';
 import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
@@ -12,7 +13,7 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string;id
  if(!writable.ok)return NextResponse.json({error:writable.error},{status:writable.status});
  const existing=await prisma.urlRedirect.findFirst({where:{id,storeId:ctx.store.id}});
  if(!existing)return NextResponse.json({error:'Not found'},{status:404});
- const body=await req.json().catch(()=>({}));
+ const body=(await readJsonCapped(req,1048576))??{};
  const v=await validateRedirectForStore(ctx.store.id,
   body.fromPath??existing.fromPath,body.toPath??existing.toPath,
   body.statusCode??existing.statusCode,slug,id);

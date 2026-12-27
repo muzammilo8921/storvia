@@ -4,6 +4,9 @@ import {useMemo,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {PAGE_BODY_MAX,PAGE_TEMPLATES,pageStats,renderPageBody,validatePage,type StorePage} from '@/lib/pages-editor';
 import {SeoFields,PublishFields,emptySeo,toLocalInput,type SeoValue,type PublishValue} from './seo-fields';
+import {useConfirm} from './modal-drawer';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+const B44={minHeight:44} as const;
 
 const TOOLS:{label:string;title:string;wrap?:[string,string];prefix?:string;block?:string}[]=[
  {label:'H2',title:'Heading',prefix:'## '},
@@ -18,7 +21,7 @@ const TOOLS:{label:string;title:string;wrap?:[string,string];prefix?:string;bloc
 ];
 
 export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
- const router=useRouter();
+ const router=useRouter();const confirmDialog=useConfirm();
  const [query,setQuery]=useState('');
  const [editing,setEditing]=useState<StorePage|null>(null); // null + open => new page
  const [open,setOpen]=useState(false);
@@ -29,11 +32,11 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
 
  const filtered=useMemo(()=>pages.filter(p=>(p.title+' '+p.slug).toLowerCase().includes(query.toLowerCase())),[pages,query]);
  const stats=pageStats(body);
- const dirty=open&&(!editing||editing.title!==title||editing.body!==body||editing.published!==pub.published||(editing.slug||'')!==seo.slug||(editing.seoTitle||'')!==seo.seoTitle||(editing.seoDescription||'')!==seo.seoDescription);
+ const dirty=open&&(!editing?!!(title||body):editing.title!==title||editing.body!==body||editing.published!==pub.published||toLocalInput(editing.publishAt)!==pub.publishAt||(editing.slug||'')!==seo.slug||(editing.seoTitle||'')!==seo.seoTitle||(editing.seoDescription||'')!==seo.seoDescription||(editing.ogImage||'')!==seo.ogImage||!!editing.noindex!==seo.noindex);
  const preview=useMemo(()=>renderPageBody(body),[body]);
 
- function start(page?:StorePage,templateKey?:string){
-   if(dirty&&!confirm('Discard unsaved changes?'))return;
+ async function start(page?:StorePage,templateKey?:string){
+   if(dirty&&!await confirmDialog({title:'Discard unsaved changes?',description:'Your edits on this page have not been saved yet. Discarding loses them — the saved page stays as it is.',confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true}))return;
    const tpl=PAGE_TEMPLATES.find(t=>t.key===templateKey);
    setEditing(page||null);
    setTitle(page?page.title:(tpl?.title||''));
@@ -112,58 +115,61 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    const v=validatePage(title,body);if(v){setErr(v);return}
    setBusy(true);setErr('');
    const url=editing?`/api/dashboard/${slug}/pages/${editing.id}`:`/api/dashboard/${slug}/pages`;
-   const r=await fetch(url,{method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:title.trim(),body,published:pub.published,publishAt:pub.publishAt?new Date(pub.publishAt).toISOString():null,...seo})});
+   let r:Response;try{r=await fetch(url,{method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:title.trim(),body,published:pub.published,publishAt:pub.publishAt?new Date(pub.publishAt).toISOString():null,...seo})})}catch{setBusy(false);setErr(NETWORK_ERROR('Save page'));return}
    const d=await r.json().catch(()=>({}));setBusy(false);
    if(r.ok){setMsg(`Saved “${title.trim()}”${pub.published?(pub.publishAt&&new Date(pub.publishAt).getTime()>Date.now()?' — scheduled.':' — live on your store.'):' as a draft (hidden from customers).'}`);setOpen(false);setEditing(null);router.refresh()}
-   else setErr(d.error||'Failed to save');
+   else setErr(humanError({status:r.status,server:d.error,action:'Save page'}));
  }
  async function duplicate(page:StorePage){
    setBusy(true);
    const r=await fetch(`/api/dashboard/${slug}/pages`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:page.title+' copy',body:page.body,published:false})});
    setBusy(false);
-   if(r.ok){setMsg(`Duplicated “${page.title}” as a draft.`);router.refresh()}else setErr('Duplicate failed');
+   if(r.ok){setMsg(`Duplicated “${page.title}” as a draft.`);router.refresh()}else{const d=await r.json().catch(()=>({}));setErr(humanError({status:r.status,server:d.error,action:'Duplicate page'}))}
  }
  async function del(page:StorePage){
-   if(!confirm(`Delete page “${page.title}”? Customers will no longer see it.`))return;
-   const r=await fetch(`/api/dashboard/${slug}/pages/${page.id}`,{method:'DELETE'});
-   if(r.ok){if(editing?.id===page.id){setOpen(false);setEditing(null)}router.refresh()}else setErr('Delete failed');
+   if(busy)return;
+   if(!await confirmDialog({title:`Delete page “${page.title}”?`,description:'Customers will no longer see it and its link will stop working. This cannot be undone.',confirmLabel:'Delete page',cancelLabel:'Keep page',danger:true}))return;
+   setBusy(true);let r:Response;try{r=await fetch(`/api/dashboard/${slug}/pages/${page.id}`,{method:'DELETE'})}
+   catch{setBusy(false);setErr(NETWORK_ERROR('Delete page')+' The page is still there.');return}setBusy(false);
+   if(r.ok){setMsg(`Deleted “${page.title}”.`);if(editing?.id===page.id){setOpen(false);setEditing(null)}router.refresh()}
+   else{const d=await r.json().catch(()=>({}));setErr(humanError({status:r.status,server:d.error,action:'Delete page',dataSafe:'The page is still there — nothing was deleted.'}))}
  }
  async function togglePublished(page:StorePage){
    const r=await fetch(`/api/dashboard/${slug}/pages/${page.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({published:!page.published})});
-   if(r.ok)router.refresh();else setErr('Could not update visibility');
+   if(r.ok){setMsg(page.published?`“${page.title}” is now a draft — hidden from customers.`:`“${page.title}” is live on your store.`);router.refresh()}else setErr(humanError({status:r.status,action:'Change visibility',dataSafe:'Visibility did not change.'}));
  }
 
  return <div>
   <div className="row between" style={{margin:'18px 0',flexWrap:'wrap',gap:10,width:'100%'}}>
    <span className="muted">{pages.length} page{pages.length===1?'':'s'} · {pages.filter(p=>p.published).length} live</span>
    <div className="row" style={{gap:8,flexWrap:'wrap',flex:'1 1 auto',minWidth:0,width:'auto'}}>
-    <input className="input" style={{flex:'1 1 auto',minWidth:0,width:'auto'}} placeholder="Search pages…" value={query} onChange={e=>setQuery(e.target.value)}/>
+    <input className="input" style={{flex:'1 1 auto',minWidth:0,width:'auto',minHeight:44}} placeholder="Search pages…" aria-label="Search pages" value={query} onChange={e=>setQuery(e.target.value)}/>
     <CustomSelect className="input" style={{width:190}} value="" onChange={e=>{if(e.target.value)start(undefined,e.target.value)}} aria-label="New page from template">
      <option value="">+ New page from template…</option>
      {PAGE_TEMPLATES.map(t=><option key={t.key} value={t.key}>{t.label}</option>)}
     </CustomSelect>
    </div>
   </div>
-  {msg&&<div className="success">{msg}</div>}
-  {err&&!open&&<div className="error">{err}</div>}
+  {msg&&<div className="success" role="status">{msg}</div>}
+  {err&&!open&&<div className="error" role="alert">{err}</div>}
 
   {open&&<div className="card" style={{marginBottom:20}}>
    <div className="row between" style={{flexWrap:'wrap',gap:8}}>
     <h3 style={{margin:0}}>{editing?`Edit page`:'New page'}{dirty?' • unsaved changes':''}</h3>
-    {editing&&<a className="btn secondary small" href={`/s/${slug}/pages/${editing.slug}`} target="_blank" rel="noreferrer">View on store ↗</a>}
+    {editing&&<a className="btn secondary small" style={B44} href={`/s/${slug}/pages/${editing.slug}`} target="_blank" rel="noreferrer">View on store ↗</a>}
    </div>
-   {err&&<div className="error" style={{marginTop:12}}>{err}</div>}
-   <label style={{display:'block',marginTop:14}}>Title</label>
-   <input className="input" value={title} maxLength={120} placeholder="e.g. About us" onChange={e=>setTitle(e.target.value)}/>
+   {err&&<div className="error" role="alert" style={{marginTop:12}}>{err}</div>}
+   <label htmlFor="page-title" style={{display:'block',marginTop:14}}>Title</label>
+   <input id="page-title" className="input" value={title} maxLength={120} placeholder="e.g. About us" onChange={e=>setTitle(e.target.value)}/>
    <p className="muted" style={{fontSize:13,margin:'6px 0 0'}}>Renaming the title never changes the page link — edit the link name below if you want a new one (the old link still works).</p>
 
-   <label style={{display:'block',marginTop:16}}>Content</label>
+   <label htmlFor="page-body" style={{display:'block',marginTop:16}}>Content</label>
    <div className="row" style={{gap:6,flexWrap:'wrap',marginBottom:8}}>
-    {TOOLS.map(t=><button key={t.label} type="button" title={t.title} className="btn secondary small" onClick={()=>applyTool(t)}>{t.label}</button>)}
+    {TOOLS.map(t=><button key={t.label} type="button" title={t.title} aria-label={t.title} style={B44} className="btn secondary small" onClick={()=>applyTool(t)}>{t.label}</button>)}
    </div>
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(280px,100%),1fr))',gap:16}}>
     <div>
-     <textarea ref={taRef} className="input" rows={16} value={body} onChange={e=>setBody(e.target.value)}
+     <textarea ref={taRef} id="page-body" className="input" rows={16} value={body} onChange={e=>setBody(e.target.value)}
        placeholder={'Write your page here.\n\n## A heading\n- A bullet point\n**Bold text** and [a link](https://example.com)'}/>
      <p className="muted" style={{fontSize:13,color:stats.chars>PAGE_BODY_MAX?'#dc2626':undefined}}>
       {stats.words} words · {stats.chars}/{PAGE_BODY_MAX} characters · ~{stats.readingMinutes} min read
@@ -183,24 +189,24 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
     fallbackDescription={body.replace(/[#>*`]/g,'').slice(0,155)} urlPrefix={`/s/${slug}/pages/`}/>
    <div className="row" style={{marginTop:16,gap:8}}>
     <button className="btn" disabled={busy} onClick={save}>{busy?'Saving…':'Save page'}</button>
-    <button className="btn secondary" onClick={()=>{if(!dirty||confirm('Discard unsaved changes?')){setOpen(false);setEditing(null)}}}>Cancel</button>
+    <button className="btn secondary" style={B44} onClick={async()=>{if(!dirty||await confirmDialog({title:'Discard unsaved changes?',description:'Your edits on this page have not been saved yet. Discarding loses them — the saved page stays as it is.',confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true})){setOpen(false);setEditing(null)}}}>Cancel</button>
    </div>
   </div>}
 
   <div className="card" style={{padding:8,overflowX:'visible'}}>
-   {filtered.length===0?<p className="muted" style={{padding:16}}>{pages.length?'No pages match your search.':'No pages yet. Create an About, Contact or policy page from a template above — published pages appear in your store footer.'}</p>:
+   {filtered.length===0?<p className="muted" style={{padding:16}}>{pages.length?<>No pages match your search. <button type="button" className="btn secondary small" style={B44} onClick={()=>setQuery('')}>Clear search</button></>:'No pages yet. Create an About, Contact or policy page from a template above — published pages appear in your store footer.'}</p>:
    <table><thead><tr><th>Title</th><th>Address</th><th>Status</th><th>Words</th><th>Actions</th></tr></thead>
    <tbody>{filtered.map(p=><tr key={p.id}>
-    <td><strong>{p.title}</strong></td>
-    <td className="muted">/pages/{p.slug}</td>
+    <td style={{overflowWrap:'anywhere'}}><strong>{p.title}</strong></td>
+    <td className="muted" style={{overflowWrap:'anywhere'}}>/pages/{p.slug}</td>
     <td><span className="pill">{!p.published?'Draft':(p.publishAt&&new Date(p.publishAt).getTime()>Date.now()?'Scheduled':'Live')}</span></td>
     <td>{pageStats(p.body).words}</td>
     <td><div className="row" style={{gap:6,flexWrap:'wrap'}}>
-     <button className="btn secondary small" onClick={()=>start(p)}>Edit</button>
-     <button className="btn secondary small" disabled={busy} onClick={()=>duplicate(p)}>Duplicate</button>
-     <button className="btn secondary small" onClick={()=>togglePublished(p)}>{p.published?'Unpublish':'Publish'}</button>
-     <a className="btn secondary small" href={`/s/${slug}/pages/${p.slug}`} target="_blank" rel="noreferrer">View</a>
-     <button className="btn danger small" onClick={()=>del(p)}>Delete</button>
+     <button className="btn secondary small" style={B44} onClick={()=>start(p)}>Edit</button>
+     <button className="btn secondary small" style={B44} disabled={busy} onClick={()=>duplicate(p)}>Duplicate</button>
+     <button className="btn secondary small" style={B44} disabled={busy} onClick={()=>togglePublished(p)}>{p.published?'Unpublish':'Publish'}</button>
+     <a className="btn secondary small" style={B44} href={`/s/${slug}/pages/${p.slug}`} target="_blank" rel="noreferrer">View</a>
+     <button className="btn danger small" style={B44} disabled={busy} onClick={()=>del(p)}>Delete</button>
     </div></td></tr>)}</tbody></table>}
   </div>
  </div>;

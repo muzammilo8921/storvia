@@ -35,3 +35,33 @@
  .auth-glass.inner-shell .inner-email{display:none}
  .auth-glass.inner-shell .inner-header .btn.small{white-space:nowrap}
 }
+
+/* dec27-human7: loading shell shows search/category shapes, not a lone
+   "Loading…" line over an empty page. */
+.help-skel{display:grid;gap:12px;margin-top:20px}
+.help-skel i{display:block;height:52px;border-radius:999px;
+ background:linear-gradient(100deg,rgba(101,163,13,.10),rgba(101,163,13,.20),rgba(101,163,13,.10));
+ background-size:200% 100%;animation:help-skel 1.4s ease-in-out infinite}
+.help-skel i+i{height:76px;border-radius:22px}
+@keyframes help-skel{to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){.help-skel i{animation:none}}
+
+/* dec27-silent (Zohaib public/mobile): suspended note was loose text
+   floating between panels; same glass strip family as the panels. */
+.auth-glass.inner-shell .suspended-note{margin:16px 0 0;padding:13px 18px;
+ border-radius:16px;line-height:1.55;background:rgba(255,255,255,.72);
+ border:1px solid rgba(101,163,13,.28)}
+
+/* dec27-silent-human5 (Zohaib public/mobile): help search capped at
+   680px left the desktop panel half empty; full panel width. */
+.auth-glass.inner-shell .help-search{max-width:none}
+
+/* dec27-silent3 (Zohaib public/mobile): search result rows are cards,
+   not prose links — accessibility.css li-a underline made the whole
+   result read as one underlined heading. */
+.auth-glass.inner-shell .help-results a{text-decoration:none}
+
+/* dec27-silent4 (Zohaib public/mobile): suspended-account link was a
+   19px inline tap target; give it a 44px tap area inside the strip. */
+.auth-glass.inner-shell .suspended-note .inner-link{display:inline-flex;align-items:center;
+ min-height:44px;padding:2px 6px;margin:-8px -6px -8px -2px;border-radius:10px}

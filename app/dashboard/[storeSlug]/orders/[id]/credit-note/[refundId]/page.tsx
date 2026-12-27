@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import { requireStore } from '@/lib/auth';
+import { isOwnerAdmin } from '@/lib/tenant';
 import { toMajor, reasonLabel } from '@/lib/returns';
 export const dynamic = 'force-dynamic';
 // Printable credit note (browser print -> PDF, no PDF lib).
@@ -39,8 +40,8 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
         <tr><td><b>Refund total</b></td><td><b>{fmt(refund.amountMinor)}</b></td></tr>
       </tbody></table>
       <p className="muted">Method: {refund.method.replace('_', ' ')} · Status: {refund.status}
-        {refund.providerRef ? ` · Provider ref ${refund.providerRef}` : ''}
-        {refund.storeCreditCode ? ` · Store credit ${refund.storeCreditCode}` : ''}<br />
+        {isOwnerAdmin(ctx.role) && refund.providerRef ? ` · Provider ref ${refund.providerRef}` : ''}
+        {isOwnerAdmin(ctx.role) && refund.storeCreditCode ? ` · Store credit ${refund.storeCreditCode}` : ''}<br />
         Reason: {reasonLabel(refund.reasonCode)}{refund.reason ? ` — ${refund.reason}` : ''}</p>
     </div>
     <style>{`@media print{.no-print{display:none}}`}</style>

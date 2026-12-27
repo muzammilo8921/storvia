@@ -20,6 +20,15 @@
 .sv-storefront .sv-remove{background:transparent!important;border-color:transparent!important;
   color:#b91c1c!important;box-shadow:none!important;min-height:44px}
 .sv-storefront .sv-remove:hover{background:rgba(185,28,28,.07)!important}
+/* Clear cart is destructive-but-undoable: quiet text, not a pill competing
+   with Checkout. Checkout itself sticks to the phone bottom (with total)
+   so the shopper never hunts for it under the summary/note. */
+.sv-storefront .sv-clear-cart{background:transparent!important;border-color:transparent!important;
+  color:#64748b!important;box-shadow:none!important;text-decoration:underline}
+@media(max-width:760px){
+  .sv-storefront .sv-cart-checkout{position:sticky;bottom:calc(12px + env(safe-area-inset-bottom,0px));
+    z-index:30;box-shadow:0 16px 34px rgba(17,24,39,.28)}
+}
 
 /* Checkout: sticky Place-order must never cover the field being edited —
    reserve scroll room under every control + safe-area at the bottom. */
@@ -52,3 +61,26 @@
   .sv-storefront .btn,.sv-checkout .btn{white-space:normal;text-align:center}
   .sv-storefront .form-grid,.sv-checkout .form-grid{grid-template-columns:minmax(0,1fr)}
 }
+
+/* human5 shopper POV: 52px thumb targets everywhere in main (cart qty/remove,
+   checkout code Apply, account/track/search controls were 44px inline —
+   !important beats inline minHeight), 16px inputs (no iOS zoom), no h-scroll. */
+.sv-storefront main .btn,.sv-storefront main button.btn,.sv-storefront main a.btn,
+.sv-storefront main .sv-remove,.sv-storefront main summary{min-height:52px!important}
+.sv-storefront main .sv-cart-controls button{min-width:52px!important;min-height:52px!important}
+.sv-storefront main input.input,.sv-storefront main select.input,.sv-storefront main textarea.input,
+.sv-storefront main .sv-select-wrap>button{min-height:52px!important;font-size:16px;max-width:100%}
+.sv-storefront main a.pill,.sv-storefront main .pill{min-height:52px;display:inline-flex;align-items:center}
+.sv-storefront main label.row{min-height:52px}
+.sv-storefront main input[type=checkbox],.sv-storefront main input[type=radio]{width:24px;height:24px;flex:none}
+.sv-storefront main{min-width:0;max-width:100%;overflow-x:clip}
+.sv-storefront main .row,.sv-storefront main .grid{min-width:0;max-width:100%}
+.sv-storefront main .row>*{min-width:0}
+.sv-storefront main :focus-visible{outline:3px solid var(--sv-accent,#65a30d);outline-offset:2px}
+/* Shopper help strip (track / returns / WhatsApp) under cart, checkout,
+   account, track: one row wraps, every tap 52px, Roman labels. */
+.sv-shopper-help{display:flex;flex-wrap:wrap;gap:10px;margin:22px 0 6px;max-width:100%}
+.sv-shopper-help a{flex:1 1 160px;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  min-height:52px;padding:12px 16px;border-radius:999px;text-decoration:none;font-weight:700;font-size:14.5px;
+  background:rgba(255,255,255,.75);border:1px solid rgba(17,24,39,.12);color:#1f2937;text-align:center}
+.sv-shopper-help a.sv-wa{background:#dcfce7;border-color:#86efac;color:#166534}
