@@ -140,7 +140,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
           : { action: 'delete', productId });
       const done = editing ? `“${payload.title}” updated.` : `“${payload.title}” added.`;
       if (!editing) { try { localStorage.removeItem(draftKey); } catch {} setAutosaved(''); }
-      setShow(false); setMsg(done); toast.success(done);
+      setShow(false); setMsg(done);
       router.refresh();
     } catch (ex: any) {
       // Partial save truth: product row may already exist (digital step failed).
@@ -269,7 +269,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
           <option value="stock-asc">Stock low → high</option><option value="stock-desc">Stock high → low</option></CustomSelect>
     </div>
 
-    <p className="muted" style={{ margin: '10px 0 0' }} aria-live="polite">Showing {visible.length} of {items.length} products{filtered ? ' (filtered)' : ''}</p>
+    {filtered && <p className="muted" style={{ margin: '10px 0 0' }} aria-live="polite">{visible.length} matching product{visible.length===1?'':'s'}</p>}
     <div className="row between" style={{ margin: '12px 0 18px' }}>
       {filtered ? <button type="button" className="btn secondary small" onClick={() => setFilter({ q:'', status:'all', collectionId:'all', stock:'all', sort:filter.sort })}>Clear filters</button> : null}
       <button className="btn" onClick={() => open()}>Add product</button>

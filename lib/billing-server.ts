@@ -235,6 +235,11 @@ export async function billingAdapter(provider:BillingProviderId):Promise<Provide
     body:body.toString(),signal:AbortSignal.timeout(15_000)});
    const d:any=await r.json().catch(()=>({}));
    if(!r.ok||!d.url||!d.id)throw new Error('Card payment could not start. Try again.');
+   // Provider-returned destination is not trusted blindly: https on
+   // Stripe's checkout host only, else a compromised/misrouted response
+   // sends the paying seller to an arbitrary site.
+   try{const u=new URL(d.url);if(u.protocol!=='https:'||u.hostname!=='checkout.stripe.com'||u.username||u.password)throw 0}
+   catch{throw new Error('Card payment could not start. Try again.')}
    // Subscription id usually does not exist until checkout completes;
    // bind the session id now, subscription binding lands via the
    // checkout.session.completed webhook (payment.bound).

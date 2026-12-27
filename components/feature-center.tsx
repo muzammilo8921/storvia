@@ -61,7 +61,9 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
   const SYNONYMS: Record<string, string[]> = {
     coupon: ['discount'], promo: ['discount'], voucher: ['discount', 'gift'],
     jazzcash: ['payment'], easypaisa: ['payment'], bank: ['payment'],
-    cod: ['cash', 'cod'], customize: ['theme'], customise: ['theme'],
+    /* 'cod' as a substring matched every discount CODE row (13 rows,
+       led by Create discount code) — match COD phrases, not letters. */
+    cod: ['cash on delivery', 'cod fee', 'cod vs', 'for cod'], customize: ['theme'], customise: ['theme'],
     activate: ['theme', 'live'], delivery: ['shipping', 'delivery', 'cod'],
     courier: ['shipping'], sms: ['notification', 'whatsapp'],
     bill: ['billing', 'invoice'], plan: ['billing', 'plan'],
@@ -74,7 +76,7 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     qeemat: ['price'], dukaan: ['store'], grahak: ['customer'],
     paisa: ['payment'], paisay: ['payment'], order: ['order'],
     slider: ['hero', 'slideshow'], instagram: ['social'], facebook: ['social', 'pixel'],
-    tiktok: ['social', 'pixel'], barcode: ['sku'], favicon: ['logo'],
+    tiktok: ['social', 'pixel'], barcode: ['sku', 'label'], print: ['print'], favicon: ['logo'],
     chat: ['whatsapp', 'support'], sticky: ['header', 'announcement'],
     wapis: ['return', 'refund'], wapsi: ['return', 'refund'],
     munafa: ['analytics', 'report'], kharcha: ['billing', 'invoice'],
@@ -243,6 +245,27 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     shopping: ['cart', 'checkout'],
     owner: ['owner', 'staff', 'role'],
     cookie: ['privacy', 'policy'],
+    /* next18 probe (~120 fresh queries): Roman nouns/verbs and plain
+       words that found nothing though the row exists — "saman/cheez
+       add", "sell online / ebook sell", "employee", "category add",
+       "vat" (matched Deactivate by substring!), "currency pkr",
+       "renewal", "mobile number", "grahak ko call", "password
+       bhool", "naam badalna", "online dukaan", "city/karachi
+       delivery", "bank account", "sku generate", "barcode print".
+       advance/partial payment, udhaar, qist stay honest no-match. */
+    saman: ['product'], cheez: ['product'], item: ['product', 'item'],
+    sell: ['sell', 'product'], bechna: ['sell', 'product'],
+    employee: ['staff'], category: ['collection'],
+    percentage: ['percentage', 'discount'], course: ['digital'],
+    pkr: ['currency'], renewal: ['reactivate', 'subscription'],
+    mobile: ['phone', 'whatsapp'], call: ['whatsapp', 'phone', 'support'],
+    bhool: ['forgotten', 'reset', 'password'],
+    naam: ['name', 'domain', 'store'], online: ['store', 'checkout', 'online'],
+    city: ['shipping zone', 'city', 'location'],
+    karachi: ['shipping zone', 'delivery'], lahore: ['shipping zone', 'delivery'],
+    islamabad: ['shipping zone', 'delivery'],
+    country: ['country', 'market'], account: ['account'],
+    generate: ['generate', 'sku', 'code'],
   };
   /* Plurals are how people type: "coupons", "themes", "invoices",
      "categories" matched nothing (catalogue words are singular). */
@@ -360,6 +383,36 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     'loyalty discount': ['loyalty', 'points'],
     'card decline': ['failed payment'],
     'card declined': ['failed payment'],
+    /* next18 phrases: word-wise AND killed these though the row is
+       right there ("return policy page", "backup download",
+       "store address change", "trial khatam", "percentage off"). */
+    'return policy': ['return policy'],
+    'backup download': ['export store', 'snapshot'],
+    'store address': ['store address'],
+    'mobile number': ['phone', 'whatsapp'],
+    'expiry date': ['expiry'],
+    'trial khatam': ['trial'], 'free month khatam': ['trial'],
+    'percentage off': ['discount'],
+    'gift card sell': ['gift card'], 'sell gift card': ['gift card'],
+    'international order': ['shipping zone', 'market'],
+    'bank account': ['bank account'],
+    'pickup from store': ['pickup'],
+    'banner offer': ['announcement', 'countdown', 'discount'],
+    'top banner offer': ['announcement', 'countdown', 'discount'],
+    'edit order': ['open order detail', 'change order status', 'add order note', 'cancel an order'],
+    'today sales': ['sales'],
+    /* 'vat' word-wise matched all 40 Markets & Taxes rows through the
+       category label; name-only phrase returns the tax rows. */
+    vat: ['tax'],
+    'whatsapp par order': ['whatsapp'], 'phone par order': ['phone', 'whatsapp'],
+    'return policy page': ['return policy'],
+    'store address change': ['store address'],
+    'bank account add': ['bank account'],
+    'expiry date plan': ['next billing date', 'trial'], 
+    'change country': ['store country', 'market'],
+    'country change': ['store country', 'market'],
+    'city change': ['location', 'shipping zone'],
+    'change city': ['location', 'shipping zone'],
   };
   /* Punctuation is how people type on phones: "discount?", "theme,"
      and "e-mail" / "check-out" all matched nothing. Normalise known
@@ -381,7 +434,15 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
        killer word, the feature word was right there. */
     'karna', 'lagana', 'dalna', 'dekhna', 'badalna', 'hatana',
     'ka', 'ki', 'ke', 'hai', 'kaise', 'kitne', 'kitna', 'ho',
-    'gaya', 'milega']);
+    'gaya', 'milega',
+    /* next18: more Roman filler killer words — "whatsapp par order",
+       "delivery wala", "discount dena", "sale lagani", "parcel
+       bhejna", "naya order", "ghar delivery", "website banana",
+       "grahak ko call", "price kam", "stock check", "size select",
+       "free shipping over". */
+    'par', 'wala', 'wali', 'dena', 'lagani', 'bhejna', 'naya', 'nayi',
+    'aya', 'aaya', 'ghar', 'banana', 'ko', 'over', 'kam', 'select',
+    'check', 'give']);
   const rawWords = normQ.split(/[\s-]+/).filter(Boolean);
   const keptWords = rawWords.filter(w => !STOP.has(w));
   const words = phrase ? [phrase]

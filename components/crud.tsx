@@ -9,6 +9,7 @@ import {useAlert,useConfirm} from '@/components/modal-drawer';
 import {EmailBuilder} from '@/components/email-builder';
 import {PanelPagination} from '@/components/panel-pagination';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+import {SaveStatus} from './save-status';
 export type Field={key:string;label:string;type?:string;options?:string[];placeholder?:string};
 export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly=false,hideDelete=false}:{slug:string;resource:string;items:any[];fields:Field[];columns:{key:string;label:string}[];addLabel?:string;readOnly?:boolean;hideDelete?:boolean}){
  const router=useRouter();const confirm=useConfirm();const alertDialog=useAlert();
@@ -80,7 +81,7 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
     :f.type==='checkbox'?<label style={{display:'flex',alignItems:'center',gap:10,minHeight:44,cursor:'pointer',fontWeight:400}}><input id={`crud-${resource}-${f.key}`} type="checkbox" checked={!!form[f.key]} onChange={e=>setForm({...form,[f.key]:e.target.checked})} style={{width:20,height:20}}/>{form[f.key]?'On':'Off'}</label>
     :<input id={`crud-${resource}-${f.key}`} className="input" type={f.type||'text'} placeholder={f.placeholder} value={form[f.key]??''} onChange={e=>setForm({...form,[f.key]:e.target.value})}/>}
    </div>)}</div>
-   <div className="row" style={{marginTop:18,gap:10,flexWrap:'wrap'}}><button className="btn" style={{minHeight:44}} disabled={saving}>{saving?'Saving…':'Save'}</button><button type="button" className="btn secondary" style={{minHeight:44}} disabled={saving} onClick={cancel}>Cancel</button>{JSON.stringify(form)!==snap&&<span className="muted" role="status">• unsaved changes</span>}</div>
+   <div className="row" style={{marginTop:18,gap:10,flexWrap:'wrap'}}><button className="btn" style={{minHeight:44}} disabled={saving}>{saving?'Saving…':'Save'}</button><button type="button" className="btn secondary" style={{minHeight:44}} disabled={saving} onClick={cancel}>Cancel</button><SaveStatus busy={saving} dirty={JSON.stringify(form)!==snap}/></div>
   </form>}
   <div className="card" style={{padding:8,overflowX:'visible'}}>
    {items.length===0?<EmptyState compact bare kind={emptyKindForResource(resource)} />:
@@ -94,49 +95,84 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
 }
 export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;label:string;count:number}[]}){
  const [form,setForm]=useState({subject:'',preheader:'',body:'',html:'',ctaLabel:'',ctaUrl:'',segment:'all'});
- const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState('');const [password,setPassword]=useState('');
- const opts=segments?.length?segments:[{id:'all',label:'All subscribed',count:0}];
+ const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [errField,setErrField]=useState('');
+ const [busy,setBusy]=useState('');const [password,setPassword]=useState('');
+ // After a real send the form disarms: subject/body/password cleared and
+ // Send stays off until a new subject+message are typed, so an accidental
+ // second tap cannot re-send the same campaign.
+ const [sentOnce,setSentOnce]=useState(false);
+ const [fresh,setFresh]=useState<Record<string,number>|null>(null);
+ const opts=(segments?.length?segments:[{id:'all',label:'All subscribed',count:0}])
+  .map(o=>({...o,count:fresh&&o.id in fresh?fresh[o.id]:o.count}));
  const confirm=useConfirm();
  const audience=opts.find(o=>o.id===form.segment);
+ const armed=!!form.subject.trim()&&!!(form.body.trim()||form.html.trim());
+ function fail(field:string,text:string){setErrField(field);setErr(text)}
  async function send(mode:'send'|'test'){
-  if(busy)return;
-  const ctaHalf=!!form.ctaLabel.trim()!==!!form.ctaUrl.trim();
-  const ctaBad=!!form.ctaUrl.trim()&&!/^https:\/\//i.test(form.ctaUrl.trim());
-  if(!form.subject.trim()){setErr('Write a subject first — subscribers see it in their inbox.');return}
-  if(!form.body.trim()&&!form.html.trim()){setErr('The email is empty — write the message before sending.');return}
-  if(ctaHalf){setErr(form.ctaLabel.trim()?'Button text is set but the button link is empty — add the link or clear the text.':'Button link is set but the button text is empty — add text or clear the link.');return}
-  if(ctaBad){setErr('Button link must start with https:// so subscribers land on a safe page.');return}
-  if(mode==='send'&&!(await confirm({title:`Send to ${audience?`${audience.label} (${audience.count})`:'subscribers'}?`,description:'This email goes out now and cannot be taken back. Send a test to yourself first if you have not.',confirmLabel:'Send now',cancelLabel:'Not yet'})))return;
-  setBusy(mode);setErr('');setMsg('');
+  // Single-flight from the FIRST tap: busy is set before validation,
+  // the fresh-count fetch and the confirm, so double-click/Enter can
+  // never stack two confirms or two sends.
+  if(busy)return;setBusy(mode);setErr('');setErrField('');setMsg('');let attempted=false;
   try{
+   const ctaHalf=!!form.ctaLabel.trim()!==!!form.ctaUrl.trim();
+   const ctaBad=!!form.ctaUrl.trim()&&!/^https:\/\//i.test(form.ctaUrl.trim());
+   if(!form.subject.trim()){fail('subject','Write a subject first — subscribers see it in their inbox.');return}
+   if(!form.body.trim()&&!form.html.trim()){fail('body','The email is empty — write the message before sending.');return}
+   if(ctaHalf){fail(form.ctaLabel.trim()?'ctaUrl':'ctaLabel',form.ctaLabel.trim()?'Button text is set but the button link is empty — add the link or clear the text.':'Button link is set but the button text is empty — add text or clear the link.');return}
+   if(ctaBad){fail('ctaUrl','Button link must start with https:// so subscribers land on a safe page.');return}
+   if(mode==='send'){
+    // Fresh recipient count right before the confirm — never the stale
+    // page-load prop. If it cannot be verified, do not send blind.
+    let count:number|null=null;
+    try{
+     const r=await fetch(`/api/dashboard/${slug}/marketing`);
+     const d=await r.json().catch(()=>null);
+     const counts=d?.data?.segmentCounts;
+     if(r.ok&&counts&&typeof counts[form.segment]==='number'){count=counts[form.segment];setFresh(counts)}
+    }catch{/* handled below */}
+    if(count===null){fail('segment','Could not check how many subscribers would receive this — nothing was sent. Check your connection and tap Send again.');return}
+    if(count===0){fail('segment',`No confirmed subscribers in “${audience?.label||'this audience'}” right now — there is nobody to send to. Pick another audience or wait for subscribers to confirm.`);return}
+    if(!(await confirm({title:`Send to ${audience?.label||'subscribers'} (${count})?`,description:'This email goes out now and cannot be taken back. Send a test to yourself first if you have not.',confirmLabel:'Send now',cancelLabel:'Not yet'})))return;
+   }
+   attempted=true;
    const r=await fetch(`/api/dashboard/${slug}/campaign`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,mode,password})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok)setMsg(mode==='test'?(d.dev?'Test created, but email is not configured yet (nothing delivered).':'Test email sent to you.')
-    :`Campaign sent to ${d.sent} of ${d.recipients} recipients.`+(d.failed?` ${d.failed} failed.`:'')+(d.suppressed?` ${d.suppressed} suppressed skipped.`:''));
-   else setErr(humanError({status:r.status,server:d.error,action:'Campaign',dataSafe:'Nothing was sent.'}));
-  }catch{setErr(NETWORK_ERROR('Campaign'))}
-  setPassword('');setBusy('');
+   if(r.ok){
+    setMsg(mode==='test'?(d.dev?'Test created, but email is not configured yet (nothing delivered).':'Test email sent to you.')
+     :`Campaign sent to ${d.sent} of ${d.recipients} recipients.`+(d.failed?` ${d.failed} failed.`:'')+(d.suppressed?` ${d.suppressed} suppressed skipped.`:''));
+    if(mode==='send'){setSentOnce(true);setForm(f=>({...f,subject:'',preheader:'',body:'',html:'',ctaLabel:'',ctaUrl:''}))}
+   }else fail('password',humanError({status:r.status,server:d.error,action:'Campaign',dataSafe:'Nothing was sent.'}));
+  }catch{fail('password',NETWORK_ERROR('Campaign'))}
+  finally{if(attempted)setPassword('');setBusy('')}
  }
+ const fieldErr=(f:string)=>err&&errField===f
+  ?<p id={`campaign-${f}-err`} role="alert" style={{color:'#b91c1c',fontWeight:700,margin:'6px 0 0',fontSize:13}}>{err}</p>:null;
  return <form className="card" style={{marginTop:20}} onSubmit={e=>{e.preventDefault();send('send')}}>
   <h3 style={{marginTop:0}}>Send campaign</h3>
   <p className="muted">Only confirmed subscribers. Max 1,000 recipients and 3 campaigns per day — bigger audiences are refused, never partly sent. Every email carries an unsubscribe link.</p>
-  {msg&&<div className="success" role="status">{msg}</div>}{err&&<div className="error" role="alert">{err}</div>}
+  {msg&&<div className="success" role="status">{msg}</div>}
+  {err&&!errField&&<div className="error" role="alert">{err}</div>}
+  {sentOnce&&!armed&&<p className="muted" role="status">Campaign sent — write a new subject and message to send another.</p>}
   <label htmlFor="campaign-segment">Audience</label>
-  <CustomSelect id="campaign-segment" className="input" value={form.segment} onChange={(e:any)=>setForm({...form,segment:e.target.value})}>
+  <CustomSelect id="campaign-segment" className="input" value={form.segment} aria-describedby={errField==='segment'?'campaign-segment-err':undefined} onChange={(e:any)=>setForm({...form,segment:e.target.value})}>
    {opts.map(o=><option key={o.id} value={o.id}>{o.label} ({o.count})</option>)}
   </CustomSelect>
-  <label htmlFor="campaign-subject">Subject</label><input id="campaign-subject" className="input" required value={form.subject} onChange={e=>setForm({...form,subject:e.target.value})}/>
+  {fieldErr('segment')}
+  <label htmlFor="campaign-subject">Subject</label><input id="campaign-subject" className="input" required value={form.subject} aria-invalid={errField==='subject'} aria-describedby={errField==='subject'?'campaign-subject-err':undefined} onChange={e=>setForm({...form,subject:e.target.value})}/>
+  {fieldErr('subject')}
   <label htmlFor="campaign-preheader">Preview text (optional)</label><input id="campaign-preheader" className="input" value={form.preheader} onChange={e=>setForm({...form,preheader:e.target.value})}/>
   <EmailBuilder body={form.body} setBody={v=>setForm({...form,body:v})} html={form.html} setHtml={v=>setForm({...form,html:v})} subject={form.subject} setSubject={v=>setForm({...form,subject:v})} storeName={slug}/>
+  {fieldErr('body')}
   <div className="row" style={{gap:12,flexWrap:'wrap',width:'100%'}}>
-   <div style={{flex:'1 1 180px'}}><label htmlFor="campaign-cta-label">Button text (optional)</label><input id="campaign-cta-label" className="input" value={form.ctaLabel} onChange={e=>setForm({...form,ctaLabel:e.target.value})}/></div>
-   <div style={{flex:'2 1 240px'}}><label htmlFor="campaign-cta-url">Button link</label><input id="campaign-cta-url" className="input" type="url" placeholder="https://…" value={form.ctaUrl} onChange={e=>setForm({...form,ctaUrl:e.target.value})}/></div>
+   <div style={{flex:'1 1 180px'}}><label htmlFor="campaign-cta-label">Button text (optional)</label><input id="campaign-cta-label" className="input" value={form.ctaLabel} aria-invalid={errField==='ctaLabel'} aria-describedby={errField==='ctaLabel'?'campaign-ctaLabel-err':undefined} onChange={e=>setForm({...form,ctaLabel:e.target.value})}/>{fieldErr('ctaLabel')}</div>
+   <div style={{flex:'2 1 240px'}}><label htmlFor="campaign-cta-url">Button link</label><input id="campaign-cta-url" className="input" type="url" placeholder="https://…" value={form.ctaUrl} aria-invalid={errField==='ctaUrl'} aria-describedby={errField==='ctaUrl'?'campaign-ctaUrl-err':undefined} onChange={e=>setForm({...form,ctaUrl:e.target.value})}/>{fieldErr('ctaUrl')}</div>
   </div>
   <label htmlFor="campaign-password" style={{display:'block',marginTop:14}}>Your password (required to send or test)</label>
-  <input id="campaign-password" className="input" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Confirm with your password"/>
+  <input id="campaign-password" className="input" type="password" autoComplete="current-password" value={password} aria-invalid={errField==='password'} aria-describedby={errField==='password'?'campaign-password-err':undefined} onChange={e=>setPassword(e.target.value)} placeholder="Confirm with your password"/>
+  {fieldErr('password')}
   <div className="row" style={{gap:12,marginTop:16,flexWrap:'wrap',width:'100%'}}>
-   <button className="btn" style={{minHeight:44}} disabled={!!busy}>{busy==='send'?'Sending...':'Send campaign'}</button>
-   <button className="btn secondary" type="button" style={{minHeight:44}} disabled={!!busy} onClick={()=>send('test')}>{busy==='test'?'Sending test...':'Send test to me'}</button>
+   <button className="btn" style={{minHeight:44}} disabled={!!busy||(sentOnce&&!armed)}>{busy==='send'?'Sending...':'Send campaign'}</button>
+   <button className="btn secondary" type="button" style={{minHeight:44}} disabled={!!busy||(sentOnce&&!armed)} onClick={()=>send('test')}>{busy==='test'?'Sending test...':'Send test to me'}</button>
   </div>
  </form>
 }

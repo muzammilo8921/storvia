@@ -148,7 +148,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
     setClearing(true);
     try{
       const ok=await confirm({title:'Cart khaali kar dein?',danger:true,confirmLabel:'Cart khaali karein',
-        description:`Sab ${count} item (${fmt(total)}) hat jayenge. Foran baad Undo se wapas la sakte hain.`});
+        description:`Sab ${count} item (${fmt(total)}) hat jayenge. Us ke baad 8 second ke andar Undo se wapas la sakte hain.`});
       if(!ok)return;
       const snapshot=items;const noteSnapshot=cartNote;
       // keep earlier undo slots: they merge back independently
@@ -197,7 +197,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
         <button type="button" aria-label="Cart ki khabar band karein" onClick={()=>setNotice('')}>×</button>
       </div>}
       {removedList.map(r=><div key={r.id} className={styles.undo} role="status">
-        <span>“{r.item.title}” cart se hata diya.</span>
+        <span>“{r.item.title}” cart se hata diya. 9 second ke andar wapas la sakte hain.</span>
         <button type="button" onClick={()=>undo(r.id)}>{t('undo')} · Wapas lao</button>
       </div>)}
       {items.length===0?(

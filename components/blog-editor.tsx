@@ -2,6 +2,7 @@
 import {useMemo,useRef,useState} from 'react';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useConfirm} from './modal-drawer';
+import {SaveStatus} from './save-status';
 const B44={minHeight:44} as const;
 import {useRouter} from 'next/navigation';
 import {renderBlogBody,autoExcerpt,readingMinutes,postDate} from '@/lib/blog';
@@ -41,7 +42,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   (filter==='all'||statusOf(p).toLowerCase()===filter)&&
   (p.title+' '+p.slug+' '+(p.tags||'')).toLowerCase().includes(query.toLowerCase())),[posts,query,filter]);
  const words=body.trim()?body.trim().split(/\s+/).length:0;
- const dirty=open&&(!editing?!!(title||body||excerpt||image||imageAlt||authorName||tags||seo.slug||seo.seoTitle||seo.seoDescription||seo.ogImage||seo.noindex||!pub.published||pub.publishAt):editing.title!==title||editing.body!==body||editing.excerpt!==excerpt||editing.image!==image||(editing.imageAlt||'')!==imageAlt||(editing.authorName||'')!==authorName||editing.tags!==tags||editing.published!==pub.published||toLocalInput(editing.publishAt)!==pub.publishAt||(editing.slug||'')!==seo.slug||(editing.seoTitle||'')!==seo.seoTitle||(editing.seoDescription||'')!==seo.seoDescription||(editing.ogImage||'')!==seo.ogImage||!!editing.noindex!==seo.noindex);
+ const dirty=open&&(!editing?!!(title||body||excerpt||image||imageAlt||authorName||tags||seo.slug||seo.seoTitle||seo.seoDescription||seo.ogImage||seo.noindex||!pub.published||pub.publishAt):editing.title!==title||editing.body!==body||editing.excerpt!==excerpt||editing.image!==image||(editing.imageAlt||'')!==imageAlt||(editing.authorName||'')!==authorName||(editing.tags||'')!==tags||editing.published!==pub.published||toLocalInput(editing.publishAt)!==pub.publishAt||(editing.slug||'')!==seo.slug||(editing.seoTitle||'')!==seo.seoTitle||(editing.seoDescription||'')!==seo.seoDescription||(editing.ogImage||'')!==seo.ogImage||!!editing.noindex!==seo.noindex);
  async function discardGuard(){
   return !dirty||await confirmDialog({title:'Discard unsaved changes?',description:'Your edits on this post have not been saved yet. Discarding loses them — the saved post stays as it is.',confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true});
  }
@@ -106,31 +107,44 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   else{const d=await r.json().catch(()=>({}));setErr(humanError({status:r.status,server:d.error,action:'Delete post',dataSafe:'The post is still there — nothing was deleted.'}))}
  }
  async function bulk(action:'publish'|'unpublish'|'delete'){
-  const ids=[...selected];if(!ids.length)return;
-  if(action==='delete'&&!await confirmDialog({title:`Delete ${ids.length} post${ids.length===1?'':'s'}?`,description:'Customers will no longer see them and their links will stop working. This cannot be undone.',confirmLabel:'Delete posts',cancelLabel:'Keep posts',danger:true}))return;
+  const ids=[...selected];if(!ids.length||busy)return;
+  const n=ids.length,one=n===1;
   const sched=action==='publish'?posts.filter(p=>ids.includes(p.id)&&statusOf(p)==='Scheduled'):[];
-  if(sched.length&&!await confirmDialog({title:`Publish ${sched.length} scheduled post${sched.length===1?'':'s'} now?`,description:'Publishing clears their schedule — they go live immediately, not on their planned date.',confirmLabel:'Publish now',cancelLabel:'Keep schedule'}))return;
+  const openHit=!!(editing&&open&&ids.includes(editing.id));
+  const openNote=openHit?(dirty?' The post open in the editor is included — its unsaved edits will be discarded and the editor will close.':' The post open in the editor is included — the editor will close so it cannot re-save the old status.'):'';
+  // Every bulk action confirms first; cancel = nothing is sent.
+  const ok=action==='delete'
+   ?await confirmDialog({title:`Delete ${n} post${one?'':'s'}?`,description:'Customers will no longer see them and their links will stop working. This cannot be undone.'+openNote,confirmLabel:'Delete posts',cancelLabel:'Keep posts',danger:true})
+   :action==='publish'
+   ?await confirmDialog({title:`Publish ${n} post${one?'':'s'} now?`,description:(sched.length?`${sched.length} of them ${sched.length===1?'is':'are'} scheduled — publishing clears the schedule and they go live immediately, not on their planned date.`:'They go live on your store immediately.')+openNote,confirmLabel:'Publish now',cancelLabel:'Not yet'})
+   :await confirmDialog({title:`Unpublish ${n} post${one?'':'s'}?`,description:'Customers will no longer see them until you publish again. The posts and their content are kept.'+openNote,confirmLabel:'Unpublish',cancelLabel:'Keep live'});
+  if(!ok)return;
   setBusy(true);setErr('');setMsg('');
-  let done=0;
+  const failed:string[]=[];
   for(const id of ids){
    try{
     const r=action==='delete'?await fetch(`/api/dashboard/${slug}/posts/${id}`,{method:'DELETE'})
      :await fetch(`/api/dashboard/${slug}/posts/${id}`,{method:'PATCH',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({published:action==='publish',...(action==='publish'?{publishAt:null}:{})})});
-    if(r.ok)done++;
-   }catch{/* counted below — never claim a bulk action fully worked */}
+    if(!r.ok)failed.push(id);
+   }catch{failed.push(id)/* counted below — never claim a bulk action fully worked */}
   }
-  setBusy(false);if(done===ids.length)setSelected(new Set());if(editing&&ids.includes(editing.id)&&(action!=='publish')){setOpen(false);setEditing(null)}router.refresh();
+  const done=n-failed.length;
+  setBusy(false);
+  // Only the failed posts stay selected, so a retry never re-acts on done ones.
+  setSelected(new Set(failed));
+  if(openHit&&!(editing&&failed.includes(editing.id))){setOpen(false);setEditing(null)}
+  router.refresh();
   const verb=action==='delete'?'Deleted':action==='publish'?'Published':'Unpublished';
-  if(done===ids.length)setMsg(`${verb} ${done} post${done===1?'':'s'}.`);
-  else setErr(`${verb} ${done} of ${ids.length} posts — the rest did not go through and are unchanged. Refresh and try those again.`);
+  if(!failed.length)setMsg(`${verb} ${done} post${done===1?'':'s'}.`);
+  else setErr(`${verb} ${done} of ${n} posts — the ${failed.length} that did not go through ${failed.length===1?'is':'are'} unchanged and still selected. Try those again.`);
  }
  const toggleSel=(id:string)=>setSelected(prev=>{const n=new Set(prev);
   if(n.has(id))n.delete(id);else n.add(id);return n});
  return <div>
   <div className="row between" style={{margin:'18px 0',flexWrap:'wrap',gap:10,width:'100%'}}>
-   <span className="muted">Showing {filtered.length} of {posts.length} · {posts.length} post{posts.length===1?'':'s'} · {posts.filter(p=>statusOf(p)==='Live').length} live
+   <span className="muted">Showing {filtered.length} of {posts.length} post{posts.length===1?'':'s'} · {posts.filter(p=>statusOf(p)==='Live').length} live
     {posts.some(p=>statusOf(p)==='Scheduled')?` · ${posts.filter(p=>statusOf(p)==='Scheduled').length} scheduled`:''}</span>
    <div className="sv-filter-row" style={{gap:8}}>
     <input className="input" placeholder="Search…" aria-label="Search posts" value={query} onChange={e=>setQuery(e.target.value)}/>
@@ -138,7 +152,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
      <option value="all">All statuses</option><option value="live">Live</option>
      <option value="draft">Draft</option><option value="scheduled">Scheduled</option>
     </CustomSelect>
-    <button type="button" className="btn" onClick={()=>start()}>+ New post</button>
+    <button type="button" className="btn" disabled={busy} onClick={()=>start()}>+ New post</button>
    </div>
   </div>
   {msg&&<div className="success" role="status">{msg}</div>}
@@ -151,8 +165,8 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   </div>}
   {open&&<div className="card" style={{marginBottom:20}}>
    <div className="row between" style={{flexWrap:'wrap',gap:8}}>
-    <h3 style={{margin:0}}>{editing?'Edit post':'New post'}{dirty?' • unsaved changes':''}</h3>
-    {editing&&<a className="btn secondary small" style={B44} href={`/s/${slug}/blog/${editing.slug}`} target="_blank" rel="noreferrer">View on store ↗</a>}
+    <h3 style={{margin:0,display:'inline-flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>{editing?'Edit post':'New post'}<SaveStatus busy={busy} dirty={dirty}/></h3>
+    {editing&&<a className="btn secondary small" style={B44} href={`/s/${slug}/blog/${editing.slug}`} target="_blank" rel="noreferrer" title={statusOf(editing)==='Live'?'':'Not live yet — customers cannot open this link'}>{statusOf(editing)==='Live'?'View on store ↗':'View '+statusOf(editing).toLowerCase()+' ↗'}</a>}
    </div>
    {err&&<div className="error" role="alert" style={{marginTop:12}}>{err}</div>}
    <label htmlFor="post-title" style={{display:'block',marginTop:14}}>Title</label>
@@ -209,7 +223,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
     <td className="muted">{p.tags||'—'}</td>
     <td className="muted">{postDate(p.publishAt||p.createdAt)}</td>
     <td><div className="row" style={{gap:6,flexWrap:'wrap'}}>
-     <button className="btn secondary small" style={B44} onClick={()=>start(p)}>Edit</button>
+     <button className="btn secondary small" style={B44} disabled={busy} onClick={()=>start(p)}>Edit</button>
      <button className="btn secondary small" style={B44} disabled={busy} onClick={()=>duplicate(p)}>Duplicate</button>
      <a className="btn secondary small" style={B44} href={`/s/${slug}/blog/${p.slug}`} target="_blank" rel="noreferrer" title={statusOf(p)==='Live'?'':'Not live yet — customers cannot open this link'}>{statusOf(p)==='Live'?'View':'View '+statusOf(p).toLowerCase()}</a>
      <button className="btn danger small" style={B44} disabled={busy} onClick={()=>del(p)}>Delete</button>

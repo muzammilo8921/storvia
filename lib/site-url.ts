@@ -7,7 +7,12 @@ export function siteUrl(): string {
     process.env.APP_URL ||
     process.env.NEXT_PUBLIC_URL ||
     process.env.NEXT_PUBLIC_SITE_URL ||
-    'http://localhost:3000';
+    // Production with no configured origin: the deployment's own Vercel
+    // host over https, never http://localhost in emailed token links.
+    (process.env.NODE_ENV === 'production'
+      && (process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL)
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL}`
+      : 'http://localhost:3000');
   try {
     const u = new URL(raw);
     // Production: an http:// public origin downgrades every emailed

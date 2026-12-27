@@ -155,7 +155,9 @@ const ur: Record<LabelKey, string> = {
   delivered: 'ڈیلیور ہو گیا', cancelled: 'منسوخ',
 };
 
-const roman: Partial<Record<LabelKey, string>> = {
+// Complete: every LabelKey has a Roman value, so choosing Roman Urdu
+// never falls back to English chrome (next18 audit).
+const roman: Record<LabelKey, string> = {
   optional: 'zaroori nahi', free: 'Free (muft)', remove: 'Hata dein', variant: 'Option chunein', summary: 'Khulasa', items: 'Cheezein',
   email: 'Email', name: 'Naam', company: 'Company',
   home: 'Home', shop: 'Shop', cart: 'Cart', checkout: 'Checkout',
@@ -186,6 +188,25 @@ const roman: Partial<Record<LabelKey, string>> = {
   search: 'Dhoondein', back: 'Wapas', close: 'Band karein', account: 'Account',
   login: 'Login karein', signup: 'Account banayein', logout: 'Logout',
   language: 'Zuban', policies: 'Policies', support: 'Madad',
+  save: 'Save karein', cancel: 'Cancel karein', delete: 'Delete karein', edit: 'Badlein',
+  add: 'Add karein', next: 'Agla', loading: 'Load ho raha hai…', view: 'Dekhein',
+  create: 'Banayein', update: 'Update karein', confirm: 'Confirm karein', yes: 'Haan', no: 'Nahi',
+  skipToContent: 'Seedha asal cheez par jayein', password: 'Password',
+  createAccount: 'Account banayein', welcomeBack: 'Wapas khush aamdeed',
+  overview: 'Khulasa', analytics: 'Reports', products: 'Products', collections: 'Collections (majmooay)',
+  inventory: 'Stock', orders: 'Orders', customers: 'Customers', discounts: 'Discounts',
+  giftCards: 'Gift cards', newsletter: 'Newsletter', apps: 'Apps', themes: 'Themes',
+  settings: 'Settings', yourStores: 'Aapki stores', newStore: 'Nayi store',
+  funnel: 'Funnel', cohorts: 'Groups', sell: 'Bechna', marketing: 'Marketing',
+  storefront: 'Store ka page', manage: 'Manage karein', theme: 'Theme',
+  headerFooter: 'Upar neeche wala hisa', menus: 'Menus', pages: 'Pages', content: 'Content',
+  staff: 'Staff', markets: 'Markets', payments: 'Payments', checkoutSettings: 'Checkout settings',
+  billing: 'Billing', emailTemplates: 'Email ke namoonay', viewStore: 'Store dekhein',
+  allStores: 'Sab stores', developerDocs: 'Developer rehnumai', findPage: 'Page dhoondein…  ( / )',
+  filterPages: 'Pages chhantein', expandSidebar: 'Side menu kholein', collapseSidebar: 'Side menu band karein',
+  languages: 'Zubanein', defaultLanguage: 'Pehli zuban', accessibility: 'Asani ki settings',
+  ownerPortal: 'Owner wala hisa', users: 'Users', plans: 'Plans', pricing: 'Qeematein',
+  assignPlan: 'Plan dein', revenue: 'Aamdani', poweredBy: 'Chal raha hai', mainNavigation: 'Asal menu',
 };
 
 const dict: Record<Locale, Partial<Record<LabelKey, string>>> = { en, 'ur-Latn': roman, ur };

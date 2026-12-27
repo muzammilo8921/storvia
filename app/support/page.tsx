@@ -77,7 +77,7 @@ export default async function Page(){
         : <>See the <Link className="inner-link" href="/faq#faq-my-account-is-suspended-what-do-i-do-">suspended-account answer</Link>.</>}</p>
 
       <div className="help-cols">
-        <section className="inner-panel" id="ticket" style={{scrollMarginTop:96}}>
+        <section className="inner-panel" id="ticket" style={{scrollMarginTop:0}}>
           <h2>Open a ticket</h2>
           <p className="muted" style={{margin:'6px 0 0'}}>Account changes need login, or a reply from your account email.</p>
           <GuestSupportForm/>

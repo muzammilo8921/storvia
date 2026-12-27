@@ -16,7 +16,11 @@
 @keyframes sv-drift{to{transform:translate3d(0,-36px,0) scale(1.06)}}
 .sv-home>*{position:relative;z-index:1}
 .sv-wrap{max-width:1180px;margin:0 auto;padding:0 20px}
-.sv-home section{padding:clamp(64px,9vw,110px) 0;scroll-margin-top:96px}
+.sv-home section{padding:clamp(64px,9vw,110px) 0}
+/* dec27-next18: html scroll-padding-top (88px) already clears the sticky
+   nav; section scroll-margin stacked on it, landing anchors ~172px down
+   with the previous section showing. One offset only. */
+.sv-home section[id]{scroll-margin-top:0}
 .sv-eyebrow{display:inline-flex;align-items:center;gap:8px;padding:7px 16px;border-radius:999px;
  font-size:12px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:#3f6212;
  background:rgba(255,255,255,.6);border:1px solid var(--line);backdrop-filter:blur(12px);

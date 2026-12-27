@@ -56,10 +56,10 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
   const sess=await getCustomerSession(store.id).catch(()=>null);
   const member=sess?await activeMembership(store.id,(sess as any).email||'').catch(()=>null):null;
   if(!member)return <div className="card" style={{textAlign:'center',padding:'clamp(24px,6vw,56px) clamp(16px,5vw,56px)',maxWidth:560,margin:'30px auto'}}>
-   <h1>Members only</h1><p className="muted">This product is for store members. Sign in with your member account to view it.</p>
-   <div className="row" style={{justifyContent:'center',marginTop:20}}>
-    <Link className="btn" href={`/s/${storeSlug}/account`}>Sign in</Link>
-    <Link className="btn secondary" href={`/s/${storeSlug}/shop`}>Continue shopping</Link></div></div>;
+   <h1>Sirf members ke liye</h1><p className="muted">Ye cheez sirf store ke members ke liye hai. Apne member account se login karein to dikhegi. Baaki cheezein baghair account, COD par bhi mil jati hain.</p>
+   <div className="row" style={{justifyContent:'center',marginTop:20,flexWrap:'wrap'}}>
+    <Link className="btn" style={{minHeight:52,alignItems:'center'}} href={`/s/${storeSlug}/account`}>Login karein</Link>
+    <Link className="btn secondary" style={{minHeight:52,alignItems:'center'}} href={`/s/${storeSlug}/shop`}>Shopping jaari rakhein</Link></div></div>;
  }
  if(!canonical)permanentRedirect(`/s/${storeSlug}/product/${product.slug||product.id}`);
  const avg=product.reviews.length?product.reviews.reduce((a:number,r:any)=>a+r.rating,0)/product.reviews.length:0;

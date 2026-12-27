@@ -80,20 +80,30 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  // A way to pay = COD, bank with details, OR an online method actually
  // offered in a market with live keys (same rule as Settings > Payments).
  // Online-only sellers must not be told to enable a payment method.
- const onlineReady=await (async()=>{try{
-  const {businessCountry,markets}=marketsFromSettings(settings);
-  const offered=new Set(markets.filter(m=>m.active!==false).flatMap(m=>m.paymentMethods));
+ const payTruth=await (async()=>{try{
+  const {businessCountry,markets,configured}=marketsFromSettings(settings);
+  const active=markets.filter(m=>m.active!==false);
+  const offered=new Set(active.flatMap(m=>m.paymentMethods));
   const statuses=await connectionStatuses(sid);
-  return statuses.some(s=>offered.has(s.provider as any)&&PROVIDER_META[s.provider as keyof typeof PROVIDER_META]?.liveCheckout
+  const online=statuses.some(s=>offered.has(s.provider as any)&&PROVIDER_META[s.provider as keyof typeof PROVIDER_META]?.liveCheckout
    &&s.hasCredentials&&s.mode!=='test'&&!providerUnavailableReason(s.provider as any,businessCountry));
- }catch{return false}})();
- const paymentReady=settings.codEnabled!==false
-  ||(settings.bankTransferEnabled&&!!String(settings.bankDetails||'').trim())||onlineReady;
+  // COD truth = Markets when configured (an active market must offer it),
+  // legacy flag only for stores that never set markets up. Home must not
+  // say "can pay" while Settings > Markets offers no COD anywhere.
+  const cod=configured?active.some(m=>m.codEnabled&&m.paymentMethods.includes('cod' as any))
+   :settings.codEnabled!==false;
+  const bank=configured?active.some(m=>m.paymentMethods.includes('bank_transfer' as any))
+     &&!!String(settings.bankDetails||'').trim()
+   :!!(settings.bankTransferEnabled&&String(settings.bankDetails||'').trim());
+  return{online,cod,bank};
+ }catch{return{online:false,cod:settings.codEnabled!==false,
+   bank:!!(settings.bankTransferEnabled&&String(settings.bankDetails||'').trim())}}})();
+ const paymentReady=payTruth.cod||payTruth.bank||payTruth.online;
  // Checklist: incomplete items only, each one tap to fix.
  const checklist=[
   ...(products===0&&!['Add a product','Publish a product'].includes(liveView.fixLabel||'')?[{label:totalProducts>0?'Publish a product':'Add a product',href:`${base}/products`}]:[]),
-  ...(!String(store.description||'').trim()?[{label:'Add store description',href:`${base}/settings`}]:[]),
-  ...(!settings.email&&!settings.phone?[{label:'Add contact email / phone',href:`${base}/settings`}]:[]),
+  ...(!String(store.description||'').trim()?[{label:'Add store description',href:`${base}/settings#gen-description`}]:[]),
+  ...(!settings.email&&!settings.phone?[{label:'Add contact email / phone',href:`${base}/settings#gen-email`}]:[]),
   ...(!paymentReady?[{label:settings.bankTransferEnabled&&!String(settings.bankDetails||'').trim()
     ?'Add bank details':'Enable a payment method',href:`${base}/settings/payments`}]:[]),
  ];
@@ -105,9 +115,9 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
   ...(billing?[{label:`Billing · ${billing}`,href:`${base}/settings/billing`}]:[]),
  ];
  const numbers=[
-  {label:'Today sales',value:money(todayAgg._sum.total??0,settings.currency),href:`${base}/analytics`},
+  {label:'Today sales',value:money(todayAgg._sum.total??0,settings.currency),href:''},
   {label:'Today orders',value:String(todayOrders),href:`${base}/orders`},
-  {label:'Sales · 30 days',value:money(sales30._sum.total??0,settings.currency),href:`${base}/analytics`},
+  {label:'Sales · 30 days',value:money(sales30._sum.total??0,settings.currency),href:''},
   {label:'Conversion · 30 days',value:conversion,href:`${base}/analytics/funnel`},
  ];
  return <div className="seller-overview">
@@ -117,9 +127,11 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
    {actions.map(a=><Link key={a.label} href={a.href} className="so-action">{a.label}</Link>)}
   </nav>}
   <div className="kpis so-numbers">
-   {numbers.map(n=><Link className="card kpi" key={n.label} href={n.href}
+   {numbers.map(n=>n.href?<Link className="card kpi" key={n.label} href={n.href}
      aria-label={`${n.label}: ${n.value}. Open.`} style={{textDecoration:'none',color:'inherit',minHeight:44}}>
-    <span className="muted">{n.label}</span><b>{n.value}</b></Link>)}
+    <span className="muted">{n.label}</span><b>{n.value}</b></Link>
+    :<div className="card kpi" key={n.label} style={{minHeight:44}}>
+    <span className="muted">{n.label}</span><b>{n.value}</b></div>)}
   </div>
   <div className="card so-recent">
    <div className="so-cardhead"><h3>Recent orders</h3>

@@ -35,7 +35,7 @@ export default function Page() {
       <li>Skip-to-content link, landmarks, and a visible keyboard focus ring on every control.</li>
       <li>Full keyboard operation: menus, dropdowns, dialogs (Escape closes, focus returns), cart and checkout.</li>
       <li>Labelled forms with text errors (never colour alone), autocomplete for name, email, phone and address, and one-time-code autofill.</li>
-      <li>Touch targets at least 24px, usually 40px or more; no zoom lock — pages reflow at 200%.</li>
+      <li>44px touch targets on public pages; no zoom lock — pages reflow at 200%.</li>
       <li>Reduced-motion and forced-colours (Windows High Contrast) support; glass surfaces go solid when reduced transparency is requested.</li>
       <li>Urdu storefront and checkout with mirrored layout; prices, phone numbers and order numbers stay readable left-to-right.</li>
       <li>Theme colour checker for sellers (Settings → Languages) against the 4.5:1 text contrast minimum.</li>

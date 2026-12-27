@@ -3,7 +3,7 @@ import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {getUser,requireStore,requireOwner} from '@/lib/auth';
 import {sharedRateLimited} from '@/lib/auth-guard';
 import {parseJSON} from '@/lib/utils';import {clientIp} from '@/lib/rate-limit';
-import {slugAvailability,slugHistoryOf,SLUG_RESERVATION_MS,validateSlug,validateDomain,domainOf,domainClaimedByOther,claimExpired,newDomainToken,verifyDomainDns,dnsInstructions,storeSubdomain,domainHosts,domainStatusLine,effectiveDomainConfig} from '@/lib/store-domains';
+import {slugAvailability,slugReservedByOther,slugHistoryOf,SLUG_RESERVATION_MS,validateSlug,validateDomain,domainOf,domainClaimedByOther,claimExpired,newDomainToken,verifyDomainDns,dnsInstructions,storeSubdomain,domainHosts,domainStatusLine,effectiveDomainConfig} from '@/lib/store-domains';
 import {attachDomain,detachDomain,vercelDomainsConfigured} from '@/lib/vercel-domains';
 import {jsonRoute} from '@/lib/api-error';
 import {requireWritableStore} from '@/lib/tenant';
@@ -171,7 +171,7 @@ async function POSTHandler(req:Request){
     if(v.slug===store.slug)return NextResponse.json({ok:true,slug:store.slug,unchanged:true});
     const storeOwner=await prisma.user.findUnique({where:{id:store.ownerId},select:{email:true}}).catch(()=>null);
     const avail=await slugAvailability(v.slug,store.id,storeOwner?.email||ctx.user.email);
-    if(!avail.available)return NextResponse.json({error:avail.error,suggestions:avail.suggestions},{status:409});
+    if(!avail.available)return NextResponse.json({error:avail.error,reserved:avail.reserved,suggestions:avail.suggestions},{status:409});
     try{
       // CAS on slug + exact settings string, re-merge on contention:
       // the old unconditional write replayed a settings snapshot over
@@ -179,6 +179,7 @@ async function POSTHandler(req:Request){
       // (lost update / resurrected keys), same class store-settings-cas
       // closed for the other writers.
       for(let attempt=0;attempt<4;attempt++){
+        if(await slugReservedByOther(v.slug,store.id,storeOwner?.email||ctx.user.email))return err(`"${v.slug}" is reserved for its previous store for 30 days. Pick another address.`,409);
         const fresh=await prisma.store.findUnique({where:{id:store.id},select:{settings:true,slug:true}});
         if(!fresh||fresh.slug!==store.slug)return err('Store address changed just now. Reload and try again.',409);
         const cur=parseJSON<any>(fresh.settings,{});

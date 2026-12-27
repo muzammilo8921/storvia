@@ -65,7 +65,7 @@ export function slugHistoryOf(settingsJson:string|null|undefined):{slug:string;a
 }
 export async function slugReservedByOther(slug:string,exceptStoreId?:string,exceptOwnerEmail?:string):Promise<boolean>{
   const stores=await prisma.store.findMany({
-    where:{settings:{contains:`"slug":"${slug}"`}},select:{id:true,settings:true},take:25}).catch(()=>[]);
+    where:{settings:{contains:`"slug":"${slug}"`}},select:{id:true,settings:true},take:100}); // fail closed: DB error must not free a reserved slug
   const now=Date.now();
   if(stores.some(st=>st.id!==exceptStoreId&&slugHistoryOf(st.settings)
     .some(h=>h.slug===slug&&now-Date.parse(h.at)<SLUG_RESERVATION_MS)))return true;
@@ -77,7 +77,7 @@ export async function slugReservedByOther(slug:string,exceptStoreId?:string,exce
   const markers=await (prisma as any).activityLog.findMany({
     where:{action:'store.deleted',detail:{contains:slug},
       createdAt:{gte:new Date(now-SLUG_RESERVATION_MS)}},
-    select:{detail:true},take:25}).catch(()=>[]);
+    select:{detail:true},orderBy:{createdAt:'desc'},take:100});
   const mine=(exceptOwnerEmail||'').toLowerCase();
   return markers.some((m:any)=>{
     const d=String(m.detail||'');
@@ -89,16 +89,17 @@ export async function slugReservedByOther(slug:string,exceptStoreId?:string,exce
   });
 }
 export async function slugAvailability(raw:string,exceptStoreId?:string,exceptOwnerEmail?:string){
-  const v=validateSlug(raw);if(!v.ok)return{available:false,slug:normalizeSlug(raw),error:v.error,suggestions:[] as string[]};
+  const v=validateSlug(raw);if(!v.ok)return{available:false,reserved:RESERVED_SLUGS.has(normalizeSlug(raw))||isImpersonatingSlug(normalizeSlug(raw)),slug:normalizeSlug(raw),error:v.error,suggestions:[] as string[]};
   const taken=await prisma.store.findUnique({where:{slug:v.slug},select:{id:true}});
   if((!taken||taken.id===exceptStoreId)&&!(await slugReservedByOther(v.slug,exceptStoreId,exceptOwnerEmail)))
-    return{available:true,slug:v.slug,error:'',suggestions:[] as string[]};
+    return{available:true,reserved:false,slug:v.slug,error:'',suggestions:[] as string[]};
   const suggestions:string[]=[];
   for(const suffix of['-store','-shop','-pk','-online','1','2','3']){
     const cand=(v.slug+suffix).slice(0,40);if(suggestions.length>=3)break;
     if(!(await prisma.store.findUnique({where:{slug:cand},select:{id:true}}))&&!(await slugReservedByOther(cand,exceptStoreId,exceptOwnerEmail)))suggestions.push(cand);
   }
-  return{available:false,slug:v.slug,error:`"${v.slug}" is already taken.`,suggestions};
+  const reserved=!taken||taken.id===exceptStoreId;
+  return{available:false,reserved,slug:v.slug,error:reserved?`"${v.slug}" is reserved for its previous store for 30 days. Pick another address.`:`"${v.slug}" is already taken.`,suggestions};
 }
 export const storeUrl=(slug:string)=>`/s/${slug}`;
 /** <slug>.<platform> is advertised ONLY when wildcard DNS + wildcard cert

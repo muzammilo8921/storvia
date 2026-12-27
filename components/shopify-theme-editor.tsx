@@ -602,7 +602,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   const s=sections.find(x=>x.id===id);
   update(d=>({...d,sections:d.sections.filter(x=>x.id!==id)}));
   if(panel?.kind==='section'&&panel.id===id)setPanel(null);
-  setBar({msg:`Removed “${s?.title||s?.type||'section'}” — Ctrl+Z to undo.`});
+  /* Ctrl+Z means nothing on a phone — name the Undo button. */
+  setBar({msg:`Removed “${s?.title||s?.type||'section'}” — tap Undo (top) to bring it back.`});
  }
  function move(id:string,dir:number){
   update(d=>{const a=[...d.sections];const i=a.findIndex(x=>x.id===id);const j=i+dir;
@@ -1066,7 +1067,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    nutrition:['collapsible','rich text'],measurement:['collapsible'],
    washing:['collapsible','rich text'],
    refund:['collapsible','faq','multi-column'],
-   order:['faq','collapsible','rich text'],
+   order:['faq','collapsible','rich text','featured product','hero','banner'],
    track:['faq','collapsible','rich text'],
    parcel:['faq','collapsible','rich text'],
    tracking:['faq','collapsible','rich text'],
@@ -1152,7 +1153,41 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    week:['countdown','sale'],weekly:['countdown','sale'],
    monthly:['countdown','sale'],
    bulk:['multi-column','faq','rich text'],
-   text:['text','rich text','banner']};
+   text:['text','rich text','banner'],
+   /* next18 probe (~85 fresh Roman/English section searches;
+      wishlist/compare/filter/quick-view/cookie/age/wafadari stay
+      honest no-match): Roman nouns, product-type words a seller
+      types instead of "featured products" (shoes/kapray/perfume),
+      season/festival sale words, rabta/pata/timing. */
+   jawab:['faq'],grahak:['testimonials'],dukaan:['rich text','collapsible'],
+   kahani:['rich text','image with text'],paisa:['multi-column','collapsible'],
+   wapis:['collapsible','multi-column'],muft:['banner','countdown','multi-column','collapsible'],
+   nayi:['featured','product','banner'],naya:['featured','product','banner'],
+   saman:['product','featured','collection'],maal:['product','featured','collection'],
+   kapray:['featured','collection','product'],joote:['featured','collection','product'],
+   shoes:['featured','collection','product'],clothes:['featured','collection','product'],
+   clothing:['featured','collection','product'],perfume:['featured','collection','product'],
+   watch:['featured','collection','product'],jewellery:['featured','collection','product'],
+   jewelry:['featured','collection','product'],makeup:['featured','collection','product'],
+   cosmetics:['featured','collection','product'],grocery:['featured','collection','product'],
+   electronics:['featured','collection','product'],furniture:['featured','collection','product'],
+   rabta:['faq','rich text'],pata:['rich text','collapsible','faq'],
+   timing:['collapsible','rich text'],waqt:['collapsible','rich text'],
+   khulne:['collapsible','rich text'],band:['collapsible','rich text'],
+   chutti:['collapsible','rich text','countdown','banner'],
+   ramzan:['countdown','sale','banner'],azadi:['countdown','sale','banner'],
+   august:['countdown','sale','banner'],independence:['countdown','sale','banner'],
+   winter:['collection','featured','banner','countdown'],
+   summer:['collection','featured','banner','countdown'],
+   garmi:['collection','featured','banner','countdown'],
+   sardi:['collection','featured','banner','countdown'],
+   piece:['featured','product','countdown'],akhri:['countdown','featured'],
+   jaldi:['countdown','sale'],khatam:['countdown','sale'],
+   off:['countdown','sale','banner'],percent:['countdown','sale','banner'],
+   percentage:['countdown','sale','banner'],
+   aadhi:['countdown','sale','multi-column'],qeemat:['countdown','sale','multi-column'],
+   tohfa:['featured','collection','banner','countdown'],
+   baat:['rich text','faq'],patti:['banner','countdown']};
   /* 'custom' gets the prominent AI card + library above the grid instead.
      Word-wise: the whole-phrase match failed "photo gallery",
      "customer reviews" orderings and every two-word search whose words
@@ -1169,7 +1204,13 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   const STOP=new Set(['the','a','an','all','my','us','for','me','to','of','on','in','section','sections','it','you','may','also','as','and','with','your','whats',
    /* "our brands", "trending now", "save more", "buy 2 get 1",
       "where is my order" — filler/numbers were the killer words. */
-   'our','now','more','get','where','is']);
+   'our','now','more','get','where','is',
+   /* next18 Roman filler: "tasveer lagani", "saman dikhana", "sale
+      wali patti", "delivery kitne din", "banner change karna",
+      "join karo", "email likho", "form bharo", "member bano". */
+   'lagani','lagana','dikhana','wali','wala','ki','ka','ke','karna',
+   'karo','par','kitne','kitna','din','change','hone','aya','aaya',
+   'bano','likho','bharo','dena']);
   const rawWords=q.replace(/[^a-z0-9\s-]/g,' ').split(/[\s-]+/)
    .filter(w=>w&&!/^\d+$/.test(w));
   const keptWords=rawWords.filter(w=>!STOP.has(w));
@@ -1202,7 +1243,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     them here dead-ended at "No section matches" with no pointer —
     same trap the announcement pointer fixed, for the rest. */
  const pickerQL=pickerQ.trim().toLowerCase();
- const pickerPointer=/(announcement|marquee|ticker|scrolling|top bar|shipping bar|offer bar|promo bar|sticky bar|sticky banner|(announcement|offer|sale|promo|discount) strip)/.test(pickerQL)
+ const pickerPointer=/(announcement|marquee|ticker|scrolling|top bar|shipping bar|offer bar|promo bar|sticky bar|sticky banner|(announcement|offer|sale|promo|discount) strip|patti)/.test(pickerQL)
   ?'The announcement bar is not a section — close this and tap “Announcement bar” in the left rail to edit it.'
   :/(^|\s)(header|footer|menu|navigation|search|cart)(\s|$)/.test(pickerQL)
   ?'Header, footer and menu are not sections — close this and tap “Header” or “Footer” in the left rail to edit them.'

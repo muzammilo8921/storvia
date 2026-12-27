@@ -245,7 +245,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
    .filter(({item})=>!next.some(n=>n.productId===item.productId&&(n.variantId||'')===(item.variantId||'')&&(n.sellingPlanId||'')===(item.sellingPlanId||'')));
   const id=++undoSeq.current;
   setUndos(u=>[...u.slice(-2),{id,removed,label,note}]);update(next);
-  setTimeout(()=>setUndos(u=>u.filter(x=>x.id!==id)),9000)}
+  setTimeout(()=>setUndos(u=>u.filter(x=>x.id!==id)),9000)} // label says 9s — keep in sync
  function doUndo(id:number){const entry=undos.find(u=>u.id===id);if(!entry)return;
   const next=[...getCart(slug)];
   for(const {item,index} of entry.removed){
@@ -282,7 +282,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
  const total=items.reduce((a,i)=>a+i.price*i.quantity,0);
  const undoBar=undos.length>0&&<div style={{display:'grid',gap:8,marginBottom:16}}>{undos.map(u=>
   <div key={u.id} role="status" className="row between" style={{gap:12,flexWrap:'wrap',background:'#111827',color:'#fff',borderRadius:14,padding:'10px 14px'}}>
-   <span style={{overflowWrap:'anywhere'}}>{u.label}</span>
+   <span style={{overflowWrap:'anywhere'}}>{u.label} 9 second ke andar wapas la sakte hain.</span>
    <button type="button" className="btn small" style={{minHeight:52,background:'#a3e635',color:'#111827'}}
     onClick={()=>doUndo(u.id)}>Undo · Wapas lao</button></div>)}</div>;
  if(items.length===0)return <EmptyState kind="cart" title={t('cartEmpty')} action={{label:t('shopNow'),href:`/s/${slug}/shop`}}>{undoBar}{notice&&<div className="error" style={{marginBottom:16}}>{notice}</div>}{freeOver!==undefined&&<div style={{width:'100%',maxWidth:440,textAlign:'start'}}><FreeShippingBar total={0} over={freeOver} currency={currency} accent={accent}/></div>}</EmptyState>;

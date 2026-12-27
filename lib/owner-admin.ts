@@ -84,6 +84,7 @@ export async function makePlatformOwner(actor: any, targetId: string): Promise<O
       data: {role: 'OWNER', tokenVersion: {increment: 1}} as any,
     });
     if (updated.count !== 1) return fail(409, 'That account changed while saving. Try again.');
+    await tx.otpCode.deleteMany({where: {email: target.email}}); // codes minted pre-promotion die with the role change
     return {ok: true as const, email: target.email};
   });
 }
@@ -108,6 +109,7 @@ export async function removePlatformOwner(actor: any, targetId: string): Promise
       data: {role: 'USER', tokenVersion: {increment: 1}} as any,
     });
     if (updated.count !== 1) return fail(409, 'That account changed while saving. Try again.');
+    await tx.otpCode.deleteMany({where: {email: target.email}}); // codes minted while OWNER die with demotion
     return {ok: true as const, email: target.email};
   });
 }

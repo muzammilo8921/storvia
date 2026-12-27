@@ -46,7 +46,7 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
   {/* Long payment refs must wrap, not push the card sideways on phones. */}
   {pending&&<p className="card" role="status" style={{overflowWrap:'anywhere'}}>Payment confirming: {pending.planId==='growth'?'Growth':pending.planId==='pro'?'Pro':pending.planId} plan
    {pending.manualReference?` · Ref ${pending.manualReference}`:''} · sent {pending.sentLabel}.
-   Your store stays live while we verify.</p>}
+   Your store stays live while we verify. Do not pay again — this payment is already being checked.</p>}
   {paid==='confirming'&&<p className="card" role="status">Payment received. Confirming… your store stays live.</p>}
   {paid==='cancelled'&&<p className="card" role="status">Payment cancelled. Your store is unchanged.</p>}
   {/* Said once, BEFORE the plan cards: on a phone the disabled Pay

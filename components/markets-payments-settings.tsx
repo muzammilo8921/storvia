@@ -6,6 +6,7 @@ import {useRouter} from 'next/navigation';
 import CustomSelect from './custom-select';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useUnsavedGuard} from './use-unsaved-guard';
+import {SaveStatus} from './save-status';
 import {useConfirm} from './modal-drawer';
 import {CountrySelect,CurrencySelect} from './country-select';
 import {COUNTRIES,PROVIDER_META,ALL_PROVIDERS,countryName,currencyExponent,isValidExchangeRate,
@@ -31,10 +32,32 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
   const rescale=(m:Market,cur:string)=>{const f=10**(currencyExponent(cur)-currencyExponent(m.currency));
     return {currency:cur,shippingFeeMinor:Math.round(m.shippingFeeMinor*f),
       freeShippingOverMinor:m.freeShippingOverMinor==null?null:Math.round(m.freeShippingOverMinor*f)};};
-  const marketProblems=markets.flatMap(m=>m.active===false?[]:[
-    ...(m.paymentMethods.length?[]:[`${countryName(m.country)} is active but has no payment method — shoppers there cannot pay. Pick one below or turn Active off.`]),
-    ...(m.deliveryEstimate.trim()?[]:[`${countryName(m.country)} delivery estimate is blank — shoppers see no delivery time. Write one, e.g. “3-5 business days”.`]),
-  ]);
+  // Why a picked method cannot actually take money right now (same rules
+  // as the method buttons below — one definition, no drift).
+  const methodUnusable=(m:Market,p:ProviderId)=>providerUnavailableReason(p,biz)
+    ||(PROVIDER_META[p].kind==='online'&&!connected.includes(p)?'Connect in Payments first.':null)
+    ||(p==='bank_transfer'&&!bankReady?'Add bank details in Settings → Payments.':null)
+    ||(p==='cod'&&!m.codEnabled?'COD is off above.':null);
+  // Per-market problems, rendered next to their field (ETA input /
+  // payment-method group), never as a pile after every card.
+  const perMarket=markets.map(m=>{
+    if(m.active===false)return{eta:'',pay:'',payWarn:''};
+    const unusable=m.paymentMethods.filter(p=>methodUnusable(m,p));
+    const usable=m.paymentMethods.filter(p=>!methodUnusable(m,p));
+    return{
+      eta:m.deliveryEstimate.trim()?''
+        :`${countryName(m.country)} delivery estimate is blank — shoppers see no delivery time. Write one, e.g. “3-5 business days”, to save.`,
+      pay:!m.paymentMethods.length
+        ?`${countryName(m.country)} is active but has no payment method — shoppers there cannot pay. Pick one or turn Active off to save.`
+        :!usable.length
+        ?`${countryName(m.country)} is active but its only payment method${unusable.length===1?'':'s'} can't take money yet (${unusable.map(p=>`${PROVIDER_META[p].label}: ${methodUnusable(m,p)}`).join(' ')}) Shoppers there cannot pay — fix that, pick another method, or turn Active off to save.`
+        :'',
+      payWarn:usable.length&&unusable.length
+        ?`Not usable yet in ${countryName(m.country)}: ${unusable.map(p=>`${PROVIDER_META[p].label} (${methodUnusable(m,p)})`).join(' · ')} Shoppers only see the usable method${usable.length===1?'':'s'}.`
+        :'',
+    };
+  });
+  const marketProblems=perMarket.flatMap(x=>[x.eta,x.pay].filter(Boolean));
   const toMinor=(m:Market,v:string)=>v.trim()===''?null:Math.round(Math.max(0,Number(v)||0)*10**currencyExponent(m.currency));
 
   function addMarket(){
@@ -50,7 +73,9 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
       const r=await fetch(`/api/dashboard/${slug}/markets`,{method:'POST',
         headers:{'Content-Type':'application/json'},body:JSON.stringify({businessCountry:biz,markets})});
       const d=await r.json().catch(()=>({}));
-      if(r.ok){setMarkets(d.markets);setSnap(JSON.stringify({biz,markets:d.markets}));setMsg('Saved — markets are live at checkout.');router.refresh();}
+      // Snapshot the server's canonical values (business country is
+      // normalised server-side) so "Saved" never hides a difference.
+      if(r.ok){const savedBiz=d.businessCountry||biz;setBiz(savedBiz);setMarkets(d.markets);setSnap(JSON.stringify({biz:savedBiz,markets:d.markets}));setMsg('Saved — markets are live at checkout.');router.refresh();}
       else setErr(humanError({status:r.status,server:d.error}));
     }catch{setErr(NETWORK_ERROR())}
     setBusy(false);
@@ -119,7 +144,9 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
           </CustomSelect></div>
         <div><label htmlFor={`mkt-${i}-eta`}>Delivery estimate</label>
           <input className="input" maxLength={80} id={`mkt-${i}-eta`} value={m.deliveryEstimate}
-            onChange={e=>patch(i,{deliveryEstimate:e.target.value})}/></div>
+            aria-invalid={!!perMarket[i].eta} aria-describedby={perMarket[i].eta?`mkt-${i}-eta-err`:undefined}
+            onChange={e=>patch(i,{deliveryEstimate:e.target.value})}/>
+          {perMarket[i].eta&&<p id={`mkt-${i}-eta-err`} role="alert" style={{color:'#b91c1c',fontWeight:700,margin:'6px 0 0',fontSize:13}}>{perMarket[i].eta}</p>}</div>
       </div>
       <label style={{display:'flex',gap:10,alignItems:'center',cursor:'pointer',marginTop:8,minHeight:44}}>
         <input type="checkbox" checked={m.active!==false} style={{width:20,height:20}}
@@ -130,13 +157,12 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
             paymentMethods:e.target.checked?[...new Set([...m.paymentMethods,'cod' as ProviderId])]:m.paymentMethods.filter(x=>x!=='cod')})}/>
         <b>Cash on Delivery</b></label>
       <div style={{marginTop:14}}><b>Payment methods</b>
-        <div className="row" style={{gap:8,flexWrap:'wrap',marginTop:8}}>
+        <div className="row" role="group" aria-label={`Payment methods for ${countryName(m.country)}`}
+          aria-describedby={perMarket[i].pay?`mkt-${i}-pay-err`:perMarket[i].payWarn?`mkt-${i}-pay-warn`:undefined}
+          style={{gap:8,flexWrap:'wrap',marginTop:8}}>
           {ALL_PROVIDERS.filter(p=>PROVIDER_META[p].liveCheckout||m.paymentMethods.includes(p)).map(p=>{
             const on=m.paymentMethods.includes(p);
-            const reason=providerUnavailableReason(p,biz)
-              ||(PROVIDER_META[p].kind==='online'&&!connected.includes(p)?'Connect in Payments first.':null)
-              ||(p==='bank_transfer'&&!bankReady?'Add bank details in Settings → Payments.':null)
-              ||(p==='cod'&&!m.codEnabled?'COD is off above.':null);
+            const reason=methodUnusable(m,p);
             const disabled=!!reason&&!on;
             return <button key={p} type="button" disabled={disabled} aria-pressed={on}
               title={reason||undefined}
@@ -146,16 +172,15 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
               {PROVIDER_META[p].label}{disabled&&reason?<span style={{display:'block',fontSize:12,fontWeight:600}}>{reason}</span>:null}</button>;
           })}
         </div>
+        {perMarket[i].pay&&<p id={`mkt-${i}-pay-err`} role="alert" style={{color:'#b91c1c',fontWeight:700,margin:'8px 0 0',fontSize:13}}>{perMarket[i].pay}</p>}
+        {perMarket[i].payWarn&&<p id={`mkt-${i}-pay-warn`} role="status" style={{color:'#b45309',fontWeight:700,margin:'8px 0 0',fontSize:13}}>{perMarket[i].payWarn}</p>}
         <p className="muted" style={{marginBottom:0}}>Live at checkout in {countryName(biz)}: {eligible.map(p=>PROVIDER_META[p].label).join(', ')}. Other methods are keys-ready in Payments — not offered here until checkout is live. PayFast: PKR only. Safepay: PKR/USD only.</p>
       </div>
     </section>)}
-    {marketProblems.map(t=><p key={t} className="error" role="alert" style={{marginTop:14}}>{t} Fix this to save.</p>)}
     <div className={`row${dirty||busy?' set-savebar':''}`} style={{marginTop:20,gap:12,flexWrap:'wrap',alignItems:'center',padding:'10px 14px',borderRadius:16,background:'rgba(255,255,255,.92)',border:'1px solid rgba(132,204,22,.45)',boxShadow:'0 12px 30px rgba(80,110,40,.16)',backdropFilter:'blur(10px)'}}>
       <button type="button" className="btn secondary" style={{minHeight:48}} onClick={addMarket}>Add market</button>
       <button type="button" className="btn" style={{minHeight:48}} disabled={busy||!dirty||marketProblems.length>0||markets.some(m=>!isValidExchangeRate(m.exchangeRate??1))} onClick={save}>{busy?'Saving…':'Save markets'}</button>
-      <span role="status" style={{alignSelf:'center',display:'inline-flex',alignItems:'center',gap:7,fontSize:13.5,fontWeight:650}}>
-        <span aria-hidden="true" style={{width:9,height:9,borderRadius:99,background:busy||dirty?'#f59e0b':'#22c55e'}}/>
-        {busy?'Saving…':dirty?'Unsaved changes':'Saved'}</span>
+      <SaveStatus busy={busy} dirty={dirty}/>
     </div>
   </div>;
 }
@@ -222,7 +247,11 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
           codFee:Math.max(0,Number(cb.codFee)||0),codMinOrder:Math.max(0,Number(cb.codMinOrder)||0),
           codMaxOrder:Math.max(0,Number(cb.codMaxOrder)||0)}})});
       const d=await r.json().catch(()=>({}));
-      if(r.ok){setCbSnap(JSON.stringify(cb));setMsg('Saved. Checkout now uses these values.');router.refresh();}
+      // Snapshot exactly what was sent (blank fee = 0 server-side): the
+      // form must show the saved 0, not a blank under a green dot.
+      if(r.ok){const saved={...cb,codFee:Math.max(0,Number(cb.codFee)||0),
+        codMinOrder:Math.max(0,Number(cb.codMinOrder)||0),codMaxOrder:Math.max(0,Number(cb.codMaxOrder)||0)};
+        setCb(saved);setCbSnap(JSON.stringify(saved));setMsg('Saved. Checkout now uses these values.');router.refresh();}
       else setErr(humanError({status:r.status,server:d.error}));
     }catch{setErr(NETWORK_ERROR())}
     setBusy('');
@@ -275,12 +304,11 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
       {([
         {label:'Cash on Delivery',ok:codEnabled,
          state:codEnabled?'On — customers pay cash when the order arrives.':'Off — customers cannot choose cash.',
-         action:codEnabled?'Edit':'Turn on',href:'#pay-cod'},
+         action:null,href:null},
         {label:'Bank transfer',ok:bankTransferEnabled&&bankReady,
          state:bankTransferEnabled?(bankReady?'On — your bank details show at checkout.':'On, but bank details are missing — customers cannot pay.')
            :'Off — customers cannot pay by bank transfer.',
-         action:bankTransferEnabled&&bankReady?'Edit':(bankTransferEnabled?'Add bank details':'Turn on'),
-         href:'#pay-bank'},
+         action:null,href:null},
         {label:'Online payment',ok:onlineOffered.length>0,
          state:onlineOffered.length?`On — ${onlineOffered.join(', ')} at checkout.`
            :connected.some(p=>p.liveCheckout&&p.mode!=='test')
@@ -290,7 +318,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
                :connected.length
                  ?'Keys saved, but checkout is not live for that method yet — shoppers cannot pay online with it.'
                  :'Not set up — shoppers cannot pay online yet.',
-         action:onlineOffered.length?null:(connected.some(p=>p.liveCheckout&&p.mode!=='test')?'Open Markets':'Add online payment'),
+         action:!onlineOffered.length&&connected.some(p=>p.liveCheckout&&p.mode!=='test')?'Open Markets':null,
          href:connected.some(p=>p.liveCheckout&&p.mode!=='test')&&!onlineOffered.length?`/dashboard/${slug}/settings/markets`:null},
       ] as const).map(r=><div key={r.label} className="row between" style={{flexWrap:'wrap',gap:8,padding:'10px 0',borderTop:'1px solid rgba(101,163,13,.25)'}}>
         <span style={{flex:'1 1 220px',minWidth:0}}><b>{r.ok?'✓':'!'} {r.label}</b><br/>
@@ -328,14 +356,12 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
           {cbBankBlank&&<p className="error" role="alert">Bank transfer is on but the bank details are blank — customers would have nowhere to send money. Add the details, or turn bank transfer off, to save.</p>}</>}
         <div className="row" style={{gap:12,alignItems:'center',flexWrap:'wrap',marginTop:14}}>
           {(cbDirty||busy==='codbank')&&<button type="button" className="btn" style={{minHeight:48}} disabled={!!busy||cbInvalid} onClick={saveCodBank}>{busy==='codbank'?'Saving…':'Save COD & bank'}</button>}
-          <span role="status" style={{display:'inline-flex',alignItems:'center',gap:7,fontWeight:650,fontSize:13.5}}>
-            <span aria-hidden="true" style={{width:10,height:10,borderRadius:'50%',flex:'none',background:cbDirty?'#f59e0b':'#22c55e'}}/>
-            {busy==='codbank'?'Saving…':cbDirty?'Unsaved changes':'Saved'}</span>
+          <SaveStatus busy={busy==='codbank'} dirty={cbDirty}/>
         </div>
       </div>
       <div className="row between" style={{flexWrap:'wrap',gap:10,marginTop:16,paddingTop:14,borderTop:'1px solid rgba(101,163,13,.25)'}}>
         <h4 style={{margin:0}}>Online methods · {countryName(businessCountry)}</h4>
-        {(onlineOffered.length>0||connected.some(p=>p.liveCheckout&&p.mode!=='test'))&&<button type="button" className="btn" style={{minHeight:44}} onClick={()=>{setBox(true);setSel(null);setQ('');}}>+ Add method</button>}
+        <button type="button" className="btn" style={{minHeight:44}} onClick={()=>{setBox(true);setSel(null);setQ('');}}>+ Add method</button>
       </div>
       <p className="muted">Live: Safepay · PayFast · Stripe (where available). Others: keys only — not at checkout yet.</p>
       <div style={{display:'grid',gap:8}}>

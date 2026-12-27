@@ -71,9 +71,12 @@ async function POSTHandler(req:Request){
   // Overwriting an unverified/non-owner row is safe here because the
   // bootstrap token holder is the operator; it also undoes any squat.
   if(user){
-   await prisma.user.update({where:{id:user.id},data:{
+   // Conditional pin: anyOwner was read before bcrypt; a row promoted to
+   // OWNER meanwhile must never be demoted/unverified by this write.
+   const pinned=await prisma.user.updateMany({where:{id:user.id,role:{not:'OWNER'}} as any,data:{
     name:p.data.name||user.name,passwordHash,role:'USER',status:'active',
     emailVerifiedAt:null,ownerBootstrapPendingAt:new Date(),tokenVersion:{increment:1}} as any});
+   if(!pinned.count)return NextResponse.json({error:'Owner setup is not available.'},{status:403});
   }else{
    try{
     await prisma.user.create({data:{name:p.data.name||'Owner',email:owner,passwordHash,role:'USER',ownerBootstrapPendingAt:new Date()} as any});
@@ -92,10 +95,15 @@ async function POSTHandler(req:Request){
   // Conditional promotion: pin the exact pending state read above, so a
   // row changed meanwhile (suspended, already promoted, re-setup with a
   // new password) is never silently resurrected into OWNER.
-  const promoted=await prisma.user.updateMany({where:{id:user.id,role:'USER',
+  const promoted=await prisma.$transaction(async tx=>{
+   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'platform-owners'},0))`;
+   // Re-check under the same lock owner-admin uses: another owner minted
+   // while setup was pending closes bootstrap, even mid-verify.
+   if(await tx.user.findFirst({where:{role:'OWNER'},select:{id:true}}))return{count:0};
+   return tx.user.updateMany({where:{id:user.id,role:'USER',
     emailVerifiedAt:null,status:'active',ownerBootstrapPendingAt:{not:null}} as any,
-   data:{emailVerifiedAt:new Date(),role:'OWNER',status:'active',ownerBootstrapPendingAt:null} as any})
-   .catch(()=>({count:0}));
+    data:{emailVerifiedAt:new Date(),role:'OWNER',status:'active',ownerBootstrapPendingAt:null} as any});
+  }).catch(()=>({count:0}));
   if(!promoted.count)return NextResponse.json({error:'Invalid or expired code.'},{status:400});
   const verified=await prisma.user.findUnique({where:{id:user.id}}).catch(()=>null);
   if(!verified)return NextResponse.json({error:'Invalid or expired code.'},{status:400});

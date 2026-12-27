@@ -25,12 +25,19 @@ export async function captureStoreForDelete(storeId: string): Promise<StoreDelet
   const store: any = await prisma.store.findUnique({
     where: {id: storeId},
     select: {id: true, slug: true, settings: true, owner: {select: {email: true}}},
-  }).catch(() => null);
+  }).catch((e:any) => {console.error('[store-delete] capture failed:',e instanceof Error?e.message:e);return null});
   if (!store) return null;
-  const uploads = await (prisma as any).uploadedImage.findMany({
-    where: {storeId, storage: 'blob', url: {not: ''}},
-    select: {url: true}, take: 5000,
-  }).catch(() => []);
+  // Paginate: a silent take:5000 cap leaked every Blob object past it.
+  const uploads: {url:string}[] = [];
+  for (let skip = 0; ; skip += 1000) {
+    const page = await (prisma as any).uploadedImage.findMany({
+      where: {storeId, storage: 'blob', url: {not: ''}},
+      select: {url: true}, orderBy: {id: 'asc'}, skip, take: 1000,
+    }).catch((e:any) => {console.error('[store-delete] blob capture failed:',e instanceof Error?e.message:e);return null});
+    if (!page) break;
+    uploads.push(...page);
+    if (page.length < 1000) break;
+  }
   return {
     storeId: store.id,
     slug: store.slug,
@@ -57,7 +64,12 @@ export async function cleanupDeletedStore(
     const claimed = await domainClaimedByOther(cap.customDomain, cap.storeId).catch(() => true);
     if (!claimed) {
       for (const host of domainHosts(cap.customDomain)) {
-        const r = await detachDomain(host).catch(() => ({ok: false, detail: ''}));
+        // Re-check the claim right before each detach (apex + www twin):
+        // another store may have claimed+verified the host since the
+        // first check, and detaching then would take THEIR store offline.
+        if (await domainClaimedByOther(cap.customDomain, cap.storeId).catch(() => true)) break;
+        let r = await detachDomain(host).catch(() => ({ok: false, detail: ''}));
+        if (!r.ok) r = await detachDomain(host).catch(() => ({ok: false, detail: ''})); // one retry
         if (!r.ok) notes.push(`domain ${host} detach failed`);
       }
     }

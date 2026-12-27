@@ -23,8 +23,12 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
     return (
       <div className="card" style={{ maxWidth: 420, margin: 'clamp(16px,6vw,48px) auto', textAlign: 'center' }}>
         <p style={{ margin: 0, overflowWrap: 'anywhere' }}><b>{code || 'Discount code'}</b></p>
-        <p className="muted">Ye code ab nahi chal raha — muddat khatam ho sakti hai ya code ghalat likha gaya hai. Baghair code ke bhi order ho jayega.</p>
-        <a className="btn" style={{ minHeight: 52, justifyContent: 'center' }} href={`/s/${storeSlug}/shop`}>Shopping karein</a>
+        <p className="muted">Ye code ab nahi chal raha — muddat khatam ho sakti hai ya code ghalat likha gaya hai. Baghair code ke bhi order ho jayega, COD par email lazmi nahi.</p>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <a className="btn" style={{ minHeight: 52, alignItems: 'center', justifyContent: 'center', flex: '1 1 150px' }} href={`/s/${storeSlug}/shop`}>Shopping karein</a>
+          <a className="btn secondary" style={{ minHeight: 52, alignItems: 'center', justifyContent: 'center', flex: '1 1 150px' }} href={`/s/${storeSlug}/cart`}>Cart dekhein</a>
+          <a className="btn secondary" style={{ minHeight: 52, alignItems: 'center', justifyContent: 'center', flex: '1 1 150px' }} href={`/s/${storeSlug}/track`}>Order track karein</a>
+        </div>
       </div>
     );
   }

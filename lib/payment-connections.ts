@@ -138,6 +138,8 @@ export async function createStripeCheckoutSession(args:{
       body:body.toString(),signal:AbortSignal.timeout(15_000)});
     const d:any=await r.json().catch(()=>({}));
     if(!r.ok||!d.url)return{error:'Card payment could not start. Try another method.'};
+    try{const u=new URL(d.url);if(u.protocol!=='https:'||u.hostname!=='checkout.stripe.com'||u.username||u.password)throw 0}
+    catch{return{error:'Card payment could not start. Try another method.'}}
     return{url:d.url,id:d.id};
   }catch{return{error:'Card payment could not start. Try another method.'}}
 }

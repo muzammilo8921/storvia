@@ -112,8 +112,8 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
     boundProducts={boundProducts.filter((p:any)=>p.collection?.slug===s.collectionSlug).map((p:any)=>publicProduct(p))}
     wishlist={hasApp(store as any,'wishlist')} reviews={hasApp(store as any,'reviews')}/>)}
   {!sectionsShowProducts&&productList.length>0&&<section style={{marginBottom:44}}>
-   <div className="row between"><h2>Products</h2>
-    <Link className="btn secondary" href={`/s/${storeSlug}/shop`}>View all</Link></div>
+   <div className="row between" style={{flexWrap:'wrap',gap:10}}><h2>Cheezein</h2>
+    <Link className="btn secondary" style={{minHeight:52,alignItems:'center'}} href={`/s/${storeSlug}/shop`}>Sab dekhein</Link></div>
    <div className="grid grid4">{productList.slice(0,8).map(p=>
     <ProductCard key={p.id} slug={storeSlug} product={p} currency={currency}
      accent={t.accent} wishlist={hasApp(store as any,'wishlist')} reviews={hasApp(store as any,'reviews')}/>)}

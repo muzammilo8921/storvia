@@ -47,8 +47,8 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
        {c.description&&<div className="muted" style={{marginTop:6,fontSize:13.5,lineHeight:1.55}}>
         {c.description.length>120?c.description.slice(0,120)+'…':c.description}</div>}
        {c._count.products>0
-       ?<div style={{marginTop:10,fontWeight:700,color:t.accent,minHeight:44,display:'flex',alignItems:'center'}}>Ye collection dekhein →</div>
-       :<div className="muted" style={{marginTop:10,fontSize:13.5,minHeight:44,display:'flex',alignItems:'center'}}>Products jald aa sakti hain — baaki shop dekhein</div>}
+       ?<div style={{marginTop:10,fontWeight:700,color:t.accent,minHeight:52,display:'flex',alignItems:'center'}}>Ye collection dekhein →</div>
+       :<div className="muted" style={{marginTop:10,fontSize:13.5,minHeight:52,display:'flex',alignItems:'center'}}>Products jald aa sakti hain — baaki shop dekhein</div>}
       </div></Link>)}</div>}
  </div>;
 }

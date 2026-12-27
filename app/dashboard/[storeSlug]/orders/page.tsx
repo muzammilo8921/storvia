@@ -75,16 +75,12 @@ export default async function Page({ params, searchParams }: {
     </Link>
   );
 
-  const awaiting = (counts.pending || 0) + (counts.confirmed || 0) + (counts.ready_for_pickup || 0);
   const statCards = [
     { label: filtered ? 'Matching orders' : 'Total orders', value: String(total), hint: `${allCount} all-time in this store` },
     ...(p.status !== 'cancelled' ? [
       { label: 'Revenue', value: money(revenueAgg._sum.total || 0, currency), hint: filtered ? 'For current filter' : 'Excl. cancelled/refunded/draft' },
       { label: 'Average order', value: money(revenueAgg._avg.total || 0, currency), hint: revenueAgg._count._all > 0 ? `Across ${revenueAgg._count._all} order${revenueAgg._count._all === 1 ? '' : 's'}${p.status ? '' : ' (excl. cancelled)'}` : 'No orders yet' },
     ] : []),
-    { label: 'Awaiting action', value: String(awaiting), hint: awaiting > 0
-      ? `${counts.pending || 0} to confirm · ${counts.confirmed || 0} to pack · ${counts.ready_for_pickup || 0} ready`
-      : 'All caught up' },
   ];
 
   return (
@@ -92,14 +88,11 @@ export default async function Page({ params, searchParams }: {
       <div className={styles.head}>
         <div>
           <h1>Orders</h1>
-          <p className="muted">
-            {total} {filtered ? 'matching ' : ''}order{total === 1 ? '' : 's'}
-            {p.q && <> for “{p.q}”</>}
-          </p>
+          {p.q && <p className="muted">Matching “{p.q}”</p>}
         </div>
         <div className="row" style={{ flexWrap:'wrap', overflowX:'visible', gap: 8, width: 'auto' }}>
           {admin && <OrderDraftCreate slug={storeSlug} products={draftProducts as any} currency={currency} />}
-          {admin && <a className={styles.export} href={`/api/dashboard/${storeSlug}/export-orders${ordersQuery(p,{page:1})}`}>Export all CSV ↓</a>}
+          {admin && <a className={styles.export} href={`/api/dashboard/${storeSlug}/export-orders${ordersQuery(p,{page:1})}`}>{filtered ? 'Export filtered CSV ↓' : 'Export all CSV ↓'}</a>}
           {admin && <OrderImport slug={storeSlug} />}
         </div>
       </div>

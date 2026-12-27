@@ -48,9 +48,18 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
       cancel-at-period-end. No Keep button when card payment is off:
       it could only fail. */}
   {cancelled
-   ?(hosted&&<button className="btn" disabled={busy} style={{minHeight:48}} onClick={()=>act('switch')}>{busy?'Keeping…':`Keep my plan — ${priceLabel}`}</button>)
+   ?(hosted?<button className="btn" disabled={busy} style={{minHeight:48}} onClick={()=>act('switch')}>{busy?'Keeping…':`Keep my plan — ${priceLabel}`}</button>
+     /* Cancelled + card payment off: Keep silently vanished, so the
+        seller had no way back and no reason given. Say so + support. */
+     :<span role="status" style={{display:'inline-flex',alignItems:'center',gap:6,flexWrap:'wrap',minHeight:48}}>
+       Card payment is off, so this plan cannot be kept here.
+       <a href="/support" style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Ask support to keep it ›</a></span>)
    :<button className="btn secondary" disabled={busy} style={{minHeight:48}} onClick={()=>act('cancel')}>{busy?'Cancelling…':'Cancel at period end'}</button>}</div>
   {msg&&<p role="status">{msg}</p>}</div>;
+ /* Same as Keep above: with card payment off a Switch tap could only
+    fail, yet it was still offered beside the "cannot be kept" note. */
+ if(subscribed&&!hosted)return <p role="status" style={{margin:0,minHeight:48,display:'flex',alignItems:'center'}}>
+  Card payment is off, so switching is unavailable here.</p>;
  if(subscribed)return <div>
   <button className="btn" disabled={busy} style={{minHeight:48}} onClick={()=>act('switch')}>{busy?'Switching…':`Switch to ${planId==='growth'?'Growth':'Pro'} — ${priceLabel}`}</button>
   {/* No explanation under the button: BillingView's line above the
