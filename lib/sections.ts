@@ -77,7 +77,9 @@ export function normalizeSections(raw:any):Section[]{
    collectionSlug:String(s.collectionSlug??'').slice(0,100),
    html:String(s.html??'').slice(0,20000),css:String(s.css??'').slice(0,10000),
    settings:(s.settings&&typeof s.settings==='object'&&!Array.isArray(s.settings))
-     ?Object.fromEntries(Object.entries(s.settings).slice(0,20).map(([k,v])=>[k.slice(0,40),String(v).slice(0,2000)])):{},
+     ?Object.fromEntries(Object.entries(s.settings).slice(0,20)
+     .filter(([,v])=>typeof v==='string'||typeof v==='number'||typeof v==='boolean')
+     .map(([k,v])=>[k.slice(0,40),String(v).slice(0,2000)])):{},
    blocks:normalizeBlocks(s.blocks)};
  });
 }
@@ -95,15 +97,20 @@ export function normalizeBlocks(raw:any){
 }
 /** Enabled blocks, or rows parsed from legacy newline text (pre-blocks sections). */
 export function sectionBlocks(s:Section):{title:string;text:string;image?:string;link?:string}[]{
- if(s.blocks?.length)return s.blocks.filter(b=>b.enabled);
- return String(s.text||'').split('\n').map(l=>l.trim()).filter(Boolean).slice(0,MAX_BLOCKS)
+ if(Array.isArray(s?.blocks)&&s.blocks.length)
+  return s.blocks.filter(b=>b&&typeof b==='object'&&b.enabled!==false)
+   .map(b=>({title:String(b.title??''),text:String(b.text??''),
+     image:String(b.image??''),link:String(b.link??'')}));
+ return String(s?.text||'').split('\n').map(l=>l.trim()).filter(Boolean).slice(0,MAX_BLOCKS)
   .map(line=>{const[h,...rest]=line.split(' — ');
    if(s.type==='logo-list'){const[name,img]=line.split('|').map(x=>x.trim());
     return{title:name||'',text:'',image:img||''};}
    if(s.type==='gallery')return{title:'',text:'',image:line};
    return{title:(h||'').trim(),text:rest.join(' — ').trim()};});
 }
-export const setting=(s:Section,k:string,fallback='')=>s.settings?.[k]??fallback;
+export const setting=(s:Section,k:string,fallback='')=>{
+ const v=(s?.settings&&typeof s.settings==='object'&&!Array.isArray(s.settings))?s.settings[k]:undefined;
+ return typeof v==='string'?v:(typeof v==='number'||typeof v==='boolean'?String(v):fallback);};
 export const sectionLimit=(s:Section,fallback:number)=>{
  const n=parseInt(setting(s,'limit',''),10);
  return Number.isFinite(n)?Math.min(24,Math.max(1,n)):fallback;};
@@ -116,7 +123,7 @@ export const sectionBg=(s:Section)=>{
  const c=setting(s,'bg');return /^#[0-9a-fA-F]{3,8}$/.test(c)?c:'';};
 /** Only internal paths / https links may be used as a section button. */
 export function safeSectionLink(link:string,fallback:string){
- const l=(link||'').trim();
+ const l=(typeof link==='string'?link:'').trim();
  if(/^https:\/\/[^\s]+$/i.test(l))return l;
  if(l.startsWith('/')&&!l.startsWith('//')&&!l.startsWith('/\\')&&!/[\u0000-\u0020\u007f\\]/.test(l)){
   // Bare store paths taught by AI prompts (/shop, /cart…) 404 at platform

@@ -51,7 +51,12 @@ function termWhere(t:string){
   {collection:{OR:vs.map(v=>({title:ci(v)}))}},
   {variants:{some:{OR:vs.flatMap(v=>[{title:ci(v)},{sku:ci(v)}])}}}]};
 }
-export function ratingOf(p:any){const r=p.reviews||[];
+export function ratingOf(p:any){
+ // Aggregate fields (queryProducts groupBy) win; the reviews array is
+ // only a fallback for rows a caller loaded some other way.
+ if(typeof p?.ratingAverage==='number'&&typeof p?.reviewCount==='number')
+  return {avg:p.ratingAverage,count:p.reviewCount};
+ const r=p.reviews||[];
  return {avg:r.length?r.reduce((a:number,x:any)=>a+x.rating,0)/r.length:0,count:r.length};}
 export function scoreProduct(p:any,terms:string[],q:string){
  const title=(p.title||'').toLowerCase(),desc=(p.description||'').toLowerCase(),sku=(p.sku||'').toLowerCase(),
@@ -83,9 +88,20 @@ async function queryProducts(storeId:string,q:string,opts:SearchFilters={}){
  const rows=await prisma.product.findMany({where:{storeId,...listedProductWhere(),
    ...(terms.length?{AND:terms.map(termWhere)}:{}),
    ...(opts.collectionSlug?{collection:{slug:opts.collectionSlug}}:{})},
-  include:{collection:{select:{title:true,slug:true}},variants:{where:{active:true},orderBy:{position:'asc'},select:{id:true,title:true,price:true,compareAt:true,stock:true,sku:true,image:true,optionValues:true,weightKg:true,trackStock:true,backorder:true,requiresShipping:true,active:true,isDefault:true,position:true}},
-   reviews:{where:{status:'approved'},select:{rating:true}}},
+  include:{collection:{select:{title:true,slug:true}},variants:{where:{active:true},orderBy:{position:'asc'},select:{id:true,title:true,price:true,compareAt:true,stock:true,sku:true,image:true,optionValues:true,weightKg:true,trackStock:true,backorder:true,requiresShipping:true,active:true,isDefault:true,position:true}}},
   orderBy:{createdAt:'desc'},take:opts.take?Math.max(opts.take*4,opts.take):500});
+ // Rating via DB aggregate, never an unbounded reviews include: one
+ // popular product with 100k approved reviews made every public
+ // search/catalog request load all of them just to average (same fix
+ // wishlist/recently-viewed already carry). publicProduct forwards
+ // ratingAverage/reviewCount; productRating prefers them too.
+ const ratingRows=rows.length?await prisma.review.groupBy({by:['productId'],
+   where:{storeId,productId:{in:rows.map(r=>r.id)},status:'approved'},
+   _count:{_all:true},_avg:{rating:true}}).catch(()=>[] as any[]):[];
+ const ratingBy=new Map(ratingRows.map((r:any)=>[r.productId,
+   {count:r._count._all,avg:r._avg.rating||0}]));
+ for(const r of rows as any[]){const agg=ratingBy.get(r.id);
+  r.ratingAverage=agg?agg.avg:0;r.reviewCount=agg?agg.count:0;}
  const scored=rows.filter(p=>
    (opts.minPrice===undefined||p.price>=opts.minPrice)&&
    (opts.maxPrice===undefined||p.price<=opts.maxPrice)&&

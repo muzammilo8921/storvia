@@ -45,8 +45,10 @@ export function TrustBadges({codEnabled, bankTransferEnabled, trackHref, compact
   compact?: boolean;
 }) {
   const badges: {key: string; icon: React.ReactNode; title: string; sub: string; href?: string}[] = [];
-  if (codEnabled) badges.push({key: 'cod', icon: icon.cash, title: 'Cash on Delivery', sub: 'Parcel milne par paisay dein'});
-  if (bankTransferEnabled) badges.push({key: 'bank', icon: icon.bank, title: 'Bank transfer', sub: 'Apne bank app se pay karein'});
+  // Compact pill hides the Roman sub-line, so its title itself must be Roman
+  // (a bare English "Bank transfer" tells a COD shopper nothing).
+  if (codEnabled) badges.push({key: 'cod', icon: icon.cash, title: compact ? 'COD — parcel par paisay' : 'Cash on Delivery (COD)', sub: 'Parcel milne par paisay dein'});
+  if (bankTransferEnabled) badges.push({key: 'bank', icon: icon.bank, title: compact ? 'Bank se pay karein' : 'Bank transfer (bank se bhejein)', sub: 'Apne bank app se pay karein'});
   badges.push({key: 'nocard', icon: icon.lock, title: 'Card details nahi chahiyein', sub: 'Checkout card number kabhi nahi maangta'});
   if (trackHref) badges.push({key: 'track', icon: icon.track, title: 'Order track karein', sub: 'Order ke baad yahan halat dekhein', href: trackHref});
   if (!badges.length) return null;

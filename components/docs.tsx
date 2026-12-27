@@ -170,6 +170,14 @@ export function DocsShell({children}: {children: React.ReactNode}) {
           .sv-docs-auth{margin-left:auto}
           .sv-docs-header .sv-docs-nav{order:3}
           .sv-docs-header .btn.small{padding:10px 14px;white-space:nowrap}
+          /* next1: 361-640 the wordmark fits beside Login/Start with
+             tighter auth pills — docs/blog were the only public pages
+             showing a bare "S" with no Storvia name on phones. */
+          @media(min-width:361px){
+            .sv-docs-header .logo span{display:inline}
+            .sv-docs-header .btn.small{padding:10px 10px;font-size:13.5px}
+            .sv-docs-auth{gap:6px!important}
+          }
           .header .sv-docs-nav{flex-wrap:nowrap;gap:2px;justify-content:space-between}
           /* held5: 13px/6px still cut "Theme guide" at 360 (global nav
              styles won); header-scoped compact chips fit one row. */

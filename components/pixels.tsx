@@ -39,21 +39,22 @@ export function trackCommerce(kind:'view_item'|'add_to_cart'|'begin_checkout'|'p
  const w:any=typeof window!=='undefined'?window:{};const currency=isoCurrency(o.currency);const value=Number(o.value)||0;
  if(typeof window!=='undefined'&&pixelBlocked())return false;
  const b=binding();
- const ids=o.items.map(i=>i.item_id);const contents=o.items.map(i=>({id:i.item_id,quantity:i.quantity||1,item_price:i.price}));
+ const items=Array.isArray(o.items)?o.items.filter(i=>i&&typeof i==='object'):[];
+ const ids=items.map(i=>i.item_id);const contents=items.map(i=>({id:i.item_id,quantity:i.quantity||1,item_price:i.price}));
  const metaName={view_item:'ViewContent',add_to_cart:'AddToCart',begin_checkout:'InitiateCheckout',purchase:'Purchase'}[kind];
  const ttName={view_item:'ViewContent',add_to_cart:'AddToCart',begin_checkout:'InitiateCheckout',purchase:'CompletePayment'}[kind];
  const metaParams={content_ids:ids,contents,content_type:'product',value,currency,...(o.transactionId?{order_id:o.transactionId}:{})};
  try{if(w.fbq&&(!b||b.meta)){if(b?.meta)w.fbq('trackSingle',b.meta,metaName,metaParams,o.eventId?{eventID:o.eventId}:undefined);
   else w.fbq('track',metaName,metaParams,o.eventId?{eventID:o.eventId}:undefined)}}catch{}
  // TikTok contents schema differs from Meta's: content_id/content_type/price.
- const ttContents=o.items.map(i=>({content_id:i.item_id,content_type:'product',content_name:i.item_name,quantity:i.quantity||1,price:i.price}));
+ const ttContents=items.map(i=>({content_id:i.item_id,content_type:'product',content_name:i.item_name,quantity:i.quantity||1,price:i.price}));
  const ttParams={contents:ttContents,content_type:'product',value,currency,...(o.transactionId?{order_id:o.transactionId}:{})};
  try{if(w.ttq&&(!b||b.tiktok)){const tt=b?.tiktok&&w.ttq.instance?w.ttq.instance(b.tiktok):w.ttq;
   tt.track&&tt.track(ttName,ttParams)}}catch{}
  if(kind==='add_to_cart')try{w.__svAtc={ids,ts:Date.now(),slug:b?.slug||urlSlug()}}catch{} // lets tiktok-pixel.tsx avoid double-firing
- try{if(w.gtag&&(!b||b.ga))w.gtag('event',kind,{currency,value,items:o.items,
+ try{if(w.gtag&&(!b||b.ga))w.gtag('event',kind,{currency,value,items,
   ...(b?.ga?{send_to:b.ga}:{}),...(o.transactionId?{transaction_id:o.transactionId}:{})})}catch{}
- dl({event:kind,ecommerce:{currency,value,items:o.items,...(o.transactionId?{transaction_id:o.transactionId}:{})}});
+ dl({event:kind,ecommerce:{currency,value,items,...(o.transactionId?{transaction_id:o.transactionId}:{})}});
  return true;
 }
 export function trackAddToCart(p:{id:string;title:string;price:number;quantity?:number;currency?:string}){

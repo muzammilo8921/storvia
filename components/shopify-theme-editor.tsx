@@ -874,7 +874,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   const q=pickerQ.trim().toLowerCase();
   /* Human words: sellers type slider/photo/discount/sawal, catalogue
      says slideshow/gallery/countdown/faq — those searches found none. */
-  const SYN:Record<string,string[]>={slider:['slideshow'],photo:['gallery','image'],
+  const SYN:Record<string,string[]>={slider:['slideshow','testimonials','gallery'],photo:['gallery','image'],
    tasveer:['gallery','image'],discount:['countdown','sale'],coupon:['countdown','sale'],
    sawal:['faq'],question:['faq'],review:['testimonials'],reviews:['testimonials'],
    brand:['logo'],email:['newsletter'],timer:['countdown'],offer:['countdown','sale'],
@@ -891,7 +891,40 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    location:['rich text'],hours:['collapsible','rich text'],
    whatsapp:['rich text'],promo:['countdown','sale','slideshow'],
    heading:['rich text','text','hero'],cta:['hero','banner','button'],
-   reel:['video'],reels:['video'],tiktok:['video'],youtube:['video']};
+   reel:['video'],reels:['video'],tiktok:['video'],youtube:['video'],
+   /* next1 probe: everyday section names that found nothing —
+      "sale banner", "pricing table", "accordion", "carousel",
+      "benefits", "opening hours", "shop all", "before after"… */
+   sale:['countdown','sale','banner','slideshow'],
+   banner:['banner','slideshow','video'],
+   hero:['hero','image banner'],
+   pricing:['multi-column'],plan:['multi-column'],table:['multi-column','collapsible'],
+   comparison:['multi-column','collapsible'],
+   before:['gallery','image with text'],after:['gallery','image with text'],
+   benefits:['multi-column'],guarantee:['multi-column','collapsible'],
+   badge:['multi-column','logo'],badges:['multi-column','logo'],
+   icon:['multi-column','logo'],features:['multi-column'],
+   list:['multi-column','logo list','collapsible'],
+   carousel:['slideshow','gallery','featured products','product grid'],
+   accordion:['collapsible','faq'],tabs:['collapsible'],tab:['collapsible'],
+   dropdown:['collapsible','faq'],
+   address:['rich text','collapsible','faq'],opening:['collapsible','rich text'],
+   store:['rich text','collapsible'],team:['multi-column','rich text'],
+   staff:['multi-column','rich text'],client:['logo','testimonials'],
+   press:['logo'],quote:['testimonials','rich text'],
+   help:['faq','collapsible'],policy:['collapsible','rich text','faq'],
+   info:['collapsible','rich text','faq'],
+   shop:['product','collection'],look:['gallery','image with text'],
+   follow:['logo','gallery','newsletter'],seen:['logo'],
+   grid:['gallery','product grid','collection list'],
+   item:['featured product','product'],single:['featured product'],
+   buy:['featured product'],button:['button','featured product'],
+   welcome:['hero','rich text'],intro:['hero','rich text','text'],
+   cover:['hero','banner'],ends:['countdown'],limited:['countdown'],
+   time:['countdown'],lookbook:['gallery'],masonry:['gallery'],
+   hotspot:['gallery','image with text'],
+   shoppable:['gallery','featured product'],
+   form:['newsletter']};
   /* 'custom' gets the prominent AI card + library above the grid instead.
      Word-wise: the whole-phrase match failed "photo gallery",
      "customer reviews" orderings and every two-word search whose words
@@ -899,7 +932,12 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      or via a synonym), like Features search. */
   /* "faq?" / "sale!" typed on a phone matched nothing — strip
      punctuation before matching, same as Features search. */
-  const words=q.replace(/[^a-z0-9\s-]/g,' ').split(/[\s-]+/).filter(Boolean);
+  /* Filler words must not hide a section: "shop all", "shop the look"
+     and "follow us" found nothing because all/the/us matched no label. */
+  const STOP=new Set(['the','a','an','all','my','us','for','me','to','of','on','in']);
+  const rawWords=q.replace(/[^a-z0-9\s-]/g,' ').split(/[\s-]+/).filter(Boolean);
+  const keptWords=rawWords.filter(w=>!STOP.has(w));
+  const words=keptWords.length?keptWords:rawWords;
   /* Plurals are how people type: "photos", "brands", "videos",
      "questions", "banners" matched nothing (labels are singular) —
      same singularising Features search already does. */
@@ -915,7 +953,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     and "main", so searching email put the Custom AI card above the
     Newsletter section the seller actually wanted. */
  const showCustomCard=!pickerQ.trim()
-  ||/(^|\s)(custom|ai|code|html)(\s|$)/.test(pickerQ.trim().toLowerCase())
+  /* Embed/form/widget searches are Custom-section jobs (paste HTML);
+     they used to dead-end at "No section matches". */
+  ||/(^|\s)(custom|ai|code|html|embed|iframe|widget|form)(\s|$)/.test(pickerQ.trim().toLowerCase())
   ||customLib.some(item=>pickerQ.trim().toLowerCase().split(/\s+/)
     .every(w=>item.name.toLowerCase().includes(w)));
 
@@ -1660,9 +1700,18 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       </div>)}
      </div>}
     </>}
+    {/* The announcement bar is not a section — searching it here
+        dead-ended at "No section matches" with no pointer to the
+        Announcement row in the left rail where it is edited. */}
+    {/(announcement|marquee|ticker|scrolling|top bar)/.test(pickerQ.trim().toLowerCase())
+     &&<p role="status" style={{color:'#365314',fontWeight:700,margin:'4px 2px 10px'}}>
+      The announcement bar is not a section — close this and tap
+      “Announcement bar” in the left rail to edit it.</p>}
     {/* Not when the Custom card above matched: "custom" showed that
         card AND "No section matches custom" underneath it. */}
-    {pickerDefs.length===0&&!showCustomCard&&<p style={{color:'#5b6b4a'}}>
+    {pickerDefs.length===0&&!showCustomCard
+     &&!/(announcement|marquee|ticker|scrolling|top bar)/.test(pickerQ.trim().toLowerCase())
+     &&<p style={{color:'#5b6b4a'}}>
      No section matches “{pickerQ}”. <button type="button"
       className={`${styles.btn} ${styles.btnGhost}`} style={{minHeight:44}}
       onClick={()=>setPickerQ('')}>Clear search</button></p>}

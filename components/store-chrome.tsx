@@ -10,14 +10,24 @@ import LanguageToggle from '@/components/language-toggle';
 import {t,translateChromeLabel,type Locale} from '@/lib/i18n';
 /** Storefront header/footer rendered from theme.header / theme.footer
  * (complete100/050). Defaults reproduce the old hardcoded chrome. */
+/** Chrome must never 500 the store: malformed stored theme/settings
+ *  degrade to defaults here instead of throwing in the layout (which
+ *  sits outside the segment error boundary). */
+const asTheme=(t:any)=>t&&typeof t==='object'&&!Array.isArray(t)?t:{};
+const safeHeaderFooter=(theme:any)=>{try{return normalizeHeaderFooter(theme)}
+ catch{return normalizeHeaderFooter({})}};
+const safeMenus=(theme:any)=>{try{return normalizeMenus(theme)}catch{return[]}};
 function NavLink({slug,link,locale='en'}:{slug:string;link:{label:string;href:string};locale?:Locale}){
  const href=resolveHref(slug,link.href);
  return isExternal(link.href)
   ? <a href={href} target="_blank" rel="noreferrer">{translateChromeLabel(link.label,locale)}</a>
   : <Link href={href}>{translateChromeLabel(link.label,locale)}</Link>;
 }
-export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEnabled,bankTransferEnabled,markets,locale='en',languages=['en','ur-Latn','ur'],menuTargets,showCartNote}:{slug:string;storeName:string;theme:any;wishlistEnabled?:boolean;freeOver?:number;codEnabled?:boolean;bankTransferEnabled?:boolean;markets?:{country:string;currency:string;label:string;isDefault?:boolean;exchangeRate?:number}[];locale?:Locale;languages?:Locale[];menuTargets?:MenuTargets;showCartNote?:boolean}){
- const {header}=normalizeHeaderFooter(theme);
+export function StoreHeader({slug,storeName,theme:rawTheme,wishlistEnabled,freeOver,codEnabled,bankTransferEnabled,markets:rawMarkets,locale='en',languages:rawLanguages=['en','ur-Latn','ur'],menuTargets,showCartNote}:{slug:string;storeName:string;theme:any;wishlistEnabled?:boolean;freeOver?:number;codEnabled?:boolean;bankTransferEnabled?:boolean;markets?:{country:string;currency:string;label:string;isDefault?:boolean;exchangeRate?:number}[];locale?:Locale;languages?:Locale[];menuTargets?:MenuTargets;showCartNote?:boolean}){
+ const theme=asTheme(rawTheme);
+ const markets=Array.isArray(rawMarkets)?rawMarkets.filter(m=>m&&typeof m==='object'):undefined;
+ const languages=(Array.isArray(rawLanguages)?rawLanguages:['en','ur-Latn','ur']) as Locale[];
+ const {header}=safeHeaderFooter(theme);
  const dark=theme.headerStyle==='dark';const centered=theme.headerStyle==='centered';
  const bg=header.background||(dark?theme.primary:undefined);
  const fg=header.textColor||(dark?'#fff':theme.text);
@@ -25,10 +35,12 @@ export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEn
  if(wishlistEnabled&&!nav.some(l=>l.href==='/wishlist'))nav.push({label:'Wishlist',href:'/wishlist'});
  // Menus editor (complete100/078): assigned header menu wins, with dropdowns;
  // optional mobile menu renders as a collapsible row under the header.
- const menus=normalizeMenus(theme);
- const stripWish=(items:any[]):any[]=>wishlistEnabled?items:items
-  .filter(it=>menuItemPath(it)!=='/wishlist')
-  .map(it=>({...it,children:stripWish(it.children||[])}));
+ const menus=safeMenus(theme);
+ const stripWish=(items:any[],depth=0):any[]=>{
+  const list=(Array.isArray(items)?items:[]).filter(it=>it&&typeof it==='object');
+  if(wishlistEnabled||depth>4)return list;
+  return list.filter(it=>menuItemPath(it)!=='/wishlist')
+   .map(it=>({...it,children:stripWish(it.children,depth+1)}))};
  const headMenuRaw=theme.menus?menuAt(menus,'header'):undefined;
  const headMenu=headMenuRaw?{...headMenuRaw,items:stripWish(headMenuRaw.items)}:undefined;
  const mobileMenuRaw=theme.menus?menuAt(menus,'mobile'):undefined;
@@ -37,10 +49,10 @@ export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEn
   ? <a key={key} href={menuItemHref(slug,it,menuTargets)} target="_blank" rel="noreferrer" style={indent?{marginInlineStart:indent}:undefined}>{translateChromeLabel(it.label,locale)}{it.badge?` · ${it.badge}`:''}</a>
   : <Link key={key} href={menuItemHref(slug,it,menuTargets)} style={indent?{marginInlineStart:indent}:undefined}>{translateChromeLabel(it.label,locale)}{it.badge?<span className="pill" style={{marginInlineStart:5}}>{it.badge}</span>:null}</Link>;
  // 3-level dropdown: children, then grandchildren indented under them.
- const dropdownKids=(kids:any[])=>kids.flatMap(c=>[
+ const dropdownKids=(kids:any[])=>(Array.isArray(kids)?kids:[]).flatMap(c=>[
    menuLink(c,c.id),
    ...(c.children||[]).map((g:any)=>menuLink(g,g.id,18))]);
- const mobileKids=(items:any[],depth:number):any[]=>items.flatMap(it=>[
+ const mobileKids=(items:any[],depth:number):any[]=>(Array.isArray(items)&&depth<=4?items:[]).flatMap(it=>[
    <span key={it.id} style={{marginInlineStart:depth*18}}>{menuLink(it,it.id+'-m')}</span>,
    ...mobileKids(it.children||[],depth+1)]);
  return (
@@ -84,19 +96,25 @@ export function StoreHeader({slug,storeName,theme,wishlistEnabled,freeOver,codEn
   </header>
  );
 }
-export function StoreFooter({slug,store,theme,settings,pages,contactEmail='',locale='en',menuTargets,wishlistEnabled}:{slug:string;store:any;theme:any;settings:any;pages:{id:string;slug:string;title:string}[];contactEmail?:string;locale?:Locale;menuTargets?:MenuTargets;wishlistEnabled?:boolean}){
- const {footer}=normalizeHeaderFooter(theme);
+export function StoreFooter({slug,store:rawStore,theme:rawTheme,settings:rawSettings,pages:rawPages,contactEmail='',locale='en',menuTargets,wishlistEnabled}:{slug:string;store:any;theme:any;settings:any;pages:{id:string;slug:string;title:string}[];contactEmail?:string;locale?:Locale;menuTargets?:MenuTargets;wishlistEnabled?:boolean}){
+ const theme=asTheme(rawTheme);
+ const store=rawStore&&typeof rawStore==='object'?rawStore:{name:'Store'};
+ const settings=rawSettings&&typeof rawSettings==='object'&&!Array.isArray(rawSettings)?rawSettings:{};
+ const pages=(Array.isArray(rawPages)?rawPages:[]).filter(p=>p&&typeof p==='object'&&p.slug);
+ const {footer}=safeHeaderFooter(theme);
  const socials=[['instagramUrl','Instagram'],['facebookUrl','Facebook'],['tiktokUrl','TikTok']]
   .filter(([k])=>settings?.[k]) as [string,string][];
- const footMenu=theme.menus?menuAt(normalizeMenus(theme),'footer'):undefined;
- const stripWishF=(items:any[]):any[]=>wishlistEnabled?items:items
-  .filter(it=>menuItemPath(it)!=='/wishlist')
-  .map(it=>({...it,children:stripWishF(it.children||[])}));
+ const footMenu=theme.menus?menuAt(safeMenus(theme),'footer'):undefined;
+ const stripWishF=(items:any[],depth=0):any[]=>{
+  const list=(Array.isArray(items)?items:[]).filter(it=>it&&typeof it==='object');
+  if(wishlistEnabled||depth>4)return list;
+  return list.filter(it=>menuItemPath(it)!=='/wishlist')
+   .map(it=>({...it,children:stripWishF(it.children,depth+1)}))};
  const footItems=footMenu?liveMenuItems(stripWishF(footMenu.items),menuTargets):[];
  const footLink=(it:any,key:string)=>(menuItemExternal(it)||it.newTab)
   ? <a key={key} href={menuItemHref(slug,it,menuTargets)} target="_blank" rel="noreferrer">{translateChromeLabel(it.label,locale)}</a>
   : <Link key={key} href={menuItemHref(slug,it,menuTargets)}>{translateChromeLabel(it.label,locale)}</Link>;
- const footKids=(items:any[],depth:number):any[]=>items.flatMap(it=>[
+ const footKids=(items:any[],depth:number):any[]=>(Array.isArray(items)&&depth<=4?items:[]).flatMap(it=>[
   <span key={it.id} style={{marginInlineStart:depth*14}}>{footLink(it,it.id+'-f')}</span>,
   ...footKids(it.children||[],depth+1)]);
  return <footer className="footer" style={{background:footer.background||theme.primary,...(footer.textColor?{color:footer.textColor}:{})}}>
@@ -131,8 +149,8 @@ export function StoreFooter({slug,store,theme,settings,pages,contactEmail='',loc
        the seller account (owner's Gmail included). Layout passes contactEmail
        only when it differs from the account + platform-owner email. */}
    {footer.showContact&&([settings?.address,settings?.city,settings?.phone,contactEmail].some(Boolean))&&<address style={{marginTop:16,fontStyle:'normal',display:'flex',gap:'4px 14px',flexWrap:'wrap',overflowWrap:'anywhere'}}>
-     {[settings?.address,settings?.city].filter(Boolean).length>0&&<span style={{display:'inline-flex',alignItems:'center',minHeight:44}}>{[settings?.address,settings?.city].filter(Boolean).join(', ')}</span>}
-     {settings?.phone&&<a href={`tel:${String(settings.phone).replace(/[^+0-9]/g,'')}`}>{settings.phone}</a>}
+     {[settings?.address,settings?.city].filter(v=>typeof v==='string'&&v).length>0&&<span style={{display:'inline-flex',alignItems:'center',minHeight:44}}>{[settings?.address,settings?.city].filter(v=>typeof v==='string'&&v).join(', ')}</span>}
+     {(typeof settings?.phone==='string'||typeof settings?.phone==='number')&&settings.phone&&<a href={`tel:${String(settings.phone).replace(/[^+0-9]/g,'')}`}>{String(settings.phone)}</a>}
      {contactEmail&&<a href={`mailto:${contactEmail}`}>{contactEmail}</a>}
     </address>}
    <p style={{marginTop:10,display:'flex',gap:16,flexWrap:'wrap'}}>
@@ -142,7 +160,7 @@ export function StoreFooter({slug,store,theme,settings,pages,contactEmail='',loc
     <Link href="/accessibility">{t('accessibility',locale)}</Link>
    </p>
    {footer.showSocial&&socials.length>0&&<div className="row">
-    {socials.map(([k,label])=><a key={k} href={settings[k]} target="_blank" rel="noreferrer">{label}</a>)}
+    {socials.filter(([k])=>typeof settings[k]==='string'&&/^https:\/\//.test(settings[k])).map(([k,label])=><a key={k} href={settings[k]} target="_blank" rel="noreferrer">{label}</a>)}
    </div>}
    <p style={{marginTop:28}}>{footer.copyright||`© ${new Date().getFullYear()} ${store.name}`}
     {footer.showPoweredBy&&<> · {t('poweredBy',locale)} <Link href="/" style={{color:footer.textColor||'#fff',fontWeight:700}}>Storvia</Link></>}

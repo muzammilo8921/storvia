@@ -8,6 +8,7 @@ import {ProductCard} from '@/components/product-card';
 import {normalizeSections} from '@/lib/sections';
 import {listedProductWhere} from '@/lib/products';
 import {publicProduct} from '@/lib/public-product';
+import {sanitizeColorsFonts} from '@/lib/theme-editor';
 export const dynamic='force-dynamic';
 /**
  * Home page = the seller's sections, in stored order, through the shared
@@ -27,26 +28,73 @@ export const dynamic='force-dynamic';
  * only where they belong: dashboard, owner, cart/checkout/wishlist.
  * All queries run in one parallel batch to keep that response fast.
  */
+/** Narrow selects (never full-row): a lagging prod DB missing a newer
+ *  Product/Collection column must not 500 the store home. If a query
+ *  still fails (schema drift the heal could not fix, transient DB
+ *  error), degrade to a minimal-column query, then to empty — the
+ *  store renders, sections hide, shoppers never see a 500. */
+const PRODUCT_SELECT={id:true,slug:true,title:true,price:true,compareAt:true,
+ image:true,stock:true,featured:true,media:true,kind:true,description:true,
+ shortDescription:true,tags:true,vendor:true,productType:true,status:true,
+ visibility:true,publishAt:true,memberOnly:true,reviewsEnabled:true,
+ preorderReleaseAt:true,weightKg:true,requiresShipping:true,options:true,
+ createdAt:true,collection:{select:{slug:true,title:true}}} as const;
+const PRODUCT_SELECT_MIN={id:true,slug:true,title:true,price:true,
+ compareAt:true,image:true,stock:true,featured:true,createdAt:true,
+ collection:{select:{slug:true,title:true}}} as const;
+async function homeProducts(storeId:string,extraWhere:any,take?:number){
+ try{
+  return await prisma.product.findMany({
+   where:{storeId,...listedProductWhere(),...extraWhere},
+   orderBy:{createdAt:'desc'},...(take?{take}:{}),select:PRODUCT_SELECT});
+ }catch(e:any){
+  console.error('[storefront] products query failed, minimal fallback:',e?.message||e);
+  try{
+   return await prisma.product.findMany({
+    where:{storeId,status:'active',...extraWhere},
+    orderBy:{createdAt:'desc'},...(take?{take}:{}),select:PRODUCT_SELECT_MIN});
+  }catch(e2:any){
+   console.error('[storefront] products fallback failed:',e2?.message||e2);
+   return [] as any[];
+  }
+ }
+}
+async function homeCollections(storeId:string){
+ try{
+  return await prisma.collection.findMany({where:{storeId},orderBy:{createdAt:'asc'},
+   select:{id:true,title:true,slug:true,description:true,image:true,
+    _count:{select:{products:{where:listedProductWhere()}}}}});
+ }catch(e:any){
+  console.error('[storefront] collections query failed, minimal fallback:',e?.message||e);
+  try{
+   const rows=await prisma.collection.findMany({where:{storeId},
+    select:{id:true,title:true,slug:true,description:true,image:true}});
+   return rows.map((c:any)=>({...c,_count:{products:0}}));
+  }catch(e2:any){
+   console.error('[storefront] collections fallback failed:',e2?.message||e2);
+   return [] as any[];
+  }
+ }
+}
 export default async function Page({params}:{params:Promise<{storeSlug:string}>}){
  const {storeSlug}=await params;
  const store=await getStore(storeSlug,{preview:true});if(!store)notFound();
- const t=store.themeObj;const currency=t.currency||store.settingsObj.currency||'Rs';
+ const t=sanitizeColorsFonts(store.themeObj);
+ const currency=(typeof t.currency==='string'&&t.currency)
+  ||(typeof store.settingsObj.currency==='string'&&store.settingsObj.currency)||'Rs';
  const sections=normalizeSections(store.sectionsArr);
  const boundSlugs=[...new Set(sections
   .filter(s=>s.enabled&&s.type==='featured-collection'&&s.collectionSlug)
   .map(s=>s.collectionSlug as string))];
  const [products,collections,boundProducts]=await Promise.all([
-  prisma.product.findMany({where:{storeId:store.id,...listedProductWhere()},
-   orderBy:{createdAt:'desc'},take:48,include:{collection:{select:{slug:true}}}}),
-  prisma.collection.findMany({where:{storeId:store.id},orderBy:{createdAt:'asc'},
-   include:{_count:{select:{products:{where:listedProductWhere()}}}}}),
-  boundSlugs.length?prisma.product.findMany({
-   where:{storeId:store.id,...listedProductWhere(),collection:{slug:{in:boundSlugs}}},
-   orderBy:{createdAt:'desc'},include:{collection:{select:{slug:true,title:true}}}}):Promise.resolve([]),
+  homeProducts(store.id,{},48),
+  homeCollections(store.id),
+  boundSlugs.length?homeProducts(store.id,{collection:{slug:{in:boundSlugs}}})
+   :Promise.resolve([] as any[]),
  ]);
  const productList=products.map(p=>publicProduct(p));
  const collectionList=collections.map(c=>({id:c.id,title:c.title,slug:c.slug,
-  description:c.description,image:c.image,count:c._count.products}));
+  description:c.description,image:c.image,count:c._count?.products??0}));
  // Guarantee real products + prices in the server HTML even when the
  // seller hid/disabled every product section (or bound a featured
  // collection that is currently empty): fall back to a plain grid of

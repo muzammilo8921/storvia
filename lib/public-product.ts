@@ -35,14 +35,14 @@ export function publicProduct(p: any) {
     weightKg: p.weightKg || 0, requiresShipping: p.requiresShipping !== false,
     trackStock: p.trackStock !== false, backorder: p.backorder || 'deny',
     options: p.options || '', featured: !!p.featured,
-    collectionSlug: p.collectionSlug || p.collection?.slug || '',
-    collection: p.collection
+    collectionSlug: p.collectionSlug || (typeof p.collection === 'object' ? p.collection?.slug : '') || '',
+    collection: p.collection && typeof p.collection === 'object'
       ? { slug: p.collection.slug || '', title: p.collection.title || '' } : null,
     createdAt: iso(p.createdAt),
     ratingAverage: typeof p.ratingAverage === 'number' ? p.ratingAverage : undefined,
     reviewCount: typeof p.reviewCount === 'number' ? p.reviewCount : undefined,
-    variants: (p.variants || []).map(v),
-    reviews: (p.reviews || []).map((r: any) => ({ rating: r.rating })),
+    variants: (Array.isArray(p.variants) ? p.variants.filter((x: any) => x && typeof x === 'object') : []).map(v),
+    reviews: (Array.isArray(p.reviews) ? p.reviews.filter((r: any) => r && typeof r === 'object') : []).map((r: any) => ({ rating: Number(r.rating) || 0 })),
   };
 }
 export const publicProducts = (rows: any[]) => (rows || []).map(publicProduct);

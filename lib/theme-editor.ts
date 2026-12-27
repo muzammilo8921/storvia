@@ -55,11 +55,16 @@ export function googleFontsHref(...fontValues:(string|undefined|null)[]):string|
 const clamp=(v:any,min:number,max:number,fb:number)=>{const n=Number(v);return Number.isFinite(n)?Math.min(max,Math.max(min,Math.round(n))):fb};
 /** Return a copy of theme with colors/fonts validated & defaults filled. Safe to render. */
 export function sanitizeColorsFonts<T extends Record<string,any>>(theme:T):T{
- const t:any={...theme};
+ const t:any={...(theme&&typeof theme==='object'&&!Array.isArray(theme)?theme:{})};
  for(const f of COLOR_FIELDS)t[f.key]=normalizeHex(t[f.key],f.fallback);
  if(!isSafeFont(t.font))t.font=FONT_OPTIONS[0].value;
  if(!isSafeFont(t.headingFont))t.headingFont=t.font;
  t.bodySize=clamp(t.bodySize,12,20,16);t.headingSize=clamp(t.headingSize,20,64,34);
  t.headingWeight=[400,600,700,800,900].includes(Number(t.headingWeight))?Number(t.headingWeight):800;
+ // Layout interpolates these into class names / CSS vars / <style>:
+ // non-string or non-numeric stored values must not reach the page.
+ t.radius=clamp(t.radius,0,40,18);
+ for(const k of ['preset','cardStyle','headerStyle','currency'])
+  if(typeof t[k]!=='string'||!/^[A-Za-z0-9 _.-]{1,40}$/.test(t[k]))t[k]=k==='currency'?'Rs':'minimal';
  return t;
 }

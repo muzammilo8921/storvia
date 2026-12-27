@@ -10,8 +10,9 @@ import {prisma} from './prisma';
 // logged and skipped so one bad table never kills every page. Called
 // from getUser/requireStore, so every dashboard/owner page is covered.
 const COLUMNS:Record<string,string[]>={
- User:[`"email" TEXT DEFAULT ''`,`"name" TEXT DEFAULT ''`,`"passwordHash" TEXT DEFAULT ''`,`"emailVerifiedAt" TIMESTAMP(3)`,`"role" TEXT DEFAULT 'USER'`,`"status" TEXT DEFAULT 'active'`,`"tokenVersion" INTEGER DEFAULT 0`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"updatedAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
+ User:[`"email" TEXT DEFAULT ''`,`"name" TEXT DEFAULT ''`,`"passwordHash" TEXT DEFAULT ''`,`"emailVerifiedAt" TIMESTAMP(3)`,`"role" TEXT DEFAULT 'USER'`,`"status" TEXT DEFAULT 'active'`,`"tokenVersion" INTEGER DEFAULT 0`,`"ownerBootstrapPendingAt" TIMESTAMP(3)`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"updatedAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
  TrialClaim:[`"emailHash" TEXT DEFAULT ''`,`"ipHash" TEXT`,`"trialStartedAt" TIMESTAMP(3)`,`"storeId" TEXT`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
+ OtpVerifyBudget:[`"keyHash" TEXT DEFAULT ''`,`"fails" INTEGER DEFAULT 0`,`"lastFailAt" TIMESTAMP(3)`,`"nextAttemptAt" TIMESTAMP(3)`,`"expiresAt" TIMESTAMP(3)`],
  OtpCode:[`"email" TEXT DEFAULT ''`,`"codeHash" TEXT DEFAULT ''`,`"codeEnc" TEXT`,`"lastSentAt" TIMESTAMP(3)`,`"purpose" TEXT DEFAULT ''`,`"expiresAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"attempts" INTEGER DEFAULT 0`,`"usedAt" TIMESTAMP(3)`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
  Store:[`"ownerId" TEXT DEFAULT ''`,`"name" TEXT DEFAULT ''`,`"slug" TEXT DEFAULT ''`,`"category" TEXT DEFAULT 'General'`,`"description" TEXT DEFAULT ''`,`"theme" TEXT DEFAULT '{}'`,`"sections" TEXT DEFAULT '[]'`,`"settings" TEXT DEFAULT '{}'`,`"status" TEXT DEFAULT 'active'`,`"plan" TEXT DEFAULT 'free'`,`"planStatus" TEXT DEFAULT 'trialing'`,`"planId" TEXT`,`"trialStartedAt" TIMESTAMP(3)`,`"currentPeriodEndsAt" TIMESTAMP(3)`,`"paymentPending" BOOLEAN DEFAULT false`,`"paymentPendingSince" TIMESTAMP(3)`,`"pausedAt" TIMESTAMP(3)`,`"apps" TEXT DEFAULT '[]'`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"updatedAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
  Staff:[`"storeId" TEXT DEFAULT ''`,`"userId" TEXT`,`"email" TEXT DEFAULT ''`,`"role" TEXT DEFAULT 'staff'`,`"status" TEXT DEFAULT 'invited'`,`"invitedById" TEXT`,`"inviteExpiresAt" TIMESTAMP(3)`,`"lastActiveAt" TIMESTAMP(3)`,`"suspendedAt" TIMESTAMP(3)`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
@@ -69,7 +70,7 @@ const COLUMNS:Record<string,string[]>={
  CourierBooking:[`"storeId" TEXT DEFAULT ''`,`"orderId" TEXT DEFAULT ''`,`"courier" TEXT DEFAULT 'other'`,`"trackingNumber" TEXT DEFAULT ''`,`"trackingUrl" TEXT DEFAULT ''`,`"status" TEXT DEFAULT 'booked'`,`"codAmount" DOUBLE PRECISION DEFAULT 0`,`"fee" DOUBLE PRECISION DEFAULT 0`,`"note" TEXT DEFAULT ''`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"updatedAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
  ApiKey:[`"storeId" TEXT DEFAULT ''`,`"name" TEXT DEFAULT ''`,`"prefix" TEXT DEFAULT ''`,`"keyHash" TEXT DEFAULT ''`,`"scopes" TEXT DEFAULT '[]'`,`"createdBy" TEXT DEFAULT ''`,`"lastUsedAt" TIMESTAMP(3)`,`"expiresAt" TIMESTAMP(3)`,`"revokedAt" TIMESTAMP(3)`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
  ApiIdempotencyKey:[`"storeId" TEXT DEFAULT ''`,`"apiKeyId" TEXT DEFAULT ''`,`"keyHash" TEXT DEFAULT ''`,`"method" TEXT DEFAULT 'POST'`,`"resource" TEXT DEFAULT ''`,`"requestHash" TEXT DEFAULT ''`,`"status" TEXT DEFAULT 'in_progress'`,`"responseStatus" INTEGER`,`"responseBody" TEXT DEFAULT ''`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"expiresAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
- WebhookSubscription:[`"storeId" TEXT DEFAULT ''`,`"url" TEXT DEFAULT ''`,`"secret" TEXT DEFAULT ''`,`"events" TEXT DEFAULT '[]'`,`"active" BOOLEAN DEFAULT true`,`"failureCount" INTEGER DEFAULT 0`,`"lastDeliveredAt" TIMESTAMP(3)`,`"lastFailedAt" TIMESTAMP(3)`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"updatedAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
+ WebhookSubscription:[`"storeId" TEXT DEFAULT ''`,`"url" TEXT DEFAULT ''`,`"secret" TEXT DEFAULT ''`,`"events" TEXT DEFAULT '[]'`,`"active" BOOLEAN DEFAULT true`,`"createdBy" TEXT DEFAULT ''`,`"failureCount" INTEGER DEFAULT 0`,`"lastDeliveredAt" TIMESTAMP(3)`,`"lastFailedAt" TIMESTAMP(3)`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"updatedAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
  WebhookDelivery:[`"storeId" TEXT DEFAULT ''`,`"subscriptionId" TEXT DEFAULT ''`,`"event" TEXT DEFAULT ''`,`"payload" TEXT DEFAULT ''`,`"status" TEXT DEFAULT 'pending'`,`"attempts" INTEGER DEFAULT 0`,`"nextAttemptAt" TIMESTAMP(3)`,`"lastStatusCode" INTEGER`,`"lastError" TEXT DEFAULT ''`,`"deliveredAt" TIMESTAMP(3)`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"updatedAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
  ReturnCase:[`"storeId" TEXT DEFAULT ''`,`"orderId" TEXT DEFAULT ''`,`"number" TEXT DEFAULT ''`,`"kind" TEXT DEFAULT 'return'`,`"status" TEXT DEFAULT 'requested'`,`"outcome" TEXT DEFAULT 'refund'`,`"reasonCode" TEXT DEFAULT 'other'`,`"reasonNote" TEXT DEFAULT ''`,`"photoUrl" TEXT DEFAULT ''`,`"customerEmail" TEXT DEFAULT ''`,`"customerPhone" TEXT DEFAULT ''`,`"instructions" TEXT DEFAULT ''`,`"declineReason" TEXT DEFAULT ''`,`"returnTracking" TEXT DEFAULT ''`,`"createdBy" TEXT DEFAULT 'customer'`,`"replacementOrderId" TEXT DEFAULT ''`,`"balanceDueMinor" INTEGER DEFAULT 0`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"updatedAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"decidedAt" TIMESTAMP(3)`,`"receivedAt" TIMESTAMP(3)`,`"completedAt" TIMESTAMP(3)`],
  ReturnLine:[`"caseId" TEXT DEFAULT ''`,`"orderItemId" TEXT DEFAULT ''`,`"productId" TEXT`,`"title" TEXT DEFAULT ''`,`"variant" TEXT DEFAULT ''`,`"qtyRequested" INTEGER DEFAULT 1`,`"qtyReceived" INTEGER DEFAULT 0`,`"qtyRestock" INTEGER DEFAULT 0`,`"qtyDamaged" INTEGER DEFAULT 0`,`"restockedQty" INTEGER DEFAULT 0`,`"unitPaidMinor" INTEGER DEFAULT 0`,`"exchangeProductId" TEXT DEFAULT ''`,`"exchangeVariant" TEXT DEFAULT ''`,`"exchangeQty" INTEGER DEFAULT 0`,`"exchangeUnitMinor" INTEGER DEFAULT 0`],
@@ -87,6 +88,7 @@ const COLUMNS:Record<string,string[]>={
  MembershipPlan:[`"storeId" TEXT DEFAULT ''`,`"name" TEXT DEFAULT ''`,`"description" TEXT DEFAULT ''`,`"price" DOUBLE PRECISION DEFAULT 0`,`"interval" TEXT DEFAULT 'month'`,`"intervalCount" INTEGER DEFAULT 1`,`"discountPercent" DOUBLE PRECISION DEFAULT 0`,`"active" BOOLEAN DEFAULT true`,`"position" INTEGER DEFAULT 0`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"updatedAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
  Membership:[`"storeId" TEXT DEFAULT ''`,`"customerId" TEXT DEFAULT ''`,`"email" TEXT DEFAULT ''`,`"planId" TEXT DEFAULT ''`,`"status" TEXT DEFAULT 'active'`,`"startsAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"endsAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"orderId" TEXT DEFAULT ''`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"updatedAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
  PreorderReservation:[`"storeId" TEXT DEFAULT ''`,`"orderId" TEXT DEFAULT ''`,`"orderItemId" TEXT DEFAULT ''`,`"productId" TEXT DEFAULT ''`,`"email" TEXT DEFAULT ''`,`"releaseAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"depositPaid" DOUBLE PRECISION DEFAULT 0`,`"balanceDue" DOUBLE PRECISION DEFAULT 0`,`"currency" TEXT DEFAULT 'PKR'`,`"status" TEXT DEFAULT 'reserved'`,`"notifiedAt" TIMESTAMP(3)`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"updatedAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
+ EmailOutbox:[`"idempotencyKey" TEXT DEFAULT ''`,`"kind" TEXT DEFAULT 'transactional'`,`"storeId" TEXT`,`"toEmail" TEXT DEFAULT ''`,`"subject" TEXT DEFAULT ''`,`"html" TEXT DEFAULT ''`,`"text" TEXT DEFAULT ''`,`"headers" TEXT DEFAULT '{}'`,`"status" TEXT DEFAULT 'pending'`,`"attempts" INTEGER DEFAULT 0`,`"nextAttemptAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"lockedAt" TIMESTAMP(3)`,`"lastError" TEXT DEFAULT ''`,`"sentAt" TIMESTAMP(3)`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"updatedAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
 };
 const UNIQUE_INDEXES:[string,string][]=[
  ['User_email_key','CREATE UNIQUE INDEX IF NOT EXISTS "User_email_key" ON "User"("email")'],
@@ -135,8 +137,13 @@ const UNIQUE_INDEXES:[string,string][]=[
  ['BundleItem_bundleProductId_componentProductId_componentVariantId_key','CREATE UNIQUE INDEX IF NOT EXISTS "BundleItem_bundleProductId_componentProductId_componentVariantId_key" ON "BundleItem"("bundleProductId","componentProductId","componentVariantId")'],
  ['SubscriptionRenewal_subscriptionId_cycle_key','CREATE UNIQUE INDEX IF NOT EXISTS "SubscriptionRenewal_subscriptionId_cycle_key" ON "SubscriptionRenewal"("subscriptionId","cycle")'],
  ['Membership_storeId_email_planId_key','CREATE UNIQUE INDEX IF NOT EXISTS "Membership_storeId_email_planId_key" ON "Membership"("storeId","email","planId")'],
+ ['EmailOutbox_idempotencyKey_key','CREATE UNIQUE INDEX IF NOT EXISTS "EmailOutbox_idempotencyKey_key" ON "EmailOutbox"("idempotencyKey")'],
  ['PreorderReservation_orderId_productId_email_key','CREATE UNIQUE INDEX IF NOT EXISTS "PreorderReservation_orderId_productId_email_key" ON "PreorderReservation"("orderId","productId","email")'],
 ];
+
+// Models whose primary key is not an `id` column: missing-table creation
+// uses that column as PK instead of adding a spurious id.
+const PRIMARY_KEY:Record<string,string>={OtpVerifyBudget:'keyHash'};
 
 let ready:Promise<void>|null=null;
 let failedUntil=0;
@@ -159,8 +166,10 @@ export function ensureDashboardSchema():Promise<void>{
   for(const [table,cols] of Object.entries(COLUMNS)){
    const existing=have.get(table);
    if(!existing){
+    const pk=PRIMARY_KEY[table];
+    const defs=pk?cols.map(c=>c.startsWith(`"${pk}"`)?`"${pk}" TEXT NOT NULL PRIMARY KEY`:c):cols;
     jobs.push(async()=>{await prisma.$executeRawUnsafe(
-     `CREATE TABLE IF NOT EXISTS "${table}" ("id" TEXT NOT NULL PRIMARY KEY${cols.length?', '+cols.join(', '):''})`)});
+     `CREATE TABLE IF NOT EXISTS "${table}" (${pk?'':`"id" TEXT NOT NULL PRIMARY KEY${defs.length?', ':''}`}${defs.join(', ')})`)});
    }else{
     const missing=cols.filter(c=>!existing.has(c.slice(1,c.indexOf('"',1))));
     if(missing.length)jobs.push(async()=>{await prisma.$executeRawUnsafe(

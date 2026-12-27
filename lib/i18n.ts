@@ -193,7 +193,7 @@ const dict: Record<Locale, Partial<Record<LabelKey, string>>> = { en, 'ur-Latn':
 /** Translate a label; falls back to English, then to the key itself. */
 export function t(key: LabelKey, locale: Locale = DEFAULT_LOCALE,
   vars?: Record<string, string | number>): string {
-  let s = dict[locale][key] ?? en[key] ?? key;
+  let s = (dict[locale] ?? en)[key] ?? en[key] ?? key;
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v));
   return s;
 }
@@ -224,9 +224,12 @@ const CHROME_DEFAULTS: Record<string, LabelKey> = {
   users: 'users', plans: 'plans', pricing: 'pricing', revenue: 'revenue',
 };
 export function translateChromeLabel(label: string, locale: Locale): string {
-  if (locale === 'en') return label;
-  const key = CHROME_DEFAULTS[String(label || '').trim().toLowerCase()];
-  return key ? t(key, locale) : label;
+  // Stored menu/nav labels are not type-guaranteed; an object label must
+  // never reach React as a child (that 500s the whole chrome).
+  const text = typeof label === 'string' ? label : '';
+  if (locale === 'en') return text;
+  const key = CHROME_DEFAULTS[text.trim().toLowerCase()];
+  return key ? t(key, locale) : text;
 }
 
 export function formatNumber(n: number, locale: Locale = DEFAULT_LOCALE,

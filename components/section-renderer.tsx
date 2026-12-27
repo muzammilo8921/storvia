@@ -28,11 +28,34 @@ export type RendererProduct={id:string;title:string;price:number;
 export type RendererCollection={id:string;title:string;slug:string;
  description?:string;image?:string;count?:number};
 
-export function SectionRenderer({section:s,storeSlug,storeName,theme,currency,
- products,collections,boundProducts,wishlist,reviews,preview}:{
+type SectionRendererProps={
  section:Section;storeSlug:string;storeName:string;theme:any;currency:string;
  products:RendererProduct[];collections:RendererCollection[];
- boundProducts?:RendererProduct[];wishlist?:boolean;reviews?:boolean;preview?:boolean}){
+ boundProducts?:RendererProduct[];wishlist?:boolean;reviews?:boolean;preview?:boolean};
+/**
+ * Per-section guard: one malformed stored section (bad shape from an
+ * import / AI theme apply / older writer) must degrade to nothing, never
+ * 500 the whole storefront home. Inputs are shape-normalised first;
+ * any remaining synchronous render error in this section is caught and
+ * logged, other sections keep rendering.
+ */
+export function SectionRenderer(props:SectionRendererProps){
+ try{return renderSection(props)}
+ catch(e){console.error('[storefront] section render failed:',
+  props?.section?.id,props?.section?.type,e instanceof Error?e.message:e);
+  return null}
+}
+function renderSection({section:rawSection,storeSlug,storeName,theme:rawTheme,currency,
+ products:rawProducts,collections:rawCollections,boundProducts:rawBound,wishlist,reviews,preview}:SectionRendererProps){
+ const s:Section=(rawSection&&typeof rawSection==='object')?rawSection
+  :{id:'section',type:'text',title:'',text:'',enabled:true};
+ const theme=(rawTheme&&typeof rawTheme==='object')?rawTheme:{};
+ const products=(Array.isArray(rawProducts)?rawProducts:[])
+  .filter(p=>p&&typeof p==='object');
+ const collections=(Array.isArray(rawCollections)?rawCollections:[])
+  .filter(c=>c&&typeof c==='object');
+ const boundProducts=Array.isArray(rawBound)
+  ?rawBound.filter(p=>p&&typeof p==='object'):undefined;
  const featured=products.filter(p=>p.featured);
  const wrap:React.CSSProperties={marginBottom:44,textAlign:sectionAlign(s),
   background:sectionBg(s)||undefined,
@@ -120,7 +143,7 @@ export function SectionRenderer({section:s,storeSlug,storeName,theme,currency,
  }
  if(s.type==='newsletter'){
   if(preview){
-   const st=s.settings||{};const style=st.style||'card';
+   const st=(s.settings&&typeof s.settings==='object'&&!Array.isArray(s.settings))?s.settings:{};const style=st.style||'card';
    return <section className={style==='card'?'card':undefined} style={{...wrap,textAlign:'center',
     padding:44,borderRadius:20,...(style==='gradient'
      ?{color:'#fff',background:`linear-gradient(135deg,${theme.accent||'#6d28d9'},#111827)`}:{})}}>
@@ -139,15 +162,15 @@ export function SectionRenderer({section:s,storeSlug,storeName,theme,currency,
  }
  if(s.type==='custom'){
   const cls=customSectionClass(s.id);
-  const html=s.html?sanitizeHtml(applyStoreVars(s.html,{name:storeName,currency})):'';
+  const html=typeof s.html==='string'&&s.html?sanitizeHtml(applyStoreVars(s.html,{name:storeName,currency})):'';
   if(!html)return placeholder('Custom section (AI / code)','Paste HTML in the section settings.');
   return <section className={`custom-section ${cls}`} style={wrap}>
-   {s.css&&<style dangerouslySetInnerHTML={{__html:scopeCss(s.css,cls)}}/>}
+   {typeof s.css==='string'&&s.css&&<style dangerouslySetInnerHTML={{__html:scopeCss(s.css,cls)}}/>}
    <div dangerouslySetInnerHTML={{__html:html}}/></section>;
  }
  if(s.type==='testimonials'){
   const blocks=sectionBlocks(s).filter(b=>b.text||b.title);
-  const text=s.blocks?.length
+  const text=Array.isArray(s.blocks)&&s.blocks.length
    ?blocks.map(b=>`${b.title} — ${b.text}`).join('\n'):s.text;
   if(!String(text||'').trim())return placeholder(s.title||'What customers say',
    'Add only reviews real customers gave you — one block per review. Hidden on your live store until then.');

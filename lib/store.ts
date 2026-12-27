@@ -1,17 +1,69 @@
-
 import {cache} from 'react';
 import {prisma} from './prisma';
 import {parseJSON,defaultTheme,defaultSections,defaultSettings} from './utils';
+import {ensureDashboardSchemaSafe} from './dashboard-schema';
 const asObj=(v:any)=>v&&typeof v==='object'&&!Array.isArray(v)?v:{};
+/**
+ * Stored theme/settings JSON is seller/import/AI-written, so field types
+ * are not guaranteed: a number/object where a string is expected used to
+ * crash the whole storefront (e.g. seoTitle.trim in generateMetadata,
+ * which sits outside the segment error boundary -> root 500 for every
+ * shopper of that store). Normalise the known containers/scalars here,
+ * once, so every render path can trust the shape. Unknown keys pass
+ * through untouched (settings merge semantics depend on them).
+ */
+const THEME_STRINGS=['preset','cardStyle','headerStyle','currency','heroTitle','heroText','heroImage','announcementLink','announcementBg','announcementFg'];
+const SETTINGS_STRINGS=['email','address','city','country','seoTitle','seoDescription','ogImage','currency','googleVerification','bingVerification','customDomain','domainStatus','pausedMessage','instagramUrl','facebookUrl','tiktokUrl','deliveryEstimate','businessCountry'];
+function normalizeTheme(raw:any){
+ const t={...defaultTheme,...asObj(raw)};
+ for(const k of THEME_STRINGS)if(typeof (t as any)[k]!=='string')(t as any)[k]=(defaultTheme as any)[k]??'';
+ // Announcement bar accepts several messages; an array is a plausible
+ // stored shape — join instead of String()-ing it into "a,b".
+ if(Array.isArray((t as any).announcement))(t as any).announcement=(t as any).announcement.filter((x:any)=>typeof x==='string').join(' | ');
+ else if(typeof (t as any).announcement!=='string')(t as any).announcement=defaultTheme.announcement;
+ // Header/footer/menus are zod-normalised at render, but only when they
+ // are objects/arrays; drop anything else so defaults apply.
+ if(typeof (t as any).header!=='object'||!(t as any).header||Array.isArray((t as any).header))delete (t as any).header;
+ if(typeof (t as any).footer!=='object'||!(t as any).footer||Array.isArray((t as any).footer))delete (t as any).footer;
+ if(!Array.isArray((t as any).menus))delete (t as any).menus;
+ return t;
+}
+function normalizeSettings(raw:any){
+ const s={...defaultSettings,...asObj(raw)};
+ for(const k of SETTINGS_STRINGS)if(typeof (s as any)[k]!=='string')(s as any)[k]=(defaultSettings as any)[k]??'';
+ if(typeof (s as any).phone==='number')(s as any).phone=String((s as any).phone);
+ else if(typeof (s as any).phone!=='string')(s as any).phone='';
+ if(!Array.isArray((s as any).markets))delete (s as any).markets;
+ if(!Array.isArray((s as any).languages))delete (s as any).languages;
+ return s;
+}
+const isSchemaDrift=(e:any)=>e?.code==='P2021'||e?.code==='P2022'
+ ||/does not exist in the current database|column .* does not exist/i.test(String(e?.message||''));
 /**
  * Store + parsed theme/sections/settings.
  * opts.preview: storefront pages only — if a valid shareable draft-preview
  * cookie is present, theme/sections come from that draft (header/footer
  * included) and `previewTheme` names it. APIs/checkout never pass this,
  * so a preview link can never change prices, orders or the live store.
+ *
+ * Schema drift: builds never run `prisma db push` (README-DEPLOY), so the
+ * runtime self-heal in lib/dashboard-schema is the only thing that adds
+ * new columns to live Postgres — and it was only triggered from
+ * dashboard/auth paths. A storefront-first request on a fresh instance
+ * then ran full-row Prisma selects against a lagging DB and 500'd for
+ * every shopper (homepage fine, /s/<slug> dead). Trigger the same
+ * once-per-process heal here, before any storefront query, and retry
+ * once if a drift error still slips through (heal raced / cooldown).
  */
 async function loadStore(slug:string,preview:boolean){
- const store=await prisma.store.findUnique({where:{slug}});
+ await ensureDashboardSchemaSafe('storefront');
+ let store;
+ try{store=await prisma.store.findUnique({where:{slug}})}
+ catch(e){
+  if(!isSchemaDrift(e))throw e;
+  await ensureDashboardSchemaSafe('storefront-retry');
+  store=await prisma.store.findUnique({where:{slug}});
+ }
  if(!store)return null;
  let themeRaw=store.theme,sectionsRaw=store.sections,previewTheme:any=null;
  if(preview){
@@ -33,10 +85,10 @@ async function loadStore(slug:string,preview:boolean){
  }
  const sections=parseJSON<any>(sectionsRaw,defaultSections);
  return {...store,
-  themeObj:{...defaultTheme,...asObj(parseJSON<any>(themeRaw,{}))},
+  themeObj:normalizeTheme(parseJSON<any>(themeRaw,{})),
   // Guard shape, not just parseability: a stored object/string would crash .filter on the storefront
-  sectionsArr:Array.isArray(sections)?sections.filter(s=>s&&typeof s==='object'):defaultSections,
-  settingsObj:{...defaultSettings,...asObj(parseJSON<any>(store.settings,{}))},
+  sectionsArr:Array.isArray(sections)?sections.filter(s=>s&&typeof s==='object'&&!Array.isArray(s)):defaultSections,
+  settingsObj:normalizeSettings(parseJSON<any>(store.settings,{})),
   previewTheme,
  };
 }

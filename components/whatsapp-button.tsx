@@ -13,7 +13,10 @@ function WaIcon({size=26}:{size?:number}){
   <path d="M16 3C9.4 3 4 8.3 4 14.9c0 2.6.8 5 2.4 7.1L4 29l7.2-2.3c1.5.8 3.1 1.2 4.8 1.2 6.6 0 12-5.3 12-11.9S22.6 3 16 3zm0 21.7c-1.5 0-3-.4-4.3-1.2l-.3-.2-3.2 1 1-3.1-.2-.3a9.7 9.7 0 0 1-1.5-5.2C7.5 10.4 11.3 6.6 16 6.6s8.5 3.8 8.5 8.5-3.8 9.6-8.5 9.6zm4.7-6.5c-.3-.1-1.5-.8-1.8-.9-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a7.6 7.6 0 0 1-3.7-3.2c-.3-.5.3-.5.8-1.6.1-.2 0-.4 0-.5l-.8-2c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.9.9-1.1 2.2-.2 3.9a13.4 13.4 0 0 0 5.2 4.6c2 .9 2.4.8 3.1.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.7-.7z"/>
  </svg>;
 }
-export function WhatsAppButton({config,storeName}:{config:WhatsAppConfig;storeName:string}){
+export function WhatsAppButton({config:rawConfig,storeName}:{config:WhatsAppConfig;storeName:string}){
+ const config:WhatsAppConfig=(rawConfig&&typeof rawConfig==='object')?rawConfig
+  :{number:'',label:'WhatsApp us',greeting:'',message:'',agentName:'Support',
+    position:'right',showLabel:true,delaySeconds:0,hideOnCheckout:true};
  const pathname=usePathname()||'';
  const [shown,setShown]=useState(config.delaySeconds===0);
  const [open,setOpen]=useState(false);

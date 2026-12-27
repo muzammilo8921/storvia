@@ -87,7 +87,7 @@ export default async function Page(){
       <Categories/>
 
       <p className="inner-foot">
-        <Link href="/faq">FAQ</Link>{' '}<Link href="/docs">Guides</Link>{' '}
+        <Link href="/faq">FAQ</Link>{' '}<Link href="/docs">Developer docs</Link>{' '}
         <Link href="/terms">Terms</Link>{' '}<Link href="/privacy">Privacy</Link>{' '}
         <Link href="/refund">Refund</Link>{' '}<Link href="/accessibility">Accessibility</Link>
       </p>

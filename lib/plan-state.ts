@@ -46,9 +46,15 @@ export const REMINDER_DAYS_BEFORE = [7, 3, 1] as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const asDate = (v: unknown): Date | null => {
+  if (!v) return null;
+  const d = v instanceof Date ? v : new Date(v as any);
+  return Number.isFinite(d.getTime()) ? d : null;
+};
 export function trialEndsAt(rec: PlanRecord): Date | null {
-  if (!rec.trialStartedAt) return null;
-  return new Date(rec.trialStartedAt.getTime() + TRIAL_DAYS * DAY_MS);
+  const start = asDate(rec?.trialStartedAt);
+  if (!start) return null;
+  return new Date(start.getTime() + TRIAL_DAYS * DAY_MS);
 }
 
 /** The moment the store stops being fully live if unpaid. */
@@ -59,7 +65,7 @@ export function liveUntil(rec: PlanRecord): Date | null {
     // never from "now" — otherwise every check would restart grace.
     // Legacy paid rows with no period end fall back to the trial end
     // (store creation + 30d) so grace is still capped, never infinite.
-    return rec.currentPeriodEndsAt ?? trialEndsAt(rec);
+    return asDate(rec.currentPeriodEndsAt) ?? trialEndsAt(rec);
   }
   return null;
 }
@@ -88,7 +94,14 @@ export interface PlanAccess {
   dataError: boolean;
 }
 
-export function getPlanAccess(rec: PlanRecord, now: Date = new Date()): PlanAccess {
+export function getPlanAccess(recIn: PlanRecord, now: Date = new Date()): PlanAccess {
+  // Dates may arrive as strings/invalid values from JSON rows; normalise
+  // once so no .getTime() below can throw on the storefront path.
+  const rec: PlanRecord = { ...recIn,
+    trialStartedAt: asDate(recIn?.trialStartedAt),
+    currentPeriodEndsAt: asDate(recIn?.currentPeriodEndsAt),
+    paymentPendingSince: asDate(recIn?.paymentPendingSince),
+    pausedAt: asDate(recIn?.pausedAt) };
   const until = liveUntil(rec);
 
   // Still inside trial / paid period. past_due here = a renewal attempt
@@ -270,8 +283,7 @@ export function planRecordFromStore(store: {
   paymentPending?: boolean | null; paymentPendingSince?: Date | string | null;
   pausedAt?: Date | string | null; createdAt?: Date | string | null;
 }): PlanRecord {
-  const date = (v: Date | string | null | undefined) =>
-    v ? (v instanceof Date ? v : new Date(v)) : null;
+  const date = (v: Date | string | null | undefined) => asDate(v);
   const known: PlanStatus[] = ["trialing", "active", "past_due", "paused", "cancelled"];
   const status = known.includes(store.planStatus as PlanStatus)
     ? (store.planStatus as PlanStatus)

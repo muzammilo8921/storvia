@@ -30,7 +30,9 @@ export function parseFeaturedSettings(raw:any):FeaturedCollectionSettings{
 export function selectFeaturedProducts<T extends{price:number;stock:number;title:string;featured?:boolean;createdAt?:any}>(
  products:T[],settings:FeaturedCollectionSettings):T[]{
  let list=[...products];
- if(settings.hideSoldOut)list=list.filter(p=>p.stock>0);
+ // Backorder/untracked products are still orderable at stock 0 (same rule
+ // as product card) — hideSoldOut must not hide what checkout would sell.
+ if(settings.hideSoldOut)list=list.filter(p=>p.stock>0||(p as any).trackStock===false||String((p as any).backorder||'').startsWith('allow'));
  const time=(p:T)=>p.createdAt?new Date(p.createdAt).getTime():0;
  switch(settings.sort){
   case 'oldest':list.sort((a,b)=>time(a)-time(b));break;

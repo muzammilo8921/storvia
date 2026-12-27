@@ -1,17 +1,14 @@
 import {createHmac} from 'node:crypto';
 import {prisma} from './prisma';
 import {trustedClientIp} from './auth-edge';
+import {authSecret} from './session-security';
 // Privacy-safe anti-abuse: only HMAC hashes of canonical email / IP are stored,
 // never the raw values. Keyed by AUTH_SECRET so hashes aren't reversible by
 // dictionary attack if the table leaks. AUTH_SECRET is REQUIRED (>=32 chars,
 // same bar as lib/session-security.ts): there is deliberately no known/
 // hardcoded fallback key — a missing/weak secret throws, and callers that
 // check the guard fail closed instead of minting forgeable hashes.
-const key=()=>{
- const s=process.env.AUTH_SECRET;
- if(!s||s.length<32)throw new Error('AUTH_SECRET must be set (32+ chars)');
- return s;
-};
+const key=authSecret; // placeholder-aware (see lib/order-proof)
 export const hashGuard=(kind:string,value:string)=>createHmac('sha256',key()).update(`${kind}:${value}`).digest('hex');
 // Providers that deliver user+tag@ to user@ (plus addressing). Stripping the
 // tag for these stops aliases claiming extra trials. Only Gmail also

@@ -5,6 +5,7 @@ import { sendMail, smtpConfigured } from './mailer';
 import { escapeHtml, parseJSON, defaultSettings } from './utils';
 import { makeConsentToken } from './marketing-core';
 import { siteUrl } from './site-url';
+import { authSecret } from './session-security';
 
 /**
  * Abandoned Cart Email app (key: 'abandoned').
@@ -19,11 +20,7 @@ export type CartItem = { title: string; quantity: number; price: number;
 
 /** Signed recovery-link token (30 days): lets the email link restore the
  *  cart on any device, since the storefront cart itself is localStorage. */
-const tokenSecret = () => {
-  const s = process.env.AUTH_SECRET;
-  if (!s || s.length < 32) throw new Error('AUTH_SECRET must be set (32+ chars)');
-  return s;
-};
+const tokenSecret = authSecret; // placeholder-aware (see lib/order-proof)
 export function makeRecoveryToken(cartId: string, storeId: string): string {
   const payload = Buffer.from(JSON.stringify({ c: cartId, s: storeId, e: Date.now() + 30 * 86400_000 })).toString('base64url');
   const sig = createHmac('sha256', tokenSecret()).update(payload).digest('base64url');

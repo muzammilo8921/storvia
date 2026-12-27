@@ -385,7 +385,7 @@ export const ALL_PROVIDERS = Object.keys(PROVIDER_META) as ProviderId[];
 
 export const COUNTRIES: {code:string;name:string;currency:string}[] =
  ALL_COUNTRIES.map(c=>({code:c.code,name:c.name,currency:c.currency}));
-export const countryName=(code:string)=>{const iso=canonicalCountryCode(code);return COUNTRIES.find(c=>c.code===iso)?.name||code};
+export const countryName=(code:string)=>{const raw=typeof code==='string'?code:'';const iso=canonicalCountryCode(raw);return COUNTRIES.find(c=>c.code===iso)?.name||raw};
 /** Stripe-supported business countries (subset offered in COUNTRIES). */
 export const STRIPE_COUNTRIES=['AE','GB','US','CA','AU','SG','DE','FR','NL','JP','AT','BE','BG','HR','CY','CZ','DK','EE','FI','GR','HU','IE','IT','LV','LT','LU','MT','PL','PT','RO','SK','SI','ES','SE','CH','NO','NZ','MX','HK','MY','TH'];
 // Extend provider map for listed countries.
@@ -455,8 +455,9 @@ export function marketsFromSettings(settings:any):MarketsConfig{
     paymentMethods:methods,isDefault:true,exchangeRate:1,taxPercent:null,taxInclusive:null,active:true}]};
 }
 export function marketForCountry(cfg:MarketsConfig,country?:string):Market{
-  const active=cfg.markets.filter(m=>m.active!==false);
-  const list=active.length?active:cfg.markets;
+  const all=Array.isArray(cfg?.markets)?cfg.markets.filter(m=>m&&typeof m==='object'):[];
+  const active=all.filter(m=>m.active!==false);
+  const list=active.length?active:all;
   const wanted=canonicalCountryCode(country);
   return (wanted?list.find(m=>m.country===wanted):undefined)
     ||list.find(m=>m.isDefault)||list[0];

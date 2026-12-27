@@ -12,7 +12,8 @@ import styles from './announcement-bar.module.css';
 // store+message-set for the browser session. All controls are 44px targets
 // and the bar reserves side padding so text never sits under the dismiss ×.
 export function AnnouncementBar({slug,theme}:{slug:string;theme:any}){
- const messages=String(theme?.announcement||'').split(/[|\n]/).map((s:string)=>s.trim()).filter(Boolean).slice(0,5);
+ const rawAnn=Array.isArray(theme?.announcement)?theme.announcement.filter((x:any)=>typeof x==='string').join(' | '):(typeof theme?.announcement==='string'?theme.announcement:'');
+ const messages:string[]=rawAnn.split(/[|\n]/).map((s:string)=>s.trim()).filter(Boolean).slice(0,5);
  const [i,setI]=useState(0);const [hidden,setHidden]=useState(false);
  const [paused,setPaused]=useState(false);
  const touchX=useRef<number|null>(null);
@@ -34,7 +35,7 @@ export function AnnouncementBar({slug,theme}:{slug:string;theme:any}){
  const minimal=theme.preset==='minimal';
  const style:any=minimal&&!theme.announcementBg
   ?{background:'#fff',color:theme.text,borderBottom:'1px solid #e5e5e5',textTransform:'uppercase',letterSpacing:'.18em',fontSize:11}
-  :{background:theme.announcementBg||theme.primary,color:theme.announcementFg||undefined};
+  :{background:(typeof theme.announcementBg==='string'&&theme.announcementBg)||theme.primary,color:typeof theme.announcementFg==='string'?theme.announcementFg:undefined};
  const link=String(theme.announcementLink||'').trim();
  const safeLink=link.startsWith('/')&&!link.startsWith('//')?link:(/^https:\/\//i.test(link)?link:'');
  const cur=i%messages.length;const text=messages[cur];

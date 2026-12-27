@@ -24,7 +24,7 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
  // never cross to the browser even if a caller passes a raw Prisma row.
  const dto=publicProduct(product);
  const qv={id:dto.id,slug:dto.slug,title:dto.title,price:dto.price,
-  compareAt:dto.compareAt,image:featuredImage(product),stock:(dto.stock??0)>0||dto.trackStock===false?99:0,
+  compareAt:dto.compareAt,image:featuredImage(product),stock:(dto.stock??0)>0||dto.trackStock===false||String(product.backorder||'').startsWith('allow')?99:0,
   options:dto.options||'[]',media:dto.media||'[]',kind:dto.kind,
   preorderReleaseAt:dto.preorderReleaseAt,
   requiresShipping:dto.requiresShipping,weightKg:dto.weightKg||0,
@@ -32,8 +32,8 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
   shortDescription:dto.shortDescription||'',description:dto.description||'',
   ratingAvg:avg,ratingCount:count,
   variants:(dto.variants||[]).filter((v:any)=>v&&v.id&&typeof v.price==='number')
-   .map((v:any)=>({...v,stock:v.stock>0||v.trackStock===false?99:0}))};
- const buyable=qv.variants.length?qv.variants.some((v:any)=>isPurchasable(v)):product.stock>0;
+   .map((v:any)=>({...v,stock:v.stock>0||v.trackStock===false||String(v.backorder||'').startsWith('allow')?99:0}))};
+ const buyable=qv.variants.length?qv.variants.some((v:any)=>isPurchasable(v)):isPurchasable({title:product.title||'',price:product.price??0,stock:product.stock??0,trackStock:product.trackStock,backorder:product.backorder});
  // Variant prices differ: card must not promise the base price for every
  // size/option — show the cheapest purchasable price as "se shuru".
  const purchasablePrices=qv.variants.filter((v:any)=>isPurchasable(v)).map((v:any)=>v.price);
@@ -49,10 +49,10 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
   <div className="product-body">
    <b>{product.title}</b>
    {product.shortDescription&&<div className="muted" style={{marginTop:4,fontSize:13}}>{product.shortDescription}</div>}
-   {count>0&&<div className="muted" style={{marginTop:4}}><span className="stars">{'★'.repeat(Math.round(avg))}{'☆'.repeat(5-Math.round(avg))}</span> {Number(avg).toFixed(1)} ({count})</div>}
+   {count>0&&<div className="muted" style={{marginTop:4}} aria-label={`5 mein se ${Number(avg).toFixed(1)} stars, ${count} raye`}><span className="stars" aria-hidden="true">{'★'.repeat(Math.round(avg))}{'☆'.repeat(5-Math.round(avg))}</span> {Number(avg).toFixed(1)} ({count} raye)</div>}
    <div className="row" style={{marginTop:8,flexWrap:'wrap',gap:8,alignItems:'baseline'}}>
     <b style={{color:accent||'#6d28d9'}}>{fmtPrice(minPrice,currency)}{priceRange&&<span style={{fontWeight:600}}> se shuru</span>}</b>
-    {!priceRange&&Number(product.compareAt)>minPrice&&<s className="muted">{fmtPrice(product.compareAt,currency)}</s>}
+    {!priceRange&&Number(product.compareAt)>minPrice&&<s className="muted" aria-label={`purani qeemat ${fmtPrice(product.compareAt,currency)}`}>{fmtPrice(product.compareAt,currency)}</s>}
     {priceRange&&<span className="muted" style={{fontSize:13}}>size / option par qeemat badal sakti hai</span>}
     {!buyable&&<span className="pill">Sold out — stock khatam</span>}
    </div>

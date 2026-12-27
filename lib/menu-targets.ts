@@ -19,7 +19,8 @@ export async function menuTargetLists(storeId:string){
 export type MenuTargetLists=Awaited<ReturnType<typeof menuTargetLists>>;
 /** id -> slug maps for render-time resolution + dead-target filtering. */
 export function menuTargetMaps(t:MenuTargetLists):MenuTargets{
- const map=(rows:{id:string;slug:string}[])=>Object.fromEntries(rows.map(r=>[r.id,r.slug]));
+ const map=(rows:{id:string;slug:string}[])=>Object.fromEntries(
+  (Array.isArray(rows)?rows:[]).filter(r=>r&&r.id&&r.slug).map(r=>[r.id,r.slug]));
  return{collection:map(t.collections),page:map(t.pages),post:map(t.posts)};
 }
 /** Validate + normalise menu item targets to IDs (accepts legacy slugs).

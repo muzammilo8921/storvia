@@ -34,7 +34,9 @@ export function FaqTools({ rootId }: { rootId: string }) {
         if (hit) shown++;
       }
       if (count) {
-        count.hidden = !(q || cat !== 'All');
+        // Zero results: the empty line below already says it once —
+        // don't stack "0 questions found…" on "No questions match."
+        count.hidden = !(q || cat !== 'All') || shown === 0;
         count.textContent = `${shown} ${shown === 1 ? 'question' : 'questions'} found` +
           (cat !== 'All' ? ` in ${cat}` : '') + (q ? ` matching “${search!.value.trim()}”` : '') + '.';
       }

@@ -303,6 +303,7 @@ export function OwnerPasswordSection({meEmail}: {meEmail: string}) {
   return (
     <section className="card" style={{marginTop: 18}}>
       <p style={{marginTop: 0}}><b>{meEmail}</b></p>
+      <p className="muted" style={{fontSize: 13, marginTop: 0}}>Changing it signs you out everywhere — you will log in again with the new password.</p>
       {!sent ? (
         <button type="button" className="btn small" style={{minHeight:48}} disabled={busy || !meEmail} onClick={sendCode}>
           {busy ? 'Sending…' : 'Email me a code'}</button>
@@ -317,8 +318,10 @@ export function OwnerPasswordSection({meEmail}: {meEmail: string}) {
           <input className="input" style={{flex: '2 1 200px'}} type="password" autoComplete="new-password"
             placeholder="New password again" aria-label="Confirm new password" value={pw2}
             onChange={e => setPw2(e.target.value)} />
-          <button type="button" className="btn small" style={{minHeight:48}} disabled={busy || code.length !== 6 || !pw1 || !pw2}
+          <button type="button" className="btn small" style={{minHeight:48}} disabled={busy || code.length !== 6 || pw1.length < 8 || pw1 !== pw2}
             onClick={change}>{busy ? 'Saving…' : 'Change password'}</button>
+          {pw1 && pw1.length < 8 && <span className="muted" style={{fontSize:13}}>New password needs at least 8 characters.</span>}
+          {pw1.length >= 8 && pw2 && pw1 !== pw2 && <span className="muted" style={{fontSize:13}}>The two new passwords do not match yet.</span>}
         </div>
         <button type="button" className="btn small secondary" style={{marginTop: 10, minHeight:48}}
           disabled={busy} onClick={sendCode}>Send code again</button>
@@ -360,8 +363,8 @@ export function OwnerIntegrationsSection({initial}: {initial: any}) {
       <div style={{...row, marginTop: 12}}>
         <button type="button" className="btn small" style={{minHeight:48}} disabled={!!busy || !pw || !dirty}
           onClick={() => act({action: 'integration.save', group, values, password: pw}, group + 'save')}>
-          {busy === group + 'save' ? 'Saving…' : dirty ? 'Save' : 'Saved ✓'}</button>
-        <button type="button" className="btn small ghost" style={{minHeight:48}} disabled={!!busy || !pw || dirty}
+          {busy === group + 'save' ? 'Saving…' : dirty ? 'Save' : ok ? 'Saved ✓' : 'Save'}</button>
+        <button type="button" className="btn small ghost" style={{minHeight:48}} disabled={!!busy || !pw || dirty || !ok}
           onClick={() => act({action: 'integration.test', group, password: pw}, group + 'test')}>
           {busy === group + 'test' ? 'Testing…' : 'Test'}</button>
         {source === 'saved' && <button type="button" className="btn small ghost" style={{minHeight:48}} disabled={!!busy || !pw}
@@ -370,6 +373,7 @@ export function OwnerIntegrationsSection({initial}: {initial: any}) {
             confirmLabel:'Remove',cancelLabel:'Keep them'}))
             act({action: 'integration.clear', group, password: pw}, group + 'clear'); }}>Remove</button>}
         {dirty && <span className="muted" style={{fontSize:13}}>Unsaved changes — Test uses the saved settings, so save first.</span>}
+        {!ok && !dirty && <span className="muted" style={{fontSize:13}}>Nothing saved yet — fill this in and Save, then Test.</span>}
         <SaveStatus busy={busy === group + 'save'} dirty={dirty}
           savedLabel={ok?'Set':'Not set yet'}/>
       </div>

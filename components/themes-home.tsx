@@ -340,7 +340,7 @@ export function ThemesHome(props:Props){
   finally{setBusy('')}
  }
  function openEditor(){
-  if(!canManage)return;
+  if(!canManage||busy)return;
   setEditorKey(k=>k+1); // fresh editor on the current live document
   setView('editor');
  }
@@ -372,10 +372,13 @@ export function ThemesHome(props:Props){
        hides its sidebar copy (.item.sel) so exactly one shows; when
        another theme is selected, the Live row keeps Customize so the
        seller never has to re-select Live just to edit it. */}
-   {isActive&&canManage&&<button type="button"
+   {isActive&&canManage&&<button type="button" disabled={!!busy}
     className={big?styles.customizeBig:styles.customize}
-    title="Edit the Live theme — sections, colours, text"
-    onClick={openEditor}>Customize</button>}
+    /* While a Make Live/delete/import is in flight the Live document
+       is about to change: opening the editor then loaded the OLD live
+       theme, and publishing from it could revert the new one. */
+    title={busy?'Wait for the current change to finish':'Edit the Live theme — sections, colours, text'}
+    onClick={openEditor}>{busy&&big?'Wait…':'Customize'}</button>}
   </>;
  };
 

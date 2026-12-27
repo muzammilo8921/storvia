@@ -40,8 +40,8 @@ export function FunnelTracker({ slug }: { slug: string }) {
     const base = `/s/${slug}`;
     if (pathname === base || pathname.startsWith(`${base}/`)) {
       once(`pv:${pathname}`, 'page_view');
-      const product = pathname.match(new RegExp(`^/s/${slug}/product/([^/]+)`));
-      if (product) once(`pr:${product[1]}`, 'product_view', { productId: decodeURIComponent(product[1]) });
+      const product = pathname.match(new RegExp(`^/s/${slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/product/([^/]+)`));
+      if (product) { let pid = product[1]; try { pid = decodeURIComponent(product[1]); } catch { /* malformed % escape: keep raw */ } once(`pr:${product[1]}`, 'product_view', { productId: pid }); }
       if (pathname === `${base}/checkout`) once('checkout', 'checkout_start');
       if (pathname === `${base}/confirmation`) {
         const qs = new URLSearchParams(window.location.search);

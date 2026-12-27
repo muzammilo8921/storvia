@@ -8,6 +8,7 @@ import {readTextCapped} from '@/lib/capped-body';
 import {jsonRoute} from '@/lib/api-error';
 import {prisma} from '@/lib/prisma';
 import {sessionMemberEmail} from '@/lib/member-access';
+import {authSecret} from '@/lib/session-security';
 export const dynamic='force-dynamic';
 // POST /api/s/:slug/back-in-stock {email, productId, variantId?, action?, token?}
 // Notify-me for a sold-out product/variant. Unsubscribe is NEVER bare-email:
@@ -22,7 +23,7 @@ export const dynamic='force-dynamic';
 // The scoped token binds store+product+variant+email and cannot be used
 // as a newsletter unsubscribe token (different purpose/signature domain).
 const TOKEN_TTL=365*86400_000;
-const secret=()=>{const s=process.env.AUTH_SECRET;return s&&s.length>=32?s:null};
+const secret=()=>{try{return authSecret()}catch{return null}}; // placeholder-aware
 function makeStockToken(storeId:string,productId:string,variantId:string,email:string):string|null{
  const s=secret();if(!s)return null; // fail closed: no token, other proofs still work
  const now=Date.now();

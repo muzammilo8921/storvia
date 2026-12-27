@@ -1,6 +1,7 @@
 import {createHash,timingSafeEqual} from 'node:crypto';
 import {NextResponse} from 'next/server';
 import {checkRateLimit,clientIp} from './rate-limit';
+import {isPlaceholderEnvValue} from './env-placeholders';
 
 /**
  * Unified cron gate for every /api/cron/* route (all of them).
@@ -28,6 +29,13 @@ function bearerMatches(header:string|null,secret:string):boolean{
 /** Returns the error response to send, or null when the caller may proceed. */
 export function cronAuthError(req:Request):NextResponse|null{
   const secret=process.env.CRON_SECRET||'';
+  // A placeholder copied from .env.example is a KNOWN string: it must
+  // never authenticate, however long it is (same bar as AUTH_SECRET /
+  // OWNER_BOOTSTRAP_TOKEN). Disabled until a real secret is set.
+  if(secret&&isPlaceholderEnvValue('CRON_SECRET',secret))
+    return NextResponse.json(
+      {error:'Cron endpoint disabled: set a strong CRON_SECRET (16+ characters).'},
+      {status:503});
   if(process.env.NODE_ENV==='production'&&secret.length<MIN_CRON_SECRET_LENGTH)
     return NextResponse.json(
       {error:'Cron endpoint disabled: set a strong CRON_SECRET (16+ characters).'},

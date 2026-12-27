@@ -24,7 +24,8 @@ const saStyles=`
 .sa-root .kpis>*:nth-child(2){animation-delay:.06s}.sa-root .kpis>*:nth-child(3){animation-delay:.12s}
 .sa-root .kpis>*:nth-child(4){animation-delay:.18s}.sa-root .kpis>*:nth-child(5){animation-delay:.24s}
 .sa-root .kpis>*:nth-child(6){animation-delay:.3s}
-.sa-root .btn{transition:transform .25s ease,box-shadow .25s ease}
+.sa-root .btn{transition:transform .25s ease,box-shadow .25s ease;min-height:44px}
+.sa-root .input{min-height:44px}
 .sa-root .btn:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(101,163,13,.22)}
 .sa-root .btn:focus-visible{outline:3px solid rgba(101,163,13,.55);outline-offset:3px}
 .sa-line{stroke-dasharray:1;animation:sa-draw 1.4s cubic-bezier(.22,1,.36,1) both}
@@ -104,7 +105,7 @@ export function StoreAnalytics({a,storeSlug,storeName,currency}:{a:A;storeSlug:s
     {RANGES.map(r=><Link key={r.key} href={`/dashboard/${storeSlug}/analytics?range=${r.key}&compare=${a.compare}`}
       aria-current={!a.custom&&a.range===r.key?'page':undefined}
       className="btn small" style={!a.custom&&a.range===r.key?{}:{background:'#fff',color:'#111827',border:'1px solid #e5e7eb'}}>{r.label}</Link>)}
-    <a className="btn small secondary" href={`/api/dashboard/${storeSlug}/analytics?${reportQs}&format=csv`}>Orders CSV</a>
+    <a className="btn small secondary" href={`/api/dashboard/${storeSlug}/analytics?${reportQs}&format=csv`}>Orders CSV · all statuses</a>
     <a className="btn small secondary" href={`/api/dashboard/${storeSlug}/export-all?format=zip`}>All data ZIP</a>
    </div>
   </div>
@@ -123,7 +124,7 @@ export function StoreAnalytics({a,storeSlug,storeName,currency}:{a:A;storeSlug:s
   </div>
   <div className="card" style={{display:'flex',flexWrap:'wrap',overflowX:'visible',gap:8,alignItems:'center',marginBottom:20,width:'100%'}}>
    <b style={{fontSize:14}}>Sales reports (CSV):</b>
-   {([['summary','Summary'],['daily','Daily sales'],['products','By product'],['customers','By customer'],['orders','All orders'],['payments','COD vs prepaid'],['refusals','Refusals']] as const).map(([type,label])=>
+   {([['summary','Summary'],['daily','Daily sales'],['products','By product'],['customers','By customer'],['orders','Counted orders'],['payments','COD vs prepaid'],['refusals','Refusals']] as const).map(([type,label])=>
     <a key={type} className="btn small secondary"
      href={`/api/dashboard/${storeSlug}/sales-report?type=${type}&${reportQs}`}>{label}</a>)}
    <Link className="btn small secondary" href={`/dashboard/${storeSlug}/analytics/funnel`}>Funnel</Link>

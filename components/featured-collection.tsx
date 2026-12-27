@@ -15,7 +15,7 @@ export function FeaturedCollectionSection({section,storeSlug,currency,accent,bou
   collectionSlug:section.collectionSlug,bound:boundProducts,fallback:fallbackProducts,settings});
  if(!products.length)return null; // bound-but-empty/missing collection hides; never shows unrelated products
  const genericTitle=!section.title||['Featured-collection','Featured collection','Featured','Collection'].includes(section.title);
- const title=genericTitle&&collection?.title?collection.title:(section.title||collection?.title||'Featured collection');
+ const title=genericTitle&&collection?.title?collection.title:(section.title||collection?.title||'Khaas collection');
  const text=section.text||collection?.description||'';
  const viewAllHref=bound?`/s/${storeSlug}/collections/${encodeURIComponent(slug)}`:`/s/${storeSlug}/shop`;
  const gridStyle=settings.layout==='grid'
@@ -25,9 +25,9 @@ export function FeaturedCollectionSection({section,storeSlug,currency,accent,bou
   {settings.showCollectionImage&&collection?.image&&
    <img src={collection.image} alt={collection.title||title} loading="lazy" decoding="async" fetchPriority="low"
     style={{display:'block',width:'100%',height:260,objectFit:'cover',objectPosition:'center',background:'#f3f4f6',borderRadius:'var(--sv-radius,18px)',marginBottom:20}}/>}
-  <div className="row between" style={{alignItems:'flex-end'}}>
-   <div><h2 style={{marginBottom:text?6:undefined}}>{title}</h2>{text&&<p className="muted">{text}</p>}</div>
-   {settings.showViewAll&&<Link className="btn secondary" href={viewAllHref}>{settings.viewAllText}</Link>}
+  <div className="row between" style={{alignItems:'flex-end',flexWrap:'wrap',gap:12}}>
+   <div style={{minWidth:0,flex:'1 1 220px'}}><h2 style={{marginBottom:text?6:undefined,overflowWrap:'anywhere'}}>{title}</h2>{text&&<p className="muted">{text}</p>}</div>
+   {settings.showViewAll&&<Link className="btn secondary" style={{minHeight:52,flex:'none'}} href={viewAllHref}>{settings.viewAllText==='View all'?'Sab dekhein':settings.viewAllText}</Link>}
   </div>
   {settings.layout==='carousel'
    ?<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(240px,100%),1fr))',gap:20,paddingBottom:10,WebkitOverflowScrolling:'touch'}}>

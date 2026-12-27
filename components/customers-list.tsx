@@ -1,6 +1,6 @@
 'use client';
 import CustomSelect from './custom-select';
-import {humanError} from '@/lib/human-status';
+import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import { Fragment, useMemo, useState } from 'react';
 import { CustomerSegmentsBar, type SavedSegment } from './customer-segments-ui';
 import { evaluateSegment } from '@/lib/customer-segments';
@@ -65,17 +65,26 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
   const totalSpent = rows.reduce((s, r) => s + r.totalSpent, 0);
   const buyers = rows.filter((r) => r.ordersCount > 0).length;
 
-  function openForm(c?: CustomerRow) {
-    setForm(Object.fromEntries(FIELDS.map((f) => [f.key, c ? String(c[f.key] ?? '') : ''])));
+  const [formSnap, setFormSnap] = useState('');
+  const formDirty = showForm && JSON.stringify(form) !== formSnap;
+  const discardFormOk = async () => !formDirty || confirmDialog({
+    title: 'Discard unsaved customer changes?', danger: true,
+    description: 'What you typed in the customer form has not been saved.',
+    confirmLabel: 'Discard', cancelLabel: 'Keep editing' });
+  async function openForm(c?: CustomerRow) {
+    if (!(await discardFormOk())) return;
+    const next = Object.fromEntries(FIELDS.map((f) => [f.key, c ? String(c[f.key] ?? '') : '']));
+    setForm(next); setFormSnap(JSON.stringify(next));
     setEditing(c || null); setShowForm(true); setErr('');
   }
+  async function closeForm() { if (await discardFormOk()) { setShowForm(false); setEditing(null); } }
   async function save(e: React.FormEvent) {
     e.preventDefault(); if (busy) return; setErr(''); setBusy(true);
     const url = editing ? `/api/dashboard/${slug}/customers/${editing.id}` : `/api/dashboard/${slug}/customers`;
     try {
       const r = await fetch(url, { method: editing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
       const d = await r.json().catch(() => ({}));
-      if (r.ok) { setShowForm(false); setEditing(null); toast.success(editing ? 'Customer updated.' : 'Customer added.'); router.refresh(); }
+      if (r.ok) { setFormSnap(JSON.stringify(form)); setShowForm(false); setEditing(null); toast.success(editing ? 'Customer updated.' : 'Customer added.'); router.refresh(); }
       else setErr(humanError({status:r.status,server:d.error,action:'Customer update'}));
     } catch {
       // Network failure: keep the form (and typed values) open so the seller can retry.
@@ -114,7 +123,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
       if (!r.ok) throw new Error(humanError({status:r.status,server:d.error,action:'Customer update'}));
       toast.success(`${mode === 'add' ? 'Tagged' : 'Untagged'} ${d.updated} customer(s).`);
       setSelected(new Set()); setBulkTag(''); router.refresh();
-    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+    } catch (e: any) { setErr(e?.message?.includes("didn't go through") ? e.message : NETWORK_ERROR('Tagging')); } finally { setBusy(false); }
   }
   async function bulkStatusApply(status: 'blocked' | 'active') {
     if (busy || !selected.size) return;
@@ -131,7 +140,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
       if (!r.ok) throw new Error(humanError({status:r.status,server:d.error,action:'Customer update'}));
       toast.success(`${status === 'blocked' ? 'Blocked' : 'Unblocked'} ${d.updated} customer(s).`);
       setSelected(new Set()); router.refresh();
-    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+    } catch (e: any) { setErr(e?.message?.includes("didn't go through") ? e.message : NETWORK_ERROR('Customer update')); } finally { setBusy(false); }
   }
   function exportCsv() {
     const blob = new Blob([customersCsv(visible)], { type: 'text/csv' });
@@ -175,6 +184,8 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
       </div>}
       {selected.size > 0 && <div className="card row" style={{ gap: 8, flexWrap:'wrap', overflowX:'visible', width: '100%', marginBottom: 12, alignItems: 'center' }}>
         <b>{selected.size} selected</b>
+        {[...selected].some((id) => !visible.some((c) => c.id === id)) &&
+          <span className="muted" style={{ fontSize: 13 }}>includes customers hidden by the current search/filters</span>}
         <input className="input" style={{ width: 200 }} placeholder="Tag(s), comma separated" value={bulkTag}
           onChange={(e) => setBulkTag(e.target.value)} aria-label="Bulk tag" />
         <button className="btn secondary small" style={B44} disabled={busy || !bulkTag.trim()} onClick={() => bulkTagApply('add')}>Add tag</button>
@@ -215,16 +226,19 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
             ))}
           </div>
           <div className="row" style={{ marginTop: 18 }}>
-            <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-            <button type="button" className="btn secondary" onClick={() => setShowForm(false)}>Cancel</button>
+            <button className="btn" style={B44} disabled={busy || !formDirty}>{busy ? 'Saving…' : formDirty ? 'Save' : 'Saved ✓'}</button>
+            <button type="button" className="btn secondary" style={B44} onClick={closeForm}>Cancel</button>
           </div>
         </form>
       )}
 
       <div className={`card ${styles.tableCard}`} style={{ padding: 8, overflowX:'visible' }}>
         {pageRows.length === 0 ? (
-          <EmptyState compact bare kind="customers" filtered={rows.length > 0}
-             />
+          <><EmptyState compact bare kind="customers" filtered={rows.length > 0} />
+          {rows.length > 0 && <div style={{ textAlign: 'center', paddingBottom: 14 }}>
+            <button className="btn secondary" style={B44} onClick={() => {
+              setQ(''); setSegment('all'); setSavedId(null); setTagFilter(''); setPage(1);
+            }}>Clear search &amp; filters</button></div>}</>
         ) : (
           <table>
             <thead><tr>

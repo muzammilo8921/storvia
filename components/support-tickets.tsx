@@ -1,6 +1,7 @@
 'use client';
 import CustomSelect from './custom-select';
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
+import {humanError, NETWORK_ERROR} from '@/lib/human-status';
 import {EmptyState} from '@/components/empty-state';
 import {PanelPagination} from '@/components/panel-pagination';
 import {toast} from './toast';
@@ -16,6 +17,7 @@ const badge = (s: string) => ({
   background: s === 'urgent' || s === 'open' ? '#fee2e2' : s === 'resolved' ? '#d1fae5' : s === 'pending' ? '#fef3c7' : '#e2e8f0',
 } as React.CSSProperties);
 const when = (d: string) => new Date(d).toLocaleString();
+const plain = (v: string) => String(v || '').replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
 
 export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; stores?: {slug: string; name: string}[]}) {
   const owner = mode === 'owner';
@@ -40,14 +42,21 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState({subject: '', body: '', category: 'other', priority: 'normal', storeSlug: stores[0]?.slug || ''});
+  const [assigned, setAssigned] = useState(''); const [ownerNote, setOwnerNote] = useState('');
+  useEffect(() => { setAssigned(sel?.assignedTo || ''); setOwnerNote(sel?.internalNote || ''); }, [sel?.id]); // eslint-disable-line
+  const loadSeq = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     const url = owner
       ? '/api/owner/support?' + new URLSearchParams({q, status, priority, category, page: String(page)}).toString()
       : '/api/support';
     const r = await fetch(url).catch(() => null); const j = r ? await r.json().catch(() => ({})) : {};
+    if (seq !== loadSeq.current) return; // a newer search/filter already answered
     setLoading(false);
-    if (!r || !r.ok) { setErr(j.error || 'Could not load tickets.'); return; }
+    if (!r) { setErr(NETWORK_ERROR('Loading tickets')); return; }
+    if (!r.ok) { setErr(humanError({status: r.status, server: j.error, action: 'Loading tickets',
+      dataSafe: 'Your tickets are unchanged.'})); return; }
     setRows(j.tickets || []); if (j.stats) setStats(j.stats); setErr('');
     if (typeof j.pages === 'number') setPages(j.pages);
     if (typeof j.total === 'number') setTotal(j.total);
@@ -61,7 +70,9 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
   const open = async (t: Ticket, fresh = false) => {
     const r = await fetch(`/api/support/${t.id}`).catch(() => null);
     const j = r ? await r.json().catch(() => ({})) : {};
-    if (!r || !r.ok) { const m = j.error || 'Could not open ticket. Check your connection and try again.'; setErr(m); toast.error(m); return; }
+    if (!r || !r.ok) { const m = !r ? NETWORK_ERROR('Opening the ticket')
+      : humanError({status: r.status, server: j.error, action: 'Opening the ticket', dataSafe: 'The ticket is unchanged.'});
+      setErr(m); toast.error(m); return; }
     const draft = fresh ? undefined : drafts[t.id];
     setSel(j.ticket); setMsgs(j.messages || []);
     setReply(draft?.reply || ''); setInternal(draft?.internal || false);
@@ -70,10 +81,11 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
     setBusy(true); setErr('');
     try {
       const r = await fn(); const j = await r.json().catch(() => ({}));
-      if (!r.ok) { const m = j.error || 'Something went wrong.'; setErr(m); toast.error(m); return null; }
+      if (!r.ok) { const m = humanError({status: r.status, server: j.error, action: 'That change',
+        dataSafe: 'Nothing was sent or changed.'}); setErr(m); toast.error(m); return null; }
       return j;
     } catch {
-      const m = 'Network error — nothing was sent or changed. Check your connection and try again.';
+      const m = NETWORK_ERROR('That change');
       setErr(m); toast.error(m); return null;
     } finally { setBusy(false); }
   };
@@ -113,7 +125,10 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
   };
 
   return <div>
-    {err && <p className="card" role="alert" style={{color: '#b91c1c', padding: 12}}>{err}</p>}
+    {err && <div className="card" role="alert" style={{color: '#b91c1c', padding: 12, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center'}}>
+      <span style={{flex: '1 1 220px'}}>{err}</span>
+      <button type="button" className="btn secondary small" style={{minHeight: 44}} onClick={() => { setLoading(true); load(); }}>Try again</button>
+    </div>}
     {owner && stats && <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(130px,100%),1fr))', gap: 12, marginBottom: 16}}>
       {([['Open', stats.open, () => {filter(setStatus)('open'); filter(setPriority)('');}],
          ['Pending', stats.pending, () => {filter(setStatus)('pending'); filter(setPriority)('');}],
@@ -136,9 +151,9 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
           onChange={e => setForm({...form, body: e.target.value})} maxLength={5000}/>
         <div style={{display: 'flex', gap: 10, flexWrap: 'wrap'}}>
           <CustomSelect className="input" aria-label="Ticket category" value={form.category} onChange={e => setForm({...form, category: e.target.value})}>
-            {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}</CustomSelect>
+            {CATEGORIES.map(c => <option key={c} value={c}>{plain(c)}</option>)}</CustomSelect>
           <CustomSelect className="input" aria-label="Ticket priority" value={form.priority} onChange={e => setForm({...form, priority: e.target.value})}>
-            {PRIORITIES.map(p => <option key={p} value={p}>{p} priority</option>)}</CustomSelect>
+            {PRIORITIES.map(p => <option key={p} value={p}>{plain(p)} priority</option>)}</CustomSelect>
           {stores.length > 0 && <CustomSelect className="input" aria-label="Related store" value={form.storeSlug} onChange={e => setForm({...form, storeSlug: e.target.value})}>
             <option value="">No store</option>
             {stores.map(s => <option key={s.slug} value={s.slug}>{s.name} (/s/{s.slug})</option>)}</CustomSelect>}
@@ -154,20 +169,20 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
       {[['Status', status, setStatus, STATUSES], ['Priority', priority, setPriority, PRIORITIES], ['Category', category, setCategory, CATEGORIES]]
         .map(([label, v, set, opts]: any) => <CustomSelect key={label} className="input" value={v} onChange={e => filter(set)(e.target.value)} aria-label={label}>
           <option value="">All {label.toLowerCase()}</option>
-          {opts.map((o: string) => <option key={o} value={o}>{o}</option>)}</CustomSelect>)}
+          {opts.map((o: string) => <option key={o} value={o}>{plain(o)}</option>)}</CustomSelect>)}
     </div>}
 
     <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(300px,100%),1fr))', gap: 16, alignItems: 'start'}}>
       <div className="card" style={{padding: 8, maxHeight: 640, overflowY: 'auto'}}>
         {loading && rows.length === 0 && <p className="muted" style={{padding: 12}} aria-live="polite">Loading tickets…</p>}
-        {!loading && rows.length === 0 && <EmptyState compact bare kind="tickets" filtered={owner} title={owner ? 'No tickets match' : undefined} description={owner ? 'New user tickets appear here instantly.' : 'Create one above and the Storvia owner will reply here.'} />}
+        {!loading && !err && rows.length === 0 && <EmptyState compact bare kind="tickets" filtered={owner} title={owner ? 'No tickets match' : undefined} description={owner ? 'New user tickets appear here instantly.' : 'Create one above and the Storvia owner will reply here.'} />}
         {rows.map(t => <button key={t.id} onClick={() => open(t)} style={{
           display: 'block', width: '100%', textAlign: 'left', padding: 12, borderRadius: 12, cursor: 'pointer',
           border: sel?.id === t.id ? '2px solid #65a30d' : '1px solid transparent', background: sel?.id === t.id ? '#f7fee7' : 'transparent',
         }}>
           <div style={{display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 4}}>
-            <span style={badge(t.status)}>{t.status}</span><span style={badge(t.priority)}>{t.priority}</span>
-            <span className="pill">{t.category}</span>{t.storeSlug && <span className="pill">/s/{t.storeSlug}</span>}
+            <span style={badge(t.status)}>{plain(t.status)}</span><span style={badge(t.priority)}>{plain(t.priority)} priority</span>
+            <span className="pill">{plain(t.category)}</span>{t.storeSlug && <span className="pill">/s/{t.storeSlug}</span>}
           </div>
           <b>{t.subject}</b>
           <div className="muted" style={{fontSize: 13}}>{owner ? `${t.userName || ''} ${t.userEmail} · ` : ''}{t._count?.messages ?? 0} messages · {when(t.lastReplyAt)}</div>
@@ -181,7 +196,7 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
           <h2 style={{margin: '0 0 6px'}}>{sel.subject}</h2>
           <p className="muted" style={{marginTop: 0}}>{sel.userEmail}{sel.storeSlug ? ` · store /s/${sel.storeSlug}` : ''} · opened {when(sel.createdAt)}</p>
           <div style={{display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14}}>
-            <span style={badge(sel.status)}>{sel.status}</span><span style={badge(sel.priority)}>{sel.priority}</span><span className="pill">{sel.category}</span>
+            <span style={badge(sel.status)}>{plain(sel.status)}</span><span style={badge(sel.priority)}>{plain(sel.priority)} priority</span><span className="pill">{plain(sel.category)}</span>
           </div>
           <div style={{display: 'grid', gap: 10, maxHeight: 380, overflowY: 'auto', marginBottom: 14}}>
             {msgs.map(m => <div key={m.id} style={{
@@ -198,8 +213,11 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
             value={reply} onChange={e => { setReply(e.target.value); saveDraft(e.target.value, internal); }} maxLength={5000}
             onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !busy && reply.trim()) sendReply(); }}/>
           <div style={{display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 10}}>
-            <button className="btn" disabled={busy || !reply.trim()} onClick={sendReply}>{internal ? 'Save internal note' : 'Send reply'}</button>
-            {owner && <label style={{display: 'flex', gap: 6, alignItems: 'center'}}>
+            <button className="btn" style={{minHeight: 44}} disabled={busy || !reply.trim()} onClick={sendReply}>{internal ? 'Save internal note' : sel.status === 'closed' && !owner ? 'Send reply — reopens ticket' : 'Send reply'}</button>
+            {sel.status === 'closed' && <span className="muted" style={{fontSize: 13}}>{owner
+              ? 'This ticket is closed — a reply does not reopen it. Set Status to Open if it needs work again.'
+              : 'This ticket is closed — sending a reply reopens it for support.'}</span>}
+            {owner && <label style={{display: 'flex', gap: 6, alignItems: 'center', minHeight: 44, cursor: 'pointer'}}>
               <input type="checkbox" style={{width:20,height:20}} checked={internal} onChange={e => { setInternal(e.target.checked); saveDraft(reply, e.target.checked); }}/> Internal note</label>}
             {reply.trim() && <span className="muted" style={{fontSize: 12}}>Draft kept for this ticket if you switch away.</span>}
             {!owner && (sel.status !== 'closed'
@@ -208,15 +226,33 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
           </div>
           {owner && <div style={{display: 'grid', gap: 10, marginTop: 18, borderTop: '1px solid #e2e8f0', paddingTop: 14}}>
             <div style={{display: 'flex', gap: 10, flexWrap: 'wrap'}}>
-              <label>Status <CustomSelect aria-label="Ticket status" className="input" value={sel.status} onChange={e => patch({status: e.target.value}, `Ticket marked ${e.target.value}.`)}>
-                {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</CustomSelect></label>
-              <label>Priority <CustomSelect aria-label="Ticket priority" className="input" value={sel.priority} onChange={e => patch({priority: e.target.value}, `Priority set to ${e.target.value}.`)}>
-                {PRIORITIES.map(p => <option key={p} value={p}>{p}</option>)}</CustomSelect></label>
+              <label>Status <CustomSelect aria-label="Ticket status" className="input" value={sel.status} onChange={async e => {
+                const next = e.target.value;
+                if ((next === 'closed' || next === 'resolved') && sel.status !== next && !(await confirmDialog({
+                  title: `Mark this ticket ${plain(next).toLowerCase()}?`,
+                  description: 'The customer can still reply, which reopens it.',
+                  confirmLabel: `Mark ${plain(next).toLowerCase()}`, cancelLabel: 'Keep as is'}))) return;
+                patch({status: next}, `Ticket marked ${plain(next).toLowerCase()}.`); }}>
+                {STATUSES.map(s => <option key={s} value={s}>{plain(s)}</option>)}</CustomSelect></label>
+              <label>Priority <CustomSelect aria-label="Ticket priority" className="input" value={sel.priority} onChange={e => patch({priority: e.target.value}, `Priority set to ${plain(e.target.value).toLowerCase()}.`)}>
+                {PRIORITIES.map(p => <option key={p} value={p}>{plain(p)}</option>)}</CustomSelect></label>
             </div>
-            <input className="input" aria-label="Assigned to (name or email)" placeholder="Assigned to (name/email)" defaultValue={sel.assignedTo || ''} key={'a' + sel.id}
-              onBlur={e => e.target.value !== (sel.assignedTo || '') && patch({assignedTo: e.target.value}, e.target.value ? `Assigned to ${e.target.value}.` : 'Assignment cleared.')}/>
-            <textarea className="input" rows={2} aria-label="Owner internal note about this ticket" placeholder="Owner internal note about this ticket…" defaultValue={sel.internalNote || ''} key={'n' + sel.id}
-              onBlur={e => e.target.value !== (sel.internalNote || '') && patch({internalNote: e.target.value}, 'Internal note saved.')}/>
+            <div style={{display: 'flex', gap: 8, flexWrap: 'wrap'}}>
+              <input className="input" style={{flex: '1 1 200px'}} aria-label="Assigned to (name or email)" placeholder="Assigned to (name/email)"
+                value={assigned} onChange={e => setAssigned(e.target.value)}/>
+              <button type="button" className="btn secondary small" style={{minHeight: 44}}
+                disabled={busy || assigned === (sel.assignedTo || '')}
+                onClick={() => patch({assignedTo: assigned}, assigned ? `Assigned to ${assigned}.` : 'Assignment cleared.')}>Save assignment</button>
+            </div>
+            <textarea className="input" rows={2} aria-label="Owner internal note about this ticket" placeholder="Owner internal note about this ticket…"
+              value={ownerNote} onChange={e => setOwnerNote(e.target.value)}/>
+            <div style={{display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center'}}>
+              <button type="button" className="btn secondary small" style={{minHeight: 44}}
+                disabled={busy || ownerNote === (sel.internalNote || '')}
+                onClick={() => patch({internalNote: ownerNote}, 'Internal note saved.')}>Save owner note</button>
+              {(assigned !== (sel.assignedTo || '') || ownerNote !== (sel.internalNote || '')) &&
+                <span className="muted" style={{fontSize: 13}}>Unsaved — nothing is saved until you press Save.</span>}
+            </div>
           </div>}
         </>}
       </div>

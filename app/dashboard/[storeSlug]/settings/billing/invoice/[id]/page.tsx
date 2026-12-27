@@ -18,5 +18,6 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
    <a className="btn secondary" style={{minHeight:48,display:'inline-flex',alignItems:'center'}}
     href={`/dashboard/${storeSlug}/settings/billing`}>Billing</a></p></div>;
  if(!invoice)notFound();
- return <PlanInvoice invoice={invoice} store={ctx!.store} payment={invoice.payment}/>;
+ return <PlanInvoice invoice={invoice} store={ctx!.store} payment={invoice.payment}
+  backHref={`/dashboard/${storeSlug}/settings/billing`} backLabel="Billing"/>;
 }

@@ -46,7 +46,7 @@ export function CategoriesSection({
   const heading = title?.trim();
   const sub = text?.trim();
   return (
-    <section style={style} aria-label={heading || 'Categories'}>
+    <section style={style} aria-label={heading || 'Cheezon ki categories'}>
       {heading ? <h2>{heading}</h2> : null}
       {sub ? <p className="muted">{sub}</p> : null}
       <div className={styles.grid}>
@@ -58,7 +58,7 @@ export function CategoriesSection({
             style={{'--cat-delay': `${Math.min(i, 8) * 70}ms`} as CSSProperties}
             aria-label={
               typeof c.count === 'number'
-                ? `${c.title}, ${c.count} ${c.count === 1 ? 'product' : 'products'}`
+                ? `${c.title}, ${c.count} ${c.count===1?'cheez':'cheezein'} — dekhein`
                 : c.title
             }
           >
@@ -78,11 +78,11 @@ export function CategoriesSection({
               <span className={styles.meta}>
                 {typeof c.count === 'number' ? (
                   <span className={styles.count}>
-                    {c.count} {c.count === 1 ? 'product' : 'products'}
+                    {c.count} {c.count===1?'cheez':'cheezein'}
                   </span>
                 ) : null}
                 <span className={styles.go} aria-hidden="true">
-                  Shop now →
+                  Dekhein →
                 </span>
               </span>
             </span>

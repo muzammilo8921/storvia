@@ -25,7 +25,7 @@ export function CountdownTimer({endsAt,evergreen=false,variant='section',expired
   const tick=()=>{
    if(timer)clearTimeout(timer);
    const n=Date.now();setNow(n);
-   const target=countdownTarget({endsAt:endsAt||'',evergreen},n);
+   const target=countdownTarget({endsAt:typeof endsAt==='string'?endsAt:'',evergreen},n);
    if(target===null||target<=n)return; // nothing / expired: no more wakes
    if(document.hidden)return; // paused; visibilitychange resumes below
    timer=setTimeout(tick,((target-n)%1000)+1);
@@ -35,7 +35,7 @@ export function CountdownTimer({endsAt,evergreen=false,variant='section',expired
   document.addEventListener('visibilitychange',onVis);
   return ()=>{if(timer)clearTimeout(timer);document.removeEventListener('visibilitychange',onVis);};
  },[endsAt,evergreen]);
- const target=countdownTarget({endsAt:endsAt||'',evergreen},now??Date.now());
+ const target=countdownTarget({endsAt:typeof endsAt==='string'?endsAt:'',evergreen},now??Date.now());
  if(target===null)return null;
  if(now===null)return variant==='bar'
   ?<span style={{fontVariantNumeric:'tabular-nums',fontWeight:800}}>--:--:--</span>
@@ -63,7 +63,7 @@ export function CountdownBar({message,endsAt,evergreen,expiredText,link,backgrou
  message:string;endsAt?:string;evergreen?:boolean;expiredText?:string;link?:string;background?:string;
 }){
  const inner=<>
-  <span>{message}</span>
+  <span>{typeof message==='string'?message:''}</span>
   <CountdownTimer endsAt={endsAt} evergreen={evergreen} variant="bar" expiredText={expiredText}/>
  </>;
  const style:React.CSSProperties={background,display:'flex',alignItems:'center',justifyContent:'center',gap:12,flexWrap:'wrap',textAlign:'center'};

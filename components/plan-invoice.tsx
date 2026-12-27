@@ -8,7 +8,7 @@ import { formatMoney } from '@/lib/markets';
 // currencies must not be divided by 100.
 const fmt = (m: number, c = 'PKR') => formatMoney(m, c);
 
-export function PlanInvoice({ invoice, store, payment }: { invoice: any; store: any; payment?: any }) {
+export function PlanInvoice({ invoice, store, payment, backHref, backLabel }: { invoice: any; store: any; payment?: any; backHref?: string; backLabel?: string }) {
   const refunded = payment?.refundedMinor || 0;
   const total = invoice.amountMinor + (invoice.taxMinor || 0);
   const statusLabel = !payment ? 'Status unknown'
@@ -22,6 +22,10 @@ export function PlanInvoice({ invoice, store, payment }: { invoice: any; store: 
   return (
     <div>
       <p className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {/* Way back: the invoice page offered only Print — leaving
+            meant the browser back button or hunting the sidebar. */}
+        {backHref && <a className="btn secondary small" href={backHref}
+          style={{minHeight:48,display:'inline-flex',alignItems:'center'}}>← {backLabel || 'Billing'}</a>}
         <button className="btn small" id="print-invoice" type="button" style={{minHeight:48}}>Print / save PDF</button>
       </p>
       <div className="card" style={{ maxWidth: 720 }}>
@@ -38,10 +42,17 @@ export function PlanInvoice({ invoice, store, payment }: { invoice: any; store: 
             <tr><td>Amount</td><td>{fmt(invoice.amountMinor, invoice.currency)}</td></tr>
             <tr><td>Tax</td><td>{fmt(invoice.taxMinor || 0, invoice.currency)}</td></tr>
             <tr><td><b>{payment?.status === 'verified' ? 'Total paid' : 'Total'}</b></td><td><b>{fmt(total, invoice.currency)}</b></td></tr>
+            {/* Refunded amount itself was missing here (the Billing list
+                shows it): Total + Net alone left the seller doing maths
+                to learn what came back. */}
+            {refunded > 0 && (
+              <tr><td>Refunded</td><td>− {fmt(refunded, invoice.currency)}</td></tr>
+            )}
             {refunded > 0 && (
               <tr><td>Net after refund</td><td>{fmt(Math.max(0, total - refunded), invoice.currency)}</td></tr>
             )}
-            {payment && (
+            {/* No blank Payment row when there is no provider/ref to name. */}
+            {payment && (providerLabel || payment.manualReference) && (
               <tr>
                 <td>Payment</td>
                 <td>

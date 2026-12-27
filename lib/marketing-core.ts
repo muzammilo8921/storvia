@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { authSecret } from './session-security';
 
 /**
  * Marketing core (pure, unit-testable): signed consent tokens, preset
@@ -32,11 +33,7 @@ export interface ConsentToken {
   issuedAt: number;
 }
 
-const secret = () => {
-  const s = process.env.AUTH_SECRET;
-  if (!s || s.length < 32) throw new Error('AUTH_SECRET must be set (32+ chars)');
-  return s;
-};
+const secret = authSecret; // placeholder-aware (see lib/order-proof)
 const TTL: Record<ConsentPurpose, number> = {
   confirm: 48 * 3600_000, unsubscribe: 365 * 86400_000,
 };

@@ -110,6 +110,15 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     logo: ['logo', 'favicon'],
     pay: ['billing', 'plan', 'payment'],
     trial: ['trial'],
+    /* next1 probe: real features behind everyday words that found
+       nothing — currency converter, language switcher, vacation /
+       holiday mode (Pause the store), recurring (subscriptions),
+       tier pricing (wholesale / price lists), flash sale, 2FA (OTP). */
+    converter: ['convert', 'currency'],
+    switcher: ['language', 'currency'],
+    vacation: ['pause'], holiday: ['pause'], mode: ['pause', 'store'],
+    recurring: ['subscription'], tier: ['wholesale', 'price list'],
+    flash: ['discount', 'sale'], '2fa': ['otp'],
   };
   /* Plurals are how people type: "coupons", "themes", "invoices",
      "categories" matched nothing (catalogue words are singular). */
@@ -131,6 +140,14 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     'free month': ['trial'],
     'free trial': ['trial'],
     'pay plan': ['pay subscription', 'billing plan'],
+    /* "gift card" matched 41 rows led by discount codes: every row in
+       the "Discounts & Gift Cards" category matched gift+card through
+       the category label alone. Phrase matches check the NAME only
+       (below), so this returns the gift-card rows themselves.
+       "backup store" / "two factor" found nothing at all. */
+    'gift card': ['gift card'], 'gift cards': ['gift card'],
+    'backup store': ['export store', 'snapshot'],
+    'two factor': ['otp'], 'two-factor': ['otp'],
   };
   /* Punctuation is how people type on phones: "discount?", "theme,"
      and "e-mail" / "check-out" all matched nothing. Normalise known
@@ -147,13 +164,18 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
   const words = phrase ? [phrase]
     : (keptWords.length ? keptWords : rawWords)
     .map(w => SYNONYMS[w] || SYNONYMS[singular(w)] || [w, singular(w)]);
+  /* Phrase searches match the feature NAME only: matching the category
+     label too let "gift card" return all 40 Discounts rows. */
+  const matches = (f: (typeof all)[number]) => phrase
+    ? phrase.some(w => f.name.toLowerCase().includes(w))
+    : words.every(alts => alts.some(w =>
+        `${f.name} ${f.categoryLabel}`.toLowerCase().includes(w)));
   const visible = useMemo(() => {
     const pinSet = new Set(pins);
     const matched = all.filter(f =>
       (cat === 'all' || f.category === cat) &&
       (!pinnedOnly || pinSet.has(f.id) || kept.includes(f.id)) &&
-      words.every(alts => alts.some(w =>
-        `${f.name} ${f.categoryLabel}`.toLowerCase().includes(w))));
+      matches(f));
     // Pinned first so ★ items are one tap away — by the load-time
     // snapshot (sortPins), so a fresh pin does not move its own row.
     const sortSet = new Set(sortPins);
@@ -164,8 +186,7 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
   /* Search hit something, but the category/Pinned filter hides it:
      "No feature matches" then reads as "Storvia doesn't have it". */
   const elsewhere = q.trim() && visible.length === 0
-    ? all.filter(f => words.every(alts => alts.some(w =>
-        `${f.name} ${f.categoryLabel}`.toLowerCase().includes(w)))).length : 0;
+    ? all.filter(matches).length : 0;
   const deepIdx = highlight ? visible.findIndex(f => f.id === highlight) : -1;
   const shown = visible.slice(0, Math.max(limit, deepIdx + 1));
   // Deep-link (?cat=&q=&f=): keep the URL in sync without a reload, so

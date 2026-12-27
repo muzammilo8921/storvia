@@ -73,17 +73,17 @@ export default function LanguageToggle({ initialLocale = 'en', enabled = ['en', 
       type="button"
       lang={next}
       onClick={() => { setLocale(next); router.refresh(); }}
-      aria-label={`Switch language to ${localeName[next]}`}
-      title={localeName[next]}
+      aria-label={`Zuban badlein — ${localeName[next]} mein dekhein`}
+      title={`Zuban badlein — ${localeName[next]}`}
       style={{
-        padding: '8px 16px', borderRadius: 999, cursor: 'pointer', minHeight: 48, lineHeight: 1.7,
+        padding: '8px 16px', borderRadius: 999, cursor: 'pointer', minHeight: 52, lineHeight: 1.7,
         border: '1px solid rgba(0,0,0,.18)', background: 'rgba(255,255,255,.6)',
         color: fg, backdropFilter: 'blur(8px)', fontSize: 13, fontWeight: 600,
         flex: 'none', whiteSpace: 'nowrap', overflow: 'visible',
         fontFamily: next === 'ur' ? "'Noto Nastaliq Urdu', serif" : undefined,
       }}
     >
-      {localeName[next]}
+      Zuban: {localeName[next]}
     </button>
   );
 }

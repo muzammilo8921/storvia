@@ -13,15 +13,20 @@ import {
 } from '@/lib/customer-segments';
 import type { CustomerRow } from '@/lib/customers-list';
 import { CsvImport } from './csv-import';
+import { humanError, NETWORK_ERROR } from '@/lib/human-status';
 
 export type SavedSegment = { id: string; name: string; def: SegmentDef; count: number; revenue: number; share: number };
 
 async function crm(slug: string, body: any) {
-  const r = await fetch(`/api/dashboard/${slug}/crm`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  });
+  let r: Response;
+  try {
+    r = await fetch(`/api/dashboard/${slug}/crm`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+  } catch { throw new Error(NETWORK_ERROR('Segment change')); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || 'Something went wrong.');
+  if (!r.ok) throw new Error(humanError({ status: r.status, server: d.error,
+    action: 'Segment change', dataSafe: 'Your saved segments are unchanged.' }));
   return d;
 }
 
@@ -39,6 +44,12 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
   const [rules, setRules] = useState<SegmentRule[]>([{ field: 'orders', op: '>=', value: '2' }]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [snap, setSnap] = useState('');
+  const builderDirty = open && JSON.stringify({ editingId, name, match, rules }) !== snap;
+  const discardOk = async () => !builderDirty || confirmDialog({
+    title: 'Discard unsaved segment changes?', danger: true,
+    description: 'What you typed in the builder has not been saved.',
+    confirmLabel: 'Discard', cancelLabel: 'Keep editing' });
 
   const def: SegmentDef = { match, rules };
   const preview = useMemo(() => {
@@ -49,16 +60,22 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, match, JSON.stringify(rules)]);
 
-  function startNew(template?: (typeof SEGMENT_TEMPLATES)[number]) {
-    setEditingId(null); setName(template?.name || '');
-    setMatch(template?.def.match || 'all');
-    setRules(template ? template.def.rules.map((r) => ({ ...r })) : [{ field: 'orders', op: '>=', value: '2' }]);
-    setErr(''); setOpen(true);
+  async function startNew(template?: (typeof SEGMENT_TEMPLATES)[number]) {
+    if (!(await discardOk())) return;
+    const next = { editingId: null, name: template?.name || '',
+      match: template?.def.match || 'all' as const,
+      rules: (template ? template.def.rules.map((r) => ({ ...r })) : [{ field: 'orders', op: '>=', value: '2' }]) as SegmentRule[] };
+    setEditingId(next.editingId); setName(next.name); setMatch(next.match);
+    setRules(next.rules); setSnap(JSON.stringify(next)); setErr(''); setOpen(true);
   }
-  function startEdit(s: SavedSegment) {
-    setEditingId(s.id); setName(s.name); setMatch(s.def.match);
-    setRules(s.def.rules.map((r) => ({ ...r }))); setErr(''); setOpen(true);
+  async function startEdit(s: SavedSegment) {
+    if (!(await discardOk())) return;
+    const next = { editingId: s.id, name: s.name, match: s.def.match,
+      rules: s.def.rules.map((r) => ({ ...r })) };
+    setEditingId(next.editingId); setName(next.name); setMatch(next.match);
+    setRules(next.rules); setSnap(JSON.stringify(next)); setErr(''); setOpen(true);
   }
+  async function closeBuilder() { if (await discardOk()) setOpen(false); }
   async function save() {
     if (busy) return; setBusy(true); setErr('');
     try {
@@ -97,7 +114,9 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
           <span key={s.id} className="row" style={{ gap: 2, alignItems: 'center' }}>
             <button aria-pressed={activeId === s.id} onClick={() => onSelect(activeId === s.id ? null : s.id)}
               className="pill" title={`${s.count} customers (${s.share}%) · ${currency} ${Math.round(s.revenue).toLocaleString()} revenue`}
-              style={activeId === s.id ? { background: 'var(--accent,#7c3aed)', color: '#fff' } : undefined}>
+              aria-label={`${s.name}: ${s.count} customers, ${currency} ${Math.round(s.revenue).toLocaleString()} revenue${activeId === s.id ? ' (showing — tap to show all)' : ''}`}
+              style={{ minHeight: 44, padding: '8px 14px', cursor: 'pointer',
+                ...(activeId === s.id ? { background: 'var(--accent,#7c3aed)', color: '#fff' } : {}) }}>
               {s.name} · {s.count}
             </button>
             {canManage && <>
@@ -108,7 +127,7 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
             </>}
           </span>
         ))}
-        {canManage && <button className="btn secondary small" style={{minHeight:44}} onClick={() => (open ? setOpen(false) : startNew())}>
+        {canManage && <button className="btn secondary small" style={{minHeight:44}} onClick={() => (open ? closeBuilder() : startNew())}>
           {open ? 'Close builder' : '+ New segment'}</button>}
         {canManage && <>
           <CsvImport slug={slug} kind="customers" />
@@ -122,18 +141,18 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
           <h3 style={{ marginTop: 0 }}>{editingId ? 'Edit segment' : 'New segment'}</h3>
           {!editingId && <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
             {SEGMENT_TEMPLATES.map((t) => (
-              <button key={t.name} className="pill" onClick={() => startNew(t)}>{t.name}</button>
+              <button key={t.name} className="pill" style={{ minHeight: 44, padding: '8px 14px', cursor: 'pointer' }} onClick={() => startNew(t)}>{t.name}</button>
             ))}
           </div>}
           <div className="form-grid">
-            <div><label>Segment name</label>
-              <input className="input" value={name} maxLength={80} placeholder="e.g. Lahore repeat buyers"
+            <div><label htmlFor="seg-name">Segment name</label>
+              <input id="seg-name" className="input" value={name} maxLength={80} placeholder="e.g. Lahore repeat buyers"
                 onChange={(e) => setName(e.target.value)} /></div>
-            <div><label>Match</label>
-              <CustomSelect className="input" aria-label="Match all or any rule" value={match}
+            <div><label htmlFor="seg-match">Match</label>
+              <CustomSelect id="seg-match" className="input" aria-label="Match all or any rule" value={match}
                 onChange={(e: any) => setMatch(e.target.value)}>
-                <option value="all">All rules (AND)</option>
-                <option value="any">Any rule (OR)</option>
+                <option value="all">All rules must match</option>
+                <option value="any">Any one rule matches</option>
               </CustomSelect></div>
           </div>
           <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
@@ -159,9 +178,12 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
             {preview.count ? ` · avg ${currency} ${Math.round(preview.avgSpent).toLocaleString()} / customer` : ''}
           </p>
           <div className="row" style={{ gap: 8 }}>
-            {rules.length < 10 && <button className="btn secondary" onClick={() => setRules([...rules, { field: 'tag', op: '=', value: '' }])}>+ Rule</button>}
-            <button className="btn" disabled={busy || !name.trim()} onClick={save}>{busy ? 'Saving…' : 'Save segment'}</button>
-            <button className="btn secondary" onClick={() => setOpen(false)}>Cancel</button>
+            {rules.length < 10 && <button className="btn secondary" style={{ minHeight: 44 }} onClick={() => setRules([...rules, { field: 'tag', op: '=', value: '' }])}>+ Rule</button>}
+            <button className="btn" style={{ minHeight: 44 }} disabled={busy || !name.trim() || rules.some((r) => !String(r.value).trim())} onClick={save}>{busy ? 'Saving…' : 'Save segment'}</button>
+            <button className="btn secondary" style={{ minHeight: 44 }} onClick={closeBuilder}>Cancel</button>
+            {!name.trim() ? <span className="muted" style={{ fontSize: 13 }}>Give the segment a name first.</span>
+              : rules.some((r) => !String(r.value).trim()) &&
+                <span className="muted" style={{ fontSize: 13 }}>Fill in every rule value first — an empty rule matches nobody.</span>}
           </div>
         </div>
       )}

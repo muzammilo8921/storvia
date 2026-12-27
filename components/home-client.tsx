@@ -168,7 +168,8 @@ export function HomeApps({apps}:{apps:HomeApp[]}){
    </select>
   </div>
   <p className="sv-apps-count" role="status">
-   {visible.length===apps.length?`${apps.length} apps · included in every plan`:`${visible.length} of ${apps.length} apps`}</p>
+   {/* Section sub already says "Included in every plan" — count only. */}
+   {visible.length===apps.length?`${apps.length} apps`:`${visible.length} of ${apps.length} apps`}</p>
   {visible.length?<div className="sv-appgrid">
    {visible.map(a=><article className="sv-appcard" key={a.key}>
     <span className="sv-appico" aria-hidden="true"><Icon name={a.icon} size={20}/></span>

@@ -258,3 +258,7 @@
 .layoutAnn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .layoutHeroText strong,.layoutHeroText>span{overflow-wrap:anywhere}
 .mainHead h2{overflow-wrap:anywhere}
+
+/* jan next1: Customize disabled while a Make Live/delete/import is
+   in flight must LOOK disabled, not just ignore taps. */
+.customize:disabled,.customizeBig:disabled{opacity:.55;cursor:wait;box-shadow:none}

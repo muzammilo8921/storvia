@@ -17,6 +17,16 @@ export const SITE_NAME = 'Storvia';
 export const SITE_DESCRIPTION =
   'Create your online store with Storvia — free for 1 month, everything included, then Growth Rs 1,499/month (Pro Rs 3,499, same features). COD checkout, themes and discounts.';
 export const DEFAULT_OG_IMAGE = '/logo.webp';
+/** Stored settings/theme JSON is not type-guaranteed; a non-string
+ *  seoTitle/ogImage/etc. must degrade to '' here, never crash metadata
+ *  (generateMetadata sits outside the storefront error boundary). */
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+/** Invalid stored dates must not RangeError the page via toISOString. */
+const iso = (v: unknown): string | undefined => {
+  if (!v) return undefined;
+  const d = v instanceof Date ? v : new Date(v as any);
+  return Number.isFinite(d.getTime()) ? d.toISOString() : undefined;
+};
 
 /** Public origin of the deployment. Set NEXT_PUBLIC_SITE_URL in production
  *  (NEXT_PUBLIC_URL is honoured too — the sitemap already used it). */
@@ -29,7 +39,7 @@ export function siteUrl(): string {
 /** Absolute URL for a path/URL, or undefined for values unusable in meta
  *  tags (empty, data:, javascript:, blob:). */
 export function absUrl(pathOrUrl?: string | null): string | undefined {
-  const v = (pathOrUrl || '').trim();
+  const v = str(pathOrUrl).trim();
   if (!v) return undefined;
   if (/^(data|javascript|blob|mailto|tel):/i.test(v)) return undefined;
   if (/^https?:\/\//i.test(v)) return v;
@@ -38,7 +48,7 @@ export function absUrl(pathOrUrl?: string | null): string | undefined {
 }
 
 export function stripHtml(s?: string | null): string {
-  return (s || '')
+  return str(s)
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
@@ -67,7 +77,7 @@ const CURRENCY_CODES: Record<string, string> = {
 };
 /** schema.org / OG price currency must be an ISO 4217 code, not "Rs". */
 export function currencyCode(currency?: string | null): string {
-  const c = (currency || 'Rs').trim();
+  const c = (str(currency) || 'Rs').trim();
   return CURRENCY_CODES[c] || (/^[A-Z]{3}$/.test(c) ? c : 'PKR');
 }
 
@@ -108,7 +118,7 @@ export function buildMetadata(input: BuildMetadataInput): Metadata {
   return {
     title: input.title,
     description,
-    keywords: input.keywords?.filter(Boolean),
+    keywords: Array.isArray(input.keywords) ? input.keywords.filter((k) => typeof k === 'string' && k) : undefined,
     alternates: url ? { canonical: url } : undefined,
     robots: input.noindex
       ? { index: false, follow: false, googleBot: { index: false, follow: false } }
@@ -254,7 +264,7 @@ export const storeOrigin = (store: { slug: string; settingsObj?: any }) => {
 /** Absolute canonical URL for a store-relative path ("/blog/x", "/shop"). */
 export const storeCanonicalUrl = (store: { slug: string; settingsObj?: any }, rel = '/') => {
   const d = verifiedDomain(store.settingsObj);
-  const clean = rel.startsWith('/') ? rel : `/${rel}`;
+  const clean = str(rel).startsWith('/') ? str(rel) : `/${str(rel)}`;
   return d ? `https://${d}${clean === '/' ? '' : clean}` : `${siteUrl()}${storePath(store.slug)}${clean === '/' ? '' : clean}`;
 };
 export const storeUrl = (slug: string, settingsObj?: any) =>
@@ -268,18 +278,18 @@ export function storeMetadata(store: StoreLike | null, path?: string): Metadata 
   const seo = store.settingsObj || {};
   const closed = store.status !== 'active' || seo.storeOpen === false;
   const meta = buildMetadata({
-    title: (seo.seoTitle || '').trim() || store.name,
-    description: (seo.seoDescription || '').trim() || store.description || `Shop online at ${store.name}.`,
+    title: str(seo.seoTitle).trim() || str(store.name) || 'Store',
+    description: str(seo.seoDescription).trim() || str(store.description) || `Shop online at ${str(store.name)}.`,
     path: path || storeCanonicalUrl(store),
-    image: seo.ogImage || store.themeObj?.heroImage || undefined,
-    imageAlt: store.name,
-    siteName: store.name,
+    image: str(seo.ogImage) || str(store.themeObj?.heroImage) || undefined,
+    imageAlt: str(store.name),
+    siteName: str(store.name),
     noindex: closed,
-    keywords: [store.name, store.category || ''].filter(Boolean),
+    keywords: [str(store.name), str(store.category)].filter(Boolean),
   });
   const verification: Record<string, unknown> = {};
-  if (seo.googleVerification) verification.google = seo.googleVerification;
-  if (seo.bingVerification) verification.other = { 'msvalidate.01': seo.bingVerification };
+  if (str(seo.googleVerification)) verification.google = str(seo.googleVerification);
+  if (str(seo.bingVerification)) verification.other = { 'msvalidate.01': str(seo.bingVerification) };
   return Object.keys(verification).length ? { ...meta, verification } : meta;
 }
 
@@ -293,18 +303,18 @@ export function storeJsonLd(store: StoreLike): JsonLd {
       {
         '@type': 'Store', '@id': `${url}#store`,
         name: store.name, url,
-        description: metaDescription(s.seoDescription || store.description, 300) || undefined,
+        description: metaDescription(str(s.seoDescription) || str(store.description), 300) || undefined,
         image: absUrl(store.themeObj?.heroImage),
-        email: s.email || undefined,
-        telephone: s.phone || undefined,
-        currenciesAccepted: currencyCode(s.currency || store.themeObj?.currency),
+        email: str(s.email) || undefined,
+        telephone: str(s.phone) || undefined,
+        currenciesAccepted: currencyCode(str(s.currency) || str(store.themeObj?.currency)),
         paymentAccepted: s.codEnabled === false ? undefined : 'Cash on Delivery',
         address: (s.address || s.city || s.country)
           ? {
               '@type': 'PostalAddress',
-              streetAddress: s.address || undefined,
-              addressLocality: s.city || undefined,
-              addressCountry: s.country || undefined,
+              streetAddress: str(s.address) || undefined,
+              addressLocality: str(s.city) || undefined,
+              addressCountry: str(s.country) || undefined,
             }
           : undefined,
         sameAs: sameAs(s),
@@ -339,8 +349,8 @@ export interface ProductJsonLdInput {
 
 export function productJsonLd({ store, product, currency, priceMin, priceMax, offerCount, stock, reviewsEnabled }: ProductJsonLdInput): JsonLd {
   const url = storeCanonicalUrl(store, `/product/${encodeURIComponent(product.slug || product.id)}`); // canonical is slug; id 308-redirects
-  const reviews = reviewsEnabled ? product.reviews || [] : [];
-  const avg = reviews.length ? reviews.reduce((a, r) => a + r.rating, 0) / reviews.length : 0;
+  const reviews = reviewsEnabled && Array.isArray(product.reviews) ? product.reviews.filter((r) => r && typeof r === 'object') : [];
+  const avg = reviews.length ? reviews.reduce((a, r) => a + (Number(r.rating) || 0), 0) / reviews.length : 0;
   const availability = stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock';
   const seller = { '@type': 'Store', name: store.name, url: storeUrl(store.slug, store.settingsObj) };
   const offers = offerCount && offerCount > 1 && priceMax > priceMin
@@ -362,7 +372,7 @@ export function productJsonLd({ store, product, currency, priceMin, priceMax, of
     sku: product.sku || undefined,
     mpn: product.sku || undefined,
     // GTIN only when a variant barcode is a real 8/12/13/14-digit GTIN.
-    gtin: (product.variants || []).map((v) => String(v.barcode || '').trim())
+    gtin: (Array.isArray(product.variants) ? product.variants : []).map((v) => String(v?.barcode || '').trim())
       .find((b) => /^\d{8}$|^\d{12,14}$/.test(b)) || undefined,
     category: product.collection?.title || store.category || undefined,
     brand: { '@type': 'Brand', name: store.name },
@@ -377,7 +387,7 @@ export function productJsonLd({ store, product, currency, priceMin, priceMax, of
           review: reviews.slice(0, 10).map((r) => ({
             '@type': 'Review',
             author: { '@type': 'Person', name: r.authorName },
-            datePublished: r.createdAt ? new Date(r.createdAt).toISOString() : undefined,
+            datePublished: iso(r.createdAt),
             name: r.title || undefined,
             reviewBody: metaDescription(r.body, 500) || undefined,
             reviewRating: { '@type': 'Rating', ratingValue: r.rating, bestRating: 5, worstRating: 1 },
@@ -391,7 +401,7 @@ export function breadcrumbJsonLd(items: Array<{ name: string; path: string }>): 
   return pruneJsonLd({
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
-    itemListElement: items.map((it, i) => ({
+    itemListElement: (Array.isArray(items) ? items : []).map((it, i) => ({
       '@type': 'ListItem', position: i + 1, name: it.name, item: absUrl(it.path),
     })),
   });
@@ -406,21 +416,21 @@ export function blogPostingJsonLd(args: {
 }): JsonLd {
   const { store, post } = args;
   const url = storeCanonicalUrl(store, `/blog/${encodeURIComponent(post.slug)}`);
-  const published = new Date(post.publishAt || post.createdAt).toISOString();
-  const modified = new Date(post.updatedAt || post.publishAt || post.createdAt).toISOString();
-  const author = (post.authorName || '').trim();
+  const published = iso(post.publishAt || post.createdAt);
+  const modified = iso(post.updatedAt || post.publishAt || post.createdAt);
+  const author = str(post.authorName).trim();
   return pruneJsonLd({
     '@context': 'https://schema.org',
     '@type': 'BlogPosting',
     '@id': `${url}#post`,
-    headline: post.title.slice(0, 110),
+    headline: str(post.title).slice(0, 110),
     description: metaDescription(args.description || post.excerpt) || undefined,
     image: absUrl(post.image),
     url,
     mainEntityOfPage: url,
     datePublished: published,
     dateModified: modified,
-    keywords: (post.tags || '').trim() || undefined,
+    keywords: str(post.tags).trim() || undefined,
     author: author
       ? { '@type': 'Person', name: author }
       : { '@type': 'Organization', name: store.name, url: storeUrl(store.slug, store.settingsObj) },
@@ -439,8 +449,8 @@ export function itemListJsonLd(args: {
     '@type': 'ItemList',
     name: args.name,
     url: absUrl(args.path),
-    numberOfItems: args.items.length,
-    itemListElement: args.items.slice(0, 50).map((it, i) => ({
+    numberOfItems: Array.isArray(args.items) ? args.items.length : 0,
+    itemListElement: (Array.isArray(args.items) ? args.items : []).slice(0, 50).map((it, i) => ({
       '@type': 'ListItem', position: i + 1, name: it.name, url: absUrl(it.path),
       image: absUrl(it.image),
       ...(typeof it.price === 'number'
@@ -461,8 +471,8 @@ export function webPageJsonLd(args: {
     name: args.title, url,
     description: metaDescription(args.description) || undefined,
     isPartOf: { '@type': 'WebSite', name: args.store.name, url: storeUrl(args.store.slug, args.store.settingsObj) },
-    datePublished: args.createdAt ? new Date(args.createdAt).toISOString() : undefined,
-    dateModified: args.updatedAt ? new Date(args.updatedAt).toISOString() : undefined,
+    datePublished: iso(args.createdAt),
+    dateModified: iso(args.updatedAt),
   });
 }
 /** Extract FAQ Q&A from markdown-lite: "## Question?" + following lines. */
