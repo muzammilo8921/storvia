@@ -10,9 +10,10 @@ export function AbandonedRecover({ slug, currency='Rs', whatsappNumber='' }: { s
   const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
   const list=(items:CartItem[],label:string)=>(<div style={{textAlign:'start',border:'1px solid #e7e9df',borderRadius:14,padding:'10px 14px',flex:'1 1 240px',minWidth:0}}>
     <b>{label}</b>
-    {items.map((i,k)=><p key={k} className="row between" style={{gap:10,flexWrap:'wrap',margin:'8px 0 0'}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity}</span><b>{fmt(i.price*i.quantity)}</b></p>)}
+    {items.map((i,k)=><p key={k} className="row between" style={{gap:10,flexWrap:'wrap',margin:'8px 0 0'}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity}{i.planLabel?` · ${i.planLabel}`:''}{i.preorderBalance?` · ye advance hai, baaki ${fmt(i.preorderBalance*i.quantity)} release par`:''}</span><b>{fmt(i.price*i.quantity)}</b></p>)}
     <p className="row between" style={{gap:10,borderTop:'1px solid #f0eef7',paddingTop:8,margin:'10px 0 0'}}><span>Kul (shipping baghair)</span><b>{fmt(items.reduce((a,i)=>a+i.price*i.quantity,0))}</b></p>
-    <p className="muted" style={{fontSize:13,margin:'4px 0 0'}}>Shipping checkout par add hogi.</p></div>);
+    {items.some(i=>i.preorderBalance)&&<p className="row between" style={{gap:10,margin:'4px 0 0',color:'#b45309',fontWeight:600}}><span>Pre-order ke baaki paisay (release par, kul mein shamil nahi)</span><b>{fmt(items.reduce((a,i)=>a+(i.preorderBalance||0)*i.quantity,0))}</b></p>}
+    <p className="muted" style={{fontSize:13,margin:'4px 0 0'}}>{items.some(i=>i.requiresShipping!==false)?'Shipping checkout par add hogi.':'Is cart mein delivery wali cheez nahi hai — delivery charges nahi lagenge.'}</p></div>);
   const router = useRouter();
   const token = useSearchParams().get('t') || '';
   const [err, setErr] = useState('');
@@ -55,7 +56,8 @@ export function AbandonedRecover({ slug, currency='Rs', whatsappNumber='' }: { s
             <button type="button" className="btn" style={{minHeight:52}} onClick={()=>{
               const merged=[...existing];
               for(const it of pending){const f=merged.find(i=>i.productId===it.productId&&(i.variantId||'')===(it.variantId||'')&&(i.sellingPlanId||'')===(it.sellingPlanId||''));
-                if(f)f.quantity=Math.min(99,f.quantity+it.quantity);else merged.push(it);}
+                // dec28-next31: merge respects bucketed stock cap + refreshes price/balance truth
+                if(f){const cap=Math.min(f.maxQuantity||99,it.maxQuantity||99);f.quantity=Math.min(cap,f.quantity+it.quantity);f.price=it.price;f.preorderBalance=it.preorderBalance;f.preorderReleaseAt=it.preorderReleaseAt;f.maxQuantity=cap===99?undefined:cap;f.kind=it.kind;f.requiresShipping=it.requiresShipping;f.weightKg=it.weightKg;}else merged.push(it);}
               setCart(slug,merged);router.replace(`/s/${slug}/cart`);}}>Dono mila dein</button>
             <button type="button" className="btn secondary" style={{minHeight:52}} onClick={()=>{setCart(slug,pending);router.replace(`/s/${slug}/checkout`);}}>Sirf recovery wali rakhein</button>
             <Link className="btn secondary" style={{minHeight:52,alignItems:'center'}} href={`/s/${slug}/cart`}>Meri mojooda cart rakhein</Link>

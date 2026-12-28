@@ -7,7 +7,7 @@ import {THEME_PRESETS} from '@/lib/themes';
 import {themeImage} from '@/lib/theme-images';
 import {demoProductsForTheme} from '@/lib/theme-demo-products';
 import {STORE_CATEGORIES,categoryByKey,onboardingSlug,onboardingChecklist,CURRENCIES} from '@/lib/onboarding';
-import {toast} from './toast';
+import {useUnsavedGuard} from './use-unsaved-guard';
 import {countryByCode} from '@/lib/countries';
 import {intentLabel,planName,type AuthIntent} from '@/lib/auth-intent';
 import {StoreLogoPicker} from './store-logo-picker';
@@ -38,6 +38,9 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
  const slugReq=useRef(0);const stepBox=useRef<HTMLDivElement>(null);const firstStep=useRef(true);
  const skipFirstSave=useRef(true);const currencyTouched=useRef(false);
  const set=(patch:Partial<typeof form>)=>setForm(f=>({...f,...patch}));
+ // Typed text survives in the session draft, but a picked logo file cannot:
+ // leaving used to drop it silently. Guard only that real loss.
+ useUnsavedGuard(!!logo&&!created&&!busy,'picked logo (typed details are kept in the draft, the logo file is not)');
 
  // Draft survives reload / login redirect (sessionStorage: this tab only,
  // cleared on success). Restored values are re-validated against the same
@@ -110,7 +113,8 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
   setCreated({...store,logoUrl:extra.logoUrl||'',logoWarning:extra.logoWarning||'',trial:extra.trial||null});
   setRestored(false);
   try{sessionStorage.removeItem(DRAFT_KEY)}catch{}
-  toast.success(`“${store.name}” live ho gayi hai — /s/${store.slug}`,{action:{label:'Dashboard kholein',href:`/dashboard/${store.slug}`}});
+  // No success toast: the success screen below already says it once and
+  // holds the one Dashboard door.
  }
  // The create request can succeed server-side while its response is lost
  // (network drop / timeout): before telling the seller it failed, check
@@ -151,13 +155,13 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
    else if(r.status>=500){
     const mine=await reconcile();
     if(mine)finish(mine,{logoWarning:logo?'Store live hai. Agar logo header mein nazar na aaye to Dashboard → Theme → Header se laga lein.':''});
-    else{const m=romanCreateError(d.error);setErr(m);toast.error(m);}
+    else{setErr(romanCreateError(d.error));}
    }
-   else{const m=romanCreateError(d.error);setErr(m);toast.error(m);}
+   else{setErr(romanCreateError(d.error));}
   }catch{
    const mine=await reconcile();
    if(mine)finish(mine,{logoWarning:logo?'Store live hai. Agar logo header mein nazar na aaye to Dashboard → Theme → Header se laga lein.':''});
-   else{const m='Internet ka masla hai — store nahi bani. Connection check karke dobara koshish karein; likha hua yahin hai.';setErr(m);toast.error(m);}
+   else setErr('Internet ka masla hai — store nahi bani. Connection check karke dobara koshish karein; likha hua yahin hai.');
   }finally{clearTimeout(killer);}
   setBusy(false);
  }
@@ -216,11 +220,12 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
    <span key={l} className={step===i+1?'on':''} aria-current={step===i+1?'step':undefined}>{i+1} · {l}</span>)}</div>
   {intentLabel(intent)&&<p className="ob-hint" role="status">{intentLabel(intent)}</p>}
   {restored&&<p className="ob-hint" role="status">Pehle likha hua wapas mil gaya hai. <button type="button" onClick={startFresh} style={{background:'none',border:'none',padding:'0 6px',minHeight:52,cursor:'pointer',color:'#65a30d',fontWeight:800,textDecoration:'underline'}}>Naye siray se shuru karein</button></p>}
-  {err&&<div className="ob-err" role="alert">{err}</div>}
 
   {step===1&&<div className="ob-step" key="s1">
    <label htmlFor="ob-name">Store ka naam</label>
-   <input id="ob-name" className="ob-input" required maxLength={80} autoComplete="organization" autoFocus placeholder="MUZAMMIL Clothing" value={form.name} onChange={e=>set({name:e.target.value})}/>
+   <input id="ob-name" className="ob-input" required maxLength={80} autoComplete="organization" autoFocus placeholder="MUZAMMIL Clothing" value={form.name}
+    aria-invalid={form.name.length>0&&form.name.trim().length<2} aria-describedby="ob-name-hint" onChange={e=>set({name:e.target.value})}/>
+   {form.name.length>0&&form.name.trim().length<2&&<p id="ob-name-hint" className="ob-hint" role="alert" style={{color:'#b91c1c',fontWeight:700}}>Naam kam az kam 2 harf ka likhein.</p>}
    <label htmlFor="ob-slug">Store ka link <span style={{fontWeight:600}}>(customers yehi kholein ge — angrezi harf aur - chalega)</span></label>
    <input id="ob-slug" className="ob-input" maxLength={60} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="muzammil-clothing" value={form.slug} onChange={e=>set({slug:e.target.value})}/>
    {slugState.slug&&<p className="ob-hint" aria-live="polite">
@@ -262,7 +267,7 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
     <div><label htmlFor="ob-currency">Currency (qeemat kis mein dikhegi)</label>
      <CurrencySelect id="ob-currency" className="ob-input" value={form.currency} onChange={currency=>{currencyTouched.current=true;set({currency})}}/></div>
    </div>
-   {!phoneOk&&<p className="ob-hint" role="alert" style={{color:'#b91c1c',fontWeight:700}}>Poora phone number mulk ke code ke saath likhein (jaisay +92 3xx xxxxxxx), ya khaali chhor dein.</p>}
+   {!phoneOk&&<p id="ob-phone-err" className="ob-hint" role="alert" style={{color:'#b91c1c',fontWeight:700}}>Poora phone number mulk ke code ke saath likhein (jaisay +92 3xx xxxxxxx), ya khaali chhor dein.</p>}
    {form.phone&&phoneOk&&<p className="ob-hint" aria-live="polite">Customers is number par WhatsApp karein ge: <b>{form.phone}</b> — number theek hai?</p>}
    <label className="ob-check"><input type="checkbox" checked={form.seedProducts} onChange={e=>set({seedProducts:e.target.checked})}/>
     {themeName} ke starter products bhi laga dein (baad mein badal sakte hain)</label>
@@ -313,8 +318,9 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
     </div>
     <p className="ob-hint" role="note" style={{color:'#92400e',fontWeight:700}}>Billing: pehla mahina muft, abhi card nahi chahiye. Us ke baad Settings → Billing se plan khareedna hoga warna store ruk jayegi — data mehfooz rahega, khud-ba-khud kuch charge nahi hoga.</p>
    </div>
+   {err&&<div className="ob-err" role="alert">{err}</div>}
    <div className="ob-actions">
-    <button className="ob-ghost" disabled={busy} onClick={()=>setStep(2)}>Wapas</button>
+    <button className="ob-ghost" disabled={busy} onClick={()=>{setErr('');setStep(2)}}>Wapas</button>
     <button className="ob-btn" disabled={busy||!step1Ok} onClick={create}>{busy?'Store ban rahi hai… rukain':'Store launch karein 🚀'}</button>
    </div>
   </div>}

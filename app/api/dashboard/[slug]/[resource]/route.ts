@@ -11,6 +11,7 @@ import {emitWebhook,productWebhookData} from '@/lib/webhooks-out';
 import {normalizeTags as normalizeCustomerTags} from '@/lib/customer-segments';
 import {prepareOptionsMedia,variantRows,skuConflict,barcodeConflict,parseOptions} from '@/lib/product-variants-server';import {customersExportCsv} from '@/lib/customer-csv';import {loadCrmCustomers,toExportRow} from '@/lib/customer-crm';
 import {jsonRoute} from '@/lib/api-error';
+import {ensureWebhookCreatedByColumn} from '@/lib/schema-lock';
 import bcrypt from 'bcryptjs';
 const str=z.string().max(5000).optional();
 const img=z.string().max(2000).optional().refine(isValidProductImageUrl,{message:'Image must be an uploaded file, an http(s) image URL, or a path starting with /.'});
@@ -281,7 +282,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
     await logActivity(ctx.user.email,'discounts.create',`${slug} ${data.id}`,{storeId:sid,resource:'discounts',resourceId:data.id});
     return NextResponse.json({ok:true,data})}
   if(resource==='giftcards'){if(d.expiresAt&&d.expiresAt<new Date(new Date().toDateString()))return NextResponse.json({error:'Expiry date is in the past.'},{status:400});const code=normalizeGiftCode(d.code)||generateGiftCode();
-    const data=await prisma.$transaction(async(tx:any)=>{const card=await tx.giftCard.create({data:{storeId:sid,code,balance:d.balance,initial:d.balance,active:d.active,expiresAt:d.expiresAt??null,recipientEmail:(d.recipientEmail||'').toLowerCase(),recipientName:d.recipientName||'',message:d.message||'',currency:d.currency||''}});
+    const data=await prisma.$transaction(async(tx:any)=>{const card=await tx.giftCard.create({data:{storeId:sid,code,balance:d.balance,initial:d.balance,active:d.active,expiresAt:d.expiresAt??null,recipientEmail:(d.recipientEmail||'').toLowerCase().trim().replace(/\.+$/,''),recipientName:d.recipientName||'',message:d.message||'',currency:d.currency||''}});
       await tx.giftCardLedger.create({data:{storeId:sid,giftCardId:card.id,delta:d.balance,balanceAfter:d.balance,reason:'issue',note:d.recipientEmail?`Issued for ${d.recipientEmail}`:'Issued'}});return card});
     await logActivity(ctx.user.email,'giftcards.create',`${slug} ${data.id} balance=${d.balance}`,{storeId:sid,resource:'giftcards',resourceId:data.id});
     return NextResponse.json({ok:true,data})}
@@ -304,6 +305,19 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
     if(await sharedRateLimited(null,'staff-invite:'+sid,email,3,3600_000)
       ||await sharedRateLimited(null,'staff-invite-store',sid,60,3600_000))
      return NextResponse.json({error:'Too many staff invites. Try again later.'},{status:429});
+    // Re-invite resets an ACTIVE staffer to invited (access lost, role
+    // may demote admin->staff) but API keys/webhooks are email-bound,
+    // not status-bound: revoke FIRST, abort on failure — the PATCH
+    // demote/suspend/re-invite path already does, this POST upsert was
+    // the sibling bypass that left a demoted staffer's keys live.
+    if(existing){
+      try{
+        await (prisma as any).apiKey.updateMany({where:{storeId:sid,createdBy:existing.email,revokedAt:null},data:{revokedAt:new Date()}});
+        await ensureWebhookCreatedByColumn();
+        await (prisma as any).webhookSubscription.deleteMany({where:{storeId:sid,createdBy:existing.email}});
+      }catch(e:any){console.error('[staff] revoke on re-invite failed:',existing.id,e?.code||'',e instanceof Error?e.message:e);
+        return NextResponse.json({error:'Could not revoke this staff member\'s API keys/webhooks, so nothing was changed. Try again.'},{status:502});}
+    }
     const u=await prisma.user.findUnique({where:{email}});
     // Invite (and re-invite/resend) resets to pending with a fresh 7-day expiry.
     const invite={role:d.role,userId:u?.id||null,status:'invited',invitedById:ctx.user.id,inviteExpiresAt:inviteExpiry(),suspendedAt:null};

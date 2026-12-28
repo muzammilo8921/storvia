@@ -9,10 +9,11 @@ import {readJsonCapped} from '@/lib/capped-body';
 import {drainEmailOutbox} from '@/lib/email-outbox';
 import {cronAuthError} from '@/lib/cron-auth';
 import {jsonRoute} from '@/lib/api-error';
-import {recordCron} from '@/lib/cron-jobs';
+import {recordCron,runCronJob} from '@/lib/cron-jobs';
 export const dynamic='force-dynamic';
 async function handle(req:Request){
  const authError=cronAuthError(req);if(authError)return authError;
+ return runCronJob('email-outbox',async()=>{
  const body:any=(await readJsonCapped(req,16384))??{};
  const limit=Number(body?.limit)||Number(new URL(req.url).searchParams.get('limit'))||50;
  // Drain in bounded batches while rows keep flowing, so one hit clears
@@ -27,9 +28,10 @@ async function handle(req:Request){
  }
  // dead = mail permanently failed this run; pending=-1 = count
  // query failed. Either recorded ok before (cron honesty).
- const partial=total.dead>0||total.pending<0;
- await recordCron('email-outbox',partial?'partial':'ok',total);
+ let partial=total.dead>0||total.pending<0;
+ if(!await recordCron('email-outbox',partial?'partial':'ok',total))partial=true;
  return NextResponse.json({ok:!partial,...total},{status:partial?500:200});
+});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(handle);

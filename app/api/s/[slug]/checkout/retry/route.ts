@@ -9,7 +9,7 @@ import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {sharedRateLimited} from '@/lib/auth-guard';
 import {verifyPaymentRetryToken} from '@/lib/payment-connections';
-import {createPaymentSessionForOrder,releaseOrderReservation,
+import {createPaymentSessionForOrder,httpsPaymentUrl,releaseOrderReservation,
   releaseExpiredReservations,isReservationExpired,reservationExpiresAt} from '@/lib/payment-reservation';
 import {isOnlinePaymentMethod} from '@/lib/checkout-payment';
 import {escapeHtml} from '@/lib/utils';
@@ -82,14 +82,13 @@ export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
  const r:any=await retry(req,slug,orderNumber,authorized);
  if(r instanceof NextResponse)return r;
  if(r.session.redirectUrl){
-  let dest:URL|null=null;try{dest=new URL(r.session.redirectUrl)}catch{}
-  if(!dest||dest.protocol!=='https:'||dest.username||dest.password)
+  const dest=httpsPaymentUrl(r.session.redirectUrl);
+  if(!dest)
    return NextResponse.json({error:'Payment could not start.'},{status:502});
   return NextResponse.redirect(dest,302);}
  if(r.session.paymentForm){
   const f=r.session.paymentForm;
-  let action:URL|null=null;try{action=new URL(f.action)}catch{}
-  if(!action||action.protocol!=='https:'||action.username||action.password)
+  if(!httpsPaymentUrl(f.action))
    return NextResponse.json({error:'Payment could not start.'},{status:502});
   const fields=Object.entries(f.fields).map(([k,v])=>
    `<input type="hidden" name="${escapeHtml(k)}" value="${escapeHtml(String(v))}">`).join('');

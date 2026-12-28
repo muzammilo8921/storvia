@@ -36,7 +36,14 @@ export function safeLink(url: string): string {
   const u = String(url || '').trim();
   if (!u) return '';
   if (u.startsWith('/') && !u.startsWith('//') && !u.startsWith('/\\') && !/[\u0000-\u0020\u007f\\]/.test(u)) return u.slice(0, 500);
-  try { const p = new URL(u); return p.protocol === 'https:' ? u.slice(0, 500) : ''; }
+  try { const p = new URL(u);
+    // Loopback strands the seller on their own machine / probes local
+    // services from the platform domain; userinfo disguises the host.
+    // Same set as redirects/delivery gates (next32).
+    const h = p.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    const local = h === 'localhost' || h.endsWith('.localhost') || h === '::1' || h === '::'
+      || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h) || /^0\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+    return p.protocol === 'https:' && !!h && !local && !p.username && !p.password ? u.slice(0, 500) : ''; }
   catch { return ''; }
 }
 export function normalizeMeta(input: Partial<AnnouncementMeta> | any): AnnouncementMeta {

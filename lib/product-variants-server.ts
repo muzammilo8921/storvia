@@ -77,7 +77,8 @@ export async function barcodeConflict(
     where: { barcode: { in: clean }, product: { storeId,
       ...(excludeProductId ? { id: { not: excludeProductId } } : {}) } },
     select: { barcode: true },
-  }).catch(() => []);
+  }); // no .catch(() => []): a failed lookup read as "no conflict" and
+  // duplicate barcodes saved (skuConflict sibling already throws)
   // SQLite/Postgres `in` is case-sensitive: also scan when nothing matched
   // exactly but a differently-cased barcode exists.
   const taken = new Set(rows.map((r: any) => String(r.barcode).toLowerCase()));
@@ -86,7 +87,7 @@ export async function barcodeConflict(
       where: { product: { storeId, ...(excludeProductId ? { id: { not: excludeProductId } } : {}) },
         NOT: { barcode: '' } },
       select: { barcode: true },
-    }).catch(() => []);
+    });
     for (const r of all) taken.add(String(r.barcode).toLowerCase());
   }
   const hit = wanted.find((s) => taken.has(s));

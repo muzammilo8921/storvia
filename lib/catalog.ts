@@ -39,16 +39,27 @@ export type CatalogFacetFilters={tag?:string;vendor?:string;type?:string;
 // variant-only products have product.stock 0 and a base price nobody
 // pays. Buyable = digital/membership, live preorder, any purchasable
 // variant (stock/untracked/backorder), else the product itself.
+// dec28-next26: virtual products (digital/membership/live preorder) sell
+// every active variant at stock 0 — AddToCart/sticky bar already do.
+// Counting only stock-purchasable variants made search/wishlist/catalog
+// price filters fall back to the base price nobody pays, with no
+// "se shuru" range and sale/price filters missing the item entirely.
+export const isVirtualProduct=(p:any)=>['digital','membership'].includes(p?.kind)
+ ||(!!p?.preorderReleaseAt&&new Date(p.preorderReleaseAt)>new Date());
 export const purchasableVariants=(p:any)=>(Array.isArray(p?.variants)?p.variants:[])
- .filter((v:any)=>v&&typeof v.price==='number'&&isPurchasable(v));
-export const isBuyable=(p:any)=>['digital','membership'].includes(p?.kind)
- ||(!!p?.preorderReleaseAt&&new Date(p.preorderReleaseAt)>new Date())
+ .filter((v:any)=>v&&typeof v.price==='number'&&v.active!==false
+  &&(isVirtualProduct(p)||isPurchasable(v)));
+export const isBuyable=(p:any)=>isVirtualProduct(p)
  ||(Array.isArray(p?.variants)&&p.variants.length?purchasableVariants(p).length>0
   :isPurchasable({stock:p?.stock??0,trackStock:p?.trackStock,backorder:p?.backorder} as any));
-/** Cheapest price a shopper can actually pay; base price only as the
- *  sold-out/no-variant fallback so sorting/filtering stay stable. */
+/** Cheapest price a shopper can actually pay. Nothing purchasable:
+ *  cheapest variant (the card headline), never the base price nobody
+ *  pays; base only when there are no variants at all. */
 export const minPurchasablePrice=(p:any)=>{const vs=purchasableVariants(p);
- return vs.length?Math.min(...vs.map((v:any)=>v.price)):(p?.price??0)};
+ if(vs.length)return Math.min(...vs.map((v:any)=>v.price));
+ const all=(Array.isArray(p?.variants)?p.variants:[])
+  .filter((v:any)=>v&&typeof v.price==='number'&&v.active!==false);
+ return all.length?Math.min(...all.map((v:any)=>v.price)):(p?.price??0)};
 export const priceRangeOf=(p:any)=>{const vs=purchasableVariants(p).map((v:any)=>v.price);
  return vs.length>1&&Math.max(...vs)>Math.min(...vs)};
 export const isOnSale=(p:any)=>{const vs=purchasableVariants(p);

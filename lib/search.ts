@@ -110,7 +110,7 @@ async function queryProducts(storeId:string,q:string,opts:SearchFilters={}){
  for(const r of rows as any[]){const agg=ratingBy.get(r.id);
   r.ratingAverage=agg?agg.avg:0;r.reviewCount=agg?agg.count:0;}
  const inPrice=(p:any)=>{const vs=purchasableVariants(p).map((v:any)=>v.price);
-   const prices=vs.length?vs:[p.price];
+   const prices=vs.length?vs:[minPurchasablePrice(p)];
    return prices.some((n:number)=>(opts.minPrice===undefined||n>=opts.minPrice)
     &&(opts.maxPrice===undefined||n<=opts.maxPrice))};
  const scored=rows.filter(p=>

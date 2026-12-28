@@ -297,12 +297,30 @@ export async function billingAdapter(provider:BillingProviderId):Promise<Provide
 }
 
 export async function activeBillingSubs(storeId:string){
- const creds=await ownerProviderCredentials('stripe').catch(()=>null);if(!creds)return[];
- const rows=await (prisma as any).checkoutSession.findMany({where:{storeId,provider:'stripe',providerRef:{startsWith:'sub_'}},orderBy:{createdAt:'desc'}}).catch(()=>[]);
+ // Fail closed: [] used to mean both "no subscription" and "could not
+ // check" (creds/DB/Stripe failure) — the billing route then minted a
+ // SECOND subscription checkout, and Cancel lied "No active
+ // subscription" while Stripe kept billing. Unknown now throws a
+ // retryable error; only a Stripe 404 (sub gone) reads as inactive.
+ const rows=await (prisma as any).checkoutSession.findMany({where:{storeId,provider:'stripe',providerRef:{startsWith:'sub_'}},orderBy:{createdAt:'desc'}})
+  .catch((e:any)=>{console.error('[billing] subscription list failed:',storeId,e?.code||'',e instanceof Error?e.message:e);
+   throw new Error('Could not check your current subscription. Try again.')});
+ const live=rows.filter((r:any)=>r.status!=='cancelled'&&r.status!=='superseded');
+ if(!live.length)return[];
+ const creds=await ownerProviderCredentials('stripe').catch(()=>null);
+ if(!creds)throw new Error('Could not check your current subscription. Try again.');
  const out:any[]=[];
- for(const r of rows){if(r.status==='cancelled'||r.status==='superseded')continue;
-  const s=await fetch(`https://api.stripe.com/v1/subscriptions/${r.providerRef}`,{headers:{Authorization:`Bearer ${creds.secretKey}`},signal:AbortSignal.timeout(15_000)}).then(x=>x.ok?x.json():null).catch(()=>null);
-  if(s&&['active','trialing','past_due'].includes(s.status))out.push({row:r,sub:s,planId:r.planId});}
+ for(const r of live){
+  let resp:Response;
+  try{resp=await fetch(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(r.providerRef)}`,{headers:{Authorization:`Bearer ${creds.secretKey}`},signal:AbortSignal.timeout(15_000)})}
+  catch(e:any){console.error('[billing] subscription check failed:',r.id,e instanceof Error?e.message:e);
+   throw new Error('Could not check your current subscription. Try again.')}
+  if(resp.status===404)continue; // deleted at Stripe: genuinely inactive
+  if(!resp.ok){console.error('[billing] subscription check rejected:',r.id,'status',resp.status);
+   throw new Error('Could not check your current subscription. Try again.')}
+  const s=await resp.json().catch(()=>null);
+  if(!s||typeof s.status!=='string')throw new Error('Could not check your current subscription. Try again.');
+  if(['active','trialing','past_due'].includes(s.status))out.push({row:r,sub:s,planId:r.planId});}
  return out;
 }
 export async function cancelBillingSub(storeId:string){
@@ -312,7 +330,12 @@ export async function cancelBillingSub(storeId:string){
   const body=new URLSearchParams({cancel_at_period_end:'true'});
   const r=await fetch(`https://api.stripe.com/v1/subscriptions/${sub.id}`,{method:'POST',headers:{Authorization:`Bearer ${creds.secretKey}`,'Content-Type':'application/x-www-form-urlencoded'},body:body.toString(),signal:AbortSignal.timeout(15_000)});
   if(!r.ok)throw new Error('Cancel failed. Try again.');
-  await (prisma as any).checkoutSession.update({where:{id:row.id},data:{status:'cancel_at_period_end'}}).catch(()=>{});
+  // Stripe accepted the cancel; a swallowed DB mark left the row
+  // 'active' and the seller told a clean success. Throw: retrying
+  // re-posts cancel_at_period_end (idempotent at Stripe) and re-marks.
+  await (prisma as any).checkoutSession.update({where:{id:row.id},data:{status:'cancel_at_period_end'}})
+   .catch((e:any)=>{console.error('[billing] cancel mark failed:',row.id,e?.code||'',e instanceof Error?e.message:e);
+    throw new Error('Cancel was scheduled but could not be recorded. Try Cancel again.');});
  }
  return{subs:subs.length};
 }
@@ -327,9 +350,24 @@ export async function switchBillingPlan(storeId:string,planId:PlanId){
   proration_behavior:'create_prorations','metadata[planId]':planId,'metadata[storeId]':storeId,cancel_at_period_end:'false'});
  const r=await fetch(`https://api.stripe.com/v1/subscriptions/${sub.id}`,{method:'POST',headers:{Authorization:`Bearer ${creds.secretKey}`,'Content-Type':'application/x-www-form-urlencoded'},body:body.toString(),signal:AbortSignal.timeout(15_000)});
  if(!r.ok)throw new Error('Plan switch failed. Try again.');
- await (prisma as any).checkoutSession.update({where:{id:row.id},data:{planId,status:'created'}}).catch(()=>{});
- // supersede duplicates
- for(const extra of subs.slice(1)){await fetch(`https://api.stripe.com/v1/subscriptions/${extra.sub.id}`,{method:'DELETE',headers:{Authorization:`Bearer ${creds.secretKey}`},signal:AbortSignal.timeout(15_000)}).catch(()=>null);
-  await (prisma as any).checkoutSession.update({where:{id:extra.row.id},data:{status:'superseded'}}).catch(()=>{});}
+ await (prisma as any).checkoutSession.update({where:{id:row.id},data:{planId,status:'created'}})
+  .catch((e:any)=>{console.error('[billing] plan-switch mark failed:',row.id,e?.code||'',e instanceof Error?e.message:e);
+   throw new Error('Plan was switched at Stripe but could not be recorded. Try Switch again.');});
+ // Supersede duplicates ONLY when Stripe actually deleted them: the
+ // old path ignored the DELETE result and marked the row superseded
+ // regardless — a failed delete left a second subscription billing
+ // the seller while activeBillingSubs skipped the hidden row forever.
+ let duplicateFailed=0;
+ for(const extra of subs.slice(1)){
+  const del=await fetch(`https://api.stripe.com/v1/subscriptions/${extra.sub.id}`,{method:'DELETE',headers:{Authorization:`Bearer ${creds.secretKey}`},signal:AbortSignal.timeout(15_000)})
+   .catch((e:any)=>{console.error('[billing] duplicate cancel failed:',extra.row.id,e instanceof Error?e.message:e);return null});
+  if(!del||!del.ok){duplicateFailed++;
+   if(del)console.error('[billing] duplicate cancel rejected:',extra.row.id,'status',del.status);
+   continue;}
+  await (prisma as any).checkoutSession.update({where:{id:extra.row.id},data:{status:'superseded'}})
+   .catch((e:any)=>{duplicateFailed++;
+    console.error('[billing] superseded mark failed:',extra.row.id,e?.code||'',e instanceof Error?e.message:e)});}
+ if(duplicateFailed)
+  throw new Error('Plan switched, but a duplicate subscription could not be cancelled and may still bill. Try Switch again or contact support.');
  return{planId};
 }

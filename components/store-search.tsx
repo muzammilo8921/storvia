@@ -93,6 +93,7 @@ export function StoreSearch({slug,currency='Rs',accent,fg}:{slug:string;currency
         {p.collection&&<small className="muted">{p.collection}</small>}</span>
        <span style={{textAlign:'right',flexShrink:0}}><b style={{color:accent||'#6d28d9'}}>{money(p.price,currency)}{p.priceRange&&<span style={{fontWeight:600}}> se shuru</span>}</b>
         {p.compareAt>p.price&&<s className="muted" style={{display:'block',fontSize:12}}>{money(p.compareAt,currency)}</s>}
+        {p.preorderAdvance!=null&&<small style={{display:'block',color:'#b45309',fontWeight:700}}>{p.preorderAdvance>0?`Pre-order advance ${money(p.preorderAdvance,currency)}${p.priceRange?' se shuru':''}`:'Pre-order · kul release par'}</small>}
         {p.stock<=0&&<small style={{display:'block',color:'#b91c1c',fontWeight:700}}>Stock khatam</small>}</span></Link>)}
      </div>
      {(data.collections||[]).map((c:any)=><Link key={c.slug} href={`/s/${slug}/collections/${c.slug}`} onClick={()=>setOpen(false)}

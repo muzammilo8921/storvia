@@ -11,7 +11,7 @@ import {ViewToggle,parseView,catalogViewStyles} from './catalog-view';
 import {TrustBadges} from './trust-badges';import {Breadcrumbs} from './breadcrumbs';
 import {Pagination} from './pagination';
 import {parseRatingFilter,parsePagination,paginate,filterCatalog,catalogFacets,
- pickFacet,RATING_FILTERS,PAGE_SIZES,DEFAULT_PAGE_SIZE} from '@/lib/catalog';
+ pickFacet,RATING_FILTERS,PAGE_SIZES,DEFAULT_PAGE_SIZE,minPurchasablePrice,isBuyable} from '@/lib/catalog';
 /** Shared catalog grid for /shop and /collections/[slug]: search, collection,
  * price/rating/tag/vendor/type/sale/stock filters, sort, grid/list and
  * pagination — one implementation so the two URLs can never drift. */
@@ -79,7 +79,11 @@ export async function CatalogPage({storeSlug,sp,fixedCollectionSlug}:
  return <div><JsonLd data={[
   itemListJsonLd({name:activeCol?`${activeCol.title} at ${store.name}`:`Products at ${store.name}`,
    path:storeCanonicalUrl(store as any,fixedCollectionSlug?`/collections/${encodeURIComponent(fixedCollectionSlug)}`:'/shop'),
-   items:products.map((p:any)=>({name:p.title,path:storeCanonicalUrl(store as any,`/product/${p.slug||p.id}`),image:p.image,price:p.price,currency}))}),
+   items:products.map((p:any)=>({name:p.title,path:storeCanonicalUrl(store as any,`/product/${p.slug||p.id}`),image:p.image,
+    // dec28-next32: JSON-LD promised base price nobody pays (variant/
+    // virtual/preorder) and no stock truth — card/search price + buyable.
+    price:minPurchasablePrice(p),currency,
+    availability:isBuyable(p)?'https://schema.org/InStock':'https://schema.org/OutOfStock'}))}),
   ...(activeCol?[collectionJsonLd({store:store as any,title:activeCol.title,slug:activeCol.slug,
    description:activeCol.seoDescription||activeCol.description,image:activeCol.ogImage||activeCol.image})]:[])]}/>
   <Breadcrumbs items={crumbs}/>

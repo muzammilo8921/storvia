@@ -59,11 +59,13 @@ async function detachIfOrphaned(domain:string,exceptStoreId:string):Promise<stri
     // (lib/vercel-domains detachDomainHosts).
     notes.push(...await detachDomainHosts(domainHosts(domain),15_000));
     return notes;
-  },30_000);}catch(e){
+  },30_000);}catch(e:any){
     // Lock/DB failure: detach NOT attempted (claim state unknown) and
     // the caller surfaces this warning instead of claiming success.
-    console.error('[domains] detach lock failed:',e instanceof Error?e.message:e);
-    return[`Could not detach ${domain} from hosting right now. Remove it in the Vercel project settings if it is still attached there.`];
+    // Lock-wait timeout is named as such (batch62): it is retryable
+    // contention, not a claim-state failure.
+    console.error('[domains] detach lock failed:',e?.code||'',e instanceof Error?e.message:e);
+    return[`Could not detach ${domain} from hosting right now (${isLockTimeout(e)?'another domain change held the lock — lock wait timed out':'domain claim check failed'}). Remove it in the Vercel project settings if it is still attached there.`];
   }
 }
 // One implementation (lib domainClaimedByOther, cursor-paginated): this

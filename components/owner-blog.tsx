@@ -2,6 +2,7 @@
 import {useEffect,useState} from 'react';
 import {humanError} from '@/lib/human-status';
 import {toast} from './toast';import {useConfirm} from './modal-drawer';
+import {useUnsavedGuard} from './use-unsaved-guard';import {SaveStatus} from './save-status';
 type Post={id?:string;title:string;slug:string;excerpt:string;body:string;image:string;tags:string;published:boolean;updatedAt?:string};
 const blank:Post={title:'',slug:'',excerpt:'',body:'',image:'',tags:'',published:false};
 // Owner blog editor: minimal, professional. Markdown-lite body (## headings, - lists, **bold**).
@@ -11,13 +12,17 @@ export function OwnerBlog(){
  const [busy,setBusy]=useState(false);const [loading,setLoading]=useState(true);const [loadErr,setLoadErr]=useState('');
  const [snap,setSnap]=useState(()=>JSON.stringify(blank));
  const dirty=JSON.stringify(form)!==snap;
+ // In-page discard was guarded; sidebar leave discarded writing silently.
+ useUnsavedGuard(dirty,'blog writing');
+ const [titleErr,setTitleErr]=useState('');const [saveErr,setSaveErr]=useState('');
  const load=async()=>{setLoading(true);try{const r=await fetch('/api/owner/blog');const d=await r.json().catch(()=>({}));
   if(r.ok){setPosts(d.posts||[]);setLoadErr('');}
   else setLoadErr(humanError({status:r.status,server:d.error,action:'Load posts',dataSafe:'Your posts are safe — this list just could not load.'}));
  }catch{setLoadErr('Posts could not load — connection problem. Your posts are safe.');}setLoading(false);};
  useEffect(()=>{load();},[]);
  const save=async(published:boolean)=>{
-  if(form.title.trim().length<3){toast.error('Write a title first (at least 3 characters). Nothing was saved.');return;}
+  if(form.title.trim().length<3){setTitleErr('Write a title first (at least 3 characters). Nothing was saved.');document.getElementById('ob-title')?.focus();return;}
+  setTitleErr('');setSaveErr('');
   if(published&&!form.body.trim()&&!await confirm({title:'Publish with no content?',description:'Readers will see the title and excerpt only.',confirmLabel:'Publish anyway',cancelLabel:'Keep writing'}))return;
   if(!published&&form.id&&form.published&&!await confirm({title:'Save as draft?',description:'This post is live now — saving as draft takes it off the blog.',confirmLabel:'Unpublish to draft',cancelLabel:'Keep it live',danger:true}))return;
   setBusy(true);
@@ -25,16 +30,16 @@ export function OwnerBlog(){
     body:JSON.stringify({...form,published})});
    const d=await r.json().catch(()=>({}));
    if(r.ok){toast.success(d.message||(published?'Post published.':'Draft saved.'));setForm(blank);setSnap(JSON.stringify(blank));await load();}
-   else toast.error(humanError({status:r.status,server:d.error,action:'Save post'}));
-  }catch{toast.error('Connection problem — the post was not saved. Your writing is still here.');}
+   else setSaveErr(humanError({status:r.status,server:d.error,action:'Save post'}));
+  }catch{setSaveErr('Connection problem — the post was not saved. Your writing is still here.');}
   setBusy(false);
  };
  const set=(k:keyof Post,v:any)=>setForm(f=>({...f,[k]:v}));
  return <div>
   <div className="card" style={{marginTop:16}}>
-   <h2 style={{marginTop:0}}>{form.id?'Edit post':'New post'}{dirty?' · unsaved':''}</h2>
+   <h2 style={{marginTop:0}}>{form.id?'Edit post':'New post'}</h2>
    <div className="form-grid">
-    <div><label htmlFor="ob-title">Title</label><input id="ob-title" className="input" value={form.title} onChange={e=>set('title',e.target.value)} placeholder="Post title"/></div>
+    <div><label htmlFor="ob-title">Title</label><input id="ob-title" className="input" value={form.title} aria-invalid={!!titleErr} aria-describedby={titleErr?'ob-title-err':undefined} onChange={e=>{set('title',e.target.value);setTitleErr('')}} placeholder="Post title"/>{titleErr&&<p id="ob-title-err" role="alert" style={{color:'#dc2626',fontSize:13,margin:'6px 0 0'}}>{titleErr}</p>}</div>
     <div><label htmlFor="ob-slug">Link name (optional)</label><input id="ob-slug" className="input" value={form.slug} onChange={e=>set('slug',e.target.value)} placeholder="auto from title"/></div>
     <div><label htmlFor="ob-image">Cover image link</label><input id="ob-image" className="input" value={form.image} onChange={e=>set('image',e.target.value)} placeholder="https://…"/></div>
     <div><label htmlFor="ob-tags">Tags</label><input id="ob-tags" className="input" value={form.tags} onChange={e=>set('tags',e.target.value)} placeholder="tips, growth"/></div>
@@ -44,8 +49,10 @@ export function OwnerBlog(){
    <textarea id="ob-body" className="input" rows={12} value={form.body} onChange={e=>set('body',e.target.value)}
     placeholder={'Write here…\n\n## Heading\n- list point\n**bold** text'}/>
    {form.image&&<img src={form.image} alt="Cover preview" onError={e=>{e.currentTarget.style.display='none'}} onLoad={e=>{e.currentTarget.style.display=''}} style={{marginTop:12,maxHeight:220,borderRadius:16,objectFit:'cover',width:'100%'}}/>}
+   {saveErr&&<div className="error" role="alert" style={{marginTop:16}}>{saveErr}</div>}
    <div className="row" style={{marginTop:16,gap:10}}>
     <button className="btn" style={{minHeight:44}} disabled={busy} onClick={()=>save(true)}>{busy?'Saving…':'Publish'}</button>
+    {(form.id||dirty)&&<SaveStatus busy={busy} dirty={dirty}/>}
     <button className="btn secondary" style={{minHeight:44}} disabled={busy} onClick={()=>save(false)}>Save draft</button>
     {form.id&&<button className="btn secondary" style={{minHeight:44}} disabled={busy} onClick={async()=>{
       if(dirty&&!await confirm({title:'Discard your edits?',danger:true,description:'What you typed has not been saved.',confirmLabel:'Discard',cancelLabel:'Keep editing'}))return;

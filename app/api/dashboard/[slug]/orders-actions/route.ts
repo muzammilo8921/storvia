@@ -107,7 +107,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         const linesIn = z.array(DraftLine).min(1).max(100).safeParse(d.items);
         if (!linesIn.success) return err('Add at least one product line.');
         const name = String(d.name || '').trim().slice(0, 120);
-        const email = String(d.email || '').trim().toLowerCase().slice(0, 254);
+        const email = String(d.email || '').trim().toLowerCase().replace(/\.+$/,'').slice(0, 254); // trailing-dot = same mailbox, no split customer/block identity
         if (!name) return err('Customer name is required.');
         if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err('Customer email looks invalid.');
         const shipping = Math.max(0, Math.min(1_000_000, Number(d.shipping) || 0));
@@ -311,7 +311,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         const block = orderEditBlock(order as any);
         if (block) return err(block, 409);
         const name = String(d.name ?? order.name).trim().slice(0, 120);
-        const email = String(d.email ?? order.email).trim().toLowerCase().slice(0, 254);
+        const email = String(d.email ?? order.email).trim().toLowerCase().replace(/\.+$/,'').slice(0, 254);
         if (!name) return err('Customer name is required.');
         if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err('Customer email looks invalid.');
         // Full line replacement: existing lines keep their snapshot price

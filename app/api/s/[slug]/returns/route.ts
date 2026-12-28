@@ -36,7 +36,11 @@ async function verifiedOrder(req: Request, slug: string, number: string, email?:
   // fresh buckets). Identity is normalized; identity+IP is strict, the
   // identity-global ceiling is higher so an attacker cannot lock the
   // real customer out of order help (same shape as the track route).
-  const identity = email ? email.toLowerCase().trim() : 'phone:' + digits(phone || '');
+  // Trailing dot = same mailbox: PUT takes a raw email (no zod), and
+  // the order match is email OR phone — rotating a@gmail.com. / .. /
+  // ... minted fresh rate buckets while guessing the phone leg.
+  const normEmail = (e: string) => e.toLowerCase().trim().replace(/\.+$/, '');
+  const identity = email ? normEmail(email) : 'phone:' + digits(phone || '');
   if (await sharedRateLimited(req, 'returns:' + slug, identity + '|' + trustedClientIp(req.headers), 10, 15 * 60_000)
     || await sharedRateLimited(null, 'returns-id:' + slug, identity, 50, 15 * 60_000))
     return { error: NextResponse.json({ error: 'Too many attempts. Try again later.' }, { status: 429, headers: { 'Retry-After': '900' } }) };
@@ -50,7 +54,7 @@ async function verifiedOrder(req: Request, slug: string, number: string, email?:
     take: 10,
   });
   const order: any = candidates.find(o =>
-    (email && String(o.email || '').toLowerCase().trim() === email.toLowerCase().trim())
+    (email && normEmail(String(o.email || '')) === normEmail(email))
     || (phone && digits(o.phone || '') && digits(o.phone) === digits(phone)));
   const ok = !!order;
   if (!ok) return { error: NextResponse.json(

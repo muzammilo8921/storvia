@@ -3,7 +3,7 @@ import { runMarketingFlows } from '@/lib/marketing';
 import { processDueCampaigns } from '@/lib/newsletter-campaigns';
 import { cronAuthError } from '@/lib/cron-auth';
 import {jsonRoute} from '@/lib/api-error';
-import {recordCron} from '@/lib/cron-jobs';
+import {recordCron,runCronJob} from '@/lib/cron-jobs';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +18,7 @@ export const dynamic = 'force-dynamic';
 async function handle(req: Request) {
   const authError = cronAuthError(req);
   if (authError) return authError;
+ return runCronJob('marketing',async()=>{
   // Each half runs even if the other throws, and failure is reported
   // honestly (ok:false + 500 so the scheduler retries) — the old code
   // returned {ok:true} when campaigns failed, and a flows throw meant
@@ -25,14 +26,16 @@ async function handle(req: Request) {
   let flows:any=null, flowError=false;
   try { flows = await runMarketingFlows(); }
   catch (e:any) { flowError=true;console.error('[cron/marketing] flows failed:',e?.code||'',e instanceof Error?e.message:e); }
-  let campaignError=false;const ownerCampaigns = await processDueCampaigns('cron')
-   .catch((e:any) => {campaignError=true;console.error('[cron/marketing] campaigns failed:',e?.code||'',e instanceof Error?e.message:e);return 0;});
-  const failed=flowError||campaignError;
-  await recordCron('marketing',failed?'partial':'ok',{flows,ownerCampaigns,flowError,campaignError});
+  let campaignError=false;const campaignRun = await processDueCampaigns('cron')
+   .catch((e:any) => {campaignError=true;console.error('[cron/marketing] campaigns failed:',e?.code||'',e instanceof Error?e.message:e);return {processed:0,failed:1};});
+  const ownerCampaigns=campaignRun.processed; if(campaignRun.failed>0)campaignError=true;
+  let failed=flowError||campaignError||(flows?.failed||0)>0; // per-flow send failures recorded ok before
+  if(!await recordCron('marketing',failed?'partial':'ok',{flows,ownerCampaigns,flowError,campaignError}))failed=true;
   return NextResponse.json({ ok: !failed, flows, ownerCampaigns,
     ...(flowError?{flowError:'Marketing flows failed. See server logs.'}:{}),
     ...(campaignError?{campaignError:'Owner campaigns failed. See server logs.'}:{}) },
     { status: failed?500:200, headers:{'Cache-Control':'no-store'} });
+});
 }
 
 export const GET=jsonRoute(handle);

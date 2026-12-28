@@ -6,6 +6,7 @@ import {PhoneInput} from './country-select';
 import CustomSelect from './custom-select';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useConfirm} from './modal-drawer';
+import {useUnsavedGuard} from './use-unsaved-guard';
 
 type Variant={id:string;title:string;price:number;stock:number;sku?:string};
 type Product={id:string;title:string;price:number;stock:number;sku?:string;image?:string;variants:Variant[]};
@@ -35,6 +36,9 @@ export function PosScreen({slug,currency,products,companies,priceLists,discountC
  },[q,products]);
  const visible=matches.slice(0,60);
  const emailBad=custEmail.trim()!==''&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(custEmail.trim());
+ // A half-built sale (items, discount, customer details) vanished on
+ // sidebar/bottom-nav leave with no warning.
+ useUnsavedGuard(cart.length>0||!!custName.trim()||!!custEmail.trim()||!!custPhone.trim(),'sale in progress');
 
  const add=(p:Product,v:Variant|null)=>{
   const key=p.id+':'+(v?.id||'');
@@ -132,7 +136,8 @@ export function PosScreen({slug,currency,products,companies,priceLists,discountC
      <input className="input" type="number" inputMode="decimal" min={0} max={discountCapPercent} value={discount||''}
       onChange={e=>{const v=Number(e.target.value)||0;
         setDiscNote(v>discountCapPercent?`Max ${discountCapPercent}% here — set to ${discountCapPercent}%.`:'');
-        setDiscount(Math.min(discountCapPercent,Math.max(0,v)));}}/></label>
+        setDiscount(Math.min(discountCapPercent,Math.max(0,v)));}}/>
+     {discNote&&<span role="status" style={{display:'block',fontSize:13,marginTop:6}}>{discNote}</span>}</label>
     <label>Payment
      <CustomSelect className="input" style={{width:'100%'}} aria-label="Payment" value={method} onChange={e=>setMethod(e.target.value)}>
       <option value="pos_cash">Cash</option><option value="pos_card">Card</option>
@@ -140,24 +145,26 @@ export function PosScreen({slug,currency,products,companies,priceLists,discountC
       {company&&canNetTerms&&<option value="b2b_net">Net terms{company.paymentTermsDays?` (${company.paymentTermsDays} days)`:''}</option>}
      </CustomSelect></label>
     {method==='pos_cash'&&<label>Cash received
-     <input className="input" type="number" inputMode="decimal" min={0} value={tendered} onChange={e=>setTendered(e.target.value)}
-      placeholder={String(totals.total)}/></label>}
+     <input id="pos-tendered" className="input" type="number" inputMode="decimal" min={0} value={tendered} onChange={e=>setTendered(e.target.value)}
+      aria-invalid={tendered!==''&&change===null&&cart.length>0}
+      aria-describedby={tendered!==''&&change===null&&cart.length>0?'pos-tendered-err':undefined}
+      placeholder={String(totals.total)}/>
+     {tendered!==''&&change===null&&cart.length>0&&<span id="pos-tendered-err" role="alert" style={{display:'block',color:'#b91c1c',fontSize:13,marginTop:6}}>Cash received is less than the total ({money(totals.total,currency)}).</span>}</label>}
     <label>Customer name (optional)
      <input className="input" value={custName} onChange={e=>setCustName(e.target.value)}/></label>
     <label>Customer email (optional)
-     <input className="input" type="email" value={custEmail} onChange={e=>setCustEmail(e.target.value)}/></label>
+     <input id="pos-email" className="input" type="email" value={custEmail} onChange={e=>setCustEmail(e.target.value)}
+      aria-invalid={emailBad} aria-describedby={emailBad?'pos-email-err':undefined}/>
+     {emailBad&&<span id="pos-email-err" role="alert" style={{display:'block',color:'#b91c1c',fontSize:13,marginTop:6}}>That customer email doesn't look complete — fix it or clear it to charge.</span>}</label>
     <div><label>Customer phone (optional)</label>
      <PhoneInput value={custPhone} onChange={setCustPhone}/></div>
    </div>
 
-   {discNote&&<p role="status" style={{margin:'10px 0 0'}}>{discNote}</p>}
-   {emailBad&&<p role="alert" style={{margin:'10px 0 0'}}>That customer email doesn't look complete — fix it or clear it to charge.</p>}
    <dl style={{margin:'16px 0',display:'grid',gap:4}}>
     <div className="row" style={{justifyContent:'space-between'}}><dt>Subtotal</dt><dd>{money(totals.subtotal,currency)}</dd></div>
     {totals.discount>0&&<div className="row" style={{justifyContent:'space-between'}}><dt>Discount</dt><dd>−{money(totals.discount,currency)}</dd></div>}
     <div className="row" style={{justifyContent:'space-between',fontSize:20,fontWeight:700}}><dt>Total</dt><dd>{money(totals.total,currency)}</dd></div>
     {change!==null&&<div className="row" style={{justifyContent:'space-between'}}><dt>Change</dt><dd>{money(change,currency)}</dd></div>}
-    {method==='pos_cash'&&tendered!==''&&change===null&&<p role="alert">Cash received is less than the total.</p>}
    </dl>
    {err&&<div className="error" role="alert">{err}</div>}
    <button type="button" className="btn" style={{width:'100%',minHeight:52,fontSize:17}}

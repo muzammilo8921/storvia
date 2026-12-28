@@ -159,6 +159,7 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
  if(resource==='subscribers'&&data.status!=='unsubscribed'&&data.status!=='subscribed')return err('Bad status');
  if(resource==='subscribers'&&data.status==='subscribed')return err('Subscribers confirm by email; status cannot be set to subscribed manually.',409);
  if('image' in data&&['products','collections','posts'].includes(resource)&&!isValidProductImageUrl(data.image))return err('Image must be an uploaded file, an http(s) image URL, or a path starting with /.');
+ if(data.recipientEmail)data.recipientEmail=String(data.recipientEmail).toLowerCase().trim().replace(/\.+$/,'');
  if(data.role&&!['admin','staff'].includes(data.role))return err('Bad role');
  if(data.type&&!['percent','fixed'].includes(data.type))return err('Bad type');
  if(data.paymentMethod&&!['cod','bank_transfer'].includes(data.paymentMethod))return err('Bad payment method');
@@ -168,7 +169,7 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
  if('balance' in data&&(!Number.isFinite(data.balance)||data.balance<0||data.balance>100000000||Math.round(data.balance*100)!==data.balance*100))return err('Balance must be 0 or more, with at most 2 decimals.');
  if('compareAt' in data&&data.compareAt!=null&&(!Number.isFinite(data.compareAt)||data.compareAt<0))return err('Invalid compareAt');
  if('stock' in data)data.stock=Math.floor(data.stock);
- if(data.email){data.email=String(data.email).toLowerCase().trim();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(data.email))return err('Invalid email')}
+ if(data.email){data.email=String(data.email).toLowerCase().trim().replace(/\.+$/,''); /* a@gmail.com. = same mailbox: blocked/loyalty identity must not split on the dot */ if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(data.email))return err('Invalid email')}
  for(const k of ['title','name','description','body','excerpt','note','phone','address','city','sku'])if(k in data)data[k]=String(data[k]??'').slice(0,k==='body'?50000:5000);
  if('code' in data){
    data.code=resource==='discounts'?normalizeCode(data.code):normalizeGiftCode(data.code);
@@ -251,7 +252,9 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
      if(to==='cancelled'&&['shipped','delivered'].includes(from)&&!admin)return err('Owner/admin only to cancel a shipped order (RTO).',403);
      const {status:_s,...rest}=data;
      const updated=await prisma.$transaction(async(tx:any)=>{
-       const r=await tx.order.updateMany({where:{id,storeId:ctx.store.id,status:from},data:{status:to,...rest,...(to==='delivered'&&!existing.deliveredAt?{deliveredAt:new Date()}:{}),timeline:appendOrderTimeline(existing.timeline,{kind:'status',body:`Status ${from} -> ${to}`,actor:ctx.user.email})}});
+       // Reactivation re-consumes the discount use below: reset
+       // discountRestored or a later full refund skips restoring it.
+       const r=await tx.order.updateMany({where:{id,storeId:ctx.store.id,status:from},data:{status:to,...rest,...(from==='cancelled'?{discountRestored:false}:{}),...(to==='delivered'&&!existing.deliveredAt?{deliveredAt:new Date()}:{}),timeline:appendOrderTimeline(existing.timeline,{kind:'status',body:`Status ${from} -> ${to}`,actor:ctx.user.email})}});
        if(r.count===0)throw new Error('CONFLICT');
        if(to==='cancelled'){
          await moveOrderStock(tx,ctx.store.id,existing,1);
@@ -260,6 +263,7 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
          if(existing.orderDiscounts?.length)for(const od of existing.orderDiscounts)if(od.discountId)await tx.discount.updateMany({where:{id:od.discountId,storeId:ctx.store.id,usedCount:{gt:0}},data:{usedCount:{decrement:1}}});
          else if(existing.discountCode)await tx.discount.updateMany({where:{storeId:ctx.store.id,code:existing.discountCode,usedCount:{gt:0}},data:{usedCount:{decrement:1}}});
          await tx.discountRedemption.deleteMany({where:{orderId:id}});
+         await tx.order.update({where:{id},data:{discountRestored:true}}); // use restored above even when unpaid (collected=0 branch below never set it)
          // Gift wallet preserve, exactly once: restore only the gift
          // portion not already refunded (giftRefundedMinor), and keep
          // it out of the cash refund due below — collectedMinorOf
@@ -307,13 +311,16 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
          await moveOrderStock(tx,ctx.store.id,existing,-1);
          if(existing.orderDiscounts?.length){
            for(const od of existing.orderDiscounts){if(!od.discountId)continue;
+             // Increment-then-check (checkout pattern): read-check-increment
+             // let two concurrent reactivations both pass at limit-1 and
+             // overshoot the usage limit; throwing rolls this tx back.
              const disc=await tx.discount.findFirst({where:{id:od.discountId,storeId:ctx.store.id}});
-             if(disc?.usageLimit&&disc.usedCount>=disc.usageLimit)throw new Error('DISCOUNT_USED_UP');
-             if(disc)await tx.discount.update({where:{id:disc.id},data:{usedCount:{increment:1}}});}
+             if(disc){const after=await tx.discount.update({where:{id:disc.id},data:{usedCount:{increment:1}}});
+               if(after.usageLimit&&after.usedCount>after.usageLimit)throw new Error('DISCOUNT_USED_UP');}}
          }else if(existing.discountCode){
            const disc=await tx.discount.findFirst({where:{storeId:ctx.store.id,code:existing.discountCode}});
-           if(disc?.usageLimit&&disc.usedCount>=disc.usageLimit)throw new Error('DISCOUNT_USED_UP');
-           if(disc)await tx.discount.update({where:{id:disc.id},data:{usedCount:{increment:1}}});
+           if(disc){const after=await tx.discount.update({where:{id:disc.id},data:{usedCount:{increment:1}}});
+             if(after.usageLimit&&after.usedCount>after.usageLimit)throw new Error('DISCOUNT_USED_UP');}
          }
          for(const od of existing.orderDiscounts||[])if(od.discountId)
            await tx.discountRedemption.create({data:{storeId:ctx.store.id,discountId:od.discountId,orderId:id,email:existing.email,phone:existing.phone||'',amount:(od.amount||0)+(od.shippingAmount||0)}});
@@ -365,7 +372,9 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
        catch(e:any){activationWarning='Digital/membership activation failed — retry by saving the status again.';
          await logActivity(ctx.user.email,'order.activation_failed',`${slug} ${existing.number} ${e?.message||''}`).catch(()=>{});}
      }
-     if(to==='cancelled')await revokePurchases(id).catch(()=>{});
+     if(to==='cancelled'){try{await revokePurchases(id);}
+       catch(e:any){activationWarning=(activationWarning?activationWarning+' ':'')+'Digital/membership revocation failed — retry by saving the status again.';
+         await logActivity(ctx.user.email,'order.revoke_failed',`${slug} ${existing.number} ${e?.message||''}`).catch(()=>{});}}
     // Pending loyalty earn + Meta CAPI fire only once paid/delivered
     // (helpers self-gate, idempotent). Every forward transition retries
     // them so a failed webhook/earlier attempt cannot strand the earn;
@@ -421,16 +430,25 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
      // Pin the draft condition in the write itself: an admin publishing
      // between the read above and this update must not let a staff edit
      // land on the now-live row.
+     // Demote/suspend/re-invite(active->invited loses dashboard access
+     // but keys are email-bound, not status-bound): revoke FIRST, abort
+     // on failure. The old post-write best-effort swallow reported
+     // success while a demoted/suspended staffer's keys stayed live —
+     // and a retry no longer matched the demote condition, so nothing
+     // ever revoked them. Revoking first fails closed (reissue is easy).
+     if(resource==='staff'&&(data.role==='staff'&&existing.role==='admin'||data.status==='suspended'||(data.status==='invited'&&existing.status==='active'))){
+       try{
+         await (prisma as any).apiKey.updateMany({where:{storeId:ctx.store.id,createdBy:existing.email,revokedAt:null},data:{revokedAt:new Date()}});
+         await ensureWebhookCreatedByColumn();
+         await (prisma as any).webhookSubscription.deleteMany({where:{storeId:ctx.store.id,createdBy:existing.email}});
+       }catch(e:any){console.error('[staff] revoke on demote/suspend failed:',id,e?.code||'',e instanceof Error?e.message:e);
+         return err('Could not revoke this staff member\'s API keys/webhooks, so nothing was changed. Try again.',502);}
+     }
      const wr=await (prisma as any)[model].updateMany({where:{id,storeId:ctx.store.id,
        ...(!admin&&resource==='products'?{status:'draft'}:{}),
        ...(!admin&&['pages','posts'].includes(resource)?{published:false}:{})},data});
      if(!admin&&['products','pages','posts'].includes(resource)&&wr.count===0)
        return err('Staff can edit drafts only. This was just published — ask an owner/admin.',403);
-   if(resource==='staff'&&(data.role==='staff'&&existing.role==='admin'||data.status==='suspended')){
-     await (prisma as any).apiKey.updateMany({where:{storeId:ctx.store.id,createdBy:existing.email,revokedAt:null},data:{revokedAt:new Date()}}).catch(()=>{});
-     await ensureWebhookCreatedByColumn().catch(()=>{}); // locked ensure (revoke below is best-effort)
-     await (prisma as any).webhookSubscription.deleteMany({where:{storeId:ctx.store.id,createdBy:existing.email}}).catch(()=>{});
-   }
      if(wr.count===0)return err('Not found',404);
    }
    if(resource==='products'&&data.slug&&existing.slug&&data.slug!==existing.slug){
@@ -490,9 +508,15 @@ async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string,r
    if(!canManageStaff(ctx.role,existing.role))return err('Only the store owner can remove admins.',403);
  }
  if(resource==='staff'){
-   await (prisma as any).apiKey.updateMany({where:{storeId:ctx.store.id,createdBy:existing.email,revokedAt:null},data:{revokedAt:new Date()}}).catch(()=>{});
-   await ensureWebhookCreatedByColumn().catch(()=>{}); // locked ensure (revoke below is best-effort)
-   await (prisma as any).webhookSubscription.deleteMany({where:{storeId:ctx.store.id,createdBy:existing.email}}).catch(()=>{});
+   // Abort removal if revocation fails: deleting the staff row while
+   // their API keys/webhooks stay live (old best-effort swallow) left
+   // a removed staffer with working credentials and no row to retry from.
+   try{
+     await (prisma as any).apiKey.updateMany({where:{storeId:ctx.store.id,createdBy:existing.email,revokedAt:null},data:{revokedAt:new Date()}});
+     await ensureWebhookCreatedByColumn();
+     await (prisma as any).webhookSubscription.deleteMany({where:{storeId:ctx.store.id,createdBy:existing.email}});
+   }catch(e:any){console.error('[staff] revoke on remove failed:',id,e?.code||'',e instanceof Error?e.message:e);
+     return err('Could not revoke this staff member\'s API keys/webhooks, so they were not removed. Try again.',502);}
  }
  // Pin the checked condition in the delete itself: an unsubscribe
  // landing between read and delete must not lose its suppression row,

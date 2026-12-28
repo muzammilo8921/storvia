@@ -184,7 +184,7 @@ export async function deliverOutboxRow(id:string):Promise<
   if(suppressed){
    await outbox().updateMany({where:{id,status:'sending'},data:{
     status:'dead',lockedAt:null,lastError:'SUPPRESSED: recipient unsubscribed/suppressed or store not active at delivery',
-    html:'',text:'',headers:'{}',updatedAt:new Date()}}).catch(()=>{});
+    html:'',text:'',headers:'{}',updatedAt:new Date()}}).catch((e:any)=>console.error('[Storvia mail] outbox finalize failed:',id,e?.code||'',e instanceof Error?e.message:e));
    return{outcome:'skipped',error:'SUPPRESSED'};
   }
  }
@@ -196,7 +196,7 @@ export async function deliverOutboxRow(id:string):Promise<
    status:dead?'dead':'pending',lockedAt:null,
    nextAttemptAt:new Date(Date.now()+emailBackoffMs(row.attempts)),
    lastError:`SUPPRESSION_CHECK_FAILED: ${String(e?.message||e).slice(0,300)}`,
-   updatedAt:new Date(),...(dead?{html:'',text:'',headers:'{}'}:{})}}).catch(()=>{});
+   updatedAt:new Date(),...(dead?{html:'',text:'',headers:'{}'}:{})}}).catch((e:any)=>console.error('[Storvia mail] outbox finalize failed:',id,e?.code||'',e instanceof Error?e.message:e));
   return{outcome:dead?'dead':'retry',error:'SUPPRESSION_CHECK_FAILED'};
  }
  let headers:Record<string,string>|undefined;
@@ -211,14 +211,14 @@ export async function deliverOutboxRow(id:string):Promise<
    // and is retried below, so fixing the config revives queued mail).
    await outbox().updateMany({where:{id,status:'sending'},data:{
     status:'dead',lockedAt:null,lastError:'SMTP_NOT_CONFIGURED (dev: logged only)',
-    html:'',text:'',updatedAt:new Date()}}).catch(()=>{});
+    html:'',text:'',updatedAt:new Date()}}).catch((e:any)=>console.error('[Storvia mail] outbox finalize failed:',id,e?.code||'',e instanceof Error?e.message:e));
    return{outcome:'dev',error:'SMTP_NOT_CONFIGURED'};
   }
   await outbox().updateMany({where:{id,status:'sending'},data:{
    status:'sent',sentAt:new Date(),lockedAt:null,lastError:'',
    // Scrub the body once delivered: no reason to keep customer mail
    // content (order details, unsubscribe tokens) sitting in the DB.
-   html:'',text:'',headers:'{}',updatedAt:new Date()}}).catch(()=>{});
+   html:'',text:'',headers:'{}',updatedAt:new Date()}}).catch((e:any)=>console.error('[Storvia mail] outbox finalize failed:',id,e?.code||'',e instanceof Error?e.message:e));
   return{outcome:'sent',via:r?.via};
  }catch(e:any){
   const code=mailErrorCode(e);
@@ -232,7 +232,7 @@ export async function deliverOutboxRow(id:string):Promise<
    status:dead?'dead':'pending',lockedAt:null,
    nextAttemptAt:new Date(Date.now()+emailBackoffMs(row.attempts)),
    lastError:`${code}: ${detail}`.slice(0,500),updatedAt:new Date(),
-   ...(dead?{html:'',text:'',headers:'{}'}:{})}}).catch(()=>{});
+   ...(dead?{html:'',text:'',headers:'{}'}:{})}}).catch((e:any)=>console.error('[Storvia mail] outbox finalize failed:',id,e?.code||'',e instanceof Error?e.message:e));
   console.error('[Storvia mail] outbox attempt failed',
    {code,kind:row.kind,attempts:row.attempts,dead});
   return{outcome:dead?'dead':'retry',error:code};
@@ -291,7 +291,8 @@ export async function drainEmailOutbox(limit=50){
  const pruned=await outbox().deleteMany({where:{
   status:{in:['sent','dead']},
   updatedAt:{lt:new Date(Date.now()-RETENTION_MS)}}})
-  .then((r:any)=>r.count).catch(()=>0);
+  .then((r:any)=>r.count)
+  .catch((e:any)=>{console.error('[Storvia mail] outbox prune failed:',e?.code||'',e instanceof Error?e.message:e);return 0});
  const pending=await outbox().count({where:{status:{in:['pending','sending']}}})
   .catch(()=>-1);
  return{due:due.length,sent,retried,dead,dev,skipped,pruned,pending};

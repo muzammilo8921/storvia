@@ -169,14 +169,14 @@ export type HomeApp={key:string;name:string;desc:string;icon:string;category:str
 export function HomeApps({apps}:{apps:HomeApp[]}){
  const [q,setQ]=useState('');const [cat,setCat]=useState('All');
  const cats=['All',...new Set(apps.map(a=>a.category))];
- const words=q.trim().toLowerCase().split(/\s+/).filter(w=>w&&!['ho','gaya','ki','ka','ke','se','hai','kar','karo','wala','ko','mein','par','bhi','karna','lagana','lagao','order'].includes(w));
+ const words=q.trim().toLowerCase().split(/\s+/).filter(w=>w&&!['ho','gaya','ki','ka','ke','se','hai','hain','kar','karo','wala','wali','walo','walay','ko','mein','me','par','bhi','karna','lagana','lagani','lagao','order','dena','ek','kya','kaise','mujhe','chahiye','aur','ya','banda','hone','to','nahi','nahin','sirf','abhi','phir'].includes(w));
  const searchRef=useRef<HTMLInputElement>(null);
  // Roman Urdu words a first-time seller types (bachat, pasand, muft…)
  // expand to the app words that really exist; no match stays honest
  // (tohfa/kapray have no app here, so they still show the empty line).
  const alias:Record<string,string[]>={bachat:['countdown'],saste:['countdown'],
   sasta:['countdown'],pasand:['favourite','wishlist'],pasandeeda:['favourite','wishlist'],
-  muft:['free'],sitara:['star','rating'],khatam:['stock'],jaldi:['sticky','buy'],
+  muft:['free'],sitara:['star','rating'],khatam:['stock','countdown'],jaldi:['sticky','buy'],
   waqt:['countdown'],chat:['whatsapp'],points:['loyalty'],
   raaye:['reviews'],tara:['star'],dil:['favourite','wishlist'],inaam:['loyalty','points'],
   yaad:['recently','recover'],paigham:['whatsapp','message'],wafadar:['loyalty'],
@@ -186,10 +186,34 @@ export function HomeApps({apps}:{apps:HomeApp[]}){
   khareedo:['buy','quick'],khareedna:['buy','quick'],number:['whatsapp'],
   sitare:['star','rating'],pehle:['recently'],dekha:['recently','viewed'],
   batao:['notify'],neeche:['sticky'],button:['sticky','buy'],
-  message:['whatsapp'],bhejo:['whatsapp','email']};
- const visible=apps.filter(a=>(cat==='All'||a.category===cat)
-  &&words.every(w=>{const t=`${a.name} ${a.desc} ${a.category}`.toLowerCase();
-   return (w!=='sale'&&t.includes(w))||(alias[w]??[]).some(x=>t.includes(x))}));
+  message:['whatsapp'],bhejo:['whatsapp','email'],
+  // next26: offer/bhejna/khabar/bharosa/upar/chipka/raye/click were 0 of 10
+  offer:['countdown'],bhejna:['email','whatsapp'],
+  khabar:['notify','announcement'],khbar:['notify','announcement'],
+  bharosa:['star','ratings'],upar:['bar','banner'],chipka:['sticky'],
+  raye:['ratings'],click:['cart'],
+  // next27: dobara/haale dekha, ginti timer, cart yaad dilao were 0 of 10
+  dobara:['recently','viewed'],haale:['recently','viewed'],
+  ginti:['countdown'],dilao:['recover','notify'],
+  // next28: aur/ya/wali/walo/banda/hone glue + list/adhoora/kehta/aye were 0 of 10
+  adhoora:['abandoned','recover'],kehta:['reviews','ratings'],kehte:['reviews','ratings'],
+  aye:['notify','stock'],list:['wishlist','favourite'],mail:['email'],
+  // next30: tabsara (review) was 0 of 10
+  tabsara:['reviews','ratings'],tabsaray:['reviews','ratings'],
+  wafadari:['loyalty'],khareed:['buy','quick'],tez:['quick','sticky']};
+ const inCat=apps.filter(a=>cat==='All'||a.category===cat);
+ const scored=inCat.map(a=>{const t=`${a.name} ${a.desc} ${a.category}`.toLowerCase();
+  return {a,n:words.filter(w=>(w!=='sale'&&t.includes(w))||(alias[w]??[]).some(x=>t.includes(x))).length}});
+ // All-word hits win; otherwise best partial ("email ya whatsapp",
+ // "chat button neeche" name two features — was 0 of 10). No word
+ // matching at all stays an honest empty line.
+ // next32: a word naming a thing no app does (excel/csv/barcode/qr/
+ // warranty; next33 sort/filter/compare/guest/wholesale) must not
+ // partial-match an unrelated app ("excel list"
+ // showed Wishlist via the list alias) — honest empty instead.
+ const noApp=words.some(w=>['excel','csv','spreadsheet','barcode','warranty','qr','sort','filter','compare','guest','mehman','wholesale','thok'].includes(w));
+ const best=scored.reduce((m,x)=>Math.max(m,x.n),0);
+ const visible=(!words.length?inCat:!noApp&&best?scored.filter(x=>x.n===best).map(x=>x.a):[]);
  return <>
   <div className="sv-apps-tools">
    <input ref={searchRef} type="search" value={q} onChange={e=>setQ(e.target.value)}

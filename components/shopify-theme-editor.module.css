@@ -382,7 +382,11 @@ textarea.input{resize:vertical;line-height:1.55}
    of running underneath it. Mobile topbar: drop the small store·status
    line (badge already says Live/Draft) so the theme name is not "Stu…". */
 @media(min-width:761px){
- .rowActions{visibility:hidden}
+ /* next31: visibility:hidden made the actions unfocusable the
+    instant focus left the row (Move into first/last place disables
+    the focused button, focus fell to <body>, and the opposite Move
+    could not be focused back). Opacity 0 (above) already hides
+    them; focus-within reveals on keyboard focus. */
  .row:hover .rowActions,.row:focus-within .rowActions,.rowSel .rowActions{visibility:visible}
  .row:hover .rowMain,.row:focus-within .rowMain,.rowSel .rowMain{padding-right:132px}
 }

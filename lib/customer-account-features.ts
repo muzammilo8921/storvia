@@ -49,7 +49,17 @@ export function downloadState(file: { downloadLimit: number; expiryDays: number 
   return { expiresAt, expired, remaining, canDownload: !expired && (remaining === null || remaining > 0) };
 }
 export const isHttpsUrl = (v: unknown): v is string => {
-  try { const u = new URL(String(v)); return u.protocol === 'https:' && !!u.hostname; } catch { return false; }
+  // Same full-loopback set as lib/product-types isHttpsUrl: this copy
+  // gates digital-file creation + account download, and accepted
+  // https://localhost./127.0.0.2/[::1]/0.0.0.1 (file stranded on the
+  // customer's machine) and userinfo disguise (trusted@evil).
+  try { const u = new URL(String(v));
+    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    const local = host === 'localhost' || host.endsWith('.localhost')
+      || /^127\.\d+\.\d+\.\d+$/.test(host) || /^0\.\d+\.\d+\.\d+$/.test(host)
+      || host === '::1' || host === '::';
+    return u.protocol === 'https:' && !!host && !local && !u.username && !u.password; }
+  catch { return false; }
 };
 
 /** Reorder availability for one past line against the live product/variant.

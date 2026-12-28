@@ -16,7 +16,7 @@ const plain=(s:string)=>String(s||'').replace(/[-_]/g,' ').replace(/^\w/,c=>c.to
 export function MyStoresList({stores}:{stores:MyStore[]}){
  const [q,setQ]=useState('');const [role,setRole]=useState('all');const [status,setStatus]=useState('all');
  const [plan,setPlan]=useState('all');const [sort,setSort]=useState('recent');const [copied,setCopied]=useState('');
- const [page,setPage]=useState(1);const [perPage,setPerPage]=useState(20);const [copyErr,setCopyErr]=useState('');
+ const [page,setPage]=useState(1);const [perPage,setPerPage]=useState(20);const [copyErr,setCopyErr]=useState<{id:string;msg:string}|null>(null);
  const resetPage=<T,>(set:(v:T)=>void)=>(v:T)=>{set(v);setPage(1);};
  const summary=useMemo(()=>summarizeMyStores(stores),[stores]);
  const plans=useMemo(()=>[...new Set(stores.map(s=>s.plan))].sort(),[stores]);
@@ -24,7 +24,7 @@ export function MyStoresList({stores}:{stores:MyStore[]}){
  const shown=useMemo(()=>filterMyStores(stores,{q,role,status,plan,sort}),[stores,q,role,status,plan,sort]);
  const curPage=Math.min(page,Math.max(1,Math.ceil(shown.length/perPage)));
  const pageStores=shown.slice((curPage-1)*perPage,curPage*perPage);
- const copy=async(s:MyStore)=>{try{await navigator.clipboard.writeText(location.origin+s.storefrontUrl);setCopyErr('');setCopied(s.id);setTimeout(()=>setCopied(''),1800)}catch{setCopied('');setCopyErr(`Copy did not work — the store link is ${location.origin}${s.storefrontUrl}`)}};
+ const copy=async(s:MyStore)=>{try{await navigator.clipboard.writeText(location.origin+s.storefrontUrl);setCopyErr(null);setCopied(s.id);setTimeout(()=>setCopied(''),1800)}catch{setCopied('');setCopyErr({id:s.id,msg:`Copy did not work — the store link is ${location.origin}${s.storefrontUrl}`})}};
 
  if(!stores.length)return <div style={{marginTop:24}}><EmptyState kind="stores" action={{label:'Create store',href:'/onboarding'}}/></div>;
 
@@ -44,19 +44,18 @@ export function MyStoresList({stores}:{stores:MyStore[]}){
 
   <div className="card sv-filter-row" style={{...glass,padding:16,marginTop:20}}>
    <input className="input" type="search" style={{minHeight:48}} aria-label="Search stores" placeholder="Search by store name…" value={q} onChange={e=>resetPage(setQ)(e.target.value)}/>
-   <CustomSelect className="input" aria-label="Role" value={role} onChange={e=>resetPage(setRole)(e.target.value)}>
+   <CustomSelect className="input" style={{minHeight:44}} aria-label="Role" value={role} onChange={e=>resetPage(setRole)(e.target.value)}>
     <option value="all">All roles</option><option value="owner">Owned by me</option><option value="staff">Staff access</option></CustomSelect>
-   <CustomSelect className="input" aria-label="Status" value={status} onChange={e=>resetPage(setStatus)(e.target.value)}>
+   <CustomSelect className="input" style={{minHeight:44}} aria-label="Status" value={status} onChange={e=>resetPage(setStatus)(e.target.value)}>
     <option value="all">All statuses</option>{statuses.map(s=><option key={s} value={s}>{s==='active'?'Store open':s==='suspended'?'Suspended':plain(s)}</option>)}</CustomSelect>
-   <CustomSelect className="input" aria-label="Plan" value={plan} onChange={e=>resetPage(setPlan)(e.target.value)}>
+   <CustomSelect className="input" style={{minHeight:44}} aria-label="Plan" value={plan} onChange={e=>resetPage(setPlan)(e.target.value)}>
     <option value="all">All plans</option>{plans.map(p=><option key={p} value={p}>{plain(p)}</option>)}</CustomSelect>
-   <CustomSelect className="input" aria-label="Sort" value={sort} onChange={e=>resetPage(setSort)(e.target.value)}>
+   <CustomSelect className="input" style={{minHeight:44}} aria-label="Sort" value={sort} onChange={e=>resetPage(setSort)(e.target.value)}>
     <option value="recent">Recently updated</option><option value="name">Name A–Z</option>
     <option value="revenue">Revenue</option><option value="orders">Orders</option>
     <option value="products">Products</option><option value="pending">Pending orders</option><option value="oldest">Oldest first</option></CustomSelect>
   </div>
   <p className="muted" role="status" style={{fontSize:13,margin:'12px 0 0'}}>Showing {shown.length} of {stores.length} stores</p>
-  {copyErr&&<p className="error" role="alert" style={{overflowWrap:'anywhere'}}>{copyErr}</p>}
 
   {!shown.length?<div style={{marginTop:16}}><EmptyState kind="stores" filtered title="No store matches" action={{label:'Clear filters',onClick:()=>{setQ('');setRole('all');setStatus('all');setPlan('all');setPage(1)}}}/></div>
   :<><div className="grid grid3" style={{marginTop:16}}>{pageStores.map(s=>
@@ -80,8 +79,9 @@ export function MyStoresList({stores}:{stores:MyStore[]}){
      <div className="row" style={{marginTop:'auto',gap:8}}>
       <Link className="btn small" style={{minHeight:44}} href={s.dashboardUrl}>Dashboard{s.pendingOrders?` · ${s.pendingOrders} pending`:''}</Link>
       <Link className="btn secondary small" style={{minHeight:44}} href={s.storefrontUrl} target="_blank" rel="noreferrer">View store</Link>
-      <button className="btn secondary small" style={{minHeight:44}} onClick={()=>copy(s)}>{copied===s.id?'Copied ✓':'Copy link'}</button>
+      <button className="btn secondary small" style={{minHeight:44}} onClick={()=>copy(s)}>{copied===s.id?'Copied':'Copy link'}</button>
      </div>
+     {copyErr?.id===s.id&&<p className="error" role="alert" style={{margin:0,overflowWrap:'anywhere'}}>{copyErr.msg}</p>}
     </div>
    </article>)}</div>
   <PanelPagination page={curPage} perPage={perPage} total={shown.length} label="Stores pages"

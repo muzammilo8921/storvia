@@ -31,11 +31,15 @@ async function GETHandler(_req: Request, { params }: { params: Promise<{ slug: s
     (prisma as any).uploadedImage.findMany({
       where: { storeId: ctx.store.id }, orderBy: { createdAt: 'desc' }, take: 100,
       select: { id: true, status: true, storage: true, url: true, ext: true, size: true, width: true, height: true, quarantineReason: true, createdAt: true },
-    }).catch(() => []),
+    }).catch((e:any) => {console.error('[upload] list failed:',e?.code||'',e instanceof Error?e.message:e);return []}),
   ]);
   return NextResponse.json({
     ok: true, storage: await storageConfig(), usage,
-    uploads: uploads.map((u: any) => ({ ...u, url: u.url || (u.status === 'ready' && u.storage === 'db' ? `/api/uploads/${u.id}.${u.ext}` : '') })),
+    // Only ready rows expose a URL: a pending blob row carries its
+    // deterministic pre-PUT URL before the object exists — handing it
+    // out let sellers attach an empty/not-yet file GC later reaps.
+    uploads: uploads.map((u: any) => ({ ...u, url: u.status === 'ready'
+      ? (u.url || (u.storage === 'db' ? `/api/uploads/${u.id}.${u.ext}` : '')) : '' })),
   });
 }
 
@@ -71,9 +75,10 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const bytes = new Uint8Array(await file.arrayBuffer());
   const verified = verifyImage(bytes);
   if (!verified.ok) {
-    const quarantineId = await quarantineUpload(ctx.store.id, bytes, verified.sniffed, verified.reason).catch(() => null);
+    const quarantineId = await quarantineUpload(ctx.store.id, bytes, verified.sniffed, verified.reason)
+      .catch((e:any) => {console.error('[upload] quarantine record failed:',e instanceof Error?e.message:e);return null});
     return NextResponse.json(
-      { error: verified.reason, quarantined: true, quarantineId },
+      { error: verified.reason, quarantined: !!quarantineId, quarantineId },
       { status: verified.sniffed ? 422 : 415 },
     );
   }

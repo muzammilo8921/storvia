@@ -58,7 +58,7 @@ export function parseCustomerCsv(text: string):
   const errors: string[] = []; let duplicates = 0;
   for (let n = 1; n < table.length; n++) {
     const r = table[n], line = n + 1;
-    const email = get(r, 'email', ['user_email', 'billing_email']).toLowerCase();
+    const email = get(r, 'email', ['user_email', 'billing_email']).toLowerCase().trim().replace(/\.+$/,'');
     if (!EMAIL_RE.test(email)) { errors.push(`Line ${line}: invalid email "${email}".`); continue; }
     let name = get(r, 'name', ['display_name']);
     if (!name) name = [get(r, 'first name', ['first_name', 'billing_first_name']),

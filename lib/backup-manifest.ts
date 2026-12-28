@@ -7,16 +7,24 @@
 export const BACKUP_KIND = 'storvia-backup';
 export const BACKUP_VERSION = 2;
 
-const SECRET_KEY = /(token|secret|password|passwd|api[_-]?key|private[_-]?key|credential|authorization|otp|giftcardcode|checkoutkey|paymentref)/i;
+// Shape aligned with lib/store-settings isSecretSettingsKey (next25):
+// bearer/securedKey/hashKey/salt/passphrase/databaseUrl/private* rode
+// into backups while the settings payload stripped them.
+const SECRET_KEY = /(token|secret|password|passwd|passphrase|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i;
 
 /** Stable JSON: object keys sorted at every depth, so checksums are portable. */
-export function canonicalJson(value: unknown): string {
+export function canonicalJson(value: unknown, depth = 0): string {
+  // Depth cap: verifyBackup runs this on a caller-supplied file before
+  // stripSecrets, so crafted deep nesting stack-overflowed the verify.
+  // Past the cap the subtree hashes as null — checksum mismatch, fail
+  // closed, never a crash. Real backups nest a few levels.
+  if (depth >= 64) return 'null';
   if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (Array.isArray(value)) return `[${value.map((v) => canonicalJson(v, depth + 1)).join(',')}]`;
   const entries = Object.entries(value as Record<string, unknown>)
     .filter(([, v]) => v !== undefined)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v, depth + 1)}`).join(',')}}`;
 }
 
 // Pure-JS SHA-256 (FIPS 180-4) — no Node/WebCrypto dependency, sync + testable.
@@ -69,13 +77,14 @@ export function sha256Hex(text: string): string {
 /** Deep-clone with secret-looking keys removed; returns what was stripped. */
 export function stripSecrets<T>(value: T): { data: T; strippedPaths: string[] } {
   const strippedPaths: string[] = [];
-  const walk = (v: unknown, path: string): unknown => {
-    if (Array.isArray(v)) return v.map((item, i) => walk(item, `${path}[${i}]`));
+  const walk = (v: unknown, path: string, depth = 0): unknown => {
+    if (Array.isArray(v)) return depth >= 12 ? null : v.map((item, i) => walk(item, `${path}[${i}]`, depth + 1));
     if (v && typeof v === 'object') {
+      if (depth >= 12) return null;
       const out: Record<string, unknown> = {};
       for (const [key, val] of Object.entries(v as Record<string, unknown>)) {
-        if (SECRET_KEY.test(key)) { strippedPaths.push(path ? `${path}.${key}` : key); continue; }
-        out[key] = walk(val, path ? `${path}.${key}` : key);
+        if (SECRET_KEY.test(key) || key === '__proto__' || key === 'constructor' || key === 'prototype') { strippedPaths.push(path ? `${path}.${key}` : key); continue; }
+        out[key] = walk(val, path ? `${path}.${key}` : key, depth + 1);
       }
       return out;
     }

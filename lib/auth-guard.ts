@@ -24,8 +24,15 @@ export const requestIp=(req:Request)=>trustedClientIp(req.headers);
  * the limiter never silently softens to per-instance counters. If the DB
  * is still unavailable the limiter FAILS CLOSED (request limited) — every
  * limited route needs the DB downstream anyway — except OTP issuance
- * (auth-code-send), which keeps the in-memory fallback so the same-code
- * 10-minute / no-lockout rule is never broken by a limiter outage.
+ * (auth-code-send) and owner OTP verify/resend (owner-otp), which keep
+ * the in-memory fallback so the same-code 10-minute / no-lockout rule is
+ * never broken by a limiter outage. Seller/customer OTP verify has no
+ * shared limiter at all (per-code guess cap in lib/auth is the bound);
+ * owner verify was the only code-entry path a bucket-table outage could
+ * lock out while the OTP tables themselves were healthy. Resend still
+ * requires password/bootstrap-token proof + the 30s same-code gap, and
+ * guesses still hit the DB-backed per-code cap, so the fallback does
+ * not open guessing — it only refuses to invent a lockout.
  */
 let bucketTableReady:Promise<void>|null=null;
 function ensureBucketTable():Promise<void>{
@@ -61,7 +68,8 @@ async function hitBucket(action:string,identity:string,limit:number,windowMs:num
   return estimate<=limit;
  }catch(e){
   console.error('[shared-rate-limit] DB limiter unavailable:',e instanceof Error?e.message:e);
-  if(action==='auth-code-send'||action==='auth-code-send:ip')
+  if(action==='auth-code-send'||action==='auth-code-send:ip'
+   ||action==='owner-otp'||action==='owner-otp:ip')
    return rateLimit(`shared:${action}:${keyHash}`,limit,windowMs);
   return false; // fail closed: limited
  }

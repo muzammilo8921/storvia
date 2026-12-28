@@ -14,6 +14,8 @@ import {
 import type { CustomerRow } from '@/lib/customers-list';
 import { CsvImport } from './csv-import';
 import { humanError, NETWORK_ERROR } from '@/lib/human-status';
+import { useUnsavedGuard } from './use-unsaved-guard';
+import { SaveStatus } from './save-status';
 
 export type SavedSegment = { id: string; name: string; def: SegmentDef; count: number; revenue: number; share: number };
 
@@ -46,6 +48,8 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
   const [err, setErr] = useState('');
   const [snap, setSnap] = useState('');
   const builderDirty = open && JSON.stringify({ editingId, name, match, rules }) !== snap;
+  // Sidebar/bottom-nav leave used to discard builder edits silently.
+  useUnsavedGuard(builderDirty, 'segment changes');
   const discardOk = async () => !builderDirty || confirmDialog({
     title: 'Discard unsaved segment changes?', danger: true,
     description: 'What you typed in the builder has not been saved.',
@@ -134,7 +138,7 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
           <a className="btn secondary small" style={{minHeight:44}} href={`/api/dashboard/${slug}/crm?template=csv`}>Template</a>
         </>}
       </div>
-      {err && <div className="error" role="alert" style={{ marginTop: 10 }}>{err}</div>}
+      {err && !open && <div className="error" role="alert" style={{ marginTop: 10 }}>{err}</div>}
 
       {open && canManage && (
         <div className="card" style={{ marginTop: 12 }}>
@@ -147,7 +151,10 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
           <div className="form-grid">
             <div><label htmlFor="seg-name">Segment name</label>
               <input id="seg-name" className="input" value={name} maxLength={80} placeholder="e.g. Lahore repeat buyers"
-                onChange={(e) => setName(e.target.value)} /></div>
+                aria-invalid={builderDirty && !name.trim()} aria-describedby={builderDirty && !name.trim() ? 'seg-name-err' : undefined}
+                onChange={(e) => setName(e.target.value)} />
+              {builderDirty && !name.trim() &&
+                <p id="seg-name-err" role="alert" style={{ color: '#b91c1c', fontWeight: 700, margin: '6px 0 0', fontSize: 13 }}>Give the segment a name first.</p>}</div>
             <div><label htmlFor="seg-match">Match</label>
               <CustomSelect id="seg-match" className="input" aria-label="Match all or any rule" value={match}
                 onChange={(e: any) => setMatch(e.target.value)}>
@@ -180,13 +187,14 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
           {preview.count === 0 && rules.every((r) => String(r.value).trim()) &&
             <p role="alert" style={{ color: '#b91c1c', fontWeight: 650, marginTop: 0 }}>
               ⚠ No customer matches these rules yet — saving now makes an empty segment. Loosen a rule first, unless you are saving it for later.</p>}
-          <div className="row" style={{ gap: 8 }}>
+          {err && <div className="error" role="alert" style={{ marginTop: 12 }}>{err}</div>}
+          <div className="row" style={{ gap: 8, marginTop: 12 }}>
             {rules.length < 10 && <button className="btn secondary" style={{ minHeight: 44 }} onClick={() => setRules([...rules, { field: 'tag', op: '=', value: '' }])}>+ Rule</button>}
             <button className="btn" style={{ minHeight: 44 }} disabled={busy || !name.trim() || rules.some((r) => !String(r.value).trim())} onClick={save}>{busy ? 'Saving…' : 'Save segment'}</button>
             <button className="btn secondary" style={{ minHeight: 44 }} onClick={closeBuilder}>Cancel</button>
-            {!name.trim() ? <span className="muted" style={{ fontSize: 13 }}>Give the segment a name first.</span>
-              : rules.some((r) => !String(r.value).trim()) &&
-                <span className="muted" style={{ fontSize: 13 }}>Fill in every rule value first — an empty rule matches nobody.</span>}
+            {(editingId || builderDirty) && <SaveStatus busy={busy} dirty={builderDirty} />}
+            {name.trim() && rules.some((r) => !String(r.value).trim()) &&
+              <span className="muted" style={{ fontSize: 13 }}>Fill in every rule value first — an empty rule matches nobody.</span>}
           </div>
         </div>
       )}

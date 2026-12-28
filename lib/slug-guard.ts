@@ -10,7 +10,7 @@ export const RESERVED_SLUGS=new Set(['admin','api','app','auth','blog','cart','c
  * claiming to be an official/verified/support/billing channel is
  * refused, so a lookalike store cannot pose as Storvia itself. */
 export function isImpersonatingSlug(slug:string){
- if(/^(official|verified|support|admin|security|billing|payments|helpdesk)(-|$)/.test(slug)||/-(official|verified)$/.test(slug))return true;
+ if(/^(official|verified|support|admin|security|billing|payments|helpdesk)(-|$)/.test(slug)||/-(official|verified|support|admin|security|billing|payments|helpdesk)$/.test(slug))return true; // suffix claim too: brand-support posed as the support channel (prefix-only before)
  return isStorviaLookalike(slug);
 }
 /** Only the platform-name shape (storvia / leet / edit-distance-1),

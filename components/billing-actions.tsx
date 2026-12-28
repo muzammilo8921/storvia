@@ -1,5 +1,5 @@
 'use client';
-import {useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useConfirm} from './modal-drawer';
@@ -20,6 +20,13 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
  /* busy is only set AFTER the confirm dialog, so a double-tap queued
     two dialogs and confirming both ran the action twice. */
  const acting=useRef(false);
+ /* Cancel/Switch/Keep unmount the tapped button (the status pill
+    takes its place), so keyboard focus fell to <body>. Land on
+    the pill that now states the result. */
+ const statusRef=useRef<HTMLSpanElement>(null);
+ const focusStatusRef=useRef(false);
+ useEffect(()=>{if(focusStatusRef.current){focusStatusRef.current=false;
+  setTimeout(()=>statusRef.current?.focus(),60);}},[cancelled,switched]);
  const keep=current&&cancelled;
  const confirmDialog=useConfirm();
  async function act(action:'hosted'|'cancel'|'switch'){
@@ -41,6 +48,12 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
    const r=await fetch(`/api/dashboard/${encodeURIComponent(slug)}/billing`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,planId})});
    const d=await r.json().catch(()=>({}));
    if(r.ok&&d.url){window.location.href=d.url;return;}
+   /* Hosted checkout answered ok with no payment URL: the seller
+      read "Saved." and waited for a payment page that never came,
+      believing they had paid. Say it did not open. */
+   if(r.ok&&action==='hosted'){setMsg('Payment page did not open — you have not paid. Try again, or ask support.');
+    setBusy(false);return;}
+   if(r.ok&&(action==='cancel'||action==='switch'))focusStatusRef.current=true;
    if(r.ok&&action==='cancel')setCancelled(true);
    if(r.ok&&action==='switch'&&keep)setCancelled(false);
    if(r.ok&&action==='switch'&&!keep)setSwitched(true);
@@ -60,7 +73,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
     sat under "Do not pay again" — a second tap was a second payment.
     The other plan stays payable (changing your mind is fine). */
  if(switched)return <div>
-  <span role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:'#ecfccb',border:'1px solid #65a30d',color:'#3f6212',fontWeight:800}}>✓ Current plan</span>
+  <span ref={statusRef} tabIndex={-1} role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:'#ecfccb',border:'1px solid #65a30d',color:'#3f6212',fontWeight:800}}>✓ Current plan</span>
   {msg&&<p role="status">{msg}</p>}</div>;
  if(pendingPlan===planId)return <span role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:'#fef3c7',border:'1px solid #d97706',color:'#92400e',fontWeight:800}}>Payment confirming — do not pay again</span>;
  /* Paid period over (grace/paused) but planStatus still says
@@ -70,7 +83,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
  if(ended)return <div>
   <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
   {current&&<span role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:'#fef3c7',border:'1px solid #d97706',color:'#92400e',fontWeight:800}}>{cancelled?'Cancelled — period ended':'Period ended'}</span>}
-  {hosted?<button className="btn" disabled={busy} style={{minHeight:48}} onClick={()=>act('hosted')}>{busy?'Opening secure payment…':`Pay by card (Stripe) — ${priceLabel}`}</button>
+  {hosted?<button className="btn" disabled={busy} style={{minHeight:48}} aria-label={`Pay for ${planId==='growth'?'Growth':'Pro'} by card (Stripe) — ${priceLabel}`} onClick={()=>act('hosted')}>{busy?'Opening secure payment…':`Pay by card (Stripe) — ${priceLabel}`}</button>
    /* Note once, on the current card only — both cards repeating it
       (plus the Pakistan card) was three warnings for one fact. */
    :current?<span role="status" style={{display:'inline-flex',alignItems:'center',gap:6,flexWrap:'wrap',minHeight:48}}>
@@ -83,7 +96,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
       tappable and was a useless tab stop. */}
   {/* Past-due pill: "✓ Current plan" green hid the failed payment
       the banner above was warning about. */}
-  <span role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:(cancelled||pastDue)?'#fef3c7':'#ecfccb',border:`1px solid ${(cancelled||pastDue)?'#d97706':'#65a30d'}`,color:(cancelled||pastDue)?'#92400e':'#3f6212',fontWeight:800}}>{cancelled?'Cancelled — Live until period ends':pastDue?'Payment failed — Live until period ends':'✓ Current plan'}</span>
+  <span ref={statusRef} tabIndex={-1} role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:(cancelled||pastDue)?'#fef3c7':'#ecfccb',border:`1px solid ${(cancelled||pastDue)?'#d97706':'#65a30d'}`,color:(cancelled||pastDue)?'#92400e':'#3f6212',fontWeight:800}}>{cancelled?'Cancelled — Live until period ends':pastDue?'Payment failed — Live until period ends':'✓ Current plan'}</span>
   {/* Keep = switch to the same plan server-side, which clears
       cancel-at-period-end. No Keep button when card payment is off:
       it could only fail. */}
@@ -94,7 +107,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
      :<span role="status" style={{display:'inline-flex',alignItems:'center',gap:6,flexWrap:'wrap',minHeight:48}}>
        Card payment is off, so this plan cannot be kept here.
        <a href="/support" style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Ask support to keep it ›</a></span>)
-   :<button className="btn secondary" disabled={busy} style={{minHeight:48}} onClick={()=>act('cancel')}>{busy?'Cancelling…':'Cancel at period end'}</button>}</div>
+   :<button className="btn secondary" disabled={busy} style={{minHeight:48}} aria-label={`Cancel ${planId==='growth'?'Growth':'Pro'} at period end`} onClick={()=>act('cancel')}>{busy?'Cancelling…':'Cancel at period end'}</button>}</div>
   {msg&&<p role="status">{msg}</p>}</div>;
  /* Same as Keep above: with card payment off a Switch tap could only
     fail, yet it was still offered beside the "cannot be kept" note. */
@@ -111,7 +124,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
     alone until payment is switched on. */
  if(!hosted)return null;
  return <div>
-  <button className="btn" disabled={busy} style={{minHeight:48}} onClick={()=>act('hosted')}>{busy?'Opening secure payment…':`Pay by card (Stripe) — ${priceLabel}`}</button>
+  <button className="btn" disabled={busy} style={{minHeight:48}} aria-label={`Pay for ${planId==='growth'?'Growth':'Pro'} by card (Stripe) — ${priceLabel}`} onClick={()=>act('hosted')}>{busy?'Opening secure payment…':`Pay by card (Stripe) — ${priceLabel}`}</button>
   {msg&&<p role="status">{msg}</p>}
  </div>;
 }

@@ -286,6 +286,22 @@ async function applyOrderRefundState(tx: any, orderId: string) {
   return { ...order, ...state };
 }
 
+/** Full refund revokes digital purchases (grants/subscriptions/
+ *  memberships/preorders), like cancellation already did — before
+ *  this, a fully-refunded buyer kept downloading / stayed a member.
+ *  Partial refunds never revoke. Idempotent (revokePurchases legs are
+ *  conditional), so mark-paid / provider-confirm / ledger-retry can
+ *  all re-run it; a failure throws instead of reporting clean success
+ *  (the refund row is already recorded — retrying the same action
+ *  re-runs the revoke). Dynamic import avoids a module cycle. */
+export async function revokeIfFullyRefunded(orderId: string) {
+  const order = await db.order.findUnique({ where: { id: orderId },
+    select: { paymentStatus: true, status: true } });
+  if (!order || order.paymentStatus !== 'refunded') return;
+  const { revokePurchases } = await import('./product-types-server');
+  await revokePurchases(orderId);
+}
+
 export async function settleCase(args: { store: any; caseId: string; actor: string;
   method?: string; includeShipping?: boolean; includeTax?: boolean;
   restockingFeePercent?: number; returnShippingFeeMinor?: number;
@@ -406,6 +422,11 @@ export async function settleCase(args: { store: any; caseId: string; actor: stri
         amountMinor: due, method: args.method, reason: c.reasonNote || 'Order cancelled',
         reasonCode: c.reasonCode, itemsMinor: returnedMinor,
         idempotencyKey: args.idempotencyKey || 'case:' + c.id, note: args.note });
+    // Cancelled here must revoke like PATCH-cancel does: an unpaid (or
+    // partially prepaid) cancel created no full refund, so the
+    // refund-triggered revoke above never fired and downloads stayed.
+    const { revokePurchases } = await import('./product-types-server');
+    await revokePurchases(order.id);
     await logActivity(args.actor, 'return.cancel.settled', `${store.slug} ${c.number}`);
     mail(store, 'order_cancelled', order, {});
     const done = await db.returnCase.findUnique({ where: { id: c.id }, include: { lines: true, refunds: true } });
@@ -442,6 +463,7 @@ export async function settleCase(args: { store: any; caseId: string; actor: stri
     await applyOrderRefundState(tx, order.id);
     return tx.returnCase.findUnique({ where: { id: c.id }, include: { lines: true, refunds: true } });
   });
+  await revokeIfFullyRefunded(order.id);
   await logActivity(args.actor, 'return.settled',
     `${store.slug} ${c.number} amount=${calc.amountMinor} ${order.currency}`);
   return { case: done, refunds };
@@ -467,7 +489,8 @@ export async function createRefundLedger(args: {
     { idempotencyKey: keyBase }, { idempotencyKey: { startsWith: `${keyBase}:` } }] } });
   const live = existing.filter((r: any) => !['failed', 'cancelled'].includes(r.status));
   const liveSum = live.reduce((sum: number, r: any) => sum + r.amountMinor, 0);
-  if (live.length && args.idempotencyKey && liveSum >= args.amountMinor) return live;
+  if (live.length && args.idempotencyKey && liveSum >= args.amountMinor) {
+    await revokeIfFullyRefunded(order.id); return live; }
   // Partial ledger (e.g. gift leg paid, provider leg failed): resume only
   // the remainder under a retry key — never double-pay the settled part.
   const amountMinor = args.amountMinor - (args.idempotencyKey ? liveSum : 0);
@@ -595,6 +618,7 @@ export async function createRefundLedger(args: {
 
 async function afterRefund(store: any, order: any, rows: any[]) {
   await db.$transaction(async (tx: any) => { await applyOrderRefundState(tx, order.id); });
+  await revokeIfFullyRefunded(order.id);
   emitWebhook(store.id, 'order.refunded', { orderId: order.id, orderNumber: order.number,
     refunds: rows.map(r => ({ id: r.id, number: r.number, amountMinor: r.amountMinor,
       currency: r.currency, method: r.method, status: r.status })) }).catch(() => {});
@@ -637,6 +661,7 @@ export async function markRefundPaid(args: { store: any; refundId: string;
     note: [row.note, String(args.note || '').slice(0, 300)].filter(Boolean).join(' ') } });
   if (claimed.count === 0) return db.refund.findUnique({ where: { id: row.id } });
   const updated = await db.refund.findUnique({ where: { id: row.id } });
+  await revokeIfFullyRefunded(row.orderId);
   await logActivity(args.actor, 'refund.paid', `${args.store.slug} ${row.number} ${row.amountMinor}`);
   mail(args.store, 'refund_issued', row.order,
     { refund_amount: `${row.currency} ${toMajor(row.amountMinor, row.currency)}` });
@@ -682,6 +707,7 @@ export async function confirmProviderRefund(args: { storeId: string; providerRef
     data: { status: 'paid', paidAt: new Date() } });
   if (claimed.count === 0) return db.refund.findUnique({ where: { id: row.id }, include: { order: true, store: true } });
   const updated = await db.refund.findUnique({ where: { id: row.id }, include: { order: true, store: true } });
+  await revokeIfFullyRefunded(row.orderId);
   mail(row.store, 'refund_issued', row.order,
     { refund_amount: `${row.currency} ${toMajor(row.amountMinor, row.currency)}` });
   return updated;

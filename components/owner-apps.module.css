@@ -13,7 +13,7 @@
 .chipOn{background:linear-gradient(135deg,rgba(255,255,255,.96),rgba(219,234,254,.85));color:#1d4ed8;
   border-color:rgba(147,197,253,.9)}
 .count{margin-left:auto;font-size:13px;color:#64748b;font-weight:600}
-.sort{border:1px solid rgba(226,232,240,.95);background:rgba(255,255,255,.75);border-radius:999px;
+.sort{min-height:44px;border:1px solid rgba(226,232,240,.95);background:rgba(255,255,255,.75);border-radius:999px;
   padding:8px 12px;font-size:13px;font-weight:600;color:#334155;cursor:pointer;
   transition:border-color .2s,box-shadow .2s}
 .sort:focus-visible{outline:3px solid rgba(59,130,246,.45);outline-offset:2px}

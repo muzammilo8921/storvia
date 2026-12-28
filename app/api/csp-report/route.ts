@@ -26,6 +26,10 @@ async function POSTHandler(req:Request){
   const body=JSON.parse(text||'{}');
   // report-uri: {csp-report:{...}}; report-to: [{type,body:{...}}]
   const reports=Array.isArray(body)?body.filter((x:any)=>x?.type==='csp-violation'):[];
+  // A report-to batch with no CSP violations (other report types, or a
+  // crafted array) logged a directive=unknown row: unauthenticated log
+  // spam with no violation behind it. Drop it like a malformed report.
+  if(Array.isArray(body)&&!reports.length)return new NextResponse(null,{status:204});
   const r=Array.isArray(body)?(reports[0]?.body||{}):(body['csp-report']||body);
   const directive=String(r['violated-directive']||r.effectiveDirective||'unknown')
    .replace(/[^a-z0-9-]/gi,'').slice(0,80)||'unknown';

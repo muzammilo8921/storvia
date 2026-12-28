@@ -1,10 +1,9 @@
 'use client';
 // DiscountTools — generate a code + copy shareable auto-apply links.
 // Glass/minimal: reuses the dashboard .card/.btn glass styles, no new CSS.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useConfirm } from '@/components/modal-drawer';
-import { toast } from '@/components/toast';
 export type DiscountSummary = { id: string; code?: string | null; title?: string | null; active: boolean; live?: boolean;
   type?: string; value?: number; maxDiscount?: number | null; usageLimit?: number | null };
 
@@ -17,6 +16,7 @@ function randomCode() {
 
 export function DiscountTools({ slug, codes, discounts = [] }: { slug: string; codes: string[]; discounts?: DiscountSummary[] }) {
   const router = useRouter(); const confirm = useConfirm(); const [pausing, setPausing] = useState(false);
+  const [pauseResult, setPauseResult] = useState<{ok:boolean;text:string}|null>(null);
   const live = discounts.filter((d) => d.live ?? d.active);
   const uncapped = live.filter((d) => d.type === 'percent' && (d.value || 0) >= 50 && !d.maxDiscount && !d.usageLimit);
   async function pauseAll() {
@@ -24,17 +24,30 @@ export function DiscountTools({ slug, codes, discounts = [] }: { slug: string; c
     if (!(await confirm({ title: `Pause all ${live.length} live discount${live.length > 1 ? 's' : ''}?`,
       description: 'Codes stop working at checkout immediately. Nothing is deleted — turn each back on when ready.',
       confirmLabel: 'Pause all', danger: true }))) return;
-    setPausing(true); let done = 0;
+    setPausing(true); setPauseResult(null); let done = 0;
     for (const d of live) {
       const r = await fetch(`/api/dashboard/${slug}/discounts/${d.id}`, { method: 'PATCH',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active: false }) }).catch(() => null);
       if (r?.ok) done++;
     }
     setPausing(false);
-    toast[done === live.length ? 'success' : 'error'](done === live.length ? `${done} live discount${done===1?'':'s'} paused.` : `${done} of ${live.length} paused — the rest are still live. Try again.`);
+    setPauseResult({ok:done===live.length,text:done === live.length ? `${done} live discount${done===1?'':'s'} paused.` : `${done} of ${live.length} paused — the rest are still live. Try again.`});
     router.refresh();
   }
   const [generated, setGenerated] = useState('');
+  // A generated code is not a discount yet — leaving to check
+  // something used to lose it. Keep it for this tab session and
+  // restore it on return; clear it once a real discount uses it.
+  const genKey = `storvia-gen-code-${slug}`;
+  useEffect(() => {
+    try {
+      const kept = sessionStorage.getItem(genKey) || '';
+      if (kept && ![...codes, ...discounts.map(d => (d.code || '').toUpperCase())].includes(kept)) setGenerated(kept);
+      else if (kept) sessionStorage.removeItem(genKey);
+    } catch { /* private mode: code just will not persist */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug]);
+  const keepGenerated = (c: string) => { setGenerated(c); try { sessionStorage.setItem(genKey, c); } catch {} };
   const [copied, setCopied] = useState('');
   const [copyFail, setCopyFail] = useState('');
   const copy = async (text: string, key: string) => {
@@ -49,7 +62,7 @@ export function DiscountTools({ slug, codes, discounts = [] }: { slug: string; c
         <b>Generate code</b>
         <span className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           {generated && <code className="pill">{generated}</code>}
-          <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => { const taken=new Set([...codes,...discounts.map(d=>(d.code||'').toUpperCase())]); let c=randomCode(); for(let i=0;i<20&&taken.has(c);i++)c=randomCode(); setGenerated(c); setCopyFail('');}}>Generate</button>
+          <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => { const taken=new Set([...codes,...discounts.map(d=>(d.code||'').toUpperCase())]); let c=randomCode(); for(let i=0;i<20&&taken.has(c);i++)c=randomCode(); keepGenerated(c); setCopyFail('');}}>Generate</button>
           {generated && (
             <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => copy(generated, 'gen')}>
               {copied === 'gen' ? 'Copied ✓' : 'Copy'}
@@ -66,6 +79,7 @@ export function DiscountTools({ slug, codes, discounts = [] }: { slug: string; c
           {pausing ? 'Pausing…' : `⏸ Pause all ${live.length} live discounts (kill switch)`}</button>
         <span className="muted" style={{ fontSize: 13 }}>Leaked code? Pause first, fix after.</span>
       </div>}
+      {pauseResult&&<p role={pauseResult.ok?'status':'alert'} style={{fontSize:13,fontWeight:600,margin:'10px 0 0',...(pauseResult.ok?{}:{color:'#b91c1c'})}}>{pauseResult.text}</p>}
       {codes.length > 0 && (
         <div style={{ marginTop: 12 }}>
           <p className="muted" style={{ margin: '0 0 8px' }}>Share link for a live code — it applies itself at checkout</p>

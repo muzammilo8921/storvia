@@ -49,7 +49,7 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
       fetchCapped('pages', prisma.page.findMany({ where: { storeId: sid }, take: CAPS.pages + 1 })),
       fetchCapped('posts', prisma.blogPost.findMany({ where: { storeId: sid }, take: CAPS.posts + 1 })),
       fetchCapped('subscribers', prisma.subscriber.findMany({ where: { storeId: sid }, orderBy: { createdAt: 'desc' }, take: CAPS.subscribers + 1 })),
-      fetchCapped('reviews', prisma.review.findMany({ where: { storeId: sid }, orderBy: { createdAt: 'desc' }, take: CAPS.reviews + 1 }).catch(() => [])),
+      fetchCapped('reviews', prisma.review.findMany({ where: { storeId: sid }, orderBy: { createdAt: 'desc' }, take: CAPS.reviews + 1 })), // no catch: a failed read exported as "0 reviews", a silently incomplete portability export (every sibling set throws)
     ]);
   const sets = { products, collections, orders, customers, discounts, pages, posts, subscribers, reviews };
   const truncated = Object.fromEntries(

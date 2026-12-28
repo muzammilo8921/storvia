@@ -180,9 +180,11 @@ export async function cleanupDeletedStore(
         return inner;
       }, 30_000);
       notes.push(...detachNotes);
-    } catch (e) {
-      console.error('[store-delete] detach lock failed:', e instanceof Error ? e.message : e);
-      notes.push(`domain ${cap.customDomain} detach not attempted (lock unavailable) — remove it in the Vercel project settings if still attached`);
+    } catch (e:any) {
+      const lockTimeout=['P2028','P2034'].includes(e?.code)
+        ||/transaction.*(timeout|timed out)|advisory/i.test(String(e?.message||''));
+      console.error('[store-delete] detach lock failed:', e?.code||'', e instanceof Error ? e.message : e);
+      notes.push(`domain ${cap.customDomain} detach not attempted (${lockTimeout?'domain lock busy — lock wait timed out':'claim check failed'}) — remove it in the Vercel project settings if still attached`);
     }
   }
   // Purge blob objects chunk by chunk from the encrypted markers
@@ -202,8 +204,11 @@ export async function cleanupDeletedStore(
           detail: {startsWith: `store=${cap.storeId} `},
           ...(attempted.size ? {id: {notIn: [...attempted]}} : {})},
         select: {id: true, detail: true}, orderBy: {id: 'asc'}, take: 20,
-      }).catch(() => null);
-      if (!markers) { listFailed = true; break; }
+      }).catch((e:any) => { listFailed = true;
+        console.error('[store-delete] cleanup marker list failed:',e?.code||'',
+          e instanceof Error?e.message:e);
+        return null; });
+      if (!markers) break;
       if (!markers.length) break;
       for (const m of markers) {
         attempted.add(m.id);
@@ -262,7 +267,9 @@ export async function deleteStoreCleanly(
     });
     if (!del.count) throw Object.assign(new Error('Store changed while deleting. Reload and try again.'), {code: 'STORE_CHANGED'});
   }, {maxWait: 15_000, timeout: 60_000});
-  return cleanupDeletedStore(cap, actorEmail, {markerWritten: true}).catch(() => []);
+  return cleanupDeletedStore(cap, actorEmail, {markerWritten: true})
+    .catch((e:any) => {console.error('[store-delete] cleanup failed:',cap.slug,e?.code||'',e instanceof Error?e.message:e);
+     return [`cleanup incomplete for ${cap.slug} — domain/blob purge kept for retry`]});
 }
 
 /** Blob purge sweep (batch59 pending loop): markers whose cleanup

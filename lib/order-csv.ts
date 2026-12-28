@@ -101,7 +101,7 @@ export function parseOrderCsv(text: string):
       f = {
         number,
         name: (get(r, 'shipping name') || get(r, 'billing name')).slice(0, 120),
-        email: get(r, 'email').toLowerCase().slice(0, 254),
+        email: get(r, 'email').toLowerCase().trim().replace(/\.+$/,'').slice(0, 254),
         phone: (get(r, 'shipping phone') || get(r, 'billing phone') || get(r, 'phone')).slice(0, 40),
         address: [get(r, 'shipping street') || get(r, 'billing street'),
           get(r, 'shipping address2') || get(r, 'billing address2')].filter(Boolean).join(', ').slice(0, 500),
@@ -147,7 +147,7 @@ export function parseOrderCsv(text: string):
         || [get(r, 'shipping_first_name'), get(r, 'shipping_last_name')].filter(Boolean).join(' ');
       f = {
         number, name: name.slice(0, 120),
-        email: get(r, 'billing_email', 'customer_email', 'email').toLowerCase().slice(0, 254),
+        email: get(r, 'billing_email', 'customer_email', 'email').toLowerCase().trim().replace(/\.+$/,'').slice(0, 254),
         phone: get(r, 'billing_phone', 'phone').slice(0, 40),
         address: [get(r, 'billing_address_1') || get(r, 'shipping_address_1'),
           get(r, 'billing_address_2') || get(r, 'shipping_address_2')].filter(Boolean).join(', ').slice(0, 500),
@@ -227,7 +227,7 @@ export function parseOrderCsv(text: string):
       if (paymentStatus !== paymentStatusRaw)
         warn('payment-status', `Unknown paymentStatus "${paymentStatusRaw.slice(0, 30)}" imports as pending.`);
       f = {
-        number, name: get(r, 'name').slice(0, 120), email: get(r, 'email').toLowerCase().slice(0, 254),
+        number, name: get(r, 'name').slice(0, 120), email: get(r, 'email').toLowerCase().trim().replace(/\.+$/,'').slice(0, 254),
         phone: get(r, 'phone').slice(0, 40), address: get(r, 'address').slice(0, 500),
         city: get(r, 'city').slice(0, 120), province: get(r, 'province').slice(0, 120),
         postalCode: get(r, 'postalcode').slice(0, 30), status,

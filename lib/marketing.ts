@@ -45,7 +45,7 @@ export function marketingFooter(storeName: string, slug: string | null, storeId:
   };
 }
 
-const norm = (e: string) => e.toLowerCase().trim();
+const norm = (e: string) => e.toLowerCase().trim().replace(/\.+$/,''); // trailing-dot domain = same mailbox (suppression/identity)
 
 /** Durable (DB-backed) subscribe abuse caps. The old in-memory IP30/email5
  *  counters reset per serverless instance and rotating IPs/emails had no

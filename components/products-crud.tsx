@@ -21,6 +21,7 @@ import {
 import { sanitizeHtml } from '@/lib/sanitize';
 import { humanError, NETWORK_ERROR } from '@/lib/human-status';
 import { SaveStatus } from './save-status';
+import { useUnsavedGuard } from './use-unsaved-guard';
 const STATUS_WORD: Record<string,string> = { active:'Published', draft:'Draft (hidden)', archived:'Trash' };
 const VIS_WORD: Record<string,string> = { visible:'Visible', unlisted:'Link only', hidden:'Hidden' };
 
@@ -63,6 +64,10 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
   // step then fails, retry must PATCH it, not POST a duplicate product.
   const createdIdRef = useRef('');
   const dirty = show && JSON.stringify(form) !== snapshotRef.current;
+  // Sidebar/bottom-nav leave used to discard edits silently (only in-page
+  // Cancel/switch asked; existing-product edits are not autosaved).
+  useUnsavedGuard(dirty, 'product changes');
+  const [titleErr, setTitleErr] = useState('');
   // Draft autosave: a half-typed NEW product survives reload / session drop.
   useEffect(() => {
     if (!show || editing || !dirty) return;
@@ -100,7 +105,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
     createdIdRef.current = '';
     snapshotRef.current = JSON.stringify(next);
     setForm(next);
-    setEditing(item || null); setShow(true); setErr(''); setMsg('');
+    setEditing(item || null); setShow(true); setErr(''); setTitleErr(''); setMsg('');
   }
   async function closeForm() {
     if (busy === 'save') return;
@@ -116,9 +121,12 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
     return d;
   }
   async function save(e: any) {
-    e.preventDefault(); setErr('');
+    e.preventDefault(); setErr(''); setTitleErr('');
     const problem = validateProductForm(form);
-    if (problem) { setErr(problem); return; }
+    if (problem) { // Title problems belong under the title field, not at form top far from Save.
+      if (/^Title/.test(problem)) { setTitleErr(problem); titleRef.current?.focus(); titleRef.current?.scrollIntoView({block:'center'}); }
+      else setErr(problem);
+      return; }
     if (form.status === 'active') {
       const missing = publishChecklist(form).filter((c) => !c.ok);
       if (missing.length && !(await confirmDialog({
@@ -148,7 +156,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
       const m = !editing && createdIdRef.current
         ? `“${form.title}” itself is saved, but the download link didn't save. Press save again to retry the link — it updates the same product, no duplicate. (${ex.message})`
         : ex.message;
-      setErr(m); toast.error(m);
+      setErr(m); // shown above the Save row — no duplicate toast saying the same.
     } finally { setBusy(''); }
   }
   async function act(key: string, fn: () => Promise<void>, done: string) {
@@ -290,9 +298,8 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
       <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => setSelected(new Set())}>Clear</button>
     </div>}
 
-    {show && <form ref={formRef} className="card" onSubmit={save} style={{ marginBottom: 20 }}>
+    {show && <form ref={formRef} className="card" noValidate onSubmit={save} style={{ marginBottom: 20 }}>
       <h3 style={{ marginTop: 0 }}>{editing ? `Edit “${editing.title}”` : 'New product'}</h3>
-      {err && <div className="error">{err}</div>}
       {!editing && <p className="muted" style={{ fontSize: 13 }}>New products start as <b>Draft (hidden)</b>. Publish only when ready.
         {autosaved && <> Draft autosaved {autosaved === 'restored' ? '— restored from last time.' : `at ${autosaved}.`}
           <button type="button" className="btn secondary small" style={{ marginLeft: 8, minHeight: 44 }} onClick={() => { try { localStorage.removeItem(draftKey); } catch {} setAutosaved(''); const n = emptyProductForm(); snapshotRef.current = JSON.stringify(n); setForm(n); }}>Discard autosave</button></>}</p>}
@@ -306,7 +313,8 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
         <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>Save = keep changes · Publish = shoppers can buy · Pause = hide, keep orders · Customize = theme look (Theme page), not product data.</p>
       </div>
       <div className="form-grid">
-        <div><label htmlFor="prod-title">Title *</label><input id="prod-title" ref={titleRef} className="input" required maxLength={200} value={form.title} onChange={(e) => set('title', e.target.value)} placeholder="e.g. Classic Cotton Hoodie" /></div>
+        <div><label htmlFor="prod-title">Title *</label><input id="prod-title" ref={titleRef} className="input" required maxLength={200} value={form.title} aria-invalid={!!titleErr} aria-describedby={titleErr?'prod-title-err':undefined} onChange={(e) => { set('title', e.target.value); setTitleErr(''); }} placeholder="e.g. Classic Cotton Hoodie" />
+          {titleErr && <p id="prod-title-err" role="alert" style={{color:'#b91c1c',fontWeight:700,margin:'6px 0 0',fontSize:13}}>{titleErr}</p>}</div>
         <div><label>Collection</label><CustomSelect className="input" value={form.collectionId} onChange={(e) => set('collectionId', e.target.value)}>
           <option value="">No collection</option>{collections.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</CustomSelect>
           {collections.length === 0 && <p className="muted" style={{ fontSize: 12 }}>No collections yet — create one under Collections first.</p>}</div>
@@ -372,10 +380,12 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
             onVariants={(v) => set('variants', v)} onFeaturedImage={(v) => set('image', v)} />
         </div>
       </div>
+      {err && <div className="error" role="alert" style={{ marginTop: 18 }}>{err}</div>}
       <div className="row" style={{ marginTop: 18 }}>
         <button className="btn" disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : form.status === 'active' ? (editing?.status === 'active' ? 'Save changes (stays published)' : 'Publish product') : editing ? 'Save changes' : 'Save draft'}</button>
         <button type="button" className="btn secondary" disabled={busy === 'save'} onClick={closeForm}>Cancel</button>
-        <SaveStatus busy={busy === 'save'} dirty={dirty} />
+        {/* Fresh blank form must not claim green "Saved" before anything is saved. */}
+        {(editing || dirty) && <SaveStatus busy={busy === 'save'} dirty={dirty} />}
       </div>
     </form>}
 

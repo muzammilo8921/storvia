@@ -47,10 +47,10 @@ export function OwnerPlansView({plans,orphans}:{plans:OwnerPlanRow[];
       ?<ul style={{lineHeight:1.9,paddingLeft:18}}>{planFeatures(p.features).map((f,i)=><li key={`${i}-${f}`}>{f}</li>)}</ul>
       :<p className="muted">Everything included.</p>}
      <div className="row">
-      <OwnerAction action="plan.toggle" id={p.id} label={p.active?'Deactivate':'Activate'}/>
-      <OwnerAction action="plan.delete" id={p.id} label="Delete" danger confirmText={`Delete plan ${p.name}? Its ${p.stores} store(s) move to trial.`}/>
+      <OwnerAction action="plan.toggle" id={p.id} label={`${p.active?'Deactivate':'Activate'} ${p.name}`}/>
+      <OwnerAction action="plan.delete" id={p.id} label={`Delete ${p.name}`} danger needsPassword confirmText={`Delete plan ${p.name}? Its ${p.stores} store(s) move to trial.`}/>
      </div>
-     <OwnerForm action="plan.update" button="Save changes" extra={{id:p.id}}
+     <OwnerForm needsPassword action="plan.update" button={`Save ${p.name} changes`} extra={{id:p.id}}
        initial={{name:p.name,price:String(p.price),features:p.features}} fields={FIELDS}/>
     </>}
   </div>)}

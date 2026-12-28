@@ -43,7 +43,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     // alone promised the cheapest sold-out price and showed variant-only /
     // untracked / backorder / digital / preorder items as "Stock khatam".
     select: { id: true, slug: true, title: true, price: true, compareAt: true, image: true, stock: true,
-      media: true, options: true, kind: true, preorderReleaseAt: true, shortDescription: true,
+      media: true, options: true, kind: true, preorderReleaseAt: true, preorderDepositPercent: true, shortDescription: true,
       description: true, vendor: true, productType: true, weightKg: true, requiresShipping: true,
       status: true, visibility: true, publishAt: true, memberOnly: true, reviewsEnabled: true,
       variants: { where: { active: true }, orderBy: { position: 'asc' },

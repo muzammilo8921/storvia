@@ -7,6 +7,7 @@ import {SeoFields,PublishFields,emptySeo,toLocalInput,type SeoValue,type Publish
 import {useConfirm} from './modal-drawer';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {SaveStatus} from './save-status';
+import {useUnsavedGuard} from './use-unsaved-guard';
 const B44={minHeight:44} as const;
 
 const TOOLS:{label:string;title:string;wrap?:[string,string];prefix?:string;block?:string}[]=[
@@ -35,6 +36,9 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
  const stats=pageStats(body);
  const dirty=open&&(!editing?!!(title||body||seo.slug||seo.seoTitle||seo.seoDescription||seo.ogImage||seo.noindex||!pub.published||pub.publishAt):editing.title!==title||editing.body!==body||editing.published!==pub.published||toLocalInput(editing.publishAt)!==pub.publishAt||(editing.slug||'')!==seo.slug||(editing.seoTitle||'')!==seo.seoTitle||(editing.seoDescription||'')!==seo.seoDescription||(editing.ogImage||'')!==seo.ogImage||!!editing.noindex!==seo.noindex);
  const preview=useMemo(()=>renderPageBody(body),[body]);
+ // Sidebar/bottom-nav leave used to discard page edits silently.
+ useUnsavedGuard(!!dirty,'page edits');
+ const [titleErr,setTitleErr]=useState('');
 
  async function start(page?:StorePage,templateKey?:string){
    if(dirty&&!await confirmDialog({title:'Discard unsaved changes?',description:'Your edits on this page have not been saved yet. Discarding loses them — the saved page stays as it is.',confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true}))return;
@@ -45,7 +49,7 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    setPublished(page?page.published:true);
    setSeo(page?{slug:page.slug,seoTitle:page.seoTitle||'',seoDescription:page.seoDescription||'',ogImage:page.ogImage||'',noindex:!!page.noindex}:emptySeo);
    setPub({published:page?page.published:true,publishAt:toLocalInput(page?.publishAt)});
-   setErr('');setMsg('');setOpen(true);
+   setErr('');setMsg('');setTitleErr('');setOpen(true);
  }
  function applyTool(tool:typeof TOOLS[number]){
    const ta=taRef.current;if(!ta)return;
@@ -113,7 +117,9 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    requestAnimationFrame(()=>{ta.focus();ta.setSelectionRange(selStart,selEnd)});
  }
  async function save(){
-   const v=validatePage(title,body);if(v){setErr(v);return}
+   const v=validatePage(title,body);
+   if(v){if(!title.trim()||title.trim().length>120){setTitleErr(v);setErr('');document.getElementById('page-title')?.focus();}else{setTitleErr('');setErr(v);}return}
+   setTitleErr('');
    setBusy(true);setErr('');
    const url=editing?`/api/dashboard/${slug}/pages/${editing.id}`:`/api/dashboard/${slug}/pages`;
    let r:Response;try{r=await fetch(url,{method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:title.trim(),body,published:pub.published,publishAt:pub.publishAt?new Date(pub.publishAt).toISOString():null,...seo})})}catch{setBusy(false);setErr(NETWORK_ERROR('Save page'));return}
@@ -166,11 +172,10 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
   {open&&<div className="card" style={{marginBottom:20}}>
    <div className="row between" style={{flexWrap:'wrap',gap:8}}>
     <h3 style={{margin:0}}>{editing?`Edit page`:'New page'}</h3>
-    {editing&&<a className="btn secondary small" style={B44} href={`/s/${slug}/pages/${editing.slug}`} target="_blank" rel="noreferrer" title={editing.published?'':'Draft — customers cannot open this link yet'}>{!editing.published?'View draft ↗':(editing.publishAt&&new Date(editing.publishAt).getTime()>Date.now()?'View scheduled ↗':'View on store ↗')}</a>}
    </div>
-   {err&&<div className="error" role="alert" style={{marginTop:12}}>{err}</div>}
    <label htmlFor="page-title" style={{display:'block',marginTop:14}}>Title</label>
-   <input id="page-title" className="input" value={title} maxLength={120} placeholder="e.g. About us" onChange={e=>setTitle(e.target.value)}/>
+   <input id="page-title" className="input" value={title} maxLength={120} placeholder="e.g. About us" aria-invalid={!!titleErr} aria-describedby={titleErr?'page-title-err':undefined} onChange={e=>{setTitle(e.target.value);setTitleErr('')}}/>
+   {titleErr&&<p id="page-title-err" role="alert" style={{color:'#dc2626',fontSize:13,margin:'6px 0 0'}}>{titleErr}</p>}
    <p className="muted" style={{fontSize:13,margin:'6px 0 0'}}>Renaming the title never changes the page link — edit the link name below if you want a new one (the old link still works).</p>
 
    <label htmlFor="page-body" style={{display:'block',marginTop:16}}>Content</label>
@@ -197,9 +202,10 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    <PublishFields value={pub} onChange={v=>{setPub(v);setPublished(v.published)}}/>
    <SeoFields value={seo} onChange={setSeo} fallbackTitle={title}
     fallbackDescription={body.replace(/[#>*`]/g,'').slice(0,155)} urlPrefix={`/s/${slug}/pages/`}/>
+   {err&&<div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
    <div className="row" style={{marginTop:16,gap:8}}>
-    <button className="btn" disabled={busy} onClick={save}>{busy?'Saving…':'Save page'}</button>
-    <SaveStatus busy={busy} dirty={dirty}/>
+    <button className="btn" style={B44} disabled={busy} onClick={save}>{busy?'Saving…':'Save page'}</button>
+    {(editing||dirty)&&<SaveStatus busy={busy} dirty={dirty}/>}
     <button className="btn secondary" style={B44} disabled={busy} onClick={async()=>{if(!dirty||await confirmDialog({title:'Discard unsaved changes?',description:'Your edits on this page have not been saved yet. Discarding loses them — the saved page stays as it is.',confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true})){setOpen(false);setEditing(null)}}}>Cancel</button>
    </div>
   </div>}

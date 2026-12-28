@@ -11,6 +11,8 @@ const STATUS_WORD: Record<string,string> = { live:'Live now', scheduled:'Schedul
 import { toast } from './toast';
 import { EmptyState } from './empty-state';
 import { PanelPagination } from './panel-pagination';
+import { useUnsavedGuard } from './use-unsaved-guard';
+import { SaveStatus } from './save-status';
 
 const LEVEL: Record<string, { bg: string; border: string; fg: string; label: string }> = {
   info:     { bg: 'rgba(37,99,235,.10)',  border: 'rgba(37,99,235,.45)',  fg: '#1d4ed8', label: 'Info' },
@@ -124,11 +126,15 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
   const [page, setPage] = useState(1); const [perPage, setPerPage] = useState(20);
   const set = (k: keyof Draft, val: any) => { setV(s => ({ ...s, [k]: val }));
     setFieldErr(f => ({ ...f, [k]: '' })); };
-  const run = async (fn: () => Promise<any>, ok: string) => {
-    setBusy(true); setMsg(''); setErr('');
+  // Result renders where the tap was: form results above Publish, table
+  // actions above the list — not a banner+toast saying the same thing at
+  // the form top, off-screen from both.
+  const [slot, setSlot] = useState<'form'|'list'>('form');
+  const run = async (fn: () => Promise<any>, ok: string, where: 'form'|'list' = 'form') => {
+    setBusy(true); setMsg(''); setErr(''); setSlot(where);
     try { const d = await fn(); const text = d?.sent !== undefined ? `Emailed to ${d.sent} users.` : ok;
-      setMsg(text); toast.success(text); router.refresh(); }
-    catch (e: any) { const text = e.message || 'That change didn\'t go through. Nothing was changed.'; setErr(text); toast.error(text); }
+      setMsg(text); router.refresh(); }
+    catch (e: any) { setErr(e.message || 'That change didn\'t go through. Nothing was changed.'); }
     finally { setBusy(false); }
   };
   const submit = (e: React.FormEvent) => {
@@ -149,7 +155,10 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
     else if (v.expiresAt && new Date(v.expiresAt) <= new Date())
       fe.expiresAt = 'This time is already past — sellers would never see it. Pick a future time or clear it.';
     setFieldErr(fe);
-    if (Object.keys(fe).length) { setErr(''); return; }
+    if (Object.keys(fe).length) { setErr('');
+      const first = fe.title ? 'ann-title' : fe.linkUrl ? 'ann-link'
+        : fe.linkLabel ? 'ann-link-label' : 'ann-until';
+      document.getElementById(first)?.focus(); return; }
     run(async () => {
       await ownerPost({ action: v.id ? 'announcement.update' : 'announcement.create', id: v.id,
         name: v.title.trim(), body: v.body, level: v.level, audience: v.audience,
@@ -163,6 +172,7 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
   const editSnap = useRef<Draft>(empty);
   const dirty = JSON.stringify(v) !== JSON.stringify(empty) &&
     !(v.id && JSON.stringify(v) === JSON.stringify(editSnap.current));
+  useUnsavedGuard(dirty, 'announcement changes');
   const discardOk = async () => !dirty || confirmDialog({
     title: 'Discard unsaved announcement changes?', danger: true,
     description: 'What you typed in the form above has not been saved.',
@@ -208,12 +218,11 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
   const curPage = Math.min(page, Math.max(1, Math.ceil(visibleItems.length / perPage)));
   const pageItems = visibleItems.slice((curPage - 1) * perPage, curPage * perPage);
   return <div><style>{ANN_CSS}</style>
-    <form className="card ann-card" style={{ marginTop: 18 }} onSubmit={submit}>
+    <form className="card ann-card" style={{ marginTop: 18 }} onSubmit={submit} noValidate>
       <h2 style={{ marginTop: 0 }}>{v.id ? 'Edit announcement' : 'New announcement'}</h2>
-      {msg && <div className="success">{msg}</div>}{err && <div className="error">{err}</div>}
       <div className="form-grid">
         <div><label htmlFor="ann-title">Title * <span className="muted">({v.title.length}/120)</span></label><input id="ann-title" className="input" maxLength={120} placeholder="New: Apps marketplace is live"
-          value={v.title} onChange={e => set('title', e.target.value)} />{fieldErr.title && <p role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:600,fontSize:13.5}}>{fieldErr.title}</p>}</div>
+          value={v.title} onChange={e => set('title', e.target.value)} aria-invalid={!!fieldErr.title} aria-describedby={fieldErr.title?'ann-title-err':undefined} />{fieldErr.title && <p id="ann-title-err" role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:600,fontSize:13.5}}>{fieldErr.title}</p>}</div>
         <div><label htmlFor="ann-level">Level (word sellers see)</label><CustomSelect id="ann-level" className="input" value={v.level} onChange={e => set('level', e.target.value)}>
           <option value="info">Info</option><option value="success">New</option>
           <option value="warning">Notice</option><option value="critical">Important (cannot be dismissed)</option></CustomSelect></div>
@@ -221,13 +230,13 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
           <option value="all">All signed-in users</option><option value="sellers">Store owners / staff only</option>
           <option value="owner">Owner only (preview)</option></CustomSelect></div>
         <div><label htmlFor="ann-link">Button link (optional, /path or https://…)</label><input id="ann-link" className="input" placeholder="/dashboard"
-          value={v.linkUrl} onChange={e => set('linkUrl', e.target.value)} />{fieldErr.linkUrl && <p role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:600,fontSize:13.5}}>{fieldErr.linkUrl}</p>}</div>
+          value={v.linkUrl} onChange={e => set('linkUrl', e.target.value)} aria-invalid={!!fieldErr.linkUrl} aria-describedby={fieldErr.linkUrl?'ann-link-err':undefined} />{fieldErr.linkUrl && <p id="ann-link-err" role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:600,fontSize:13.5}}>{fieldErr.linkUrl}</p>}</div>
         <div><label htmlFor="ann-link-label">Button label</label><input id="ann-link-label" className="input" maxLength={60} placeholder="Open"
-          value={v.linkLabel} onChange={e => set('linkLabel', e.target.value)} />{fieldErr.linkLabel && <p role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:600,fontSize:13.5}}>{fieldErr.linkLabel}</p>}</div>
+          value={v.linkLabel} onChange={e => set('linkLabel', e.target.value)} aria-invalid={!!fieldErr.linkLabel} aria-describedby={fieldErr.linkLabel?'ann-link-label-err':undefined} />{fieldErr.linkLabel && <p id="ann-link-label-err" role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:600,fontSize:13.5}}>{fieldErr.linkLabel}</p>}</div>
         <div><label htmlFor="ann-from">Show from (optional)</label><input id="ann-from" className="input" type="datetime-local"
           value={v.startsAt} onChange={e => set('startsAt', e.target.value)} /></div>
         <div><label htmlFor="ann-until">Hide after (optional)</label><input id="ann-until" className="input" type="datetime-local"
-          value={v.expiresAt} onChange={e => set('expiresAt', e.target.value)} />{fieldErr.expiresAt && <p role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:600,fontSize:13.5}}>{fieldErr.expiresAt}</p>}</div>
+          value={v.expiresAt} onChange={e => set('expiresAt', e.target.value)} aria-invalid={!!fieldErr.expiresAt} aria-describedby={fieldErr.expiresAt?'ann-until-err':undefined} />{fieldErr.expiresAt && <p id="ann-until-err" role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:600,fontSize:13.5}}>{fieldErr.expiresAt}</p>}</div>
         <div><label style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 44, cursor: 'pointer' }}>
           <input type="checkbox" checked={v.pinned}
           onChange={e => set('pinned', e.target.checked)} style={{ width: 20, height: 20 }} />Pin to top</label></div>
@@ -240,7 +249,10 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
           {v.body && <p style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{v.body}</p>}
           {v.linkUrl.trim() && <p style={{ margin: '8px 0 0' }}><span className="btn small">{v.linkLabel || 'Open'}</span></p>}
         </div></div>}
-      <div className="row" style={{ marginTop: 16 }}>
+      {slot === 'form' && msg && <div className="success" role="status" style={{ marginTop: 14 }}>{msg}</div>}
+      {slot === 'form' && err && <div className="error" role="alert" style={{ marginTop: 14 }}>{err}</div>}
+      <div className="row" style={{ marginTop: 16, gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        {(v.id || dirty) && <SaveStatus dirty={dirty} busy={busy} />}
         <button className="btn" disabled={busy} style={{ minHeight: 44 }}>{busy ? 'Saving…' : v.id ? 'Save changes'
           : (v.startsAt && new Date(v.startsAt) > new Date()) ? 'Schedule announcement' : 'Publish announcement'}</button>
         {(v.id || dirty) && <button type="button" className="btn secondary" style={{ minHeight: 44 }}
@@ -248,6 +260,8 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
       </div>
     </form>
 
+    {slot === 'list' && msg && <div className="success" role="status" style={{ marginTop: 18 }}>{msg}</div>}
+    {slot === 'list' && err && <div className="error" role="alert" style={{ marginTop: 18 }}>{err}</div>}
     <div className="row" style={{ marginTop: 18, gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
       {(['all','live','scheduled','expired','hidden'] as const).map(f => (
         <button key={f} type="button" onClick={() => { setFilter(f); setPage(1); }} aria-pressed={filter === f}
@@ -274,7 +288,7 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
         <div className="row">
           <button className="btn secondary small" disabled={busy} style={{ minHeight: 44 }} onClick={() => edit(a)}>Edit</button>
           <button className="btn secondary small" disabled={busy} style={{ minHeight: 44 }}
-            onClick={() => run(() => ownerPost({ action: 'announcement.toggle', id: a.id }), 'Updated.')}>{a.active ? 'Hide' : 'Show'}</button>
+            onClick={() => run(() => ownerPost({ action: 'announcement.toggle', id: a.id }), 'Updated.', 'list')}>{a.active ? 'Hide' : 'Show'}</button>
           <button className="btn secondary small" disabled={busy} style={{ minHeight: 44 }}
             onClick={async () => {
               const pw = await promptDialog({
@@ -283,7 +297,7 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
                 placeholder: 'Owner password', inputType: 'password',
                 confirmLabel: 'Email all users', cancelLabel: 'Not yet' });
               if (!pw) { toast.warning('Nothing sent — password not entered.'); return; }
-              run(() => ownerPost({ action: 'announcement.email', id: a.id, password: pw }), 'Emailed.'); }}>Email all users</button>
+              run(() => ownerPost({ action: 'announcement.email', id: a.id, password: pw }), 'Emailed.', 'list'); }}>Email all users</button>
           <button className="btn danger small" disabled={busy} style={{ minHeight: 44 }}
             onClick={async () => { if (await confirmDialog({
                 title: 'Delete this announcement?', danger: true,
@@ -292,7 +306,7 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
               // Deleting the row open in the editor left a stale form whose
               // Save PATCHed a deleted id and only then errored.
               run(async () => { await ownerPost({ action: 'announcement.delete', id: a.id });
-                if (v.id === a.id) { editSnap.current = empty; setV(empty); } }, 'Deleted.'); }}>Delete</button>
+                if (v.id === a.id) { editSnap.current = empty; setV(empty); } }, 'Deleted.', 'list'); }}>Delete</button>
         </div>
       </div>)}
     </div>

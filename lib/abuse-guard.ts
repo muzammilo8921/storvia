@@ -33,7 +33,7 @@ const PLUS_TAG_DOMAINS=new Set([
 const PLUS_TAG_DOMAIN_RE=/^(outlook|hotmail|live|msn)\.[a-z]{2,}(\.[a-z]{2})?$/;
 export function canonicalEmail(email:string){
  const e=email.trim().toLowerCase();const at=e.lastIndexOf('@');if(at<1)return e;
- let local=e.slice(0,at),domain=e.slice(at+1);
+ let local=e.slice(0,at),domain=e.slice(at+1).replace(/\.+$/,''); // gmail.com. is the same mailbox: trailing-dot spelling must not mint a fresh trial claim / skip plus+dot canonicalisation
  if(domain==='googlemail.com')domain='gmail.com';
  if(PLUS_TAG_DOMAINS.has(domain)||PLUS_TAG_DOMAIN_RE.test(domain))
   local=local.split('+')[0];

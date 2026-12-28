@@ -88,7 +88,7 @@ export const SECRET_SETTINGS_KEYS=['metaCapiToken','metaCapiTokenEnc','domainTok
 // matches (checked: cookieConsent/author* deliberately not matched).
 export const isSecretSettingsKey=(k:string)=>
  SECRET_SETTINGS_KEYS.includes(k)
- ||/(token|secret|password|passwd|passphrase|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i.test(k);
+ ||/(token|secret|password|passwd|passphrase|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i.test(k);
 /** Recursive: nested unknown objects (messaging:{...}, imported blobs)
  *  carried secret-shaped keys past the shallow top-level redact into
  *  owner+admin form payloads. Arrays/objects are copied, never mutated.

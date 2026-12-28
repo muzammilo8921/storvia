@@ -3,7 +3,7 @@ import {readJsonCapped} from '@/lib/capped-body';
 import { sendDueRecoveryEmails } from '@/lib/abandoned-cart';
 import { cronAuthError } from '@/lib/cron-auth';
 import {jsonRoute} from '@/lib/api-error';
-import {recordCron} from '@/lib/cron-jobs';
+import {recordCron,runCronJob} from '@/lib/cron-jobs';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,14 +22,16 @@ export const dynamic = 'force-dynamic';
 async function handle(req: Request) {
   const authError = cronAuthError(req);
   if (authError) return authError;
+ return runCronJob('abandoned-cart',async()=>{
   const body: any = (await readJsonCapped(req,16384))??{};
   const result = await sendDueRecoveryEmails({
     olderThanMinutes: Number(body?.olderThanMinutes) || undefined,
     limit: Number(body?.limit) || undefined,
   });
-  const partial=result.failed>0;
-  await recordCron('abandoned-cart',partial?'partial':'ok',result);
+  let partial=result.failed>0;
+  if(!await recordCron('abandoned-cart',partial?'partial':'ok',result))partial=true;
   return NextResponse.json({ ok: !partial, ...result },{status:partial?500:200});
+});
 }
 
 export const GET=jsonRoute(handle);

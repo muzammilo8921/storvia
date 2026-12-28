@@ -28,14 +28,19 @@ export function parseEvents(v:unknown):string[]{
 /** SSRF guard: public https only (http allowed for localhost in development). */
 export function webhookUrlError(raw:unknown):string{
  let u:URL; try{u=new URL(String(raw||'').trim())}catch{return 'Enter a valid webhook URL.'}
- const host=u.hostname.toLowerCase().replace(/^\[|\]$/g,'');
- const local=host==='localhost'||host==='127.0.0.1'||host==='::1';
+ const host=u.hostname.toLowerCase().replace(/^\[|\]$/g,'').replace(/\.+$/,'');
+ // Full loopback set (next26/27 sibling): 127/8, *.localhost, 0.0.0.0/8
+ // and :: were accepted at create and only failed at delivery as a
+ // misleading PRIVATE_HOST; x.localhost. also dodged the .local check.
+ const local=host==='localhost'||host.endsWith('.localhost')
+  ||/^127\.\d+\.\d+\.\d+$/.test(host)||/^0\.\d+\.\d+\.\d+$/.test(host)
+  ||host==='::1'||host==='::';
  if(local&&process.env.NODE_ENV==='production')return 'Webhook URL must be a public address.';
  if(u.protocol==='http:'&&!(local&&process.env.NODE_ENV!=='production'))return 'Webhook URL must use https://.';
  if(u.protocol!=='https:'&&u.protocol!=='http:')return 'Webhook URL must use https://.';
  if(u.username||u.password)return 'Webhook URL must not contain a username/password.';
  if(u.port&&u.port!=='443'&&!(local&&process.env.NODE_ENV!=='production'))return 'Webhook URL must use the standard https port.';
- if(!local&&(!host.includes('.')||host.endsWith('.local')||host.endsWith('.internal')))return 'Webhook URL must be a public host.';
+ if(!local&&(!host.includes('.')||/\.(local|internal|home\.arpa|localhost)$/.test(host)))return 'Webhook URL must be a public host.';
  const m=host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
  if(m&&isPrivateIp(host))
    return 'Webhook URL must be a public address (private IPs are blocked).';
@@ -45,10 +50,17 @@ export function webhookUrlError(raw:unknown):string{
 const MAX_ATTEMPTS=6;
 const backoffMs=(attempt:number)=>Math.min(6*3600_000,60_000*2**Math.max(0,attempt-1)); // 1m,2m,4m…6h
 
-async function attempt(delivery:any,sub:any):Promise<boolean>{
+// 'error' = DB bookkeeping failed (fresh read / claim / finalize):
+// indistinguishable from a legit no-op before, so a cron run where
+// every attempt died on the DB recorded ok, and a finalize failure
+// left the row 'sending' with attempts never incremented — reclaim
+// resent it forever, MAX_ATTEMPTS never reached.
+async function attempt(delivery:any,sub:any):Promise<boolean|'error'>{
  // Fresh subscription state: a sub auto-disabled/deleted/rotated since the
  // caller loaded it must not be sent to with stale url/secret/counts.
- const fresh=await (prisma as any).webhookSubscription.findUnique({where:{id:sub.id}}).catch(()=>null);
+ let fresh:any;
+ try{fresh=await (prisma as any).webhookSubscription.findUnique({where:{id:sub.id}})}
+ catch(e:any){console.error('[webhooks] subscription read failed:',delivery.id,e?.code||'',e instanceof Error?e.message:e);return 'error'}
  if(!fresh||!fresh.active)return false;
  sub=fresh;
  // Claim CAS: exactly one worker (emit vs cron retry vs concurrent retry)
@@ -58,7 +70,9 @@ async function attempt(delivery:any,sub:any):Promise<boolean>{
  const claim=await (prisma as any).webhookDelivery.updateMany({
   where:{id:delivery.id,status:delivery.status,attempts:delivery.attempts,
    ...(delivery.status==='sending'?{updatedAt:delivery.updatedAt}:{})},
-  data:{status:'sending'}}).catch(()=>({count:0}));
+  data:{status:'sending'}})
+  .catch((e:any)=>{console.error('[webhooks] claim failed:',delivery.id,e?.code||'',e instanceof Error?e.message:e);return null});
+ if(!claim)return 'error';
  if(!claim.count)return false;
  const body=delivery.payload;
  const secret=webhookSecretOf(sub.secret);
@@ -102,33 +116,46 @@ async function attempt(delivery:any,sub:any):Promise<boolean>{
  }catch(e:any){error=e?.message==='PRIVATE_HOST'?'Webhook host resolves to a private address (blocked)':e?.message==='NO_SECRET'?'Webhook secret missing — rotate it in Settings → Developer':e?.message==='TIMEOUT'||e?.name==='AbortError'?'Timed out after 6s':'Could not reach webhook URL'}
  const attempts=delivery.attempts+1, ok=!error;
  // Finalize only the row we claimed (status+attempts still ours).
- await (prisma as any).webhookDelivery.updateMany({
+ const finalized=await (prisma as any).webhookDelivery.updateMany({
   where:{id:delivery.id,status:'sending',attempts:delivery.attempts},data:{
   attempts,lastStatusCode:code,lastError:error.slice(0,300),
   status:ok?'delivered':attempts>=MAX_ATTEMPTS?'dead':'failed',
-  deliveredAt:ok?new Date():null,nextAttemptAt:ok||attempts>=MAX_ATTEMPTS?null:new Date(Date.now()+backoffMs(attempts))}}).catch(()=>{});
+  deliveredAt:ok?new Date():null,nextAttemptAt:ok||attempts>=MAX_ATTEMPTS?null:new Date(Date.now()+backoffMs(attempts))}})
+  .catch((e:any)=>{console.error('[webhooks] finalize failed:',delivery.id,e?.code||'',e instanceof Error?e.message:e);return null})
+  .then((r:any)=>r!==null);
+ if(!finalized)return 'error';
  if(ok){
   await (prisma as any).webhookSubscription.updateMany({where:{id:sub.id},
-   data:{failureCount:0,lastDeliveredAt:new Date()}}).catch(()=>{});
+   data:{failureCount:0,lastDeliveredAt:new Date()}})
+   .catch((e:any)=>console.error('[webhooks] failure-count reset failed:',sub.id,e?.code||'',e instanceof Error?e.message:e));
  }else{
   // Atomic increment, then decide auto-disable from the RETURNED count —
   // never from the stale in-memory sub.failureCount (concurrent failures
   // each saw the same value and the >=25 disable never fired).
   const updated=await (prisma as any).webhookSubscription.update({where:{id:sub.id},
-   data:{failureCount:{increment:1},lastFailedAt:new Date()}}).catch(()=>null);
+   data:{failureCount:{increment:1},lastFailedAt:new Date()}})
+   .catch((e:any)=>{console.error('[webhooks] failure-count increment failed (auto-disable may not fire):',sub.id,e?.code||'',e instanceof Error?e.message:e);return null});
   if(updated&&updated.failureCount>=25)
    // Stop hammering a dead endpoint; seller re-enables in Settings → Developer.
    await (prisma as any).webhookSubscription.updateMany({
-    where:{id:sub.id,active:true,failureCount:{gte:25}},data:{active:false}}).catch(()=>{});
+    where:{id:sub.id,active:true,failureCount:{gte:25}},data:{active:false}})
+    .catch((e:any)=>console.error('[webhooks] auto-disable failed:',sub.id,e?.code||'',e instanceof Error?e.message:e));
  }
  return ok;
 }
-const SECRET_KEY=/(token|secret|password|passwd|api[_-]?key|private|credential|authorization|giftcardcode|checkoutkey|paymentref)/i;
-function stripSecretKeys(v:any):any{
- if(Array.isArray(v))return v.map(stripSecretKeys);
+// Shape aligned with lib/store-settings isSecretSettingsKey (next25):
+// bearer/otp/securedKey/hashKey/salt/passphrase/databaseUrl rode into
+// seller webhook payloads while the settings payload stripped them.
+// Depth-capped + proto keys dropped, same as the settings walker.
+const SECRET_KEY=/(token|secret|password|passwd|passphrase|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i;
+function stripSecretKeys(v:any,depth=0):any{
+ if(Array.isArray(v))return depth>=12?null:v.map(x=>stripSecretKeys(x,depth+1));
  if(v&&typeof v==='object'&&!(v instanceof Date)){
+  if(depth>=12)return null;
   const out:Record<string,any>={};
-  for(const[k,val]of Object.entries(v))if(!SECRET_KEY.test(k))out[k]=stripSecretKeys(val);
+  for(const[k,val]of Object.entries(v))
+   if(!SECRET_KEY.test(k)&&k!=='__proto__'&&k!=='constructor'&&k!=='prototype')
+    out[k]=stripSecretKeys(val,depth+1);
   return out;
  }
  return v;
@@ -161,9 +188,9 @@ export async function emitWebhook(storeId:string,event:string,data:any,onlySubsc
    const d=await (prisma as any).webhookDelivery.create({data:{storeId,subscriptionId:sub.id,event,payload}});
    return attempt(d,sub);
   }));
-  const sent=results.filter(r=>r.status==='fulfilled'&&r.value).length;
+  const sent=results.filter(r=>r.status==='fulfilled'&&r.value===true).length;
   return{queued:matching.length,sent};
- }catch{return{queued:0,sent:0}}
+ }catch(e:any){console.error('[webhooks] emit failed:',storeId,event,e?.code||'',e instanceof Error?e.message:e);return{queued:0,sent:0}}
 }
 /** Retry due deliveries (cron). Bounded batch. Also recovers deliveries
  *  orphaned in 'pending' (process died between create and first attempt)
@@ -185,8 +212,10 @@ export async function retryDueWebhooks(limit=50){
   // List failure is NOT "nothing due": cron recorded ok retried=0
   // while every delivery sat unsent (same class media-gc fixed).
   .catch((e:any)=>{console.error('[webhooks] retry list failed:',e?.code||'',e instanceof Error?e.message:e);return null;});
- let delivered=0;const listFailed=due===null;
- for(const d of due||[]){if(!d.subscription.active)continue;if(await attempt(d,d.subscription))delivered++}
+ let delivered=0,attemptFailed=0;const listFailed=due===null;
+ for(const d of due||[]){if(!d.subscription.active)continue;
+  const r=await attempt(d,d.subscription);
+  if(r===true)delivered++;else if(r==='error')attemptFailed++}
  const stale=await (prisma as any).webhookDelivery.findMany({
   where:{status:{in:['delivered','dead']},
    createdAt:{lt:new Date(now.getTime()-90*24*3600_000)}},
@@ -201,7 +230,7 @@ export async function retryDueWebhooks(limit=50){
    .catch((e:any)=>{console.error('[webhooks] prune delete failed:',e?.code||'',e instanceof Error?e.message:e);return null;});
   if(del)pruned=del.count;else pruneFailed=true;
  }
- return{retried:(due||[]).length,delivered,pruned,listFailed,pruneFailed};
+ return{retried:(due||[]).length,delivered,pruned,listFailed,pruneFailed,attemptFailed};
 }
 export const orderWebhookData=(o:any)=>({id:o.id,number:o.number,status:o.status,paymentStatus:o.paymentStatus,
  paymentMethod:o.paymentMethod,currency:o.currency,subtotal:o.subtotal,discount:o.discount,shipping:o.shipping,

@@ -208,6 +208,12 @@ export function DocsShell({children}: {children: React.ReactNode}) {
             .sv-docs-header .btn.small{padding:10px 8px;font-size:12.5px}
             .header.sv-docs-header .nav .sv-docs-link{padding:10px 2px;font-size:10.5px}
           }
+          /* next32: 195px extreme — auth pills ran 5px past the edge
+             on docs/blog; tighten only there. */
+          @media(max-width:220px){
+            .sv-docs-auth{gap:3px!important}
+            .sv-docs-header .btn.small{padding:10px 6px;font-size:11.5px}
+          }
           .sv-docs-main{padding-top:24px!important}
         }
         .sv-docs-main pre{position:relative;background:rgba(255,255,255,.68);backdrop-filter:blur(12px) saturate(1.3);-webkit-backdrop-filter:blur(12px) saturate(1.3);color:#1f2937;border:1px solid rgba(17,24,39,.09);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 6px 20px rgba(17,24,39,.05);padding-right:76px}

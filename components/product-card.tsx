@@ -24,15 +24,15 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
  // never cross to the browser even if a caller passes a raw Prisma row.
  const dto=publicProduct(product);
  const qv={id:dto.id,slug:dto.slug,title:dto.title,price:0,
-  compareAt:dto.compareAt,image:featuredImage(product),stock:(dto.stock??0)>0||dto.trackStock===false||String(product.backorder||'').startsWith('allow')?99:0,
+  compareAt:dto.compareAt,image:featuredImage(product),stock:dto.stock??0, // dec28-next27: dto stock already bucketed (<=5 exact); re-99-ing killed quick-view qty cap
   options:dto.options||'[]',media:dto.media||'[]',kind:dto.kind,
-  preorderReleaseAt:dto.preorderReleaseAt,
+  preorderReleaseAt:dto.preorderReleaseAt,preorderDepositPercent:dto.preorderDepositPercent??null,
   requiresShipping:dto.requiresShipping,weightKg:dto.weightKg||0,
   vendor:dto.vendor||'',productType:dto.productType||'',
   shortDescription:dto.shortDescription||'',description:dto.description||'',
   ratingAvg:avg,ratingCount:count,
   variants:(dto.variants||[]).filter((v:any)=>v&&v.id&&typeof v.price==='number')
-   .map((v:any)=>({...v,stock:v.stock>0||v.trackStock===false||String(v.backorder||'').startsWith('allow')?99:0}))};
+   .map((v:any)=>({...v}))}; // bucketed stock rides through (see above)
  // dec28-next25: digital/membership/preorder are buyable at stock 0
  // (same truth as AddToCart/catalog isBuyable) — card said "Sold out".
  const virtual=['digital','membership'].includes(dto.kind)
@@ -41,7 +41,9 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
  // Variant prices differ: card must not promise the base price for every
  // size/option — show the cheapest purchasable price as "se shuru".
  // Nothing purchasable: cheapest variant (headline fallback), not base.
- const purchasablePrices=qv.variants.filter((v:any)=>isPurchasable(v)).map((v:any)=>v.price);
+ // dec28-next26: virtual variants all sell at stock 0, so their prices
+ // form the range too — cheapest alone read as a fixed price.
+ const purchasablePrices=qv.variants.filter((v:any)=>virtual||isPurchasable(v)).map((v:any)=>v.price);
  const allPrices=qv.variants.map((v:any)=>v.price);
  const minPrice=purchasablePrices.length?Math.min(...purchasablePrices)
   :allPrices.length?Math.min(...allPrices):product.price;
@@ -66,6 +68,15 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
     {priceRange&&<span className="muted" style={{fontSize:13}}>size / option par qeemat badal sakti hai</span>}
     {!buyable&&<span className="pill">Sold out — stock khatam</span>}
    </div>
+   {(()=>{/* dec28-next33: deposit preorder — card promised only the
+      full price; the advance/balance split appeared after opening
+      the buy box (wishlist already named it, next30). */
+    const pct=dto.preorderDepositPercent;
+    const live=!!dto.preorderReleaseAt&&new Date(dto.preorderReleaseAt)>new Date();
+    if(!live||pct==null||pct>=100)return null;
+    const adv=Math.round(minPrice*Math.min(100,Math.max(0,pct)))/100;
+    return <div className="muted" style={{marginTop:4,fontSize:13,fontWeight:600}}>
+     Pre-order · {adv>0?(<>abhi advance {fmtPrice(adv,currency)}{priceRange?' se shuru':''}, baaki release par</>):'abhi advance nahi, kul qeemat release par'}</div>})()}
   </div>
   </Link>
  </div>

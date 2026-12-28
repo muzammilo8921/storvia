@@ -8,10 +8,11 @@ import {getPlanAccess,planRecordFromStore,stampPausedIfNeeded,dataDeletionDate} 
 import {siteUrl} from '@/lib/site-url';
 import {cronAuthError} from '@/lib/cron-auth';
 import {jsonRoute} from '@/lib/api-error';
-import {recordCron} from '@/lib/cron-jobs';
+import {recordCron,runCronJob} from '@/lib/cron-jobs';
 export const dynamic='force-dynamic';
 async function GETHandler(req:Request){
  const authError=cronAuthError(req);if(authError)return authError;
+ return runCronJob('trial-reminders',async()=>{
  const today=new Date().toISOString().slice(0,10);
  // Default-deny (active only), paged (no silent 1000-store cap), and
  // no .catch(() => []): a DB failure must fail the cron run honestly,
@@ -27,7 +28,7 @@ async function GETHandler(req:Request){
   if(batch.length<1000)break;
   cursor=batch[batch.length-1].id;
  }
- let sent=0,paused=0,mailFailed=0;
+ let sent=0,paused=0,mailFailed=0,failed=0;
  for(const store of stores as any[]){
   // Legacy rows without trial dates: backfill from launch, never instant-pause.
   // Paid-plan legacy rows stay paid (+30d) — never downgrade to trialing.
@@ -40,7 +41,10 @@ async function GETHandler(req:Request){
      currentPeriodEndsAt:null,planStatus:store.planStatus} as any,
     data:(paidPlan
      ?{planStatus:'active',currentPeriodEndsAt:new Date(Date.now()+30*86400_000),pausedAt:null}
-     :{trialStartedAt:new Date(),planStatus:'trialing'}) as any}).catch(()=>{});
+     :{trialStartedAt:new Date(),planStatus:'trialing'}) as any})
+    .catch((e:any)=>{failed++;
+     console.error('[trial-reminders] legacy backfill failed:',store.id,e?.code||'',e instanceof Error?e.message:e);
+     return{count:0}});
    continue;
   }
   // Pending without a start stamp gets NO protection (plan-state fails
@@ -52,7 +56,10 @@ async function GETHandler(req:Request){
    // Pin planStatus+period read: paying mid-cron must not be paused over.
    const r=await prisma.store.updateMany({where:{id:store.id,
      planStatus:store.planStatus,currentPeriodEndsAt:store.currentPeriodEndsAt??null} as any,
-    data:{planStatus:'paused',pausedAt:stamp.pausedAt} as any}).catch(()=>({count:0}));
+    data:{planStatus:'paused',pausedAt:stamp.pausedAt} as any})
+    .catch((e:any)=>{failed++;
+     console.error('[trial-reminders] pause stamp failed:',store.id,e?.code||'',e instanceof Error?e.message:e);
+     return{count:0}});
    if(!r.count)continue; // state moved (e.g. just paid): don't mail a stale paused warning
    paused++;}
   const deletion=dataDeletionDate({...rec,pausedAt:stamp?.pausedAt??rec.pausedAt});
@@ -70,7 +77,9 @@ async function GETHandler(req:Request){
    if(dupe)return null;
    return tx.auditLog.create({data:{actorType:'system',storeId:store.id,action:kind,
     detail:JSON.stringify({day:today,sent:false,pending:true,daysLeft:access.daysLeft,graceDaysLeft:access.graceDaysLeft})}});
-  }).catch(()=>null); // fail closed: unknown dedupe must not re-mail
+  }).catch((e:any)=>{failed++;
+   console.error('[trial-reminders] mail claim failed:',store.id,kind,e?.code||'',e instanceof Error?e.message:e);
+   return null}); // fail closed: unknown dedupe must not re-mail, but counted
   if(!claim)continue;
   const link=`${siteUrl()}/dashboard/${store.slug}/settings/billing`;
   const text=finalWarning
@@ -81,12 +90,18 @@ async function GETHandler(req:Request){
   const mail=await sendMail(store.owner.email,`Storvia: ${store.name}`,
    `<div style="font-family:sans-serif"><p>${escapeHtml(text)}</p></div>`,text).catch(()=>null);
   await (prisma as any).auditLog.updateMany({where:{id:claim.id},
-   data:{detail:JSON.stringify({day:today,sent:!!(mail as any)?.sent,daysLeft:access.daysLeft,graceDaysLeft:access.graceDaysLeft})}}).catch(()=>{});
+   data:{detail:JSON.stringify({day:today,sent:!!(mail as any)?.sent,daysLeft:access.daysLeft,graceDaysLeft:access.graceDaysLeft})}})
+   .catch((e:any)=>{failed++;
+    console.error('[trial-reminders] claim patch failed:',store.id,e?.code||'',e instanceof Error?e.message:e)});
   if((mail as any)?.sent)sent++;else mailFailed++;
  }
- const partial=mailFailed>0;
- await recordCron('trial-reminders',partial?'partial':'ok',{stores:stores.length,sent,paused,mailFailed});
- return NextResponse.json({ok:!partial,stores:stores.length,sent,paused,mailFailed},{status:partial?500:200});
+ // Honesty: backfill/stamp/claim/patch DB failures were silent catches
+ // indistinguishable from legit state-moved no-ops, so a run that
+ // reminded nobody recorded ok. Counted now: partial + 500.
+ let partial=mailFailed>0||failed>0;
+ if(!await recordCron('trial-reminders',partial?'partial':'ok',{stores:stores.length,sent,paused,mailFailed,failed}))partial=true;
+ return NextResponse.json({ok:!partial,stores:stores.length,sent,paused,mailFailed,failed},{status:partial?500:200});
+});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

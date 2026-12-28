@@ -93,15 +93,23 @@ async function POSTHandler(req:Request){
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'platform-owners'},0))`;
    if(await tx.user.findFirst({where:{role:'OWNER'},select:{id:true}})){setupReason='owner-exists';return 0}
    if(user){
+    // Exact snapshot pin (batch62): passwordHash/status/verified/
+    // pendingAt too — tokenVersion alone let a password/status change
+    // that did not bump tv be silently overwritten by this stale setup.
     const r=await tx.user.updateMany({where:{id:user.id,email:owner,role:{not:'OWNER'},
+     passwordHash:user.passwordHash,status:(user as any).status,
+     emailVerifiedAt:user.emailVerifiedAt,
+     ownerBootstrapPendingAt:(user as any).ownerBootstrapPendingAt,
      tokenVersion:(user as any).tokenVersion} as any,data:{
      name:p.data.name||user.name,passwordHash,role:'USER',status:'active',
      emailVerifiedAt:null,ownerBootstrapPendingAt:new Date(),tokenVersion:{increment:1}} as any});
     if(!r.count){setupReason='pin-lost';return 0}
    }else{
-    try{
-     await tx.user.create({data:{name:p.data.name||'Owner',email:owner,passwordHash,role:'USER',ownerBootstrapPendingAt:new Date()} as any});
-    }catch(e:any){if(e?.code==='P2002'){setupReason='create-race';return 0}throw e}
+    // No inner catch: a P2002 inside the tx leaves Postgres in aborted
+    // state, so returning 0 from the callback asked Prisma to COMMIT
+    // an aborted tx (500, not the exact create-race 403). Let it throw
+    // to the outer catch below, which maps P2002 -> create-race.
+    await tx.user.create({data:{name:p.data.name||'Owner',email:owner,passwordHash,role:'USER',ownerBootstrapPendingAt:new Date()} as any});
    }
    // Burn outstanding platform codes in the SAME tx as the pin: after
    // commit there was a gap where a pre-setup code could still verify
@@ -138,12 +146,13 @@ async function POSTHandler(req:Request){
     // while setup was pending closes bootstrap, even mid-verify.
     if(await tx.user.findFirst({where:{role:'OWNER'},select:{id:true}})){promoteReason='owner-exists';return 0}
     if(!(await consumeOtpProof(tx,proof))){promoteReason='code-consume-lost';return 0}
-    // Pin tokenVersion + the exact pending timestamp: a re-setup
+    // Pin email+passwordHash+status+verified(null)+tokenVersion + the exact pending timestamp: a re-setup
     // (new password, tv bump, fresh pending stamp) between code proof
     // and promotion must not be promoted by the old code. Bump tv on
     // promotion so no pre-promotion token can ever become an owner one.
     // A lost pin throws: rollback un-consumes the code too.
-    const r=await tx.user.updateMany({where:{id:user.id,role:'USER',
+    const r=await tx.user.updateMany({where:{id:user.id,email:owner,role:'USER',
+     passwordHash:user.passwordHash,
      emailVerifiedAt:null,status:'active',
      tokenVersion:(user as any).tokenVersion,
      ownerBootstrapPendingAt:(user as any).ownerBootstrapPendingAt} as any,

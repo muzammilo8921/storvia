@@ -57,7 +57,7 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
   {/* Paused with no banner (planLine carries the pause message):
       the data-kept date must still show. */}
   {!banner&&paused&&<p className="card" role="status">{deletionLabel?`Data kept until ${deletionLabel}.`:'Data kept 90 days after pause.'}</p>}
-  {pendingError&&<p className="card" role="alert">Payment status could not be loaded — this does not mean nothing is pending.<br/><a href="" style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Retry</a></p>}
+  {pendingError&&<p className="card" role="alert">Payment status could not be loaded — this does not mean nothing is pending.<br/><a href="" aria-label="Retry loading payment status" style={{display:'inline-flex',alignItems:'center',justifyContent:'center',minWidth:44,minHeight:44,fontWeight:700}}>Retry</a></p>}
   {/* Long payment refs must wrap, not push the card sideways on phones. */}
   {pending&&<p className="card" role="status" style={{overflowWrap:'anywhere'}}>Payment confirming: {pending.planId==='growth'?'Growth':pending.planId==='pro'?'Pro':pending.planId} plan
    {pending.manualReference?` · Ref ${pending.manualReference}`:''} · sent {pending.sentLabel}.
@@ -103,11 +103,11 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
     </div>))}
   </div>
   <h2 style={{marginTop:28}}>Invoices</h2>
-  {invoicesError?<p className="card" role="alert">Invoices could not be loaded — they are not deleted.<br/><a href="" style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Retry</a></p>
+  {invoicesError?<p className="card" role="alert">Invoices could not be loaded — they are not deleted.<br/><a href="" aria-label="Retry loading invoices" style={{display:'inline-flex',alignItems:'center',justifyContent:'center',minWidth:44,minHeight:44,fontWeight:700}}>Retry</a></p>
    :invoices.length===0?<p className="muted">No invoices yet — your first invoice appears here after your first payment.</p>:
    <div className="card" style={{padding:8}}>{shownInvoices.map((i:any,ix:number)=>
     <a key={i.id} href={`/dashboard/${storeSlug}/settings/billing/invoice/${i.id}`}
-     aria-label={`View invoice ${i.number}`} title="View invoice"
+     aria-label={`View invoice ${i.number}, ${i.planId} plan, ${i.periodLabel}, ${invoiceStatusLabel(i.status)}, ${i.amountLabel}${(i.refundedMinor||0)>0?`, ${fmt(i.refundedMinor,i.currency||'PKR')} refunded`:''}`} title="View invoice"
      style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',padding:'12px 10px',minHeight:44,textDecoration:'none',color:'inherit',borderBottom:ix<shownInvoices.length-1?'1px solid rgba(0,0,0,.07)':'none'}}>
      <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{i.number} ›</b>
       <span className="muted" style={{display:'block',fontSize:13,textTransform:'capitalize'}}>

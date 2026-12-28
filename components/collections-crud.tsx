@@ -7,7 +7,7 @@ import CustomSelect from './custom-select';
 // /api/dashboard/[slug]/collections[/id]; assignment syncs through
 // PATCH /api/dashboard/[slug]/products/[id] {collectionId} (one collection per
 // product in the schema; deleting a collection SetNulls its products).
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ProductImageField } from '@/components/product-image-field';
 import { SeoFields } from '@/components/seo-fields';
@@ -17,6 +17,7 @@ import { toast } from '@/components/toast';
 import { useConfirm } from '@/components/modal-drawer';
 import { humanError, NETWORK_ERROR } from '@/lib/human-status';
 import { SaveStatus } from '@/components/save-status';
+import { useUnsavedGuard } from '@/components/use-unsaved-guard';
 import {
   CollectionLike, AssignableProduct, CollectionForm, emptyCollectionForm, collectionToForm,
   validateCollectionForm, collectionPayload, assignmentDiff, filterCollections,
@@ -51,12 +52,9 @@ export function CollectionsCrud({ slug, items, products }: {
   // then fails part-way, retry must reuse it, not create a duplicate.
   const createdIdRef = useRef('');
   const dirty = show && serialize(form) !== snapshotRef.current;
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  // Was beforeunload-only: sidebar/bottom-nav clicks discarded edits silently.
+  useUnsavedGuard(dirty, 'collection changes');
+  const [titleErr, setTitleErr] = useState('');
 
   async function discardOk() {
     if (!dirty) return true;
@@ -75,7 +73,7 @@ export function CollectionsCrud({ slug, items, products }: {
     const next = item ? collectionToForm(item, products) : emptyCollectionForm();
     snapshotRef.current = serialize(next);
     setForm(next);
-    setEditing(item || null); setShow(true); setErr(''); setPq('');
+    setEditing(item || null); setShow(true); setErr(''); setTitleErr(''); setPq('');
   }
   async function closeForm() {
     if (busy === 'save') return;
@@ -91,9 +89,12 @@ export function CollectionsCrud({ slug, items, products }: {
     return d;
   }
   async function save(e: any) {
-    e.preventDefault(); setErr('');
+    e.preventDefault(); setErr(''); setTitleErr('');
     const problem = validateCollectionForm(form);
-    if (problem) { setErr(problem); return; }
+    if (problem) { // Title problems under the title field, not at editor top far from Save.
+      if (/^Title/.test(problem)) { setTitleErr(problem); document.getElementById('col-title')?.focus(); }
+      else setErr(problem);
+      return; }
     setBusy('save');
     try {
       const payload = collectionPayload(form);
@@ -181,14 +182,14 @@ export function CollectionsCrud({ slug, items, products }: {
     {(filter.q || filter.only !== 'all') &&
       <p className="muted" style={{ margin: '0 0 14px' }} aria-live="polite">Showing {visible.length} of {items.length} collections</p>}
 
-    {show && <form className="card" onSubmit={save} style={{ marginBottom: 20 }}>
-      <h3 style={{ marginTop: 0 }}>{editing ? `Edit “${editing.title}”` : 'New collection'}
-        <span style={{ marginLeft: 10, verticalAlign: 'middle' }}><SaveStatus dirty={dirty} busy={busy === 'save'} /></span></h3>
-      {err && <div className="error" role="alert">{err}</div>}
+    {show && <form className="card" noValidate onSubmit={save} style={{ marginBottom: 20 }}>
+      <h3 style={{ marginTop: 0 }}>{editing ? `Edit “${editing.title}”` : 'New collection'}</h3>
       <div className="form-grid">
         <div><label htmlFor="col-title">Title *</label>
           <input id="col-title" className="input" required autoFocus maxLength={120} value={form.title} placeholder="e.g. New Arrivals"
-            onChange={(e) => setForm({ ...form, title: e.target.value })} />
+            aria-invalid={!!titleErr} aria-describedby={titleErr ? 'col-title-err' : undefined}
+            onChange={(e) => { setForm({ ...form, title: e.target.value }); setTitleErr(''); }} />
+          {titleErr && <p id="col-title-err" role="alert" style={{ color: '#b91c1c', fontWeight: 700, margin: '6px 0 0', fontSize: 13 }}>{titleErr}</p>}
           <p className="muted" style={{ fontSize: 12, margin: '6px 0 0' }}>
             Storefront link: /s/{slug}/collections/{form.slug || previewSlug(form.title)}
             {' '}(renaming the title never changes the address)</p></div>
@@ -231,9 +232,12 @@ export function CollectionsCrud({ slug, items, products }: {
           </div>
         </div>
       </div>
+      {err && <div className="error" role="alert" style={{ marginTop: 18 }}>{err}</div>}
       <div className="row" style={{ marginTop: 18 }}>
         <button className="btn" disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : editing ? 'Save changes' : 'Save collection'}</button>
         <button type="button" className="btn secondary" disabled={busy === 'save'} onClick={closeForm}>Cancel</button>
+        {/* Fresh blank form must not claim green "Saved"; status lives by Save. */}
+        {(editing || dirty) && <SaveStatus dirty={dirty} busy={busy === 'save'} />}
       </div>
     </form>}
 

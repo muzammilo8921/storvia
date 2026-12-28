@@ -21,7 +21,9 @@ const MARKETING_KEYS = new Set(['newsletter_welcome', 'abandoned_cart', 'back_in
 export const isMarketingKey = (key: string) =>
   MARKETING_KEYS.has(key) || String(key).startsWith('marketing_');
 
-const normEmail = (e: string) => String(e || '').trim().toLowerCase();
+// Trailing-dot domain is the same mailbox: a@gmail.com. must hit the
+// suppression recorded for a@gmail.com, never mail through it.
+const normEmail = (e: string) => String(e || '').trim().toLowerCase().replace(/\.+$/,'');
 
 export async function suppressionFor(storeId: string, email: string, db: any = prisma) {
   // No .catch(() => null): a failed lookup must fail closed (caller

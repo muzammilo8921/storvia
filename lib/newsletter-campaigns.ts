@@ -487,11 +487,29 @@ export async function sendCampaign(id: string, actor: string) {
  *  that just failed for a config reason is retried at most every
  *  15 minutes. */
 export async function processDueCampaigns(actor: string) {
-  const list = await loadCampaigns(); const now = Date.now(); let processed = 0;
+  const list = await loadCampaigns(); const now = Date.now();
+  let processed = 0, failed = 0;
   for (const c of list) {
     const due = c.status === 'scheduled' && c.scheduledAt && new Date(c.scheduledAt).getTime() <= now
       && !(c.lastError && now - new Date(c.updatedAt || 0).getTime() < 15 * 60_000);
-    if (due || isStaleSending(c)) { await sendCampaign(c.id, actor).catch(() => null); processed++; }
+    if (!(due || isStaleSending(c))) continue;
+    processed++;
+    // A throw (DB/audience/claim) or a real send error (mail not
+    // configured, audience too large, final-state save) was swallowed
+    // and counted processed, so cron recorded ok while nothing sent.
+    // Benign races (another sender won) are not failures.
+    try {
+      const r: any = await sendCampaign(c.id, actor);
+      const msg = String(r?.error || '');
+      if (msg && !/already sent|already sending|changed just now|taken over/i.test(msg)) {
+        failed++;
+        console.error('[campaigns] due campaign failed:', c.id, msg.slice(0, 300));
+      }
+    } catch (e: any) {
+      failed++;
+      console.error('[campaigns] due campaign threw:', c.id, e?.code || '',
+        e instanceof Error ? e.message : e);
+    }
   }
-  return processed;
+  return { processed, failed };
 }

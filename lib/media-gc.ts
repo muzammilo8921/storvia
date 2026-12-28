@@ -77,13 +77,16 @@ export async function isUploadReferenced(row:Pick<UploadRow,'id'|'storeId'|'url'
 
 export type MediaGcResult={scanned:number;deletedPending:number;deletedQuarantined:number;
  deletedOrphaned:number;keptReferenced:number;keptBlobDeleteFailed:number;
- skippedStores:number;bytesFreed:number;dryRun:boolean};
+ skippedStores:number;bytesFreed:number;dryRun:boolean;
+ /** Candidate-list failure / per-row delete throw: cron honesty —
+  *  these read as scanned=0 / silently-kept and recorded ok. */
+ listFailed:boolean;deleteFailed:number};
 
 export async function collectOrphanedMedia(opts?:{dryRun?:boolean;limit?:number;now?:Date}):Promise<MediaGcResult>{
  const dryRun=!!opts?.dryRun,limit=Math.min(1000,Math.max(1,opts?.limit||200));
  const now=(opts?.now||new Date()).getTime();
  const out:MediaGcResult={scanned:0,deletedPending:0,deletedQuarantined:0,deletedOrphaned:0,
-  keptReferenced:0,keptBlobDeleteFailed:0,skippedStores:0,bytesFreed:0,dryRun};
+  keptReferenced:0,keptBlobDeleteFailed:0,skippedStores:0,bytesFreed:0,dryRun,listFailed:false,deleteFailed:0};
  // Per-class windows: one shared oldest-first take let >limit old
  // REFERENCED ready rows (kept every run, still oldest next run)
  // starve pending/quarantined cleanup and every younger orphan
@@ -91,7 +94,9 @@ export async function collectOrphanedMedia(opts?:{dryRun?:boolean;limit?:number;
  // at the head cannot block the tail indefinitely.
  const sel={id:true,storeId:true,status:true,storage:true,url:true,ext:true,size:true,createdAt:true};
  const readyWhere={status:'ready',createdAt:{lt:new Date(now-MEDIA_GC_READY_GRACE_MS)}};
- const readyCount=await (prisma as any).uploadedImage.count({where:readyWhere}).catch(()=>0);
+ const readyCount=await (prisma as any).uploadedImage.count({where:readyWhere})
+  .catch((e:any)=>{out.listFailed=true;
+   console.error('[media-gc] ready count failed:',e?.code||'',e instanceof Error?e.message:e);return 0});
  const readySkip=readyCount>limit?Math.floor(now/86400_000)*limit%readyCount:0;
  const [pending,quarantined,ready]=await Promise.all([
   (prisma as any).uploadedImage.findMany({where:{status:'pending',createdAt:{lt:new Date(now-MEDIA_GC_PENDING_MAX_MS)}},
@@ -100,7 +105,8 @@ export async function collectOrphanedMedia(opts?:{dryRun?:boolean;limit?:number;
    orderBy:{createdAt:'asc'},take:limit,select:sel}),
   (prisma as any).uploadedImage.findMany({where:readyWhere,
    orderBy:{createdAt:'asc'},skip:readySkip,take:limit,select:sel}),
- ]).catch((e:any)=>{console.error('[media-gc] candidate query failed:',e instanceof Error?e.message:e);return[[],[],[]]});
+ ]).catch((e:any)=>{out.listFailed=true;
+  console.error('[media-gc] candidate query failed:',e?.code||'',e instanceof Error?e.message:e);return[[],[],[]]});
  // Ready grouped by store so each store's reference scan is taken
  // immediately before its deletes (the old all-stores pre-scan left
  // a window where a seller re-attaching an old upload mid-run still
@@ -138,6 +144,7 @@ export async function collectOrphanedMedia(opts?:{dryRun?:boolean;limit?:number;
    else out.deletedOrphaned++;
    out.bytesFreed+=row.size||0;
   }catch(e){
+   out.deleteFailed++;
    console.error('[media-gc] delete failed:',row.id,e instanceof Error?e.message:e);
   }
  }

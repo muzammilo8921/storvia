@@ -150,7 +150,7 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
     'Rotate provider keys','Disable a payment method','Reorder payment methods',
     'Show COD only in one country']},
   {id:'themes',label:'Themes & Storefront',icon:'🎨',audience:'seller',route:'theme',items:[
-    'Pick a theme preset','Preview a theme','Publish a theme','Edit hero section',
+    'Pick a theme preset','Preview a theme','Make a theme Live','Edit hero section',
     'Edit announcement bar','Add a homepage section','Remove a homepage section',
     'Reorder homepage sections','Edit product section','Edit collection section',
     'Edit newsletter section','Add custom section','Save a section for reuse',
@@ -161,7 +161,7 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
     'Edit featured collection section','Edit testimonials section','Edit FAQ section',
     'Edit countdown section','Edit gallery section','Edit video section',
     'Edit rich-text section','Edit banner section','Delete a theme draft',
-    'Preview storefront on mobile','Get theme preview link','See live theme name',
+    'Preview storefront on mobile','Get theme preview link','Customize the Live theme',
     'Rename a theme draft','Edit section heading','Edit section button text',
     'Hide a section without deleting']},
   {id:'content',label:'Content & Blog',icon:'📝',audience:'seller',route:'content',items:[
@@ -318,8 +318,8 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
   {id:'store-settings',label:'Store Settings & Billing',icon:'⚙',audience:'seller',route:'settings',items:[
     'Set store name','Set store email','Set store phone','Set store address',
     'Set store currency','Set timezone','Replace store logo','Set store category',
-    ['See billing plan','settings/billing'],['Upgrade plan','settings/billing'],
-    ['Downgrade plan','settings/billing'],['See trial status','settings/billing'],
+    ['See billing plan','settings/billing'],['Switch to Pro plan','settings/billing'],
+    ['Switch to Growth plan','settings/billing'],['See trial status','settings/billing'],
     ['See trial days left','settings/billing'],['Pay subscription','settings/billing'],
     ['See billing invoices','settings/billing'],['Download billing invoice','settings/billing'],
     'Pause the store','Reopen the store','Set store announcement',
@@ -329,9 +329,9 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
     'Set order number prefix','Set invoice details','Set weight unit',
     'Set dimension unit','See store status','Edit store description',
     'Set support email','Set support phone','Add store social links',
-    'Export all store data','Delete the store','See plan limits','Compare plans',
-    'See next billing date','Update billing email','Cancel subscription',
-    'Reactivate subscription','See payment history']},
+    'Export all store data','Delete the store',['Compare Growth and Pro prices','settings/billing'],['Compare plans','settings/billing'],
+    ['See days left in this period','settings/billing'],['Ask support about paying','settings/billing'],['Cancel subscription','settings/billing'],
+    ['Keep a cancelled plan','settings/billing'],['See payment history','settings/billing']]},
   {id:'owner-stores',label:'Stores & Users',icon:'🏪',audience:'owner',route:'/owner/stores',items:[
     'See all stores','Search stores','Filter stores by status','Filter stores by plan',
     'Open store detail','See store owner','See store trial status','Suspend a store',
@@ -353,19 +353,26 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
        page itself says there is no edit form, so "Edit/Set/Hide a
        plan" entries named controls that exist nowhere. Replaced
        1-for-1 with real outcomes so 40/1000 stays. */
+    /* next26: refund/cancel/extend/end/retry/export/search/filter/
+       upgrades/downgrades/churn/conversions named owner controls
+       the billing API does not have (verify/reject/connect/test
+       only) — replaced 1-for-1 with rows the page really shows. */
     ['See all plans','/owner/plans'],['See Growth plan price','/owner/plans'],
     ['See Pro plan price','/owner/plans'],['See identical plan features','/owner/plans'],
     ['Assign a plan to a store','/owner/plans'],['See free-first-month terms','/owner/plans'],
     'See subscriptions','See subscription payments','See failed subscription payments','See invoices',
     'Download an invoice',['Connect Stripe billing','/owner/settings?tab=payments'],
     ['See Stripe connection status','/owner/settings?tab=payments'],
-    'See payment status','See revenue records','See monthly recurring revenue',
-    'Refund a subscription','Cancel a subscription','Extend a trial','End a trial early',
-    'See stores expiring soon','See plan mix','See upgrades','See downgrades',
-    'See churned stores','Export billing records','Search invoices','Filter by plan',
-    'See trial conversions','See pending plan payments','See unpaid invoices',
-    'Retry a failed payment','See billing email per store','Change a store plan',
-    'See next billing dates','See total collected','See refunds issued',
+    'See payment status','See revenue records',['See monthly recurring revenue','/owner/plans'],
+    'See refunded amount on a payment','See payment provider on a payment',
+    'See trial days left per store','See grace days left per store',
+    'See stores expiring soon','See plan mix',['See stores on paid plans','/owner/plans'],
+    ['See expected MRR if all renew','/owner/plans'],'See store plan status (Live/grace/paused)',
+    'See invoice period','See invoice store',['See stores per plan','/owner/plans'],
+    ['See plans on sale','/owner/plans'],'See pending plan payments','See invoice plan',
+    'See pending payment reference','See store owner email on pending payment',
+    ['Change a store plan','/owner/plans'],'See live-while-pending date',
+    'See total collected','See refunds issued',
     'Verify a pending plan payment','Reject a pending plan payment',
     'See billing audit log']},
   {id:'owner-content',label:'Content & Campaigns',icon:'📣',audience:'owner',route:'/owner/blog',items:[

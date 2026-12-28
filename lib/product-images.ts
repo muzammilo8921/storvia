@@ -36,7 +36,12 @@ export function isValidProductImageUrl(raw: unknown): boolean {
   if (v.startsWith('/')) return !v.startsWith('//');
   try {
     const u = new URL(v);
-    return (u.protocol === 'https:' || u.protocol === 'http:') && !!u.hostname && !u.username && !u.password;
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    const local = h === 'localhost' || h.endsWith('.localhost') || h === '::1' || h === '::'
+      || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h) || /^0\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+    // Loopback image URLs make every shopper's browser probe their own
+    // machine from the store domain; public http(s) images unchanged.
+    return (u.protocol === 'https:' || u.protocol === 'http:') && !!h && !local && !u.username && !u.password;
   } catch { return false; }
 }
 

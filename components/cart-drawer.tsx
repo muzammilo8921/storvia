@@ -102,7 +102,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
           if(!l.available){notes.push(l.reason==='members_only'?'Members-only item cart se hata diya — member account se sign in karke khareedein.':`"${old.title||'Ek item'}" cart se hata diya (${l.reason==='out_of_stock'?'stock khatam ho gaya':'ab available nahi hai'}).`);return;}
           if(l.price!==old.price)notes.push(`"${l.title}" ki qeemat badal kar ${fmtRef.current(l.price)} ho gayi hai — kul rakam check kar lein.`);
           if(l.quantity<old.quantity)notes.push(`"${l.title}" ki quantity available stock ke mutabiq ${l.quantity} kar di hai.`);
-          next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false});});
+          next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false,maxQuantity:l.maxQuantity,preorderBalance:l.preorderBalance>0?l.preorderBalance:undefined,preorderReleaseAt:l.preorderReleaseAt||undefined});});
         if(JSON.stringify(next)!==JSON.stringify(cur)){setItems(next);setCart(slug,next);}
         if(notes.length)setNotice(notes.join(' '));
       }).catch(()=>{});
@@ -117,7 +117,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
   function update(next:CartItem[]){setItems(next);setCart(slug,next);}
   function setQty(idx:number,qty:number){
     if(qty<1)return remove(idx);
-    update(items.map((i,k)=>k===idx?{...i,quantity:Math.min(99,qty)}:i));
+    update(items.map((i,k)=>k===idx?{...i,quantity:Math.min(i.maxQuantity||99,qty)}:i));
   }
   // Undo slots stack (max 3): removing a second item must not erase the
   // first item's Undo. Restore merges into the live cart, so items added
@@ -133,7 +133,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
     const entry=removedList.find(r=>r.id===id);if(!entry)return;
     const next=[...getCart(slug)];
     const k=next.findIndex(i=>i.productId===entry.item.productId&&(i.variantId||'')===(entry.item.variantId||'')&&(i.sellingPlanId||'')===(entry.item.sellingPlanId||''));
-    if(k>=0)next[k]={...next[k],quantity:Math.min(99,next[k].quantity+entry.item.quantity)};
+    if(k>=0)next[k]={...next[k],quantity:Math.min(next[k].maxQuantity||entry.item.maxQuantity||99,next[k].quantity+entry.item.quantity)};
     else next.splice(Math.min(entry.index,next.length),0,entry.item);
     update(next);setRemovedList(list=>list.filter(r=>r.id!==id));
   }
@@ -158,7 +158,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
         const merged=[...getCart(slug)];
         for(const s of snapshot){
           const k=merged.findIndex(i=>i.productId===s.productId&&(i.variantId||'')===(s.variantId||'')&&(i.sellingPlanId||'')===(s.sellingPlanId||''));
-          if(k>=0)merged[k]={...merged[k],quantity:Math.min(99,merged[k].quantity+s.quantity)};
+          if(k>=0)merged[k]={...merged[k],quantity:Math.min(merged[k].maxQuantity||s.maxQuantity||99,merged[k].quantity+s.quantity)};
           else merged.push(s);
         }
         update(merged);
@@ -180,7 +180,10 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
       description={count?'Cheezein check kar lein, quantity theek karein, phir checkout karein.':undefined}
       footer={count>0?<div className={styles.foot}>
         <div className={styles.totalRow}><span>{t('subtotal')}</span><b key={total} className={styles.total}>{fmt(total)}</b></div>
-        <p className={styles.note}>Delivery charges checkout par add honge — kul rakam wahan saaf dikhegi.</p>
+        {items.some(i=>i.preorderBalance)&&<p className={styles.note} role="status">Ye kul sirf advance hai — pre-order ke baaki {fmt(items.reduce((a,i)=>a+(i.preorderBalance||0)*i.quantity,0))} release par alag dene honge.</p>}
+        {items.some(i=>i.requiresShipping!==false)
+          ?<p className={styles.note}>Delivery charges checkout par add honge — kul rakam wahan saaf dikhegi.</p>
+          :<p className={styles.note}>Delivery charges nahi hain — checkout par yehi kul rakam hogi.</p>}
         <Link className={styles.checkout} href={`/s/${slug}/checkout`} onClick={()=>setOpen(false)}>{t('checkout')} · {fmt(total)}</Link>
         {/* Trust pills at the pay decision (r4-095, compact reuse of r3-095).
             No trackHref here: a link badge would navigate without closing
@@ -191,7 +194,9 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
           {items.length>1&&<button type="button" className={styles.clear} disabled={clearing} onClick={clearCart}>{clearing?'Khaali ho raha…':'Cart khaali karein'}</button>}
         </div>
       </div>:undefined}>
-      {freeOver!==undefined&&<FreeShippingBar total={conv(total)} over={conv(freeOver)} currency={displayCurrency} accent={accent}/>}
+      {freeOver!==undefined&&items.length>0&&(items.some(i=>i.requiresShipping!==false)
+        ?<FreeShippingBar total={conv(total)} over={conv(freeOver)} currency={displayCurrency} accent={accent}/>
+        :<p role="status" style={{fontWeight:600,margin:'0 0 12px'}}>Is cart mein delivery wali cheez nahi hai — delivery charges nahi lagenge.</p>)}
       {notice&&<div className={styles.notice} role="status">
         <span>{notice}</span>
         <button type="button" aria-label="Cart ki khabar band karein" onClick={()=>setNotice('')}>×</button>
@@ -218,12 +223,15 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
                 <b className={styles.title}>{i.title}</b>
                 {i.variant&&<span className={styles.variant}>{i.variant}</span>}
                 {i.planLabel&&<span className={styles.variant}>{i.planLabel}</span>}
-                <span className={styles.unit}>{fmt(i.price)} fi cheez</span>
+                {i.preorderBalance?<span role="status" style={{fontSize:13,color:'#b45309',fontWeight:600}}>Pre-order advance — baaki {fmt(i.preorderBalance*i.quantity)} release par dene honge</span>:null}
+                {i.maxQuantity&&i.maxQuantity<99&&i.quantity>=i.maxQuantity
+                      ?<span role="status" style={{fontSize:13,color:'#b45309',fontWeight:600}}>Sirf {i.maxQuantity} available hain — is se zyada nahi</span>
+                      :<span className={styles.unit}>{fmt(i.price)} fi cheez</span>}
                 <div className={styles.controls}>
                   <div className={styles.stepper} role="group" aria-label={`${i.title} ki quantity`}>
                     <button type="button" aria-label={i.quantity<=1?`${i.title} cart se hatayein`:`${i.title} ki quantity kam karein`} onClick={()=>setQty(idx,i.quantity-1)}>−</button>
                     <span aria-live="polite" aria-label={`${i.title} ki quantity: ${i.quantity}`}>{i.quantity}</span>
-                    <button type="button" aria-label={`${i.title} ki quantity barhayein`} disabled={i.quantity>=99} onClick={()=>setQty(idx,i.quantity+1)}>+</button>
+                    <button type="button" aria-label={`${i.title} ki quantity barhayein`} disabled={i.quantity>=(i.maxQuantity||99)} onClick={()=>setQty(idx,i.quantity+1)}>+</button>
                   </div>
                   <button type="button" className={styles.remove} onClick={()=>remove(idx)}>{t('remove')}</button>
                 </div>

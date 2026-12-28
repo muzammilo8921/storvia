@@ -57,10 +57,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     planLabel=`Subscription ${intervalLabel(plan.interval,plan.intervalCount)}${plan.trialDays?` · ${plan.trialDays}d free trial`:''}`;
   }
   lines.push({productId:prod.id,variantId:variant?.id||null,sellingPlanId:item.sellingPlanId||null,planLabel,kind,
-   preorderReleaseAt:preorder?prod.preorderReleaseAt:null,available,reason:available?null:'out_of_stock',
+   preorderReleaseAt:preorder?prod.preorderReleaseAt:null,preorderBalance:preorder?preorder.balance:0,available,reason:available?null:'out_of_stock', // dec28-next31: available/reason restored (next30 comment had swallowed them, emptying every revalidated cart)
    title:prod.title,variant:prod.variants.length>1?(variant?.title||''):'',
    image:(variant as any)?.image||featuredImage(prod as any),
-   price,stock:available?99:0,quantity:Math.min(item.quantity,Math.max(1,cap||1)),
+   price,stock:available?99:0,quantity:Math.min(item.quantity,Math.max(1,cap||1)),maxQuantity:available?(cap<=5?cap:99):0, // dec28-next27 bucketed cap: cart steppers stop at real low stock instead of re-inflating to 99 after clamp
    weightKg:virtual?0:((variant as any)?.weightKg>0?(variant as any).weightKg:(prod.weightKg||0)),
    requiresShipping:!virtual&&(variant as any)?.requiresShipping!==false&&prod.requiresShipping!==false});
  }

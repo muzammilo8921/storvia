@@ -4,9 +4,9 @@ import {useEffect,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import {useConfirm} from './modal-drawer';
-import {toast} from './toast';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {SaveStatus} from './save-status';
+import {useUnsavedGuard} from './use-unsaved-guard';
 /** Menus editor (complete100/078, FEATURE-PARITY §12): named menus for
  * header/footer/mobile, nesting to 3 levels, link picker over the store's
  * real collections/products/pages/posts/policies (targets stored as IDs),
@@ -33,8 +33,8 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
  const [saved,setSaved]=useState(()=>JSON.stringify(start));
  const dirty=JSON.stringify(menus)!==saved;
  useEffect(()=>{if(dirty)setMsg('');},[dirty]);
- useEffect(()=>{if(!dirty)return;const h=(e:BeforeUnloadEvent)=>e.preventDefault();
-  window.addEventListener('beforeunload',h);return()=>window.removeEventListener('beforeunload',h);},[dirty]);
+ // Was beforeunload-only: sidebar/bottom-nav clicks discarded menu edits.
+ useUnsavedGuard(dirty,'menu changes');
  const issues:string[]=[];{const handles=new Set<string>();const placed=new Map<string,string>();
   const known:Record<string,Set<string>>={};
   for(const [type,key] of Object.entries(TARGET_ROWS))
@@ -78,10 +78,10 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
    const d=await r.json().catch(()=>({}));
    if(r.ok){const norm=(d.data.menus as Menu[]).map(m=>({...m,items:ensure(m.items)}));
     setMenus(norm);setSaved(JSON.stringify(norm));
-    const placed=[...new Set(norm.filter(m=>m.location!=='custom').map(m=>m.location))];setMsg(placed.length?`Menus saved — now showing in: ${placed.map(l=>({header:'header',footer:'footer',mobile:'mobile menu'} as any)[l]||l).join(', ')}.`:'Menus saved — none is placed in header, footer or mobile menu yet, so customers do not see them.');
-    toast.success('Menus saved');router.refresh();}
-   else{const m=humanError({status:r.status,server:d.error,action:'Menu save',dataSafe:'Your saved menus are unchanged — your edits are still here.'});setErr(m);toast.error(m);}
-  }catch{const m=NETWORK_ERROR('Menu save')+' Your edits are still here.';setErr(m);toast.error(m);}
+    const placed=[...new Set(norm.filter(m=>m.location!=='custom').map(m=>m.location))];setMsg(placed.length?`Now showing in: ${placed.map(l=>({header:'header',footer:'footer',mobile:'mobile menu'} as any)[l]||l).join(', ')}.`:'None is placed in header, footer or mobile menu yet, so customers do not see them.');
+    router.refresh();}
+   else setErr(humanError({status:r.status,server:d.error,action:'Menu save',dataSafe:'Your saved menus are unchanged — your edits are still here.'}));
+  }catch{setErr(NETWORK_ERROR('Menu save')+' Your edits are still here.');}
   finally{setBusy(false);}}
  const targetPicker=(it:Item,on:(p:Partial<Item>)=>void)=>{
   const key=TARGET_ROWS[it.type];
@@ -132,7 +132,6 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
  if(!menu)return <p className="muted">No menus yet.</p>;
  return <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(340px,100%),1fr))',alignItems:'start',marginTop:20}}>
   <div className="card">
-   {msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}
    <label htmlFor="menu-pick">Menu</label>
    <div className="row"><CustomSelect id="menu-pick" className="input" style={{flex:1,minHeight:44}} value={menu.id} onChange={e=>setSel(e.target.value)}>
     {menus.map(m=><option key={m.id} value={m.id}>{m.title} ({({header:'header',footer:'footer',mobile:'mobile menu',custom:'not placed'} as any)[m.location]||m.location})</option>)}</CustomSelect>
@@ -154,9 +153,11 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
    {issues.length>0&&<div className="error" role="alert" style={{marginTop:16}}>
     <b>Fix before saving:</b><ul style={{margin:'6px 0 0',paddingLeft:18}}>
     {[...new Set(issues)].map((s,n)=><li key={n}>{s}</li>)}</ul></div>}
+   {msg&&<div className="success" role="status" style={{marginTop:16}}>{msg}</div>}
+   {err&&<div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
    <div style={{marginTop:18}}><SaveStatus dirty={dirty} busy={busy}/></div>
-   <button className="btn" disabled={busy||!dirty||issues.length>0} style={{marginTop:8,width:'100%',justifyContent:'center'}} onClick={save}>
-    {busy?'Saving…':dirty?'Save menus':'Saved'}</button>
+   <button className="btn" disabled={busy||!dirty||issues.length>0} style={{marginTop:8,width:'100%',justifyContent:'center',minHeight:44}} onClick={save}>
+    {busy?'Saving…':'Save menus'}</button>
    <p className="muted" style={{marginTop:12}}><Link href={`/s/${slug}`} target="_blank" style={{color:'#6d28d9',fontWeight:700,display:'inline-flex',alignItems:'center',minHeight:44}}>View storefront ↗</Link></p>
   </div>
   <div className="card">

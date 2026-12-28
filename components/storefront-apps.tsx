@@ -113,5 +113,5 @@ export {FreeShippingBar} from './free-shipping-bar';
 export async function captureAbandoned(slug:string,email:string,items:any[]){
  if(!email||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)||items.length===0)return;
  try{await fetch(`/api/s/${slug}/abandoned`,{method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({email,items:items.map(i=>({productId:i.productId,variantId:i.variantId,title:i.title,variant:i.variant||'',image:i.image||'',quantity:i.quantity,price:i.price}))})})}catch{}
+  body:JSON.stringify({email,items:items.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId||undefined,title:i.title,variant:i.variant||'',image:i.image||'',quantity:i.quantity,price:i.price}))})})}catch{}
 }

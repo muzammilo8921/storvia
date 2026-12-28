@@ -9,6 +9,7 @@
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { humanError, NETWORK_ERROR } from '@/lib/human-status';
+import { useUnsavedGuard } from './use-unsaved-guard';
 
 export type CsvImportKind = 'products' | 'orders' | 'customers';
 const SOURCE_LABEL: Record<string, string> = {
@@ -27,10 +28,14 @@ export function CsvImport({ slug, kind, template }: {
   const [partial, setPartial] = useState(false);
   const [decrementStock, setDecrementStock] = useState(false);
   const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
+  const [errAt, setErrAt] = useState<'file'|'confirm'>('file');
   const [fileName, setFileName] = useState('');
   const [stale, setStale] = useState(false);
   const [resultNotes, setResultNotes] = useState<string[]>([]);
 
+  // A checked preview that was never imported vanished on sidebar /
+  // bottom-nav leave — re-picking and re-checking the file was on you.
+  useUnsavedGuard(!!csv, 'import preview');
   async function post(previewOnly: boolean, nextPolicy = policy, nextPartial = partial, nextDecrement = decrementStock, text = csv) {
     const body: any = { csv: text, preview: previewOnly,
       duplicatePolicy: kind === 'orders' ? 'skip' : nextPolicy };
@@ -52,14 +57,14 @@ export function CsvImport({ slug, kind, template }: {
   async function onFile(file: File) {
     if (busy) return;
     if (!/\.csv$/i.test(file.name) && file.type && !file.type.includes('csv')) {
-      setErr('That is not a CSV file - export a .csv and try again.'); return; }
-    if (file.size > 2_000_000) { setErr('CSV is too large (max 2 MB). Split it into smaller files.'); return; }
+      setErrAt('file'); setErr('That is not a CSV file - export a .csv and try again.'); return; }
+    if (file.size > 2_000_000) { setErrAt('file'); setErr('CSV is too large (max 2 MB). Split it into smaller files.'); return; }
     setBusy(true); setMsg(''); setErr(''); setPreview(null); setStale(false);
     setResultNotes([]); setFileName(file.name);
     try {
       const text = await file.text(); setCsv(text);
       setPreview(await post(true, policy, partial, decrementStock, text));
-    } catch (e: any) { setErr(e?.message && e.message.includes("didn't go through") ? e.message : NETWORK_ERROR('Preview import')); setCsv(''); }
+    } catch (e: any) { setErrAt('file'); setErr(e?.message && e.message.includes("didn't go through") ? e.message : NETWORK_ERROR('Preview import')); setCsv(''); }
     finally { setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
   }
   async function repreview(next: Partial<{ policy: 'update' | 'skip'; partial: boolean; decrementStock: boolean }>) {
@@ -68,7 +73,7 @@ export function CsvImport({ slug, kind, template }: {
     if (!csv || busy) return;
     setBusy(true); setErr('');
     try { setPreview(await post(true, p, pa, de)); setStale(false); }
-    catch (e: any) { setStale(true);
+    catch (e: any) { setStale(true); setErrAt('confirm');
       setErr((e?.message && e.message.includes("didn't go through") ? e.message : NETWORK_ERROR('Preview import'))
         + ' The counts below are from before this change, so Import is paused - tap the option again to re-check.'); }
     finally { setBusy(false); }
@@ -84,7 +89,7 @@ export function CsvImport({ slug, kind, template }: {
         (d.duplicates ? `, ${d.duplicates} duplicate row(s) merged` : '') + '.');
       setResultNotes([...(d.errors||[]).map((x:string)=>'Skipped: '+x), ...(d.warnings||[])]);
       setPreview(null); setCsv(''); setFileName(''); router.refresh();
-    } catch (e: any) { setErr(e?.message && e.message.includes("didn't go through") ? e.message : NETWORK_ERROR('Import')); }
+    } catch (e: any) { setErrAt('confirm'); setErr(e?.message && e.message.includes("didn't go through") ? e.message : NETWORK_ERROR('Import')); }
     finally { setBusy(false); }
   }
   function downloadTemplate() {
@@ -128,6 +133,7 @@ export function CsvImport({ slug, kind, template }: {
           aria-label={`Upload ${kind} CSV (Storvia, Shopify or WooCommerce)`}
           onChange={e => { const f = e.target.files?.[0]; if (f) onFile(f); }} />
       </span>
+      {err && errAt === 'file' && <span role="alert" style={{ color: '#991b1b', fontSize: 13, fontWeight: 600 }}>{err}</span>}
       {preview && (
         <span role="status" style={{ fontSize: 13, display: 'grid', gap: 6 }}>
           <span>
@@ -175,14 +181,14 @@ export function CsvImport({ slug, kind, template }: {
             ))}
             {kind === 'products' && (
               <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', minHeight: 44, cursor: 'pointer' }}>
-                <input type="checkbox" checked={partial} disabled={busy}
+                <input type="checkbox" style={{width:20,height:20}} checked={partial} disabled={busy}
                   onChange={e => repreview({ partial: e.target.checked })} />
                 Only update the columns in the file (for price/stock CSVs)
               </label>
             )}
             {kind === 'orders' && (
               <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', minHeight: 44, cursor: 'pointer' }}>
-                <input type="checkbox" checked={decrementStock} disabled={busy}
+                <input type="checkbox" style={{width:20,height:20}} checked={decrementStock} disabled={busy}
                   onChange={e => repreview({ decrementStock: e.target.checked })} />
                 Reduce stock
               </label>
@@ -198,13 +204,14 @@ export function CsvImport({ slug, kind, template }: {
               <span role="status">Nothing new to import - every row would be skipped.</span>}
             {stale&&<span role="status">Counts need a re-check before importing.</span>}
           </span>
+          {err && errAt === 'confirm' && <span role="alert" style={{ color: '#991b1b', fontSize: 13, fontWeight: 600 }}>{err}</span>}
         </span>
       )}
       {msg && <span className="success" role="status" style={{ fontSize: 13 }}>{msg}</span>}
       {resultNotes.length>0&&<span role="status" style={{fontSize:13}}>
         {resultNotes.slice(0,5).join(' ')}
         {resultNotes.length>5?` Showing first 5 of ${resultNotes.length} notes.`:''}</span>}
-      {err && <span role="alert" style={{ color: '#991b1b', fontSize: 13, fontWeight: 600 }}>{err}</span>}
+      {err && errAt === 'confirm' && !preview && <span role="alert" style={{ color: '#991b1b', fontSize: 13, fontWeight: 600 }}>{err}</span>}
     </span>
   );
 }

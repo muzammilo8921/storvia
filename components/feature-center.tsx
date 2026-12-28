@@ -84,7 +84,8 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     muft: ['free'], daam: ['price'], gahak: ['customer'],
     video: ['video'], location: ['location', 'address'],
     address: ['address'], password: ['password'], otp: ['otp'],
-    login: ['login', 'sign'], popup: ['popup'], wishlist: ['wishlist'],
+    /* 'sign' matched Assign/Design rows for "login nahi ho raha". */
+    login: ['login'], popup: ['popup'], wishlist: ['wishlist'],
     loyalty: ['loyalty'], points: ['loyalty', 'points'],
     /* Two-word human searches that found nothing: "change theme",
        "domain name", "track order", "header menu", "delivery
@@ -204,8 +205,8 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
        "damaged/wrong/missing" (phrases), "late delivery". */
     badge: ['out-of-stock', 'sale'],
     warning: ['alert', 'low-stock'],
-    renew: ['reactivate', 'subscription'],
-    keep: ['reactivate', 'subscription'],
+    renew: ['keep a cancelled', 'subscription'],
+    keep: ['keep a cancelled', 'subscription'],
     receipt: ['invoice', 'receipt'],
     boy: ['courier'],
     min: ['minimum'],
@@ -258,7 +259,7 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     sell: ['sell', 'product'], bechna: ['sell', 'product'],
     employee: ['staff'], category: ['collection'],
     percentage: ['percentage', 'discount'], course: ['digital'],
-    pkr: ['currency'], renewal: ['reactivate', 'subscription'],
+    pkr: ['currency'], renewal: ['keep a cancelled', 'subscription'],
     mobile: ['phone', 'whatsapp'], call: ['whatsapp', 'phone', 'support'],
     bhool: ['forgotten', 'reset', 'password'],
     naam: ['name', 'domain', 'store'], online: ['store', 'checkout', 'online'],
@@ -307,6 +308,115 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     /* Harness probe: "saste kapray" still empty — kapray was only
        mapped in the editor picker, not here. */
     kapray: ['product', 'collection'],
+    /* next29 probe (~110 fresh queries; warranty/appointment/table
+       booking/restaurant/grocery/shoes/watch store stay honest
+       no-match): "upgrade/downgrade plan", "publish theme",
+       "newsletter signup", "stock update", "free store",
+       "youtube link", "map lagana" (matched See sitemap by
+       substring!), "cash register". */
+    upgrade: ['billing plan', 'compare plans', 'pay subscription'],
+    downgrade: ['billing plan', 'compare plans', 'pay subscription'],
+    publish: ['make a theme live', 'publish'],
+    signup: ['newsletter', 'subscribe'],
+    update: ['adjust', 'edit', 'update'],
+    free: ['free', 'trial'],
+    youtube: ['social'],
+    map: ['location', 'address'],
+    register: ['pos'],
+    /* "blog" matched all 40 Content & Blog rows through the
+       category label, led by Add a page; blog-post rows only. */
+    blog: ['blog post'],
+    /* next31 probe (~120 fresh queries; duplicate/copy product, cost/
+       margin, dark mode, opening hours, advance/partial payment stay
+       honest no-match — no such rows): spelling variants and plain
+       words that found nothing though the row exists. */
+    hisab: ['sales', 'report', 'billing', 'invoice'],
+    kapra: ['product', 'collection'],
+    wazan: ['weight'], naap: ['size', 'option'],
+    faida: ['sales report', 'revenue chart'],
+    kamai: ['sales report', 'revenue chart'],
+    rabta: ['contact', 'support', 'whatsapp'],
+    daily: ['sales report', 'report date'],
+    weekly: ['sales report', 'report date'],
+    monthly: ['month', 'sales report'],
+    yearly: ['compare plans', 'billing plan'],
+    annual: ['compare plans', 'billing plan'],
+    graph: ['chart'],
+    unpublish: ['visibility', 'status'],
+    hidden: ['visibility', 'hide'],
+    exit: ['popup'],
+    broadcast: ['campaign', 'newsletter'],
+    feed: ['social links', 'social'],
+    estimated: ['delivery estimate'],
+    locator: ['location', 'address'],
+    translation: ['translate'],
+    multilingual: ['language', 'translate'],
+    godown: ['warehouse', 'inventory location', 'stock at a location'],
+    multiple: ['location'],
+    google: ['seo', 'analytics', 'social', 'location'],
+    carousel: ['banner section', 'homepage section'],
+    marquee: ['announcement', 'banner'],
+    accordion: ['faq'],
+    max: ['maximum', 'minimum bulk', 'usage limit'],
+    /* next32 probe (~50 fresh Roman/English queries; working/opening
+       hours, appointment, table booking stay honest no-match):
+       time words, rasid/madad/sawal, product-type words a seller
+       types instead of "product", and "list" — which matched only
+       "See customer wishlist" (list inside wishlist) for
+       "customer list", and nothing for "product list". */
+    hafta: ['sales report', 'report date'], haftay: ['sales report', 'report date'],
+    mahina: ['month', 'sales report'], mahinay: ['month', 'sales report'],
+    saal: ['sales report', 'compare plans'],
+    roz: ['sales report', 'report date'], rozana: ['sales report', 'report date'],
+    ginti: ['count'],
+    rasid: ['invoice', 'receipt'], parchi: ['invoice', 'receipt'],
+    madad: ['support', 'faq'], masla: ['support', 'faq'],
+    sawal: ['faq'], jawab: ['faq', 'answer', 'reply'],
+    ghari: ['product', 'collection'], joota: ['product', 'collection'],
+    jootay: ['product', 'collection'], kurta: ['product', 'collection'],
+    kurtay: ['product', 'collection'], chappal: ['product', 'collection'],
+    sabzi: ['product', 'collection'], phal: ['product', 'collection'],
+    khana: ['product', 'collection'], chai: ['product', 'collection'],
+    gosht: ['product', 'collection'], doodh: ['product', 'collection'],
+    abaya: ['product', 'collection'], dupatta: ['product', 'collection'],
+    garmi: ['sale', 'discount', 'collection'],
+    sardi: ['sale', 'discount', 'collection'],
+    purana: ['history', 'order'], purani: ['history', 'compare-at'],
+    list: ['price list', 'see all'],
+    top: ['top products', 'best-selling', 'total spent'],
+    student: ['discount'], senior: ['discount'],
+    pdf: ['digital', 'download'],
+    available: ['availability', 'cod'],
+    /* next33 probe (~90 fresh queries; alt text, compress image,
+       webp, advance/partial payment, payment screenshot, site
+       down/slow stay honest no-match — no such rows): social
+       networks beyond fb/ig/tiktok, PK courier names, season /
+       occasion sale words, more product-type words, and plain
+       words that found nothing though the row exists. */
+    pinterest: ['social links', 'social'], twitter: ['social links', 'social'],
+    linkedin: ['social links', 'social'],
+    postex: ['courier'], tcs: ['courier'], leopards: ['courier'],
+    trax: ['courier'],
+    winter: ['sale', 'discount', 'collection'],
+    summer: ['sale', 'discount', 'collection'],
+    season: ['sale', 'discount', 'collection'],
+    shadi: ['sale', 'discount', 'collection'],
+    mehndi: ['sale', 'discount', 'collection'],
+    barsaat: ['sale', 'discount', 'collection'],
+    sardiyon: ['sale', 'discount', 'collection'],
+    garmiyon: ['sale', 'discount', 'collection'],
+    ladies: ['product', 'collection'], gents: ['product', 'collection'],
+    makeup: ['product', 'collection'], perfume: ['product', 'collection'],
+    attar: ['product', 'collection'], charger: ['product', 'collection'],
+    laptop: ['product', 'collection'], fridge: ['product', 'collection'],
+    pankha: ['product', 'collection'], solar: ['product', 'collection'],
+    battery: ['product', 'collection'], jahez: ['product', 'collection'],
+    sona: ['product', 'collection'],
+    helpline: ['support phone'], complaint: ['support ticket', 'support articles'],
+    galat: ['return', 'exchange'],
+    trending: ['featured', 'best-selling'], viral: ['featured', 'best-selling'],
+    fail: ['failed'], symbol: ['currency'],
+    url: ['url', 'slug', 'domain'],
   };
   /* Plurals are how people type: "coupons", "themes", "invoices",
      "categories" matched nothing (catalogue words are singular). */
@@ -339,7 +449,9 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     /* next15: phrases that found nothing though the row exists. */
     'terms and conditions': ['terms page', 'terms checkbox'],
     'terms conditions': ['terms page', 'terms checkbox'],
-    'search bar': ['search'], 'top bar': ['announcement bar'],
+    /* next31: ['search'] returned every "Search X" admin row;
+       the storefront search bar is edited in the header. */
+    'search bar': ['edit header'], 'top bar': ['announcement bar'],
     'mega menu': ['navigation menu', 'menu'],
     'digital download': ['digital', 'download limit', 'download grants'],
     'live chat': ['whatsapp'], 'sold out': ['out-of-stock'],
@@ -449,7 +561,7 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     'return policy page': ['return policy'],
     'store address change': ['store address'],
     'bank account add': ['bank account'],
-    'expiry date plan': ['next billing date', 'trial'], 
+    'expiry date plan': ['days left', 'trial'], 
     'change country': ['store country', 'market'],
     'country change': ['store country', 'market'],
     'city change': ['location', 'shipping zone'],
@@ -457,6 +569,95 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     /* next19: "purani qeemat" is the compare-at price, word-wise
        purani killed it. */
     'purani qeemat': ['compare-at price'],
+    /* next29: word-wise AND killed these though the row exists —
+       "plan change" led with currency/logo rows, "cart/checkout
+       page" and "report download" and "facebook page" found
+       nothing, "bulk price" nothing (wholesale rows exist). */
+    'plan change': ['billing plan', 'compare plans', 'pay subscription'],
+    'change plan': ['billing plan', 'compare plans', 'pay subscription'],
+    'cart page': ['cart'], 'checkout page': ['checkout'],
+    'report download': ['export a report', 'report'],
+    'facebook page': ['social links'], 'facebook page link': ['social links'],
+    'bulk price': ['wholesale', 'price list'],
+    'bulk price change': ['wholesale', 'price list'],
+    /* next31 phrases: word-wise AND killed these though the row is
+       right there. Name-only, like every phrase above. */
+    'buy domain': ['connect a custom domain', 'domain'],
+    'purchase domain': ['connect a custom domain', 'domain'],
+    'domain price': ['connect a custom domain', 'domain'],
+    'sales chart': ['revenue chart', 'sales report'],
+    'cookie banner': ['privacy', 'policy'],
+    'newsletter popup': ['popup', 'newsletter'],
+    'gift note': ['gift wrap'],
+    'bulk message': ['campaign', 'newsletter'],
+    'bulk sms': ['campaign', 'newsletter'],
+    'bulk email': ['campaign', 'newsletter'],
+    'frequently bought': ['cross-sell', 'upsell'],
+    'recommended products': ['cross-sell', 'upsell'],
+    'similar products': ['cross-sell', 'upsell'],
+    'you may also like': ['cross-sell', 'upsell'],
+    /* No product-compare row exists; word-wise it returned the
+       compare-AT price row, which is a different thing entirely.
+       Name-only phrase with no matching name = honest no-match. */
+    'compare products': ['compare products'],
+    'quantity limit': ['minimum bulk quantity', 'usage limit'],
+    'vat number': ['vat / gst', 'tax'],
+    'refund status': ['refund history', 'refund'],
+    'points expire': ['loyalty points'],
+    'skip subscription': ['customer subscriptions', 'subscription'],
+    'heading font': ['store fonts'],
+    'button color': ['store colours'], 'button colour': ['store colours'],
+    'background color': ['store colours'],
+    'background colour': ['store colours'],
+    'hero video': ['video section', 'video embed'],
+    'video banner': ['video section', 'video embed'],
+    'google map': ['location', 'address'],
+    'map embed': ['location', 'address'],
+    'pehla page': ['homepage'],
+    'birthday gift': ['gift card', 'gift wrap'],
+    'ek ke sath ek free': ['buy-x-get-y'],
+    'hisab kitab': ['sales report', 'billing'],
+    'monthly plan': ['billing plan', 'compare plans', 'free-first-month'],
+    'whatsapp broadcast': ['whatsapp', 'campaign'],
+    'report graph': ['revenue chart', 'sales report'],
+    'multiple locations': ['inventory location', 'transfer stock', 'location product'],
+    /* next32 phrases: "store name" returned 101 rows led by
+       storefront rows; "account band" / "video course" found
+       nothing though the row exists; no booking row exists, so
+       "book now" must not return courier-booking rows. */
+    'customer list': ['see all customers'],
+    'purana order': ['order history', 'see all orders'],
+    'product list': ['search products', 'filter products'],
+    'order list': ['see all orders'],
+    'store name': ['set store name'],
+    'account band': ['pause the store', 'delete the store'],
+    'dukaan kholna': ['pause the store'], 'store kholna': ['pause the store'],
+    'video course': ['digital'],
+    'book now': ['book now'],
+    /* next33 phrases: word-wise AND killed these, or the wrong rows
+       led — "cash on delivery" was led by discount CODE rows,
+       "google analytics" returned 41 report rows, "exchange rate"
+       was led by reviews (rate), "jazzcash number" returned only
+       "Require phone at checkout", "code nahi aya" discount codes. */
+    'cash on delivery': ['cash on delivery', 'cod fee', 'cod vs', 'for cod', 'cod only'],
+    'google analytics': ['google analytics'],
+    'exchange rate': ['exchange rate'],
+    'tax rate': ['tax rate', 'vat / gst'],
+    'account number': ['bank account'],
+    'raast id': ['bank transfer', 'bank account'],
+    'jazzcash number': ['bank account', 'payment method'],
+    'easypaisa number': ['bank account', 'payment method'],
+    'mobile cover': ['product', 'collection'],
+    'new arrival': ['featured'],
+    'best seller': ['best-selling', 'top products'],
+    'half price': ['percentage discount', 'automatic discount', 'discount code'],
+    'chand raat': ['sale', 'discount', 'countdown'],
+    '404 page': ['404'],
+    'login masla': ['login', 'otp', 'password'],
+    'password galat': ['password', 'forgotten'],
+    'code nahi aya': ['otp'],
+    'address galat': ['customer address', 'shipping address', 'store address'],
+    'card fail': ['failed payment'], 'card failed': ['failed payment'],
   };
   /* Punctuation is how people type on phones: "discount?", "theme,"
      and "e-mail" / "check-out" all matched nothing. Normalise known
@@ -465,7 +666,7 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
   const normQ = q.trim().toLowerCase()
     .replace(/e-?mail/g, 'email').replace(/check-?out/g, 'checkout')
     .replace(/sign-?up/g, 'signup').replace(/[^a-z0-9\s-]/g, ' ');
-  const phrase = PHRASES[normQ.replace(/\s+/g, ' ').trim()];
+  const phraseKey = normQ.replace(/\s+/g, ' ').trim();
   /* 'and/from/with/your/all' too: "question and answer", "import
      from shopify" and "all products" each had a filler killer word. */
   const STOP = new Set(['us', 'my', 'the', 'a', 'an', 'to', 'for', 'me',
@@ -488,9 +689,32 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     'aya', 'aaya', 'ghar', 'banana', 'ko', 'over', 'kam', 'select',
     'check', 'give',
     /* next19: "ghar baithe order" — baithe was the killer word. */
-    'baithe']);
+    'baithe',
+    /* next29 Roman filler killer words: "apni dukaan", "blog
+       likhna", "backup lena", "pos chalana", "domain khareedna"
+       (connect-domain rows are the honest closest). */
+    'apni', 'apna', 'likhna', 'lena', 'chalana', 'khareedna',
+    /* next31 Roman postpositions/time words were killer words:
+       "card se payment", "search mein product", "header mein logo",
+       "refund kab milega", "aaj/kal ki bikri", "bachon ke kapray"
+       (audience qualifiers have no rows of their own), "one click
+       checkout". */
+    'se', 'mein', 'kab', 'liye', 'aaj', 'kal', 'bachon', 'aurton',
+    'mardon', 'sath', 'one', 'click',
+    /* next32 filler killers: "free delivery above 2000" (above,
+       like over), "password yaad nahi / login nahi ho raha",
+       "madad chahiye", "dukaan kholna" (verb, like karna). */
+    'above', 'nahi', 'yaad', 'raha', 'chahiye', 'kholna',
+    /* next33: "free home delivery" — home was the killer word
+       (homepage one-word still matches itself). */
+    'home']);
   const rawWords = normQ.split(/[\s-]+/).filter(Boolean);
   const keptWords = rawWords.filter(w => !STOP.has(w));
+  /* Phrase lookup ran on the raw query, so a filler word killed the
+     phrase: "search bar lagana", "gift card dena", "track order
+     karna" all fell back to word-wise AND and found nothing/wrong
+     rows. Retry the phrase on the stopword-stripped query. */
+  const phrase = PHRASES[phraseKey] || PHRASES[keptWords.join(' ')];
   const words = phrase ? [phrase]
     : (keptWords.length ? keptWords : rawWords)
     .map(w => SYNONYMS[w] || SYNONYMS[singular(w)] || [w, singular(w)]);
@@ -536,7 +760,8 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
   useEffect(() => {
     if (!highlight) return;
     document.getElementById(`feature-${highlight}`)
-      ?.scrollIntoView({block: 'center', behavior: 'smooth'});
+      ?.scrollIntoView({block: 'center',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -648,7 +873,8 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
               no collapse — only scrolling all the way up. */}
           {limit > 40 && (
           <button type="button" id="feature-show-fewer" className="btn secondary" style={{minHeight: 48}}
-            onClick={() => { setLimit(40); window.scrollTo({top: 0, behavior: 'smooth'});
+            onClick={() => { setLimit(40);
+              window.scrollTo({top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
               /* This button unmounts on collapse: focus to Show more. */
               setTimeout(() => (document.getElementById('feature-show-more') || searchRef.current)?.focus(), 50); }}>
             Show fewer</button>)}

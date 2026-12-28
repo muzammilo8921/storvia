@@ -30,17 +30,25 @@ function publicSiteUrl(raw:string):string{
 }
 const bounded=(v:unknown,max:number)=>String(v||'').trim().slice(0,max);
 
-async function saved():Promise<PlatformIntegrations>{
+async function saved(strict=false):Promise<PlatformIntegrations>{
  try{
   const row=await prisma.platformSetting.findUnique({where:{key:KEY}});
   if(!row?.value)return{...EMPTY};
   const c=decryptCredentials(row.value)||{};
   return{...EMPTY,...Object.fromEntries(Object.keys(EMPTY).map(k=>[k,String((c as any)[k]||'')]))} as PlatformIntegrations;
- }catch{return{...EMPTY}}
+ }catch(e){if(strict)throw e;return{...EMPTY}}
 }
 /** Effective config: panel-saved first, env fallback. Server-only. */
+/** Strict: a DB read failure throws instead of reading as "nothing
+ *  configured" — detach (batch62) must tell retryable config-read
+ *  failure apart from genuinely unconfigured (non-retryable). */
+export async function platformIntegrationsStrict():Promise<PlatformIntegrations>{
+ return platformIntegrationsFrom(await saved(true));
+}
 export async function platformIntegrations():Promise<PlatformIntegrations>{
- const s=await saved();
+ return platformIntegrationsFrom(await saved());
+}
+function platformIntegrationsFrom(s:PlatformIntegrations):PlatformIntegrations{
  return{
   vercelToken:s.vercelToken||(process.env.VERCEL_API_TOKEN||'').trim(),
   vercelProjectId:s.vercelProjectId||(process.env.VERCEL_PROJECT_ID||'').trim(),

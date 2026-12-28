@@ -137,7 +137,13 @@ export async function releaseOrderReservation(
 /** Sweep expired reservations (bounded). Called lazily from checkout and
  *  the retry route, plus the cron route — never rely on cron alone. */
 export async function releaseExpiredReservations(
-  args: {storeId?: string; limit?: number} = {},
+  args: {storeId?: string; limit?: number;
+    /** Cron honesty out-param: list failure / per-order throw must not
+     *  read as released=0 ok. Lazy checkout callers omit it (their own
+     *  catch keeps checkout moving; the cron backstop reports). A
+     *  false from releaseOrderReservation is a legit CAS no-op
+     *  (paid/released concurrently), never counted as failed. */
+    stats?: {listFailed: boolean; failed: number}} = {},
 ): Promise<number> {
   const cutoff = new Date(Date.now() - RESERVATION_TTL_MS);
   const rows = await prisma.order.findMany({
@@ -151,10 +157,21 @@ export async function releaseExpiredReservations(
     select: {id: true},
     orderBy: {createdAt: 'asc'},
     take: Math.min(100, Math.max(1, args.limit ?? 20)),
-  }).catch(() => [] as {id: string}[]);
+  }).catch((e: any) => {
+    if (args.stats) args.stats.listFailed = true;
+    console.error('[payment-reservations] list failed:', e?.code || '',
+      e instanceof Error ? e.message : e);
+    return [] as {id: string}[];
+  });
   let released = 0;
   for (const r of rows) {
-    if (await releaseOrderReservation(r.id, 'expired').catch(() => false)) released++;
+    const ok = await releaseOrderReservation(r.id, 'expired').catch((e: any) => {
+      if (args.stats) args.stats.failed++;
+      console.error('[payment-reservations] release failed:', r.id, e?.code || '',
+        e instanceof Error ? e.message : e);
+      return false;
+    });
+    if (ok) released++;
   }
   return released;
 }
@@ -164,7 +181,15 @@ export async function releaseExpiredReservations(
  *  — and for form-post providers the signed payment fields — in clear. */
 export function httpsPaymentUrl(v: unknown): string {
   try { const u = new URL(String(v || ''));
-    return u.protocol === 'https:' && !u.username && !u.password ? u.toString() : '';
+    // Loopback destination strands the payer (and, for form-post
+    // providers, posts the signed payment fields to the payer's own
+    // machine) — same full set incl. trailing-dot localhost./0/8.
+    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    const loopback = host === 'localhost' || host.endsWith('.localhost')
+      || /^127\.\d+\.\d+\.\d+$/.test(host) || /^0\.\d+\.\d+\.\d+$/.test(host)
+      || host === '::1' || host === '::';
+    return u.protocol === 'https:' && !!host && !loopback && !u.username && !u.password
+      ? u.toString() : '';
   } catch { return ''; }
 }
 
@@ -227,8 +252,18 @@ export async function createPaymentSessionForOrder(args: {
       return originUrl.origin;
     try {
       const u = new URL(siteUrl());
-      if (u.protocol === 'https:' && !u.username && !u.password
-        && !['localhost','127.0.0.1','::1','0.0.0.0'].includes(u.hostname))
+      // Canonical https origin only (batch62): no userinfo, no
+      // nonstandard port (:8443 — URL normalises :443 away), no
+      // loopback in production. Hostname keeps IPv6 brackets, and
+      // loopback is all of 127/8 + *.localhost, not just 127.0.0.1.
+      // Trailing dot (https://localhost.) dodged exact/suffix checks;
+      // 0/8 strands the proof/IPN like 0.0.0.0.
+      const host = u.hostname.toLowerCase().replace(/\.+$/,'');
+      const loopback = host === 'localhost' || host.endsWith('.localhost')
+        || host === '[::1]' || host === '::1'
+        || /^0\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
+        || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+      if (u.protocol === 'https:' && !u.username && !u.password && !u.port && !loopback)
         return u.origin;
     } catch {}
     return '';

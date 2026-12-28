@@ -5,7 +5,7 @@ import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';import 
 import {AddToCart} from '@/components/storefront';import {ReviewsSection} from '@/components/reviews-section';import {reviewSummary,publicReview} from '@/lib/reviews';import {publicProduct} from '@/lib/public-product';import {hasApp} from '@/lib/apps';
 import {WishlistButton,BackInStockForm} from '@/components/storefront-apps';import {StickyBuyBar} from '@/components/sticky-buy-bar';import {RecentlyViewed,TrackRecent} from '@/components/recently-viewed';import {ViewContentEvent} from '@/components/pixels';import {Stars} from '@/components/ui';import {ProductCard} from '@/components/product-card';import {ProductGlassPanel} from '@/components/product-glass-panel';import {ProductShare} from '@/components/product-share';import {ProductGallery} from '@/components/product-gallery';import {variantPriceRange,hasRealVariants} from '@/lib/variants';
 import {sanitizeHtml} from '@/lib/sanitize';import {isProductLive,listedProductWhere,liveProductWhere,parseTags,parseIdList} from '@/lib/products';
-import {optionsForProduct,isPurchasable} from '@/lib/product-options';
+import {optionsForProduct,isPurchasable} from '@/lib/product-options';import {minPurchasablePrice,isBuyable} from '@/lib/catalog';
 import {loyaltyConfig,pointsForAmount} from '@/lib/loyalty';import {getCustomerSession} from '@/lib/customer-account';import {activeMembership} from '@/lib/product-types-server';
 import {JsonLd} from '@/components/json-ld';import {Breadcrumbs} from '@/components/breadcrumbs';import {buildMetadata,productJsonLd,breadcrumbJsonLd,metaDescription} from '@/lib/seo';
 export const dynamic='force-dynamic';
@@ -45,8 +45,10 @@ export async function generateMetadata({params}:{params:Promise<{storeSlug:strin
   siteName:store.name,type:'product',
   // dec28-next24: link preview promised base price + product.stock
   // (variant-only in-stock read "out of stock" at a price nobody pays).
-  price:{amount:(()=>{const vs=((product as any).variants||[]).filter((v:any)=>isPurchasable(v));return vs.length?Math.min(...vs.map((v:any)=>v.price)):product.price})(),currency},
-  availability:(((product as any).variants||[]).length?((product as any).variants||[]).some((v:any)=>isPurchasable(v)):product.stock>0||['digital','membership'].includes((product as any).kind)||((product as any).preorderReleaseAt&&new Date((product as any).preorderReleaseAt)>new Date()))?'in stock':'out of stock',
+  // dec28-next32: virtual (digital/membership/live preorder) variants sell
+  // at stock 0 — OG fell back to base price + "out of stock" for them.
+  price:{amount:minPurchasablePrice(product as any),currency},
+  availability:isBuyable(product as any)?'in stock':'out of stock',
   keywords:[product.title,store.name,store.category,(product as any).vendor,(product as any).productType,...parseTags((product as any).tags)].filter(Boolean) as string[]});
 }
 export default async function Page({params}:{params:Promise<{storeSlug:string;id:string}>}){
@@ -69,11 +71,14 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
  // dec28-next24: headline/glass/loyalty/JSON-LD range is purchasable
  // variants only — cheapest sold-out size must not headline the page.
  // Nothing buyable: fall back to the full range (sold-out state shows).
- const buyableVariants=product.variants.filter((v:any)=>isPurchasable(v));
+ // dec28-next26: virtual variants all sell at stock 0 — headline range,
+ // glass-panel stock, offer count and back-in-stock form all read them
+ // as sold out while AddToCart sold them.
+ const virtual=['digital','membership'].includes((product as any).kind)
+  ||(!!(product as any).preorderReleaseAt&&new Date((product as any).preorderReleaseAt)>new Date());
+ const buyableVariants=product.variants.filter((v:any)=>virtual||isPurchasable(v));
  const vRange=variantPriceRange(buyableVariants.length?buyableVariants:product.variants,product.price);
- const anyBuyable=product.variants.length?buyableVariants.length>0
-  :product.stock>0||['digital','membership'].includes((product as any).kind)
-   ||(!!(product as any).preorderReleaseAt&&new Date((product as any).preorderReleaseAt)>new Date());
+ const anyBuyable=virtual||(product.variants.length?buyableVariants.length>0:product.stock>0);
  const specOptions=optionsForProduct(product as any,product.variants as any);
  const realVariants=hasRealVariants(product.variants);
  // Related: same collection first (newest first), then fill remaining slots
@@ -89,14 +94,14 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
  const related=sameCollection.length>=4?sameCollection:[...sameCollection,...await prisma.product.findMany({where:{storeId:store.id,...listedProductWhere(),id:{notIn:[product.id,...pickIds,...sameCollection.map(p=>p.id)]}},take:4-sameCollection.length,orderBy:{createdAt:'desc'},include:{reviews:{where:{status:'approved'},select:{rating:true}},variants:{where:{active:true},orderBy:{position:'asc'},take:200,select:{id:true,title:true,price:true,compareAt:true,stock:true,image:true,optionValues:true,weightKg:true,trackStock:true,backorder:true,requiresShipping:true,active:true,isDefault:true,position:true}}}})];
  const appsOn=(k:string)=>hasApp(store as any,k);
  const reviewsOn=appsOn('reviews')&&(product as any).reviewsEnabled!==false;
- const anySoldOutVariant=product.variants.some((v:any)=>!isPurchasable(v));
+ const anySoldOutVariant=!virtual&&product.variants.some((v:any)=>!isPurchasable(v));
  const pub=maskStock(publicProduct(product));
  const initialReviews=product.reviews.slice(0,10).map((r:any)=>({...publicReview(r),createdAt:r.createdAt.toISOString()}));
  const jsonLd=[productJsonLd({store:store as any,product:product as any,currency,priceMin:vRange.min,priceMax:vRange.max,offerCount:realVariants?Math.max(1,buyableVariants.length):1,stock:anyBuyable?99:0,reviewsEnabled:reviewsOn}),
   breadcrumbJsonLd([{name:store.name,path:`/s/${storeSlug}`},{name:'Shop',path:`/s/${storeSlug}/shop`},...(product.collection?[{name:product.collection.title,path:`/s/${storeSlug}/collections/${product.collection.slug}`}]:[]),{name:product.title,path:`/s/${storeSlug}/product/${product.slug||product.id}`}])];
  return <div>
   <JsonLd data={jsonLd}/>
-  <ViewContentEvent id={product.id} title={product.title} price={product.price} currency={currency}/>
+  <ViewContentEvent id={product.id} title={product.title} price={vRange.min} currency={currency}/>
   {appsOn('recently')&&<TrackRecent slug={storeSlug} product={pub}/>}
   <Breadcrumbs jsonLd={false} items={[{name:store.name,href:`/s/${storeSlug}`},
    ...(product.collection?[{name:'Collections',href:`/s/${storeSlug}/collections`},
@@ -112,6 +117,14 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
     <div className="row" style={{flexWrap:'wrap',gap:10}}><span style={{fontSize:30,fontWeight:800,color:t.accent}}>{vRange.max>vRange.min?`${fmtPrice(vRange.min,currency)} – ${fmtPrice(vRange.max,currency)}`:fmtPrice(vRange.min,currency)}</span>
     {vRange.max===vRange.min&&Number(product.compareAt)>vRange.min&&<s className="muted" style={{fontSize:20}}>{fmtPrice(Number(product.compareAt),currency)}</s>}
     </div>
+    {(()=>{/* dec28-next33: headline is full price — advance/balance
+       split named here, not only inside the buy box below. */
+     const pct=(product as any).preorderDepositPercent;
+     const live=!!(product as any).preorderReleaseAt&&new Date((product as any).preorderReleaseAt)>new Date();
+     if(!live||pct==null||pct>=100)return null;
+     const adv=Math.round(vRange.min*Math.min(100,Math.max(0,pct)))/100;
+     return <p style={{margin:'6px 0 0',fontSize:14,fontWeight:700,color:'#b45309'}}>
+      Pre-order · {adv>0?`abhi advance ${fmtPrice(adv,currency)}${vRange.max>vRange.min?' se shuru':''}, baaki release par dena hoga`:'abhi advance nahi, kul qeemat release par deni hogi'}</p>})()}
     {realVariants&&<p className="muted" style={{margin:'6px 0 0',fontSize:14}}>{vRange.max>vRange.min?'Qeemat size / rang ke hisaab se badalti hai — neechay apna option chunein, usi ki qeemat aur stock saaf dikh jayega.':'Sab options ki qeemat yehi hai — neechay apna option chunein.'}{anySoldOutVariant?' Jo option khatam hai wo band (sold out) dikhega, order nahi hoga.':''}</p>}
     {(product as any).shortDescription&&<p style={{lineHeight:1.7,fontWeight:600}}>{(product as any).shortDescription}</p>}
     {(product as any).descriptionHtml
@@ -125,7 +138,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
       {(product as any).productType&&<tr><td className="muted" style={{padding:'4px 16px 4px 0'}}>Type</td><td>{(product as any).productType}</td></tr>}
       {(product as any).weightKg>0&&<tr><td className="muted" style={{padding:'4px 16px 4px 0'}}>Weight</td><td>{(product as any).weightKg} kg</td></tr>}
      </tbody></table>}
-    <ProductGlassPanel stock={anyBuyable?99:0} /* masked: exact vStock must not serialize to client */ price={vRange.min} compareAt={product.compareAt} currency={currency} codEnabled={!!store.settingsObj.codEnabled} bankTransferEnabled={!!(store.settingsObj as any).bankTransferEnabled}/>
+    <ProductGlassPanel stock={anyBuyable?99:0} /* masked: exact vStock must not serialize to client */ price={vRange.min} compareAt={vRange.max===vRange.min?product.compareAt:null} availabilityLabel={(product as any).kind==='digital'?'Foran download milega':(product as any).kind==='membership'?'Membership foran shuru hogi':virtual?'Pre-order hai — release par bheja jayega':undefined} currency={currency} codEnabled={!!store.settingsObj.codEnabled} bankTransferEnabled={!!(store.settingsObj as any).bankTransferEnabled}/>
     <AddToCart slug={storeSlug} currency={currency} product={pub}/>
     <div className="row" style={{marginTop:14,flexWrap:'wrap'}}>
      {appsOn('wishlist')&&<WishlistButton slug={storeSlug} product={pub}/>}

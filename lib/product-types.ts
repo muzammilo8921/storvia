@@ -71,6 +71,15 @@ export function preorderSplit(price: number, depositPercent: unknown) {
 export const kindLabel = (k: unknown) =>
   ({ physical: 'Physical', digital: 'Digital download', bundle: 'Bundle', membership: 'Membership' } as Record<string, string>)[normalizeKind(k)];
 export const isHttpsUrl = (u: unknown) => {
-  try { const url = new URL(String(u || '')); return url.protocol === 'https:' || url.hostname === 'localhost'; }
+  // Delivery (lib/product-types-server) requires https://, so an
+  // http://localhost asset was accepted at save and never delivered;
+  // https loopback (127/8, *.localhost, [::1], 0/8) strands the file
+  // on the customer's own machine. Same full-loopback set as webhooks.
+  try { const url = new URL(String(u || ''));
+    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    const local = host === 'localhost' || host.endsWith('.localhost')
+      || /^127\.\d+\.\d+\.\d+$/.test(host) || /^0\.\d+\.\d+\.\d+$/.test(host)
+      || host === '::1' || host === '::';
+    return url.protocol === 'https:' && !!host && !local && !url.username && !url.password; }
   catch { return false; }
 };

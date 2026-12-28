@@ -1,55 +1,149 @@
 'use client';
-import CustomSelect from './custom-select';
 import {humanError} from '@/lib/human-status';
-import {useState} from 'react';import {useRouter} from 'next/navigation';
-import {useConfirm} from './modal-drawer';import {toast} from './toast';
-export function OwnerAction({action,id,label,confirmText,danger,extra}:{action:string;id?:string;label:string;confirmText?:string;danger?:boolean;extra?:any}){
- const router=useRouter();const confirm=useConfirm();const [busy,setBusy]=useState(false);
- return <button type="button" style={{minHeight:44}} className={danger?'btn danger small':'btn secondary small'} disabled={busy} aria-busy={busy} onClick={async()=>{
+import {useRef,useState} from 'react';import {useRouter} from 'next/navigation';
+import {useConfirm,usePrompt} from './modal-drawer';
+import {useUnsavedGuard} from './use-unsaved-guard';
+import {SaveStatus} from './save-status';
+// The old instant PlanSelect (no confirm, no error, no busy) is gone:
+// one plan-assign door, re-exported under the old name for any caller.
+export {PlanAssignSelect as PlanSelect} from './plan-assign';
+
+export function OwnerAction({action,id,label,confirmText,danger,extra,needsPassword}:{action:string;id?:string;label:string;confirmText?:string;danger?:boolean;extra?:any;needsPassword?:boolean}){
+ const router=useRouter();const confirm=useConfirm();const promptDialog=usePrompt();
+ const [busy,setBusy]=useState(false);const [result,setResult]=useState<{ok:boolean;text:string}|null>(null);
+ return <span style={{display:'inline-flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+  <button type="button" style={{minHeight:44}} className={danger?'btn danger small':'btn secondary small'} disabled={busy} aria-busy={busy} onClick={async()=>{
   if(busy)return;
-  // Glass confirm (mounted ModalProvider) instead of native confirm();
-  // danger dialogs focus Cancel, so a reflexive Enter can't delete.
-  if(confirmText&&!(await confirm({title:confirmText,confirmLabel:label,cancelLabel:'Keep it',danger:!!danger})))return;
-  setBusy(true);
+  // Sensitive owner actions (plan.delete etc.) need password reauth
+  // server-side; without it this button could only ever 401. One
+  // password prompt carries the confirm wording — never two dialogs.
+  let password='';
+  if(needsPassword){
+   password=(await promptDialog({title:confirmText||label,description:'Enter your owner password to confirm.',
+    placeholder:'Owner password',inputType:'password',confirmLabel:label,cancelLabel:'Keep it',danger:!!danger}))||'';
+   if(!password)return;
+  }else if(confirmText&&!(await confirm({title:confirmText,confirmLabel:label,cancelLabel:'Keep it',danger:!!danger})))return;
+  setBusy(true);setResult(null);
   try{
-   const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id:id||'',...(extra||{})})});
+   const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id:id||'',...(extra||{}),...(needsPassword?{password}:{})})});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok){toast.error(humanError({status:r.status,server:d.error,action:'That action',dataSafe:'Nothing was changed.'}));return}
-   toast.success(`${label} done.`);
+   if(!r.ok){setResult({ok:false,text:humanError({status:r.status,server:d.error,action:'That action',dataSafe:'Nothing was changed.'})});return}
+   setResult({ok:true,text:`${label} done.`});
    router.refresh();
   }catch{
-   toast.error('Network error — nothing was changed. Please try again.');
+   setResult({ok:false,text:'Network error — nothing was changed. Please try again.'});
   }finally{setBusy(false)}
  }}>{busy?'Working…':label}</button>
+  {result&&<span role={result.ok?'status':'alert'} style={{fontSize:13,fontWeight:600,...(result.ok?{}:{color:'#b91c1c'})}}>{result.text}</span>}
+ </span>
 }
-export function PlanSelect({storeId,plan,plans}:{storeId:string;plan:string;plans:string[]}){
- const router=useRouter();
- return <CustomSelect className="input" style={{width:140,padding:'7px 10px'}} value={plan} onChange={async e=>{
-  await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'store.plan',id:storeId,plan:e.target.value})});
-  router.refresh();
- }}>{[...new Set([...plans,plan])].map(p=><option key={p} value={p}>{p}</option>)}</CustomSelect>
-}
-export function OwnerForm({action,fields,button,initial,extra}:{action:string;fields:{name:string;label:string;type?:string;placeholder?:string}[];button:string;initial?:Record<string,any>;extra?:Record<string,any>}){
- const router=useRouter();const [v,setV]=useState<any>(initial||{});const [msg,setMsg]=useState('');const [err,setErr]=useState('');
- return <form className="card" style={{marginTop:18}} onSubmit={async e=>{e.preventDefault();setMsg('');setErr('');
-  const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...(extra||{}),...v})});
-  const d=await r.json().catch(()=>({}));
-  if(r.ok){setMsg(d.sent!==undefined?`Sent to ${d.sent} subscribers.`:'Saved.');if(!initial)setV({});router.refresh()}else setErr(humanError({status:r.status,server:d.error,action:'That action',dataSafe:'Nothing was changed.'}))}}>
-  {msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}
-  <div className="form-grid">{fields.map(f=><div key={f.name}><label>{f.label}</label>
-   {f.type==='textarea'?<textarea className="input" rows={4} placeholder={f.placeholder} value={v[f.name]||''} onChange={e=>setV({...v,[f.name]:e.target.value})}/>
-   :<input className="input" type={f.type||'text'} placeholder={f.placeholder} value={v[f.name]||''} onChange={e=>setV({...v,[f.name]:e.target.value})}/>}</div>)}</div>
-  <button className="btn" style={{marginTop:16}}>{button}</button>
+type OwnerField={name:string;label:string;type?:string;placeholder?:string};
+export function OwnerForm({action,fields,button,initial,extra,needsPassword}:{action:string;fields:OwnerField[];button:string;initial?:Record<string,any>;extra?:Record<string,any>;needsPassword?:boolean}){
+ const router=useRouter();const [v,setV]=useState<any>(initial||{});
+ const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [errField,setErrField]=useState('');
+ const [busy,setBusy]=useState(false);const [password,setPassword]=useState('');
+ const snap=useRef(JSON.stringify(initial||{}));
+ const dirty=JSON.stringify(v)!==snap.current;
+ // Typed legacy-plan / quick-send edits vanished on sidebar leave.
+ useUnsavedGuard(dirty,'changes');
+ const fail=(field:string,text:string)=>{setErrField(field);setErr(text);
+  requestAnimationFrame(()=>document.getElementById(`owner-${action}-${field}`)?.focus());};
+ const fieldErr=(f:string)=>err&&errField===f
+  ?<p id={`owner-${action}-${f}-err`} role="alert" style={{color:'#b91c1c',fontWeight:700,margin:'6px 0 0',fontSize:13}}>{err}</p>:null;
+ return <form className="card" style={{marginTop:18}} noValidate onSubmit={async e=>{e.preventDefault();
+  if(busy)return;setMsg('');setErr('');setErrField('');
+  // Field-near checks for the two live uses (legacy plan, quick send):
+  // name/subject/message must not be blank, price must not be negative.
+  for(const f of fields){
+   const val=String(v[f.name]??'').trim();
+   if(['name','subject','body'].includes(f.name)&&!val){fail(f.name,`${f.label} is empty — write it before saving.`);return}
+   if(f.type==='number'&&(!val||!Number.isFinite(Number(val))||Number(val)<0)){fail(f.name,`${f.label} must be 0 or more.`);return}
+  }
+  if(needsPassword&&!password){fail('password','Enter your owner password to confirm.');return}
+  setBusy(true);
+  try{
+   const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...(extra||{}),...v,...(needsPassword?{password}:{})})});
+   const d=await r.json().catch(()=>({}));
+   if(r.ok){
+    // SaveStatus by the button says Saved once; only a send count
+    // needs its own line.
+    if(d.sent!==undefined)setMsg(`Sent to ${d.sent} subscribers.`);
+    if(initial)snap.current=JSON.stringify(v);else{setV({});snap.current='{}'}
+    router.refresh();
+   }else if(r.status===401&&needsPassword)fail('password',humanError({status:r.status,server:d.error,action:'That action',dataSafe:'Nothing was changed.'}));
+   else setErr(humanError({status:r.status,server:d.error,action:'That action',dataSafe:'Nothing was changed.'}));
+  }catch{setErr('Network error — nothing was changed. Please try again.')}
+  finally{setBusy(false);setPassword('')}
+ }}>
+  <div className="form-grid">{fields.map(f=><div key={f.name}>
+   <label htmlFor={`owner-${action}-${f.name}`}>{f.label}</label>
+   {f.type==='textarea'
+    ?<textarea id={`owner-${action}-${f.name}`} className="input" rows={4} placeholder={f.placeholder} value={v[f.name]||''}
+      aria-invalid={errField===f.name} aria-describedby={errField===f.name?`owner-${action}-${f.name}-err`:undefined}
+      onChange={e=>{setV({...v,[f.name]:e.target.value});if(errField===f.name){setErr('');setErrField('')}}}/>
+    :<input id={`owner-${action}-${f.name}`} className="input" type={f.type||'text'} placeholder={f.placeholder} value={v[f.name]||''}
+      style={{minHeight:44}} {...(f.type==='number'?{min:0,inputMode:'numeric' as const}:{})}
+      aria-invalid={errField===f.name} aria-describedby={errField===f.name?`owner-${action}-${f.name}-err`:undefined}
+      onChange={e=>{setV({...v,[f.name]:e.target.value});if(errField===f.name){setErr('');setErrField('')}}}/>}
+   {fieldErr(f.name)}
+  </div>)}</div>
+  {needsPassword&&<div style={{marginTop:12}}>
+   <label htmlFor={`owner-${action}-password`}>Owner password (required to confirm)</label>
+   <input id={`owner-${action}-password`} className="input" type="password" autoComplete="current-password"
+    style={{minHeight:44}} value={password} placeholder="Confirm with your password"
+    aria-invalid={errField==='password'} aria-describedby={errField==='password'?`owner-${action}-password-err`:undefined}
+    onChange={e=>{setPassword(e.target.value);if(errField==='password'){setErr('');setErrField('')}}}/>
+   {fieldErr('password')}
+  </div>}
+  {msg&&<div className="success" role="status" style={{marginTop:14}}>{msg}</div>}
+  {err&&!errField&&<div className="error" role="alert" style={{marginTop:14}}>{err}</div>}
+  <div className="row" style={{gap:12,marginTop:16,flexWrap:'wrap',alignItems:'center'}}>
+   <button className="btn" style={{minHeight:44}} disabled={busy} aria-busy={busy}>{busy?'Working…':button}</button>
+   {(initial||dirty)&&<SaveStatus dirty={dirty} busy={busy}/>}
+  </div>
  </form>
 }
 export function SettingForm({initial}:{initial:Record<string,string>}){
- const router=useRouter();const [v,setV]=useState(initial);const [msg,setMsg]=useState('');
- const keys=[['siteName','Site name'],['supportEmail','Support email'],['maintenance','Maintenance mode (on/off)'],['signupOpen','Signups open (on/off)'],['announcementBar','Platform announcement bar']];
- return <form className="card" style={{marginTop:18}} onSubmit={async e=>{e.preventDefault();
-  for(const [k] of keys)await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'setting.save',key:k,value:v[k]||''})});
-  setMsg('Settings saved.');router.refresh()}}>
-  {msg&&<div className="success">{msg}</div>}
-  {keys.map(([k,label])=><div key={k}><label>{label}</label><input className="input" value={v[k]||''} onChange={e=>setV({...v,[k]:e.target.value})}/></div>)}
-  <button className="btn" style={{marginTop:16}}>Save settings</button>
+ const router=useRouter();const [v,setV]=useState(initial);
+ const [err,setErr]=useState('');const [errField,setErrField]=useState('');
+ const [busy,setBusy]=useState(false);
+ const snap=useRef(JSON.stringify(initial));
+ const dirty=JSON.stringify(v)!==snap.current;
+ useUnsavedGuard(dirty,'settings');
+ const keys:[string,string][]=[['siteName','Site name'],['supportEmail','Support email'],['maintenance','Maintenance mode (on/off)'],['signupOpen','Signups open (on/off)'],['announcementBar','Platform announcement bar']];
+ const fail=(field:string,text:string)=>{setErrField(field);setErr(text);
+  requestAnimationFrame(()=>document.getElementById(`owner-setting-${field}`)?.focus());};
+ return <form className="card" style={{marginTop:18}} noValidate onSubmit={async e=>{e.preventDefault();
+  if(busy)return;setErr('');setErrField('');
+  if(v.supportEmail&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.supportEmail.trim())){fail('supportEmail','Support email does not look like an email address.');return}
+  for(const k of ['maintenance','signupOpen'])
+   if(v[k]&&!['on','off'].includes(v[k].trim().toLowerCase())){fail(k,'Type on or off.');return}
+  setBusy(true);
+  // Save one by one and say so honestly: this used to announce
+  // success even when every request had failed.
+  const failed:string[]=[];
+  for(const [k,label] of keys){
+   try{
+    const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'setting.save',key:k,value:v[k]||''})});
+    if(!r.ok)failed.push(label);
+   }catch{failed.push(label)}
+  }
+  setBusy(false);
+  if(failed.length)setErr(`Not saved: ${failed.join(', ')}. The rest saved — check your connection and save again.`);
+  else{snap.current=JSON.stringify(v);router.refresh()}
+ }}>
+  {keys.map(([k,label])=><div key={k}>
+   <label htmlFor={`owner-setting-${k}`}>{label}</label>
+   <input id={`owner-setting-${k}`} className="input" style={{minHeight:44}}
+    type={k==='supportEmail'?'email':'text'} value={v[k]||''}
+    aria-invalid={errField===k} aria-describedby={errField===k?`owner-setting-${k}-err`:undefined}
+    onChange={e=>{setV({...v,[k]:e.target.value});if(errField===k){setErr('');setErrField('')}}}/>
+   {err&&errField===k&&<p id={`owner-setting-${k}-err`} role="alert" style={{color:'#b91c1c',fontWeight:700,margin:'6px 0 0',fontSize:13}}>{err}</p>}
+  </div>)}
+  {err&&!errField&&<div className="error" role="alert" style={{marginTop:14}}>{err}</div>}
+  <div className="row" style={{gap:12,marginTop:16,flexWrap:'wrap',alignItems:'center'}}>
+   <button className="btn" style={{minHeight:44}} disabled={busy} aria-busy={busy}>{busy?'Saving…':'Save settings'}</button>
+   <SaveStatus dirty={dirty} busy={busy}/>
+  </div>
  </form>
 }

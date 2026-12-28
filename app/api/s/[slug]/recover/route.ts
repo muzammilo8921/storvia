@@ -7,6 +7,9 @@ import {jsonRoute} from '@/lib/api-error';
 import {liveProductWhere} from '@/lib/products';
 import {emailIsMember} from '@/lib/member-access';
 import {assertStoreSellable} from '@/lib/tenant';
+import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,intervalLabel} from '@/lib/product-types';
+import {isPurchasable,purchasableCap,featuredImage} from '@/lib/product-options';
+import {bundleStock} from '@/lib/product-types-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,31 +48,55 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
   const member = products.some((x: any) => x.memberOnly)
     ? await emailIsMember(store.id, cart.email) : false;
   const byId = new Map(products.filter((x: any) => member || !x.memberOnly).map((x) => [x.id, x]));
-  const items = stored.flatMap((i) => {
-    if (!i.productId) return []; // legacy capture without ids cannot be restored safely
-    const prod = byId.get(i.productId);
-    if (!prod) return [];
-    const variant = i.variantId ? prod.variants.find((x) => x.id === i.variantId) : undefined;
-    if (i.variantId && !variant) return [];
-    if (variant && (variant as any).active === false) return []; // deactivated since capture
-    const stock = variant ? variant.stock : prod.stock;
-    // Untracked / backorder-allow lines stay restorable at stock 0
-    // (same sellable rule as capture/checkout); tracked deny lines drop.
-    const uncapped = variant
-      ? (variant as any).trackStock === false
-        || String((variant as any).backorder || '').startsWith('allow')
-      : false;
-    if (!uncapped && stock <= 0) return [];
-    return [{
+  // dec28-next31: same truth as cart revalidation — virtual/preorder
+  // sell at stock 0, preorder price is the advance (balance labelled,
+  // never in total), plan lines stay plan lines, bucketed cap/kind/
+  // shipping ride along. Before: ebook recovery 410'd, preorder came
+  // back at full price, subscription silently became one-time, digital
+  // counted as a delivery item and merge could re-inflate past stock.
+  const items: any[] = [];
+  for (const i of stored) {
+    if (!i.productId) continue;
+    const prod: any = byId.get(i.productId);
+    if (!prod) continue;
+    if (!i.variantId && prod.variants.length > 1) continue; // never invent a variant
+    const variant = i.variantId ? prod.variants.find((x: any) => x.id === i.variantId)
+      : prod.variants[0];
+    if (i.variantId && !variant) continue;
+    if (variant && variant.active === false) continue;
+    const kind = normalizeKind(prod.kind); const virtual = isVirtualKind(kind);
+    const preorder = isPreorder(prod) ? preorderSplit(variant ? variant.price : prod.price, prod.preorderDepositPercent) : null;
+    let cap = variant ? purchasableCap(variant) : Math.min(99, Math.max(0, prod.stock));
+    let available = variant ? isPurchasable(variant) : prod.stock > 0;
+    if (virtual || preorder) { available = true; cap = 99; }
+    if (kind === 'bundle') {
+      const b = await bundleStock(store.id, prod.id);
+      cap = b.available == null ? 99 : Math.min(99, b.available); available = cap > 0;
+    }
+    if (!available || cap < 1) continue;
+    let price = preorder ? preorder.deposit : (variant ? variant.price : prod.price);
+    let planLabel = '';
+    if (i.sellingPlanId) {
+      const plan = await (prisma as any).sellingPlan.findFirst({ where: { id: i.sellingPlanId, storeId: store.id, productId: prod.id, active: true } }).catch(() => null);
+      if (!plan || (plan.variantId && plan.variantId !== (variant?.id || ''))) continue;
+      price = plan.trialDays > 0 ? 0 : planPrice(variant ? variant.price : prod.price, plan.discountPercent);
+      planLabel = `Subscription ${intervalLabel(plan.interval, plan.intervalCount)}${plan.trialDays ? ` · ${plan.trialDays}d free trial` : ''}`;
+    }
+    items.push({
       productId: prod.id,
       ...(variant ? { variantId: variant.id } : {}),
+      ...(i.sellingPlanId ? { sellingPlanId: i.sellingPlanId, planLabel } : {}),
+      ...(preorder && preorder.balance > 0 ? { preorderBalance: preorder.balance, preorderReleaseAt: String(prod.preorderReleaseAt) } : {}),
       title: prod.title,
       variant: variant && prod.variants.length > 1 ? variant.title : '',
-      image: prod.image || '',
-      price: variant ? variant.price : prod.price,
-      quantity: uncapped ? Math.min(i.quantity, 99) : Math.min(i.quantity, stock, 99),
-    }];
-  });
+      image: variant?.image || featuredImage(prod),
+      price, kind,
+      quantity: Math.min(i.quantity, cap),
+      maxQuantity: cap <= 5 ? cap : 99,
+      weightKg: virtual ? 0 : (variant?.weightKg > 0 ? variant.weightKg : (prod.weightKg || 0)),
+      requiresShipping: !virtual && variant?.requiresShipping !== false && prod.requiresShipping !== false,
+    });
+  }
   if (!items.length)
     return NextResponse.json({ error: 'The items in this cart are no longer available.' }, { status: 410 });
   return NextResponse.json({ ok: true, email: cart.email, items });

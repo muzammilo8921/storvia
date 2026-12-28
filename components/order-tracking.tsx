@@ -300,8 +300,10 @@ export default function OrderTracking({ slug, storeName, initialNumber = '', wha
             {order.shipping > 0 && <p className="row between" style={{ margin: '6px 0' }}><span>Delivery charges</span><span>{fmt(order.currency, order.shipping)}</span></p>}
             {order.tax > 0 && <p className="row between" style={{ margin: '6px 0' }}><span>Tax</span><span>{fmt(order.currency, order.tax)}</span></p>}
             <p className="row between" style={{ margin: '8px 0', gap: 12, flexWrap: 'wrap' }}><b>Kul rakam — Total ({order.paymentLabel})</b><b>{fmt(order.currency, order.total)}</b></p>
+            {order.preorderBalance > 0 && !cancelled &&
+              <p className="row between" style={{ margin: '6px 0', gap: 12, flexWrap: 'wrap', color: '#b45309', fontWeight: 600 }}><span>Pre-order ke baaki paisay (release par dene honge{order.preorderReleaseAt ? ` — ${new Date(order.preorderReleaseAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''})</span><span>{fmt(order.currency, order.preorderBalance)}</span></p>}
             {order.paymentMethod === 'cod' && !cancelled && order.status !== 'delivered' &&
-              <p className="muted">Parcel milne par rider ko {fmt(order.currency, order.total)} cash dein — khulay paisay ready rakhein, is se zyada nahi dena.</p>}
+              <p className="muted">Parcel milne par rider ko {fmt(order.currency, order.total)} cash dein — khulay paisay ready rakhein{order.preorderBalance > 0 ? `, pre-order ke baaki ${fmt(order.currency, order.preorderBalance)} release par alag dene honge` : ', is se zyada nahi dena'}.</p>}
 
             <div className="row" style={{ marginTop: 18, flexWrap: 'wrap' }}>
               <button type="button" className="btn secondary small" style={{minHeight:52}} disabled={busy} onClick={() => lookup(undefined, false, true)}>Refresh karein</button>

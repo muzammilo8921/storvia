@@ -9,6 +9,8 @@ import { toast } from './toast';
 import { money } from '@/lib/utils';
 import { PhoneInput } from './country-select';
 import { useConfirm } from './modal-drawer';
+import { useUnsavedGuard } from './use-unsaved-guard';
+import { SaveStatus } from './save-status';
 
 export type DraftProduct = {
   id: string; title: string; price: number; stock: number;
@@ -23,12 +25,16 @@ export default function OrderDraftCreate({ slug, products, currency }: {
   const confirm = useConfirm();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState(''); // server error, above Create row
+  const [fieldErr, setFieldErr] = useState<Record<string,string>>({});
+  const fe = (k: string) => fieldErr[k]
+    ? <p id={`draft-${k}-err`} role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:650}}>{fieldErr[k]}</p> : null;
   const [form, setForm] = useState({ name: '', email: '', phone: '', city: '', address: '',
     shipping: '0', discount: '0', note: '', tags: '' });
   const [lines, setLines] = useState<Line[]>([{ productId: '', variantId: '', quantity: 1 }]);
-  const set = (k: string) => (e: any) => { setErr(''); setForm({ ...form, [k]: e.target.value }); };
+  const set = (k: string) => (e: any) => { setErr(''); setFieldErr(f => ({ ...f, [k]: '' })); setForm({ ...form, [k]: e.target.value }); };
   const dirty = Object.values(form).some((v) => v && v !== '0') || lines.some((l) => l.productId);
+  useUnsavedGuard(open && dirty, 'draft order changes');
   const subtotal = lines.reduce((s, l) => { const p = products.find((x) => x.id === l.productId); const v = p?.variants.find((x) => x.id === l.variantId); return s + (p ? (v ? v.price : p.price) * l.quantity : 0); }, 0);
 
   const estimate = useMemo(() => {
@@ -46,12 +52,29 @@ export default function OrderDraftCreate({ slug, products, currency }: {
     e.preventDefault(); if (busy) return;
     const items = lines.filter((l) => l.productId)
       .map((l) => ({ productId: l.productId, variantId: l.variantId || null, quantity: l.quantity }));
-    if (!items.length) { setErr('Add at least one product.'); return; }
+    // Field/section-near errors: one banner at the form top left the
+    // seller hunting which of name/email/products/discount was wrong,
+    // and browser bubbles pre-empted name/email (form is noValidate).
+    const bad: Record<string,string> = {};
+    if (!form.name.trim()) bad.name = 'Customer name is required.';
+    if (form.email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.trim()))
+      bad.email = 'That email looks incomplete — check it, or clear it.';
+    if (!items.length) bad.items = 'Add at least one product.';
     const noVariant = lines.find((l) => { const p = products.find((x) => x.id === l.productId); return p && p.variants.length > 1 && !l.variantId; });
-    if (noVariant) { setErr('Choose a variant for every product that has variants — the price depends on it.'); return; }
-    if (lines.some((l) => l.productId && l.quantity < 1)) { setErr('Every product needs a quantity of at least 1.'); return; }
-    if ((Number(form.shipping) || 0) < 0 || (Number(form.discount) || 0) < 0) { setErr('Shipping and discount cannot be below zero.'); return; }
-    if ((Number(form.discount) || 0) > subtotal) { setErr(`Discount is more than the products total (${money(subtotal, currency)}). Lower the discount.`); return; }
+    if (noVariant) bad.items = 'Choose a variant for every product that has variants — the price depends on it.';
+    if (lines.some((l) => l.productId && l.quantity < 1)) bad.items = 'Every product needs a quantity of at least 1.';
+    if ((Number(form.shipping) || 0) < 0) bad.shipping = 'Shipping cannot be below zero.';
+    if ((Number(form.discount) || 0) < 0) bad.discount = 'Discount cannot be below zero.';
+    if ((Number(form.discount) || 0) > subtotal)
+      bad.discount = `Discount is more than the products total (${money(subtotal, currency)}). Lower the discount.`;
+    setFieldErr(bad);
+    if (Object.keys(bad).length) {
+      const first = bad.name ? 'draft-name' : bad.email ? 'draft-email'
+        : bad.shipping ? 'draft-shipping' : bad.discount ? 'draft-discount' : null;
+      if (first) document.getElementById(first)?.focus();
+      else document.getElementById('draft-items-err')?.scrollIntoView({ block: 'center' });
+      return;
+    }
     setBusy(true); setErr('');
     try {
       const r = await fetch(`/api/dashboard/${slug}/orders-actions`, {
@@ -70,25 +93,26 @@ export default function OrderDraftCreate({ slug, products, currency }: {
 
   if (!open) return <button className="btn" style={{ minHeight: 44 }} onClick={() => setOpen(true)}>Create draft order</button>;
   return (
-    <form className="card" onSubmit={save} style={{ marginTop: 16, width: 'min(760px,92vw)' }}>
+    <form className="card" onSubmit={save} noValidate style={{ marginTop: 16, width: 'min(760px,92vw)' }}>
       <h3 style={{ marginTop: 0 }}>Draft order</h3>
       <p className="muted" style={{ fontSize: 13 }}>No stock is taken and it does not count as revenue until you convert it on the order page.</p>
-      {err && <div className="error" role="alert">{err}</div>}
       <div className="form-grid">
-        <div><label htmlFor="draft-name">Customer name</label><input id="draft-name" className="input" required autoComplete="name" value={form.name} onChange={set('name')} /></div>
-        <div><label htmlFor="draft-email">Email (optional)</label><input id="draft-email" className="input" type="email" autoComplete="email" value={form.email} onChange={set('email')} /></div>
+        <div><label htmlFor="draft-name">Customer name</label><input id="draft-name" className="input" autoComplete="name" value={form.name} onChange={set('name')}
+          aria-invalid={!!fieldErr.name} aria-describedby={fieldErr.name ? 'draft-name-err' : undefined} />{fe('name')}</div>
+        <div><label htmlFor="draft-email">Email (optional)</label><input id="draft-email" className="input" type="email" autoComplete="email" value={form.email} onChange={set('email')}
+          aria-invalid={!!fieldErr.email} aria-describedby={fieldErr.email ? 'draft-email-err' : undefined} />{fe('email')}</div>
         <div><label htmlFor="draft-phone">Phone</label><PhoneInput id="draft-phone" value={form.phone} onChange={(v) => setForm((f: any) => ({ ...f, phone: v }))} /></div>
         <div><label htmlFor="draft-city">City</label><input id="draft-city" className="input" autoComplete="address-level2" value={form.city} onChange={set('city')} /></div>
         <div style={{ gridColumn: '1/-1' }}><label htmlFor="draft-address">Address</label><input id="draft-address" className="input" autoComplete="street-address" value={form.address} onChange={set('address')} /></div>
       </div>
-      <h4 style={{ marginBottom: 8 }}>Products</h4>
+      <h4 style={{ marginBottom: 8 }}>Products</h4>{fe('items')}
       {products.length === 0 && <p className="muted" role="status">No published products yet — publish a product first, then it can go on a draft order.</p>}
       {lines.map((l, i) => {
         const p = products.find((x) => x.id === l.productId);
         return (
           <div key={i} className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
             <CustomSelect className="input" style={{ flex: '1 1 220px', minWidth: 0, minHeight: 44 }} value={l.productId} aria-label="Product"
-              onChange={(e: any) => setLines(lines.map((x, j) => j === i ? { ...x, productId: e.target.value, variantId: '' } : x))}>
+              onChange={(e: any) => { setFieldErr(f => ({ ...f, items: '' })); setLines(lines.map((x, j) => j === i ? { ...x, productId: e.target.value, variantId: '' } : x)); }}>
               <option value="">Choose product…</option>
               {products.map((x) => <option key={x.id} value={x.id}>{x.title} — {money(x.price, currency)} ({x.stock} in stock)</option>)}
             </CustomSelect>
@@ -111,12 +135,16 @@ export default function OrderDraftCreate({ slug, products, currency }: {
       <button type="button" className="btn secondary small" style={{ minHeight: 44 }}
         onClick={() => setLines([...lines, { productId: '', variantId: '', quantity: 1 }])}>Add product</button>
       <div className="form-grid" style={{ marginTop: 14 }}>
-        <div><label htmlFor="draft-shipping">Shipping ({currency})</label><input id="draft-shipping" className="input" type="number" min={0} value={form.shipping} onChange={set('shipping')} /></div>
-        <div><label htmlFor="draft-discount">Discount ({currency})</label><input id="draft-discount" className="input" type="number" min={0} value={form.discount} onChange={set('discount')} /></div>
+        <div><label htmlFor="draft-shipping">Shipping ({currency})</label><input id="draft-shipping" className="input" type="number" min={0} value={form.shipping} onChange={set('shipping')}
+          aria-invalid={!!fieldErr.shipping} aria-describedby={fieldErr.shipping ? 'draft-shipping-err' : undefined} />{fe('shipping')}</div>
+        <div><label htmlFor="draft-discount">Discount ({currency})</label><input id="draft-discount" className="input" type="number" min={0} value={form.discount} onChange={set('discount')}
+          aria-invalid={!!fieldErr.discount} aria-describedby={fieldErr.discount ? 'draft-discount-err' : undefined} />{fe('discount')}</div>
         <div><label htmlFor="draft-tags">Tags (comma separated)</label><input id="draft-tags" className="input" value={form.tags} onChange={set('tags')} placeholder="wholesale, phone-order" /></div>
         <div><label htmlFor="draft-note">Note</label><input id="draft-note" className="input" value={form.note} onChange={set('note')} /></div>
       </div>
-      <div className="row" style={{ marginTop: 16, flexWrap: 'wrap', gap: 8 }}>
+      {err && <div className="error" role="alert" style={{ marginTop: 14 }}>{err}</div>}
+      <div className="row" style={{ marginTop: 16, flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        {dirty && <SaveStatus dirty busy={busy} dirtyLabel="Unsaved draft" />}
         <button className="btn" style={{ minHeight: 44 }} disabled={busy || products.length === 0}>{busy ? 'Creating…' : `Create draft · ${money(estimate, currency)}`}</button>
         <button type="button" className="btn secondary" style={{ minHeight: 44 }} disabled={busy} onClick={async () => {
           if (dirty && !(await confirm({ title: 'Throw away this draft?', danger: true,

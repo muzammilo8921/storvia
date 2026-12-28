@@ -9,8 +9,16 @@ const iso = (v: any) => {
   const d = v instanceof Date ? v : new Date(v);
   return Number.isFinite(d.getTime()) ? d.toISOString() : null;
 };
-export const publicStock = (stock: unknown, trackStock?: unknown) =>
-  (Number(stock) > 0 || trackStock === false ? 99 : 0);
+// dec28-next27: bucket, not binary — exact only when low (<=5, the
+// "sirf X bache" truth the buy box/wishlist already show), 99 above
+// that, 0 sold out. Binary 99/0 here destroyed the low-stock cap
+// downstream: product page bucketed again (99 stays 99), so qty
+// selectors allowed 99 of a 3-stock variant and checkout bounced.
+export const publicStock = (stock: unknown, trackStock?: unknown) => {
+  if (trackStock === false) return 99;
+  const n = Number(stock) || 0;
+  return n <= 0 ? 0 : n <= 5 ? n : 99;
+};
 export function publicProduct(p: any) {
   if (!p) return p;
   const v = (x: any) => ({
@@ -32,6 +40,10 @@ export function publicProduct(p: any) {
     publishAt: iso(p.publishAt), memberOnly: !!p.memberOnly,
     reviewsEnabled: p.reviewsEnabled !== false,
     preorderReleaseAt: iso(p.preorderReleaseAt),
+    // dec28-next33: deposit % rides the DTO so card/quick-view/buy-box
+    // name the advance immediately — it lived only behind a client
+    // fetch, so first paint (or a failed fetch) sold the full price.
+    preorderDepositPercent: typeof p.preorderDepositPercent==='number'?p.preorderDepositPercent:null,
     weightKg: p.weightKg || 0, requiresShipping: p.requiresShipping !== false,
     trackStock: p.trackStock !== false, backorder: p.backorder || 'deny',
     options: p.options || '', featured: !!p.featured,

@@ -5,7 +5,8 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomSelect from './custom-select';
-import { toast } from './toast';
+import { useUnsavedGuard } from './use-unsaved-guard';
+import { SaveStatus } from './save-status';
 import { money } from '@/lib/utils';
 import { whatsappChatLink } from '@/lib/whatsapp';
 import { codConfirmMessage, recomputeOrderTotals, type CodState } from '@/lib/order-fulfilment';
@@ -30,7 +31,8 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
   const router = useRouter();
   const confirm = useConfirm();
   const [busy, setBusy] = useState('');
-  const [err, setErr] = useState('');
+  const [result, setResult] = useState<{zone:'cod'|'edit';text:string;ok?:boolean}|null>(null);
+  const [fieldErr, setFieldErr] = useState<Record<string,string>>({});
   const [channel, setChannel] = useState('phone');
   const [codNote, setCodNote] = useState('');
   const [editing, setEditing] = useState(false);
@@ -41,12 +43,13 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
   const [lines, setLines] = useState<Line[]>(order.items.map((i) => ({
     itemId: i.id, productId: i.productId || '', variantId: '',
     title: i.title, variant: i.variant, price: i.price, quantity: i.quantity })));
-  const set = (k: string) => (e: any) => { setErr(''); setForm({ ...form, [k]: e.target.value }); };
+  const set = (k: string) => (e: any) => { setResult(null); setFieldErr(f=>({...f,[k]:''})); setForm({ ...form, [k]: e.target.value }); };
   const editDirty = JSON.stringify(form) !== JSON.stringify({ name: order.name, email: order.email, phone: order.phone,
     address: order.address, city: order.city, province: order.province, postalCode: order.postalCode,
     note: order.note, shipping: String(order.shipping), discount: String(order.discount) })
     || lines.some((l, i) => !order.items[i] || l.quantity !== order.items[i].quantity || !l.itemId);
 
+  useUnsavedGuard((editing && editDirty) || !!codNote.trim(), 'order edits');
   const isCod = (order.paymentMethod || 'cod') === 'cod';
   const needsCod = isCod && ['pending', 'confirmed'].includes(order.status);
   const waLink = needsCod ? whatsappChatLink(order.phone, codConfirmMessage({
@@ -59,18 +62,18 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
     taxRate: order.taxRate, taxInclusive: order.taxInclusive,
   }), [lines, form.discount, form.shipping, order.taxRate, order.taxInclusive]);
 
-  async function act(action: string, extra: Record<string, unknown>, okMsg: string) {
+  async function act(action: string, extra: Record<string, unknown>, okMsg: string, zone: 'cod'|'edit' = 'edit') {
     if (busy) return false;
-    setBusy(action); setErr('');
+    setBusy(action); setResult(null);
     try {
       const r = await fetch(`/api/dashboard/${slug}/orders-actions`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, orderId: order.id, ...extra }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(humanError({status: r.status, server: d.error, action: 'Order update', dataSafe: 'Nothing was changed.'})); return false; }
-      toast.success(okMsg); router.refresh(); return true;
-    } catch { setErr(NETWORK_ERROR('Order update') + ' Nothing was changed.'); return false; }
+      if (!r.ok) { setResult({zone, text: humanError({status: r.status, server: d.error, action: 'Order update', dataSafe: 'Nothing was changed.'})}); return false; }
+      setResult({zone, text: okMsg, ok: true}); router.refresh(); return true;
+    } catch { setResult({zone, text: NETWORK_ERROR('Order update') + ' Nothing was changed.'}); return false; }
     finally { setBusy(''); }
   }
 
@@ -83,14 +86,15 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
           confirmLabel: 'Record it', cancelLabel: 'Not yet',
         }))) return;
         void act('cod-confirm', { outcome, channel, note: codNote },
-        outcome === 'confirmed' ? 'COD confirmed.' : `Recorded: ${label}.`).then((ok) => ok && setCodNote('')); }}>
+        outcome === 'confirmed' ? 'COD confirmed.' : `Recorded: ${label}.`, 'cod').then((ok) => ok && setCodNote('')); }}>
       {label}</button>
   );
 
+  const zoneResult = (zone: 'cod'|'edit') => result?.zone === zone
+    ? <div className={result.ok ? 'success' : 'error'} role={result.ok ? 'status' : 'alert'} style={{ marginTop: 10 }}>{result.text}</div> : null;
   return (
     <div className="card" style={{ marginTop: 18 }}>
       <h3 style={{ marginTop: 0 }}>Fulfilment</h3>
-      {err && <div className="error" role="alert">{err}</div>}
       <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
         <a className="btn secondary small" style={{ minHeight: 44 }} target="_blank" rel="noreferrer"
           href={`/dashboard/${slug}/orders/${order.id}/packing-slip`}>Packing slip</a>
@@ -139,18 +143,21 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
             <p className="muted" style={{ fontSize: 12.5, margin: '8px 0 0' }}>
               Recording an outcome does not confirm or cancel the order itself — use Next step above for that.
               “Refused / wrong number” = do not dispatch until you have spoken to the customer.</p>
+            {zoneResult('cod')}
           </>}
         </div>
       )}
 
+      {!editing && zoneResult('edit')}
       {editing && (
         <form style={{ borderTop: '1px solid #e5e7eb', paddingTop: 12, marginTop: 12 }}
           onSubmit={async (e) => {
             e.preventDefault();
-            if (lines.some((l) => !l.itemId && !l.productId)) { setErr('Choose a product for the new line, or set its quantity to 0 to drop it.'); return; }
-            if (lines.some((l) => !l.itemId && l.productId && (() => { const p = products.find((x) => x.id === l.productId); return p && p.variants.length > 1 && !l.variantId; })())) { setErr('Choose a variant for the new product — the price depends on it.'); return; }
-            if (!lines.some((l) => l.quantity > 0)) { setErr('An order needs at least one item. Set a quantity above 0, or cancel the order instead.'); return; }
-            if ((Number(form.shipping) || 0) < 0 || (Number(form.discount) || 0) < 0) { setErr('Shipping and discount cannot be below zero.'); return; }
+            if (lines.some((l) => !l.itemId && !l.productId)) { setResult({zone:'edit',text:'Choose a product for the new line, or set its quantity to 0 to drop it.'}); return; }
+            if (lines.some((l) => !l.itemId && l.productId && (() => { const p = products.find((x) => x.id === l.productId); return p && p.variants.length > 1 && !l.variantId; })())) { setResult({zone:'edit',text:'Choose a variant for the new product — the price depends on it.'}); return; }
+            if (!lines.some((l) => l.quantity > 0)) { setResult({zone:'edit',text:'An order needs at least one item. Set a quantity above 0, or cancel the order instead.'}); return; }
+            const neg = (['shipping','discount'] as const).filter(k => (Number(form[k]) || 0) < 0);
+            if (neg.length) { setFieldErr(Object.fromEntries(neg.map(k => [k, 'Cannot be below zero.']))); document.getElementById('ful-'+neg[0])?.focus(); return; }
             const items = lines.map((l) => l.itemId
               ? { itemId: l.itemId, quantity: l.quantity }
               : { productId: l.productId, variantId: l.variantId || null, quantity: l.quantity });
@@ -169,12 +176,15 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
                ['address', 'Address'], ['city', 'City'], ['province', 'Province'],
                ['postalCode', 'Postal code'], ['note', 'Order note']] as const).map(([k, label]) => (
               <label key={k} style={{ fontSize: 13 }}>{label}
-                <input className="input" value={form[k]} onChange={set(k)} /></label>
+                <input className="input" style={{ minHeight: 44 }} value={form[k]} onChange={set(k)} /></label>
             ))}
-            <label style={{ fontSize: 13 }}>Shipping ({order.currency})
-              <input className="input" type="number" min="0" step="any" value={form.shipping} onChange={set('shipping')} /></label>
-            <label style={{ fontSize: 13 }}>Manual discount ({order.currency})
-              <input className="input" type="number" min="0" step="any" value={form.discount} onChange={set('discount')} /></label>
+            {([['shipping', `Shipping (${order.currency})`], ['discount', `Manual discount (${order.currency})`]] as const).map(([k, label]) => (
+              <label key={k} style={{ fontSize: 13 }}>{label}
+                <input id={'ful-'+k} className="input" type="number" step="any" style={{ minHeight: 44 }} value={form[k]} onChange={set(k)}
+                  aria-invalid={!!fieldErr[k]} aria-describedby={fieldErr[k] ? 'ful-'+k+'-err' : undefined} />
+                {fieldErr[k] && <span id={'ful-'+k+'-err'} role="alert" style={{ display: 'block', marginTop: 6, color: '#b91c1c', fontWeight: 650, fontSize: 13.5 }}>{fieldErr[k]}</span>}
+              </label>
+            ))}
           </div>
           <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
             {lines.map((l, idx) => (
@@ -213,7 +223,7 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
                       })()}
                     </>}
                 <label style={{ fontSize: 13 }}>Qty
-                  <input className="input" type="number" min="0" max="999" style={{ width: 80 }}
+                  <input className="input" type="number" min="0" max="999" style={{ width: 80, minHeight: 44 }}
                     value={l.quantity || ''} aria-label={`Quantity ${l.title || 'new product'}`}
                     onChange={(e) => {
                       const next = [...lines];
@@ -232,7 +242,8 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
             {' '}· Shipping {money(totals.shipping, order.currency)} · Tax {money(totals.tax, order.currency)}
             {' '}· <b>New total {money(totals.total, order.currency)}</b>
             <span className="muted"> (was {money(order.total, order.currency)})</span></p>
-          <div className="row" style={{ gap: 8 }}>
+          {zoneResult('edit')}
+          <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <button className="btn small" style={{ minHeight: 44 }} disabled={!!busy} type="submit">
               {busy === 'order-edit' ? 'Saving…' : 'Save changes'}</button>
             <button className="btn secondary small" style={{ minHeight: 44 }} type="button" onClick={async () => {
@@ -241,6 +252,7 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
                 confirmLabel: 'Throw away', cancelLabel: 'Keep editing' }))) return;
               setEditing(false);
             }}>Cancel</button>
+            {editDirty && <SaveStatus dirty busy={busy === 'order-edit'} />}
           </div>
         </form>
       )}

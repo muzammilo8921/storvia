@@ -49,9 +49,10 @@ export function MarketingConsent({ mode, apiUrl, backHref, backLabel, brand, rom
     {msg ? <><div className="success" role="status">{msg}</div>
       <p><Link href={backHref} style={{ fontWeight: 700, display:'inline-flex', alignItems:'center', minHeight:52, padding:'0 6px' }}>{backLabel}</Link></p></>
     : <form onSubmit={submit}>
-      <p className="muted">{isConfirm
+      {/* next33: no code = no button below, so no "Tap below" line. */}
+      {token !== '' && <p className="muted">{isConfirm
         ? (roman?'Neeche wala button dabayein — phir offer wali emails aana shuru ho jayengi.':'Tap below — offer emails will then start arriving.')
-        : (roman?'Neeche wala button dabayein — offer wali emails band ho jayengi. Order ki emails phir bhi aayengi.':'Tap below — offer emails will stop. Order emails will still arrive.')}</p>
+        : (roman?'Neeche wala button dabayein — offer wali emails band ho jayengi. Order ki emails phir bhi aayengi.':'Tap below — offer emails will stop. Order emails will still arrive.')}</p>}
       {err && <div className="error" role="alert">{err}</div>}
       {token === '' && <div className="error" role="alert">{isConfirm
         ? (roman?'Is link mein confirm karne ka code nahi hai. Dobara subscribe karein, nayi email aa jayegi.':'This link has no confirmation code. Subscribe again and a new email will arrive.')

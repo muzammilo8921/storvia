@@ -13,6 +13,7 @@ import { toast } from './toast';
 import styles from './customers-list.module.css';
 import { PanelPagination } from '@/components/panel-pagination';
 import { SaveStatus } from './save-status';
+import { useUnsavedGuard } from './use-unsaved-guard';
 import {
   CustomerRow, CustomerSegment, CustomerSort, SEGMENT_LABELS, CUSTOMERS_PAGE_SIZE,
   customerSegment, filterCustomers, sortCustomers, customersCsv, initials,
@@ -40,7 +41,9 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
   const [sort, setSort] = useState<CustomerSort>('recent'); const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<CustomerRow | null>(null); const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState<Record<string, string>>({}); const [err, setErr] = useState('');
+  const [form, setForm] = useState<Record<string, string>>({});
+  const [err, setErrState] = useState<{zone:'form'|'bulk'|'list';msg:string}>({zone:'list',msg:''});
+  const setErr=(msg:string,zone:'form'|'bulk'|'list'='list')=>setErrState({zone,msg});
   const [busy, setBusy] = useState(false);
   const [savedId, setSavedId] = useState<string | null>(null);
   const [tagFilter, setTagFilter] = useState('');
@@ -68,6 +71,9 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
 
   const [formSnap, setFormSnap] = useState('');
   const formDirty = showForm && JSON.stringify(form) !== formSnap;
+  // Sidebar/bottom-nav leave used to discard the typed customer form and
+  // a half-typed bulk tag silently (only in-page Cancel/switch asked).
+  useUnsavedGuard(formDirty||!!bulkTag.trim(),'customer changes');
   const discardFormOk = async () => !formDirty || confirmDialog({
     title: 'Discard unsaved customer changes?', danger: true,
     description: 'What you typed in the customer form has not been saved.',
@@ -85,16 +91,19 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
     ? rows.find((r) => r.id !== editing?.id && r.email.toLowerCase() === form.email.trim().toLowerCase()) : null;
   const emailBad = showForm && !!form.email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim());
   async function save(e: React.FormEvent) {
-    e.preventDefault(); if (busy || dupEmail || emailBad) return; setErr(''); setBusy(true);
+    e.preventDefault(); if (busy) return;
+    if (!form.name?.trim() || !form.email?.trim() || dupEmail || emailBad) {
+      document.getElementById(!form.name?.trim() ? 'cust-name' : 'cust-email')?.focus(); return; }
+    setErr('','form'); setBusy(true);
     const url = editing ? `/api/dashboard/${slug}/customers/${editing.id}` : `/api/dashboard/${slug}/customers`;
     try {
       const r = await fetch(url, { method: editing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
       const d = await r.json().catch(() => ({}));
       if (r.ok) { setFormSnap(JSON.stringify(form)); setShowForm(false); setEditing(null); toast.success(editing ? 'Customer updated.' : 'Customer added.'); router.refresh(); }
-      else setErr(humanError({status:r.status,server:d.error,action:'Customer update'}));
+      else setErr(humanError({status:r.status,server:d.error,action:'Customer update'}),'form');
     } catch {
       // Network failure: keep the form (and typed values) open so the seller can retry.
-      setErr('Could not reach the server. Check your connection and try again.');
+      setErr('Could not reach the server. Check your connection and try again.','form');
     } finally { setBusy(false); }
   }
   async function del(c: CustomerRow) {
@@ -120,7 +129,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
   }
   async function bulkTagApply(mode: 'add' | 'remove') {
     if (busy || !selected.size || !bulkTag.trim()) return;
-    setBusy(true); setErr('');
+    setBusy(true); setErr('','bulk');
     try {
       const r = await fetch(`/api/dashboard/${slug}/crm`, { method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -129,7 +138,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
       if (!r.ok) throw new Error(humanError({status:r.status,server:d.error,action:'Customer update'}));
       toast.success(`${mode === 'add' ? 'Tagged' : 'Untagged'} ${d.updated} customer(s).`);
       setSelected(new Set()); setBulkTag(''); router.refresh();
-    } catch (e: any) { setErr(e?.message?.includes("didn't go through") ? e.message : NETWORK_ERROR('Tagging')); } finally { setBusy(false); }
+    } catch (e: any) { setErr(e?.message?.includes("didn't go through") ? e.message : NETWORK_ERROR('Tagging'),'bulk'); } finally { setBusy(false); }
   }
   async function bulkStatusApply(status: 'blocked' | 'active') {
     if (busy || !selected.size) return;
@@ -137,7 +146,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
       title: `Block ${selected.size} customer(s)?`,
       description: 'Blocked customers cannot sign in or check out with their account; their live sessions are revoked. Past orders stay.',
       confirmLabel: 'Block customers', cancelLabel: 'Keep active', danger: true }))) return;
-    setBusy(true); setErr('');
+    setBusy(true); setErr('','bulk');
     try {
       const r = await fetch(`/api/dashboard/${slug}/crm`, { method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -146,7 +155,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
       if (!r.ok) throw new Error(humanError({status:r.status,server:d.error,action:'Customer update'}));
       toast.success(`${status === 'blocked' ? 'Blocked' : 'Unblocked'} ${d.updated} customer(s).`);
       setSelected(new Set()); router.refresh();
-    } catch (e: any) { setErr(e?.message?.includes("didn't go through") ? e.message : NETWORK_ERROR('Customer update')); } finally { setBusy(false); }
+    } catch (e: any) { setErr(e?.message?.includes("didn't go through") ? e.message : NETWORK_ERROR('Customer update'),'bulk'); } finally { setBusy(false); }
   }
   function exportCsv() {
     const blob = new Blob([customersCsv(visible)], { type: 'text/csv' });
@@ -199,6 +208,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         <button className="btn secondary small" style={B44} disabled={busy} onClick={() => bulkStatusApply('blocked')}>Block</button>
         <button className="btn secondary small" style={B44} disabled={busy} onClick={() => bulkStatusApply('active')}>Unblock</button>
         <button className="btn secondary small" style={B44} onClick={() => setSelected(new Set())}>Clear</button>
+        {err.zone==='bulk'&&err.msg&&<div className="error" role="alert" style={{flexBasis:'100%'}}>{err.msg}</div>}
       </div>}
       <div className="row between" style={{ gap: 10, flexWrap:'wrap', width: '100%', marginBottom: 14 }}>
         <div className={styles.searchWrap}>
@@ -215,26 +225,30 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
           <button className="btn" style={B44} onClick={() => openForm()}>Add customer</button>
         </div>
       </div>
-      {err && !showForm && <div className="error" role="alert">{err}</div>}
+      {err.zone==='list'&&err.msg && <div className="error" role="alert">{err.msg}</div>}
 
       {showForm && (
-        <form className={`card ${styles.formCard}`} onSubmit={save} style={{ marginBottom: 20 }}>
+        <form className={`card ${styles.formCard}`} onSubmit={save} noValidate style={{ marginBottom: 20 }}>
           <h3 style={{ marginTop: 0 }}>{editing ? `Edit ${editing.name}` : 'New customer'}</h3>
-          {err && <div className="error">{err}</div>}
-          {dupEmail && <div className="error" role="alert">A customer with this email already exists ({dupEmail.name}). Saving would overwrite their details — close this and use Edit on their row instead.</div>}
-          {emailBad && <div className="error" role="alert">That email doesn't look complete — check it before saving.</div>}
           <div className="form-grid">
-            {FIELDS.map((f) => (
+            {FIELDS.map((f) => {
+              const fieldErr = !formDirty ? '' : f.key==='name' && !form.name?.trim() ? 'Give the customer a name first.'
+                : f.key==='email' ? (dupEmail ? `A customer with this email already exists (${dupEmail.name}). Saving would overwrite their details — close this and use Edit on their row instead.`
+                  : emailBad ? "That email doesn't look complete — check it before saving."
+                  : !form.email?.trim() ? 'An email is needed to save this customer.' : '') : '';
+              return (
               <div key={f.key}><label htmlFor={`cust-${f.key}`}>{f.label}</label>
                 <input id={`cust-${f.key}`} className="input" type={'type' in f ? f.type : 'text'} required={f.key === 'name' || f.key === 'email'}
+                  aria-invalid={!!fieldErr} aria-describedby={fieldErr?`cust-${f.key}-err`:undefined}
                   autoComplete={f.key==='email'?'email':f.key==='phone'?'tel':f.key==='name'?'name':f.key==='city'?'address-level2':'street-address'}
                   value={form[f.key] || ''} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
-              </div>
-            ))}
+                {fieldErr&&<p id={`cust-${f.key}-err`} role="alert" style={{color:'#b91c1c',fontSize:13,margin:'6px 0 0'}}>{fieldErr}</p>}
+              </div>);})}
           </div>
+          {err.zone==='form'&&err.msg&&<div className="error" role="alert" style={{marginTop:14}}>{err.msg}</div>}
           <div className="row" style={{ marginTop: 18 }}>
             <button className="btn" style={B44} disabled={busy || !formDirty || !!dupEmail || emailBad}>{busy ? 'Saving…' : 'Save'}</button>
-            <SaveStatus dirty={formDirty} busy={busy} />
+            {(editing||formDirty)&&<SaveStatus dirty={formDirty} busy={busy} />}
             <button type="button" className="btn secondary" style={B44} onClick={closeForm}>Cancel</button>
           </div>
         </form>

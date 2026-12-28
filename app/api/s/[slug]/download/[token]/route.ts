@@ -3,6 +3,7 @@
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
 import {claimDownload} from '@/lib/product-types-server';
+import {isHttpsUrl} from '@/lib/product-types';
 import {sharedRateLimited} from '@/lib/auth-guard';
 import {jsonRoute} from '@/lib/api-error';
 
@@ -16,7 +17,7 @@ async function GETHandler(req: Request, {params}: {params: Promise<{slug: string
   if (!store || store.status !== 'active') return NextResponse.json({error: 'Not found'}, {status: 404});
   const hit = await claimDownload(store.id, token);
   // Seller-set file URL: https only, never javascript:/data:/protocol-relative.
-  if (hit && !/^https:\/\/[^\s]+$/i.test(hit.url))
+  if (hit && !isHttpsUrl(hit.url))
     return NextResponse.json({error: 'This download link is invalid, expired or used up. Contact the store.'}, {status: 404});
   if (!hit) return NextResponse.json({error: 'This download link is invalid, expired or used up. Contact the store.'}, {status: 404});
   const res = NextResponse.redirect(hit.url, 302);

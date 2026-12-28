@@ -15,6 +15,9 @@
 
 /** Digits only, PK trunk/country unified. Mirrors lib/fraud normalizePhone
  *  (duplicated so this helper stays free of the prisma import in fraud). */
+/** Email identity: trailing-dot domain (a@gmail.com.) is the same mailbox. */
+export const normalizeDiscountEmail=(raw:string|null|undefined)=>
+ String(raw||'').trim().toLowerCase().replace(/\.+$/,'');
 export function normalizeDiscountPhone(raw: string | null | undefined): string {
   let d = String(raw || '').replace(/\D/g, '');
   if (d.startsWith('0092')) d = d.slice(2);
@@ -34,7 +37,7 @@ export type DiscountIdentity = {
  *  one per identity leg, so changing only the email (same phone) still
  *  serializes against the earlier checkout. Sorted for deadlock safety. */
 export function discountIdentityLockKeys(storeId: string, emailRaw?: string | null, phoneRaw?: string | null): string[] {
-  const email = String(emailRaw || '').trim().toLowerCase();
+  const email = normalizeDiscountEmail(emailRaw);
   const phone = normalizeDiscountPhone(phoneRaw);
   const keys: string[] = [];
   if (email) keys.push(`discount-id:${storeId}:e:${email}`);
@@ -51,7 +54,7 @@ export function discountIdentityLockKeys(storeId: string, emailRaw?: string | nu
 export async function discountIdentityContext(
   db: any, storeId: string, emailRaw?: string | null, phoneRaw?: string | null,
 ): Promise<DiscountIdentity> {
-  const email = String(emailRaw || '').trim().toLowerCase();
+  const email = normalizeDiscountEmail(emailRaw);
   const phoneNorm = normalizeDiscountPhone(phoneRaw);
   const phone = phoneNorm.length >= 10 ? phoneNorm : '';
   if (!email && !phone)
@@ -61,7 +64,7 @@ export async function discountIdentityContext(
     ...(phone ? [{ phone: { contains: phone.slice(-9) } }] : []),
   ];
   const matches = (r: any) =>
-    (!!email && String(r?.email || '').trim().toLowerCase() === email) ||
+    (!!email && normalizeDiscountEmail(r?.email) === email) ||
     (!!phone && normalizeDiscountPhone(r?.phone) === phone);
   const [orders, redemptions] = await Promise.all([
     db.order.findMany({
@@ -71,7 +74,8 @@ export async function discountIdentityContext(
     db.discountRedemption.findMany({
       where: { storeId, OR: or },
       select: { discountId: true, email: true, phone: true }, take: 2000,
-    }).catch(() => [] as any[]),
+    }), // no .catch(() => []): a failed redemption lookup read as "0 uses"
+    // and per-customer discount caps were bypassed (orders leg throws)
   ]);
   const customerUses: Record<string, number> = {};
   for (const r of redemptions as any[])

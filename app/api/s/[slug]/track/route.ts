@@ -86,10 +86,17 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       variantOptionsByProduct[pr.id] = pr.variants.map((v: any) => String(v.title)).filter(Boolean);
   }
   const rs = returnSettingsFromStore((store as any).settings);
+  // dec28-next31: preorder total is only the advance — tracking COD
+  // line said "is se zyada nahi" while balance waits at release.
+  const preorderAgg = await (prisma as any).preorderReservation.aggregate({
+    where: { storeId: store.id, orderId: order.id, status: { in: ['reserved', 'released'] } },
+    _sum: { balanceDue: true }, _min: { releaseAt: true } }).catch(() => null);
   // Order's own currency (market orders), never the store default.
   return NextResponse.json({ order: toTrackedOrder(order,
     (order as any).currency === 'PKR' ? 'Rs' : ((order as any).currency || store.themeObj?.currency || 'Rs'),
     { courier, variantOptionsByProduct,
+      preorderBalance: preorderAgg?._sum?.balanceDue || 0,
+      preorderReleaseAt: preorderAgg?._min?.releaseAt ? new Date(preorderAgg._min.releaseAt).toISOString() : null,
       returnOptions: { enabled: rs.enabled, selfServe: rs.selfServe,
         storeCreditEnabled: rs.storeCreditEnabled, exchangeEnabled: rs.exchangeEnabled } }) });
 }

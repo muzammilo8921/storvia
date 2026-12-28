@@ -28,7 +28,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // dummy/invented email is ever stored — order.email stays '' and the
  // verified-by-rider mobile is the identity (tracking/returns by phone).
  // Prepaid/online/digital still need a real email for receipts/delivery.
- d.email=String(d.email||'').trim().toLowerCase();
+ d.email=String(d.email||'').trim().toLowerCase().replace(/\.+$/,''); // a@gmail.com. = same mailbox: blocked-customer/loyalty/fraud identity must not split on the dot
  if(d.email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email))
   return NextResponse.json({error:'Email theek likhein, ya COD par email khaali chhor dein.'},{status:400});
  if(!d.email&&d.paymentMethod!=='cod')

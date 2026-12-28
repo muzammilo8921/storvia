@@ -6,7 +6,35 @@ import {createHash, randomBytes} from 'node:crypto';
 import {prisma} from './prisma';
 import {sendMail} from './mailer';
 import {escapeHtml} from './utils';
-import {addInterval, bundleAvailability, intervalLabel, isPreorder, normalizeKind, round2} from './product-types';
+import {addInterval, bundleAvailability, intervalLabel, isHttpsUrl, isPreorder, normalizeKind, round2} from './product-types';
+import {siteUrl} from './site-url';
+
+/** Origin for emailed token links (download/subscription/track). Callers
+ *  pass raw NEXT_PUBLIC_SITE_URL, the request origin, or a webhook
+ *  request origin — none canonicalised: a configured value with a path
+ *  or userinfo, an http downgrade, or a production loopback host
+ *  (127/8, *.localhost, [::1]) rode verbatim into bearer-token links.
+ *  Keep a legitimate custom-domain origin (checkout on the store's own
+ *  domain), strip it to scheme+host, upgrade http in production, and
+ *  fall back to the canonical siteUrl() for anything unusable. */
+export function safeEmailOrigin(raw?: string): string {
+  const fallback = siteUrl();
+  if (!raw) return fallback;
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return fallback;
+    // Trailing dot (https://localhost.) dodged exact/suffix checks;
+    // 0/8 strands token links like 0.0.0.0.
+    const host = u.hostname.toLowerCase().replace(/\.+$/,'');
+    const loopback = host === 'localhost' || host.endsWith('.localhost')
+      || host === '[::1]' || host === '::1'
+      || /^0\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
+      || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+    if (process.env.NODE_ENV === 'production' && loopback) return fallback;
+    if (process.env.NODE_ENV === 'production' && u.protocol === 'http:') u.protocol = 'https:';
+    return u.origin;
+  } catch { return fallback; }
+}
 
 const db = prisma as any;
 export const hashToken = (t: string) => createHash('sha256').update(String(t)).digest('hex');
@@ -57,7 +85,8 @@ export async function activeMembership(storeId: string, email: string) {
 export async function recordCheckoutPurchases(args: {
   store: any; order: any; lines: any[]; paid: boolean; origin: string; currency: string;
 }) {
-  const {store, order, lines, paid, origin} = args;
+  const {store, order, lines, paid} = args;
+  const origin = safeEmailOrigin(args.origin);
   const email = String(order.email).toLowerCase();
   for (const l of lines) {
     if (l.sellingPlanId && l.plan) {
@@ -105,7 +134,7 @@ export async function activatePurchases(orderId: string, opts: {paid: boolean; o
   if (!order || ['cancelled', 'refunded', 'returned'].includes(order.status)) return {grants: 0};
   const store = await prisma.store.findUnique({where: {id: order.storeId}});
   if (!store) return {grants: 0};
-  const origin = opts.origin || process.env.NEXT_PUBLIC_SITE_URL || '';
+  const origin = safeEmailOrigin(opts.origin || process.env.NEXT_PUBLIC_SITE_URL || '');
   const email = String(order.email).toLowerCase();
   let grants = 0;
   for (const item of order.items) {
@@ -184,19 +213,38 @@ export async function activatePurchases(orderId: string, opts: {paid: boolean; o
 export async function revokePurchases(orderId: string) {
   const order = await prisma.order.findUnique({where: {id: orderId}});
   if (!order) return;
-  await db.downloadGrant.updateMany({where: {orderId, revokedAt: null}, data: {revokedAt: new Date()}}).catch(() => null);
+  // Attempt every revoke, but never swallow: a failed leg left a
+  // cancelled/refunded order downloading / subscribed / member while
+  // the caller reported plain success. Throw after all legs so the
+  // caller can warn + retry (each leg is idempotent).
+  const failures: string[] = [];
+  const leg = async (name: string, run: () => Promise<unknown>) => {
+    try { await run(); } catch (e: any) {
+      failures.push(name);
+      console.error('[revokePurchases]', name, 'failed for order', orderId, e?.code || '',
+        e instanceof Error ? e.message : e);
+    }
+  };
+  await leg('downloadGrants', () => db.downloadGrant.updateMany(
+    {where: {orderId, revokedAt: null}, data: {revokedAt: new Date()}}));
   // Account-library grants predate orderId stamping (orderId=''): revoke
   // by the order's item ids too, or a cancelled order kept downloading.
-  const itemIds = await db.orderItem.findMany({where: {orderId}, select: {id: true}, take: 1000})
-    .then((r: any[]) => r.map((x) => x.id)).catch(() => [] as string[]);
-  if (itemIds.length) await db.downloadGrant.updateMany(
-    {where: {orderItemId: {in: itemIds}, revokedAt: null}, data: {revokedAt: new Date()}}).catch(() => null);
-  await db.customerSubscription.updateMany({where: {storeId: order.storeId, lastOrderId: orderId,
-    status: {in: ['pending_payment', 'trialing', 'active', 'paused']}}, data: {status: 'cancelled'}}).catch(() => null);
-  await db.membership.updateMany({where: {storeId: order.storeId, orderId, status: 'active'},
-    data: {status: 'cancelled'}}).catch(() => null);
-  await db.preorderReservation.updateMany({where: {orderId, status: 'reserved'},
-    data: {status: 'cancelled'}}).catch(() => null);
+  let itemIds: string[] = [];
+  await leg('orderItems', async () => {
+    itemIds = (await db.orderItem.findMany({where: {orderId}, select: {id: true}, take: 1000}))
+      .map((x: any) => x.id);
+  });
+  if (itemIds.length) await leg('itemGrants', () => db.downloadGrant.updateMany(
+    {where: {orderItemId: {in: itemIds}, revokedAt: null}, data: {revokedAt: new Date()}}));
+  await leg('subscriptions', () => db.customerSubscription.updateMany(
+    {where: {storeId: order.storeId, lastOrderId: orderId,
+      status: {in: ['pending_payment', 'trialing', 'active', 'paused']}}, data: {status: 'cancelled'}}));
+  await leg('memberships', () => db.membership.updateMany(
+    {where: {storeId: order.storeId, orderId, status: 'active'}, data: {status: 'cancelled'}}));
+  await leg('preorders', () => db.preorderReservation.updateMany(
+    {where: {orderId, status: 'reserved'}, data: {status: 'cancelled'}}));
+  if (failures.length)
+    throw new Error(`Revoke incomplete (${failures.join(', ')}). Retry by saving the status again.`);
 }
 
 /** Atomic download claim: one conditional update, so parallel clicks
@@ -208,8 +256,9 @@ export async function claimDownload(storeId: string, token: string) {
   const asset = await db.digitalAsset.findFirst({where: {id: grant.assetId, storeId, active: true}})
     || await db.digitalFile.findFirst({where: {id: grant.assetId, storeId}}).catch(() => null);
   if (!asset) return null;
-  // https only, checked before the claim consumes a download.
-  if (!/^https:\/\/[^\s]+$/i.test(String(asset.url||''))) return null;
+  // https only, no loopback/userinfo (legacy rows predate the create
+  // gate), checked before the claim consumes a download.
+  if (!isHttpsUrl(asset.url)) return null;
   if (grant.downloadsLeft != null) {
     const r = await db.downloadGrant.updateMany({
       where: {id: grant.id, revokedAt: null, downloadsLeft: {gt: 0}},
@@ -229,6 +278,7 @@ export async function claimDownload(storeId: string, token: string) {
  *  "run now"). Manual renewal: creates a pending order per cycle; the
  *  buyer pays by COD/bank/online link — no auto-charge is claimed. */
 export async function runProductTypeSweeps(limit = 50, origin = '', storeId?: string) {
+  if (origin) origin = safeEmailOrigin(origin);
   // storeId set = seller dashboard "run now": ONLY that store. Unscoped
   // is cron/owner only — a store admin must never trigger renewal
   // orders/mail/expiry in other tenants.
@@ -254,7 +304,8 @@ export async function runProductTypeSweeps(limit = 50, origin = '', storeId?: st
     const prod: any = await prisma.product.findFirst({where: {id: sub.productId, storeId: sub.storeId}, include: {variants: true}});
     // Suspended/closed store: no renewal order, stock move or mail.
     if (!store || store.status !== 'active' || !prod || prod.status !== 'active') {
-      await db.customerSubscription.updateMany({where: {id: sub.id, status: sub.status, nextRenewalAt: sub.nextRenewalAt}, data: {status: 'on_hold'}}).catch(() => null);
+      await db.customerSubscription.updateMany({where: {id: sub.id, status: sub.status, nextRenewalAt: sub.nextRenewalAt}, data: {status: 'on_hold'}})
+        .catch((e: any) => { failed++; console.error('[subscriptions] on-hold stamp failed:', sub.id, e?.code || '', e instanceof Error ? e.message : e); });
       continue;
     }
     const kind = normalizeKind(prod.kind);
@@ -319,10 +370,17 @@ export async function runProductTypeSweeps(limit = 50, origin = '', storeId?: st
       if (String(e?.message || '').startsWith('STOCK:')) {
         skippedStock++;
         await db.customerSubscription.updateMany({where: {id: sub.id, status: sub.status, nextRenewalAt: sub.nextRenewalAt},
-          data: {nextRenewalAt: new Date(now.getTime() + 86400_000)}}).catch(() => null);
+          data: {nextRenewalAt: new Date(now.getTime() + 86400_000)}})
+          .catch((e: any) => { failed++; console.error('[subscriptions] stock-retry stamp failed:', sub.id, e?.code || '', e instanceof Error ? e.message : e); });
         await mail(sub.email, `Subscription delayed — ${store.name}`,
           `${prod.title} is out of stock; your renewal will retry tomorrow. No charge was made.`, store.id);
-      } // P2002 = another sweep already claimed this cycle: no-op
+      } else if (e?.code !== 'P2002') {
+        // P2002 = another sweep already claimed this cycle: no-op.
+        // Anything else (DB/tx failure) was swallowed and the cron
+        // recorded ok while this renewal never happened.
+        failed++;
+        console.error('[subscriptions] renewal failed:', sub.id, e?.code || '', e instanceof Error ? e.message : e);
+      }
     }
   }
   const preorders = await db.preorderReservation.findMany({

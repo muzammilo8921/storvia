@@ -40,7 +40,7 @@ const PRODUCT_SELECT={id:true,slug:true,title:true,price:true,compareAt:true,
  image:true,stock:true,featured:true,media:true,kind:true,description:true,
  shortDescription:true,tags:true,vendor:true,productType:true,status:true,
  visibility:true,publishAt:true,memberOnly:true,reviewsEnabled:true,
- preorderReleaseAt:true,weightKg:true,requiresShipping:true,options:true,
+ preorderReleaseAt:true,preorderDepositPercent:true,weightKg:true,requiresShipping:true,options:true,
  createdAt:true,collection:{select:{slug:true,title:true}},
  // dec28-next25: home/featured cards need variants or variant-only items
  // show base price + false "Sold out" (same trap fixed on search/related).

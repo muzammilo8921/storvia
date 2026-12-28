@@ -9,6 +9,7 @@ import Link from 'next/link';
 import CustomSelect from './custom-select';
 import { RETURN_REASONS, toMajor } from '@/lib/returns';
 import { useConfirm } from './modal-drawer';
+import { useUnsavedGuard } from './use-unsaved-guard';
 import { paymentMeaning } from '@/lib/seller-human';
 const plain = (s: string) => String(s || '').replaceAll('_', ' ');
 
@@ -37,7 +38,8 @@ export function OrderReturns({ slug, order, products }: Props) {
   const [override, setOverride] = useState('');
   const [creditSplit, setCreditSplit] = useState('');
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
+  const [result, setResult] = useState<{zone:'form'|'payout';text:string;ok?:boolean}|null>(null);
+  const [fieldErr, setFieldErr] = useState('');
   const idem = useRef(`ui-${order.id}-${Math.random().toString(36).slice(2, 10)}`);
 
   async function load() {
@@ -57,6 +59,11 @@ export function OrderReturns({ slug, order, products }: Props) {
     const shipFee = Math.round((Number(returnShipFee) || 0) * factor);
     return Math.max(0, estimated + ship + tax - restockFee - shipFee);
   }, [estimated, override, includeShipping, includeTax, feePercent, returnShipFee, order, cur]);
+  const dirty = kind !== 'refund_only' || outcome !== 'refund' || !!method || reasonCode !== 'damaged'
+    || !!reasonNote.trim() || Object.values(qty).some(q => q > 0) || Object.keys(restock).length > 0
+    || Object.values(exchangeFor).some(Boolean) || includeShipping || includeTax
+    || feePercent !== '' || returnShipFee !== '' || override !== '' || creditSplit !== '' || !!payoutNote.trim();
+  useUnsavedGuard(dirty, 'return / refund choices');
   if (['cancelled', 'draft'].includes(order.status) && !data?.refunds?.length) return null;
 
   async function submit(e: React.FormEvent) {
@@ -66,11 +73,11 @@ export function OrderReturns({ slug, order, products }: Props) {
       exchangeProductId: kind === 'exchange' ? (exchangeFor[r.orderItemId] || '') : '',
       exchangeQty: qty[r.orderItemId],
     }));
-    if (!lines.length) { setErr('Choose a quantity for at least one item.'); return; }
+    if (!lines.length) { setFieldErr('Choose a quantity for at least one item.'); return; }
     if (kind === 'exchange' && lines.some((l: any) => !l.exchangeProductId)) {
-      setErr('Choose a replacement product for each exchanged item.'); return;
+      setFieldErr('Choose a replacement product for each exchanged item.'); return;
     }
-    setBusy(true); setMsg(''); setErr('');
+    setBusy(true); setResult(null); setFieldErr('');
     try {
       const r = await fetch(`/api/dashboard/${slug}/orders/${order.id}/returns`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -84,14 +91,17 @@ export function OrderReturns({ slug, order, products }: Props) {
           idempotencyKey: idem.current }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(humanError({status:r.status,server:d.error,action:'Return update',dataSafe:'The return was not changed.'})); return; }
+      if (!r.ok) { setResult({zone:'form',text:humanError({status:r.status,server:d.error,action:'Return update',dataSafe:'The return was not changed.'})}); return; }
       idem.current = `ui-${order.id}-${Math.random().toString(36).slice(2, 10)}`;
       const parts = (d.refunds || []).map((x: any) =>
         `${fmt(x.amountMinor)} ${plain(x.method)} (${plain(x.status)})${x.storeCreditCode ? ` code ${x.storeCreditCode}` : ''}`);
-      setMsg([`Case ${d.case?.number || ''} completed.`, ...parts,
-        d.replacementOrder ? `Replacement ${d.replacementOrder.number}.` : ''].filter(Boolean).join(' '));
-      setQty({}); await load(); router.refresh();
-    } catch { setErr('Network error — nothing was saved.'); }
+      setResult({zone:'form',ok:true,text:[`Case ${d.case?.number || ''} completed.`, ...parts,
+        d.replacementOrder ? `Replacement ${d.replacementOrder.number}.` : ''].filter(Boolean).join(' ')});
+      setQty({}); setRestock({}); setExchangeFor({}); setReasonNote(''); setFeePercent('');
+      setReturnShipFee(''); setOverride(''); setCreditSplit(''); setIncludeShipping(false);
+      setIncludeTax(false); setKind('refund_only'); setOutcome('refund'); setMethod(''); setReasonCode('damaged');
+      await load(); router.refresh();
+    } catch { setResult({zone:'form',text:'Network error — nothing was saved.'}); }
     finally { setBusy(false); }
   }
 
@@ -100,20 +110,22 @@ export function OrderReturns({ slug, order, products }: Props) {
     if (action === 'cancel' && !(await confirmDialog({ title: 'Cancel this payout?', danger: true,
       description: 'The customer will not be paid this refund. The order itself does not change.',
       confirmLabel: 'Cancel payout', cancelLabel: 'Keep payout' }))) return;
-    setPayoutBusy(id + action); setMsg(''); setErr('');
+    setPayoutBusy(id + action); setResult(null);
     try {
       const r = await fetch(`/api/dashboard/${slug}/refunds/${id}/${action}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ note: action === 'mark-paid' ? payoutNote.trim() : '' }) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(humanError({status:r.status,server:d.error,action:'Return update',dataSafe:'The payout was not changed.'})); return; }
-      setMsg(action === 'mark-paid' ? 'Saved — payout marked paid.' : 'Saved — payout cancelled.');
+      if (!r.ok) { setResult({zone:'payout',text:humanError({status:r.status,server:d.error,action:'Return update',dataSafe:'The payout was not changed.'})}); return; }
+      setResult({zone:'payout',ok:true,text:action === 'mark-paid' ? 'Payout marked paid.' : 'Payout cancelled.'});
       setPayoutNote('');
       await load(); router.refresh();
-    } catch { setErr('Network error — the payout was not changed.'); }
+    } catch { setResult({zone:'payout',text:'Network error — the payout was not changed.'}); }
     finally { setPayoutBusy(''); }
   }
 
+  const zoneResult = (zone: 'form'|'payout') => result?.zone === zone
+    ? <div className={result.ok ? 'success' : 'error'} role={result.ok ? 'status' : 'alert'} style={{ marginTop: 10 }}>{result.text}</div> : null;
   return (
     <div className="card" style={{ marginTop: 18 }}>
       <h3 style={{ marginTop: 0 }}>Refund / return / exchange</h3>
@@ -122,8 +134,6 @@ export function OrderReturns({ slug, order, products }: Props) {
         {' · '}Refunded {fmt(data?.refundedMinor ?? order.refundedMinor ?? 0)}
         {' · '}{paymentMeaning(order.paymentMethod, order.paymentStatus)}
       </p>
-      {msg && <div className="success">{msg}</div>}
-      {err && <div className="error" role="alert">{err}</div>}
       {!['refunded', 'returned'].includes(order.status) && (
         <form onSubmit={submit}>
           <div className="form-grid">
@@ -158,31 +168,32 @@ export function OrderReturns({ slug, order, products }: Props) {
             <div key={r.orderItemId} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', margin: '10px 0' }}>
               <span style={{ flex: '1 1 160px' }}>{r.title}{r.variant ? ` (${r.variant})` : ''}
                 <span className="muted"> · paid {fmt(r.unitPaidMinor)} · {r.refundableQty} returnable</span></span>
-              <input className="input" type="number" min={0} max={r.refundableQty} style={{ width: 76 }}
+              <input className="input" type="number" min={0} max={r.refundableQty} style={{ width: 76, minHeight: 44 }}
                 aria-label={`Quantity for ${r.title}`} value={qty[r.orderItemId] || 0}
-                onChange={e => setQty(q => ({ ...q, [r.orderItemId]: Math.max(0, Math.min(r.refundableQty, Number(e.target.value) || 0)) }))} />
+                onChange={e => { setFieldErr(''); setQty(q => ({ ...q, [r.orderItemId]: Math.max(0, Math.min(r.refundableQty, Number(e.target.value) || 0)) })); }} />
               <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, minHeight: 44, cursor: 'pointer' }}>
                 <input type="checkbox" style={{ width: 20, height: 20 }} checked={restock[r.orderItemId] !== false}
                   onChange={e => setRestock(s => ({ ...s, [r.orderItemId]: e.target.checked }))} /> Restock</label>
               {kind === 'exchange' && (qty[r.orderItemId] || 0) > 0 && (
                 <CustomSelect aria-label={`Replacement for ${r.title}`} className="input" style={{ maxWidth: 220 }} value={exchangeFor[r.orderItemId] || ''}
-                  onChange={e => setExchangeFor(s => ({ ...s, [r.orderItemId]: e.target.value }))}>
+                  onChange={e => { setFieldErr(''); setExchangeFor(s => ({ ...s, [r.orderItemId]: e.target.value })); }}>
                   <option value="">Replacement…</option>
                   {products.map(p => <option key={p.id} value={p.id}>{p.title} — {cur} {p.price}</option>)}
                 </CustomSelect>)}
             </div>
           ))}
+          {fieldErr && <p id="ret-field-err" role="alert" style={{ margin: '6px 0', color: '#b91c1c', fontWeight: 650, fontSize: 13.5 }}>{fieldErr}</p>}
           <label htmlFor="ret-note">Note</label>
-          <input id="ret-note" className="input" maxLength={500} value={reasonNote} onChange={e => setReasonNote(e.target.value)} />
+          <input id="ret-note" className="input" style={{ minHeight: 44 }} maxLength={500} value={reasonNote} onChange={e => setReasonNote(e.target.value)} />
           <div className="form-grid" style={{ marginTop: 10 }}>
             <div><label htmlFor="ret-fee">Restocking fee %</label>
-              <input id="ret-fee" className="input" type="number" min={0} max={100} step="0.1" value={feePercent} onChange={e => setFeePercent(e.target.value)} placeholder="Settings default" /></div>
+              <input id="ret-fee" className="input" style={{ minHeight: 44 }} type="number" min={0} max={100} step="0.1" value={feePercent} onChange={e => setFeePercent(e.target.value)} placeholder="Settings default" /></div>
             <div><label htmlFor="ret-shipfee">Return shipping fee</label>
-              <input id="ret-shipfee" className="input" type="number" min={0} step="0.01" value={returnShipFee} onChange={e => setReturnShipFee(e.target.value)} placeholder="0" /></div>
+              <input id="ret-shipfee" className="input" style={{ minHeight: 44 }} type="number" min={0} step="0.01" value={returnShipFee} onChange={e => setReturnShipFee(e.target.value)} placeholder="0" /></div>
             <div><label htmlFor="ret-override">Amount override (optional)</label>
-              <input id="ret-override" className="input" type="number" min={0} step="0.01" value={override} onChange={e => setOverride(e.target.value)} placeholder={String(toMajor(estimated, cur))} /></div>
+              <input id="ret-override" className="input" style={{ minHeight: 44 }} type="number" min={0} step="0.01" value={override} onChange={e => setOverride(e.target.value)} placeholder={String(toMajor(estimated, cur))} /></div>
             {kind !== 'exchange' && outcome === 'refund' && <div><label htmlFor="ret-credit">Store-credit part (split)</label>
-              <input id="ret-credit" className="input" type="number" min={0} step="0.01" value={creditSplit} onChange={e => setCreditSplit(e.target.value)} placeholder="0" /></div>}
+              <input id="ret-credit" className="input" style={{ minHeight: 44 }} type="number" min={0} step="0.01" value={creditSplit} onChange={e => setCreditSplit(e.target.value)} placeholder="0" /></div>}
           </div>
           <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', margin: '12px 0' }}>
             <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44, cursor: 'pointer' }}>
@@ -192,7 +203,8 @@ export function OrderReturns({ slug, order, products }: Props) {
               <input type="checkbox" style={{ width: 20, height: 20 }} checked={includeTax} onChange={e => setIncludeTax(e.target.checked)} />
               Refund tax ({cur} {order.tax})</label>
           </div>
-          <button className="btn" style={{ minHeight: 48 }} disabled={busy}>{busy ? 'Saving…' : kind === 'exchange' ? 'Settle exchange'
+          {zoneResult('form')}
+          <button className="btn" style={{ minHeight: 48, marginTop: 10 }} disabled={busy}>{busy ? 'Saving…' : kind === 'exchange' ? 'Settle exchange'
             : `Settle${estimated ? ` ≈ ${fmt(netEstimated)}` : ''}`}</button>
           {estimated > 0 && kind !== 'exchange' && <span className="muted" style={{ fontSize: 13, marginLeft: 10 }}>
             items {fmt(estimated)}{override !== '' ? ' · amount override applied' : ' · after fees above'}; server confirms exact amount</span>}
@@ -201,9 +213,11 @@ export function OrderReturns({ slug, order, products }: Props) {
       {!!data?.refunds?.length && (
         <div style={{ marginTop: 18 }}>
           <h4 style={{ margin: '0 0 8px' }}>Refunds</h4>
+          {zoneResult('payout')}
+          {['refunded', 'returned'].includes(order.status) && zoneResult('form')}
           {data.refunds.some((r: any) => r.status === 'pending') && <div style={{ marginBottom: 10, maxWidth: 420 }}>
             <label htmlFor="ret-payout-note">Payout reference / note (optional)</label>
-            <input id="ret-payout-note" className="input" maxLength={200} value={payoutNote}
+            <input id="ret-payout-note" className="input" style={{ minHeight: 44 }} maxLength={200} value={payoutNote}
               placeholder="e.g. JazzCash TID 123456" onChange={e => setPayoutNote(e.target.value)} />
             <p className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>Saved with the payout when you tap Mark paid.</p>
           </div>}

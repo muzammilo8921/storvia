@@ -442,7 +442,7 @@ export function blogPostingJsonLd(args: {
 /** ItemList for shop/collection grids (real products only, capped). */
 export function itemListJsonLd(args: {
   name: string; path: string;
-  items: Array<{ name: string; path: string; image?: string | null; price?: number; currency?: string | null }>;
+  items: Array<{ name: string; path: string; image?: string | null; price?: number; currency?: string | null; availability?: string | null }>;
 }): JsonLd {
   return pruneJsonLd({
     '@context': 'https://schema.org',
@@ -454,7 +454,7 @@ export function itemListJsonLd(args: {
       '@type': 'ListItem', position: i + 1, name: it.name, url: absUrl(it.path),
       image: absUrl(it.image),
       ...(typeof it.price === 'number'
-        ? { offers: { '@type': 'Offer', price: it.price, priceCurrency: currencyCode(it.currency) } }
+        ? { offers: { '@type': 'Offer', price: it.price, priceCurrency: currencyCode(it.currency), ...(it.availability ? { availability: it.availability } : {}) } }
         : {}),
     })),
   });

@@ -13,7 +13,7 @@ export const MAIL_PRESETS: Record<string,{label:string;host:string;port:number;h
   zoho:{label:'Zoho',host:'smtp.zoho.com',port:587,help:'Use a Zoho app-specific password.'},
   custom:{label:'Custom SMTP',host:'',port:587,help:'Your mail provider SMTP host. App password recommended.'},
 };
-const PRIVATE = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1|0\.)/i;
+const PRIVATE = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1|0\.)|\.(localhost|local|internal|home\.arpa)\.?$/i; // x.localhost / host.local. dodged the ^localhost anchor (DNS pin still blocked send, save/test lied)
 export function validateSmtpHost(host:string,port:number){
   host=host.trim().toLowerCase();
   if(!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)||PRIVATE.test(host)) throw new Error('Enter a valid public SMTP host.');

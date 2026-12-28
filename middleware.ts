@@ -37,7 +37,9 @@ function crossSiteMutation(req:NextRequest):boolean{
 // track/returns/gift-card/discount/recover/download/unsubscribe carry PII,
 // balances or bearer-token state — same private,no-store guarantee, so a
 // browser/shared cache can never replay one person's response to another.
-const SENSITIVE_API=/^\/api\/(auth|dashboard|owner|v1|domains|support|my-stores|stores|newsletter)(\/|$)|^\/api\/s\/[^/]+\/(account|loyalty|subscriptions|checkout|track|returns|gift-card|discount|recover|download|unsubscribe)(\/|$)/;
+// back-in-stock returns a signed removal token, subscribe/abandoned
+// carry email + consent state — same guarantee as unsubscribe/recover.
+const SENSITIVE_API=/^\/api\/(auth|dashboard|owner|v1|domains|support|my-stores|stores|newsletter)(\/|$)|^\/api\/s\/[^/]+\/(account|loyalty|subscriptions|checkout|track|returns|gift-card|discount|recover|download|unsubscribe|back-in-stock|subscribe|abandoned)(\/|$)/;
 const SENSITIVE_PAGE=/^\/(dashboard|owner|onboarding)(\/|$)/;
 function noStore(res:NextResponse,path:string):NextResponse{
  if(SENSITIVE_API.test(path)||SENSITIVE_PAGE.test(path))
@@ -163,15 +165,31 @@ function clearLegacyCookies(res:NextResponse,req:NextRequest):NextResponse{
  if(process.env.NODE_ENV!=='production')return res;
  const host=(trustedHost(req.headers)||'').split(':')[0].toLowerCase();
  const platform=(process.env.NEXT_PUBLIC_PLATFORM_DOMAIN||'').toLowerCase();
- const domains=[...new Set([host,
+ // Parent domains too: a legacy cookie planted Domain=brand.com is
+ // presented on shop.brand.com, but expiring Domain=shop.brand.com
+ // is a different jar entry and never cleared it. Every parent with
+ // >=2 labels is expired (a public-suffix Domain is browser-rejected,
+ // harmless). Platform domain kept for the platform-subdomain case.
+ const labels=host.split('.').filter(Boolean);
+ const parents=labels.map((_,i)=>labels.slice(i).join('.')).filter(d=>d.includes('.'));
+ const domains=[...new Set([...parents,
   ...(platform&&(host===platform||host.endsWith('.'+platform))?[platform]:[])])]
   .filter(d=>/^[a-z0-9.-]+$/.test(d)&&d.includes('.'));
+ // Path variants too: a legacy cookie planted Path=/owner is only
+ // presented under /owner and a Path=/ expire never clears it. The
+ // presenting request path is inside its Path scope, so expire every
+ // prefix of it (bounded) alongside Path=/.
+ const segs=req.nextUrl.pathname.split('/').filter(Boolean).slice(0,6);
+ const paths=[...new Set(['/',...segs.map((_,i)=>'/'+segs.slice(0,i+1).join('/'))])]
+  .filter(p=>/^\/[A-Za-z0-9/_-]*$/.test(p));
  for(const name of [SESSION_COOKIE_LEGACY,CUSTOMER_COOKIE_LEGACY]){
   if(name===SESSION_COOKIE_EFFECTIVE||name===CUSTOMER_COOKIE_EFFECTIVE)continue;
   if(!req.cookies.get(name)?.value)continue;
-  res.headers.append('set-cookie',`${name}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
-  for(const d of domains)
-   res.headers.append('set-cookie',`${name}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax; Domain=${d}`);
+  for(const p of paths){
+   res.headers.append('set-cookie',`${name}=; Path=${p}; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
+   for(const d of domains)
+    res.headers.append('set-cookie',`${name}=; Path=${p}; Max-Age=0; HttpOnly; Secure; SameSite=Lax; Domain=${d}`);
+  }
  }
  return res;
 }

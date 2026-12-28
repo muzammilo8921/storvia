@@ -9,6 +9,8 @@ import { useRouter } from 'next/navigation';
 import { useConfirm } from './modal-drawer';
 import { toast } from './toast';
 import { PhoneInput } from './country-select';
+import { useUnsavedGuard } from './use-unsaved-guard';
+import { SaveStatus } from './save-status';
 
 type Customer = { id: string; name: string; email: string; phone: string; address: string; city: string; status?: string };
 
@@ -20,12 +22,16 @@ export function CustomerDetailEdit({ slug, customer, canDelete }: { slug: string
   const [snap, setSnap] = useState(JSON.stringify(initial));
   const dirty = JSON.stringify(form) !== snap;
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [fieldErr, setFieldErr] = useState<{name?:string;email?:string}>({});
+  // Sidebar/bottom-nav leave used to discard typed contact edits silently.
+  useUnsavedGuard(dirty, 'customer edits');
   const set = (k: keyof Customer) => (e: any) => { setForm({ ...form, [k]: e.target.value }); setErr(''); };
 
   async function save(e: any) {
     e.preventDefault(); if (busy || !dirty) return;
-    if (!form.name.trim()) { setErr('Name cannot be empty.'); return; }
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.trim())) { setErr('That email does not look complete — check it, then save.'); return; }
+    if (!form.name.trim()) { setFieldErr({name:'Name cannot be empty.'}); document.getElementById('cust-name')?.focus(); return; }
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.trim())) { setFieldErr({email:'That email does not look complete — check it, then save.'}); document.getElementById('cust-email')?.focus(); return; }
+    setFieldErr({});
     setBusy(true); setErr('');
     const data = form; const id = customer.id;
     try {
@@ -33,7 +39,7 @@ export function CustomerDetailEdit({ slug, customer, canDelete }: { slug: string
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
       });
       const d = await r.json().catch(() => ({}));
-      if (r.ok) { setSnap(JSON.stringify(form)); toast.success('Customer saved.'); router.refresh(); } else setErr(humanError({status:r.status,server:d.error,action:'Customer update'}));
+      if (r.ok) { setSnap(JSON.stringify(form)); router.refresh(); } else setErr(humanError({status:r.status,server:d.error,action:'Customer update'}));
     } catch {
       // Network failure: keep typed values so the seller can retry.
       setErr('Could not reach the server. Check your connection and try again.');
@@ -68,22 +74,23 @@ export function CustomerDetailEdit({ slug, customer, canDelete }: { slug: string
     finally { setBusy(false); }
   }
   const blocked = customer.status === 'blocked';
-  return <form onSubmit={save}>
-    {err && <div className="error" role="alert">{err}</div>}
+  return <form onSubmit={save} noValidate>
     <div className="form-grid">
-      <div><label htmlFor="cust-name">Name</label><input id="cust-name" className="input" style={{minHeight:48}} autoComplete="name" required value={form.name} onChange={set('name')} /></div>
-      <div><label htmlFor="cust-email">Email</label><input id="cust-email" className="input" style={{minHeight:48}} type="email" autoComplete="email" required value={form.email} onChange={set('email')} /></div>
+      <div><label htmlFor="cust-name">Name</label><input id="cust-name" className="input" style={{minHeight:48}} autoComplete="name" required value={form.name} aria-invalid={!!fieldErr.name} aria-describedby={fieldErr.name?'cust-name-err':undefined} onChange={e=>{set('name')(e);setFieldErr(f=>({...f,name:undefined}));}} />{fieldErr.name&&<p id="cust-name-err" role="alert" style={{color:'#dc2626',fontSize:13,margin:'6px 0 0'}}>{fieldErr.name}</p>}</div>
+      <div><label htmlFor="cust-email">Email</label><input id="cust-email" className="input" style={{minHeight:48}} type="email" autoComplete="email" required value={form.email} aria-invalid={!!fieldErr.email} aria-describedby={fieldErr.email?'cust-email-err':undefined} onChange={e=>{set('email')(e);setFieldErr(f=>({...f,email:undefined}));}} />{fieldErr.email&&<p id="cust-email-err" role="alert" style={{color:'#dc2626',fontSize:13,margin:'6px 0 0'}}>{fieldErr.email}</p>}</div>
       <div><label>Phone</label><PhoneInput value={form.phone} onChange={(v) => { setForm((f: any) => ({ ...f, phone: v })); setErr(''); }} /></div>
       <div><label htmlFor="cust-city">City</label><input id="cust-city" className="input" style={{minHeight:48}} autoComplete="address-level2" value={form.city} onChange={set('city')} /></div>
       <div style={{ gridColumn: '1/-1' }}><label htmlFor="cust-address">Address</label><input id="cust-address" className="input" style={{minHeight:48}} autoComplete="street-address" value={form.address} onChange={set('address')} /></div>
     </div>
+    {err && <div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
     <div className="row" style={{ marginTop: 16, flexWrap: 'wrap', gap: 8 }}>
-      <button className="btn" style={{minHeight:44}} disabled={busy || !dirty} aria-busy={busy}>{busy ? 'Saving…' : dirty ? 'Save changes' : 'Saved ✓'}</button>
+      <button className="btn" style={{minHeight:44}} disabled={busy || !dirty} aria-busy={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
+      <SaveStatus busy={busy} dirty={dirty} />
       {dirty && <button type="button" className="btn secondary" style={{minHeight:44}} disabled={busy}
         onClick={() => { setForm(JSON.parse(snap)); setErr(''); }}>Undo edits</button>}
       {canDelete && <button type="button" className="btn danger" style={{minHeight:44}} disabled={busy || dirty} onClick={del}>Delete customer</button>}
     </div>
-    {dirty && <p className="muted" role="status" style={{fontSize:13}}>Unsaved edits — save or undo them before blocking, deleting or signing this customer out.</p>}
+    {dirty && <p className="muted" style={{fontSize:13}}>Save or undo them before blocking, deleting or signing this customer out.</p>}
     {canDelete && <div className="row" style={{ marginTop: 12 }}>
       <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={busy || dirty}
         onClick={async () => { if (await confirmDialog({ title: `Sign ${customer.name} out everywhere?`, description: 'They will need a fresh sign-in code on every device. Their account and orders stay.', confirmLabel: 'Sign out everywhere', cancelLabel: 'Keep signed in' })) act({ revokeSessions: true }, 'Signed out everywhere.'); }}>Sign out everywhere</button>

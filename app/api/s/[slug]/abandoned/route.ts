@@ -8,6 +8,7 @@ import { liveProductWhere } from '@/lib/products';
 import { getCustomerSession } from '@/lib/customer-account';
 import { jsonRoute } from '@/lib/api-error';
 import { readTextCapped } from '@/lib/capped-body';
+import { isPreorder, preorderSplit, planPrice } from '@/lib/product-types';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +19,7 @@ const S = z.object({
   items: z.array(z.object({
     productId: z.string().max(100).optional(),
     variantId: z.string().max(100).optional(),
+    sellingPlanId: z.string().max(100).optional(),
     title: z.string().max(200).optional().default(''),
     variant: z.string().max(200).optional().default(''),
     image: z.string().max(500).optional().default(''),
@@ -85,37 +87,50 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const byId = new Map(products.map((x) => [x.id, x]));
   // Merge duplicate product/variant lines so quantity (and total) cannot
   // be inflated by splitting one line into many.
-  const merged = new Map<string, { productId: string; variantId?: string; quantity: number }>();
+  const merged = new Map<string, { productId: string; variantId?: string; sellingPlanId?: string; quantity: number }>();
   for (const i of p.data.items) {
     if (!i.productId) continue; // id-less items are client-priced: never store them
-    const k = i.productId + ':' + (i.variantId || '');
+    const k = i.productId + ':' + (i.variantId || '') + ':' + (i.sellingPlanId || '');
     const m = merged.get(k);
     if (m) m.quantity = Math.min(99, m.quantity + i.quantity);
-    else merged.set(k, { productId: i.productId, variantId: i.variantId, quantity: i.quantity });
+    else merged.set(k, { productId: i.productId, variantId: i.variantId, sellingPlanId: i.sellingPlanId, quantity: i.quantity });
   }
-  const items = [...merged.values()].flatMap((i) => {
+  // dec28-next31: stored price = what checkout charges now (preorder
+  // advance / plan price), balance + plan id kept — full-price storage
+  // made the recovery email total a lie and recover() a one-time line.
+  const items: any[] = [];
+  for (const i of merged.values()) {
     const prod = byId.get(i.productId);
-    if (!prod) return []; // unknown / other-store / inactive / member-only
+    if (!prod) continue; // unknown / other-store / inactive / member-only
     // Same variant resolution as checkout: an explicit variant must exist
     // and be active; a multi-variant product with no variant chosen is
     // ambiguous and dropped; a single variant prices the line.
     const variant = i.variantId
       ? prod.variants.find((v) => v.id === i.variantId)
       : prod.variants.length === 1 ? prod.variants[0] : undefined;
-    if (i.variantId && !variant) return [];
-    if (!i.variantId && prod.variants.length > 1) return [];
-    if (variant && (variant as any).active === false) return [];
-    const price = variant ? variant.price : prod.price;
-    if (!Number.isFinite(price) || price < 0) return [];
-    return [{
+    if (i.variantId && !variant) continue;
+    if (!i.variantId && prod.variants.length > 1) continue;
+    if (variant && (variant as any).active === false) continue;
+    const base = variant ? variant.price : prod.price;
+    if (!Number.isFinite(base) || base < 0) continue;
+    const preorder = isPreorder(prod as any) ? preorderSplit(base, (prod as any).preorderDepositPercent) : null;
+    let price = preorder ? preorder.deposit : base;
+    if (i.sellingPlanId) {
+      const plan = await (prisma as any).sellingPlan.findFirst({ where: { id: i.sellingPlanId, storeId: store.id, productId: prod.id, active: true } }).catch(() => null);
+      if (!plan || (plan.variantId && plan.variantId !== (variant?.id || ''))) continue; // never silently one-time
+      price = plan.trialDays > 0 ? 0 : planPrice(base, plan.discountPercent);
+    }
+    items.push({
       productId: prod.id,
       ...(variant ? { variantId: variant.id, variant: prod.variants.length > 1 ? variant.title : '' } : {}),
+      ...(i.sellingPlanId ? { sellingPlanId: i.sellingPlanId } : {}),
+      ...(preorder && preorder.balance > 0 ? { preorderBalance: preorder.balance, preorderReleaseAt: String((prod as any).preorderReleaseAt) } : {}),
       title: prod.title,
-      image: prod.image || '',
+      image: (variant as any)?.image || prod.image || '',
       quantity: i.quantity,
       price,
-    }];
-  });
+    });
+  }
   if (!items.length) return ok();
   const cart = JSON.stringify(items);
   const total = items.reduce((a, i) => a + i.price * i.quantity, 0);

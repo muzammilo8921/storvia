@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import CustomSelect from './custom-select';
 import { humanError, NETWORK_ERROR } from '@/lib/human-status';
 import { useConfirm } from './modal-drawer';
+import { useUnsavedGuard } from './use-unsaved-guard';
 
 const STATUS_LABEL: Record<string, string> = {
   booked: 'Booked', picked_up: 'Picked up', in_transit: 'In transit',
@@ -20,8 +21,11 @@ export function CourierBooking({ slug, orderId }: { slug: string; orderId: strin
   const api = `/api/dashboard/${slug}/orders/${orderId}/courier`;
   const [data, setData] = useState<any>(null);
   const [form, setForm] = useState<any>({ courier: 'tcs', trackingNumber: '', trackingUrl: '', fee: '', note: '', markShipped: true, notifyCustomer: true });
-  const edit = (patch: any) => { setForm((f: any) => ({ ...f, ...patch })); setMsg(''); };
-  const [msg, setMsg] = useState('');
+  const edit = (patch: any) => { setForm((f: any) => ({ ...f, ...patch })); setResult(null);
+    setFieldErr(f => ({ ...f, ...Object.fromEntries(Object.keys(patch).map(k => [k, ''])) })); };
+  const [result, setResult] = useState<{zone:'book'|'status';text:string;ok?:boolean}|null>(null);
+  const [fieldErr, setFieldErr] = useState<Record<string,string>>({});
+  useUnsavedGuard(!!(form.trackingNumber.trim() || form.trackingUrl.trim() || form.note.trim() || form.fee !== ''), 'courier booking');
   const [busy, setBusy] = useState(false);
   const [loadErr, setLoadErr] = useState('');
   const load = async () => {
@@ -51,22 +55,22 @@ export function CourierBooking({ slug, orderId }: { slug: string; orderId: strin
   const book = async () => {
     if (busy) return;
     const fee = form.fee === '' ? 0 : Number(form.fee);
-    if (!Number.isFinite(fee) || fee < 0 || fee > 1000000) { setMsg('Courier fee must be between 0 and 1,000,000 — nothing was saved.'); return; }
-    if (form.trackingUrl.trim() && !/^https:\/\//i.test(form.trackingUrl.trim())) { setMsg('Tracking link must start with https:// — nothing was saved.'); return; }
-    setBusy(true); setMsg('');
+    if (!Number.isFinite(fee) || fee < 0 || fee > 1000000) { setFieldErr({fee:'Fee must be between 0 and 1,000,000.'}); document.getElementById('courier-fee')?.focus(); return; }
+    if (form.trackingUrl.trim() && !/^https:\/\//i.test(form.trackingUrl.trim())) { setFieldErr({trackingUrl:'Tracking link must start with https://'}); document.getElementById('courier-url')?.focus(); return; }
+    setBusy(true); setResult(null);
     try {
       const r = await fetch(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...form, fee }) });
       const d = await r.json().catch(() => null);
-      if (!r.ok) { setMsg(humanError({status:r.status,server:d?.error,action:'Save booking',dataSafe:'Nothing was saved or emailed.'})); return; }
-      setMsg(d.duplicate
-        ? '✅ This tracking number is already saved for this order — no duplicate booking or email sent.'
-        : `✅ Booking saved${d.shipped ? ', order marked shipped' : ''}${d.emailed ? ', tracking emailed to customer'
+      if (!r.ok) { setResult({zone:'book',text:humanError({status:r.status,server:d?.error,action:'Save booking',dataSafe:'Nothing was saved or emailed.'})}); return; }
+      setResult({zone:'book',ok:true,text:d.duplicate
+        ? 'This tracking number is already saved for this order — no duplicate booking or email sent.'
+        : `Booking saved${d.shipped ? ', order marked shipped' : ''}${d.emailed ? ', tracking emailed to customer'
           : d.emailQueued ? ' — tracking email queued, it will send automatically'
           : d.emailSkipped === 'no-customer-email' ? ' — not emailed (order has no email)'
-          : d.emailSkipped ? ' — tracking email could not be sent' : ''}.`);
-      setForm((f: any) => ({ ...f, trackingNumber: '', trackingUrl: '', note: '' }));
+          : d.emailSkipped ? ' — tracking email could not be sent' : ''}.`});
+      setForm((f: any) => ({ ...f, trackingNumber: '', trackingUrl: '', note: '', fee: '' }));
       await load(); router.refresh();
-    } catch { setMsg('Network error — booking may not have saved. Tap Save again; the same tracking number will not duplicate.'); }
+    } catch { setResult({zone:'book',text:'Network error — booking may not have saved. Tap Save again; the same tracking number will not duplicate.'}); }
     finally { setBusy(false); }
   };
   const setStatus = async (status: string) => {
@@ -76,21 +80,22 @@ export function CourierBooking({ slug, orderId }: { slug: string; orderId: strin
         description:status==='delivered'?'This is the final courier status — it cannot move backwards from here.'
           :'The parcel will show as '+(status==='cancelled'?'cancelled':'returned (RTO)')+' and cannot move forwards again.',
         confirmLabel:`Mark ${STATUS_LABEL[status].toLowerCase()}`,cancelLabel:'Keep current status'})) return;
-    setBusy(true); setMsg('');
+    setBusy(true); setResult(null);
     try {
       const r = await fetch(api, { method: 'PATCH', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ bookingId: latest.id, status }) });
-      if (r.ok) { await load(); router.refresh(); }
-      else { const d = await r.json().catch(() => null); setMsg(humanError({status:r.status,server:d?.error,action:'Courier status update',dataSafe:'Status is unchanged.'})); }
-    } catch { setMsg(NETWORK_ERROR('Courier status update')); }
+      if (r.ok) { setResult({zone:'status',ok:true,text:`Courier status: ${STATUS_LABEL[status] || status}.`}); await load(); router.refresh(); }
+      else { const d = await r.json().catch(() => null); setResult({zone:'status',text:humanError({status:r.status,server:d?.error,action:'Courier status update',dataSafe:'Status is unchanged.'})}); }
+    } catch { setResult({zone:'status',text:NETWORK_ERROR('Courier status update')}); }
     finally { setBusy(false); }
   };
 
+  const zoneResult = (zone: 'book'|'status') => result?.zone === zone
+    ? <div className={result.ok ? 'success' : 'error'} role={result.ok ? 'status' : 'alert'} style={{ marginTop: 10 }}>{result.text}</div> : null;
   return <div className="card" style={{ marginTop: 18 }}>
     <h3 style={{ marginTop: 0 }}>Courier booking</h3>
     <p className="muted">Book in your own courier account, then save the tracking number here.
       Storvia does not book with couriers directly yet.</p>
-    {msg && <p role="status">{msg}</p>}
     {latest && <div style={{ marginBottom: 14 }}>
       <p><b>{data.couriers.find((c: any) => c.key === latest.courier)?.label || latest.courier}</b>
         {latest.trackingNumber && <> · Tracking: <b>{latest.trackingNumber}</b></>}
@@ -104,6 +109,7 @@ export function CourierBooking({ slug, orderId }: { slug: string; orderId: strin
         onChange={e => setStatus(e.target.value)}>
         {allowedStatuses(latest.status).map((s: string) => <option key={s} value={s}>{STATUS_LABEL[s] || s}</option>)}
       </CustomSelect>
+      {zoneResult('status')}
       {data.whatsappLink && <p style={{ marginTop: 10 }}>
         <a href={data.whatsappLink} target="_blank" rel="noreferrer"
           style={{ display:'inline-flex',alignItems:'center',minHeight:44, background: '#25d366', color: '#fff', fontWeight: 700, padding: '9px 16px', borderRadius: 999, textDecoration: 'none' }}>
@@ -115,28 +121,33 @@ export function CourierBooking({ slug, orderId }: { slug: string; orderId: strin
           {data.couriers.map((c: any) => <option key={c.key} value={c.key}>{c.label}</option>)}
         </CustomSelect></div>
       <div><label htmlFor="courier-awb">Tracking / AWB number</label>
-        <input id="courier-awb" className="input" maxLength={80} value={form.trackingNumber}
+        <input id="courier-awb" className="input" style={{ minHeight: 44 }} maxLength={80} value={form.trackingNumber}
           onChange={e => edit({ trackingNumber: e.target.value })} placeholder="From courier slip" /></div>
       <div><label htmlFor="courier-fee">Courier fee ({cur})</label>
-        <input id="courier-fee" className="input" type="number" min={0} inputMode="decimal" value={form.fee} placeholder="0"
-          onChange={e => edit({ fee: e.target.value })} /></div>
+        <input id="courier-fee" className="input" type="number" inputMode="decimal" style={{ minHeight: 44 }} value={form.fee} placeholder="0"
+          aria-invalid={!!fieldErr.fee} aria-describedby={fieldErr.fee ? 'courier-fee-err' : undefined}
+          onChange={e => edit({ fee: e.target.value })} />
+        {fieldErr.fee && <span id="courier-fee-err" role="alert" style={{ display: 'block', marginTop: 6, color: '#b91c1c', fontWeight: 650, fontSize: 13.5 }}>{fieldErr.fee}</span>}</div>
       <div><label htmlFor="courier-url">Tracking link (optional)</label>
-        <input id="courier-url" className="input" maxLength={500} value={form.trackingUrl} placeholder="https://…"
-          onChange={e => edit({ trackingUrl: e.target.value })} /></div>
+        <input id="courier-url" className="input" maxLength={500} style={{ minHeight: 44 }} value={form.trackingUrl} placeholder="https://…"
+          aria-invalid={!!fieldErr.trackingUrl} aria-describedby={fieldErr.trackingUrl ? 'courier-url-err' : undefined}
+          onChange={e => edit({ trackingUrl: e.target.value })} />
+        {fieldErr.trackingUrl && <span id="courier-url-err" role="alert" style={{ display: 'block', marginTop: 6, color: '#b91c1c', fontWeight: 650, fontSize: 13.5 }}>{fieldErr.trackingUrl}</span>}</div>
       <div><label htmlFor="courier-note">Note (optional)</label>
-        <input id="courier-note" className="input" maxLength={300} value={form.note} placeholder="e.g. Fragile, call before delivery"
+        <input id="courier-note" className="input" style={{ minHeight: 44 }} maxLength={300} value={form.note} placeholder="e.g. Fragile, call before delivery"
           onChange={e => edit({ note: e.target.value })} /></div>
     </div>
     <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44, marginTop: 12, opacity: canMarkShipped ? 1 : .55 }}>
-      <input type="checkbox" disabled={!canMarkShipped} checked={canMarkShipped && form.markShipped} onChange={e => edit({ markShipped: e.target.checked })} />
+      <input type="checkbox" style={{ width: 20, height: 20 }} disabled={!canMarkShipped} checked={canMarkShipped && form.markShipped} onChange={e => edit({ markShipped: e.target.checked })} />
       Mark order shipped{canMarkShipped ? '' : ` (order is already ${String(data.orderStatus).replace(/_/g,' ')})`}</label>
     <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44, marginTop: 8 }}>
-      <input type="checkbox" disabled={!data.hasEmail} checked={data.hasEmail && form.notifyCustomer} onChange={e => edit({ notifyCustomer: e.target.checked })} />
+      <input type="checkbox" style={{ width: 20, height: 20 }} disabled={!data.hasEmail} checked={data.hasEmail && form.notifyCustomer} onChange={e => edit({ notifyCustomer: e.target.checked })} />
       Email tracking to customer{data.hasEmail ? '' : ' (order has no email)'}</label>
     {!form.trackingNumber.trim() && <p role="status" style={{ color: '#92400e', fontWeight: 650, fontSize: 13.5, marginTop: 12 }}>
       No tracking number yet — saving now can still mark the order shipped and email the customer
       without tracking. Add the AWB from your courier slip if you have it.</p>}
     {data.bookings.length > 1 && <p className="muted" style={{marginTop:12}}>Showing the latest of {data.bookings.length} bookings for this order.</p>}
+    {zoneResult('book')}
     <button className="btn" style={{ marginTop: 14, minHeight: 44 }} disabled={busy} onClick={book}>
       {busy ? 'Saving…' : latest ? 'Save new booking' : 'Save booking'}</button>
   </div>;

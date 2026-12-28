@@ -29,14 +29,25 @@ export function siteUrl(): string {
     // Production: an http:// public origin downgrades every emailed
     // token link (unsubscribe, billing, recovery) to cleartext. Upgrade
     // the scheme, keep the configured host; localhost stays as-is.
-    if (process.env.NODE_ENV === 'production' && u.protocol === 'http:'
-      && u.hostname !== 'localhost' && u.hostname !== '127.0.0.1')
+    // Loopback is the whole 127/8 + *.localhost + [::1] (URL hostname
+    // keeps IPv6 brackets) — the old localhost/127.0.0.1 list let a
+    // configured https://127.0.0.2 / https://x.localhost origin strand
+    // every emailed token link on the recipient's machine, while the
+    // billing/payment gates (next26) already refused the same hosts.
+    // Trailing dot: https://localhost. / x.localhost. is the same
+    // loopback host but dodged every check above (webhook/delivery
+    // validators already strip it); 0/8 strands links like 0.0.0.0.
+    const host = u.hostname.toLowerCase().replace(/\.+$/, '');
+    const loopback = host === 'localhost' || host.endsWith('.localhost')
+      || host === '[::1]' || host === '::1'
+      || /^0\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
+      || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+    if (process.env.NODE_ENV === 'production' && u.protocol === 'http:' && !loopback)
       u.protocol = 'https:';
     // Production loopback origin (https://localhost included) strands
     // every emailed token/billing link on the recipient's own machine;
     // billing already refuses it. Prefer the deployment's real host.
-    if (process.env.NODE_ENV === 'production' && vercelHost
-      && ['localhost','127.0.0.1','::1','[::1]','0.0.0.0'].includes(u.hostname))
+    if (process.env.NODE_ENV === 'production' && vercelHost && loopback)
       return `https://${vercelHost}`;
     return u.origin;
   } catch {

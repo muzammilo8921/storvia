@@ -28,6 +28,7 @@ export function QuickView({slug,product,currency,accent}:
   compareAt:product.compareAt??null,image:product.image||'',stock:product.stock??0,
   options:(product as any).options||'[]',media:(product as any).media||'[]',
   kind:(product as any).kind||'physical',preorderReleaseAt:(product as any).preorderReleaseAt??null,
+  preorderDepositPercent:(product as any).preorderDepositPercent??null,
   requiresShipping:(product as any).requiresShipping!==false,weightKg:(product as any).weightKg||0,
   variants:(product.variants||[]).map((v:any)=>({id:v.id,title:v.title||'',price:v.price,
    compareAt:v.compareAt??null,stock:v.stock??0,image:v.image||'',optionValues:v.optionValues||'{}',
@@ -66,7 +67,10 @@ export function QuickView({slug,product,currency,accent}:
          stock pill only when nothing at all is buyable — product.stock is
          0 for variant-only products that are very much in stock. */
        const vs=(product.variants||[]).filter((v:any)=>v.active!==false);
-       const ps=vs.filter((v:any)=>isPurchasable(v)).map((v:any)=>Number(v.price)).filter((n:number)=>n>0);
+       // dec28-next26: virtual variants all sell at stock 0 (range truth).
+       const virt=['digital','membership'].includes((product as any).kind||'')
+         ||(!!(product as any).preorderReleaseAt&&new Date((product as any).preorderReleaseAt)>new Date());
+       const ps=vs.filter((v:any)=>virt||isPurchasable(v)).map((v:any)=>Number(v.price)).filter((n:number)=>n>0);
        const all=vs.map((v:any)=>Number(v.price)).filter((n:number)=>n>0);
        const lo=ps.length?Math.min(...ps):all.length?Math.min(...all):product.price,hi=ps.length?Math.max(...ps):lo;
        // dec28-next25: preorder too (digital/membership already) — a
@@ -77,7 +81,15 @@ export function QuickView({slug,product,currency,accent}:
        return <>{hi>lo?`${money(lo,currency)} se shuru`:money(lo,currency)}{' '}
         {hi<=lo&&(ps.length>0||!vs.length)&&Number(product.compareAt)>lo&&
          <s className="muted"> {money(Number(product.compareAt),currency)}</s>}
-        {!buyable&&<span className="pill"> Stock khatam hai</span>}</>})()}</p>
+        {!buyable&&<span className="pill"> Stock khatam hai</span>}
+        {(()=>{/* dec28-next33: headline is the FULL price — name the
+           advance due now + balance at release beside it. */
+         const pct=(product as any).preorderDepositPercent;
+         if(!virt||!(product as any).preorderReleaseAt||pct==null||pct>=100)return null;
+         const adv=Math.round(lo*Math.min(100,Math.max(0,pct)))/100;
+         return <span className="muted" style={{display:'block',fontSize:13,fontWeight:600}}>
+          Pre-order · {adv>0?`abhi advance ${money(adv,currency)}${hi>lo?' se shuru':''}, baaki release par`:'abhi advance nahi, kul qeemat release par'}</span>})()}
+        </>})()}</p>
      {desc&&<p className={styles.desc}>{desc.length>280?desc.slice(0,280)+'…':desc}</p>}
      <AddToCart slug={slug} currency={currency} product={safeProduct}/>
      <Link className={styles.full} href={href} style={accent?{color:accent}:undefined}>

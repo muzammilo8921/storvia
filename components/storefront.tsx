@@ -20,9 +20,9 @@ import {marketForCountry,methodAvailability,toMarketMinor,minorToMajor,countryNa
 import {useLocale} from './language-toggle';
 import {shopperError} from '@/lib/shopper-error';
 import {optionsForProduct,optionValuesFor,valueState,findVariant,isPurchasable,purchasableCap,defaultVariant,featuredImage} from '@/lib/product-options';
-export type CartItem={productId:string;variantId?:string;sellingPlanId?:string;planLabel?:string;kind?:string;title:string;variant:string;price:number;image:string;quantity:number;weightKg?:number;requiresShipping?:boolean};
+export type CartItem={productId:string;variantId?:string;sellingPlanId?:string;planLabel?:string;kind?:string;title:string;variant:string;price:number;image:string;quantity:number;weightKg?:number;requiresShipping?:boolean;maxQuantity?:number;preorderBalance?:number;preorderReleaseAt?:string};
 export const cartKey=(slug:string)=>`storvia-cart-${slug}`;
-export function getCart(slug:string):CartItem[]{try{const a=JSON.parse(localStorage.getItem(cartKey(slug))||'[]');if(!Array.isArray(a))return[];return a.filter(i=>i&&typeof i.productId==='string'&&Number.isFinite(i.price)).map(i=>({...i,title:String(i.title||''),variant:String(i.variant||''),image:String(i.image||''),quantity:Math.min(99,Math.max(1,Math.floor(Number(i.quantity)||1)))}))}catch{return[]}}
+export function getCart(slug:string):CartItem[]{try{const a=JSON.parse(localStorage.getItem(cartKey(slug))||'[]');if(!Array.isArray(a))return[];return a.filter(i=>i&&typeof i.productId==='string'&&Number.isFinite(i.price)).map(i=>({...i,title:String(i.title||''),variant:String(i.variant||''),image:String(i.image||''),quantity:Math.min(99,Math.max(1,Math.floor(Number(i.quantity)||1))),maxQuantity:Number.isFinite(i.maxQuantity)&&i.maxQuantity>=1?Math.min(99,Math.floor(i.maxQuantity)):undefined,preorderBalance:Number.isFinite(i.preorderBalance)&&i.preorderBalance>0?i.preorderBalance:undefined,preorderReleaseAt:typeof i.preorderReleaseAt==='string'?i.preorderReleaseAt:undefined}))}catch{return[]}}
 export function setCart(slug:string,items:CartItem[]){localStorage.setItem(cartKey(slug),JSON.stringify(items));window.dispatchEvent(new Event('storvia-cart'))}
 export const cartNoteKey=(slug:string)=>`storvia-cart-note-${slug}`;
 export function getCartNote(slug:string){try{return (localStorage.getItem(cartNoteKey(slug))||'').slice(0,500)}catch{return ''}}
@@ -78,14 +78,32 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
  const isPreorder=preorderAt&&new Date(preorderAt)>new Date();
  const variant=variants.find((v:any)=>v.id===variantId)||initial;
  const basePrice=variant?variant.price:product.price;
+ // dec28-next33: deposit % from the server prop first paint; the
+ // product-types fetch only refreshes it. Fetch-only meant full price
+ // + invented compare-at sale until it landed, forever if it failed.
+ const depositPct=typeInfo?.preorderDepositPercent??product.preorderDepositPercent??null;
  const price=plan?(plan.trialDays>0?0:Math.round(basePrice*(1-Math.min(90,plan.discountPercent||0)/100)*100)/100)
-   :isPreorder&&typeInfo?.preorderDepositPercent!=null?Math.round(basePrice*typeInfo.preorderDepositPercent)/100
+   :isPreorder&&depositPct!=null?Math.round(basePrice*depositPct)/100
    :basePrice;
- const compareAt=variant?.compareAt??product.compareAt;
+ // Product compare-at belongs to the base/single price; beside a chosen
+ // variant of many it invents a sale that variant never had.
+ // dec28-next30: deposit preorder — price is only the advance; balance
+ // is due at release (preorderSplit). Unlabelled, Rs 1,000 beside a
+ // Rs 5,000 headline read as the full price, and compare-at invented
+ // an 83%-off sale. Balance travels on the cart line to checkout.
+ const preorderBalance=isPreorder&&depositPct!=null
+  ?Math.max(0,Math.round((basePrice-Math.round(basePrice*depositPct)/100)*100)/100):0;
+ const compareAtRaw=variant?(variant.compareAt??(variants.length>1?null:product.compareAt)):product.compareAt;
+ const compareAt=preorderBalance>0?null:compareAtRaw;
  const stock=variant?variant.stock:product.stock;
- const cap=['digital','membership'].includes(kind)||isPreorder?99:(variant?purchasableCap(variant):Math.min(99,Math.max(0,stock)));
- const buyable=['digital','membership'].includes(kind)||isPreorder?true:(variant?isPurchasable(variant):stock>0);
- const backorder=buyable&&variant&&variant.trackStock!==false&&stock<=0;
+ // dec28-next26: virtual (digital/membership/live preorder) variants all
+ // sell at stock 0 — variant buttons were disabled + "sold out", grouped
+ // options struck through, and the stock line claimed backorder, while
+ // the sticky bar (next25) already let the shopper pick any variant.
+ const virtual=['digital','membership'].includes(kind)||!!isPreorder;
+ const cap=virtual?99:(variant?purchasableCap(variant):Math.min(99,Math.max(0,stock)));
+ const buyable=virtual?true:(variant?isPurchasable(variant):stock>0);
+ const backorder=!virtual&&buyable&&variant&&variant.trackStock!==false&&stock<=0;
  const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
  function choose(v:any,announce=true){
   if(!v)return;
@@ -111,6 +129,7 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
   // Keep the other axes when that combination exists; otherwise jump to the
   // first purchasable variant carrying the chosen value.
   let match=findVariant(variants,options,next);
+  if(virtual&&match){setVariantMsg('');choose(match);return}
   if(!match||!isPurchasable(match)){
     const carrying=variants.filter((v:any)=>optionValuesFor(v,options)[axis]===value);
     const alt=carrying.find((v:any)=>isPurchasable(v))||carrying[0]||match;
@@ -129,8 +148,8 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
   const found=items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId&&(i.sellingPlanId||'')===(planId||''));
   const limit=Math.max(1,cap);
   const before=found?found.quantity:0;
-  if(found)found.quantity=Math.min(limit,found.quantity+qty);
-  else items.push({productId:product.id,variantId:variantId||undefined,sellingPlanId:planId||undefined,planLabel:plan?`Har ${plan.intervalCount} ${plan.interval} baad subscription${plan.trialDays?` · ${plan.trialDays} din free trial`:''}`:undefined,kind,title:product.title,variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:Math.min(limit,qty),weightKg:['digital','membership'].includes(kind)?0:(variant?.weightKg>0?variant.weightKg:(product.weightKg||0)),requiresShipping:!['digital','membership'].includes(kind)&&variant?.requiresShipping!==false&&product.requiresShipping!==false});
+  if(found){found.quantity=Math.min(limit,found.quantity+qty);found.maxQuantity=limit;found.price=price;found.preorderBalance=preorderBalance||undefined;found.preorderReleaseAt=isPreorder?String(preorderAt):undefined}
+  else items.push({productId:product.id,variantId:variantId||undefined,sellingPlanId:planId||undefined,planLabel:plan?`Har ${plan.intervalCount} ${plan.interval} baad subscription${plan.trialDays?` · ${plan.trialDays} din free trial`:''}`:undefined,kind,title:product.title,variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:Math.min(limit,qty),maxQuantity:limit,preorderBalance:preorderBalance||undefined,preorderReleaseAt:isPreorder?String(preorderAt):undefined,weightKg:['digital','membership'].includes(kind)?0:(variant?.weightKg>0?variant.weightKg:(product.weightKg||0)),requiresShipping:!['digital','membership'].includes(kind)&&variant?.requiresShipping!==false&&product.requiresShipping!==false});
   setCart(slug,items);
   const inCart=(items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId&&(i.sellingPlanId||'')===(planId||''))||{}).quantity||qty;
   setMsg(before>=limit?`Cart mein pehle se hi zyada se zyada ${limit} hain — aur nahi daale gaye. Stock itna hi hai.`
@@ -145,7 +164,7 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
   {grouped?options.map(axis=><div key={axis.name} style={{marginBottom:12}}>
     <label>{axis.name==='Variant'?'Option chunein':axis.name}{selection[axis.name]?`: ${selection[axis.name]}`:''}</label>
     <div className="row" style={{flexWrap:'wrap',gap:8}}>{axis.values.map(ov=>{
-     const state=valueState(variants,options,selection,axis.name,ov.value);
+     const state=virtual?'available':valueState(variants,options,selection,axis.name,ov.value);
      const selected=selection[axis.name]===ov.value;
      const swatch=ov.color||ov.image;
      return <button key={ov.value} type="button" disabled={state==='unavailable'}
@@ -163,9 +182,9 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
       {ov.value}{state==='soldout'?` — ${t('soldOut')}`:''}</button>})}</div>
    </div>)
   :realVariants&&<><label>{t('variant')}</label><div className="row" style={{flexWrap:'wrap',gap:8}}>{variants.map((v:any)=>
-   <button key={v.id} type="button" disabled={!isPurchasable(v)} aria-pressed={v.id===variantId}
+   <button key={v.id} type="button" disabled={!virtual&&!isPurchasable(v)} aria-pressed={v.id===variantId}
     className={v.id===variantId?'btn small':'btn secondary small'}
-    style={{minHeight:52,maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere',textAlign:'start',...(!isPurchasable(v)?{opacity:.45,textDecoration:'line-through',cursor:'not-allowed'}:{})}} onClick={()=>{setVariantMsg('');choose(v)}}>{v.title}{new Set(variants.map((x:any)=>x.price)).size>1?` · ${fmt(v.price)}`:''}{!isPurchasable(v)?` — ${t('soldOut')}`:isPurchasable(v)&&v.trackStock!==false&&v.stock>0&&v.stock<=5?` · sirf ${v.stock} bache`:''}</button>)}</div></>}
+    style={{minHeight:52,maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere',textAlign:'start',...(!virtual&&!isPurchasable(v)?{opacity:.45,textDecoration:'line-through',cursor:'not-allowed'}:{})}} onClick={()=>{setVariantMsg('');choose(v)}}>{v.title}{new Set(variants.map((x:any)=>x.price)).size>1?` · ${fmt(v.price)}`:''}{!virtual&&!isPurchasable(v)?` — ${t('soldOut')}`:!virtual&&isPurchasable(v)&&v.trackStock!==false&&!String(v.backorder||'').startsWith('allow')&&v.stock>0&&v.stock<=5?` · sirf ${v.stock} bache`:''}</button>)}</div></>}
   {variantMsg&&<p role="status" style={{margin:'10px 0 0',fontSize:14,color:'#b45309',fontWeight:600}}>{variantMsg}</p>}
   {(kind!=='physical'||isPreorder||typeInfo?.memberOnly)&&<p className="row" style={{gap:6,flexWrap:'wrap',marginTop:14}}>
    {kind==='digital'&&<span className="pill">Foran download (instant)</span>}
@@ -188,11 +207,12 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
   </div>}
   {<p role="status" style={{margin:'14px 0 0',fontSize:15}}>
    {realVariants&&<><span className="muted">Chuna hua:</span> <b style={{overflowWrap:'anywhere'}}>{variant?.title}</b> · </>}
-   {(realVariants||compareAt>price||qty>1)&&<><b>{fmt(price)}</b>{compareAt>price&&<> <s className="muted">{fmt(compareAt)}</s></>}
+   {(realVariants||compareAt>price||qty>1||preorderBalance>0)&&<><b>{fmt(price)}</b>{compareAt>price&&<> <s className="muted">{fmt(compareAt)}</s></>}
    {qty>1&&<> · {qty} × {fmt(price)} = <b>{fmt(price*qty)}</b></>}{' · '}</>}{!buyable?<span style={{color:'#b91c1c',fontWeight:700}}>{t('soldOut')} — doosra option chunein</span>
     :backorder?<span style={{color:'#b45309',fontWeight:700}}>Stock khatam hai, backorder par milega — delivery mein waqt lagega</span>
-    :cap>0&&cap<=5&&!['digital','membership'].includes(kind)&&!isPreorder?<span style={{color:'#b45309',fontWeight:700}}>Sirf {cap} bache hain</span>
-    :<span style={{color:'#15803d',fontWeight:700}}>Stock mein hai</span>}
+    :cap>0&&cap<=5&&!virtual?<span style={{color:'#b45309',fontWeight:700}}>Sirf {cap} bache hain</span>
+    :<span style={{color:'#15803d',fontWeight:700}}>{kind==='digital'?'Foran download milega':kind==='membership'?'Membership foran shuru hogi':isPreorder?'Pre-order hai — release par bheja jayega':'Stock mein hai'}</span>}
+   {preorderBalance>0&&<span style={{color:'#b45309',fontWeight:700}}> · Ye advance hai — baaki {fmt(preorderBalance*qty)} release par dene honge (kul qeemat {fmt(basePrice*qty)})</span>}
    {compareAt>price&&price>0&&<span className="muted"> · {Math.round((1-price/compareAt)*100)}% kam</span>}
    {qty>=qtyMax&&buyable&&cap>0&&cap<99&&<span className="muted"> · Is se zyada quantity available nahi hai</span>}
   </p>}
@@ -254,7 +274,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
   const next=[...getCart(slug)];
   for(const {item,index} of entry.removed){
    const k=next.findIndex(n=>n.productId===item.productId&&(n.variantId||'')===(item.variantId||'')&&(n.sellingPlanId||'')===(item.sellingPlanId||''));
-   if(k>=0)next[k]={...next[k],quantity:Math.min(99,next[k].quantity+item.quantity)};
+   if(k>=0)next[k]={...next[k],quantity:Math.min(next[k].maxQuantity||item.maxQuantity||99,next[k].quantity+item.quantity)};
    else next.splice(Math.min(index,next.length),0,item);}
   update(next);
   if(entry.note!==undefined&&!getCartNote(slug)){setCartNote(slug,entry.note);setCartNoteState(entry.note)}
@@ -277,7 +297,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
     if(!l.available){notes.push(l.reason==='members_only'?'Members-only item cart se hata diya — member account se sign in karke khareedein.':`"${old.title||'Ek item'}" cart se hata diya (${l.reason==='out_of_stock'?'stock khatam ho gaya':'ab available nahi hai'}).`);return}
     if(l.price!==old.price)notes.push(`"${l.title}" ki qeemat badal kar ${fmtAmt(l.price)} ho gayi hai — kul rakam check kar lein.`);
     if(l.quantity<old.quantity)notes.push(`"${l.title}" ki quantity available stock ke mutabiq ${l.quantity} kar di hai.`);
-    next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false})});
+    next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false,maxQuantity:l.maxQuantity,preorderBalance:l.preorderBalance>0?l.preorderBalance:undefined,preorderReleaseAt:l.preorderReleaseAt||undefined})});
    if(JSON.stringify(next)!==JSON.stringify(cur)){setItems(next);setCart(slug,next)}
    if(notes.length)setNotice(notes.join(' '))}).catch(()=>{});
   return()=>{live=false}},[slug,currency]);
@@ -296,24 +316,29 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
    <div className="row"><Link href={`/s/${slug}/product/${i.productId}`} aria-label={i.title} style={{flex:'none',display:'block'}}>{i.image
      ?<img src={i.image} alt="" style={{width:64,height:64,objectFit:'cover',borderRadius:12,display:'block'}}/>
      :<span aria-hidden="true" style={{width:64,height:64,borderRadius:12,display:'grid',placeItems:'center',background:'rgba(132,204,22,.14)',fontSize:24}}>🛍</span>}</Link>
-   <div style={{minWidth:0,overflowWrap:'anywhere'}}><Link href={`/s/${slug}/product/${i.productId}`} style={{color:'inherit',textDecoration:'none',display:'inline-flex',alignItems:'center',minHeight:52}}><b>{i.title}</b></Link>{i.variant&&<div className="muted">{i.variant}</div>}{i.planLabel&&<div className="muted">{i.planLabel}</div>}<div className="muted">{fmtAmt(i.price)}</div></div></div>
+   <div style={{minWidth:0,overflowWrap:'anywhere'}}><Link href={`/s/${slug}/product/${i.productId}`} style={{color:'inherit',textDecoration:'none',display:'inline-flex',alignItems:'center',minHeight:52}}><b>{i.title}</b></Link>{i.variant&&<div className="muted">{i.variant}</div>}{i.planLabel&&<div className="muted">{i.planLabel}</div>}<div className="muted">{fmtAmt(i.price)}{i.preorderBalance?<span style={{display:'block',color:'#b45309',fontWeight:600}}>Pre-order advance hai — baaki {fmtAmt(i.preorderBalance*i.quantity)} release par dene honge</span>:null}</div>{i.maxQuantity&&i.maxQuantity<99&&i.quantity>=i.maxQuantity&&<div role="status" style={{fontSize:13,color:'#b45309',fontWeight:600}}>Sirf {i.maxQuantity} available hain — is se zyada nahi mil sakte.</div>}</div></div>
    <div className="row sv-cart-controls">
     <button className="btn secondary small" style={{minWidth:52,minHeight:52}} aria-label={i.quantity<=1?`${t('remove')} ${i.title}`:t('decreaseQuantity')} onClick={()=>{const a=[...items];if(a[idx].quantity<=1)removeWithUndo(items.filter((_,k)=>k!==idx),`"${i.title}" cart se hata diya.`);else{a[idx]={...a[idx],quantity:a[idx].quantity-1};update(a)}}}>-</button>
-    <input aria-label={t('quantityOf',{title:i.title})} className="input" type="number" inputMode="numeric" min={1} max={99} value={qtyDraft[i.productId+':'+(i.variantId||'')]??i.quantity} style={{width:64,textAlign:'center',minHeight:52,fontSize:16}} onFocus={e=>e.target.select()} onChange={e=>{const k=i.productId+':'+(i.variantId||'');const v=e.target.value.replace(/\D/g,'').slice(0,2);setQtyDraft(d=>({...d,[k]:v}));if(v){const a=[...items];a[idx]={...a[idx],quantity:Math.min(99,Math.max(1,Number(v)))};update(a)}}} onBlur={()=>setQtyDraft(d=>{const n={...d};delete n[i.productId+':'+(i.variantId||'')];return n})}/>
-    <button className="btn secondary small" style={{minWidth:52,minHeight:52}} aria-label={t('increaseQuantity')} onClick={()=>{const a=[...items];a[idx]={...a[idx],quantity:Math.min(99,a[idx].quantity+1)};update(a)}}>+</button>
+    <input aria-label={t('quantityOf',{title:i.title})} className="input" type="number" inputMode="numeric" min={1} max={i.maxQuantity||99} value={qtyDraft[i.productId+':'+(i.variantId||'')+':'+(i.sellingPlanId||'')]??i.quantity} style={{width:64,textAlign:'center',minHeight:52,fontSize:16}} onFocus={e=>e.target.select()} onChange={e=>{const k=i.productId+':'+(i.variantId||'')+':'+(i.sellingPlanId||'');const v=e.target.value.replace(/\D/g,'').slice(0,2);setQtyDraft(d=>({...d,[k]:v}));if(v){const a=[...items];a[idx]={...a[idx],quantity:Math.min(i.maxQuantity||99,Math.max(1,Number(v)))};update(a)}}} onBlur={()=>setQtyDraft(d=>{const n={...d};delete n[i.productId+':'+(i.variantId||'')+':'+(i.sellingPlanId||'')];return n})}/>
+    <button className="btn secondary small" style={{minWidth:52,minHeight:52}} aria-label={t('increaseQuantity')} disabled={i.quantity>=(i.maxQuantity||99)} onClick={()=>{const a=[...items];a[idx]={...a[idx],quantity:Math.min(i.maxQuantity||99,a[idx].quantity+1)};update(a)}}>+</button>
     <b>{fmtAmt(i.price*i.quantity)}</b>
     <button className="btn secondary small sv-remove" style={{minHeight:52}} onClick={()=>removeWithUndo(items.filter((_,j)=>j!==idx),`"${i.title}" cart se hata diya.`)}>{t('remove')}</button>
    </div></div>)}
    <button className="btn secondary small sv-clear-cart" style={{marginTop:14,minHeight:52}} onClick={()=>{removeWithUndo([],'Cart khaali kar diya.',cartNote);setCartNote(slug,'');setCartNoteState('')}}>{t('clearCart')}</button>
   </div>
   <div className="card"><h3 style={{marginTop:0}}>{t('summary')}</h3>
-   {freeOver!==undefined&&<FreeShippingBar total={total} over={freeOver} currency={currency} accent={accent}/>}
+   {freeOver!==undefined&&(items.some(i=>i.requiresShipping!==false)
+    ?<FreeShippingBar total={total} over={freeOver} currency={currency} accent={accent}/>
+    :<p className="muted" role="status" style={{fontWeight:600}}>Is cart mein delivery wali cheez nahi hai — delivery charges nahi lagenge.</p>)}
    <p className="row between"><span>{t('items')}</span><b>{items.reduce((a,i)=>a+i.quantity,0)}</b></p>
    <p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{t('subtotal')}</span><b><bdi>{fmtAmt(total)}</bdi></b></p>
    {showCartNote&&<><label htmlFor="cart-note">Order note (optional — zaroori nahi) — delivery ke liye kuch kehna hai?</label>
    <textarea id="cart-note" className="input" rows={2} maxLength={500} placeholder="Masalan: sham ko deliver karein, gate par call kar lein" value={cartNote}
     onChange={e=>{setCartNoteState(e.target.value);setCartNote(slug,e.target.value)}}/></>}
-   <p className="muted">Shipping checkout par add hogi — wahan kul rakam (total) saaf dikhegi, order se pehle.</p>
+   {items.some(i=>i.preorderBalance)&&<p className="muted" role="status" style={{fontWeight:600}}>Upar wala kul sirf advance hai — pre-order ke baaki {fmtAmt(items.reduce((a,i)=>a+(i.preorderBalance||0)*i.quantity,0))} release par alag dene honge, wo is kul mein shamil nahi hain.</p>}
+   {items.some(i=>i.requiresShipping!==false)
+    ?<p className="muted">Shipping checkout par add hogi — wahan kul rakam (total) saaf dikhegi, order se pehle.</p>
+    :<p className="muted">Delivery charges nahi hain — checkout par yehi kul rakam hogi (koi code lagayein to kam ho sakti hai).</p>}
    <Link className="btn sv-cart-checkout" href={`/s/${slug}/checkout`} style={{width:'100%',justifyContent:'center',minHeight:56,fontSize:16}}>{t('checkout')} · {fmtAmt(total)}</Link>
    <Link className="btn secondary" href={`/s/${slug}/shop`} style={{width:'100%',justifyContent:'center',marginTop:10,minHeight:52}}>{t('continueShopping')}</Link>
   </div>
@@ -426,13 +451,19 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
   fetch(`/api/s/${slug}/cart`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:cur.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))})})
   .then(r=>r.ok?r.json():null).then(d=>{if(!live||!d?.lines)return;
    const next:CartItem[]=[];
-   d.lines.forEach((l:any)=>{if(l.available)next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false})});
+   d.lines.forEach((l:any)=>{if(l.available)next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false,maxQuantity:l.maxQuantity,preorderBalance:l.preorderBalance>0?l.preorderBalance:undefined,preorderReleaseAt:l.preorderReleaseAt||undefined})});
    if(JSON.stringify(next)!==JSON.stringify(cur)){setItems(next);setCart(slug,next);
-    const oldSub=cur.reduce((a,i)=>a+i.price*i.quantity,0),newSub=next.reduce((a,i)=>a+i.price*i.quantity,0);
-    const fmt0=(n:number)=>`${currency} ${Math.round(n).toLocaleString()}`;
-    setPriceConsent(next.length<cur.length
-      ?`Kuch items ab available nahi hain aur cart se hata diye gaye hain. Naya subtotal ${fmt0(newSub)} hai (pehle ${fmt0(oldSub)} tha).`
-      :`Qeemat / quantity badal gayi hai. Naya subtotal ${fmt0(newSub)} hai (pehle ${fmt0(oldSub)} tha). Order sirf aapki manzoori ke baad hoga.`);
+    // Consent only when money/lines actually changed. JSON key order
+    // differs between an AddToCart-written cart and these rebuilt lines
+    // (maxQuantity position), so a string compare alone demanded
+    // "nayi qeemat manzoor hai" on every direct Buy Now → checkout at
+    // the SAME subtotal (dec28-next28 harness).
+    const moneyChanged=next.length!==cur.length||next.some((n,i)=>n.productId!==cur[i].productId||(n.variantId||'')!==(cur[i].variantId||'')||n.price!==cur[i].price||n.quantity!==cur[i].quantity);
+    if(moneyChanged){const oldSub=cur.reduce((a,i)=>a+i.price*i.quantity,0),newSub=next.reduce((a,i)=>a+i.price*i.quantity,0);
+     const fmt0=(n:number)=>`${currency} ${Math.round(n).toLocaleString()}`;
+     setPriceConsent(next.length<cur.length
+       ?`Kuch items ab available nahi hain aur cart se hata diye gaye hain. Naya subtotal ${fmt0(newSub)} hai (pehle ${fmt0(oldSub)} tha).`
+       :`Qeemat / quantity badal gayi hai. Naya subtotal ${fmt0(newSub)} hai (pehle ${fmt0(oldSub)} tha). Order sirf aapki manzoori ke baad hoga.`);}
    }}).catch(()=>{});
   return()=>{live=false}},[slug]);
  const total=(items??[]).reduce((a,i)=>a+conv(i.price)*i.quantity,0);
@@ -458,6 +489,16 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
  const taxQuote=taxSettings?computeTax(taxSettings,{taxable:discounted,shipping:shipQuote?.fee||0,city:form.city,province:form.province,country:market?.country}):null;
  const feeNow=pay==='cod'?conv(codFee):0;
  const shipNet=Math.max(0,(shipQuote?.fee||0)-conv(appliedDisc?.shippingDiscount||0));
+ // dec28-next28: shippingDiscount already comes OFF the shipping line
+ // (shipNet, same as server Order.shipping). The summary discount lines
+ // also subtracted it, so the rows summed to exactTotal − shippingDiscount
+ // (free-shipping code: subtotal 2,000, discount −250, delivery Free,
+ // total 2,000 — rows implied 1,750). Discount rows are merchandise-only
+ // now; the delivery saving is named on the shipping line itself, capped
+ // at the chosen option's fee while a re-check is in flight.
+ const shipDiscNow=Math.min(conv(appliedDisc?.shippingDiscount||0),shipQuote?.fee||0);
+ const shipDiscName=appliedDisc?.applied?.find(a=>a.shippingAmount>0);
+ const shipDiscLabel=shipDiscName?(shipDiscName.code||shipDiscName.title):(appliedDisc?.code||'');
  const exp=currencyExponent(market?.currency||'PKR');
  const discSubMinor=market?Math.max(0,(items??[]).reduce((a,i)=>a+toMarketMinor(i.price,market)*i.quantity,0)-toMarketMinor(appliedDisc?.discount||0,market)):Math.round(discounted*100);
  const tipCustomMinor=tipCustom?Math.min(discSubMinor,Math.max(0,Math.round((Number(tipCustom)||0)*10**exp))):0;
@@ -468,6 +509,7 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
  const beforeGift=Math.max(0,discounted+shipNet+(taxQuote?.addedToTotal||0)+feeNow+tipNow+wrapNow-loyaltyNow);
  const giftNow=Math.min(conv(appliedGift?.applied||0),beforeGift);
  const exactTotal=Math.max(0,beforeGift-giftNow);
+ const preorderBalanceTotal=(items??[]).reduce((a,i)=>a+(i.preorderBalance||0)*i.quantity,0); // due at release, never in exactTotal
  const money=(n:number)=>/^(rs|pkr)$/i.test(String(displayCurrency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${displayCurrency} ${Number(n).toLocaleString(undefined,{maximumFractionDigits:2})}`;
  const codBlocked=isCodBlocked({pay:pay as any,subtotal:baseTotal,discount:appliedDisc?.discount||0,codMinOrder,codMaxOrder});
  if(items===null)return <div className="card" aria-busy="true">{t('loadingCart')}</div>;
@@ -490,7 +532,7 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
     if(vr.ok&&vd?.lines){const next:CartItem[]=[];let changed=false;
      vd.lines.forEach((l:any,idx:number)=>{if(!l.available){changed=true;return}
       if(l.price!==fresh[idx].price||l.quantity!==fresh[idx].quantity)changed=true;
-      next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false})});
+      next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false,maxQuantity:l.maxQuantity,preorderBalance:l.preorderBalance>0?l.preorderBalance:undefined,preorderReleaseAt:l.preorderReleaseAt||undefined})});
      if(changed){setItems(next);setCart(slug,next);setAppliedDisc(null);setAppliedGift(null);setAppliedLoyalty(null);setBusy(false);
       busyRef.current=false;
       const oldSub=fresh.reduce((a,i)=>a+i.price*i.quantity,0),newSub=next.reduce((a,i)=>a+i.price*i.quantity,0);
@@ -587,11 +629,14 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
      </CustomSelect></div>}
    {shipOptions.length>0&&shipOpt?.source!=='none'&&<div style={{marginTop:18}} role="radiogroup" aria-label="Delivery ka tareeqa">
      <span style={{display:'block',fontWeight:600,marginBottom:6}}>Delivery ka tareeqa</span>
-     {shipOptions.map(o=>{const fee=market?minorToMajor(optionFeeMinor(o,market),market.currency):o.fee;return (
+     {shipOptions.map(o=>{const fee=market?minorToMajor(optionFeeMinor(o,market),market.currency):o.fee;
+      // Chosen option shows the price after the delivery code, matching
+      // the summary — gross here vs Free there read as two prices.
+      const netFee=shipOpt?.id===o.id?Math.max(0,fee-shipDiscNow):fee;return (
       <label key={o.id} className="row" style={{gap:8,alignItems:'center',minHeight:52,cursor:'pointer'}}>
        <input type="radio" name="ship" checked={shipOpt?.id===o.id} onChange={()=>setShipOptionId(o.id)}/>
        <span><b>{o.kind==='pickup'?`Pickup — ${o.rateName}`:o.kind==='local'?`Local delivery${o.rateName?` — ${o.rateName}`:''}`:(o.rateName||t('shipping'))}</b>
-       {' · '}{o.free||fee===0?t('free'):money(fee)}
+       {' · '}{o.free||netFee===0?t('free'):money(netFee)}{shipOpt?.id===o.id&&shipDiscNow>0&&fee>0?<span className="muted"> (code ke baad, pehle {money(fee)})</span>:null}
        {o.estimate?<span className="muted"> · {o.estimate}</span>:null}
        {o.info?<span className="muted" style={{display:'block',fontSize:13}}>{o.info}</span>:null}</span>
       </label>)})}
@@ -624,7 +669,7 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
          :'Agli screen par card / wallet se pay hoga. Payment pending rahe to dobara pay na karein.'}</span></span></label>)
     :<>{codEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:52}}><input type="radio" name="pay" checked={pay==='cod'} onChange={()=>setPay('cod')}/> {t('cashOnDelivery')}{codFee>0?` (COD fee ${money(codFee)})`:''}</label>}
     {bankTransferEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:52}}><input type="radio" name="pay" checked={pay==='bank_transfer'} onChange={()=>setPay('bank_transfer')}/> {t('bankTransfer')}</label>}</>}
-    {pay==='cod'&&<div className="success">COD: <b>{money(exactTotal)}</b> cash ready rakhein — rider ko parcel milne par dein. Khulay paisay hon to asani hogi.</div>}
+    {pay==='cod'&&<div className="success">COD: <b>{money(exactTotal)}</b> cash ready rakhein — rider ko parcel milne par dein. Khulay paisay hon to asani hogi.{preorderBalanceTotal>0&&<> Is mein pre-order advance shamil hai; baaki <b>{money(conv(preorderBalanceTotal))}</b> release par alag dene honge.</>}</div>}
     {pay==='cod'&&codInstructions&&<div className="success" style={{whiteSpace:'pre-line'}}>{codInstructions}</div>}
     {codBlocked&&<div className="error">Is order par Cash on Delivery nahi milegi — COD sirf{codMinOrder>0?` ${money(conv(codMinOrder))} ya us se baray order par hai`:''}{codMaxOrder>0?` ${money(conv(codMaxOrder))} tak ke order par hai`:''}. Doosra payment tareeqa chunein.</div>}
     {pay==='bank_transfer'&&bankDetails&&<div className="success" style={{whiteSpace:'pre-line'}}>{bankDetails}</div>}
@@ -647,11 +692,11 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
   </form>
   <div className="card" id="co-summary"><h3 style={{marginTop:0}}>{t('yourOrder')}</h3>
    {freeOver!==undefined&&barOver!==undefined&&<FreeShippingBar total={discounted} over={conv(barOver)} currency={displayCurrency} accent={accent}/>}
-   {items.map((i,idx)=><p key={idx} className="row between" style={{gap:12,flexWrap:'wrap'}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''}{i.planLabel?` — ${i.planLabel}`:''} × {i.quantity}</span><b>{money(conv(i.price)*i.quantity)}</b></p>)}
+   {items.map((i,idx)=><p key={idx} className="row between" style={{gap:12,flexWrap:'wrap'}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''}{i.planLabel?` — ${i.planLabel}`:''} × {i.quantity}{i.preorderBalance?<span style={{display:'block',fontSize:13,color:'#b45309',fontWeight:600}}>Pre-order advance — baaki {money(conv(i.preorderBalance*i.quantity))} release par dene honge</span>:null}</span><b>{money(conv(i.price)*i.quantity)}</b></p>)}
    <hr style={{borderColor:'#f0eef7'}}/><p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{t('subtotal')}</span><b><bdi>{money(total)}</bdi></b></p>
-   {appliedDisc&&(appliedDisc.applied?.length?appliedDisc.applied.map((a,i)=><p key={i} className="row between" style={{color:'#65a30d',gap:12,flexWrap:'wrap'}}><span>{t('discount')} ({a.code||a.title})</span><b>− {money(conv(a.amount+a.shippingAmount))}</b></p>):<p className="row between" style={{color:'#65a30d',gap:12,flexWrap:'wrap'}}><span>{t('discount')} ({appliedDisc.code||appliedDisc.title||'automatic'})</span><b>− {money(conv(appliedDisc.discount+(appliedDisc.shippingDiscount||0)))}</b></p>)}
+   {appliedDisc&&(appliedDisc.applied?.length?appliedDisc.applied.filter(a=>a.amount>0).map((a,i)=><p key={i} className="row between" style={{color:'#65a30d',gap:12,flexWrap:'wrap'}}><span>{t('discount')} ({a.code||a.title})</span><b>− {money(conv(a.amount))}</b></p>):appliedDisc.discount>0?<p className="row between" style={{color:'#65a30d',gap:12,flexWrap:'wrap'}}><span>{t('discount')} ({appliedDisc.code||appliedDisc.title||'automatic'})</span><b>− {money(conv(appliedDisc.discount))}</b></p>:null)}
    {appliedLoyalty&&<p className="row between" style={{color:'#65a30d',gap:12,flexWrap:'wrap'}}><span>Loyalty points ({appliedLoyalty.points})</span><b>− {money(loyaltyNow)}</b></p>}
-   {appliedGift&&<p className="row between" style={{color:'#65a30d',gap:12,flexWrap:'wrap'}}><span>{t('giftCard')} (••{appliedGift.code.slice(-4)})</span><b>− {money(conv(appliedGift.applied))}</b></p>}
+   {appliedGift&&<p className="row between" style={{color:'#65a30d',gap:12,flexWrap:'wrap'}}><span>{t('giftCard')} (••{appliedGift.code.slice(-4)})</span><b>− {money(giftNow)}</b></p>}
    {pay==='cod'&&codFee>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{t('codFee')}</span><b>{money(conv(codFee))}</b></p>}
    {tipNow>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{co.tipLabel||'Tip'}{tipPercent?` (${tipPercent}%)`:''}</span><b>{money(tipNow)}</b></p>}
    {wrapNow>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>Gift wrap (tohfa bandhna){' '}
@@ -659,15 +704,16 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
       style={{background:'none',border:0,color:'#b91c1c',fontWeight:700,cursor:'pointer',minHeight:52,padding:'0 6px',textDecoration:'underline'}}>hata dein</button></span><b>{money(wrapNow)}</b></p>}
    {co.giftWrapEnabled&&giftWrap&&wrapNow===0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>Gift wrap (tohfa bandhna)</span><b>{t('free')}</b></p>}
    {shipQuote
-    ?<><p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{shipQuote.kind==='pickup'?'Pickup':shipQuote.kind==='local'?'Local delivery':t('shipping')}{shipQuote.rateName?` (${shipQuote.rateName})`:''}</span><b>{shipQuote.free||shipNet===0?t('free'):<bdi>{money(shipNet)}</bdi>}</b></p>
+    ?<><p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{shipQuote.kind==='pickup'?'Pickup':shipQuote.kind==='local'?'Local delivery':t('shipping')}{shipQuote.rateName?` (${shipQuote.rateName})`:''}{shipDiscNow>0&&<span style={{display:'block',fontSize:13,color:'#65a30d',fontWeight:600}}>{shipDiscLabel?`${shipDiscLabel} code se `:''}delivery ke {money(shipDiscNow)} kam ho gaye hain</span>}</span><b>{shipQuote.free||shipNet===0?t('free'):<bdi>{money(shipNet)}</bdi>}</b></p>
       {shipQuote.estimate&&<p className="muted" style={{marginTop:-6}}>{shipQuote.kind==='pickup'?'Pickup ke liye tayyar':t('delivery')}: {shipQuote.estimate}</p>}
       {shipQuote.info&&<p className="muted" style={{marginTop:-6}}>{shipQuote.info}</p>}
       {taxQuote&&taxQuote.tax>0&&<p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{taxQuote.label} ({taxQuote.rate}%){taxQuote.inclusive?' qeemat mein shamil':''}</span><b>{money(taxQuote.tax)}</b></p>}
       <hr style={{borderColor:'#f0eef7'}}/>
       <p className="row between" style={{gap:12,flexWrap:'wrap',fontSize:17}} aria-live="polite"><span><b>{pay==='cod'?t('totalPayOnDelivery'):t('total')}</b> <span className="muted">(kul rakam)</span></span><b><bdi>{money(exactTotal)}</bdi></b></p>
-      {pay==='cod'&&<p className="muted" style={{marginTop:0}}>Yehi rakam rider ko cash deni hai — is se zyada nahi.</p>}
+      {pay==='cod'&&<p className="muted" style={{marginTop:0}}>Yehi rakam rider ko cash deni hai{preorderBalanceTotal>0?<> — pre-order ke baaki {money(conv(preorderBalanceTotal))} release par alag dene honge</>:' — is se zyada nahi'}.</p>}
+      {pay!=='cod'&&preorderBalanceTotal>0&&<p className="muted" style={{marginTop:0}}>Is kul mein pre-order advance hai — baaki {money(conv(preorderBalanceTotal))} release par alag dene honge.</p>}
       {!form.city.trim()&&<p className="muted">{t('enterCityForShipping')}</p>}</>
-    :<CheckoutEstimatedTotal payCod={pay==='cod'} currency={currency} subtotal={total} discount={appliedDisc?.discount||0} codFee={pay==='cod'?codFee:0} giftApplied={appliedGift?.applied||0}/>}
+    :<><CheckoutEstimatedTotal payCod={pay==='cod'} currency={displayCurrency} subtotal={total} discount={conv(appliedDisc?.discount||0)} codFee={feeNow} giftApplied={giftNow} loyalty={loyaltyNow} tip={tipNow} giftWrap={wrapNow} taxAdded={taxQuote?.addedToTotal||0}/>{preorderBalanceTotal>0&&<p className="muted">Is kul mein pre-order advance hai — baaki {money(conv(preorderBalanceTotal))} release par alag dene honge.</p>}</>}
   </div>
  </div>
 }

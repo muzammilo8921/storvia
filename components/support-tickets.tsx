@@ -6,6 +6,8 @@ import {EmptyState} from '@/components/empty-state';
 import {PanelPagination} from '@/components/panel-pagination';
 import {toast} from './toast';
 import {useConfirm} from './modal-drawer';
+import {useUnsavedGuard} from './use-unsaved-guard';
+import {SaveStatus} from './save-status';
 
 type Ticket = any;
 const STATUSES = ['open', 'pending', 'resolved', 'closed'];
@@ -44,11 +46,16 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
   const saveDraft = (text: string, note: boolean) => {
     if (sel) setDrafts(d => ({...d, [sel.id]: {reply: text, internal: note}}));
   };
-  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(''); const [errZone, setErrZone] = useState('load'); const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState({subject: '', body: '', category: 'other', priority: 'normal', storeSlug: stores[0]?.slug || ''});
   const [assigned, setAssigned] = useState(''); const [ownerNote, setOwnerNote] = useState('');
   useEffect(() => { setAssigned(sel?.assignedTo || ''); setOwnerNote(sel?.internalNote || ''); }, [sel?.id]); // eslint-disable-line
+  // A typed new ticket / reply draft / owner note vanished on sidebar leave.
+  useUnsavedGuard(!!form.subject || !!form.body || !!reply ||
+    Object.values(drafts).some(d => d.reply.trim()) ||
+    (!!sel && (assigned !== (sel.assignedTo || '') || ownerNote !== (sel.internalNote || ''))),
+    'support message');
   const loadSeq = useRef(0);
 
   const load = useCallback(async () => {
@@ -59,8 +66,8 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
     const r = await fetch(url).catch(() => null); const j = r ? await r.json().catch(() => ({})) : {};
     if (seq !== loadSeq.current) return; // a newer search/filter already answered
     setLoading(false);
-    if (!r) { setErr(NETWORK_ERROR('Loading tickets')); return; }
-    if (!r.ok) { setErr(humanError({status: r.status, server: j.error, action: 'Loading tickets',
+    if (!r) { setErrZone('load'); setErr(NETWORK_ERROR('Loading tickets')); return; }
+    if (!r.ok) { setErrZone('load'); setErr(humanError({status: r.status, server: j.error, action: 'Loading tickets',
       dataSafe: 'Your tickets are unchanged.'})); return; }
     setRows(j.tickets || []); if (j.stats) setStats(j.stats); setErr('');
     if (typeof j.pages === 'number') setPages(j.pages);
@@ -77,23 +84,26 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
     const j = r ? await r.json().catch(() => ({})) : {};
     if (!r || !r.ok) { const m = !r ? NETWORK_ERROR('Opening the ticket')
       : humanError({status: r.status, server: j.error, action: 'Opening the ticket', dataSafe: 'The ticket is unchanged.'});
-      setErr(m); toast.error(m); return; }
+      setErrZone('load'); setErr(m); return; }
     const draft = fresh ? undefined : drafts[t.id];
     setSel(j.ticket); setMsgs(j.messages || []);
     setReply(draft?.reply || ''); setInternal(draft?.internal || false);
   };
-  const act = async (fn: () => Promise<Response>) => {
-    setBusy(true); setErr('');
+  // Error shows once, in the card that was tapped — it used to be a
+  // top banner AND a toast with the same words, far from the reply box.
+  const act = async (fn: () => Promise<Response>, zone = 'ticket') => {
+    setBusy(true); setErr(''); setErrZone(zone);
     try {
       const r = await fn(); const j = await r.json().catch(() => ({}));
-      if (!r.ok) { const m = humanError({status: r.status, server: j.error, action: 'That change',
-        dataSafe: 'Nothing was sent or changed.'}); setErr(m); toast.error(m); return null; }
+      if (!r.ok) { setErr(humanError({status: r.status, server: j.error, action: 'That change',
+        dataSafe: 'Nothing was sent or changed.'})); return null; }
       return j;
     } catch {
-      const m = NETWORK_ERROR('That change');
-      setErr(m); toast.error(m); return null;
+      setErr(NETWORK_ERROR('That change')); return null;
     } finally { setBusy(false); }
   };
+  const zoneErr = (zone: string) => err && errZone === zone &&
+    <p role="alert" style={{color: '#b91c1c', fontWeight: 650, margin: '10px 0 0'}}>{err}</p>;
   const sendReply = async () => {
     if (!sel || !reply.trim()) return;
     const j = await act(() => fetch(`/api/support/${sel.id}`, {
@@ -106,11 +116,11 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
       setReply(''); setInternal(false); await open(j.ticket, true); await load();
     }
   };
-  const patch = async (data: Record<string, unknown>, successMsg?: string) => {
+  const patch = async (data: Record<string, unknown>, successMsg?: string, zone = 'ticket') => {
     if (!sel) return;
     const j = await act(() => fetch(`/api/support/${sel.id}`, {
       method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data),
-    }));
+    }), zone);
     if (j) { if (successMsg) toast.success(successMsg); setSel(j.ticket); await load(); }
   };
   const closeTicket = async () => {
@@ -125,12 +135,12 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
   const create = async () => {
     const j = await act(() => fetch('/api/support', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(form),
-    }));
+    }), 'create');
     if (j) { toast.success('Ticket sent — Storvia support will reply right here.'); setForm({...form, subject: '', body: ''}); await load(); await open(j.ticket); }
   };
 
   return <div>
-    {err && <div className="card" role="alert" style={{color: '#b91c1c', padding: 12, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center'}}>
+    {err && errZone === 'load' && <div className="card" role="alert" style={{color: '#b91c1c', padding: 12, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center'}}>
       <span style={{flex: '1 1 220px'}}>{err}</span>
       <button type="button" className="btn secondary small" style={{minHeight: 44}} onClick={() => { setLoading(true); load(); }}>Try again</button>
     </div>}
@@ -150,10 +160,18 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
     {!owner && <div className="card" style={{padding: 18, marginBottom: 18}}>
       <h2 style={{marginTop: 0}}>New support ticket</h2>
       <div style={{display: 'grid', gap: 10}}>
-        <input className="input" aria-label="Ticket subject" placeholder="Subject — e.g. My store theme is not saving" value={form.subject}
+        <div><input className="input" id="sup-subject" style={{width: '100%'}} aria-label="Ticket subject" placeholder="Subject — e.g. My store theme is not saving" value={form.subject}
+          aria-invalid={(!!form.body && form.subject.trim().length < 3) || undefined}
+          aria-describedby={form.body && form.subject.trim().length < 3 ? 'sup-subject-err' : undefined}
           onChange={e => setForm({...form, subject: e.target.value})} maxLength={160}/>
-        <textarea className="input" aria-label="Describe the problem" rows={4} placeholder="Describe the problem…" value={form.body}
+          {!!form.body && form.subject.trim().length < 3 &&
+            <p id="sup-subject-err" role="alert" style={{color: '#b91c1c', fontWeight: 650, fontSize: 13, margin: '4px 0 0'}}>Add a subject (3+ characters) to send.</p>}</div>
+        <div><textarea className="input" id="sup-body" style={{width: '100%'}} aria-label="Describe the problem" rows={4} placeholder="Describe the problem…" value={form.body}
+          aria-invalid={(!!form.subject && form.body.trim().length < 5) || undefined}
+          aria-describedby={form.subject && form.body.trim().length < 5 ? 'sup-body-err' : undefined}
           onChange={e => setForm({...form, body: e.target.value})} maxLength={5000}/>
+          {!!form.subject && form.body.trim().length < 5 &&
+            <p id="sup-body-err" role="alert" style={{color: '#b91c1c', fontWeight: 650, fontSize: 13, margin: '4px 0 0'}}>Describe the problem in a few words to send.</p>}</div>
         <div style={{display: 'flex', gap: 10, flexWrap: 'wrap'}}>
           <CustomSelect className="input" aria-label="Ticket category" value={form.category} onChange={e => setForm({...form, category: e.target.value})}>
             {CATEGORIES.map(c => <option key={c} value={c}>{plain(c)}</option>)}</CustomSelect>
@@ -164,8 +182,7 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
             {stores.map(s => <option key={s.slug} value={s.slug}>{s.name} (/s/{s.slug})</option>)}</CustomSelect>}
           <button className="btn" disabled={busy || form.subject.trim().length < 3 || form.body.trim().length < 5} onClick={create}>Send to Storvia support</button>
         </div>
-        {(form.subject || form.body) && (form.subject.trim().length < 3 || form.body.trim().length < 5) &&
-          <p className="muted" style={{margin: 0, fontSize: 13}}>Add a subject and a short description of the issue to send.</p>}
+        {zoneErr('create')}
       </div>
     </div>}
 
@@ -217,6 +234,7 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
           <textarea className="input" rows={3} style={{width: '100%'}} aria-label={internal ? 'Internal note' : 'Write a reply'} placeholder={internal ? 'Internal note (customer never sees this)…' : 'Write a reply… (Ctrl+Enter to send)'}
             value={reply} onChange={e => { setReply(e.target.value); saveDraft(e.target.value, internal); }} maxLength={5000}
             onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !busy && reply.trim()) sendReply(); }}/>
+          {zoneErr('ticket')}
           <div style={{display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 10}}>
             <button className="btn" style={{minHeight: 44}} disabled={busy || !reply.trim()} onClick={sendReply}>{internal ? 'Save internal note' : sel.status === 'closed' && !owner ? 'Send reply — reopens ticket' : 'Send reply'}</button>
             {sel.status === 'closed' && <span className="muted" style={{fontSize: 13}}>{owner
@@ -226,10 +244,11 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
               <input type="checkbox" style={{width:20,height:20}} checked={internal} onChange={e => { setInternal(e.target.checked); saveDraft(reply, e.target.checked); }}/> Internal note</label>}
             {reply.trim() && <span className="muted" style={{fontSize: 12}}>Draft kept for this ticket if you switch away.</span>}
             {!owner && (sel.status !== 'closed'
-              ? <button className="btn secondary" disabled={busy} onClick={closeTicket}>Close ticket</button>
-              : <button className="btn secondary" disabled={busy} onClick={() => patch({status: 'open'}, 'Ticket reopened.')}>Reopen</button>)}
+              ? <button className="btn secondary" style={{minHeight: 44}} disabled={busy} onClick={closeTicket}>Close ticket</button>
+              : <button className="btn secondary" style={{minHeight: 44}} disabled={busy} onClick={() => patch({status: 'open'}, 'Ticket reopened.')}>Reopen</button>)}
           </div>
           {owner && <div style={{display: 'grid', gap: 10, marginTop: 18, borderTop: '1px solid #e2e8f0', paddingTop: 14}}>
+            {zoneErr('owner')}
             <div style={{display: 'flex', gap: 10, flexWrap: 'wrap'}}>
               <label>Status <CustomSelect aria-label="Ticket status" className="input" value={sel.status} onChange={async e => {
                 const next = e.target.value;
@@ -237,9 +256,9 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
                   title: `Mark this ticket ${plain(next).toLowerCase()}?`,
                   description: 'The customer can still reply, which reopens it.',
                   confirmLabel: `Mark ${plain(next).toLowerCase()}`, cancelLabel: 'Keep as is'}))) return;
-                patch({status: next}, `Ticket marked ${plain(next).toLowerCase()}.`); }}>
+                patch({status: next}, `Ticket marked ${plain(next).toLowerCase()}.`, 'owner'); }}>
                 {STATUSES.map(s => <option key={s} value={s}>{plain(s)}</option>)}</CustomSelect></label>
-              <label>Priority <CustomSelect aria-label="Ticket priority" className="input" value={sel.priority} onChange={e => patch({priority: e.target.value}, `Priority set to ${plain(e.target.value).toLowerCase()}.`)}>
+              <label>Priority <CustomSelect aria-label="Ticket priority" className="input" value={sel.priority} onChange={e => patch({priority: e.target.value}, `Priority set to ${plain(e.target.value).toLowerCase()}.`, 'owner')}>
                 {PRIORITIES.map(p => <option key={p} value={p}>{plain(p)}</option>)}</CustomSelect></label>
             </div>
             <div style={{display: 'flex', gap: 8, flexWrap: 'wrap'}}>
@@ -247,16 +266,16 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
                 value={assigned} onChange={e => setAssigned(e.target.value)}/>
               <button type="button" className="btn secondary small" style={{minHeight: 44}}
                 disabled={busy || assigned === (sel.assignedTo || '')}
-                onClick={() => patch({assignedTo: assigned}, assigned ? `Assigned to ${assigned}.` : 'Assignment cleared.')}>Save assignment</button>
+                onClick={() => patch({assignedTo: assigned}, assigned ? `Assigned to ${assigned}.` : 'Assignment cleared.', 'owner')}>Save assignment</button>
             </div>
             <textarea className="input" rows={2} aria-label="Owner internal note about this ticket" placeholder="Owner internal note about this ticket…"
               value={ownerNote} onChange={e => setOwnerNote(e.target.value)}/>
             <div style={{display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center'}}>
               <button type="button" className="btn secondary small" style={{minHeight: 44}}
                 disabled={busy || ownerNote === (sel.internalNote || '')}
-                onClick={() => patch({internalNote: ownerNote}, 'Internal note saved.')}>Save owner note</button>
+                onClick={() => patch({internalNote: ownerNote}, 'Internal note saved.', 'owner')}>Save owner note</button>
               {(assigned !== (sel.assignedTo || '') || ownerNote !== (sel.internalNote || '')) &&
-                <span className="muted" style={{fontSize: 13}}>Unsaved — nothing is saved until you press Save.</span>}
+                <SaveStatus dirty busy={busy}/>}
             </div>
           </div>}
         </>}

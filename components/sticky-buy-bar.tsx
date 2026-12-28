@@ -87,13 +87,18 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
  const virtual=['digital','membership'].includes(kind)||isPreorder;
  const plan=(typeInfo?.plans||[]).find((pl:any)=>pl.id===planId&&(!pl.variantId||pl.variantId===variantId))||null;
  const basePrice=variant?variant.price:product.price;
+ const depositPct=typeInfo?.preorderDepositPercent??product.preorderDepositPercent??null; // dec28-next33: server prop, not fetch-only
  const price=plan?(plan.trialDays>0?0:Math.round(basePrice*(1-Math.min(90,plan.discountPercent||0)/100)*100)/100)
-  :isPreorder&&typeInfo?.preorderDepositPercent!=null?Math.round(basePrice*typeInfo.preorderDepositPercent)/100
+  :isPreorder&&depositPct!=null?Math.round(basePrice*depositPct)/100
   :basePrice;
  const stock=variant?variant.stock:product.stock;
  const buyable=virtual?true:(variant?isPurchasable(variant):stock>0);
  const capQty=virtual?99:(variant?purchasableCap(variant):Math.min(99,Math.max(0,stock)));
- const compareAtRaw=variant?.compareAt??product.compareAt;const compareAt=compareAtRaw&&compareAtRaw>price?compareAtRaw:null;
+ // dec28-next30: deposit advance, not full price (see AddToCart) —
+ // label the balance, suppress the invented compare-at sale.
+ const preorderBalance=isPreorder&&depositPct!=null
+  ?Math.max(0,Math.round((basePrice-Math.round(basePrice*depositPct)/100)*100)/100):0;
+ const compareAtRaw=variant?(variant.compareAt??(variants.length>1?null:product.compareAt)):product.compareAt;const compareAt=!preorderBalance&&compareAtRaw&&compareAtRaw>price?compareAtRaw:null;
  const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
 
  function add(goCheckout=false){
@@ -105,12 +110,12 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
   const already=found?found.quantity:0;
   if(already>=cap){setMsg('Available sab cheezein pehle hi cart mein hain.');return}
   const added=Math.min(qty,cap-already);
-  if(found)found.quantity=already+added;
+  if(found){found.quantity=already+added;found.maxQuantity=cap;found.price=price;found.preorderBalance=preorderBalance||undefined;found.preorderReleaseAt=isPreorder?String(preorderAt):undefined}
   else items.push({productId:product.id,variantId:variantId||undefined,
    sellingPlanId:plan?.id||undefined,
    planLabel:plan?`Har ${plan.intervalCount} ${plan.interval} baad subscription${plan.trialDays?` · ${plan.trialDays} din free trial`:''}`:undefined,
    kind,title:product.title,
-   variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:added,
+   variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:added,maxQuantity:cap,preorderBalance:preorderBalance||undefined,preorderReleaseAt:isPreorder?String(preorderAt):undefined,
    weightKg:['digital','membership'].includes(kind)?0:(variant?.weightKg>0?variant.weightKg:(product.weightKg||0)),
    requiresShipping:!['digital','membership'].includes(kind)&&variant?.requiresShipping!==false&&product.requiresShipping!==false});
   setCart(slug,items);
@@ -140,7 +145,7 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
     <span className="row" style={{gap:8,flexWrap:'wrap'}}>
      <b style={accent?{color:accent}:undefined}>{fmt(price)}</b>
      {compareAt&&<s className="muted">{fmt(compareAt)}</s>}
-     <span className="muted">{!buyable?'Stock khatam hai':isPreorder?'Pre-order hai':kind==='digital'?'Foran download':kind==='membership'?'Membership':'Stock mein hai'}{plan?' · subscription':''}</span>
+     <span className="muted">{!buyable?'Stock khatam hai':preorderBalance>0?`advance hai — baaki ${fmt(preorderBalance)} release par`:isPreorder?'Pre-order hai':kind==='digital'?'Foran download':kind==='membership'?'Membership':'Stock mein hai'}{plan?' · subscription':''}</span>
     </span>
     {msg&&<span role="status" style={{display:'block',fontSize:13}}>{msg} <Link href={`/s/${slug}/cart`} style={{fontWeight:700,display:'inline-flex',alignItems:'center',minHeight:52}}>Cart dekhein</Link></span>}
    </div>

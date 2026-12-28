@@ -15,7 +15,7 @@ export interface PlatformMailConfig{
  pass:string;fromEmail:string;fromName:string;apiKey:string;
 }
 const EMAIL=/^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-const PRIVATE=/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1|0\.)/i;
+const PRIVATE=/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1|0\.)|\.(localhost|local|internal|home\.arpa)\.?$/i; // x.localhost sibling, see lib/store-mail
 
 export async function getPlatformMailConfig():Promise<PlatformMailConfig|null>{
  try{

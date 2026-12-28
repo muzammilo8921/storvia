@@ -33,11 +33,18 @@ export function isCodBlocked({pay,subtotal,discount=0,codMinOrder=0,codMaxOrder=
  * floored at 0. If the card still has balance left, the server may also
  * put it toward shipping/tax — the note says the final total can differ.
  */
-export function CheckoutEstimatedTotal({currency,subtotal,discount=0,codFee=0,giftApplied=0,payCod=false}:{
-  currency:string;subtotal:number;discount?:number;codFee?:number;giftApplied?:number;payCod?:boolean;
+export function CheckoutEstimatedTotal({currency,subtotal,discount=0,codFee=0,giftApplied=0,loyalty=0,tip=0,giftWrap=0,taxAdded=0,payCod=false}:{
+  currency:string;subtotal:number;discount?:number;codFee?:number;giftApplied?:number;
+  loyalty?:number;tip?:number;giftWrap?:number;taxAdded?:number;payCod?:boolean;
 }){
   const gift=Math.max(0,Number(giftApplied)||0);
-  const estimate=Math.max(0,(Number(subtotal)||0)-(Number(discount)||0)+(Number(codFee)||0)-gift);
+  // dec28-next28: every row the summary prints must be in this sum —
+  // loyalty/tip/wrap/tax rows showed above it but were left out, so the
+  // estimate disagreed with the place-order button on the same screen.
+  // All amounts arrive in the DISPLAY currency (caller converts).
+  const estimate=Math.max(0,(Number(subtotal)||0)-(Number(discount)||0)
+    -(Number(loyalty)||0)+(Number(codFee)||0)+(Number(tip)||0)
+    +(Number(giftWrap)||0)+(Number(taxAdded)||0)-gift);
   return <div className={styles.wrap}>
     <p className={styles.row} aria-live="polite">
       <span>{payCod?'Rider ko dene wali takhmini rakam (estimated)':'Estimated total'}</span>

@@ -35,8 +35,22 @@ export type VariantOptionLike = {
 const str = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
 const isHex = (v: string) => /^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(v);
 /** Same allowlist spirit as product images: http(s) or same-origin upload. */
-export const isSafeMediaUrl = (v: string) =>
-  /^https?:\/\/[^\s"'<>]+$/i.test(v) || /^\/api\/uploads\/[^\s"'<>]+$/.test(v) || /^\/[^\s"'<>]+$/.test(v);
+export const isSafeMediaUrl = (v: string) => {
+  // Was a regex trio whose bare-path arm also matched '//evil.com/x'
+  // (protocol-relative) and '/\\evil.com', and whose http(s) arm took
+  // loopback/userinfo hosts — media bypassed isValidProductImageUrl and
+  // the featured media URL is mirrored into Product.image. Parse instead:
+  // internal path (not // or /\), or public http(s) without userinfo.
+  if (!v || v.length > 2000 || /[\s<>"'\\\u0000-\u001f]/.test(v)) return false;
+  if (v.startsWith('/')) return !v.startsWith('//');
+  try {
+    const u = new URL(v);
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    const local = h === 'localhost' || h.endsWith('.localhost') || h === '::1' || h === '::'
+      || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h) || /^0\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+    return (u.protocol === 'https:' || u.protocol === 'http:') && !!h && !local && !u.username && !u.password;
+  } catch { return false; }
+};
 
 function parseJson(v: unknown): unknown {
   if (Array.isArray(v) || (v && typeof v === 'object')) return v;

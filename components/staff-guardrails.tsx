@@ -5,7 +5,6 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useConfirm } from '@/components/modal-drawer';
-import { toast } from '@/components/toast';
 
 type Row = { id: string; email: string; role: string; status: string; inviteExpiresAt?: string | null };
 
@@ -13,6 +12,7 @@ export function StaffGuardrails({ slug, rows, myRole }: { slug: string; rows: Ro
   const router = useRouter();
   const confirm = useConfirm();
   const [busy, setBusy] = useState('');
+  const [result, setResult] = useState<{id:string;ok:boolean;text:string}|null>(null);
   const risky = rows; // suspended ex-staff must stay removable here too
   const expired = (r: Row) => r.status === 'expired'
     || (r.status === 'invited' && !!r.inviteExpiresAt && new Date(r.inviteExpiresAt).getTime() < Date.now());
@@ -27,25 +27,25 @@ export function StaffGuardrails({ slug, rows, myRole }: { slug: string; rows: Ro
     if (!(await confirm({ title: `Suspend ${r.email} now?`,
       description: 'They lose dashboard access immediately, and their API keys and order updates stop. You can unsuspend later (they must sign in again).',
       confirmLabel: 'Suspend now', danger: true }))) return;
-    setBusy(r.id);
-    try { await call(r.id, 'PATCH', { status: 'suspended' }); toast.success(`${r.email} suspended — access revoked.`); router.refresh(); }
-    catch { toast.error('Could not suspend — nothing changed. Try again.'); } finally { setBusy(''); }
+    setBusy(r.id); setResult(null);
+    try { await call(r.id, 'PATCH', { status: 'suspended' }); setResult({id:r.id,ok:true,text:`${r.email} suspended — access revoked.`}); router.refresh(); }
+    catch { setResult({id:r.id,ok:false,text:'Could not suspend — nothing changed. Try again.'}); } finally { setBusy(''); }
   }
   async function unsuspend(r: Row) {
     if (!(await confirm({ title: `Unsuspend ${r.email}?`,
       description: 'They get dashboard access back straight away and must sign in again. Their old API keys and order updates do not come back.',
       confirmLabel: 'Unsuspend', danger: false }))) return;
-    setBusy(r.id);
-    try { await call(r.id, 'PATCH', { status: 'active' }); toast.success(`${r.email} unsuspended — they can sign in again.`); router.refresh(); }
-    catch { toast.error('Could not unsuspend — nothing changed. Try again.'); } finally { setBusy(''); }
+    setBusy(r.id); setResult(null);
+    try { await call(r.id, 'PATCH', { status: 'active' }); setResult({id:r.id,ok:true,text:`${r.email} unsuspended — they can sign in again.`}); router.refresh(); }
+    catch { setResult({id:r.id,ok:false,text:'Could not unsuspend — nothing changed. Try again.'}); } finally { setBusy(''); }
   }
   async function resend(r: Row) {
     if (!(await confirm({ title: `Send ${r.email} a fresh invite?`,
       description: 'A new invite link replaces the old one and expires in 48 hours.',
       confirmLabel: 'Send fresh invite', danger: false }))) return;
-    setBusy(r.id);
-    try { await call(r.id, 'PATCH', { status: 'invited' }); toast.success(`Fresh invite sent to ${r.email} — expires in 48 hours.`); router.refresh(); }
-    catch { toast.error('Could not resend the invite — nothing changed. Try again.'); } finally { setBusy(''); }
+    setBusy(r.id); setResult(null);
+    try { await call(r.id, 'PATCH', { status: 'invited' }); setResult({id:r.id,ok:true,text:`Fresh invite sent to ${r.email} — expires in 48 hours.`}); router.refresh(); }
+    catch { setResult({id:r.id,ok:false,text:'Could not resend the invite — nothing changed. Try again.'}); } finally { setBusy(''); }
   }
   async function revoke(r: Row) {
     if (!(await confirm({ title: `Remove ${r.email} forever?`,
@@ -53,9 +53,9 @@ export function StaffGuardrails({ slug, rows, myRole }: { slug: string; rows: Ro
         ? 'This cancels their pending invite (invites expire in 48 hours anyway).'
         : 'Account access, API keys and order updates stop at once. This cannot be undone — re-invite if they return.',
       confirmLabel: 'Remove forever', danger: true }))) return;
-    setBusy(r.id);
-    try { await call(r.id, 'DELETE'); toast.success(`${r.email} removed.`); router.refresh(); }
-    catch { toast.error('Could not remove — nothing changed. Try again.'); } finally { setBusy(''); }
+    setBusy(r.id); setResult(null);
+    try { await call(r.id, 'DELETE'); setResult({id:r.id,ok:true,text:`${r.email} removed.`}); router.refresh(); }
+    catch { setResult({id:r.id,ok:false,text:'Could not remove — nothing changed. Try again.'}); } finally { setBusy(''); }
   }
   return <div className="card" style={{ marginBottom: 16 }}>
     <b>Who can do what</b>
@@ -72,13 +72,17 @@ export function StaffGuardrails({ slug, rows, myRole }: { slug: string; rows: Ro
             {r.status === 'invited' && !expired(r) && r.inviteExpiresAt
               ? ` · expires ${new Date(r.inviteExpiresAt).toLocaleDateString('en-GB',{day:'numeric',month:'short'})}, ${new Date(r.inviteExpiresAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}` : ''}</span></span>
         <span className="row" style={{ gap: 8 }}>
-          {r.status === 'active' && <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={() => suspend(r)}>Suspend now</button>}
-          {r.status === 'suspended' && <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={() => unsuspend(r)}>Unsuspend</button>}
-          {(r.status === 'invited' || expired(r)) && <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={() => resend(r)}>Resend invite</button>}
-          <button type="button" className="btn danger small" style={{minHeight:44}} disabled={!!busy} onClick={() => revoke(r)}>
+          {r.status === 'active' && <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={busy===r.id} onClick={() => suspend(r)}>Suspend now</button>}
+          {r.status === 'suspended' && <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={busy===r.id} onClick={() => unsuspend(r)}>Unsuspend</button>}
+          {(r.status === 'invited' || expired(r)) && <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={busy===r.id} onClick={() => resend(r)}>Resend invite</button>}
+          <button type="button" className="btn danger small" style={{minHeight:44}} disabled={busy===r.id} onClick={() => revoke(r)}>
             {expired(r) ? 'Remove expired invite' : r.status === 'invited' ? 'Cancel invite' : r.status === 'suspended' ? 'Remove (ex-staff)' : 'Remove'}</button>
         </span>
+        {result&&result.id===r.id&&<span role={result.ok?'status':'alert'}
+          style={{flexBasis:'100%',fontSize:13,fontWeight:600,...(result.ok?{}:{color:'#b91c1c'})}}>{result.text}</span>}
       </div>)}
     </div>}
+    {result&&!risky.some((r)=>r.id===result.id)&&<p role={result.ok?'status':'alert'}
+      style={{fontSize:13,fontWeight:600,...(result.ok?{}:{color:'#b91c1c'})}}>{result.text}</p>}
   </div>;
 }

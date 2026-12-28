@@ -59,6 +59,18 @@ export function validateRedirectShape(fromRaw:unknown,toRaw:unknown,statusCode:u
   if(/[\u0000-\u001f\u007f]/.test(String(fromRaw||''))||/[\u0000-\u001f\u007f]/.test(String(toRaw||''))
      ||toPath.startsWith('//'))
     return{ok:false,error:'Addresses cannot contain control characters or start with //.'};
+  // External target: loopback strands the shopper on their own machine
+  // (and can probe local services from the store domain); userinfo
+  // (https://trusted@evil) disguises the real host. Same set as the
+  // delivery/payment URL gates.
+  if(isExternalTo(toPath)){
+    try{const u=new URL(toPath);const h=u.hostname.toLowerCase().replace(/\.+$/,'');
+      if(u.username||u.password||h==='localhost'||h.endsWith('.localhost')
+        ||h==='::1'||h==='[::1]'||/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)
+        ||/^0\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h))
+        return{ok:false,error:'New address cannot point at localhost or contain a username.'};
+    }catch{return{ok:false,error:'New address is not a valid https URL.'}}
+  }
   return{ok:true,fromPath,toPath,statusCode:code};
 }
 

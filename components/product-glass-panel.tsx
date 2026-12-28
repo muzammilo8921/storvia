@@ -12,16 +12,16 @@ import styles from './product-glass-panel.module.css';
  * unknown = no claim. No "secure checkout"/support promises the platform
  * cannot back — checkout takes no card details, and that is all we say.
  */
-export function ProductGlassPanel({stock,price,compareAt,currency='Rs',codEnabled,bankTransferEnabled}:{
+export function ProductGlassPanel({stock,price,compareAt,currency='Rs',codEnabled,bankTransferEnabled,availabilityLabel}:{
   stock:number; price:number; compareAt?:number|null; currency?:string;
-  codEnabled?:boolean; bankTransferEnabled?:boolean;
+  codEnabled?:boolean; bankTransferEnabled?:boolean; availabilityLabel?:string;
 }){
   const out=stock<=0;
   const save=compareAt&&compareAt>price?compareAt-price:0;
   const pct=save?Math.round((save/compareAt!)*100):0;
   const state=out?'out':'in';
   // Availability only — exact stock counts are seller-private.
-  const label=out?'Stock khatam hai (sold out)':'Stock mein hai';
+  const label=out?'Stock khatam hai (sold out)':(availabilityLabel||'Stock mein hai');
   return (
     <section className={styles.panel} aria-label="Availability and checkout information">
       <div className={`${styles.stock} ${styles[state]}`} role="status">

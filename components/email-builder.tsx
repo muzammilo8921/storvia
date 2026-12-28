@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { EMAIL_TEMPLATES, EMAIL_BLOCKS, sanitizeEmailHtml, fillEmailVars } from '@/lib/email-html';
 import { useConfirm } from './modal-drawer';
 const B44 = { minHeight: 44 } as const;
@@ -16,6 +16,7 @@ export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject
   const [mode, setMode] = useState<'simple' | 'html'>(html ? 'html' : 'simple');
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
   const ta = useRef<HTMLTextAreaElement>(null);
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   // The parent swaps form.html when another campaign is opened for editing;
   // mode must follow it, or the editor shows Simple while Send ships the
   // loaded HTML design. Track our own writes so typing doesn't flip tabs.
@@ -55,7 +56,12 @@ export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject
           && !await confirmDialog({ title: 'Switch to Simple text?', description: 'Your HTML design will be discarded. The simple text message stays.', confirmLabel: 'Discard design', cancelLabel: 'Keep design', danger: true })) return;
         setMode(m);
         if (m === 'simple') setHtmlTracked('');
-        else if (!html.trim()) setHtmlTracked(EMAIL_TEMPLATES[0].html);
+        else if (!html.trim()) setHtmlTracked(body.trim()
+          // Typed simple text must survive the switch: seeding a
+          // starter template hid the message and Send would ship
+          // the template instead of what was written.
+          ? body.split(/\n{2,}/).map(p => `<p style="margin:0 0 16px;line-height:1.65;color:#374151;font-size:16px">${p.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g,'<br>')}</p>`).join('\n')
+          : EMAIL_TEMPLATES[0].html);
       }}>{label}</button>;
 
   return <div>
@@ -70,8 +76,8 @@ export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(300px,100%),1fr))', gap: 16, alignItems: 'start' }}>
       <div>
         {mode === 'simple' ? <>
-          <label htmlFor="email-body">Message</label>
-          <textarea id="email-body" className="input" rows={10} value={body} onChange={e => setBody(e.target.value)}
+          <label htmlFor={`email-body-${uid}`}>Message</label>
+          <textarea id={`email-body-${uid}`} className="input" rows={10} value={body} onChange={e => setBody(e.target.value)}
             placeholder={'Assalam o Alaikum,\n\nWrite your update here. Blank lines make new paragraphs.'} />
         </> : <>
           <label>Start from a template</label>
@@ -90,8 +96,8 @@ export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject
             {['{{name}}', '{{store}}', '{{store_url}}', '{{unsubscribe_url}}'].map(v =>
               <button key={v} type="button" className="btn secondary small" style={B44} onClick={() => insert(v)}>{v}</button>)}
           </div>
-          <label htmlFor="email-html">HTML</label>
-          <textarea ref={ta} id="email-html" className="input" rows={16} value={html} onChange={e => setHtmlTracked(e.target.value)} spellCheck={false}
+          <label htmlFor={`email-html-${uid}`}>HTML</label>
+          <textarea ref={ta} id={`email-html-${uid}`} className="input" rows={16} value={html} onChange={e => setHtmlTracked(e.target.value)} spellCheck={false}
             style={{ fontFamily: 'ui-monospace,Menlo,Consolas,monospace', fontSize: 13, lineHeight: 1.5 }}
             placeholder="<div style=&quot;...&quot;>Your email HTML</div>" />
           <p className="muted" style={{ fontSize: 13 }}>Unsafe code is removed before sending. Unsubscribe footer is added automatically.</p>

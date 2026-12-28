@@ -25,8 +25,12 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
   // price + product.stock (0 for variant-only = false "Stock khatam").
   // Strike only beside a single real price, never beside a range.
   products:products.map(p=>{const range=priceRangeOf(p);
+   const pct=(p as any).preorderDepositPercent;
+   const livePre=!!(p as any).preorderReleaseAt&&new Date((p as any).preorderReleaseAt)>new Date();
    return {id:p.id,title:p.title,price:minPurchasablePrice(p),priceRange:range,
-    compareAt:range?null:p.compareAt,image:p.image,stock:isBuyable(p)?99:0,
+    // dec28-next33: full price alone hid the advance/balance split.
+    preorderAdvance:livePre&&pct!=null&&pct<100?Math.round(minPurchasablePrice(p)*Math.min(100,Math.max(0,pct)))/100:null,
+    compareAt:range||(!isBuyable(p)&&(p.variants||[]).length)?null:p.compareAt,image:p.image,stock:isBuyable(p)?99:0,
     collection:p.collection?.title||null}}),
   collections:extras.collections.map(c=>({slug:c.slug,title:c.title})),
   pages:extras.pages.map(p=>({slug:p.slug,title:p.title})),

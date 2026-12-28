@@ -56,7 +56,8 @@ export async function storageConfig():Promise<StorageConfig>{
 
 export async function uploadUsage(storeId:string){
  const agg=await (prisma as any).uploadedImage.aggregate({where:{storeId},_count:true,_sum:{size:true}});
- const quarantined=await (prisma as any).uploadedImage.count({where:{storeId,status:'quarantined'}}).catch(()=>0);
+ const quarantined=await (prisma as any).uploadedImage.count({where:{storeId,status:'quarantined'}})
+  .catch((e:any)=>{console.error('[upload] quarantine count failed:',e?.code||'',e instanceof Error?e.message:e);return 0});
  return{files:agg._count as number,bytes:(agg._sum.size||0) as number,quarantined:quarantined as number,
   maxFiles:MAX_UPLOADS_PER_STORE,maxBytes:MAX_UPLOAD_BYTES_PER_STORE};
 }
@@ -90,6 +91,7 @@ export async function storeVerifiedImage(storeId:string,bytes:Uint8Array,sniffed
  // Re-run structural verification here so EXIF/GPS/XMP can never reach
  // storage (DB or Blob) through a future call site that forgets, and a
  // sniffed-type mismatch fails the upload instead of being stored.
+ if(!bytes.length)throw new Error('That file is empty.');
  const reverified=verifyImage(bytes);
  if(!reverified.ok||reverified.sniffed.ext!==sniffed.ext)
   throw new Error('Image could not be verified. Re-export it and upload again.');
@@ -111,12 +113,13 @@ export async function storeVerifiedImage(storeId:string,bytes:Uint8Array,sniffed
   const row=await (prisma as any).uploadedImage.findUnique({where:{id},
    select:{status:true,storage:true,size:true,sha256:true}}).catch(()=>null);
   if(!row||row.status!=='ready'||row.storage!=='db'||row.size!==bytes.length||row.sha256!==sha256){
-   await (prisma as any).uploadedImage.delete({where:{id}}).catch(()=>{});
+   await (prisma as any).uploadedImage.delete({where:{id}})
+    .catch((e:any)=>console.error('[upload] ready-readback cleanup delete failed:',id,e?.code||'',e instanceof Error?e.message:e));
    throw new Error('Upload storage is unavailable right now. Try again in a few minutes.');
   }
   return{url:`/api/uploads/${id}.${sniffed.ext}`,storage:'db',id,width,height,stripped};
  }
- let blobUrl='';
+ let blobUrl='';let putAttempted=false;
  try{
   const token=(await platformIntegrations()).blobToken;
   const pathname=`stores/${storeId}/${id}-${randomBytes(8).toString('hex')}.${sniffed.ext}`;
@@ -126,7 +129,14 @@ export async function storeVerifiedImage(storeId:string,bytes:Uint8Array,sniffed
   // cleanup can delete it instead of leaking an untracked orphan.
   const blobStoreId=(token.split('_')[3]||'').toLowerCase();
   if(blobStoreId)blobUrl=`https://${blobStoreId}.public.blob.vercel-storage.com/${pathname}`;
-  if(blobUrl)await (prisma as any).uploadedImage.update({where:{id},data:{url:blobUrl}}).catch(()=>{});
+  // Pre-PUT tracking write must land BEFORE the PUT (batch62): the old
+  // swallow proceeded to create an object no row pointed at, so a lost
+  // ready-update/crash leaked an untracked public orphan GC could not
+  // find. Failure aborts before any object exists.
+  if(blobUrl)await (prisma as any).uploadedImage.update({where:{id},data:{url:blobUrl}})
+   .catch((e:any)=>{console.error('[upload] pre-PUT url tracking failed:',id,e?.code||'',e instanceof Error?e.message:e);
+    throw new Error('Upload storage is unavailable right now. Try again in a few minutes.');});
+  putAttempted=true;
   const r=await fetch(`https://blob.vercel-storage.com/?pathname=${encodeURIComponent(pathname)}`,{
    method:'PUT',
    headers:{authorization:`Bearer ${token}`,'x-api-version':'10','x-vercel-blob-access':'public',
@@ -140,19 +150,36 @@ export async function storeVerifiedImage(storeId:string,bytes:Uint8Array,sniffed
   if(!r.ok||!host.endsWith('.public.blob.vercel-storage.com'))
    throw new Error('Object storage upload fail hua. Owner panel > Settings > Integrations mein Blob token check karein, ya hata dein to images database mein save hongi.');
   blobUrl=url;
-  await (prisma as any).uploadedImage.update({where:{id},data:{status:'ready',url}});
+  // Ready only from the exact pending row reserved above (size+sha
+  // pin), then read back like the DB path: an unconditional update
+  // could mark a changed/empty row ready and hand out its URL.
+  const ready=await (prisma as any).uploadedImage.updateMany({
+   where:{id,status:'pending',storage:'blob',size:bytes.length,sha256},
+   data:{status:'ready',url}});
+  const row=ready.count===1?await (prisma as any).uploadedImage.findUnique({where:{id},
+   select:{status:true,storage:true,size:true,sha256:true,url:true}}).catch(()=>null):null;
+  if(!row||row.status!=='ready'||row.storage!=='blob'||row.size!==bytes.length
+   ||row.sha256!==sha256||row.url!==url)
+   throw new Error('Upload storage is unavailable right now. Try again in a few minutes.');
   return{url,storage:'blob',id,width,height,stripped};
  }catch(e){
   // The Blob object may already exist (PUT landed, ready-update failed):
   // delete the object first; if that fails keep the pending row (with
   // its URL) so media GC retries instead of leaking an untracked orphan.
-  if(blobUrl){
+  if(blobUrl&&putAttempted){
    const {blobDeleted}=await deleteUpload({id,storage:'blob',url:blobUrl},
-    {keepRowOnBlobFailure:true}).catch(()=>({blobDeleted:false}));
+    {keepRowOnBlobFailure:true}).catch((e:any)=>{
+     console.error('[upload] failed-upload blob cleanup failed:',id,e instanceof Error?e.message:e);
+     return{blobDeleted:false}});
    if(blobDeleted===false)
-    await (prisma as any).uploadedImage.update({where:{id},data:{status:'pending',url:blobUrl}}).catch(()=>{});
+    await (prisma as any).uploadedImage.update({where:{id},data:{status:'pending',url:blobUrl}})
+     .catch((e:any)=>console.error('[upload] pending-row keep failed (GC retries by age):',id,e?.code||'',e instanceof Error?e.message:e));
   }else{
-   await (prisma as any).uploadedImage.delete({where:{id}}).catch(()=>{});
+   // No PUT attempted (pre-PUT tracking/config abort): no object can
+   // exist, so just drop the reservation; a failed drop is logged and
+   // media GC reaps the pending row by age.
+   await (prisma as any).uploadedImage.delete({where:{id}})
+    .catch((e:any)=>console.error('[upload] reservation cleanup delete failed:',id,e?.code||'',e instanceof Error?e.message:e));
   }
   throw e;
  }
@@ -176,18 +203,27 @@ export async function quarantineUpload(storeId:string,bytes:Uint8Array,sniffed:S
  *  deleted store's images do not live forever. Best-effort, reported. */
 export async function deleteBlobUrls(urls:string[]):Promise<boolean>{
  const list=[...new Set(urls.filter(u=>/^https:\/\/[^/]+\.public\.blob\.vercel-storage\.com\//.test(u)))];
- if(!list.length)return true;
+ // Non-Blob/malformed URLs are NOT deleted by this call: claiming true
+ // (batch62 delete-status honesty) let callers drop the tracking row/
+ // marker for an object that may still exist elsewhere.
+ if(list.length!==new Set(urls.filter(Boolean)).size)
+  console.error('[uploads] blob delete given non-blob url(s):',urls.length-list.length);
+ if(!list.length)return urls.every(u=>!u);
  const token=(await platformIntegrations()).blobToken;
  if(!token.startsWith('vercel_blob_rw_'))return false;
- let ok=true;
+ let ok=list.length===new Set(urls.filter(Boolean)).size;
  for(let i=0;i<list.length;i+=100){
   try{
    const r=await fetch('https://blob.vercel-storage.com/delete',{
     method:'POST',headers:{authorization:`Bearer ${token}`,'x-api-version':'10','content-type':'application/json'},
     body:JSON.stringify({urls:list.slice(i,i+100)}),signal:AbortSignal.timeout(15_000),
    });
-   if(!r.ok)ok=false;
-  }catch{ok=false}
+   if(!r.ok){ok=false;
+    // Exact status server-side (never the URLs/token): a bare false
+    // left sweep/cleanup notes with no diagnosable reason.
+    console.error('[uploads] blob delete failed: status',r.status);}
+  }catch(e){ok=false;
+   console.error('[uploads] blob delete failed:',e instanceof Error?e.message:e);}
  }
  return ok;
 }
@@ -197,7 +233,10 @@ export async function deleteBlobUrls(urls:string[]):Promise<boolean>{
 export async function deleteUpload(row:{id:string;storage:string;url:string},
  opts?:{keepRowOnBlobFailure?:boolean}):Promise<{blobDeleted:boolean|null}>{
  let blobDeleted:boolean|null=null;
- if(row.storage==='blob'&&row.url)blobDeleted=await deleteBlobUrls([row.url]);
+ // Blob row with no URL: the object (if the PUT landed) is untracked —
+ // report false, never null-as-success, so GC keeps the row and the
+ // dashboard warns instead of claiming a clean delete.
+ if(row.storage==='blob')blobDeleted=row.url?await deleteBlobUrls([row.url]):false;
  // GC passes keepRowOnBlobFailure: if the object-storage copy cannot be
  // deleted, keep the row so the next run retries instead of leaking an
  // untracked object nobody can find again.

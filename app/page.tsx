@@ -140,6 +140,10 @@ export default function Home(){
    <div className="sv-center">
     <span className="sv-eyebrow"><i aria-hidden="true"/>Features</span>
     <h2 id="features-title">Everything, <em>built in</em></h2>
+    {/* Count truth in SSR/first paint (jan gate: fetched text had the
+        6 cards but no count). Index entries, not verified controls:
+        25 categories x 40 = 1,000 (800 seller + 200 owner). */}
+    <p className="sv-sub">Feature index: 1,000 entries — 25 categories × 40. 800 in your seller panel, 200 owner-only. Each opens its real page.</p>
    </div>
    <div className="sv-grid sv-g3">
     {FEATURES.map(([title,text],i)=><article className="sv-card" key={title} data-tilt>
@@ -204,7 +208,10 @@ export default function Home(){
    <div className="sv-center">
     <span className="sv-eyebrow"><i aria-hidden="true"/>Pricing</span>
     <h2>Simple <em>pricing</em></h2>
-    <p className="sv-sub">Free first month, no card. Both plans have identical features — Growth simply costs less.</p>
+    {/* Prices in the sub too: text extraction dropped the plan cards
+        (jan gate), so the fetched/SSR text must carry both prices +
+        identical-features truth outside the cards as well. */}
+    <p className="sv-sub">Growth Rs 1,499/month · Pro Rs 3,499/month — identical features, Growth simply costs less. Free first month, no card.</p>
    </div>
    <p className="sv-plan-included">{plans[0].items.join(' · ')}</p>
    <div className="sv-plans sv-plans2">

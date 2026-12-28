@@ -9,7 +9,7 @@ import { useRouter } from 'next/navigation';
 import CustomSelect from './custom-select';
 import OrderStatusSelect from './order-status-select';
 import { useConfirm } from './modal-drawer';
-import { toast } from './toast';
+import { useUnsavedGuard } from './use-unsaved-guard';
 import { money } from '@/lib/utils';
 import { ORDER_STATUSES, ordersCsv } from '@/lib/orders-list';
 import { paymentMethodLabel } from '@/lib/order-detail';
@@ -33,25 +33,31 @@ export default function OrdersTable({ slug, rows, currency, canExport }: {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkStatus, setBulkStatus] = useState<string>('confirmed');
   const [busy, setBusy] = useState(false);
+  // Bulk result lives by the bulk bar/table, not in a toast that can be
+  // missed (and two toasts for ok+failed said it twice, far from the rows).
+  const [result, setResult] = useState<{ ok: string; err: string }>({ ok: '', err: '' });
   const base = `/dashboard/${slug}/orders`;
   const sel = useMemo(() => rows.filter((r) => selected.has(r.id)), [rows, selected]);
   const allChecked = rows.length > 0 && sel.length === rows.length;
 
-  const toggle = (id: string) => setSelected((s) => {
+  const toggle = (id: string) => { setResult({ ok: '', err: '' }); setSelected((s) => {
     const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n;
-  });
+  }); };
+  // A ticked selection used to vanish silently on sidebar/bottom-nav/tab
+  // leave; guard it like unsaved edits (Clear/Apply are the explicit exits).
+  useUnsavedGuard(!busy && selected.size > 0, 'selected orders (bulk selection)');
 
   async function applyBulk() {
     const targets = sel.filter((r) => r.status !== 'draft' && r.status !== bulkStatus
       && !['refunded', 'returned'].includes(r.status));
     const skipped = sel.length - targets.length;
-    if (!targets.length) { toast.error('No selected order can move to that status.'); return; }
+    if (!targets.length) { setResult({ ok: '', err: 'No selected order can move to that status — draft, refunded/returned, or already there.' }); return; }
     if (bulkStatus === 'cancelled' && !(await confirm({
       title: `Cancel ${targets.length} order(s)?`, danger: true,
       description: 'Stock is restocked and customers see them as cancelled. You can change a status back afterwards.',
       confirmLabel: 'Cancel orders', cancelLabel: 'Keep orders',
     }))) return;
-    setBusy(true);
+    setBusy(true); setResult({ ok: '', err: '' });
     let ok = 0; const failed: string[] = [];
     for (const r of targets) {
       try {
@@ -63,8 +69,10 @@ export default function OrdersTable({ slug, rows, currency, canExport }: {
       } catch { failed.push(r.number); }
     }
     setBusy(false);
-    if (ok) toast.success(`${ok} order(s) marked ${bulkStatus.replaceAll('_',' ')}${skipped ? ` · ${skipped} skipped` : ''}.`);
-    if (failed.length) toast.error(`Could not update: ${failed.join(', ')} — still selected, tap Apply to retry.`);
+    setResult({
+      ok: ok ? `${ok} order(s) marked ${bulkStatus.replaceAll('_', ' ')}${skipped ? ` · ${skipped} skipped` : ''}.` : '',
+      err: failed.length ? `Could not update: ${failed.join(', ')} — still selected, tap Apply to retry.` : '',
+    });
     // Only the failed orders stay selected, so retry acts on exactly them.
     setSelected(new Set(targets.filter((r) => failed.includes(r.number)).map((r) => r.id)));
     router.refresh();
@@ -83,8 +91,8 @@ export default function OrdersTable({ slug, rows, currency, canExport }: {
         <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' }}
           aria-live="polite">
           <b>{sel.length} selected</b>
-          <CustomSelect className="input" style={{ width: 160 }} value={bulkStatus} disabled={busy}
-            aria-label="Bulk status" onChange={(e: any) => setBulkStatus(e.target.value)}>
+          <CustomSelect className="input" style={{ width: 160, minHeight: 44 }} value={bulkStatus} disabled={busy}
+            aria-label="Bulk status" onChange={(e: any) => { setBulkStatus(e.target.value); setResult({ ok: '', err: '' }); }}>
             {BULK_STATUSES.map((s) => <option key={s} value={s}>{s.replaceAll('_',' ')}</option>)}
           </CustomSelect>
           <button className="btn small" style={{minHeight:44}} disabled={busy} onClick={applyBulk}>
@@ -93,15 +101,19 @@ export default function OrdersTable({ slug, rows, currency, canExport }: {
           {canExport && <button className="btn secondary small" style={{minHeight:44}} disabled={busy} onClick={exportSelected}>
             Export selected CSV
           </button>}
-          <button className="btn secondary small" style={{minHeight:44}} disabled={busy} onClick={() => setSelected(new Set())}>
+          <button className="btn secondary small" style={{minHeight:44}} disabled={busy} onClick={() => { setSelected(new Set()); setResult({ ok: '', err: '' }); }}>
             Clear
           </button>
         </div>
       )}
+      {(result.ok || result.err) && <div style={{ marginBottom: 12 }}>
+        {result.ok && <div className="success" role="status">{result.ok}</div>}
+        {result.err && <div className="error" role="alert">{result.err}</div>}
+      </div>}
       <table>
         <thead><tr>
           <th><label style={{display:'flex',alignItems:'center',minHeight:44,minWidth:44,cursor:'pointer'}}><input type="checkbox" style={{width:20,height:20}} aria-label="Select all orders on this page" checked={allChecked}
-            onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></label></th>
+            onChange={(e) => { setResult({ ok: '', err: '' }); setSelected(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set()); }} /></label></th>
           <th>Order</th><th>Customer</th><th>Items</th><th>Payment</th><th>Status</th><th>Total</th><th>Date</th>
         </tr></thead>
         <tbody>

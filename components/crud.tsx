@@ -10,6 +10,7 @@ import {EmailBuilder} from '@/components/email-builder';
 import {PanelPagination} from '@/components/panel-pagination';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {SaveStatus} from './save-status';
+import {useUnsavedGuard} from './use-unsaved-guard';
 export type Field={key:string;label:string;type?:string;options?:string[];placeholder?:string};
 export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly=false,hideDelete=false}:{slug:string;resource:string;items:any[];fields:Field[];columns:{key:string;label:string}[];addLabel?:string;readOnly?:boolean;hideDelete?:boolean}){
  const router=useRouter();const confirm=useConfirm();const alertDialog=useAlert();
@@ -19,6 +20,8 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
  const [saving,setSaving]=useState(false);const [snap,setSnap]=useState('');
  const [page,setPage]=useState(1);const [perPage,setPerPage]=useState(20);
  const [query,setQuery]=useState('');
+ const dirty=show&&JSON.stringify(form)!==snap;
+ useUnsavedGuard(dirty,resource+' changes');
  // One search for every Crud list (gift cards, discounts, subscribers,
  // reviews, staff…): matches the shown columns plus common name fields.
  const q=query.trim().toLowerCase();
@@ -83,7 +86,7 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
   {fields.length>0&&<button className="btn" style={{minHeight:44,marginLeft:'auto'}} disabled={saving} onClick={()=>open()}>{addLabel}</button>}</div>
   {msg&&<div className="success" role="status">{msg}</div>}
   {show&&<form ref={formRef} className="card" onSubmit={save} style={{marginBottom:20}}>
-   <h3 style={{marginTop:0}}>{editing?'Edit':'New'}</h3>{err&&<div className="error" role="alert">{err}</div>}
+   <h3 style={{marginTop:0}}>{editing?'Edit':'New'}</h3>
    <div className="form-grid">{fields.map(f=><div key={f.key} style={f.type==='textarea'?{gridColumn:'1/-1'}:{}}>
     <label htmlFor={`crud-${resource}-${f.key}`}>{f.label}</label>
     {f.type==='textarea'?<textarea id={`crud-${resource}-${f.key}`} className="input" rows={f.key==='variants'?4:6} placeholder={f.placeholder} value={form[f.key]||''} onChange={e=>setForm({...form,[f.key]:e.target.value})}/>
@@ -91,7 +94,8 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
     :f.type==='checkbox'?<label style={{display:'flex',alignItems:'center',gap:10,minHeight:44,cursor:'pointer',fontWeight:400}}><input id={`crud-${resource}-${f.key}`} type="checkbox" checked={!!form[f.key]} onChange={e=>setForm({...form,[f.key]:e.target.checked})} style={{width:20,height:20}}/>{form[f.key]?'On':'Off'}</label>
     :<input id={`crud-${resource}-${f.key}`} className="input" type={f.type||'text'} placeholder={f.placeholder} value={form[f.key]??''} onChange={e=>setForm({...form,[f.key]:e.target.value})}/>}
    </div>)}</div>
-   <div className="row" style={{marginTop:18,gap:10,flexWrap:'wrap'}}><button className="btn" style={{minHeight:44}} disabled={saving}>{saving?'Saving…':'Save'}</button><button type="button" className="btn secondary" style={{minHeight:44}} disabled={saving} onClick={cancel}>Cancel</button><SaveStatus busy={saving} dirty={JSON.stringify(form)!==snap}/></div>
+   {err&&<div className="error" role="alert" style={{marginTop:18}}>{err}</div>}
+   <div className="row" style={{marginTop:18,gap:10,flexWrap:'wrap'}}><button className="btn" style={{minHeight:44}} disabled={saving}>{saving?'Saving…':'Save'}</button><button type="button" className="btn secondary" style={{minHeight:44}} disabled={saving} onClick={cancel}>Cancel</button>{/* Fresh blank form must not claim green "Saved". */}{(editing||dirty)&&<SaveStatus busy={saving} dirty={dirty}/>}</div>
   </form>}
   <div className="card" style={{padding:8,overflowX:'visible'}}>
    {items.length===0?<EmptyState compact bare kind={emptyKindForResource(resource)} />:
@@ -116,6 +120,8 @@ export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;l
  const opts=(segments?.length?segments:[{id:'all',label:'All subscribed',count:0}])
   .map(o=>({...o,count:fresh&&o.id in fresh?fresh[o.id]:o.count}));
  const confirm=useConfirm();
+ // Typed campaign + password used to vanish silently on sidebar leave.
+ useUnsavedGuard(!!(form.subject||form.preheader||form.body||form.html||form.ctaLabel||form.ctaUrl||password),'campaign changes');
  const audience=opts.find(o=>o.id===form.segment);
  const armed=!!form.subject.trim()&&!!(form.body.trim()||form.html.trim());
  function fail(field:string,text:string){setErrField(field);setErr(text)}
@@ -161,9 +167,6 @@ export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;l
  return <form className="card" style={{marginTop:20}} onSubmit={e=>{e.preventDefault();send('send')}}>
   <h3 style={{marginTop:0}}>Send campaign</h3>
   <p className="muted">Only confirmed subscribers. Max 1,000 recipients and 3 campaigns per day — bigger audiences are refused, never partly sent. Every email carries an unsubscribe link.</p>
-  {msg&&<div className="success" role="status">{msg}</div>}
-  {err&&!errField&&<div className="error" role="alert">{err}</div>}
-  {sentOnce&&!armed&&<p className="muted" role="status">Campaign sent — write a new subject and message to send another.</p>}
   <label htmlFor="campaign-segment">Audience</label>
   <CustomSelect id="campaign-segment" className="input" value={form.segment} aria-describedby={errField==='segment'?'campaign-segment-err':undefined} onChange={(e:any)=>setForm({...form,segment:e.target.value})}>
    {opts.map(o=><option key={o.id} value={o.id}>{o.label} ({o.count})</option>)}
@@ -181,6 +184,9 @@ export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;l
   <label htmlFor="campaign-password" style={{display:'block',marginTop:14}}>Your password (required to send or test)</label>
   <input id="campaign-password" className="input" type="password" autoComplete="current-password" value={password} aria-invalid={errField==='password'} aria-describedby={errField==='password'?'campaign-password-err':undefined} onChange={e=>setPassword(e.target.value)} placeholder="Confirm with your password"/>
   {fieldErr('password')}
+  {msg&&<div className="success" role="status" style={{marginTop:16}}>{msg}</div>}
+  {err&&!errField&&<div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
+  {sentOnce&&!armed&&<p className="muted" role="status">Campaign sent — write a new subject and message to send another.</p>}
   <div className="row" style={{gap:12,marginTop:16,flexWrap:'wrap',width:'100%'}}>
    <button className="btn" style={{minHeight:44}} disabled={!!busy||(sentOnce&&!armed)}>{busy==='send'?'Sending...':'Send campaign'}</button>
    <button className="btn secondary" type="button" style={{minHeight:44}} disabled={!!busy||(sentOnce&&!armed)} onClick={()=>send('test')}>{busy==='test'?'Sending test...':'Send test to me'}</button>

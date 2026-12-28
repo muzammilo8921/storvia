@@ -20,7 +20,7 @@ export function AppsGrid({slug,catalog,installed,truth={}}:{slug:string;catalog:
  /** Server-proven state for panel apps (on ≠ showing). Key = app key. */
  truth?:Record<string,string>}){
  const router=useRouter();const confirmDialog=useConfirm();const [apps,setApps]=useState<string[]>(installed);const [busy,setBusy]=useState('');
- const [query,setQuery]=useState('');const [cat,setCat]=useState('All');const [err,setErr]=useState('');
+ const [query,setQuery]=useState('');const [cat,setCat]=useState('All');const [err,setErr]=useState<{key:string;msg:string}|null>(null);
  const cats=useMemo(()=>['All','Installed',...Array.from(new Set(catalog.map(a=>a.category).filter(Boolean)))],[catalog]);
  const shown=catalog.filter(a=>{
   if(cat==='Installed'&&!apps.includes(a.key))return false;
@@ -34,7 +34,7 @@ export function AppsGrid({slug,catalog,installed,truth={}}:{slug:string;catalog:
   if(!install&&!(await confirmDialog({title:`Uninstall ${a.name}?`,danger:true,
    description:'Remove is not delete: its storefront features switch off straight away, but your settings and data are kept — reinstalling brings it back as it was.',
    confirmLabel:'Uninstall',cancelLabel:'Keep it'})))return;
-  setBusy(a.key);setErr('');
+  setBusy(a.key);setErr(null);
   try{
    const r=await fetch(`/api/dashboard/${slug}/apps`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:a.key,install})});
    const d=await r.json().catch(()=>({}));
@@ -42,8 +42,8 @@ export function AppsGrid({slug,catalog,installed,truth={}}:{slug:string;catalog:
     toast.success(install?(PANEL_APPS.includes(a.key)?`${a.name} installed — set up below.`:`${a.name} installed — open your store to check it (not tested yet).`):`${a.name} uninstalled.`);router.refresh();
     if(install&&PANEL_APPS.includes(a.key))setTimeout(()=>document.getElementById('app-'+a.key)?.scrollIntoView({behavior:'smooth',block:'start'}),350)}
    else{const m=humanError({status:r.status,server:d.error,action:install?'Install':'Uninstall',
-     permissionFrom:'the store owner/admin',dataSafe:'This app was not changed.'});setErr(m);toast.error(m)}
-  }catch{const m=NETWORK_ERROR(install?'Install':'Uninstall')+' This app was not changed.';setErr(m);toast.error(m)}
+     permissionFrom:'the store owner/admin',dataSafe:'This app was not changed.'});setErr({key:a.key,msg:m})}
+  }catch{const m=NETWORK_ERROR(install?'Install':'Uninstall')+' This app was not changed.';setErr({key:a.key,msg:m})}
   finally{setBusy('')}
  }
  return <div>
@@ -58,7 +58,6 @@ export function AppsGrid({slug,catalog,installed,truth={}}:{slug:string;catalog:
        chip + every card's On state. */}
    {(query.trim()||cat!=='All')&&<span className={styles.count} aria-live="polite">{shown.length} of {catalog.length} shown</span>}
   </div>
-  {err&&<div className="error" role="alert" style={{marginTop:14}}>{err}</div>}
   {shown.length===0
    ?<div className={styles.empty} role="status">No apps match “{query}”{cat!=='All'?` in ${cat}`:''} — nothing is broken, the filter is just narrow.
       <div style={{marginTop:10}}><button type="button" className="btn small secondary" style={{minHeight:44}}
@@ -79,6 +78,7 @@ export function AppsGrid({slug,catalog,installed,truth={}}:{slug:string;catalog:
      ?'On — next step: set it up below, then it shows on your store.'
      :MANAGE[a.key]?`On — next step: ${MANAGE[a.key](slug).label.toLowerCase()}.`
      :'On — open your store once to check it shows.'}</p>}
+   {err&&err.key===a.key&&<div className="error" role="alert" style={{marginTop:10}}>{err.msg}</div>}
    <div className="row" style={{gap:8,flexWrap:'wrap',marginTop:10}}>
    <button className={on?'btn danger small':'btn small'} disabled={!!busy} aria-busy={busy===a.key}
     aria-label={busy===a.key?`${on?'Uninstalling':'Installing'} ${a.name}…`:`${on?'Uninstall':'Install'} ${a.name}`}
@@ -92,7 +92,7 @@ export function AppsGrid({slug,catalog,installed,truth={}}:{slug:string;catalog:
  </div>
 }
 export function AbandonedList({slug,carts,currency}:{slug:string;carts:any[];currency:string}){
- const router=useRouter();const confirmDialog=useConfirm();const [msg,setMsg]=useState('');const [busy,setBusy]=useState('');
+ const router=useRouter();const confirmDialog=useConfirm();const [result,setResult]=useState<{zone:string;msg:string;err?:boolean;warn?:boolean}|null>(null);const [busy,setBusy]=useState('');
  const itemsOf=(c:any)=>{try{const a=typeof c.cart==='string'?JSON.parse(c.cart):c.items;return Array.isArray(a)?a:[]}catch{return[]}};
  const waiting=carts.filter(c=>!c.recovered&&!c.emailedAt);
  const recoverable=carts.filter(c=>!c.recovered).reduce((a,c)=>a+(Number(c.total)||0),0);
@@ -110,20 +110,20 @@ export function AbandonedList({slug,carts,currency}:{slug:string;carts:any[];cur
   if(body.action==='dismiss'&&!(await confirmDialog({title:'Dismiss this cart?',danger:true,
    description:'It leaves the waiting list and no recovery email will be sent for it.',
    confirmLabel:'Dismiss',cancelLabel:'Keep it'})))return;
-  setBusy(label);setMsg('');
+  setBusy(label);setResult(null);
   try{
    const r=await fetch(`/api/dashboard/${slug}/abandoned-cart`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    const d=await r.json().catch(()=>({}));
    if(r.ok){const m=d.dev?'Email prepared, but email sending is not set up yet — nothing was actually sent. Connect your store email in Settings → Integrations, then try again.'
      :body.action==='sendAll'?`Recovery emails sent: ${d.sent}${d.failed?`, failed: ${d.failed}`:''}`
      :body.action==='dismiss'?'Cart dismissed.':'Recovery email sent.';
-    setMsg(m);(d.dev?toast.warning:toast.success)(m);router.refresh()}
-   else toast.error(humanError({status:r.status,server:d.error,action:'Recovery email',dataSafe:'Nothing was sent or changed.'}));
-  }catch{toast.error('Network error — nothing was sent or changed. Check your connection and try again.')}
+    setResult({zone:label,msg:m,warn:!!d.dev});router.refresh()}
+   else setResult({zone:label,err:true,msg:humanError({status:r.status,server:d.error,action:'Recovery email',dataSafe:'Nothing was sent or changed.'})});
+  }catch{setResult({zone:label,err:true,msg:'Network error — nothing was sent or changed. Check your connection and try again.'})}
   finally{setBusy('')}
  }
  if(carts.length===0)return <p className="muted">No abandoned carts captured yet. When a shopper enters their email at checkout but does not order, their cart appears here and you can email them a link back to it. Recovery emails also send automatically once email is set up.</p>;
- return <div>{msg&&<div className="success">{msg}</div>}
+ return <div>{result&&result.zone==='all'&&<div className={result.err?'error':'success'} role={result.err?'alert':'status'}>{result.msg}</div>}
  <div className="row between" style={{flexWrap:'wrap',gap:10,marginBottom:12}}>
   <span className="muted">{waiting.length} waiting · {recovered} recovered · {currency} {recoverable.toLocaleString()} recoverable</span>
   {waiting.length>0&&<button className="btn small" style={{minHeight:44}} disabled={!!busy} onClick={()=>act({action:'sendAll'},'all')}>
@@ -137,5 +137,6 @@ export function AbandonedList({slug,carts,currency}:{slug:string;carts:any[];cur
   <td>{new Date(c.createdAt).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})}</td>
   <td><div className="row" style={{gap:6}}>{!c.recovered&&<button className="btn secondary small" style={{minHeight:44}} disabled={!!busy}
     onClick={()=>act({action:'send',id:c.id,force:!!c.emailedAt},c.id)}>{busy===c.id?'…':c.emailedAt?'Resend':'Send recovery email'}</button>}
-   <button className="btn danger small" style={{minHeight:44}} disabled={!!busy} onClick={()=>act({action:'dismiss',id:c.id},'d'+c.id)}>Dismiss</button></div></td></tr>)}</tbody></table></div>
+   <button className="btn danger small" style={{minHeight:44}} disabled={!!busy} onClick={()=>act({action:'dismiss',id:c.id},'d'+c.id)}>Dismiss</button></div>
+   {result&&(result.zone===c.id||result.zone==='d'+c.id)&&<div className={result.err?'error':'success'} role={result.err?'alert':'status'} style={{marginTop:8}}>{result.msg}</div>}</td></tr>)}</tbody></table></div>
 }

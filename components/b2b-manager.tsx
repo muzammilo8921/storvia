@@ -5,6 +5,8 @@ import {PhoneInput} from './country-select';
 import CustomSelect from './custom-select';
 import {useConfirm} from './modal-drawer';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+import {useUnsavedGuard} from './use-unsaved-guard';
+import {SaveStatus} from './save-status';
 
 type Company={id:string;name:string;email:string;phone:string;taxId:string;paymentTermsDays:number;
  priceListId?:string|null;priceList?:{id:string;name:string}|null;_count?:{orders:number;customers:number}};
@@ -15,7 +17,8 @@ type OpenNet={id:string;number:string;total:number;createdAt:string;companyId?:s
 
 export function B2bManager({slug,currency,companies,priceLists,products,openNetOrders}:
  {slug:string;currency:string;companies:Company[];priceLists:PriceList[];products:Product[];openNetOrders:OpenNet[]}){
- const router=useRouter();const confirmDialog=useConfirm();const [err,setErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState('');
+ const router=useRouter();const confirmDialog=useConfirm();const [busy,setBusy]=useState('');
+ const [res,setRes]=useState<Record<string,{msg?:string;err?:string}>>({});
  // Company form
  const [cId,setCId]=useState('');const [cName,setCName]=useState('');const [cEmail,setCEmail]=useState('');
  const [cPhone,setCPhone]=useState('');const [cTax,setCTax]=useState('');const [cTerms,setCTerms]=useState(0);
@@ -24,36 +27,48 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
  const [lId,setLId]=useState('');const [lName,setLName]=useState('');const [lPct,setLPct]=useState(0);
  const [lItems,setLItems]=useState<{productId:string;price:string}[]>([]);
 
- async function send(body:any,label:string){
-  setBusy(label);setErr('');setMsg('');
+ // Results render in the section tapped (company/list form save row, or
+ // above its table for deletes) — not one line at the very top, far from
+ // both Save buttons below the tables.
+ async function send(body:any,label:string,slot:string){
+  setBusy(label);setRes(r=>({...r,[slot]:{}}));
   try{
    const r=await fetch(`/api/dashboard/${slug}/b2b`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    const j=await r.json().catch(()=>({}));
-   if(!r.ok){setErr(humanError({status:r.status,server:j.error,dataSafe:'Nothing was changed.'}));return false;}
-   setMsg('Saved.');router.refresh();return true;
-  }catch{setErr(NETWORK_ERROR());return false;}
+   if(!r.ok){const st=r.status;setRes(prev=>({...prev,[slot]:{err:humanError({status:st,server:j.error,dataSafe:'Nothing was changed.'})}}));return false;}
+   setRes(r=>({...r,[slot]:{msg:'Saved.'}}));router.refresh();return true;
+  }catch{setRes(r=>({...r,[slot]:{err:NETWORK_ERROR()}}));return false;}
   finally{setBusy('');}
  }
+ const slotRes=(slot:string)=><>{res[slot]?.err&&<p role="alert" style={{color:'#991b1b',fontWeight:700}}>{res[slot].err}</p>}{res[slot]?.msg&&<p role="status" style={{color:'#166534',fontWeight:700}}>{res[slot].msg}</p>}</>;
+ // True dirty vs the loaded snapshot: opening Edit untouched is not
+ // "unsaved", and sidebar/bottom-nav leave now asks like in-page Edit did.
+ const [cSnap,setCSnap]=useState(()=>JSON.stringify(['','','','','',0,'']));
+ const [lSnap,setLSnap]=useState(()=>JSON.stringify(['','',0,[]]));
+ const dirtyCompany=JSON.stringify([cId,cName,cEmail,cPhone,cTax,cTerms,cList])!==cSnap;
+ const dirtyList=JSON.stringify([lId,lName,lPct,lItems])!==lSnap;
+ useUnsavedGuard(dirtyCompany||dirtyList,'B2B changes');
  const editCompany=(c:Company)=>{setCId(c.id);setCName(c.name);setCEmail(c.email||'');setCPhone(c.phone||'');
-  setCTax(c.taxId||'');setCTerms(c.paymentTermsDays||0);setCList(c.priceListId||'');};
- const clearCompany=()=>{setCId('');setCName('');setCEmail('');setCPhone('');setCTax('');setCTerms(0);setCList('');};
- const companyTyped=!!(cName||cEmail||cPhone||cTax||cTerms||cList);
- const listTyped=!!(lName||lPct||lItems.length);
- const guardCompany=async()=>!companyTyped||await confirmDialog({title:'Discard the company form?',description:'What you typed below is not saved yet.',confirmLabel:'Discard',cancelLabel:'Keep typing',danger:true});
- const guardList=async()=>!listTyped||await confirmDialog({title:'Discard the price-list form?',description:'What you typed below is not saved yet.',confirmLabel:'Discard',cancelLabel:'Keep typing',danger:true});
+  setCTax(c.taxId||'');setCTerms(c.paymentTermsDays||0);setCList(c.priceListId||'');
+  setCSnap(JSON.stringify([c.id,c.name,c.email||'',c.phone||'',c.taxId||'',c.paymentTermsDays||0,c.priceListId||'']));};
+ const clearCompany=()=>{setCId('');setCName('');setCEmail('');setCPhone('');setCTax('');setCTerms(0);setCList('');
+  setCSnap(JSON.stringify(['','','','','',0,'']));};
+ const guardCompany=async()=>!dirtyCompany||await confirmDialog({title:'Discard the company form?',description:'What you typed below is not saved yet.',confirmLabel:'Discard',cancelLabel:'Keep typing',danger:true});
+ const guardList=async()=>!dirtyList||await confirmDialog({title:'Discard the price-list form?',description:'What you typed below is not saved yet.',confirmLabel:'Discard',cancelLabel:'Keep typing',danger:true});
  const incompleteRows=lItems.filter(r=>!(r.productId&&r.price!=='')).length;
  const dupRows=lItems.filter(r=>r.productId).length!==new Set(lItems.filter(r=>r.productId).map(r=>r.productId)).size;
  const badPrice=lItems.some(r=>r.price!==''&&!(Number(r.price)>0));
  const listProblem=incompleteRows?'A fixed-price row is half filled — pick the product and its price, or Remove that row. Nothing is saved until it is complete.':dupRows?'The same product is in two fixed-price rows — keep one row per product.':badPrice?'A fixed price of 0 would give that product away free — type a real price or Remove the row.':'';
  const editList=(l:PriceList)=>{setLId(l.id);setLName(l.name);setLPct(l.percentOff||0);
-  setLItems(l.items.map(i=>({productId:i.productId,price:String(i.price)})));};
- const clearList=()=>{setLId('');setLName('');setLPct(0);setLItems([]);};
+  const items=l.items.map(i=>({productId:i.productId,price:String(i.price)}));setLItems(items);
+  setLSnap(JSON.stringify([l.id,l.name,l.percentOff||0,items]));};
+ const clearList=()=>{setLId('');setLName('');setLPct(0);setLItems([]);
+  setLSnap(JSON.stringify(['','',0,[]]));};
  const companyName=(id?:string|null)=>companies.find(c=>c.id===id)?.name||'Company';
  const openTotal=openNetOrders.reduce((s,o)=>s+o.total,0);
 
  return <div style={{display:'grid',gap:16}}>
   <style>{`@media(max-width:640px){.b2b-table th:nth-child(4),.b2b-table td:nth-child(4){display:none}.b2b-table th{font-size:11px;letter-spacing:0}}`}</style>
-  {err&&<p role="alert" style={{color:'#991b1b',fontWeight:700}}>{err}</p>}{msg&&<p role="status" style={{color:'#166534',fontWeight:700}}>{msg}</p>}
   {openNetOrders.length>0&&<section className="card" style={{padding:16}} aria-label="Unpaid net-terms invoices">
    <h2 style={{marginTop:0}}>Unpaid net-terms invoices · {money(openTotal,currency)}</h2>
    <ul style={{margin:0,paddingLeft:18}}>{openNetOrders.map(o=>
@@ -62,7 +77,7 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
   </section>}
 
   <section className="card" style={{padding:16}} aria-label="Companies">
-   <h2 style={{marginTop:0}}>Companies</h2>
+   <h2 style={{marginTop:0}}>Companies</h2>{slotRes('companies')}
    {companies.length?<div style={{overflowX:'visible'}}><table className="b2b-table" style={{width:'100%',borderCollapse:'collapse',tableLayout:'fixed'}}><colgroup><col style={{width:'38%'}}/><col style={{width:'20%'}}/><col style={{width:'14%'}}/><col style={{width:'10%'}}/><col style={{width:'18%'}}/></colgroup><thead><tr>
      <th style={{textAlign:'left'}}>Company</th><th style={{textAlign:'left'}}>Price list</th>
      <th style={{textAlign:'left'}}>Terms</th><th style={{textAlign:'left'}}>Orders</th><th/></tr></thead><tbody>
@@ -73,13 +88,15 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
       <td>{c._count?.orders??0}</td>
       <td style={{overflowWrap:'anywhere'}}><span className="row" style={{gap:6,flexWrap:'wrap'}}><button type="button" className="btn secondary small" style={{minHeight:44}} onClick={async()=>{if(await guardCompany())editCompany(c);}}>Edit</button>{' '}
        <button type="button" className="btn danger small" style={{minHeight:44}} disabled={busy==='del-company'}
-        onClick={async()=>{if(await confirmDialog({title:`Delete company ${c.name}?`,danger:true,description:'Past orders stay. The company loses its price list and payment terms.',confirmLabel:'Delete company',cancelLabel:'Keep company'}))send({action:'deleteCompany',id:c.id},'del-company');}}>Delete</button></span></td>
+        onClick={async()=>{if(await confirmDialog({title:`Delete company ${c.name}?`,danger:true,description:'Past orders stay. The company loses its price list and payment terms.',confirmLabel:'Delete company',cancelLabel:'Keep company'}))send({action:'deleteCompany',id:c.id},'del-company','companies');}}>Delete</button></span></td>
      </tr>)}</tbody></table></div>
     :<p className="muted">No companies yet. Add your first wholesale buyer below.</p>}
    <h3>{cId?'Edit company':'Add company'}</h3>
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(180px,100%),1fr))',gap:10}}>
-    <label>Company name<input className="input" value={cName} onChange={e=>setCName(e.target.value)}/></label>
-    <label>Email<input className="input" type="email" inputMode="email" style={{minHeight:48,fontSize:16}} value={cEmail} onChange={e=>setCEmail(e.target.value)}/>{!!cEmail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cEmail.trim())&&<span role="alert" style={{color:'#b91c1c',fontWeight:650}}>That email looks incomplete.</span>}</label>
+    <label>Company name<input id="b2b-company-name" className="input" value={cName} onChange={e=>setCName(e.target.value)}
+     aria-invalid={!cName.trim()&&dirtyCompany} aria-describedby={!cName.trim()&&dirtyCompany?'b2b-company-name-err':undefined}/>
+    {!cName.trim()&&dirtyCompany&&<span id="b2b-company-name-err" role="alert" style={{color:'#b91c1c',fontWeight:650}}>Give the company a name first — Save stays off until then.</span>}</label>
+    <label>Email<input className="input" type="email" inputMode="email" style={{minHeight:48,fontSize:16}} value={cEmail} onChange={e=>setCEmail(e.target.value)} aria-invalid={!!cEmail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cEmail.trim())}/>{!!cEmail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cEmail.trim())&&<span role="alert" style={{color:'#b91c1c',fontWeight:650}}>That email looks incomplete.</span>}</label>
     <div><label htmlFor="b2b-phone">Phone</label><PhoneInput id="b2b-phone" ariaLabel="Company phone" value={cPhone} onChange={setCPhone}/></div>
     <label>Tax ID (optional)<input className="input" value={cTax} onChange={e=>setCTax(e.target.value)}/></label>
     <label>Payment terms (days, 0 = pay now)<input className="input" type="number" min={0} max={365}
@@ -88,17 +105,19 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
      <option value="">Normal prices</option>
      {priceLists.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</CustomSelect></label>
    </div>
-   <div className="row" style={{gap:10,marginTop:12}}>
+   {slotRes('company')}
+   <div className="row" style={{gap:10,marginTop:12,alignItems:'center',flexWrap:'wrap'}}>
+    {(cId||dirtyCompany)&&<SaveStatus dirty={dirtyCompany} busy={busy==='company'}/>}
     <button type="button" className="btn" style={{minHeight:48}} disabled={!cName.trim()||busy==='company'||(!!cEmail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cEmail.trim()))}
      onClick={async()=>{if(await send({action:cId?'updateCompany':'createCompany',id:cId||undefined,
-      name:cName,email:cEmail,phone:cPhone,taxId:cTax,paymentTermsDays:cTerms,priceListId:cList||null},'company'))clearCompany();}}>
+      name:cName,email:cEmail,phone:cPhone,taxId:cTax,paymentTermsDays:cTerms,priceListId:cList||null},'company','company'))clearCompany();}}>
      {cId?'Save company':'Add company'}</button>
     {cId&&<button type="button" className="btn secondary" style={{minHeight:48}} onClick={async()=>{if(await guardCompany())clearCompany();}}>Cancel</button>}
    </div>
   </section>
 
   <section className="card" style={{padding:16}} aria-label="Price lists">
-   <h2 style={{marginTop:0}}>Price lists</h2>
+   <h2 style={{marginTop:0}}>Price lists</h2>{slotRes('lists')}
    {priceLists.length?priceLists.map(l=><div key={l.id} style={{padding:'10px 0',borderTop:'1px solid #eee'}}>
      <strong>{l.name}</strong> <span className="muted">{l.percentOff?`${l.percentOff}% off everything`:''}
       {l.items.length?` · ${l.items.length} fixed price${l.items.length>1?'s':''}`:''}</span>
@@ -109,12 +128,14 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
       <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={async()=>{if(await guardList())editList(l);}}>Edit</button>
       <button type="button" className="btn danger small" style={{minHeight:44}} disabled={busy==='del-list'}
        onClick={async()=>{if(await confirmDialog({title:`Delete price list ${l.name}?`,danger:true,description:'Companies using it return to normal prices.',confirmLabel:'Delete price list',cancelLabel:'Keep price list'}))
-        send({action:'deletePriceList',id:l.id},'del-list');}}>Delete</button>
+        send({action:'deletePriceList',id:l.id},'del-list','lists');}}>Delete</button>
      </div></div>)
     :<p className="muted">No price lists yet. Example: “Wholesale” with 20% off.</p>}
    <h3>{lId?'Edit price list':'Add price list'}</h3>
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(180px,100%),1fr))',gap:10}}>
-    <label>Name<input className="input" value={lName} onChange={e=>setLName(e.target.value)} placeholder="Wholesale"/></label>
+    <label>Name<input id="b2b-list-name" className="input" value={lName} onChange={e=>setLName(e.target.value)} placeholder="Wholesale"
+     aria-invalid={!lName.trim()&&dirtyList} aria-describedby={!lName.trim()&&dirtyList?'b2b-list-name-err':undefined}/>
+    {!lName.trim()&&dirtyList&&<span id="b2b-list-name-err" role="alert" style={{color:'#b91c1c',fontWeight:650}}>Give the price list a name first — Save stays off until then.</span>}</label>
     <label>Percent off everything<input className="input" type="number" min={0} max={100}
      value={lPct||''} onChange={e=>setLPct(Math.min(100,Math.max(0,Number(e.target.value)||0)))}/></label>
    </div>
@@ -132,12 +153,14 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
     </div>)}
    <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>setLItems(rows=>[...rows,{productId:'',price:''}])}>
     + Fixed price</button>
-   <div className="row" style={{gap:10,marginTop:12}}>
+   {slotRes('list')}
+   <div className="row" style={{gap:10,marginTop:12,alignItems:'center',flexWrap:'wrap'}}>
+    {(lId||dirtyList)&&<SaveStatus dirty={dirtyList} busy={busy==='list'}/>}
     <button type="button" className="btn" style={{minHeight:48}} disabled={!lName.trim()||busy==='list'||!!listProblem}
      onClick={async()=>{if(lPct>=100&&!await confirmDialog({title:'100% off everything?',description:'Companies on this list pay nothing for products. Fixed prices below still apply.',confirmLabel:'Save 100% off',cancelLabel:'Go back',danger:true}))return;const items=lItems.filter(r=>r.productId&&r.price!=='')
        .map(r=>({productId:r.productId,price:Number(r.price)}));
       if(await send({action:lId?'updatePriceList':'createPriceList',id:lId||undefined,
-       name:lName,percentOff:lPct,items},'list'))clearList();}}>
+       name:lName,percentOff:lPct,items},'list','list'))clearList();}}>
      {lId?'Save price list':'Add price list'}</button>
     {lId&&<button type="button" className="btn secondary" style={{minHeight:48}} onClick={async()=>{if(await guardList())clearList();}}>Cancel</button>}
    </div>

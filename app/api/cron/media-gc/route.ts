@@ -7,21 +7,23 @@ import {collectOrphanedMedia} from '@/lib/media-gc';
 import {sweepBlobPurgeMarkers} from '@/lib/store-delete';
 import {cronAuthError} from '@/lib/cron-auth';
 import {jsonRoute} from '@/lib/api-error';
-import {recordCron} from '@/lib/cron-jobs';
+import {recordCron,runCronJob} from '@/lib/cron-jobs';
 export const dynamic='force-dynamic';
 async function GETHandler(req:Request){
  const authError=cronAuthError(req);if(authError)return authError;
  const dryRun=new URL(req.url).searchParams.get('dryRun')==='1';
+ return runCronJob('media-gc',async()=>{
  const r=await collectOrphanedMedia({dryRun});
  // Deleted-store Blob purge markers: retry failed chunks daily so a
  // failed cleanup cannot leak CDN objects forever (never on dryRun).
  const blobPurge=dryRun?undefined:await sweepBlobPurgeMarkers()
   .catch((e:any)=>{console.error('[cron/media-gc] blob sweep failed:',e?.code||'',e instanceof Error?e.message:e);
    return{markers:-1,purged:0,failed:1,undecryptable:0,listFailed:true}});
- const partial=!dryRun&&!!(blobPurge&&(blobPurge.failed||blobPurge.undecryptable||blobPurge.listFailed)
-  ||r.keptBlobDeleteFailed||r.skippedStores);
- if(!dryRun)await recordCron('media-gc',partial?'partial':'ok',{...r,blobPurge});
+ let partial=!dryRun&&!!(blobPurge&&(blobPurge.failed||blobPurge.undecryptable||blobPurge.listFailed)
+  ||r.keptBlobDeleteFailed||r.skippedStores||r.listFailed||r.deleteFailed);
+ if(!dryRun&&!await recordCron('media-gc',partial?'partial':'ok',{...r,blobPurge}))partial=true;
  return NextResponse.json({ok:!partial,...r,blobPurge},{status:partial?500:200});
+},!dryRun);
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

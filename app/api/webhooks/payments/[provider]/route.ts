@@ -81,7 +81,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
       const r=(obj?.refunds?.data||[])[0]||{};
       refundRef=String(r?.id||'');amountMinor=r?.amount==null?-1:Number(r.amount);
       currency=String(r?.currency||obj?.currency||'').toUpperCase();
-      refundStatus=r?.status==='failed'?'failed':'paid';
+      // Same mapping as refund.updated above: only 'succeeded' is paid.
+      // pending/requires_action credited the refund before money moved
+      // (and 'canceled' credited a refund that will never move); those
+      // now read failed/ignored, and the later refund.updated event
+      // with the terminal status confirms for real.
+      refundStatus=r?.status==='succeeded'?'paid'
+        :r?.status==='failed'||r?.status==='canceled'?'failed':'';
       storeSlug=String(r?.metadata?.storeSlug||storeSlug);orderNumber=String(r?.metadata?.orderNumber||orderNumber);
     }
     if(!paid&&!failed&&!refundStatus)return NextResponse.json({ok:true,ignored:true});

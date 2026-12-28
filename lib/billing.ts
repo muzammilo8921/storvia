@@ -172,11 +172,23 @@ export async function startPlanCheckout(args: {
   // session whose success/cancel URLs stranded the paying seller on
   // localhost. Localhost stays allowed for local dev only; userinfo in
   // the configured origin is never legitimate.
-  const localHost = base.hostname === "localhost" || base.hostname === "127.0.0.1" || base.hostname === "::1";
+  // URL hostname keeps IPv6 brackets ('[::1]'), and loopback is the
+  // whole 127/8 + *.localhost — the old '::1'/127.0.0.1 list let
+  // https://[::1] mint a payable session stranded on the seller.
+  // Trailing dot (https://localhost.) is the same loopback host and
+  // dodged the exact/suffix checks; 0/8 strands like 0.0.0.0.
+  const host = base.hostname.toLowerCase().replace(/\.+$/, "");
+  const localHost = host === "localhost" || host.endsWith(".localhost")
+    || host === "[::1]" || host === "::1"
+    || /^0\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
+    || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
   const localDev = localHost && process.env.NODE_ENV !== "production";
   // https://localhost in production also strands the paying seller:
-  // local hosts are dev-only regardless of scheme.
-  if ((base.protocol !== "https:" && !localDev) || (localHost && !localDev) || base.username || base.password) {
+  // local hosts are dev-only regardless of scheme. Canonical origin
+  // only: a nonstandard port (:8443) in production sends the paying
+  // seller to a non-canonical origin (URL normalises :443 away).
+  if ((base.protocol !== "https:" && !localDev) || (localHost && !localDev)
+    || (!localDev && base.port !== "") || base.username || base.password) {
     throw new Error("Invalid app base URL");
   }
   const session = await args.adapter.createCheckout({

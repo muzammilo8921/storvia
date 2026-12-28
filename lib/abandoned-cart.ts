@@ -16,7 +16,8 @@ import { authSecret } from './session-security';
  * used by POST /api/cron/abandoned-cart.
  */
 export type CartItem = { title: string; quantity: number; price: number;
-  productId?: string; variantId?: string; variant?: string; image?: string };
+  productId?: string; variantId?: string; sellingPlanId?: string; variant?: string; image?: string;
+  preorderBalance?: number; preorderReleaseAt?: string };
 
 /** Signed recovery-link token (30 days): lets the email link restore the
  *  cart on any device, since the storefront cart itself is localStorage. */
@@ -58,6 +59,10 @@ export function parseCartItems(cart: string | null | undefined): CartItem[] {
       price: Math.min(100_000_000, Math.max(0, Number(i.price) || 0)),
       ...(typeof i.productId === 'string' && i.productId ? { productId: i.productId.slice(0, 100) } : {}),
       ...(typeof i.variantId === 'string' && i.variantId ? { variantId: i.variantId.slice(0, 100) } : {}),
+      // dec28-next31: plan + preorder balance survive capture->email->recover
+      ...(typeof i.sellingPlanId === 'string' && i.sellingPlanId ? { sellingPlanId: i.sellingPlanId.slice(0, 100) } : {}),
+      ...(Number(i.preorderBalance) > 0 ? { preorderBalance: Math.min(100_000_000, Number(i.preorderBalance)) } : {}),
+      ...(typeof i.preorderReleaseAt === 'string' && i.preorderReleaseAt ? { preorderReleaseAt: i.preorderReleaseAt.slice(0, 40) } : {}),
       ...(typeof i.variant === 'string' && i.variant ? { variant: i.variant.slice(0, 200) } : {}),
       ...(typeof i.image === 'string' && i.image ? { image: i.image.slice(0, 500) } : {}),
     }));
@@ -97,6 +102,7 @@ export function buildRecoveryEmail(opts: {
   const rows = opts.items.map((i) =>
     `<tr><td style="padding:6px 0">${escapeHtml(i.title)} × ${i.quantity}</td>` +
     `<td style="padding:6px 0;text-align:right">${escapeHtml(opts.currency)} ${(i.price * i.quantity).toLocaleString()}</td></tr>`).join('');
+  const preorderBalance = opts.items.reduce((a, i) => a + (Number(i.preorderBalance) || 0) * i.quantity, 0);
   const subject = opts.step && opts.step > 1
     ? `Still waiting for you at ${opts.storeName}` : `You left something at ${opts.storeName}`;
   const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto">
@@ -104,12 +110,12 @@ export function buildRecoveryEmail(opts: {
     <p>Hi! Your cart at <b>${escapeHtml(opts.storeName)}</b> is waiting for you:</p>
     <table style="width:100%;border-collapse:collapse">${rows}
     <tr><td style="padding:8px 0;border-top:1px solid #ddd"><b>Total</b></td>
-    <td style="padding:8px 0;border-top:1px solid #ddd;text-align:right"><b>${escapeHtml(opts.currency)} ${Number(opts.total).toLocaleString()}</b></td></tr></table>
+    <td style="padding:8px 0;border-top:1px solid #ddd;text-align:right"><b>${escapeHtml(opts.currency)} ${Number(opts.total).toLocaleString()}</b></td></tr>${preorderBalance > 0 ? `<tr><td style="padding:8px 0;color:#b45309">Pre-order balance due at release (not in total)</td><td style="padding:8px 0;text-align:right;color:#b45309"><b>${escapeHtml(opts.currency)} ${preorderBalance.toLocaleString()}</b></td></tr>` : ''}</table>
     <p style="margin:22px 0"><a href="${url}" style="background:#111;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none">Return to your cart</a></p>
     <p style="color:#666;font-size:13px">If you already placed your order, please ignore this email.${unsub ? ` <a href="${unsub}" style="color:#666">Unsubscribe</a>` : ''}</p></div>`;
   const text = `Your cart at ${opts.storeName} is waiting: ` +
     opts.items.map((i) => `${i.title} x${i.quantity}`).join(', ') +
-    `. Total ${opts.currency} ${Number(opts.total).toLocaleString()}. Complete your order: ${url}` +
+    `. Total ${opts.currency} ${Number(opts.total).toLocaleString()}` + (preorderBalance > 0 ? ` (pre-order advance; balance ${opts.currency} ${preorderBalance.toLocaleString()} due at release, not in total)` : '') + `. Complete your order: ${url}` +
     (unsub ? `\nUnsubscribe: ${unsub}` : '');
   return { subject, html, text, url, unsub };
 }
@@ -238,8 +244,14 @@ export async function sendDueRecoveryEmails(opts: { olderThanMinutes?: number; l
       // Suppressed carts also stay due forever; skip without spending
       // an attempt (sendRecoveryEmail re-checks at send time).
       const { blockedBySuppression } = await import('./notifications-center');
-      if (await blockedBySuppression(cart.storeId, cart.email, 'abandoned_cart')
-        .catch(() => true)) { skipped++; continue; }
+      // A suppression-lookup failure is not "suppressed": counting it
+      // skipped let the cron record ok through a DB outage.
+      let suppressed = false;
+      try { suppressed = await blockedBySuppression(cart.storeId, cart.email, 'abandoned_cart'); }
+      catch (e: any) { failed++;
+        console.error('[abandoned] suppression check failed:', cart.id, e?.code || '', e instanceof Error ? e.message : e);
+        continue; }
+      if (suppressed) { skipped++; continue; }
       attempted++;
       try {
         const r = await sendRecoveryEmail(cart.id, cart.storeId);

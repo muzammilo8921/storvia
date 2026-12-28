@@ -59,7 +59,9 @@ function LayoutPreview({preset,liveTheme,storeName,contentTheme,sections}:any){
     invent "Shop now" + English defaults the store never shows. */
  const heroSec=(Array.isArray(sections)?sections:[]).find((x:any)=>x?.type==='hero');
  const rawTitle=(heroSec?.title&&heroSec.title!=='Hero')?heroSec.title:(c.heroTitle||base.heroTitle);
- const rawText=heroSec?.text||c.heroText||base.heroText;
+ /* Cleared hero text ('') stays cleared, as on the storefront —
+    || base.heroText invented the default line in the preview. */
+ const rawText=heroSec?.text||(c.heroText??base.heroText);
  const rawBtn=String(heroSec?.settings?.buttonText||'').trim();
  const heroCta=!rawBtn||rawBtn==='Shop now'?'Abhi shopping karein':rawBtn;
  const t={...base,
@@ -107,8 +109,10 @@ function LayoutPreview({preset,liveTheme,storeName,contentTheme,sections}:any){
         looked like storefront text, but Make Live never puts it on
         the store — the seller's own hero eyebrow (a section setting)
         is what shoppers see. Preview must not invent live words. */}
-    <strong>{t.heroTitle||'Welcome to our store'}</strong>
-    <span>{t.heroText||'Quality products, honest prices.'}</span>
+    <strong>{t.heroTitle||'Hamari dukaan mein khush aamdeed'}</strong>
+    {/* Cleared hero text stays cleared, as on the storefront — the
+        preview invented the English default line shoppers never see. */}
+    {t.heroText?<span>{t.heroText}</span>:null}
     <span className={styles.layoutCta} style={{background:t.accent,color:ctaFg,borderRadius:radius}}>{heroCta}</span>
    </div>
    <img src={t.heroImage||themeImage(preset?.key).src} alt="" loading="lazy"
@@ -136,6 +140,18 @@ function LayoutThumb({preset,liveTheme}:any){
  </span>;
 }
 
+
+/* Missing/bogus saved dates rendered "Invalid Date" in the draft
+   rows and every aria-label; same-minute same-name drafts had
+   identical labels (minute precision). Visible stays minute-short;
+   aria carries seconds; unknown dates say so. */
+const fmtSaved=(v:any)=>{const d=new Date(v||'');
+ return isNaN(d.getTime())?'date unknown'
+  :d.toLocaleString([],{dateStyle:'medium',timeStyle:'short'});};
+const fmtSavedAria=(v:any)=>{const d=new Date(v||'');
+ return isNaN(d.getTime())?'date unknown'
+  :d.toLocaleString([],{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});};
+
 export function ThemesHome(props:Props){
  const router=useRouter();const confirmDialog=useConfirm();
  /* busy is set only after the confirm, so a double-tap on Make Live /
@@ -161,6 +177,10 @@ export function ThemesHome(props:Props){
  const fileRef=useRef<HTMLInputElement>(null);
  const pwRef=useRef<HTMLInputElement>(null);
  const mainRef=useRef<HTMLElement>(null);const sideRef=useRef<HTMLElement>(null);
+ /* Every scroll here was smooth even for reduced-motion sellers
+    (the editor's reveal already checks). One helper for all. */
+ const scrollBehavior=():ScrollBehavior=>typeof window!=='undefined'
+  &&window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
  /* Mobile: the list sits BELOW the preview, so tapping a theme changed
     only the highlight — the preview it selected was off-screen above.
     Take the seller to the preview they just picked. Desktop already
@@ -168,7 +188,7 @@ export function ThemesHome(props:Props){
  function selectTheme(key:string){
   setSelected(key);setSelDraftId('');
   if(typeof window!=='undefined'&&window.innerWidth<=820)
-   requestAnimationFrame(()=>mainRef.current?.scrollIntoView({behavior:'smooth',block:'start'}));
+   requestAnimationFrame(()=>mainRef.current?.scrollIntoView({behavior:scrollBehavior(),block:'start'}));
  }
  /* Draft rows used to be dead text: tapping a draft did nothing, so the
     only way to see it was Make Live blind or copy a preview link.
@@ -176,11 +196,11 @@ export function ThemesHome(props:Props){
  function selectDraft(d:any){
   setSelDraftId(d.id);
   if(typeof window!=='undefined'&&window.innerWidth<=820)
-   requestAnimationFrame(()=>mainRef.current?.scrollIntoView({behavior:'smooth',block:'start'}));
+   requestAnimationFrame(()=>mainRef.current?.scrollIntoView({behavior:scrollBehavior(),block:'start'}));
  }
  /* Mobile: password sits below the preview, so a missing-password
     Make Live must take the seller to the field, not just error above. */
- function needPw(action='Make Live'){setErr(`Enter your password to ${action} — we took you to the field. Then tap ${action} again.`);toast.error(`Enter your password to ${action}.`);pwRef.current?.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>pwRef.current?.focus({preventScroll:true}),350);}
+ function needPw(action='Make Live'){setErr(`Enter your password to ${action} — we took you to the field. Then tap ${action} again.`);toast.error(`Enter your password to ${action}.`);pwRef.current?.scrollIntoView({behavior:scrollBehavior(),block:'center'});setTimeout(()=>pwRef.current?.focus({preventScroll:true}),350);}
  /* Active theme may be custom/imported or owner-disabled, so it is not in
     the picker list: still show it (first) with its Customize button. */
  const activeEntry=activeKey&&!presets.some((p:any)=>p.key===activeKey)
@@ -244,8 +264,9 @@ export function ThemesHome(props:Props){
      announcement:live.theme?.announcement??defaultTheme.announcement,
      announcementOn:live.theme?.announcementOn,
      announcementLink:live.theme?.announcementLink,
-     heroTitle:live.theme?.heroTitle||defaultTheme.heroTitle,
-     heroText:live.theme?.heroText||defaultTheme.heroText,
+     /* ?? not ||: cleared hero words must not resurrect on Make Live. */
+     heroTitle:live.theme?.heroTitle??defaultTheme.heroTitle,
+     heroText:live.theme?.heroText??defaultTheme.heroText,
      ...(sellerHero?{heroImage:sellerHero}:{})},
     sections:live.sections,header:live.header,footer:live.footer};
    /* Orphan-draft guard: a failed Make Live (e.g. wrong password) used
@@ -274,6 +295,7 @@ export function ThemesHome(props:Props){
    applyLive(pub.theme?.payload||payload);
    await refreshLibrary(); // previous live is now a draft in the list
    toast.success(`${p.name} is now Live — shoppers see it.`);
+   focusCustomize();
    router.refresh();
   }catch(e:any){await refreshLibrary();
    const msg=(e?.message||'Make Live failed.')
@@ -299,6 +321,7 @@ export function ThemesHome(props:Props){
       pane to whatever preset was selected before it — land on Live. */
    if(selDraftId===d.id){setSelDraftId('');if(activeKey)setSelected(activeKey);}
    toast.success(`Draft “${d.name}” deleted. Live theme unchanged.`);
+   focusCustomize();
   }catch(e:any){await refreshLibrary();
    setErr(e?.message||'Could not delete that draft.');
    toast.error(e?.message||'Could not delete that draft.')}
@@ -316,6 +339,7 @@ export function ThemesHome(props:Props){
    applyLive(pub.theme?.payload||d.payload);
    await refreshLibrary();
    toast.success(`“${d.name}” is now Live — shoppers see it.`);
+   focusCustomize();
    router.refresh();
   }catch(e:any){setErr(e?.message||'Make Live failed.');toast.error(e?.message||'Make Live failed.')}
   finally{setBusy('')}
@@ -334,7 +358,7 @@ export function ThemesHome(props:Props){
     /* err renders at the top of the preview pane — on a phone the
        draft row tapped is far below it, so the link looked lost. */
     toast.error('Copy failed — the preview link is at the top of the preview.');
-    mainRef.current?.scrollIntoView({behavior:'smooth',block:'start'});}
+    mainRef.current?.scrollIntoView({behavior:scrollBehavior(),block:'start'});}
   }catch(e:any){setErr(e?.message||'Preview link failed.');toast.error(e?.message||'Preview link failed.')}
   finally{setBusy('')}
  }
@@ -351,7 +375,7 @@ export function ThemesHome(props:Props){
    await refreshLibrary();
    toast.success('Backup restored as a draft — preview it, then Make Live. Live theme unchanged.');
    setTimeout(()=>document.getElementById('themes-drafts')
-    ?.scrollIntoView({behavior:'smooth',block:'start'}),350);
+    ?.scrollIntoView({behavior:scrollBehavior(),block:'start'}),350);
    router.refresh();
   }catch(e:any){setErr(e?.message||'Restore failed.');toast.error(e?.message||'Restore failed.')}
   finally{setBusy('')}
@@ -371,7 +395,7 @@ export function ThemesHome(props:Props){
    /* The new draft lands below 9 themes, off-screen: take the seller
       to it instead of leaving them hunting for what they imported. */
    setTimeout(()=>document.getElementById('themes-drafts')
-    ?.scrollIntoView({behavior:'smooth',block:'start'}),350);
+    ?.scrollIntoView({behavior:scrollBehavior(),block:'start'}),350);
    router.refresh();
   }catch(e:any){setErr(e?.message||'Import failed.');
    /* err renders in the main pane, which may be off-screen from the
@@ -379,10 +403,30 @@ export function ThemesHome(props:Props){
    toast.error(e?.message||'Import failed.')}
   finally{setBusy('')}
  }
+ /* Make Live / Delete unmount the tapped button (the theme becomes
+    Live, the draft row goes), so keyboard focus fell to <body> and
+    the next Tab restarted from the page top. Land on Customize —
+    the one action that is always there afterwards. */
+ const focusCustomize=()=>setTimeout(()=>{
+  [...document.querySelectorAll<HTMLButtonElement>('button')]
+   .find(b=>b.getAttribute('aria-label')?.startsWith('Customize ')
+    &&b.getBoundingClientRect().width>0)?.focus();
+ },80);
  function openEditor(){
   if(!canManage||busy)return;
   setEditorKey(k=>k+1); // fresh editor on the current live document
   setView('editor');
+ }
+ /* Returning from the editor unmounted the Customize button that
+    opened it, so keyboard focus fell to <body> at the top of the
+    page. Land back on the (one visible) Customize button. */
+ function closeEditor(){
+  setView('list');
+  setTimeout(()=>{
+   [...document.querySelectorAll<HTMLButtonElement>('button')]
+    .find(b=>b.getAttribute('aria-label')?.startsWith('Customize ')
+     &&b.getBoundingClientRect().width>0)?.focus();
+  },50);
  }
 
  /* The editor is a fixed fullscreen takeover: a bar above it here was
@@ -391,7 +435,7 @@ export function ThemesHome(props:Props){
     after its unsaved-draft check. Customize opens only for the active
     theme (actions() below); drafts get Make Live only. */
  if(view==='editor')return <ShopifyThemeEditor key={editorKey} {...props}
-   onBack={()=>setView('list')}
+   onBack={closeEditor}
    initialTheme={live.theme} initialSections={live.sections}
    initialHeader={live.header} initialFooter={live.footer}
    initialLibrary={library}
@@ -407,7 +451,7 @@ export function ThemesHome(props:Props){
       /* Named, not nine identical "Make Live" buttons: with a draft
          present the count is 8 presets + 1 draft = 9, and neither a
          screen reader nor an audit could tell which was which. */
-      aria-label={`Make ${p.name} Live`}
+      aria-label={big?`Make ${p.name} Live from preview`:`Make ${p.name} Live`}
       title={`Make ${p.name} Live on your store`}
       onClick={()=>activatePreset(p)}>
       {busy===p.key?'Making Live…':'Make Live'}</button>}
@@ -454,20 +498,22 @@ export function ThemesHome(props:Props){
     {drafts.length>0&&<><div id="themes-drafts" className={styles.group+' '+styles.groupDraft}>Drafts — shoppers do not see these</div>
      {drafts.map((d:any)=><div key={d.id} className={styles.item+' '+styles.draftItem+(selDraft?.id===d.id?' '+styles.sel:'')}>
       <button type="button" className={styles.itemMain} aria-pressed={selDraft?.id===d.id}
+       aria-label={`Preview draft ${d.name}, saved ${fmtSavedAria(d.updatedAt||d.createdAt)}`}
        title="Preview this draft here — shoppers still see the Live theme"
        onClick={()=>selectDraft(d)}><span className={styles.draftIcon}>◐</span>
-       <span className={styles.itemText}><b>{d.name}</b><span className={styles.desc}>{(d.updatedAt||d.createdAt)?'Saved '+new Date(d.updatedAt||d.createdAt).toLocaleString([],{dateStyle:'medium',timeStyle:'short'}):'Draft'} · tap to preview</span></span></button>
+       <span className={styles.itemText}><b>{d.name}</b><span className={styles.desc}>{(d.updatedAt||d.createdAt)?'Saved '+fmtSaved(d.updatedAt||d.createdAt):'Draft'} · tap to preview</span></span></button>
       {canManage&&<span className={styles.rowBtns}>
        {/* Make Live first + filled: it is the draft's main action;
            copy/delete are secondary and read that way now. */}
        <button type="button" className={styles.activate+' '+styles.activatePrimary} disabled={!!busy||!canManage}
-        aria-label={`Make draft ${d.name} Live`} title={`Make draft “${d.name}” Live on your store`}
+        aria-label={`Make draft ${d.name} Live, saved ${fmtSavedAria(d.updatedAt||d.createdAt)}`} title={`Make draft “${d.name}” Live on your store`}
         onClick={()=>activateDraft(d)}>{busy===d.id?'Making Live…':'Make Live'}</button>
        <button type="button" className={styles.previewBtn} disabled={!!busy||!canManage}
+        aria-label={`Copy preview link for draft ${d.name}, saved ${fmtSavedAria(d.updatedAt||d.createdAt)}`}
         title="Copy a preview link for this draft (works 7 days) — it does not open here"
         onClick={()=>previewDraft(d)}>{busy==='preview-'+d.id?'Copying…':'Copy preview link'}</button>
        <button type="button" className={styles.deleteBtn} disabled={!!busy||!canManage}
-        aria-label={`Delete draft ${d.name}`}
+        aria-label={`Delete draft ${d.name}, saved ${fmtSavedAria(d.updatedAt||d.createdAt)}`}
         onClick={()=>deleteDraft(d)}>{busy==='delete-'+d.id?'Deleting…':'Delete'}</button>
       </span>}
      </div>)}</>}
@@ -475,8 +521,9 @@ export function ThemesHome(props:Props){
      {library.snapshots.map((snap:any)=><div key={snap.id} className={styles.item+' '+styles.draftItem+' '+styles.backupItem}>
       <span className={styles.itemMain}><span className={styles.draftIcon}>↺</span>
        <span className={styles.itemText}><b>{snap.name||'Backup'}</b>
-        <span className={styles.desc}>Backup · {new Date(snap.createdAt).toLocaleString([],{dateStyle:'medium',timeStyle:'short'})} · restore as draft to preview it</span></span></span>
+        <span className={styles.desc}>Backup · {fmtSaved(snap.createdAt)} · restore as draft to preview it</span></span></span>
       {canManage&&<button type="button" className={styles.previewBtn} disabled={!!busy}
+       aria-label={`Restore backup ${snap.name||'backup'} from ${fmtSavedAria(snap.createdAt)} as draft`}
        onClick={()=>restoreBackup(snap)}>{busy==='restore-'+snap.id?'Restoring…':'Restore as draft'}</button>}
      </div>)}</>}
    </nav>
@@ -491,14 +538,16 @@ export function ThemesHome(props:Props){
      onKeyDown={e=>{if(e.key!=='Enter')return;if(selDraft){e.preventDefault();activateDraft(selDraft)}else if(sel&&sel.key!==activeKey){e.preventDefault();activatePreset(sel)}}}
      aria-label="Password to Make Live a theme"
      style={{flex:1,minWidth:0,boxSizing:'border-box',minHeight:44,margin:0,padding:'10px 12px',borderRadius:12,border:'1px solid rgba(63,98,18,.35)',font:'inherit',fontSize:16}}/>
-    <button type="button" aria-pressed={showPw} onClick={()=>setShowPw(v=>!v)}
+    <button type="button" aria-pressed={showPw} aria-label={showPw?'Hide password':'Show password'} onClick={()=>setShowPw(v=>!v)}
      style={{minHeight:44,minWidth:64,flex:'none',borderRadius:12,border:'1px solid rgba(63,98,18,.4)',background:'#fff',fontWeight:700,cursor:'pointer'}}>{showPw?'Hide':'Show'}</button>
     </span>
     <a href="/forgot-password" target="_blank" rel="noreferrer"
      style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Forgot password?</a></div>}
   </aside>
   <main ref={mainRef} className={styles.main}>
-   {err&&<p role="alert" className={styles.err}>{err}</p>}
+   {/* overflowWrap: the copy-failed preview link is one long
+       unbreakable URL — it pushed the pane sideways on a phone. */}
+   {err&&<p role="alert" className={styles.err} style={{overflowWrap:'anywhere'}}>{err}</p>}
    {sel&&<>
     <div className={styles.mainHead}>
      {/* "Draft —" in the title: a draft often shares the Live
@@ -513,10 +562,11 @@ export function ThemesHome(props:Props){
            on a phone the Live row is far below, so sellers were stuck
            looking at a not-Live theme. */}
        <button type="button" className={styles.activateBig}
+        aria-label={`Stop previewing draft ${selDraft.name}, saved ${fmtSavedAria(selDraft.updatedAt||selDraft.createdAt)} — back to the Live theme`}
         title="Stop previewing this draft — back to your Live theme"
         onClick={()=>selectTheme(activeKey||sel.key)}>← Live theme</button>
        {canManage&&<button type="button" className={styles.activateBig}
-       disabled={!!busy} aria-label={`Make draft ${selDraft.name} Live`}
+       disabled={!!busy} aria-label={`Make draft ${selDraft.name} Live from preview, saved ${fmtSavedAria(selDraft.updatedAt||selDraft.createdAt)}`}
        title={`Make draft “${selDraft.name}” Live on your store`}
        onClick={()=>activateDraft(selDraft)}>
        {busy===selDraft.id?'Making Live…':'Make Live'}</button>}</span>:actions(sel,true)}
@@ -528,7 +578,7 @@ export function ThemesHome(props:Props){
       ?'● Live now — edits save as a draft first'
       :'Not Live — Make Live (needs password), then Customize'}</p>
      <button type="button" className={styles.browseBtn}
-      onClick={()=>sideRef.current?.scrollIntoView({behavior:'smooth',block:'start'})}>
+      onClick={()=>sideRef.current?.scrollIntoView({behavior:scrollBehavior(),block:'start'})}>
       All {list.length} themes ↓</button>
     </div>
     {!canManage&&<p className={styles.note} style={{margin:'0 0 10px'}}>

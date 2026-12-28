@@ -12,14 +12,20 @@ type Row = Record<string, any>;
 
 // Bearer-money / session keys are secrets too: gift-card codes are spendable,
 // checkoutKey is the idempotency key, paymentRef links a provider payment.
-const SECRET_KEY = /(token|secret|password|passwd|api[_-]?key|private|credential|authorization|giftcardcode|checkoutkey|paymentref)/i;
-export function stripSecrets(v: any): any {
-  if (Array.isArray(v)) return v.map(stripSecrets);
+// Shape aligned with lib/store-settings isSecretSettingsKey (next25):
+// bearer/otp/securedKey/hashKey/integritySalt/passphrase/databaseUrl
+// rode into the export zip while the settings payload stripped them.
+// Depth-capped + proto keys dropped, same as the settings walker: a
+// deeply nested imported blob recursed until stack overflow.
+const SECRET_KEY = /(token|secret|password|passwd|passphrase|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i;
+export function stripSecrets(v: any, depth = 0): any {
+  if (Array.isArray(v)) return depth >= 12 ? null : v.map((x) => stripSecrets(x, depth + 1));
   if (v && typeof v === 'object' && !(v instanceof Date)) {
+    if (depth >= 12) return null;
     const out: Record<string, any> = {};
     for (const [k, val] of Object.entries(v)) {
-      if (SECRET_KEY.test(k)) continue;
-      out[k] = stripSecrets(val);
+      if (SECRET_KEY.test(k) || k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      out[k] = stripSecrets(val, depth + 1);
     }
     return out;
   }

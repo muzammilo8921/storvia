@@ -49,9 +49,9 @@ export function ProductImageField({ slug, value, onChange }: {
               {broken ? 'Preview failed' : 'No image'}</div>}
         <div style={{ flex: 1, minWidth: 200 }}>
           <div className="row">
-            <button type="button" className="btn secondary small" disabled={busy}
+            <button type="button" className="btn secondary small" style={{ minHeight: 44 }} disabled={busy}
               onClick={() => inputRef.current?.click()}>{busy ? 'Uploading…' : 'Upload image'}</button>
-            {value && <button type="button" className="btn secondary small" disabled={busy}
+            {value && <button type="button" className="btn secondary small" style={{ minHeight: 44 }} disabled={busy}
               onClick={() => { onChange(''); setBroken(false); setErr(''); }}>Remove</button>}
           </div>
           <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>

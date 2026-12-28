@@ -9,6 +9,15 @@ import {validateSetting} from '@/lib/owner-settings';
 import {jsonRoute} from '@/lib/api-error';
 import bcrypt from 'bcryptjs';import {sharedRateLimited} from '@/lib/auth-guard';
 import {makePlatformOwner,removePlatformOwner,assertOwnerFresh} from '@/lib/owner-admin';
+import {ensureWebhookCreatedByColumn} from '@/lib/schema-lock';
+// A suspended/deleted user who was staff/admin on SOMEONE ELSE'S store
+// kept live API keys + webhook subscriptions there (createdBy=email;
+// v1 auth checks the key + store owner, never the creator's status).
+// Own-store keys are gated by owner status / cascade-deleted with the
+// store, so only other stores' credentials are revoked here.
+async function revokeForeignCredentials(client:any,email:string,ownerId:string){
+ await (client as any).apiKey.updateMany({where:{createdBy:email,revokedAt:null,store:{ownerId:{not:ownerId}}},data:{revokedAt:new Date()}});
+ await (client as any).webhookSubscription.deleteMany({where:{createdBy:email,store:{ownerId:{not:ownerId}}}});}
 
 // Owner blast with marketing compliance: suppression honoured (recipient-
 // scoped, fail-closed), hard recipient cap (refuse, never truncate),
@@ -105,6 +114,10 @@ async function POSTHandler(req:Request){
      if(d.action==='user.suspend'&&(d.id===owner.id||isPlatformOwner(target as any)||isOwnerEmail(target.email)))
        return NextResponse.json({error:'The platform owner cannot be suspended.'},{status:400});
      const status=d.action==='user.suspend'?'suspended':'active';
+     if(status==='suspended'){await ensureWebhookCreatedByColumn();
+       try{await revokeForeignCredentials(prisma,target.email,target.id)}
+       catch(e:any){console.error('[owner] suspend credential revoke failed:',target.id,e?.code||'',e instanceof Error?e.message:e);
+         return NextResponse.json({error:'Could not revoke this user\'s API keys/webhooks on other stores, so they were not suspended. Try again.'},{status:502});}}
      // Conditional write: a target promoted to OWNER between the read
      // above and this write must not be suspended by the stale check.
      const r=await prisma.user.updateMany({where:status==='suspended'
@@ -130,6 +143,7 @@ async function POSTHandler(req:Request){
      // Capture slug/domain/blob state before the cascade so deletion
      // cleanup (slug reservation, domain detach, CDN purge) can run.
      const {captureStoreForDelete,cleanupDeletedStore,writeSlugReservationMarkers,assertCapturesFresh}=await import('@/lib/store-delete');
+     await ensureWebhookCreatedByColumn();
      const ownedStores=await prisma.store.findMany({where:{ownerId:target.id},select:{id:true}});
      const captures=(await Promise.all(ownedStores.map(s=>captureStoreForDelete(s.id))))
        .filter(Boolean) as any[];
@@ -154,12 +168,14 @@ async function POSTHandler(req:Request){
        await assertCapturesFresh(tx,captures,actor);
        await tx.otpCode.deleteMany({where:{email:target.email,purpose:{in:PLATFORM_OTP_PURPOSES}}});
        await tx.staff.deleteMany({where:{email:target.email}});
+       await revokeForeignCredentials(tx,target.email,target.id);
        const del=await tx.user.deleteMany({where:{id:target.id,role:{not:'OWNER'}} as any});
        if(!del.count)throw new Error('owner-protected');
      },{maxWait:15_000,timeout:60_000}).catch((e:any)=>{if(e?.message==='owner-protected')throw Object.assign(new Error('The platform owner cannot be deleted.'),{ownerProtected:true});
        if(e?.code==='STORE_CHANGED')throw Object.assign(new Error(e.message),{storeChanged:true});throw e});
      await clearDeletedAccountBlocks().catch(()=>{});
-     for(const cap of captures)await cleanupDeletedStore(cap,actor,{markerWritten:true}).catch(()=>[]);
+     for(const cap of captures)await cleanupDeletedStore(cap,actor,{markerWritten:true})
+      .catch((e:any)=>{console.error('[owner] store cleanup failed:',cap.slug,e?.code||'',e instanceof Error?e.message:e);return[]});
      await logActivity(actor,d.action,`${target.email} deleted — email can sign up again, trial resumes (no reset)`);
      return NextResponse.json({ok:true,deleted:target.email});}
    // Primary-only make/remove with cap + conditional write + token bump

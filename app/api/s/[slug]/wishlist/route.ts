@@ -29,9 +29,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(!ids.length)return NextResponse.json({products:[]});
  const rows=await prisma.product.findMany({
   where:{storeId:store.id,...liveProductWhere(),id:{in:ids}},
-  select:{id:true,title:true,price:true,compareAt:true,image:true,stock:true,kind:true,preorderReleaseAt:true,reviewsEnabled:true,memberOnly:true,
+  select:{id:true,title:true,price:true,compareAt:true,image:true,stock:true,kind:true,preorderReleaseAt:true,preorderDepositPercent:true,reviewsEnabled:true,memberOnly:true,requiresShipping:true,weightKg:true,
    variants:{where:{active:true},orderBy:{position:'asc'},
-    select:{id:true,title:true,price:true,compareAt:true,stock:true,image:true,trackStock:true,backorder:true}}}});
+    select:{id:true,title:true,price:true,compareAt:true,stock:true,image:true,trackStock:true,backorder:true,requiresShipping:true,weightKg:true}}}});
  // Rating summary via DB aggregate, not every approved review row.
  const ratingRows=hasApp(store,'reviews')&&rows.length
   ?await prisma.review.groupBy({by:['productId'],
@@ -53,9 +53,14 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   // Variant stock bucketed (<=5 exact, else 99) so the move-to-cart cap
   // is truthful without leaking exact inventory.
   const buyable=isBuyable(r);
-  return [r.id,{id:r.id,title:r.title,price:minPurchasablePrice(r),priceRange:priceRangeOf(r),
-   compareAt:priceRangeOf(r)?null:r.compareAt,image:r.image,stock:buyable?99:0,
-   variants:(r.variants||[]).map((v:any)=>({...v,stock:!variantBuyable(v)?0:(v.trackStock===false||String(v.backorder||'').startsWith('allow')||v.stock>5)?99:v.stock})),reviewCount:agg?.count||0,
+  // dec28-next26: virtual variants sell at stock 0 (bucket 99, else the
+  // wishlist variant picker disabled every option of a buyable item);
+  // compare-at strike only beside a purchasable/no-variant price.
+  const virtual=['digital','membership'].includes(r.kind)
+   ||(!!r.preorderReleaseAt&&new Date(r.preorderReleaseAt)>new Date());
+  return [r.id,{id:r.id,title:r.title,price:minPurchasablePrice(r),priceRange:priceRangeOf(r),kind:r.kind,preorderReleaseAt:r.preorderReleaseAt,preorderDepositPercent:r.preorderDepositPercent,requiresShipping:r.requiresShipping,weightKg:r.weightKg,
+   compareAt:priceRangeOf(r)||(!buyable&&(r.variants||[]).length)?null:r.compareAt,image:r.image,stock:buyable?99:0,
+   variants:(r.variants||[]).map((v:any)=>({...v,stock:virtual?99:!variantBuyable(v)?0:(v.trackStock===false||String(v.backorder||'').startsWith('allow')||v.stock>5)?99:v.stock})),reviewCount:agg?.count||0,
    ratingAverage:agg?.count?Math.round(agg.avg*10)/10:0}];
  }));
  return NextResponse.json({products:ids.map(id=>byId.get(id)).filter(Boolean)});

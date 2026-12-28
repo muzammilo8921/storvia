@@ -28,6 +28,8 @@ export type TrackedOrder = {
    *  a choice the server will reject. */
   returnOptions: { enabled: boolean; selfServe: boolean; storeCreditEnabled: boolean; exchangeEnabled: boolean };
   refundedMinor: number; paymentStatus: string;
+  /** Preorder balance due at release; total is only the advance. */
+  preorderBalance: number; preorderReleaseAt: string | null;
   shippingMethod: string; shippingRate: string; deliveryEstimate: string; pickupLocation: string;
 };
 
@@ -55,6 +57,7 @@ export function toTrackedOrder(order: any, currency = 'Rs', extra: {
   courier?: TrackedOrder['courier'];
   variantOptionsByProduct?: Record<string, string[]>;
   returnOptions?: TrackedOrder['returnOptions'];
+  preorderBalance?: number; preorderReleaseAt?: string | null;
 } = {}): TrackedOrder {
   const status = String(order?.status || 'pending').toLowerCase();
   const meta = (ORDER_STATUS_META as any)[status];
@@ -92,6 +95,8 @@ export function toTrackedOrder(order: any, currency = 'Rs', extra: {
     shippingRate: String(order.shippingRate || ''),
     deliveryEstimate: String(order.deliveryEstimate || ''),
     pickupLocation: String(order.pickupLocation || ''),
+    preorderBalance: Math.max(0, Number(extra.preorderBalance) || 0),
+    preorderReleaseAt: extra.preorderReleaseAt ?? null,
     courier: extra.courier ?? null,
     returnOptions: extra.returnOptions ?? { enabled: true, selfServe: true, storeCreditEnabled: true, exchangeEnabled: true },
   };

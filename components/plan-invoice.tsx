@@ -26,7 +26,7 @@ export function PlanInvoice({ invoice, store, payment, backHref, backLabel }: { 
             meant the browser back button or hunting the sidebar. */}
         {backHref && <a className="btn secondary small" href={backHref}
           style={{minHeight:48,display:'inline-flex',alignItems:'center'}}>← {backLabel || 'Billing'}</a>}
-        <button className="btn small" id="print-invoice" type="button" style={{minHeight:48}}>Print / save PDF</button>
+        <button className="btn small" id="print-invoice" type="button" style={{minHeight:48}} aria-label={`Print or save PDF of invoice ${invoice.number}`}>Print / save PDF</button>
       </p>
       <div className="card" style={{ maxWidth: 720 }}>
         <h1 style={{ marginTop: 0 }}>Storvia invoice</h1>

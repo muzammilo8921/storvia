@@ -15,7 +15,7 @@ import {CurrencySelect} from './country-select';
  * footer atomically and snapshots the previous live theme. Preview uses
  * the shared SectionRenderer, identical to the storefront.
  */
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {Children,cloneElement,isValidElement,useEffect,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import styles from './shopify-theme-editor.module.css';
@@ -108,7 +108,14 @@ const Grip=()=><svg width="14" height="20" viewBox="0 0 14 20" fill="currentColo
 
 /* Inspector field primitives (outside the editor so inputs never remount). */
 function F({label,hint,children}:{label:string;hint?:string;children:React.ReactNode}){
- return <div className={styles.field}><label>{label}</label>{children}
+ /* Label sat beside the field with no htmlFor/id pair, so inspector
+    inputs (Heading, Text, links…) were unnamed to assistive tech.
+    Name a single unnamed child from the visible label. */
+ const child=Children.count(children)===1?Children.only(children):null;
+ const named=child&&isValidElement(child)&&!(child.props as any)['aria-label']
+  &&typeof child.type==='string'&&['input','textarea','select'].includes(child.type)
+  ?cloneElement(child as any,{'aria-label':label}):children;
+ return <div className={styles.field}><label>{label}</label>{named}
   {hint&&<div className={styles.hint}>{hint}</div>}</div>;
 }
 function ColorField({label,value,onChange,clearable}:{label:string;value:string;
@@ -119,6 +126,7 @@ function ColorField({label,value,onChange,clearable}:{label:string;value:string;
   <input className={styles.input} aria-label={`${label} hex value`} placeholder={clearable?'Theme default':'#111827'} value={value||''}
    onChange={e=>onChange(e.target.value)}/>
   {clearable&&value&&<button type="button" className={`${styles.btn} ${styles.btnGhost}`}
+   aria-label={`Clear ${label} colour`}
    style={{height:44,padding:'0 12px'}} onClick={()=>onChange('')}>Clear</button>}
  </div></F>;
 }
@@ -179,13 +187,16 @@ function ImageField({slug,label,hint,value,onChange,ariaLabel}:{slug:string;labe
    onBlur={e=>{const v=e.target.value.trim();if(v!==e.target.value)onChange(v);}}/>
   <div style={{display:'flex',gap:6,marginTop:6,flexWrap:'wrap'}}>
    <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
+    aria-label={`Upload image for ${label}`}
     style={{height:44,padding:'0 12px'}} disabled={busy}
     onClick={()=>fileRef.current?.click()}>{busy?'Uploading…':'Upload image'}</button>
    <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
+    aria-label={`${open?'Hide':'Pick from'} uploads for ${label}`}
     style={{height:44,padding:'0 12px'}} aria-expanded={open}
     onClick={()=>{setOpen(!open);if(!open&&recent===null)loadRecent();}}>
     {open?'Hide uploads':'Pick from uploads'}</button>
    {value&&<button type="button" className={`${styles.btn} ${styles.btnGhost}`}
+    aria-label={`Clear ${label}`}
     style={{height:44,padding:'0 12px'}} onClick={()=>onChange('')}>Clear</button>}
   </div>
   <input ref={fileRef} type="file" accept={PRODUCT_IMAGE_ACCEPT} hidden
@@ -198,8 +209,8 @@ function ImageField({slug,label,hint,value,onChange,ariaLabel}:{slug:string;labe
       style={{height:44,padding:'0 14px'}} onClick={()=>{setRecent(null);loadRecent();}}>Retry</button></div>
    :recent.length===0?<div className={styles.hint}>No uploads yet — upload an image above.</div>
    :<div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:6}}>
-     {recent.slice(0,24).map((u:any)=><button key={u.id} type="button"
-       aria-label="Use this uploaded image" title="Use this image"
+     {recent.slice(0,24).map((u:any,ui:number)=><button key={u.id} type="button"
+       aria-label={`Use uploaded image ${ui+1} of ${Math.min(recent.length,24)} for ${label}`} title="Use this image"
        style={{padding:0,border:value===u.url?'2px solid #65a30d':'1px solid rgba(0,0,0,.12)',
         borderRadius:8,overflow:'hidden',cursor:'pointer',background:'none'}}
        onClick={()=>{onChange(u.url);setOpen(false);}}>
@@ -225,6 +236,17 @@ export type ServerTheme={id:string;name:string;status:string;version:number;
 export type ThemeLibrary={live:ServerTheme|null;drafts:ServerTheme[];
  snapshots:{id:string;name:string;label:string;createdAt:string}[];
  savedSections:{id:string;name:string;section:any;createdAt:string}[]};
+
+/* Missing/bogus draft dates rendered "Invalid Date" in the library
+   rows and every aria-label; same-minute same-name drafts had
+   identical labels (minute precision, as themes-home). */
+const fmtWhen=(v:any)=>{const d=new Date(v||'');
+ return isNaN(d.getTime())?'date unknown'
+  :d.toLocaleString([],{dateStyle:'medium',timeStyle:'short'});};
+const fmtWhenAria=(v:any)=>{const d=new Date(v||'');
+ return isNaN(d.getTime())?'date unknown'
+  :d.toLocaleString([],{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});};
+
 export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme,
  initialSections,initialHeader,initialFooter,products,collections,presets,
  initialLibrary,onPublished,onBack}:{
@@ -260,6 +282,22 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  },[annMsgs.length,doc.theme.announcement]);
  const [picker,setPicker]=useState(false);const [pickerQ,setPickerQ]=useState('');
  const pickerSearchRef=useRef<HTMLInputElement>(null);
+ /* Closing the picker/library (X, backdrop or Escape) unmounted the
+    focused control inside it, so keyboard focus fell to <body>
+    behind the overlay. Return it to the button that opened it. */
+ const focusById=(id:string)=>setTimeout(()=>document.getElementById(id)?.focus(),50);
+ const closePicker=()=>{setPicker(false);focusById('theme-add-section');};
+ /* Same for the settings inspector: land back on the rail row that
+    opened it (section row, pinned row or Theme settings). */
+ const closePanel=()=>{
+  const p=panel;setPanel(null);
+  setTimeout(()=>{
+   const el=p?.kind==='section'
+    ?document.querySelector<HTMLElement>(`#rail-sec-${CSS.escape(p.id)} .${styles.rowMain}`)
+    :p?.kind==='theme'?document.getElementById('theme-settings-btn')
+    :p?document.getElementById(`rail-pinned-${p.kind}`):null;
+   (el||document.getElementById('theme-add-section'))?.focus();
+  },50);};
  const [railOpen,setRailOpen]=useState(false);
  const [busy,setBusy]=useState<''|'save'|'publish'>('');
  const [bar,setBar]=useState<{msg:string;err?:boolean}|null>(null);
@@ -346,7 +384,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  const past=useRef<Doc[]>([]);const future=useRef<Doc[]>([]);
  const docRef=useRef(doc);
  const lastPush=useRef(0);const [,bump]=useState(0);
- const [themesOpen,setThemesOpen]=useState(false);const [pw,setPw]=useState('');const [showPw,setShowPw]=useState(false);const [importErr,setImportErr]=useState('');const [importText,setImportText]=useState('');const [zipBusy,setZipBusy]=useState(false);const htmlFileRef=useRef<HTMLInputElement>(null);const zipFileRef=useRef<HTMLInputElement>(null);const jsonFileRef=useRef<HTMLInputElement>(null);
+ const [themesOpen,setThemesOpen]=useState(false);
+ const closeLibrary=()=>{setThemesOpen(false);focusById('theme-drafts-btn');};
+ const [pw,setPw]=useState('');const [showPw,setShowPw]=useState(false);const [importErr,setImportErr]=useState('');const [importText,setImportText]=useState('');const [zipBusy,setZipBusy]=useState(false);const htmlFileRef=useRef<HTMLInputElement>(null);const zipFileRef=useRef<HTMLInputElement>(null);const jsonFileRef=useRef<HTMLInputElement>(null);
  const {theme,sections,header,footer}=doc;
  const dirty=useMemo(()=>JSON.stringify(doc)!==saved,[doc,saved]);
  if(!savedSnapshotRef.current)savedSnapshotRef.current=saved;
@@ -426,9 +466,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       settings panel + rail in one press, so backing out of Add
       section also threw away the section being edited. */
    if(e.key==='Escape'){
-    if(picker)setPicker(false);
-    else if(themesOpen)setThemesOpen(false);
-    else if(panel)setPanel(null);
+    if(picker)closePicker();
+    else if(themesOpen)closeLibrary();
+    else if(panel)closePanel();
     else setRailOpen(false);
     return;}
    const mod=e.ctrlKey||e.metaKey;if(!mod)return;
@@ -541,7 +581,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   if(busy)return;
   if(!publish){setBusy('save');await saveDraft(true);setBusy('');return;}
   if(!requirePw('publish'))return;
-  if(!await confirmOnce({title:'Make this theme Live?',
+  if(!await confirmOnce({title:`Make “${themeLabel}” Live?`,
    description:'This Draft becomes your Live storefront right away. The current Live theme is backed up and kept as a Draft, so you can switch back anytime.',
    confirmLabel:'Make Live'}))return;
   setBusy('publish');
@@ -607,27 +647,46 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    const at=panel?.kind==='section'?a.findIndex(x=>x.id===panel.id):-1;
    a.splice(at>=0?at+1:a.length,0,s);return{...d,sections:a};});
   setPicker(false);setPickerQ('');setPanel({kind:'section',id:s.id});setRailOpen(false);reveal(s.id);
+  /* The tapped picker card unmounts: land in the new section's
+     settings instead of dropping focus to <body>. */
+  focusById('theme-inspector-close');
  }
  function duplicate(id:string){
   if(sections.length>=MAX_SECTIONS){setBar({msg:`Maximum ${MAX_SECTIONS} sections reached.`,err:true});return;}
   const src=sections.find(s=>s.id===id);if(!src)return;
   const c=duplicateSection(src);
-  if(!src.title?.trim())c.title=`${sectionDef(src.type)?.label||src.type} (copy)`;
+  /* A titled section's copy kept the exact title: two identical rail
+     rows, and every Move/Delete aria-label identical too. */
+  const baseTitle=src.title?.trim()||sectionDef(src.type)?.label||src.type;
+  if(!/\(copy\)$/i.test(baseTitle))c.title=`${baseTitle} (copy)`;
   update(d=>{const a=[...d.sections];a.splice(a.findIndex(x=>x.id===id)+1,0,c);
    return{...d,sections:a};});
   setPanel({kind:'section',id:c.id});reveal(c.id);
+  /* Inspector opens for the copy; focus stayed on the original's
+     Duplicate button behind it (addSection already lands inside). */
+  focusById('theme-inspector-close');
  }
  function removeSection(id:string){
   const s=sections.find(x=>x.id===id);
   update(d=>({...d,sections:d.sections.filter(x=>x.id!==id)}));
   if(panel?.kind==='section'&&panel.id===id)setPanel(null);
+  /* The Delete button just tapped unmounts with its row/inspector:
+     keyboard focus fell to <body>. Land on Add section. */
+  focusById('theme-add-section');
   /* Ctrl+Z means nothing on a phone — name the Undo button. */
   setBar({msg:`Removed “${s?.title||s?.type||'section'}” — tap Undo (top) to bring it back.`});
  }
  function move(id:string,dir:number){
-  update(d=>{const a=[...d.sections];const i=a.findIndex(x=>x.id===id);const j=i+dir;
-   if(i<0||j<0||j>=a.length)return d;[a[i],a[j]]=[a[j],a[i]];return{...d,sections:a};});
+  const i=sections.findIndex(x=>x.id===id);const j=i+dir;
+  update(d=>{const a=[...d.sections];const ii=a.findIndex(x=>x.id===id);const jj=ii+dir;
+   if(ii<0||jj<0||jj>=a.length)return d;[a[ii],a[jj]]=[a[jj],a[ii]];return{...d,sections:a};});
   reveal(id);
+  /* Moving into first/last place disables the very button under
+     focus, dropping it to <body>. Land on the opposite Move. */
+  if(j===0||j===sections.length-1)setTimeout(()=>{
+   document.querySelector<HTMLElement>(
+    `#rail-sec-${CSS.escape(id)} [aria-label^="Move "][aria-label*=" ${dir<0?'down':'up'}, section"]`)?.focus();
+  },400);
  }
  function dropOn(targetId:string,after:boolean,sourceId?:string){
   const src=sourceId||dragId;
@@ -673,7 +732,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    const at=panel?.kind==='section'?a.findIndex(x=>x.id===panel.id):-1;
    a.splice(at>=0?at+1:a.length,0,s);return{...d,sections:a};});
   setPicker(false);setPickerQ('');setPanel({kind:'section',id:s.id});
-  setRailOpen(false);reveal(s.id);return true;
+  setRailOpen(false);reveal(s.id);focusById('theme-inspector-close');return true;
  }
  function insertSavedCustom(item:any){
   const sec=item.section||item;
@@ -704,7 +763,10 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   const r=await fetch(`/api/dashboard/${apiSlug}/saved-sections/${item.id}`,
    {method:'DELETE'}).catch(()=>null);
   if(r?.ok){setCustomLib(prev=>prev.filter(x=>x.id!==item.id));
-   setBar({msg:`“${item.name}” removed from My custom sections.`});}
+   setBar({msg:`“${item.name}” removed from My custom sections.`});
+   /* The tapped Delete unmounted with its row: focus to <body>
+      behind the picker. Land back in the picker search. */
+   setTimeout(()=>pickerSearchRef.current?.focus(),50);}
   else setBar({msg:'Could not delete that saved section.',err:true});
  }
  /** Paste/upload of AI code: <style> moves to CSS box, scripts reported. */
@@ -810,8 +872,11 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    if(activeRef.current.id===d.id){activeRef.current={id:null,version:0};
     setActiveId(null);setDetached(true);setSaveState('saved');
     setBar({msg:`Draft “${d.name}” deleted. What is in the editor is not Live — your next edit starts a new Draft, or Make Live to apply it.`});
+    focusById('theme-library-close');
     return;}
    setBar({msg:`Draft “${d.name}” deleted.`});
+   /* Row gone under focus: land on the library Close button. */
+   focusById('theme-library-close');
   }else{const dd=await r?.json().catch(()=>null);setBar({msg:dd?.error||'Could not delete that draft.',err:true});}
  }
  async function renameServerDraft(d:ServerTheme,name:string){
@@ -1319,8 +1384,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   if(!panel)return null;
   const head=(title:string,sub:string)=><div className={styles.inspHead}>
    <div style={{flex:1,minWidth:0}}><h2>{title}</h2><p>{sub}</p></div>
-   <button type="button" className={styles.iconBtn} aria-label="Close settings"
-    onClick={()=>setPanel(null)}><I d={ICON.x} size={16}/></button></div>;
+   <button type="button" id="theme-inspector-close" className={styles.iconBtn} aria-label="Close settings"
+    onClick={closePanel}><I d={ICON.x} size={16}/></button></div>;
 
   if(panel.kind==='announcement')return <>
    {head('Announcement bar','The strip above your header. Separate up to 5 messages with | — they rotate on your store.')}
@@ -1696,13 +1761,17 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     unit="px" onChange={v=>patchSetting(s.id,'paddingY',String(v))}/>}
    <div className={styles.inspActions}>
     <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
+     aria-label={`Move ${s.title||s.type} section up`}
      disabled={idx<=0} onClick={()=>move(s.id,-1)}><I d={ICON.up} size={15}/> Move up</button>
     <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
+     aria-label={`Move ${s.title||s.type} section down`}
      disabled={idx>=sections.length-1} onClick={()=>move(s.id,1)}>
      <I d={ICON.down} size={15}/> Move down</button>
     <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
+     aria-label={`Duplicate ${s.title||s.type} section`}
      onClick={()=>duplicate(s.id)}><I d={ICON.copy} size={15}/> Duplicate</button>
     <button type="button" className={`${styles.btn} ${styles.dangerBtn}`}
+     aria-label={`Delete ${s.title||s.type} section`}
      onClick={()=>removeSection(s.id)}><I d={ICON.trash} size={15}/> Delete</button>
    </div>
   </>;
@@ -1711,7 +1780,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  /* ---------- shell ---------- */
  const pinnedRow=(kind:'announcement'|'header'|'footer',title:string,sub:string,icon:string)=>
   <div className={`${styles.row} ${panel?.kind===kind?styles.rowSel:''}`}>
-   <button type="button" className={styles.rowMain}
+   <button type="button" id={`rail-pinned-${kind}`} className={styles.rowMain}
     onClick={()=>{setPanel({kind});setRailOpen(false);}}>
     <span className={styles.rowIcon}><I d={icon} size={16}/></span>
     <span style={{minWidth:0}}><span className={styles.rowTitle}>{title}</span>
@@ -1750,7 +1819,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     {(activeId||detached)&&<span className={`${styles.badge} ${styles.badgeDraft}`}>Draft</span>}
    </div>
    <span className={styles.spacer}/>
-   <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
+   <button type="button" id="theme-drafts-btn" className={`${styles.btn} ${styles.btnGhost}`}
     onClick={()=>{setImportErr('');setThemesOpen(true);}}
     title="Drafts & themes: draft themes, import, export, Make Live">
     <I d={TYPE_ICON.collections} size={15}/> Drafts &amp; themes{drafts.length?` (${drafts.length})`:''}</button>
@@ -1791,16 +1860,20 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     className={styles.pwInput}
     style={{minHeight:44,boxSizing:'border-box',padding:'9px 12px',borderRadius:12,border:'1px solid rgba(101,163,13,.45)',font:'inherit',fontSize:16}}/>
    <button type="button" className={styles.pwShowBtn} aria-pressed={showPw}
+    aria-label={showPw?'Hide password':'Show password'}
     title={showPw?'Hide password':'Show password — check for typos before Make Live'}
     onClick={()=>setShowPw(v=>!v)}>{showPw?'Hide':'Show'}</button>
    <button type="button" className={`${styles.btn} ${styles.btnPublish} ${styles.publishBtn}`}
     disabled={!!busy} onClick={()=>persist(true)}
+    aria-label={`Make draft ${themeLabel} Live`}
     title="Make this Draft Live on your store">
     {busy==='publish'?'Making Live…':'Make Live'}</button></>}
   </div>
 
   <div className={styles.body}>
-   {railOpen&&<button type="button" className={styles.railScrim} aria-label="Close sections panel"
+   {/* Backdrop only: as a labelled button it was a second
+       "Close sections panel" tab stop duplicating the rail X. */}
+   {railOpen&&<button type="button" className={styles.railScrim} aria-hidden="true" tabIndex={-1}
     onClick={()=>setRailOpen(false)}/>}
    <aside id="theme-rail" className={`${styles.rail} ${railOpen?styles.railOpen:''}`} aria-label="Theme sections"
     onDragOver={e=>{if(dragId)e.preventDefault();
@@ -1848,6 +1921,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
          if(row)e.dataTransfer.setDragImage(row,24,20);}catch{}}}
        onDragEnd={()=>{setDragId(null);setOver(null);}}><Grip/></span>
       <button type="button" className={styles.rowMain} aria-current={isSel||undefined}
+       aria-label={`Edit ${s.title||def?.label||s.type}, section ${i+1} of ${sections.length}${s.enabled?'':' (hidden)'}`}
        onClick={()=>{setPanel({kind:'section',id:s.id});setRailOpen(false);reveal(s.id);}}>
        <span className={styles.rowIcon}><I d={TYPE_ICON[s.type]||TYPE_ICON.text} size={16}/></span>
        <span style={{minWidth:0}}>
@@ -1857,27 +1931,27 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       </button>
       <span className={styles.rowActions}>
        <button type="button" className={styles.miniBtn} disabled={i===0}
-        aria-label={`Move ${s.title||s.type} up`} title="Move up"
+        aria-label={`Move ${s.title||s.type} up, section ${i+1} of ${sections.length}`} title="Move up"
         onClick={()=>move(s.id,-1)}><I d={ICON.up} size={14}/></button>
        <button type="button" className={styles.miniBtn} disabled={i===sections.length-1}
-        aria-label={`Move ${s.title||s.type} down`} title="Move down"
+        aria-label={`Move ${s.title||s.type} down, section ${i+1} of ${sections.length}`} title="Move down"
         onClick={()=>move(s.id,1)}><I d={ICON.down} size={14}/></button>
        <button type="button" className={styles.miniBtn}
-        aria-label={`${s.enabled?'Hide':'Show'} ${s.title||s.type}`}
+        aria-label={`${s.enabled?'Hide':'Show'} ${s.title||s.type}, section ${i+1} of ${sections.length}`}
         title={s.enabled?'Hide section':'Show section'}
         onClick={()=>patchSection(s.id,{enabled:!s.enabled})}>
         <I d={s.enabled?ICON.eye:ICON.eyeOff} size={15}/></button>
        <button type="button" className={styles.miniBtn}
-        aria-label={`Duplicate ${s.title||s.type}`} title="Duplicate"
+        aria-label={`Duplicate ${s.title||s.type}, section ${i+1} of ${sections.length}`} title="Duplicate"
         onClick={()=>duplicate(s.id)}><I d={ICON.copy} size={14}/></button>
        <button type="button" className={`${styles.miniBtn} ${styles.miniBtnDanger}`}
-        aria-label={`Delete ${s.title||s.type}`} title="Delete"
+        aria-label={`Delete ${s.title||s.type}, section ${i+1} of ${sections.length}`} title="Delete"
         onClick={()=>removeSection(s.id)}><I d={ICON.trash} size={14}/></button>
       </span>
      </div>;})}
     {sections.length===0&&<div className={styles.railNote}>
      No sections yet — your home page is empty. Add your first section below.</div>}
-    <button type="button" className={styles.addBtn}
+    <button type="button" id="theme-add-section" className={styles.addBtn}
      disabled={sections.length>=MAX_SECTIONS} onClick={()=>setPicker(true)}>
      <I d={ICON.plus} size={16}/> Add section
      {sections.length>=MAX_SECTIONS?` (max ${MAX_SECTIONS})`:''}</button>
@@ -1886,7 +1960,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     {pinnedRow('footer','Footer',footer.about||storeDescription||storeName,ICON.list)}
 
     <div className={styles.railFoot}>
-     <button type="button" className={`${styles.btn} ${
+     <button type="button" id="theme-settings-btn" className={`${styles.btn} ${
        panel?.kind==='theme'?styles.btnPublish:styles.btnGhost}`}
       style={{width:'100%'}} onClick={()=>{setPanel({kind:'theme'});setRailOpen(false);}}>
       <I d={ICON.gear} size={16}/> Theme settings</button>
@@ -2008,13 +2082,13 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   </div>
 
   {picker&&<div className={styles.pickerOverlay} role="dialog" aria-modal="true"
-    aria-label="Add a section" onClick={()=>setPicker(false)}>
+    aria-label="Add a section" onClick={closePicker}>
    <div className={styles.picker} onClick={e=>e.stopPropagation()}>
     <div className={styles.inspHead}>
      <div style={{flex:1}}><h2>Add section</h2>
       <p>Added {panel?.kind==='section'?'below the selected section':'at the end'}.</p></div>
      <button type="button" className={styles.iconBtn} aria-label="Close section picker"
-      onClick={()=>setPicker(false)}><I d={ICON.x} size={16}/></button>
+      onClick={closePicker}><I d={ICON.x} size={16}/></button>
     </div>
     <div style={{position:'relative'}}>
      {/* autoFocus: the dialog opened with focus still on Add section
@@ -2079,14 +2153,14 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    </div>
   </div>}
   {themesOpen&&<div className={styles.pickerOverlay} role="dialog" aria-modal="true"
-    aria-label="Theme library" onClick={()=>setThemesOpen(false)}>
+    aria-label="Theme library" onClick={closeLibrary}>
    <div className={`${styles.picker} ${styles.themesModal}`}
     onClick={e=>e.stopPropagation()}>
     <div className={styles.inspHead}>
      <div style={{flex:1}}><h2>Drafts &amp; themes</h2>
       <p>Drafts are not Live. Editing a draft never changes shoppers' store — only Make Live does.</p></div>
-     <button type="button" className={styles.iconBtn} aria-label="Close theme library"
-      onClick={()=>setThemesOpen(false)}><I d={ICON.x} size={16}/></button>
+     <button type="button" id="theme-library-close" className={styles.iconBtn} aria-label="Close theme library"
+      onClick={closeLibrary}><I d={ICON.x} size={16}/></button>
     </div>
     {importErr&&<div className={styles.warnBox} role="alert">{importErr}</div>}
 
@@ -2098,7 +2172,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
        {' '}<span className={styles.badge}>Live — shoppers see this</span>
        {activeId&&<span className={styles.badgeDraft+' '+styles.badge}> editing a draft</span>}</span>
       <span className={styles.rowSub}>{sections.length} sections in the editor now
-       {liveTheme?.publishedAt?` · made Live ${new Date(liveTheme.publishedAt).toLocaleDateString()}`:''}</span>
+       {liveTheme?.publishedAt&&!isNaN(new Date(liveTheme.publishedAt).getTime())?` · made Live ${new Date(liveTheme.publishedAt).toLocaleDateString()}`:''}</span>
      </span>
      {/* These two act on the EDITOR document, not the Live theme named
          above — while editing a draft the labels must say so, or the
@@ -2123,9 +2197,10 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     <span style={{display:'flex',gap:8,margin:'4px 0 0'}}>
     <input type={showPw?'text':'password'} data-editor-pw autoComplete="current-password" value={pw}
      onChange={e=>setPw(e.target.value)} placeholder="Password for Make Live / Delete"
-     aria-label="Password to Make Live or delete a theme"
+     aria-label="Password to Make Live or delete a theme, in Drafts and themes"
      style={{flex:1,minWidth:0,boxSizing:'border-box',minHeight:44,padding:'10px 12px',borderRadius:12,border:'1px solid rgba(101,163,13,.45)',font:'inherit',fontSize:16}}/>
     <button type="button" aria-pressed={showPw} onClick={()=>setShowPw(v=>!v)}
+     aria-label={showPw?'Hide password in Drafts and themes':'Show password in Drafts and themes'}
      title={showPw?'Hide password':'Show password — check for typos'}
      style={{minHeight:44,minWidth:64,flex:'none',borderRadius:12,border:'1px solid rgba(101,163,13,.45)',background:'#fff',fontWeight:700,cursor:'pointer'}}>{showPw?'Hide':'Show'}</button>
     </span>
@@ -2135,32 +2210,52 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      the current theme, create a blank one, or add a theme below.</div>}
     {drafts.map(d=><div key={d.id} className={styles.themeRow}>
      <span className={styles.rowIcon}><I d={TYPE_ICON.collections} size={16}/></span>
-     <span style={{flex:1,minWidth:0}}>
+     {/* flexBasis floor: six action buttons squeezed the rename
+         input to 34px wide on desktop — name unreadable, target
+         under 44px. Buttons wrap below instead. */}
+     <span style={{flex:'1 1 200px',minWidth:0}}>
       <input key={`${d.id}:${d.name}`} className={styles.renameInput} defaultValue={d.name} maxLength={80}
-       aria-label={`Rename draft ${d.name}`} title="Rename draft"
+       aria-label={`Rename draft ${d.name}, updated ${fmtWhenAria(d.updatedAt)}`} title="Rename draft"
        onBlur={async e=>{const name=e.target.value.trim();const input=e.target;
         /* Failed rename kept the typed name on screen, reading as
            saved. Put the real name back. */
         if(name&&name!==d.name){if(!await renameServerDraft(d,name))input.value=d.name;}
         else input.value=d.name;}}
-       onKeyDown={e=>{if(e.key==='Enter')(e.target as HTMLInputElement).blur();}}/>
+       onKeyDown={e=>{const input=e.target as HTMLInputElement;
+        if(e.key==='Enter')input.blur();
+        /* Escape must cancel: it did nothing, so the typed (wrong)
+           name then saved on blur — no way to back out. */
+        if(e.key==='Escape'){input.value=d.name;input.blur();}}}/>
       <span className={styles.rowSub}>{d.payload?.sections?.length??0} sections · draft
        {activeId===d.id?' · editing now':''} · updated{' '}
-       {new Date(d.updatedAt).toLocaleDateString()}</span>
+       {fmtWhen(d.updatedAt)}</span>
      </span>
      <span className={styles.themeBtns}>
+      {/* Named per draft, with time: date alone left two same-name
+          drafts saved the same day identical (themes-home already
+          dates+times its rows; this library did not).
+          With several drafts every row read
+          Edit/Make Live/Copy/Duplicate/Export/Delete identically —
+          a screen reader (or audit) could not tell which draft a
+          Make Live or Delete would act on. */}
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
+       aria-label={`Edit draft ${d.name}, updated ${fmtWhenAria(d.updatedAt)}`} title={`Edit draft “${d.name}”`}
        onClick={()=>previewDraft(d)}>Edit draft</button>
       <button type="button" className={`${styles.btn} ${styles.btnPublish}`}
+       aria-label={`Make draft ${d.name} Live, updated ${fmtWhenAria(d.updatedAt)}`} title={`Make draft “${d.name}” Live on your store`}
        disabled={!!busy} onClick={()=>publishDraft(d)}>Make Live</button>
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
+       aria-label={`Copy preview link for draft ${d.name}, updated ${fmtWhenAria(d.updatedAt)}`} title={`Copy a preview link for draft “${d.name}”`}
        onClick={()=>copyPreviewLink(d)}>Copy preview link</button>
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`} disabled={libBusy}
+       aria-label={`Duplicate draft ${d.name}, updated ${fmtWhenAria(d.updatedAt)}`} title={`Duplicate draft “${d.name}”`}
        onClick={()=>duplicateServerTheme(d)}>Duplicate</button>
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
+       aria-label={`Export draft ${d.name}, updated ${fmtWhenAria(d.updatedAt)}`} title={`Export draft “${d.name}” as JSON`}
        onClick={()=>downloadJson(`${d.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')||'theme'}.json`,
         exportThemeJson(d.name,d.payload?.theme||{},d.payload?.sections||[],d.payload?.header,d.payload?.footer))}>Export</button>
       <button type="button" className={`${styles.btn} ${styles.dangerBtn}`}
+       aria-label={`Delete draft ${d.name}, updated ${fmtWhenAria(d.updatedAt)}`} title={`Delete draft “${d.name}”`}
        onClick={()=>deleteServerDraft(d)}>Delete</button>
      </span>
     </div>)}
@@ -2172,10 +2267,12 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       <span className={styles.rowIcon}><I d={ICON.undo} size={16}/></span>
       <span style={{flex:1,minWidth:0}}>
        <span className={styles.rowTitle}>{snap.name||'Previous Live theme'}</span>
-       <span className={styles.rowSub}>Backup · {new Date(snap.createdAt).toLocaleString()}</span>
+       <span className={styles.rowSub}>Backup · {fmtWhen(snap.createdAt)}</span>
       </span>
       <span className={styles.themeBtns}>
        <button type="button" className={`${styles.btn} ${styles.btnGhost}`} disabled={libBusy}
+        aria-label={`Restore backup ${snap.name||'Previous Live theme'} from ${fmtWhenAria(snap.createdAt)} as draft`}
+        title={`Restore backup “${snap.name||'Previous Live theme'}” as a draft`}
         onClick={()=>restoreSnapshot(snap)}>Restore as draft</button>
       </span>
      </div>)}

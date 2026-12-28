@@ -50,7 +50,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   <div style={{marginTop:18}}>
    <p className="muted" style={{marginBottom:8}}>Quick send goes to the {subscribed} subscribed
     {subscribed===1?' person':' people'} only — unsubscribed addresses are skipped.</p>
-   <OwnerForm action="newsletter.send" button="Send campaign" fields={[
+   <OwnerForm needsPassword action="newsletter.send" button="Send campaign" fields={[
     {name:'subject',label:'Subject',placeholder:'Storvia news'},
     {name:'body',label:'Message',type:'textarea'},
    ]}/>
