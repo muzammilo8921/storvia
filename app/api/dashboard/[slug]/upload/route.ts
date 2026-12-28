@@ -123,7 +123,8 @@ async function DELETEHandler(req: Request, { params }: { params: Promise<{ slug:
   const inUse = await isUploadReferenced(row).catch(() => true);
   if (inUse)
     return NextResponse.json({ error: 'This image is still used somewhere in your store (product, theme, page or blog). Remove it there first, then delete it here.' }, { status: 409 });
-  const { blobDeleted } = await deleteUpload(row);
+  const { blobDeleted, skipped } = await deleteUpload(row);
+  if (skipped) return NextResponse.json({ error: 'This image changed just now. Refresh and try again.' }, { status: 409 });
   return NextResponse.json({ ok: true, ...(blobDeleted === false ? { warning: 'Removed from Storvia, but the object-storage copy could not be deleted — check BLOB_READ_WRITE_TOKEN.' } : {}) });
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.

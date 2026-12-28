@@ -1,5 +1,5 @@
 'use client';
-import {useMemo,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useConfirm} from './modal-drawer';
 import {SaveStatus} from './save-status';
@@ -36,7 +36,11 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
  const [authorName,setAuthorName]=useState('');const [tags,setTags]=useState('');
  const [seo,setSeo]=useState<SeoValue>(emptySeo);
  const [pub,setPub]=useState<PublishValue>({published:true,publishAt:''});
- const [err,setErr]=useState('');const [titleErr,setTitleErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
+ const [err,setErr]=useState('');const [errZone,setErrZone]=useState<'editor'|'list'>('list');
+ const [titleErr,setTitleErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
+ // Row results (duplicate/delete/bulk) belong by the table, save results
+ // in the editor — one shared line put row errors above Save, far away.
+ const fail=(zone:'editor'|'list',text:string)=>{setErrZone(zone);setErr(text)};
  const [selected,setSelected]=useState<Set<string>>(new Set());
  const taRef=useRef<HTMLTextAreaElement>(null);
  const filtered=useMemo(()=>posts.filter(p=>
@@ -45,6 +49,10 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
  const words=body.trim()?body.trim().split(/\s+/).length:0;
  const dirty=open&&(!editing?!!(title||body||excerpt||image||imageAlt||authorName||tags||seo.slug||seo.seoTitle||seo.seoDescription||seo.ogImage||seo.noindex||!pub.published||pub.publishAt):editing.title!==title||editing.body!==body||editing.excerpt!==excerpt||editing.image!==image||(editing.imageAlt||'')!==imageAlt||(editing.authorName||'')!==authorName||(editing.tags||'')!==tags||editing.published!==pub.published||toLocalInput(editing.publishAt)!==pub.publishAt||(editing.slug||'')!==seo.slug||(editing.seoTitle||'')!==seo.seoTitle||(editing.seoDescription||'')!==seo.seoDescription||(editing.ogImage||'')!==seo.ogImage||!!editing.noindex!==seo.noindex);
  useUnsavedGuard(dirty,'blog post edits');
+ // A save error stayed on screen while the seller typed the fix.
+ useEffect(()=>{if(errZone==='editor')setErr('')},
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [title,excerpt,body,image,imageAlt,authorName,tags,seo,pub]);
  async function discardGuard(){
   return !dirty||await confirmDialog({title:'Discard unsaved changes?',description:'Your edits on this post have not been saved yet. Discarding loses them — the saved post stays as it is.',confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true});
  }
@@ -58,6 +66,10 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
    ogImage:post.ogImage||'',noindex:!!post.noindex}:emptySeo);
   setPub({published:post?post.published:true,publishAt:toLocalInput(post?.publishAt)});
   setErr('');setTitleErr('');setMsg('');setOpen(true);
+  // The editor opens above the table: on a phone, tapping Edit on a low
+  // row looked like nothing happened. Bring the editor to the seller.
+  requestAnimationFrame(()=>document.getElementById('blog-editor-card')
+   ?.scrollIntoView({behavior:'smooth',block:'start'}));
  }
  function applyTool(tool:typeof TOOLS[number]){
   const ta=taRef.current;if(!ta)return;
@@ -85,28 +97,29 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
    published:pub.published,publishAt:pub.publishAt?new Date(pub.publishAt).toISOString():null,...seo};
   let r:Response;try{r=await fetch(editing?`/api/dashboard/${slug}/posts/${editing.id}`:`/api/dashboard/${slug}/posts`,
    {method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})}
-  catch{setBusy(false);setErr(NETWORK_ERROR('Save post'));return}
+  catch{setBusy(false);fail('editor',NETWORK_ERROR('Save post'));return}
   const d=await r.json().catch(()=>({}));setBusy(false);
   if(r.ok){setMsg(`Saved “${title.trim()}” — ${statusOf({...payload,publishAt:payload.publishAt} as any).toLowerCase()}.`);
    setOpen(false);setEditing(null);router.refresh()}
-  else setErr(humanError({status:r.status,server:d.error,action:'Save post'}));
+  else fail('editor',humanError({status:r.status,server:d.error,action:'Save post'}));
  }
  async function duplicate(post:StorePost){
-  if(busy)return;setBusy(true);
+  if(busy)return;setBusy(true);setErr('');setMsg('');
   let r:Response;try{r=await fetch(`/api/dashboard/${slug}/posts`,{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({title:post.title+' copy',excerpt:post.excerpt,body:post.body,image:post.image,
     imageAlt:post.imageAlt||'',authorName:post.authorName||'',tags:post.tags||'',published:false})})}
-  catch{setBusy(false);setErr(NETWORK_ERROR('Duplicate post')+' No copy was made.');return}
+  catch{setBusy(false);fail('list',NETWORK_ERROR('Duplicate post')+' No copy was made.');return}
   setBusy(false);
-  if(r.ok){setMsg(`Duplicated “${post.title}” as a draft.`);router.refresh()}else{const d=await r.json().catch(()=>({}));setErr(humanError({status:r.status,server:d.error,action:'Duplicate post'}))}
+  if(r.ok){setMsg(`Duplicated “${post.title}” as a draft.`);router.refresh()}else{const d=await r.json().catch(()=>({}));fail('list',humanError({status:r.status,server:d.error,action:'Duplicate post'}))}
  }
  async function del(post:StorePost){
   if(busy)return;
-  if(!await confirmDialog({title:`Delete post “${post.title}”?`,description:'Customers will no longer see it and its link will stop working. This cannot be undone.',confirmLabel:'Delete post',cancelLabel:'Keep post',danger:true}))return;
-  setBusy(true);let r:Response;try{r=await fetch(`/api/dashboard/${slug}/posts/${post.id}`,{method:'DELETE'})}
-  catch{setBusy(false);setErr(NETWORK_ERROR('Delete post')+' The post is still there.');return}setBusy(false);
+  const openHere=!!(editing&&open&&editing.id===post.id);
+  if(!await confirmDialog({title:`Delete post “${post.title}”?`,description:'Customers will no longer see it and its link will stop working. This cannot be undone.'+(openHere?(dirty?' Your unsaved edits to it in the editor will be discarded and the editor will close.':' The editor open above will close.'):''),confirmLabel:'Delete post',cancelLabel:'Keep post',danger:true}))return;
+  setBusy(true);setErr('');setMsg('');let r:Response;try{r=await fetch(`/api/dashboard/${slug}/posts/${post.id}`,{method:'DELETE'})}
+  catch{setBusy(false);fail('list',NETWORK_ERROR('Delete post')+' The post is still there.');return}setBusy(false);
   if(r.ok){setMsg(`Deleted “${post.title}”.`);if(editing?.id===post.id){setOpen(false);setEditing(null)}router.refresh()}
-  else{const d=await r.json().catch(()=>({}));setErr(humanError({status:r.status,server:d.error,action:'Delete post',dataSafe:'The post is still there — nothing was deleted.'}))}
+  else{const d=await r.json().catch(()=>({}));fail('list',humanError({status:r.status,server:d.error,action:'Delete post',dataSafe:'The post is still there — nothing was deleted.'}))}
  }
  async function bulk(action:'publish'|'unpublish'|'delete'){
   const ids=[...selected];if(!ids.length||busy)return;
@@ -140,7 +153,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   router.refresh();
   const verb=action==='delete'?'Deleted':action==='publish'?'Published':'Unpublished';
   if(!failed.length)setMsg(`${verb} ${done} post${done===1?'':'s'}.`);
-  else setErr(`${verb} ${done} of ${n} posts — the ${failed.length} that did not go through ${failed.length===1?'is':'are'} unchanged and still selected. Try those again.`);
+  else fail('list',`${verb} ${done} of ${n} posts — the ${failed.length} that did not go through ${failed.length===1?'is':'are'} unchanged and still selected. Try those again.`);
  }
  const toggleSel=(id:string)=>setSelected(prev=>{const n=new Set(prev);
   if(n.has(id))n.delete(id);else n.add(id);return n});
@@ -157,15 +170,14 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
     <button type="button" className="btn" disabled={busy} onClick={()=>start()}>+ New post</button>
    </div>
   </div>
-  {msg&&<div className="success" role="status">{msg}</div>}
-  {err&&!open&&<div className="error" role="alert">{err}</div>}
+  {!open&&msg&&<div className="success" role="status">{msg}</div>}
   {selected.size>0&&<div className="row" style={{gap:8,marginBottom:12,flexWrap:'wrap'}}>
    <b>{selected.size} selected{selected.size>filtered.filter(p=>selected.has(p.id)).length?` (${selected.size-filtered.filter(p=>selected.has(p.id)).length} hidden by search/filter — still included)`:''}</b>
    <button type="button" className="btn secondary small" style={B44} disabled={busy} onClick={()=>bulk('publish')}>Publish</button>
    <button type="button" className="btn secondary small" style={B44} disabled={busy} onClick={()=>bulk('unpublish')}>Unpublish</button>
    <button type="button" className="btn danger small" style={B44} disabled={busy} onClick={()=>bulk('delete')}>Delete</button>
   </div>}
-  {open&&<div className="card" style={{marginBottom:20}}>
+  {open&&<div className="card" id="blog-editor-card" style={{marginBottom:20,scrollMarginTop:16}}>
    <div className="row between" style={{flexWrap:'wrap',gap:8}}>
     <h3 style={{margin:0,display:'inline-flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>{editing?'Edit post':'New post'}{(editing||dirty)&&<SaveStatus busy={busy} dirty={dirty}/>}</h3>
    </div>
@@ -207,12 +219,14 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
    <PublishFields value={pub} onChange={setPub}/>
    <SeoFields value={seo} onChange={setSeo} fallbackTitle={title}
     fallbackDescription={autoExcerpt({excerpt,body},155)} urlPrefix={`/s/${slug}/blog/`}/>
-   {err&&<div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
+   {err&&errZone==='editor'&&<div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
    <div className="row" style={{marginTop:16,gap:8}}>
     <button className="btn" disabled={busy} onClick={save}>{busy?'Saving…':'Save post'}</button>
     <button className="btn secondary" style={B44} onClick={async()=>{if(await discardGuard()){setOpen(false);setEditing(null)}}}>Cancel</button>
    </div>
   </div>}
+  {open&&msg&&<div className="success" role="status">{msg}</div>}
+  {err&&errZone==='list'&&<div className="error" role="alert">{err}</div>}
   <div className="card" style={{padding:8,overflowX:'visible'}}>
    {filtered.length===0?<p className="muted" style={{padding:16}}>{posts.length?<>No posts match. <button type="button" className="btn secondary small" style={B44} onClick={()=>{setQuery('');setFilter('all')}}>Clear search and filter</button></>:'No posts yet — write your first story, guide or announcement.'}</p>:
    <table><thead><tr><th></th><th>Title</th><th>Status</th><th>Tags</th><th>Date</th><th>Actions</th></tr></thead>

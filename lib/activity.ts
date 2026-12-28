@@ -40,16 +40,26 @@ export function actionLabel(action: string): string {
 // sensitive keys masked at write time) instead of interpolating raw PII —
 // lib/auth.ts logActivity() should also run maskPii() before insert.
 const SENSITIVE_KEY = /^(e-?mail|phone|mobile|name|customer|address|city|postal|zip|token|secret|password|otp|code|card|iban|account|ip|referrer|note|message)$/i;
+// Compound keys (giftCardCode, checkoutKey, apiKey, resetToken, …) rode
+// past the exact-key set above.
+const SENSITIVE_KEY_PART = /(token|secret|password|passwd|otp|giftcard|checkoutkey|paymentref|api[-_]?key|iban|pwd|oauth|cookie(?!consent))/i; // batch64 pwd/cookie/auth (auth camel-boundary below, /i would catch author*)
+const SENSITIVE_AUTH_KEY = /[Aa]uth(?=[A-Z0-9_-]|$)|AUTH/;
+const isSensitiveKey = (k: string) => SENSITIVE_KEY.test(k) || SENSITIVE_KEY_PART.test(k) || SENSITIVE_AUTH_KEY.test(k);
 
 export function maskPii(text: unknown): string {
   let s = String(text ?? '');
   // key=value / key: value pairs with a sensitive key.
   s = s.replace(/\b([A-Za-z][A-Za-z0-9_-]*)=([^\s,;]+)/g,
-    (m, k, v) => (SENSITIVE_KEY.test(k) ? `${k}=***` : m));
+    (m, k, v) => (isSensitiveKey(k) ? `${k}=***` : m));
+  // URL userinfo (https://user:pass@host) before the email mask below
+  // half-masks it into a still-readable password fragment.
+  s = s.replace(/(https?:\/\/)[^\s/@:]+(?::[^\s/@]*)?@/gi, '$1***@');
   // Emails keep first letter + domain (enough to tell staff domains apart).
   s = s.replace(/\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g, '$1***@$2');
   // Bearer/secret-shaped strings.
-  s = s.replace(/\b(?:whsec|sk|rk|pk)_[A-Za-z0-9_-]{6,}\b/g, '***')
+  // svk_ is this platform's own API-key prefix — it was missing here.
+  s = s.replace(/\b(?:whsec|svk|sk|rk|pk)_[A-Za-z0-9_-]{6,}\b/g, '***')
+       .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b/g, '***')
        .replace(/\bBearer\s+[A-Za-z0-9._-]+/gi, 'Bearer ***');
   // IPv4.
   s = s.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '***.***.***.***');
@@ -68,7 +78,7 @@ export function maskPii(text: unknown): string {
 export function activityDetail(fields: Record<string, unknown>): string {
   return Object.entries(fields)
     .filter(([, v]) => v !== undefined && v !== null && v !== '')
-    .map(([k, v]) => `${k}=${SENSITIVE_KEY.test(k) ? '***' : String(v).replace(/[\s=]+/g, '_').slice(0, 80)}`)
+    .map(([k, v]) => `${k}=${isSensitiveKey(k) ? '***' : String(v).replace(/[\s=]+/g, '_').slice(0, 80)}`)
     .join(' ').slice(0, 500);
 }
 

@@ -83,6 +83,9 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
     const next = Object.fromEntries(FIELDS.map((f) => [f.key, c ? String(c[f.key] ?? '') : '']));
     setForm(next); setFormSnap(JSON.stringify(next));
     setEditing(c || null); setShowForm(true); setErr('');
+    // Form sits above the table: Edit on a low row looked like a no-op.
+    requestAnimationFrame(()=>document.getElementById('cust-form')
+     ?.scrollIntoView({behavior:'smooth',block:'start'}));
   }
   async function closeForm() { if (await discardFormOk()) { setShowForm(false); setEditing(null); } }
   // Adding with an email that already exists silently overwrites that
@@ -108,8 +111,10 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
   }
   async function del(c: CustomerRow) {
     if (busy) return;
+    const openHere = showForm && editing?.id === c.id;
     const ok = await confirmDialog({ title: `Delete ${c.name}?`,
-      description: 'Their past orders stay, unlinked from this customer. This cannot be undone.',
+      description: 'Their past orders stay, unlinked from this customer. This cannot be undone.'
+        + (openHere ? (formDirty ? ' Your unsaved edits to them in the form will be discarded and the form will close.' : ' The edit form open above will close.') : ''),
       confirmLabel: 'Delete customer', cancelLabel: 'Keep customer', danger: true });
     if (!ok) return;
     setBusy(true); setErr('');
@@ -201,7 +206,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         {[...selected].some((id) => !visible.some((c) => c.id === id)) &&
           <span className="muted" style={{ fontSize: 13 }}>includes customers hidden by the current search/filters</span>}
         <input className="input" style={{ width: 200 }} placeholder="Tag(s), comma separated" value={bulkTag}
-          onChange={(e) => setBulkTag(e.target.value)} aria-label="Bulk tag" />
+          onChange={(e) => { setBulkTag(e.target.value); if (err.zone === 'bulk') setErr(''); }} aria-label="Bulk tag" />
         <button className="btn secondary small" style={B44} disabled={busy || !bulkTag.trim()} onClick={() => bulkTagApply('add')}>Add tag</button>
         <button className="btn secondary small" style={B44} disabled={busy || !bulkTag.trim()} onClick={() => bulkTagApply('remove')}>Remove tag</button>
         {canExport && <a className="btn secondary small" style={{...B44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${slug}/crm?export=csv&ids=${[...selected].join(',')}`}>Export selected CSV</a>}
@@ -213,7 +218,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
       <div className="row between" style={{ gap: 10, flexWrap:'wrap', width: '100%', marginBottom: 14 }}>
         <div className={styles.searchWrap}>
           <input className="input" type="search" aria-label="Search customers" placeholder="Search name, email, phone, city…"
-            value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+            value={q} onChange={(e) => { setQ(e.target.value); setPage(1); if (err.zone === 'list') setErr(''); }} />
           {q && <button type="button" className={styles.clearBtn} aria-label="Clear search"
             onClick={() => { setQ(''); setPage(1); }}>×</button>}
         </div>
@@ -228,7 +233,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
       {err.zone==='list'&&err.msg && <div className="error" role="alert">{err.msg}</div>}
 
       {showForm && (
-        <form className={`card ${styles.formCard}`} onSubmit={save} noValidate style={{ marginBottom: 20 }}>
+        <form className={`card ${styles.formCard}`} id="cust-form" onSubmit={save} noValidate style={{ marginBottom: 20, scrollMarginTop: 16 }}>
           <h3 style={{ marginTop: 0 }}>{editing ? `Edit ${editing.name}` : 'New customer'}</h3>
           <div className="form-grid">
             {FIELDS.map((f) => {
@@ -241,7 +246,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
                 <input id={`cust-${f.key}`} className="input" type={'type' in f ? f.type : 'text'} required={f.key === 'name' || f.key === 'email'}
                   aria-invalid={!!fieldErr} aria-describedby={fieldErr?`cust-${f.key}-err`:undefined}
                   autoComplete={f.key==='email'?'email':f.key==='phone'?'tel':f.key==='name'?'name':f.key==='city'?'address-level2':'street-address'}
-                  value={form[f.key] || ''} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
+                  value={form[f.key] || ''} onChange={(e) => { setForm({ ...form, [f.key]: e.target.value }); if (err.zone === 'form') setErr(''); }} />
                 {fieldErr&&<p id={`cust-${f.key}-err`} role="alert" style={{color:'#b91c1c',fontSize:13,margin:'6px 0 0'}}>{fieldErr}</p>}
               </div>);})}
           </div>

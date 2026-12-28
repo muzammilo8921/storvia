@@ -96,7 +96,7 @@ function LayoutPreview({preset,liveTheme,storeName,contentTheme,sections}:any){
  const annFirst=annRaw.split(/[|\n]/).map((s:string)=>s.trim()).filter(Boolean)[0]||'';
  const annMsg=annFirst==='Free delivery on orders over Rs 5,000'
   ?'Rs 5,000 se baray order par delivery muft':annFirst;
- const radius=Math.min(Number(t.radius??14),34);
+ const radius=Number.isFinite(Number(t.radius))?Math.min(Math.max(Number(t.radius),0),34):14;
  const headBg=dark?t.primary:t.background,headFg=dark?'#fff':t.text;
  const key=preset?.custom?'custom':(preset?.key||'minimal');
  const chips:Record<string,string[]>={minimal:['New','Women','Men'],bold:['Drops','Shoes','Sale'],
@@ -173,15 +173,19 @@ export function ThemesHome(props:Props){
   confirmingRef.current=true;
   try{return await confirmDialog(opts)}finally{confirmingRef.current=false}};
  const canManage=props.canManage!==false;
- const presets=props.presets?.length?props.presets:THEME_PRESETS;
+ const presets=Array.isArray(props.presets)&&props.presets.length?props.presets:THEME_PRESETS;
+ /* A list arriving as a non-array crashed the page on .find/.map
+    (drafts {} = ERROR 500, next42 probe). Normalise every list. */
+ const arrOf=(v:any)=>Array.isArray(v)?v:[];
+ const normLib=(l:any)=>l?{...l,drafts:arrOf(l.drafts),snapshots:arrOf(l.snapshots)}:l;
  const [view,setView]=useState<'list'|'editor'>('list');
  const [live,setLive]=useState<LiveDoc>({theme:props.initialTheme,
   sections:props.initialSections,header:props.initialHeader,footer:props.initialFooter});
- const [library,setLibrary]=useState<any>(props.initialLibrary||null);
+ const [library,setLibrary]=useState<any>(normLib(props.initialLibrary)||null);
  const [editorKey,setEditorKey]=useState(0);
  const activeKey:string=live.theme?.preset||'';
  const [selected,setSelected]=useState<string>(activeKey||presets[0]?.key||'');
- const [drafts,setDrafts]=useState<any[]>(props.initialLibrary?.drafts||[]);
+ const [drafts,setDrafts]=useState<any[]>(arrOf(props.initialLibrary?.drafts));
  const [busy,setBusy]=useState('');const [pw,setPw]=useState('');const [showPw,setShowPw]=useState(false);
  const [err,setErr]=useState('');
  const [selDraftId,setSelDraftId]=useState('');
@@ -247,7 +251,18 @@ export function ThemesHome(props:Props){
  async function refreshLibrary(){
   const lib=await fetch(`/api/dashboard/${props.slug}/themes`)
    .then(x=>x.ok?x.json():null).catch(()=>null);
-  if(lib){setLibrary(lib);setDrafts(lib.drafts||[]);}
+  if(lib){const n=normLib(lib);setLibrary(n);setDrafts(n.drafts);}
+  return lib;
+ }
+ /* A failed refresh after a successful Make Live/Delete/Restore/
+    Import left the stale Drafts/Backups list tappable with no
+    warning — the just-Live theme still read as a draft, a deleted
+    draft could be deleted again. Say the list may be out of date
+    (owner-billing got the same guard in next38). */
+ async function refreshOrWarn(){
+  const lib=await refreshLibrary();
+  if(!lib){const m='Done — but the Drafts/Backups list could not refresh and may be out of date. Reload this page before acting on a draft or backup.';
+   setErr(m);toast.warning(m);}
   return lib;
  }
  function applyLive(payload:any){
@@ -331,7 +346,7 @@ export function ThemesHome(props:Props){
    }
    const pub=await publishDraftId(draftId);
    applyLive(pub.theme?.payload||payload);
-   await refreshLibrary(); // previous live is now a draft in the list
+   await refreshOrWarn(); // previous live is now a draft in the list
    toast.success(`${p.name} is now Live — shoppers see it.`);
    focusCustomize();
    router.refresh();
@@ -354,7 +369,7 @@ export function ThemesHome(props:Props){
      body:JSON.stringify({password:pw})});
    const data=await r.json().catch(()=>({}));
    if(!r.ok)throw new Error(data.error||'Could not delete that draft.');
-   setPw('');setShowPw(false);await refreshLibrary();
+   setPw('');setShowPw(false);await refreshOrWarn();
    /* Deleting the draft being previewed silently swapped the main
       pane to whatever preset was selected before it — land on Live. */
    if(selDraftId===d.id){setSelDraftId('');if(activeKey)setSelected(activeKey);}
@@ -375,20 +390,26 @@ export function ThemesHome(props:Props){
   try{
    const pub=await publishDraftId(d.id);
    applyLive(pub.theme?.payload||d.payload);
-   await refreshLibrary();
+   await refreshOrWarn();
    toast.success(`“${draftName(d)}” is now Live — shoppers see it.`);
    focusCustomize();
    router.refresh();
   }catch(e:any){setErr(e?.message||'Make Live failed.');toast.error(e?.message||'Make Live failed.')}
   finally{setBusy('')}
  }
+ const previewingRef=useRef(false);
  async function previewDraft(d:any){
-  if(busy||!canManage)return;
+  /* busy is state: a same-tick double-tap ran this twice and minted
+     two preview links (confirm-guarded actions already ref-guard). */
+  if(busy||!canManage||previewingRef.current)return;
+  previewingRef.current=true;
   setBusy('preview-'+d.id);setErr('');
   try{
    const r=await fetch(`/api/dashboard/${props.slug}/themes/${d.id}/preview-link`,{method:'POST'});
    const data=await r.json().catch(()=>({}));
    if(!r.ok)throw new Error(data.error||'Preview link failed.');
+   /* Ok with no url copied "…undefined" and claimed success. */
+   if(!data.url)throw new Error('Preview link failed — no link came back. Try again.');
    const url=window.location.origin+data.url;
    try{await navigator.clipboard.writeText(url);
     toast.success('Preview link copied — anyone with it can view this draft for 7 days. Shoppers still see the Live theme.');}
@@ -398,7 +419,7 @@ export function ThemesHome(props:Props){
     toast.error('Copy failed — the preview link is at the top of the preview.');
     mainRef.current?.scrollIntoView({behavior:scrollBehavior(),block:'start'});}
   }catch(e:any){setErr(e?.message||'Preview link failed.');toast.error(e?.message||'Preview link failed.')}
-  finally{setBusy('')}
+  finally{setBusy('');previewingRef.current=false;}
  }
  async function restoreBackup(snap:any){
   if(busy||!canManage)return;
@@ -410,7 +431,7 @@ export function ThemesHome(props:Props){
    const r=await fetch(`/api/dashboard/${props.slug}/themes/snapshots/${snap.id}/restore`,{method:'POST'});
    const data=await r.json().catch(()=>({}));
    if(!r.ok)throw new Error(data.error||'Restore failed.');
-   await refreshLibrary();
+   await refreshOrWarn();
    toast.success('Backup restored as a draft — preview it, then Make Live. Live theme unchanged.');
    setTimeout(()=>document.getElementById('themes-drafts')
     ?.scrollIntoView({behavior:scrollBehavior(),block:'start'}),350);
@@ -421,6 +442,7 @@ export function ThemesHome(props:Props){
  async function importZip(file:File){
   if(!canManage||busy)return; // picker opened before a Make Live started
   if(!/\.zip$/i.test(file.name)){setErr('Upload a .zip file.');toast.error('Upload a .zip file.');return}
+  if(!file.size){setErr('That .zip file is empty — pick the theme zip again.');toast.error('That .zip file is empty — pick the theme zip again.');return}
   if(file.size>25*1024*1024){setErr('Theme zip is too large (max 25 MB).');toast.error('Theme zip is too large (max 25 MB).');return}
   setBusy('import');setErr('');
   try{
@@ -429,7 +451,7 @@ export function ThemesHome(props:Props){
    const d=await r.json().catch(()=>({}));
    if(!r.ok)throw new Error(d.error||'Import failed.');
    toast.success('Theme imported as a draft — shoppers still see the Live theme. Preview it, then Make Live.');
-   await refreshLibrary();
+   await refreshOrWarn();
    /* The new draft lands below 9 themes, off-screen: take the seller
       to it instead of leaving them hunting for what they imported. */
    setTimeout(()=>document.getElementById('themes-drafts')

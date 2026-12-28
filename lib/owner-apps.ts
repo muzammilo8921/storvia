@@ -1,6 +1,5 @@
 import {prisma} from './prisma';
 import {APP_CATALOG,APP_KEYS,installedApps,type AppDef} from './apps';
-import {parseJSON} from './utils';
 import {logActivity} from './auth';
 
 // Owner apps management (agent 018). Catalog definitions stay in lib/apps.ts
@@ -13,8 +12,19 @@ export type ManagedApp=AppDef&{enabled:boolean;featured:boolean;installs:number;
 type Override={enabled?:boolean;featured?:boolean;name?:string;desc?:string;category?:string};
 const SETTING_KEY='appCatalog';
 async function getOverrides():Promise<Record<string,Override>>{
- try{const row=await prisma.platformSetting.findUnique({where:{key:SETTING_KEY}});
-  const v=parseJSON<any>(row?.value,{});return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}catch{return{}}
+ // No catch-to-{}: a failed read read as "nothing disabled" (install
+ // gate re-opened) and setAppEnabled/updateAppMeta then SAVED that
+ // empty doc over every stored override, wiping the disabled list.
+ // Throw instead — callers fail closed / 500 honestly, nothing wiped.
+ const row=await prisma.platformSetting.findUnique({where:{key:SETTING_KEY}});
+ if(!row?.value?.trim())return{};
+ // Corrupt/non-object doc is the same wipe as a failed read: parseJSON
+ // fallback {} read as "nothing disabled" and the next save wrote it
+ // over every override. Throw, doc intact.
+ let v:any;try{v=JSON.parse(row.value)}catch{v=null}
+ if(!v||typeof v!=='object'||Array.isArray(v))
+  throw new Error('App catalog data is corrupted. Contact support.');
+ return v;
 }
 async function saveOverrides(o:Record<string,Override>){
  await prisma.platformSetting.upsert({where:{key:SETTING_KEY},
@@ -30,6 +40,11 @@ export async function toggleStoreAppAtomic(storeId:string,key:string,install:boo
   const rows=await tx.$queryRawUnsafe(
    'SELECT "apps" FROM "Store" WHERE "id" = $1 FOR UPDATE',storeId);
   if(!rows?.length)return null;
+  // Corrupt/non-array apps blob must not read as []: the toggle write
+  // below would replace every installed app with just this one.
+  if(typeof rows[0].apps==='string'&&rows[0].apps.trim()){
+   let v:any;try{v=JSON.parse(rows[0].apps)}catch{v=null}
+   if(!Array.isArray(v))throw new Error('Store apps data is corrupted. Contact support.');}
   const cur=new Set(installedApps({apps:rows[0].apps}));
   install?cur.add(key):cur.delete(key);
   const apps=[...cur];

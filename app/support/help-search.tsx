@@ -9,18 +9,18 @@ import {FAQS,faqCategoryLabel} from '@/lib/faq';
 const faqId=(q:string)=>`faq-${q.replace(/[^a-z0-9]+/gi,'-').toLowerCase()}`;
 const TOPICS:{title:string;keys:string;href:string;sub:string}[]=[
  {title:'Refunds & cancellation',keys:'refund cancel cancellation money back plan billing charge card paisa paise paisy wapas wapis raqam chahiye',href:'/refund',sub:'Refund page'},
- {title:'Plans & billing',keys:'billing price pricing growth pro free month card pay payment stripe qeemat paisa paisy muft daam kitne kitny mahina kitnay paisay lagty lagte sasta sasti mehnga mehngi fees lazmi extra bill kab tak chalega upgrade قیمت مفت کتنی مہینے مہینہ',href:'/faq#faq-is-storvia-free-',sub:'Billing'},
- {title:'Themes & store look',keys:'theme themes design look colors fonts template minimal marzi rang badalna shakl logo banner header',href:'/faq#faq-can-i-change-how-my-store-looks-',sub:'Themes'},
+ {title:'Plans & billing',keys:'billing price pricing growth pro free month card pay payment stripe qeemat paisa paisy muft daam kitne kitny mahina kitnay paisay lagty lagte sasta sasti mehnga mehngi fees lazmi extra bill kab tak chalega upgrade baghair khud bakhud kat kholne paise pehle dene parenge قیمت مفت کتنی مہینے مہینہ',href:'/faq#faq-is-storvia-free-',sub:'Billing'},
+ {title:'Themes & store look',keys:'theme themes design look colors fonts template minimal marzi rang badalna shakl logo banner header sajawat badalni',href:'/faq#faq-can-i-change-how-my-store-looks-',sub:'Themes'},
  {title:'Customer payments',keys:'payments payment cod cash on delivery safepay payfast bank checkout paisa paise ghar gahak charges easypaisa jazzcash raast naqad aadha baqi udhar ادائیگی گاہک',href:'/faq#faq-how-do-my-customers-pay-me-',sub:'Orders'},
  {title:'Suspended account',keys:'suspended suspension blocked cannot sign in account band khata',href:'/faq#faq-my-account-is-suspended-what-do-i-do-',sub:'Support'},
  {title:'Custom domain',keys:'domain dns custom domain website address link own buy purchase registrar apna naam muft milega khareedna khareed',href:'/faq#faq-can-i-use-my-own-domain-',sub:'Themes'},
  {title:'Forgot password / login code',keys:'password forgot reset otp code not received verification email login sign in bhool gaya nahi aya aaya dair der aata پاس ورڈ بھول',href:'/faq#faq-i-forgot-my-password-what-do-i-do-',sub:'Support'},
- {title:'Discounts & gift cards',keys:'discount coupon code gift card offer sale promo bachat tohfa saste purana khaas chhoot hafte purane gahak',href:'/faq#faq-can-i-offer-discounts-and-gift-cards-',sub:'Orders'},
+ {title:'Discounts & gift cards',keys:'discount coupon code gift card offer sale promo bachat tohfa saste purana khaas chhoot hafte purane gahak bech sakta',href:'/faq#faq-can-i-offer-discounts-and-gift-cards-',sub:'Orders'},
  {title:'Email sender / store mail',keys:'email sender from address newsletter campaign store mail gmail smtp khabar',href:'/faq#faq-how-do-i-email-my-customers-',sub:'Orders'},
- {title:'Returns & exchanges',keys:'returns return exchange exchanges refund customer order cancel wapis wapsi wapas paisy paisay cheez tabdeel tabdeeli size raqam milegi naraz رقم واپس گاہک parcel liya',href:'/faq#faq-how-do-returns-exchanges-and-customer-refunds-work-',sub:'Orders'},
- {title:'Sales & customers',keys:'sales sale aaj kitni dekhni report analytics customer customers list',href:'/faq#faq-can-i-see-my-sales-and-customers-',sub:'Orders'},
+ {title:'Returns & exchanges',keys:'returns return exchange exchanges refund customer order cancel wapis wapsi wapas paisy paisay cheez tabdeel tabdeeli size raqam milegi naraz رقم واپس گاہک parcel liya bhej paisa gahak',href:'/faq#faq-how-do-returns-exchanges-and-customer-refunds-work-',sub:'Orders'},
+ {title:'Sales & customers',keys:'sales sale aaj kitni dekhni report analytics customer customers list hisab kitab dekhun',href:'/faq#faq-can-i-see-my-sales-and-customers-',sub:'Orders'},
  {title:'Cart recovery, points & wishlist',keys:'cart chor abandoned recover points inaam loyalty pasand dil wishlist haale dekha recently stock batao notify',href:'/faq#faq-can-i-recover-abandoned-carts-and-reward-repeat-customers-',sub:'Orders'},
- {title:'After the free month',keys:'trial ended expired grace paused delete account restart free month again muft mahina baad khatam dobara band website jayegi dukaan',href:'/faq#faq-what-happens-after-the-free-month-',sub:'Billing'},
+ {title:'After the free month',keys:'trial ended expired grace paused delete account restart free month again muft mahina baad khatam dobara band guzar website jayegi dukaan',href:'/faq#faq-what-happens-after-the-free-month-',sub:'Billing'},
 ];
 export function HelpSearch(){
  const [q,setQ]=useState('');

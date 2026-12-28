@@ -33,6 +33,9 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
  const [saved,setSaved]=useState(()=>JSON.stringify(start));
  const dirty=JSON.stringify(menus)!==saved;
  useEffect(()=>{if(dirty)setMsg('');},[dirty]);
+ // A save error stayed while the seller fixed the link it complained
+ // about (dirty was already true, so the effect above never re-ran).
+ useEffect(()=>{setErr('');},[menus]);
  // Was beforeunload-only: sidebar/bottom-nav clicks discarded menu edits.
  useUnsavedGuard(dirty,'menu changes');
  const issues:string[]=[];{const handles=new Set<string>();const placed=new Map<string,string>();
@@ -70,7 +73,7 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
   setMenus([...menus,copy]);setSel(copy.id);}
  async function removeMenu(){if(!menu||menus.length<2)return;
   if(!await confirm({title:`Delete menu "${menu.title}"?`,danger:true,confirmLabel:'Delete menu',cancelLabel:'Keep it',
-   description:`Its items${menu.location!=='custom'?` and its ${menu.location} placement`:''} go with it once you save.`}))return;
+   description:`Its items${menu.location!=='custom'?` and its ${menu.location} placement`:''} go with it once you save.`+(dirty?' You also have other unsaved menu changes — they stay unsaved until you Save.':'')}))return;
   const rest=menus.filter(m=>m.id!==menu.id);setMenus(rest);setSel(rest[0].id);}
  async function save(){setMsg('');setErr('');setBusy(true);
   try{
@@ -114,9 +117,12 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
        {depth<2&&<button type="button" className="btn secondary small" style={{minHeight:44,minWidth:44}}
         onClick={()=>on({children:[...it.children,blank()]})}>+ Sub-item</button>}
        <button type="button" className="btn danger small" style={{minHeight:44,minWidth:44}} aria-label={`Delete ${it.label}`}
-        onClick={async()=>{if(it.children.length&&!await confirm({title:`Delete "${it.label}" and its sub-items?`,
-          danger:true,confirmLabel:'Delete',cancelLabel:'Keep it',
-          description:'The whole dropdown goes once you save.'}))return;
+        onClick={async()=>{const typed=it.label.trim()&&it.label!=='New link';
+          // One tap on ✕ silently dropped a typed link (no undo here).
+          if((it.children.length||typed)&&!await confirm({
+           title:it.children.length?`Delete "${it.label}" and its sub-items?`:`Delete link "${it.label}"?`,
+           danger:true,confirmLabel:'Delete',cancelLabel:'Keep it',
+           description:it.children.length?'The whole dropdown goes once you save.':'It goes once you save menus.'}))return;
          set(items.filter((_,j)=>j!==i));}}>✕</button>
       </div>
      </div>

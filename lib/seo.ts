@@ -43,8 +43,12 @@ export function absUrl(pathOrUrl?: string | null): string | undefined {
   const v = str(pathOrUrl).trim();
   if (!v) return undefined;
   if (/^(data|javascript|blob|mailto|tel):/i.test(v)) return undefined;
-  if (/^https?:\/\//i.test(v)) return v;
-  if (v.startsWith('//')) return `https:${v}`;
+  // Seller/owner-stored image+path values: protocol-relative //evil was
+  // promoted to https://evil in OG/JSON-LD, and loopback/userinfo https
+  // passed verbatim for crawlers/shoppers to fetch. Public http(s) only;
+  // internal paths must not be protocol-relative/backslash forms.
+  if (/^https?:\/\//i.test(v)) return isPublicHttpUrl(v) ? v : undefined;
+  if (/^[/\\]{2}/.test(v) || v.includes('\\')) return undefined;
   return `${siteUrl()}${v.startsWith('/') ? '' : '/'}${v}`;
 }
 

@@ -34,9 +34,17 @@ export function assertStoreSellable(store: StoreLike | null | undefined, setting
   if (store.status !== 'active')
     return { ok: false, status: 403, error: 'This store is temporarily unavailable.' };
   let s: any = settings;
-  if (s === undefined) {
-    try { s = JSON.parse(store.settings || '{}'); } catch { s = {}; }
-  }
+  // Corrupt/non-object settings blob must not read as {}: storeOpen
+  // (paused store) lives in that blob, so {} re-opened a paused store
+  // for orders. Check the stored blob even when the caller passed a
+  // parsed-from-it object (parseJSON already swallowed the corruption).
+  if (typeof store.settings === 'string' && store.settings.trim()) {
+    let parsed: any;
+    try { parsed = JSON.parse(store.settings); } catch { parsed = null; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      return { ok: false, status: 403, error: 'This store is temporarily unavailable.' };
+    if (s === undefined) s = parsed;
+  } else if (s === undefined) s = {};
   // Plan pause (free month + grace over, unpaid): no orders. Legacy stores
   // with no trial/period dates are NOT paused here (backfill first, jan:
   // existing stores must not instantly pause) unless explicitly paused.

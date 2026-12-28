@@ -33,7 +33,7 @@ export default function OrderDraftCreate({ slug, products, currency }: {
     shipping: '0', discount: '0', note: '', tags: '' });
   const [lines, setLines] = useState<Line[]>([{ productId: '', variantId: '', quantity: 1 }]);
   const set = (k: string) => (e: any) => { setErr(''); setFieldErr(f => ({ ...f, [k]: '' })); setForm({ ...form, [k]: e.target.value }); };
-  const dirty = Object.values(form).some((v) => v && v !== '0') || lines.some((l) => l.productId);
+  const dirty = Object.values(form).some((v) => v && v !== '0') || lines.some((l) => l.productId || l.quantity !== 1) || lines.length > 1;
   useUnsavedGuard(open && dirty, 'draft order changes');
   const subtotal = lines.reduce((s, l) => { const p = products.find((x) => x.id === l.productId); const v = p?.variants.find((x) => x.id === l.variantId); return s + (p ? (v ? v.price : p.price) * l.quantity : 0); }, 0);
 
@@ -150,7 +150,11 @@ export default function OrderDraftCreate({ slug, products, currency }: {
           if (dirty && !(await confirm({ title: 'Throw away this draft?', danger: true,
             description: 'Nothing has been saved yet — the customer and products you typed will be lost.',
             confirmLabel: 'Throw away', cancelLabel: 'Keep editing' }))) return;
-          setOpen(false);
+          // Reset on throw-away, or reopening resurrected the draft.
+          setForm({ name: '', email: '', phone: '', city: '', address: '',
+            shipping: '0', discount: '0', note: '', tags: '' });
+          setLines([{ productId: '', variantId: '', quantity: 1 }]);
+          setErr(''); setFieldErr({}); setOpen(false);
         }}>Cancel</button>
       </div>
     </form>

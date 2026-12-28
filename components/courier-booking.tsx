@@ -70,7 +70,9 @@ export function CourierBooking({ slug, orderId }: { slug: string; orderId: strin
           : d.emailQueued ? ' — tracking email queued, it will send automatically'
           : d.emailSkipped === 'no-customer-email' ? ' — not emailed (order has no email)'
           : d.emailSkipped ? ' — tracking email could not be sent' : ''}.`});
-      setForm((f: any) => ({ ...f, trackingNumber: '', trackingUrl: '', note: '', fee: '' }));
+      // Reset courier/toggles too: leaving them non-default kept the
+      // unsaved guard warning forever after a successful save.
+      setForm({ courier: 'tcs', trackingNumber: '', trackingUrl: '', fee: '', note: '', markShipped: true, notifyCustomer: true });
       await load(); router.refresh();
     } catch { setResult({zone:'book',text:'Network error — booking may not have saved. Tap Save again; the same tracking number will not duplicate.'}); }
     finally { setBusy(false); }

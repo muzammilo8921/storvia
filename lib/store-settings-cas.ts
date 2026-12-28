@@ -11,7 +11,6 @@
 // string when the mutation also writes theme); on contention the
 // mutation re-runs against the fresh row, bounded, then 409.
 import {prisma} from './prisma';
-import {parseJSON} from './utils';
 
 export type SettingsMutation<T> =
   | {settings: Record<string, any>; extra?: Record<string, any>; value: T}
@@ -29,9 +28,20 @@ export async function updateStoreSettingsCas<T>(
     const store: any = await prisma.store.findUnique({where: {id: storeId}});
     if (!store) return {ok: false, error: 'Store not found.', status: 404};
     const settingsRaw = store.settings ?? '';
-    const parsed = parseJSON<any>(settingsRaw, {});
-    const settings = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? parsed : {};
+    // Corrupt/non-object blob must not read as {}: the CAS write below
+    // would then replace the whole blob (customDomain/domainToken,
+    // bankDetails, pixel tokens, zones…) with just this patch and
+    // claim success. Fail the save, blob intact (newsletter-campaigns
+    // loadRaw pattern). Empty/absent is genuinely no settings.
+    let settings: Record<string, any> = {};
+    if (String(settingsRaw).trim()) {
+      let parsed: any;
+      try { parsed = JSON.parse(settingsRaw); } catch { parsed = null; }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+        return {ok: false, status: 500,
+          error: 'Store settings data is corrupted. Contact support before saving.'};
+      settings = parsed;
+    }
     const out = mutate({store, settings});
     if ('error' in out)
       return {ok: false, error: out.error, status: out.status || 400};
@@ -71,9 +81,20 @@ export async function updateStoreThemeCas<T>(
     const store: any = await prisma.store.findUnique({where: {id: storeId}});
     if (!store) return {ok: false, error: 'Store not found.', status: 404};
     const themeRaw = store.theme ?? '';
-    const parsed = parseJSON<any>(themeRaw, {});
-    const theme = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? parsed : {};
+    // Corrupt/non-object blob must not read as {} (settings CAS above
+    // already guards this): the CAS write below would then replace
+    // the whole theme blob (preset, colours, hero, header/footer,
+    // menus…) with just this patch and claim success. Fail the save,
+    // blob intact. Empty/absent is genuinely no theme yet.
+    let theme: Record<string, any> = {};
+    if (String(themeRaw).trim()) {
+      let parsed: any;
+      try { parsed = JSON.parse(themeRaw); } catch { parsed = null; }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+        return {ok: false, status: 500,
+          error: 'Store theme data is corrupted. Contact support before saving.'};
+      theme = parsed;
+    }
     const out = mutate({store, theme});
     if ('error' in out)
       return {ok: false, error: out.error, status: out.status || 400};

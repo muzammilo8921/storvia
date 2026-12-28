@@ -29,7 +29,8 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   return NextResponse.json({error:'Bank transfer is not available. Pay by card (Stripe).'},{status:410});
  if(await sharedRateLimited(null,'billing-hosted',ctx.store.id,10,3600_000))
   return NextResponse.json({error:'Too many checkout attempts. Try again later.'},{status:429});
- if(await stripeTestBlocked())return NextResponse.json({error:'Card payment is in test mode and cannot buy a real plan.'},{status:501});
+ try{if(await stripeTestBlocked())return NextResponse.json({error:'Card payment is in test mode and cannot buy a real plan.'},{status:501});}
+ catch{return NextResponse.json({error:'Could not check card payment setup. Try again.'},{status:502});}
  try{
   if(p.data.action==='cancel'){await cancelBillingSub(ctx.store.id);return NextResponse.json({ok:true,message:'Subscription will end at period end. Store stays live until then.'});}
   const active=await activeBillingSubs(ctx.store.id);

@@ -178,7 +178,7 @@ export async function cleanupDeletedStore(
         // app/api/domains detachIfOrphaned): scan time counts, so
         // lock-hold cannot pass the 30s tx timeout after detaching.
         const lockStart = Date.now();
-        if (await domainClaimedByOther(cap.customDomain, cap.storeId, tx)) return inner;
+        if (await domainClaimedByOther(cap.customDomain, cap.storeId, tx, Date.now() + 10_000)) return inner; // batch64 scan deadline under lock
         const left = 15_000 - (Date.now() - lockStart);
         if (left < 1_000) {
           inner.push(`domain ${cap.customDomain} detach not attempted (detach budget exhausted by the claim check) — remove it in the Vercel project settings if still attached`);

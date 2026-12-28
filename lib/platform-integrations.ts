@@ -38,7 +38,11 @@ async function saved(strict=false):Promise<PlatformIntegrations>{
  try{
   const row=await prisma.platformSetting.findUnique({where:{key:KEY}});
   if(!row?.value)return{...EMPTY};
-  const c=decryptCredentials(row.value)||{};
+  // Saved-but-undecryptable (key rotation/corrupt) is not "nothing
+  // saved": EMPTY fell through to ENV tokens (resurrecting rotated-
+  // away credentials) and save/clear then wiped the saved groups.
+  const c=decryptCredentials(row.value);
+  if(!c)throw new Error('Saved integration config could not be decrypted. Re-save it in Owner Settings.');
   return{...EMPTY,...Object.fromEntries(Object.keys(EMPTY).map(k=>[k,String((c as any)[k]||'')]))} as PlatformIntegrations;
  }catch(e){if(strict)throw e;return{...EMPTY}}
 }
@@ -50,7 +54,12 @@ export async function platformIntegrationsStrict():Promise<PlatformIntegrations>
  return platformIntegrationsFrom(await saved(true));
 }
 export async function platformIntegrations():Promise<PlatformIntegrations>{
- return platformIntegrationsFrom(await saved());
+ // Strict (next40): catch-to-EMPTY fell through to ENV Vercel/Blob
+ // tokens on a saved-config read failure, resurrecting rotated-away
+ // credentials for uploads/domain attach (billing next39 pattern).
+ // Env-only setups unaffected: the row query succeeds with null.
+ // Display callers already catch; action callers fail closed.
+ return platformIntegrationsFrom(await saved(true));
 }
 function platformIntegrationsFrom(s:PlatformIntegrations):PlatformIntegrations{
  return{
@@ -65,7 +74,7 @@ function platformIntegrationsFrom(s:PlatformIntegrations):PlatformIntegrations{
  };
 }
 export async function platformIntegrationsStatus(){
- const s=await saved();const e=await platformIntegrations();
+ const s=await saved(true);const e=platformIntegrationsFrom(s); // strict: status claimed env/none on a failed saved read
  const src=(savedVal:string,envVal:string)=>savedVal?'saved':envVal?'env':'none';
  return{
   vercel:{configured:!!(e.vercelToken&&e.vercelProjectId),
@@ -82,7 +91,9 @@ export async function platformIntegrationsStatus(){
 }
 /** Save one group. Blank secret keeps the saved secret. Owner reauth in API. */
 export async function savePlatformIntegration(group:string,input:any){
- const prev=await saved();const next={...prev};
+ // Strict prev read: catch-to-EMPTY made saving one group wipe the
+ // other groups' saved secrets (blank-keep had nothing to keep).
+ const prev=await saved(true);const next={...prev};
  if(group==='vercel'){
   next.vercelToken=bounded(input?.token,500)||prev.vercelToken;
   next.vercelProjectId=bounded(input?.projectId,100);
@@ -113,7 +124,8 @@ export async function savePlatformIntegration(group:string,input:any){
  return platformIntegrationsStatus();
 }
 export async function clearPlatformIntegration(group:string){
- const prev=await saved();const next={...prev};
+ // Strict prev read: clearing one group on a failed read wiped all.
+ const prev=await saved(true);const next={...prev};
  if(group==='vercel'){next.vercelToken='';next.vercelProjectId='';next.vercelTeamId='';}
  else if(group==='blob')next.blobToken='';
  else if(group==='site'){next.siteUrl='';next.platformDomain='';next.cnameTarget='';next.subdomainsLive='';}

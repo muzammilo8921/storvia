@@ -58,7 +58,7 @@ export function PublishFields({value,onChange}:{value:PublishValue;onChange:(v:P
    Published <span className="pill">{status}</span></label>
   <div><label htmlFor={`pub-at-${uid}`}>Publish at <span className="muted">(optional — a future time schedules it; picking a time also ticks Published)</span></label>
    <input id={`pub-at-${uid}`} className="input" style={{minHeight:48,fontSize:16}} type="datetime-local" value={value.publishAt}
-    onChange={e=>onChange({published:true,publishAt:e.target.value})}/></div>
+    onChange={e=>onChange({published:e.target.value?true:value.published,publishAt:e.target.value})}/></div>
   {value.publishAt&&<button type="button" className="btn secondary small" style={{minHeight:44}}
    onClick={()=>onChange({...value,publishAt:''})}>Clear date</button>}
  </div>;

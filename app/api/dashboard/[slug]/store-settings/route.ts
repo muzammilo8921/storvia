@@ -68,7 +68,20 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     // stored values, so form round-trips are unaffected.
     'whatsappOff','whatsappLabel','whatsappGreeting','whatsappMessage',
     'whatsappAgentName','whatsappPosition','whatsappShowLabel',
-    'whatsappDelaySeconds','whatsappHideOnCheckout'])delete incoming[k];
+    'whatsappDelaySeconds','whatsappHideOnCheckout',
+    // batch64: Payments/Taxes/Shipping/Languages have dedicated tabs
+    // (settings-section allowlists + COD min/max validation); the
+    // general form strips these client-side, but the server accepted
+    // them, so a stale/forged general save could redirect bankDetails
+    // or break COD bounds bypassing that validation. Domain keys are
+    // already stripped in mergeSettingsBlob; listed for the record.
+    'bankDetails','bankTransferEnabled','codEnabled','codFee',
+    'codMinOrder','codMaxOrder','codInstructions','taxEnabled',
+    'taxPercent','taxLabel','taxInclusive','taxOnShipping','taxId',
+    'taxRegionRates','shippingFee','freeShippingOver','languages',
+    'defaultLanguage','customDomain','domainStatus','domainVerifiedAt',
+    'domainClaimedAt','domainLiveAt','sslStatus','domainDetail',
+    'slugHistory'])delete incoming[k];
   // Partial-save guard: blank/null incoming values never wipe stored email,
   // phone, address, pixels, currency, shipping/tax numbers etc. Explicit
   // clearing goes through clearFields:[...] so intent is unambiguous.

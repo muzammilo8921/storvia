@@ -13,10 +13,11 @@ async function GETHandler(req:Request){
  const authError=cronAuthError(req);if(authError)return authError;
  const dryRun=new URL(req.url).searchParams.get('dryRun')==='1';
  return runCronJob('media-gc',async()=>{
- const r=await collectOrphanedMedia({dryRun});
+ const started=Date.now(); // batch64 one total budget (was GC 50s + sweep 120s)
+ const r=await collectOrphanedMedia({dryRun,deadlineMs:40_000});
  // Deleted-store Blob purge markers: retry failed chunks daily so a
  // failed cleanup cannot leak CDN objects forever (never on dryRun).
- const blobPurge=dryRun?undefined:await sweepBlobPurgeMarkers()
+ const blobPurge=dryRun?undefined:await sweepBlobPurgeMarkers({deadlineMs:Math.max(1_000,55_000-(Date.now()-started))})
   .catch((e:any)=>{console.error('[cron/media-gc] blob sweep failed:',e?.code||'',e instanceof Error?e.message:e);
    return{markers:-1,purged:0,failed:1,undecryptable:0,listFailed:true}});
  let partial=!dryRun&&!!(blobPurge&&(blobPurge.failed||blobPurge.undecryptable||blobPurge.listFailed)

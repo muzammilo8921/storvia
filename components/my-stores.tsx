@@ -1,7 +1,7 @@
 'use client';
 import CustomSelect from './custom-select';
 import Link from 'next/link';
-import {useMemo,useState} from 'react';
+import {useMemo,useRef,useState} from 'react';
 import type {MyStore} from '@/lib/my-stores-shared';
 import {filterMyStores,summarizeMyStores} from '@/lib/my-stores-shared';
 import {EmptyState} from '@/components/empty-state';
@@ -17,14 +17,17 @@ export function MyStoresList({stores}:{stores:MyStore[]}){
  const [q,setQ]=useState('');const [role,setRole]=useState('all');const [status,setStatus]=useState('all');
  const [plan,setPlan]=useState('all');const [sort,setSort]=useState('recent');const [copied,setCopied]=useState('');
  const [page,setPage]=useState(1);const [perPage,setPerPage]=useState(20);const [copyErr,setCopyErr]=useState<{id:string;msg:string}|null>(null);
- const resetPage=<T,>(set:(v:T)=>void)=>(v:T)=>{set(v);setPage(1);};
+ // A copy failure left over from before a search/filter read as if the
+ // link now on screen had just failed.
+ const resetPage=<T,>(set:(v:T)=>void)=>(v:T)=>{set(v);setPage(1);setCopyErr(null);};
+ const copyTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const summary=useMemo(()=>summarizeMyStores(stores),[stores]);
  const plans=useMemo(()=>[...new Set(stores.map(s=>s.plan))].sort(),[stores]);
  const statuses=useMemo(()=>[...new Set(stores.map(s=>s.status))].sort(),[stores]);
  const shown=useMemo(()=>filterMyStores(stores,{q,role,status,plan,sort}),[stores,q,role,status,plan,sort]);
  const curPage=Math.min(page,Math.max(1,Math.ceil(shown.length/perPage)));
  const pageStores=shown.slice((curPage-1)*perPage,curPage*perPage);
- const copy=async(s:MyStore)=>{try{await navigator.clipboard.writeText(location.origin+s.storefrontUrl);setCopyErr(null);setCopied(s.id);setTimeout(()=>setCopied(''),1800)}catch{setCopied('');setCopyErr({id:s.id,msg:`Copy did not work — the store link is ${location.origin}${s.storefrontUrl}`})}};
+ const copy=async(s:MyStore)=>{try{await navigator.clipboard.writeText(location.origin+s.storefrontUrl);setCopyErr(null);setCopied(s.id);if(copyTimer.current)clearTimeout(copyTimer.current);copyTimer.current=setTimeout(()=>setCopied(''),1800)}catch{setCopied('');setCopyErr({id:s.id,msg:`Copy did not work — the store link is ${location.origin}${s.storefrontUrl}`})}};
 
  if(!stores.length)return <div style={{marginTop:24}}><EmptyState kind="stores" action={{label:'Create store',href:'/onboarding'}}/></div>;
 
@@ -57,7 +60,7 @@ export function MyStoresList({stores}:{stores:MyStore[]}){
   </div>
   <p className="muted" role="status" style={{fontSize:13,margin:'12px 0 0'}}>Showing {shown.length} of {stores.length} stores</p>
 
-  {!shown.length?<div style={{marginTop:16}}><EmptyState kind="stores" filtered title="No store matches" action={{label:'Clear filters',onClick:()=>{setQ('');setRole('all');setStatus('all');setPlan('all');setPage(1)}}}/></div>
+  {!shown.length?<div style={{marginTop:16}}><EmptyState kind="stores" filtered title="No store matches" action={{label:'Clear filters',onClick:()=>{setQ('');setRole('all');setStatus('all');setPlan('all');setPage(1);setCopyErr(null)}}}/></div>
   :<><div className="grid grid3" style={{marginTop:16}}>{pageStores.map(s=>
    <article key={s.id} className="card" style={{...glass,padding:0,overflow:'hidden',display:'flex',flexDirection:'column'}}>
     <div style={{height:8,background:s.accent}}/>

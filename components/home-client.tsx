@@ -200,7 +200,7 @@ export type HomeApp={key:string;name:string;desc:string;icon:string;category:str
 export function HomeApps({apps}:{apps:HomeApp[]}){
  const [q,setQ]=useState('');const [cat,setCat]=useState('All');
  const cats=['All',...new Set(apps.map(a=>a.category))];
- const words=q.trim().toLowerCase().split(/\s+/).filter(w=>w&&!['ho','gaya','ki','ka','ke','se','hai','hain','kar','karo','wala','wali','walo','walay','ko','mein','me','par','bhi','karna','lagana','lagani','lagao','order','dena','ek','kya','kaise','mujhe','chahiye','aur','ya','banda','hone','to','nahi','nahin','sirf','abhi','phir'].includes(w));
+ const words=q.trim().toLowerCase().split(/\s+/).filter(w=>w&&!['ho','gaya','ki','ka','ke','se','hai','hain','kar','karo','wala','wali','walo','walay','ko','mein','me','par','bhi','karna','lagana','lagani','lagao','order','dena','ek','kya','kaise','mujhe','chahiye','aur','ya','banda','hone','to','nahi','nahin','sirf','abhi','phir','lo','le','do','app','apps'].includes(w));
  const searchRef=useRef<HTMLInputElement>(null);
  // Typed before hydration (slow phone): keep the query, like support
  // search — a controlled input otherwise resets it to '' and shows
@@ -235,10 +235,23 @@ export function HomeApps({apps}:{apps:HomeApp[]}){
   aye:['notify','stock'],list:['wishlist','favourite'],mail:['email'],
   // next30: tabsara (review) was 0 of 10
   tabsara:['reviews','ratings'],tabsaray:['reviews','ratings'],
-  wafadari:['loyalty'],khareed:['buy','quick'],tez:['quick','sticky']};
+  wafadari:['loyalty'],khareed:['buy','quick'],tez:['quick','sticky'],
+  // next39: baat = talk on WhatsApp (gahak alone pulled 4 apps)
+  baat:['whatsapp','message'],
+  // next40: dekhi (seen) = recently viewed
+  dekhi:['recently','viewed']};
  const inCat=apps.filter(a=>cat==='All'||a.category===cat);
  const scored=inCat.map(a=>{const t=`${a.name} ${a.desc} ${a.category}`.toLowerCase();
-  return {a,n:words.filter(w=>(w!=='sale'&&t.includes(w))||(alias[w]??[]).some(x=>t.includes(x))).length}});
+  // next39: "khatam cheez ki khabar do" tied Countdown (khatam+khabar)
+  // with Back in Stock — sold-out + tell-me is the stock alert.
+  const boost=(a.key==='backinstock'&&words.includes('khatam')&&words.includes('khabar')?2:0)
+   // next40: inaam (reward) names Loyalty; number/khareed pulled WhatsApp/Sticky
+   +(a.key==='loyalty'&&words.includes('inaam')?2:0)
+   // next41: "points har khareed" also pulled Sticky via khareed->buy
+   +(a.key==='loyalty'&&words.includes('points')?2:0)
+   // next42: "whatsapp par sawal jawab gahak" tied 4 apps via gahak
+   +(a.key==='whatsapp'&&words.includes('whatsapp')?2:0);
+  return {a,n:boost+words.filter(w=>(w!=='sale'&&t.includes(w))||(alias[w]??[]).some(x=>t.includes(x))).length}});
  // All-word hits win; otherwise best partial ("email ya whatsapp",
  // "chat button neeche" name two features — was 0 of 10). No word
  // matching at all stays an honest empty line.
@@ -250,8 +263,13 @@ export function HomeApps({apps}:{apps:HomeApp[]}){
   // next34: no discount app (dashboard feature) — "purana gahak
   // discount" showed Reviews/Wishlist/Loyalty; khabar bhejna is the
   // newsletter, no app — showed Announcement + Back in Stock.
-  'discount','video','chart','chhoot','zoom'].includes(w))
-  ||(words.includes('khabar')&&words.some(w=>['bhejne','bhejna','bhejo'].includes(w)));
+  // next41: qarz (credit) / call have no app — gahak alias showed 3
+  'discount','video','chart','chhoot','zoom','udhar','qarz','call',
+  // next42: sms/location/gift-card via gahak, stock-ginne, invoice-email
+  'sms','location','invoice','ginne','gift'].includes(w))
+  ||(words.includes('khabar')&&words.some(w=>['bhejne','bhejna','bhejo'].includes(w))
+   // next40: "stock aate hi khabar bhejo" is the stock alert, not newsletter
+   &&!words.some(w=>['stock','khatam'].includes(w)));
  const best=scored.reduce((m,x)=>Math.max(m,x.n),0);
  const visible=(!words.length?inCat:!noApp&&best?scored.filter(x=>x.n===best).map(x=>x.a):[]);
  return <>

@@ -59,9 +59,9 @@ export function BackInStockPanel({ slug }: { slug: string }) {
       <h2 style={{ marginTop: 0 }}>Back-in-stock requests</h2>
       <p className="muted">{data.pending} waiting · {data.notified} notified.
         Restocking a product emails its waiting customers automatically.</p>
+      {result?.zone==='demand'&&!(data.demand||[]).some((d:any)=>d.productId===result.id)&&<div className={result.err?'error':'success'} role={result.err?'alert':'status'} style={{marginTop:10}}>{result.text}</div>}
       {data.demand?.length > 0 && <>
         <h3>Restock demand</h3>
-        {result?.zone==='demand'&&!data.demand.some((d:any)=>d.productId===result.id)&&<div className={result.err?'error':'success'} role={result.err?'alert':'status'}>{result.text}</div>}
         {data.demand.map((d: any) => (
           <p key={`${d.productId}:${d.variantId}`} className="row between" style={{ margin: '6px 0', flexWrap:'wrap', gap:8 }}>
             <span><b>{d.productTitle}</b>{d.variantTitle ? ` · ${d.variantTitle}` : ''}
@@ -70,9 +70,9 @@ export function BackInStockPanel({ slug }: { slug: string }) {
             {result?.zone==='demand'&&result.id===d.productId&&<span className={result.err?'error':'success'} role={result.err?'alert':'status'} style={{flexBasis:'100%'}}>{result.text}</span>}
           </p>))}
       </>}
+      {result?.zone==='alerts'&&!result.id&&<div className={result.err?'error':'success'} role={result.err?'alert':'status'} style={{marginTop:10}}>{result.text}</div>}
       {data.alerts?.length > 0 && <>
         <h3>Requests</h3>
-        {result?.zone==='alerts'&&!result.id&&<div className={result.err?'error':'success'} role={result.err?'alert':'status'}>{result.text}</div>}
         {data.alerts.length > 30 && <p className="muted" role="status">Showing latest 30 of {data.alerts.length} requests.</p>}
         {data.alerts.slice(0, 30).map((a: any) => (
           <p key={a.id} className="row between" style={{ margin: '6px 0', flexWrap:'wrap', gap:8 }}>

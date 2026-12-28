@@ -9,6 +9,7 @@ import {jsonRoute} from '@/lib/api-error';
 import {sameOriginOk} from '@/lib/auth-guard';
 import {createInflateRaw} from 'node:zlib';
 import {readStreamCapped} from '@/lib/capped-body';
+import {isPublicHttpUrl,isSafeInternalPath} from '@/lib/url-guard';
 
 // --- Zip-bomb guards -------------------------------------------------------
 // Header-declared sizes are attacker-controlled, so every cap below is
@@ -417,11 +418,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   const btnLabel=sec.settings?.button_label||sec.settings?.button_text||sec.settings?.buttonLabel;
   const btnLink=sec.settings?.button_link||sec.settings?.button_url||sec.settings?.link;
   if(typeof btnLabel==='string'&&btnLabel.trim())st.buttonText=stripLiquid(btnLabel).slice(0,80);
-  if(typeof btnLink==='string'&&(/^(https:\/\/)/.test(btnLink.trim())||/^\/(?![\\/])/.test(btnLink.trim())))st.buttonLink=btnLink.trim().slice(0,500);
+  // Import door matches render guard: loopback/userinfo https was stored
+  // and only silently dropped at render (seller saw a working button).
+  if(typeof btnLink==='string'&&(isPublicHttpUrl(btnLink.trim(),{httpsOnly:true})||isSafeInternalPath(btnLink.trim())))st.buttonLink=btnLink.trim().slice(0,500);
   const videoUrl=sec.settings?.video_url||sec.settings?.videoUrl;
   if(typeof videoUrl==='string'){
    try{const u=new URL(videoUrl.trim());
-    if(u.protocol==='https:'&&/(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|vimeo\.com)$/i.test(u.hostname))
+    if(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&/(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|vimeo\.com)$/i.test(u.hostname))
      st.videoUrl=videoUrl.trim().slice(0,500);}catch{/* not a URL: dropped */}
   }
   if(typeof sec.settings?.product==='string'&&sec.settings.product){

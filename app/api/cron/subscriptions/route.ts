@@ -15,7 +15,7 @@ async function GETHandler(req: Request) {
   // rode into emailed track/subscription links unsanitised.
   const origin = siteUrl();
   const r=await runProductTypeSweeps(100, origin);
-  let partial=(r.failed||0)>0;
+  let partial=(r.failed||0)>0||!!r.deadlineExceeded;
   if(!await recordCron('subscriptions',partial?'partial':'ok',r))partial=true;
   return NextResponse.json({ok: !partial, ...r},{status:partial?500:200});
 });

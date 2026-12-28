@@ -1,6 +1,6 @@
 import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';
 import {storeCanonicalUrl} from '@/lib/seo';import {listedProductWhere} from '@/lib/products';
-import {POLICY_DEFS} from '@/lib/policies';import {escapeHtml} from '@/lib/utils';
+import {POLICY_DEFS} from '@/lib/policies';import {escapeHtml} from '@/lib/utils';import {isPublicHttpUrl} from '@/lib/url-guard';
 export const dynamic='force-dynamic';
 /** Per-store sitemap (Shopify parity): /s/<slug>/sitemap.xml lists only this
  * store's indexable URLs — home, shop, non-empty collections, listed
@@ -28,7 +28,7 @@ export async function GET(_req:Request,{params}:{params:Promise<{storeSlug:strin
     select:{slug:true,updatedAt:true},orderBy:{updatedAt:'desc'},take:1000}),
    prisma.blogPost.findMany({where:{storeId:store.id,...live},
     select:{slug:true,image:true,updatedAt:true},orderBy:{updatedAt:'desc'},take:1000}),
-  ]).catch(()=>[[],[],[],[]] as const);
+  ]); // no catch-to-empty: a DB failure served a home-only sitemap (200, cached 1h) that deindexes every product; 500 lets crawlers retry
   urls.push(
    {loc:base,lastmod:store.updatedAt,freq:'daily',pri:'1.0'},
    {loc:`${base}/shop`,lastmod:store.updatedAt,freq:'daily',pri:'0.9'},
@@ -51,7 +51,8 @@ export async function GET(_req:Request,{params}:{params:Promise<{storeSlug:strin
   .map(u=>`<url><loc>${escapeHtml(u.loc)}</loc>`+
    (u.lastmod?`<lastmod>${new Date(u.lastmod).toISOString()}</lastmod>`:'')+
    `<changefreq>${u.freq}</changefreq><priority>${u.pri}</priority>`+
-   (u.img&&/^https?:\/\//i.test(u.img)?`<image:image><image:loc>${escapeHtml(u.img)}</image:loc></image:image>`:'')+
+   (u.img&&isPublicHttpUrl(u.img)? // legacy loopback/userinfo images must not be handed to crawlers
+   `<image:image><image:loc>${escapeHtml(u.img)}</image:loc></image:image>`:'')+
    `</url>`).join('');
  const xml=`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">${body}</urlset>`;
  return new Response(xml,{headers:{'Content-Type':'application/xml; charset=utf-8',

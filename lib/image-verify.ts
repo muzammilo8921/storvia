@@ -46,7 +46,7 @@ function verifyPng(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
   if(crc32(b,i+4,i+8+len)!==u32be(b,i+8+len))return bad(`PNG chunk ${type} failed its checksum.`,sniffed);
   if(first&&type!=='IHDR')return bad('PNG is missing its header chunk.',sniffed);
   first=false;
-  if(type==='IHDR'){if(len!==13)return bad('PNG header is corrupt.',sniffed);width=u32be(b,i+8);height=u32be(b,i+12)}
+  if(type==='IHDR'){if(len!==13||width)return bad('PNG header is corrupt.',sniffed);width=u32be(b,i+8);height=u32be(b,i+12)} // second IHDR could re-declare small dims over a huge first frame
   if(type==='IDAT')sawIdat=true;
   if(['tEXt','zTXt','iTXt','eXIf','tIME'].includes(type))stripped.push(type);
   else keep.push(b.subarray(i,end));
@@ -79,7 +79,7 @@ function verifyJpeg(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
   const segEnd=i+2+len;
   if(marker>=0xc0&&marker<=0xcf&&marker!==0xc4&&marker!==0xc8&&marker!==0xcc){
    if(len<7)return bad('JPEG frame header is corrupt.',sniffed);
-   height=u16be(b,i+5);width=u16be(b,i+7);sawSof=true;
+   height=Math.max(height,u16be(b,i+5));width=Math.max(width,u16be(b,i+7));sawSof=true; // max across SOFs: a later small SOF must not hide a huge first frame
   }
   if(marker===0xda){ // SOS: entropy data until next real marker (FF00 = stuffed, FFD0-D7 = restart)
    sawSos=true;keep.push(b.subarray(i,segEnd));
@@ -135,6 +135,8 @@ function verifyGif(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
   if(kind===0x2c){ // image descriptor
    if(i+10>b.length)return bad('GIF file is truncated.',sniffed);
    const ip=b[i+9];let j=i+10;if(ip&0x80)j+=3*(2<<((ip&0x07)));
+   // Frame dims can exceed the logical screen dims the cap checked.
+   const fd=dimsOk(Math.max(width,u16le(b,i+5)),Math.max(height,u16le(b,i+7)));if(fd)return bad(fd,sniffed);
    if(j>=b.length)return bad('GIF file is truncated.',sniffed);
    const end=subBlocks(j+1);if(end<0)return bad('GIF file is truncated.',sniffed); // +1 = LZW min code size
    keep.push(b.subarray(i,end));sawImage=true;i=end;continue;
@@ -151,11 +153,11 @@ function verifyWebp(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
  while(i+8<=b.length){
   const type=ascii(b,i,4),len=u32le(b,i+4),end=i+8+len+(len%2);
   if(end>b.length)return bad('WebP file is truncated.',sniffed);
-  if(type==='VP8X'&&len>=10){width=u24le(b,i+8+4)+1;height=u24le(b,i+8+7)+1;
+  if(type==='VP8X'&&len>=10){width=Math.max(width,u24le(b,i+8+4)+1);height=Math.max(height,u24le(b,i+8+7)+1); // max: canvas/frame mismatch must not hide huge frame dims
    const chunk=Uint8Array.from(b.subarray(i,end));chunk[8]&=~0x0c;keep.push(chunk); // clear EXIF/XMP flags
-  }else if(type==='VP8 '&&len>=10){width=u16le(b,i+8+6)&0x3fff;height=u16le(b,i+8+8)&0x3fff;sawImage=true;keep.push(b.subarray(i,end))}
-  else if(type==='VP8L'&&len>=5){const v=u32le(b,i+8+1);width=(v&0x3fff)+1;height=((v>>14)&0x3fff)+1;sawImage=true;keep.push(b.subarray(i,end))}
-  else if(type==='ANMF'){sawImage=true;keep.push(b.subarray(i,end))}
+  }else if(type==='VP8 '&&len>=10){width=Math.max(width,u16le(b,i+8+6)&0x3fff);height=Math.max(height,u16le(b,i+8+8)&0x3fff);sawImage=true;keep.push(b.subarray(i,end))}
+  else if(type==='VP8L'&&len>=5){const v=u32le(b,i+8+1);width=Math.max(width,(v&0x3fff)+1);height=Math.max(height,((v>>14)&0x3fff)+1);sawImage=true;keep.push(b.subarray(i,end))}
+  else if(type==='ANMF'){sawImage=true;if(len>=16){width=Math.max(width,u24le(b,i+8+6)+1);height=Math.max(height,u24le(b,i+8+9)+1)}keep.push(b.subarray(i,end))} // animated frame dims were never capped
   else if(type==='EXIF'||type==='XMP '){stripped.push(type.trim())}
   else keep.push(b.subarray(i,end));
   i=end;
@@ -171,13 +173,13 @@ function verifyWebp(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
 
 function verifyAvif(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
  // Walk top-level ISO-BMFF boxes; dimensions from the ispe box inside meta.
- let i=0,width=0,height=0,sawMeta=false,sawMdat=false;
+ let i=0,width=0,height=0,sawMeta=false,sawMdat=false,metaStart=-1,metaEnd=-1;
  while(i+8<=b.length){
   let len=u32be(b,i);const type=ascii(b,i+4,4);let header=8;
   if(len===1){if(i+16>b.length)return bad('AVIF file is truncated.',sniffed);len=Number((BigInt(u32be(b,i+8))<<32n)|BigInt(u32be(b,i+12)));header=16}
   else if(len===0)len=b.length-i;
   if(len<header||i+len>b.length)return bad('AVIF file is truncated or has extra data.',sniffed);
-  if(type==='meta')sawMeta=true;
+  if(type==='meta'){sawMeta=true;metaStart=i;metaEnd=i+len}
   if(type==='mdat')sawMdat=true;
   i+=len;
  }
@@ -189,8 +191,12 @@ function verifyAvif(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
  const latin=Buffer.from(b).toString('latin1');
  if(latin.includes('Exif')||latin.includes('application/rdf+xml')||latin.includes('<x:xmpmeta'))
   return bad('This AVIF carries EXIF/XMP metadata that cannot be stripped safely. Remove metadata or upload JPG/PNG/WebP instead.',sniffed);
- for(let j=0;j+20<=b.length;j++){
-  if(ascii(b,j+4,4)==='ispe'&&u32be(b,j)>=20){width=u32be(b,j+12);height=u32be(b,j+16);break}
+ // ispe only inside meta, max across items: a fake small ispe planted
+ // in a free/mdat box before meta previously satisfied the dimension
+ // cap while the real (huge) frame dims sat in meta unread.
+ for(let j=metaStart;j>=0&&j+20<=metaEnd;j++){
+  if(ascii(b,j+4,4)==='ispe'&&u32be(b,j)>=20&&j+u32be(b,j)<=metaEnd){
+   width=Math.max(width,u32be(b,j+12));height=Math.max(height,u32be(b,j+16));}
  }
  const d=dimsOk(width,height);if(d)return bad(d,sniffed);
  return{ok:true,sniffed,width,height,bytes:b,stripped:[]};

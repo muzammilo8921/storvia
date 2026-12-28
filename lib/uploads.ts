@@ -158,8 +158,13 @@ export async function storeVerifiedImage(storeId:string,bytes:Uint8Array,sniffed
   });
   const d:any=await r.json().catch(()=>null);
   const url=typeof d?.url==='string'?d.url:'';
-  let host='';try{host=new URL(url).hostname}catch{/* rejected below */}
-  if(!r.ok||!host.endsWith('.public.blob.vercel-storage.com'))
+  // Canonical blob URL only: host-suffix alone accepted userinfo/port
+  // forms (https://user@x.public…:8443/…) that deleteBlobUrls then
+  // refuses, stranding an undeletable-by-us stored URL.
+  let canonical=false;try{const u=new URL(url);
+   canonical=u.protocol==='https:'&&!u.username&&!u.password&&!u.port
+    &&/^[a-z0-9]+\.public\.blob\.vercel-storage\.com$/.test(u.hostname)}catch{}
+  if(!r.ok||!canonical)
    throw new Error('Object storage upload fail hua. Owner panel > Settings > Integrations mein Blob token check karein, ya hata dein to images database mein save hongi.');
   blobUrl=url;
   // Ready only from the exact pending row reserved above (size+sha
@@ -244,10 +249,22 @@ export async function deleteBlobUrls(urls:string[]):Promise<boolean>{
 }
 
 /** Delete one upload row (+ its Blob object). Caller checks ownership and
- *  product references first. Blob delete is best-effort but reported. */
-export async function deleteUpload(row:{id:string;storage:string;url:string},
- opts?:{keepRowOnBlobFailure?:boolean}):Promise<{blobDeleted:boolean|null}>{
+ *  product references first. Blob delete is best-effort but reported.
+ *  batch64: when the caller read a status (GC candidate / dashboard
+ *  row), pin it — claim ready/pending/quarantined -> 'deleting' first.
+ *  The old id-only delete removed a row whose state had moved since
+ *  the check (pending upload finishing -> ready, ready row re-checked
+ *  as referenced) and reported the boolean as a clean delete. A lost
+ *  claim returns skipped:true and deletes nothing. */
+export async function deleteUpload(row:{id:string;storage:string;url:string;status?:string},
+ opts?:{keepRowOnBlobFailure?:boolean}):Promise<{blobDeleted:boolean|null;skipped?:boolean}>{
  let blobDeleted:boolean|null=null;
+ const pinned=typeof row.status==='string'&&row.status!=='';
+ if(pinned){
+  const claim=await (prisma as any).uploadedImage.updateMany({
+   where:{id:row.id,status:row.status},data:{status:'deleting'}});
+  if(claim.count!==1)return{blobDeleted:false,skipped:true};
+ }
  // Blob row with no URL: the object (if the PUT landed) is untracked —
  // report false, never null-as-success, so GC keeps the row and the
  // dashboard warns instead of claiming a clean delete.
@@ -260,7 +277,17 @@ export async function deleteUpload(row:{id:string;storage:string;url:string},
  // GC passes keepRowOnBlobFailure: if the object-storage copy cannot be
  // deleted, keep the row so the next run retries instead of leaking an
  // untracked object nobody can find again.
- if(blobDeleted===false&&opts?.keepRowOnBlobFailure)return{blobDeleted};
- await (prisma as any).uploadedImage.delete({where:{id:row.id}});
+ if(blobDeleted===false&&opts?.keepRowOnBlobFailure){
+  // Restore the pinned status so the next GC run re-evaluates the
+  // row in its real class instead of stranding it in 'deleting'.
+  if(pinned)await (prisma as any).uploadedImage.updateMany({
+   where:{id:row.id,status:'deleting'},data:{status:row.status}})
+   .catch((e:any)=>console.error('[uploads] delete-claim restore failed:',row.id,e?.code||'',e instanceof Error?e.message:e));
+  return{blobDeleted};}
+ if(pinned){
+  const del=await (prisma as any).uploadedImage.deleteMany({
+   where:{id:row.id,status:'deleting'}});
+  if(del.count!==1)return{blobDeleted:false,skipped:true};
+ }else await (prisma as any).uploadedImage.delete({where:{id:row.id}});
  return{blobDeleted};
 }

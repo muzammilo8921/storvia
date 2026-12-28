@@ -29,7 +29,7 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
  const [open,setOpen]=useState(false);
  const [title,setTitle]=useState('');const [body,setBody]=useState('');const [published,setPublished]=useState(true);
  const [seo,setSeo]=useState<SeoValue>(emptySeo);const [pub,setPub]=useState<PublishValue>({published:true,publishAt:''});
- const [err,setErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
+ const [err,setErr]=useState('');const [errZone,setErrZone]=useState<'list'|'editor'>('editor');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
  const taRef=useRef<HTMLTextAreaElement>(null);
 
  const filtered=useMemo(()=>pages.filter(p=>(p.title+' '+p.slug).toLowerCase().includes(query.toLowerCase())),[pages,query]);
@@ -130,17 +130,17 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
  async function duplicate(page:StorePage){
    if(busy)return;setBusy(true);
    let r:Response;try{r=await fetch(`/api/dashboard/${slug}/pages`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:page.title+' copy',body:page.body,published:false,seoTitle:page.seoTitle||'',seoDescription:page.seoDescription||'',ogImage:page.ogImage||'',noindex:!!page.noindex})})}
-   catch{setBusy(false);setErr(NETWORK_ERROR('Duplicate page')+' No copy was made.');return}
+   catch{setBusy(false);setErrZone('list');setErr(NETWORK_ERROR('Duplicate page')+' No copy was made.');return}
    setBusy(false);
-   if(r.ok){setMsg(`Duplicated “${page.title}” as a draft.`);router.refresh()}else{const d=await r.json().catch(()=>({}));setErr(humanError({status:r.status,server:d.error,action:'Duplicate page'}))}
+   if(r.ok){setMsg(`Duplicated “${page.title}” as a draft.`);router.refresh()}else{const d=await r.json().catch(()=>({}));setErrZone('list');setErr(humanError({status:r.status,server:d.error,action:'Duplicate page'}))}
  }
  async function del(page:StorePage){
    if(busy)return;
-   if(!await confirmDialog({title:`Delete page “${page.title}”?`,description:'Customers will no longer see it and its link will stop working. This cannot be undone.',confirmLabel:'Delete page',cancelLabel:'Keep page',danger:true}))return;
+   if(!await confirmDialog({title:`Delete page “${page.title}”?`,description:'Customers will no longer see it and its link will stop working. This cannot be undone.'+(editing?.id===page.id&&dirty?' The unsaved edits open in the editor will be discarded too.':''),confirmLabel:'Delete page',cancelLabel:'Keep page',danger:true}))return;
    setBusy(true);let r:Response;try{r=await fetch(`/api/dashboard/${slug}/pages/${page.id}`,{method:'DELETE'})}
-   catch{setBusy(false);setErr(NETWORK_ERROR('Delete page')+' The page is still there.');return}setBusy(false);
+   catch{setBusy(false);setErrZone('list');setErr(NETWORK_ERROR('Delete page')+' The page is still there.');return}setBusy(false);
    if(r.ok){setMsg(`Deleted “${page.title}”.`);if(editing?.id===page.id){setOpen(false);setEditing(null)}router.refresh()}
-   else{const d=await r.json().catch(()=>({}));setErr(humanError({status:r.status,server:d.error,action:'Delete page',dataSafe:'The page is still there — nothing was deleted.'}))}
+   else{const d=await r.json().catch(()=>({}));setErrZone('list');setErr(humanError({status:r.status,server:d.error,action:'Delete page',dataSafe:'The page is still there — nothing was deleted.'}))}
  }
  async function togglePublished(page:StorePage){
    if(busy)return;
@@ -148,11 +148,11 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    // Taking a live page down (or cancelling its schedule) asks first;
    // cancel = nothing sent. Publish now clears any old schedule, so it
    // really goes live instead of silently re-scheduling.
-   if(page.published&&!await confirmDialog({title:scheduled?`Cancel schedule for “${page.title}”?`:`Unpublish “${page.title}”?`,description:scheduled?'It will not go live on its own. It stays a draft until you publish it.':'Customers will no longer see this page until you publish it again.',confirmLabel:scheduled?'Cancel schedule':'Unpublish',cancelLabel:scheduled?'Keep schedule':'Keep it live',danger:true}))return;
+   if(page.published&&!await confirmDialog({title:scheduled?`Cancel schedule for “${page.title}”?`:`Unpublish “${page.title}”?`,description:(scheduled?'It will not go live on its own. It stays a draft until you publish it.':'Customers will no longer see this page until you publish it again.')+(editing?.id===page.id?' The editor will close so it cannot re-save the old status'+(dirty?' — its unsaved edits will be discarded.':'.'):''),confirmLabel:scheduled?'Cancel schedule':'Unpublish',cancelLabel:scheduled?'Keep schedule':'Keep it live',danger:true}))return;
    setBusy(true);
    let r:Response;try{r=await fetch(`/api/dashboard/${slug}/pages/${page.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({published:!page.published,publishAt:null})})}
-   catch{setBusy(false);setErr(NETWORK_ERROR('Change visibility')+' Visibility did not change.');return}setBusy(false);
-   if(r.ok){setMsg(scheduled?`Schedule cancelled — “${page.title}” is a draft.` : page.published?`“${page.title}” is now a draft — hidden from customers.`:`“${page.title}” is live on your store.`);router.refresh()}else setErr(humanError({status:r.status,action:'Change visibility',dataSafe:'Visibility did not change.'}));
+   catch{setBusy(false);setErrZone('list');setErr(NETWORK_ERROR('Change visibility')+' Visibility did not change.');return}setBusy(false);
+   if(r.ok){setMsg(scheduled?`Schedule cancelled — “${page.title}” is a draft.` : page.published?`“${page.title}” is now a draft — hidden from customers.`:`“${page.title}” is live on your store.`);if(editing?.id===page.id){setOpen(false);setEditing(null)}router.refresh()}else{setErrZone('list');setErr(humanError({status:r.status,action:'Change visibility',dataSafe:'Visibility did not change.'}));}
  }
 
  return <div>
@@ -167,7 +167,7 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    </div>
   </div>
   {msg&&<div className="success" role="status">{msg}</div>}
-  {err&&!open&&<div className="error" role="alert">{err}</div>}
+  {err&&errZone==='list'&&<div className="error" role="alert">{err}</div>}
 
   {open&&<div className="card" style={{marginBottom:20}}>
    <div className="row between" style={{flexWrap:'wrap',gap:8}}>
@@ -202,7 +202,7 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    <PublishFields value={pub} onChange={v=>{setPub(v);setPublished(v.published)}}/>
    <SeoFields value={seo} onChange={setSeo} fallbackTitle={title}
     fallbackDescription={body.replace(/[#>*`]/g,'').slice(0,155)} urlPrefix={`/s/${slug}/pages/`}/>
-   {err&&<div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
+   {err&&errZone==='editor'&&<div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
    <div className="row" style={{marginTop:16,gap:8}}>
     <button className="btn" style={B44} disabled={busy} onClick={save}>{busy?'Saving…':'Save page'}</button>
     {(editing||dirty)&&<SaveStatus busy={busy} dirty={dirty}/>}

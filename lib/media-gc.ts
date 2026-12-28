@@ -85,7 +85,9 @@ export type MediaGcResult={scanned:number;deletedPending:number;deletedQuarantin
   *  budget ran out. Sequential blob deletes (15s each) over up to
   *  3×limit rows had NO bound — the cron function was killed mid-run,
   *  no result recorded, and the same head rows retried forever. */
- deadlineExceeded:boolean;remaining:number};
+ deadlineExceeded:boolean;remaining:number;
+ /** Rows whose status moved since listing (deleteUpload claim lost). */
+ changedSkipped:number};
 
 export async function collectOrphanedMedia(opts?:{dryRun?:boolean;limit?:number;now?:Date;deadlineMs?:number}):Promise<MediaGcResult>{
  const dryRun=!!opts?.dryRun,limit=Math.min(1000,Math.max(1,opts?.limit||200));
@@ -93,7 +95,7 @@ export async function collectOrphanedMedia(opts?:{dryRun?:boolean;limit?:number;
  const deadline=Date.now()+Math.min(300_000,Math.max(1_000,opts?.deadlineMs??50_000));
  const out:MediaGcResult={scanned:0,deletedPending:0,deletedQuarantined:0,deletedOrphaned:0,
   keptReferenced:0,keptBlobDeleteFailed:0,skippedStores:0,bytesFreed:0,dryRun,listFailed:false,deleteFailed:0,
-  deadlineExceeded:false,remaining:0};
+  deadlineExceeded:false,remaining:0,changedSkipped:0};
  // Per-class windows: one shared oldest-first take let >limit old
  // REFERENCED ready rows (kept every run, still oldest next run)
  // starve pending/quarantined cleanup and every younger orphan
@@ -160,7 +162,8 @@ export async function collectOrphanedMedia(opts?:{dryRun?:boolean;limit?:number;
    out.bytesFreed+=row.size||0;continue;
   }
   try{
-   const {blobDeleted}=await deleteUpload(row,{keepRowOnBlobFailure:true});
+   const {blobDeleted,skipped}=await deleteUpload(row,{keepRowOnBlobFailure:true});
+   if(skipped){out.changedSkipped++;continue}
    if(blobDeleted===false){out.keptBlobDeleteFailed++;continue}
    if(row.status==='pending')out.deletedPending++;
    else if(row.status==='quarantined')out.deletedQuarantined++;

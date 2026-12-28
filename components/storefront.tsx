@@ -22,9 +22,10 @@ import {shopperError} from '@/lib/shopper-error';
 import {optionsForProduct,optionValuesFor,valueState,findVariant,isPurchasable,purchasableCap,defaultVariant,featuredImage} from '@/lib/product-options';
 import {bundleCap} from '@/lib/catalog';
 import {romanIntervalLabel} from '@/lib/product-types';
-export type CartItem={productId:string;variantId?:string;sellingPlanId?:string;planLabel?:string;kind?:string;title:string;variant:string;price:number;image:string;quantity:number;weightKg?:number;requiresShipping?:boolean;maxQuantity?:number;preorderBalance?:number;preorderReleaseAt?:string};
+import {poolEffMax,poolCapFor,poolShared,cleanPoolUse,addLimitFor,type PoolUse} from '@/lib/cart-pool';
+export type CartItem={productId:string;variantId?:string;sellingPlanId?:string;planLabel?:string;kind?:string;title:string;variant:string;price:number;image:string;quantity:number;weightKg?:number;requiresShipping?:boolean;maxQuantity?:number;poolUse?:PoolUse[];preorderBalance?:number;preorderReleaseAt?:string};
 export const cartKey=(slug:string)=>`storvia-cart-${slug}`;
-export function getCart(slug:string):CartItem[]{try{const a=JSON.parse(localStorage.getItem(cartKey(slug))||'[]');if(!Array.isArray(a))return[];return a.filter(i=>i&&typeof i.productId==='string'&&Number.isFinite(i.price)).map(i=>({...i,title:String(i.title||''),variant:String(i.variant||''),image:String(i.image||''),quantity:Math.min(99,Math.max(1,Math.floor(Number(i.quantity)||1))),maxQuantity:Number.isFinite(i.maxQuantity)&&i.maxQuantity>=1?Math.min(99,Math.floor(i.maxQuantity)):undefined,preorderBalance:Number.isFinite(i.preorderBalance)&&i.preorderBalance>0?i.preorderBalance:undefined,preorderReleaseAt:typeof i.preorderReleaseAt==='string'?i.preorderReleaseAt:undefined}))}catch{return[]}}
+export function getCart(slug:string):CartItem[]{try{const a=JSON.parse(localStorage.getItem(cartKey(slug))||'[]');if(!Array.isArray(a))return[];return a.filter(i=>i&&typeof i.productId==='string'&&Number.isFinite(i.price)).map(i=>({...i,title:String(i.title||''),variant:String(i.variant||''),image:String(i.image||''),quantity:Math.min(99,Math.max(1,Math.floor(Number(i.quantity)||1))),maxQuantity:Number.isFinite(i.maxQuantity)&&i.maxQuantity>=1?Math.min(99,Math.floor(i.maxQuantity)):undefined,poolUse:cleanPoolUse(i.poolUse),preorderBalance:Number.isFinite(i.preorderBalance)&&i.preorderBalance>0?i.preorderBalance:undefined,preorderReleaseAt:typeof i.preorderReleaseAt==='string'?i.preorderReleaseAt:undefined}))}catch{return[]}}
 export function setCart(slug:string,items:CartItem[]){localStorage.setItem(cartKey(slug),JSON.stringify(items));window.dispatchEvent(new Event('storvia-cart'))}
 export const cartNoteKey=(slug:string)=>`storvia-cart-note-${slug}`;
 export function getCartNote(slug:string){try{return (localStorage.getItem(cartNoteKey(slug))||'').slice(0,500)}catch{return ''}}
@@ -158,14 +159,15 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
   // one stock pool — each line capped at full stock let 5+5 through on
   // stock 5, failing only in the checkout transaction.
   const otherQty=virtual?0:items.filter(i=>i!==found&&i.productId===product.id&&(i.variantId||'')===variantId).reduce((a,i)=>a+i.quantity,0);
-  const limit=Math.max(0,Math.min(cap,cap-otherQty))||0;
+  // dec28-next39: bundle lines in cart eat this component's pool too.
+  const limit=virtual?cap:addLimitFor(items,found,cap,kind==='bundle'?null:product.id+':'+variantId,otherQty);
   const before=found?found.quantity:0;
-  if(found){found.quantity=Math.max(found.quantity,Math.min(limit,found.quantity+qty));found.maxQuantity=Math.max(found.quantity,limit);found.price=price;found.planLabel=plan?`Subscription — ${romanIntervalLabel(plan.interval,plan.intervalCount)} khud order${plan.trialDays?` · pehle ${plan.trialDays} din muft trial, aaj paisay nahi`:''}`:undefined;found.preorderBalance=preorderBalance||undefined;found.preorderReleaseAt=isPreorder?String(preorderAt):undefined}
-  else if(limit>0)items.push({productId:product.id,variantId:variantId||undefined,sellingPlanId:planId||undefined,planLabel:plan?`Subscription — ${romanIntervalLabel(plan.interval,plan.intervalCount)} khud order${plan.trialDays?` · pehle ${plan.trialDays} din muft trial, aaj paisay nahi`:''}`:undefined,kind,title:product.title,variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:Math.min(limit,qty),maxQuantity:limit,preorderBalance:preorderBalance||undefined,preorderReleaseAt:isPreorder?String(preorderAt):undefined,weightKg:['digital','membership'].includes(kind)?0:(variant?.weightKg>0?variant.weightKg:(product.weightKg||0)),requiresShipping:!['digital','membership'].includes(kind)&&variant?.requiresShipping!==false&&product.requiresShipping!==false});
+  if(found){found.quantity=Math.max(found.quantity,Math.min(limit,found.quantity+qty));found.maxQuantity=Math.max(found.quantity,cap);found.price=price;found.planLabel=plan?`Subscription — ${romanIntervalLabel(plan.interval,plan.intervalCount)} khud order${plan.trialDays?` · pehle ${plan.trialDays} din muft trial, aaj paisay nahi`:''}`:undefined;found.preorderBalance=preorderBalance||undefined;found.preorderReleaseAt=isPreorder?String(preorderAt):undefined}
+  else if(limit>0)items.push({productId:product.id,variantId:variantId||undefined,sellingPlanId:planId||undefined,planLabel:plan?`Subscription — ${romanIntervalLabel(plan.interval,plan.intervalCount)} khud order${plan.trialDays?` · pehle ${plan.trialDays} din muft trial, aaj paisay nahi`:''}`:undefined,kind,title:product.title,variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:Math.min(limit,qty),maxQuantity:cap,preorderBalance:preorderBalance||undefined,preorderReleaseAt:isPreorder?String(preorderAt):undefined,weightKg:['digital','membership'].includes(kind)?0:(variant?.weightKg>0?variant.weightKg:(product.weightKg||0)),requiresShipping:!['digital','membership'].includes(kind)&&variant?.requiresShipping!==false&&product.requiresShipping!==false});
   setCart(slug,items);
   const inCart=(items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId&&(i.sellingPlanId||'')===(planId||''))||{}).quantity||qty;
-  setMsg(limit<=0?`Is cheez ka sara stock (${cap}) pehle hi cart mein hai — ek dafa wali aur subscription wali cheez ek hi stock se aati hai, aur nahi daali gayi.`
-    :before>=limit?`Cart mein pehle se hi zyada se zyada ${limit} hain — aur nahi daale gaye. Stock itna hi hai.`
+  setMsg(limit<=0?`Is cheez ka sara stock pehle hi cart mein hai — bundle aur subscription wali cheez bhi ek hi stock se aati hai, aur nahi daali gayi.`
+    :before>=limit?(limit<cap?`Is cheez ka sara stock pehle hi cart mein hai — bundle aur subscription wali cheez bhi ek hi stock se aati hai, aur nahi daali gayi.`:`Cart mein pehle se hi zyada se zyada ${limit} hain — aur nahi daale gaye. Stock itna hi hai.`)
     :before+qty>limit?`Sirf ${inCart-before} aur daale gaye — kul ${inCart}. Stock itna hi hai, is se zyada available nahi.`
     :t('addedToCart'));trackAddToCart({id:product.id,title:product.title,price,quantity:qty,currency});
   if(goCheckout&&limit>0){const others=items.some(i=>!(i.productId===product.id&&(i.variantId||'')===variantId&&(i.sellingPlanId||'')===(planId||'')));
@@ -197,7 +199,7 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
   :realVariants&&<><label>{t('variant')}</label><div className="row" style={{flexWrap:'wrap',gap:8}}>{variants.map((v:any)=>
    <button key={v.id} type="button" disabled={!variantSellable(v)} aria-pressed={v.id===variantId}
     className={v.id===variantId?'btn small':'btn secondary small'}
-    style={{minHeight:52,maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere',textAlign:'start',...(!variantSellable(v)?{opacity:.45,textDecoration:'line-through',cursor:'not-allowed'}:{})}} onClick={()=>{setVariantMsg('');choose(v)}}>{v.title}{new Set(variants.map((x:any)=>x.price)).size>1?` · ${fmt(v.price)}`:''}{!variantSellable(v)?` — ${t('soldOut')}`:bc===undefined&&!virtual&&isPurchasable(v)&&v.trackStock!==false&&!String(v.backorder||'').startsWith('allow')&&v.stock>0&&v.stock<=5?` · sirf ${v.stock} bache`:''}</button>)}</div></>}
+    style={{minHeight:52,maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere',textAlign:'start',...(!variantSellable(v)?{opacity:.45,textDecoration:'line-through',cursor:'not-allowed'}:{})}} onClick={()=>{setVariantMsg('');choose(v)}}>{v.title}{new Set(variants.map((x:any)=>x.price)).size>1?` · ${fmt(v.price)}${isPreorder&&depositPct!=null&&depositPct<100?' kul qeemat':''}`:''}{!variantSellable(v)?` — ${t('soldOut')}`:bc===undefined&&!virtual&&isPurchasable(v)&&v.trackStock!==false&&!String(v.backorder||'').startsWith('allow')&&v.stock>0&&v.stock<=5?` · sirf ${v.stock} bache`:''}</button>)}</div></>}
   {variantMsg&&<p role="status" style={{margin:'10px 0 0',fontSize:14,color:'#b45309',fontWeight:600}}>{variantMsg}</p>}
   {(kind!=='physical'||isPreorder||typeInfo?.memberOnly)&&<p className="row" style={{gap:6,flexWrap:'wrap',marginTop:14}}>
    {kind==='digital'&&<span className="pill">Foran download (instant)</span>}
@@ -211,7 +213,7 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
   {plans.length>0&&<div role="radiogroup" aria-label="Khareedne ka tareeqa" style={{marginTop:14}}>
    <label className="row" style={{gap:8,alignItems:'center',minHeight:52,cursor:'pointer'}}>
     <input type="radio" name="buytype" checked={!planId} onChange={()=>setPlanId('')}/>
-    <span>Ek baar khareedein · {fmt(basePrice)}</span></label>
+    <span>Ek baar khareedein · {preorderBalance>0?(Math.round(basePrice*(depositPct??100))/100>0?`advance ${fmt(Math.round(basePrice*(depositPct??100))/100)} (kul qeemat ${fmt(basePrice)})`:`abhi advance nahi, kul qeemat ${fmt(basePrice)} release par`):fmt(basePrice)}</span></label>
    {plans.map((pl:any)=><label key={pl.id} className="row" style={{gap:8,alignItems:'center',minHeight:52,cursor:'pointer'}}>
     <input type="radio" name="buytype" checked={planId===pl.id} onChange={()=>setPlanId(pl.id)}/>
     <span>Subscription — {romanIntervalLabel(pl.interval,pl.intervalCount)} khud order · {pl.trialDays?<>aaj <b>Rs 0</b> (pehle {pl.trialDays} din muft trial), phir {fmt(Math.round(basePrice*(1-Math.min(90,pl.discountPercent||0)/100)*100)/100)} {romanIntervalLabel(pl.interval,pl.intervalCount)}</>:fmt(Math.round(basePrice*(1-Math.min(90,pl.discountPercent||0)/100)*100)/100)}
@@ -225,7 +227,7 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
     :backorder?<span style={{color:'#b45309',fontWeight:700}}>Stock khatam hai, backorder par milega — delivery mein waqt lagega</span>
     :cap>0&&cap<=5&&!virtual?<span style={{color:'#b45309',fontWeight:700}}>Sirf {cap} bache hain</span>
     :<span style={{color:'#15803d',fontWeight:700}}>{kind==='digital'?'Foran download milega':kind==='membership'?'Membership foran shuru hogi':isPreorder?'Pre-order hai — release par bheja jayega':'Stock mein hai'}</span>}
-   {preorderBalance>0&&<span style={{color:'#b45309',fontWeight:700}}> · Ye advance hai — baaki {fmt(preorderBalance*qty)} release par dene honge (kul qeemat {fmt(basePrice*qty)})</span>}
+   {preorderBalance>0&&<span style={{color:'#b45309',fontWeight:700}}> · {plan?`Aaj subscription wali qeemat hai — pre-order ke baaki ${fmt(preorderBalance*qty)} release par alag dene honge`:price>0?`Ye advance hai — baaki ${fmt(preorderBalance*qty)} release par dene honge (kul qeemat ${fmt(basePrice*qty)})`:`Abhi advance nahi hai — kul ${fmt(preorderBalance*qty)} release par dene honge`}</span>}
    {compareAt>price&&price>0&&<span className="muted"> · {Math.round((1-price/compareAt)*100)}% kam</span>}
    {qty>=qtyMax&&buyable&&cap>0&&cap<99&&<span className="muted"> · Is se zyada quantity available nahi hai</span>}
   </p>}
@@ -287,9 +289,8 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true,minOrd
   const next=[...getCart(slug)];
   for(const {item,index} of entry.removed){
    const k=next.findIndex(n=>n.productId===item.productId&&(n.variantId||'')===(item.variantId||'')&&(n.sellingPlanId||'')===(item.sellingPlanId||''));
-   if(k>=0){const other=next.filter((n,j)=>j!==k&&n.productId===item.productId&&(n.variantId||'')===(item.variantId||'')).reduce((a,n)=>a+n.quantity,0);
-    next[k]={...next[k],quantity:Math.max(next[k].quantity,Math.min((next[k].maxQuantity||item.maxQuantity||99)-other,next[k].quantity+item.quantity))};}
-   else next.splice(Math.min(index,next.length),0,item);}
+   if(k>=0){next[k]={...next[k],quantity:Math.max(next[k].quantity,Math.min(poolCapFor(next,next[k]),next[k].quantity+item.quantity))};}
+   else{const back={...item,quantity:Math.max(1,Math.min(poolCapFor([...next,item],item)||1,item.quantity))};next.splice(Math.min(index,next.length),0,back);}}
   update(next);
   if(entry.note!==undefined&&!getCartNote(slug)){setCartNote(slug,entry.note);setCartNoteState(entry.note)}
   setUndos(u=>u.filter(x=>x.id!==id))}
@@ -311,7 +312,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true,minOrd
     if(!l.available){notes.push(l.reason==='members_only'?'Members-only item cart se hata diya — member account se sign in karke khareedein.':`"${old.title||'Ek item'}" cart se hata diya (${l.reason==='out_of_stock'?'stock khatam ho gaya':'ab available nahi hai'}).`);return}
     if(l.price!==old.price)notes.push(`"${l.title}" ki qeemat badal kar ${fmtAmt(l.price)} ho gayi hai — kul rakam check kar lein.`);
     if(l.quantity<old.quantity)notes.push(`"${l.title}" ki quantity available stock ke mutabiq ${l.quantity} kar di hai.`);
-    next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false,maxQuantity:l.maxQuantity,preorderBalance:l.preorderBalance>0?l.preorderBalance:undefined,preorderReleaseAt:l.preorderReleaseAt||undefined})});
+    next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false,maxQuantity:l.maxQuantity,poolUse:cleanPoolUse(l.poolUse),preorderBalance:l.preorderBalance>0?l.preorderBalance:undefined,preorderReleaseAt:l.preorderReleaseAt||undefined})});
    if(JSON.stringify(next)!==JSON.stringify(cur)){setItems(next);setCart(slug,next)}
    if(notes.length)setNotice(notes.join(' '))}).catch(()=>{});
   return()=>{live=false}},[slug,currency]);
@@ -320,8 +321,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true,minOrd
  const total=items.reduce((a,i)=>a+i.price*i.quantity,0);
  // dec28-next38: steppers share one stock pool across plan lines —
  // maxQuantity is the pool cap, other lines of the same variant eat it.
- const effMaxOf=(i:CartItem)=>{const other=items.filter(n=>n!==i&&n.productId===i.productId&&(n.variantId||'')===(i.variantId||'')).reduce((a,n)=>a+n.quantity,0);
-  return Math.max(i.quantity,Math.min(i.maxQuantity||99,(i.maxQuantity||99)-other))};
+ const effMaxOf=(i:CartItem)=>poolEffMax(items,i); // dec28-next39: bundle/component/subscription ek pool
  const undoBar=undos.length>0&&<div style={{display:'grid',gap:8,marginBottom:16}}>{undos.map(u=>
   <div key={u.id} role="status" className="row between" style={{gap:12,flexWrap:'wrap',background:'#111827',color:'#fff',borderRadius:14,padding:'10px 14px'}}>
    <span style={{overflowWrap:'anywhere'}}>{u.label} 9 second ke andar wapas la sakte hain.</span>
@@ -334,7 +334,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true,minOrd
    <div className="row"><Link href={`/s/${slug}/product/${i.productId}`} aria-label={i.title} style={{flex:'none',display:'block'}}>{i.image
      ?<img src={i.image} alt="" style={{width:64,height:64,objectFit:'cover',borderRadius:12,display:'block'}}/>
      :<span aria-hidden="true" style={{width:64,height:64,borderRadius:12,display:'grid',placeItems:'center',background:'rgba(132,204,22,.14)',fontSize:24}}>🛍</span>}</Link>
-   <div style={{minWidth:0,overflowWrap:'anywhere'}}><Link href={`/s/${slug}/product/${i.productId}`} style={{color:'inherit',textDecoration:'none',display:'inline-flex',alignItems:'center',minHeight:52}}><b>{i.title}</b></Link>{i.variant&&<div className="muted">{i.variant}</div>}{i.planLabel&&<div className="muted">{i.planLabel}</div>}<div className="muted">{fmtAmt(i.price)}{i.preorderBalance?<span style={{display:'block',color:'#b45309',fontWeight:600}}>Pre-order advance hai — baaki {fmtAmt(i.preorderBalance*i.quantity)} release par dene honge</span>:null}</div>{effMaxOf(i)<99&&i.quantity>=effMaxOf(i)&&<div role="status" style={{fontSize:13,color:'#b45309',fontWeight:600}}>Sirf {i.maxQuantity} available hain — is se zyada nahi mil sakte{items.some(n=>n!==i&&n.productId===i.productId&&(n.variantId||'')===(i.variantId||''))?' (subscription wali cheez bhi ek hi stock se aati hai)':''}.</div>}</div></div>
+   <div style={{minWidth:0,overflowWrap:'anywhere'}}><Link href={`/s/${slug}/product/${i.productId}`} style={{color:'inherit',textDecoration:'none',display:'inline-flex',alignItems:'center',minHeight:52}}><b>{i.title}</b></Link>{i.variant&&<div className="muted">{i.variant}</div>}{i.planLabel&&<div className="muted">{i.planLabel}</div>}<div className="muted">{fmtAmt(i.price)}{i.preorderBalance?<span style={{display:'block',color:'#b45309',fontWeight:600}}>{i.sellingPlanId?'Aaj subscription wali qeemat hai — pre-order ke baaki':i.price>0?'Pre-order advance hai — baaki':'Abhi advance nahi hai — kul'} {fmtAmt(i.preorderBalance*i.quantity)} release par dene honge</span>:null}</div>{effMaxOf(i)<99&&i.quantity>=effMaxOf(i)&&<div role="status" style={{fontSize:13,color:'#b45309',fontWeight:600}}>{poolShared(items,i)||items.some(n=>n!==i&&n.productId===i.productId&&(n.variantId||'')===(i.variantId||''))?`Is cart mein sirf ${effMaxOf(i)} ho sakte hain — bundle/subscription wali cheez bhi ek hi stock se aati hai.`:`Sirf ${i.maxQuantity} available hain — is se zyada nahi mil sakte`}.</div>}</div></div>
    <div className="row sv-cart-controls">
     <button className="btn secondary small" style={{minWidth:52,minHeight:52}} aria-label={i.quantity<=1?`${t('remove')} ${i.title}`:t('decreaseQuantity')} onClick={()=>{const a=[...items];if(a[idx].quantity<=1)removeWithUndo(items.filter((_,k)=>k!==idx),`"${i.title}" cart se hata diya.`);else{a[idx]={...a[idx],quantity:a[idx].quantity-1};update(a)}}}>-</button>
     <input aria-label={t('quantityOf',{title:i.title})} className="input" type="number" inputMode="numeric" min={1} max={effMaxOf(i)} value={qtyDraft[i.productId+':'+(i.variantId||'')+':'+(i.sellingPlanId||'')]??i.quantity} style={{width:64,textAlign:'center',minHeight:52,fontSize:16}} onFocus={e=>e.target.select()} onChange={e=>{const k=i.productId+':'+(i.variantId||'')+':'+(i.sellingPlanId||'');const v=e.target.value.replace(/\D/g,'').slice(0,2);setQtyDraft(d=>({...d,[k]:v}));if(v){const a=[...items];a[idx]={...a[idx],quantity:Math.min(effMaxOf(i),Math.max(1,Number(v)))};update(a)}}} onBlur={()=>setQtyDraft(d=>{const n={...d};delete n[i.productId+':'+(i.variantId||'')+':'+(i.sellingPlanId||'')];return n})}/>
@@ -353,7 +353,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true,minOrd
    {showCartNote&&<><label htmlFor="cart-note">Order note (optional — zaroori nahi) — delivery ke liye kuch kehna hai?</label>
    <textarea id="cart-note" className="input" rows={2} maxLength={500} placeholder="Masalan: sham ko deliver karein, gate par call kar lein" value={cartNote}
     onChange={e=>{setCartNoteState(e.target.value);setCartNote(slug,e.target.value)}}/></>}
-   {items.some(i=>i.preorderBalance)&&<p className="muted" role="status" style={{fontWeight:600}}>Upar wala kul sirf advance hai — pre-order ke baaki {fmtAmt(items.reduce((a,i)=>a+(i.preorderBalance||0)*i.quantity,0))} release par alag dene honge, wo is kul mein shamil nahi hain.</p>}
+   {items.some(i=>i.preorderBalance)&&<p className="muted" role="status" style={{fontWeight:600}}>Is kul mein pre-order ki aaj wali rakam shamil hai — baaki {fmtAmt(items.reduce((a,i)=>a+(i.preorderBalance||0)*i.quantity,0))} release par alag dene honge, wo is kul mein shamil nahi hain.</p>}
    {items.some(i=>i.requiresShipping!==false)
     ?<p className="muted">Shipping checkout par add hogi — wahan kul rakam (total) saaf dikhegi, order se pehle.</p>
     :<p className="muted">Delivery charges nahi hain — checkout par yehi kul rakam hogi (koi code lagayein to kam ho sakti hai).</p>}
@@ -470,7 +470,7 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
   fetch(`/api/s/${slug}/cart`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:cur.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))})})
   .then(r=>r.ok?r.json():null).then(d=>{if(!live||!d?.lines)return;
    const next:CartItem[]=[];
-   d.lines.forEach((l:any)=>{if(l.available)next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false,maxQuantity:l.maxQuantity,preorderBalance:l.preorderBalance>0?l.preorderBalance:undefined,preorderReleaseAt:l.preorderReleaseAt||undefined})});
+   d.lines.forEach((l:any)=>{if(l.available)next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false,maxQuantity:l.maxQuantity,poolUse:cleanPoolUse(l.poolUse),preorderBalance:l.preorderBalance>0?l.preorderBalance:undefined,preorderReleaseAt:l.preorderReleaseAt||undefined})});
    if(JSON.stringify(next)!==JSON.stringify(cur)){setItems(next);setCart(slug,next);
     // Consent only when money/lines actually changed. JSON key order
     // differs between an AddToCart-written cart and these rebuilt lines
@@ -530,6 +530,11 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
  const exactTotal=Math.max(0,beforeGift-giftNow);
  const preorderBalanceTotal=(items??[]).reduce((a,i)=>a+(i.preorderBalance||0)*i.quantity,0); // due at release, never in exactTotal
  const money=(n:number)=>/^(rs|pkr)$/i.test(String(displayCurrency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${displayCurrency} ${Number(n).toLocaleString(undefined,{maximumFractionDigits:2})}`;
+ // dec29-next41: COD email-optional is only for plain physical orders —
+ // server rejects no-email digital/membership/subscription/member-only
+ // after the whole form, while UI promised optional. Name it up front.
+ const emailCartItems=(items??[]).filter(i=>['digital','membership'].includes(i.kind||'')||i.sellingPlanId);
+ const emailRequired=pay!=='cod'||emailCartItems.length>0;
  const codBlocked=isCodBlocked({pay:pay as any,subtotal:baseTotal,discount:appliedDisc?.discount||0,codMinOrder,codMaxOrder});
  // dec28-next36: store minimum order lived only as an English server
  // error after the whole form was filled ("Minimum order is X").
@@ -562,7 +567,7 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
     if(vr.ok&&vd?.lines){const next:CartItem[]=[];let changed=false;
      vd.lines.forEach((l:any,idx:number)=>{if(!l.available){changed=true;return}
       if(l.price!==fresh[idx].price||l.quantity!==fresh[idx].quantity)changed=true;
-      next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false,maxQuantity:l.maxQuantity,preorderBalance:l.preorderBalance>0?l.preorderBalance:undefined,preorderReleaseAt:l.preorderReleaseAt||undefined})});
+      next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false,maxQuantity:l.maxQuantity,poolUse:cleanPoolUse(l.poolUse),preorderBalance:l.preorderBalance>0?l.preorderBalance:undefined,preorderReleaseAt:l.preorderReleaseAt||undefined})});
      if(changed){setItems(next);setCart(slug,next);setAppliedDisc(null);setAppliedGift(null);setAppliedLoyalty(null);setBusy(false);
       busyRef.current=false;
       const oldSub=fresh.reduce((a,i)=>a+i.price*i.quantity,0),newSub=next.reduce((a,i)=>a+i.price*i.quantity,0);
@@ -611,10 +616,10 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
       ?<p role="alert" style={{margin:'6px 0 0',fontSize:14,color:'#b45309',fontWeight:600}}>{rb.warn}</p>
       :<p role="status" style={{margin:'6px 0 0',fontSize:14}}>Number check kar lein: <b dir="ltr">{rb.display}</b></p>})()}</div>
     <div><label htmlFor="co-name">{t('name')}</label><input id="co-name" className="input" required autoComplete="name" placeholder="Apna pura naam" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></div>
-    <div><label htmlFor="co-email">{t('email')} <span className="muted" style={{fontWeight:400}}>{pay==='cod'?'(optional — email nahi hai to khaali chhor dein, tracking mobile number se hogi)':'(order ki update ke liye zaroori)'}</span></label><input id="co-email" className="input" type="email" required={pay!=='cod'} autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false} placeholder={pay==='cod'?'name@gmail.com (optional)':'name@gmail.com'} value={form.email} onChange={e=>setForm({...form,email:e.target.value})}
+    <div><label htmlFor="co-email">{t('email')} <span className="muted" style={{fontWeight:400}}>{emailRequired?(pay==='cod'?'(is cart ke liye zaroori — download / membership / subscription email par milti hai)':'(order ki update ke liye zaroori)'):'(optional — email nahi hai to khaali chhor dein, tracking mobile number se hogi)'}</span></label><input id="co-email" className="input" type="email" required={emailRequired} autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false} placeholder={emailRequired?'name@gmail.com':'name@gmail.com (optional)'} value={form.email} onChange={e=>setForm({...form,email:e.target.value})}
      onBlur={e=>{if(abandonedApp&&e.target.value.trim())captureAbandoned(slug,e.target.value.trim(),items)}}/>
-     {pay==='cod'&&!form.email.trim()&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>Email ke baghair order ho jayega — koi farzi email nahi banega. Order number note kar lein; tracking order number + mobile number se hogi, store call/WhatsApp par confirm karega.</p>}
-     {pay!=='cod'&&!form.email.trim()&&<p role="alert" style={{margin:'6px 0 0',fontSize:14,color:'#b45309',fontWeight:600}}>Is payment tareeqay ke liye email lazmi hai — receipt aur order ki update email par aayegi, farzi email nahi chalega.{codEnabled?' Email nahi hai to neeche Cash on Delivery chunein, wahan sirf mobile number chalega.':''}</p>}
+     {pay==='cod'&&!emailRequired&&!form.email.trim()&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>Email ke baghair order ho jayega — koi farzi email nahi banega. Order number note kar lein; tracking order number + mobile number se hogi, store call/WhatsApp par confirm karega.</p>}
+     {emailRequired&&!form.email.trim()&&<p role="alert" style={{margin:'6px 0 0',fontSize:14,color:'#b45309',fontWeight:600}}>{pay==='cod'?`Is cart mein ${emailCartItems.map(i=>i.title).join(', ')} hai — is ke liye email lazmi hai, kyunke download / membership / subscription email par milti hai. Baaki cheezein COD par email ke baghair order ho sakti hain.`:`Is payment tareeqay ke liye email lazmi hai — receipt aur order ki update email par aayegi, farzi email nahi chalega.${codEnabled&&!emailCartItems.length?' Email nahi hai to neeche Cash on Delivery chunein, wahan sirf mobile number chalega.':''}`}</p>}
      {emailTypoFix(form.email)&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>Kya aapka matlab{' '}
       <button type="button" style={{background:'none',border:0,padding:'10px 2px',minHeight:52,color:'#4d7c0f',fontWeight:800,cursor:'pointer',textDecoration:'underline'}}
        onClick={()=>setForm({...form,email:emailTypoFix(form.email)})}>{emailTypoFix(form.email)}</button> tha? Tap karke theek kar lein.</p>}</div>
@@ -635,7 +640,7 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
      target="_blank" rel="noreferrer" style={{fontWeight:800,color:'#15803d',display:'inline-flex',alignItems:'center',minHeight:52}}>WhatsApp par address + location pin bhej dein</a>
     <span className="muted"> — phir yahan order bhi kar dein, dono mil jayenge.</span></p>}
    {co.showOrderNote&&<><label htmlFor="co-note">{co.orderNoteLabel}</label><textarea id="co-note" className="input" rows={2} maxLength={500} required={co.orderNoteRequired} value={form.note} onChange={e=>{setForm({...form,note:e.target.value});if(co.showCartNote)setCartNote(slug,e.target.value)}}/></>}
-   {(co.allowDiscountCodes||co.allowGiftCards||loyaltyApp)&&<details open={!!(form.discountCode||form.giftCardCode||appliedDisc||appliedGift)}
+   {(co.allowDiscountCodes||co.allowGiftCards||loyaltyApp)?<details open={!!(form.discountCode||form.giftCardCode||appliedDisc||appliedGift)}
      style={{marginTop:18,border:'1px solid #e7e9df',borderRadius:14,padding:'4px 14px 10px',background:'rgba(255,255,255,.55)'}}>
     <summary style={{cursor:'pointer',fontWeight:700,minHeight:52,display:'flex',alignItems:'center'}}>
      Code hai? Discount / gift card yahan likhein <span className="muted" style={{fontWeight:400}}>&nbsp;(optional)</span></summary>
@@ -643,13 +648,22 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
     items={items.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))}
     email={form.email} phone={form.phone} shippingFee={shipOpt?.kind==='pickup'?0:(shipOpt?.fee||0)}
     totalDue={beforeGift/(market?.exchangeRate||1)}
-    allowDiscount={co.allowDiscountCodes} allowGift={co.allowGiftCards}
+    allowDiscount={co.allowDiscountCodes} allowGift={co.allowGiftCards} probeEmail={prefill?.email||''}
     discountValue={form.discountCode} giftValue={form.giftCardCode}
     onDiscountCode={v=>setForm(f=>({...f,discountCode:v}))}
     onGiftCode={v=>setForm(f=>({...f,giftCardCode:v}))}
     onDiscount={setAppliedDisc} onGift={setAppliedGift}/>
    {loyaltyApp&&<LoyaltyApply slug={slug} currency={currency} email={form.email} subtotal={Math.max(0,baseTotal-(appliedDisc?.discount||0))} onApplied={setAppliedLoyalty}/>}
-   </details>}
+   </details>
+   :<UnifiedCode slug={slug} currency={currency} country={market?.country}
+    items={items.map(i=>({productId:i.productId,variantId:i.variantId,sellingPlanId:i.sellingPlanId,quantity:i.quantity}))}
+    email={form.email} phone={form.phone} shippingFee={shipOpt?.kind==='pickup'?0:(shipOpt?.fee||0)}
+    totalDue={beforeGift/(market?.exchangeRate||1)} probeEmail={prefill?.email||''}
+    allowDiscount={false} allowGift={false}
+    discountValue={form.discountCode} giftValue={form.giftCardCode}
+    onDiscountCode={v=>setForm(f=>({...f,discountCode:v}))}
+    onGiftCode={v=>setForm(f=>({...f,giftCardCode:v}))}
+    onDiscount={setAppliedDisc} onGift={setAppliedGift}/>}
    {markets&&markets.markets.filter((m:any)=>m.active!==false).length>1&&<div style={{marginTop:18}}>
      <label htmlFor="co-country">{t('country')}</label>
      <CustomSelect id="co-country" className="input" style={{minHeight:52}} value={marketCountry} aria-label={t('country')}
@@ -699,7 +713,7 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
          :'Agli screen par card / wallet se pay hoga. Payment pending rahe to dobara pay na karein.'}</span></span></label>)
     :<>{codEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:52}}><input type="radio" name="pay" checked={pay==='cod'} onChange={()=>setPay('cod')}/> {t('cashOnDelivery')}{codFee>0?` (COD fee ${money(codFee)})`:''}</label>}
     {bankTransferEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:52}}><input type="radio" name="pay" checked={pay==='bank_transfer'} onChange={()=>setPay('bank_transfer')}/> {t('bankTransfer')}</label>}</>}
-    {pay==='cod'&&<div className="success">COD: <b>{money(exactTotal)}</b> cash ready rakhein — rider ko parcel milne par dein. Khulay paisay hon to asani hogi.{preorderBalanceTotal>0&&<> Is mein pre-order advance shamil hai; baaki <b>{money(conv(preorderBalanceTotal))}</b> release par alag dene honge.</>}</div>}
+    {pay==='cod'&&!codBlocked&&<div className="success">COD: <b>{money(exactTotal)}</b> cash ready rakhein — rider ko parcel milne par dein. Khulay paisay hon to asani hogi.{preorderBalanceTotal>0&&<> Pre-order ke baaki <b>{money(conv(preorderBalanceTotal))}</b> release par alag dene honge, wo is rakam mein shamil nahi hain.</>}</div>}
     {pay==='cod'&&codInstructions&&<div className="success" style={{whiteSpace:'pre-line'}}>{codInstructions}</div>}
     {minOrderBlocked&&<div className="error" role="alert">Is store par kam se kam {money(conv(minOrderAmount))} ka order hota hai — abhi cheezon ki kul {money(conv(baseTotal))} hai, {money(conv(minOrderAmount-baseTotal))} ki aur cheezein add karein. <Link href={`/s/${slug}/shop`} style={{fontWeight:800,display:'inline-flex',alignItems:'center',minHeight:52}}>Shop par wapas jayein</Link></div>}
     {qtyBlocked&&<div className="error" role="alert">{overPerItem?`Is store par ek cheez zyada se zyada ${maxPerItem} ho sakti hai — "${overPerItem.title}" ${overPerItem.quantity} hai, quantity kam karein.`:`Is store par ek order mein zyada se zyada ${maxItems} cheezein ho sakti hain — abhi ${totalQty} hain, kuch kam karein.`} <Link href={`/s/${slug}/cart`} style={{fontWeight:800,display:'inline-flex',alignItems:'center',minHeight:52}}>Cart mein quantity theek karein</Link></div>}
@@ -712,7 +726,7 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
      <b>Order se pehle check kar lein</b>
      <p style={{margin:'8px 0 0',overflowWrap:'anywhere'}}>{form.name}{form.phone&&<> · <b dir="ltr">{phoneReadback(form.phone).display}</b></>}</p>
      <p className="muted" style={{margin:'4px 0 0',overflowWrap:'anywhere'}}>{[form.address,landmark&&`Landmark: ${landmark}`,form.city].filter(Boolean).join(', ')}</p>
-     <p className="muted" style={{margin:'4px 0 0',overflowWrap:'anywhere'}}>{form.email.trim()?`Email: ${form.email.trim()}`:pay==='cod'?'Email nahi diya — tracking mobile number se hogi.':'Email abhi nahi diya — is payment ke liye email lazmi hai, upar likh dein.'}</p>
+     <p className="muted" style={{margin:'4px 0 0',overflowWrap:'anywhere'}}>{form.email.trim()?`Email: ${form.email.trim()}`:!emailRequired?'Email nahi diya — tracking mobile number se hogi.':'Email abhi nahi diya — is order ke liye email lazmi hai, upar likh dein.'}</p>
      <p style={{margin:'4px 0 0'}}>{pay==='cod'?<>Rider ko dene hain: <b>{money(exactTotal)}</b></>:<>Kul rakam (total): <b>{money(exactTotal)}</b></>}</p>
      <div className="row" style={{gap:8,flexWrap:'wrap',marginTop:6}}>
       {[['co-name','Naam badlein'],['co-phone','Number badlein'],['co-email','Email badlein'],['co-address','Address badlein'],['co-city','City badlein']].map(([id,label])=>
@@ -724,7 +738,7 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
   </form>
   <div className="card" id="co-summary"><h3 style={{marginTop:0}}>{t('yourOrder')}</h3>
    {freeOver!==undefined&&barOver!==undefined&&<FreeShippingBar total={discounted} over={conv(barOver)} currency={displayCurrency} accent={accent}/>}
-   {items.map((i,idx)=><p key={idx} className="row between" style={{gap:12,flexWrap:'wrap'}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''}{i.planLabel?` — ${i.planLabel}`:''} × {i.quantity}{i.preorderBalance?<span style={{display:'block',fontSize:13,color:'#b45309',fontWeight:600}}>Pre-order advance — baaki {money(conv(i.preorderBalance*i.quantity))} release par dene honge</span>:null}</span><b>{money(conv(i.price)*i.quantity)}</b></p>)}
+   {items.map((i,idx)=><p key={idx} className="row between" style={{gap:12,flexWrap:'wrap'}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''}{i.planLabel?` — ${i.planLabel}`:''} × {i.quantity}{i.preorderBalance?<span style={{display:'block',fontSize:13,color:'#b45309',fontWeight:600}}>{i.sellingPlanId?'Aaj subscription wali qeemat hai — pre-order ke baaki':i.price>0?'Pre-order advance — baaki':'Abhi advance nahi hai — kul'} {money(conv(i.preorderBalance*i.quantity))} release par dene honge</span>:null}</span><b>{money(conv(i.price)*i.quantity)}</b></p>)}
    <hr style={{borderColor:'#f0eef7'}}/><p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{t('subtotal')}</span><b><bdi>{money(total)}</bdi></b></p>
    {appliedDisc&&(appliedDisc.applied?.length?appliedDisc.applied.filter(a=>a.amount>0).map((a,i)=><p key={i} className="row between" style={{color:'#65a30d',gap:12,flexWrap:'wrap'}}><span>{t('discount')} ({a.code||a.title})</span><b>− {money(conv(a.amount))}</b></p>):appliedDisc.discount>0?<p className="row between" style={{color:'#65a30d',gap:12,flexWrap:'wrap'}}><span>{t('discount')} ({appliedDisc.code||appliedDisc.title||'automatic'})</span><b>− {money(conv(appliedDisc.discount))}</b></p>:null)}
    {appliedLoyalty&&<p className="row between" style={{color:'#65a30d',gap:12,flexWrap:'wrap'}}><span>Loyalty points ({appliedLoyalty.points})</span><b>− {money(loyaltyNow)}</b></p>}
@@ -743,9 +757,9 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
       <hr style={{borderColor:'#f0eef7'}}/>
       <p className="row between" style={{gap:12,flexWrap:'wrap',fontSize:17}} aria-live="polite"><span><b>{pay==='cod'?t('totalPayOnDelivery'):t('total')}</b> <span className="muted">(kul rakam)</span></span><b><bdi>{money(exactTotal)}</bdi></b></p>
       {pay==='cod'&&<p className="muted" style={{marginTop:0}}>Yehi rakam rider ko cash deni hai{preorderBalanceTotal>0?<> — pre-order ke baaki {money(conv(preorderBalanceTotal))} release par alag dene honge</>:' — is se zyada nahi'}.</p>}
-      {pay!=='cod'&&preorderBalanceTotal>0&&<p className="muted" style={{marginTop:0}}>Is kul mein pre-order advance hai — baaki {money(conv(preorderBalanceTotal))} release par alag dene honge.</p>}
+      {pay!=='cod'&&preorderBalanceTotal>0&&<p className="muted" style={{marginTop:0}}>Pre-order ke baaki {money(conv(preorderBalanceTotal))} release par alag dene honge.</p>}
       {!form.city.trim()&&<p className="muted">{t('enterCityForShipping')}</p>}</>
-    :<><CheckoutEstimatedTotal payCod={pay==='cod'} currency={displayCurrency} subtotal={total} discount={conv(appliedDisc?.discount||0)} codFee={feeNow} giftApplied={giftNow} loyalty={loyaltyNow} tip={tipNow} giftWrap={wrapNow} taxAdded={taxQuote?.addedToTotal||0}/>{preorderBalanceTotal>0&&<p className="muted">Is kul mein pre-order advance hai — baaki {money(conv(preorderBalanceTotal))} release par alag dene honge.</p>}</>}
+    :<><CheckoutEstimatedTotal payCod={pay==='cod'} currency={displayCurrency} subtotal={total} discount={conv(appliedDisc?.discount||0)} codFee={feeNow} giftApplied={giftNow} loyalty={loyaltyNow} tip={tipNow} giftWrap={wrapNow} taxAdded={taxQuote?.addedToTotal||0}/>{preorderBalanceTotal>0&&<p className="muted">Pre-order ke baaki {money(conv(preorderBalanceTotal))} release par alag dene honge.</p>}</>}
   </div>
  </div>
 }

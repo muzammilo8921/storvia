@@ -27,7 +27,7 @@ async function POSTHandler(req:Request){const o=await requireOwner();if(!o)retur
   // Same honesty as the cron routes: a job result carrying failures
   // (abandoned failed, outbox dead, webhook list/prune, sweep failed)
   // must not record ok just because the owner pressed the button.
-  let partial=!!(result?.campaignFailed||result?.listFailed||result?.pruneFailed||result?.attemptFailed||(result?.flows?.failed||0)>0
+  let partial=!!(result?.campaignFailed||result?.listFailed||result?.pruneFailed||result?.attemptFailed||result?.deadlineExceeded||result?.flows?.deadlineExceeded||(result?.flows?.failed||0)>0
    ||(result?.failed||0)>0||(result?.dead||0)>0||(typeof result?.pending==='number'&&result.pending<0));
   if(!await recordCron(job,partial?'partial':'ok',result,'owner'))partial=true;
   return NextResponse.json({ok:!partial,result,jobs:await cronStatuses()},{status:partial?502:200});

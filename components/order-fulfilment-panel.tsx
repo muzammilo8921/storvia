@@ -40,9 +40,12 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
     address: order.address, city: order.city, province: order.province,
     postalCode: order.postalCode, note: order.note,
     shipping: String(order.shipping), discount: String(order.discount) });
-  const [lines, setLines] = useState<Line[]>(order.items.map((i) => ({
+  const initialLines = (): Line[] => order.items.map((i) => ({
     itemId: i.id, productId: i.productId || '', variantId: '',
-    title: i.title, variant: i.variant, price: i.price, quantity: i.quantity })));
+    title: i.title, variant: i.variant, price: i.price, quantity: i.quantity }));
+  const [lines, setLinesState] = useState<Line[]>(initialLines);
+  // Line edits clear a stale result too, like field edits already did.
+  const setLines = (next: Line[]) => { setResult(null); setLinesState(next); };
   const set = (k: string) => (e: any) => { setResult(null); setFieldErr(f=>({...f,[k]:''})); setForm({ ...form, [k]: e.target.value }); };
   const editDirty = JSON.stringify(form) !== JSON.stringify({ name: order.name, email: order.email, phone: order.phone,
     address: order.address, city: order.city, province: order.province, postalCode: order.postalCode,
@@ -250,7 +253,13 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
               if (editDirty && !(await confirm({ title: 'Throw away these edits?', danger: true,
                 description: 'Nothing has been saved yet — your changes to this order will be lost.',
                 confirmLabel: 'Throw away', cancelLabel: 'Keep editing' }))) return;
-              setEditing(false);
+              // "Throw away" must mean it: reset, or the discarded edits
+              // reappeared on the next Edit with an Unsaved badge.
+              setForm({ name: order.name, email: order.email, phone: order.phone,
+                address: order.address, city: order.city, province: order.province,
+                postalCode: order.postalCode, note: order.note,
+                shipping: String(order.shipping), discount: String(order.discount) });
+              setLinesState(initialLines()); setFieldErr({}); setEditing(false);
             }}>Cancel</button>
             {editDirty && <SaveStatus dirty busy={busy === 'order-edit'} />}
           </div>

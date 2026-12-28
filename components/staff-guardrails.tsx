@@ -11,7 +11,7 @@ type Row = { id: string; email: string; role: string; status: string; inviteExpi
 export function StaffGuardrails({ slug, rows, myRole }: { slug: string; rows: Row[]; myRole: string }) {
   const router = useRouter();
   const confirm = useConfirm();
-  const [busy, setBusy] = useState('');
+  const [busy, setBusy] = useState(''); // one row at a time: a second row's tap overwrote the first result
   const [result, setResult] = useState<{id:string;ok:boolean;text:string}|null>(null);
   const risky = rows; // suspended ex-staff must stay removable here too
   const expired = (r: Row) => r.status === 'expired'
@@ -72,10 +72,10 @@ export function StaffGuardrails({ slug, rows, myRole }: { slug: string; rows: Ro
             {r.status === 'invited' && !expired(r) && r.inviteExpiresAt
               ? ` · expires ${new Date(r.inviteExpiresAt).toLocaleDateString('en-GB',{day:'numeric',month:'short'})}, ${new Date(r.inviteExpiresAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}` : ''}</span></span>
         <span className="row" style={{ gap: 8 }}>
-          {r.status === 'active' && <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={busy===r.id} onClick={() => suspend(r)}>Suspend now</button>}
-          {r.status === 'suspended' && <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={busy===r.id} onClick={() => unsuspend(r)}>Unsuspend</button>}
-          {(r.status === 'invited' || expired(r)) && <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={busy===r.id} onClick={() => resend(r)}>Resend invite</button>}
-          <button type="button" className="btn danger small" style={{minHeight:44}} disabled={busy===r.id} onClick={() => revoke(r)}>
+          {r.status === 'active' && <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={() => suspend(r)}>Suspend now</button>}
+          {r.status === 'suspended' && <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={() => unsuspend(r)}>Unsuspend</button>}
+          {(r.status === 'invited' || expired(r)) && <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={() => resend(r)}>Resend invite</button>}
+          <button type="button" className="btn danger small" style={{minHeight:44}} disabled={!!busy} onClick={() => revoke(r)}>
             {expired(r) ? 'Remove expired invite' : r.status === 'invited' ? 'Cancel invite' : r.status === 'suspended' ? 'Remove (ex-staff)' : 'Remove'}</button>
         </span>
         {result&&result.id===r.id&&<span role={result.ok?'status':'alert'}

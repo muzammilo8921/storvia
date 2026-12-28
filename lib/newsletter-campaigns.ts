@@ -30,6 +30,12 @@ export interface Campaign {
   claimId?: string; heartbeatAt?: string | null; sentTo?: string[];
 }
 const KEY = 'newsletter.campaigns.v1';
+// Trailing-dot domain is the same mailbox: a@gmail.com. must hit the
+// suppression/dedupe recorded for a@gmail.com (store marketing norm
+// already strips it; platform campaigns did not — a legacy dotted
+// unsubscribed row was invisible to the plain-spelling query and the
+// recipient was mailed anyway, and dotted+plain duplicates mailed twice).
+const normEmail=(e:string)=>String(e||'').trim().toLowerCase().replace(/\.+$/,'');
 export const AUDIENCES: { id: Audience; label: string; hint: string }[] = [
   { id: 'platform', label: 'Landing-page subscribers', hint: 'People who joined the Storvia newsletter form' },
   { id: 'users', label: 'All registered users', hint: 'Every verified Storvia account' },
@@ -114,7 +120,7 @@ export async function platformSuppressedEmails(onlyEmails?: string[]): Promise<S
   const out = new Set<string>();
   const chunks: (string[] | null)[] = [];
   if (onlyEmails) {
-    const uniq = [...new Set(onlyEmails.map(e => e.toLowerCase().trim()).filter(e => e.includes('@')))];
+    const uniq = [...new Set(onlyEmails.map(normEmail).filter(e => e.includes('@')))];
     for (let i = 0; i < uniq.length; i += 500) chunks.push(uniq.slice(i, i + 500));
     if (!chunks.length) return out;
   } else chunks.push(null);
@@ -123,10 +129,10 @@ export async function platformSuppressedEmails(onlyEmails?: string[]): Promise<S
     for (;;) {
       const rows = await prisma.subscriber.findMany({
         where: { storeId: null, status: { notIn: ['subscribed', 'pending'] },
-          ...(chunk ? { email: { in: chunk } } : {}) },
+          ...(chunk ? { email: { in: [...chunk, ...chunk.map(e => e + '.')] } } : {}) }, // legacy dotted rows too
         select: { id: true, email: true }, orderBy: { id: 'asc' }, take: 5000,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) });
-      rows.forEach(x => out.add(x.email.toLowerCase().trim()));
+      rows.forEach(x => out.add(normEmail(x.email)));
       // Page chunked lookups too: duplicate platform rows per email
       // (storeId NULL defeats the unique index) can exceed one page,
       // and a truncated suppression list would mail suppressed people.
@@ -174,7 +180,7 @@ export async function resolveAudience(
     // re-check; accepted emails stay in `emails` (cap-bounded).
     if (seen.size > 20000) seen.clear();
     for (const e of raw) {
-      const v = (e || '').toLowerCase().trim();
+      const v = normEmail(e || '');
       if (v.includes('@') && !seen.has(v)) { seen.add(v); fresh.push(v); }
     }
     if (!fresh.length) return;
@@ -419,7 +425,7 @@ export async function sendCampaign(id: string, actor: string) {
     }
   }
   const c = claim.campaign;
-  const alreadySent = new Set((c.sentTo || []).map((e: string) => e.toLowerCase()));
+  const alreadySent = new Set((c.sentTo || []).map((e: string) => normEmail(e)));
   let sent = c.sent || 0, failed = c.failed || 0, skipped = c.skipped || 0, queued = c.queued || 0, lastError = '';
   let suppressed = await platformSuppressedEmails(recipients);
   let sincePersist = 0, processed = 0, lastPersistAt = Date.now(), lostClaim = false;
@@ -440,9 +446,9 @@ export async function sendCampaign(id: string, actor: string) {
 
   for (const to of recipients) {
     if (lostClaim) break;
-    if (alreadySent.has(to.toLowerCase())) continue;
+    if (alreadySent.has(normEmail(to))) continue;
     if (processed > 0 && processed % 100 === 0) suppressed = await platformSuppressedEmails(recipients);
-    if (suppressed.has(to.toLowerCase())) { skipped++; }
+    if (suppressed.has(normEmail(to))) { skipped++; }
     else {
       const token = makeConsentToken('unsubscribe', '', to);
       const page = `${siteUrl()}/newsletter/unsubscribe?t=${token}`;
@@ -451,17 +457,17 @@ export async function sendCampaign(id: string, actor: string) {
         // failure. Idempotency key makes a resumed campaign unable to
         // mail the same recipient twice even if sentTo was lost.
         const r:any = await sendMail(to, fillCampaignSubject(c.subject), renderCampaignHtml(c, page), renderCampaignText(c, page), {
-          queue: true, kind: 'newsletter', idempotencyKey: `newsletter:${c.id}:${to.toLowerCase()}`,
+          queue: true, kind: 'newsletter', idempotencyKey: `newsletter:${c.id}:${normEmail(to)}`,
           headers: {
             'List-Unsubscribe': `<${siteUrl()}/api/newsletter/unsubscribe?t=${token}>`,
             'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
           },
         });
         if (r?.dev) failed++;
-        else if (r?.sent) { sent++; alreadySent.add(to.toLowerCase()); }
+        else if (r?.sent) { sent++; alreadySent.add(normEmail(to)); }
         // Queued = durably in the outbox for retry; count it honestly as
         // queued (not sent) but never re-mail on resume — outbox owns it.
-        else if (r?.queued) { queued++; alreadySent.add(to.toLowerCase()); }
+        else if (r?.queued) { queued++; alreadySent.add(normEmail(to)); }
         else failed++;
       } catch (e: any) { failed++; lastError = String(e?.message || e).slice(0, 300); }
     }
@@ -487,10 +493,13 @@ export async function sendCampaign(id: string, actor: string) {
  *  never as a side effect of a GET page/API read. A scheduled campaign
  *  that just failed for a config reason is retried at most every
  *  15 minutes. */
-export async function processDueCampaigns(actor: string) {
+export async function processDueCampaigns(actor: string, deadlineMs = 50_000) {
   const list = await loadCampaigns(); const now = Date.now();
-  let processed = 0, failed = 0;
-  for (const c of list) {
+  const deadline = now + Math.min(300_000, Math.max(1_000, deadlineMs)); // batch64
+  let processed = 0, failed = 0, remaining = 0;
+  for (let ci = 0; ci < list.length; ci++) { const c = list[ci];
+    if (Date.now() > deadline) { remaining = list.length - ci;
+      console.error('[campaigns] deadline exceeded:', remaining, 'campaign(s) not reached'); break; }
     const due = c.status === 'scheduled' && c.scheduledAt && new Date(c.scheduledAt).getTime() <= now
       && !(c.lastError && now - new Date(c.updatedAt || 0).getTime() < 15 * 60_000);
     if (!(due || isStaleSending(c))) continue;
@@ -512,5 +521,5 @@ export async function processDueCampaigns(actor: string) {
         e instanceof Error ? e.message : e);
     }
   }
-  return { processed, failed };
+  return { processed, failed, remaining, deadlineExceeded: remaining > 0 };
 }

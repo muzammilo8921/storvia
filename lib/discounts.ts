@@ -182,7 +182,7 @@ export function expiryLabel(d: Pick<DiscountLike, 'expiresAt'>, now = new Date()
 // ---------------------------------------------------------------------------
 export type DiscountKind = 'order' | 'products' | 'bxgy' | 'shipping';
 export type DiscountClass = 'product' | 'order' | 'shipping';
-export type CartLine = { productId: string; collectionId?: string | null; price: number; quantity: number; compareAt?: number | null };
+export type CartLine = { productId: string; collectionId?: string | null; price: number; quantity: number; compareAt?: number | null ; kind?: string };
 export type DiscountDef = Omit<DiscountLike,'code'> & {
   id?: string; code: string | null; title?: string; method?: string; kind?: string;
   startsAt?: Date | string | null; minQty?: number | null; maxOrder?: number | null;

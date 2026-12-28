@@ -21,28 +21,28 @@ export function CustomerDetailEdit({ slug, customer, canDelete }: { slug: string
   const [form, setForm] = useState(initial);
   const [snap, setSnap] = useState(JSON.stringify(initial));
   const dirty = JSON.stringify(form) !== snap;
-  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<{zone:'form'|'actions';text:string}|null>(null); const [busy, setBusy] = useState(false);
   const [fieldErr, setFieldErr] = useState<{name?:string;email?:string}>({});
   // Sidebar/bottom-nav leave used to discard typed contact edits silently.
   useUnsavedGuard(dirty, 'customer edits');
-  const set = (k: keyof Customer) => (e: any) => { setForm({ ...form, [k]: e.target.value }); setErr(''); };
+  const set = (k: keyof Customer) => (e: any) => { setForm({ ...form, [k]: e.target.value }); setErr(null); };
 
   async function save(e: any) {
     e.preventDefault(); if (busy || !dirty) return;
     if (!form.name.trim()) { setFieldErr({name:'Name cannot be empty.'}); document.getElementById('cust-name')?.focus(); return; }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.trim())) { setFieldErr({email:'That email does not look complete — check it, then save.'}); document.getElementById('cust-email')?.focus(); return; }
     setFieldErr({});
-    setBusy(true); setErr('');
+    setBusy(true); setErr(null);
     const data = form; const id = customer.id;
     try {
       const r = await fetch(`/api/dashboard/${slug}/customers/${id}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
       });
       const d = await r.json().catch(() => ({}));
-      if (r.ok) { setSnap(JSON.stringify(form)); router.refresh(); } else setErr(humanError({status:r.status,server:d.error,action:'Customer update'}));
+      if (r.ok) { setSnap(JSON.stringify(form)); router.refresh(); } else setErr({zone:'form',text:humanError({status:r.status,server:d.error,action:'Customer update'})});
     } catch {
       // Network failure: keep typed values so the seller can retry.
-      setErr('Could not reach the server. Check your connection and try again.');
+      setErr({zone:'form',text:'Could not reach the server. Check your connection and try again.'});
     } finally { setBusy(false); }
   }
 
@@ -52,25 +52,25 @@ export function CustomerDetailEdit({ slug, customer, canDelete }: { slug: string
       description: 'Their past orders stay, unlinked from this profile. This cannot be undone.',
       confirmLabel: 'Delete customer', cancelLabel: 'Keep customer', danger: true });
     if (!ok) return;
-    setBusy(true); setErr('');
+    setBusy(true); setErr(null);
     try {
       const r = await fetch(`/api/dashboard/${slug}/customers/${customer.id}`, { method: 'DELETE' });
       if (r.ok) { toast.success('Customer deleted.'); router.push(`/dashboard/${slug}/customers`); }
-      else { const d = await r.json().catch(() => ({})); setErr(humanError({status:r.status,server:d.error,action:'Customer update'})); }
+      else { const d = await r.json().catch(() => ({})); setErr({zone:'actions',text:humanError({status:r.status,server:d.error,action:'Customer update'})}); }
     } catch {
-      setErr('Could not reach the server. Check your connection and try again.');
+      setErr({zone:'actions',text:'Could not reach the server. Check your connection and try again.'});
     } finally { setBusy(false); }
   }
 
   async function act(body: any, msg: string) {
-    if (busy) return; setBusy(true); setErr('');
+    if (busy) return; setBusy(true); setErr(null);
     try {
       const r = await fetch(`/api/dashboard/${slug}/customers/${customer.id}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       const d = await r.json().catch(() => ({}));
-      if (r.ok) { toast.success(msg); router.refresh(); } else setErr(humanError({status:r.status,server:d.error,action:'Customer update'}));
-    } catch { setErr('Could not reach the server. Check your connection and try again.'); }
+      if (r.ok) { toast.success(msg); router.refresh(); } else setErr({zone:'actions',text:humanError({status:r.status,server:d.error,action:'Customer update'})});
+    } catch { setErr({zone:'actions',text:'Could not reach the server. Check your connection and try again.'}); }
     finally { setBusy(false); }
   }
   const blocked = customer.status === 'blocked';
@@ -78,16 +78,19 @@ export function CustomerDetailEdit({ slug, customer, canDelete }: { slug: string
     <div className="form-grid">
       <div><label htmlFor="cust-name">Name</label><input id="cust-name" className="input" style={{minHeight:48}} autoComplete="name" required value={form.name} aria-invalid={!!fieldErr.name} aria-describedby={fieldErr.name?'cust-name-err':undefined} onChange={e=>{set('name')(e);setFieldErr(f=>({...f,name:undefined}));}} />{fieldErr.name&&<p id="cust-name-err" role="alert" style={{color:'#dc2626',fontSize:13,margin:'6px 0 0'}}>{fieldErr.name}</p>}</div>
       <div><label htmlFor="cust-email">Email</label><input id="cust-email" className="input" style={{minHeight:48}} type="email" autoComplete="email" required value={form.email} aria-invalid={!!fieldErr.email} aria-describedby={fieldErr.email?'cust-email-err':undefined} onChange={e=>{set('email')(e);setFieldErr(f=>({...f,email:undefined}));}} />{fieldErr.email&&<p id="cust-email-err" role="alert" style={{color:'#dc2626',fontSize:13,margin:'6px 0 0'}}>{fieldErr.email}</p>}</div>
-      <div><label>Phone</label><PhoneInput value={form.phone} onChange={(v) => { setForm((f: any) => ({ ...f, phone: v })); setErr(''); }} /></div>
+      <div><label>Phone</label><PhoneInput value={form.phone} onChange={(v) => { setForm((f: any) => ({ ...f, phone: v })); setErr(null); }} /></div>
       <div><label htmlFor="cust-city">City</label><input id="cust-city" className="input" style={{minHeight:48}} autoComplete="address-level2" value={form.city} onChange={set('city')} /></div>
       <div style={{ gridColumn: '1/-1' }}><label htmlFor="cust-address">Address</label><input id="cust-address" className="input" style={{minHeight:48}} autoComplete="street-address" value={form.address} onChange={set('address')} /></div>
     </div>
-    {err && <div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
+    {err?.zone === 'form' && <div className="error" role="alert" style={{marginTop:16}}>{err.text}</div>}
     <div className="row" style={{ marginTop: 16, flexWrap: 'wrap', gap: 8 }}>
       <button className="btn" style={{minHeight:44}} disabled={busy || !dirty} aria-busy={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
       <SaveStatus busy={busy} dirty={dirty} />
       {dirty && <button type="button" className="btn secondary" style={{minHeight:44}} disabled={busy}
-        onClick={() => { setForm(JSON.parse(snap)); setErr(''); }}>Undo edits</button>}
+        onClick={async () => { if (await confirmDialog({ title: 'Discard your unsaved customer edits?',
+          description: 'What you typed above will be thrown away and the saved details shown again.',
+          confirmLabel: 'Discard edits', cancelLabel: 'Keep editing', danger: true })) {
+          setForm(JSON.parse(snap)); setErr(null); setFieldErr({}); } }}>Undo edits</button>}
       {canDelete && <button type="button" className="btn danger" style={{minHeight:44}} disabled={busy || dirty} onClick={del}>Delete customer</button>}
     </div>
     {dirty && <p className="muted" style={{fontSize:13}}>Save or undo them before blocking, deleting or signing this customer out.</p>}
@@ -101,6 +104,7 @@ export function CustomerDetailEdit({ slug, customer, canDelete }: { slug: string
             onClick={async () => { if (await confirmDialog({ title: `Block ${customer.name}?`, description: 'They cannot sign in or place new orders with this email, and they are signed out everywhere now.', confirmLabel: 'Block', cancelLabel: 'Cancel', danger: true })) act({ status: 'blocked' }, 'Customer blocked.'); }}>Block customer</button>}
       {blocked && <span className="pill" style={{ background: '#fee2e2', color: '#991b1b' }}>Blocked</span>}
     </div>}
+    {err?.zone === 'actions' && <div className="error" role="alert" style={{marginTop:12}}>{err.text}</div>}
     <p className="muted" style={{ fontSize: 13 }}>Changing the email re-links future checkouts to this profile; past orders keep the email they were placed with.</p>
   </form>;
 }

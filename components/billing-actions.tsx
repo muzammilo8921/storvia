@@ -14,11 +14,21 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
     back was Switch to the other plan. Local state flips on a
     cancel/keep done in this visit too, no reload needed. */
  const [cancelled,setCancelled]=useState(!!cancelledProp);
+ /* Switching on the OTHER card removes this plan's cancellation
+    server-side and router.refresh() brings cancelledProp=false —
+    local state never followed, so this card kept reading
+    "Cancelled — Live until period ends" with a Keep button for a
+    cancellation that no longer existed. Follow the server prop. */
+ useEffect(()=>{setCancelled(!!cancelledProp)},[cancelledProp]);
  /* Switch success used to leave this card offering Switch (and the old
     card offering Cancel) until a manual reload — a second tap was a
     second switch. Local pill now; router.refresh() fixes the other
     card + headline from the server. */
  const [switched,setSwitched]=useState(false);
+ /* After router.refresh() this card IS current: the switched pill
+    branch below took precedence forever, so Cancel at period end
+    never came back until a manual reload. */
+ useEffect(()=>{if(current)setSwitched(false)},[current]);
  const router=useRouter();
  /* busy is only set AFTER the confirm dialog, so a double-tap queued
     two dialogs and confirming both ran the action twice. */
@@ -27,6 +37,12 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
     takes its place), so keyboard focus fell to <body>. Land on
     the pill that now states the result. */
  const statusRef=useRef<HTMLSpanElement>(null);
+ /* A failed Cancel/Switch/Pay disabled the tapped button while busy,
+    so keyboard focus fell to <body> and stayed there after the error
+    (next42 probe). Land back on this card's button. */
+ const msgRef=useRef<HTMLParagraphElement>(null);
+ useEffect(()=>{if(msgErr&&msg)setTimeout(()=>{
+  msgRef.current?.parentElement?.querySelector<HTMLButtonElement>('button')?.focus();},60);},[msg,msgErr]);
  const focusStatusRef=useRef(false);
  useEffect(()=>{if(focusStatusRef.current){focusStatusRef.current=false;
   setTimeout(()=>statusRef.current?.focus(),60);}},[cancelled,switched]);
@@ -77,7 +93,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
     The other plan stays payable (changing your mind is fine). */
  if(switched)return <div>
   <span ref={statusRef} tabIndex={-1} role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:'#ecfccb',border:'1px solid #65a30d',color:'#3f6212',fontWeight:800}}>✓ Current plan</span>
-  {msg&&<p role={msgErr?'alert':'status'}>{msg}</p>}</div>;
+  {msg&&<p ref={msgRef} role={msgErr?'alert':'status'}>{msg}</p>}</div>;
  if(pendingPlan===planId)return <span role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:'#fef3c7',border:'1px solid #d97706',color:'#92400e',fontWeight:800}}>Payment confirming — do not pay again</span>;
  /* Paid period over (grace/paused) but planStatus still says
     cancelled/active: "Live until period ends" + Keep/Switch promised
@@ -92,7 +108,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
    :current?<span role="status" style={{display:'inline-flex',alignItems:'center',gap:6,flexWrap:'wrap',minHeight:48}}>
      Card payment is off, so this plan cannot be paid here.
      <a href="/support" style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Ask support about paying ›</a></span>:null}</div>
-  {msg&&<p role={msgErr?'alert':'status'}>{msg}</p>}</div>;
+  {msg&&<p ref={msgRef} role={msgErr?'alert':'status'}>{msg}</p>}</div>;
  if(current)return <div>
   <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
   {/* Status, not a dead button: a disabled "✓ Current plan" looked
@@ -111,7 +127,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
        Card payment is off, so this plan cannot be kept here.
        <a href="/support" style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Ask support to keep it ›</a></span>)
    :<button className="btn secondary" disabled={busy} style={{minHeight:48}} aria-label={`Cancel ${planId==='growth'?'Growth':'Pro'} at period end`} onClick={()=>act('cancel')}>{busy?'Cancelling…':'Cancel at period end'}</button>}</div>
-  {msg&&<p role={msgErr?'alert':'status'}>{msg}</p>}</div>;
+  {msg&&<p ref={msgRef} role={msgErr?'alert':'status'}>{msg}</p>}</div>;
  /* Same as Keep above: with card payment off a Switch tap could only
     fail, yet it was still offered beside the "cannot be kept" note. */
  if(subscribed&&!hosted)return <p role="status" style={{margin:0,minHeight:48,display:'flex',alignItems:'center'}}>
@@ -120,7 +136,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
   <button className="btn" disabled={busy} style={{minHeight:48}} onClick={()=>act('switch')}>{busy?'Switching…':`Switch to ${planId==='growth'?'Growth':'Pro'} — ${priceLabel}`}</button>
   {/* No explanation under the button: BillingView's line above the
       prices and the switch confirm both already say it. */}
-  {msg&&<p role={msgErr?'alert':'status'}>{msg}</p>}</div>;
+  {msg&&<p ref={msgRef} role={msgErr?'alert':'status'}>{msg}</p>}</div>;
  /* No per-card "Card payment off" pill: BillingView already says it
     once above the prices (Pakistan card / muted line), so both plan
     cards repeating it was three warnings for one fact. Price stands
@@ -128,6 +144,6 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
  if(!hosted)return null;
  return <div>
   <button className="btn" disabled={busy} style={{minHeight:48}} aria-label={`Pay for ${planId==='growth'?'Growth':'Pro'} by card (Stripe) — ${priceLabel}`} onClick={()=>act('hosted')}>{busy?'Opening secure payment…':`Pay by card (Stripe) — ${priceLabel}`}</button>
-  {msg&&<p role={msgErr?'alert':'status'}>{msg}</p>}
+  {msg&&<p ref={msgRef} role={msgErr?'alert':'status'}>{msg}</p>}
  </div>;
 }

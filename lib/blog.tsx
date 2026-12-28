@@ -1,4 +1,5 @@
 import React from 'react';
+import {isPublicHttpUrl,isSafeInternalPath} from './url-guard';
 /** Blog helpers (agent 076): pure, no schema change. Body is plain text with
  * markdown-lite: #/## / ### headings (anchored, TOC-ready), "- " and
  * "1. " lists, "> " quotes, --- dividers, **bold**, *italic*, `code`,
@@ -42,11 +43,19 @@ function inline(text:string,keyPrefix:string):React.ReactNode[]{
  let last=0,m:RegExpExecArray|null,i=0;
  while((m=re.exec(text))){
   if(m.index>last)out.push(text.slice(last,m.index));
-  if(m[2])out.push(<img key={keyPrefix+i++} src={m[2]} alt={m[1]||''} loading="lazy" decoding="async"
+  // Same guard as lib/pages-editor inline(): the bare regex also matched
+  // '//evil' and '/\\evil' (protocol-relative) and loopback/userinfo
+  // http(s) — a blog post could probe shoppers' machines / phish under
+  // the store domain. Unsafe targets render as their alt/link text.
+  const okUrl=(url:string)=>isSafeInternalPath(url)||isPublicHttpUrl(url);
+  if(m[2]){if(okUrl(m[2]))out.push(<img key={keyPrefix+i++} src={m[2]} alt={m[1]||''} loading="lazy" decoding="async"
     style={{maxWidth:'100%',borderRadius:14,display:'block',margin:'14px auto'}}/>);
+   else if(m[1])out.push(m[1]);}
   else if(m[3]){const ext=/^https?:\/\//i.test(m[4]);
-   out.push(<a key={keyPrefix+i++} href={m[4]} {...(ext?{target:'_blank',rel:'noopener noreferrer'}:{})}
-    style={{textDecoration:'underline'}}>{m[3]}</a>);}
+   if(/^(mailto:|tel:|#)/i.test(m[4])||okUrl(m[4]))
+    out.push(<a key={keyPrefix+i++} href={m[4]} {...(ext?{target:'_blank',rel:'noopener noreferrer'}:{})}
+     style={{textDecoration:'underline'}}>{m[3]}</a>);
+   else out.push(m[3]);}
   else if(m[5])out.push(<strong key={keyPrefix+i++}>{m[5]}</strong>);
   else if(m[6])out.push(<em key={keyPrefix+i++}>{m[6]}</em>);
   else out.push(<code key={keyPrefix+i++} style={{background:'rgba(255,255,255,.65)',border:'1px solid rgba(15,23,42,.12)',borderRadius:6,padding:'1px 6px',fontSize:'.92em'}}>{m[7]}</code>);

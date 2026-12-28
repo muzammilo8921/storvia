@@ -1,5 +1,5 @@
 'use client';
-import {useState} from 'react';import {useRouter} from 'next/navigation';
+import {useEffect,useState} from 'react';import {useRouter} from 'next/navigation';
 import {money} from '@/lib/utils';
 import {PhoneInput} from './country-select';
 import CustomSelect from './custom-select';
@@ -30,13 +30,13 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
  // Results render in the section tapped (company/list form save row, or
  // above its table for deletes) — not one line at the very top, far from
  // both Save buttons below the tables.
- async function send(body:any,label:string,slot:string){
+ async function send(body:any,label:string,slot:string,okMsg='Saved.'){
   setBusy(label);setRes(r=>({...r,[slot]:{}}));
   try{
    const r=await fetch(`/api/dashboard/${slug}/b2b`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    const j=await r.json().catch(()=>({}));
    if(!r.ok){const st=r.status;setRes(prev=>({...prev,[slot]:{err:humanError({status:st,server:j.error,dataSafe:'Nothing was changed.'})}}));return false;}
-   setRes(r=>({...r,[slot]:{msg:'Saved.'}}));router.refresh();return true;
+   setRes(r=>({...r,[slot]:{msg:okMsg}}));router.refresh();return true;
   }catch{setRes(r=>({...r,[slot]:{err:NETWORK_ERROR()}}));return false;}
   finally{setBusy('');}
  }
@@ -48,9 +48,18 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
  const dirtyCompany=JSON.stringify([cId,cName,cEmail,cPhone,cTax,cTerms,cList])!==cSnap;
  const dirtyList=JSON.stringify([lId,lName,lPct,lItems])!==lSnap;
  useUnsavedGuard(dirtyCompany||dirtyList,'B2B changes');
+ // A stale error/"Saved." sat by the form while the seller typed the fix
+ // (or a whole new company) — clear it on the next edit of that form.
+ useEffect(()=>{setRes(r=>r.company?{...r,company:dirtyCompany?{}:{err:undefined,msg:r.company.msg}}:r)},
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [cName,cEmail,cPhone,cTax,cTerms,cList]);
+ useEffect(()=>{setRes(r=>r.list?{...r,list:dirtyList?{}:{err:undefined,msg:r.list.msg}}:r)},
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [lName,lPct,lItems]);
  const editCompany=(c:Company)=>{setCId(c.id);setCName(c.name);setCEmail(c.email||'');setCPhone(c.phone||'');
   setCTax(c.taxId||'');setCTerms(c.paymentTermsDays||0);setCList(c.priceListId||'');
-  setCSnap(JSON.stringify([c.id,c.name,c.email||'',c.phone||'',c.taxId||'',c.paymentTermsDays||0,c.priceListId||'']));};
+  setCSnap(JSON.stringify([c.id,c.name,c.email||'',c.phone||'',c.taxId||'',c.paymentTermsDays||0,c.priceListId||'']));
+  setRes(r=>({...r,company:{}}));};
  const clearCompany=()=>{setCId('');setCName('');setCEmail('');setCPhone('');setCTax('');setCTerms(0);setCList('');
   setCSnap(JSON.stringify(['','','','','',0,'']));};
  const guardCompany=async()=>!dirtyCompany||await confirmDialog({title:'Discard the company form?',description:'What you typed below is not saved yet.',confirmLabel:'Discard',cancelLabel:'Keep typing',danger:true});
@@ -61,7 +70,8 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
  const listProblem=incompleteRows?'A fixed-price row is half filled — pick the product and its price, or Remove that row. Nothing is saved until it is complete.':dupRows?'The same product is in two fixed-price rows — keep one row per product.':badPrice?'A fixed price of 0 would give that product away free — type a real price or Remove the row.':'';
  const editList=(l:PriceList)=>{setLId(l.id);setLName(l.name);setLPct(l.percentOff||0);
   const items=l.items.map(i=>({productId:i.productId,price:String(i.price)}));setLItems(items);
-  setLSnap(JSON.stringify([l.id,l.name,l.percentOff||0,items]));};
+  setLSnap(JSON.stringify([l.id,l.name,l.percentOff||0,items]));
+  setRes(r=>({...r,list:{}}));};
  const clearList=()=>{setLId('');setLName('');setLPct(0);setLItems([]);
   setLSnap(JSON.stringify(['','',0,[]]));};
  const companyName=(id?:string|null)=>companies.find(c=>c.id===id)?.name||'Company';
@@ -88,7 +98,9 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
       <td>{c._count?.orders??0}</td>
       <td style={{overflowWrap:'anywhere'}}><span className="row" style={{gap:6,flexWrap:'wrap'}}><button type="button" className="btn secondary small" style={{minHeight:44}} onClick={async()=>{if(await guardCompany())editCompany(c);}}>Edit</button>{' '}
        <button type="button" className="btn danger small" style={{minHeight:44}} disabled={busy==='del-company'}
-        onClick={async()=>{if(await confirmDialog({title:`Delete company ${c.name}?`,danger:true,description:'Past orders stay. The company loses its price list and payment terms.',confirmLabel:'Delete company',cancelLabel:'Keep company'}))send({action:'deleteCompany',id:c.id},'del-company','companies');}}>Delete</button></span></td>
+        onClick={async()=>{const openHere=cId===c.id;
+         if(await confirmDialog({title:`Delete company ${c.name}?`,danger:true,description:'Past orders stay. The company loses its price list and payment terms.'+(openHere?(dirtyCompany?' Your unsaved edits to it below will be discarded and the edit form will close.':' The edit form open below will close.'):''),confirmLabel:'Delete company',cancelLabel:'Keep company'}))
+          {if(await send({action:'deleteCompany',id:c.id},'del-company','companies','Company deleted.')&&openHere)clearCompany();}}}>Delete</button></span></td>
      </tr>)}</tbody></table></div>
     :<p className="muted">No companies yet. Add your first wholesale buyer below.</p>}
    <h3>{cId?'Edit company':'Add company'}</h3>
@@ -127,8 +139,9 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
      <div className="row" style={{gap:10}}>
       <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={async()=>{if(await guardList())editList(l);}}>Edit</button>
       <button type="button" className="btn danger small" style={{minHeight:44}} disabled={busy==='del-list'}
-       onClick={async()=>{if(await confirmDialog({title:`Delete price list ${l.name}?`,danger:true,description:'Companies using it return to normal prices.',confirmLabel:'Delete price list',cancelLabel:'Keep price list'}))
-        send({action:'deletePriceList',id:l.id},'del-list','lists');}}>Delete</button>
+       onClick={async()=>{const openHere=lId===l.id;
+        if(await confirmDialog({title:`Delete price list ${l.name}?`,danger:true,description:'Companies using it return to normal prices.'+(openHere?(dirtyList?' Your unsaved edits to it below will be discarded and the edit form will close.':' The edit form open below will close.'):''),confirmLabel:'Delete price list',cancelLabel:'Keep price list'}))
+         {if(await send({action:'deletePriceList',id:l.id},'del-list','lists','Price list deleted.')&&openHere)clearList();}}}>Delete</button>
      </div></div>)
     :<p className="muted">No price lists yet. Example: “Wholesale” with 20% off.</p>}
    <h3>{lId?'Edit price list':'Add price list'}</h3>

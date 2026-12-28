@@ -4,6 +4,7 @@ import {prisma} from '@/lib/prisma';
 import {isPurchasable,purchasableCap,featuredImage} from '@/lib/product-options';
 import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,romanIntervalLabel} from '@/lib/product-types';
 import {bundleStock} from '@/lib/product-types-server';
+import {makeStockPool,bucketPoolUse,type PoolSpec} from '@/lib/cart-pool';
 import {liveProductWhere} from '@/lib/products';
 import {jsonRoute} from '@/lib/api-error';
 import {sessionIsMember} from '@/lib/member-access';
@@ -28,11 +29,12 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // Member-only lines reveal nothing (no title/price) to non-members.
  const member=products.some((pr:any)=>pr.memberOnly)?await sessionIsMember(store.id):false;
  const lines:any[]=[];
- // dec28-next37: shared stock pool — same variant in one-time +
- // subscription lines (or same product, no variant) draws one stock.
- // Per-line caps let 5+5 pass on stock 5; checkout tx then rejected
- // after the whole form. Clamp later lines to what remains.
- const poolLeft=new Map<string,number>();
+ // dec28-next37/39: shared stock pool — same variant in one-time +
+ // subscription lines, bundle lines and their components bought
+ // separately all draw ONE component stock. Per-line caps let
+ // bundle x2 + component x4 pass on stock 4; checkout tx then
+ // rejected after the whole form. Clamp later lines to what remains.
+ const pool=makeStockPool();
  for(const item of p.data.items){
   const prod:any=byId.get(item.productId);
   if(prod?.memberOnly&&!member){lines.push({productId:item.productId,variantId:item.variantId||null,sellingPlanId:item.sellingPlanId||null,available:false,reason:'members_only',quantity:item.quantity});continue}
@@ -49,9 +51,16 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   let cap=variant?purchasableCap(variant as any):Math.min(99,Math.max(0,stock));
   let available=variant?isPurchasable(variant as any):stock>0;
   if(virtual||preorder){available=true;cap=99;stock=Math.max(stock,99)}
+  let specs:PoolSpec[]=[];
   if(kind==='bundle'){
     const b=await bundleStock(store.id,prod.id);
     stock=b.available==null?99:b.available;cap=Math.min(99,stock);available=stock>0;
+    // Tracked, non-backorder components are the pool this bundle eats
+    // (checkout decrements exactly these, preorder bundle included).
+    specs=b.components.filter((c:any)=>c.trackStock&&!String(c.backorder).startsWith('allow')&&c.qty>0)
+      .map((c:any)=>({key:c.componentProductId+':'+(c.variantId||''),per:c.qty,stock:c.stock}));
+  }else if(!virtual&&!preorder&&(variant?(variant as any).trackStock!==false&&!String((variant as any).backorder||'').startsWith('allow'):true)){
+    specs=[{key:prod.id+':'+(variant?.id||''),per:1,stock}];
   }
   let price=preorder?preorder.deposit:(variant?variant.price:prod.price);
   let planLabel='';
@@ -62,13 +71,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     planLabel=`Subscription — ${romanIntervalLabel(plan.interval,plan.intervalCount)} khud order${plan.trialDays?` · pehle ${plan.trialDays} din muft trial, aaj paisay nahi`:''}`;
   }
   let qty=Math.min(item.quantity,Math.max(1,cap||1));let maxQ=available?(cap<=5?cap:99):0;
-  if(available&&!virtual&&!preorder&&kind!=='bundle'&&cap<99){
-    const pk=prod.id+':'+(variant?.id||'');
-    const left=poolLeft.has(pk)?poolLeft.get(pk)!:cap;
-    qty=Math.min(qty,left);poolLeft.set(pk,Math.max(0,left-qty));
+  if(available&&specs.length){
+    qty=pool.take(specs,qty);
     // dec28-next38: maxQuantity = the whole pool cap on EVERY line
-    // (bucketed like stock) — qty+remaining was asymmetric, so cart
-    // steppers could not compute the shared-pool limit per line.
+    // (bucketed like stock); dec28-next39 poolUse carries the shared
+    // component pools so steppers stop bundle+component together.
     maxQ=cap<=5?cap:99;
     if(qty<=0){lines.push({productId:prod.id,variantId:variant?.id||null,sellingPlanId:item.sellingPlanId||null,available:false,reason:'out_of_stock',quantity:item.quantity});continue}
   }
@@ -76,7 +83,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    preorderReleaseAt:preorder?prod.preorderReleaseAt:null,preorderBalance:preorder?preorder.balance:0,available,reason:available?null:'out_of_stock', // dec28-next31: available/reason restored (next30 comment had swallowed them, emptying every revalidated cart)
    title:prod.title,variant:prod.variants.length>1?(variant?.title||''):'',
    image:(variant as any)?.image||featuredImage(prod as any),
-   price,stock:available?99:0,quantity:qty,maxQuantity:maxQ, // dec28-next27 bucketed cap: cart steppers stop at real low stock instead of re-inflating to 99 after clamp
+   price,stock:available?99:0,quantity:qty,maxQuantity:maxQ,poolUse:specs.length?bucketPoolUse(specs):undefined, // dec28-next27 bucketed cap: cart steppers stop at real low stock instead of re-inflating to 99 after clamp
    weightKg:virtual?0:((variant as any)?.weightKg>0?(variant as any).weightKg:(prod.weightKg||0)),
    requiresShipping:!virtual&&(variant as any)?.requiresShipping!==false&&prod.requiresShipping!==false});
  }

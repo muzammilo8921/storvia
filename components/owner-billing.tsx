@@ -5,7 +5,10 @@ import {usePrompt} from './modal-drawer';
 import {toast} from './toast';import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 const plain=(s:any)=>String(s||'—').replace(/_/g,' ').replace(/^\w/,c=>c.toUpperCase());
 const providerLabel=(s:any)=>s==='stripe'?'Card (Stripe)':plain(s);
-const fmt=(m:number,c='PKR')=>formatMoney(m,c); // currency-exponent aware, not /100
+/* formatMoney throws on a non-finite amount: one pending/invoice row
+   with a missing amountMinor crashed the whole owner billing page.
+   Show — for that row instead. */
+const fmt=(m:number,c='PKR')=>Number.isFinite(m)?formatMoney(m,c):'—'; // currency-exponent aware, not /100
 /* Bogus dates rendered "Invalid Date" in every table; two pending
    payments sent the same day (same store/plan/amount, no reference)
    had identical Verify/Reject labels — aria/prompt carry seconds. */
@@ -33,7 +36,11 @@ export function OwnerBilling(){
     (loadErr only renders when nothing loaded yet) — a second tap
     could Verify the same payment again. */
  const load=():Promise<boolean>=>{setLoadErr(false);return fetch('/api/owner/billing').then(r=>r.ok?r.json():Promise.reject())
-  .then((j:any)=>{setD({pending:[],providers:[],trial:[],invoices:[],payments:[],audit:[],...(j||{})});return true;})
+  /* Missing lists defaulted, but a list arriving as a non-array
+     (object/string) still crashed the page on .length/.map. */
+  .then((j:any)=>{const arr=(v:any)=>Array.isArray(v)?v:[];
+   setD({pending:arr(j?.pending),providers:arr(j?.providers),trial:arr(j?.trial),
+    invoices:arr(j?.invoices),payments:arr(j?.payments),audit:arr(j?.audit)});return true;})
   .catch(()=>{setLoadErr(true);return false;})};
  useEffect(()=>{load()},[]);
  async function act(body:any,key:string){
@@ -92,7 +99,7 @@ export function OwnerBilling(){
   <h2 style={{marginTop:28}}>Invoices</h2>
   {d.invoices.length===0?<p className="muted">None yet.</p>:<div className="card" style={{overflowX:'visible'}}>
    <table className="table"><thead><tr><th>Number</th><th>Store</th><th>Plan</th><th>Amount</th><th>Period</th></tr></thead>
-   <tbody>{d.invoices.map((i:any)=><tr key={i.id}><td><a style={{display:'inline-flex',alignItems:'center',justifyContent:'center',minWidth:44,minHeight:44}} aria-label={`View invoice ${i.number}, ${i.store?.name||'store'}, ${i.planId} plan, ${fmt(i.amountMinor,i.currency)}, ${day(i.periodStartsAt)} to ${day(i.periodEndsAt)}`} href={`/owner/billing/invoice/${i.id}`}>{i.number}</a></td><td style={{overflowWrap:'anywhere'}}>{i.store?.name}</td>
+   <tbody>{d.invoices.map((i:any)=><tr key={i.id}><td><a style={{display:'inline-flex',alignItems:'center',justifyContent:'center',minWidth:44,minHeight:44}} aria-label={`View invoice ${i.number}, ${i.store?.name||'store'}, ${i.planId} plan, ${fmt(i.amountMinor,i.currency)}, ${day(i.periodStartsAt)} to ${day(i.periodEndsAt)}`} href={`/owner/billing/invoice/${encodeURIComponent(i.id)}`}>{i.number}</a></td><td style={{overflowWrap:'anywhere'}}>{i.store?.name}</td>
     <td style={{textTransform:'capitalize'}}>{i.planId}</td><td>{fmt(i.amountMinor,i.currency)}</td>
     <td>{day(i.periodStartsAt)} – {day(i.periodEndsAt)}</td></tr>)}</tbody></table></div>}
   <h2 style={{marginTop:28}}>Payments</h2>

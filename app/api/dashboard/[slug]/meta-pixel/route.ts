@@ -31,6 +31,13 @@ async function save(storeId:string,patch:any){
  if(!r.ok)throw Object.assign(new Error(r.error),{status:r.status});
  return r.value;
 }
+// Only CAS contention (409) reads as "changed in another tab"; a DB
+// failure used to claim the same, sending the seller to reload/retry
+// a disconnect that never landed. Other errors throw honestly (500).
+async function saveOr409(storeId:string,patch:any){
+ try{return{next:await save(storeId,patch)}}
+ catch(e:any){if(e?.status===409)return{next:null};throw e}
+}
 async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const{error,settings}=await ctx(slug);if(error)return error;
  return NextResponse.json({ok:true,...metaStatus(settings)});
@@ -77,9 +84,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // token must drop the old dataset's CAPI token + verified stamp —
  // otherwise server events keep firing at the new pixel with the old
  // pixel's credential and the panel claims CAPI is configured.
- const next=await save(c!.store.id,(fresh:any)=>({...base,
+ const {next}=await saveOr409(c!.store.id,(fresh:any)=>({...base,
   ...(!capiToken&&String(fresh.metaPixelId||'')!==pixelId
-    ?{metaCapiTokenEnc:'',metaVerifiedAt:''}:{})})).catch((e:any)=>null);
+    ?{metaCapiTokenEnc:'',metaVerifiedAt:''}:{})}));
  if(!next)return NextResponse.json({error:'Settings were just changed in another tab. Reload and save again.'},{status:409});
  await logActivity(c!.user.email,'store.meta_pixel.connect',`${slug} pixel=${pixelId} capi=${!!capiToken||!!getMetaCapiToken(settings)}`);
  return NextResponse.json({ok:true,...metaStatus(next),
@@ -87,7 +94,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
 }
 async function DELETEHandler(_req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const{error,c,settings}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
- const next=await save(c!.store.id,{metaPixelId:'',metaCapiToken:'',metaCapiTokenEnc:'',metaTestEventCode:'',metaPixelName:'',metaConnectedAt:'',metaVerifiedAt:''}).catch(()=>null);
+ const {next}=await saveOr409(c!.store.id,{metaPixelId:'',metaCapiToken:'',metaCapiTokenEnc:'',metaTestEventCode:'',metaPixelName:'',metaConnectedAt:'',metaVerifiedAt:''});
  if(!next)return NextResponse.json({error:'Settings were just changed in another tab. Reload and save again.'},{status:409});
  await logActivity(c!.user.email,'store.meta_pixel.disconnect',slug);
  return NextResponse.json({ok:true,...metaStatus(next),message:'Meta Pixel disconnected.'});

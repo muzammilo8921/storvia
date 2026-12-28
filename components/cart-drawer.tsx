@@ -20,6 +20,7 @@ import {Drawer,useConfirm} from './modal-drawer';
 import {toast} from './toast';
 import {getCart,setCart,cartKey,getCartNote,setCartNote,cartNoteKey,type CartItem} from './storefront';
 import {currencySymbol} from '@/lib/countries';
+import {poolEffMax,poolCapFor,poolShared,cleanPoolUse} from '@/lib/cart-pool';
 import {FreeShippingBar} from './free-shipping-bar';
 import {TrustBadges} from './trust-badges';
 import styles from './cart-drawer.module.css';
@@ -104,7 +105,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
           if(!l.available){notes.push(l.reason==='members_only'?'Members-only item cart se hata diya — member account se sign in karke khareedein.':`"${old.title||'Ek item'}" cart se hata diya (${l.reason==='out_of_stock'?'stock khatam ho gaya':'ab available nahi hai'}).`);return;}
           if(l.price!==old.price)notes.push(`"${l.title}" ki qeemat badal kar ${fmtRef.current(l.price)} ho gayi hai — kul rakam check kar lein.`);
           if(l.quantity<old.quantity)notes.push(`"${l.title}" ki quantity available stock ke mutabiq ${l.quantity} kar di hai.`);
-          next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false,maxQuantity:l.maxQuantity,preorderBalance:l.preorderBalance>0?l.preorderBalance:undefined,preorderReleaseAt:l.preorderReleaseAt||undefined});});
+          next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false,maxQuantity:l.maxQuantity,poolUse:cleanPoolUse(l.poolUse),preorderBalance:l.preorderBalance>0?l.preorderBalance:undefined,preorderReleaseAt:l.preorderReleaseAt||undefined});});
         if(JSON.stringify(next)!==JSON.stringify(cur)){setItems(next);setCart(slug,next);}
         if(notes.length)setNotice(notes.join(' '));
       }).catch(()=>{});
@@ -118,8 +119,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
 
   function update(next:CartItem[]){setItems(next);setCart(slug,next);}
   // dec28-next38: shared stock pool across plan lines (see CartView).
-  const effMaxOf=(i:CartItem)=>{const other=items.filter(n=>n!==i&&n.productId===i.productId&&(n.variantId||'')===(i.variantId||'')).reduce((a,n)=>a+n.quantity,0);
-    return Math.max(i.quantity,Math.min(i.maxQuantity||99,(i.maxQuantity||99)-other));};
+  const effMaxOf=(i:CartItem)=>poolEffMax(items,i); // dec28-next39 bundle/component pool
   function setQty(idx:number,qty:number){
     if(qty<1)return remove(idx);
     update(items.map((i,k)=>k===idx?{...i,quantity:Math.min(effMaxOf(i),qty)}:i));
@@ -138,9 +138,8 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
     const entry=removedList.find(r=>r.id===id);if(!entry)return;
     const next=[...getCart(slug)];
     const k=next.findIndex(i=>i.productId===entry.item.productId&&(i.variantId||'')===(entry.item.variantId||'')&&(i.sellingPlanId||'')===(entry.item.sellingPlanId||''));
-    if(k>=0){const other=next.filter((n,j)=>j!==k&&n.productId===entry.item.productId&&(n.variantId||'')===(entry.item.variantId||'')).reduce((a,n)=>a+n.quantity,0);
-      next[k]={...next[k],quantity:Math.max(next[k].quantity,Math.min((next[k].maxQuantity||entry.item.maxQuantity||99)-other,next[k].quantity+entry.item.quantity))};}
-    else next.splice(Math.min(entry.index,next.length),0,entry.item);
+    if(k>=0){next[k]={...next[k],quantity:Math.max(next[k].quantity,Math.min(poolCapFor(next,next[k]),next[k].quantity+entry.item.quantity))};}
+    else next.splice(Math.min(entry.index,next.length),0,{...entry.item,quantity:Math.max(1,Math.min(poolCapFor([...next,entry.item],entry.item)||1,entry.item.quantity))});
     update(next);setRemovedList(list=>list.filter(r=>r.id!==id));
   }
   // Clear-all (r3-036): first real useConfirm + toast call sites. Confirm
@@ -164,9 +163,8 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
         const merged=[...getCart(slug)];
         for(const s of snapshot){
           const k=merged.findIndex(i=>i.productId===s.productId&&(i.variantId||'')===(s.variantId||'')&&(i.sellingPlanId||'')===(s.sellingPlanId||''));
-          if(k>=0){const other=merged.filter((n,j)=>j!==k&&n.productId===s.productId&&(n.variantId||'')===(s.variantId||'')).reduce((a,n)=>a+n.quantity,0);
-            merged[k]={...merged[k],quantity:Math.max(merged[k].quantity,Math.min((merged[k].maxQuantity||s.maxQuantity||99)-other,merged[k].quantity+s.quantity))};}
-          else merged.push(s);
+          if(k>=0){merged[k]={...merged[k],quantity:Math.max(merged[k].quantity,Math.min(poolCapFor(merged,merged[k]),merged[k].quantity+s.quantity))};}
+          else merged.push({...s,quantity:Math.max(1,Math.min(poolCapFor([...merged,s],s)||1,s.quantity))});
         }
         update(merged);
       }}});
@@ -187,7 +185,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
       description={count?'Cheezein check kar lein, quantity theek karein, phir checkout karein.':undefined}
       footer={count>0?<div className={styles.foot}>
         <div className={styles.totalRow}><span>{t('subtotal')}</span><b key={total} className={styles.total}>{fmt(total)}</b></div>
-        {items.some(i=>i.preorderBalance)&&<p className={styles.note} role="status">Ye kul sirf advance hai — pre-order ke baaki {fmt(items.reduce((a,i)=>a+(i.preorderBalance||0)*i.quantity,0))} release par alag dene honge.</p>}
+        {items.some(i=>i.preorderBalance)&&<p className={styles.note} role="status">Is kul mein pre-order ki aaj wali rakam shamil hai — baaki {fmt(items.reduce((a,i)=>a+(i.preorderBalance||0)*i.quantity,0))} release par alag dene honge.</p>}
         {items.some(i=>i.requiresShipping!==false)
           ?<p className={styles.note}>Delivery charges checkout par add honge — kul rakam wahan saaf dikhegi.</p>
           :<p className={styles.note}>Delivery charges nahi hain — checkout par yehi kul rakam hogi.</p>}
@@ -231,9 +229,9 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
                 <b className={styles.title}>{i.title}</b>
                 {i.variant&&<span className={styles.variant}>{i.variant}</span>}
                 {i.planLabel&&<span className={styles.variant}>{i.planLabel}</span>}
-                {i.preorderBalance?<span role="status" style={{fontSize:13,color:'#b45309',fontWeight:600}}>Pre-order advance — baaki {fmt(i.preorderBalance*i.quantity)} release par dene honge</span>:null}
+                {i.preorderBalance?<span role="status" style={{fontSize:13,color:'#b45309',fontWeight:600}}>{i.sellingPlanId?'Aaj subscription wali qeemat hai — pre-order ke baaki':i.price>0?'Pre-order advance — baaki':'Abhi advance nahi hai — kul'} {fmt(i.preorderBalance*i.quantity)} release par dene honge</span>:null}
                 {effMaxOf(i)<99&&i.quantity>=effMaxOf(i)
-                      ?<span role="status" style={{fontSize:13,color:'#b45309',fontWeight:600}}>Sirf {i.maxQuantity} available hain — is se zyada nahi</span>
+                      ?<span role="status" style={{fontSize:13,color:'#b45309',fontWeight:600}}>{poolShared(items,i)?`Is cart mein sirf ${effMaxOf(i)} ho sakte hain — bundle bhi ek hi stock se aata hai`:`Sirf ${i.maxQuantity} available hain — is se zyada nahi`}</span>
                       :<span className={styles.unit}>{fmt(i.price)} fi cheez</span>}
                 <div className={styles.controls}>
                   <div className={styles.stepper} role="group" aria-label={`${i.title} ki quantity`}>

@@ -15,7 +15,7 @@ export type SubscribeResult={ok:true;already:boolean}|{ok:false;status:number;er
 const sellable=(v:any)=>!!v&&v.active!==false&&(v.trackStock===false||v.stock>0||String(v.backorder||'').startsWith('allow'));
 
 export async function subscribeStockAlert(storeSlug:string,productId:string,emailRaw:string,variantId='',memberAuthorized=false):Promise<SubscribeResult>{
- const email=emailRaw.toLowerCase().trim();
+ const email=emailRaw.toLowerCase().trim().replace(/\.+$/,''); // dotted = same mailbox (dedupe/victim cap/opt-out)
  const store=await prisma.store.findUnique({where:{slug:storeSlug}});
  if(!store||store.status!=='active')return{ok:false,status:404,error:'Store not found'};
  if(!hasApp(store,'backinstock'))return{ok:false,status:403,error:'Back in Stock app is not installed on this store.'};
@@ -62,7 +62,7 @@ export async function subscribeStockAlert(storeSlug:string,productId:string,emai
 
 /** Shopper self-unsubscribe (no account needed; email+product is the key). */
 export async function unsubscribeStockAlert(storeSlug:string,productId:string,emailRaw:string,variantId=''){
- const email=emailRaw.toLowerCase().trim();
+ const email=emailRaw.toLowerCase().trim().replace(/\.+$/,''); // dotted = same mailbox (dedupe/victim cap/opt-out)
  const store=await prisma.store.findUnique({where:{slug:storeSlug},select:{id:true}});
  if(!store)return{ok:false as const,status:404,error:'Store not found'};
  // Product must belong to this store; suspended stores still honour
@@ -70,7 +70,7 @@ export async function unsubscribeStockAlert(storeSlug:string,productId:string,em
  const product=await prisma.product.findFirst({where:{id:productId,storeId:store.id},select:{id:true}});
  if(!product)return{ok:false as const,status:404,error:'Product not found'};
  const r=await (prisma as any).stockAlert.updateMany({
-  where:{storeId:store.id,productId,variantId,email,status:'pending'},
+  where:{storeId:store.id,productId,variantId,email:{in:[email,email+'.']},status:'pending'}, // legacy dotted row too
   data:{status:'unsubscribed'}});
  return{ok:true as const,removed:r.count};
 }

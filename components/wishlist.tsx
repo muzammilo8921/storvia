@@ -7,6 +7,7 @@ import {EmptyState} from './empty-state';
 import {toast} from './toast';
 import {useConfirm} from './modal-drawer';
 import CustomSelect from './custom-select';
+import {addLimitFor} from '@/lib/cart-pool';
 import {parseWishlist,toggleWishItem,wishItemKey,encodeWishShare,decodeWishShare,sortWishlist,type WishSort} from '@/lib/wishlist';
 export type WishItem={id:string;title:string;price:number;image:string;variantId?:string;variantTitle?:string;addedAt?:number};
 export const wishKey=(slug:string)=>`storvia-wishlist-${slug}`;
@@ -127,10 +128,10 @@ export function WishlistViewFull({slug,currency,catalog}:{slug:string;currency:s
   // same stock pool (next37), so it shrinks what can move.
   const f=cart.find(c=>c.productId===i.id&&(c.variantId||'')===(v?.id||'')&&!c.sellingPlanId);
   const otherQty=cart.filter(c=>c!==f&&c.productId===i.id&&(c.variantId||'')===(v?.id||'')).reduce((a,c)=>a+c.quantity,0);
-  const limit=Math.max(0,cap-otherQty);
+  const limit=addLimitFor(cart,f,cap,i.kind==='bundle'?null:i.id+':'+(v?.id||''),otherQty); // dec28-next39 bundle pool
   // Cart already holds every available piece: do not claim a move, and
   // do not drop it from the wishlist for nothing.
-  if(limit<=0||(f&&f.quantity>=limit)){setMsg(`Cart mein pehle se hi "${i.title}" ka sara stock (${cap}) hai${otherQty?' — subscription wali cheez bhi ek hi stock se aati hai':''} — aur nahi daala gaya. Wishlist mein rakha hai.`);return}
+  if(limit<=0||(f&&f.quantity>=limit)){setMsg(`Cart mein pehle se hi "${i.title}" ka sara stock (${cap}) hai${otherQty?' — bundle/subscription wali cheez bhi ek hi stock se aati hai':''} — aur nahi daala gaya. Wishlist mein rakha hai.`);return}
   if(f){f.quantity=Math.min(limit,f.quantity+1);Object.assign(f,cartLine(i,v,cap),{quantity:f.quantity})}
   else cart.push(cartLine(i,v,cap));
   setCart(slug,cart);
@@ -157,7 +158,7 @@ export function WishlistViewFull({slug,currency,catalog}:{slug:string;currency:s
  return <div>{msg&&<div className="success" role="status" aria-live="polite" style={{marginBottom:14,overflowWrap:'anywhere'}}>{msg} <Link href={`/s/${slug}/cart`} style={{display:'inline-flex',alignItems:'center',minHeight:52,padding:'0 6px',fontWeight:800}}>Cart dekhein</Link>
   {shareUrl&&<input readOnly value={shareUrl} aria-label="Wishlist link — long-press karke copy karein" onFocus={e=>e.currentTarget.select()}
    style={{display:'block',width:'100%',minHeight:52,fontSize:16,marginTop:10,padding:'10px 12px',borderRadius:12,border:'1px solid rgba(17,24,39,.18)',background:'rgba(255,255,255,.9)',color:'#111827'}}/>}</div>}
-  <div className="row between" style={{marginBottom:14,flexWrap:'wrap',gap:10}}><span className="muted">{items.length} save ki hui cheez{items.length>1?'ein':''} · {readyItems.length<items.length?'cart mein ja sakne wali cheezon ka kul':'kul'} {fmt(total)}{totalBalance>0?` (advance hai — baaki ${fmt(totalBalance)} release par)`:''}{readyItems.some(i=>effRange(i))?' se shuru (option ke hisaab se zyada ho sakta hai)':''}{drops?` · ♥ ${drops} ki qeemat kam ho gayi hai`:''}</span>
+  <div className="row between" style={{marginBottom:14,flexWrap:'wrap',gap:10}}><span className="muted">{items.length} save ki hui cheez{items.length>1?'ein':''} · {readyItems.length<items.length?'cart mein ja sakne wali cheezon ka kul':'kul'} {fmt(total)}{totalBalance>0?` (is mein pre-order ki aaj wali rakam shamil hai — baaki ${fmt(totalBalance)} release par alag)`:''}{readyItems.some(i=>effRange(i))?' se shuru (option ke hisaab se zyada ho sakta hai)':''}{drops?` · ♥ ${drops} ki qeemat kam ho gayi hai`:''}</span>
   <span className="row" style={{gap:8,flexWrap:'wrap'}}>
   <CustomSelect className="input" style={{width:'auto',minHeight:52}} value={sort} aria-label="Pasandeeda ki tarteeb"
    onChange={(e:any)=>setSort(e.target.value)}>
@@ -173,7 +174,7 @@ export function WishlistViewFull({slug,currency,catalog}:{slug:string;currency:s
    ready.forEach(i=>{const v=effVariant(i)||i.variants[0];const cap=capOf(i,v);const cart=getCart(slug);
     const f=cart.find(c=>c.productId===i.id&&(c.variantId||'')===(v?.id||'')&&!c.sellingPlanId);
     const otherQty=cart.filter(c=>c!==f&&c.productId===i.id&&(c.variantId||'')===(v?.id||'')).reduce((a,c)=>a+c.quantity,0);
-    const limit=Math.max(0,cap-otherQty);
+    const limit=addLimitFor(cart,f,cap,i.kind==='bundle'?null:i.id+':'+(v?.id||''),otherQty); // dec28-next39 bundle pool
     if(limit<=0||(f&&f.quantity>=limit)){capped++;return}
     if(f){f.quantity=Math.min(limit,f.quantity+1);Object.assign(f,cartLine(i,v,cap),{quantity:f.quantity})}
     else cart.push(cartLine(i,v,cap));
@@ -187,7 +188,7 @@ export function WishlistViewFull({slug,currency,catalog}:{slug:string;currency:s
    <div className="product-body"><b style={{overflowWrap:'anywhere'}}>{i.title}</b>{(i._eff?.title||i.variantTitle)&&<span className="muted"> · {i._eff?.title||i.variantTitle}</span>}{!i._buyable?<span className="pill" style={{marginLeft:8}}>Stock khatam</span>
     :i._eff&&capOf(i,i._eff)<=0?<span className="pill" style={{marginLeft:8}}>Ye variant khatam — doosra chunein</span>:null}
    {i.reviewCount>0&&<div className="muted" style={{marginTop:4}}><span className="stars">{'★'.repeat(Math.round(i.ratingAverage))}{'☆'.repeat(5-Math.round(i.ratingAverage))}</span> {i.ratingAverage.toFixed(1)} ({i.reviewCount})</div>}
-   <div className="muted">{fmt(i._price)}{i._range?' se shuru — size / option par qeemat badal sakti hai':''}{depPct(i)!=null&&depPct(i)!<100?<span style={{display:'block',color:'#b45309',fontWeight:600}}>Pre-order: advance {fmt(Math.round(i._price*depPct(i)!)/100)}, baaki {fmt(i._price-Math.round(i._price*depPct(i)!)/100)} release par</span>:null}</div>{!i._eff&&i.savedPrice>i._price?<div style={{marginTop:4}}><span className="pill" style={{background:'linear-gradient(135deg,#ecfccb,#d9f99d)',border:'1px solid rgba(132,204,22,.45)',color:'#3f6212',fontWeight:700}}>Qeemat kam ho gayi · pehle {fmt(i.savedPrice)}</span></div>:!i._eff&&i.savedPrice<i._price?<div className="muted" style={{marginTop:4,fontSize:13}}>Save karne ke baad qeemat barh gayi — pehle {fmt(i.savedPrice)} thi</div>:null}
+   <div className="muted">{fmt(i._price)}{i._range?' se shuru — size / option par qeemat badal sakti hai':''}{depPct(i)!=null&&depPct(i)!<100?<span style={{display:'block',color:'#b45309',fontWeight:600}}>{Math.round(i._price*depPct(i)!)/100>0?`Pre-order: advance ${fmt(Math.round(i._price*depPct(i)!)/100)}${i._range?' se shuru':''}, baaki ${i._range?'option ke hisaab se ':''}${fmt(i._price-Math.round(i._price*depPct(i)!)/100)}${i._range?' se shuru':''} release par`:`Pre-order: abhi advance nahi hai — kul ${fmt(i._price)}${i._range?' se shuru':''} release par dene honge`}</span>:null}</div>{!i._eff&&i.savedPrice>i._price?<div style={{marginTop:4}}><span className="pill" style={{background:'linear-gradient(135deg,#ecfccb,#d9f99d)',border:'1px solid rgba(132,204,22,.45)',color:'#3f6212',fontWeight:700}}>Qeemat kam ho gayi · pehle {fmt(i.savedPrice)}</span></div>:!i._eff&&i.savedPrice<i._price?<div className="muted" style={{marginTop:4,fontSize:13}}>Save karne ke baad qeemat barh gayi — pehle {fmt(i.savedPrice)} thi</div>:null}
    {i.variants.length>1&&<CustomSelect className="input" style={{marginTop:10,minHeight:52}} aria-label={`${i.title} ka variant chunein`}
      value={variantPick[wishItemKey(i)]||i.variantId||''}
      onChange={(e:any)=>setVariantPick({...variantPick,[wishItemKey(i)]:e.target.value})}>

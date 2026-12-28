@@ -35,15 +35,18 @@ export function validateSetting(key: string, value: string): {ok: true; value: s
   return parsed.success ? {ok: true, value: parsed.data as string} : {ok: false, error: `Invalid value for ${key}.`};
 }
 
-/** Read all settings merged over defaults. Fail-open: a DB error returns
- *  defaults so a settings read can never take the whole site down. */
-export async function getPlatformSettings(): Promise<PlatformSettings> {
+/** Read all settings merged over defaults. Display reads fail open to
+ *  defaults so a settings read can never take the whole site down;
+ *  gate reads (strict) throw instead — defaults are signupOpen=on /
+ *  maintenance=off, so a DB error must never re-open a closed signup. */
+export async function getPlatformSettings(strict = false): Promise<PlatformSettings> {
   try {
     const rows = await prisma.platformSetting.findMany({where: {key: {in: SETTING_KEYS as string[]}}});
     const merged: Record<string, string> = {...DEFAULT_PLATFORM_SETTINGS};
     for (const r of rows) if (validateSetting(r.key, r.value).ok) merged[r.key] = r.value;
     return merged as PlatformSettings;
-  } catch {
+  } catch (e) {
+    if (strict) throw e;
     return {...DEFAULT_PLATFORM_SETTINGS};
   }
 }
@@ -64,5 +67,7 @@ export async function savePlatformSettings(input: unknown):
   return {ok: true, settings: await getPlatformSettings(), changed: entries.map(([k]) => k)};
 }
 
-export const isMaintenanceOn = async () => (await getPlatformSettings()).maintenance === 'on';
-export const isSignupOpen = async () => (await getPlatformSettings()).signupOpen === 'on';
+export const isMaintenanceOn = async () => (await getPlatformSettings(true)).maintenance === 'on';
+// Strict: signup/verify throw before any code is issued/consumed, so
+// the same-code 10-min rule is untouched — retry works, gate stays shut.
+export const isSignupOpen = async () => (await getPlatformSettings(true)).signupOpen === 'on';

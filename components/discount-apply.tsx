@@ -14,6 +14,7 @@ export type AppliedDiscount = {
   code: string; label: string; discount: number;
   subtotal: number; discountedSubtotal: number; message: string;
   automatic?: boolean; title?: string; shippingDiscount?: number;
+  memberDiscount?: number; memberTitle?: string;
   applied?: { code: string; title: string; label: string; automatic: boolean; amount: number; shippingAmount: number }[];
 };
 export const discountStorageKey = (slug: string) => `storvia-discount-${slug}`;
@@ -56,7 +57,7 @@ export function DiscountApply({ slug, currency, items, subtotal, value, onChange
       if (r.ok && d.ok) {
         const a: AppliedDiscount = { code: d.code || '', label: d.label, discount: d.discount,
           subtotal: d.subtotal, discountedSubtotal: d.discountedSubtotal, message: d.message,
-          automatic: !!d.automatic, title: d.title, shippingDiscount: d.shippingDiscount || 0, applied: d.applied || [] };
+          automatic: !!d.automatic, title: d.title, shippingDiscount: d.shippingDiscount || 0, applied: d.applied || [], memberDiscount: d.memberDiscount || 0, memberTitle: d.memberTitle || '' };
         setApplied(a); setState('applied'); if (codes.length) onChange(codes.join(',')); onApplied?.(a);
       } else if (quiet && !code) {
         // Automatic probe found nothing eligible — stay silent, no ticket.

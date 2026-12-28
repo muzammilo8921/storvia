@@ -8,7 +8,7 @@ import {emitWebhook,orderWebhookData} from '@/lib/webhooks-out';import {sendPurc
 import {loyaltyEnabled,loyaltyConfig,quoteRedemption,redeemPoints,earnPointsTx,pointsForAmount} from '@/lib/loyalty';
 import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,intervalLabel} from '@/lib/product-types';
 import {bundleComponents,activeMembership,recordCheckoutPurchases} from '@/lib/product-types-server';
-import {getCustomerSession} from '@/lib/customer-account';
+import {getCustomerSession} from '@/lib/customer-account';import {memberDiscountFor} from '@/lib/member-discount';
 import {jsonRoute} from '@/lib/api-error';import {readTextCapped} from '@/lib/capped-body';
 const S=z.object({name:z.string().min(2).max(100),email:z.string().max(200).optional().default(''),phone:z.string().max(30).optional().default(''),company:z.string().max(120).optional().default(''),termsAccepted:z.boolean().optional(),marketingOptIn:z.boolean().optional(),address:z.string().max(500).optional().default(''),city:z.string().max(100).optional().default(''),province:z.string().max(100).optional().default(''),postalCode:z.string().max(20).optional().default(''),country:z.string().max(100).optional().default(''),shippingOptionId:z.string().max(160).optional().default(''),note:z.string().max(500).optional().default(''),cartNote:z.string().max(500).optional().default(''),idempotencyKey:z.string().min(8).max(100).regex(/^[A-Za-z0-9_-]+$/).optional(),tipPercent:z.number().int().min(0).max(100).optional().default(0),tipCustomMinor:z.number().int().min(0).max(100000000).optional().default(0),giftWrap:z.boolean().optional().default(false),giftMessage:z.string().max(300).optional().default(''),
  discountCode:z.string().max(50).optional().default(''),discountCodes:z.array(z.string().max(50)).max(5).optional().default([]),giftCardCode:z.string().max(50).optional().default(''),loyaltyPoints:z.number().int().min(0).max(1000000).optional().default(0),giftCardCodes:z.array(z.string().max(50)).max(10).optional().default([]),paymentMethod:z.enum(['cod','bank_transfer','safepay','payfast','jazzcash','easypaisa','raast','stripe']).optional(),marketCountry:z.string().max(2).optional().default(''),
@@ -450,9 +450,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // Member pricing: active membership % off non-membership lines, on top of
  // codes/automatics, capped so discount never exceeds the subtotal.
  const member=emailVerified?await activeMembership(store.id,emailLc).catch(()=>null):null;
- const memberDiscount=member?Math.min(subtotal-discount,
-   Math.round(lines.filter((l:any)=>l.kind!=='membership').reduce((a:number,l:any)=>a+l.price*l.quantity,0)
-     *Math.min(90,Math.max(0,member.plan.discountPercent||0)))/100):0;
+ const memberDiscount=member?memberDiscountFor(lines,discount,member.plan.discountPercent||0):0;
  discount+=memberDiscount;
  if(Number(settings.minOrderAmount)>0&&subtotal<Number(settings.minOrderAmount))return NextResponse.json({error:`Minimum order is ${settings.minOrderAmount}.`},{status:400});
  const exp=currencyExponent(market.currency);

@@ -79,12 +79,19 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
 
   // `fresh` = just sent a reply on this ticket: start blank instead of
   // restoring the draft that was only just cleared (stale closure).
+  const ownerDirty = !!sel && (assigned !== (sel.assignedTo || '') || ownerNote !== (sel.internalNote || ''));
   const open = async (t: Ticket, fresh = false) => {
+    // Reply drafts are kept per ticket, but a typed assignment/owner note
+    // was silently reset on switching tickets — ask before discarding.
+    if (sel && t.id !== sel.id && ownerDirty && !(await confirmDialog({
+      title: 'Discard the owner note / assignment?',
+      description: 'What you typed on this ticket has not been saved. Opening another ticket discards it.',
+      confirmLabel: 'Discard', cancelLabel: 'Keep editing', danger: true }))) return;
     const r = await fetch(`/api/support/${t.id}`).catch(() => null);
     const j = r ? await r.json().catch(() => ({})) : {};
     if (!r || !r.ok) { const m = !r ? NETWORK_ERROR('Opening the ticket')
       : humanError({status: r.status, server: j.error, action: 'Opening the ticket', dataSafe: 'The ticket is unchanged.'});
-      setErrZone('load'); setErr(m); return; }
+      setErrZone('list'); setErr(m); return; }
     const draft = fresh ? undefined : drafts[t.id];
     setSel(j.ticket); setMsgs(j.messages || []);
     setReply(draft?.reply || ''); setInternal(draft?.internal || false);
@@ -163,13 +170,13 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
         <div><input className="input" id="sup-subject" style={{width: '100%'}} aria-label="Ticket subject" placeholder="Subject — e.g. My store theme is not saving" value={form.subject}
           aria-invalid={(!!form.body && form.subject.trim().length < 3) || undefined}
           aria-describedby={form.body && form.subject.trim().length < 3 ? 'sup-subject-err' : undefined}
-          onChange={e => setForm({...form, subject: e.target.value})} maxLength={160}/>
+          onChange={e => { setForm({...form, subject: e.target.value}); if (errZone === 'create') setErr(''); }} maxLength={160}/>
           {!!form.body && form.subject.trim().length < 3 &&
             <p id="sup-subject-err" role="alert" style={{color: '#b91c1c', fontWeight: 650, fontSize: 13, margin: '4px 0 0'}}>Add a subject (3+ characters) to send.</p>}</div>
         <div><textarea className="input" id="sup-body" style={{width: '100%'}} aria-label="Describe the problem" rows={4} placeholder="Describe the problem…" value={form.body}
           aria-invalid={(!!form.subject && form.body.trim().length < 5) || undefined}
           aria-describedby={form.subject && form.body.trim().length < 5 ? 'sup-body-err' : undefined}
-          onChange={e => setForm({...form, body: e.target.value})} maxLength={5000}/>
+          onChange={e => { setForm({...form, body: e.target.value}); if (errZone === 'create') setErr(''); }} maxLength={5000}/>
           {!!form.subject && form.body.trim().length < 5 &&
             <p id="sup-body-err" role="alert" style={{color: '#b91c1c', fontWeight: 650, fontSize: 13, margin: '4px 0 0'}}>Describe the problem in a few words to send.</p>}</div>
         <div style={{display: 'flex', gap: 10, flexWrap: 'wrap'}}>
@@ -196,6 +203,7 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
 
     <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(300px,100%),1fr))', gap: 16, alignItems: 'start'}}>
       <div className="card" style={{padding: 8, maxHeight: 640, overflowY: 'auto'}}>
+        {zoneErr('list')}
         {loading && rows.length === 0 && <p className="muted" style={{padding: 12}} aria-live="polite">Loading tickets…</p>}
         {!loading && !err && rows.length === 0 && <EmptyState compact bare kind="tickets" filtered={owner} title={owner ? 'No tickets match' : undefined} description={owner ? 'New user tickets appear here instantly.' : 'Create one above and the Storvia owner will reply here.'} />}
         {rows.map(t => <button key={t.id} onClick={() => open(t)} style={{
@@ -232,7 +240,7 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
             </div>)}
           </div>
           <textarea className="input" rows={3} style={{width: '100%'}} aria-label={internal ? 'Internal note' : 'Write a reply'} placeholder={internal ? 'Internal note (customer never sees this)…' : 'Write a reply… (Ctrl+Enter to send)'}
-            value={reply} onChange={e => { setReply(e.target.value); saveDraft(e.target.value, internal); }} maxLength={5000}
+            value={reply} onChange={e => { setReply(e.target.value); saveDraft(e.target.value, internal); if (errZone === 'ticket') setErr(''); }} maxLength={5000}
             onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !busy && reply.trim()) sendReply(); }}/>
           {zoneErr('ticket')}
           <div style={{display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 10}}>
@@ -263,13 +271,13 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
             </div>
             <div style={{display: 'flex', gap: 8, flexWrap: 'wrap'}}>
               <input className="input" style={{flex: '1 1 200px'}} aria-label="Assigned to (name or email)" placeholder="Assigned to (name/email)"
-                value={assigned} onChange={e => setAssigned(e.target.value)}/>
+                value={assigned} onChange={e => { setAssigned(e.target.value); if (errZone === 'owner') setErr(''); }}/>
               <button type="button" className="btn secondary small" style={{minHeight: 44}}
                 disabled={busy || assigned === (sel.assignedTo || '')}
                 onClick={() => patch({assignedTo: assigned}, assigned ? `Assigned to ${assigned}.` : 'Assignment cleared.', 'owner')}>Save assignment</button>
             </div>
             <textarea className="input" rows={2} aria-label="Owner internal note about this ticket" placeholder="Owner internal note about this ticket…"
-              value={ownerNote} onChange={e => setOwnerNote(e.target.value)}/>
+              value={ownerNote} onChange={e => { setOwnerNote(e.target.value); if (errZone === 'owner') setErr(''); }}/>
             <div style={{display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center'}}>
               <button type="button" className="btn secondary small" style={{minHeight: 44}}
                 disabled={busy || ownerNote === (sel.internalNote || '')}

@@ -15,11 +15,13 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
   const [result, setResult] = useState<{zone:string;text:string;err?:boolean}|null>(null);
   const [adjust, setAdjust] = useState({ customerId: '', delta: '', reason: '' });
   const [busy, setBusy] = useState(false); const [cfgSnap, setCfgSnap] = useState(''); const [loadErr, setLoadErr] = useState(''); const confirm = useConfirm();
-  const load = useCallback(async () => {
+  const load = useCallback(async (keepCfg = false) => {
     try {
       const r = await fetch(`/api/dashboard/${slug}/loyalty`);
       const d = await r.json().catch(() => ({}));
-      if (r.ok) { setData(d); setCfg(d.config); setCfgSnap(JSON.stringify(d.config)); setLoadErr(''); }
+      // Adjusting points reloads balances — it used to also overwrite
+      // unsaved rule edits with the saved config, silently.
+      if (r.ok) { setData(d); if (!keepCfg) { setCfg(d.config); setCfgSnap(JSON.stringify(d.config)); } setLoadErr(''); }
       else setLoadErr(humanError({status:r.status,server:d.error,action:'Loading loyalty points'}));
     } catch { setLoadErr(NETWORK_ERROR('Loading loyalty points')); }
   }, [slug]);
@@ -31,7 +33,7 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
   if (!data) return loadErr ? <section className="card" style={{ marginTop: 24 }} aria-label="Loyalty points">
     <h2 style={{ marginTop: 0 }}>Loyalty points</h2>
     <div className="error" role="alert">{loadErr}</div>
-    <button className="btn secondary" style={{minHeight:44,marginTop:10}} onClick={load}>Try again</button>
+    <button className="btn secondary" style={{minHeight:44,marginTop:10}} onClick={() => load()}>Try again</button>
   </section> : null;
   // Result by the button tapped (rules vs adjust), not at the card top.
   async function post(body: any, okMsg: string, zone: string) {
@@ -42,7 +44,7 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setResult({zone,err:true,text:humanError({status:r.status,server:d.error,action:'Loyalty update',dataSafe:'No points were changed.'})}); return false; }
-      setResult({zone,text:okMsg}); load(); return true;
+      setResult({zone,text:okMsg}); load(zone === 'adjust' && cfgDirty0); return true;
     } catch { setResult({zone,err:true,text:NETWORK_ERROR('Loyalty update') + ' No points were changed.'}); return false; }
     finally { setBusy(false); }
   }
@@ -59,7 +61,7 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
   const num = (k: string, label: string) => (<>
     <input className="input" aria-label={label} type="number" step="any" min={0}
       aria-invalid={cfgBad?.k === k || undefined} aria-describedby={cfgBad?.k === k ? `loy-err-${k}` : undefined}
-      value={cfg?.[k] ?? ''} style={{minHeight:48,fontSize:16}} onChange={e => setCfg({ ...cfg, [k]: e.target.value === '' ? '' : Number(e.target.value) })} />
+      value={cfg?.[k] ?? ''} style={{minHeight:48,fontSize:16}} onChange={e => { if (result?.zone === 'rules') setResult(null); setCfg({ ...cfg, [k]: e.target.value === '' ? '' : Number(e.target.value) }); }} />
     {cfgBad?.k === k && <p id={`loy-err-${k}`} role="alert" style={{color:'#b91c1c',fontWeight:650,margin:'6px 0 0',fontSize:13.5}}>{cfgBad.msg}</p>}
   </>);
   return (
@@ -90,17 +92,17 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
         <div className="form-grid">
           <div><label htmlFor="loy-customer">Customer</label>
             <CustomSelect id="loy-customer" className="input" style={{width:'100%',minHeight:44}} aria-label="Customer" value={adjust.customerId}
-              onChange={e => setAdjust({ ...adjust, customerId: e.target.value })}>
+              onChange={e => { if (result?.zone === 'adjust') setResult(null); setAdjust({ ...adjust, customerId: e.target.value }); }}>
               <option value="">Choose…</option>
               {data.top.map((c: any) => (
                 <option key={c.id} value={c.id}>{c.name} ({c.email}) — {c.points} pts · {c.tier}</option>))}
             </CustomSelect></div>
           <div><label htmlFor="loy-delta">Adjust (+ give / − take back)</label>
             <input id="loy-delta" className="input" style={{minHeight:44}} type="number" step="1" value={adjust.delta}
-              onChange={e => setAdjust({ ...adjust, delta: e.target.value })} /></div>
+              onChange={e => { if (result?.zone === 'adjust') setResult(null); setAdjust({ ...adjust, delta: e.target.value }); }} /></div>
           <div><label htmlFor="loy-reason">Reason</label>
             <input id="loy-reason" className="input" style={{minHeight:44}} maxLength={200} value={adjust.reason}
-              onChange={e => setAdjust({ ...adjust, reason: e.target.value })} /></div>
+              onChange={e => { if (result?.zone === 'adjust') setResult(null); setAdjust({ ...adjust, reason: e.target.value }); }} /></div>
         </div>
         <button className="btn secondary" style={{ marginTop: 12, minHeight: 44 }}
           disabled={busy || !adjust.customerId || !Number(adjust.delta)}

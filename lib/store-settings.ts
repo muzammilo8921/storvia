@@ -97,7 +97,11 @@ export const isSecretSettingsKey=(k:string)=>
  ||k==='key'||k==='slugHistory'
  ||/(^|[^a-z])(pin|cvv|cvc)([^a-z]|$)|Pin(?![a-z])|pinCode|cardNumber|cardNo$/i.test(k) // ownerPin/pinCode/cvv/cardNumber rode past; boundary keeps shipping/panel
  ||(/^bank/i.test(k)&&k!=='bankDetails'&&k!=='bankTransferEnabled')
- ||/(token|secret|password|passwd|passphrase|pass|session|jwt|iban|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i.test(k);
+ ||/(token|secret|password|passwd|passphrase|pass|session|jwt|iban|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i.test(k)
+ // batch64: pwd/cookie/auth shapes (pwdHash, sessionCookie value key
+ // 'cookie', authKey/authHash) rode past; cookieConsent + author*
+ // deliberately survive (auth needs a boundary/capital/digit after).
+ ||/oauth|cookie(?!Consent)/i.test(k)||/[Pp]wd(?![a-z])|PWD|[Aa]uth(?=[A-Z0-9_-]|$)|AUTH/.test(k);
 /** Recursive: nested unknown objects (messaging:{...}, imported blobs)
  *  carried secret-shaped keys past the shallow top-level redact into
  *  owner+admin form payloads. Arrays/objects are copied, never mutated.

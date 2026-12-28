@@ -10,6 +10,7 @@ import {assertStoreSellable} from '@/lib/tenant';
 import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,romanIntervalLabel} from '@/lib/product-types';
 import {isPurchasable,purchasableCap,featuredImage} from '@/lib/product-options';
 import {bundleStock} from '@/lib/product-types-server';
+import {makeStockPool,bucketPoolUse,type PoolSpec} from '@/lib/cart-pool';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,6 +56,10 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
   // back at full price, subscription silently became one-time, digital
   // counted as a delivery item and merge could re-inflate past stock.
   const items: any[] = [];
+  // dec28-next39: recovered bundle + its component separately share
+  // one stock pool (same clamp as cart revalidation) — per-line caps
+  // handed back a cart checkout then rejected.
+  const pool=makeStockPool();
   for (const i of stored) {
     if (!i.productId) continue;
     const prod: any = byId.get(i.productId);
@@ -69,9 +74,14 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
     let cap = variant ? purchasableCap(variant) : Math.min(99, Math.max(0, prod.stock));
     let available = variant ? isPurchasable(variant) : prod.stock > 0;
     if (virtual || preorder) { available = true; cap = 99; }
+    let specs: PoolSpec[] = [];
     if (kind === 'bundle') {
       const b = await bundleStock(store.id, prod.id);
       cap = b.available == null ? 99 : Math.min(99, b.available); available = cap > 0;
+      specs = b.components.filter((c: any) => c.trackStock && !String(c.backorder).startsWith('allow') && c.qty > 0)
+        .map((c: any) => ({key: c.componentProductId + ':' + (c.variantId || ''), per: c.qty, stock: c.stock}));
+    } else if (!virtual && !preorder && (variant ? variant.trackStock !== false && !String(variant.backorder || '').startsWith('allow') : true)) {
+      specs = [{key: prod.id + ':' + (variant?.id || ''), per: 1, stock: variant ? variant.stock : prod.stock}];
     }
     if (!available || cap < 1) continue;
     let price = preorder ? preorder.deposit : (variant ? variant.price : prod.price);
@@ -82,6 +92,8 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
       price = plan.trialDays > 0 ? 0 : planPrice(variant ? variant.price : prod.price, plan.discountPercent);
       planLabel = `Subscription — ${romanIntervalLabel(plan.interval, plan.intervalCount)} khud order${plan.trialDays ? ` · pehle ${plan.trialDays} din muft trial, aaj paisay nahi` : ''}`;
     }
+    const qty = specs.length ? pool.take(specs, Math.min(i.quantity, cap)) : Math.min(i.quantity, cap);
+    if (qty < 1) continue;
     items.push({
       productId: prod.id,
       ...(variant ? { variantId: variant.id } : {}),
@@ -91,7 +103,8 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
       variant: variant && prod.variants.length > 1 ? variant.title : '',
       image: variant?.image || featuredImage(prod),
       price, kind,
-      quantity: Math.min(i.quantity, cap),
+      quantity: qty,
+      ...(specs.length ? {poolUse: bucketPoolUse(specs)} : {}),
       maxQuantity: cap <= 5 ? cap : 99,
       weightKg: virtual ? 0 : (variant?.weightKg > 0 ? variant.weightKg : (prod.weightKg || 0)),
       requiresShipping: !virtual && variant?.requiresShipping !== false && prod.requiresShipping !== false,

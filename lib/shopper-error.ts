@@ -14,6 +14,8 @@ const RULES: [RegExp, string][] = [
   [/already used|idempotency/i, 'Ye checkout pehle istemal ho chuka hai — page refresh karke naya checkout shuru karein. Dobara payment na karein jab tak pehla clear na ho.'],
   [/expired or was cancelled|payment link has expired/i, 'Ye order/payment link khatam ho gaya hai — naya order karein. Paisay katay hon to store se rabta karein, dobara pay na karein.'],
   [/could not be verified|total could not be verified/i, 'Order abhi confirm nahi ho saka — page refresh karke dobara try karein. Paisay katay hon to dobara pay na karein, pehle order track karein.'],
+  [/delivery option is not available/i, 'Chuna hua delivery option is address par nahi mil raha — page refresh karke doosra option chunein. Order nahi hua, paisay nahi katay.'],
+  [/payment method not available/i, 'Ye payment tareeqa abhi nahi chal raha — doosra tareeqa chunein, masalan Cash on Delivery. Order nahi hua, paisay nahi katay.'],
   [/quantity limit is 99/i, 'Ek cheez zyada se zyada 99 ho sakti hai — quantity kam karke dobara try karein.'],
   [/variant is unavailable|option no longer available/i, 'Chuna hua option ab nahi mil raha — product page par doosra option chunein, ya ye cheez cart se hata dein. Order nahi hua.'],
   [/product is unavailable|product not found|no longer sold|unavailable/i, 'Cart ki ek cheez ab nahi mil rahi — cart mein ja kar wo cheez hata dein, phir order karein. Order nahi hua, paisay nahi katay.'],
@@ -55,6 +57,22 @@ export function shopperError(raw: unknown, fallback: string): string {
   if (maxItemM) return `Is store par ek cheez zyada se zyada ${maxItemM[1]} ho sakti hai — cart mein quantity kam karke dobara try karein. Order nahi hua, paisay nahi katay.`;
   const maxItemsM = s.match(/maximum (\d+) items per order/i);
   if (maxItemsM) return `Is store par ek order mein zyada se zyada ${maxItemsM[1]} cheezein ho sakti hain — cart mein kuch kam karke dobara try karein. Order nahi hua, paisay nahi katay.`;
+  // dec28-next39: stock/members/bundle errors carry the item title —
+  // generic fallback left Roman guessing WHICH cheez khatam hui.
+  const stockM = s.match(/not enough stock for (.+?)\.?$/i);
+  if (stockM) return `"${stockM[1]}" ka stock itna nahi hai — cart mein is ki quantity kam karein ya hata dein, phir order karein. Bundle aur alag cheez ek hi stock se aati hai. Order nahi hua, paisay nahi katay.`;
+  const bundleM = s.match(/^(.+?) bundle has no contents yet\.?$/i);
+  if (bundleM) return `"${bundleM[1]}" bundle abhi tayyar nahi hai — ye cheez cart se hata kar order karein, ya store se pooch lein. Order nahi hua, paisay nahi katay.`;
+  const memberM = s.match(/^(.+?) is for members only\./i);
+  if (memberM) return `"${memberM[1]}" sirf members ke liye hai — member account se sign in karein, ya ye cheez cart se hata kar order karein. Order nahi hua, paisay nahi katay.`;
+  const deliverM = s.match(/we don't deliver to (.+?) yet/i);
+  if (deliverM) return `Is store ki delivery abhi ${deliverM[1]} tak nahi hai — address/sheher check karein ya store se rabta karein. Order nahi hua, paisay nahi katay.`;
+  // dec28-next40: COD bounds (lib/cod-settings) reached the shopper as
+  // raw English / generic fallback after the whole form was filled.
+  const codMinM = s.match(/cash on delivery is available on orders of \S+ ([0-9][0-9,.]*) or more/i);
+  if (codMinM) return `Cash on Delivery sirf Rs ${Number(codMinM[1].replace(/,/g, '')).toLocaleString()} ya us se baray order par hai — kuch aur add karein ya doosra payment tareeqa chunein. Order nahi hua, paisay nahi katay.`;
+  const codMaxM = s.match(/cash on delivery is available up to \S+ ([0-9][0-9,.]*)/i);
+  if (codMaxM) return `Cash on Delivery sirf Rs ${Number(codMaxM[1].replace(/,/g, '')).toLocaleString()} tak ke order par hai — is order ke liye doosra payment tareeqa chunein. Order nahi hua, paisay nahi katay.`;
   const minM = s.match(/minimum order is ([0-9][0-9,.]*)/i);
   if (minM) return `Is store par kam se kam Rs ${Number(minM[1].replace(/,/g, '')).toLocaleString()} ka order hota hai — kuch aur cheezein add karke dobara try karein. Order nahi hua, paisay nahi katay.`;
   for (const [re, roman] of RULES) if (re.test(s)) return roman;

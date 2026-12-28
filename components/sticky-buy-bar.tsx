@@ -7,6 +7,7 @@ import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {getCart,setCart} from './storefront';
+import {poolCapFor} from '@/lib/cart-pool';
 
 /**
  * Sticky Buy Bar app (catalog key: quickbuy).
@@ -111,16 +112,23 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
   const found=items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId&&(i.sellingPlanId||'')===(plan?.id||''));
   // dec28-next37: shared stock pool across plan lines (see AddToCart).
   const otherQty=virtual?0:items.filter(i=>i!==found&&i.productId===product.id&&(i.variantId||'')===variantId).reduce((a,i)=>a+i.quantity,0);
-  const cap=Math.max(0,capQty-otherQty);
+  let cap=Math.max(0,capQty-otherQty);
+  // dec28-next39: bundle in cart eats this component's pool (and a
+  // revalidated bundle line knows its pools) — same as AddToCart.
+  if(!virtual){
+   const probe:any=found||{productId:product.id,variantId:variantId||undefined,quantity:0,maxQuantity:capQty,
+    poolUse:kind==='bundle'?undefined:items.flatMap(i=>i.poolUse||[]).filter(u=>u.key===product.id+':'+variantId).slice(0,1).map(u=>({key:u.key,per:1,cap:u.cap}))};
+   if(found||probe.poolUse?.length)cap=Math.min(cap,poolCapFor(found?items:[...items,probe],probe));
+  }
   const already=found?found.quantity:0;
-  if(cap<=0||already>=cap){setMsg(cap<=0?'Is cheez ka sara stock pehle hi cart mein hai — ek dafa wali aur subscription wali cheez ek hi stock se aati hai.':'Available sab cheezein pehle hi cart mein hain.');return}
+  if(cap<=0||already>=cap){setMsg(cap<=0?'Is cheez ka sara stock pehle hi cart mein hai — bundle aur subscription wali cheez bhi ek hi stock se aati hai.':'Available sab cheezein pehle hi cart mein hain.');return}
   const added=Math.min(qty,cap-already);
-  if(found){found.quantity=already+added;found.maxQuantity=cap;found.price=price;found.planLabel=plan?`Subscription — ${romanIntervalLabel(plan.interval,plan.intervalCount)} khud order${plan.trialDays?` · pehle ${plan.trialDays} din muft trial, aaj paisay nahi`:''}`:undefined;found.preorderBalance=preorderBalance||undefined;found.preorderReleaseAt=isPreorder?String(preorderAt):undefined}
+  if(found){found.quantity=already+added;found.maxQuantity=capQty;found.price=price;found.planLabel=plan?`Subscription — ${romanIntervalLabel(plan.interval,plan.intervalCount)} khud order${plan.trialDays?` · pehle ${plan.trialDays} din muft trial, aaj paisay nahi`:''}`:undefined;found.preorderBalance=preorderBalance||undefined;found.preorderReleaseAt=isPreorder?String(preorderAt):undefined}
   else items.push({productId:product.id,variantId:variantId||undefined,
    sellingPlanId:plan?.id||undefined,
    planLabel:plan?`Subscription — ${romanIntervalLabel(plan.interval,plan.intervalCount)} khud order${plan.trialDays?` · pehle ${plan.trialDays} din muft trial, aaj paisay nahi`:''}`:undefined,
    kind,title:product.title,
-   variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:added,maxQuantity:cap,preorderBalance:preorderBalance||undefined,preorderReleaseAt:isPreorder?String(preorderAt):undefined,
+   variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:added,maxQuantity:capQty,preorderBalance:preorderBalance||undefined,preorderReleaseAt:isPreorder?String(preorderAt):undefined,
    weightKg:['digital','membership'].includes(kind)?0:(variant?.weightKg>0?variant.weightKg:(product.weightKg||0)),
    requiresShipping:!['digital','membership'].includes(kind)&&variant?.requiresShipping!==false&&product.requiresShipping!==false});
   setCart(slug,items);
@@ -150,7 +158,7 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
     <span className="row" style={{gap:8,flexWrap:'wrap'}}>
      <b style={accent?{color:accent}:undefined}>{fmt(price)}</b>
      {compareAt&&<s className="muted">{fmt(compareAt)}</s>}
-     <span className="muted">{!buyable?'Stock khatam hai':preorderBalance>0?`advance hai — baaki ${fmt(preorderBalance)} release par`:isPreorder?'Pre-order hai':kind==='digital'?'Foran download':kind==='membership'?'Membership':'Stock mein hai'}{plan?(plan.trialDays?` · subscription, pehle ${plan.trialDays} din muft trial — aaj paisay nahi`:' · subscription'):''}</span>
+     <span className="muted">{!buyable?'Stock khatam hai':preorderBalance>0?(plan?`pre-order ke baaki ${fmt(preorderBalance)} release par alag`:price>0?`advance hai — baaki ${fmt(preorderBalance)} release par`:`abhi advance nahi — kul ${fmt(preorderBalance)} release par`):isPreorder?'Pre-order hai':kind==='digital'?'Foran download':kind==='membership'?'Membership':'Stock mein hai'}{plan?(plan.trialDays?` · subscription, pehle ${plan.trialDays} din muft trial — aaj paisay nahi`:' · subscription'):''}</span>
     </span>
     {msg&&<span role="status" style={{display:'block',fontSize:13}}>{msg} <Link href={`/s/${slug}/cart`} style={{fontWeight:700,display:'inline-flex',alignItems:'center',minHeight:52}}>Cart dekhein</Link></span>}
    </div>
@@ -161,7 +169,7 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
       const v=variants.find((x:any)=>x.id===e.target.value);
       window.dispatchEvent(new CustomEvent('storvia-variant-image',{detail:{image:v?.image||'',variantTitle:v?.title||''}}));}}>
     {variants.map((v:any)=><option key={v.id} value={v.id} disabled={!(virtual||(bc!==undefined?bc>0:isPurchasable(v)))}>
-     {v.title} — {fmt(v.price)}{!(virtual||(bc!==undefined?bc>0:isPurchasable(v)))?' (stock khatam)':''}</option>)}
+     {v.title} — {fmt(v.price)}{isPreorder&&depositPct!=null&&depositPct<100?' kul qeemat':''}{!(virtual||(bc!==undefined?bc>0:isPurchasable(v)))?' (stock khatam)':''}</option>)}
    </CustomSelect>}
    <div className="row" style={{gap:6,alignItems:'center'}}>
     <button type="button" className="btn secondary" style={{minWidth:52,minHeight:52,justifyContent:'center',padding:'8px 0'}} aria-label="Quantity kam karein"

@@ -65,8 +65,11 @@ export async function claimIdempotency(args:{storeId:string;apiKeyId:string;key:
  const keyHash=hashIdempotencyKey(args.key);
  const db=(prisma as any).apiIdempotencyKey;
  // Expired keys are reusable (24h window, Stripe-style).
+ // No swallow: a failed expired-key delete left the expired row to be
+ // replayed/conflicted past its 24h TTL as if still live. Throw —
+ // caller 500s and the client retries the same key honestly.
  await db.deleteMany({where:{storeId:args.storeId,apiKeyId:args.apiKeyId,keyHash,
-  expiresAt:{lt:new Date()}}}).catch(()=>{});
+  expiresAt:{lt:new Date()}}});
  const id=randomUUID();const epoch=Date.now();
  try{
   await db.create({data:{id,storeId:args.storeId,apiKeyId:args.apiKeyId,keyHash,

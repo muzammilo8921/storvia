@@ -48,11 +48,11 @@ export function AppsGrid({slug,catalog,installed,truth={}}:{slug:string;catalog:
  }
  return <div>
   <div className={styles.toolbar}>
-   <input className={styles.search} type="search" value={query} onChange={e=>setQuery(e.target.value)}
+   <input className={styles.search} type="search" value={query} onChange={e=>{setQuery(e.target.value);setErr(null)}}
     placeholder="Search apps…" aria-label="Search apps"/>
    <div className={styles.chips} aria-label="Filter apps by category">
     {cats.map(c=><button key={c} type="button" aria-pressed={cat===c}
-     className={`${styles.chip} ${cat===c?styles.chipOn:''}`} onClick={()=>setCat(c)}>{c}</button>)}
+     className={`${styles.chip} ${cat===c?styles.chipOn:''}`} onClick={()=>{setCat(c);setErr(null)}}>{c}</button>)}
    </div>
    {/* Count only while filtered: unfiltered it repeated the Installed
        chip + every card's On state. */}
@@ -117,7 +117,9 @@ export function AbandonedList({slug,carts,currency}:{slug:string;carts:any[];cur
    if(r.ok){const m=d.dev?'Email prepared, but email sending is not set up yet — nothing was actually sent. Connect your store email in Settings → Integrations, then try again.'
      :body.action==='sendAll'?`Recovery emails sent: ${d.sent}${d.failed?`, failed: ${d.failed}`:''}`
      :body.action==='dismiss'?'Cart dismissed.':'Recovery email sent.';
-    setResult({zone:label,msg:m,warn:!!d.dev});router.refresh()}
+    // Dismiss removes the row on refresh, taking a row-zone result with
+    // it — the seller saw no confirmation. Dismiss reports at list top.
+    setResult({zone:body.action==='dismiss'?'all':label,msg:m,warn:!!d.dev});router.refresh()}
    else setResult({zone:label,err:true,msg:humanError({status:r.status,server:d.error,action:'Recovery email',dataSafe:'Nothing was sent or changed.'})});
   }catch{setResult({zone:label,err:true,msg:'Network error — nothing was sent or changed. Check your connection and try again.'})}
   finally{setBusy('')}

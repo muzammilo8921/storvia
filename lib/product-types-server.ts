@@ -101,10 +101,18 @@ export async function attachBundleAvailability(storeId: string, rows: any[]) {
   return rows;
 }
 
+/** Identity spelling for email-keyed grants/memberships/subscriptions:
+ *  trim + lower + trailing-dot domain stripped (a@gmail.com. is the
+ *  same mailbox — POS/import order emails kept the dot while checkout
+ *  stripped it, splitting one member into two identities). */
+const normEmail = (e: unknown) => String(e || '').trim().toLowerCase().replace(/\.+$/, '');
+
 /** Best active membership (highest member discount) for an email. */
 export async function activeMembership(storeId: string, email: string) {
+  const norm = normEmail(email);
   const rows = await db.membership.findMany({
-    where: {storeId, email: String(email || '').toLowerCase(), status: 'active', endsAt: {gt: new Date()}},
+    // Legacy rows may carry the dotted spelling; match both.
+    where: {storeId, email: {in: norm ? [norm, norm + '.'] : []}, status: 'active', endsAt: {gt: new Date()}},
   }).catch(() => []);
   let best: any = null;
   for (const m of rows) {
@@ -122,7 +130,7 @@ export async function recordCheckoutPurchases(args: {
 }) {
   const {store, order, lines, paid} = args;
   const origin = safeEmailOrigin(args.origin);
-  const email = String(order.email).toLowerCase();
+  const email = normEmail(order.email);
   for (const l of lines) {
     if (l.sellingPlanId && l.plan) {
       const exists = await db.customerSubscription.findFirst({where: {storeId: store.id, lastOrderId: order.id, planId: l.plan.id}});
@@ -170,7 +178,7 @@ export async function activatePurchases(orderId: string, opts: {paid: boolean; o
   const store = await prisma.store.findUnique({where: {id: order.storeId}});
   if (!store) return {grants: 0};
   const origin = safeEmailOrigin(opts.origin || process.env.NEXT_PUBLIC_SITE_URL || '');
-  const email = String(order.email).toLowerCase();
+  const email = normEmail(order.email);
   let grants = 0;
   for (const item of order.items) {
     if (!item.productId) continue;
@@ -328,21 +336,24 @@ export async function claimDownload(storeId: string, token: string) {
 /** Renewal + preorder-release + membership-expiry sweep (cron + dashboard
  *  "run now"). Manual renewal: creates a pending order per cycle; the
  *  buyer pays by COD/bank/online link — no auto-charge is claimed. */
-export async function runProductTypeSweeps(limit = 50, origin = '', storeId?: string) {
+export async function runProductTypeSweeps(limit = 50, origin = '', storeId?: string, deadlineMs = 50_000) { // batch64
   if (origin) origin = safeEmailOrigin(origin);
   // storeId set = seller dashboard "run now": ONLY that store. Unscoped
   // is cron/owner only — a store admin must never trigger renewal
   // orders/mail/expiry in other tenants.
   const scope = storeId ? {storeId} : {};
   const now = new Date();
-  let renewed = 0, skippedStock = 0, released = 0, expiredMemberships = 0, failed = 0;
+  let renewed = 0, skippedStock = 0, released = 0, expiredMemberships = 0, failed = 0, remaining = 0;
+  const deadline = Date.now() + Math.min(300_000, Math.max(1_000, deadlineMs));
   const due = await db.customerSubscription.findMany({
     where: {...scope, status: {in: ['active', 'trialing']}, nextRenewalAt: {lte: now}},
     orderBy: {nextRenewalAt: 'asc'}, take: limit})
     // List failure is NOT "nothing due": cron recorded ok while
     // renewals/preorders/memberships never ran (media-gc class).
     .catch((e: any) => { failed++; console.error('[subscriptions] renewal list failed:', e?.code || '', e instanceof Error ? e.message : e); return []; });
-  for (const sub of due) {
+  for (let subi = 0; subi < due.length; subi++) { const sub = due[subi];
+    if (Date.now() > deadline) { remaining = due.length - subi;
+      console.error('[subscriptions] deadline exceeded:', remaining, 'renewal(s) not reached'); break; }
     if (sub.cancelAtPeriodEnd) {
       await db.customerSubscription.updateMany({where: {id: sub.id, status: sub.status, nextRenewalAt: sub.nextRenewalAt}, data: {status: 'cancelled'}});
       continue;
@@ -455,5 +466,5 @@ export async function runProductTypeSweeps(limit = 50, origin = '', storeId?: st
     where: {...scope, status: 'active', endsAt: {lte: now}}, data: {status: 'expired'}})
     .catch((e: any) => { failed++; console.error('[subscriptions] membership expiry failed:', e?.code || '', e instanceof Error ? e.message : e); return {count: 0}; });
   expiredMemberships = exp.count || 0;
-  return {renewed, skippedStock, released, expiredMemberships, failed};
+  return {renewed, skippedStock, released, expiredMemberships, failed, remaining, deadlineExceeded: remaining > 0};
 }

@@ -123,13 +123,16 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
   const [query, setQuery] = useState('');
   const [fieldErr, setFieldErr] = useState<Record<string,string>>({});
   const [page, setPage] = useState(1); const [perPage, setPerPage] = useState(20);
+  const [slot, setSlot] = useState<'form'|'list'>('form');
+  const [rowId, setRowId] = useState('');
   const set = (k: keyof Draft, val: any) => { setV(s => ({ ...s, [k]: val }));
-    setFieldErr(f => ({ ...f, [k]: '' })); };
+    setFieldErr(f => ({ ...f, [k]: '' }));
+    // Typing the next announcement / fixing a failure kept the old
+    // "published" or error banner over the new words.
+    if (slot === 'form') { setMsg(''); setErr(''); } };
   // Result renders where the tap was: form results above Publish, table
   // actions above the list — not a banner+toast saying the same thing at
   // the form top, off-screen from both.
-  const [slot, setSlot] = useState<'form'|'list'>('form');
-  const [rowId, setRowId] = useState('');
   const run = async (fn: () => Promise<any>, ok: string, where: 'form'|'list' = 'form', id = '') => {
     setBusy(true); setMsg(''); setErr(''); setSlot(where); setRowId(id);
     try { const d = await fn(); const text = d?.sent !== undefined ? `Emailed to ${d.sent} users.` : ok;
@@ -265,14 +268,14 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
     {slot === 'list' && err && !pageItems.some(a => a.id === rowId) && <div className="error" role="alert" style={{ marginTop: 18 }}>{err}</div>}
     <div className="row" style={{ marginTop: 18, gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
       {(['all','live','scheduled','expired','hidden'] as const).map(f => (
-        <button key={f} type="button" onClick={() => { setFilter(f); setPage(1); }} aria-pressed={filter === f}
+        <button key={f} type="button" onClick={() => { setFilter(f); setPage(1); if (slot === 'list') { setMsg(''); setErr(''); } }} aria-pressed={filter === f}
           className="pill ann-chip" style={{ minHeight: 44, font: 'inherit', ...(filter === f
             ? { background: 'rgba(255,255,255,.92)', border: '1px solid rgba(37,99,235,.55)', color: '#1d4ed8', fontWeight: 700, boxShadow: '0 6px 18px rgba(37,99,235,.14)' }
             : { background: 'rgba(255,255,255,.55)', border: '1px solid rgba(148,163,184,.35)' }) }}>
           {f[0].toUpperCase() + f.slice(1)} ({f === 'all' ? items.length : items.filter(a => statusOf(a) === f).length})
         </button>))}
       <input className="input" style={{ maxWidth: 240, marginLeft: 'auto' }} placeholder="Search announcements…"
-        value={query} onChange={e => { setQuery(e.target.value); setPage(1); }} aria-label="Search announcements" />
+        value={query} onChange={e => { setQuery(e.target.value); setPage(1); if (slot === 'list') { setMsg(''); setErr(''); } }} aria-label="Search announcements" />
     </div>
     <div style={{ marginTop: 14, display: 'grid', gap: 14 }}>
       {visibleItems.length === 0 && <div className="card"><EmptyState compact bare kind="generic" filtered={items.length > 0}

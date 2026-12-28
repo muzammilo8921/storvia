@@ -56,9 +56,13 @@ export function CsvImport({ slug, kind, template }: {
   }
   async function onFile(file: File) {
     if (busy) return;
+    // A rejected pick after a finished import left "Imported: …" sitting
+    // over the new error, as if this file had imported too.
     if (!/\.csv$/i.test(file.name) && file.type && !file.type.includes('csv')) {
+      setMsg(''); setResultNotes([]);
       setErrAt('file'); setErr('That is not a CSV file - export a .csv and try again.'); return; }
-    if (file.size > 2_000_000) { setErrAt('file'); setErr('CSV is too large (max 2 MB). Split it into smaller files.'); return; }
+    if (file.size > 2_000_000) { setMsg(''); setResultNotes([]);
+      setErrAt('file'); setErr('CSV is too large (max 2 MB). Split it into smaller files.'); return; }
     setBusy(true); setMsg(''); setErr(''); setPreview(null); setStale(false);
     setResultNotes([]); setFileName(file.name);
     try {

@@ -72,11 +72,22 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
         {FILTERS.map(([s, label]) => (
           <button key={s || 'all'} type="button" className={`btn small ${filter === s ? '' : 'secondary'}`} style={B44}
             aria-pressed={filter === s}
-            onClick={() => { setFilter(s); setPage(1); }}>{label}</button>
+            onClick={async () => { if (s === filter) return;
+              // Typed notes/quantities live on cases this filter may hide;
+              // switching used to drop the unsaved guard with them unseen.
+              if ((notesDirty || receiveDirty) && !(await confirmDialog({ title: 'Discard typed return notes / quantities?', danger: true,
+                description: 'What you typed on a return below is not saved yet. Changing the filter hides that return and discards it.',
+                confirmLabel: 'Discard and filter', cancelLabel: 'Stay here' }))) return;
+              setNotes({}); setReceive({}); setFieldErr({}); setFilter(s); setPage(1); }}>{label}</button>
         ))}
         <Link className="btn secondary small" style={B44} href={`/dashboard/${slug}/settings#settings-orders-returns`}>Return rules in Settings</Link>
       </div>
 
+      {result && !(data.pendingPayouts||[]).some((r:any)=>r.id===result.zone)
+        && !data.cases.some((c:any)=>c.id===result.zone) && (
+        // The acted-on case left this filter on reload — its confirmation
+        // must not vanish with the card (said once, here instead).
+        <div className={result.ok ? 'success' : 'error'} role={result.ok ? 'status' : 'alert'} style={{ marginBottom: 14 }}>{result.text}</div>)}
       {!!data.pendingPayouts?.length && (
         <div className="card" style={{ marginBottom: 18 }}>
           <h3 style={{ marginTop: 0 }}>Pending payouts</h3>
@@ -92,7 +103,7 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
                   <label htmlFor={`payout-note-${r.id}`} style={{ fontSize: 13 }}>Payout reference <span className="muted">(optional)</span></label>
                   <input id={`payout-note-${r.id}`} className="input" style={{ flex: '1 1 180px', minHeight: 44 }}
                     placeholder="e.g. bank transfer ref" value={notes[r.id] || ''}
-                    onChange={e => setNotes(n => ({ ...n, [r.id]: e.target.value }))} />
+                    onChange={e => { if (result?.zone === r.id) setResult(null); setNotes(n => ({ ...n, [r.id]: e.target.value })); }} />
                   <button type="button" className="btn small" style={B44} disabled={busy === r.id}
                     onClick={async () => { if (!await confirmDialog({ title: `Mark payout ${r.number} paid?`, description: `${fmt(r.amountMinor, r.currency)} to ${r.order.email}. Only mark paid after you have actually sent the money.`, confirmLabel: 'Mark paid', cancelLabel: 'Not yet' })) return;
                       act(`/api/dashboard/${slug}/refunds/${r.id}/mark-paid`,
@@ -138,7 +149,7 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
                         <label htmlFor={`recv-${c.id}-${l.id}-${k}`} style={{ fontSize: 12 }}>{label}</label>
                         <input id={`recv-${c.id}-${l.id}-${k}`} className="input" type="number" min={0} max={l.qtyRequested}
                           style={{ width: 64, minHeight: 44 }} value={v}
-                          onChange={e => set({ [k]: Number(e.target.value) || 0 })} />
+                          onChange={e => { if (result?.zone === c.id) setResult(null); set({ [k]: Number(e.target.value) || 0 }); }} />
                       </span>))}
                   </>)}
               </div>

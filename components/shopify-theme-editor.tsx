@@ -121,13 +121,16 @@ function F({label,hint,children}:{label:string;hint?:string;children:React.React
 function ColorField({label,value,onChange,clearable}:{label:string;value:string;
  onChange:(v:string)=>void;clearable?:boolean}){
  const valid=/^#[0-9a-fA-F]{6}$/.test(value||'');
+ const hexRef=useRef<HTMLInputElement>(null);
  return <F label={label}><div className={styles.colorRow}>
   <input type="color" aria-label={label} value={valid?value:'#ffffff'} onChange={e=>onChange(e.target.value)}/>
-  <input className={styles.input} aria-label={`${label} hex value`} placeholder={clearable?'Theme default':'#111827'} value={value||''}
+  <input ref={hexRef} className={styles.input} aria-label={`${label} hex value`} placeholder={clearable?'Theme default':'#111827'} value={value||''}
    onChange={e=>onChange(e.target.value)}/>
   {clearable&&value&&<button type="button" className={`${styles.btn} ${styles.btnGhost}`}
    aria-label={`Clear ${label} colour`}
-   style={{height:44,padding:'0 12px'}} onClick={()=>onChange('')}>Clear</button>}
+   style={{height:44,padding:'0 12px'}}
+   /* Clear unmounts itself: focus fell to <body>. Land in the hex field. */
+   onClick={()=>{onChange('');setTimeout(()=>hexRef.current?.focus(),50);}}>Clear</button>}
  </div>
  {/* Typing "red" / "65a30d" / "#12" showed a white picker and no
      warning; the colour then silently reverted on save. Say so,
@@ -148,10 +151,12 @@ function CheckField({label,checked,onChange}:{label:string;checked:boolean;onCha
 }
 function RangeField({label,value,min,max,unit,onChange}:{label:string;value:number;min:number;
  max:number;unit?:string;onChange:(v:number)=>void}){
+ /* A bogus stored value (radius "x") rendered value=NaN + "NaNpx". */
+ const v=Number.isFinite(value)?Math.min(Math.max(value,min),max):min;
  return <F label={label}><div className={styles.rangeRow}>
-  <input type="range" min={min} max={max} value={value} aria-label={label}
+  <input type="range" min={min} max={max} value={v} aria-label={label}
    onChange={e=>onChange(Number(e.target.value))}/>
-  <output>{value}{unit||''}</output></div></F>;
+  <output>{v}{unit||''}</output></div></F>;
 }
 
 
@@ -164,12 +169,18 @@ function ImageField({slug,label,hint,value,onChange,ariaLabel}:{slug:string;labe
  const [err,setErr]=useState('');const [recent,setRecent]=useState<any[]|null>(null);
  const [recentErr,setRecentErr]=useState(false);const [badFor,setBadFor]=useState('');
  const fileRef=useRef<HTMLInputElement>(null);
+ const urlRef=useRef<HTMLInputElement>(null);
+ /* Upload race: while an upload was in flight the seller could type,
+    pick or Clear a different image — the finishing upload then
+    overwrote that newer choice with no word. Keep the newer choice. */
+ const valueRef=useRef(value);valueRef.current=value;
  const apiSlug=encodeURIComponent(slug);
  async function loadRecent(){setRecentErr(false);
   try{const r=await fetch(`/api/dashboard/${apiSlug}/upload`);
    const d=await r.json().catch(()=>({}));
    if(!r.ok)throw new Error(d.error||'load failed');
-   setRecent((d.uploads||[]).filter((u:any)=>u.url&&u.status==='ready'));
+   /* uploads as a non-array (object) crashed on .filter. */
+   setRecent((Array.isArray(d.uploads)?d.uploads:[]).filter((u:any)=>u?.url&&u.status==='ready'));
   }catch{setRecent([]);setRecentErr(true);}}
  async function upload(file:File){setErr('');
   if(file.type==='image/svg+xml'||/\.svg$/i.test(file.name)){
@@ -179,16 +190,20 @@ function ImageField({slug,label,hint,value,onChange,ariaLabel}:{slug:string;labe
   if(!file.size){setErr('That file is empty.');return;}
   if(file.size>MAX_PRODUCT_IMAGE_BYTES){
    setErr(`That image is ${(file.size/1024/1024).toFixed(1)} MB — maximum is ${MAX_PRODUCT_IMAGE_BYTES/1024/1024} MB. Compress it and try again.`);return;}
-  setBusy(true);
+  setBusy(true);const startValue=value;
   try{const fd=new FormData();fd.append('file',file);
    const r=await fetch(`/api/dashboard/${apiSlug}/upload`,{method:'POST',body:fd});
    const d=await r.json().catch(()=>({}));
    if(!r.ok||!d.url)throw new Error(d.error||'Upload failed.');
-   onChange(d.url);setRecent(null);if(open)loadRecent();
+   setRecent(null);if(open)loadRecent();
+   if(valueRef.current!==startValue){
+    setErr('Upload finished, but you changed this image while it uploaded — kept your change. Use “Pick from uploads” to use the uploaded one.');
+    return;}
+   onChange(d.url);
   }catch(e:any){setErr(e?.message||'Upload failed.');}
   finally{setBusy(false);}}
  return <F label={label} hint={hint}>
-  <input className={styles.input} placeholder="https://…" value={value||''}
+  <input ref={urlRef} className={styles.input} placeholder="https://…" value={value||''}
    aria-label={ariaLabel||label} onChange={e=>onChange(e.target.value)}
    onBlur={e=>{const v=e.target.value.trim();if(v!==e.target.value)onChange(v);}}/>
   <div style={{display:'flex',gap:6,marginTop:6,flexWrap:'wrap'}}>
@@ -203,7 +218,9 @@ function ImageField({slug,label,hint,value,onChange,ariaLabel}:{slug:string;labe
     {open?'Hide uploads':'Pick from uploads'}</button>
    {value&&<button type="button" className={`${styles.btn} ${styles.btnGhost}`}
     aria-label={`Clear ${ariaLabel||label}`}
-    style={{height:44,padding:'0 12px'}} onClick={()=>onChange('')}>Clear</button>}
+    style={{height:44,padding:'0 12px'}}
+    /* Clear unmounts itself: focus fell to <body>. Land in the URL field. */
+    onClick={()=>{onChange('');setTimeout(()=>urlRef.current?.focus(),50);}}>Clear</button>}
   </div>
   <input ref={fileRef} type="file" accept={PRODUCT_IMAGE_ACCEPT} hidden
    onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)upload(f);}}/>
@@ -219,7 +236,10 @@ function ImageField({slug,label,hint,value,onChange,ariaLabel}:{slug:string;labe
        aria-label={`Use uploaded image ${ui+1} of ${Math.min(recent.length,24)} for ${ariaLabel||label}`} title="Use this image"
        style={{padding:0,border:value===u.url?'2px solid #65a30d':'1px solid rgba(0,0,0,.12)',
         borderRadius:8,overflow:'hidden',cursor:'pointer',background:'none'}}
-       onClick={()=>{onChange(u.url);setOpen(false);}}>
+       /* Picking unmounts the grid under focus: land in the URL
+          field, like Clear does. */
+       onClick={()=>{onChange(u.url);setOpen(false);
+        setTimeout(()=>urlRef.current?.focus(),50);}}>
        <img src={u.url} alt="" loading="lazy"
         style={{width:'100%',height:52,objectFit:'cover',display:'block'}}/></button>)}
     </div>}
@@ -327,9 +347,12 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  const [dragId,setDragId]=useState<string|null>(null);
  /* Server drafts + saved-section library (was localStorage). The editor
     edits a draft; the live theme changes only on Publish. */
- const [customLib,setCustomLib]=useState<any[]>(initialLibrary?.savedSections||[]);
- const [drafts,setDrafts]=useState<ServerTheme[]>(initialLibrary?.drafts||[]);
- const [snapshots,setSnapshots]=useState(initialLibrary?.snapshots||[]);
+ /* A list arriving as a non-array crashed the library on .map/.length
+    (owner-billing/themes-home same shape). */
+ const arrOf=(v:any)=>Array.isArray(v)?v:[];
+ const [customLib,setCustomLib]=useState<any[]>(arrOf(initialLibrary?.savedSections));
+ const [drafts,setDrafts]=useState<ServerTheme[]>(arrOf(initialLibrary?.drafts));
+ const [snapshots,setSnapshots]=useState(arrOf(initialLibrary?.snapshots));
  const [liveTheme,setLiveTheme]=useState<ServerTheme|null>(initialLibrary?.live||null);
  const [activeId,setActiveId]=useState<string|null>(null);
  const [saveState,setSaveState]=useState<'live'|'saving'|'saved'|'error'>('live');
@@ -337,6 +360,13 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     draft until the next edit autosaves a fresh draft. */
  const [detached,setDetached]=useState(false);
  const [libBusy,setLibBusy]=useState(false);
+ /* libBusy is state: a same-tick double-tap on Duplicate draft /
+    Restore backup / Create blank ran twice before buttons disabled
+    (two copies/restores from one double-tap). Ref guard, shared. */
+ const libBusyRef=useRef(false);
+ const beginLib=()=>{if(libBusyRef.current)return false;
+  libBusyRef.current=true;setLibBusy(true);return true;};
+ const endLib=()=>{libBusyRef.current=false;setLibBusy(false);};
  const [savedAt,setSavedAt]=useState<string>('');
  const activeRef=useRef<{id:string|null;version:number}>({id:null,version:0});
  const savingRef=useRef(false);
@@ -348,8 +378,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  async function refreshLibrary(){
   try{const r=await fetch(`/api/dashboard/${apiSlug}/themes`);
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setDrafts(d.drafts||[]);setSnapshots(d.snapshots||[]);
-    setLiveTheme(d.live||null);setCustomLib(d.savedSections||[]);return d;}
+   if(r.ok){setDrafts(arrOf(d.drafts));setSnapshots(arrOf(d.snapshots));
+    setLiveTheme(d.live||null);setCustomLib(arrOf(d.savedSections));return d;}
   }catch{/* keep current lists */}
   return null;
  }
@@ -769,9 +799,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    settings:{...(sec.settings||item.settings||{})}});
  }
  async function saveToLibrary(s:Section){
-  if(libBusy)return;
   if(!s.html?.trim()){setBar({msg:'Add some HTML first, then save it to your library.',err:true});return;}
-  setLibBusy(true);
+  if(!beginLib())return;
   try{
    const r=await fetch(`/api/dashboard/${apiSlug}/saved-sections`,{method:'POST',
     headers:{'Content-Type':'application/json'},
@@ -781,7 +810,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    setCustomLib(prev=>[d.savedSection,...prev]);
    setBar({msg:`“${d.savedSection.name}” saved to your account. Find it in Add section.`});
   }catch(e:any){setBar({msg:e?.message||'Could not save the section.',err:true});}
-  finally{setLibBusy(false);}
+  finally{endLib();}
  }
  async function deleteSavedCustom(item:any){
   if(!await confirmOnce({title:`Delete saved section “${item.name}”?`,
@@ -854,6 +883,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    if(r.status===404){await refreshLibrary();
     throw new Error('That Draft no longer exists (deleted elsewhere) — list refreshed. Your Live theme is unchanged.');}
    if(!r.ok)throw new Error(data.error||'Make Live failed.');
+   /* Password stayed in the field after a library Make Live
+      (persist/delete clear it) — visible if Show was on. */
+   setPw('');setShowPw(false);
    setThemesOpen(false);await refreshLibrary();
    loadServerTheme(data.theme);onPublished?.(data.theme?.payload||d.payload);
    setBar({msg:data.previousKeptAsDraft===false
@@ -874,7 +906,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   return d.theme as ServerTheme;
  }
  async function duplicateServerTheme(d:ServerTheme){
-  if(libBusy)return;setLibBusy(true);
+  if(!beginLib())return;
   try{
    const r=await fetch(`/api/dashboard/${apiSlug}/themes/${d.id}/duplicate`,{method:'POST'});
    const data=await r.json().catch(()=>({}));
@@ -882,7 +914,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    setDrafts(prev=>[data.theme,...prev]);
    setBar({msg:`Draft “${data.theme.name}” created.`});
   }catch(e:any){setBar({msg:e?.message||'Duplicate failed.',err:true});}
-  finally{setLibBusy(false);}
+  finally{endLib();}
  }
  async function deleteServerDraft(d:ServerTheme){
   if(!requirePw('delete'))return;
@@ -917,22 +949,28 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    setBar({msg:`Draft renamed to “${name}”.`});return true;
   }else{setBar({msg:'Could not rename that draft.',err:true});return false;}
  }
+ const previewingRef=useRef(false);
  async function copyPreviewLink(d:ServerTheme){
+  /* No busy state on this button: a same-tick double-tap minted two
+     preview links (themes-home got this guard in next40). */
+  if(previewingRef.current)return;previewingRef.current=true;
   try{
    if(activeRef.current.id===d.id&&!await saveBeforeSwitch())return;
    const r=await fetch(`/api/dashboard/${apiSlug}/themes/${d.id}/preview-link`,
     {method:'POST'});
    const data=await r.json().catch(()=>({}));
    if(!r.ok)throw new Error(data.error||'Preview link failed.');
+   /* Ok with no url copied "…undefined" and claimed success. */
+   if(!data.url)throw new Error('Preview link failed — no link came back. Try again.');
    await copyText(`${window.location.origin}${data.url}`,
     'Preview link copied — anyone with it can view this draft for 7 days. Saving the draft again revokes it.');
   }catch(e:any){setBar({msg:e?.message||'Preview link failed.',err:true});}
+  finally{previewingRef.current=false;}
  }
  async function restoreSnapshot(snap:{id:string;name:string}){
-  if(libBusy)return;
-  if(!await saveBeforeSwitch())return; // keep current edits before replacing them
-  setLibBusy(true);
+  if(!beginLib())return;
   try{
+   if(!await saveBeforeSwitch())return; // keep current edits before replacing them
    const r=await fetch(
     `/api/dashboard/${apiSlug}/themes/snapshots/${snap.id}/restore`,{method:'POST'});
    const data=await r.json().catch(()=>({}));
@@ -941,9 +979,14 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    loadServerTheme(data.theme);
    setBar({msg:`Backup restored as Draft “${data.theme.name}” — Make Live when ready. Live store unchanged.`});
   }catch(e:any){setBar({msg:e?.message||'Restore failed.',err:true});}
-  finally{setLibBusy(false);}
+  finally{endLib();}
  }
+ const importingRef=useRef(false);
  async function importThemeData(input:unknown,source:string){
+  /* Import button stays enabled while the first import saves: a
+     double-tap created the same draft twice (second load won). */
+  if(importingRef.current)return false;importingRef.current=true;
+  try{
   const r=validateThemeJson(input);
   if(!r.ok){setImportErr(r.error);return false;}
   setImportErr('');
@@ -959,10 +1002,12 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    setBar({msg:`Imported “${row.name}” from ${source} as a server draft — Make Live to apply it.${r.notes.length?' '+r.notes.join(' '):''}`});
    return true;
   }catch(e:any){setImportErr(e?.message||'Import failed.');return false;}
+  }finally{importingRef.current=false;}
  }
  async function uploadThemeZip(file:File){
   if(zipBusy)return;
   if(!/\.zip$/i.test(file.name)){setImportErr('Upload a .zip file.');return}
+  if(!file.size){setImportErr('That .zip file is empty — pick the theme zip again.');return}
   if(file.size>25*1024*1024){setImportErr('Theme zip is too large (max 25 MB).');return}
   if(!await confirmOnce({title:'Upload this theme .zip?',
    description:'Storvia or Shopify theme zip — added as a server draft for preview. Your Live theme stays until Make Live.',
@@ -1472,10 +1517,21 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
         j===i?{...x,href:e.target.value}:x))}/>
       <button type="button" className={`${styles.miniBtn} ${styles.miniBtnDanger}`}
        aria-label={`Remove menu link ${i+1}${l.label?`: ${l.label}`:''}${l.href?` (${l.href})`:''}`}
-       onClick={()=>setHeader('nav',(header.nav||[]).filter((_:any,j:number)=>j!==i),false)}>
+       onClick={()=>{const n=(header.nav||[]).length;
+        setHeader('nav',(header.nav||[]).filter((_:any,j:number)=>j!==i),false);
+        /* Remove unmounts under focus: land on the next Remove,
+           or the first menu label when the list is now empty. */
+        setTimeout(()=>{const t=document.querySelector<HTMLElement>(
+          `button[aria-label^="Remove menu link ${Math.min(i+1,Math.max(n-1,1))}"]`)
+          ||document.querySelector<HTMLElement>('input[aria-label="Menu label 1"]');
+         t?.focus();},50);}}>
        <I d={ICON.trash} size={15}/></button></div>)}
      {(header.nav||[]).length<12&&<button type="button" className={styles.addBtn}
-      onClick={()=>setHeader('nav',[...(header.nav||[]),{label:'New link',href:'/shop'}],false)}>
+      onClick={()=>{const n=(header.nav||[]).length;
+       setHeader('nav',[...(header.nav||[]),{label:'New link',href:'/shop'}],false);
+       /* Land in the new link's label (at 12 this button unmounts). */
+       setTimeout(()=>document.querySelector<HTMLElement>(
+        `input[aria-label="Menu label ${n+1}"]`)?.focus(),50);}}>
       <I d={ICON.plus} size={15}/> Add menu link</button>}
     </div></F>
    <div className={styles.railNote} style={{marginTop:16}}>
@@ -1724,12 +1780,18 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
        {b.title||`Block ${bi+1}`}</b>
       <button type="button" className={styles.miniBtn} disabled={bi===0}
        aria-label={`Move block ${bi+1} up`} onClick={()=>{const a=[...blocksOf(s)];
-        [a[bi-1],a[bi]]=[a[bi],a[bi-1]];setBlocks(s,a);}}>
+        [a[bi-1],a[bi]]=[a[bi],a[bi-1]];setBlocks(s,a);
+        /* Landing first disables this button under focus (section
+           Move already guards this): land on Move down. */
+        if(bi===1)setTimeout(()=>document.querySelector<HTMLElement>(
+         'button[aria-label="Move block 1 down"]')?.focus(),50);}}>
        <I d={ICON.up} size={14}/></button>
       <button type="button" className={styles.miniBtn}
        disabled={bi===blocksOf(s).length-1} aria-label={`Move block ${bi+1} down`}
-       onClick={()=>{const a=[...blocksOf(s)];
-        [a[bi+1],a[bi]]=[a[bi],a[bi+1]];setBlocks(s,a);}}>
+       onClick={()=>{const a=[...blocksOf(s)];const last=bi===a.length-2;
+        [a[bi+1],a[bi]]=[a[bi],a[bi+1]];setBlocks(s,a);
+        if(last)setTimeout(()=>document.querySelector<HTMLElement>(
+         `button[aria-label="Move block ${a.length} up"]`)?.focus(),50);}}>
        <I d={ICON.down} size={14}/></button>
       <button type="button" className={styles.miniBtn}
        disabled={blocksOf(s).length>=MAX_BLOCKS}
@@ -1743,7 +1805,15 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
        <I d={b.enabled?ICON.eye:ICON.eyeOff} size={15}/></button>
       <button type="button" className={`${styles.miniBtn} ${styles.miniBtnDanger}`}
        aria-label={`Delete block ${bi+1}`}
-       onClick={()=>setBlocks(s,blocksOf(s).filter(x=>x.id!==b.id))}>
+       onClick={()=>{const n=blocksOf(s).length;
+        setBlocks(s,blocksOf(s).filter(x=>x.id!==b.id));
+        /* Delete unmounts under focus: land on the next block's
+           Delete, or Add block when none are left. */
+        setTimeout(()=>{const t=document.querySelector<HTMLElement>(
+          `button[aria-label="Delete block ${Math.min(bi+1,Math.max(n-1,1))}"]`)
+          ||[...document.querySelectorAll<HTMLButtonElement>('button')]
+            .find(x=>x.innerText.trim()==='Add block');
+         t?.focus();},50);}}>
        <I d={ICON.trash} size={14}/></button>
      </div>
      <input className={styles.input} style={{marginTop:8}} maxLength={200}
@@ -1766,8 +1836,13 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     </div>)}
     <button type="button" className={styles.addBtn}
      disabled={blocksOf(s).length>=MAX_BLOCKS}
-     onClick={()=>setBlocks(s,[...blocksOf(s),
-      {id:newId('blk'),title:'',text:'',image:'',link:'',enabled:true}])}>
+     onClick={()=>{const n=blocksOf(s).length;
+      setBlocks(s,[...blocksOf(s),
+       {id:newId('blk'),title:'',text:'',image:'',link:'',enabled:true}]);
+      /* Land in the new block's heading (at the cap this button
+         disables itself under focus). */
+      setTimeout(()=>document.querySelector<HTMLElement>(
+       `input[aria-label^="Block ${n+1} "]`)?.focus(),50);}}>
      <I d={ICON.plus} size={15}/> Add block</button>
    </div>}
    {BUTTON_TYPES.includes(s.type)&&!slidesMode&&<div className={styles.grid2}>
@@ -2218,11 +2293,11 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
          seller duplicates/exports their draft believing it is Live. */}
      <span className={styles.themeBtns}>
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`} disabled={libBusy}
-       onClick={async()=>{if(libBusy)return;setLibBusy(true);try{
+       onClick={async()=>{if(!beginLib())return;try{
          const row=await createServerDraft(`${themeLabel} copy`,docPayload(docRef.current));
          setBar({msg:`Draft “${row.name}” created from the editor.`});
         }catch(e:any){setBar({msg:e?.message||'Duplicate failed.',err:true});}
-         finally{setLibBusy(false);}}}>{(activeId||detached||dirty)?'Duplicate editor as draft':'Duplicate as draft'}</button>
+         finally{endLib();}}}>{(activeId||detached||dirty)?'Duplicate editor as draft':'Duplicate as draft'}</button>
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
        onClick={()=>downloadJson(`${slug}-theme.json`,
         exportThemeJson(themeLabel,theme,sections,header,footer))}>{(activeId||detached||dirty)?'Export editor JSON':'Export JSON'}</button>
@@ -2291,8 +2366,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
        onClick={()=>duplicateServerTheme(d)}>Duplicate</button>
       <button type="button" className={`${styles.btn} ${styles.btnGhost}`}
        aria-label={`Export draft ${nameOf(d.name,'Untitled draft')}, updated ${fmtWhenAria(d.updatedAt)}${copyTag(drafts,d,(x:any)=>x.updatedAt)}`} title={`Export draft “${nameOf(d.name,'Untitled draft')}” as JSON`}
-       onClick={()=>downloadJson(`${d.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')||'theme'}.json`,
-        exportThemeJson(d.name,d.payload?.theme||{},d.payload?.sections||[],d.payload?.header,d.payload?.footer))}>Export</button>
+       onClick={()=>downloadJson(`${nameOf(d.name,'theme').toLowerCase().replace(/[^a-z0-9]+/g,'-')||'theme'}.json`,
+        exportThemeJson(nameOf(d.name,'Untitled draft'),d.payload?.theme||{},d.payload?.sections||[],d.payload?.header,d.payload?.footer))}>Export</button>
       <button type="button" className={`${styles.btn} ${styles.dangerBtn}`}
        aria-label={`Delete draft ${nameOf(d.name,'Untitled draft')}, updated ${fmtWhenAria(d.updatedAt)}${copyTag(drafts,d,(x:any)=>x.updatedAt)}`} title={`Delete draft “${nameOf(d.name,'Untitled draft')}”`}
        onClick={()=>deleteServerDraft(d)}>Delete</button>
@@ -2322,14 +2397,14 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       onClick={()=>copyText(AI_THEME_PROMPT,'Theme AI prompt copied — give it to any AI, then paste its JSON below.')}>
       Copy AI prompt for a full theme</button>
      <button type="button" className={`${styles.btn} ${styles.btnGhost}`} disabled={libBusy}
-      onClick={async()=>{if(libBusy)return;setLibBusy(true);try{
+      onClick={async()=>{if(!beginLib())return;try{
         const row=await createServerDraft('Blank theme',
          {theme:{...defaultTheme,themeName:'Blank theme',preset:'custom'},
           sections:[newSection('hero'),newSection('products'),newSection('newsletter')],
           header,footer});
         setBar({msg:`Blank draft “${row.name}” created — Edit draft to start (not Live until Make Live).`});
        }catch(e:any){setBar({msg:e?.message||'Could not create draft.',err:true});}
-        finally{setLibBusy(false);}}}>
+        finally{endLib();}}}>
       Create blank theme</button>
      <button type="button" className={`${styles.btn} ${styles.btnGhost}`} disabled={zipBusy}
       onClick={()=>zipFileRef.current?.click()}>{zipBusy?'Uploading zip…':'Upload theme .zip'}</button>

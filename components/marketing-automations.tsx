@@ -21,8 +21,10 @@ export function MarketingAutomations({ slug, initial }: { slug: string; initial:
   const dirty = JSON.stringify(cfg) !== snap;
   // Flow edits + typed password used to vanish on any sidebar click.
   useUnsavedGuard(dirty || !!password, 'automation changes');
-  const set = (key: FlowKey, patch: Partial<MarketingConfig[FlowKey]>) =>
+  const set = (key: FlowKey, patch: Partial<MarketingConfig[FlowKey]>) => {
+    setMsg(''); setErr('');
     setCfg(c => ({ ...c, [key]: { ...c[key], ...patch } }));
+  };
 
   async function post(body: any, tag: string) {
     setBusy(tag); setMsg(''); setErr('');
@@ -83,7 +85,7 @@ export function MarketingAutomations({ slug, initial }: { slug: string; initial:
     <label htmlFor="flow-password" style={{ display: 'block', marginTop: 14 }}>
       Your password (required to save or run automations)</label>
     <input id="flow-password" className="input" type="password" autoComplete="current-password"
-      value={password} onChange={e => setPassword(e.target.value)}
+      value={password} onChange={e => { setMsg(''); setErr(''); setPassword(e.target.value); }}
       placeholder="Confirm with your password" />
     {msg && <div className="success" role="status" style={{marginTop:14}}>{msg}</div>}
     {err && <div className="error" role="alert" style={{marginTop:14}}>{err}</div>}
@@ -98,7 +100,7 @@ export function MarketingAutomations({ slug, initial }: { slug: string; initial:
         title={dirty ? 'Save first — Run uses your saved settings' : !password ? 'Enter your password above first' : undefined}
         onClick={async () => {
         if (!(await confirm({ title: 'Send due automation emails now?', description: 'Everyone due a welcome, abandoned-cart, win-back or thank-you email gets it right away. Sent emails cannot be taken back.', confirmLabel: 'Run and send', cancelLabel: 'Not now' }))) return;
-        const d = await post({ action: 'run', password }, 'run'); setPassword('');
+        const d = await post({ action: 'run', password }, 'run'); if (d) setPassword(''); // a failed run must not eat the typed password
         if (d) { const r = d.result; const total = (r.abandoned||0) + (r.winback||0) + (r.postPurchase||0);
           setMsg(total ? `Sent ${total} email${total===1?'':'s'}: ${r.abandoned} abandoned-cart, ${r.winback} win-back, ${r.postPurchase} thank-you.` : 'Ran just now — nobody was due an email, so nothing was sent.'); }
       }}>{busy === 'run' ? 'Running…' : 'Run flows now'}</button>

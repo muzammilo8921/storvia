@@ -10,7 +10,7 @@ async function GETHandler(req:Request){
  const authError=cronAuthError(req);if(authError)return authError;
  return runCronJob('webhooks',async()=>{
  const r=await retryDueWebhooks(50);
- let partial=!!(r.listFailed||r.pruneFailed||r.attemptFailed);
+ let partial=!!(r.listFailed||r.pruneFailed||r.attemptFailed||r.deadlineExceeded);
  if(!await recordCron('webhooks',partial?'partial':'ok',r))partial=true;
  return NextResponse.json({ok:!partial,...r},{status:partial?500:200});
 });

@@ -60,7 +60,7 @@ async function detachIfOrphaned(domain:string,exceptStoreId:string):Promise<stri
     // lock-hold was scan+15s and could pass the 30s tx timeout — the
     // detach then HAD happened but the catch below claimed it had not.
     const lockStart=Date.now();
-    if(await claimedByOtherTx(tx,domain,exceptStoreId))return notes;
+    if(await claimedByOtherTx(tx,domain,exceptStoreId,Date.now()+10_000))return notes;
     const self=await tx.store.findUnique({where:{id:exceptStoreId},select:{settings:true}});
     const d=self?domainOf(self):null;
     if(d?.customDomain&&domainHosts(d.customDomain).some(h=>domainHosts(domain).includes(h))
@@ -82,8 +82,8 @@ async function detachIfOrphaned(domain:string,exceptStoreId:string):Promise<stri
 }
 // One implementation (lib domainClaimedByOther, cursor-paginated): this
 // route's copy loaded every store's settings unbounded on each claim.
-const claimedByOtherTx=(tx:any,domain:string,exceptStoreId:string)=>
-  domainClaimedByOther(domain,exceptStoreId,tx);
+const claimedByOtherTx=(tx:any,domain:string,exceptStoreId:string,deadlineAt?:number)=>
+  domainClaimedByOther(domain,exceptStoreId,tx,deadlineAt);
 /** Row-lock the store before a settings read-modify-write inside the
  *  domain-claim lock. The domain lock serializes domain writers only;
  *  generic settings saves (CAS, no domain lock) could commit between
@@ -93,6 +93,14 @@ const claimedByOtherTx=(tx:any,domain:string,exceptStoreId:string)=>
  *  then its exact-settings CAS fails and it re-merges on fresh state. */
 const lockStoreRow=async(tx:any,storeId:string)=>{
   await tx.$queryRaw`SELECT "id" FROM "Store" WHERE "id"=${storeId} FOR UPDATE`;};
+/** Strict settings parse for write paths: parseJSON fallback {} made
+ *  rename/set-domain/remove-domain REPLACE a corrupt settings blob
+ *  (bankDetails, pixel tokens, zones…) with just the domain patch and
+ *  claim success (next41 settings-CAS class, domain writers missed).
+ *  Null = corrupt/non-object; caller refuses, blob intact. */
+const parseSettingsStrict=(raw:unknown):Record<string,any>|null=>{
+ if(typeof raw!=='string'||!raw.trim())return{};
+ try{const v=JSON.parse(raw);return v&&typeof v==='object'&&!Array.isArray(v)?v:null}catch{return null}};
 /** Merge a patch into FRESH settings only if this store still claims the
  *  same domain+token and no other store has claimed it meanwhile. Prevents
  *  a slow verify/SSL poll from resurrecting a removed/changed domain by
@@ -170,7 +178,12 @@ async function domainPayload(store:any,settings:any,includeToken=false){
 async function GETHandler(req:Request){
   const q=new URL(req.url).searchParams;
   if(q.get('slug')!==null){
-    if(await sharedRateLimited(null,'domain-slug-check',clientIp(req.headers),60,60_000))return err('Too many checks. Wait a minute.',429);
+    // batch64: this was a PUBLIC slug-enumeration oracle (200 +
+    // available/taken/reserved + suggestions) while check-slug
+    // requires login for exactly that reason; rename UI is logged in.
+    const user=await getUser().catch(()=>null);
+    if(!user)return err('Login required.',401);
+    if(await sharedRateLimited(null,'domain-slug-check',user.id,60,60_000))return err('Too many checks. Wait a minute.',429);
     return NextResponse.json(await slugAvailability(q.get('slug')||''));
   }
   if(await sharedRateLimited(null,'domain-store-check',clientIp(req.headers),120,60_000))return err('Too many requests. Wait a minute.',429);
@@ -256,7 +269,8 @@ async function POSTHandler(req:Request){
         const fresh=await tx.store.findUnique({where:{id:store.id},select:{settings:true,slug:true}});
         if(fresh&&fresh.slug===v.slug)return{kind:'unchanged' as const};
         if(!fresh||fresh.slug!==store.slug)return{kind:'changed' as const};
-        const cur=parseJSON<any>(fresh.settings,{});
+        const cur=parseSettingsStrict(fresh.settings);
+        if(!cur)return{kind:'corrupt' as const};
         const hist=[...slugHistoryOf(fresh.settings).filter(h=>h.slug!==store.slug&&Date.now()-Date.parse(h.at)<SLUG_RESERVATION_MS),
           {slug:store.slug,at:new Date().toISOString()}].slice(-10);
         const claimed=await tx.store.updateMany({where:{id:store.id,slug:store.slug,settings:fresh.settings},
@@ -272,6 +286,7 @@ async function POSTHandler(req:Request){
       },{maxWait:15_000,timeout:20_000});
       if(outcome.kind==='reserved')return err(`"${v.slug}" is reserved for its previous store for 30 days. Pick another address.`,409);
       if(outcome.kind==='taken')return err(`"${v.slug}" is already taken.`,409);
+      if(outcome.kind==='corrupt')return err('Store settings data is corrupted. Contact support before changing the address.',500);
       if(outcome.kind==='unchanged')return NextResponse.json({ok:true,slug:v.slug,unchanged:true});
       if(outcome.kind!=='ok')return err('Store address changed just now. Reload and try again.',409);
       return NextResponse.json({ok:true,slug:v.slug,path:`/s/${v.slug}`,subdomain:storeSubdomain(v.slug,await effectiveDomainConfig()),
@@ -293,7 +308,8 @@ async function POSTHandler(req:Request){
     try{claim=await withDomainLock(async(tx)=>{
       await lockStoreRow(tx,store.id);
       const fresh=await tx.store.findUnique({where:{id:store.id},select:{settings:true}});
-      const cur=parseJSON<any>(fresh?.settings||'{}',{});
+      const cur=parseSettingsStrict(fresh?.settings);
+      if(!cur)return{kind:'corrupt' as const,settings:{},previous:''};
       if(await claimedByOtherTx(tx,v.domain,store.id))
         return{kind:'conflict' as const,settings:cur,previous:''};
       if(cur.customDomain===v.domain&&(cur.domainToken||cur.domainStatus==='verified'||cur.domainStatus==='live')){
@@ -313,6 +329,8 @@ async function POSTHandler(req:Request){
       await tx.store.update({where:{id:store.id},data:{settings:JSON.stringify(next)}});
       return{kind:'ok' as const,settings:next,previous:same?'':(typeof cur.customDomain==='string'?cur.customDomain:'')};
     });}catch(e){if(isLockTimeout(e))return err('Another domain change is in progress. Try again in a few seconds.',409);throw e}
+    if(claim.kind==='corrupt')
+      return err('Store settings data is corrupted. Contact support before connecting a domain.',500);
     if(claim.kind==='conflict')
       return err('That domain is already connected to another Storvia store.',409);
     if(claim.kind==='unchanged')
@@ -361,7 +379,12 @@ async function POSTHandler(req:Request){
     if(!saved.settings){
       // Hosting was attached but the claim moved meanwhile: detach the
       // orphan unless another store (or this one, live) now holds it.
-      await detachIfOrphaned(domain,store.id).catch(()=>[]);
+      // Detach failure must not vanish: hosting stays attached to a
+      // domain this store no longer claims. Log exact (GET poll path
+      // already does); response stays the honest 409 below.
+      const detachNotes=await detachIfOrphaned(domain,store.id)
+        .catch((e:any)=>[`detach check failed: ${e?.message||e}`]);
+      if(detachNotes.length)console.error('[domains] orphan detach incomplete:',store.slug,detachNotes.join('; '));
       return err(saved.error==='conflict'
       ?'That domain is now connected to another Storvia store.'
       :saved.error==='busy'?'Another domain change is in progress. Try again in a few seconds.'
@@ -380,13 +403,16 @@ async function POSTHandler(req:Request){
   try{removed=await withDomainLock(async(tx)=>{
     await lockStoreRow(tx,store.id);
     const fresh=await tx.store.findUnique({where:{id:store.id},select:{settings:true}});
-    const cur=parseJSON<any>(fresh?.settings||'{}',{});
+    const cur=parseSettingsStrict(fresh?.settings);
+    if(!cur)return{kind:'corrupt' as const,previous:'',settings:{}};
     const previous=typeof cur.customDomain==='string'?cur.customDomain:'';
     const next={...cur,customDomain:'',domainStatus:'',domainToken:'',
       domainVerifiedAt:'',domainClaimedAt:'',domainLiveAt:'',sslStatus:'',domainDetail:''};
     await tx.store.update({where:{id:store.id},data:{settings:JSON.stringify(next)}});
     return{previous,settings:next};
   });}catch(e){if(isLockTimeout(e))return err('Another domain change is in progress. Try again in a few seconds.',409);throw e}
+  if((removed as any).kind==='corrupt')
+    return err('Store settings data is corrupted. Contact support before removing the domain.',500);
   const notes:string[]=removed.previous?await detachIfOrphaned(removed.previous,store.id):[];
   return NextResponse.json({ok:true,...(await domainPayload(store,removed.settings,true)),
     ...(notes.length?{warning:notes.join(' ')}:{})});

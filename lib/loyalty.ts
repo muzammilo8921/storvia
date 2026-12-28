@@ -64,8 +64,10 @@ export function quoteRedemption(balance: number, requested: number, subtotal: nu
 }
 
 export async function loyaltyBalance(storeId: string, email: string) {
-  const c = await prisma.customer.findUnique({
-    where: { storeId_email: { storeId, email: email.toLowerCase().trim() } },
+  const norm = email.toLowerCase().trim().replace(/\.+$/, '');
+  // Legacy dotted-spelling customer row is the same mailbox.
+  const c = await prisma.customer.findFirst({
+    where: { storeId, email: { in: [norm, norm + '.'] } },
     select: { id: true, name: true, points: true } });
   return c ? { customerId: c.id, name: c.name, points: c.points, tier: tierFor(c.points), progress: tierProgress(c.points) } : null;
 }
@@ -284,8 +286,9 @@ export async function adjustPoints(storeId: string, customerId: string, delta: n
 export async function awardReviewPoints(storeId: string, email: string, reviewId: string, points: number) {
   const pts = Math.floor(points);
   if (pts <= 0 || !email) return 0;
-  const c = await prisma.customer.findUnique({
-    where: { storeId_email: { storeId, email: email.toLowerCase().trim() } }, select: { id: true } });
+  const norm = email.toLowerCase().trim().replace(/\.+$/, '');
+  const c = await prisma.customer.findFirst({
+    where: { storeId, email: { in: [norm, norm + '.'] } }, select: { id: true } });
   if (!c) return 0;
   return prisma.$transaction(async (tx: any) => {
     await lockKey(tx, 'loyalty-review:' + reviewId);

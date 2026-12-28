@@ -62,7 +62,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     if(prev===undefined)map.delete(v.fromPath);else map.set(v.fromPath,prev);
    }
    if(loop){errors.push(`Row ${i+1} (${r.from}): That redirect would loop back on itself.`);continue}
-   if(!liveCache.has(v.fromPath))liveCache.set(v.fromPath,await isLivePath(ctx.store.id,v.fromPath));
+   // isLivePath throws on DB failure (no catch-to-"not live" shadow):
+   // fail this row closed with an honest error, keep importing others.
+   if(!liveCache.has(v.fromPath)){
+    try{liveCache.set(v.fromPath,await isLivePath(ctx.store.id,v.fromPath))}
+    catch{errors.push(`Row ${i+1} (${r.from}): could not check whether this is a live page. Retry the import.`);continue}}
    if(liveCache.get(v.fromPath)){
     errors.push(`Row ${i+1} (${r.from}): "${v.fromPath}" is a live page in your store — unpublish or rename it first.`);continue}
    await prisma.urlRedirect.upsert({

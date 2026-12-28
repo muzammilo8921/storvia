@@ -3,7 +3,7 @@
 // with fulfilment / payment / verification as three separate plain lines.
 // Status changes go through the same order update the list uses, so stock,
 // emails and order updates stay in one place.
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {orderNextAction,orderStatusMeaning,paymentMeaning,verificationMeaning} from '@/lib/seller-human';
 import {OrderStatusPill} from './order-detail-status';
@@ -14,6 +14,9 @@ export function OrderNextAction({slug,id,status,paymentMethod,paymentStatus,ship
  shippingMethod?:string;hasCourier?:boolean;codConfirmed?:boolean}){
  const router=useRouter();
  const [busy,setBusy]=useState(false);const [err,setErr]=useState('');const [msg,setMsg]=useState('');
+ // After the refresh the status (and next button) moved on, but "Done"
+ // stayed under the new button as if that step was already done.
+ useEffect(()=>{setMsg('');setErr('')},[status]);
  const next=orderNextAction(status,{shippingMethod,hasCourier});
  const verify=verificationMeaning({method:paymentMethod,paymentStatus,status,codConfirmed});
  // COD not yet confirmed with the customer: checking IS the next step.

@@ -29,7 +29,14 @@ async function GETHandler(req:Request){
   cursor=batch[batch.length-1].id;
  }
  let sent=0,paused=0,mailFailed=0,failed=0;
- for(const store of stores as any[]){
+ // batch64 deadline: unbounded sequential mail over every active
+ // store was killed mid-run by the platform, no record written and
+ // the same head stores re-mailed next run. Stop at 50s, report the
+ // remainder as partial (dedup claims make the retry safe).
+ const deadline=Date.now()+50_000;let remaining=0;
+ for(let si=0;si<stores.length;si++){const store=stores[si];
+  if(Date.now()>deadline){remaining=stores.length-si;
+   console.error('[trial-reminders] deadline exceeded:',remaining,'store(s) not reached');break}
   // Legacy rows without trial dates: backfill from launch, never instant-pause.
   // Paid-plan legacy rows stay paid (+30d) — never downgrade to trialing.
   if(!store.trialStartedAt&&!store.currentPeriodEndsAt&&store.planStatus!=='paused'){
@@ -98,9 +105,9 @@ async function GETHandler(req:Request){
  // Honesty: backfill/stamp/claim/patch DB failures were silent catches
  // indistinguishable from legit state-moved no-ops, so a run that
  // reminded nobody recorded ok. Counted now: partial + 500.
- let partial=mailFailed>0||failed>0;
- if(!await recordCron('trial-reminders',partial?'partial':'ok',{stores:stores.length,sent,paused,mailFailed,failed}))partial=true;
- return NextResponse.json({ok:!partial,stores:stores.length,sent,paused,mailFailed,failed},{status:partial?500:200});
+ let partial=mailFailed>0||failed>0||remaining>0;
+ if(!await recordCron('trial-reminders',partial?'partial':'ok',{stores:stores.length,sent,paused,mailFailed,failed,remaining}))partial=true;
+ return NextResponse.json({ok:!partial,stores:stores.length,sent,paused,mailFailed,failed,remaining,deadlineExceeded:remaining>0},{status:partial?500:200});
 });
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.

@@ -11,6 +11,14 @@ export const BACKUP_VERSION = 2;
 // bearer/securedKey/hashKey/salt/passphrase/databaseUrl/private* rode
 // into backups while the settings payload stripped them.
 const SECRET_KEY = /(^key$|token|secret|password|passwd|passphrase|pass|session|jwt|iban|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i;
+// next40: batch63 settings shapes (pin/cvv/cardNumber, bank* except the
+// shopper-visible bankDetails/bankTransferEnabled, slugHistory) were
+// stripped from the settings payload but rode into this output.
+const isSecretKey=(k:string)=>k==='slugHistory'
+ ||/(^|[^a-z])(pin|cvv|cvc)([^a-z]|$)|Pin(?![a-z])|pinCode|cardNumber|cardNo$/i.test(k)
+ ||(/^bank/i.test(k)&&k!=='bankDetails'&&k!=='bankTransferEnabled')
+ ||SECRET_KEY.test(k)
+ ||/oauth|cookie(?!Consent)/i.test(k)||/[Pp]wd(?![a-z])|PWD|[Aa]uth(?=[A-Z0-9_-]|$)|AUTH/.test(k); // batch64 pwd/cookie/auth, aligned with store-settings
 
 /** Stable JSON: object keys sorted at every depth, so checksums are portable. */
 export function canonicalJson(value: unknown, depth = 0): string {
@@ -83,7 +91,7 @@ export function stripSecrets<T>(value: T): { data: T; strippedPaths: string[] } 
       if (depth >= 12) return null;
       const out: Record<string, unknown> = {};
       for (const [key, val] of Object.entries(v as Record<string, unknown>)) {
-        if (SECRET_KEY.test(key) || key === '__proto__' || key === 'constructor' || key === 'prototype') { strippedPaths.push(path ? `${path}.${key}` : key); continue; }
+        if (isSecretKey(key) || key === '__proto__' || key === 'constructor' || key === 'prototype') { strippedPaths.push(path ? `${path}.${key}` : key); continue; }
         out[key] = walk(val, path ? `${path}.${key}` : key, depth + 1);
       }
       return out;

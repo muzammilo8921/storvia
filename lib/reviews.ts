@@ -13,11 +13,11 @@ export function reviewSummary(reviews:ReviewLike[]){
 export async function verifiedBuyerEmails(storeId:string,productId:string):Promise<Set<string>>{
  const items=await prisma.orderItem.findMany({where:{productId,order:{storeId,status:{notIn:['cancelled','refunded']}}},
   select:{order:{select:{email:true}}}});
- return new Set(items.map(i=>i.order.email.trim().toLowerCase()).filter(Boolean));
+ return new Set(items.map(i=>i.order.email.trim().toLowerCase().replace(/\.+$/,'')).filter(Boolean)); // dotted legacy order email = same mailbox
 }
 export async function isVerifiedBuyer(storeId:string,productId:string,email:string){
  if(!email.trim())return false;
- return (await verifiedBuyerEmails(storeId,productId)).has(email.trim().toLowerCase());
+ return (await verifiedBuyerEmails(storeId,productId)).has(email.trim().toLowerCase().replace(/\.+$/,''));
 }
 /** Public shape: never leak authorEmail to the storefront. */
 export function publicReview(r:any){

@@ -15,7 +15,7 @@ const fmtDate = (d: any) => d ? new Date(d).toISOString().slice(0, 10) : '—';
 export function ProductTypesManager({slug}: {slug: string}) {
   const [data, setData] = useState<any>(null);
   const [res, setRes] = useState<{section: string; msg: string; err: string} | null>(null);
-  const [dirty, setDirty] = useState(false);
+  const [dirtySecs, setDirtySecs] = useState<Record<string, boolean>>({}); const dirty = Object.values(dirtySecs).some(Boolean); const markDirty = (sec: string) => { setDirtySecs(d => ({...d, [sec]: true})); setFerr(null); };
   const [ferr, setFerr] = useState<{id: string; msg: string} | null>(null);
   // Typed forms below are uncontrolled — sidebar leave used to discard
   // them silently; any form edit now arms the shared guard.
@@ -48,7 +48,7 @@ export function ProductTypesManager({slug}: {slug: string}) {
       const r = await fetch(`/api/dashboard/${slug}/product-types`, {method: 'POST',
         headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
       const d = await r.json().catch(() => ({}));
-      if (r.ok) { setDirty(false); setRes({section, err: '', msg: body.action === 'run-sweeps'
+      if (r.ok) { setDirtySecs(d => ({...d, [section]: false})); setRes({section, err: '', msg: body.action === 'run-sweeps'
         ? `Done. Renewals: ${d.renewed}, skipped (no stock): ${d.skippedStock}, pre-orders released: ${d.released}, memberships expired: ${d.expiredMemberships}.`
         : okMsg}); await load(); return true; }
       setRes({section, msg: '', err: humanError({status: r.status, server: d.error, action: 'Save',
@@ -89,10 +89,10 @@ export function ProductTypesManager({slug}: {slug: string}) {
         {field('Product', select({value: productId, onChange: async (e: any) => { const v = e.target.value;
           if (dirty && !(await confirmDialog({title: 'Discard unsaved changes?', danger: true,
             description: 'Switching product discards what you typed below.', confirmLabel: 'Discard', cancelLabel: 'Keep editing'}))) return;
-          setDirty(false); setProductId(v); }},
+          setDirtySecs({}); setProductId(v); }},
           products.map((p: any) => [p.id, `${p.title} (${p.kind || 'physical'})`])))}
       </div>
-      {prod && <form key={prod.id + prod.kind} onChange={() => setDirty(true)} onSubmit={e => { e.preventDefault();
+      {prod && <form key={prod.id + prod.kind} onChange={() => markDirty('type')} onSubmit={e => { e.preventDefault();
           const f = new FormData(e.currentTarget);
           act({action: 'set-kind', productId: prod.id, kind: f.get('kind'),
             memberOnly: f.get('memberOnly') === 'on', membershipPlanId: f.get('membershipPlanId'),
@@ -125,7 +125,7 @@ export function ProductTypesManager({slug}: {slug: string}) {
       {(data.assets || []).map((a: any) => <p key={a.id} className="row between">
         <span>{titleOf(a.productId)} · {a.name}{a.downloadLimit ? ` · max ${a.downloadLimit}` : ''}{a.expiryDays ? ` · ${a.expiryDays}d` : ''}</span>
         <button className="btn danger small" disabled={busy} onClick={() => act({action: 'delete-asset', id: a.id}, 'File removed.', danger('Remove this file?', 'Buyers who already paid keep their download link. New buyers will not get this file.', 'Remove file'))}>Remove</button></p>)}
-      <form noValidate onChange={() => setDirty(true)} onSubmit={async e => { e.preventDefault(); const form = e.currentTarget; const f = new FormData(form);
+      <form noValidate onChange={() => markDirty('files')} onSubmit={async e => { e.preventDefault(); const form = e.currentTarget; const f = new FormData(form);
           if (!String(f.get('name') || '').trim()) { setFerr({id: 'pt-file-name', msg: 'Give the file a name first — nothing was added.'}); document.getElementById('pt-file-name')?.focus(); return; }
           if (!/^https:\/\//.test(String(f.get('url') || '').trim())) { setFerr({id: 'pt-file-url', msg: 'Paste the full private https link — nothing was added.'}); document.getElementById('pt-file-url')?.focus(); return; }
           if (await act({action: 'add-asset', productId, name: f.get('name'), url: f.get('url'),
@@ -149,9 +149,9 @@ export function ProductTypesManager({slug}: {slug: string}) {
       {(data.bundleItems || []).map((b: any) => <p key={b.id} className="row between">
         <span>{titleOf(b.bundleProductId)} ← {b.qty} × {titleOf(b.componentProductId)}</span>
         <button className="btn danger small" disabled={busy} onClick={() => act({action: 'delete-bundle-item', id: b.id}, 'Component removed.', danger('Remove this component?', 'The bundle will no longer include it. Products themselves are not deleted.', 'Remove'))}>Remove</button></p>)}
-      <form noValidate onChange={() => setDirty(true)} onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget);
-          act({action: 'add-bundle-item', bundleProductId: productId,
-            componentProductId: f.get('componentProductId'), qty: f.get('qty')}, 'Component added'); }}>
+      <form noValidate onChange={() => markDirty('bundles')} onSubmit={async e => { e.preventDefault(); const form = e.currentTarget; const f = new FormData(form);
+          if (await act({action: 'add-bundle-item', bundleProductId: productId,
+            componentProductId: f.get('componentProductId'), qty: f.get('qty')}, 'Component added.')) form.reset(); }}>
         <div className="form-grid">
           {field('Component product', select({name: 'componentProductId'},
             products.filter((p: any) => p.id !== productId).map((p: any) => [p.id, p.title])))}
@@ -167,7 +167,7 @@ export function ProductTypesManager({slug}: {slug: string}) {
       {(data.plans || []).filter((p: any) => p.active).map((p: any) => <p key={p.id} className="row between">
         <span>{titleOf(p.productId)} · every {p.intervalCount} {p.interval}(s) · −{p.discountPercent}%{p.trialDays ? ` · ${p.trialDays}d trial` : ''}</span>
         <button className="btn danger small" disabled={busy} onClick={() => act({action: 'delete-plan', id: p.id}, 'Plan turned off.', danger('Turn off this plan?', 'New shoppers cannot subscribe. Existing subscribers stay as they are.', 'Turn off'))}>Turn off</button></p>)}
-      <form noValidate onChange={() => setDirty(true)} onSubmit={async e => { e.preventDefault(); const form = e.currentTarget; const f = new FormData(form);
+      <form noValidate onChange={() => markDirty('subs')} onSubmit={async e => { e.preventDefault(); const form = e.currentTarget; const f = new FormData(form);
           if (await act({action: 'add-plan', productId, interval: f.get('interval'), intervalCount: f.get('intervalCount'),
             discountPercent: f.get('discountPercent'), trialDays: f.get('trialDays'),
             minCycles: f.get('minCycles'), maxCycles: f.get('maxCycles')}, 'Plan added.')) form.reset(); }}>
@@ -201,7 +201,7 @@ export function ProductTypesManager({slug}: {slug: string}) {
       {(data.membershipPlans || []).filter((m: any) => m.active).map((m: any) => <p key={m.id} className="row between">
         <span>{m.name} · {m.price} / {m.intervalCount} {m.interval}(s) · member −{m.discountPercent}%</span>
         <button className="btn danger small" disabled={busy} onClick={() => act({action: 'delete-membership-plan', id: m.id}, 'Plan turned off.', danger('Turn off this membership plan?', 'New shoppers cannot join. Existing members keep access until their end date.', 'Turn off'))}>Turn off</button></p>)}
-      <form noValidate onChange={() => setDirty(true)} onSubmit={async e => { e.preventDefault(); const form = e.currentTarget; const f = new FormData(form);
+      <form noValidate onChange={() => markDirty('members')} onSubmit={async e => { e.preventDefault(); const form = e.currentTarget; const f = new FormData(form);
           if (!String(f.get('name') || '').trim()) { setFerr({id: 'pt-plan-name', msg: 'Give the plan a name first — nothing was added.'}); document.getElementById('pt-plan-name')?.focus(); return; }
           if (f.get('price') === '' || Number(f.get('price')) < 0) { setFerr({id: 'pt-plan-price', msg: 'Enter the plan price — nothing was added.'}); document.getElementById('pt-plan-price')?.focus(); return; }
           if (await act({action: 'add-membership-plan', name: f.get('name'), price: f.get('price'),

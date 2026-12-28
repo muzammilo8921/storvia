@@ -62,14 +62,21 @@ export function CustomerCrmPanel({ slug, customerId, canManage, initialTags, ini
     if (busy) return; setBusy(true); setErrs(e => ({ ...e, [slot]: '' }));
     try { await fn(); } catch (e: any) { setErrs(er => ({ ...er, [slot]: e?.message && e.message !== 'Failed to fetch' ? e.message : NETWORK_ERROR('Customer update') })); } finally { setBusy(false); }
   }
-  const saveTags = (next: string[]) => run(async () => {
-    const d = await crm(slug, { action: 'tags-set', customerId, tags: next });
-    setTags(d.tags); toast.success('Tags saved.'); router.refresh();
-  }, 'tag');
+  const saveTags = async (next: string[], restore = '') => {
+    let ok = true;
+    await run(async () => {
+      try {
+        const d = await crm(slug, { action: 'tags-set', customerId, tags: next });
+        setTags(d.tags); toast.success('Tags saved.'); router.refresh();
+      } catch (e) { ok = false; throw e; }
+    }, 'tag');
+    // A failed save used to eat the typed tag (input cleared first).
+    if (!ok && restore) setTagInput(restore);
+  };
   const addTag = () => {
     const next = normalizeTags([...tags, tagInput]);
     if (next.length === tags.length) { setErrs(e => ({ ...e, tag: `“${tagInput.trim()}” is already on this customer — nothing added.` })); return; }
-    setTagInput(''); saveTags(next);
+    const typed = tagInput; setTagInput(''); saveTags(next, typed);
   };
 
   return (
@@ -130,7 +137,7 @@ export function CustomerCrmPanel({ slug, customerId, canManage, initialTags, ini
                 if (!await confirm({title:`Delete the ${a.label} address?`,danger:true,description:'This saved address is removed for good. Past orders keep their own address.',confirmLabel:'Delete address',cancelLabel:'Keep it'})) return;
                 run(async () => {
                 const d = await crm(slug, { action: 'address-delete', customerId, addressId: a.id });
-                setAddresses(d.addresses); toast.success('Address deleted.'); router.refresh();
+                setAddresses(d.addresses); if (addrForm?.id === a.id) setAddrForm(null); toast.success('Address deleted.'); router.refresh();
               }, 'addrList');}}>Delete</button>
             </span>}
           </div>

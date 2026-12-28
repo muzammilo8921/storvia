@@ -211,7 +211,7 @@ export async function sendRecoveryEmail(
 
 /** Auto-send sweep: unrecovered, never-emailed carts idle for >= olderThanMinutes,
  *  only for stores with the app installed. Safe to call from cron repeatedly. */
-export async function sendDueRecoveryEmails(opts: { olderThanMinutes?: number; limit?: number } = {}) {
+export async function sendDueRecoveryEmails(opts: { olderThanMinutes?: number; limit?: number; deadlineMs?: number } = {}) {
   const olderThanMinutes = Math.max(5, opts.olderThanMinutes ?? 60);
   const limit = Math.min(200, Math.max(1, opts.limit ?? 50));
   const cutoff = new Date(Date.now() - olderThanMinutes * 60_000);
@@ -223,8 +223,10 @@ export async function sendDueRecoveryEmails(opts: { olderThanMinutes?: number; l
   let sent = 0, dev = 0, skipped = 0, failed = 0, scanned = 0, attempted = 0;
   const maxScan = Math.min(1000, limit * 20);
   const storeCache = new Map<string, any>();
+  const deadline = Date.now() + Math.min(300_000, Math.max(1_000, opts.deadlineMs ?? 50_000)); // batch64
+  let deadlineExceeded = false;
   let cursor: { updatedAt: Date; id: string } | null = null;
-  while (attempted < limit && scanned < maxScan) {
+  while (attempted < limit && scanned < maxScan && !deadlineExceeded) {
     const batch: any[] = await prisma.abandonedCart.findMany({
       where: { recovered: false, emailedAt: null, updatedAt: { lt: cutoff },
         ...(cursor ? { OR: [{ updatedAt: { gt: cursor.updatedAt, lt: cutoff } },
@@ -234,6 +236,8 @@ export async function sendDueRecoveryEmails(opts: { olderThanMinutes?: number; l
     });
     if (!batch.length) break;
     for (const cart of batch) {
+      if (Date.now() > deadline) { deadlineExceeded = true;
+        console.error('[abandoned] deadline exceeded at scan', scanned); break; }
       scanned++;
       cursor = { updatedAt: cart.updatedAt, id: cart.id };
       if (attempted >= limit) break;
@@ -264,7 +268,7 @@ export async function sendDueRecoveryEmails(opts: { olderThanMinutes?: number; l
     }
     if (batch.length < 50) break;
   }
-  return { due: scanned, sent, dev, skipped, failed, smtpConfigured: smtpConfigured() };
+  return { due: scanned, sent, dev, skipped, failed, deadlineExceeded, smtpConfigured: smtpConfigured() };
 }
 
 export async function dismissAbandonedCart(cartId: string, storeId: string) {

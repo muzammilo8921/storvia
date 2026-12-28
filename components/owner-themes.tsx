@@ -41,12 +41,12 @@ function Preview({t}:{t:OwnerTheme['theme']}){
       <span>◆ My Store</span>{preset==='market'&&<span style={{flex:1,minWidth:0,background:'#fff',color:'#64748b',borderRadius:8,padding:'6px 10px',fontSize:12,fontWeight:500,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>Search products…</span>}{t.headerStyle!=='centered'&&preset!=='market'&&<span style={{fontWeight:500,fontSize:12,opacity:.75,whiteSpace:'nowrap'}}>Home · Shop · Cart</span>}
     </div>
     <div style={{padding:'14px',textAlign:centered?'center':'left'}}>
-      {preset&&<img src={themeImage(preset).src} alt="" loading="lazy" style={{width:stacked?'min(420px,100%)':'100%',height:stacked?170:150,objectFit:'cover',display:'block',margin:centered?'0 auto 12px':'0 0 12px',borderRadius:preset==='elegant'?'150px 150px 6px 6px':preset==='rose'?'50%':preset==='fresh'?'44% 56% 20px 20px/36% 44% 20px 20px':Math.min(t.radius,20),border:preset==='luxe'?'1px solid #d4af37':preset==='bold'?'3px solid #111':'1px solid rgba(15,23,42,.12)',boxShadow:preset==='bold'?'7px 7px 0 #ffd400':preset==='zero'?'0 0 28px rgba(163,230,53,.4)':undefined}}/>}
+      {preset&&<img src={themeImage(preset).src} alt="" loading="lazy" style={{width:stacked?'min(420px,100%)':'100%',height:stacked?170:150,objectFit:'cover',display:'block',margin:centered?'0 auto 12px':'0 0 12px',borderRadius:preset==='elegant'?'150px 150px 6px 6px':preset==='rose'?'50%':preset==='fresh'?'44% 56% 20px 20px/36% 44% 20px 20px':Math.min(Number.isFinite(Number(t.radius))?Number(t.radius):14,20),border:preset==='luxe'?'1px solid #d4af37':preset==='bold'?'3px solid #111':'1px solid rgba(15,23,42,.12)',boxShadow:preset==='bold'?'7px 7px 0 #ffd400':preset==='zero'?'0 0 28px rgba(163,230,53,.4)':undefined}}/>}
       <div style={{fontSize:stacked?28:19,fontWeight:preset==='elegant'||preset==='luxe'?500:900,letterSpacing:preset==='luxe'?.14*10:-.4,textTransform:['bold','zero','luxe'].includes(preset)?'uppercase':'none',fontStyle:preset==='elegant'?'italic':'normal',color:preset==='studio'?'#111111':undefined}}>{preset==='market'?'Big deals, every day':preset==='bold'?'RUN LOUD.':preset==='zero'?'FEEL THE PULSE':preset==='studio'?'Rooms that work':'New season collection'}</div>
       {/* Roman platform defaults, as shoppers see them (hero-section):
           the preview invented English sub + "Shop now" no store shows. */}
       <div style={{fontSize:12.5,opacity:.72,margin:'4px 0 10px'}}>Achhi cheezein, sahi qeematein, tez delivery.</div>
-      <span style={{background:ctaBg,color:ctaFg,padding:'7px 14px',borderRadius:preset==='studio'?999:t.radius,fontSize:12.5,fontWeight:700,display:'inline-block'}}>Abhi shopping karein</span>
+      <span style={{background:ctaBg,color:ctaFg,padding:'7px 14px',borderRadius:preset==='studio'?999:(Number.isFinite(Number(t.radius))?Number(t.radius):14),fontSize:12.5,fontWeight:700,display:'inline-block'}}>Abhi shopping karein</span>
       <div style={{display:'grid',gridTemplateColumns:`repeat(${cols},minmax(0,1fr))`,gap:8,marginTop:12}}>
         {(preset==='studio'?STUDIO_SAMPLE:SAMPLE).slice(0,cols).map((p,i)=><div key={p.name} style={{border:'1px solid rgba(15,23,42,.10)',borderRadius:preset==='studio'?4:t.cardStyle==='sharp'?4:t.cardStyle==='round'?20:12,padding:8,minWidth:0,gridColumn:preset==='studio'&&i===0?'span 2':undefined,background:preset==='studio'?'#fff':undefined}}>
           <img src={p.img} alt="" loading="lazy" style={{width:'100%',height:preset==='studio'&&i===0?92:64,objectFit:'cover',display:'block',borderRadius:preset==='studio'?2:8}}/>
@@ -144,6 +144,13 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
       if(!r.ok||!d.ok)throw new Error(d.error||'Request failed.');
       if(Array.isArray(d.themes))setThemes(d.themes);
       if(action==='setDefault'&&payload.key)setSelected(payload.key);
+      /* Duplicate/Create under a search/filter (e.g. Default) left
+         the new theme invisible — only "Duplicated as…" showed, so
+         the owner tapped Duplicate again. Select the new key and
+         clear the filter/search hiding it. */
+      if((action==='duplicate'||action==='create')&&Array.isArray(d.themes)){
+       const fresh=d.themes.find((t:any)=>!themes.some(x=>x.key===t.key));
+       if(fresh){setSelected(fresh.key);setQ('');setFilter('all');}}
       setMsg(d.message||'Saved.');
       /* Activate unmounts the tapped button (Customize takes its
          place): land on Customize, not <body>. */
@@ -151,6 +158,13 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
         [...document.querySelectorAll<HTMLButtonElement>('button')]
          .find(b=>b.getAttribute('aria-label')?.startsWith('Customize ')
           &&b.getBoundingClientRect().width>0)?.focus();},80);
+      /* Delete unmounts the tapped button (another theme takes the
+         pane): focus fell to <body> (next42 probe). Land on Customize
+         of the Active theme, else the search field. */
+      if(action==='delete')setTimeout(()=>{
+        ([...document.querySelectorAll<HTMLButtonElement>('button')]
+         .find(b=>b.getAttribute('aria-label')?.startsWith('Customize ')
+          &&b.getBoundingClientRect().width>0)||searchRef.current)?.focus();},80);
       /* Only a save closes the editor: Duplicate/Activate/Disable on a
          card below silently threw away unsaved editor edits. */
       if(action==='create'||action==='update')closeEditor();
@@ -207,7 +221,9 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
   const badRadius=editing&&(form.theme.radius===''||!Number.isFinite(Number(form.theme.radius))||form.theme.radius<0||form.theme.radius>40);
   const ratio=editing?contrast(form.theme.text,form.theme.background):0;
   const color=(k:string,label:string)=><div><label>{label}</label><div className="row" style={{gap:6}}>
-    <input type="color" aria-label={`${label} colour picker`} value={form.theme[k]} onChange={e=>setT(k,e.target.value)} style={{width:46,height:44,minHeight:44,border:0,background:'none',padding:0}}/>
+    {/* Invalid hex typed beside it made the picker fall back to
+     black, reading as the chosen colour (editor guards this). */}
+    <input type="color" aria-label={`${label} colour picker`} value={isHex(form.theme[k])?form.theme[k]:'#ffffff'} onChange={e=>setT(k,e.target.value)} style={{width:46,height:44,minHeight:44,border:0,background:'none',padding:0}}/>
     <input className="input" aria-label={`${label} colour hex`} style={{flex:1}} value={form.theme[k]} onChange={e=>setT(k,e.target.value)}/></div></div>;
 
   return <div>
@@ -239,6 +255,12 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
       <input ref={searchRef} className="input" style={{maxWidth:'min(320px,100%)',flex:'1 1 200px',minWidth:0}} aria-label="Search themes" placeholder="Search themes…" value={q} onChange={e=>setQ(e.target.value)}/>
       {(['all','enabled','custom','default','used'] as const).map(f=><button key={f} className="ot-chip" aria-pressed={filter===f} onClick={()=>setFilter(f)}>{f[0].toUpperCase()+f.slice(1)}</button>)}
       <span className="muted" style={{fontSize:12.5}}>{shown.length} of {themes.length} shown</span>
+      {/* Searching/filtering away from the Active theme left no
+          Customize anywhere and no way back but editing the text
+          (next42 probe: customize=0). One clear tap, focus to search. */}
+      {(q||filter!=='all')&&<button type="button" className="ot-chip"
+        onClick={()=>{setQ('');setFilter('all');
+         setTimeout(()=>searchRef.current?.focus(),50);}}>Clear</button>}
       <span style={{display:'flex',gap:8,flex:'1 1 260px',maxWidth:'min(340px,100%)',minWidth:0}}>
       <input ref={pwRef} className="input" type={showPw?'text':'password'} autoComplete="current-password" value={pw} onChange={e=>setPw(e.target.value)} placeholder="Password to confirm changes" aria-label="Your password to confirm theme changes" style={{flex:1,minWidth:0,minHeight:44,margin:0,fontSize:16}}/>
       <button type="button" className="ot-btn" aria-pressed={showPw} aria-label={showPw?'Hide password':'Show password'} onClick={()=>setShowPw(v=>!v)} style={{minHeight:44,minWidth:64,flex:'none',borderRadius:12,fontWeight:700}}>{showPw?'Hide':'Show'}</button></span>

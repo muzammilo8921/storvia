@@ -8,7 +8,13 @@
 import {createHash} from 'node:crypto';
 import {validMetaPixelId,isoCurrency,publicPixelSettings} from './pixel-ids';
 import {encryptCredentials,decryptCredentials} from './payment-connections';
-export function getMetaCapiToken(s:any):string{try{if(s?.metaCapiTokenEnc){const d=decryptCredentials(String(s.metaCapiTokenEnc));if(d?.token)return String(d.token);}}catch{} return String(s?.metaCapiToken||'');}
+export function getMetaCapiToken(s:any):string{
+ // Encrypted token present but undecryptable (key rotation/corrupt):
+ // never resurrect the legacy plaintext field beside it — that token
+ // was superseded when the encrypted one was saved. Plaintext-only
+ // legacy rows (no enc field) still work.
+ if(s?.metaCapiTokenEnc){try{const d=decryptCredentials(String(s.metaCapiTokenEnc));return d?.token?String(d.token):''}catch{return ''}}
+ return String(s?.metaCapiToken||'');}
 export function encryptMetaCapiToken(token:string){return encryptCredentials({token});}
 export {validMetaPixelId,publicPixelSettings};
 

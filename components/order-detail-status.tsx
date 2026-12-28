@@ -27,7 +27,6 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
   const [busyTarget, setBusyTarget] = useState('');
   // Stay in sync with the server-confirmed status (same as the list select).
   useEffect(() => { setCurrent(status); }, [status]);
-  const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const meta = ORDER_STATUS_META[current as OrderStatusValue] || ORDER_STATUS_META.pending;
   const steps = orderTimeline(current);
@@ -36,7 +35,7 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
     if (to === current || busy) return;
     // Lock before the async confirm so a second click can't queue another
     // dialog/update while it is open (mirrors order-status-select).
-    setBusy(true); setBusyTarget(to); setMsg(''); setErr('');
+    setBusy(true); setBusyTarget(to); setErr('');
     if (to === 'cancelled') {
       const ok = await confirm({
         title: 'Cancel this order?', danger: true,
@@ -52,8 +51,7 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setErr(humanError({status:r.status,server:d.error,action:'Order update',dataSafe:'The order was not changed.'})); return; }
-      setCurrent(to);
-      setMsg(`Status updated to ${ORDER_STATUS_META[to as OrderStatusValue]?.label || to}.`);
+      setCurrent(to); // pill + timeline already say the new status once
       router.refresh();
     } catch {
       setErr(NETWORK_ERROR('Order update'));
@@ -95,7 +93,6 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
           {!(ORDER_STATUSES as readonly string[]).includes(current) && <option value={current}>{current}</option>}
         </CustomSelect>
       </div>
-      {msg && <p className="pill" style={{ marginTop: 12, background: '#dcfce7', color: '#166534' }}>{msg}</p>}
       {err && <p role="alert" style={{ marginTop: 12, color: '#991b1b', fontWeight: 600, fontSize: 14 }}>{err}</p>}
     </div>
   );

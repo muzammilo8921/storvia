@@ -42,7 +42,11 @@ interface CatalogDoc {
 const emptyDoc = (): CatalogDoc => ({custom: [], overrides: {}, disabled: [], defaultKey: 'minimal', versions: {}});
 
 async function readDoc(client: any = prisma): Promise<CatalogDoc> {
-  try {
+  // No catch-to-emptyDoc: a failed read read as "no custom themes,
+  // nothing disabled", and mutateCatalog then wrote that empty doc
+  // back over the real catalog (custom themes + disabled list wiped,
+  // success claimed). Throw — mutation aborts, catalog intact.
+  {
     const row = await client.platformSetting.findUnique({where: {key: OWNER_THEMES_KEY}});
     const parsed = parseJSON<Partial<CatalogDoc>>(row?.value, {});
     // Dedupe custom keys (first wins) + disabled: a duplicated key would
@@ -57,7 +61,7 @@ async function readDoc(client: any = prisma): Promise<CatalogDoc> {
       defaultKey: typeof parsed.defaultKey === 'string' ? parsed.defaultKey : 'minimal',
       versions: parsed.versions && typeof parsed.versions === 'object' ? parsed.versions : {},
     };
-  } catch { return emptyDoc(); }
+  }
 }
 async function writeDoc(doc: CatalogDoc, client: any = prisma) {
   const value = JSON.stringify(doc);

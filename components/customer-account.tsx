@@ -8,6 +8,7 @@ import styles from './customer-account.module.css';
 import {PhoneInput,CountrySelect} from './country-select';
 import {currencySymbol} from '@/lib/countries';
 import {shopperError,reorderReasonRoman} from '@/lib/shopper-error';
+import {addLimitFor} from '@/lib/cart-pool';
 /** Storefront customer account (complete100/087): email-OTP sign-in/register,
  * order history with items/status, loyalty points, editable profile/address. */
 type Item={id:string;productId?:string|null;title:string;variant:string;variantOptions?:string[];price:number;quantity:number};
@@ -98,7 +99,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    // repriced it, plan kept); subscription qty shrinks the shared pool.
    const f=cart.find(c=>c.productId===l.productId&&(c.variantId||'')===(l.variantId||'')&&!c.sellingPlanId);
    const otherQty=cart.filter(c=>c!==f&&c.productId===l.productId&&(c.variantId||'')===(l.variantId||'')).reduce((a,c)=>a+c.quantity,0);
-   const cap=l.maxQuantity||f?.maxQuantity||99;const limit=Math.max(0,cap-otherQty);
+   const cap=l.maxQuantity||f?.maxQuantity||99;const limit=addLimitFor(cart,f,cap,l.kind==='bundle'?null:l.productId+':'+(l.variantId||''),otherQty); // dec28-next39
    if(f){const want=f.quantity+l.quantity;const before=f.quantity;
     f.quantity=Math.min(limit,want);f.maxQuantity=cap;f.price=l.price;f.preorderBalance=l.preorderBalance;f.preorderReleaseAt=l.preorderReleaseAt;
     addedQty+=Math.max(0,f.quantity-before);if(f.quantity<want)cappedMerge++;}
@@ -112,10 +113,10 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
   // dec28-next38: one-time line only + shared pool (see reorder).
   const f=cart.find(c=>c.productId===w.productId&&(c.variantId||'')===(w.variantId||'')&&!c.sellingPlanId);
   const otherQty=cart.filter(c=>c!==f&&c.productId===w.productId&&(c.variantId||'')===(w.variantId||'')).reduce((a,c)=>a+c.quantity,0);
-  const limit=Math.max(0,cap-otherQty);
+  const limit=addLimitFor(cart,f,cap,w.kind==='bundle'?null:w.productId+':'+(w.variantId||''),otherQty); // dec28-next39
   // dec28-next29: cap + kind/shipping/weight truth (was merge-to-99 and
   // digital lines entered the cart as delivery items).
-  if(limit<=0||(f&&f.quantity>=limit)){setMsg(`Cart mein pehle se hi "${w.title}" ka sara stock (${cap}) hai${otherQty?' — subscription wali cheez bhi ek hi stock se aati hai':''} — aur nahi daala gaya. Wishlist mein rakha hai.`);return}
+  if(limit<=0||(f&&f.quantity>=limit)){setMsg(`Cart mein pehle se hi "${w.title}" ka sara stock (${cap}) hai${otherQty?' — bundle/subscription wali cheez bhi ek hi stock se aati hai':''} — aur nahi daala gaya. Wishlist mein rakha hai.`);return}
   const pct=w.preorderReleaseAt&&new Date(w.preorderReleaseAt)>new Date()&&w.preorderDepositPercent!=null?Math.min(100,Math.max(0,w.preorderDepositPercent)):null;
   const adv=pct==null?w.price:Math.round(w.price*pct)/100;
   const line={productId:w.productId,variantId:w.variantId||undefined,title:w.title,variant:w.variantTitle||'',price:adv,preorderBalance:pct!=null&&w.price>adv?Math.round((w.price-adv)*100)/100:undefined,preorderReleaseAt:pct!=null?String(w.preorderReleaseAt):undefined,image:w.image,quantity:1,maxQuantity:cap,kind:w.kind,weightKg:w.weightKg||0,requiresShipping:w.requiresShipping!==false};
@@ -251,7 +252,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
       {o.giftWrap?` · Gift wrap ${o.giftWrapFee?money(o.giftWrapFee,o.currency):'muft'}`:''}
       {(o.tip||0)>0?` · Tip ${money(o.tip!,o.currency)}`:''}
       {` · Kul (total) ${money(o.total,o.currency)}`}
-      {o.preorderBalance&&o.preorderBalance>0&&!['cancelled','refunded','returned'].includes(o.status)?` · Pre-order ke baaki ${money(o.preorderBalance,o.currency)} release par dene honge${o.preorderReleaseAt?` (${new Date(o.preorderReleaseAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})})`:''} — upar wala total sirf advance hai`:''}
+      {o.preorderBalance&&o.preorderBalance>0&&!['cancelled','refunded','returned'].includes(o.status)?` · Pre-order ke baaki ${money(o.preorderBalance,o.currency)} release par dene honge${o.preorderReleaseAt?` (${new Date(o.preorderReleaseAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})})`:''} — ye baaki rakam upar walay total mein shamil nahi hai`:''}
       {' · '}<Link href={`/s/${slug}/track?order=${encodeURIComponent(o.number)}`} aria-label={`Order ${o.number} track karein`} style={{display:'inline-flex',alignItems:'center',minHeight:52,fontWeight:700}}>Order track karein</Link>
      </p>
      <div className="row" style={{gap:8,marginTop:10,flexWrap:'wrap'}}>
@@ -274,7 +275,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    <div style={{display:'grid',gap:10}}>
     {wishlist.map(w=><div key={w.productId+':'+(w.variantId||'')} className="row between" style={{gap:10,flexWrap:'wrap'}}>
      <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{w.title}</b>{w.variantTitle&&<span className="muted"> · {w.variantTitle}</span>}{w.stock<=0&&<span className="pill" style={{marginLeft:8}}>Stock khatam (sold out)</span>}<br/>
-      <span className="muted">{money(w.price)}{w.priceRange?' se shuru':''}{w.preorderReleaseAt&&new Date(w.preorderReleaseAt)>new Date()&&w.preorderDepositPercent!=null&&w.preorderDepositPercent<100?` · pre-order advance ${money(Math.round(w.price*w.preorderDepositPercent)/100)}, baaki release par`:''}{w.savedPrice>w.price?` · qeemat kam hui hai, pehle ${money(w.savedPrice)} thi`:''}</span></span>
+      <span className="muted">{money(w.price)}{w.priceRange?' se shuru':''}{w.preorderReleaseAt&&new Date(w.preorderReleaseAt)>new Date()&&w.preorderDepositPercent!=null&&w.preorderDepositPercent<100?(Math.round(w.price*Math.min(100,Math.max(0,w.preorderDepositPercent)))/100>0?` · pre-order advance ${money(Math.round(w.price*w.preorderDepositPercent)/100)}${w.priceRange?' se shuru':''}, baaki release par`:` · pre-order: abhi advance nahi hai — kul ${money(w.price)}${w.priceRange?' se shuru':''} release par`):''}{w.savedPrice>w.price?` · qeemat kam hui hai, pehle ${money(w.savedPrice)} thi`:''}</span></span>
      <span className="row" style={{gap:6}}>
       <Link className={`btn small ${styles.ghost}`} style={{minHeight:52}} href={`/s/${slug}/product/${w.productId}`}>Dekhein</Link>
       <button className="btn small" style={{minHeight:52}} disabled={w.stock<=0} onClick={()=>wishMove(w)}>Cart mein dalein</button>

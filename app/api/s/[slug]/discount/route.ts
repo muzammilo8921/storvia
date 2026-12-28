@@ -13,6 +13,9 @@ import {canonicalCountryCode} from '@/lib/countries';
 import {liveProductWhere} from '@/lib/products';
 import {sessionIsMember} from '@/lib/member-access';
 import {discountIdentityContext} from '@/lib/discount-identity';
+import {getCustomerSession} from '@/lib/customer-account';
+import {activeMembership} from '@/lib/product-types-server';
+import {memberDiscountFor,memberDiscountTitle} from '@/lib/member-discount';
 
 // Storefront discount preview: "Apply" at checkout shows the saving before
 // the order is placed. Handles an entered code AND automatic discounts
@@ -73,7 +76,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
           return NextResponse.json({ error: 'That subscription plan is not available.' }, { status: 400 });
         price = plan.trialDays > 0 ? 0 : planPrice(basePrice, plan.discountPercent);
       }
-      lines.push({ productId: prod.id, collectionId: prod.collectionId, price, quantity: item.quantity, compareAt: (variant as any)?.compareAt ?? prod.compareAt });
+      lines.push({ productId: prod.id, collectionId: prod.collectionId, price, quantity: item.quantity, compareAt: (variant as any)?.compareAt ?? prod.compareAt, kind: (prod as any).kind });
     }
   } else if ((p.data.subtotal ?? 0) > 0) {
     lines.push({ productId: '', price: p.data.subtotal!, quantity: 1 });
@@ -110,11 +113,33 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   if (codes.length && !parseCheckoutSettings(store.settings).allowDiscountCodes)
     return NextResponse.json({ ok: false, code: codes[0], subtotal, discount: 0, reason: 'disabled', currency: settings.currency, error: 'Discount codes are not accepted at this store.' }, { status: 400 });
   const resolved = resolveDiscounts(candidates, lines, { email, phone: p.data.phone, country, firstOrder, customerUses }, { shippingFee: p.data.shippingFee });
+  // dec28-next40: member pricing preview — checkout adds the signed-in
+  // member's % on top, so preview must too or every checkout total/basis
+  // (COD bounds, tip, free-shipping, loyalty cap, tax) disagrees with the
+  // order. Same identity rule as checkout: session for THIS store whose
+  // email matches the checkout email; a typed email alone earns nothing.
+  // Only with real cart lines (kind known); the subtotal fallback cannot
+  // tell membership lines apart, so it promises no member saving.
+  const sess = email ? await getCustomerSession(store.id).catch(() => null) : null;
+  const member = sess && sess.email.toLowerCase() === email && p.data.items?.length
+    ? await activeMembership(store.id, email).catch(() => null) : null;
+  const memberDiscount = member
+    ? memberDiscountFor(lines, resolved.merchandiseDiscount, member.plan.discountPercent || 0) : 0;
+  const memberTitle = member && memberDiscount > 0
+    ? memberDiscountTitle(member.plan.name, member.plan.discountPercent || 0) : '';
+  const memberFields = { memberDiscount, memberTitle };
   const applied = resolved.applied.map(a => ({
     code: a.discount.code || '', title: discountTitle(a.discount as any),
     label: discountOfferLabel(a.discount as any, settings.currency),
     automatic: a.discount.method === 'automatic', amount: a.amount, shippingAmount: a.shippingAmount,
   }));
+  if (memberDiscount > 0) applied.push({ code: '', title: memberTitle,
+    label: memberTitle, automatic: true, amount: memberDiscount, shippingAmount: 0 });
+  // Codeless saving (automatic + member) survives a bad typed code:
+  // checkout applies it either way, so the error payload carries it.
+  const codeless = applied.filter(a => !a.code);
+  const codelessDiscount = codeless.reduce((a, x) => a + x.amount, 0);
+  const codelessShipping = codeless.reduce((a, x) => a + x.shippingAmount, 0);
   const badCode = codes.find(c => !applied.some(a => a.code === c) &&
     (!(enteredList as any[]).some((x: any) => x.code === c) ||
      resolved.dropped.find(d => (d.discount as any).code === c && d.reason !== 'combine')));
@@ -137,16 +162,16 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       ? `This code needs a minimum order of ${settings.currency} ${Number(minOrder).toLocaleString()}.`
       : hidden ? 'Discount code is not valid.'
       : (enteredList as any[]).length ? (drop?.message || 'Discount code is not valid.') : 'Discount code is not valid.';
-    return NextResponse.json({ ok: false, code, subtotal, discount: 0, reason, minOrder, shortfall, currency: settings.currency, error }, { status: 400 });
+    return NextResponse.json({ ok: false, code, subtotal, discount: codelessDiscount, shippingDiscount: codelessShipping, ...memberFields, applied: codeless, discountedSubtotal: Math.max(0, subtotal - codelessDiscount), reason, minOrder, shortfall, currency: settings.currency, error }, { status: 400 });
   }
   if (!applied.length) {
-    // Automatic-only probe with nothing eligible: a normal 200 "none", not an error.
-    return NextResponse.json({ ok: false, code: '', subtotal, discount: 0, reason: 'none', currency: settings.currency });
+    // Automatic/member probe with nothing eligible: a normal 200 "none".
+    return NextResponse.json({ ok: false, code: '', subtotal, discount: 0, ...memberFields, reason: 'none', currency: settings.currency });
   }
   const primary = applied.find(a => a.code === code) || applied[0];
-  const discount = resolved.merchandiseDiscount;
+  const discount = resolved.merchandiseDiscount + memberDiscount;
   return NextResponse.json({
-    ok: true, code: primary.code, title: primary.title, automatic: !code || applied.every(a => a.automatic),
+    ok: true, code: primary.code, title: primary.title, ...memberFields, automatic: !code || applied.every(a => a.automatic),
     // type/value only when the entered code actually applied: a
     // combine-dropped code otherwise leaked its terms to a guesser.
     label: applied.map(a => a.label).join(' + '),

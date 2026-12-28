@@ -44,8 +44,10 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
         localStorage.getItem(pinKey) ?? localStorage.getItem(legacyPinKey) ?? '[]');
       // Drop pins from older catalogues whose ids no longer exist.
       const valid = new Set(all.map(f => f.id));
-      const loaded = Array.isArray(saved) ? saved.filter((id): id is string =>
-        typeof id === 'string' && valid.has(id)) : [];
+      /* Dedupe: a stored list with the same id twice counted
+         "★ Pinned (3)" for one pinned feature. */
+      const loaded = Array.isArray(saved) ? [...new Set(saved.filter((id): id is string =>
+        typeof id === 'string' && valid.has(id)))] : [];
       setPins(loaded); setSortPins(loaded);
     } catch { /* ignore */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -120,6 +122,11 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
        found nothing (no row says pay + plan together). */
     logo: ['logo', 'favicon'],
     pay: ['billing', 'plan', 'payment'],
+    /* next42: farq = difference — Compare Growth and Pro (identical
+       features, price only; no invented difference). Pakistan alone
+       found nothing; plan payment from Pakistan is not connected. */
+    farq: ['compare growth and pro', 'compare plans'],
+    pakistan: ['ask support about paying', 'billing plan'],
     trial: ['trial'],
     /* next1 probe: real features behind everyday words that found
        nothing — currency converter, language switcher, vacation /
@@ -744,6 +751,18 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
       'set store address', 'see store status', 'see billing plan'],
     'general settings': ['set store name', 'set store email',
       'set store address', 'see store status', 'set timezone'],
+    /* next41 probe: "pakistan payment" found NOTHING (pakistan is in
+       no row; plan payment from Pakistan is not connected, so the
+       honest rows are Ask support / Pay subscription), and
+       "customize theme" returned 41 rows led by Pick a preset with
+       Customize the Live theme buried. */
+    'pakistan payment': ['ask support about paying', 'pay subscription', 'billing plan'],
+    'plan payment': ['ask support about paying', 'pay subscription', 'billing plan'],
+    'customize theme': ['customize the live theme', 'make a theme live'],
+    /* next42 probe: "plan khatam" led with low-stock (khatam=stock),
+       "pakistan se pay" found nothing. */
+    'plan khatam': ['trial', 'billing plan', 'pay subscription'],
+    'pakistan se pay': ['ask support about paying', 'billing plan'],
   };
   /* Punctuation is how people type on phones: "discount?", "theme,"
      and "e-mail" / "check-out" all matched nothing. Normalise known
@@ -912,20 +931,25 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
       </div>
       <p className="muted" role="status" style={{fontSize: 12.5, margin: '0 2px 10px'}}>
         {/* Just-unpinned kept rows are in `visible` but not pinned:
-            counting them said "1 of 800" beside "★ Pinned (0)". */}
-        {pinnedOnly && kept.length > 0
-          ? `${pins.length} pinned · ${kept.length} just unpinned below — tap ☆ to re-pin it.`
+            counting them said "1 of 800" beside "★ Pinned (0)".
+            A search typed after unpinning hides the kept row, yet
+            the line still promised it "below" to re-pin. */}
+        {pinnedOnly && kept.some(id => visible.some(f => f.id === id))
+          ? `${pins.length} pinned · ${kept.filter(id => visible.some(f => f.id === id)).length} just unpinned below — tap ☆ to re-pin it.`
           : <>{shown.length < visible.length ? `Showing ${shown.length} of ${visible.length} features`
             : visible.length === all.length ? `${all.length} features` : `${visible.length} of ${all.length} features`}
             {cat !== 'all' ? ` in ${cats.find(c => c.id === cat)?.label || ''}` : ''}
             {' · shortcuts only — each opens its real page.'}</>}</p>
       {shown.length === 0 && <div className="card" role="status" style={{padding: 16}}>
-        <b>{pinnedOnly && pins.length === 0 ? 'Nothing pinned yet.'
+        {/* Search typed + matches elsewhere wins over "Nothing
+            pinned": the seller searched, the feature exists, and
+            "Tap ☆ to pin" hid that. */}
+        <b>{pinnedOnly && pins.length === 0 && !q.trim() ? 'Nothing pinned yet.'
           : pinnedElsewhere > 0 ? `No pinned features in ${cats.find(c => c.id === cat)?.label || 'this category'}.`
           : elsewhere > 0 ? `${elsewhere} match${elsewhere === 1 ? '' : 'es'} — hidden by your filter.`
           : 'No feature matches that.'}</b>
         <p className="muted" style={{margin: '6px 0 10px'}}>
-          {pinnedOnly && pins.length === 0
+          {pinnedOnly && pins.length === 0 && !q.trim()
             ? 'Tap ☆ on any feature to pin it here.'
             : pinnedElsewhere > 0
             ? `Your ${pinnedElsewhere} pinned feature${pinnedElsewhere === 1 ? ' is' : 's are'} in other categories. Show all to see ${pinnedElsewhere === 1 ? 'it' : 'them'}.`

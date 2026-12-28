@@ -7,7 +7,8 @@ import { parseJSON } from '@/lib/utils';
 import { POLICY_DEFS } from '@/lib/policies';
 import { getPlanAccess, planRecordFromStore } from '@/lib/plan-state';
 
-// Always reflect live stores/products; DB failures degrade to static pages.
+// Always reflect live stores/products; a DB failure throws (500) rather
+// than serving a static-only sitemap that deindexes every store.
 export const dynamic = 'force-dynamic';
 export const revalidate = 3600;
 
@@ -33,7 +34,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${base}/accessibility`, changeFrequency: 'yearly', priority: 0.3 },
   ];
 
-  try {
+  {
     const activeStore = { status: 'active' } as const;
     const live = { published: true, noindex: false,
       OR: [{ publishAt: null }, { publishAt: { lte: now } }] };
@@ -148,8 +149,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         priority: 0.6,
       });
     }
-  } catch {
-    // Database unavailable (e.g. first deploy): serve static pages only.
   }
 
   const seen = new Set<string>();

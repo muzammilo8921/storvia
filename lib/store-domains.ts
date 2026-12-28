@@ -82,7 +82,10 @@ export async function slugReservedByOther(slug:string,exceptStoreId?:string,exce
       // a legacy spaced-JSON blob ('"slug": "x"') missed the exact
       // pattern and freed the reservation. Substring false positives
       // are filtered by the exact slugHistoryOf check below.
-      where:{settings:{contains:slug},...(after?{id:{gt:after}}:{})},
+      // Narrow on the key name too: slugHistoryOf only reads that key,
+      // so blobs merely mentioning the slug elsewhere cannot push the
+      // real reservation past pages / hold the slug-claim lock.
+      where:{AND:[{settings:{contains:slug}},{settings:{contains:'slugHistory'}}],...(after?{id:{gt:after}}:{})},
       select:{id:true,settings:true},orderBy:{id:'asc'},take:500});
     // fail closed: DB error must not free a reserved slug (throws up)
     if(stores.some((st:any)=>st.id!==exceptStoreId&&slugHistoryOf(st.settings)
@@ -259,7 +262,7 @@ export async function withDomainClaimLock<T>(fn:(tx:any)=>Promise<T>,timeoutMs=2
   return fn(tx);
  },{maxWait:15_000,timeout:timeoutMs});
 }
-export async function domainClaimedByOther(domain:string,exceptStoreId:string,client:any=prisma){
+export async function domainClaimedByOther(domain:string,exceptStoreId:string,client:any=prisma,deadlineAt?:number){
  const hosts=new Set(domainHosts(domain));
  // Cursor-paginated with early exit, narrowed by host value: the old
  // scan loaded EVERY store's settings blob on each claim/verify/
@@ -272,8 +275,16 @@ export async function domainClaimedByOther(domain:string,exceptStoreId:string,cl
  // Substring false positives are filtered by exact domainOf below.
  let after='';
  for(;;){
+  // batch64: detach holds the global domain-claim lock across this
+  // scan; unbounded pages held it until the tx timeout killed the
+  // detach mid-flight. Past the caller's budget, fail retryable
+  // (never answer 'unclaimed' on a partial scan).
+  if(deadlineAt&&Date.now()>deadlineAt)
+   throw Object.assign(new Error('domain claim scan deadline exceeded'),{code:'SCAN_DEADLINE'});
   const stores=await client.store.findMany({
-   where:{OR:[...hosts].map(h=>({settings:{contains:h,mode:'insensitive'}})),
+   // Narrow on the key name: domainOf only reads customDomain, so
+   // blobs merely mentioning the host cannot flood the scan pages.
+   where:{AND:[{settings:{contains:'customDomain'}},{OR:[...hosts].map(h=>({settings:{contains:h,mode:'insensitive'}}))}],
     ...(after?{id:{gt:after}}:{})},
    select:{id:true,settings:true},orderBy:{id:'asc'},take:500});
   if(stores.some((st:any)=>{

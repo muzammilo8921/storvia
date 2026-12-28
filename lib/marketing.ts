@@ -758,21 +758,27 @@ async function sendFlowMail(store: StoreLike, key: string, to: string, subject: 
   }
 }
 
-export interface FlowRunResult { stores: number; abandoned: number; winback: number; postPurchase: number; queued: number; skipped: number; failed: number }
+export interface FlowRunResult { stores: number; abandoned: number; winback: number; postPurchase: number; queued: number; skipped: number; failed: number; deadlineExceeded: boolean; remainingStores: number }
 
 /** One sweep of every enabled flow. Idempotent: EmailLog dedupe keys make a
  *  re-run (cron retry, manual run) send nothing twice. Frequency cap: at most
  *  one marketing email per recipient per 20h across flows + campaigns. */
-export async function runMarketingFlows(opts: { storeId?: string } = {}): Promise<FlowRunResult> {
-  const out: FlowRunResult = { stores: 0, abandoned: 0, winback: 0, postPurchase: 0, queued: 0, skipped: 0, failed: 0 };
+export async function runMarketingFlows(opts: { storeId?: string; deadlineMs?: number } = {}): Promise<FlowRunResult> {
+  const out: FlowRunResult = { stores: 0, abandoned: 0, winback: 0, postPurchase: 0, queued: 0, skipped: 0, failed: 0, deadlineExceeded: false, remainingStores: 0 };
+  // batch64: every-store sequential sweep had no bound (platform kill
+  // mid-run, no record, head stores re-run). Per-store deadline check;
+  // idempotent dedupe makes the next run safe.
+  const deadline = Date.now() + Math.min(300_000, Math.max(1_000, opts.deadlineMs ?? 50_000));
   // Default-deny: only explicitly active stores run marketing flows,
   // and every store is visited (paged), not just the first 200.
-  const stores = await pageAll((c: any) => prisma.store.findMany({
+  const stores: any[] = await pageAll((c: any) => prisma.store.findMany({
     where: { status: 'active', ...(opts.storeId ? { id: opts.storeId } : {}) },
     orderBy: { id: 'asc' }, take: 200, ...cursorArgs(c),
   }) as any, 200);
   const now = Date.now();
-  for (const store of stores as any[]) {
+  for (let si = 0; si < stores.length; si++) { const store = stores[si];
+    if (Date.now() > deadline) { out.deadlineExceeded = true; out.remainingStores = stores.length - si;
+      console.error('[marketing] deadline exceeded:', out.remainingStores, 'store(s) not reached'); break; }
     out.stores++;
     const cfg: MarketingConfig = parseMarketingConfig(store.settings);
     try {

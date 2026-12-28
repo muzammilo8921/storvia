@@ -73,11 +73,15 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
  }
  async function del(row:Redirect){
   if(busyId)return;
-  if(!await confirm({title:`Delete redirect ${row.fromPath} → ${row.toPath}?`,danger:true,description:'The old address will show a 404 again.',confirmLabel:'Delete redirect',cancelLabel:'Keep it'}))return;
+  // Deleting the redirect open in the form used to leave the form editing
+  // a deleted id — Save then PATCHed a ghost. Note it, close on success.
+  const openHere=editing===row.id;
+  if(!await confirm({title:`Delete redirect ${row.fromPath} → ${row.toPath}?`,danger:true,description:'The old address will show a 404 again.'+(openHere&&formDirty?' Your unsaved edits to it in the form above will be discarded.':openHere?' It is open in the form above, which will close.':''),confirmLabel:'Delete redirect',cancelLabel:'Keep it'}))return;
   setBusyId(row.id);setResult(null);
   try{const r=await fetch(`/api/dashboard/${slug}/redirects/${row.id}`,{method:'DELETE'});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setResult({zone:'list',text:`Deleted redirect ${row.fromPath}.`});refresh()}
+   if(r.ok){if(openHere){setEditing(null);setFromPath('');setToPath('');setStatusCode(301)}
+    setResult({zone:'list',text:`Deleted redirect ${row.fromPath}.`});refresh()}
    else setResult({zone:row.id,err:true,text:humanError({status:r.status,server:d.error,action:'Delete redirect',dataSafe:'The redirect is still saved.'})});
   }catch{setResult({zone:row.id,err:true,text:NETWORK_ERROR('Delete redirect')})}
   finally{setBusyId('')}

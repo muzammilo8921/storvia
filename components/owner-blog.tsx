@@ -34,7 +34,7 @@ export function OwnerBlog(){
   }catch{setSaveErr('Connection problem — the post was not saved. Your writing is still here.');}
   setBusy(false);
  };
- const set=(k:keyof Post,v:any)=>setForm(f=>({...f,[k]:v}));
+ const set=(k:keyof Post,v:any)=>{setSaveErr('');setForm(f=>({...f,[k]:v}));};
  return <div>
   <div className="card" style={{marginTop:16}}>
    <h2 style={{marginTop:0}}>{form.id?'Edit post':'New post'}</h2>
@@ -75,7 +75,7 @@ export function OwnerBlog(){
         setForm(p);setSnap(JSON.stringify(p));window.scrollTo({top:0,behavior:'smooth'});}}>Edit</button>
       {p.published&&<a className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/blog/${p.slug}`} target="_blank" rel="noopener noreferrer">View</a>}
       <button className="btn danger small" style={{minHeight:44}} disabled={busy} onClick={async()=>{
-        if(!await confirm({title:`Delete “${p.title}”?`,description:'The post is deleted for good.',confirmLabel:'Delete',danger:true}))return;
+        if(!await confirm({title:`Delete “${p.title}”?`,description:'The post is deleted for good.'+(form.id===p.id&&dirty?' Your unsaved edits to it will be discarded too.':''),confirmLabel:'Delete',danger:true}))return;
         setBusy(true);
         try{const r=await fetch('/api/owner/blog',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'delete',id:p.id})});
          const d=await r.json().catch(()=>({}));

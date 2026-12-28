@@ -118,7 +118,7 @@ export function CollectionsCrud({ slug, items, products }: {
     } finally { setBusy(''); }
   }
   async function duplicate(c: CollectionLike) {
-    setBusy(`dup-${c.id}`); setErr(''); setRowResult(null);
+    setBusy(`dup-${c.id}`); setRowResult(null); // row action must not clear the open form's error
     try {
       await call(`/api/dashboard/${slug}/collections`, 'POST',
         { title: `${c.title} copy`.slice(0, 120), description: c.description || '', image: c.image || '' });
@@ -134,15 +134,17 @@ export function CollectionsCrud({ slug, items, products }: {
       description: (n ? `Its ${n} product(s) are kept and become unassigned.` : 'This collection is empty.')
         + (openDirty ? ' Your unsaved edits to it in the open form will be discarded.' : '') });
     if (!ok) return;
-    if (show && editing?.id === c.id) { setShow(false); setEditing(null); }
-    setBusy(`del-${c.id}`); setErr(''); setRowResult(null);
+    setBusy(`del-${c.id}`); setRowResult(null);
     try { await call(`/api/dashboard/${slug}/collections/${c.id}`, 'DELETE');
+      // Close only once it is really deleted — closing first discarded
+      // the open form's edits even when the delete then failed.
+      if (show && editing?.id === c.id) { setShow(false); setEditing(null); setErr(''); }
       setRowResult({id:c.id, ok:true, text:`“${c.title}” deleted.`}); router.refresh(); }
     catch (ex: any) { setRowResult({id:c.id, ok:false, text:ex.message}); } finally { setBusy(''); }
   }
-  const toggleProduct = (id: string) => setForm((f) => ({
+  const toggleProduct = (id: string) => { setErr(''); setForm((f) => ({
     ...f, productIds: f.productIds.includes(id) ? f.productIds.filter((x) => x !== id) : [...f.productIds, id],
-  }));
+  })); };
   // Bulk assignment for the filtered list only — selections hidden by the
   // product filter are never touched, so filtering can't silently unassign.
   const shownSelected = shownProducts.filter((p) => form.productIds.includes(p.id)).length;
@@ -191,7 +193,7 @@ export function CollectionsCrud({ slug, items, products }: {
         <div><label htmlFor="col-title">Title *</label>
           <input id="col-title" className="input" required autoFocus maxLength={120} value={form.title} placeholder="e.g. New Arrivals"
             aria-invalid={!!titleErr} aria-describedby={titleErr ? 'col-title-err' : undefined}
-            onChange={(e) => { setForm({ ...form, title: e.target.value }); setTitleErr(''); }} />
+            onChange={(e) => { setForm({ ...form, title: e.target.value }); setTitleErr(''); setErr(''); }} />
           {titleErr && <p id="col-title-err" role="alert" style={{ color: '#b91c1c', fontWeight: 700, margin: '6px 0 0', fontSize: 13 }}>{titleErr}</p>}
           <p className="muted" style={{ fontSize: 12, margin: '6px 0 0' }}>
             Storefront link: /s/{slug}/collections/{form.slug || previewSlug(form.title)}
@@ -200,7 +202,7 @@ export function CollectionsCrud({ slug, items, products }: {
           onChange={(v) => setForm({ ...form, image: v })} /></div>
         <div style={{ gridColumn: '1/-1' }}><label htmlFor="col-desc">Description</label>
           <textarea id="col-desc" className="input" rows={3} maxLength={5000} value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
+            onChange={(e) => { setForm({ ...form, description: e.target.value }); setErr(''); }} /></div>
         <div style={{ gridColumn: '1/-1' }}>
           <SeoFields value={form} fallbackTitle={form.title} fallbackDescription={form.description}
             urlPrefix={`/s/${slug}/collections/`}

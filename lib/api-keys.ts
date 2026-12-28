@@ -27,8 +27,13 @@ export async function authenticateApiKey(req:Request,slug?:string):Promise<{ctx:
   const r=checkRateLimit(`apiv1-auth-fail:${clientIp(req.headers)}`,30,60_000);
   return r.allowed?{error,status}:{error:'Too many failed API key attempts. Try again in a minute.',status:429};};
  if(!raw.startsWith('svk_')||raw.length<30||raw.length>200)return fail('Missing or invalid API key. Send Authorization: Bearer svk_…',401);
- const key=await (prisma as any).apiKey.findUnique({where:{keyHash:hashApiKey(raw)},
-  include:{store:{include:{owner:{select:{status:true}}}}}}).catch(()=>null);
+ let key:any;
+ try{key=await (prisma as any).apiKey.findUnique({where:{keyHash:hashApiKey(raw)},
+  include:{store:{include:{owner:{select:{status:true}}}}}})}
+ catch(e:any){console.error('[api-keys] lookup failed:',e?.code||'',e instanceof Error?e.message:e);
+  // DB failure is not "invalid key": it told integrations to rotate a
+  // good key and burned the per-IP failed-auth flood bucket.
+  return{error:'API key check failed. Try again in a moment.',status:503}}
  if(!key)return fail('Invalid API key.',401);
  // Constant-time belt-and-braces on top of the indexed hash lookup.
  const a=Buffer.from(key.keyHash),b=Buffer.from(hashApiKey(raw));

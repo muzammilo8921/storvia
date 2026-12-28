@@ -29,16 +29,16 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
  // Sidebar/bottom-nav leave used to discard stock edits, a typed new
  // location and a half-built transfer silently (only location-switch asked).
  useUnsavedGuard(changed.length>0||!!locName||!!locCity||!!tr.origin||!!tr.dest||!!tr.variantId||tr.qty!=='1','stock edits');
- async function call(url:string,method:string,body?:any){
+ async function call(url:string,method:string,body?:any,action='Save'){
   let r:Response;
   try{r=await fetch(url,{method,headers:{'Content-Type':'application/json'},
    body:body?JSON.stringify(body):undefined});}
-  catch{throw new Error(NETWORK_ERROR('Save')+' Nothing was changed.');}
+  catch{throw new Error(NETWORK_ERROR(action)+' Nothing was changed.');}
   const d=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error(d.conflicts?.length
    ?'Stock changed while you were editing — nothing was overwritten. '+d.conflicts.map((c:any)=>
     `${c.title}: you saw ${c.expectedStock}, now ${c.currentStock}`).join('; ')+'. Check the new numbers and save again.'
-   :humanError({status:r.status,server:d.error,action:'Save',dataSafe:'Nothing was changed.'}));
+   :humanError({status:r.status,server:d.error,action,dataSafe:'Nothing was changed.'}));
   return d;}
  // Result renders in the zone that was tapped, not one banner at the
  // page top far from Locations/Transfers below the table.
@@ -55,11 +55,15 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
     ...(e.threshold!==''?{lowStockThreshold:Number(e.threshold)}:{})};});
   const d=await call(`/api/dashboard/${slug}/inventory/bulk`,'POST',{items,reason});
   setEdits({});return`Updated ${d.updated} item${d.updated===1?'':'s'}.`;});
- const showHistory=(r:any)=>run(async()=>{
+ const showHistory=async(r:any)=>{await run(async()=>{
   const q=r.variantId?`variantId=${r.variantId}`:`productId=${r.productId}`;
-  const d=await call(`/api/dashboard/${slug}/inventory/history?${q}&limit=50`,'GET');
+  const d=await call(`/api/dashboard/${slug}/inventory/history?${q}&limit=50`,'GET',undefined,'Loading history');
   setHistory({title:r.title+(r.variantTitle?` — ${r.variantTitle}`:''),data:d.data});
-  return'';});
+  return'';},'history');
+  // History card renders below the table; its error used to sit at the
+  // page top (bulk zone), far from the History button tapped.
+  requestAnimationFrame(()=>document.getElementById('inv-history')
+   ?.scrollIntoView({behavior:'smooth',block:'start'}));};
  const badge=(st:string)=>st==='out'?['Out','#dc2626']:st==='low'?['Low','#d97706']:['In stock','#16a34a'];
  const locNameOf=(id:string)=>locations.find((l:any)=>l.id===id)?.name||'—';
  const trRow=rows.find((r:any)=>r.variantId===tr.variantId);
@@ -89,7 +93,8 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
     <th>{locId?'Stock here':'Stock'}</th><th>Status</th><th>Incoming</th>
     <th>Low ≤</th><th>Value</th><th>History</th></tr></thead>
    <tbody>{rows.map(r=>{const[label,color]=badge(r.status);const e=edits[key(r)]||{setTo:'',threshold:''};
-    const set=(patch:any)=>setEdits(prev=>({...prev,[key(r)]:{...e,...patch}}));
+    const set=(patch:any)=>{if(res?.zone==='bulk')setRes(null);
+     setEdits(prev=>({...prev,[key(r)]:{...e,...patch}}))};
     return <tr key={key(r)}>
      <td><b>{r.title}</b>{r.variantTitle?` — ${r.variantTitle}`:''}{r.productStatus!=='active'?' (draft)':''}
       {activeLocs.length>1&&!locId&&r.levels?.length>0&&<span className="muted" style={{display:'block',fontSize:12}}>
@@ -111,7 +116,8 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
   </div>
   <p className="muted">Low = at or below the item threshold (store default {threshold}, Settings).
    Edit stock / threshold, then Save changes.</p>
-  {history&&<div className="card" style={{marginTop:14}}>
+  {zoneRes('history')}
+  {history&&<div className="card" id="inv-history" style={{marginTop:14,scrollMarginTop:16}}>
    <h3>Stock history — {history.title}</h3>
    {history.data.length>=50&&<p className="muted">Latest 50 movements.</p>}{history.data.length===0?<p className="muted">No movements yet.</p>:
    <table style={{width:'100%',tableLayout:'fixed',overflowWrap:'anywhere'}}><thead><tr><th>When</th><th>Change</th><th>Total</th><th>Reason</th><th>Location</th><th>By</th></tr></thead>
@@ -133,16 +139,19 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
        onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/locations/${l.id}`,'PATCH',{fulfillOnline:!l.fulfillOnline});return'Location updated.';},'locations')}>
        {l.fulfillOnline?'Stop online fulfilment':'Fulfil online'}</button>}
      {canEdit&&l.active&&!l.isDefault&&<button className="btn small" style={B44} disabled={busy}
-       onClick={async()=>{if(await confirmDialog({title:`Deactivate ${l.name}?`,description:'It stops being used for stock and fulfilment. Stock records stay.',confirmLabel:'Deactivate',cancelLabel:'Keep location',danger:true}))run(async()=>{await call(`/api/dashboard/${slug}/inventory/locations/${l.id}`,'DELETE');return'Location deactivated.';},'locations');}}>Deactivate</button>}
+       onClick={async()=>{const selectedHere=locId===l.id;
+        if(await confirmDialog({title:`Deactivate ${l.name}?`,description:'It stops being used for stock and fulfilment. Stock records stay.'+(selectedHere?(changed.length?` Your ${changed.length} unsaved stock edit(s) for this location will be discarded.`:' The stock table above is showing this location — it will switch back to all locations.'):''),confirmLabel:'Deactivate',cancelLabel:'Keep location',danger:true}))
+         run(async()=>{await call(`/api/dashboard/${slug}/inventory/locations/${l.id}`,'DELETE');
+          if(selectedHere){setLocId('');setEdits({});}return'Location deactivated.';},'locations');}}>Deactivate</button>}
     </div>)}
     {zoneRes('locAdd')}
     {canEdit&&<div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:10,alignItems:'flex-start'}}>
      <span style={{display:'grid',gap:4}}><input className="input" id="inv-loc-name" aria-label="New location name" placeholder="New location name" value={locName} style={{width:180,minHeight:44}}
       aria-invalid={!!locCity&&!locName.trim()||undefined} aria-describedby={locCity&&!locName.trim()?'inv-loc-name-err':undefined}
-      onChange={e=>setLocName(e.target.value)}/>
+      onChange={e=>{setLocName(e.target.value);if(res?.zone==='locAdd')setRes(null);}}/>
       {!!locCity&&!locName.trim()&&<span id="inv-loc-name-err" role="alert" style={{color:'#b91c1c',fontSize:13,fontWeight:650}}>Give the location a name first.</span>}</span>
      <input className="input" aria-label="New location city" placeholder="City" value={locCity} style={{width:120,minHeight:44}}
-      onChange={e=>setLocCity(e.target.value)}/>
+      onChange={e=>{setLocCity(e.target.value);if(res?.zone==='locAdd')setRes(null);}}/>
      <button className="btn small" style={B44} disabled={busy||!locName.trim()}
       onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/locations`,'POST',
        {name:locName.trim(),city:locCity.trim()});setLocName('');setLocCity('');return'Location added.';},'locAdd')}>Add location</button>

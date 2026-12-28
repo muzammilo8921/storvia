@@ -45,7 +45,7 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
   const [match, setMatch] = useState<'all' | 'any'>('all');
   const [rules, setRules] = useState<SegmentRule[]>([{ field: 'orders', op: '>=', value: '2' }]);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState(''); const [errZone, setErrZone] = useState<'list'|'builder'>('builder');
   const [snap, setSnap] = useState('');
   const builderDirty = open && JSON.stringify({ editingId, name, match, rules }) !== snap;
   // Sidebar/bottom-nav leave used to discard builder edits silently.
@@ -81,7 +81,7 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
   }
   async function closeBuilder() { if (await discardOk()) setOpen(false); }
   async function save() {
-    if (busy) return; setBusy(true); setErr('');
+    if (busy) return; setBusy(true); setErr(''); setErrZone('builder');
     try {
       const d = await crm(slug, { action: editingId ? 'segment-update' : 'segment-create', id: editingId, name, def });
       toast.success(editingId ? 'Segment updated.' : 'Segment saved.');
@@ -98,10 +98,12 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
         confirmLabel: 'Delete segment', cancelLabel: 'Keep', danger: true });
       if (!ok) return;
     }
-    setBusy(true); setErr('');
+    setBusy(true); setErr(''); setErrZone('list');
     try {
       await crm(slug, { action, id: s.id });
       if (action === 'segment-delete' && activeId === s.id) onSelect(null);
+      // Deleting the segment open in the builder left it editing a ghost.
+      if (action === 'segment-delete' && editingId === s.id) { setOpen(false); setEditingId(null); }
       toast.success(action === 'segment-delete' ? 'Segment deleted.' : 'Segment duplicated.');
       router.refresh();
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
@@ -138,7 +140,7 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
           <a className="btn secondary small" style={{minHeight:44}} href={`/api/dashboard/${slug}/crm?template=csv`}>Template</a>
         </>}
       </div>
-      {err && !open && <div className="error" role="alert" style={{ marginTop: 10 }}>{err}</div>}
+      {err && errZone === 'list' && <div className="error" role="alert" style={{ marginTop: 10 }}>{err}</div>}
 
       {open && canManage && (
         <div className="card" style={{ marginTop: 12 }}>
@@ -187,7 +189,7 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
           {preview.count === 0 && rules.every((r) => String(r.value).trim()) &&
             <p role="alert" style={{ color: '#b91c1c', fontWeight: 650, marginTop: 0 }}>
               ⚠ No customer matches these rules yet — saving now makes an empty segment. Loosen a rule first, unless you are saving it for later.</p>}
-          {err && <div className="error" role="alert" style={{ marginTop: 12 }}>{err}</div>}
+          {err && errZone === 'builder' && <div className="error" role="alert" style={{ marginTop: 12 }}>{err}</div>}
           <div className="row" style={{ gap: 8, marginTop: 12 }}>
             {rules.length < 10 && <button className="btn secondary" style={{ minHeight: 44 }} onClick={() => setRules([...rules, { field: 'tag', op: '=', value: '' }])}>+ Rule</button>}
             <button className="btn" style={{ minHeight: 44 }} disabled={busy || !name.trim() || rules.some((r) => !String(r.value).trim())} onClick={save}>{busy ? 'Saving…' : 'Save segment'}</button>

@@ -79,13 +79,13 @@ export function OwnerAppsPanel({catalog,stores}:{catalog:App[];stores:Store[]}){
      <div style={{display:'grid',gap:8,marginTop:10}}>
       <input id={`oa-name-${a.key}`} className="input" value={e.name} maxLength={60} aria-label="Name"
        aria-invalid={!e.name.trim()} aria-describedby={!e.name.trim()?`oa-name-${a.key}-err`:undefined}
-       onChange={ev=>setEdit({...edit,[a.key]:{...e,name:ev.target.value}})}/>
+       onChange={ev=>{setEdit({...edit,[a.key]:{...e,name:ev.target.value}});if(result?.zone===a.key)setResult(null);}}/>
       {!e.name.trim()&&<p id={`oa-name-${a.key}-err`} role="alert" style={{color:'#b91c1c',fontSize:13,margin:0}}>Give the app a name first — sellers see it in their app list.</p>}
       <input id={`oa-cat-${a.key}`} className="input" value={e.category} maxLength={40} aria-label="Category"
        aria-invalid={!e.category.trim()} aria-describedby={!e.category.trim()?`oa-cat-${a.key}-err`:undefined}
-       onChange={ev=>setEdit({...edit,[a.key]:{...e,category:ev.target.value}})}/>
+       onChange={ev=>{setEdit({...edit,[a.key]:{...e,category:ev.target.value}});if(result?.zone===a.key)setResult(null);}}/>
       {!e.category.trim()&&<p id={`oa-cat-${a.key}-err`} role="alert" style={{color:'#b91c1c',fontSize:13,margin:0}}>Give the app a category first — it groups the app list.</p>}
-      <textarea className="input" rows={2} value={e.desc} maxLength={240} aria-label="Description" onChange={ev=>setEdit({...edit,[a.key]:{...e,desc:ev.target.value}})}/>
+      <textarea className="input" rows={2} value={e.desc} maxLength={240} aria-label="Description" onChange={ev=>{setEdit({...edit,[a.key]:{...e,desc:ev.target.value}});if(result?.zone===a.key)setResult(null);}}/>
       <div className="row" style={{gap:10,flexWrap:'wrap',alignItems:'center'}}>
       <button className="btn small" style={{minHeight:44}}
        disabled={!!busy||!e.name.trim()||!e.category.trim()||(e.name===a.name&&e.desc===a.desc&&e.category===a.category)}
@@ -98,18 +98,21 @@ export function OwnerAppsPanel({catalog,stores}:{catalog:App[];stores:Store[]}){
   <div className="row" style={{gap:10,flexWrap:'wrap',alignItems:'center'}}>
    <input className="input" type="search" aria-label="Search stores by name, store link or owner email" placeholder="Search store, link or owner email…" value={q} onChange={e=>setQ(e.target.value)} style={{maxWidth:420,flex:'1 1 240px'}}/>
    <span className="muted" role="status">{shown.length} of {stores.length} stores</span></div>
-  {result&&result.zone==='stores'&&<div className={result.err?'error':'success'} role={result.err?'alert':'status'} style={{marginTop:12}}>{result.msg}</div>}
+  {/* Per-store results render in that store's row (below), not a banner
+      above a long table far from the On/Off tapped. */}
   <div className={`card ${styles.tableWrap}`} style={{marginTop:14}}>
    {shown.length===0?<p className="muted">No stores match “{q}”. <button type="button" className="btn small secondary" style={{minHeight:44}} onClick={()=>setQ('')}>Show all stores</button></p>:
    <table><thead><tr><th>Store</th><th>Owner</th><th>Plan</th>{catalog.map(a=><th key={a.key} title={a.name}>{a.name}</th>)}</tr></thead>
    <tbody>{shown.map(s=><tr key={s.id}>
-    <td><b>{s.name}</b><br/><span className="muted">/s/{s.slug} · {s.status}</span></td>
+    <td><b>{s.name}</b><br/><span className="muted">/s/{s.slug} · {s.status}</span>
+     {result&&result.zone===s.id&&<span role={result.err?'alert':'status'}
+      style={{display:'block',fontSize:13,fontWeight:650,marginTop:6,color:result.err?'#b91c1c':'#166534'}}>{result.msg}</span>}</td>
     <td>{s.ownerEmail}</td><td><span className="pill">{s.plan}</span></td>
     {catalog.map(a=>{const on=s.apps.includes(a.key);const id=s.id+a.key;return <td key={a.key}>
      <button className={on?'btn small':'btn secondary small'} disabled={!!busy||(!on&&!a.enabled)}
       aria-pressed={on} aria-label={`${a.name} on ${s.name}: ${on?'on':'off'}${!a.enabled?' (disabled platform-wide)':''}. Tap to ${on?'uninstall':'install'}.`}
       title={!a.enabled?'Disabled platform-wide':on?'Uninstall':'Install'}
-      onClick={()=>run(id,{action:'store',storeId:s.id,key:a.key,install:!on},`${a.name} ${on?'removed from':'installed on'} ${s.name}.`,'stores')}>
+      onClick={()=>run(id,{action:'store',storeId:s.id,key:a.key,install:!on},`${a.name} ${on?'removed from':'installed on'} ${s.name}.`,s.id)}>
       {busy===id?'…':on?'On':'Off'}</button></td>})}
    </tr>)}</tbody></table>}
   </div>

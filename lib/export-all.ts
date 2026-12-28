@@ -18,13 +18,21 @@ type Row = Record<string, any>;
 // Depth-capped + proto keys dropped, same as the settings walker: a
 // deeply nested imported blob recursed until stack overflow.
 const SECRET_KEY = /(^key$|token|secret|password|passwd|passphrase|pass|session|jwt|iban|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i;
+// next40: batch63 settings shapes (pin/cvv/cardNumber, bank* except the
+// shopper-visible bankDetails/bankTransferEnabled, slugHistory) were
+// stripped from the settings payload but rode into this output.
+const isSecretKey=(k:string)=>k==='slugHistory'
+ ||/(^|[^a-z])(pin|cvv|cvc)([^a-z]|$)|Pin(?![a-z])|pinCode|cardNumber|cardNo$/i.test(k)
+ ||(/^bank/i.test(k)&&k!=='bankDetails'&&k!=='bankTransferEnabled')
+ ||SECRET_KEY.test(k)
+ ||/oauth|cookie(?!Consent)/i.test(k)||/[Pp]wd(?![a-z])|PWD|[Aa]uth(?=[A-Z0-9_-]|$)|AUTH/.test(k); // batch64 pwd/cookie/auth, aligned with store-settings
 export function stripSecrets(v: any, depth = 0): any {
   if (Array.isArray(v)) return depth >= 12 ? null : v.map((x) => stripSecrets(x, depth + 1));
   if (v && typeof v === 'object' && !(v instanceof Date)) {
     if (depth >= 12) return null;
     const out: Record<string, any> = {};
     for (const [k, val] of Object.entries(v)) {
-      if (SECRET_KEY.test(k) || k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      if (isSecretKey(k) || k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
       out[k] = stripSecrets(val, depth + 1);
     }
     return out;

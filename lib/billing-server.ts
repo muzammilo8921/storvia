@@ -24,14 +24,29 @@ const ENV_KEYS:Partial<Record<BillingProviderId,Record<string,string>>>={
 };
 const settingKey=(p:string)=>`billing:provider:${p}`;
 export const stripeMode=(k='')=>/_test_/.test(k)?'test':'live';
-export const stripeTestBlocked=async()=>{const c=await ownerProviderCredentials('stripe').catch(()=>null);return !!c&&stripeMode(c.secretKey)==='test'&&process.env.NODE_ENV==='production'&&process.env.STRIPE_BILLING_ALLOW_TEST!=='1';};
+// No catch-to-null: a failed credentials read read as "not test-blocked"
+// and, if the adapter read then succeeded, minted a test-mode checkout
+// in production whose webhook is rejected (paid test card, no plan).
+export const stripeTestBlocked=async()=>{const c=await ownerProviderCredentials('stripe');return !!c&&stripeMode(c.secretKey)==='test'&&process.env.NODE_ENV==='production'&&process.env.STRIPE_BILLING_ALLOW_TEST!=='1';};
 
 /** Complete Stripe credentials only. Any other provider returns null:
  *  owner billing is Stripe-only even if legacy keys are still stored. */
 export async function ownerProviderCredentials(provider:BillingProviderId):Promise<Record<string,string>|null>{
  if(provider!=='stripe')return null;
- const row=await prisma.platformSetting.findUnique({where:{key:settingKey(provider)}}).catch(()=>null);
- if(row?.value){const c=decryptCredentials(row.value);if(credentialsComplete(provider,c))return c;}
+ // No catch-to-null: a failed saved-credentials read fell through to
+ // ENV keys, resurrecting rotated-away credentials for webhook
+ // verification/checkout. Throw — webhook 401s for provider retry,
+ // checkout reports not-connected; env-only setups unaffected (row
+ // query succeeds with null).
+ const row=await prisma.platformSetting.findUnique({where:{key:settingKey(provider)}});
+ if(row?.value){const c=decryptCredentials(row.value);
+  if(credentialsComplete(provider,c))return c;
+  // Saved-but-undecryptable/incomplete is not "nothing saved": falling
+  // through resurrected ENV Stripe keys for webhook verification and
+  // checkout (same class as the read-failure fix above). Throw —
+  // webhook 401s for retry, checkout reports not-connected, and
+  // re-saving full keys in Owner Settings is the recovery path.
+  throw new Error('Saved Stripe keys could not be decrypted. Re-save them in Owner Settings.');}
  const env=ENV_KEYS[provider];if(!env)return null;
  const out:Record<string,string>={};
  for(const [k,name] of Object.entries(env))if(process.env[name])out[k]=process.env[name] as string;
@@ -40,8 +55,10 @@ export async function ownerProviderCredentials(provider:BillingProviderId):Promi
 /** Masked status only — safe for the owner browser. Never returns values. */
 export async function ownerProviderStatuses(){
  return Promise.all(BILLING_PROVIDERS.map(async p=>{
-  const creds=await ownerProviderCredentials(p.id).catch(()=>null);
-  const row=await prisma.platformSetting.findUnique({where:{key:settingKey(p.id)}}).catch(()=>null);
+  // No catch-to-null: a failed read claimed connected:false/mode:'live'/
+  // source:'none' for saved test keys; callers already degrade honestly.
+  const creds=await ownerProviderCredentials(p.id);
+  const row=await prisma.platformSetting.findUnique({where:{key:settingKey(p.id)}});
   return{id:p.id,label:p.label,hosted:p.hosted,fields:p.fields.map(f=>f.label),
    fieldKeys:p.fields.map(f=>f.key),
    // Honest status: keys saved != verified live. Only a signed webhook
@@ -53,7 +70,9 @@ export async function ownerProviderStatuses(){
 export async function saveOwnerProviderCredentials(provider:BillingProviderId,values:Record<string,string>){
  if(provider!=='stripe')throw new Error('Owner billing is Stripe only. Other providers cannot be connected.');
  const spec=BILLING_PROVIDERS[0];
- const row=await prisma.platformSetting.findUnique({where:{key:settingKey(provider)}}).catch(()=>null);
+ // No catch-to-null: blank-means-keep + mode-change guard need the
+ // real prev; a failed read claimed fields were missing.
+ const row=await prisma.platformSetting.findUnique({where:{key:settingKey(provider)}});
  const prev=(row?.value?decryptCredentials(row.value):null)||{};
  const clean:Record<string,string>={};
  for(const f of spec.fields)clean[f.key]=String(values[f.key]||'').trim().slice(0,500)||prev[f.key]||'';
@@ -79,7 +98,9 @@ export async function clearOwnerProviderCredentials(provider:BillingProviderId){
 /** Honest connection test: Stripe read-only balance ping. */
 export async function testOwnerProvider(provider:BillingProviderId):Promise<{ok:boolean;message:string}>{
  if(provider!=='stripe')return{ok:false,message:'Owner billing is Stripe only.'};
- const creds=await ownerProviderCredentials(provider).catch(()=>null);
+ let creds:Record<string,string>|null;
+ try{creds=await ownerProviderCredentials(provider)}
+ catch{return{ok:false,message:'Could not read saved Stripe keys. Try again before re-entering them.'}}
  if(!creds)return{ok:false,message:'Not connected. Add Stripe keys first.'};
  try{
   const r=await fetch('https://api.stripe.com/v1/balance',

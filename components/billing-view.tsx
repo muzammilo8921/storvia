@@ -23,9 +23,12 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
  banner?:string|null;paused?:boolean;deletionLabel?:string|null;
  pending?:BillingPending|null;paid?:string;subscribed:boolean;
  currentPlan:string;cancelled?:boolean;pastDue?:boolean;ended?:boolean;invoices:BillingInvoice[];invoicesError?:boolean;pendingError?:boolean}){
- const fmt=(minor:number,currency='PKR')=>formatMoney(minor,currency);
+ /* formatMoney throws on a non-finite amount: a corrupt refundedMinor
+    (Infinity) crashed the whole Billing page (next42 probe). */
+ const fmt=(minor:number,currency='PKR')=>Number.isFinite(minor)?formatMoney(minor,currency):'—';
  const [showAllInvoices,setShowAllInvoices]=useState(false);
- const shownInvoices=showAllInvoices?invoices:invoices.slice(0,6);
+ const invoiceList=Array.isArray(invoices)?invoices:[];
+ const shownInvoices=showAllInvoices?invoiceList:invoiceList.slice(0,6);
  return <div>
   <h1>Billing</h1>
   {/* Pending payment wins the headline: "grace days left to choose
@@ -104,7 +107,7 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
   </div>
   <h2 style={{marginTop:28}}>Invoices</h2>
   {invoicesError?<p className="card" role="alert">Invoices could not be loaded — they are not deleted.<br/><a href="" aria-label="Retry loading invoices" style={{display:'inline-flex',alignItems:'center',justifyContent:'center',minWidth:44,minHeight:44,fontWeight:700}}>Retry</a></p>
-   :invoices.length===0?<p className="muted">No invoices yet — your first invoice appears here after your first payment.</p>:
+   :invoiceList.length===0?<p className="muted">No invoices yet — your first invoice appears here after your first payment.</p>:
    <div className="card" style={{padding:8}}>{shownInvoices.map((i:any,ix:number)=>
     <a key={i.id} href={`/dashboard/${encodeURIComponent(storeSlug)}/settings/billing/invoice/${encodeURIComponent(i.id)}`}
      aria-label={`View invoice ${i.number}, ${i.planId} plan, ${i.periodLabel}, ${invoiceStatusLabel(i.status)}, ${i.amountLabel}${(i.refundedMinor||0)>0?`, ${fmt(i.refundedMinor,i.currency||'PKR')} refunded`:''}`} title="View invoice"
@@ -121,13 +124,13 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
         − {fmt(i.refundedMinor,i.currency||'PKR')} refunded
         {/* Net kept: amount + refund alone left the seller doing
             maths to learn what Storvia actually kept. */}
-        {typeof i.amountMinor==='number'
+        {Number.isFinite(i.amountMinor)&&Number.isFinite(i.refundedMinor)
          ?` · ${fmt(Math.max(i.amountMinor-i.refundedMinor,0),i.currency||'PKR')} kept`:''}</span>}</span></span>
     </a>)}
-   {invoices.length>6&&<button type="button" className="btn secondary"
+   {invoiceList.length>6&&<button type="button" className="btn secondary"
     style={{minHeight:44,margin:6}} aria-expanded={showAllInvoices}
     onClick={()=>setShowAllInvoices(v=>!v)}>
-    {showAllInvoices?'Show fewer invoices':`Show all ${invoices.length} invoices`}</button>}
+    {showAllInvoices?'Show fewer invoices':`Show all ${invoiceList.length} invoices`}</button>}
    </div>}
   <h2 style={{marginTop:28}}>Export data</h2>
   {/* Visible, not title-only: phones have no hover, and a tap here

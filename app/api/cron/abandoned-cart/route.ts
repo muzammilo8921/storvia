@@ -28,7 +28,7 @@ async function handle(req: Request) {
     olderThanMinutes: Number(body?.olderThanMinutes) || undefined,
     limit: Number(body?.limit) || undefined,
   });
-  let partial=result.failed>0;
+  let partial=result.failed>0||result.deadlineExceeded;
   if(!await recordCron('abandoned-cart',partial?'partial':'ok',result))partial=true;
   return NextResponse.json({ ok: !partial, ...result },{status:partial?500:200});
 });

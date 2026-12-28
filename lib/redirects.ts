@@ -112,12 +112,13 @@ const FIXED_LIVE=new Set(['/','/shop','/blog','/policies','/search','/track','/c
 export async function isLivePath(storeId:string,path:string):Promise<boolean>{
   if(FIXED_LIVE.has(path))return true;
   const seg=path.split('/').filter(Boolean);
-  try{
-    if(seg[0]==='pages'&&seg[1])return !!(await prisma.page.findFirst({where:{storeId,slug:seg[1],...liveWhere()},select:{id:true}}));
-    if(seg[0]==='blog'&&seg[1]&&seg[1]!=='rss.xml')return !!(await prisma.blogPost.findFirst({where:{storeId,slug:seg[1],...liveWhere()},select:{id:true}}));
-    if(seg[0]==='product'&&seg[1])return !!(await prisma.product.findFirst({where:{storeId,status:'active',OR:[{id:seg[1]},{slug:seg[1]}]},select:{id:true}}));
-    if(seg[0]==='policies'&&seg[1])return true; // policy routes always resolve (defaults)
-  }catch{/* DB hiccup: don't block the save on the guard */}
+  // No catch-to-false: a failed lookup read as "not live" and the save
+  // shadowed a live page/product with a redirect. Throw — the route
+  // 500s honestly and nothing is written (rows query already throws).
+  if(seg[0]==='pages'&&seg[1])return !!(await prisma.page.findFirst({where:{storeId,slug:seg[1],...liveWhere()},select:{id:true}}));
+  if(seg[0]==='blog'&&seg[1]&&seg[1]!=='rss.xml')return !!(await prisma.blogPost.findFirst({where:{storeId,slug:seg[1],...liveWhere()},select:{id:true}}));
+  if(seg[0]==='product'&&seg[1])return !!(await prisma.product.findFirst({where:{storeId,status:'active',OR:[{id:seg[1]},{slug:seg[1]}]},select:{id:true}}));
+  if(seg[0]==='policies'&&seg[1])return true; // policy routes always resolve (defaults)
   return false;
 }
 

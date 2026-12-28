@@ -179,7 +179,7 @@ export async function deliverOutboxRow(id:string):Promise<
    }
   }else if(isMarketing){
    const {platformSuppressedEmails}=await import('./newsletter-campaigns');
-   suppressed=(await platformSuppressedEmails([row.toEmail])).has(row.toEmail.toLowerCase());
+   suppressed=(await platformSuppressedEmails([row.toEmail])).has(row.toEmail.trim().toLowerCase().replace(/\.+$/,'')); // set is dot-normalised
   }
   if(suppressed){
    await outbox().updateMany({where:{id,status:'sending'},data:{
@@ -267,7 +267,7 @@ export async function enqueueAndAttemptEmail(
 
 /** Drain due rows (cron worker). Sequential: SMTP providers rate-limit,
  *  and a bounded batch keeps one cron hit inside its time budget. */
-export async function drainEmailOutbox(limit=50){
+export async function drainEmailOutbox(limit=50,deadlineMs=50_000){ // batch64 total bound
  await ensureEmailOutboxTable();
  const take=Math.min(200,Math.max(1,Math.floor(limit)||50));
  const now=new Date();
@@ -278,8 +278,11 @@ export async function drainEmailOutbox(limit=50){
   ]},
   orderBy:{nextAttemptAt:'asc'},take,select:{id:true},
  });
- let sent=0,retried=0,dead=0,dev=0,skipped=0;
- for(const {id} of due){
+ let sent=0,retried=0,dead=0,dev=0,skipped=0,remaining=0;
+ const deadline=Date.now()+Math.min(300_000,Math.max(1_000,deadlineMs));
+ for(let oi=0;oi<due.length;oi++){const {id}=due[oi];
+  if(Date.now()>deadline){remaining=due.length-oi;
+   console.error('[email-outbox] deadline exceeded:',remaining,'row(s) not reached');break}
   const r=await deliverOutboxRow(id);
   if(r.outcome==='sent')sent++;
   else if(r.outcome==='retry')retried++;
@@ -295,5 +298,5 @@ export async function drainEmailOutbox(limit=50){
   .catch((e:any)=>{console.error('[Storvia mail] outbox prune failed:',e?.code||'',e instanceof Error?e.message:e);return 0});
  const pending=await outbox().count({where:{status:{in:['pending','sending']}}})
   .catch(()=>-1);
- return{due:due.length,sent,retried,dead,dev,skipped,pruned,pending};
+ return{due:due.length,sent,retried,dead,dev,skipped,pruned,pending,remaining,deadlineExceeded:remaining>0};
 }

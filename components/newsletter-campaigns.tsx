@@ -84,7 +84,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
     const f = { name: '', subject: '', preheader: '', body: '', html: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' };
     setEditing(null); setForm(f); setSnap(JSON.stringify(f));
   }
-  const set = (k: string) => (e: any) => setForm({ ...form, [k]: e.target.value });
+  const set = (k: string) => (e: any) => { setMsg(''); setErr(''); setForm({ ...form, [k]: e.target.value }); };
   const when = (v: any) => v ? `${new Date(v).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}, ${new Date(v).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}` : '';
   const pastSchedule = !!form.scheduledAt && new Date(form.scheduledAt).getTime() <= Date.now();
   const ctaProblem = (form.ctaLabel||'').trim() && !form.ctaUrl.trim() ? 'Button label is set but the button link is empty — no button will appear.'
@@ -130,9 +130,9 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
           {audiences.map(a => <option key={a.id} value={a.id}>{a.label} — {counts[a.id] ?? 0} people</option>)}
         </CustomSelect>
         <p className="muted" style={{ fontSize: 13 }}>{audiences.find(a => a.id === form.audience)?.hint}. This campaign will go to <b>{counts[form.audience] ?? 0}</b> recipient(s).</p>
-        <EmailBuilder body={form.body} setBody={v => setForm({ ...form, body: v })}
-          html={form.html} setHtml={v => setForm({ ...form, html: v })}
-          subject={form.subject} setSubject={v => setForm({ ...form, subject: v })} brand="Storvia" />
+        <EmailBuilder body={form.body} setBody={v => { setMsg(''); setErr(''); setForm({ ...form, body: v }); }}
+          html={form.html} setHtml={v => { setMsg(''); setErr(''); setForm({ ...form, html: v }); }}
+          subject={form.subject} setSubject={v => { setMsg(''); setErr(''); setForm({ ...form, subject: v }); }} brand="Storvia" />
         {bodyProblem && <p role="alert" style={{fontSize:13,fontWeight:700,color:'#b91c1c',margin:'6px 0 0'}}>⚠ {bodyProblem}</p>}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(220px,100%),1fr))', gap: 12, marginTop: 14 }}>
           <div><label htmlFor="camp-cta">Button label (optional)</label><input id="camp-cta" className="input" value={form.ctaLabel} onChange={set('ctaLabel')} placeholder="Open Storvia" /></div>
@@ -145,7 +145,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
         {pastSchedule && <p role="alert" style={{fontSize:13,fontWeight:700}}>⚠ That time is already past — pick a future time, or it may send straight away.</p>}
         <label htmlFor="camp-pw" style={{ display: 'block', marginTop: 14 }}>Owner password (required to schedule, send, test, unschedule or delete a scheduled campaign)</label>
         <input id="camp-pw" className="input" type="password" autoComplete="current-password" value={password}
-          onChange={e => setPassword(e.target.value)} placeholder="Confirm with your password" />
+          onChange={e => { setMsg(''); setErr(''); setPassword(e.target.value); }} placeholder="Confirm with your password" />
         {msg && msgAt==='form' && <div className="success" role="status" aria-live="polite" style={{ marginTop: 14 }}>{msg}</div>}
         {err && msgAt==='form' && <div className="error" role="alert" style={{ marginTop: 14 }}>{err}</div>}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 18, alignItems: 'center' }}>
@@ -165,7 +165,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
               description: `This will go to ${counts[form.audience] ?? 0} recipient(s) straight away and cannot be unsent. Send a test to yourself first if you have not already.`,
               confirmLabel: 'Send now', cancelLabel: 'Not yet' }))) return;
             const d = await call('send');
-            if (d?.campaign) { setEditing(null); const f0={ name: '', subject: '', preheader: '', body: '', html: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' }; setForm(f0); setSnap(JSON.stringify(f0)); setMsg(`Sent to ${d.campaign.sent} of ${d.campaign.recipients} recipients${d.campaign.failed ? ` (${d.campaign.failed} failed)` : ''}${d.campaign.skipped ? ` (${d.campaign.skipped} unsubscribed skipped)` : ''}.`); reset(); }
+            if (d?.campaign) { setEditing(null); const f0={ name: '', subject: '', preheader: '', body: '', html: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' }; setForm(f0); setSnap(JSON.stringify(f0)); setMsg(`Sent to ${d.campaign.sent} of ${d.campaign.recipients} recipients${d.campaign.failed ? ` (${d.campaign.failed} failed)` : ''}${d.campaign.skipped ? ` (${d.campaign.skipped} unsubscribed skipped)` : ''}.`); } // no reset(): it cleared this confirmation
           }}>{busy === 'send' ? 'Sending…' : 'Send now'}</button>
           {editing && <button type="button" className="btn secondary" style={{minHeight:44}} disabled={!!busy} onClick={reset}>New campaign</button>}
           {(editing||dirty)&&<SaveStatus busy={busy==='create'||busy==='update'} dirty={dirty} savedLabel="Draft saved" />}
@@ -193,8 +193,10 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
               <button className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={async () => { const d = await call('duplicate', { id: c.id }, 'list'); if (d) setMsg('Duplicated as a new draft.'); }}>Duplicate</button>
               <button className="btn danger small" style={{minHeight:44}} disabled={!!busy} onClick={async () => { if (await confirmDialog({
                 title: `Delete campaign "${c.name}"?`, danger: true,
-                description: 'The draft and its send history will be removed. This cannot be undone.',
-                confirmLabel: 'Delete campaign', cancelLabel: 'Keep it' })) { await call('delete', { id: c.id }, 'list');                 if (editing?.id === c.id) { const f0={ name: '', subject: '', preheader: '', body: '', html: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' }; setEditing(null); setForm(f0); setSnap(JSON.stringify(f0)); } setMsg(`Deleted campaign “${c.name}”.`); } }}>Delete</button>
+                description: 'The draft and its send history will be removed. This cannot be undone.' + (editing?.id === c.id && dirty ? ' Your unsaved edits to it in the editor will be discarded.' : ''),
+                confirmLabel: 'Delete campaign', cancelLabel: 'Keep it' })) { const d = await call('delete', { id: c.id }, 'list');
+                // A failed delete used to still say "Deleted" and wipe the editor.
+                if (d) { if (editing?.id === c.id) { const f0={ name: '', subject: '', preheader: '', body: '', html: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' }; setEditing(null); setForm(f0); setSnap(JSON.stringify(f0)); } setMsg(`Deleted campaign “${c.name}”.`); } } }}>Delete</button>
             </div></td>
           </tr>)}</tbody></table><p className="muted" role="status">Showing {shownList.length} of {list.length} campaigns.</p></>}
     </div>

@@ -31,7 +31,11 @@ export function NotificationsCenter({ slug }: { slug: string }) {
       const qs = new URLSearchParams({ page: String(pg), per: String(pp), ...(status ? { status } : {}) });
       const r = await fetch(`${api}?${qs}`);
       const d = await r.json().catch(() => null);
-      if (r.ok && d) { setData(d);
+      if (r.ok && d) {
+        // Filter/page/suppress reloads used to overwrite unsaved SMS/
+        // WhatsApp preference edits with the saved copy, silently.
+        setData((prev:any) => prev && snap !== '' && JSON.stringify(prev.messaging) !== snap
+          ? { ...d, messaging: prev.messaging } : d);
         if (!snapInit.current) { snapInit.current = true; setSnap(JSON.stringify(d.messaging)); } }
       else setMsg({zone:'load',err:true,text:humanError({ status: r.status, server: d?.error, action: 'Load', dataSafe: 'Nothing was changed.' })});
     } catch { setMsg({zone:'load',err:true,text:NETWORK_ERROR('Load')}); }
@@ -55,7 +59,7 @@ export function NotificationsCenter({ slug }: { slug: string }) {
   const dirty = !!m && snap !== '' && JSON.stringify(m) !== snap;
   useUnsavedGuard(dirty || !!email.trim(), 'notification preferences / typed suppression email');
   if (!data) return msg ? <div className="card" style={{marginTop:18}}><div className="error" role="alert">{msg.text}</div><button className="btn secondary" style={{minHeight:48,marginTop:10}} onClick={()=>{setMsg(null);load('',1,25);}}>Try again</button></div> : <p className="muted">Loading send log…</p>;
-  const setM = (patch: any) => setData({ ...data, messaging: { ...m, ...patch } });
+  const setM = (patch: any) => { if (msg?.zone === 'prefs') setMsg(null); setData({ ...data, messaging: { ...m, ...patch } }); };
 
   const zoneMsg=(zone:string)=>msg&&msg.zone===zone
     ?<p className={msg.err?'error':'success'} role={msg.err?'alert':'status'} style={{margin:'12px 0 0'}}>{msg.text}</p>:null;
@@ -95,7 +99,7 @@ export function NotificationsCenter({ slug }: { slug: string }) {
         newsletter adds people here automatically.</p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <input className="input" type="email" aria-label="Email to suppress" autoComplete="off" placeholder="email@example.com" value={email}
-          onChange={e => setEmail(e.target.value)} style={{ flex: '1 1 220px', minHeight: 48, fontSize: 16 }} />
+          onChange={e => { if (msg?.zone === 'suppress') setMsg(null); setEmail(e.target.value); }} style={{ flex: '1 1 220px', minHeight: 48, fontSize: 16 }} />
         <button className="btn" style={{minHeight:48}} disabled={busy || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())}
           onClick={async () => { if (!(await confirm({ title: `Stop marketing email to ${email.trim()}?`, description: 'They get no marketing email again until you remove them below. Order emails still go through.', confirmLabel: 'Suppress', cancelLabel: 'Keep emailing' }))) return; if (await post({ action: 'suppress', email: email.trim(), reason }, 'Added to suppression list.', 'suppress')) setEmail(''); }}>
           Suppress</button>

@@ -147,13 +147,21 @@ async function attempt(delivery:any,sub:any):Promise<boolean|'error'>{
 // seller webhook payloads while the settings payload stripped them.
 // Depth-capped + proto keys dropped, same as the settings walker.
 const SECRET_KEY=/(^key$|token|secret|password|passwd|passphrase|pass|session|jwt|iban|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i;
+// next40: batch63 settings shapes (pin/cvv/cardNumber, bank* except the
+// shopper-visible bankDetails/bankTransferEnabled, slugHistory) were
+// stripped from the settings payload but rode into this output.
+const isSecretKey=(k:string)=>k==='slugHistory'
+ ||/(^|[^a-z])(pin|cvv|cvc)([^a-z]|$)|Pin(?![a-z])|pinCode|cardNumber|cardNo$/i.test(k)
+ ||(/^bank/i.test(k)&&k!=='bankDetails'&&k!=='bankTransferEnabled')
+ ||SECRET_KEY.test(k)
+ ||/oauth|cookie(?!Consent)/i.test(k)||/[Pp]wd(?![a-z])|PWD|[Aa]uth(?=[A-Z0-9_-]|$)|AUTH/.test(k); // batch64 pwd/cookie/auth, aligned with store-settings
 function stripSecretKeys(v:any,depth=0):any{
  if(Array.isArray(v))return depth>=12?null:v.map(x=>stripSecretKeys(x,depth+1));
  if(v&&typeof v==='object'&&!(v instanceof Date)){
   if(depth>=12)return null;
   const out:Record<string,any>={};
   for(const[k,val]of Object.entries(v))
-   if(!SECRET_KEY.test(k)&&k!=='__proto__'&&k!=='constructor'&&k!=='prototype')
+   if(!isSecretKey(k)&&k!=='__proto__'&&k!=='constructor'&&k!=='prototype')
     out[k]=stripSecretKeys(val,depth+1);
   return out;
  }
@@ -197,7 +205,7 @@ export async function emitWebhook(storeId:string,event:string,data:any,onlySubsc
  *  attempt() makes concurrent cron runs safe. Terminal deliveries older
  *  than 90 days are pruned in bounded batches (payloads carry customer
  *  PII and must not accumulate forever). */
-export async function retryDueWebhooks(limit=50){
+export async function retryDueWebhooks(limit=50,deadlineMs=50_000){ // batch64: 50 sequential 10s attempts had no total bound
  const now=new Date();
  const due=await (prisma as any).webhookDelivery.findMany({
   // Inactive subscriptions are excluded in the query: their deliveries
@@ -211,8 +219,13 @@ export async function retryDueWebhooks(limit=50){
   // List failure is NOT "nothing due": cron recorded ok retried=0
   // while every delivery sat unsent (same class media-gc fixed).
   .catch((e:any)=>{console.error('[webhooks] retry list failed:',e?.code||'',e instanceof Error?e.message:e);return null;});
- let delivered=0,attemptFailed=0;const listFailed=due===null;
- for(const d of due||[]){if(!d.subscription.active)continue;
+ let delivered=0,attemptFailed=0,remaining=0;const listFailed=due===null;
+ const deadline=Date.now()+Math.min(300_000,Math.max(1_000,deadlineMs));
+ const dueList=due||[];
+ for(let di=0;di<dueList.length;di++){const d=dueList[di];
+  if(Date.now()>deadline){remaining=dueList.length-di;
+   console.error('[webhooks] deadline exceeded:',remaining,'deliveries not reached');break}
+  if(!d.subscription.active)continue;
   const r=await attempt(d,d.subscription);
   if(r===true)delivered++;else if(r==='error')attemptFailed++}
  const stale=await (prisma as any).webhookDelivery.findMany({
@@ -229,7 +242,7 @@ export async function retryDueWebhooks(limit=50){
    .catch((e:any)=>{console.error('[webhooks] prune delete failed:',e?.code||'',e instanceof Error?e.message:e);return null;});
   if(del)pruned=del.count;else pruneFailed=true;
  }
- return{retried:(due||[]).length,delivered,pruned,listFailed,pruneFailed,attemptFailed};
+ return{retried:(due||[]).length-remaining,delivered,pruned,listFailed,pruneFailed,attemptFailed,remaining,deadlineExceeded:remaining>0};
 }
 export const orderWebhookData=(o:any)=>({id:o.id,number:o.number,status:o.status,paymentStatus:o.paymentStatus,
  paymentMethod:o.paymentMethod,currency:o.currency,subtotal:o.subtotal,discount:o.discount,shipping:o.shipping,

@@ -38,7 +38,7 @@ export function PosScreen({slug,currency,products,companies,priceLists,discountC
  const emailBad=custEmail.trim()!==''&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(custEmail.trim());
  // A half-built sale (items, discount, customer details) vanished on
  // sidebar/bottom-nav leave with no warning.
- useUnsavedGuard(cart.length>0||!!custName.trim()||!!custEmail.trim()||!!custPhone.trim(),'sale in progress');
+ useUnsavedGuard(cart.length>0||!!custName.trim()||!!custEmail.trim()||!!custPhone.trim()||discount>0||!!companyId||tendered!==''||method!=='pos_cash','sale in progress');
 
  const add=(p:Product,v:Variant|null)=>{
   const key=p.id+':'+(v?.id||'');
@@ -134,7 +134,7 @@ export function PosScreen({slug,currency,products,companies,priceLists,discountC
    <div style={{display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:10,marginTop:12}}>
     <label>Discount %{discountCapPercent<100?` (max ${discountCapPercent}% for staff)`:''}
      <input className="input" type="number" inputMode="decimal" min={0} max={discountCapPercent} value={discount||''}
-      onChange={e=>{const v=Number(e.target.value)||0;
+      onChange={e=>{setErr('');const v=Number(e.target.value)||0;
         setDiscNote(v>discountCapPercent?`Max ${discountCapPercent}% here — set to ${discountCapPercent}%.`:'');
         setDiscount(Math.min(discountCapPercent,Math.max(0,v)));}}/>
      {discNote&&<span role="status" style={{display:'block',fontSize:13,marginTop:6}}>{discNote}</span>}</label>
@@ -151,9 +151,9 @@ export function PosScreen({slug,currency,products,companies,priceLists,discountC
       placeholder={String(totals.total)}/>
      {tendered!==''&&change===null&&cart.length>0&&<span id="pos-tendered-err" role="alert" style={{display:'block',color:'#b91c1c',fontSize:13,marginTop:6}}>Cash received is less than the total ({money(totals.total,currency)}).</span>}</label>}
     <label>Customer name (optional)
-     <input className="input" value={custName} onChange={e=>setCustName(e.target.value)}/></label>
+     <input className="input" value={custName} onChange={e=>{setErr('');setCustName(e.target.value)}}/></label>
     <label>Customer email (optional)
-     <input id="pos-email" className="input" type="email" value={custEmail} onChange={e=>setCustEmail(e.target.value)}
+     <input id="pos-email" className="input" type="email" value={custEmail} onChange={e=>{setErr('');setCustEmail(e.target.value)}}
       aria-invalid={emailBad} aria-describedby={emailBad?'pos-email-err':undefined}/>
      {emailBad&&<span id="pos-email-err" role="alert" style={{display:'block',color:'#b91c1c',fontSize:13,marginTop:6}}>That customer email doesn't look complete — fix it or clear it to charge.</span>}</label>
     <div><label>Customer phone (optional)</label>
